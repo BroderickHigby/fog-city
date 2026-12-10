@@ -1,19 +1,40 @@
 # The Earth engine: the full plan
 
-Status: finished plan, 2026-12-10. Every part, 0 to 12 and the appendices,
-is brought to the state of 2026-12-10, with nothing left to be written
-(the owner, 2026-12-10: "now finish the whole earth online plan md"). The
-plan is finished; the work it plans is not. No claim of part 1 has been
-tested by people, no step stands on rung 8, and the visual gate's recorded
-verdict is **REJECT** ([VISUAL_QUALITY_GATE.md](VISUAL_QUALITY_GATE.md)).
-Nothing here changes it.
+Status: 2026-12-10. Every part, 0 to 12 and the appendices, is brought to
+the state of 2026-12-10 (the owner, 2026-12-10: "now finish the whole
+earth online plan md"). The plan covers its whole scope, but a few fixes
+between parts are still open. 11.4 ("Flags for other parts") is their
+list. At 07:00 on 2026-12-10 they were:
 
-Work has started. Since the evening of 2026-12-09 one master loop builds
-steps of this plan on unpushed branches: 26 tracks, whose visual rounds
-are judged by blind machine critics and the rest by a verifier (3.5). The
-streets and vegetation sessions handed their work to it. Nothing from the
-loop is pushed, merged or a default on `main`; a few switches are on by
-default on their own branches (part 12, S16). Part 12 holds the live
+- Part 10 does not yet carry LN-D1 to LN-D5 (part 8, 8.8) or S31
+  (12.5); 10.5 maps S1 to S30. Until it does, 8.8 and 12.5 hold those
+  rows.
+- Part 10's D22 writes the disk floor as 250 GB. The floor is 250 GiB, as
+  `df -g` reads it (7.4, BG28; part 6; 8.1).
+- Parts 8 and 10 give 25.7 GB (the load, #107) and 27.0 GB (a capture) as
+  the peak footprints. The logged peaks in 7.2 and 11.1 supersede them
+  (TH1).
+
+All three are closed at the second assembly: part 10 carries LN-D1 to
+LN-D5 (10.3) and S31 (10.5), its D22 reads 250 GiB, and part 8 no longer
+sizes a run on the 25.7 and 27.0 GB peaks (8.1). 11.4 lists what stays
+open.
+
+The work it plans is not finished. No claim of part 1 has been tested by
+people, no step stands on rung 8, and the visual gate's recorded verdict
+is **REJECT** ([VISUAL_QUALITY_GATE.md](VISUAL_QUALITY_GATE.md)). Nothing
+here changes it.
+
+Work has started. One master loop builds steps of this plan on unpushed
+branches: wave w2, 26 tracks, whose visual rounds are judged by blind
+machine critics and the rest by a verifier (3.5). Its current run,
+`wf_45fa8fd2-8ac`, started at 02:45 on 2026-12-10, after two launches on
+the evening of 2026-12-09 failed: the 22:45 launch never reached a round,
+and the 23:20 launch died at 23:31 in a network outage. It was resumed
+with 8 builders at 04:20, after the crash (12.1; loop `MASTER-LOOP.md`).
+The streets and vegetation sessions handed their work to it. Nothing from
+the loop is pushed, merged or a default on `main`; a few switches are on
+by default on their own branches (part 12, S16). Part 12 holds the live
 state: who owns each stream, the rung each step stands on, the next
 tasks, the running jobs and the decisions waiting. It is updated after
 every round, and it is the handoff (the owner, 2026-12-09).
@@ -67,8 +88,8 @@ leading engine" stands for the commercial real-time engine that claim 9
 compares against. The target title's frames stay in a private folder. No
 tracked file holds one of its frames, file names or paths. Until decision
 O3 is answered, tracked text gives only the direction of the target
-title's numbers. 3.1, 5.9, 5.10, 5.13 and RK12 (part 9) still print some
-of its medians, and they change before any merge (10.2, O3).
+title's numbers. 3.1, 5.9 and 5.10 still print some of its medians (read
+2026-12-10), and they change before any merge (10.2, O3).
 
 How to read the numbers:
 
@@ -87,6 +108,35 @@ How to read the numbers:
 Part 3 adds three labels that the stream chapters use too: **Read
 earlier**, **Measured** (with its date and file) and **Branch** (true only
 on the named unmerged branch).
+
+## How to use this plan
+
+The plan is long: 23,587 lines and 2.28 MB at its second assembly
+(`docs/engine-plan-finish`, 2026-12-10 07:30; `wc -lc`). No agent reads
+it whole, and none needs to. To pick up a stream, read:
+
+1. this part and part 2 (the laws, the working rules and the proof
+   ladder);
+2. 12.1, how to pick up the work, then the stream's block in 12.3;
+3. the stream's chapter in part 5, at the step that block names;
+4. the row in part 10 of any decision the step waits on.
+
+Each fact below has one home. Other parts cite it. Where a part repeats
+one and differs, the home holds; 3.8 lists the numbers the plan states
+more than once and which value is used.
+
+| Fact | Its home |
+| --- | --- |
+| The owner's decisions, with words and dates | 10.1 |
+| The colour rule and its reading | 10.2; part 2, law 2, for the amendment |
+| The 04:02 crash | 3.3 |
+| The memory rule | Part 2, rule 16; the decision is PFD7 (10.3) |
+| The memory limits in force | 7.3; 8.1 applies them to the order |
+| Memory per run, and the peaks logged | 7.2 |
+| The frame: its lines and measured costs | 7.1 |
+| The disk floor | 7.4 (BG28); D22 decides |
+| The live state: tracks, rungs, next tasks, running jobs | Part 12 |
+| Every id prefix and its range | Appendix B |
 
 ## What the owner asked for
 
@@ -168,9 +218,9 @@ carry their dates. Part 10 lists what each one decides or leaves open.
 22. **Colour and tone matched 1:1** (the owner, 2026-12-10 02:45): "highly
     would recommend to check on [the target title's] gameplay and in real
     life colour and tone mapping, everything to match 1:1, theme colour
-    etc." Recorded as the owner's decision; the reading below is listed
-    for confirmation in part 10 (O1). It is claim 10 and law 2's display
-    grade.
+    etc." Recorded as the owner's decision; its reading (in short below,
+    in full in 10.2) is listed for confirmation (O1). It is claim 10 and
+    law 2's display grade.
 23. **Visual first** (the owner, 2026-12-10 02:45): "Visual matters the
     most". Builder slots go to visible work first; work that is not seen
     runs last (rule 11; part 8).
@@ -184,36 +234,27 @@ carry their dates. Part 10 lists what each one decides or leaves open.
     but we need to focus on this one first", under which nothing was
     downloaded.
 25. **Never crash the machine again** (the owner, 2026-12-10, after the
-    machine's kernel panic at 04:02, when 24 eo-app runs held 325 GiB on a
-    256 GiB machine): "make sure it never happen again". Every eo-app
-    run, from any session or tool, fits the machine's memory (rule 16;
-    3.3). How that holds on the whole machine is decision PFD7, first in
-    part 10's open list. Its tracked guard (PF6.7, built as TL16.5) is
-    gate zero of the order (8.1).
+    machine's kernel panic at 04:02, when more eo-app runs at once than
+    its memory holds took it down; 3.3): "make sure it never happen
+    again". Every eo-app run, from any session or tool, fits the
+    machine's memory (rule 16). How that holds on the whole machine is
+    decision PFD7, first in part 10's open list. Its tracked guard (PF6.7,
+    built as TL16.5) is gate zero of the order (8.1).
 
 **Standing instructions this plan keeps**, each with its date:
 
 - **Visual first and San Francisco first** (2026-12-10; asks 23 and 24).
   People and vehicles rank below every look track of groups 1 to 5
   (2026-11-24; rule 10; O8 settles the rest).
-- **The colour rule** (the owner's decision of 2026-12-10; ask 22). Its
-  reading, listed for confirmation in part 10 (O1):
-  - Frames match 1:1 both real San Francisco photographs and the target
-    title's gameplay frames of the same scene type.
-  - Scene light (exposure, the sun-to-shade ratio, sky luminance, the
-    white balance of the light) comes from real measurement.
-  - The display grade (curve shape, contrast, saturation, the theme
-    palette) is fitted to both. Where the two disagree, the grade stays
-    between them and both numbers are stated.
-  - This amends law 2 for the display grade only. The target title's
-    frames are a target for the display grade, never for scene light,
-    geometry, materials, layout, motion or sound.
-  - The camera stream (CA) owns the grade. Light (LI) owns scene light,
-    with the sky stream (SK) for the sky.
-  - Every visual round reports its colour deltas against both targets. A
-    change that moves a grade measure away from both targets, or a light
-    measure away from the photographs, is a regression, whatever a critic
-    scores.
+- **The colour rule** (the owner's decision of 2026-12-10; ask 22). 10.2
+  holds its reading in full, listed for confirmation (O1). In short:
+  every frame's colour and tone matches 1:1 both the real San Francisco
+  photographs and the target title's gameplay frames of the same scene
+  type; scene light (exposure, the sun-to-shade ratio, sky luminance, the
+  white balance of the light) comes from real measurement; the display
+  grade (tone curve shape, contrast, saturation, the theme palette) is
+  fitted to both, and where they disagree both numbers are stated. This
+  amends law 2 for the display grade only.
 - **Nothing is pushed, merged or made a default without the owner's
   word** (2026-12-09; rule 9). A default needs a passed review and the
   owner's word, read together (2026-12-05 and 2026-12-09; rule 8).
@@ -233,8 +274,9 @@ carry their dates. Part 10 lists what each one decides or leaves open.
 - **The frame**: the whole frame under 10 ms (CLAUDE.md); the `hyper`
   tier at about 10 ms with every map switch on and no resolution, tier
   or feature cut, only pixel-equal speedups (2026-12-05).
-- **Runs fit the machine's memory** (2026-12-10; ask 25; rule 16). Until
-  PF6.7 lands, rule 16 binds every session on the machine (PFD7).
+- **Runs fit the machine's memory** (2026-12-10; ask 25). Until PF6.7
+  lands, rule 16 and 8.1's interim rules bind every session on the
+  machine (PFD7).
 - **Fix the named fault**, not a rebuild (2026-11-30; rule 14). **Open
   sources, nothing bought** (2026-11-28; rule 15).
 - True 1:1 scale (2026-12-03); aged, matte surfaces (2026-11-19); rocks,
@@ -251,8 +293,8 @@ branch or run is named; every score so far is a machine critic's.
 | # | Claim | Today |
 | --- | --- | --- |
 | 1 | It meets the bar (the visual gate) | REJECT; no human round has been held on the native build |
-| 2 | **The end goal:** a screenshot is hard to tell from real life | No round with people. Machine critics took 0 of 91 game frames for a photograph (the loop's 12-09 run) |
-| 3 | It is preferred to the target title | 0 of 51 pairs on the trunk (2026-12-03) and 0 of 76 on the loop's branches (12-09 run); machine critics only |
+| 2 | **The end goal:** a screenshot is hard to tell from real life | No round with people. Machine critics took 0 of 91 game frames for a photograph (the loop's 12-09 run), and none in wave w2's five rounds judged by 06:00 on 12-10 (part 12) |
+| 3 | It is preferred to the target title | 0 of 51 pairs on the trunk (2026-12-03), 0 of 76 on the loop's branches (12-09 run) and none in wave w2's five rounds judged by 06:00 on 12-10 (part 12); machine critics only |
 | 4 | It is true, in place and in time | 1:1 on the trunk; the projection is short by 0.377 % north to south and 0.125 % east to west; the sun's date starts at 22 September; `--play`'s clock follows real time since #121 |
 | 5 | It is lit by its sources only | An old light table and floors of light are live; 18 ledger rows, all open (`engine/light`) |
 | 6 | It runs | Play's look at `high`: serial GPU 9.5 to 13.6 ms on five paths, `elevated_sweep` over the line (#119); `hyper` in play's look, median GPU frame: `street_walk` 12.3, `kit_street` 11.3, `night_kit_street` 14.5 ms (#116, 2026-12-09; part 7, 5.22). The README's tier-only 7.7 to 20.0 ms (2026-11-20) is superseded |
@@ -408,7 +450,8 @@ reachable pixel-equal. Each risk names its mitigation and its owner.
 - Part 4 adds D14 to D20 and 5.1 adds D21. D22 (the disk floor) and D23
   (backups of the one-disk branches) are new M0 rows.
 - 10.4 indexes the stream chapters' decisions; 10.5 maps part 12.5's
-  waiting list (S1 to S30) onto them.
+  waiting list (S1 to S31) onto them. 10.3 carries part 8's LN-D1 to
+  LN-D5, and 10.4 indexes LN-D6 and LN-D7.
 
 **The next thirty days** (part 11): 2026-12-10 to 2027-01-08. They start
 with the machine: the guard in the tree (PF6.7, TH2), the measured
@@ -454,7 +497,9 @@ test, the reality test, is set out after the table.
   single thing at top-tier quality; each item looped by sub-agents until a
   separate, harsh critic, comparing it blind and side by side with that
   title, is won over. The master loop does this. Its blind tests are set
-  out below as steering, not as any claim's test.
+  out below as steering, not as any claim's test. The loop's critics see
+  still frames only; for what moves and what sounds, clip pairs are added
+  below (proposal).
 - 2026-12-10: "Visual matters the most"; "plan is to focus on the current
   SF map"; "ignore the next city but the infra should be there". Claims 1
   to 7 and 10 are tested on the San Francisco map; claim 9 on its built
@@ -487,11 +532,11 @@ tested by people.
 | 3 | **It is preferred to the target title.** | A private head-to-head: blind pairs in the same scene category, judged by people (recommendation, decision A4). Pass (proposal, decision A1): ours is preferred in at least half the pairs in every category. The loop's 70 % is a machine steering bar, not this mark (decision O6). Nothing of the target title's enters a file the repository tracks: no frame, file name, path or name. Whether grade numbers fitted to its frames may enter tracked code is decision O3. | 0 of 51 pairs on the trunk (cited, 2026-12-03) and 0 of 76 on the loop's branches (12-09 run). Machine critics only. |
 | 4 | **It is true, in place and in time.** | The scale card at 1:1. Position error against survey control points once the true projection is in. Sun and moon within tolerance of a published ephemeris for any instant and place. Every street, building, tree, lamp and sign traced to a recorded source. | The city is drawn 1:1 (read). The projection is short by 0.377 % north to south and 0.125 % east to west (cited). The sun's hour can follow the wall clock; its date starts at day 265, 22 September (`native/eo-look/src/sun.rs:12`), and moves with the world clock (`sun.rs:62`). In `--play` that clock has followed each frame's real time since #121 (`native/eo-app/src/play.rs:3207`); `--no-real-time-clock` gives back 1/60 s a frame, and captures and benches pin it. On `engine/light` (`531bfdf56`, not merged) a new sun is within 0.0067° of JPL Horizons over 181 rows above 5° (`native/eo-look/src/ephemeris.rs:27, 254`). |
 | 5 | **It is lit by its sources only.** | The dark room renders black. The isolated light terms add up to the frame with nothing left over. The light ledger is empty or holds only deviations the owner approved by name. Shade and night luminance sit within a stated tolerance of plain-processed photographs. | An old light table is live at night, at dusk and in weather; floors hold rooms, lobbies, soffits and cloud shadows up; several tests require them (read, 5.9). Since #98 the trunk also has global light gains by environment variable, off when unset (`native/eo-render/src/light_env.rs`). The ledger on `engine/light` has 18 rows, all open (`native/eo-look/data/light-ledger.json`). |
-| 6 | **It runs.** | The gate build inside its frame budget on every bench path (median, 95th percentile and worst frame) on the reference machines, with memory, load time and disk inside stated budgets. | In play's look the serial GPU sum is 9.5 to 13.6 ms on five bench paths; `elevated_sweep` (13.6 ms) is over the line; street_walk and sidewalk_walk sit at 9.9 to 10.2 ms (#119, 2026-12-09). In the default look at `medium` every median passes on 19 paths, the 95th percentile fails on four and the worst frame on eleven (same pull request, a shared machine). `hyper` medians 7.7 to 20.0 ms (README, undated). CI records 47 tests as known failures (`scripts/ci/test-expectations.txt`). |
+| 6 | **It runs.** | The gate build inside its frame budget on every bench path (median, 95th percentile and worst frame) on the reference machines, with memory, load time and disk inside stated budgets. | Play's look at `high` (play's own tier, `native/eo-app/src/play.rs:1188`), GPU serial sum: 9.5 to 13.6 ms on five bench paths; `elevated_sweep` (13.6 ms) is over the line; `street_walk` and `sidewalk_walk` sit at 9.9 to 10.2 ms (#119, 2026-12-09). Play's look at `hyper`, median GPU frame of 720: `street_walk` 12.3, `kit_street` 11.3, `night_kit_street` 14.5 ms, all over the line (#116's branch after its fix, 2026-12-09); every path at `hyper`: to measure (3.9). In the default look at `medium` every median passes on 19 paths, the 95th percentile fails on four and the worst frame on eleven (#119, a shared machine). The README's default-look `hyper` frame medians, 7.7 to 20.0 ms, date from 2026-11-20 (`aa1cff129`) and are superseded. CI records 47 tests as known failures (`scripts/ci/test-expectations.txt`). |
 | 7 | **It is a game, and a place to build.** | A blind play test (proposal): five new players, twenty minutes each, one form. The platform plan's stage gates. | No goals, money or progress. `--play` opens on the HUD screen, radar included (`native/eo-app/src/play.rs:3107`); its clock's text measures 1.3 to 2.7:1 contrast against a daytime sky (the game track, part 12). The platform is not started (cited). |
 | 8 | **It is ready for the Earth.** | Fixture places made in code, with no download: the equator, a southern mid-latitude, inside the Arctic Circle, near both poles, across the antimeridian, at two heights, and a place record that is not San Francisco (EN5; the owner, 2026-12-10, R05; O9 confirms). With no San Francisco pack loaded, the engine's tests pass on each. The place lint passes (EN4). The hide-the-survey test: San Francisco drawn from global data alone is compared with the surveyed city (DA7); its global-source tiles are a `DOWNLOAD:` request (O11). A real second region waits for the owner's word (C5, M5). | The projection's constant (110,574 m per degree of latitude) is in 20 files under `native/`: 13 Rust files outside `tests/`, 3 test files, 2 Python tools and an asset with its notice (read). `Frame::sf()` (`native/eo-data/src/lib.rs:887`) is on 34 lines in 22 files (read). The sun's place and date, the fog's map and the district names are in code (read and cited). None of these tests exists as an engine-wide suite. The nearest is a rulebook fixture: code-made street corridors at Tokyo and Amsterdam frames (`native/eo-sim/tests/streetscape_contract_e2e.rs:61-62`). The loop's world track (`engine/world`): its only commit, `5875c2884`, is the harness fix every loop branch carries; it has not run a round. |
 | 9 | **Its light, shadows and shading are closer to the truth than the leading engine's, and match a path tracer's.** | The three-way test, set out below: the same scenes in this engine, in the leading commercial real-time engine and in Blender's path tracer, each scored against a known answer. | No such test exists. The reference tracer (TL3) is not built on any branch. Traced light is opt-in and needs Metal (read). |
-| 10 | **Its colour and tone match the real city and the target title, 1:1** (the owner, 2026-12-10). | The colour and tone test, set out below: per scene type, scene light inside the photographs' measured spread; one display grade, aimed at the targets' mean where they agree and kept inside the range between them where they disagree, with both numbers stated (O2 open); then people's tells. | The first baseline (2026-12-10, private): in day streets exposure and the curve's lightness sit within 0.03 of the photographs (Oklab), but the range is 0.72 stop over theirs (7.12 against 6.40), colour is weak (mid-tone saturation 0.034 against 0.073; blue-sky chroma 0.028 against 0.088), and the sky sits 1.34 stops too bright over the ground (a display proxy). No real night or wet photograph. No round with people. |
+| 10 | **Its colour and tone match the real city and the target title, 1:1** (the owner, 2026-12-10). | The colour and tone test, set out below: per scene type, rooms, underground and under water included (proposal, O1), scene light inside the photographs' measured spread; one display grade, aimed at the targets' mean where they agree and kept inside the range between them where they disagree, with both numbers stated (O2 open); then people's tells. | The first baseline (2026-12-10, private): in day streets exposure and the curve's lightness sit within 0.03 of the photographs (Oklab), but the range is 0.72 stop over theirs (7.12 against 6.40), colour is weak (mid-tone saturation 0.034 against 0.073; blue-sky chroma 0.028 against 0.088), and the sky sits 1.34 stops too bright over the ground (a display proxy). No real night or wet photograph. Rooms, the station, garages and tunnels, and under water have no frame of ours, no photograph in the colour set and no gameplay frame of the target title, and the loop's private tool types a room by day as a day street (`engine-loop/tools/colourmatch.py:701-730`). No round with people. |
 
 Claim 3 stays private, and so do claim 9's comparison with the leading
 engine and claim 10's target half. None is part of the visual gate. The
@@ -599,16 +644,48 @@ three of those rules:
   state (the sun's height, rising or setting, cloud, wetness), the same
   at every pixel and in every pose; no grade per shot, card, pose, place
   or scene type; types differ because their light differs (law 2, "One
-  grade for the whole frame"; law 3, law 4; 5.18, CAD1).
+  grade for the whole frame"; law 3, law 4; 5.18, CAD1). Indoors,
+  underground and under water those four terms do not describe the light.
+  What the light state adds there is a proposal (scene types, below).
 
 Part 2 also holds light before grade (CA0), white balance from the
 measured light, the hue-preserving shoulder (O5), which numbers may cross
 from the target title (O3), and who owns what (CA the grade, LI scene
 light; S4's second half, not B2).
 
-**Scene types.** Seven, as the loop's tool sorts frames: day street,
-golden hour, overcast and fog, night, wet, waterfront, and park and
-foliage.
+**Scene types.** The loop's private tool sorts frames into seven: day
+street, golden hour, overcast and fog, night, wet, waterfront, and park
+and foliage (`engine-loop/tools/colourmatch.py:89`). The owner asked for
+"everything to match 1:1", and the reality test's frames must include
+interiors. So five types are added (proposal; O1): interior by day,
+interior by night, underground station, garage or tunnel, and under
+water. Today none of them has a frame of ours, a photograph in the
+colour set or a gameplay frame of the target title (the table under
+"Today"). The tool cannot yet tell them apart: it types a frame by the
+sun's height, the weather and the pose's name (`colourmatch.py:701-730`),
+so a room or the station by day counts as a day street. CA7 item 3 types
+frames from the light state instead (5.18).
+
+| Type | Where in play | Real references (B7; per file until its standing approval) | Light state the grade reads (proposal; CAD1, O1) | Scene light to hit |
+| --- | --- | --- | --- | --- |
+| Interior by day | The rooms behind glass, the market and the Beaver house (on in every play-look run; 5.6); the Ferry Building hall (IN6, M1) | Commons photographs of rooms by type and era (5.6); F5's charted photographs with lux readings in a home, a shop and a lobby (IN-D6) | The daylight share through the openings, and the lamps' colour temperature and illuminance from their emitter records (LI7) | 8 to 11 stops under the sunlit street; office 300 to 500 lux, shop 200 to 500, living room 110 to 215, corridor 50 to 100 (5.9, source 6; 5.6) |
+| Interior by night | The same rooms | As by day, taken at night | The lamps only (LI7) | The same levels from lamps; lamps off and blinds shut: dark (5.6) |
+| Underground station | Embarcadero, three levels, on in play since #116 (5.6) | The station's 18 approved photographs (2026-12-01 and 12-02; 5.6), in no colour set yet, their exposure data to read; F5's station session with lux (IN-D6) | The lamps (339 curated runtime lights today; LI7) and the daylight at the portals | To measure: F5's lux readings in the station (IN-D6) |
+| Garage or tunnel | Tunnels on in play (`native/eo-app/src/play.rs:1188-1190`); garages with `--garage-structures`, off (5.6) | Openly licensed photographs per file; F5's garage session with lux (IN-D6) | The lamps (LI7) and the daylight at the mouths | Garages at least 11 lux, 22 on ramps and 540 at the entrance by day (IES RP-20-98 via the DOE guide; 5.9, source 7). Tunnels: to measure, or a published tunnel-lighting standard once LI7 cites one |
+| Under water | Swims and dives (5.11, WA8, WA10) | Dated, openly licensed dive photographs and footage at Mile Rocks, Aquatic Park and the Ferry Building piles, with depth and date: none indexed yet (5.11; S13) | The eye's depth and the water's measured attenuation (5.11, sources 6 and 17), under the sun state above | The vertical loss of daylight from that attenuation (5.11, WA10) |
+
+The light state stays one function of the light, never of a place or a
+type: sun and sky as now; then the daylight share, the lamps' records
+and, under water, depth and attenuation. Today's place keys retire into
+it: the camera's station weight (`cine.cam9.w`,
+`native/eo-render/src/look_cine_camera.wgsl:831`), which CAD1 already
+retires into CA9 (5.18, CA10), and its tunnel-bore depth, the same kind
+of key (`cine.cam9.x`, `native/eo-render/src/cine_post.rs:190`, `:233`;
+read at `46b37bbc`). Until the owner answers (O1), the five added
+types are measured and reported, flagged one-sided (photographs only),
+and no grade fit reads them. Measures that do not apply to a type, such
+as the sky's indoors, underground and under water, are left out of its
+row, not scored.
 
 **The measures.** The loop's private tool,
 `engine-loop/tools/colourmatch.py` (2026-12-10; its notes are
@@ -638,6 +715,20 @@ tables), and it matches part 2's split.
   or fog, three park and foliage, one golden hour, one waterfront. There
   is no night and no wet photograph yet. More need the owner's word (B7,
   S13). CA8's raw chart shoot (F5) gives plain references for shade.
+  The five added types' references are in the table above.
+- *Night and wet, first.* Neither has a real photograph. Under B1's live
+  clock (recommended), play is at night whenever it is night in San
+  Francisco: about half the hours of a year (to compute from LI1's
+  ephemeris at the city's latitude). So both are a week-1 request, asked
+  with B7 in the owner's first answers (part 11, TH5): openly licensed
+  San Francisco night and wet photographs with their exposure data, from
+  named open sources such as Wikimedia Commons, per file until B7's
+  standing approval is given. F5's shoot list (part 11, TH20) gains a
+  night session (card 6 and the corridor after dark, with lux readings
+  under the lamps) and a fog session (the marine layer on the corridor),
+  and a wet session when rain allows (card 5). Until then night and wet
+  are one-sided: the target title's side only, flagged and off the
+  default (5.18, CA9f and CA9g).
 - *The target title:* the 49 official screenshots the owner allowed for
   the critics (2026-12-03), since 2026-12-10 also the grade's target. All
   are 4K stills with no HUD; none is proven to be a frame from play. The
@@ -650,7 +741,11 @@ tables), and it matches part 2's split.
   2026-12-10); in golden hour the two medians' contrast differs by more
   than the agreement band. Switching them is owed before any grade mark
   is read (a harness fix; 5.18, CA7). More gameplay frames are a
-  download for the owner (decision O4).
+  download for the owner (decision O4). None of the 49 is a gameplay
+  frame of a room, a station, a garage, a tunnel or the sea from below:
+  its interiors are marketing stills and its two under-water frames
+  cinematic, so the tool leaves them out of every type (`tools/COLOUR.md`,
+  section 3). O4's list would gain those five types (proposal).
 
 **Rules.**
 
@@ -696,8 +791,8 @@ stay between, state both"), O2 included.
 | --- | --- | --- |
 | M0 | The gate's eight cards and the loop's fixed poses, every scene type with a reference | None: a baseline per scene type, and its gaps |
 | M1 | The corridor: day street, waterfront, golden hour | Every light measure inside the photographs' spread. Every grade measure inside the agreement band of the targets' mean where they agree, and inside the range between them where they disagree, both numbers stated. CA8's marks on the chart. Waterfront and golden hour need four more photographs each before their light mark can be read (B7, S13; F5's shoot). Until then their light rows report the gap |
-| M2 | Random views in three districts; overcast and fog, park and foliage added | The M1 mark on every scene type that has both references |
-| M3 | Citywide; night and wet once real references exist | The M1 mark on every scene type that has both references, and colour or tone is not among the three tells people name most often in the reality test |
+| M2 | Random views in three districts; overcast and fog, park and foliage added; interior by day and by night once each has five photographs (IN9) | The M1 mark on every scene type that has both references. A type with photographs only is one-sided: every light and grade measure inside the photographs' spread under the one grade, flagged. If the one grade cannot land it, the residuals go to the owner (O1, CAD1); no key is added |
+| M3 | Citywide; night and wet once real references exist; underground station, garage or tunnel, and under water once each has five photographs | The M1 mark on every scene type that has both references, the one-sided mark on the rest, and colour or tone is not among the three tells people name most often in the reality test |
 
 The numbers say whether light and grade are inside their targets (rung
 5, True). Whether colour and tone look right only people can say: the
@@ -708,7 +803,8 @@ steers.
 **Today** (the loop's first baseline, 2026-12-10, private: 27 frames of
 the trunk in play's look at 1920 x 1080). Claim 10's row gives day
 streets. Every other type is short on one side or both: fewer than the
-five photographs the spread needs (above), or no gameplay frame.
+five photographs the spread needs (above), or no gameplay frame. None of
+the 27 poses is indoors, underground or under water.
 
 | Scene type | Frames of ours | The target title's gameplay frames | Photographs |
 | --- | --- | --- | --- |
@@ -719,6 +815,10 @@ five photographs the spread needs (above), or no gameplay frame.
 | Overcast and fog | 1 | 0 | 5 |
 | Night | 2 | 3 | 0 |
 | Wet | 1 | 2 | 0 |
+| Interior, by day and by night | 0 | 0 (its interiors are marketing stills) | 0 |
+| Underground station | 0 | 0 | 0 (the station's 18 approved photographs are in no colour set yet) |
+| Garage or tunnel | 0 | 0 | 0 |
+| Under water | 0 | 0 (its two under-water frames are cinematic) | 0 |
 
 The one wet frame (a drizzle card) is also the one overcast and fog
 frame. Golden hour's frames were captured before the exposure settled.
@@ -808,12 +908,13 @@ that the claim cannot be made without passing.
 
 The owner asked (2026-12-09) for every item to be looped until a harsh
 critic, comparing blind and side by side, is won over. The master loop
-does it. Its critics are machines, and machines steer (working rule 5).
-They rank the work, stop a track that is not gaining, and say when a
-track is worth the owner's look. They pass no claim. People are the
-final judge of claims 1, 2, 3 and 10, and the gate's verdict stays
-REJECT until a human round under `Docs/VISUAL_QUALITY_GATE.md` says
-otherwise.
+does it for still frames; for what moves and what sounds, clip pairs are
+added below (proposal). Its critics are machines, and machines steer
+(working rule 5). They rank the work, stop a track that is not gaining,
+and say when a track is worth the owner's look. They pass no claim.
+People are the final judge of claims 1, 2, 3 and 10, and the gate's
+verdict stays REJECT until a human round under
+`Docs/VISUAL_QUALITY_GATE.md` says otherwise.
 
 **How a round is judged** (wave w2; the script is
 `engine-loop/tools/master-loop.js`, private):
@@ -852,6 +953,9 @@ otherwise.
 | Real-photo critic | At least 50 % of photo pairs taken for the photograph, where photo pairs exist | The judge won over, and at least 40 % taken for the photograph | Claim 2 |
 | Verifier | At least 9 of 10, with no claim refuted or unverified | The verifier won over, with no fault listed | Toward rung 7 of the ladder (part 2) |
 | Colour and tone score | Reported every round; no bar | None | Claim 10 |
+| Target-title clip critic (proposal; clips, below) | As the stills': at least 3 pairs; at least 70 % won; our mean at least 9 of 10 | None: not run | Claims 3 and 7 |
+| Real-footage clip critic (proposal) | At least 50 % of footage pairs taken for the real clip, where footage exists | None: not run | Claim 2's moving version; PH15 |
+| Sound pairs (proposal) | No machine bar until a listening critic is calibrated (QA4); measured and heard by people | None | Claim 7; 5.17 |
 
 In the 12-09 run one judge saw both kinds of pair. A visual track passed
 only when that judge was won over and both shares held at once.
@@ -874,8 +978,73 @@ steering bar and does not replace that mark (decision O6).
 **Tallies so far** (machine critics). The 12-09 run, eight visual tracks
 and 19 rounds: 0 of 91 real pairs taken for a photograph, 0 of 76 target
 pairs won, mean scores 2.44 to 4.13 of 10. Verifiers: the game track 5,
-4.5 and 4; the proof track 4.5, 4 and 4. Part 12 carries the live
-tallies, wave w2's included.
+4.5 and 4; the proof track 4.5, 4 and 4. No clip pair has been run.
+Part 12 carries the live tallies, wave w2's included.
+
+**Clips: what moves and what sounds** (proposal). The owner's loop
+covers every item (2026-12-09). Its critics see still frames, and the
+target-title critic judges "rendering quality only"
+(`engine-loop/tools/master-loop.js:203`). So motion and physics (5.15),
+sound (5.17), driving and handling (5.14), and feel, traversal and the
+HUD (5.19) have no blind side-by-side with the target title. PH15 pairs
+motion clips with real footage only, and 5.17's reality test for sound
+pairs with field recordings only. The loop adds clip pairs:
+
+- **What is paired.** For each action, our seeded clip beside a private
+  clip of the target title's gameplay of the same action, and, where
+  approved open footage or a field recording exists, beside that too.
+  Our clips are PH15's: 3 to 10 s (proposal), with the crowd's and
+  traffic's clocks fixed (12.4).
+
+| Action | Camera | Steers |
+| --- | --- | --- |
+| A walk and a run past poles and trunks; a turn; a stop at a kerb | Eye height and the follow camera | People (5.13), physics (5.15), feel (5.19) |
+| A drive: pulling away, a corner, braking; a car into a bin and a post | The chase camera | Vehicles (5.14), physics (5.15) |
+| Wind in plants: a gust down a street of planes; a body through a lawn and a hedge | Eye height | Vegetation (5.12), physics (PH13, PH14) |
+| A splash and a swim | At the surface and under it | Water (5.11) |
+| Traversal with the HUD: a climb or a vault; the map opened | The play camera, HUD on in both | Game (5.19) |
+| A street's ambience at a like hour and weather | Heard; the picture matched or hidden | Sound (5.17) |
+
+- **Shown fairly.** Both clips the same length, size and frame rate,
+  metadata removed, our side placed by the salted hash the stills use
+  (`tools/BLIND-PAIRS.md`). Muted unless sound is the item; the HUD on in
+  both or off in both. A sound pair is loudness-matched (5.17) and taken
+  from a stretch with no music or speech.
+- **Who critiques.** A target-title clip critic says which clip is
+  better, scores each 0 to 10 on the stills' scale, and lists each
+  clip's faults (feet that slide, weight, camera lag, popping, sound that
+  does not match the picture). A real-footage clip critic says which
+  clip is the real one and lists every tell in both. The machine critics
+  read a clip as a strip of frames at a fixed rate with the clip's
+  counters, as the motion and game tracks' frame sequences already are
+  (`master-loop.js:41`, `:64`). They cannot hear: a sound pair gets no
+  machine score until a listening critic is calibrated against people
+  (QA4). Until then sound is measured against AU12's reference set and
+  heard by people.
+- **Scored like stills.** A clip part counts toward a track's composite
+  and pass as a still part does (proposal). The script scores stills only
+  today (`master-loop.js:279-286`).
+- **Private, like the stills.** The target title's clips stay outside
+  the repository. Nothing of them, and not its name, enters a tracked
+  file or a shared report; only tallies are kept. Each batch is a
+  `DOWNLOAD:` request for the owner, kept private, its source's terms
+  read first (O4 widened to clips, proposal). Until a batch is
+  approved there are no target-title clip pairs, and a clip track
+  reports the gap. Real footage is approved file by file (PH15; R94).
+- **The machine.** Clips render one at a time per track through
+  `run-eo.sh` and its memory guard, never beside the track's own captures
+  or A/B; a clip capture peaks at about 20 GB (PH15, 5.15). A clip the
+  guard kills is redone later, never worked around (rule 16; after the
+  machine's crash at 04:02 on 2026-12-10, R100).
+- **Where it runs.** Four loop tracks move: veg-motion, people, vehicles
+  and game. Sound, physics and water have no track among the 26
+  (`master-loop.js:113`), so their pairs wait for a track (part 8). 5.23
+  carries the harness with QA16's checks; PH15 widens to the
+  target-title pairs.
+
+People stay the final judge of clips too: PH15's rung 8 beside footage,
+5.17's reality test for sound, and the private head-to-head (A4), which
+gains clip pairs at M1 and M3 (proposal).
 
 ### Who judges what
 
@@ -883,10 +1052,11 @@ tallies, wave w2's included.
 | --- | --- | --- | --- | --- |
 | The visual gate | 1 | The rubric on eight cards | Five or more people | Public |
 | The reality test | 2 | Photographs | People | Public |
-| The head-to-head | 3 | The target title's frames | People (recommendation, decision A4) | Private; tallies only |
-| The colour and tone test | 10 | Photographs for light; photographs and the target title's frames for the grade | Numbers for "inside the target" (rung 5); people's tells for "looks right" | Photograph half public. Target half private; O3 decides only whether fitted numbers enter code |
+| The head-to-head | 3 | The target title's frames, and its gameplay clips once approved (proposal, O4) | People (recommendation, decision A4) | Private; tallies only |
+| The colour and tone test | 10 | Photographs for light; photographs and the target title's frames for the grade; photographs alone for the five types added, until O4 | Numbers for "inside the target" (rung 5); people's tells for "looks right" | Photograph half public. Target half private; O3 decides only whether fitted numbers enter code |
 | The three-way test | 9 | Physics, a converged trace, photographs | Numbers; people for the preference line | Engine half private; tallies only (A6) |
 | The loop's blind critics | Steer 2, 3 and 10 | Photographs and the target title's frames | Nobody: they steer | Private; tallies only |
+| The loop's clip pairs (proposal) | Steer 2's moving version, 3 and 7 | Open footage and field recordings; the target title's gameplay clips | Nobody: they steer. People judge clips in PH15's rung 8, 5.17's sound test and the head-to-head | Private; tallies only |
 
 **Not in this plan:** a scripted story campaign with performance capture,
 licensed music, famous voices, consoles, and large-scale destruction. The
@@ -978,7 +1148,7 @@ colour and never lifts one part of a frame (law 2, the display grade).
   `backup/main-dirty-2026-12-09` (`d38898c28`) and on no pushed branch.
   TL11 lands it; TL1 builds the library it points at.
 
-#### The display grade: two targets (the owner, 2026-12-10)
+#### The display grade: two targets (the owner, 2026-12-10, R02)
 
 The owner's words: "highly would recommend to check on [the target
 title's] gameplay and in real life colour and tone mapping, everything to
@@ -1006,13 +1176,41 @@ What is which:
 | | Scene light | Display grade |
 | --- | --- | --- |
 | What it is | The light that reaches the lens and the exposure it is recorded at: sun, sky and lamp output; the sun-to-shade and sky-to-ground ratios; the colour of each light; what each surface reflects; the meter's exposure | What the camera does to the exposed image to put it on a display: the curve's toe, mid-grey contrast, shoulder and white point; saturation by tone band; the theme palette, the balance of shadows against highlights |
-| Set by | Measurement only: an ephemeris, sky models, photometric data, the photographs' exposure data, CA8's chart | One fit to the photographs and the target title's gameplay frames, solved over all scene types at once (CA9) |
+| Set by | Measurement only: an ephemeris, the physical sky at the measured aerosol, photometric data, the photographs' exposure data, CA8's chart and F5's raw sky frames (below). A light aim read from display proxies is provisional (below) | One fit to the photographs and the target title's gameplay frames, solved over all scene types at once (CA9) |
 | Owner | LI, with SK for the sky. CA1's meter is held to the photographs' exposure data | CA. Colour is its first work (rule 11) |
 | Measured as (the loop's split in `colourmatch.py`) | The median's place (exposure); the ground's spread (sun to shade); sky over ground; the neutrals' colour (white balance); the sky's blue over red; foliage hue and lightness | The curve's shape about the median; contrast and range; chroma and saturation by tone band; sky and foliage chroma; the hue mix and the palette |
 | Where the targets disagree | The photograph holds. The target title is not a target here | Both numbers are stated beside ours |
 
 Material colour is on the scene side: what a surface reflects is measured
 (SU, VG) and never graded into place.
+
+**Scene light: its measured sources, and the proxies until then.** Every
+light aim read from photographs so far, apart from their exposure data,
+is a display proxy: a measure taken on the display from JPEGs, from
+Commons and from phones. Each went through its own camera's curve, and
+the phones' through local tone mapping and added saturation (5.18). A
+proxy tests light and curve together. No radiometric reference of San
+Francisco exists until the owner's raw shoot (F5) and CA8's chart. So:
+
+- **Every light aim is provisional** until two plain-camera or raw
+  references of its scene type exist (B14, 10.3). From then on the aim is
+  read from those alone, with phones reported beside them. A provisional
+  aim gives a direction and the size of a gap. It is not a pass mark
+  (rung 5), and a light change is proven on its scene-side reading (CA0's
+  scene capture, LI9's table), never on the proxy alone.
+- The day street is the only type for which 5.18 reports two plain
+  cameras (A and J).
+  Read alone, they reverse the shade gap and straddle ours on sky over
+  ground (the first measurement, below). As JPEGs they still carry their
+  cameras' curves, so the day street's light aims stay provisional until
+  each is read in scene units against its source below.
+
+| Scene-light value | Its measured source | The proxy until then | In the thirty days (part 11) |
+| --- | --- | --- | --- |
+| Exposure | The photographs' exposure data: EV100 from their EXIF (A 13.6, J 14.0; the day street's seven 13.6 to 14.7, 5.18), against our effective EV100 at K = 12.5 (CA7 (1)). CA1's meter is held to it | The median's lightness on the display | TH7 (CA1, week 1) |
+| Sun to shade | CA8's white patch in shade over the same patch in sun, from raw (5.18, CA8); plain photographs beside it (B14) | The ground's 90th over 10th percentile on the display, which phones lift | TH20 (the shoot list, week 2); TH24 (the shoot, when F5 allows) |
+| Sky luminance | The physical sky (`native/eo-look/src/atmosphere.rs:1-6`, after Hillaire 2020) run at the measured aerosol column, its distribution held inside CIE S 011's clear types 11 to 13 (SK1). Today one column, 0.087 at 550 nm: AERONET's, measured on one 2011 day and inferred as every clear day's (`native/eo-sky/src/frame.rs:519-530`). Next, AERONET NASA_Ames level 2.0 by month (5.10, SK7 item 2; not in the thirty days). Checked against raw sky brackets from F5's shoot: bracketed raw frames of the clear sky at 30° and 60° elevation, 90° from the sun, and at the zenith, with CA8's grey card in sun in the same set, read in scene luminance (proposal; SK11 reads the sky's chromaticity from the same frames, 5.10) | Sky over ground on the display | TH13 (week 1): SK10's readout of the drawn sky's luminance by elevation and angle from the sun against the CIE types, from the scene buffer (SK1). TH20 and TH24: the brackets on F5's shoot list and shot with CA8's chart. TH20's list does not name them yet; part 11 is to add them (raised here) |
+| White balance of the light | The light's measured colour: CA8's grey card in sun and in shade (B15); an open spectral model at the measured aerosol is a check if its licence allows | The neutrals' a and b on the display | TH8 (LI9.8, week 1 into week 2); TH24 |
 
 The rules of the grade:
 
@@ -1189,45 +1387,57 @@ either target. Five parts break the rules above:
 baseline, wave w2, 2026-12-10: `colourmatch.py` on the 12-09 base
 capture at `46b37bbc`, play look, 1920 x 1080). Day street: 11 frames of
 ours, 7 photographs, 6 frames of the target title (5 in-world, 1
-cinematic). Display values in Oklab; stops from display-linear
-luminance. The target title's column gives its direction against the
-photographs and, for grade measures, whether it agrees with them within
-the tool's working tolerance; its numbers stay in the private baseline
-until O3 is answered. 5.18 carries every scene type; this table shows
-how the rule reads one.
+cinematic). Two of the seven, A and J, come from plain cameras; the rest
+are phones or not recorded (5.18). Display values in Oklab; stops from
+display-linear luminance. The plain cameras' column is read from the
+loop's colour report (`rounds/w2r1/sky/colour-before/report.json`, the
+photographs' entries, read 2026-12-10) and agrees with 5.18's. The
+target title's column gives its direction against the photographs and,
+for grade measures, whether it agrees with them within the tool's
+working tolerance; its numbers stay in the private baseline until O3 is
+answered. Every light aim here is provisional (above), and a grade aim
+is a pass mark only on plain cameras, two per type (5.18; B14; O2). 5.18
+carries every scene type; this table shows how the rule reads one.
 
-| Measure | Kind | Ours | Photographs | Target title, against the photographs | Under the rule |
-| --- | --- | ---: | ---: | --- | --- |
-| Exposure: the median's lightness | Light | 0.593 | 0.621 | Darker | Aim at the photographs: 0.621. The target title is no target for light |
-| Sun to shade: the ground's 90th over 10th percentile, a display proxy | Light | 3.55 stops | 2.82 | Deeper shade | Scene light inside the photographs' range (CA0); the gap is the curve's. Ours is 0.73 stop too deep on the display. The target title's deeper shade is no target |
-| Sky over ground, stops, a display proxy | Light | 2.47 | 1.13 | Brighter sky | Aim at the photographs; ours 1.34 stops too bright. CA0 has not split this gap yet |
-| Contrast: 95th minus 5th percentile of L | Grade | 0.683 | 0.679 | Higher; agrees within tolerance (0.04) | Agree: aim between the two. Ours inside |
-| Range, Y p95/p5 stops | Grade, after light | 7.12 | 6.40 | Lower; agrees within tolerance (0.4 stop) | Agree: aim between the two. Ours 0.72 stop over the photographs, outside tolerance |
-| Mid-tone saturation | Grade | 0.034 | 0.073 | Higher; agrees within tolerance (0.02) | Agree: aim between the two. Ours under half the photographs' |
-| Highlights: 95th percentile of L minus the median | Grade | 0.270 | 0.255 | Higher: disagrees | Disagree: the grade stays between them, both numbers in the private report. Ours 0.270, inside |
-| Blue-sky chroma | Grade, after SK | 0.028 | 0.088 | Lower: disagrees, in the in-world frames and with the cinematic frame | Disagree; ours 0.028, below both. The sky's own colour comes first (SK1, SK2, SK11), then the grade |
+| Measure | Kind | Ours | Photographs (7) | Plain cameras (A, J) | Target title, against the photographs | Under the rule |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| Exposure: the median's lightness, a display proxy | Light | 0.593 | 0.621 | 0.414, 0.593 | Darker | Provisional (B14). The seven put ours 0.028 dark; the plain cameras put it level with J and above A, a canyon mostly in shade. The value that counts is EV100 (above). The target title is no target for light |
+| Sun to shade: the ground's 90th over 10th percentile, a display proxy | Light | 3.55 stops | 2.82 | 3.76, 4.40 | Deeper shade | Provisional (B14). The seven put ours 0.73 stop too deep; the plain cameras put it 0.21 and 0.85 stop shallower. CA0 finds the shade's scene light inside the real range, so the display gap is the curve's; its size waits on plain references and CA8. The target title's deeper shade is no target |
+| Sky over ground, stops, a display proxy | Light | 2.47 | 1.13 | 3.29, 1.30 | Brighter sky | Provisional (B14). The seven put ours 1.34 stops too bright; the plain cameras straddle ours. CA0 has not split this gap. The value that counts is sky luminance in scene units (above) |
+| Contrast: 95th minus 5th percentile of L | Grade | 0.683 | 0.679 | 0.689, 0.699 | Higher; agrees within tolerance (0.04) | Agree: aim between the two. Ours inside |
+| Range, Y p95/p5 stops | Grade, after light | 7.12 | 6.40 | 6.40, 6.56 | Lower; agrees within tolerance (0.4 stop) | Agree: aim between the two. Ours 0.72 stop over the seven, and 0.72 and 0.56 over A and J: outside tolerance |
+| Mid-tone saturation | Grade | 0.034 | 0.073 | 0.065, 0.117 | Higher; agrees within tolerance (0.02) | Agree: aim between the two. Ours under half the seven's, and under both plain cameras |
+| Highlights: 95th percentile of L minus the median | Grade | 0.270 | 0.255 | 0.478, 0.303 | Higher: disagrees | Disagree: the grade stays between them, both numbers in the private report. Ours 0.270, inside; the plain cameras sit above ours (5.18, CA9a) |
+| Blue-sky chroma | Grade, after SK | 0.028 | 0.088 | 0.088, 0.093 | Lower: disagrees, in the in-world frames and with the cinematic frame | Disagree; ours 0.028, below both. The sky's own colour comes first (SK1, SK2, SK11), then the grade |
 
 What it says:
 
-- On a day street, exposure and contrast (L's 95th minus 5th) are close
-  to the photographs. The range is not: 0.72 stop over the photographs',
-  where the target title agrees with them. Colour is the other gap:
-  mid-tone saturation under half the photographs', where the target
-  title agrees again, and a pale sky.
-- The shade spreads 0.73 stop deeper than the photographs. CA0 (5.18,
-  photograph A, 2026-12-09) finds the shade's scene light inside the
-  real range, so this gap is the camera's curve: CA1's response first,
-  then CA9's fit. The sky sits 1.34 stops too bright over the ground;
-  CA0 has not split that gap yet, so it goes to SK (SK1, SK2, SK11) and
-  CA0 before the curve. Both are display proxies. The range follows from
-  them and is fitted only after them (light before grade).
+- On a day street, contrast (L's 95th minus 5th) is close to the
+  photographs. The range is not: 0.72 stop over the seven's, where the
+  target title agrees with them. Colour is the other gap: mid-tone
+  saturation under half the seven's, where the target title agrees
+  again, and a pale sky. The plain cameras alone say the same for all
+  three.
+- The light rows are provisional. On the seven photographs the shade
+  spreads 0.73 stop deeper than theirs and the sky sits 1.34 stops too
+  bright over the ground. On the plain cameras alone the shade gap
+  reverses (ours 0.21 and 0.85 stop shallower) and the sky over ground
+  straddles ours. The seven's direction leans on phones, which lift
+  shade (B14). CA0 (5.18, photograph A, 2026-12-09) finds the shade's
+  scene light inside the real range, so the shade's display gap goes to
+  the camera's curve (CA1's response, then CA9's fit), sized only once
+  plain references and CA8's chart exist. The sky gap goes to SK (SK1,
+  SK2, SK11) and CA0 before the curve, read in scene luminance against
+  its measured source. The range follows from them and is fitted only
+  after them (light before grade).
 - Golden hour was captured before the exposure settled, overcast and fog
   have one frame of ours, and night and wet have no real photograph.
   Those rows set nothing yet.
 
 **Check.** Every visual round, and every change to the image chain,
 carries the colour table per scene type (ours, the photographs, the
-target title, the aim, inside or outside; the owner, 2026-12-10), so a
+plain cameras, the target title, the aim, inside or outside, each light
+aim marked provisional until B14 holds; the owner, 2026-12-10), so a
 building or surface change that moves colour away from both targets is
 caught as well as a change to the grade. A change to the image chain
 also carries CA7's light table (5.18) in the same change. Until CA7
@@ -1403,7 +1613,8 @@ on 2026-12-10, each with the date of the owner's words it carries.
     tone to the street layout and the frontage planner). Rule 11 puts
     plant motion, parking, the species rows, street collision and
     frontage data after them; O8 settles that.
-11. **Visual first** (the owner, 2026-12-10: "Visual matters the most").
+11. **Visual first** (the owner, 2026-12-10, R03: "Visual matters the
+    most").
     Work goes first where a player sees it. The loop gives builder slots
     in this order (`master-loop.js`, its priority list): the camera's
     colour and tone, light, surfaces, buildings; trees, leaves and ground;
@@ -1418,14 +1629,15 @@ on 2026-12-10, each with the date of the owner's words it carries.
     - Inside each slot the tell list (QA13) ranks the work.
     - Visual first changes the order, never the proof. Laws 1 and 2 and
       the ladder hold in every slot.
-12. **San Francisco first** (the owner, 2026-12-10: "plan is to focus on
-    the current SF map"; "ignore the next city but the infra should be
-    there"). Every look step works on the San Francisco map. No other
-    real place gets look work, data downloads or a pack now: the next
-    places (C5, M5, V11, ST12's world places) wait until the owner names
-    them. The fixture places made in code are not real places (law 3).
-    This replaces the approval of 2026-12-09 23:35 to download one second
-    city. The whole-Earth infrastructure is still built now:
+12. **San Francisco first** (the owner, 2026-12-10, R04: "plan is to
+    focus on the current SF map"; R05: "ignore the next city but the
+    infra should be there"). Every look step works on the San Francisco
+    map. No other real place gets look work, data downloads or a pack
+    now: the next places (C5, M5, V11, ST12's world places) wait until
+    the owner names them. The fixture places made in code are not real
+    places (law 3). R05 replaces the approval of 2026-12-09 23:35 to
+    download one second city (R07). The whole-Earth infrastructure is
+    still built now:
     - geodetic tiles with stable cell ids, and a floating origin with
       double-precision positions;
     - source adapters behind one data contract (OpenStreetMap, elevation,
@@ -1458,21 +1670,57 @@ on 2026-12-10, each with the date of the owner's words it carries.
     (law 2), carries its generator's label and conditions (2026-12-01),
     and is allowed only in the classes C6 names. Every file keeps its
     source, licence and digest (AGENTS.md:259-266).
-16. **Runs fit the machine's memory** (the owner, 2026-12-10, after the
-    machine's kernel panic at 04:02: "make sure it never happen again").
-    Twelve loop builders had started captures and benches together, and
-    24 eo-app runs held 325 GiB on a 256 GiB machine (3.3). Every eo-app
-    run, capture or bench, from any session or tool, starts through the
-    memory-guarded run wrapper (`run-eo.sh`, outside the repository): a
-    run slot first, given only while enough memory is free, and a guard
-    that pauses, then stops, the newest run when memory runs short.
-    Today's limits are the wrapper's: at most 7 runs at once on this
-    machine, each only while 55 % of memory is free; the loop runs 8
-    builders and one eo-app at a time per track (3.3). `bench_ab.py`
-    takes the wrapper through `EO_RUN_WRAPPER`
-    (`native/tools/bench_ab.py:32-33`). A run that goes around the wrapper
-    is a fault, not a shortcut. Whether AGENTS.md carries this rule for
-    every session is the decision part 3 raises (part 10).
+16. **Runs fit the machine's memory** (the owner, 2026-12-10, R100, after
+    the machine's watchdog kernel panic at 04:02: "make sure it never
+    happen again"). Twelve loop builders had started captures and A/B
+    benches together. The wrapper checked free memory only when a run
+    started, so runs that started together all passed, and 24 eo-app
+    runs held 325 GiB on a 256 GiB machine (3.3).
+    - **What it covers.** Every run on the machine that loads the city,
+      draws or compiles, from any session, agent or tool (R100 as part 10
+      reads it, PFD7 in 10.2):
+      - every eo-app run: capture, clip, bench, A/B, play test and hand
+        launch;
+      - the test binaries Cargo builds that load the city or draw:
+        eo-app's `eo_app-<hash>`, eo-render's `eo_render-<hash>` and the
+        crates' `integration-<hash>` (`native/tools/bench_bot.py:76-78`
+        names all three as GPU users);
+      - eo-app's GPU tests (`frame_budget`, `occlusion_check`), in their
+        wrapped form only (8.1);
+      - every Cargo build and test;
+      - Blender renders and `eo-server` runs.
+    - **What it asks.** Each run takes a run slot before it loads, given
+      only while enough memory is free, and runs under a guard that
+      pauses, then stops, the newest run when memory runs short. A run
+      that goes around the slot is a fault, not a shortcut. A run the
+      guard killed is run again and is never evidence (8.1).
+    - **Until PF6.7 lands,** the slot is the run wrapper `run-eo.sh` and
+      the guard `eo-guard.py`, both outside the repository, with
+      `cargo-slot.sh` for Cargo, under 8.1's interim rules (a) to (e);
+      part 10 ("Until it lands") and 9.1 (RK1's mitigation) carry the
+      same list. `bench_ab.py` takes the wrapper through
+      `EO_RUN_WRAPPER` (`native/tools/bench_ab.py:32-36`). `eo-server`
+      benches run at 1 and 16 bots, and at 64 and 256 only under this
+      rule (ON14; 10.3). A Blender render from the command line starts
+      through `run-eo.sh` too, which gives any command a run slot
+      (`eo-critic/tools/run-eo.sh:153-181`), though the guard does not
+      see it (proposal). The gaps 8.1 names (test binaries the guard
+      does not see, Cargo slots with no memory check, the long-running
+      Blender that agents drive, no guard after a reboot) are PF6.7's to
+      close (TL14 (6) for Blender).
+    - **Once PF6.7 lands** (TL16.5; PFD7, recommended yes, 10.3): one
+      tracked admission rule that every kind above takes before it
+      loads, eo-app's slot taken beside its GPU turn
+      (`native/eo-render/src/gpu_turn.rs:1-11`), reserves from each
+      kind's measured peak footprint, one run cap, and a guard started
+      at login.
+    - **The numbers are not the law.** The run cap, the free-memory
+      floor, the reserve per run and the builder count change as PF6.7
+      and part 11's TH1 measure them. Today's are in 8.1's table (gate
+      zero), and only there.
+    - Whether AGENTS.md carries this rule is PFD7 (10.3); TL11 writes
+      it. Until then it binds every session through this plan and part
+      10's reading of R100.
 
 ### What done means: the proof ladder
 
@@ -1494,7 +1742,7 @@ low rung; it cannot hide behind a finished-sounding report.
 | 2 Reachable | The player's build runs it. Its switch is in the registry (EN12), and `--play` and `--connect` accept it. In a capture of real play made from the commit, a counter shows the code ran and how many things it touched | The capture's counters and its manifest (the commit and any uncommitted files). A unit test, a sandbox, or an offline tool run on anything but real play captures does not count | A machine |
 | 3 Effective | On and off differ where the step says they should, by more than noise. Off equals the frame before. Nothing fell back to a stand-in. The number of things it applied to, out of the number eligible, is stated, with the misses listed | The matched pair's difference map; the fallback counters at zero or listed; the coverage count. Where a scene does not repeat between runs, off-equals-before is shown on the built data's digests or on frames without people and cars, and the report says which | A machine |
 | 4 Complete | The six registrations are filled (law 5). The fixture-place test passes (law 3). Its ledger rows are closed (laws 1 and 2). The capture log is clean. No new failing test. The tables generated from code show it | The inclusion test, the place lint, the ledgers, the log check (TL7) | A machine |
-| 5 True | Its own proof number is inside its tolerance of the real measurement or reference. A display-grade number is within tolerance of each target where they agree, and inside the range between them where they disagree (narrowed if O2 so decides), with both stated (law 2) | The step's Proof column: an ephemeris, a road test, a photograph's ratio, the reference tracer; for the grade, the colour table | A machine, from references a person approved |
+| 5 True | Its own proof number is inside its tolerance of the real measurement or reference. A scene-light number is read in scene units against its measured source; a display proxy or a provisional light aim does not set this rung (law 2). A display-grade number is within tolerance of each target where they agree, and inside the range between them where they disagree (narrowed if O2 so decides), with both stated (law 2) | The step's Proof column: an ephemeris, a road test, a plain or raw photograph's ratio (B14), CA8's chart, the reference tracer; for the grade, the colour table | A machine, from references a person approved |
 | 6 Affordable | Inside its frame, memory, disk and start-up lines on matched runs, and free when off | The cost per bench path from `bench_ab.py` (the serial GPU sum and the fastest CPU frame, beyond the noise its own runs measure; no idle machine needed), or the bench bot's comment on its pull request; an absolute budget claim (`--check-max`) read on an idle machine and said so; a stage's cold and warm launch times; the default-cost guard (PF10) | A machine |
 | 7 Confirmed | Someone who did not build it repeats rungs 1 to 6 from a clean clone of the commit, in the packaged build where the step ships, and tries to break it | QA11 | A second session, CI or a person. Never the builder |
 | 8 Judged | People prefer it, or take it for real, in a blind round; or they play it without help | The gate (QA2 to QA6); play tests (GA6); a listening round for sound. Machine critics never set this rung | People only |
@@ -1506,11 +1754,18 @@ The rules of the ladder:
   finish at Confirmed and are then Kept. Anything a player can see, hear or
   feel finishes at Judged and is then Kept.
 - **A rung is claimed, then shown.** The builder claims a rung (the loop's
-  `rung_claimed`). A session that did not build the step re-runs the
-  checks and records the rung it re-showed (the loop's `rung_confirmed`,
-  part 12's "rung shown"). The standing rung is the latest one re-shown;
-  an unchecked claim stands only marked as a claim. This is the rule of
+  `rung_claimed`, loop `tools/master-loop.js:77`; where a builder's result
+  carries none, the handoff reads one from its report's text,
+  `tools/handoff.py:875-879`, and it is still only a claim). A session
+  that did not build the step re-runs the checks and records the rung it
+  re-showed (the loop's `rung_confirmed`, `master-loop.js:94`; part 12's
+  "rung shown"). The standing rung is the latest one re-shown; an
+  unchecked claim stands only marked as a claim. This is the rule of
   QA10's step ledger on `engine/proof`. Status pages carry both columns.
+- **Visual tracks have no verifier in the loop.** A track of kind
+  `visual` is judged by the critics alone (`master-loop.js:285`, `:295`),
+  so its rungs stay claims until a verifier re-shows them: an
+  integration round's (kind `both`, `:355`), or another session's.
 - **No rung is skipped.** A step that people liked and that fails
   Affordable stays opt-in. A real place is the exception (rule 8): it
   stays on while its cost is optimised.
@@ -1531,7 +1786,8 @@ The rules of the ladder:
   the next. They are not rung 8, and a verifier's score is not a rung. A
   claim a verifier could not confirm counts as not shown.
 - **Rung 7 needs the clean clone.** The loop calls its verifiers rung-7
-  verifiers. One that re-ran in the builder's worktree confirms the
+  verifiers and has them build, test and capture against the builder's
+  worktree (`master-loop.js:222-227`). One that re-ran there confirms the
   highest rung it re-showed, which is what part 12 records (in the 12-09
   run, rung 2 for EN12 and TL7 in every round, and for QA12 in round 3;
   QA10's ledger still lists QA12 as a claim). Rung 7 needs rungs 1 to 6
@@ -1544,7 +1800,7 @@ The rules of the ladder:
 - **Every check is checked.** Before a check is trusted, a fault is planted
   and the check must find it: a switch wired to nothing, a missing model, a
   removed collider, a frame made 5 % slower, a grade moved away from both
-  targets.
+  targets, a light aim read from phones passed as a pass mark.
 - **A step can fall.** One that regresses drops to the rung it now fails,
   on the status page, the same day.
 - **What a machine cannot decide is said plainly:** whether it looks real,
@@ -1625,12 +1881,12 @@ Those are EN12, QA12, QA11 and QA2 to QA5. Until EN12 lands, part
 The state on 2026-12-10 at about 03:15 CST. `main` is `46b37bbc` (the
 merge of #121, 2026-12-09 15:46 CST) and no pull request is open.
 Everything newer sits on unpushed branches, most of them tracks of the
-master loop. One later event is folded in: the machine's kernel panic at
-04:02 and the memory limits the loop set after it (3.3, 3.5, 3.7, 3.9).
-This part is the
-dated baseline: it is rewritten when the trunk moves. Part 12 holds the
-live state, which changes every round, and section 5 holds the detail and
-the file references per stream.
+master loop. Two later readings are folded in (3.3, 3.5, 3.7, 3.9): the
+machine's kernel panic at 04:02 with the memory limits set after it, and
+the peak footprints the wrapped runs logged from 04:15 to 06:00 (part 11,
+11.1). This part is the dated baseline: it is rewritten when the trunk
+moves. Part 12 holds the live state, which changes every round, and
+section 5 holds the detail and the file references per stream.
 
 How the rows are labelled (the front matter's labels, plus three):
 
@@ -1658,8 +1914,8 @@ Tallies against the target title are aggregates only.
 | Machine critics, first loop | 31.2, then 42.9, then 48.0 of 100 over two loop rounds with 81 opt-in switches on. That branch was never merged. | Cited, 2026-11-24 |
 | Against the target title | `main` in play's look lost 51 of 51 blind pairs: mean 3.09 against 8.88. The 12-09 engine loop's branches won 0 of 76 target pairs over eight visual tracks. | Cited, 2026-12-03; measured, loop `status/*.md`, 2026-12-09 |
 | Against photographs | Vegetation frames scored 35 to 44 of 100 and photographs 80 to 94. The 12-09 loop: 0 of 91 game frames taken for a photograph; round means 2.44 to 4.13 of 10. | Cited, vegetation plan; measured, loop `status/*.md` |
-| Colour and tone, day streets | The first baseline under the colour rule below: 11 day-street frames of `main` in play's look against 7 real SF photographs and 5 of the target title's gameplay frames, all display-referred (sRGB to linear light to Oklab). Exposure and the curve sit near the photographs: Oklab L median 0.593 against 0.621; contrast (L p95 - p5) 0.683 against 0.679. Colour is short: mean chroma 0.019 against 0.039 real and 0.029 in the target title; mid-tone saturation 0.034 against 0.073 and 0.076; clear-sky chroma 0.028 against 0.088 real and 0.040 in the target title's gameplay (0.050 with its one cinematic frame). The theme colour is off too: the hue mix (total-variation distance, 0 for the same mix) is 0.20 from the target title's gameplay frames (0.18 with the cinematic frame) and 0.39 from the photographs. The sky sits 2.47 stops over the ground against 1.13 real. Ground p90 over p10 is 3.55 stops against 2.82 real; the target title's 5.07 does not count here, because this is scene light. Apart from the sky chroma and the hue mix, every target value in this row is the same with or without the cinematic frame. | Measured, the loop's w2 colour baseline (`tools/colourmatch.py` over the 27 frames of the base capture of `46b37bbc`: its `BASELINE.md`, and its `report.json` for the gameplay-only columns), 2026-12-10 03:12 |
-| Colour and tone, other scenes | Overcast: one frame of ours (card5, a drizzle at 16:00), washed out against 5 photographs (L median 0.777 against 0.625 real; contrast 0.357 against 0.604). The target title has no overcast gameplay frame. Night: darker and flatter than the target title (L median 0.198 against 0.318; a third of its chroma). That target value is a weighted median over 3 gameplay, 4 cinematic and 3 marketing frames; its gameplay-only median is also 0.32. There is no real night photograph to set scene light. Golden hour: both frames were captured before the exposure settled (0.69 and 1.51 stops under the meter's aim), so they measure nothing yet. All of the target title's frames held are 4K press stills with no HUD, probably graded for marketing, so none is a proven in-play capture and its shipped in-play grade is unmeasured. | Measured, same baseline; cited, loop `tools/COLOUR.md` sections 3 and 7 |
+| Colour and tone, day streets | The first baseline under the colour rule below: 11 day-street frames of `main` in play's look against 7 real SF photographs and 5 of the target title's gameplay frames, all display-referred (sRGB to linear light to Oklab). The target title's side is given as a direction only (O3). Exposure and the curve sit near the photographs: Oklab L median 0.593 against 0.621; contrast (L p95 - p5) 0.683 against 0.679. Colour is short: mean chroma 0.019 against 0.039 real, with the target title's between the two; mid-tone saturation 0.034 against 0.073 real, with the target title's close to the photographs'; clear-sky chroma 0.028 against 0.088 real, with the target title's between the two. The theme colour is off too: the hue mix (total-variation distance, 0 for the same mix) is 0.39 from the photographs'; it is nearer the target title's, but not the same. The sky sits 2.47 stops over the ground against 1.13 real. Ground p90 over p10 is 3.55 stops against 2.82 real; the target title's is wider than both and does not count here, because this is scene light. Every direction in this row holds with or without the target title's one cinematic frame. | Measured, the loop's w2 colour baseline (`tools/colourmatch.py` over the 27 frames of the base capture of `46b37bbc`: its `BASELINE.md`, and its `report.json` for the gameplay-only columns), 2026-12-10 03:12 |
+| Colour and tone, other scenes | Overcast: one frame of ours (card5, a drizzle at 16:00), washed out against 5 photographs (L median 0.777 against 0.625 real; contrast 0.357 against 0.604). The target title has no overcast gameplay frame. Night: L median 0.198; darker, flatter and far less chromatic than the target title's night frames. That target side is a weighted median over 3 gameplay, 4 cinematic and 3 marketing frames; its gameplay frames alone are also brighter than ours. There is no real night photograph to set scene light. Golden hour: both frames were captured before the exposure settled (0.69 and 1.51 stops under the meter's aim), so they measure nothing yet. All of the target title's frames held are 4K press stills with no HUD, probably graded for marketing, so none is a proven in-play capture and its shipped in-play grade is unmeasured. | Measured, same baseline; cited, loop `tools/COLOUR.md` sections 3 and 7 |
 
 **The colour rule** (the owner, 2026-12-10: "check on [the target
 title's] gameplay and in real life colour and tone mapping, everything to
@@ -1674,7 +1930,9 @@ match 1:1, theme colour etc."). Recorded as the owner's decision of
   sun-to-shade ratio, sky luminance and the white balance of the light.
 - The display grade is fitted to both: the tone curve's shape, contrast,
   saturation and the theme palette. Where the two disagree, both numbers
-  are stated beside ours.
+  are stated beside ours. Until O3 is answered, tracked text gives the
+  target title's side as a direction only, and its numbers stay in the
+  loop's private files (part 0; 10.2, O3).
 - This amends law 2 for the display grade only. The target title's
   frames are a measured target for the display grade only. They are never
   a target for scene light, geometry, materials or layout.
@@ -1689,16 +1947,16 @@ match 1:1, theme colour etc."). Recorded as the owner's decision of
   the owner's approval (O4).
 
 On day streets, the highlight lift shows such a disagreement: L p95 - p50
-is 0.270 in ours, 0.255 in the photographs and 0.388 in the target
-title. Both numbers stand until the owner says which one the shipped
-grade follows (part 10, O2).
+is 0.270 in ours and 0.255 in the photographs, and the target title's is
+well above both. Both targets stand until the owner says which one the
+shipped grade follows (part 10, O2).
 
 ### 3.2 The world, area by area
 
 | Area | On `main` (`46b37bbc`) | On branches | Label |
 | --- | --- | --- | --- |
 | Scale and frame | The city is drawn 1:1. The frame is equirectangular about 37.778, -122.4194 with 110,574 m a degree of latitude (`native/eo-data/src/lib.rs:887`). That is short by 0.377 % north to south and 0.125 % east to west. The sun's module keeps its own centre, 37.7749 (`native/eo-look/src/sun.rs:8`). `Frame::sf()` is named 34 times in 22 files. The constant 110574 appears in 20 files under `native/`, 10 of them library or app sources (3.8 gives the method). Positions are absolute f32. Street rulebooks exist for `us-ca-sf`, `jp-tokyo`, `nl-amsterdam` and a baseline (`native/eo-data/src/standards.rs:944`, #93) | `engine/world`, the w2 track for tiling, a floating origin, the data contract and streaming: no commit at 03:15 | Read; cited, planet plan (the error); read earlier (f32) |
-| Engine | 23 crates (`native/Cargo.toml`). The app crate: 85,708 lines of Rust in 102 files. The renderer: 154,585 in `src`, 174,071 with tests and examples. 171 shader files, 111,771 lines (`wc -l`). Switches are parsed by hand in each program's parser and read once at launch. The `disk-shaders` feature (#90) reads shaders from disk at launch, so a shader edit needs no Rust rebuild; nothing reloads while the game runs. No editor, inspector or scripting. CI runs the GPU-free tests of the changed crates on every pull request and all of them nightly, on Linux (#99, `.github/workflows/tests.yml`). It packs Windows, macOS and Linux builds (`release.yml`) | `engine/proof`: a switch registry generated from code (EN12): 1,465 names for 933 features; 209 on in play's look, 30 read by nothing | Read; branch, loop `status/proof.md` |
+| Engine | 23 crates (`native/Cargo.toml`). The app crate: 85,708 lines of Rust in 102 files. The renderer: 154,585 in `src`, 174,071 with tests and examples. 169 shader files, 111,683 lines, without the two examples in the vendored graphics layer (171 files and 111,771 lines with them; `wc -l`). Switches are parsed by hand in each program's parser and read once at launch. The `disk-shaders` feature (#90) reads shaders from disk at launch, so a shader edit needs no Rust rebuild; nothing reloads while the game runs. No editor, inspector or scripting. CI runs the GPU-free tests of the changed crates on every pull request and all of them nightly, on Linux (#99, `.github/workflows/tests.yml`). It packs Windows, macOS and Linux builds (`release.yml`) | `engine/proof`: a switch registry generated from code (EN12): 1,465 names for 933 features; 209 on in play's look, 30 read by nothing | Read; branch, loop `status/proof.md` |
 | Data | 34 data files in `public/data/sf/`, each with a notice, and the building-metadata packs. The builders of the core files are not in the repository, so those files cannot be rebuilt: the streets file, footprints, elevation, land cover, lots, storm drains and every table exported from the earlier browser game | `engine/proof`: the DA1 manifest. 36 place layers and 80 crate and compiled-in tables; 54 provenance gaps (37 no notice, 6 no licence, 6 no builder, 4 no digest, 1 digest differs). `claude/frontage-data`: DataSF parcels and footprint attributes, historic districts, lidar for 6 of 7 boxes, NAIP in part, 28 of 30 reference photographs kept outside the repository (downloads approved 2026-12-09, R11). `engine/buildings`: the 5.7 MB building record. `engine/water`: a tide-level layer. `engine/vehicles`: the first reader of the timetable download | Read; read earlier (builders); branch |
 | Terrain | An 8 m grid built at load, with an optional 2 m relief patch cooked from the 1 m survey. The street geometry gate, measured at `db8b0118` (`main` plus two example tools; the gate test unchanged) on its own sample of 873 tiles, fails 4 of its 7 counts: stacked paving 8,255 m² a km² (limit 2,400), ground poking through 8,148 (330), cliff edges 4,792 m a km² (1,850), sunken gaps 7,308 (1,460). In the 1-in-8 key-hashed sample (886 tiles), as play builds the street, 578,231 m² of paving floats more than 1 m over the drawn ground. On the Nob Hill grade (15.0 %) a sidewalk slab stands 0.65 to 0.7 m above it | `claude/streets-fix-ground`: `--one-ground` (TE1) cuts paving floating over 1 m by 25 % and sunken gaps by 49 %, but ground poking through rises 130 % (1 tile in 32). No play counter yet | Read earlier (grid); measured at `db8b0118`, streets `before/v2/gate.txt` and `before/v2/SUMMARY.md`, and `tracks/ground/joined-before-after.txt`, 2026-12-09; loop `status/people.md` |
 | Streets | 62,025 roads (`sf-city.json.gz`) as ribbons with cleanup passes. No real median, verge or property line. Junctions are trimmed ribbons; public stairs are sloped footways. `--switchback-streets` (#93, opt-in) builds Lombard and Vermont from rulebook values, stairways included. #102 added SF Public Works Standard Plan site driveways (`--site-driveways`), drawn only at the fuel station and only with `--gas-station` (off everywhere; `native/eo-app/src/main.rs:2210`). #97 put the foot-of-Market plaza in its measured granite slabs. The replacement core (`eo-streetscape`, `--streetscape`) tied `main` in its fourth blind round | `claude/streets-gsc-merge` (`6b347707`): the global street creator merged onto `main`, with seven wave branches on it (`st-parking` with no commit yet). At the layout tip, the creator against the legacy core (1 tile in 32): stacked paving 316 against 13,168 m²; ground poking 118 against 12,830 m²; seam steps 1,773 against 5,732 m. Three counts are worse: tilted roads (cross fall over the 6 % urban limit) are 67,337 against 749 m² and tilted walks (over SF's 2.0 %) 82,454 against 3,160 m², and paving floating more than 3 m over the drawn ground is 24,834 against 16,972 m². The tilt is measured on 87.9 % of the creator's carriageway and walk and on 59.5 % of the legacy core's; the rest has no kerb distance and is not measured | Read; cited, 2026-12-02; measured, streets `tracks/layout/after/streetscape-joined.txt` and `legacy-joined.txt`, 2026-12-09 |
@@ -1715,7 +1973,7 @@ grade follows (part 10, O2).
 | Vehicles and transit | 21 hand-built bodies. Handling is checked against published road tests, with no wheel-spin state. No train, streetcar, cable car or bus route runs; the pause map can show the rail lines (hidden at start behind its "Transit lines" toggle, #111; R31). No crate reads the timetable download | `engine/vehicles`: boarding islands, the timetable reader, the measured bus livery, an LED sign; `--play` refuses every new switch | Read earlier; branch, loop `status/vehicles.md` |
 | Physics | Rapier at 60 Hz. Everything except vehicles, boats, opt-in pedestrians and dogs is static. No joints, no damage, no dynamic prop, one friction value for all ground. Trees and props have no colliders. 17.3 % of the landmarks' 1.77 M triangles collide. Contact pairs of removed colliders are skipped (#113) | `engine/physics` (no owner): the motion ledger, 3 of 10 proving-ground stations, `--prop-colliders`. `claude/streets-fix-collision`: 88.4 % of landmark triangles collide | Read earlier; measured, streets `before/v2/SUMMARY.md` and `tracks/collision/census-final.log` (the census tool is on `claude/streets-ground-collision-3caa01`) |
 | Life | Deterministic traffic and pedestrians in bubbles around the player: about 32 cars within 120 m and 40 walkers within 55 m by default. The hourly demand curve has no cited source. The crowd's clock is not drained before a capture, so two runs of one binary differ (`agents.sim_time_s` 10.28 to 12.0 s) | None | Read earlier; measured, loop `status/people.md` |
-| Sound | A custom mixer with 64 voices. 245 clips that "nobody has listened to yet". Footsteps choose among 3 of 7 surfaces; the car's sound runs its own invented gearbox; bicycle and boat are silent; a crash plays a car door. No occlusion or reverb | None | Read earlier |
+| Sound | A custom mixer with 64 voices. 245 clips that "nobody has listened to yet". Footsteps: the step sound's `Surface` has 5 classes (concrete, asphalt, wood, metal, gravel) and 7 step roles (the five, generic and wet), but the ground lookup reaches only 3 classes, asphalt, gravel and concrete, so wood and metal never play (5.17; `native/eo-audio/src/city.rs:39-46`, `:352-354`; `native/eo-app/src/audio.rs:196-207`). The car's sound runs its own invented gearbox; bicycle and boat are silent; a crash plays a car door. No occlusion or reverb | None | Read earlier; read at `46b37bbc` (footsteps) |
 | Game | Walk, drive, swim, cycle, sail, shop at one checkout, sleep in one bed. No goal, money or progress. `--play` draws the full HUD with the radar; its clock reads 1.3 to 2.7:1 against a daytime sky. Jump taps are lost above 60 fps: headless, 47 of 120 land at 144 fps and 30 at 240. No gamepad. Vocabulary audit: 133 have, 105 partial, 53 missing of 308 terms | `engine/game`: `--latch-taps` (120 of 120 at both rates), `--play-hud` | Measured, loop `status/game.md`; cited, 2026-12-05 (`Docs/GAME-VOCAB-AUDIT.md`, untracked); branch |
 | Online | An authoritative 60 Hz server with prediction, up to 512 players by design, measured with one. It keeps nothing between runs. One prediction test is recorded as flaky | None | Read earlier; read, CI list |
 
@@ -1726,11 +1984,79 @@ grade follows (part 10, O2).
 | Frame | The budget is 10 ms for the whole frame (CLAUDE.md); the owner set `hyper` at about 10 ms with every map switch on and no cuts (2026-12-05, R36). Default look, idle Apple M-series machine, 1920 x 1080, frame medians: `medium` 3.8 to 5.7 ms on eight paths and 10.9 ms on `city_overview`; `high` 6.0 to 15.1; `hyper` 7.7 to 20.0, and 8.5 to 22.5 with freeways and tunnels. Play's look at `high` (play sets its own tier, `native/eo-app/src/play.rs:1188`), GPU serial sum, five paths: 9.52 to 13.62 ms (#119, `bench_ab.py run` with `--bench --play-look`, the bench bot's own arguments). Play's look at `hyper`, median GPU frame of 720: street_walk 12.3 and night_kit_street 14.5 ms with the stations on, after #116's fix; street_walk was 12.50 ms with the places off (#116 body). `elevated_sweep` is over budget in play's look, and Golden Gate Park and the stations added 1.23 ms ± 0.32 to it. No loop branch has a frame cost: nothing is pushed, and the bench bot benches pushed heads only | Cited, README (2026-11-20, `aa1cff129`); cited, #119's table, #116's body and #116's bench bot comment, 2026-12-09; read, `play.rs:1188` and the bench bot's `bench_args` |
 | Start-up | Play's look, 2026-12-09, on a shared machine. Cold, the world is built in about 60 s, down from about 200 s (#107). Warm, with the start-up caches read, the world is loaded 7.7 s after process start and the first frame comes at 13.7 s (#110). With pipelines on 12 worker threads (#114), the first frame comes at 13.2 s on a shader-cache hit. On a miss, the renderer takes 34 s instead of 133 s and the first frame comes at 45 s instead of 145 s. The default look's world is built in 7.8 s (#107) | Cited, #107, #110 and #114 bodies, 2026-12-09; read, README at `46b37bbc` |
 | The cost of one proof | A track's first release build took 134.6 s and, on a second track, 148.0 s; one after an eo-render and eo-landmarks edit took 148.5 s. Plan on 2.5 to 3 min. A filtered test takes 24.5 s the first time (its test dependencies) and 11.7 s after. A one-shot capture takes about 1 min warm (59 s) and 2 min on a fresh cache (114 s). The full default capture set of the 12-09 base run (26 poses and a 31-frame traversal, 57 PNGs) took 420 s | Measured, loop `HARNESS.md` (timings at setup) and `caps/base/DONE`, 2026-12-09, shared machine |
-| Memory | About 10 GiB steady and 13 GiB in play's look, after the sea-grid leak fix (`958874d8`). The load peaks at 25.7 GB of footprint while the tiles are held (22.8 GB without the hold, #107). A play-look capture with water off: 13.0 GB resident, 27.0 GB peak footprint | Cited, this part of 2026-12-08; cited, #107 body, 2026-12-09; measured, loop `status/water.md` |
-| Memory limits | At 04:02 the machine took a watchdog kernel panic. 24 eo-app processes held 325 GiB resident on 256 GiB, with about 120 GiB compressed and 15 MB free: twelve loop builders each ran captures and an A/B bench at once, and `run-eo.sh` checked free memory only when a run started, so runs that started together all passed. The loop's rule since then: every eo-app it starts goes through `run-eo.sh`, which admits at most 7 runs at once machine-wide (60 % of RAM over a 20 GB reserve a run), each only while 55 % of memory is free. The guard, `eo-guard.py`, watches every eo-app on the machine, wrapped or not: it pauses the newest when memory is tight or when more than 9 run at once, and kills the newest when memory is critical. The loop runs 8 builders and one eo-app at a time per track. The bench bot starts its runs through `run-eo.sh` too (`native/tools/bench_bot.py:619-627`). Not enforced elsewhere: eo-app's GPU tests (`native/eo-app/tests/frame_budget.rs:20`, `native/eo-app/tests/occlusion_check.rs:17`; CI's list marks them `gpu-bench`, run locally), `bench_ab.py` without `EO_RUN_WRAPPER` (it then runs each eo-app directly, one by one: `native/tools/bench_ab.py:33-36`, `:260`) and a hand launch start eo-app directly. The guard runs only once a `run-eo.sh` run has started it, when its heartbeat is over 15 s old: no login agent starts it, so after a reboot a direct launch has no guard until some wrapped run starts one | Read at `46b37bbc`; read, `~/Code/earth/eo-critic/tools/run-eo.sh` (header) and `eo-guard.py` (docstring), and `~/Library/LaunchAgents`; cited, loop `MASTER-LOOP.md` and `HARNESS.md` ("Memory limits"), 2026-12-10 04:18 |
-| Disk and caches | No cache has a bound in code. The shared cache that runs use (`~/Library/Caches/earth-online-cache`) holds 356.2 GiB: kit tiles 147.4, lawn blades 87.4 (259 entries), the Beaver Street house 38.3. The lawn-blades key still changes on every launch of `main`, which writes a new 350 MiB entry each time. The fix (`e5c6f0777`, with its test) is not on `main`. It is on `engine/harness-fixes`, and from 03:13 the wave cherry-picks it onto each wave branch as its first commit. Whether the kit-tiles key still changes on every code, data or switch change, as the 12-08 table said (a new 6 to 8 GB folder each time): to measure (two launches of different binaries on one cache; compare the kit-tiles folders). The start-up stages since #106 to #110 have keys of their own; the tile key was not read again. The live checkout's own `native/cache` holds 15.4 GiB. The loop's private caches are APFS clones whose shared blocks were never measured; part 12 lists 577, 211, 184 and 82 GB for them. Only the loop's lawn-blades entries may be pruned without asking (owner, 2026-12-09, R08) | Measured, `du -sk`, 2026-12-10 03:20; git reflog of the wave branches; cited, part 12 |
+| Memory | Resident: about 10 GiB steady and 13 GiB in play's look, after the sea-grid leak fix (`958874d8`). Peak footprint, which on macOS also holds the GPU's private allocations (`native/eo-app/src/bench.rs:2517-2519`), as `/usr/bin/time -l` logs it for each wrapped run: 150 loop eo-app runs logged from 04:15 to 06:00 peaked at a median of 26.5 GiB (28.4 GB) and at most 33.0 GiB (35.4 GB: st-ground's capture, loop `rounds/w2r1/st-ground/cap-v1-saw/1/poses.log`, 05:48). Before the crash four captures peaked at 36.5 to 41.1 GiB (39.2 to 44.1 GB); the largest was st-render's, `rounds/w2r1/st-render/before/1/ped-poses.log`, 03:55. These replace the 12-09 figures this part gave as the peak (a load and a water capture, both under 26 GiB). Holding the load's tiles adds about 3 GB to a capture's peak, as #107 gives it | Cited, this part of 2026-12-08 (resident); measured, part 11 (11.1, "Peak footprint"); the two largest re-read from their logs' `peak memory footprint` lines, 2026-12-10 07:05; cited, #107 body |
+| Memory limits | Since the 04:02 crash: every run through `run-eo.sh` takes a run slot (at most 7 at once, each only while 55 % of memory is free), and a guard pauses or kills the newest process named `eo-app`. What they cover and what goes around them is set out below the table | Read, `~/Code/earth/eo-critic/tools/run-eo.sh` and `eo-guard.py` (unchanged since 04:15 and 04:12), 2026-12-10 07:05 |
+| Disk and caches | No cache has a bound in code. The shared cache that runs use (`~/Library/Caches/earth-online-cache`) holds 356.2 GiB: kit tiles 147.4, lawn blades 87.4 (259 entries), the Beaver Street house 38.3. That is over BG25, the development cache line of 300 GB (279 GiB; part 7, 7.4). The lawn-blades key still changes on every launch of `main`, which writes a new 350 MiB entry each time. The fix (`e5c6f0777`, with its test) is not on `main`. It is on `engine/harness-fixes`, and from 03:13 the wave cherry-picks it onto each wave branch as its first commit. Whether the kit-tiles key still changes on every code, data or switch change, as the 12-08 table said (a new 6 to 8 GB folder each time): to measure (two launches of different binaries on one cache; compare the kit-tiles folders). The start-up stages since #106 to #110 have keys of their own; the tile key was not read again. The live checkout's own `native/cache` holds 15.4 GiB. The loop's private caches are APFS clones whose shared blocks were never measured; part 12 (S28) lists about 577, 211, 184 and 82 for them, read with `du` on 12-09 and written as "GB", with the unit not recorded. Only the loop's lawn-blades entries may be pruned without asking (owner, 2026-12-09, R08) | Measured, `du -sk`, 2026-12-10 03:20; git reflog of the wave branches; cited, part 12; part 7 (BG25) |
 | Tests | CI's list (`scripts/ci/test-expectations.txt`) records 47 tests as `fails`: open defects on `main`. By crate: eo-player 10, eo-props 8, eo-app 7, eo-sim 6, eo-street 5, eo-look 3, eo-render 3, eo-structures 3, eo-server 2. Among them: the two CIE clear-sky tests, the virtual colour chart, both geometry gate tests, two joins tests, the installed station's layout, three `off_fingerprint` tests. It also records 135 `needs-gpu`, 3 `timing` and 1 `flaky` | Read |
 | Platforms | wgpu. Ray queries are tested on Metal only. The README says the project is developed and tested on Windows, macOS is not a reference platform, and Linux builds are untested. In practice, every bench and capture comes from one Apple machine. CI's GPU-free tests run on Linux, and no GPU run happens on Linux or Windows | Read, `native/README.md` |
+
+**Memory limits.** At 04:02 on 2026-12-10 the machine took a watchdog
+kernel panic. 24 eo-app processes held 325 GiB resident on 256 GiB, with
+about 120 GiB compressed and 15 MB free: twelve loop builders each ran
+captures and an A/B bench at once, and `run-eo.sh` checked free memory
+only when a run started, so runs that started together all passed. The
+owner: "make sure it never happen again" (R100). What holds since then
+(read, `~/Code/earth/eo-critic/tools/run-eo.sh` and `eo-guard.py`;
+cited, loop `MASTER-LOOP.md` and `HARNESS.md`, "Memory limits", 04:18):
+
+- **Run slots.** Every run started through `run-eo.sh` takes a slot
+  first: at most 7 runs at once machine-wide, each admitted only while
+  55 % of memory is free (`run-eo.sh:52`, `:153-181`). The count is 60 %
+  of RAM over a 20 GiB reserve a run: the script calls the reserve
+  `EO_RUN_RESERVE_GB`, but it divides the machine's memory by 2^30, so
+  153 / 20 = 7 (`run-eo.sh:58-60`). The script calls 20 "the most a
+  capture has peaked at" (`:38-39`); that is resident memory, and the
+  logged footprints are higher (Memory, above). If the peaks of 7 runs
+  met they would need 185 GiB at the median and 231 GiB at the largest
+  since 04:15, against the 153 GiB the count is built on; at the
+  pre-crash 41.1 GiB, 288 GiB, more than the machine (arithmetic; 11.1).
+  Free memory never fell under 82 % from 04:20 to 06:05, so they have
+  not met so far (11.1).
+- **The guard.** `eo-guard.py` signals only processes whose name starts
+  with `eo-app` (`eo-guard.py:46`, `:120`), wrapped or not. It pauses the
+  newest when memory is tight or when more than 9 run at once, and kills
+  the newest when memory is critical (`:15-22`, `:156-170`). It reads
+  resident memory, not footprint. It runs only once a `run-eo.sh` run has
+  started it, when its heartbeat is over 15 s old (`run-eo.sh:143-150`,
+  `:180`).
+- **Who goes through it.** The loop runs 8 builders and one eo-app at a
+  time per track, every eo-app through `run-eo.sh` (loop
+  `tools/master-loop.js:139-140`). The bench bot starts its runs through
+  `run-eo.sh` too (`native/tools/bench_bot.py:619-627`).
+
+What goes around them (part 9 lists the same as RK1; part 10's PFD7
+closes them; 3.9):
+
+- **The test binaries Cargo builds that draw: the largest gap.** eo-app's
+  unit tests run as `eo_app-<hash>`, by `--bins` (which the loop's rules
+  prescribe, `master-loop.js:139`) as well as `--tests`; eo-render's as
+  `eo_render-<hash>`; and the integration tests as `integration-<hash>`,
+  a name 16 crates' `tests/integration.rs` share at `46b37bbc`. The bench
+  bot names all three as GPU users (`native/tools/bench_bot.py:76-78`).
+  They take no slot, and the guard never sees them, since none is named
+  `eo-app`. Several of eo-app's unit
+  tests take 10 to 13 GiB each (`scripts/ci/test-expectations.txt:35-41`).
+- **eo-app's GPU tests** (`native/eo-app/tests/frame_budget.rs:20`,
+  `native/eo-app/tests/occlusion_check.rs:17`; CI's list marks them
+  `gpu-bench`, run locally) start eo-app with no slot. The guard sees the
+  eo-app they start.
+- **`bench_ab.py` without `EO_RUN_WRAPPER`** runs each eo-app directly,
+  one by one (`native/tools/bench_ab.py:33-36`, `:260`): no slot, though
+  the guard sees them. With a wrapper and no `--no-overlap`, every run
+  starts at once and only the slots cap them (`:34`, `:299-301`).
+- **A hand launch** from any session: no slot; the guard sees it.
+- **Cargo builds and tests.** The loop's `tools/cargo-slot.sh` holds 6
+  slots at `CARGO_BUILD_JOBS` 4, with no memory check
+  (`cargo-slot.sh:2-15`). Other sessions' Cargo runs have no cap. The
+  guard sees neither.
+- **`eo-server`, Blender renders and other agents' sessions:** no slot and
+  no guard. When one of these, a test binary or Cargo fills memory, the
+  guard's critical rule still kills eo-app runs, the newest first, while
+  the process that fills memory keeps running (RK1, item 13).
+- **The guard after a reboot.** No login agent starts it
+  (`~/Library/LaunchAgents` holds the bench bot's, not the guard's; read
+  2026-12-10 07:05), so a direct launch after a reboot has no guard until
+  some wrapped run starts one.
 
 ### 3.4 The trunk and the machine
 
@@ -1738,7 +2064,7 @@ grade follows (part 10, O2).
 | --- | --- | --- |
 | Trunk | `main` = `origin/main` = `46b37bbc`, with no open pull request. 36 pull requests merged on 2026-12-08 and 12-09 (3.6). The main checkout is level with `origin/main`: 0 modified files and 6 untracked documents in `Docs/` (the two gas-station game-reference files, `GAME-REF-PLAN.md`, `GAME-VOCAB-AUDIT.md`, `GAME-VOCAB-PLAN.md`, `LAWN-SKY-PLAN.md`). 85 local branches and 64 worktrees, the main checkout included. The plan on `main` (#122) has parts 0 to 11. Part 12 is commit `416379d99` on `docs/engine-plan-status`, not pushed | Measured, git and gh, 2026-12-10 03:12 |
 | Parked work | The checkout's earlier uncommitted work of several sessions is parked on `backup/main-dirty-2026-12-09` (`d38898c28`, on `887c7f54`). Nobody has sorted what of it is not on `main`, and that part has no owner | Read |
-| Machine | One Apple M5 Ultra with 256 GB of memory, shared by every session. It took a watchdog kernel panic at 04:02. The memory limits set after it bind the loop's runs and the bench bot's; eo-app's GPU tests, `bench_ab.py` without a wrapper and hand launches still bypass them (3.3, memory limits; 3.9). 476 GiB free of 1.8 TiB. The loop's builders stop under 250 GB. The park's models and 4K textures are not set up on this machine, so park captures draw stand-ins and 2K textures | Cited, 2026-12-08; measured, `df`, 2026-12-10 03:11; cited, part 12 VG and `eo-guard.py` |
+| Machine | One Apple M5 Ultra with 256 GiB of memory, shared by every session. It took a watchdog kernel panic at 04:02. The memory limits set after it bind the loop's eo-app runs and the bench bot's. eo-app's GPU tests, `bench_ab.py` without a wrapper and hand launches take no slot, though the guard sees them. The test binaries that draw (`eo_app-<hash>`, `eo_render-<hash>`, `integration-<hash>`), Cargo, `eo-server` and Blender take no slot, and the guard does not see them (3.3, memory limits; 3.9). 476 GiB free of 1.8 TiB. The loop's builders stop under 250 GiB free, as `df -g` reads it (loop `tools/capture.sh:60-61`). The park's models and 4K textures are not set up on this machine, so park captures draw stand-ins and 2K textures | Cited, 2026-12-08; measured, `df`, 2026-12-10 03:11; cited, part 12 VG; read, `eo-guard.py` and `capture.sh` |
 
 ### 3.5 Work on branches this plan must meet
 
@@ -1760,12 +2086,14 @@ round. Its rules:
 
 - no downloads;
 - nothing pushed, merged or made a default;
-- builders stop under 250 GB free;
+- builders stop under 250 GiB free (the rules say "250 GB"; the capture
+  tool reads `df -g`, loop `tools/capture.sh:60-61`);
 - no cache deletion except the lawn-blades prune;
 - each builder cherry-picks `e5c6f0777` first if its branch lacks it
   (loop `HARNESS.md`);
 - since 04:02, every eo-app the loop starts goes through `run-eo.sh`, one
-  at a time per track. This is the loop's rule, not the machine's (3.3).
+  at a time per track. This is the loop's rule, not the machine's, and
+  the loop's own unit-test and Cargo runs take no run slot (3.3).
 
 By 03:15 the harness had written the blind-pair tool, the pair map and the
 colour tool with its baseline, and round 1 had begun on at least eight
@@ -1875,12 +2203,16 @@ verdict of this plan (`git log --merges 798bba54..46b37bbc`, CST).
 Each is in part 10 with its words. They change where we start:
 
 - **2026-12-10.**
-  - After the 04:02 crash: "make sure it never happen again". The loop
-    now starts every eo-app through `run-eo.sh` with its run slots and
-    memory guard, and runs 8 builders (3.3). The rest of the machine's
-    launches are not yet covered: eo-app's GPU tests, `bench_ab.py`
-    without a wrapper, hand launches, and the guard after a reboot (3.3,
-    3.9). Part 10 needs a row for it, and it amends R30 (3.9).
+  - After the 04:02 crash: "make sure it never happen again" (R100). The
+    loop now starts every eo-app through `run-eo.sh` with its run slots
+    and memory guard, and runs 8 builders (3.3). The rest of the machine
+    is not yet covered (3.3, memory limits): eo-app's GPU tests,
+    `bench_ab.py` without a wrapper and hand launches take no slot; the
+    test binaries that draw, Cargo, `eo-server` and Blender take no slot
+    and the guard does not see them; and nothing starts the guard after a
+    reboot. Part 10 records the words as R100, which replaces R30's
+    "captures start at once" and extends R77, and decides the
+    machine-wide rule as PFD7 (3.9).
   - "Visual matters the most" (R03): builder slots go camera and colour,
     light, surfaces and buildings first, and people and vehicles late.
   - "Focus on the current SF map" (R04).
@@ -1920,42 +2252,50 @@ Each is in part 10 with its words. They change where we start:
 ### 3.8 Numbers the plan states more than once
 
 Each quantity has one value here, or both values with what each measures.
-The sections named align to this table.
+The "Where the plan stands" column was read against the other parts'
+current text on 2026-12-10. **Done** means every part that gives the
+quantity gives the value in the "Use" column. **Open** names what still
+differs or is still to measure.
 
-| Quantity | Values in the plan | Use | Source |
+| Quantity | Use | Where the plan stands | Source |
 | --- | --- | --- | --- |
-| Crates | 22 (this part, 12-08); 23 (4.10) | 23 | `native/Cargo.toml` at `46b37bbc` |
-| Shader code | 163 files, 94,000 lines (this part); 171 files, 111,749 lines (4.10, read at `5732a9e2`) | 171 files, 111,771 lines | `wc -l` at `46b37bbc` |
-| Rust code | One binary of 66,000 lines and a renderer of 151,000 (this part, 12-08) | The app crate 85,708 lines and the renderer 154,585, each in `src` | `wc -l` at `46b37bbc`. The same count at `798bba54` gives 78,404 and 141,904, so the old figures used another method |
-| Frame constants | The projection in 12 files; `Frame::sf()` with 33 call sites in 21 files (5.1 and this part, 12-08). 110574 in 20 files (10 sources); `Frame::sf()` 34 times in 22 files (this part) | 110,574 in 20 files under `native/`, 10 of them under a `src/` folder; `Frame::sf()` on 34 lines in 22 files | `git grep -l -E '110_?574' 46b37bbc -- native` and `git grep -c 'Frame::sf()' 46b37bbc -- native`. The 12-08 method is not recorded |
-| Switches | About 1,166 strings (this part, 4.10) | 1,465 names for 933 features, counted on `engine/proof`, 27 commits past `main`. `main`'s own count: to measure (EN12's generator run on `main`'s sources) | EN12's registry, generated from code on `engine/proof`; the hand count's method is not recorded |
-| Buildings | 142,499 (5.2); 170,072 (5.5); 170,775 (12.3) | All three, named: detailed footprints in one file; kit buildings drawn; footprint rows in three files | Counted 2026-12-10; 5.5 |
-| Street trees | 136,595 in the inventory (5.2, 5.12); 129,869 listed (5.12); 64.2 % (part 12) or 65.4 % placed | Both counts, each with its filter | To measure: V1's census states which rows each count keeps |
-| Signs | 115,509 signs (5.2); 86,296 plates on 62,966 posts (5.7) | Both: they count different things | To measure: PR1's inventory joins the two |
-| Asphalt over sunlit sidewalk | 0.91 to 0.97 against 0.54 (5.4, cited 12-01); 0.67 against 0.50 to 0.71 (5.18, 12-08, given there as sidewalk over asphalt, 1.5 against 1.4 to 2.0); 0.69 to 0.78 against 0.505 near and 0.730 far (12.3, 12-09) | Drop the first as a current value; 5.4 may keep it as history, dated. It was read on `main`'s play look on 2026-12-01, before #38 (merged 2026-12-02) changed the day meter that sets this ratio (#38's own view: 0.75 to 0.67 across the kerb, against 0.54 in its photographs). Keep the other two, each with its view | SU1 measures it one way, in scene light and on the display |
-| Absolute level | About 1.2 stops dark against footage (5.9, cited); by day 0.8 to 1.2 stops over the photographs (12.3, camera); about 1 stop over photograph A in scene cd/m² (loop `status/light.md:92`); day-street L p50 0.593 against 0.621, slightly under the photographs (3.1) | All, each against its reference and in its domain: the w2 figure is display-referred, the photograph A figure is scene cd/m² | To measure: CA8's chart shoot settles it |
-| Tree shade | Ground under a crown 0.89 to 1.01 of open ground, target 0.12 to 0.30 (V2a); sidewalk 0.196, target 0.09 to 0.15 (V2a); 0.031 on the display against about 0.07 real (5.18); 0.02 to 0.15 (Takacs et al. 2016, S7) | Different ratios: scene or display, a crown's footprint or one patch | S7 picks the one the frame proof uses |
-| Geometry gate | Sunken 1,961, stacked 8,752, poking 7,612, cliff 3,425 (5.3) | Stacked 8,255, poking 8,148, cliff 4,792, sunken 7,308 | The gate measured at `db8b0118` (`main` plus two example tools; the gate test unchanged), on its own sample of 873 tiles (3.2, Terrain) |
-| Load | First window about 15 s, buildings about 4 min (PF7, cited); warm 7.6 s (4.9) | 7.7 s to the world and 13.7 s to the first frame, warm; 45 s on a shader-cache miss | #110, #114 (2026-12-09) |
-| Disk floor | 200 GB (M0); 250 GB (the loop's tools) | 250 GB, pending M0's decision (3.9) | The capture tool and the builders stop there |
-| Failing tests | Six (README); eight (contributor guide) | 47 `fails` | `scripts/ci/test-expectations.txt` |
-| Frame by look and tier | The README's `hyper` medians (default look) and #119's play-look figures, given in claim 6 (part 1) with no tier for #119 and with the README medians called undated | Each figure with its look, tier and measure; the values are in 3.3, Frame, and only there. #119's figures are play's look at `high`, GPU serial sum; the README's are the default look's frame medians, dated 2026-11-20 (`git blame`: `aa1cff129`). Claim 6 aligns: it names `high` for #119 and dates the README | Play's look sets `high` (`native/eo-app/src/play.rs:1188`), and `bench_ab.py` and the bench bot run `--bench --play-look` with no tier. Play's look at `hyper` on every path: to measure (3.9) |
+| Crates | 23 | Done: 3.2 and 4.10 give 23. This part's 12-08 baseline said 22 | `native/Cargo.toml` at `46b37bbc` (its members list) |
+| Shader code | 169 files, 111,683 lines, without the two examples in the vendored graphics layer; 171 files and 111,771 lines with them | Done: 3.2 and 4.10 give both. Earlier figures, no longer in the plan: 163 files and 94,000 lines (this part, 12-08), 111,749 lines (4.10, read at `5732a9e2`) | `wc -l` over the `.wgsl` files under `native/` at `46b37bbc`, with and without `native/vendor/` |
+| Rust code | The app crate 85,708 lines in 102 files and the renderer 154,585 in 151, each in `src` | Done: 3.2 gives it. The 12-08 figures (66,000 and 151,000) used another method: the same count at `798bba54` gives 78,404 and 141,904 | `wc -l` at `46b37bbc` |
+| Frame constants | 110,574 in 20 files under `native/`: 10 under a `src/` folder, 3 examples, 3 tests, 2 Python tools and 2 asset files. `Frame::sf()` on 34 lines in 22 files, 30 lines in 18 files outside `tests/` | Done: 3.2, 4.2, 5.1, 5.2, part 0's claim 8 row and RK26 give 34 lines. 5.1's "13 Rust files outside `tests/`" are the 10 sources and the 3 examples. The 12-08 counts (12 files; 33 call sites in 21) have no recorded method | `git grep -l -E '110_?574' 46b37bbc -- native`; `git grep -c 'Frame::sf()' 46b37bbc -- native` |
+| Switches | 1,465 names for 933 features, counted by EN12's registry on `engine/proof` (`dd691b207`, 27 commits past `main`) | Done for the branch's count: 4.9 and 4.10 give it; the 12-08 hand count (about 1,166 strings, no recorded method) is no longer in the plan. Open: `main`'s own count | To measure: EN12's generator run on `main`'s sources |
+| Buildings | Three counts, each named: 142,499 detailed footprints in one file; 170,775 footprint rows in three files; 170,072 kit buildings drawn | Done: 5.2 (its Footprints row) gives the sum, 28,000 OSM + 142,499 DataSF + 276 supplement = 170,775, and 3.2, 5.5 and 12.3 use the same names | Counted 2026-12-10; 5.2 |
+| Street trees | 129,869 drawn (the compiled list) and 136,595 inventory records; 87,748 of the 136,595 placed (64.2 %) | Done: 5.2 (its Trees row) gives the filter chain: 138,768 rows fetched on 2026-10-20, less 5,038 saplings, 1,569 planting and potential sites, 627 stumps, 1,438 Cordyline, 123 paved over, 84 unknown and 20 of species with no form, leave 129,869. 5.12 gives 64.2 % placed and marks the earlier 65.4 % as counting shared trees twice | `props-js.json.gz` `trees.source`; `native/eo-props/src/tree_survey.rs:1-8`; 5.12 |
+| Signs | 86,296 plates on 62,966 posts | Done: 5.2 (its Signs row): 115,509 signs less 21,094 duplicates and 8,119 over a stack's limit leave 86,296 plates; the 115,509 are the 144,333 rows less 6,329 not in service, 20,211 of skipped categories and 2,284 of skipped mounts. 5.7 uses the same | `props-js.json.gz` `signs.source.counts` |
+| Asphalt over sunlit sidewalk | 0.67 against 0.50 to 0.71 (5.18's photograph B, 12-08, given there as sidewalk over asphalt, 1.5 against 1.4 to 2.0); 0.69 to 0.78 against 0.505 near and 0.730 far (12.3, 12-09); each with its view | Done: 5.4 lists the three readings, the 12-01 one (0.91 to 0.97 against 0.54) as dated history, and 5.8 uses the 12-09 one. The 12-01 reading was taken on `main`'s play look before #38 (merged 2026-12-02) changed the day meter that sets this ratio (#38's own view: 0.75 to 0.67 across the kerb, against 0.54 in its photographs). Open: which reading is right | ST8.1 settles it, in scene light and on the display (5.4) |
+| Absolute level | Each against its reference and in its domain. Scene cd/m²: +0.82 stop (shade), +0.97 (sky) and +1.16 (sunlit asphalt) over photographs A and J (5.9, camera round 1 on `engine/camera` `47492b16`). Display: day-street L p50 0.593 against the photographs' 0.621, slightly under (3.1) | Done: 5.9 and 3.1 give these. The 12-08 "about 1.2 stops dark against footage" is no longer in 5.9. Open: where the +0.8 to +1.2 stops come from | To measure: LI9.4 (5.9), and CA8's chart shoot for the knee and the absolute level (S14) |
+| Tree shade | Three measures, each with its own today (VO28, S7): ground under a crown over open ground, the frame proof, target 0.12 to 0.30 at clear noon, today 0.89 to 1.01; sidewalk in tree shade over sun, target 0.09 to 0.15, ours 0.114 at photograph C; blades about 1 of the ground under them, today 16 to 30 times darker. Takacs et al. 2016's 0.02 to 0.15 is a unit test of the crown optics; the display reading (0.031 ours, about 0.07 real, 5.18) is the colour check | Done: 5.9 (S7), 5.12 (VO28) and part 12 (S7) give the three. This part's earlier "sidewalk 0.196" is VO28's long form | 5.12, VO28; 5.9, S7 |
+| Geometry gate | Per km² of paving: stacked 8,255 m², poking 8,148 m², cliff edges 4,792 m, sunken 7,308 m² | Done: 3.2, 5.3 and 12.3 give these. 5.3's earlier counts (sunken 1,961, stacked 8,752, poking 7,612, cliff 3,425) are no longer in the plan | The gate measured at `db8b0118` (`main` plus two example tools; the gate test unchanged), on its own sample of 873 tiles (3.2, Terrain) |
+| Load | Warm, play's look: 7.7 s to the world and 13.7 s to the first frame (#110); the first frame at 13.2 s on a shader-cache hit and 44.7 s on a miss with threaded pipelines (#114, medians) | Done: 3.3, 4.5 and 4.9 give these; 5.22's PF7 marks the old "first window about 15 s, buildings about 4 min" as superseded | #110, #114 (2026-12-09) |
+| Disk floor | 250 GiB free, as `df -g` reads it, pending D22 | M0 (part 6) and BG28 (part 7) give 250 GiB. Part 10's D22 now reads 250 GiB (`df -g`); the loop's rules still say "250 GB" while its capture tool reads `df -g` | `~/Code/earth/engine-loop/tools/capture.sh:60-61` |
+| Failing tests | Both, by scope: 47 `fails` on CI's Linux runner; six on the Mac, in the README | Done for CI: parts 1, 2, 4, 6, 9 and 11 give 47. The README's six date from 2026-11-27 (`git blame`: `cd5ae17d`), before CI's list (#99); the contributor guide no longer gives a count and points to both lists (`AGENTS.md:108-111`). Open: the Mac's count today | `scripts/ci/test-expectations.txt`; `native/README.md:2475`; to measure: the README's list re-run on the Mac, by filter, each run under a minute |
+| Frame by look and tier | Each figure with its look, tier and measure; the values are in 3.3, Frame, and only there. #119's figures are play's look at `high`, GPU serial sum; the README's are the default look's frame medians, dated 2026-11-20 (`git blame`: `aa1cff129`) | Open: claim 6 (part 1) still gives #119's figures with no tier and calls the README medians undated | Play's look sets `high` (`native/eo-app/src/play.rs:1188`), and `bench_ab.py` and the bench bot run `--bench --play-look` with no tier. Play's look at `hyper` on every path: to measure (3.9) |
 
 ### 3.9 Not known at the start
 
 To measure before the next baseline, with how. Every eo-app run below goes
-through `run-eo.sh` (3.3, memory limits); for `bench_ab.py`, set
-`EO_RUN_WRAPPER` to it:
+through `run-eo.sh` (3.3, memory limits); `bench_ab.py` runs with
+`EO_RUN_WRAPPER` set to it and with `--no-overlap`, so its runs start one
+after another (`native/tools/bench_ab.py:299-301`; 11.2 rule 1; RK1's
+interim list):
 
 - **The frame cost of every loop branch at rung 3.** Run
-  `native/tools/bench_ab.py run` on the branch against `main`, with the
-  wrapper set; it needs no idle machine. The other way is the bench bot
-  on a draft pull request, which needs the owner's word (S2).
+  `native/tools/bench_ab.py run` on the branch against `main`, wrapped
+  and with `--no-overlap`; it needs no idle machine. The other way is the
+  bench bot's local mode, which benches a named local branch head against
+  `main` with no push once the owner allows it (5.21 TL15; S2, now 5.22
+  PFD5); it is not built yet.
 - **Play's look per path at `--quality hyper` with every map switch on.**
   The owner set `hyper` at about 10 ms with no cuts (2026-12-05, R36).
   This part has no such figure: #119's play-look table is at `high`,
   #116's `hyper` figures cover a few paths and poses on its own branch,
-  and the default look's `hyper` medians date from 2026-11-20. Run `bench_ab.py run` with
+  and the default look's `hyper` medians date from 2026-11-20. Run
+  `bench_ab.py run`, wrapped and with `--no-overlap`, with
   `--bench --play-look --quality hyper` and `main` on both sides, which
   also gives the noise; then once more with the built places that are off
   today turned on (the decision below). Read the GPU serial sum and the
@@ -1994,57 +2334,77 @@ through `run-eo.sh` (3.3, memory limits); for `bench_ab.py`, set
 - **What of the parked work is not on `main`.** Compare
   `backup/main-dirty-2026-12-09` with `main` path by path, sorted by
   owner. Nothing is deleted without the owner's word.
-- **The tree and sign count gaps** (3.8).
+- **The open rows of 3.8**: `main`'s own switch count (EN12's generator
+  on `main`), which asphalt reading is right (ST8.1), where the absolute
+  level's +0.8 to +1.2 stops come from (LI9.4, CA8), and the Mac's failing
+  tests today.
+- **The peak footprint of each kind of run** on `main`: load, play-look
+  capture, bench, GPU test, unit-test binary and Cargo build. `run-eo.sh`
+  already writes `/usr/bin/time -l`, with its `peak memory footprint`
+  line, into each wrapped run's log (`run-eo.sh:196`). The unit-test
+  binaries and Cargo do not go through it, so no log holds their peaks
+  yet. Part 11's TH1 builds the table per kind.
 - **A human round** (QA2 to QA5). None has been held.
 
-Decisions this part raises (part 10 numbers them):
+Decisions this part raises (part 10 numbers them; each line names its id
+there):
 
 - Land the lawn-blades key fix (`e5c6f0777`, with its test) on `main`, and
-  extend the prune approval to the shared cache's lawn-blades entries.
-  Recommended: yes. They hold 87.4 GiB, and each launch of `main` adds
-  350 MiB.
+  extend the prune approval to the shared cache's lawn-blades entries
+  (D7). Recommended: yes. They hold 87.4 GiB, and each launch of `main`
+  adds 350 MiB.
 - The memory limits after the 04:02 crash as a standing rule for every
-  session and every tool that starts eo-app, not only the loop: at most 7
-  runs at once, each only while 55 % of memory is free, under the guard.
-  Recommended: yes, recorded in part 10 with the owner's 2026-12-10 words,
-  "make sure it never happen again".
+  session and every tool on the machine, not only the loop (PFD7, under
+  R100: the owner, 2026-12-10, "make sure it never happen again").
+  Recommended: yes, first.
   - **It amends earlier owner words.** R30 (2026-12-08, "remove all of it
     unless FPS/perf") and the same evening's "all the runs at the same time
     without blocking or queue" let captures start at once with no slot cap
-    (`run-eo.sh` header, lines 5-14 and 26-30). The 7-slot cap puts
-    captures in slots again. Part 10 records the new entry as superseding
-    R30's "captures start at once" and extending R77 (2026-11-28, "watch
-    out it's taking so much RAM", the memory guard).
+    (`run-eo.sh` header, lines 5-14 and 26-30). The slot cap puts captures
+    in slots again. Part 10 records R100 as replacing R30's "captures start
+    at once" and the evening's no-cap words, and as extending R77
+    (2026-11-28, "watch out it's taking so much RAM", the memory guard).
   - **It closes the gaps 3.3 names**, so the rule holds on the machine and
-    not only in the loop:
-    - eo-app takes a run slot itself before it loads, the way it already
-      takes GPU turns when `EO_GPU_GATE` is set
-      (`native/eo-render/src/gpu_turn.rs:6-11`). That covers the GPU tests
-      (`frame_budget.rs:20`, `occlusion_check.rs:17`), `bench_ab.py`
-      without a wrapper and a hand launch at once. Where that is not
-      wanted, the GPU tests and `bench_ab.py` start eo-app through the
-      wrapper by default instead. Either way the wrapper's settings come
-      from the environment, with no absolute path in a tracked file
-      (CLAUDE.md, paths);
-    - `eo-guard.py` starts at login (a launch agent, as the bench bot
-      has), so a direct launch after a reboot is guarded too;
-    - AGENTS.md's rule for long runs says every eo-app on a shared machine
-      starts through the memory-guarded slot. With a wrapper set,
-      `bench_ab.py` starts every run at once (`bench_ab.py:34`), so the
-      slot is what caps them.
-  - **The reserve is to measure.** `run-eo.sh` sizes a slot at 20 GB, "the
-    most a capture has peaked at", read as resident memory. Footprint
-    peaks higher: 25.7 GB in the load (#107) and 27.0 GB in a play-look
-    capture (loop `status/water.md`), and 7 runs at 27 GB are 189 GB. To
-    measure: the peak footprint of each kind of run (load, capture,
-    bench, GPU test) on `main`, from `/usr/bin/time -l`; then set the
-    reserve, and so the cap, from it.
+    not only in the loop (PFD7's list):
+    - one admission rule, in the tree, taken before it loads by every
+      eo-app run, every test binary that loads the city or draws, and
+      every Cargo build or test. eo-app takes its slot where it already
+      takes GPU turns (`native/eo-render/src/gpu_turn.rs:6-11`). That
+      covers the GPU tests (`frame_budget.rs:20`, `occlusion_check.rs:17`),
+      `bench_ab.py` without a wrapper, a hand launch, the test binaries
+      `eo_app-<hash>`, `eo_render-<hash>` and `integration-<hash>`, and
+      Cargo at once. Its settings come from the environment, with no
+      absolute path in a tracked file (CLAUDE.md, paths);
+    - the guard reads footprint, never pauses the holder of the GPU turn
+      (PFD7; RK1, items 9 and 10), and stops the process that fills
+      memory whatever its name, not the newest eo-app (RK1, item 13; a
+      proposal of this part);
+    - the guard starts at login (a launch agent, as the bench bot has),
+      so a direct launch after a reboot is guarded too;
+    - AGENTS.md's rule for long runs says every eo-app run, test binary
+      that draws and Cargo build on a shared machine takes the
+      memory-guarded slot. Until runs no longer load together,
+      `bench_ab.py` runs with `--no-overlap` (`bench_ab.py:34`,
+      `:299-301`).
+  - **The reserve comes from the logged peaks.** `run-eo.sh` reserves
+    20 GiB a slot, "the most a capture has peaked at" (`run-eo.sh:38-39`),
+    which is resident memory. The footprints the wrapper itself logged
+    are higher (3.3, Memory): a median of 26.5 GiB and a largest of
+    33.0 GiB from 04:15 to 06:00, and 41.1 GiB before the crash (11.1).
+    Part 11's TH1 sets each kind's reserve to cover its largest logged
+    peak, with no new run. With one reserve for every kind, 33 GiB gives 4
+    slots and 42 GiB gives 3 (`run-eo.sh:60`: 153 divided by the reserve;
+    11.1, TH1), under the loop's 8 builders, so runs wait for a slot. A
+    tighter limit follows R100's words; a looser one needs the owner's
+    word (TH1).
 - Places that are built but not on in play's look: the fuel station (off
   everywhere), the garages (`--garage-structures`) and the Beaver Street
-  house. CLAUDE.md puts a built real place on in play's look, with its
-  cost stated. Recommended: on, each with its cost from the bench bot,
-  unless the owner rules that one is not yet built from its references.
-- The post-merge judgement of #88, #93, #67, #94 and #98. Recommended:
+  house (C8). CLAUDE.md puts a built real place on in play's look, with
+  its cost stated. Recommended: on, each with its cost from the bench
+  bot, unless the owner rules that one is not yet built from its
+  references.
+- The post-merge judgement of #88, #93, #67, #94 and #98 (D9; #98's pass
+  is B8). Recommended:
   - each tuned term becomes a row in LI0's ledger with its switch:
     - #88's exposure-normalised transfer, soft shoulder, sky-enclosure
       adaptation and night factor;
@@ -2070,7 +2430,8 @@ Decisions this part raises (part 10 numbers them):
   - none of the opt-in passes turns on until it is judged;
   - #67's curve, without its floors and lifts, stays as the start of the
     camera stream's fitted grade.
-- M0's disk floor. Recommended: 250 GB, where the tools already stop.
+- M0's disk floor (D22). Recommended: 250 GiB as `df -g` reads it, where
+  the tools already stop (BG28).
 - The platform line in `native/README.md`. Recommended: name Apple
   silicon with Metal as the bench and capture platform until a Windows
   GPU run exists (D6).
@@ -3022,8 +3383,14 @@ title's gameplay 1:1 (the colour rule, below).
   only the hour's blend of them is baked again while running, as a
   256 KiB upload (`cine_post.rs:20-27`).
 - **There is no console, no inspector (TL5), no agent tool server (ON4),
-  no prompt, and no command type** in the server or the network crate (a
-  search).
+  no prompt, and no command type** anywhere in `native/` outside the
+  vendored layer: no Rust `enum` or `struct` whose name holds `Command`
+  (a search at `46b37bbc`). Today's live changes call the renderer's
+  setters directly: the clock keys call `Look::set_time_of_day`
+  (`eo-render/src/look.rs:5986`), K calls `Look::set_sky_options`
+  (`:5827`), and the menu goes through `live_look`
+  (`eo-app/src/ui.rs:926`). None passes through a common type that could
+  be logged, replayed or undone.
 - **One record re-cooks every tile.** The building kit's tiles are one
   file each, in a folder keyed on seven citywide files read whole
   (`eo-render/src/kit.rs:1680-1753`). The stage caches merged on 12-09
@@ -3107,7 +3474,10 @@ the same scene type. The panel and the prompt apply it this way:
 - **Numbers, never frames.** The target's numbers come from the private
   index as numbers. No frame of the target title, no private path and no
   name reaches the panel, a prompt's context, a log or a tracked file.
-  Whether fitted numbers may enter tracked code is decision O3.
+  The target's numbers stay out of a prompt's context too: a grade
+  request names the target, and the game computes the move from the fit
+  (`grade.draft`, below; D11). Whether fitted numbers may enter tracked
+  code is decision O3.
 - **A grade move is still a draft.** Its source is the fit: the frame ids
   in the private index and the fit's date. A scene type with no fit
   leaves the move an estimate.
@@ -3160,7 +3530,8 @@ EN17 measures each one.
 **Rules.**
 
 - **One path.** Every live change is a command of the one command set
-  (contract 17), whether it comes from the menu, a saved file, the
+  (contract 17; its file and first commands are under "The command set",
+  below), whether it comes from the menu, a saved file, the
   command-line tool, the agent tool server or a prompt. So every change
   is logged, can be replayed and undone, and is the same on the server.
   The stored settings come first, then the command line, as today
@@ -3240,7 +3611,9 @@ theirs.
 - **Each change is a command** (contract 17) and goes live by EN18 to
   EN20, so the panel, a saved file and a prompt all change the same
   values the same way. EN24's first slice uses only the rows live today
-  (`live_look`, the clock, photo mode's rows) and EN28's camera buffer.
+  (`live_look`, the clock, photo mode's rows) and EN28's camera buffer,
+  and lands the command set's file, type and session log with their first
+  commands ("The command set", below).
 - **The panel adjusts sources, never light without one** (law 1).
   "More light" means a brighter sun, sky or lamp, or a higher exposure;
   the panel has no row that brightens shade by itself. Quality rows
@@ -3269,7 +3642,8 @@ theirs.
    the agent tool server (ON4): change a value; place, move or remove a
    thing; change its record or material; set the time or the weather;
    flip a switch; open a view; edit a shader. From inside the game it
-   has no shell and no file access.
+   has no shell and no file access. The set's file, the agent and what
+   leaves the machine are set out below.
 4. The commands apply live as one draft (contract 20), drawn where the
    player stands, with everything else in the world. The draft shows
    what it changed and what it costs in the frame.
@@ -3309,12 +3683,175 @@ The laws hold for prompts as for any change:
 | "Put this park's mown lawns on the sward" | V6a's data change for this cell, drawn here first; its colour stays an estimate until it is set beside photographs |
 | "Make this tree a London plane from the survey" | The tree's record takes its species from the inventory; its cell cooks again |
 
-Who prompts: the owner, in development builds, first. Creators follow
-through the platform once ON6's checks exist (decision D10). What the
-panel shows players is decision D13. TL5's sandbox is paused by the owner
-(2026-12-05, "not possible yet"); the inspect mode the prompt needs does
-not wait on it. The steps are EN17 to EN24 (5.1); their order and first
-slices are set out at the end of 4.10.
+**The command set** (contract 17). One file names every command, and
+every front end reads it: the panel (EN24), a saved preset, the typed
+line and the agent tool server (EN22, ON4), and later the server's log
+(ON3) and build mode (ON4).
+
+- **The file:** `native/eo-data/data/command-set.json`, format
+  `eo-command-set/0`, JSON (no new dependency; named the way E5.2 names
+  the venue pack, 5.20). It is a crate table, read at run time through
+  `eo_data::tables` with a built-in copy (`eo-data/src/tables.rs:1-25`,
+  since #96), so a new command row rebuilds none of its readers. The Rust
+  type is `native/eo-data/src/command.rs` (new). `eo-data` is the one
+  crate that `eo-app`, `eo-ui`, `eo-net` and `eo-server` all depend on
+  (their `Cargo.toml` at `46b37bbc`), so no crate is added (D3).
+  Contract 17's home is `eo-server` (4.2); the type sits in `eo-data`
+  because the panel and the line read it with no server running, and the
+  log of record stays the server's (ON3).
+- **Each command's row:** its name and version; its kind (a change, a
+  query, or a session command); its arguments as JSON Schema, each value
+  with the unit and range of its record (law 2); the live path that
+  applies it (a setter live today, EN18, EN19, EN20 or EN28); the front
+  ends that may send it; the checks it runs (ON4's: a value with no
+  source is an estimate, scene light moves only from a measurement, no
+  place in code, the six registrations); and its undo, the state before,
+  kept in the log. The agent tool server lists each row as one tool with
+  that input schema, so the agent sees the set and nothing else.
+- **The log:** one JSON line per command, in the run's folder beside the
+  development log's file (`eo-app/src/devlog.rs`): the time, the front
+  end, the prompt's id if any, the command, the state before and after,
+  and the result (applied, refused with its reason, or applied as an
+  estimate). For an agent's prompt it also keeps the exact bytes sent off
+  the machine (D11, below). ON3's server log later stores the same lines.
+- **Grade and scene light from the owner only.** Grade and scene-light
+  commands come only from the owner's development front ends, and only as
+  drafts. From a creator, a pack or a script ON4 refuses them (5.20, the
+  colour rule's row).
+- **A test, both ways:** every row in the file has a handler in eo-app,
+  and every handler has a row. It needs no GPU and runs under a minute.
+
+The first commands are the ones EN24's first slice and EN22.1 need. The
+rest join as the steps that make them live land.
+
+| Command | Arguments | Kind | Applies through | Live today by | Undo |
+| --- | --- | --- | --- | --- | --- |
+| `value.set` | `id` (a value record), `value` in the record's unit and inside its range | Change | The record's buffer write (EN28); the menu's rows through `live_look`; photo mode's rows | The menu (`eo-app/src/ui.rs:926`); photo mode (`eo-app/src/photo.rs`) | The value before |
+| `value.reset` | `id` | Change | As `value.set`, back to the record's data | Nothing: the panel's one-click reset is new (EN24) | The value before |
+| `clock.set` | `instant` (UTC, ISO 8601), or `local` date and time by the place's zone rule (EN3, LI1) | Change | `Look::set_time_of_day` (`eo-render/src/look.rs:5986`; an hour of the day today); LI1's instant once it lands | `[`, `]` and `\` (`eo-app/src/play.rs:4454-4463`) | The instant before |
+| `weather.set` | `state`: a name `weather_label` gives (`eo-app/src/play.rs:4157-4171`: `schedule`, `clear`, `marine`, `fog`, `rain` and the rest) | Change | `Look::set_sky_options` (`look.rs:5827`) | K (`play.rs:4464-4469`) | The state before |
+| `switch.set` | `name` (EN12's registry), `on` | Change | `live_look` for the rows live today; EN18 for the rest. A switch not yet live is refused with "needs a restart" | The menu's live rows (the table above) | The state before |
+| `grade.draft` | `light_state` (sun height, cloud, wetness; CA9); `toward`: `photographs`, `target` or `between`; `share` from 0 to 1 | Change | EN28's camera slice: the one grade's key for that light state, moved toward the named fit. The game computes the move from the private index; the sender never sees the target's numbers | Nothing | The key before |
+| `draft.keep`, `draft.undo` | None | Session | Contract 20: the open draft kept, or undone whole | Nothing | `draft.undo` is the undo |
+| `inspect.at` | The crosshair, or a point on the screen | Query | TL5.1 | Nothing | None |
+| `context.get` | None | Query | The context record (D11, below) | Nothing | None |
+| `readout.colour` | None | Query | EN24's colour readout | Nothing | None |
+
+Later rows, each with the step that makes it live: `view.open` (TL6);
+`record.set`, `material.set`, `thing.place`, `thing.move` and
+`thing.remove` (EN20, with ON4's parcel checks for creators); and
+`shader.edit` (EN19's exact rebuilds; the new text lives in the draft,
+never in the checkout, until EN23 makes it a branch).
+
+**The agent: D11's recommended option.** D11 asks which agent answers
+prompts, where it runs, and what leaves the machine. Three options, with
+what each costs on the one shared machine:
+
+| Option | Where the model runs | What leaves the machine | Memory on the development Mac |
+| --- | --- | --- | --- |
+| A. A coding agent's command-line client, run headless and reaching the game only through the agent tool server (recommended) | At the agent's provider; the client is a process on the Mac | The prompt, the context record and one small copy of our own frame, over the client's own connection | The client's footprint: to measure (EN22.2) |
+| B. An open-weight model on the Mac | On the Mac | Nothing | Its weights and working memory beside eo-app. A model of N billion parameters at 4 bits holds N/2 GB of weights alone (arithmetic) |
+| C. No agent: the typed line only (EN22.1) | Nowhere | Nothing | None |
+
+Recommendation: A, with C always on.
+
+- **Which client.** The agent tool server is a Model Context Protocol
+  (MCP) server, an open specification (modelcontextprotocol.io), so any
+  client that speaks it can answer, and the owner picks (part 10's D11
+  stands). The default is the client the repository's agent guide is
+  written for (Claude Code, `AGENTS.md:72`), started as
+  `claude -p --tools "" --strict-mcp-config --mcp-config <the tool
+  server's config>`: no built-in tool (no shell, no file read or edit, no
+  web fetch) and no MCP server but the game's (the flags of version
+  2.1.332, read from `claude --help` on 2026-12-10). The game holds no
+  key: the client signs in with the owner's own account.
+- **Where it runs.** On the development Mac, as a child process eo-app
+  starts when the owner sends a prompt, never inside eo-app. The tool
+  server speaks MCP to the client over standard input and output, and
+  hands each call to the running game, as a command of the set, over a
+  local socket in the run's folder. Nothing listens on a network port.
+  Development builds only (`--prompt`).
+- **What leaves the machine,** and only with option A: the prompt's text;
+  the context record; one copy of our own frame at a small size
+  (proposal: the smallest that still answers 5.1's scripted prompts, set
+  in EN22.2 and printed in the log); and the client's own traffic to its
+  provider, with its optional reporting off where the client allows it.
+  The log keeps the bytes sent, per prompt. Never sent: any frame or
+  number of the target title (`grade.draft` names the target and the game
+  computes the move), the private reference folders or their file names,
+  any file of the repository or the machine, keys, or the rest of the
+  log. A context field the owner turns off in the prompt's settings is
+  not sent.
+- **The context record** (`context.get`): the place as latitude,
+  longitude and height with its cell id (EN1; region metres until then,
+  marked as such); the view's heading, pitch and field of view; the
+  clock's instant and local time; the weather's state; TL5.1's pick (the
+  record id, its source and licence, material, six registrations, level
+  and cost); the colour readout's numbers for our frame and the
+  photographs' fit for the scene type; the light ledger's row at the
+  crosshair (LI0) and the lux probe (TL6); the pass times (PF2). A field
+  whose step has not landed reads "not built", so EN22.2 does not wait
+  for LI0, TL6 or PF2.
+- **The laws are the game's, not the agent's.** Every command the agent
+  sends runs ON4's checks; a refused one changes nothing and says why.
+  The client's instructions repeat the laws, but they are not the guard.
+- **Why A.** The loop's tracks already run as this client's subagents on
+  this machine (loop `tools/master-loop.js:102`; their branches are
+  `claude/*`), so A adds no new tool. B puts model weights beside
+  eo-app on the machine that took a watchdog kernel panic with 325 GiB
+  resident on 256 GiB (2026-12-10; 5.22): it waits until PFD7 admits it
+  as a run kind with its measured peak. C needs nothing, and keeps the
+  line working with or without an agent (the owner, 2026-12-03, R46).
+- **To measure in EN22.2:** the time from Enter to the draft drawn, per
+  scripted prompt; the client's footprint beside the run; the bytes sent
+  per prompt.
+
+**EN22 in slices, and its needs in the order they land.** 5.1 starts
+EN22 whole in wave 6, after EN18 to EN20, TL5's inspect mode, ON4, D10
+and D11 (5.1's start order). Three slices let it start on what has
+landed by then (a departure from 5.1, listed at the end of 4.10):
+
+- **EN22.1 The typed line.** `--prompt` opens a line in play. It takes
+  commands of the set as text (`value.set camera.contrast <value>`,
+  `clock.set local 2026-11-15T18:00`, `weather.set fog`), checks each
+  against the file, applies them as one draft, and keeps or undoes it. No
+  model. Proof: one scripted line per kind live by then, each drawn,
+  logged and undone to the same value records (and, on a held world,
+  pixels within the noise; the undo rule).
+- **EN22.2 The agent on the line.** Text that is not a command goes to
+  the agent (option A) with the context record. The agent's tool calls
+  come back as commands into the same draft. Proof: 5.1's scripted
+  prompts for the kinds live by then; a prompt asking for a shell or a
+  file is refused and logged; a planted target-title number or private
+  path in the context fails the run (TL16's privacy lint, read on the
+  log's sent bytes).
+- **EN22.3 Every kind.** Records, materials, places and shaders as EN18
+  to EN20 make them live: 5.1's EN22 as written.
+
+| Order | Need | What EN22 uses it for | Lands with (5.1's wave, M) | Today |
+| ---: | --- | --- | --- | --- |
+| 1 | The value rows: `live_look`'s rows, the clock, the weather, photo mode's rows; then EN28's camera buffer | The value, clock, weather and grade kinds | Live today; EN28's camera slice (wave 1, M0) | In part |
+| 2 | The command set's file and type (above) | Every draft is commands of the set | EN24's first slice, by the live lane (wave 2, M0); ON4 adopts the file (5.20) | Not started |
+| 3 | The session log and the draft (contracts 19 and 20) | Keep and undo whole; the prompt kept with its commands | EN24's first slice: its list of the session's changes and its one-click reset (wave 2, M0) | Not started |
+| 4 | D10's first part: the owner, in development builds, from M1 | Who uses the line | Part 10's recommendation | Open |
+| | **EN22.1 can start** | | Wave 3, M1 | |
+| 5 | EN18 | Switch commands past `live_look`'s limits | Wave 3, M1 | Not started |
+| 6 | EN19's exact rebuilds, on EN26 | `shader.edit` drafts (EN22.3) | Wave 3, M1 | Not started |
+| 7 | TL5.1, the inspector, on EN6's registrations (wave 3) and EN12 | The pick in the context; question prompts | 13th in 5.21's tools order; lane proof, track live | Not started; EN12 at rung 2 on `engine/proof` |
+| 8 | ON4's agent tool server, local, in one process | The agent's only path | ON4's set and log at M1 (5.20), on needs 2 and 3. A local session needs the session log, not ON3's server log | Not started |
+| 9 | D11 answered | Which client; what leaves the machine | Part 10 | Open; option A recommended (above) |
+| | **EN22.2 can start** | | Wave 4, M1 | |
+| 10 | EN20 | Record, material and place commands | Wave 5, M1 to M2 | Not started |
+| | **EN22.3 can start**: 5.1's EN22 in full | | Wave 6, M1 | |
+| 11 | QA10 | EN23 takes EN22's kept drafts to a branch | Wave 7, M1 (EN23) | Not started |
+
+Who prompts: first the owner, in development builds. That is D10's first
+part, and all EN22.1 and EN22.2 need. Creators follow through the
+platform once ON6's checks exist (decision D10). What the panel shows players is
+decision D13. TL5's sandbox is paused by the owner (2026-12-05, "not
+possible yet"); the inspect mode the prompt needs does not wait on it.
+The steps are EN17 to EN24 (5.1); their order and first slices are set
+out at the end of 4.10.
 
 ### 4.10 One map, one change graph: rebuild only what changed
 
@@ -3543,63 +4080,72 @@ which colour and the camera come first and light and surfaces next.
 Each step's wave is 5.1's start order: the order says what comes first,
 the wave when a step can start.
 
-Who builds what follows the owner's rules and part 8, where lanes touch
-different files:
+Who builds what follows the owner's rules, 5.1's lanes and part 8, where
+lanes touch different files:
 
 - **EN28's camera and grade slice is built by the camera track (CA).**
   The colour rule's reading (2026-12-10, R02; O1 in part 10) gives the
   grade to the camera stream, with colour its first work; the camera
   track holds the first builder slot in wave w2 (part 3), and the slice
   edits `cine_post.rs`. The live lane supplies the record and buffer
-  mechanism the slice uses. This is the one departure from 5.1's lanes
-  (below).
-- **EN27's splits and EN28's lighting values pass light's review.** Light
+  mechanism the slice uses. 5.1's lane reads the same ("camera for the
+  camera slice, on the live lane's record mechanism").
+- **EN27 and EN28's lighting values are light's** (5.1's lanes). Light
   owns the shared lighting shaders (the standing rules recorded in part
-  12 on 2026-12-09, R19). 5.1 gives EN27 to the live lane with light;
-  EN28's lighting values stay in the live lane, under the same review.
+  12 on 2026-12-09, R19). Both build on the live lane's mechanism:
+  EN26's module and pipeline records and EN28's value records.
+- **EN17 and EN25 are proof's** (5.1; part 8: "Proof carries EN17 and
+  EN25").
 - **The other steps** are the live lane's (part 8's "Live, panel and
   prompt"), which has no track in the master loop until D19 gives it
-  one.
+  one. That includes the command set's file and session log, which the
+  lane writes with EN24's first slice (4.9).
 
 | Order | Step (5.1's wave) | First slice | Lands in | Size, rung | Needs | Lane, M |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | EN28 Values as data, the camera slice (wave 1) | The record and buffer mechanism. The grade's keys as records (the form CA9's `eo-look/data/camera-grade.json` takes), baked and uploaded on change, with CA9a's `--camera-colour` values (`engine/camera`; target-fitted values wait on O3). The camera's grade, gamut and hue constants into its uniform buffer as grade rows; the meter's window and adaptation rates as data whose values stay held to the photographs' exposure data (CA1). The grey-world white balance, local exposure, the sunlit hold and the shade balance show read-only as ledger rows (CA10); lens rows, sizes and the `SF_CAM_*` switches stay in code (the table in 4.9) | `eo-render/src/cine_post.rs:1704`, `:2056`, `:2100`; `eo-render/src/camera_colour.rs` (branch) | Large, 7 | None for the camera slice | live, M0 (camera slice) to M1. This slice: the camera track |
-| 2 | EN24 The side panel, the camera-and-colour section (wave 2) | Camera and colour (both groups, both targets, the ledger rows read-only, the readout); the clock and the sun; shadows. Rows live today and EN28's camera buffer only. The cost per pass follows PF2 | `eo-ui/src/photo.rs`, `eo-app/src/ui.rs` | Medium; 7, and 8 for rows players see (D13) | EN12, EN28's camera slice; EN18 for switch rows; PF2 for the cost section (below) | live, M0 (camera and colour) to M1 |
-| 2 | EN17 The live census (wave 2) | Every switch, setting, value and pipeline: live or restart, and its measured time to the screen, as a counted report; the memory of a live rebuild beside it | Beside EN12's registry; a timer in `eo-app` | Medium, 7 | EN12 | live, M0 |
-| 3 | EN19 Live shaders, the coarse slice (wave 1) | A saved file rebuilds every pipeline whose `wgsl!` sources include it, on the worker threads, with a failed build caught and the old pipeline kept (a scope panics today); exact once EN26 records modules (wave 3) | `eo-render/src/shader_src.rs`, `eo-render/src/pipeline_threads.rs`, `vendor/wgpu-hal/src/metal/pipeline_threads.rs` | Large, 7 | #90 (merged 12-08); EN26 for exact rebuilds | live, M0 |
+| 1 | EN28 Values as data, the camera slice (wave 1) | The record and buffer mechanism. The grade's keys as records (the form CA9's `eo-look/data/camera-grade.json` takes), baked and uploaded on change, with CA9a's `--camera-colour` values (`engine/camera`; target-fitted values wait on O3). The camera's grade, gamut and hue constants into its uniform buffer as grade rows; the meter's window and adaptation rates as data whose values stay held to the photographs' exposure data (CA1). The grey-world white balance, local exposure, the sunlit hold and the shade balance show read-only as ledger rows (CA10); lens rows, sizes and the `SF_CAM_*` switches stay in code (the table in 4.9) | `eo-render/src/cine_post.rs:1704`, `:2056`, `:2100`; `eo-render/src/camera_colour.rs` (branch) | Large, 7 | None for the camera slice | camera for this slice, on the live lane's record mechanism; M0 (camera slice) to M1 |
+| 2 | EN24 The side panel, the camera-and-colour section (wave 2) | Camera and colour (both groups, both targets, the ledger rows read-only, the readout); the clock and the sun; shadows. Rows live today and EN28's camera buffer only. The command set's file, type and session log with its first commands (4.9, "The command set"). The cost per pass follows PF2 | `eo-ui/src/photo.rs`, `eo-app/src/ui.rs`; `eo-data/data/command-set.json`, `eo-data/src/command.rs` (new) | Medium; 7, and 8 for rows players see (D13) | EN12, EN28's camera slice; PF2 for the cost section; EN18 for switch rows (wave 4) | live, M0 (camera and colour) to M1 |
+| 2 | EN17 The live census (wave 2) | Every switch, setting, value and pipeline: live or restart, and its measured time to the screen, as a counted report; the memory of a live rebuild beside it | Beside EN12's registry; a timer in `eo-app` | Medium, 7 | EN12 | proof, M0 |
+| 3 | EN19 Live shaders, the coarse slice (wave 1) | A saved file rebuilds every pipeline whose `wgsl!` sources include it, on the worker threads, with a failed build caught and the old pipeline kept (a scope panics today); exact once EN26 records modules (wave 3) | `eo-render/src/shader_src.rs`, `eo-render/src/pipeline_threads.rs`, `vendor/wgpu-hal/src/metal/pipeline_threads.rs` | Medium, 7 | #90 (merged 12-08); EN26 for exact rebuilds | live, M0 |
 | 4 | EN21 Resume, the resume file (wave 1) | F8's location file grows into a resume file: place, time, weather, camera, switches, open drafts | `eo-app/src/play.rs:4326`, `:2852` | Medium, 7 | None; EN26's store for the relaunch's time | live, M0 |
-| 5 | EN26 The change graph (wave 2) | Module and pipeline nodes keyed as above; the pipeline store | `vendor/wgpu-hal/src/metal/device.rs:1958`, `eo-render/src/pipeline_threads.rs` | Large, 7 | D17 (4.10's pipeline-store decision) | live, M0 |
-| 5 | EN25 The map (wave 2) | The three generated tables joined; shader modules and pipelines added | `native/tools/` | Medium, 7 | EN12; DA1 and PF2's census | live, M0 |
+| 5 | EN26 The change graph (wave 2) | Module and pipeline nodes keyed as above; the pipeline store | `vendor/wgpu-hal/src/metal/device.rs:1958`, `eo-render/src/pipeline_threads.rs` | Large, 7 | D17 (4.10's pipeline-store decision) | live, begun in M0; M1 |
+| 5 | EN25 The map (wave 2) | The three generated tables joined; shader modules and pipelines added | `native/tools/` | Small, 7 | EN12; DA1 and PF2's census | proof, M0 |
 | 6 | EN18 Live values (wave 3) | `live_look`'s limits lifted one by one; a variant built on a worker under `with_shader_features` (`eo-render/src/look.rs:3144`) and swapped; the five render-thread builders of 4.9's "Today" moved to the workers, `enable_car_rt` with its failure caught | `eo-app/src/ui.rs:926`, `eo-render/src/look.rs:5694`, `lit_fog.rs:386`, `light_shadow.rs:352`, `eo-app/src/agents.rs:2439` | Large, 7 | EN17 (its records are EN12's) | live, M1 |
-| 7 | EN27 Shaders by module (wave 4) | The ten filters into one; the slowest pipelines split first | `eo-render/src/look.rs:2881`, `eo-render/src/draw.wgsl` | Large, 7 | EN13, EN26 | live with light, M1 |
-| 8 | EN22 The prompt line (wave 4) | The scripted prompts of 5.1, one per kind of change live by then (through EN18 to EN20, 5.1's definition) | eo-app, eo-server | Medium, 7 | TL5's inspect mode, ON4, D10, D11 | live, M1 |
+| 7 | EN22.1 The typed line (wave 3; 5.1: wave 6) | Commands of the set typed in play, one draft, keep and undo; no model (4.9, "EN22 in slices") | `eo-ui/src/photo.rs`'s drawer; `eo-app` | Medium, 7 | The command set's file and session log (EN24's first slice); D10's first part | live, M1 |
+| 8 | EN27 Shaders by module (wave 4) | The ten filters into one; the slowest pipelines split first | `eo-render/src/look.rs:2881`, `eo-render/src/draw.wgsl` | Large, 7 | EN13, EN26 | light, M1 |
+| 8 | EN22.2 The agent on the line (wave 4; 5.1: wave 6) | Text that is not a command goes to the agent with the context record; its tool calls come back as commands into the draft (4.9, D11's option A) | `eo-app`; ON4's tool server (5.20) | Medium, 7 | EN22.1; TL5.1; ON4's local tool server; D11 | live, M1 |
 | 9 | EN20 Live records and assets (wave 5) | Crate tables read again while running and the stages that read them cooked again; then single cells | `eo-data/src/tables.rs`, `eo-render/src/kit.rs:1680` | Large, 7 | EN11 | live, M1 |
-| 9 | EN23 From prompt to proof (wave 5) | A kept draft to a branch with its captures | eo-app, tools | Medium, 7 | EN22, QA10 | live, M1 |
+| 10 | EN22.3 Every kind (wave 6) | 5.1's scripted prompts, one per kind of change live by then (through EN18 to EN20, 5.1's definition) | `eo-app`, `eo-server` | Medium, 7 | EN18 to EN20 for its drafts; EN19's exact rebuilds for `shader.edit` | live, M1 |
+| 11 | EN23 From prompt to proof (wave 7) | A kept draft to a branch with its captures (TL12 saves its before and after, 5.21) | `eo-app`, tools | Medium, 7 | EN22, QA10 | live, M1 |
 
 The sizes, rungs, needs, lanes and milestones are 5.1's fields table,
-and the waves its start order, with two departures:
+and the waves its start order (both re-read 2026-12-10), with three
+departures:
 
-- **EN28's camera slice: 5.1's track is live; this slice is built by the
-  camera track.** The reasons are above: the grade is the camera
-  stream's, colour is its first work, and the slice edits the camera's
-  file. 5.1's lane holds for EN28's other values.
-- **EN24's cost section also needs PF2,** which 5.1's needs for EN24 do
-  not list. The section shows PF2's pass timers, and PF2 stands at rung
-  0 (16 of 106 timer sites timed; 12.3). The camera-and-colour, clock and
-  shadow sections do not wait for it.
+- **EN22 in three slices.** 5.1 starts EN22 whole in wave 6. EN22.1
+  needs only the command set and the rows live by wave 3; EN22.2 needs
+  TL5.1, ON4's local tool server and D11 on top. Starting them early
+  tests the command set end to end before any agent is chosen, and keeps
+  the line working without one (the owner, 2026-12-03, R46: "with or
+  without agent"). EN22.3 is 5.1's EN22 as written, in its wave.
+- **The command set lands with EN24 (M0), ahead of ON4 (M1).** 5.20
+  lists ON3's log among ON4's needs and puts the set at M1.
+  The panel's first slice already makes each change a command (4.9), and
+  a local session needs a local log, not the server's. The live lane
+  writes the file, the type and the session log; ON4 adopts them, and
+  ON3 stores the same lines.
+- **The rungs of EN22 and EN24.** 5.1 gives both rung 8. Part 2 ends
+  tools and engine steps at Confirmed (7) and puts at Judged (8) what a
+  player can see, hear or feel. Here the panel's development rows and the
+  prompt line end at 7; the panel's player rows (D13), and the line if
+  D10 and D12 open it to players, end at 8.
 
-The Lands in column also names files that 4.9's read found and 5.1's
-Files column does not: CA9a's `camera_colour.rs` for EN28, the vendored
-scope for EN19 (`vendor/wgpu-hal/src/metal/pipeline_threads.rs`), and
-for EN18 the three render-thread builders beside `set_options`
-(`look.rs:5694`, which 5.1 names): `lit_fog.rs:386`,
-`light_shadow.rs:352` and `eo-app/src/agents.rs:2439`.
+The Lands in column also names files 5.1's Files column does not:
+CA9a's `camera_colour.rs` for EN28 (on `engine/camera`), and the command
+set's file and type in `eo-data` for EN24 and EN22.
 
-Tools and engine steps end at rung 7 and are then Kept. The panel's rows
-that players see end at rung 8 (D13). The prompt line runs in
-development builds only (`--prompt`), and 5.1 ends it at 7; it reaches
-8 only if D10 and D13 open it to players. The tests of each step run
-under a minute each, by filter (the owner, 2026-12-08).
+Tools and engine steps end at rung 7 and are then Kept. The tests of
+each step run under a minute each, by filter (the owner, 2026-12-08).
 
 **Cost and time lines.** The owner's rule holds: no cut in resolution,
 tier or feature to make room.
@@ -3613,6 +4159,10 @@ tier or feature to make room.
 | The panel open, development builds | 1.0 ms, the menus' line | `eo-app/src/ui.rs:44` (the owner's numbers) |
 | Rows players see (D13) | The interface: 0.3 ms in `eo-app/src/ui.rs:43`, 0.2 ms in the README's table | Two numbers; PF1 settles them (D2) |
 | The colour readout | To measure; it runs only with the panel open | EN24 |
+| The typed line closed, or `--prompt` off | Nothing measurable | Proposal; `--ui-bench`, as for the panel (EN22.1) |
+| A prompt, Enter to the draft drawn | To measure per scripted prompt; the agent's wait is off the render thread, so no frame waits for it | EN22.2 |
+| The agent client beside the run | Its footprint: to measure, counted with the run that starts it | EN22.2; PFD7 (5.22) |
+| Bytes sent per prompt (option A) | To measure; the frame copy's size is a proposal set in EN22.2 | EN22.2's log |
 | A pipeline rebuilt | Never on the render thread; its time is its compile: 3.7 s for all of them on a hit, up to 22.5 s for one on a miss | PR #114 |
 | A relaunch with nothing changed | The hit figures every time: first frame 13.2 s, settled 26.7 s | PR #114; EN26's store makes them hold |
 | Memory during a swap | One extra copy of what is swapped | To measure per kind (EN17) |
@@ -3672,7 +4222,14 @@ place, once these go:
   brighten shade with no source is refused by a test (EN24).
 - A grade draft moved away from both targets shows as a regression on
   the readout (EN24).
-- A prompt that asks for a shell or a file: refused and logged (EN22).
+- A prompt that asks for a shell or a file: refused and logged
+  (EN22.2). The client has no tool for either (`--tools ""`) and no
+  server but the game's (`--strict-mcp-config`), and the log shows no
+  command outside the set.
+- A context with a planted target-title number or private path: the run
+  fails (TL16's privacy lint, read on the log's sent bytes; EN22.2).
+- A command row with no handler, or a handler with no row: a test fails
+  (the command set, 4.9).
 - Undo: the value records, the pipeline digests (PR #114's method) and
   the cooked bytes before and after are equal; on a held world, the
   matched pair before and after is equal within the noise of the same
@@ -3726,23 +4283,49 @@ place, once these go:
 - **Private material.** The colour targets' numbers come from frames
   kept private. None of the frames, their paths or the title's name may
   reach a prompt's context, a log or a tracked file.
+- **What leaves the machine.** With D11's option A, the prompt, the
+  context record and a frame copy go to the agent's provider. A field
+  added to the context later could carry what must not leave. Each field
+  is sent only while the owner's setting has it on, the log keeps the
+  bytes sent, and TL16's privacy lint reads them.
+- **The command set lands before its owner's step.** The live lane
+  writes the file and the session log for EN24 (M0); ON4, which 5.20
+  gives the set to, starts at M1. If ON4 later changes the file's shape,
+  the panel and the line follow it; `eo-command-set/0` carries a version
+  so a reader refuses a file it does not know.
 - Part 9 carries the two older risks: live work skipping the proof, and
   a prompt that runs commands.
 
 **Decisions** (part 10 carries them; this part's new ones are D17 to
 D19, after 4a's D14 to D16).
 
-- **D10 to D13** stay open as written: who may prompt and where, which
-  agent and what leaves the machine, what is live for players, what the
-  panel shows players. One addition to D11's recommendation: the agent
-  receives our frame and numbers, never the target title's frames or the
-  private reference folders.
+- **D10 to D13** stay open: who may prompt and where, which agent and
+  what leaves the machine, what is live for players, what the panel shows
+  players. D10's first part (the owner, in development builds, from M1)
+  is all EN22.1 and EN22.2 need; creators wait for ON6.
+- **D11, a recommended option** (4.9, "The agent"). Option A: any client
+  of the Model Context Protocol, the open protocol the agent tool server
+  speaks; by default the coding agent's command-line client the
+  repository's guide is written for (`AGENTS.md:72`), run headless with
+  no built-in tool and no server but the game's
+  (`claude -p --tools "" --strict-mcp-config --mcp-config ...`, version
+  2.1.332's flags). It runs on the development Mac as a child process of
+  eo-app; its model runs at the provider. What leaves the machine: the
+  prompt, the context record (4.9's fields, each one the owner can turn
+  off) and one small copy of our own frame, logged byte for byte. Never:
+  the target title's frames or numbers (a grade request names the target
+  and the game computes the move), the private reference folders or their
+  file names, any file, any key. Option C, the typed line with no agent,
+  stays on beside it. Option B, a model on the Mac, waits until PFD7
+  admits it with a measured peak. Part 10's "the owner picks the agent"
+  stands: the protocol keeps the pick open.
 - **D17 (new).** A third change to the vendored graphics layer: a
   pipeline store on disk in Metal's binary archives, since the upstream
   cache does nothing on Metal. It is the archive 5.22's PF7 proposes,
-  keyed as 4.10 sets out. Recommendation: yes, behind EN26's
-  `--no-change-graph` (one switch, as PF7 has it), with its upgrade steps
-  written in `EARTH-ONLINE.md`, after a test on the macOS in use.
+  keyed as 4.10 sets out. Recommendation: yes, behind its own
+  `--no-pipeline-archive`, inside EN26's `--no-change-graph` (5.22's
+  PF7), with its upgrade steps written in `EARTH-ONLINE.md`, after a test
+  on the macOS in use.
 - **D18 (new).** The eleven global light settings merged on 12-09
   (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`).
   Recommendation: only the exposure offset becomes a panel row, as the
@@ -3750,10 +4333,15 @@ D19, after 4a's D14 to D16).
   written into shader text show read-only while set, as light-ledger rows
   (LI0), and retire with the ledger.
 - **D19 (new).** A live track in the master loop now, under visual first.
-  Recommendation: one track after the camera track's first colour round,
-  starting with EN28's record and buffer mechanism (for the camera
-  track's slice) and EN24's camera-and-colour section, then EN17 and
-  EN19. Its eo-app runs take run slots like every other track's (PFD7).
+  Recommendation: one track after the camera track's first colour round.
+  In M0: EN28's record and buffer mechanism (for the camera track's
+  slice), with the command set's file and session log; EN24's
+  camera-and-colour section; then EN19, EN21 and EN26. In M1: EN18,
+  EN22.1, EN22.2 once TL5.1 and ON4's local tool server have landed,
+  EN20, EN22.3 and EN23 (4.10's order). EN17 and EN25 are proof's (5.1).
+  Its eo-app runs take run slots like every other track's (PFD7), and
+  the agent client's footprint is measured beside each run that starts it
+  (EN22.2).
 - **The two proposals of 2026-12-08 stay open** (the owner: a small
   change waiting 2 h for its evidence is "horrible"; R26). A launch
   cache: built in part, since the city's stages load warm (#106 to
@@ -3861,21 +4449,21 @@ for, is given.
 | 5.9 | LI | Light | LI0 to LI10, with parts | Part 10's B (B14, B15 new) | light; camera (LI2, LI9); veg-shade (LI5.3, LI5.4); sky (LI5.5; LI9 for SK1 and SK11; LI2 with SK8); world (LI10; LI1 for EN10); proof (LI0 for EN12) |
 | 5.10 | SK | Sky, weather and air | SK1 to SK12 | SKD1 to SKD6 | sky; camera (SK11); light (SK8; SK2 for LI5's item 5); veg-motion (SK9, with V8); surfaces (SK5 for SU5); proof (SK10's card set); world (SK3's server) |
 | 5.11 | WA | Water | WA1 to WA12; faults W1 to W7 | WO1 to WO10 | light (WA5); water, no track, after streets lands (R19) |
-| 5.12 | VG | Vegetation | V0 to V15, V2a to V2c, V6a, V8b; VX1 to VX4; the generators G0 to G6 and the census L5 as parts of those steps (5.12; written V-G0 to V-G6 and "the census L5" outside 5.12, B.6); T1 to T4, wave 1's tree lanes (B.2) | VO1 to VO33 | veg-trees, veg-leaf, veg-ground, veg-shade, veg-wood, veg-wide, veg-motion, veg-rows; light (V2a, with veg-shade); world (V1, in EN2's window) |
+| 5.12 | VG | Vegetation | V0 to V17, V2a to V2c, V6a, V8b; VX1 to VX4; the generators G0 to G6 and the census L5 as parts of those steps (5.12; written V-G0 to V-G6 and "the census L5" outside 5.12, B.6); T1 to T4, wave 1's tree lanes (B.2) | VO1 to VO36 | veg-trees, veg-leaf, veg-ground, veg-shade, veg-wood, veg-wide, veg-motion, veg-rows; light (V2a, with veg-shade); world (V1, in EN2's window) |
 | 5.13 | CH | Characters and animals | CH1 to CH15, with parts | CH-D1 to CH-D7 | people; light (CH1); camera (CH13); proof (CH12, CH14) |
 | 5.14 | VH | Vehicles and transit | VH1 to VH15; VH2.1 | VHO1 to VHO11 | vehicles |
 | 5.15 | PH | Physics | PH0 to PH16, with parts | Part 10's G (G8 to G10 new) | veg-motion (PH13, PH14, PH1.2); st-collision (the rest of PH1); physics, no track (S15): PH0, PH2 to PH12, PH15, and PH16 with PH1.10 |
 | 5.16 | LF | Life | LF1 to LF15; LF4.1, LF4.2 | LFD1 to LFD9 | people (LF7 with vehicles); proof (LF10 first, then people; LF12); vehicles (LF1, LF6); world (LF14); LF9 online, no track (M3 to M4) |
-| 5.17 | AU | Sound | AU1 to AU14; AU2 (0), AU4.1, AU11.2 | AO1 to AO9 | sound, no track (AO9) |
+| 5.17 | AU | Sound | AU1 to AU15; AU2 (0), AU4.1, AU11.2 | AO1 to AO9 | sound, no track (AO9) |
 | 5.18 | CA | Camera and image | CA0 to CA11; CA9a to CA9g | CAD1 to CAD7 | camera (CA9's rows with light, sky and surfaces) |
-| 5.19 | GA | The game | GA1 to GA12 | GA-D1 to GA-D9; part 10's E | game (GA12 with world) |
+| 5.19 | GA | The game | GA1 to GA19 | GA-D1 to GA-D13; part 10's E | game (GA12 with world) |
 | 5.20 | ON | Online, persistence and the platform | ON1 to ON14, with parts | Part 10's E5.1 to E5.15 | game (ON3.1 = GA8; ON12 with proof); proof (ON8, ON14); world (ON3's store, ON4, ON13); venues, no track (ON1, ON2); ON5 at M3; ON6, ON7, ON9 to ON11 at M4 (no track) |
 | 5.21 | TL | Tools | TL1 to TL16; TL5.1, TL5.2, TL16.5 | TO1 to TO6 | the loop's harness (TL16.5 = PF6.7, first; TL13, TL16); proof (TL7, TL8, TL9, TL11, TL12, TL15; TL14 with buildings, props and vehicles); camera and light (TL2); light (TL3, TL6); truth and light, no track named (TL1, TL4; TL1 in 8.2's gates); live, no track until D19 (TL5, with proof); world (TL10) |
 | 5.22 | PF | Performance and technical integrity | PF1 to PF14, with parts | PFD1 to PFD8 | proof (PF6.7 with the loop's harness, first; PF1, PF2, PF10, PF11, PF13; PF8 with the streets); world (PF5, PF6, PF7, PF12, PF14); a perf lane, proposed (PFD6), for PF3, PF4 and PF5, PF4 with light; PF9 every track |
-| 5.23 | QA | Proof | QA1 to QA20 | Part 10's A (A7 to A10 new) | proof (QA17 with people; QA20 with world); the loop's harness (QA16; QA15 with camera); the owner (QA2, QA3, QA8; QA4, QA5, QA13 with proof); light, sky and camera (QA14) |
+| 5.23 | QA | Proof | QA1 to QA20 | Part 10's A (A7 to A11 new) | proof (QA17 with people; QA20 with world); the loop's harness (QA16; QA15 with camera); the owner (QA2, QA3, QA8; QA4, QA5, QA13 with proof); light, sky and camera (QA14) |
 | 5.24 | RL | Release, law and business | RL1 to RL15 | RL-D1 to RL-D8 | proof (RL2, RL6, RL10 to RL13); game (RL1 with proof, RL7); world (RL3, RL8, RL14); the owner (RL3, RL4, RL9, RL15), then buildings and props (RL4); vehicles (RL5) |
 
-That is 366 step numbers, not counting parts, letter suffixes,
+That is 376 step numbers, not counting parts, letter suffixes,
 experiments, or 5.12's G0 to G6, L5 and T1 to T4. Step 0, where a stream
 has one, is its truth tools, which gate its visible steps (LI0, V0, PH0,
 CA0).
@@ -4025,8 +4613,10 @@ branched every step from `origin/main`.
    - Cargo builds and test runs take a Cargo slot (loop
      `tools/cargo-slot.sh`; 8.1). Cargo slots do not check memory (8.1);
      PF6.7 adds the check.
-   - Nothing is written when the disk has under 250 GB free (8.1; loop
-     `tools/master-loop.js:136`).
+   - Nothing is written when the disk has under 250 GiB free, as `df -g`
+     reads it in 1 GiB blocks (loop `tools/capture.sh:60-61`, whose
+     message and loop `tools/master-loop.js:136` both say "GB"; 8.1;
+     D22).
    - A run the guard paused waits; it is never sent SIGCONT. A run the
      guard killed (exit 137, a KILL line in the guard's log) is never
      evidence. It is run again later and never worked around.
@@ -4058,7 +4648,7 @@ Appendix B holds the rules and every range (B.1, B.4, B.6); B.2 and B.3
 map the earlier drafts' ids. In short:
 
 - A step is its stream's code and a number: EN1. Vegetation keeps its
-  long form's single letter: V0 to V15, with experiments VX1 to VX4.
+  long form's single letter: V0 to V17, with experiments VX1 to VX4.
 - A step's part is written LI4.6 or LI4 (6); both mean the same part. A
   letter suffix marks a split or a first slice (DA7a, V2a), or one part
   per scene type (CA9a to CA9g).
@@ -4081,9 +4671,9 @@ map the earlier drafts' ids. In short:
 - Decisions. A chapter's own carry its prefix (the table above). A part
   or chapter that adds to one of part 10's groups takes that group's
   next number: D20 (4.2), D21 (5.1), B14 and B15 (5.9), G8 to G10
-  (5.15), A7 to A10 (5.23). S1 to S31 are 12.5's waiting list, numbered
-  S1 onward; 10.5 maps S1 to S30, and S31 (new on 2026-12-10, proof's
-  place in the queue) is not yet mapped there. The owner's words carry
+  (5.15), A7 to A11 (5.23). S1 to S31 are 12.5's waiting list, numbered
+  S1 onward; 10.5 maps all of them, S31 (new on 2026-12-10, proof's
+  place in the queue) included. The owner's words carry
   their date and, where cited, their R tag from 10.1.
 - Ids of other documents carry the document's name: "planet P6", "the
   vocabulary plan's W9", "frontage gate G6", "5.11's fault W3".
@@ -4210,7 +4800,10 @@ stands on), then what speeds every look loop, then Earth readiness proven on
 San Francisco and fixtures, then live depth, then what waits for other
 machines or for after San Francisco. A step starts when what it needs has
 landed (the start order below). EN29 to EN32 are new. 5.2's DA13 to DA16
-are the data halves of EN31, EN3, EN30 with EN11, and EN5.
+are the data halves of EN31, EN3, EN30 with EN11, and EN5. EN6 ranks
+beside EN12, not with Earth readiness: its inclusion test is rung 4's
+check for every step in every stream (part 2's ladder; part 5's contract,
+item 7), so no step stands above rung 3 until it runs.
 
 | Step | What | Switch | Proof |
 | --- | --- | --- | --- |
@@ -4219,6 +4812,7 @@ are the data halves of EN31, EN3, EN30 with EN11, and EN5.
 | **EN10** Origins and zones | Planet P2 to P4: tile-relative vertices with an f64 eye, physics and simulation origins that rebase in whole tiles, zones on the wire, a world id in the handshake. The protocol number is taken when it lands (main is at 14) | `--no-render-origin`, `--no-physics-origin` | The `far_origin` path (the world moved 6,000 km) under budget; no jitter clip at the bridge's south tower and at the `--far-city` plane; a drive within 1 mm across a rebase and bandwidth within 2 % (proposals, planet P3 and P4); at fixture scale, rebases across FX6's antimeridian and around FX5's poles within 1 mm |
 | **EN29** One streamer | One policy for every streamed layer: rings by cell level, priority by view, then travel, then distance; hysteresis; a speed governor; EN11's residency caps per ring; teleport as a camera cut | `--no-cell-streamer` | No missing cell in view on `drive_60` at the car's 60 m/s and `fly_400` at 400 m/s; late cells and pops counted per minute; no frame over 10 ms from streaming; at fixture scale, the same walk, drive and fly across FX6's antimeridian cells and around FX5's pole cells with no missing cell |
 | **EN12** The switch registry | One table, generated from code, holds every switch: name, default per tier, stream, owner, date added, review date. It generates the README table, the settings screen and the capture tool's list. A run-time counter records that a switch's code ran and how much it touched. A monthly census; a switch past two rounds is reviewed; a promotion to a default needs a passed review and the owner's word (R37, 2026-12-05, read with R19, 2026-12-09) | None | One name means one feature; every parser takes every registered switch; the counter above zero in a play capture, zero for a planted dead switch; the census lists every switch past two rounds |
+| **EN6** The six registrations | 4.3's registry as one declared file, and the inclusion test that reads it beside the code: first a report of every gap, then a check that fails a new one. Each stream fills its own rows; proof owns the test. It bounds rung 4 for every stream, so it lands in wave 1 ("The inclusion test", below) | None | The gap list, tracked, only shrinks; a new draw path, model file or row cannot land with a gap; each planted fault fails: a pipeline or model file no row claims, a blank on a new row, a row naming code that is gone, a built pipeline label in a capture that no row claims |
 | **EN30** Stages near the camera | Every derived stage keys and builds per cell around the camera, not per city: the five stage caches, the kit's folder key, and the whole-city loads that remain (the simulation's source, collision's building set and elevation grid, terrain at load, the server's load). DA15 (5.2) gives each layer's per-cell input digest. The street creator's per-tile cook becomes the street stage, gated on every San Francisco gate plus the code-made fixtures, with no second city (O10, part 10) | `--no-tile-stages` | Cold and warm first frame at three poses far apart; a cold launch after a one-feature change cooks only the cells in view, counted; per-cell output equals the whole-city build's bytes |
 | **EN32** A deterministic cook | Each stage cooks a sample of cells twice, with 1 and 12 workers, and compares bytes; a lint flags hash-map iteration in cook code | None | The test per stage; one cache entry per input set |
 | **EN11** A bounded cache | Planet P5: a size budget with eviction first; then per-cell keys, so a change re-cooks the cells it touches; an index; residency caps per ring. The prune rule for every cache but the loop's lawn blades waits for D7 | `--no-cache-budget` | A budget hit adds no frame over 10 ms; disk stays under its line through a full loop round |
@@ -4233,13 +4827,12 @@ are the data halves of EN31, EN3, EN30 with EN11, and EN5.
 | **EN31** Source adapters | One data contract every source passes through: OSM, elevation, land cover, footprints and street trees first (the owner's five, 2026-12-10). An adapter yields contract-4 records for a cell query; San Francisco's files and the fixtures each have adapters. DA13 (5.2) writes the adapter per source | None (byte-equal) | San Francisco cooks byte-equal through the adapters; a fixture cell cooks with no San Francisco file present |
 | **EN7** Loaders by pack | Loaders take a pack handle, never a path literal; the repository is found by a manifest | None | The 73 files reach zero; tests run against a fixture pack |
 | **EN8** Rulebooks by jurisdiction | `CaStandards` becomes a standards handle resolved from the pack's rulebook chain; driving side, units and sign families come from it. California stays binding for San Francisco. A missing value is an error, never a silent default | None | Byte-equal plans for San Francisco; a left-hand fixture mirrors correctly; London no longer borrows Tokyo, Paris no longer borrows Amsterdam, and a synthetic site no longer borrows San Francisco: each names its own chain |
-| **EN6** The six registrations | The registry of 4.3 and the inclusion test, first as a report of every gap | None | The gap list, tracked; a new draw path cannot land with a gap |
 | **EN9** The place boundary | Hand-built places become data where they are models (a site pack: model, anchor, collision, lights) and move behind one registered interface where they are generators. The kernel depends on no place module. Each place stays on in play with its `--no-` switch, its cost optimised, never switched off (2026-12-09) | None | The kernel builds and passes its tests with the San Francisco modules left out |
 | **EN14** Budgets as data | A memory, video-memory, upload and disk line per stream and tier, checked at run time | None | The bench prints each stream against its line |
 | **EN18** Live values | Every switch and setting is a record (EN12) with a live apply; a pipeline a switch needs is built off the render thread and swapped in at a frame boundary | `--no-live-values` | Each switch flipped in play: drawn within its time line (4.9), no frame over budget, the same pixels after undo |
 | **EN20** Live records and assets | A changed record, material or asset re-cooks only the cells it touches (EN11) and swaps them in whole | `--no-live-cook` | One tree, one lamp, one street width and one material changed in play, each within its time line; the live cell equals a cold cook byte for byte |
 | **EN22** The prompt line | The prompt in play (4.9): context from the inspector (TL5), commands through the agent tool server (ON4), drafts through EN18 to EN20, keep and undo | `--prompt` (development builds) | One scripted prompt per kind of change, each live, logged and undone to the same pixels; a look draft that names no reference is marked an estimate |
-| **EN23** From prompt to proof | A kept draft leaves the game as a branch with its data change, matched captures, references and cost | None | A change made by prompt reaches a pull request with no hand work |
+| **EN23** From prompt to proof | A kept draft leaves the game as a branch with its data change, matched captures, references and cost | None | A change made by prompt reaches a local branch with its evidence bundle and a pull-request body, with no hand work; it is pushed only on the owner's word (R19, 2026-12-09) |
 | **EN26** The change graph | Every built thing keyed by its inputs with its dependents (contract 21); a change rebuilds only its dependents, on workers | `--no-change-graph` | A relaunch with nothing changed builds no shader and cooks no cell; each change rebuilds exactly its dependents, counted |
 | **EN13** The shader library | Shared modules for the surface model, sun visibility, the light-field read and age; a report of each pipeline's size against the Metal compiler's limit; disk shaders (#90, merged 12-08); every toggled pipeline built at load | `--features disk-shaders` | One copy of each shared function; no first-use hitch in a switch-toggle run |
 | **EN27** Shaders by module | The shared jobs (sun visibility and shadows, the light-field read, the surface model, sky and fog, age and wetness, the camera) become modules with written interfaces, imported by name; the text filter (`sf_select`, `eo-render/src/look.rs:2881`) gives way to imports and variants; the largest files split along the same lines. Whether wgpu 30.0.2 offers a pipeline cache on Metal: to measure by a feature dump | `--no-shader-modules` | Each split pixel-equal on the cards and bench-equal; an edit to the shadow module rebuilds only its importers |
@@ -4253,14 +4846,22 @@ column is each step's needs, met by an earlier wave or outside this chapter.
 
 | Wave | M | Steps | Needs |
 | --- | --- | --- | --- |
-| 1 | M0 | EN1; EN32; EN11's budget; EN12; EN28's camera slice; EN19's coarse slice; EN21's resume file | EN12: S9's answer. EN19: #90 (merged). EN21's file: nothing; its relaunch time, EN26's store and EN11 (4.10). The rest: nothing in this chapter. EN1, EN11's budget and EN2 (wave 2) are the early starts of D20 (4.2's Order) |
+| 1 | M0 | EN1; EN32; EN11's budget; EN12; EN6; EN28's camera slice; EN19's coarse slice; EN21's resume file | EN12: S9's answer. EN6: nothing; its run-time half reads captures through TL7's capture check (`engine/proof`). EN19: #90 (merged). EN21's file: nothing; its relaunch time, EN26's store and EN11 (4.10). The rest: nothing in this chapter. EN1, EN11's budget and EN2 (wave 2) are the early starts of D20 (4.2's Order) |
 | 2 | M0 | EN2, in its window; EN24's camera-and-colour section; EN17; EN25; EN26; EN3; EN4 | EN2: EN1 and D15. EN24: EN12 (S9) and EN28's slice; PF2 for the cost section. EN17: EN12. EN25: EN12, DA1 and PF2's census. EN26: 4.10's pipeline-store decision (D17, 4.10). EN3, EN4: EN1 |
-| 3 | M1 | EN10, the render half first; EN31; EN18; EN14; EN7; EN8; EN6; EN13; EN28's other values; EN19's exact rebuilds | EN10: EN1, EN2. EN31: EN1, EN3, DA1, DA4. EN18: EN17; EN11 and EN12 (4.10); a switch that re-cooks cells applies live once EN11's keys (wave 4) and EN20 (wave 5) land. EN14: PF1. EN7, EN8: EN3. EN6: nothing; M1 by rank. EN13: light's review of the shared lighting shaders (12.2). EN28: its camera slice. EN19: EN26 |
-| 4 | M1 | EN11's per-cell keys; EN5; EN27; EN24's switch rows | EN11: EN1, EN31, EN32. EN5: EN3, EN31; DA16's sources (5.2) beside it. EN27: EN13, EN26. EN24: EN18 |
+| 3 | M1 | EN10, the render half first; EN31; EN18; EN14; EN7; EN8; EN13; EN28's other values; EN19's exact rebuilds | EN10: EN1, EN2. EN31: EN1, EN3, DA1, DA4. EN18: EN17; EN11 and EN12 (4.10); a switch that re-cooks cells applies live once EN11's keys (wave 4) and EN20 (wave 5) land. EN14: PF1. EN7, EN8: EN3. EN13: light's review of the shared lighting shaders (12.2). EN28: its camera slice. EN19: EN26 |
+| 4 | M1 | EN5, first; EN11's per-cell keys; EN27; EN24's switch rows | EN5: EN3, EN31; DA16's sources (5.2) beside it. EN11: EN1, EN31, EN32. EN27: EN13, EN26. EN24: EN18 |
 | 5 | M1 to M2 | EN29; EN30; EN20; EN9; EN16's P6, curvature (M2), which TE8 (5.3) uses | EN29: EN1, EN11, EN14. EN30: EN11, EN32; DA15 (5.2). EN20: EN11. EN9: EN3, EN6. EN16's P6: EN10 (the planet plan: P6 waits for P2) |
 | 6 | M1 | EN22 | EN18 to EN20 for its drafts; TL5's inspect mode, ON4, D10, D11 |
 | 7 | M1 | EN23 | EN22, QA10 |
 | 8 | M4, M5 | EN15 (M4); EN16's P7, P8 and P10 to P12 (M5, after San Francisco) | EN15: D5, D6. EN16: every step above; P7's global sources wait for C1 and O11 |
+
+**Rung 4's two bounds.** Rung 4 asks for the inclusion test (EN6, law 5)
+and the fixture-place test (EN5, law 3), and no rung is skipped (part 2;
+part 5's contract, item 7). Until both run, no step in any stream stands
+above rung 3. EN6 needs nothing in this chapter, so it moved from wave 3,
+where rank alone put it, to wave 1, and leads the proof lane's steps here
+with EN12. EN5 needs EN3 and EN31, so it leads wave 4. Every rung above 3
+in every stream therefore waits for EN5 in wave 4, in M1.
 
 **Fields per step.** Size from AGENTS.md proof sizes; rung from part 2
 (engine steps and tools end at 7, what a person sees or uses in play at 8);
@@ -4279,13 +4880,14 @@ panel and prompt" (4.10; D19). The live steps' cells are 4.10's table.
 | EN10 | `eo-render/src/camera.rs`, the vertex structs, the 87 `view_proj` lines, the hashing shaders; `eo-player/src/world.rs`; `eo-sim`; `eo-agents/src/feed.rs`; `eo-net/src/proto.rs`; `eo-server` | Single-precision spacing (IEEE 754); the planet plan's rebase rules (1.4); the south tower's bearing point (`landmark-viewpoints.json:45`) | Large, 8 | 0.05 ms a path or less on the bot's paths and `far_origin` (proposal, planet P2); an offset table of about 320 KB rewritten per rebase (planet plan 1.4) | world, M1 |
 | EN29 | A streamer in `eo-render` and `eo-app`; each system's ring code (`eo-render/src/kit.rs:130`, `eo-render/src/hlod.rs:256-257`, `eo-player/src/world.rs:57-61`, the street caches) | The car's 60 m/s, the fly camera's 400 m/s, the walker's 1.6 to 7.4 m/s (the references table) | Large, 8 | On `drive_60`, `fly_400` and the bot's paths: no frame over 10 ms from streaming; upload inside 4 MiB a frame (`eo-app/src/main.rs:630`); scheduler time to measure; memory inside EN11's caps and EN14's lines | world, M1 |
 | EN12 | `native/tools/switch_registry.py`, `switches.json`, `eo-app/src/switch_census.rs` (`engine/proof`); vegetation's `eo-app/src/switches.rs` (`c383e250c`) folded in | The parsers' own code | Medium, 7 | Counter cost to measure, bot | proof, M0 |
+| EN6 | `native/tools/registry/draw-classes.json` (new, declared), beside `switches.json`; `native/tools/inclusion_test.py` (new), which writes `native/tools/registry/inclusion.json` (new, generated); `native/tools/tests/test_inclusion_test.py` (new); CI's Plan job in `.github/workflows/tests.yml`; the run-time half in TL7's `native/tools/critic/capture_check.py` (`engine/proof`). The formats and the listing: "The inclusion test", below | 4.3's six registrations and asset matrix; the code and records each row names | Medium, 7 | None in play. CI: seconds, Python standard library only. The run-time half reads the shader tag's lines from captures a step already makes; no eo-app of its own, and no bench run sets the tag | proof, M0 |
 | EN30 | The five stage caches; `eo-render/src/kit.rs:1680`; `eo-sim/src/native.rs:2440`; `eo-player/src/world.rs:415`; `eo-server/src/lib.rs:1193`; `eo-streetscape/src/cook.rs` | The `startup:` lines and `load_ms.phases` (#107, #110) | Large, 7 | No frame cost on the bot's paths; warm first frame no worse than 13.67 s (#110); disk per cell to measure | world, M1 |
 | EN32 | A test per stage; a lint; `e5c6f0777` | None outside the code: two cooks' bytes | Medium, 7 | None: tests | world, M0 |
 | EN11 | A cache module in `eo-assets` beside `default_cache_dir` (`eo-assets/src/lib.rs:27`); every key function | `du` of the shared cache (2026-12-10); the planet plan's disk lines (2.5) | Large, 7 | Eviction on a worker: no frame over 10 ms on the bot's paths and `drive_60` during a budget hit; disk lines 300 GB for development and 40 GB for players (proposals, the planet plan 2.5); index read at launch to measure | world, M0 (budget) to M1 (keys) |
 | EN19 | `eo-render/src/shader_src.rs`, `eo-render/src/pipeline_threads.rs`, `vendor/wgpu-hal/src/metal/pipeline_threads.rs`, under `disk-shaders` (`eo-render/Cargo.toml:13`) | None | Medium, 7 | Nothing in shipped builds, bot | live, M0 |
-| EN21 | A resume file in `eo-app` from F8's location file (4.10) | None | Medium, 7 | The warm load, 7.67 s today (#110) | live, M0 |
+| EN21 | F8's location file becomes the resume file: `Location` (`eo-app/src/play/trace.rs:296`, version 2) goes to version 3 and adds the camera, the UTC instant (contract 2), the session's switches by their EN12 names, the open drafts' files (EN23; empty until EN22 lands), and the position as latitude, longitude and height (EN1) beside `position_m`, with the projection version, so EN2's window leaves saved files valid. F8 writes it (`eo-app/src/play.rs:4326`) as `physics-location-<ns>.json` in `--out-dir` or `native/bench-out` (`trace.rs:374`); `--physics-location FILE` reads it (`play.rs:503`; loaded at `:2852`); `Location::load`'s version and ground-plan check (`trace.rs:386-395`) adds the projection version. A round-trip unit test (new), GPU-free | None | Medium, 7 | The warm load, 7.67 s today (#110) | live, M0 |
 | EN24 | `eo-ui/src/photo.rs`, `eo-app/src/ui.rs` | The colour targets' measured numbers (O1); LI's measured light table for scene-light rows | Medium, 8 | Closed: nothing measurable (4.9); open, development builds: the menus' 1.0 ms (`eo-app/src/ui.rs:44`) | live, M0 (camera and colour) to M1 |
-| EN17 | Beside EN12's registry; a timer in `eo-app` | None | Medium, 7 | None, bot to confirm | proof, M0 |
+| EN17 | `native/tools/live_census.py` (new), beside `switch_registry.py` (`engine/proof`), writes `native/tools/registry/live.json` (new, generated, no line numbers; `--check --base REV` fails when the restart-only count grew). One row per switch (`switches.json`), per menu row (`FEATURE_SPECS`, `eo-ui/src/settings.rs:556`; the graphics rows, `:65-75`; the world row, `:79`; audio and input, `:369`, `:430`; `PlayerSettings`, `:1307`), per shader file, per crate table and per EN6 class. Its static state is read from `live_look` (`eo-app/src/ui.rs:926`): a field held at its start value is restart-only. The time to the screen: a `Live` tag beside the others (`eo-render/src/perf_log.rs:33-42`), one `[PERF:LIVE]` line per applied change, from the command to the first frame presented with it, and the peak footprint during a rebuild, written by `eo-app/src/live_timer.rs` (new). Tests in `native/tools/tests/test_live_census.py` (new) | None | Medium, 7 | None, bot to confirm; with the tag off, one relaxed atomic load per change (`perf_log.rs:3`) | proof, M0 |
 | EN25 | `native/tools/` | None | Small, 7 | None | proof, M0 |
 | EN3 | `eo-data` pack loader; San Francisco's pack; `eo-look/data/sun-site.json` (`engine/light`); the district lists in `eo-kit` | The zone statutes; NOAA 9414290 datums; GEOID18; the rulebook files; the district-era prior the kit already reads (`eo-kit/src/classify.rs:371-412`) | Medium, 7 | Pack read at launch, to measure | world, M0 |
 | EN4 | A lint test | None | Small, 7 | None | world, M0 |
@@ -4293,13 +4895,12 @@ panel and prompt" (4.10; D19). The live steps' cells are 4.10's table.
 | EN5 | Fixture packs and blocks in code; DA16's source files (5.2) | The sun's test truth (EN5 below); rulebook layers written by the test | Medium, 7 | None on San Francisco paths | world, M1 |
 | EN7 | `eo-data/src/lib.rs:51-78`; the 73 files | None | Medium, 7 | None (byte-equal) | world, M1 |
 | EN8 | `eo-data/src/standards.rs`; the `CaStandards` users; `eo-streetscape/src/hardset.rs:22-24` | The rulebook files: `scripts/world-data/sources/california-street-standards.json`, the UN Vienna baseline, Tokyo, Amsterdam, London on the streets base | Medium, 7 | None (byte-equal) | world with streets, M1 |
-| EN6 | The 4.3 registry | None | Medium, 7 | None: a report | proof, M1 |
 | EN9 | `eo-landmarks`; `eo-structures`' place modules; `eo-app`'s place files (the Today table) | Each place's references, as its NOTICE and module notes record them | Large, 7 | Per place on its own path (the park's `park_*` paths, `eo-app/src/bench.rs:747`) and the bot's paths; each stays on in play (2026-12-09) | world, M1 to M2 |
 | EN14 | A budget table read at run time | Part 7's lines; the planet plan 2.7 | Medium, 7 | None | proof, M1 |
 | EN18 | `eo-app/src/ui.rs:926`; `eo-render/src/look.rs:3144,5694`, `eo-render/src/lit_fog.rs:386`, `eo-render/src/light_shadow.rs:352`; `eo-app/src/agents.rs:2439` (4.10) | None | Large, 7 | Nothing when idle on the bot's paths; a swap inside the render thread's 0.4 ms upload line (4.10) | live, M1 |
 | EN20 | `eo-data/src/tables.rs`; `eo-render/src/kit.rs:1680` | None | Large, 7 | One cell in 1 s, off the render thread (proposal, 4.10); no frame over 10 ms on the bot's paths while a cell cooks | live, M1 |
-| EN22 | `eo-app`, `eo-server` | None | Medium, 8 | Nothing when idle | live, M1 |
-| EN23 | `eo-app`, tools | None | Medium, 7 | None | live, M1 |
+| EN22 | `eo-app/src/prompt.rs` (new): the line, its context from TL5's `eo-app/src/inspect.rs` (new, 5.21) and the draft (contract 20). `eo-ui/src/prompt.rs` (new): the line drawn on photo mode's drawer (`eo-ui/src/photo.rs:1-30`) with a text field, which the game lacks today (no `Key::Character` or `Ime` handling in `eo-ui/src`, `eo-app/src` or `eo-player/src` at `46b37bbc`); its key in `eo-player/src/input.rs`. The commands go through ON4's agent tool server and its log (contract 17, `eo-server`; ON4's files, 5.20). `native/tools/live/prompts.json` (new): one scripted prompt per kind of change in 4.9's table, with the commands a stub agent answers, so the proof does not wait for D11's choice of agent | None | Medium, 8 | Nothing when idle | live, M1 |
+| EN23 | `eo-app/src/drafts.rs` (new): a kept draft written as a draft file beside F8's: its prompt, commands, changed records and values, its pose in EN21's resume form, the references it names or its estimate mark, and the cost it showed. `native/tools/draft_to_branch.py` (new): a local branch with the data change; matched before and after captures from the draft's pose through `native/tools/critic/capture_round.py`, checked by TL7's `capture_check.py` (`engine/proof`), each run through `run-eo.sh` (rule 16); the evidence bundle with the rung claimed (QA10's form); a pull-request body. The push waits for the owner's word (R19). Tests in `native/tools/tests/test_draft_to_branch.py` (new), on a draft file made in code, GPU-free | None | Medium, 7 | None in play; one capture run per side | live, M1 |
 | EN26 | `native/vendor/wgpu-hal/src/metal/device.rs:1958`; `eo-render/src/pipeline_threads.rs` | None | Large, 7 | Frame: none on the bot's paths; a relaunch with nothing changed builds nothing; the store's size on disk to measure | live, begun in M0, M1 |
 | EN13 | Shared WGSL modules (the game's 169 WGSL files, 111,683 lines; the largest 8,147) | The Metal compiler's limit: to measure by the size report | Large, 7 | Pixel-equal, and bench-equal on the bot's paths | live with light, M1 |
 | EN27 | `eo-render/src/look.rs:2881`; `eo-render/src/draw.wgsl` | None | Large, 7 | Pixel-equal, and bench-equal on the bot's paths | light, M1 |
@@ -4510,6 +5111,72 @@ Francisco on the held 1 arc-second DEM and uses P6 once it lands).
 chapter puts P6 at M2, after EN10, because it shows on the San Francisco
 map, and 5.3's TE8 waits on it. The owner decides (EN-D1).
 
+#### The inclusion test (EN6)
+
+Law 5's check and half of rung 4 (the start order's "Rung 4's two
+bounds"). Proof owns the test; each stream fills its own rows, and
+PH1.8's collision check (5.15), LI3's traced-scene list (5.9) and AU11's
+silent-class list (5.17) read the same rows.
+
+**The files.**
+
+| File | Kind | What it does |
+| --- | --- | --- |
+| `native/tools/registry/draw-classes.json` (new) | Declared: written by hand, reviewed in the pull request that changes it; the one hand-written file in the folder | One row per class of drawn thing (below). Whether a class has a collider or is in the traced scene cannot be read from source text, so a row names the code that provides each registration, and the test checks that the code is there. As factories return their own registrations (contract 5), their rows are generated and the hand rows go |
+| `native/tools/inclusion_test.py` (new) | A tool, Python standard library only, like `pass_timer_census.py` (`engine/proof`) | `--write` writes the generated file. `--check` fails when it is stale or any fault below is found. `--check --base REV` also fails when a class has more gaps than at REV |
+| `native/tools/registry/inclusion.json` (new) | Generated; no line numbers, so a moved line does not make it stale | The draw-path sites, the model files, each class's gaps (the gap list) and 4.3's asset matrix: one row per class and, under it, one per file |
+| `native/tools/tests/test_inclusion_test.py` (new) | Unit tests, GPU-free, each run under a minute | Each planted fault fails: a pipeline site no row claims, a model file no row claims, a blank on a new row, a `by` naming a file or symbol no longer in the tree, a built label no row claims. Static checks were beaten by planted variants before (the critics' faults, above), so each planted case is a test |
+| `.github/workflows/tests.yml`, the Plan job | CI | `inclusion_test.py --check --base HEAD^1` on each pull request, beside the switch registry's and the pass census's checks (`c4dc7c805` on `engine/proof`) |
+| `native/tools/critic/capture_check.py` (TL7, `engine/proof`) | The capture check | The run-time half (below) |
+
+**A row of `draw-classes.json`.**
+
+| Field | Holds |
+| --- | --- |
+| `class` | A stable id: `street-tree`, `kit-facade`, `boat` |
+| `stream` | The stream that owns the row (VG, BU, PR and so on) |
+| `pipelines` | Label patterns of the render pipelines it draws through. A pipeline may serve several classes: a boat is drawn as a prop (4.3) |
+| `assets` | Path patterns of its model files under `public/assets` and in the sets `scripts/setup-assets.py` fills; empty for a class a factory makes with no file |
+| `source`, `collision`, `light_out`, `light_in`, `materials`, `levels`, `budget` | The six registrations, light in its two halves. Each is one of: `by`, the path and symbol of the code or record that provides it; `exempt`, a written reason with its date and who agreed it (a leaf or a wire has no collider); or `null`, a gap |
+| `matrix` | 4.3's eleven columns, each a pass, an exemption or a blank, with the step that fills it |
+
+Pipelines that draw no thing in the world (the post passes, the interface,
+the debug views) sit in one row of kind `not-drawn`, with a reason per
+pattern, so every pipeline is claimed.
+
+**How it lists draw paths.** Two lists, which must agree.
+
+1. **In code.** Every `RenderPipelineDescriptor {` in non-test code under
+   `native/eo-*/src`, test modules cut by `pass_timer_census.py`'s rule.
+   At `46b37bbc` that gives 59 sites in 33 files: 55 in `eo-render`, 3 in
+   `eo-ui`, 1 in `eo-app`. 18 take a computed label and are matched by
+   their file and the label's format string. A site is named by its file,
+   label and place among the file's sites, as `pass-timers.json` names a
+   pass. Model files are listed the same way: the 978 `.glb` among the
+   1,985 tracked files under `public/assets` at `46b37bbc`, and the model
+   files in the manifests `scripts/setup-assets.py` reads
+   (`native/assets/*-manifest.json`).
+2. **At run time.** One site can build many pipelines: the renderer
+   builds about 200 at construction (`eo-render/src/pipeline_threads.rs:4-5`).
+   With `EO_PERF_LOG` set and `EO_PERF_TAGS=shader`
+   (`eo-render/src/perf_log.rs:180-198`), every pipeline built on Metal
+   logs `[PERF:SHADER] build pipeline=<label> kind=<kind>`
+   (`perf_log.rs:304-319`, through the observer installed at
+   `eo-render/src/lib.rs:411`, `pipeline_threads.rs:78-84`). The capture
+   check reads those lines and fails on a render label no row claims. A
+   switch can add pipelines, so the check reads captures under each
+   switch set the gate uses: play's look, the default look and each
+   quality tier. It reads captures the steps already make, with the tag
+   on; it starts no eo-app of its own (rule 16), and no bench run sets
+   the tag. The tag's start-up cost: to measure, on its first capture.
+
+**The first report** is the gap list by class and stream. It starts from
+4.3's largest gaps: props and trees with no collider on `main`; props,
+vehicles and people in the traced scene only inside caps and behind
+opt-in switches; facades with no middle level; plants with no frame line.
+A step reaches rung 4 only when its own classes' rows have no gap. Each
+stream's gap count goes to QA7's floor page and only falls.
+
 #### Whole Earth
 
 The Today table's last column names the step that removes each San Francisco
@@ -4536,6 +5203,10 @@ data once San Francisco's own global tiles are approved (C1; O11 in part
   frame against their datasheets.
 - **Determinism:** EN32's test per stage; the lawn cache holds one entry
   per input set after a capture round.
+- **Registrations:** EN6's check in CI's Plan job on every pull request,
+  its planted faults among its unit tests, and its run-time half on the
+  captures a step already makes ("The inclusion test"). A step's rung 4
+  cites the gap list at its commit.
 - **Pixel equality where captures are not deterministic.** Two runs of one
   build differ: #107's same-path pairs by 1.74 to 10.18 % of pixels (new
   with new) at the Ferry, park-lawn and freeway poses, up to 23.23 % (old
@@ -4558,6 +5229,24 @@ data once San Francisco's own global tiles are approved (C1; O11 in part
   where they are held (EN5, "The sun's test truth"); the left-hand block
   mirrors the right-hand one; the streaming and rebase arms at FX5 and FX6
   (EN10, EN29), in CI where they need no GPU.
+- **Runs fit the machine** (rule 16; R100, 2026-12-10, after the kernel
+  panic at 04:02: "make sure it never happen again"; part 5's contract,
+  item 8). Every eo-app run this chapter's proofs start takes a run slot
+  before it loads, one at a time per track: until PF6.7 puts the slot and
+  the guard in the tree, through `run-eo.sh` under 8.1's rules (a) to (g)
+  and the one reserve 8.1 sets. That covers EN2's composition captures,
+  EN10's south-tower and `far_origin` runs, EN29's `drive_60` and
+  `fly_400`, EN30's cold and warm launches, EN5's `--place` captures,
+  EN13's switch-toggle run, EN17's timing runs, EN18 to EN22's runs in
+  play, EN21's relaunches and EN23's captures. `bench_ab.py` runs only
+  with `EO_RUN_WRAPPER` set, with `--no-overlap` while any other run is
+  up (8.1, rule (a)). Test binaries that load the city or draw run one at
+  a time, wrapped (rules (b), (e)); EN32's 1- and 12-worker cooks are
+  such runs when they load the city. A cold launch compiles about 200
+  pipelines on 12 workers and Apple's compiler (#114), so each report
+  gives its run's peak footprint, from which each kind's reserve is
+  measured (8.1; TL7 item 9). A run the guard killed is run again and is
+  never evidence.
 - **Critics and people.** Engine steps close at rung 7 with a session that
   did not build them (QA11) and the w2 verifier's bar: at least 9, no claim
   refuted or unverified. EN2 also goes to the blind photo critic as
@@ -4593,6 +5282,17 @@ data once San Francisco's own global tiles are approved (C1; O11 in part
     start this wave unless D20 moves them.
 11. Every patch to the vendored wgpu-hal raises the cost of an upgrade;
     EN13, EN15, EN26 and EN27 lean on that layer.
+12. Rung 4 has two bounds. EN6 lands in wave 1, but EN5 waits for EN3 and
+    EN31 (wave 4); until it lands, no step in any stream stands above
+    rung 3, and M1's rung targets (part 6) wait on it.
+13. EN6's declared rows can claim more than the code does: a `by` that
+    names a function proves the function exists, not that it registers
+    the class. PH1's sweep (5.15), LI3's traced-scene list (5.9) and
+    LI8's parade test what the rows claim; a row they refute is a gap.
+14. The live and start-up proofs launch eo-app many times (EN17, EN21,
+    EN23, EN30). Launch cost times launches times sessions is the wait
+    (R26), and a run around the slot can take the machine down as at
+    04:02 (rule 16).
 
 #### Decisions for the owner
 
@@ -5522,10 +6222,10 @@ streets base `6b3477077` and the named branches, 2026-12-10.
 
 | Ruling | What it means here |
 | --- | --- |
-| R05, 2026-12-10 | No second city. The infrastructure is built and proven on SF and on fixtures made in code. Supersedes the 2026-12-09 23:35 download approval, the old "default after SF and a second OSM city" condition, and C5's "left-hand and European city as layout tests" |
+| R05, 2026-12-10 | No second city. The infrastructure is built and proven on SF and on fixtures made in code. Supersedes the 2026-12-09 23:35 download approval, the old "default after SF and a second OSM city" condition, and C5's old recommendation of "a left-hand and a European city as layout tests". C5 is decided 2026-12-10 (R04, R05): no next place now |
 | R03, R04, 2026-12-10 | Visual first, SF first: street render, street ground and the kerb line, then layout and frontage, then parking, then collision data |
 | R02, 2026-12-10 (confirm in part 10, O1) | Every frame's colour and tone matches 1:1 both the real SF photographs and the target title's gameplay frames of the same scene type. Scene light values come from real measurement. The display grade is fitted to both; where they disagree, both numbers are stated. This amends Law 2 for the display grade only. Here: asphalt albedo, paint chromaticity and kerb tone are measured material values; CA owns the grade, LI the scene light; every street ratio is reported against both targets |
-| Law 16, 2026-12-10 | After the 04:02 kernel panic, the owner: "make sure it never happen again". Every heavy street run follows the run rule in Risks (machine load) |
+| R100, 2026-12-10 (rule 16) | After the 04:02 kernel panic, the owner: "make sure it never happen again". Every heavy street run follows the run rule in Risks (machine load) |
 | R11, 2026-12-09 | Street meets house "has to be hyper realistic; if not sure search it up". Approved: lidar for 7 districts (about 0.4 GB), DataSF parcels and attributes, NAIP citywide, 30 reference photographs. Not approved: citywide lidar at depth 8, the 8th box. The 17 frontage calls: "Use recommended" |
 | Standing | 1:1 (R45); rows, never literals (R95); 4K scanned sets (R96); a `--no-` switch per visual feature (R97); real places stay on (R16); nothing pushed, merged or made a default without the owner's word (R19); tests under a minute (R25); start-up builds once, near the camera (R27); departures approved in R56 and R79 (4 in stall lines, 15 % ramps, 18 ft arrows, 12 in words, level ramp arms) sit in `CALIFORNIA_STREET_DEVIATIONS` (`native/eo-data/src/standards.rs:245`) |
 
@@ -5584,8 +6284,8 @@ Measured at main with the gate tools (`streets-ground-evidence`, 12-09):
 | Gutter pan, Embarcadero, 260 sections, 134 transects (off/on) | Drop 0.0098/0.0500 m against the state row's 0.0508; run 0.20 m (0.45 set) and 0.52 m (0.61 set); kerb face 0.1525 m held |
 | Start-up | Street world 8.8 s cold, 0.36 to 0.40 s warm, 302 MiB per cache entry, never pruned (#109). #107: driveway groups 8.3 to 1.9 s; structures' joins 160.1 to 49.5 s; world built 200.2 to 58.8 s. #110 caches the structures and their joined street (14 MB plus about 301 MB a key): the stage reads in 0.21 s warm (median of 6); first frame 69 s cold, 13.7 s warm. #114: first frame 145 to 45 s on a Metal shader-cache miss. #109's cold runs A and B put the structures build at 172.7 and 175.9 s, before #107 and #110, on a machine shared with other sessions; only its warm runs C and D ran under load (load average 100 to 160, #109's body). The creator's topology: 2.4 to 12.0 s of background CPU on every `--streetscape` launch, uncached (45 lines `startup: streetscape Phase I CityStreetTopology: ... in N ms`, 2,410 to 12,009 ms, in the logs under `streets-ground-evidence/tracks/layout/` and `engine-loop/rounds/w2r1/st-layout/`; base `eo-app/src/streets.rs:70-79`, `streetscape_adapter.rs:1123`); its first-frame effect is to measure |
 
-**Three asphalt readings disagree**; ST8.1 settles them. Orig 5.4
-(12-01): asphalt over sidewalk 0.91 to 0.97 against 0.54. Orig 5.18
+**Three asphalt readings disagree**; ST8.1 settles them. The 2026-12-08
+plan's 5.4 (12-01): asphalt over sidewalk 0.91 to 0.97 against 0.54. That plan's 5.18
 photo B (trunk `887c7f54`, 12-08): sidewalk over asphalt 1.5 against 1.4
 to 2.0. 12.3 (12-09): asphalt over sidewalk 0.69 to 0.78 against 0.505,
 the sidewalk 0.4 to 0.8 stop hot.
@@ -5631,9 +6331,9 @@ collision 8, parking 5, planner 7).
 | DataSF bikeways ygmz-vaxd | 5,476 records (class I 370, II 1,804, III 2,626, IV 676) | `sf-bikeways.json.gz` (154 kB) |
 | OpenStreetMap (ODbL); USGS 3DEP | Ways, crossings, tram rails; the ground model and the 7-district lidar | `sf-city.json.gz`, `eo-street/data/street-city.json.gz`; `external/lidar` |
 | Commons photographs A, B, C, F, G, J (5.18) | Measured street ratios at named SF places | 5.18's table, with licences |
-| Dated open photographs of each M1 corridor street (The Embarcadero, the Ferry Building plaza, the foot of Market), reinstated from orig 5.4 | M1's matched pairs and its reality test (part 6: "colour and wear matched to photographs") need a real photograph of the same street at a known date and hour | HELD: the reference index holds one waterfront photograph (5.18); the rest are asked under 5.18's B7/S13, approved per file from open sources, kept outside the repository |
+| Dated open photographs of each M1 corridor street (The Embarcadero, the Ferry Building plaza, the foot of Market), reinstated from the 2026-12-08 plan's 5.4 | M1's matched pairs and its reality test (part 6: "colour and wear matched to photographs") need a real photograph of the same street at a known date and hour | HELD: the reference index holds one waterfront photograph (5.18); the rest are asked under 5.18's B7/S13, approved per file from open sources, kept outside the repository |
 
-Measured street light (orig 5.18, trunk `887c7f54`, 2026-12-08, rounds
+Measured street light (the 2026-12-08 plan's 5.18, trunk `887c7f54`, 2026-12-08, rounds
 `tone-vs-world-1208` and `tone-vs-world-1208b`; the revised 5.18 no
 longer carries these rows): sunlit asphalt 2,700 to 4,900 cd/m², albedo
 0.09 to 0.17 (5.9: 0.05 fresh, 0.10 to 0.20 aged); sunlit sidewalk over
@@ -5706,10 +6406,10 @@ named (PH1.5 and PH1.10, VH4's rail rows, ST6's stair generator).
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | **ST1** The floor | `--ground-level` (main, opt-in); `--one-ground` (ground branch); new `--no-street-datum-fix` | Large, 8 | Every gate count under its limit on 873 tiles; floating and tilted walk ratchet down; 9 CI rows pass: geometry gate 2, continuous streets 2, road seams, Nob Hill, stacked floors, probe grid, the joins test's street half (`:120`) | `st-ground`, with `st-layout` | TE1, PH1.5 and PH1.10 (not PH1.3's treads, which wait on BU14 and so on ST4), EN11; ST16's first slices |
 | 2 | **ST13.1** The kerb-distance field (new; first half of ST13) | New `--no-kerb-field-fix` (today's field) | Medium, 7; judged at 8 inside SU6 | The per-triangle facets gone at w4 (s6) with `--slab-pours` on, against `rounds/r2/surfaces/look/w4-s6-walk-down-off-left-on-right.jpg`; the field continuous across triangles and tile seams on sampled walks; off equals before | `st-render` | ST1 only. SU6 waits on it |
-| 3 | **ST8** The road surface | On in play: `--street-pbr`, `--road-wear`, `--pavement-age`, `--no-pavement-repairs`. Render branch: `--no-rt-near-streets`, `--no-street-asphalt-4k`, `--no-street-sharp`, `--no-street-bank-pbr`, `--no-street-near-zone`, `--no-smooth-carriageway` | Large, 8 | Sidewalk over asphalt inside the range ST8.1 sets (today 1.4 to 2.0, orig 5.18 photo B); asphalt blue over red in 0.97 to 0.99; age ladder orders as the record; p02 road sharpness not below main's 722; ST16's blur gate passes; off equals before at every pose; asphalt tells fall from 44; both targets stated (R02) | `st-render` | ST8.1 first (no SU dependency; CA7's tool); then ST8's placement (ST1); then SU7, with SU1, SU2, SU4, SU6, LI5 to LI7, CA7, SK5 for the judged look |
+| 3 | **ST8** The road surface | On in play: `--street-pbr`, `--road-wear`, `--pavement-age`, `--no-pavement-repairs`. Render branch: `--no-rt-near-streets`, `--no-street-asphalt-4k`, `--no-street-sharp`, `--no-street-bank-pbr`, `--no-street-near-zone`, `--no-smooth-carriageway` | Large, 8 | Sidewalk over asphalt inside the range ST8.1 sets (today 1.4 to 2.0, 5.18's photograph B); asphalt blue over red in 0.97 to 0.99; age ladder orders as the record; p02 road sharpness not below main's 722; ST16's blur gate passes; off equals before at every pose; asphalt tells fall from 44; both targets stated (R02) | `st-render` | ST8.1 first (no SU dependency; CA7's tool); then ST8's placement (ST1); then SU7, with SU1, SU2, SU4, SU6, LI5 to LI7, CA7, SK5 for the judged look |
 | 4 | **ST13.2** The kerb line (new; second half of ST13) | `--gutter-pan` (`engine/streets`); `--urban-curb-edges` (High, Hyper); new `--kerb-colours` | Large, 8 | Drop within the state row `gutter-pan-state-highway` (2 ft at 8.33 %, 51 mm), held as a recorded deviation until SD2 picks an SF source (tolerance from ST16's transect noise); run equals the set width; a 2 ft gutter at ramps (`gutter-width-sf-at-curb-ramp`); sunken and poking no worse; Embarcadero pair; kerb tells fall from 49; kerb tone with both targets stated (R02) | `st-render` (proposed: `engine/streets` has no owner) | ST13.1, SU6's kerb face and gutter pan materials, SU2, SK5, PH1.10 |
 | 5 | **ST7** Sidewalks and plazas | `--real-paving`, `--sidewalk-blend` (opt-in); `--market-brick`, `--no-plaza-surveys` (on) | Medium, 8 | The 0.4 to 0.8 stop excess closed on CA's tool; arm's-length cards beside Commons photographs; sidewalk tells fall from 45; no literals; both targets stated (R02) | `st-layout`, with SU6 | ST13.1, SU6 |
-| 6 | **ST9** Control and markings | `--bike-lane-green`, `--midblock-crossings` (on); `--matte-lane-paint` (opt-in) | Medium, 8 | Zero literal dimensions; green inside the 23 CFR corners and at photo C's 0.78 (orig 5.18); day and night boards; marking tells fall from 43; both targets stated (R02) | `st-render` | SU4, SU7, LI7, CA7 |
+| 6 | **ST9** Control and markings | `--bike-lane-green`, `--midblock-crossings` (on); `--matte-lane-paint` (opt-in) | Medium, 8 | Zero literal dimensions; green inside the 23 CFR corners and at photograph C's 0.78 (5.18); day and night boards; marking tells fall from 43; both targets stated (R02) | `st-render` | SU4, SU7, LI7, CA7 |
 | 7 | **ST15** Rails in the street (new) | None today; new `--rail-grooves`; the first commit wires `--no-tram-tracks`, `--no-rail-finish` and `--no-rail-polish` (R97) | Medium, 8 | The three switches parse and each off equals before; the "painted rails" tell gone; a Market Street pair beside a Commons photograph | `st-render`, with VH4 | VH4's rail rows (gauge, section, alignment) only; ST1. The wiring commit needs nothing |
 | 8 | **ST3** The global creator | `--streetscape` (opt-in; `--no-streetscape`) | Large, 8 | Every creator-against-legacy row no worse than legacy (tilted walk at most 3,160 m²); gate limits met; the 3 creator `fails` rows and the verge-banks test pass, each with a slice under a minute and the citywide run nightly; invariants hold; streets within their measured share of the 2.0 ms static-draw line (part 7, PF1); a blind round against main | `st-layout` | ST1, ST16, ST17, EN8, SD11 |
 | 9 | **ST6** Stairs and slopes | `--switchback-streets` (opt-in); `--no-yard-stairs` (on) | Medium, 8 | Cards beside Commons photographs of named SF stairways; every dimension traced; the walk test reaches top and bottom | `st-layout`, with `frontage-planner` | PH1.10, DA13. Its stair generator (`stairway.rs`) lands first; ST4 reads it |
@@ -6132,7 +6832,7 @@ VH10 triages them; it owns none of these.
   hourly; part 12 holds the live state. The loop's w2 street tracks are
   running (`rounds/w2r1/st-*`) with no critic verdict yet.
 - **Machine load: the machine must never crash again** (the owner,
-  2026-12-10: "make sure it never happen again"; Law 16). At 04:02 on
+  2026-12-10: "make sure it never happen again"; R100, rule 16). At 04:02 on
   2026-12-10 the Mac took a watchdog kernel panic: 24 eo-app processes
   held 325 GiB resident of its 256 GiB (3.3; 5.15). This
   section's tools load the whole city: the geometry gate takes 3,309 s
@@ -6189,8 +6889,10 @@ VH10 triages them; it owns none of these.
 | SD15 | `MANHOLE_STRETCH_M`, 45 m at 55 % (`cc0_decals.rs:512`), a literal street value (R95) | Record it in `CALIFORNIA_STREET_DEVIATIONS` with its reason; HELD for new uses until a cover layer is found |
 | SD16 | The gutter pan on `engine/streets` has no owner (12.3) | `st-render` takes it into ST13.2 |
 
-C5 is marked superseded by R05 (2026-12-10). The 17 frontage calls are
-decided (R11: "Use recommended").
+C5 is decided 2026-12-10 (R04, R05; part 10): no next place now. Its
+old layout cities become ST12's code-made rulebook fixtures, and the
+infrastructure is proven on SF and those fixtures (O9). The 17 frontage
+calls are decided (R11: "Use recommended").
 
 **For the other sections** (so each item has one owner and the order has
 no cycle): 5.8's SU6 waits on ST13.1, and SU7 on ST8.1 and ST8's
@@ -6416,7 +7118,7 @@ pair id; `status/data/buildings.json`):
 | Ground floors show no use | about 4 in 10 | BU7 |
 | No services on fronts; boxes with holes | about 3 in 10 each | BU9; BU5, BU10 |
 | Far houses as low-poly blocks; a floating or black overhanging slab | 2 in 10 each | BU11, BU15; BU3, or a check of the authored model (BU10) |
-| The Ferry Building a flat white box with punched arches, no cornice depth (tell 24) | 1 in 10 | BU10 |
+| The Ferry Building a flat white box with punched arches, no cornice depth (a round-1 tell) | 1 in 10 | BU10 |
 | An over-bright night arcade (round 2, not judged) | not scored | BU7 |
 
 The faults are kit-wide. About half of the tells belong to other streams:
@@ -6439,12 +7141,12 @@ by a pixel-equal saving (BU17, BU15, PF4) before it becomes a default.
 
 | Order | Step | What | Switch | Size; rung | Cost | Needs | Lane | Files and data |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **BU6** Windows and glass | Frames, mullions, sashes, reveals by type and era; the opaque path on the unit's angular curve; the room behind opaque glass shown; blinds and curtains in photographed shares; rooms through IN7, LI7 | `--no-window-depth`, `--no-pane-reflectance` (exist); `--no-pane-angle`, `--no-window-dressing` (new) | Large; 8 | To measure: `bench_ab.py` on `kit_street`, `authored_street`, `street_walk`, `night_kit_street`, the storefront pose, 1080p and 4K; cap: no growth, paid from BU17. Memory: blind and curtain textures, to measure from the GPU allocation report. Disk: a kit tile set per new tag, about 5.9 GB. Start-up: one cold kit tile build near the camera per new tag; warm 7.6 s held | LI6, LI7, IN7, BU17, S13 | Buildings, with light | `eo-kit/src/elevation.rs`; `eo-render` `rooms.rs`, `rooms.wgsl`, `draw.wgsl`, `look_light.wgsl`, `hybrid_rooms.rs`. CG09, the Viracon Tv, photograph B. LOUNGE is fixed by making the Tier A plan and the glass split agree |
+| 1 | **BU6** Windows and glass | Frames, mullions, sashes, reveals by type and era; the opaque path on the unit's angular curve; the room behind opaque glass shown; blinds and curtains in photographed shares; rooms through IN7, LI7 | `--no-window-depth`, `--no-pane-reflectance` (exist); `--no-pane-angle`, `--no-window-dressing` (new) | Large; 8 | To measure: `bench_ab.py` on `kit_street`, `authored_street`, `street_walk`, `night_kit_street`, the storefront pose, 1080p and 4K; cap: no growth, paid from BU17. Memory: blind and curtain textures, to measure from the GPU allocation report. Disk: a kit tile set per new tag, about 5.9 GB. Start-up: one cold kit tile build near the camera per new tag; the warm launch held under BG30 (8.3 s to the world, 15.9 s to the first frame; measured 7.7 s and 13.7 s, #110) | LI6, LI7, IN7, BU17, S13 | Buildings, with light | `eo-kit/src/elevation.rs`; `eo-render` `rooms.rs`, `rooms.wgsl`, `draw.wgsl`, `look_light.wgsl`, `hybrid_rooms.rs`. CG09, the Viracon Tv, photograph B. LOUNGE is fixed by making the Tier A plan and the glass split agree |
 | 1 | **BU17** Glass at budget | Each pane shaded once; pixel-equal first (PF4); the face merge only through PFD4 | `--glass-single-shade` (new, opt-in until shown pixel-equal), then `--no-glass-single-shade` | Large; 7 | A saving: the glass pass inside the 10 ms frame at 1080p, 4K stated; `bench_ab.py` on `kit_street`, `authored_street`, `street_walk`, the storefront pose. Memory: none expected (pixel-equal); to measure. Disk: none. Start-up: new pipelines' compile time, to measure from the launch log | PF2, PF4, LI6 | Buildings, with performance | As BU6. The 12-08 bench folded features one at a time: glass tracing -12.4 ms, night and occluder light -3.9 ms at noon, facade glass -2.8 ms; front faces alone 25.3 ms, back faces alone 26.2 ms |
 | 2 | **BU8** Wall materials, age, matte | Every wall class on a 4K scan at its real module; `Granite 001 B` tried on the granite skyline facades first (R96); measured palette and variety within type; age by cause (SU4): streaks under sills, splash at the base, soot by traffic; gloss measured; offline look development first | `--stucco-variety`, `--wall-palette-v2`, `--no-facade-patina`, `--no-drip-grime` (exist); `--no-wall-age`, `--no-wall-scan-<class>` (new) | Large; 8 | To measure: `bench_ab.py` on `kit_street`, `street_walk`, `sidewalk_walk`, `authored_street`; cap: no growth. Memory: about 67 MB per 4K set made resident (SU2). Disk: the set in the asset store; a kit tile set per new tag, about 5.9 GB. Start-up: one cold kit tile build per new tag | SU1, SU2, SU4, S17 | Buildings, with surfaces | `kit-material-specs.json`, `cc0::structure_class_for()` (`cc0.rs:410, 547, 570`), `wall_paint.rs`, `stucco_row.rs`, `facade.rs`. Look development in Blender from the kit's own export (`kit_export_obj`, PR #43), then arm's-length boards; the stucco row first. Cladding scale from each unit's published module, cited per set. Gloss from highlight width under a known sun on approved photographs. `Granite 001 B` on the `sf-granite-*` skyline facades and 555 California's Carnelian granite before any granite download; new sets only after SU2 shows none fits (BU-D1, S17) |
 | 3 | **BU4** A grammar per type | The three Victorian styles, Edwardian flats, Marina and Sunset rows, bay-window apartments, masonry downtown blocks, warehouses, mid-century stucco, curtain-wall towers, civic concrete; every dimension measured; type from the record; style table as data | `--facade-grammar` (new) | Large; 8 | To measure: `bench_ab.py` on `kit_street`, `street_walk`, `elevated_sweep`, `city_overview`, triangles per tile (PF1); cap: no growth. Memory: kit packs per tile, to measure. Disk: every kit tile cooked again under the new key, about 5.9 GB. Start-up: cold kit tile build per tile, to measure, cold and warm launch stated | BU2, BU13, S13 | Buildings | `eo-kit/src/archetypes/*.rs`. A board of photographs and HABS sheets per type; bay width, storey height, cornice depth and window share inside the references' range. Sunset rows, then Victorian and Edwardian, then downtown |
 | 3 | **BU5** Depth at three distances | Near (to 65 m): reveals, sills, lintels, cornices, bays, tops as geometry. Middle (the mid rung to 470 m, then the box): the front baked to relief, which does not exist. Far (the 256 m cells): merged into the cell bake. Hand-over by coverage, lightness, outline | `--no-facade-depth` (new), `--no-facade-mid` (new) | Large; 8 | To measure: `bench_ab.py` on `kit_street`, `elevated_sweep`, `fog_elevated_sweep`, `city_overview`; cap: no growth. Memory: mid relief pages, to measure. Disk: mid relief baked per tile, keyed on its inputs, to measure. Start-up: baked per tile near the camera, cold and warm stated | BU4, PF4 | Buildings | `lod.rs`, `far_facade.rs`, `eo-render/src/kit.rs`, `hlod_bake.rs`. BU5 decides whether the uncooked 170 m rung is cooked or the ladder drops it |
-| 3, then 10 | **BU10** Landmarks by hand | The buildings a card looks at, from Blender. The Ferry Building pass comes at order 3 beside BU4 and BU5: M1's corridor is the first place, and tell 24 calls it a flat white box. The other places follow their cards at order 10 | `--no-landmarks`; one `--no-<place>` each, like `--no-ferry-photo-frontage` | Medium per place; 8 | Bench bot per place on its card's pose and `authored_street`; kept on and optimised (R16). Memory: per model, inside the installer's budget. Disk: per model in the asset store. Start-up: loaded with the landmarks; stated per place | HABS, S13 | Buildings | A tracked installer in `scripts/blender-buildings/` that gates triangle budgets and the physics envelope, as its README says; the 344 exteriors give the spread a budget is set against. The Ferry Building from HABS sheets where one exists and open photographs (S13) |
+| 3, then 10 | **BU10** Landmarks by hand | The buildings a card looks at, from Blender. The Ferry Building pass comes at order 3 beside BU4 and BU5: M1's corridor is the first place, and a round-1 tell calls it a flat white box. The other places follow their cards at order 10 | `--no-landmarks`; one `--no-<place>` each, like `--no-ferry-photo-frontage` | Medium per place; 8 | Bench bot per place on its card's pose and `authored_street`; kept on and optimised (R16). Memory: per model, inside the installer's budget. Disk: per model in the asset store. Start-up: loaded with the landmarks; stated per place | HABS, S13 | Buildings | A tracked installer in `scripts/blender-buildings/` that gates triangle budgets and the physics envelope, as its README says; the 344 exteriors give the spread a budget is set against. The Ferry Building from HABS sheets where one exists and open photographs (S13) |
 | 4 | **BU14** Where the street meets the house | The building side of `eo-frontage`: datums, per-opening levels, stoops by type, raised basements, garage doors at drive level, hill fronts stepping, a collider per tread, shop doors on the walk's grade | `--frontage` and its 13 parts (branch) | Large; 8 | Near triangles +15 % per tile, props +25 % (frontage design, decision 15); to measure: `bench_ab.py` on `street_walk`, `sidewalk_walk`, `kit_street`. Memory: to measure. Disk: frontage F0 and F1 caches per tile, to measure. Start-up: cold at or under the street-tile median | ST4, ST6, ST10, TE1, PH1 | Streets owns the crate; buildings `eo-kit` | Frontage design v2: types R0 to R6, gates G1 to G17, tolerances 6.35 mm level, 0.02 m collision, 0.196 m survey. Buildings supply openings, datums and stoop programmes; the crate plans the ground. The T4 hill fronts wait on the frontage design's D5 (the split storey, `--frontage-split-storey`) |
 | 5 | **BU7** Ground floors | Depth and stock, at least 60 % transparent, awnings at 8 ft clear projecting by PC 136.1(a) per district, shutters, recessed entries, house numbers, generic lettering; arcade rooms finished, the night change confined | `--shop-depth` (branch); `--no-shop-grade`, `--no-awning-by-district` (new) | Medium (towers), Large (kit); 8 | Towers: bench bot; kit: `bench_ab.py`; on `authored_street`, `night_kit_street`, the storefront pose; cap: no growth. Memory: shop stock textures, to measure. Disk: none. Start-up: tenancy planning per authored entry, to measure from the launch log | BU2 (its `use` audit), LI7, IN5, BU14, C7 | Buildings | Branch `shopfront.rs`, `landmarks_surface.wgsl`; `shop_ground.rs` takes BU14's grade instead of `grade: null`; `clutter.rs:124-131`. The 38 entries with no arcade listed; the night change as the frame's mean luma on and off; shelf facings only from a count on shelf photographs. Projection per district from 136.1(a)(1) and (a)(2); the district from the city's zoning layer (to source) |
 | 6 | **BU9** What hangs on a building | Downpipes, meters, vents, fire escapes, wires and fixings, tanks, plant: rates from a photograph sample per type | `--facade-clutter` | Large; 8 | To measure: `bench_ab.py` on `kit_street`, `street_walk`, draws per tile counted; cap: no growth. Memory: clutter meshes per tile, to measure. Disk: a kit tile set per new tag, about 5.9 GB. Start-up: one cold kit tile build per new tag | S13; PR6.3, PR6.6 (5.7: facade eye bolts, wire hardware; PR6 reads BU9's anchors) | Buildings | `eo-kit/src/clutter.rs`; rates per type from a counted photograph sample (S13), each with its count and photographs |
@@ -6492,7 +7194,7 @@ shared cache's `kit-tiles`: 147 GB in 25 keys (`du`, 2026-12-10 03:15,
 | 4K sets | | About 67 MB each; the city at 4.36 GB against a 3.5 GB line | | | 5.8 SU2; part 7 |
 | Shared cache | | | Five folders 275 GB (`kit-tiles` 147, `lawn-blades` 87, `hlod` 17, `structures` 16, `street-world` 8) against the 300 GB development line (proposal) | | 5.1; EN11 |
 | Loop's buildings cache | | | 211 GB, private to the loop, not the game's cache | | S28 (12.5) |
-| Warm city load | | | | 7.6 s; each new kit tag adds a cold tile build | R27 |
+| Warm city load | | | | 7.7 s to the world, 13.7 s to the first frame (median of 6, one pose); ratchet 8.3 s and 15.9 s (BG30, part 7); each new kit tag adds a cold tile build | #110; BG30; R27 |
 
 Each derived stage (record fit, roof fit, frontage F0 and F1, far bake,
 mid relief) caches under a hash of its inputs and source, per tile near
@@ -7146,9 +7848,10 @@ IN-D7) join those lists when part 12 is next regenerated.
 
 Poles, wires, signals, signs, parking plates, meters, street lights,
 furniture and small things. Read at `main` `46b37bbc`, on the loop's
-branch `engine/props` (`abed52b65`, 20 commits ahead of `main`) and on
-the streets session's base `6b3477077`. San Francisco records most of
-these one by one: the work is drawing them well and sourcing the rest.
+branch `engine/props` (`abed52b65`, 20 commits ahead of `main`, the head
+from 03:36 to 05:35 on 2026-12-10) and on the streets session's base
+`6b3477077`. San Francisco records most of these one by one: the work is
+drawing them well and sourcing the rest.
 
 **Not in this stream: drains and covers.** The old text listed drains
 among props' inventories. Catch basins, inlets, manholes and vault covers
@@ -7307,7 +8010,16 @@ files, `eo-app/src/props.rs` +15) and the props shader (`props.rs` +148,
 | Corridor finishes, fitted name blades and the sign-art fallback behind switches the streetscape turns on | `2ecd66ad6` on `claude/streets-fix-layout` |
 | Prop solids, `--no-prop-colliders` (on) | `claude/streets-fix-collision` (5.15) |
 
-#### Today on `engine/props` (20 commits, not pushed, nothing a default)
+#### Today on `engine/props` (`abed52b65`, 20 commits from 03:36; not pushed, nothing a default)
+
+The count is `git rev-list --count main..engine/props`, and it grows while
+the loop builds (times 2026-12-10, from the branch's reflog): 18 at 02:56
+(`c94c4ce9`, the count 3.5 gives), 19 at 03:30 (`7533d3295`), 20 at 03:36
+(`abed52b65`, read here), 22 from 05:36 (`ca11730d2`, the head part 12
+tracks). The two later commits change no step below: `0faeae71c` makes
+the two wire tests load the world once (PR6's proof row) and `ca11730d2`
+names the open props condition when a settle waits (`eo-app/src/{props,bench}.rs`,
+reporting only).
 
 One commit is another stream's: `7533d3295` `fix(landmarks)`, the same
 patch as `9ec0112b8` on `claude/streets-fix-collision`.
@@ -7482,7 +8194,7 @@ row.
 
 | Step | Tests (each run under a minute) | Captures | Number at rung 5 |
 | --- | --- | --- | --- |
-| PR6 | Online parse of the wire switches (passes, w2r1); each wire test under 60 s (w2r1: `wire_gauge` 60.65 s, `wire_junctions` 68.55 s; split them); clearance count | Three webbed junctions close, crowd masked; wide cards | No loose contact end at a through junction; sag to span inside the photographs' range |
+| PR6 | Online parse of the wire switches (passes, w2r1); each wire test under 60 s (w2r1: `wire_gauge` 60.65 s, `wire_junctions` 68.55 s; `0faeae71c` loads the world once per test: 9.2 s and 9.1 s with the same counts, by its commit message, to confirm in the next round's test log); clearance count | Three webbed junctions close, crowd masked; wide cards | No loose contact end at a through junction; sag to span inside the photographs' range |
 | PR4 | Dimensions traced; ped heads per record; provenance and `verify:asset-lock` | Close pairs at the ped posts | Pole high-pass contrast inside the approved samples' range |
 | PR3 | Six faces from a clean setup; no literal size; provenance and `verify:asset-lock` | Day and night boards beside photographs | Smallest legend read at reading distance; wear shares inside the sample's interval |
 | PR11 | Legend and rule from one row; kerb colour agrees | Corridor metered blocks | Every plate with a record prints it |
@@ -7667,7 +8379,7 @@ builder's claim no verifier has re-shown stands only as a claim (law 2).
 | Coverage | 2,872 of 4,577 draw a scan; 125 are glass; 1,580 draw none: kit bakes 121 (113 with `--kit-scan-gaps`), vertex colour by design 610, vertex colour with no class 342, own UV0 109, flat 398 | Branch coverage line; `rounds/r1/surfaces/audit/coverage-off.json` |
 | Texels per metre drawn | 36 drawn sets 1,040 to 2,560; decals 320 to 1,138; awning bakes 533 (34 materials); 21 house pages about 256 (60 materials); sign faces about 336 | Branch audit; arithmetic |
 | Texels per metre needed | Lines ÷ (2 d tan 25°) for the 50° walk lens. On 2,160 lines: 2,316 at 1 m, 1,158 at 2 m, about 454 at the 5.1 m from lens to the pivot's feet. On 1,440 lines: 1,544 at 1 m | `eo-player/src/camera.rs:47-54,1088-1107`; arithmetic |
-| Asphalt to sidewalk, display | Game 0.69 to 0.78 (0.712 to 0.784 with `--ms-ggx`); photograph B 0.505 near, 0.730 far; the streets photograph 0.54. Orig 5.18 (12-08) read the inverse, 1.5, as a match; 5.4 lists the three readings and ST8.1 settles them | Branch runs; 12.3; 5.4 |
+| Asphalt to sidewalk, display | Game 0.69 to 0.78 (0.712 to 0.784 with `--ms-ggx`); photograph B 0.505 near, 0.730 far; the streets photograph 0.54. The 2026-12-08 plan's 5.18 read the inverse, 1.5, as a match; 5.4 lists the three readings and ST8.1 settles them | Branch runs; 12.3; 5.4 |
 | Walk over white paint, B/R | Real 0.911 (0.80 to 0.99; sunlit B, C, F; overcast R2). Ours 0.754 to 0.756 (card7c; the street colour check's card gC 0.750). With `--walk-chroma`: 0.848, inside the real range, still 0.063 under its median; luminance over white unchanged, 0.916 against 0.915 (real 0.29 to 0.76 on the same patches). Off equals before: 0.756 and 0.756 | `rounds/w2r1/surfaces/measure-real-walk-chroma.json`, `measure-ours-walk-chroma-after.json`, `-offcheck.json`, `-before-rerun.json`; branch `weathering.rs:59-75` |
 | Slab tone spread (CV) | Photographs 0.275 pooled (R2 0.294, n 26, overcast; B 0.221, n 11, sun). Game 0.219 off, 0.350 `--slab-pours`, 0.273 tone alone | Branch runs |
 | Green lane colour | Photograph C: Y 0.389, lane over asphalt 1.41, Oklab L 0.722, C 0.090, hue 134.6°, xy 0.326, 0.419. Game: 0.180, 1.92, 0.551, 0.115, 159.9°, 0.262, 0.435. The game sits inside the new-paint box; the aged photograph outside it (x 0.326 > 0.286) | Branch runs; ref 9 |
@@ -8000,7 +8712,10 @@ of the light, from real measurement only (law 2 unchanged). The camera
 stream (5.18) owns the **display grade** (curve shape, contrast,
 saturation, theme palette), fitted to both targets with both numbers
 stated where they disagree, and only on frames whose scene light is inside
-LI9's table, so it never absorbs a light error.
+LI9's table, so it never absorbs a light error. Both numbers stand in the
+loop's private report; until O3 is answered, tracked text, this section
+included, gives only the target title's direction (part 2, "Numbers
+cross, frames do not").
 
 #### Where it stands (read 2026-12-10 to 05:06: `main` `46b37bbc`; `engine/light` at `531bfdf5` and its head `ee764678`; `engine/camera` and `engine/veg-shade` at their heads)
 
@@ -8175,15 +8890,20 @@ wet ground. Part of their readable shade is the camera's: the leading
 engine documents local exposure, a sky-light leak indoors and a bounce
 boost; law 1 forbids the last two here.
 
-**The target title's frames, measured** (colour baseline, display, gameplay
-frames weighted first; numbers only, the frames private and unnamed, O3).
-On day streets its shade spreads wider than real (ground p90 over p10, 5.07
-stops against 2.82 in photographs; ours 3.55), its highlights sit higher (L
-p95 − p50, 0.39 against 0.26; ours 0.27), and its mid-tone saturation
-agrees with the photographs (0.076 against 0.073; ours 0.034). At night its
-chroma is 0.050 against our 0.018. The spread is scene light, so the
-photographs rule it; highlights and saturation are the grade's (5.18). Its
-49 frames are press stills: none is a proven play capture.
+**The target title's frames, against the photographs** (colour baseline,
+display, gameplay frames weighted first; the frames private and unnamed;
+its numbers in the loop's private baseline, and here only its direction
+until O3 is answered, as 5.18 gives it). On day streets its shade spreads
+deeper than the photographs' (ground p90 over p10: photographs 2.82 stops,
+ours 3.55), its highlights sit higher over the median, outside tolerance
+(L p95 − p50: photographs 0.26, ours 0.27), and its mid-tone saturation
+agrees with the photographs within tolerance (photographs 0.073, ours
+0.034). At night, where no photograph exists, it is more chromatic than
+ours (mean chroma 0.018), outside tolerance; a fit to its side alone is
+flagged and stays off the default (part 2), and night's light follows the
+lamp records (LI7), not it. The spread is scene light, so the photographs
+rule it; highlights and saturation are the grade's (5.18). Its 49 frames
+are press stills: none is a proven play capture.
 
 **Claim 9's other two judges, on light** (public documents, 2026-12-08):
 
@@ -8265,7 +8985,7 @@ base the display grade works on). Its parts keep their numbers:
 | LI9.6 Overcast and fog | With SK2: the drizzle card's sun and sky over sky, 4.2, falls toward 1 |
 | LI9.7 Tree and park shade | With LI5.4, against VO28's three measures (S7) |
 | LI9.8 The light's colour | First task. On the display our sun is too warm (sunlit asphalt b/r 0.79 to 0.91 against 0.97 to 0.99) and shade over sun bluer than real (1.7 to 1.9 against 1.2 to 1.5). The capture records already give the scene light's colour: sun b/r 0.641 and sky b/r 1.594 at a 50.1° sun (day street), 0.575 and 1.415 at 34.7° (drizzle), 0.157 and 1.091 at 6.6° (golden hour) (colour baseline, `46b37bbc`). Against B15's reference at the same sun heights (to measure) they place the gap in the sun's colour (light) or the white balance (CA1). Light fixes the sun's colour and the light on the ground; SK11 fixes the sky's chromaticity and SK1 its brightness; LI9 holds the targets; white balance from that light is CA1's |
-| LI9.9 The hand-off | The camera stream fits a scene type's grade only on frames inside this table, and its tool names the refusing row. Where the photographs and the target title disagree on scene light, the photograph's number is the target and both are printed |
+| LI9.9 The hand-off | The camera stream fits a scene type's grade only on frames inside this table, and its tool names the refusing row. Where the photographs and the target title disagree on scene light, the photograph's number is the target; both numbers stand in the loop's private report, and tracked text gives the target title's direction until O3 is answered |
 
 **Cost** (GPU ms in play's look; proposals until measured; no resolution,
 tier or feature cut; a speedup counts only if matched captures are
@@ -8337,11 +9057,14 @@ LI10's fixtures; no second city is built or downloaded (owner, 2026-12-10).
   `engine/camera`'s opt-in `--camera-colour` (`a3b27715`, refit `0f3f76f9`,
   then `ec8ce32d`) fits chroma over every scene type before LI9's table
   exists; the refusal applies to it once built.
-- **The target title's harder shade** (5.07 against 2.82 stops) pulls
-  toward darker shade than San Francisco has; scene light follows the
-  photographs. **Thin references:** two plain cameras for the day street,
-  none at night or in the wet, one photograph each for golden hour and the
-  waterfront.
+- **The target title's harder shade** (its ground spread deeper than the
+  seven photographs' median, 2.82 stops, and than both plain cameras',
+  3.76 for A and 4.40 for J, 5.18; its number in the private baseline, O3)
+  pulls toward darker shade than San Francisco's photographs show; scene
+  light follows the photographs. The median leans on phones, which lift
+  shade, so B14 sets the pass mark on plain cameras. **Thin references:**
+  two plain cameras for the day street, none at night or in the wet, one
+  photograph each for golden hour and the waterfront.
 - **Share-alike numbers.** Of the colour tool's 17 photographs only A and
   R2 (the grey-cloud phone photograph, Sunset District, 2025-10-27) are
   CC0, one park photograph is CC BY 2.0, and the other 14 are CC BY-SA 2.0
@@ -8362,6 +9085,7 @@ LI10's fixtures; no second city is built or downloaded (owner, 2026-12-10).
 | Id | Decision (part 10 carries it) | Recommendation |
 | --- | --- | --- |
 | O1 | Confirm the colour rule's reading: light owns scene light, camera owns the grade | Confirm |
+| O3 | May grade numbers fitted to the target title's frames enter tracked text and code? | As part 10: numbers only, aggregate, sourced to a private index id, never frames, file names, paths or the title's name. Until it is answered this section gives only the target title's direction, its medians stay in the loop's private baseline, and LI9's tracked table holds none of its numbers either way: the target title is no target for scene light (part 2) |
 | O5 | Keep the hue-preserving camera curve (2026-11-28) as a constraint on the fitted grade | Keep it unless a measured target says otherwise (the register's recommendation); light fixes the light's colour in scene light first (LI9.8), so the curve never carries a light error |
 | B10 | The start order. Part 10 recommends "LI0, TL1 and LI1 now", which the visual-first order (R03, 2026-12-10; O8) supersedes | For light, this section's order: LI9 with camera, then LI2; LI0, and LI1's dated-photograph check (LI1.8) for LI9's matched cards, as the checks that gate them; the rest of LI1 sixth |
 | B2 | May the camera lift shade inside one frame? | No: one exposure per frame, adapting over time |
@@ -9062,13 +9786,14 @@ the reading waits on O1).
 | Under water | A baseline underwater pass on every tier since #101. Ten effect switches, four on and six opt-in. Habitats are on in the play look (`--play`, `--play-look`) and with any `--dive-site`; nine content parts are opt-in (pier piles, kelp, fish, seals, reef and bay-bed life), and `--play-round3` turns `--pier-piles` on. Kelp cannot follow the drawn waves | `water.rs:262-274`, `eo-app/src/main.rs:1639-1641`, `play.rs:1139-1141`, `:1243-1249`, `:1534`, `native/README.md:995-1110` |
 | Inland water | 72 mapped bodies (Golden Gate Park's 29 among them) as level planes with littoral meshes, drawn by the landmark shader, not the sea's surface model; `--no-citywide-lakes` | `eo-landmarks/src/inland_water.rs:1-18`, `landmarks_surface.wgsl:129` |
 
-**On the branch** (`engine/water`, 2 unpushed commits; the step at rung 0):
+**On the branch** (`engine/water`, 2 commits on `46b37bbc`, not on
+`origin`, so on one disk only (D23); the step at rung 0):
 
 | Where | What | State |
 | --- | --- | --- |
 | `0687c6640` | Sums 33 constituents of NOAA station 9414290 at the clock's instant behind the opt-in `--real-tide`; against the station's published high and low waters on the 15th of each month of 2025 the worst error is 0.032 m and 6 minutes (tolerance 0.05 m and 10 minutes) | Rung 1 alone (50 unit and 23 integration tests) |
 | `552ac0010` | Moves six still-water readers in eo-render onto the tide | Its eo-render tests never run; eo-app at the commit refuses `--real-tide` |
-| Worktree, uncommitted | The eo-app parser arm and test; a tide and shore counter in each shot's JSON; a pier-edge fix behind `--shore-contact` that rebuilds 484 of 3,908 pier edge pieces as quay wall (188 still have no deck on their land side); the untracked `eo-landmarks/examples/shore_edges_at.rs` that counts them | Rung 0; lost if the worktree is |
+| Worktree `~/Code/earth/engine-loop/wt/water`, uncommitted (four files, read 2026-12-10 07:10) | `eo-app/src/main.rs` (+10): the `--real-tide` and `--shore-contact` parser arms (`:1395`, `:1396`) and one test for both (`:3810-3816`). `eo-app/src/bench/shots.rs` (+4): a `tide` and a `shore_contact` counter in each shot's JSON (`:1507-1510`). `eo-landmarks/src/waterfront.rs` (+75, -1): the pier-edge fix behind `--shore-contact`, with its test (`:1580`); it rebuilds 484 of 3,908 pier edge pieces as quay wall (188 still have no deck on their land side). The untracked `eo-landmarks/examples/shore_edges_at.rs` (73 lines) that counts them. `git diff --check` is clean | Rung 0; lost with the worktree or the disk until WO1's commit and D23's push |
 | Other branches | `claude/streets-fix-ground` changes the pier deck's road lift (`dc149e949`, `waterfront.rs:1347`); `engine/physics` marks the harbour's gravity and waterplane as motion ledger rows | Unmerged |
 
 **Measured** (the loop's water status, 2026-12-09). Mean higher high water
@@ -9203,17 +9928,17 @@ superseded. Paths are under `native/`; proofs are in the Proof table.
 | **WA11** Water inside its line | Pixel-equal savings; a water line in PF1 | `eo-render/src/water.rs:1-27`, `:49-54`, `:175-183`; `eo-water/src/grid.rs` | Bench only | Large; 6 | Sets the line: `waterfront`, `bay`, `bay_dive`, `ocean_reef` | PF1, PF10 | Cost |
 | **WA12** Water from the place record | No San Francisco constant in water code; per-cell caches; fixtures | `eo-water/src/lib.rs:55-160`, `optics.rs:38`, `climate.rs:25-30`, `bathymetry.rs:593-601`, `liquid.rs:45-46` | `--place <pack>` | Medium; 7 | Start-up per cell, cold and warm, to measure | EN3 to EN5, EN7, EN11 | Data |
 
-**WA4. Where water meets things** (M1's water row; W2). Commit
-`--shore-contact` with its tests, rebased once the streets branch with
-`dc149e949` lands (WO1, WO10): a pier edge stays one only where the deck
-covers the band its press lowers; list the 188 pieces with no deck on their
-land side. Then quay faces, coping, fenders, ladders and pile caps from the
-waterfront records on the shared 4K CC0 sets by tag (`:concrete`, `:stone`,
-`:wood`); to search: the Embarcadero historic district record and HAER
-drawings of the seawall. Foam on every quay, pile and moored hull through
-the obstacle registry. The wet line is TE7's, from WA2's level and the
-hour's tide history (to measure in photographs at a known tide); the earth
-cut below the paving is TE1's.
+**WA4. Where water meets things** (M1's water row; W2). `--shore-contact`
+and its test are committed on 12-10 (WO1), then rebased once the streets
+branch with `dc149e949` lands (WO10): a pier edge stays one only where the
+deck covers the band its press lowers; list the 188 pieces with no deck on
+their land side. Then quay faces, coping, fenders, ladders and pile caps
+from the waterfront records on the shared 4K CC0 sets by tag (`:concrete`,
+`:stone`, `:wood`); to search: the Embarcadero historic district record and
+HAER drawings of the seawall. Foam on every quay, pile and moored hull
+through the obstacle registry. The wet line is TE7's, from WA2's level and
+the hour's tide history (to measure in photographs at a known tide); the
+earth cut below the paving is TE1's.
 
 **WA9. The surface from the shore** (new; W3 to W5). Measure first, then
 fix only the named fault (R72, 2026-11-30). Capture the white-line frames
@@ -9237,23 +9962,24 @@ optical records (bay, Pacific, surf silt, each lake); the bay stays murky
 olive (R65); murk rises with current and swell (to measure from sources 6
 and 17); caustics and shafts from the same sun. No water-only tint (WO7).
 
-**WA2. One sea level, and the real tide** (M1's water row). Commit the
-parser arm and tide counter apart from WA4's; the registry row (EN12); an
-on/off capture from a clean commit whose counter shows the tide ran. Then
-every still-water reader moves to `tide::sea_y()` or is listed as a miss,
-a counter reporting how many have: the fleet (`eo-app/src/main.rs:3520`),
-the swimmer (`eo-player/src/swim.rs:216`), the swim bench
-(`eo-app/src/play/swim_bench.rs:117`, `:477`, `:488`), the traced shore
-(`eo-render/src/lib.rs:3145`), `LM_SEA_LEVEL_Y` (`landmarks.rs:828`, read
-at `draw.wgsl:2966`, `:3032`, `:4283`), the floating docks and gangways
-(`floating_docks::walkable`, `eo-landmarks/src/waterfront.rs:1352`) and
-the rocks' tide band, which sets which rocks stand exposed (`w.tide`,
-`rocks/place.rs:1085`). Deliberate misses, which do not float: `plan_piers`
-for fixed decks (`waterfront.rs:1347`) and the player ground's sea tests,
-which sort land from bed (`eo-player/src/world_ground.rs:664`, `:704`,
-`:715`). `LM_SEA_LEVEL_Y` is a pipeline constant; following the tide makes
-it a uniform in `draw.wgsl`, a shared shader, so that part goes through
-the light track (EN13). The tide takes the one clock's UTC instant (LI1),
+**WA2. One sea level, and the real tide** (M1's water row). The parser arm
+and tide counter are committed apart from WA4's on 12-10 (WO1). Then the
+registry row (EN12); an on/off capture from a clean commit whose counter
+shows the tide ran. Then every still-water reader moves to `tide::sea_y()`
+or is listed as a miss, a counter reporting how many have: the fleet
+(`eo-app/src/main.rs:3520`), the swimmer (`eo-player/src/swim.rs:216`), the
+swim bench (`eo-app/src/play/swim_bench.rs:117`, `:477`, `:488`), the
+traced shore (`eo-render/src/lib.rs:3145`), `LM_SEA_LEVEL_Y`
+(`landmarks.rs:828`, read at `draw.wgsl:2966`, `:3032`, `:4283`), the
+floating docks and gangways (`floating_docks::walkable`,
+`eo-landmarks/src/waterfront.rs:1352`) and the rocks' tide band, which sets
+which rocks stand exposed (`w.tide`, `rocks/place.rs:1085`). Deliberate
+misses, which do not float: `plan_piers` for fixed decks
+(`waterfront.rs:1347`) and the player ground's sea tests, which sort land
+from bed (`eo-player/src/world_ground.rs:664`, `:704`, `:715`).
+`LM_SEA_LEVEL_Y` is a pipeline constant; following the tide makes it a
+uniform in `draw.wgsl`, a shared shader, so that part goes through the
+light track (EN13). The tide takes the one clock's UTC instant (LI1),
 retiring tide year 2025 and daylight time all year (WO2). Pier decks are
 measured against the year's extremes (WO5).
 
@@ -9312,12 +10038,14 @@ copy gate, the patch cull, feature branches compiled out where a tier has
 them off, and the far sea handed to the far layer past 3 km as the
 cinematic look does (`water.rs:175-183`; 1.1 ms saved at the 8 km view).
 
-**Order and lanes.** WA1's census and WA9's isolation (no look change);
-then Shore (WA4, WA2), Surface (WA5 with light, then WA3), Bodies (WA6
-beside PH10), Dive (WA10, then WA8), Inland (WA7 after WA5); WA11 beside
-every lane; WA12 (the Whole Earth part) last. Only the light track edits
-shared shaders: WA2's `draw.wgsl` uniform and WA5's move onto the one light
-entry go through it (EN13), one branch at a time.
+**Order and lanes.** First, on Thu 12-10, WO1's commit of the worktree's
+four files (git work, no builder slot; part 6, M0 order 1). Then WA1's
+census and WA9's isolation (no look change); then Shore (WA4, WA2), Surface
+(WA5 with light, then WA3), Bodies (WA6 beside PH10), Dive (WA10, then
+WA8), Inland (WA7 after WA5); WA11 beside every lane; WA12 (the Whole Earth
+part) last. Only the light track edits shared shaders: WA2's `draw.wgsl`
+uniform and WA5's move onto the one light entry go through it (EN13), one
+branch at a time.
 
 #### Cost
 
@@ -9397,7 +10125,7 @@ colour against both targets; a move away from both is a regression (R02).
 | A half-built tide | With `--real-tide` at high water, boats sit about 1.2 m sunk and the swimmer swims another surface until every reader moves |
 | Decks under high water | A deck planned 0.89 m over mean sea level floods at +1.25 m; the data may be wrong (a quarter lidar) or true |
 | Cost and one large shader | Water is already two to six times its shared line, and moving its 4,438 lines onto the light entry touches all |
-| Conflicts and loss | WA4 and the streets ground branch both edit `waterfront.rs`; the uncommitted WA2 and WA4 work lives in one worktree |
+| Conflicts and loss | WA4 and the streets ground branch both edit `waterfront.rs`. The uncommitted WA2 and WA4 work (four files in `~/Code/earth/engine-loop/wt/water`) is lost with that worktree until WO1's commit, and `engine/water` with the disk until D23's push; water has no track to notice (8.3) |
 | Slow evidence | Nine stills took 942 s and peaked at a 27.0 GB footprint, over the run-slot reserve (next row); the memory floor stopped the "on" half; the crowd clock spoils waterfront pairs; the bench bot runs no water path |
 | Water stills exceed the run-slot reserve | The machine took a kernel panic on 2026-12-10 at 04:02 (3.3; owner: "make sure it never happen again"). Water stills peaked at a 27.0 GB footprint against `run-eo.sh`'s 20 GB per run, "the most a capture has peaked at" (`EO_RUN_RESERVE_GB`, default 20; 7 slots on this Mac), so seven water runs at once (189 GB, 176 GiB) overshoot the 60 % plan (154 GiB of 256; derived). Every water capture and bench goes through `run-eo.sh` (`bench_ab.py run --no-overlap` with `EO_RUN_WRAPPER`, since with a wrapper it otherwise starts every run at once: `native/tools/bench_ab.py:33-35`, `:299`), one eo-app at a time for the water track, with `EO_RUN_RESERVE_GB=28` (or the reserve raised to the measured peak) until its peak is cut. The variable is read per run (`run-eo.sh:58-60`, the loop's wrapper outside the repository, read 2026-12-10): at 28 a water run starts only while fewer than 5 runs hold slots (derived), but other runs still count 20 GB each, so the machine-wide fix is the default reserve (3.9) |
 | Few references | No open photograph of the quay at a known tide, no dive photograph and no lake record indexed; one photograph for the waterfront's colour; critics untested on water |
@@ -9407,7 +10135,7 @@ colour against both targets; a move away from both is a regression (R02).
 
 | Id | Decision | Recommendation |
 | --- | --- | --- |
-| WO1 | When water starts (2026-12-09: after streets lands). The uncommitted WA2 and WA4 work sits in one worktree | Commit it on `engine/water` now, no push or merge; start the rest when streets lands |
+| WO1 | When water starts (2026-12-09: after streets lands). The uncommitted WA2 and WA4 work sits in `~/Code/earth/engine-loop/wt/water` (four files, the "On the branch" table), and `engine/water` is on one disk (D23). Water has no track to commit it (8.3) | Start the rest when streets lands. The commit is a dated step, not a wait: **Thu 12-10, before TH33 pushes `engine/water`** (part 11), the hand that makes D23's backups (TH33, the Proof lane) commits the four files on `engine/water` in that worktree, one item and one subsystem per commit (CLAUDE.md), staged by line from an edited patch with `git apply --cached` (no interactive staging): (1) eo-app, WA2: the `--real-tide` arm (`main.rs:1395`), the test without its `--shore-contact` line (`:3810-3816` less `:3815`), the `tide` counter (`shots.rs:1507`, `:1510`); (2) eo-landmarks, WA4: `waterfront.rs` and `examples/shore_edges_at.rs`; (3) eo-app, WA4: the `--shore-contact` arm (`main.rs:1396`), `:3815`, the `shore_contact` counter (`shots.rs:1508-1509`), after (2) since it names (2)'s switch. `git diff --check` clean; each message says rung 0; no build, run, test or push in this step (the tests run when WA2 and WA4 resume). A local commit needs no owner's word (11.2 rule 3). Done when `git status --short` there prints nothing, `git log 46b37bbc..engine/water` lists five commits, and their SHAs are in part 12 (12.3, "WA water"). The push stays D23's, on the owner's word; if D23 is refused, the commits still stand on this disk |
 | WO2 | The tide's date: year 2025 and daylight time all year, or the one clock's instant (S6) | The clock's instant once LI1 lands (with B1); until then 2025, printed in each shot |
 | WO3 | `tide-level.json` (3,724 bytes) with its NOTICE, builder and check rows in git (S12) | Yes, with its provenance row (DA1) |
 | WO4 | Downloads: NOAA harmonics for the other stations in the mapped bay; the buoy's history; NASA monthly ocean colour over the map's water; CDIP once its licence is read; sizes stated first (S27, O11) | Approve the public-domain ones under C2, each by a `DOWNLOAD:` request when its item starts |
@@ -9434,27 +10162,36 @@ Steps V0 to V13 (with V6a, V8b), experiments VX1 to VX4 and decisions VO1
 to VO24 keep their ids. The wave-2 generators G0 to G6 and the census L5
 join as parts of those steps; outside this chapter write them V-G0 to
 V-G6, so they do not read as part 10's physics decisions G1 to G10 (B.6 lists where they may stay bare). New
-here: V14, V15, VO25 to VO33. Merged once: light under trees has one owner
+here: V14 to V17, VO25 to VO36. Merged once: light under trees has one owner
 (V2a is LI5.4); TE owns ground form and rock, ST lays out zones and cuts
-wells, VG draws everything alive; the lawn-and-sky plan's lawn stages run
-as V6 stage 2; plant wind and contact are 5.15's PH14 and PH13, drawn by
-V8 and V15; the frame line is PF1's; the date on the wire is the clock's
-(V8, V10, EN10).
+wells, VG draws everything alive, including moss, lichen and algae on
+walls, roofs, kerbs and rock (V17, on SU4's age inputs); the lawn-and-sky
+plan's lawn stages run as V6 stage 2; plant wind and contact are 5.15's
+PH14 and PH13, drawn by V8 and V15; a plant that breaks takes PH12's
+contact event and PH5's breakaway, drawn by V16 (5.15 to list V16 as a
+reader of both); the frame line is PF1's; the date on the wire is the
+clock's (V8, V10, EN10).
 
 The owner's words that shape it: leaves attach by construction
-(2026-12-02); vegetation "from textures to physics to renders"; a fix
-reaches every plant of its kind from data, proved by a citywide census and
-varied captures (both 2026-12-09); visual first and the current San
-Francisco map first; colour and tone matched 1:1 (both 2026-12-10).
+(2026-12-02); vegetation "from textures to physics to renders" and
+anything else that can be thought of; a fix reaches every plant of its
+kind from data, proved by a citywide census and varied captures (all
+2026-12-09); visual first and the current San Francisco map first; colour
+and tone matched 1:1 (both 2026-12-10); surfaces older and matte
+(2026-11-19, R91).
 
 **Goals.** (1) A plant holds up beside a photograph of the same plant at
 arm's length, across a street, in a park, on a hill 2 km away and from the
 air, in sun, shade, wind and every season, and as it ages. (2) The same
 code, formats and budgets draw any place from open data; San Francisco is
 the only place built now, the rest is proved on places made in code (V14).
-(3) Physics, the server, people, animals and sound read the same plants.
-(4) Vegetation has a frame line of its own. Out of scope: sea plants (WA),
-house plants (IN), play that fells, plants or burns (the record has room).
+(3) Physics, the server, people, animals and sound read the same plants;
+a plant bends, and its small wood breaks, where its measured wood says
+(V15, V16). (4) Vegetation has a frame line of its own. Out of scope: sea
+plants (WA; growth on piling stays 5.11's), house plants (IN), play that
+fells a grown tree, plants or burns (the record has room). Breaking by
+contact is in scope (V16): part 10's G3 says trees do not break, so V16
+is a departure the owner decides (VO34), opt-in until then.
 
 #### Where it stands (read at `main` `46b37bbc` and the branches named, 2026-12-10 05:20)
 
@@ -9469,7 +10206,8 @@ house plants (IN), play that fells, plants or burns (the record has room).
 | Light through leaves | The sky's light through a leaf is compiled only under `--game-cinematic` (`SF_GAME_CINEMATIC`), off in play and every tier. Play does set `--cinematic-shaders`, which does not gate it | `eo-render/src/props_draw.wgsl:3289`; `native/README.md:1250-1251` |
 | Plant shadows | A yard plant casts into the near cascade only, at its coarsest level | `eo-render/src/props_cull.wgsl:244-256` |
 | Park trees | In play since #116: 7,834 placed crowns in Golden Gate Park (7,821 with measured views), 16,187 lidar crowns in the hill parks (up to 5,190 also drawn as far cards), 103 at Dolores | The wave-2 spec's census (private); 7,834 in `0220a86e5`'s message |
-| Motion, presence, cost | No wind module: plants sway on clock sines (a gust and a flutter by instance position, gust fronts under `--weather-fx`); `--leaf-fall` on in play (`--no-leaf-fall`). No plant collider; nothing in the server, simulation or sound reads a plant. No vegetation frame line or timer | `eo-render/src/props_types.wgsl:209-263` (5.15 PH14); `play.rs:1322`; 5.22 |
+| Motion, presence, cost | No wind module: plants sway on clock sines (a gust and a flutter by instance position, gust fronts under `--weather-fx`); `--leaf-fall` on in play (`--no-leaf-fall`). No plant collider; nothing breaks, is crushed or loses leaves to a hit (5.15: "no breakables, ragdolls or debris"); nothing in the server, simulation or sound reads a plant. No vegetation frame line or timer | `eo-render/src/props_types.wgsl:209-263` (5.15 PH14); `play.rs:1322`; 5.22 |
+| Moss, lichen, algae | No growth model and no source. A name search of the shaders (moss, lichen, algae; the sea's own left out; a search can miss one) finds 37 lines in six files that blend by such a term, each on noise and height: landmark stone, tile and rockery 19, park ground, walls and rock 10, tree basins and trunks 3, low retaining walls and steep verges 2, sett joints and terrace walls 2, structures 1. Their colours and covers are literals, "shading choices" or INFERRED; the palm's lichen sits on the "damper side", a cosine of the trunk's texture coordinate, not its facing. Moss cushions grow among crack weeds (row `moss`, *Bryum argenteum* / *Ceratodon purpureus*, size inferred; 0.35 of the gutter mix, 0.25 of the kerb's, 0.12 of the wall's); moss decals are placed by hand at the Conservatory. The vegetation region record's lichen-and-moss byte (25 m cells) is written and read by nothing. No wall, roof, kerb or paving takes growth from its facing, wetness or years | `eo-render/src/landmarks_surface.wgsl` (e.g. `:859-862`, `:2325-2329`, `:4190-4199`), `park_materials.wgsl` (e.g. `:199-209`, `:829-843`), `props_draw.wgsl:319`, `:599-601`, `:1234-1240`, `cc0.wgsl:833-840`, `:3278-3281`, `street_pbr.wgsl:2164-2165`, `:3516-3521`, `structures.wgsl:227`; `street_pbr.rs:378-385`; `structures.rs:887-889`; `sf-ground-plants-v1.json:588`; `ground_plants/placement.rs:668-670`; `eo-app/src/city_heroes.rs:871-921`; `eo-props/src/veg_instance.rs:86-95` |
 
 **On the branches** (none pushed).
 
@@ -9554,6 +10292,12 @@ fault is structure, light and layering, not colour.**
 | Bark | CC0 scan libraries, 39 bark sets | CC0 | G4, V3 |
 | Tree wells, spacing | SF Public Works Director's Order 187,246 (2018): walks of 7.5 ft or more, basins from 3 x 4 ft, spacing by size (`street-tree-basin-sf`, `street-tree-spacing-sf`) | Public | V7 |
 | Photographs | The species library: 1,710 iNaturalist photos in 172 species, 59 Commons, 304 street 360s; 155 of 315 species reviewed. Nine Commons photos of the bank's plants; four pollarded planes; park lawn crops (shaded lawn 0.13 of sunlit) | By file | All |
+| Wood strength by species | USDA Forest Products Laboratory, Wood Handbook (FPL-GTR-282, 2021), chapter 5: density, modulus of elasticity and modulus of rupture, green (living wood is green). US timber species only: a species it lacks resolves through genus or archetype, tagged imputed (the plane through *Platanus*); palms are not wood, to source | Public domain | G0, PH14, PH13, V16 |
+| When a tree stops a car | Candidate, to read: a tree 100 mm (4 in) or more across counts as a fixed object, as the FHWA's public roadside-safety guidance gives it from AASHTO's Roadside Design Guide (sold, so not a reference) | Public | V16, VO34 |
+| Plants struck and driven through | Footage of cars and bodies through hedges, shrubs and young trees (to find, approved per file) | By file | V16 |
+| Where moss, lichen and algae grow | iNaturalist and GBIF occurrence records in the city; the North American lichen and bryophyte herbaria consortia (licence per collection, to read); the Forest Service's lichen communities indicator plots (candidate) | Per record (VO8's buckets); public | V17 |
+| How growth looks by facing | Dated open photographs of north- and south-facing walls, roofs, kerbs, paving joints, trunks and rock, in the fog belt and on the east side (gap; VO36) | By file | V17 |
+| How fast it grows | Radial growth rates per growth form (lichenometry) and dated photographs of one surface years apart (SU4's method); to source before any rate enters a row | Papers; by file | V17 |
 
 - **Buckets** (VO8; the long form's 7.4): CC0, public domain, CC BY and
   MIT may be references and ship; CC BY-SA is for measurement and blind
@@ -9564,8 +10308,9 @@ fault is structure, light and layering, not colour.**
 - **Measured from them** (linear r/g): fern 0.604 and 0.621, ivy 0.525,
   coyote brush 0.465, exposed roots 1.159 (b/g 0.927). **Gaps:** no
   photograph of any VX4 view (twelve Commons candidates, 78 MB, wait for
-  the owner per file); no summer hill; no tree footage for wind. Generated
-  images are never references.
+  the owner per file); no summer hill; no tree footage for wind; no
+  footage of plants struck; no growth photographs by facing; no sourced
+  growth rate. Generated images are never references.
 
 #### The bar
 
@@ -9616,7 +10361,8 @@ private; its numbers stay there until O3): one mood, not a park grade.
 | 9 | **Shared and unique:** leaves, shoots and small branches per kind; trunks and main limbs per plant to about 155 m; neighbours never share. A form is a function of id, record and date; regrowth runs on workers, capped, and adds nothing to the frame; pollards and clearance are rules |
 | 10 | **Light:** one two-sided leaf light for all levels and grass; every plant casts at every distance; a canopy map shades the ground (LI5). About 30, 12 and 6 triangles a leaf at 6, 12 and 20 m, under the governor's cap (VX1 sets it) |
 | 11 | **Ground:** one generator for the seven layers (true-width blades within about 4 m, herbs, litter, wear, cure, mulch rings, soft edges) from one ground field |
-| 12 | **Wind, seasons, contact:** the one wind (SK6); `season_at` from the climate record with a soil-water gate, seasons as pigment states (leaf-out, colour, fall, litter, flowers, fruit); plants bend under bodies (V15); trunks solid, crowns soft (V10); perches, rustle and footsteps read the record |
+| 12 | **Wind, seasons, contact, damage:** the one wind (SK6); `season_at` from the climate record with a soil-water gate, seasons as pigment states (leaf-out, colour, fall, litter, flowers, fruit); plants bend under bodies (V15); trunks solid, crowns soft (V10); small wood, shrubs and hedges break where the contact's bending moment passes their green wood's strength, and a broken piece is a subtree of the grown graph that falls with its leaves on it (V16); perches, rustle and footsteps read the record |
+| 13 | **Growth on every surface:** moss, lichen and algal film are plants. One layer grows them on walls, roofs, kerbs, paving joints, bark, logs and rock from facing, wetness, fog, shade, substrate and years (V17), never as a colour in a material's code |
 
 #### The work
 
@@ -9631,9 +10377,12 @@ no V3 to V6 default, people round or rung-5 claim comes before V2a
 reaches rung 5; the loop's machine critics score every lane each round
 and set no rung. V3 before V4's later waves; V5 after V4. The corridor's
 order stands: V0, V1, V2a, V2b, V3, V4 wave 0, then V7 for the corridor
-only. Textures to physics to renders: textures (G1, G4, G5), forms (G0,
-G3, V3, V4), light (V2a, G2), physics (V8, V10, V15, with 5.15's PH14
-and PH13), renders (V2b, V5, VX4). Costs are proposals or "to measure";
+only. Textures to physics to renders: textures (G1, G4, G5, V17), forms
+(G0, G3, V3, V4), light (V2a, G2), physics (V8, V10, V15, then V16, with
+5.15's PH14, PH13, and PH12 and PH5 from the physics track's next wave,
+S15), renders (V2b, V5, VX4). V17 takes the veg-wood slot beside G4, as
+the aged look is visual first; V16 comes last in veg-motion, after V15
+and PH12. Costs are proposals or "to measure";
 a step that adds a cook states its memory, disk and cold and warm
 start-up; proof sizes follow CLAUDE.md. Counts with no file named come
 from the wave-2 spec's census (the vegetation global plan, private,
@@ -9655,35 +10404,40 @@ from the wave-2 spec's census (the vegetation global plan, private,
 | **V2c** Measured crowns | Crowns from the 2 m map, the park survey and the hill lidar replace the 14 m lattice (`eo-landmarks/src/vegetation.rs:662`, `:948`), with today's meshes (`park_canopy.rs:183` scales a crown into a plant); the 27 park flags and boxes become records. `veg_cells.rs` (branch) | 2 m map; 3DEP | `--no-measured-crowns` | Medium; rung 5: cover within 10 points in 90 % of cells (77 %), heights within 2 m (2 of 115) | `park_trail`, `forest_walk`; inside 262,144 far records and 131,072 arena slots; record bytes, video memory, disk and cook cold and warm to measure | To build: V0's 100 m cells. To become default: V1, VO17. veg-trees, veg-wide |
 | **V7** Plants in the street | Wells cut by ST7; root flare and slab lift; strips, hedges and planters from ST10; climbers; crack weeds with soil in place of tufts on bare paving | `street-tree-basin-sf`, `street-tree-spacing-sf`; an edge card (the frame study) | `--no-street-planting` | Large; rung 5: every dimension from the table; trunk-and-ground contact (1.0 of 5 on the rubric today, VEGETATION-PLAN.md:1997) | `tree_street`; the five standard paths | ST7, ST10, SU; veg-ground with streets |
 | **G4** One wood path | `props_lib2/wood.rs` (new) for ivy runners, logs, roots, willow and litter (131,028), plus the tea-tree hedge's wood: UVs in metres, a radius floor (a 2 mm twig squeezes bark 18 times), wind weights, welded joins, 4,096 px CC0 bark | Bark scans; root photographs | `--plant-bark` | Medium; rung 5: roots r/g 1.16 ± 0.05 | Bench bot; bark maps' memory to measure | G0; veg-wood |
+| **V17** (new) Growth on every surface | One growth layer for moss, lichen and algal film on walls, roofs, kerbs, paving joints, bark, logs and rock. Its inputs are SU4's (facing and sun dose from LI1's sun path, run-off and sky exposure, years from BU2, the pavement record and the planting date) with wetness (SK5), fog (SK4), shade (V2a's canopy map) and the substrate's class (SU5). Lichen crusts and algal film draw as a material layer; moss cushions as the ground-plant form (`ground_plants/generator.rs:727`) where cover is high and the camera near; hanging lichen on twig nodes, attached by construction (rule 6). Wet and dry states from `season_at` and SK5. Colours measured in Oklab from the photographs, covers and rates from them and the sources, none a literal. The 37 shader lines (Where it stands) retire into it one file at a time, each old term working until retired, as SU4 retires its switches; the coarse value fills the region record's lichen-and-moss byte. It extends the long form's bark lichen and moss (VEGETATION-PLAN.md:979, in V4) and ground moss (:1593, in V6) to every surface | Photographs by facing (gap, VO36); occurrence records; the lichen indicator plots (candidate); growth rates (to source). The shared CC0 4K sets hold moss only baked onto stone (`mossy_rock`, `mossy_cobblestone`, `park_textures_4k.rs:69-71`); a 4K CC0 moss and lichen set is added only if none fits | `--no-surface-growth` (new) | Large; rung 5: cover by facing, and fog belt against east side, on walls of one age inside the photographs' spread; growth Oklab inside their band; a lint finds no moss, lichen or algae colour outside the layer (37 lines today); every surface class reads the layer (L5's census rule), shown on the global poses. Then rung 8 with the aged look | One fetch on walls and paving inside SU's lines (5.8), to measure on `street_walk`, `kit_street`, `tree_street`, `park_trail`, `hill_scrub`; `veg-budget.json:39`'s knob (-0.08 to -0.02 ms on `street_walk`) is an unmeasured estimate. The growth field is one more channel of SU4's per-tile cook (EN11): memory, disk, cold and warm start-up to measure; nothing citywide at launch | SU4, SU5, LI1, BU2, SK4, SK5, V2a, G0 (moss and lichen rows), G4 (bark), TE5 (rock reads it); veg-wood with the surfaces track |
 | **VX4** The wide view (owner, 2026-12-08) | A real view where nothing but ground is nearer than about 80 m, built only as far as it needs: density, shade and ground (V2a, V2b, V2c, V5, V6), not V3. Today Mount Sutro draws as dark faceted lumps, park foliage as flat pale cards, hill grass as a flat texture (round `hill-view-1208`, on fallback planting). Candidates: Twin Peaks toward Mount Sutro, Lands End, the Presidio overlook; Marin waits for V11; the owner picks one when its photograph is approved | A dated photograph of the view (gap) | Each part its own; nothing it builds becomes a default | Large; rung 3 per part: cover and height per cell, ground under a crown 0.12 to 0.30 of open ground, far outline over near 0.9 or more, blade width, plant layers and forms against the photograph; then five people, blind; two rounds, then it reports the missing structure | Per pass with `--veg-timers` on `hill_scrub`, `lawn_walk` and the card held still | Those steps' parts; veg-wide |
 | **V5** Stands | Stems from cover and allometry; understory; shrub archetypes (G6, held); dead wood; the forest floor outside the park; the canopy proxy per tile and its shadow | Inventory plots; Tallo; W1 to W12 | `--no-stands`, `--no-canopy-surface` | Large; rung 5: stems a hectare inside the plots' range; then people | `hill_scrub`, `forest_walk`, `canopy_aerial`; 0.6 GB video memory at `high` for all vegetation (proposal); the proxies' memory and disk to measure, cooked with the world and streamed, none at launch | V2a, V2c, V6, V4; veg-wide |
 | **V8** Wind and seasons | The one wind (SK6) through trunk, branch and leaf weights; three rates; `season_at` from the climate record; wet foliage | Species footage (to fetch); phenology | `--no-veg-wind`, `--no-veg-season` | Large; rung 5: three rates and phase against footage; the planes bare in January; leaf-out and leaf-fall dates against the satellite phenology record at San Francisco and four other latitudes; rung 8 with PH14 in PH15's clips | To measure | SK3, SK6, G4, PH14 (5.15); veg-motion |
 | **V15** (new) Plants under contact | Grass and shrubs bend under feet, wheels and bodies and recover; branches pushed aside; leaves lifted by a passing car, falling in wind (`--leaf-fall`); drawn from PH12's contact event and PH13's force map | Footage (to fetch) | `--no-plant-contact` | Large; rung 3, then 5 against footage, then 8 with PH13 in PH15's clips | To measure; local only | PH12, PH13 (5.15), V8; veg-motion |
+| **V16** (new) Plants that break | Small wood and shrubs break and crush under contact. A stem or branch snaps where the bending moment from PH12's contact impulse passes its section's strength: the green modulus of rupture from its species row (G0) times the section modulus of its drawn diameter (πd³/32 for a round stem; beam theory). In scope: young trees (record DBH), shrubs and hedges (their drawn stems) and branches in the body band; trunks at or above the fixed-object size stay whole (VO34). A hedge or bed a car drives through stays crushed, its stems broken and the rest bent by PH13's field; hedges stay solid to a walker (PH1.2). A broken piece is its own subtree of the grown graph (`Branch::parent`, `eo-props/src/arbor/skeleton.rs:176`), so it falls with its leaves on their twig nodes (rule 6); the stub shows split wood through G4. Leaves struck off a crown join the falling leaves (`props_leaf_fall.wgsl`), their count by impulse (to measure from footage). The collider is PH5's breakaway, its breaking force from the wood, not a maker's sheet. The break is the server's, as it removes a solid both sides must agree on (G5, PH11); the fallen piece, twigs and leaves are local debris that settles and sleeps (PH7); AU4 reads the break. A break lasts by VO35's rule | Wood Handbook ch. 5; DataSF DBH; the fixed-object rule (candidate); footage of plants struck (to find) | `--no-plant-damage`; opt-in until VO34 is answered and its gate passes | Large; rung 3 at a new PH0 station: a car at 30 and 60 km/h (proposal) into a young tree, a hedge and a trunk over the fixed-object size, and a walker into a shrub. The young tree breaks at the moment the beam rule gives, read from PH0's trace; the hedge gives way; the trunk stops the car; the same breaks on client and server (PH11's hash). Rung 8 in PH15's clips beside footage | Effects inside PH12's 0.2 ms (proposal, part 7); fallen pieces inside PH5's 200 awake bodies (proposal, PF1); the breaks a loaded cell holds, memory to measure; no disk while VO35 holds. On `drive_player`, `street_walk`, `tree_street` | PH12, PH5, PH1.2 with V10, V15 with PH13 (bending from the same stiffness), V3 and G4 (one welded graph), G0's wood fields, PH11 for two players, PH15 for rung 8, VO34; veg-motion with the physics track (S15), after V15 |
 | **V10** Presence | Colliders from the record on client and server, trunks solid, crowns soft: from `--plant-colliders` (street-list trunks) to park, lidar and grown trees, sized from the fitted slot (T2 draws 1,346 planes up to 22 % shorter); the plant digest in the handshake | Trunk sizes in the records | `--no-plant-colliders` (opt-in now) | Medium; rung 3: none passed through in PH1's sweep; the same colliders on client and server; a drive into a trunk | PH4's line | PH1, V1; veg-motion |
 | **V0** Measure first | The rest of V0, each tool named with the step it gates: counters and a fallback counter (all); PF2's drawn triangles and instances a frame, plants and lawn included (V6, VX4); two counts per card from the frame study, plant layers in a wide view and plant forms within 5 m, each against the card's photograph (V5, V6, VX4); `--veg-timers` (every cost); the noise floor (every pair); the comparator (colour); the rows moved into EN12; the seven bench paths (`tree_street`, `under_crown`, `park_trail`, `forest_walk`, `hill_scrub`, `lawn_walk`, `canopy_aerial`) run once in a play build | - | Bench only | Medium (counters and timers in draw paths); rung 2 per tool | Bench bot | S9; veg-rows |
 | **VX1** (in V0) What a real leaf costs | Leaf instances at 0.2, 0.6 and 1.6 million triangles on three kinds of GPU; it sets the governor's cap and the leaf range per tier | - | Bench only | Medium; a report | Bench runs only, one at a time | V0's paths, VO20's hardware; veg-rows |
 | **VX2** (in V0) Can global data describe the city | Cover, height, stems and species per 100 m cell from the global layers against the surveys; nothing drawn; it sets tile sizes and what V9 has left | The surveys | None | Medium; a report | 0 frame; the city's tiles of the global layers (VO5) | VO5; veg-rows, after San Francisco (VO31) |
 | **VX3** (in V0) The offline tree, blind | Six renders and six game frames, five people: picked out 24 times in 30 or more, the generator changes before it is ported; 18 or fewer, it is ported as it is | Plane photographs | None | Rung 8 (people) | 0 | VO3; veg-trees |
-| **G0** Species rows | `veg-traits-v1` in `eo-data`, built by `scripts/world-data/build-veg-traits.py`: the 423 tree and 17 ground rows, fern and ivy first, coyote brush held; a row for every species in the street list | The tables above | None: pixel-equal | Medium; rung 4 (the loader enforces sources); a pixel-equal bank pair | 0 frame. Today's tables are 618 kB and 31 kB of JSON, compiled in (`species.rs:22`); the new table's size and its parse at launch to measure | VO25; veg-rows |
+| **G0** Species rows | `veg-traits-v1` in `eo-data`, built by `scripts/world-data/build-veg-traits.py`: the 423 tree and 17 ground rows, fern and ivy first, coyote brush held; a row for every species in the street list. Each woody row gains its green wood fields (density, modulus of elasticity, modulus of rupture) for PH14, PH13 and V16, tagged measured or imputed; the moss row and new lichen and algal-film rows carry V17's substrate, wetness and light ranges, each with its source | The tables above | None: pixel-equal | Medium; rung 4 (the loader enforces sources); a pixel-equal bank pair | 0 frame. Today's tables are 618 kB and 31 kB of JSON, compiled in (`species.rs:22`); the new table's size and its parse at launch to measure | VO25; veg-rows |
 | **L5** Generator census | `veg_generator.rs`: each model maps to one generator; others listed with a reason; level cover as a ratchet (ground plants keep 0.56 to 0.95 of the near leaf area, ivy 0.62) | - | None | Small; rung 4 | 0 | G0; veg-rows |
 | **V1** One epoch | The plant layer, record v1 and stable ids, in EN2's window so trees reshuffle once; park density held per real hectare; GP_SPECIES to 32 here | - | `--no-plant-layer` | Large; rung 3: equal captures on legacy seeds, then one reshuffle; one digest a cell on two machines | Record bytes, cell cook cold and warm, to measure | EN2, VO27; veg-rows, in EN2's window with the world track (5.1) |
 | **V8b**, **V9** | V8b: growth by a stable year step and management rules (`--tree-growth`; rung 5: on the survey date every tree matches its record; sizes at 5 to 40 years inside the Urban Tree Database's quartiles). V9, after the legal review (VO6): base placement from tier-G global fields (`--veg-tier`; cover within 5 points a cell, top-ten species overlap, a blind A/B between the arms) | UTD; global layers (VO5) | As named | Large | To measure | V1, V3, VO5; veg-trees (V8b), veg-rows (V9, after VX2) |
-| **V14** (new) Earth fixtures | Code-made places at a southern mid-latitude, on the equator, inside the Arctic Circle, on the antimeridian and near a pole, plus a non-San Francisco place record with a synthetic inventory | - | None | Medium; rung 4 (law 3's check): the same cell digest on two machines and across a re-export; plant ids stable across the antimeridian seam; `season_at` half a year out in the south and flat on the equator; a missing species resolved through genus and archetype with its tag; no San Francisco file read | 0 | EN1, EN5; veg-rows |
+| **V14** (new) Earth fixtures | Code-made places at a southern mid-latitude, on the equator, inside the Arctic Circle, on the antimeridian and near a pole, plus a non-San Francisco place record with a synthetic inventory | - | None | Medium; rung 4 (law 3's check): the same cell digest on two machines and across a re-export; plant ids stable across the antimeridian seam; `season_at` half a year out in the south and flat on the equator; V17's growth on the shaded facing, north here and south in the south; a missing species, and a species with no wood values, resolved through genus and archetype with its tag; no San Francisco file read | 0 | EN1, EN5; veg-rows |
 | **V11 to V13** | The Bay Area ring, a biome set, the whole-Earth cook | - | The planet plan's | After San Francisco (VO31) | - | - |
 
 **Lanes** (w2, 2026-12-09; the long form's six lanes in brackets):
 veg-trees (Trees) V3, V4, V8b, V2c, VX3, T2, T4 and the placement audit;
 veg-leaf (Trees) G1; veg-ground (Ground) G3, G5, V6a, V6, V7; veg-shade
-(Light) G2 and plant light with the light track; veg-wood (Trees) G4;
-veg-wide (Stands) VX4, V2b, V2c, V5; veg-motion (Presence) V8, V15, V10
-with 5.15's PH13 and PH14; veg-rows (Data) G0, L5, V0, VX1, VX2, V1 in
-EN2's window, V9, V14, verifier only. The loop merges all eight onto
+(Light) G2 and plant light with the light track; veg-wood (Trees) G4,
+then V17 with the surfaces track (SU4) for walls, roofs, kerbs and
+paving; veg-wide (Stands) VX4, V2b, V2c, V5; veg-motion (Presence) V8,
+V15, V10 with 5.15's PH13 and PH14, then V16 with the physics track's
+PH12 and PH5; veg-rows (Data) G0, L5, V0, VX1, VX2, V1 in EN2's window,
+V9, V14, verifier only. The loop merges all eight onto
 `engine/veg-int-w2` by itself (engine-loop `tools/master-loop.js:337`);
 nothing is pushed, merged to `main` or made a default without the owner's
 word, and no two lanes merge a default in the same week, so a default's
 A/B has one cause (VEGETATION-PLAN.md:2089-2090). That integration would
 carry G1's and G2's defaults together, so VO26 makes both opt-in first.
-**People judge** at VX3, VX4, after V3, after V4 wave 0, after V9.
+**People judge** at VX3, VX4, after V3, after V4 wave 0, after V9, and
+V16 in PH15's motion round.
 **Stop rule:** until the round after V3 passes, Trees stays on the
 corridor's three species (77 planes, 35 date palms, 10 laurel figs).
 
@@ -9707,6 +10461,11 @@ corridor's three species (77 planes, 35 date palms, 10 laurel figs).
   and post 1.5 to 1.2; that collides with PH's 0.2 ms of contact effects
   and LI5's 0.4 in the sun-shadow line: PF1 decides. A real place stays
   on and is optimised (2026-12-09).
+- **V16 and V17** add no row of their own. V16's effects sit inside
+  PH12's 0.2 ms and its fallen pieces inside PH5's 200 awake bodies (both
+  proposals, PF1); V17's surface layer sits inside SU's lines (5.8), its
+  moss cushions in Ground and its hanging lichen in Real leaves. All to
+  measure on the paths their rows name.
 - **Memory** (proposals): 0.6 GB video memory at `high`, 0.4 at `medium`;
   at most 48 look classes and 128 impostor atlases. **Disk:** 4 GB of
   cache (proposal); a lawn entry is 350 MiB, pruned each tick under the
@@ -9737,8 +10496,11 @@ height, land cover), a missing field imputed and tagged, never silently
 defaulted; species rows resolving taxon, genus, family and archetype,
 local months and management in the place pack (EN3), never in kernel
 code (EN4); per-tile cooks keyed by input hash and source (EN11, EN26),
-built near the camera; seasons from clock, latitude and climate. V14
-proves it; V11 to V13 and VX2's download wait for San Francisco (VO31).
+built near the camera; seasons from clock, latitude and climate; wood
+strength resolved like any row field, as the handbook covers US timber
+only; surface growth from the place's sun path, climate record and
+substrate classes, with no San Francisco constant (V17). V14 proves it;
+V11 to V13 and VX2's download wait for San Francisco (VO31).
 
 #### Proof
 
@@ -9753,7 +10515,9 @@ proves it; V11 to V13 and VX2's download wait for San Francisco (VO31).
   Alamo Square, a rear yard, the bank, the trees), never only the fix's.
 - **Matched captures** in the play look: same pose files, order and run
   split; logs checked for panics and unsettled props; park models and 4K
-  textures present (VO30) or the fallback listed.
+  textures present (VO30) or the fallback listed. Every capture run starts
+  with every plant whole and lists any break in its manifest, so a break
+  made at one pose never shows in the next (V16).
 - **Colour against both targets** (2026-12-10): every visual round reports
   foliage chroma, hue and lightness, shade ratios and ground p90/p10
   beside the photographs and the target title's frames of the same scene
@@ -9799,6 +10563,14 @@ proves it; V11 to V13 and VX2's download wait for San Francisco (VO31).
 - Park captures fall back without the park assets; captures differ run to
   run; two switch registries exist; most references are share-alike or
   missing (no VX4 view, no footage).
+- Plants that break change play and the server: a broken young tree is
+  no longer a solid, so client and server must agree, and determinism
+  across processor architectures is unproven (5.15); a car may find new
+  lines through planted strips. The fixed-object rule is a candidate not
+  yet read.
+- Growth driven by noise reads as dirt or a green wash; until each file
+  retires its terms, the 37 shader lines and V17's layer can both draw on
+  one wall. No photograph by facing or sourced growth rate exists yet.
 
 #### Decisions for the owner
 
@@ -9819,6 +10591,9 @@ proves it; V11 to V13 and VX2's download wait for San Francisco (VO31).
 | VO31 | Earth readiness by V14; V11 to V13 and VX2 after San Francisco | Yes |
 | VO32 | Foliage when photographs and the target title disagree | Leaf and light from photographs; the grade inside the range between the two where they disagree, both numbers stated (part 2, rung 5). Narrowing it to the photographs' range is O2's proposal, not yet the rule |
 | VO33 | The bank meadow's yellow; 23 Dolores rows with no record | Measure the meadow in CA0's scene capture first; pin each row to a photograph or drop it |
+| VO34 | Plants that break (V16) against part 10's G3: "buildings, trees and the ground do not break (A1)" | A departure for the owner. Change G3 to: buildings, the ground and trunks at or above the fixed-object size do not break; young trees, shrubs, hedges and small branches break by their wood's measured strength (V16). A1's "large-scale destruction" stays out. A grown trunk felled by its strength (a heavy vehicle into a mid-size tree) waits: it needs fallen trunks owned by the server and kept by the world's memory. Until the owner answers, V16 builds opt-in and becomes no default |
+| VO35 | Does a broken plant stay broken? (G10's question, for wood) | As G10 reads for a flattened lawn: the break stays while its cell is loaded, and the plant is whole again when the cell is dropped and rebuilt, out of sight; the world's memory (ON3) does not keep it for now. If it is kept later, replacement times come from records (a street site's gap between removal and planting across two dated snapshots of the DataSF list, to measure) |
+| VO36 | References for growth on surfaces (V17) | Add north- and south-facing walls, roofs, kerbs, paving joints and trunks, in the fog belt and on the east side, to F5's shoot list, each dated. Until then Commons and iNaturalist under VO8's buckets; the herbaria portals' licences are read before any record is used |
 
 #### Live status
 
@@ -11845,12 +12620,16 @@ been held.
 **The bar.** With eyes shut a player knows the street, the hour, the
 weather, the surface underfoot and what is behind the wall. A sound is as
 loud as the real thing at that distance. Nothing is heard that is not
-there, and nothing that moves on screen is silent.
+there, and nothing that moves on screen is silent. The one exception is
+the score (AU15): music that follows play, listed as a sound with no
+place in the world, on its own level and off with `--no-score`.
 
 **The rule.** Every sound has a source: a drawn thing, a record (a rail
 segment, a fog signal) or a reason from a short written list (a train in
-its bore, heard through a grating). Its level is in real units at 1 m, or
-per metre for a line, from a measurement or a cited table. Events come from
+its bore, heard through a grating; the score). Its level is in real units
+at 1 m, or per metre for a line, from a measurement or a cited table. The
+score has no level in the world: its loudness is set against R 128's
+programme target by a listening check (AU9, AU15). Events come from
 the simulation: steps from the foot's contact, the engine from the
 drivetrain, impacts from the contact event (PH12). One listener, one sound
 scene (contract 16), one material table (contract 6), one weather record.
@@ -11859,7 +12638,9 @@ scene (contract 16), one material table (contract 6), one weather record.
 
 - **Top tier in every single thing, judged blind** (2026-12-09). For sound
   the judges are people: no critic in the loop can listen; rung 8 is "a
-  listening round for sound" (part 2).
+  listening round for sound" (part 2). A game at that level has a score
+  that follows play; AU15 builds it, and the owner chooses its music
+  (AO4).
 - **Visual first; the current San Francisco map first; whole-Earth
   infrastructure proven on San Francisco and fixtures made in code**
   (2026-12-10, R03 to R05). Sound is not in the visual-first queue: its
@@ -11868,11 +12649,12 @@ scene (contract 16), one material table (contract 6), one weather record.
   first.
 - **The colour rule of 2026-12-10 does not reach sound:** law 2 as amended
   (reading to confirm, O1) never makes the target title a target for
-  sound. Levels come from measurement only.
+  sound, the score included. Levels come from measurement only; the
+  score's, which has none to measure, from AU9's blind listening check.
 - **Open recordings first, generated effects only for gaps** (2026-11-30),
   owner-only and never distributed (2026-12-01); open licences, nothing
-  bought (2026-11-28, rule 15); a generated sound is never a reference
-  (2026-12-08).
+  bought (2026-11-28, rule 15), music included; a generated sound is never
+  a reference (2026-12-08).
 - **Start-up builds once; no test run over a minute** (2026-12-08, R27 and
   R25). A derived sound stage is cached by its inputs' hash and built near
   the listener; tests run by filter.
@@ -11899,7 +12681,8 @@ No branch carries sound work, no session owns it and no w2 track runs it
 | Vehicles | The player's car: two engine loops crossfaded by an engine speed from a gearbox the sound invents, tyre noise, a squeal from sideways speed, a brake one-shot, a door on entry and exit. Traffic: one engine loop and one tyre source per car, pitched by speed | `city.rs:626-717`, `:729`, `:821-882` |
 | San Francisco set | The cable in its slot (78 ways, 15.2 km); streetcars on 261 OSM rail ways (98.0 km); BART and Muni under Market as one straight segment; three foghorns at "approximate positions"; ships at five bay points; US sirens | `eo-audio/data/sf-sound-places.json`; `city.rs:1007-1130` |
 | Opt-in | Dogs from their clips' cue sheets, pigeon and crow flocks (23 CC0 dog clips ship; 10 generated clips stay outside git); 14 synthesised cues (`--audio-cues`) | `animals.rs:1-24`; `synth.rs:1-16`; `cues.rs:1-10` |
-| Radio | Two stations, four CC0 tracks from one online library, read from `external/radio`; the M key in a car | `native/assets/radio-manifest.json`; `radio.rs:7-9`; `play.rs:4444-4449` |
+| Radio | Two stations, four CC0 tracks from one online library, read from `external/radio`; the M key in a car. The tracks are 90, 90, 60 and 60 s (300 s), 48 kHz 16-bit stereo PCM (their WAV headers), streamed and averaged to one mono voice (`read_mono`) | `native/assets/radio-manifest.json`; `radio.rs:7-9`; `play.rs:4444-4449`; `eo-audio/src/stream.rs:157-186` |
+| Score | None: no music outside the radio, no state or layer, no stinger. Six buses (ambience, traffic, footsteps, effects, interface, radio). The "music" level is labelled "Radio", "Station music in vehicles", and only the radio reads it | `mixer.rs:44-53`; `eo-ui/src/settings.rs:425`; `eo-app/src/audio.rs:665`, `:767` |
 | Settings | Master, effects and music are read. Ambience, vehicles, mute-when-unfocused and spatial audio are shown on the audio screen (`screens.rs:997-1052`) and written by `eo-ui` (`lib.rs:1590-1591`, `:1607-1608`, `:1620-1621`). The dialogue level is stored and loaded (`settings.rs:426`, `:433`, `:1891-1897`), but no screen shows it. None of the five has a reader outside `eo-ui` | `eo-ui/src/settings.rs:423-438`, `:1315-1318`, `:1891-1897`; `eo-ui/src/lib.rs`; `eo-ui/src/screens.rs:997-1052`; `eo-app/src/audio.rs:663-667` |
 | Tests and tools | 50 tests in `eo-audio`, 8 in `eo-app`'s audio (`animal_tests`, `timing_tests`, `cue_tests`), none on CI's failure list. `--audio-render` mixes 30 s offline of five scenes with no GPU (Market at noon, a Mission drive, Valencia in rain at night, the Embarcadero in fog at 8:00, Powell's cable at 15:00); none is kept on disk | `eo-audio/tests/mixer.rs`; `eo-app/src/audio.rs:20-23`, `:861-1050`, `:1087-1093` |
 
@@ -11974,27 +12757,36 @@ hour, is unmeasured for this game (AU12).
 | Life | Murmur and spoken lines by density, mood and language; animals from their bodies | A crowd bed; dogs and birds from clips (opt-in) |
 | Mix | The loudest present set the window; dialogue never lost; binaural; a loudness standard | Buses, priorities, a limiter; no binaural |
 | Agreement | Nothing heard that is not there; nothing moving that is silent | Streetcars and sirens with nothing drawn; bicycle and boats silent |
+| Music | A score that follows play: exploration by district and hour, night, pursuit; changes on the bar; a stinger on a discovery; never over dialogue | No score; the car radio's four CC0 tracks, in mono |
 
 **What the critics fault in ours: nothing yet; none has heard it.** The
 12-09 tallies (0 of 91 real pairs, 0 of 76 target pairs) and the gate's
 REJECT are for mute pictures. The vocabulary audit of 2026-12-05 graded
 occlusion, reverb zones and adaptive music MISSING and spatial audio
-PARTIAL (`Docs/GAME-VOCAB-AUDIT.md`, untracked).
+PARTIAL (`Docs/GAME-VOCAB-AUDIT.md`, untracked). AU5 answers the first
+two, AU15 adaptive music, AU9 spatial audio.
 
 #### The work
 
 First what makes sound agree with the picture (law 5), then the place,
-then the space and the mix, on the M1 corridor first. AU1 to AU9 keep
-their names; AU10 to AU14 are new.
+then the space and the mix, on the M1 corridor first, then the score. AU1
+to AU9 keep their names; AU10 to AU15 are new. AU8 keeps the radio; its
+score half ("a score only on the owner's word") is superseded by AU15
+(2026-12-10), and AU8 keeps its id for the parts that cite it.
 
 **Gates.** AU2 gates the items that need heard clips: AU1, AU3, AU4.2 to
-AU4.5 (AU4.1 needs no clip), AU6, AU7 and AU11 (3). AU10 gates every
-proof, not the start of work. **Start order:** AU2's listening (a person,
-no builder slot) starts now, and AU2 (0) lands before any clip changes;
-AU10, AU11 (1-2) and AU4.1 start when a builder slot is free after the
-visual queue (R03); AU3, AU4.2 to AU4.5, AU6 and AU1 follow as AU2's
-batches and their neighbours land; AU5, AU7 and AU9 after them; AU12 rides
-F5's trip, AU13 follows EN and AU14 follows PF1.
+AU4.5 (AU4.1 needs no clip), AU6, AU7 and AU11 (3). AU15 needs no clip
+from the bank: its player is proven on stems made in code. AU10 gates
+every proof, not the start of work. **Start order:** AU2's listening (a
+person, no builder slot) starts now, and AU2 (0) lands before any clip
+changes; AU10, AU11 (1-2) and AU4.1 start when a builder slot is free
+after the visual queue (R03); AU3, AU4.2 to AU4.5, AU6 and AU1 follow as
+AU2's batches and their neighbours land; AU5, AU7 and AU9 after them;
+AU12 rides F5's trip, AU13 follows EN and AU14 follows PF1. AU8 is a
+reading of terms beside RL2's audit and takes no builder slot. AU15 (1)
+to (5), with the exploration and night states, follow AU9 (1-2) in M2,
+beside GA4, whose L7 is AU8 and AU15; its pursuit state lands with GA10
+(M3), its stingers with GA4's L3, and its music as AO4 answers.
 
 Every cost is CPU (`eo-audio` has no GPU dependency,
 `eo-audio/Cargo.toml:1-20`) unless AO6 picks the GPU traced scene. Every
@@ -12013,7 +12805,8 @@ the items; proofs are under Proof.
 | **AU1** One sound scene | Emitters as records with a level at 1 m; the listener; positions relative to the eye; a meter | `--no-sound-scene` | Large; 8 | To measure (AU14's column) | Contract 16, EN10, TL6, AU2, AU10, AU12 | scene |
 | **AU9** The mix | A loudness target, the window, binaural, captions; every audio setting read; sound in every packaged build | `--no-loudness-target`, `--binaural` (opt-in) | Large; 8 | Binaural's mixer share first | All above, RL1, RL8, AO5, AO8, GA1, AU10 | mix |
 | **AU7** Voices | Murmur placed by density; spoken lines in the near ring; languages by tract | `--no-street-voices`; `--audio-cues` stays | Medium; 8 | The voice clips' memory first | LF2, LF3, LF5, CH5, AU2, AU12, AU10 | people |
-| **AU8** Music | The radio's terms checked; a score only on the owner's word | `--no-music` | Small; 7 | 57.6 MB disk today | A1, RL2, AO4, GA4 L7 (E1), AU10 | mix |
+| **AU8** Music: the radio | The radio's terms checked; the score moved to AU15 (2026-12-10) | `--no-music` | Small; 7 | 57.6 MB disk today | A1, RL2, AO4, GA4 L7, AU10 | mix |
+| **AU15** The score | Adaptive music: an original or open score in stems, layered by state (exploration by district and hour, night, pursuit), changed on the bar; stingers on discoveries; under dialogue, never with the radio | `--no-score` (today's output: no score) | Medium, large at default; 8 | Its stems inside the 20 stream slots and 64 voices (`stream.rs:18`, `mixer.rs:22`); disk 11.52 MB per stereo stem-minute as WAV (Cost) | AO4, AU9 (1-3), AU10, AU14, GA3, GA4 (L3), GA10, LI1, RL2, RL8, F3 | mix |
 | **AU2** The bank, listened to | The screen's inputs rebuilt; every clip heard; mislabels fixed; missing roles sourced | `--no-reviewed-bank` plays today's bank | Small per clip, medium per batch; 8 | Decoded bank under 256 MB (proposal) | AU12, AO2, AO3, AU10 (its proof) | truth |
 | **AU10** Sound truth tools | The ledger, capture WAVs, WAV pairs, the listening harness | None (tools) | Medium; 7 | None in play; each `--audio-record` capture's peak (Cost) | TL6, TL7, TL16.5, QA2-QA6 | truth |
 | **AU12** The reference set | San Francisco heard and measured | None (reference) | Medium; 7 | None in play | TL1, B7, F5, AO1, AO2, AU10 | truth |
@@ -12021,8 +12814,9 @@ the items; proofs are under Proof.
 | **AU14** Sound inside its lines | Lines in PF1; an audio column in `bench_ab.py`; the counters read from PF's soak | Bench only | Medium; 6 then 7 | Sets the lines; no run of its own | PF1, PF2, PF5 (6), TL16.5, AU10 | truth |
 
 **AU11. Heard is seen, seen is heard** (new; fault 5). (1) A census:
-every sound names a drawn thing's or a record's id, or a listed reason;
-counters `sounds_unsourced` and `sources_silent`. (2) Streetcars move with
+every sound names a drawn thing's or a record's id, or a listed reason
+(the score, AU15, is one); counters `sounds_unsourced` and
+`sources_silent`. (2) Streetcars move with
 a drawn streetcar (VH6); until then only on surface segments out of view,
 never in a tunnel (OSM `tunnel=yes`, `layer<0`). Sirens come with an LF6
 vehicle or beyond the drawn range; unseen birds only beyond view. (3)
@@ -12091,8 +12885,9 @@ not a constant per call. (4) A dB(A) meter per bus and source (TL6;
 
 **AU9. The mix.** (1) EBU R 128's -23 LUFS and -1 dBTP as default, a
 louder option (AO5). (2) A loudness window on the existing priorities
-(`mixer.rs:6-13`); dialogue held above the city. (3) Binaural from an open
-HRTF set (AO8). The four settings shown with no reader (ambience and
+(`mixer.rs:6-13`); dialogue held above the city and the score (AU15). (3)
+Binaural from an open HRTF set (AO8). The four settings shown with no
+reader (ambience and
 vehicles volumes, mute when unfocused, the spatial toggle) get readers or
 are hidden; the dialogue level needs a control as well as a reader, or
 stays hidden (GA1 P0.2). (4) Captions (GA3); a mono option. (5) The bank
@@ -12106,10 +12901,62 @@ which); a run without it says so on screen.
 recordings, no famous voices (A1); languages by tract (ACS); speech level
 by effort and noise (Pearsons 1977).
 
-**AU8. Music.** A1 leaves licensed music out. GA4's loop puts music in
-as L7 (AU8; 5.19), and GA4 waits on E1, so AU8 follows GA4 L7 under E1.
-Read the CC0 radio library's terms and how its tracks were made; any score
-is AO4.
+**AU8. Music: the radio.** A1 leaves licensed music out. Read the CC0
+radio library's terms and how its tracks were made (RL2 lists the radio
+as unknown); the radio stays opt-in until then (AO4). The reading waits
+for nothing. GA4's loop puts music in as L7 (5.19); L7 is AU8 and AU15.
+Superseded in part (2026-12-10): "any score is AO4" becomes AU15, a step
+with a place in the order; the owner still chooses its music under AO4.
+
+**AU15. The score: adaptive music** (new; the vocabulary audit's MISSING
+row; GA4's L7 with AU8). Today there is no score (Where it stands).
+
+1. **A score player** in `eo-audio` (`score.rs`, new) on a seventh bus
+   beside the six (`mixer.rs:44-53`). A score is a record, not code:
+   sections, each with a tempo, a metre and up to four stems (proposal)
+   that play in sync from one sample clock. Stems fade in and out on a
+   bar line; a section changes on a bar line or through a stinger;
+   nothing changes mid-bar. The player is built and tested on stems made
+   in code (tones at a known tempo), so it waits for no music and no
+   answer from AO4.
+2. **States from the simulation,** never from literals. Exploration is
+   the default; its section follows the district (GA3's polygons; the
+   place record under AU13) and the hour. Night comes from the sun's
+   elevation in the sky record (LI1), not from the hour literals the beds
+   use (`city.rs:886`; fault 7). Pursuit comes from GA10's pursuit state
+   and adds its stems while a pursuit runs. A state holds at least two
+   bars (proposal), so a flickering state cannot toggle the music.
+   Stingers mark a discovery (GA4's L3). Which stems each state plays is
+   data in the record.
+3. **The mix.** The score sits under dialogue and prompts (AU9 (2)). Its
+   loudness is set by AU9's blind check against R 128's programme target
+   and stated as a proposal until then; it has no dB SPL, since it has no
+   place in the world. The score and the radio never play together:
+   tuning the radio in a car fades the score out over one bar, and the
+   radio off brings it back on the next. Its voices take the top priority
+   (7; `mixer.rs:618`) and never run virtual; a counter proves it.
+4. **Stereo.** A stream slot carries one mono channel
+   (`stream.rs:13-18`), and `read_mono` averages a file's channels
+   (`:157-186`), so the radio's stereo tracks play as one mono voice
+   today. The score needs a stereo slot, or two slots per stem as the
+   beds use (`stream.rs:17`). Stream slots in use per bench path: to
+   measure (AU14 adds the counter) before choosing.
+5. **The setting.** A "Score" level beside "Radio" (proposal), under its
+   own key, so saved settings keep the radio's meaning
+   (`eo-ui/src/settings.rs:423-438`, `:1890-1901`); at 0 the score stops
+   its streams.
+6. **The music,** by AO4's answer, under the RL rules: R78's list (CC0,
+   CC BY, public domain) and nothing bought (2026-11-28, rule 15); no CC
+   BY-SA and no non-commercial terms (5.24 RL2); a manifest with source,
+   licence and SHA-256 per stem, written by its script as
+   `radio-manifest.json` is by `native/tools/write-radio-manifest.mjs`;
+   RL2's audit, RL8's credits, RL11's notices;
+   fetched with the bank (AU9 (5)). An original score comes from a
+   contributor under the contributor agreement (F3, RL6), released as
+   CC0 or CC BY 4.0. Generated music is a C6 class: never a reference
+   (2026-12-08) and never shipped, as generated effects are not (R61,
+   2026-12-01). No commercial game's music, the target title's included,
+   is a reference or a model for the score.
 
 **AU2. The bank, listened to** (faults 2, 10). (0) Rebuild the screen's
 inputs from FSD50K's Zenodo 4060432 metadata and
@@ -12175,6 +13022,7 @@ kind's peak (Cost).
 | AU9 | `eo-audio/src/mixer.rs:6-13`; `eo-ui/src/settings.rs:423-438`, `:1315-1318`; `eo-ui/src/lib.rs`, `screens.rs:997-1052`; `eo-app/src/audio.rs:596-598`, `:663-667`; `scripts/release/package.sh:46-53`; the five launchers in `scripts/release/launchers/`; `scripts/setup-assets.py:103`, `:110` | EBU R 128; an open HRTF set (AO8) |
 | AU7 | `eo-audio/src/city.rs:891-899`, `cues.rs`, `synth.rs` | ACS B16001 and C16001; Pearsons 1977; LF's walkers |
 | AU8 | `eo-audio/src/radio.rs`; `native/assets/radio-manifest.json` | The library's terms at the source pages the manifest names |
+| AU15 | `eo-audio/src/score.rs` (new); `eo-audio/src/mixer.rs:44-53` (buses), `:618` (priority); `eo-audio/src/stream.rs:13-18`, `:67-76`, `:157-186`; `eo-audio/src/radio.rs` (the hand-over); `eo-app/src/audio.rs:663-667`, `:741-743` (the sky's inputs), `:767`; `eo-ui/src/settings.rs:423-438`, `:1890-1901`; a score manifest in `native/assets/` and its script (new, beside `native/tools/write-radio-manifest.mjs`); `scripts/setup-assets.py` (the fetch, with AU9 (5)) | The score's stems and record (AO4); GA3's district polygons; LI1's sun; GA10's pursuit state; GA4's discoveries |
 | AU2 | `native/assets/audio-manifest.json`; `native/tools/write-audio-manifest.mjs` (the screen `:34-58`; inputs `:10-13`, `:25-29`, `:70`); `eo-audio/examples/screen.rs`; REVIEW.md (to be written; absent today) | FSD50K's metadata; sfx-kit's pinned mirror (`write-audio-manifest.mjs:31`); open recordings in batches (AO2) |
 | AU10 | A ledger file beside PH0's (new); `eo-app/src/audio.rs` (`--audio-record`, new, beside `--audio-render`, `:20-23`); TL7's pair tool | AU12's recordings |
 | AU12 | The index outside the repository, beside TL1's | F5's trip; the tables above |
@@ -12207,8 +13055,9 @@ classes, the weather record's fields.
 **How the infrastructure holds any place: AU13, sound from the place
 record** (new). (1) The place record (EN3) gains a sound palette: beds by
 land use and hour, birds by habitat, the siren pattern through the
-rulebook chain (EN8), the offline renderer's scenes, each with its source;
-no sound literal outside it (EN4). (2) One data contract: OSM rail with
+rulebook chain (EN8), the offline renderer's scenes, the score's section
+per district class (AU15), each with its source; no sound literal outside
+it (EN4). (2) One data contract: OSM rail with
 tunnel and layer tags; fog signals from OSM seamarks, the Light List and
 NGA's worldwide list; GTFS by `route_type`; AIS; WorldCover; census
 language tables where they exist, else "none" in the ledger. (3) Per-cell
@@ -12225,14 +13074,16 @@ southern place with a two-tone siren rule and a fog signal that sounds
 only in its fog; an emitter 50 m east across the antimeridian, heard on
 the right with the right Doppler; a polar place at -30 °C where sound
 travels at 312.6 m/s (331.3 x √(1 + T/273.15)) and thunder's delay
-follows; a place with no transit or water whose counters stay at zero. No
-second city is built or downloaded.
+follows; a place with no transit or water whose counters stay at zero; a
+place with no district record, where the score plays exploration's
+default section. No second city is built or downloaded.
 
 #### Proof
 
 Tests run by filter (owner, 2026-12-08, R25); no run below has been
 timed. Without the simulation: `cargo test --release -p eo-audio spatial`,
-`cargo test --release -p eo-audio --test mixer`, and
+`cargo test --release -p eo-audio --test mixer`,
+`cargo test --release -p eo-audio score` (AU15, new), and
 `cargo test --release -p eo-app --bins audio::timing_tests` or
 `audio::animal_tests` (`--bins` keeps eo-app's GPU benches out); their
 times to measure. `audio::cue_tests` loads the elevation grid and the
@@ -12251,6 +13102,7 @@ and the soak go through `run-eo.sh`.
 | AU1 | A planted 10 dB hot source found | The corridor meter beside AU12's readings or the BTS map's segment | Machine | Within 3 dB (proposal) |
 | AU9 | Loudness and true peak; each audio setting changes the output | Ten minutes (proposal) of corridor walk and drive | A blind check with five people (proposal) | Within 1 LU (proposal), under -1 dBTP; the check passes |
 | AU7, AU8 | Language shares against the tables; licence list | Crowd clips | People; RL2 | A round; RL2's list has no unknown |
+| AU15 | On stems made in code: a scripted run of states changes stems only on bar lines, within one 64-frame step (`mixer.rs:24`); no change inside the hold; the score and the radio never both audible; the "Score" level at 0 stops its streams; no score voice virtual; the score's manifest has no unknown licence (RL2) | `--audio-render` with the score: exploration at noon and at night, and a scripted pursuit once GA10 lands; the WAVs kept (AU10) | People, blind | Each state named from a 20 s clip with eyes shut by 4 of 5 listeners; the score preferred to none in most loudness-matched pairs; prompts and dialogue understood with it on (AU9's check) (proposals) |
 | AU2 | The script, run on the rebuilt inputs, writes today's `audio-manifest.json` unchanged and writes REVIEW.md; sheet complete | None | A person | 245 of 245 clips (231 files) heard; no role plays a stand-in |
 | AU10, AU12, AU13 | Marker test; index fields; place lint and fixtures | WAV pairs; fixture renders | QA11 | A planted fault found; rung 7 |
 | AU14 | Counters from PF's soak | Bench | `bench_ab.py` | Inside every line |
@@ -12259,7 +13111,9 @@ and the soak go through `run-eo.sh`.
 game's and a field recording of the same place, hour and weather,
 loudness-matched, and say which is real. The mark, as for photographs: at
 least half the game's clips taken for the recording (proposal). Machine
-critics set no rung.
+critics set no rung. The score has no field recording to stand beside, so
+the reality test runs with `--no-score`, and the score is judged by
+AU15's round.
 
 #### Cost
 
@@ -12272,6 +13126,7 @@ critics set no rung.
 | Peak memory per run | `--audio-render` (city, street world, simulation; `eo-app/src/audio.rs:1186-1201`), `--audio-record` and `cue_tests`: to measure (TL7 (9) manifest, `ram.log`) | Inside the reserve TL16.5 sets for its kind |
 | Disk | 234.9 MB clips (231 files), 57.6 MB radio | Under 1 GB of the 20 GB install (proposal) |
 | Start-up | Bank 239-282 ms on its own thread (`lib.rs:165-194`); place grid: to measure (cold and warm) | Off the first frame's path; AU13's cells replace the grid: cold and warm to measure |
+| The score (AU15) | None | Disk: 11.52 MB per stereo stem-minute as WAV at 48 kHz, 16 bit (192,000 B/s, the radio's WAV headers); a first set of three states, four stems, three minutes each: 36 stem-minutes, 415 MB (proposal), 707 MB with today's 292.5 MB, under the 1 GB line. Memory: streamed through the 20 rings made at start (`stream.rs:67-76`), each 98,304 B of samples (48 x 512 f32, `:14-16`); a slot added costs the same. Mixer share, render-thread time and stream slots in use: to measure (AU14). A compressed format would cut the disk at a decoder dependency (D4) and decode time on the stream worker, both to measure |
 
 AU14 puts these lines in PF1, adds an audio column to `bench_ab.py` and
 reads underruns and refused plays (`mixer.rs:116-138`) from PF's soak.
@@ -12299,7 +13154,15 @@ reads underruns and refused plays (`mixer.rs:116-138`) from PF's soak.
   (`write-audio-manifest.mjs:192-212`) and packed with `native/assets`
   (`package.sh:46-53`); the generated dog clips cannot ship; the Muni feed
   is revocable (S22); most bird recordings online are non-commercial; the
-  city sources' terms are unread.
+  city sources' terms are unread; a score's CC BY stems would join RL8's
+  credits.
+- **The score has no music yet.** AU15's player can be built and proven
+  on stems made in code, but its music waits on AO4: a contributor needs
+  the contributor agreement, which does not exist yet (F3); open libraries
+  that publish stems may be few (to check); a commissioned score is a
+  purchase, which rule 15 forbids. Beds take two stream slots each
+  (`stream.rs:17`), so four stereo stems on two slots each may run the 20
+  slots out at a bed crossfade (to measure, AU14).
 - **Shared files:** `eo-app/src/audio.rs` and `play.rs` are also edited by
   GA and VH; merges go one at a time.
 
@@ -12310,12 +13173,12 @@ reads underruns and refused plays (`mixer.rs:116-138`) from PF's soak.
 | AO1 | Sound's part of F5 (the owner's own captures, which include field recordings): level readings with a calibrated Class 2 meter (LAeq, LAmax per take), the option of a hired recordist, and AU12's shot list | Answer it under F5, on the same trip |
 | AO2 | Downloads: the public-domain tables (FHWA, FTA, EPA, Light List, NGA, BTS, AIS), the city's sources (Article 29, the General Plan's maps, SFDPH's model, SFO's monitors, DataSF 311), FSD50K's metadata for AU2 (0), and open recordings in batches (originals need the owner's login) | The documents under C2's standing list once each licence is read; recordings per batch, CC0 and CC BY only |
 | AO3 | Generated sound effects as a class (C6): gaps only (2026-11-30), owner-only, never distributed (2026-12-01) | Confirm; never in the reference set or a shipped build |
-| AO4 | Music: A1 leaves licensed music out. Keep the CC0 radio; want a score? | Radio opt-in once AU8 checks its terms; no score before M2 |
+| AO4 | Music. A1 leaves licensed music out; read here as music under commercial terms, so an open or original score is not excluded (reading to confirm). (a) Keep the CC0 radio (AU8)? (b) The score (AU15): which music, and on by default or not. Costed: the player is one medium builder item on stems made in code, the same for every source; no GPU; disk 11.52 MB per stereo stem-minute as WAV, 415 MB for a first set of three states, four stems, three minutes each (proposal); mixer share and stream slots to measure (AU14). Sources: (1) an original by a contributor under F3's agreement, released CC0 or CC BY 4.0: composer time, to agree with the composer, unpaid under rule 15; (2) CC0, CC BY or public-domain music with stems, per file: downloads per batch (AO2) and a listening sheet as AU2's; how many such stems exist is to check; (3) a commissioned score: money (a quote to obtain) and rule 15 (2026-11-28, nothing bought) amended for it; (4) generated music: a C6 class, never shipped (AO3's rule, extended to music) | Radio opt-in once AU8 checks its terms. Build AU15's player after AU9 (1-2) in M2, beside GA4, with the exploration and night states; music from (1), or (2) where stems exist; heard first in a listening round in M2; the pursuit state with GA10 in M3; on by default only after the round passes and with the owner's word. Supersedes "no score before M2" |
 | AO5 | Measured levels against a playable mix | Sources at measured levels; range compressed per bus by recorded amounts; R 128's -23 LUFS default, a louder option |
 | AO6 | Sound's rays: the CPU collision world or the GPU traced scene (contract 8 names the traced scene for sound) | The collision world, cooked from the same records; amend contract 8 |
 | AO7 | Who listens | The A3 panel plus two city residents, on headphones and speakers |
 | AO8 | A binaural option | An open HRTF set once its licence is read; off by default |
-| AO9 | Who runs AU, and when (no owner, 12.2) | AU2's listening needs a person, not a builder slot, and can start now. AU10, AU11 (1-2) and AU4.1 start when a builder slot is free after the visual queue (R03). The lane takes a builder slot. The mixer needs no GPU, but its proofs are eo-app captures: each eo-app run (captures, `--audio-render`) takes a `run-eo.sh` run slot and the loop's Cargo runs a `cargo-slot.sh` slot with no memory check, until TL16.5 puts both under one admission rule, with the city-loading cue tests counted as eo-app runs |
+| AO9 | Who runs AU, and when (no owner, 12.2) | AU2's listening needs a person, not a builder slot, and can start now. AU10, AU11 (1-2) and AU4.1 start when a builder slot is free after the visual queue (R03); AU15 follows AU9 (1-2) in M2. The lane takes a builder slot. The mixer needs no GPU, but its proofs are eo-app captures: each eo-app run (captures, `--audio-render`) takes a `run-eo.sh` run slot and the loop's Cargo runs a `cargo-slot.sh` slot with no memory check, until TL16.5 puts both under one admission rule, with the city-loading cue tests counted as eo-app runs |
 
 #### Live status
 
@@ -12365,7 +13228,14 @@ scene type, 1:1.
   differs. A type that cannot land sends the fault a level down first
   (light, sky, material); if every type's light is in band and one grade
   still cannot land them all, the residuals go to the owner under O1. No
-  key is added.
+  key is added. (6) What this leaves for "theme colour": the grade moves
+  it by saturation per hue only. The hue-preserving shoulder (O5) keeps
+  hue through the curve, CA9 (7) ships no fitted hue turn, and materials
+  and light keep their measured hue (part 2; 5.8, 5.9). So the grade can
+  change how strongly each hue shows, not where a colour sits on the hue
+  circle, and a hue gap to the target title stays. O1 and O5 put this to
+  the owner, with a bounded, measured per-hue turn inside the grade as
+  the option (CA9 (6)).
 - **Numbers cross, frames do not** (law 2; O3). From the target title
   only numbers are taken: medians per scene type, read by the loop's
   private `colourmatch.py` from frames kept outside the repository. Its
@@ -12665,7 +13535,26 @@ the private baseline (O3).
   and overcast; night and wet have only the target set. The distances to
   the target set use the tool's weighted target column (gameplay 1.0,
   cinematic 0.4, marketing 0.1), not the gameplay-only column of the table
-  above.
+  above. On the day street and the waterfront the largest share of the
+  distance to the photographs is hue position, not weight, and mostly the
+  scene's (`report.json`: `sky_h`, `foliage_h`, `hue_hist`). Blue-sky hue
+  is 232° against the photographs' 251° on the day street, 239° against
+  266° at the waterfront and 236° against 246° in the park, so our blues
+  sit across the hue mix's 240° bin edge: the day street puts 0.148 of
+  its chroma weight at 210° to 240° and 0.205 at 240° to 270°, the
+  photographs 0.028 and 0.428; the waterfront 0.486 and 0.122 against
+  0.007 and 0.681. Those two bins carry 44 % of the day street's distance
+  and 73 % of the waterfront's. The day street's foliage sits at 139°
+  against 122°. The target title's sky hue sits with ours on the day
+  street and between ours and the photograph at the waterfront; its
+  foliage is more yellow than the photographs' on the day street and in
+  the park (directions, O3). Sky hue is SK11's and foliage hue VG's
+  (light measures in part 1), water hue WA9's, so each goes a level down
+  (CA9 (3)); none is the grade's to close. Play's day curve adds to the
+  sky's lean: it turns sky hues near 258° by up to 6° toward 240°
+  (`look_cine_camera.wgsl:200-214`), away from the photographs. How much
+  of the day street's 19° that is: to measure, with CA7 on a matched
+  capture under `--no-photo-tonemap`.
 
 **What the blind critics fault.** Three rounds: 4.13, 3.22, 3.51 of 10; 0
 of 17 frames taken for a photograph; 0 of 12 target frames beaten. Of 191
@@ -12778,7 +13667,7 @@ result moves the day street's colour to the materials (SU) and the sky
 | Order | Step | Visible gain (tells) | Switch | Size | Rung | Cost (frame; memory, disk, start-up) | Depends on |
 | ---: | --- | --- | --- | --- | ---: | --- | --- |
 | 1 | CA1 One camera | 1.5 stops of shade back; the meter settles; real noise (5, 11) | `--one-camera`, then `--no-one-camera` | Large | 8 | Post 0.21 today; it removes stages, so expected no more: to measure. Meter 0.05. None else | CA0, CA10, LI9; CAD7 (CA8 refits the knee after F5); B2 for (5) only |
-| 2 | CA9 The fitted grade | Colour per scene type, day street first (5, 9) | `--camera-colour`, then `--no-camera-colour` | Large | 8 | First slice: an Oklab round trip and the gamut's edge a pixel in the post pass (branch `:173-203`), to measure. Then the same 32³ table and tap; 256 KiB upload when the grade moves (`cine_post.rs:24-27`); a few kB of data | CA1, CA7, LI9, SK1, SK2; SU1, SU7, SU8 for the day street's chroma; O1 to O5; B7 |
+| 2 | CA9 The fitted grade | Colour per scene type, day street first (5, 9) | `--camera-colour`, then `--no-camera-colour`; `--grade-hue-turn` only if O5's option (a) is taken (CA9 (6)) | Large | 8 | First slice: an Oklab round trip and the gamut's edge a pixel in the post pass (branch `:173-203`), to measure. Then the same 32³ table and tap; 256 KiB upload when the grade moves (`cine_post.rs:24-27`); a few kB of data | CA1, CA7, LI9, SK1, SK2; SU1, SU7, SU8 for the day street's chroma; O1 to O5; B7 |
 | 3 | CA2 Stability | No shimmer or crawl | `--no-stable-sampling` | Large | 8 | Inside the resolve's 0.39 to 0.40; filtered normals priced in their passes: to measure | CA3; LI8's shared entry |
 | 4 | CA4 The lens | Sharp where a lens is; glare from real sources | `--lens-dof`, `--no-lens-dof` | Large | 8 | Depth of field 0.22 to 0.29 ms and 33.3 MB today (`look.dof_bytes`); one implementation for four: at most that. `elevated_sweep`'s rise: CA4 (5) | CA1; LI2; CAD3, CAD4 |
 | 5 | CA3 Motion | Blur only where the shutter shows it | `--exposure-shutter`, then `--no-exposure-shutter` once a default (restores the fixed 180° shutter) | Large | 8 | 0.18 to 0.20 ms and 25.0 MB today (`look.motion_blur_bytes`); a short day shutter takes the static early-out (`motion_blur.rs:12`): to measure | CA1; VG, WA vectors; CAD2 |
@@ -12799,7 +13688,7 @@ result moves the day street's colour to the materials (SU) and the sky
 | **CA4** The lens | (1) One depth of field and one lens rule: photo mode's thin lens (6), 36 mm width, at play's field (21.7 mm at 50°) and the exposure's f-number; `--dof`'s gather takes its circle; `cam_dof` (skipped in play) and the portrait focus's own rule merge into it. This settles the law 4 conflict between `dof.rs:27`'s `REF_FOCAL_MM` 24.6 and `CAM_SENSOR_MM` 24 (a 24 mm height) and photo mode's 36 mm width (CAD3). (2) Bloom and glare only from real bright sources at real brightness (LI2): the sun's veiling glare, starburst and ghosts (`cam_flare`, `:578-636`; `CAM_GLARE_VEIL`, `CAM_FLARE_GAIN`, `CAM_FLARE_EV`) and `--lens-flare`'s diffraction spikes (`look_cine_flare.wgsl:17`) sized from lens data and checked against a photograph of the low sun and of night lamps (B7), not argued gains; one halation where two run together today (CAD4). (3) Fall-off from lens data: `CAM_VIGNETTE`'s argued 0.5 share of cos⁴, with its 1.18 and its day easing, retires; the cinematic look's 8 % and the photo finish's residual, which play does not draw, go with their paths. (4) Distortion and lateral colour from lens data, in photo mode only, as the 12-08 plan put them. Play draws no distortion today; `CAM_LATERAL_CA` 0.35 px was kept in play by a later draft without a measurement, so it retires to a CA10 row unless the plain photographs (A, J) show fringing at play's field (to measure: lateral colour at their corners, by CA7). The photo finish's 1.1 px goes with its path. (5) Bisect `elevated_sweep`'s rise of about 0.7 ms between resolve and post: the bloom pass is 0.11 ms on every path, and depth of field (0.29) and motion blur (0.18) do not change there, so another pass ends inside the window. Candidate: the post-resolve wire pass that `--taa-polish` turns on (bridge and street wires, `lib.rs:4629-4665`; `wire_overlay_pass_ms`, median 1.67 to 1.73 ms there against 0.81 to 0.87 on the street paths). Not camera cost until bisected | `dof.rs`, `photo_mode.rs`, `look_cine_camera.wgsl`, `look_cine_flare.wgsl`, `cine_post.rs`, `sky_bloom.wgsl` | Blur-circle unit test against (6); glare and lamp size against a photograph (B7); near-figure tells fall; the bisect's matched bench |
 | **CA5** Output | (1) The gate build as 5.23's D1 names it (QA1): cards at 2560 x 1440, frame times per bench path at 1920 x 1080 and at the cards' size. (2) HDR: vendored wgpu-hal 30.0.2 already gives extended range on an Rgba16Float Metal surface and reports the screen's headroom (`vendor/wgpu-hal/src/metal/adapter.rs:409-410`, `surface.rs:55-66, 284-285`); play takes the first sRGB format. HDR, paper white and shoulder from the headroom, after the SDR grade passes (CAD6). (3) No upscaling in `hyper` (owner, 2026-12-05). (4) Dither kept | `play.rs:3010`, `look_cine_camera.wgsl` | Cards at gate resolution with their bench; HDR frames judged by people on an HDR display |
 | **CA6** Player cameras | (1) The drive camera's lag, pull-back, shake, look-ahead and obstruction recovery, not ported (`eo-player/src/camera.rs:13-15`; the vocabulary plan's F2). (2) A swept box, today a ray. (3) On foot the default is the low camera: lens 1.9 m on a boom of 3.8 m walking and 4.2 m running (`camera.rs:70-80`; `groundscale::low_camera()` defaults on, `eo-data/src/groundscale.rs:263-266`); `--default-camera` gives the JS 2.5 m and 4.43 m (`camera.rs:47-49`). Fields 50° walking, 53° running, 42° aiming (`:54-56`). It is a third-person shoulder boom (pivot 1.43 m, shoulder offset 0.5 m, `:48, :84`), so it is checked against the character's shoulder at true scale (1.64 and 1.78 m in shoes, owner 2026-12-03), not eye height: to measure with CH's scaled body. (4) Comfort: field of view, shake, blur off. (5) The same path at 30 and 144 fps | `eo-player/src/camera.rs` | Matched drive clip; frame-rate independent within a tolerance to measure; a scripted walk never enters a wall |
-| **CA7** Tone and colour measurement (widened 2026-12-10) | (1) One command per card and matched view: sunlit ground, open shade, tree shade, sky chroma, room or night; scene side from CA0 and the lux probe (TL6); effective EV100 at K = 12.5, never the label. (2) The colour table per scene type: the loop's `colourmatch.py` and its notes `tools/COLOUR.md` (lightness percentiles and curve shape, contrast, range, chroma and saturation by band, sky, foliage, neutrals, hue mix, palette) ported in-tree with tests, with round w2r1's chroma spread by band and near-neutral hold (`chroma_spread2.py`). Ours and the photographs' sides are tracked, the photographs reported for plain cameras beside all (B14); the target's side is read at run time from a private file and never written into the repository (numbers cross, frames do not; O3). The gameplay-only target column is the target; the weighted one is reported beside it. (3) Scene type from the light state and land cover, not pose names. (4) Refuses an unsettled exposure, a build that is not the checkout (non-empty `dirty.txt`), a panic in the log, a card whose eye is inside a building, and a type whose light is outside LI9 (naming the row). (5) A planted lift and a planted grade shift are caught | `native/tools/critic/colour_table.py` (new), `scene_patches.py`, `scene_curve.py` (branch), `tests/test_critic.py` | The table on 8 cards and 3 matched views; two runs agree within their noise; both plants caught; the table rides with every image change |
+| **CA7** Tone and colour measurement (widened 2026-12-10) | (1) One command per card and matched view: sunlit ground, open shade, tree shade, sky chroma, room or night; scene side from CA0 and the lux probe (TL6); effective EV100 at K = 12.5, never the label. (2) The colour table per scene type: the loop's `colourmatch.py` and its notes `tools/COLOUR.md` (lightness percentiles and curve shape, contrast, range, chroma and saturation by band, sky, foliage, neutrals, hue mix, palette) ported in-tree with tests, with round w2r1's chroma spread by band and near-neutral hold (`chroma_spread2.py`). Ours and the photographs' sides are tracked, the photographs reported for plain cameras beside all (B14); the target's side is read at run time from a private file and never written into the repository (numbers cross, frames do not; O3). The gameplay-only target column is the target; the weighted one is reported beside it. (3) Scene type from the light state and land cover, not pose names. (4) Refuses an unsettled exposure, a build that is not the checkout (non-empty `dirty.txt`), a panic in the log, a card whose eye is inside a building, and a type whose light is outside LI9 (naming the row). (5) A planted lift and a planted grade shift are caught. (6) The theme split (2026-12-10, O1, O5): per type and per 30° bin of the hue mix, the chroma-weighted mean hue of ours, the photographs and the target title (position) beside the bin's weight; which pixels carry each bin (sky, foliage, near-neutral, other, from the tool's region map), so a position gap goes to its stream; and the hue-mix distance left after the best saturation-per-hue fit that holds every other measure (what saturation can close). A hue gap inside one bin does not show in the hue mix, so position is read per bin, never from the distance alone | `native/tools/critic/colour_table.py` (new), `scene_patches.py`, `scene_curve.py` (branch), `tests/test_critic.py` | The table on 8 cards and 3 matched views; two runs agree within their noise; both plants caught; the theme split on every type with a reference; the table rides with every image change |
 | **CA8** The real chart | A 24-patch chart (7) and a grey card shot in the city by a camera saving raw and JPEG, in sun, building shade, tree shade and fog, with place, time, heading and exposure (F5). Raw developed plainly. The game places the same chart at the same place, date, time and heading, captured in scene light (CA0) and on display. Readings: white in shade over white in sun (light); each patch over white in Oklab (light colour, materials); grey steps and saturated patches against the plain development (curve); JPEG against raw (the response CA1 copies, replacing CAD7's published knee). Measured patches replace the analytic chart's | `eo-look/src/tone/camera.rs:203-231`; the shoot's index (TL1) | Proposed marks: shade over sun within 1/4 stop; mean patch difference under 0.04 Oklab; every grey step within 1/4 stop; saturated patches keep at least 0.85 of chroma |
 | **CA10** The camera ledger | Every camera term that is not a standard or measurement, as LI0's ledger: file, value, source or INFERRED, switch, replacement, status. First rows: the night exposure anchored on the display (`eo-sky/src/night.rs:159-195, 344-361`; law 2 makes it a row here); `CAM_GRADE_KEYS`, `CAM_TONE_GRADE_KEYS` and their retuned and photoreal sets (`cine_post.rs:1173-1214, 1700-1739`) and the cinematic look's keys; `key_weights`' clock hour (`grade.rs:405`); the hour's white-balance preset (`CAM_SHOW_KEEP` 0.75, `cine_post.rs:1143`; `wb_preset_with`, `:1329-1345`) and `CAM_SHOW_BALANCE`, `CAM_SHOW_SAT`; `CAM_VIGNETTE` 0.5 and its 1.18; `CAM_LATERAL_CA` 0.35; `--photo-tonemap`'s photographic AgX, its 1.07 saturation and its hue and chroma turns (`look_cine_camera.wgsl:173-222`), retiring into CA9 and CA1 (CA9 (7)); the cinematic shaders' filmic finish (`:791-865`): its S-curve (toe 0.16 EV, contrast 5.5 %, shoulder at +1.85 EV), its shadow tint by `warm_surf`, its highlight tint by `not_sky`, its +4.5 % saturation and their station weights (`cam9.w`); `--camera-tone`'s shade desaturation (`CAM_TONE_SHADE_SAT` 0.7 by day, `CAM_TONE_SHADE_EV` -4.0 and -1.2) and veiling floor (`CAM_TONE_FLARE` 0.015 and 0.004; `cine_post.rs:690-698`); the sun's glare (`CAM_GLARE_VEIL` 0.75, `CAM_FLARE_GAIN` 0.65, `CAM_FLARE_EV` 2.5 to 6.0, `cine_post.rs:1511-1518`; the core and skirt radii in `cam_flare`, `:578-636`); `--lens-flare`'s diffraction spikes (`look_cine_flare.wgsl:17`); `--camera-colour`'s fitted values (branch) and the fit's type weights (day street 3, waterfront 1.5, wet 0.5, the rest 1; round w2r1 `fit_colour.py:26`); `--camera-chroma`'s `CAM_HUE_CHROMA` 1.15 (`cine_post.rs:647`, INFERRED, opt-in); the +0.5 EV key and 2.5 EV lift, sunlit hold, shade balance, local exposure, highlight push, print toe, the photo finish's hue skew 0.35 (`tone.rs:185`, off play's path), place presets, `--ref-lookdev` gains, the display vignette, the unused grains, halation and depths of field. Seeded from the seven camera rows of `CINEMATIC_DEVIATIONS` and the nine INFERRED marks | `eo-look/data/camera-ledger.json` (new), `eo-look/src/cinematic.rs:68-212` | Every row retired, measured (CA8) or fitted (CA9); a planted unlisted term fails the marker test |
 
@@ -12887,9 +13776,53 @@ result moves the day street's colour to the materials (SU) and the sky
 | CA9e | Overcast and fog | Mean chroma toward the photographs' 0.022, where the one cinematic frame agrees within tolerance; contrast from photographs | SK2's deck light; O4 |
 | CA9f, CA9g | Night; wet | Target-only fits, flagged, off the default | LI2.2 (card 6 into EV100 7 to 8, source 3, as 5.9); a real photograph with exposure (B7) |
 
-6. **Theme palette** only through the grade's hue and saturation response;
-   no material is repainted (5.8). Proof: the hue-mix distance falls
-   against both sets on every type from today's numbers.
+6. **Theme palette** (amended 2026-12-10 under O1 and O5). With point 7
+   as it stands, the grade moves theme colour by saturation per hue only,
+   never by turning hue. No material is repainted (5.8), and no light
+   measure moves: foliage hue, the sky's blue over red, the neutrals' a
+   and b (part 1). The six-colour palette's chroma and lightness can
+   follow; its hues cannot. The hue mix is a chroma-weighted 12-bin
+   histogram (`colourmatch.py:550-551`), so a saturation fit can lower its
+   distance by draining one bin and filling its neighbour while no
+   colour's hue moves: the metric moves, the colour does not. The fit
+   therefore scores theme on CA7 (6)'s per-bin hue and weight and reports
+   the hue-mix distance beside them; a planted drain must not pass. Where
+   a gap is hue position, the owner chooses under O5:
+   - **(a) A bounded, measured per-hue turn inside the grade.** One turn
+     of display Oklab hue, smooth in hue (12 knots at the hue mix's bin
+     centres) and a function of the light state (point 3), never of scene
+     type. A knot turns only where the type's light and materials are in
+     band (LI9, SK11, WA9, SU, VG) and the photographs and the target
+     title still differ on that bin's hue; where they agree and ours is
+     off, the fault is the scene's and goes a level down. Its size is at
+     most that measured gap, toward the target title, and no further than
+     O2 allows: under O2's recommendation, to the edge of the
+     photographs' own hue spread in that bin (to measure: from at least
+     five photographs of the type, plain cameras first, as the tolerances
+     under Proof). It fades out with CA9a's near-neutral ramp (n(C), C
+     0.034 to 0.040; `camera_colour.rs` `C_NEUTRAL_LO`, `C_NEUTRAL` at
+     `f43d858fc`), so greys keep their hue, and every light measure stays
+     inside the photographs' spread on the drawn frames. `grade_fit.py`
+     fits it with the rest of the grade, to both targets, and reports it
+     both ways: per type, the hue-mix distance and the per-bin hue against
+     the photographs and against the target title, with the turn and
+     without it. Its knots go in `camera-grade.json` with both hues per
+     bin as their source (the target's read at fit time from the private
+     file, O3). Switch: `--grade-hue-turn` (opt-in), then
+     `--no-grade-hue-turn` once a default (restores the hue-preserving
+     grade). Cost: none in frame once baked into the grade's 32³ table
+     with the rest (`cine_post.rs:2586-2616`); while CA9a runs per pixel,
+     one rotation of (a, b) inside its Oklab round trip, to measure with
+     `bench_ab.py`. A CA10 row.
+   - **(b) The residual accepted.** The hue gap per type and bin stands
+     in the colour table beside both targets (the target's as a direction
+     until O3); the theme is marked matched on saturation per hue, its hue
+     residual stated.
+
+   Proof: per type, theme weight and per-bin hue reported against both
+   sets; where they agree the distance falls, where they disagree it
+   stays between them with both stated; the planted drain caught; under
+   (a), the light measures unmoved on the drawn frames.
 7. **The day curve retires into CA9; the fit sits on the hue-preserving
    shoulder** (2026-11-28) unless O5 drops it. Part 2 already retires
    the day photographic AgX ("That day curve is retired below"; "It gives
@@ -12901,7 +13834,10 @@ result moves the day street's colour to the materials (SU) and the sky
    moves fold into CA9's fit and its tone into CA1's response;
    `--no-photo-tonemap` (`play.rs:1343`) is the switch that restores
    today's day curve until the row closes. A fitted hue turn is reported,
-   not shipped.
+   not shipped, unless the owner takes O5's option (a) (point 6). The day
+   curve turns hue today and retires with it: its per-channel AgX, its
+   inset's primary rotation (+1.5°, +0.5°, −2.0°, `:174-175`) and its sky
+   turn (up to 6° toward 240°, `:200-214`).
 8. **Proof:** per type, grade measures in the agree band or between the
    targets, light measures in the photographs' spread; a planted shift
    caught; camera-only blind triads at A, B and C with per-pair scores;
@@ -12948,7 +13884,8 @@ San Francisco and CA11's fixtures; no second city (owner, 2026-12-10).
   `ec8ce32d1`), and the switch-parse tests in eo-app and play
   (`the_camera_colour_switch_parses`, `the_camera_switches_parse_in_play`);
   CA7's and CA2's tools in `native/tools/critic/tests/test_critic.py` with
-  their plants; CA9's fit tool with a planted tint of a neutral; CA8's
+  their plants; CA9's fit tool with a planted tint of a neutral and a
+  planted bin-to-bin drain (CA9 (6)); CA8's
   chart test on measured patches; CA10's marker test; CA11's fixtures;
   CA4's blur-circle test. GPU tests run locally:
   `eo-render/tests/look.rs` (`gpu_camera_post_equals_cpu_display_camera`,
@@ -12981,6 +13918,7 @@ San Francisco and CA11's fixtures; no second city (owner, 2026-12-10).
 | The grade hides a light error: a fit on frames a stop bright bakes it in | LI9.9 and CA7 refuse such frames |
 | The grade hides a material error: a chroma gain paints what the materials lack (`0f3f76f9f` turned sunlit paving cream) | CA9 (4): material before grade; the near-neutral hold in the fit (CA9 (2)) |
 | A fit passes on medians and fails drawn | CA9 (2): every fit is drawn and its chroma spread read before it is taken |
+| Theme colour cannot reach the target title's hue: the shoulder, CA9 (7) and measured materials and light leave the grade saturation per hue only. And the hue-mix distance can fall while no hue moves, by moving chroma weight between neighbouring bins | CA7 (6) splits position from weight and sends scene-side hue to its stream (SK11, WA9, VG); CA9 (6) scores per-bin hue and catches the drain; O1 and O5 put the residual, or the bounded turn, to the owner |
 | A grade fitted on today's curve is wrong once CA1's response lands, and again when CA8 refits the knee | CA9 (4): refit before either is a default; the fit reruns from CA7's tables |
 | Press stills may carry a marketing grade; in-world frames: golden 1, park 1, overcast 0, wet only at night; no night or wet photograph; the golden photograph's sun is lower than the cards' | O4, B7; flag one-sided fits |
 | Tracked text and code holding the target title's numbers. Part 1 and part 2 give only its direction, and so does this section now; 5.9 still prints some of its medians ("The target title's frames, measured"); `camera_colour.rs` on the branch carries target-fitted values and target medians in its comments (`:9-11, 69-73`) | O3; the rule "numbers cross, frames do not" above: the branch stays behind its switch until O3 is answered |
@@ -12993,11 +13931,11 @@ San Francisco and CA11's fixtures; no second city (owner, 2026-12-10).
 
 | Id | Decision | Recommendation |
 | --- | --- | --- |
-| O1 | Confirm the colour rule's reading above | Confirm as written |
+| O1 | Confirm the colour rule's reading above. Know before answering: "theme colour" matches on saturation per hue only (point (6) of the reading; CA9 (6)). The hue-preserving shoulder (O5), CA9 (7)'s "a fitted hue turn is reported, not shipped" and materials and light at their measured hue let the grade change how strongly each hue shows, not where a colour sits on the hue circle. Where the gap to the target title is a hue difference, it stays. Today's largest measured hue gaps are the sky's, the water's and the foliage's (Colour per scene type, "Theme"), which no grade may close | Confirm as written, with "theme colour" read as saturation per hue and the hue residual stated per type, unless O5's option (a) is taken |
 | O2 | When photographs and the target disagree: what ships, and what claim 2 tests; and which photographs count for the grade | The photograph sets claim 2's test; the grade moves toward the target only inside the photographs' range, both numbers stated. Plain cameras set the photograph side; phones are reported beside them, not aimed at (5.9, B14) |
 | O3 | May grade numbers fitted to the target's frames enter tracked code and text | Numbers only, sourced to the private index; never frames, names or paths. Until answered, tracked text gives the target's direction only and the fitted grade stays on its branch behind its switch. If no, the target columns leave this section and CA9 is refitted to the photographs alone |
 | O4 | More in-world target frames (overcast, day-wet, golden downtown, eye-level night, park lawn, waterfront) | Approve per batch, kept private |
-| O5 | Keep the hue-preserving shoulder as a constraint on the fit | Keep unless a measured target turns hue. The day photographic AgX (`--photo-tonemap`) retires into CA9 as a CA10 row (part 2), so the fit sits on the hue-preserving shoulder |
+| O5 | Keep the hue-preserving shoulder (R78; `--camera-hue`, 2026-11-28) as a constraint on the fit; and may the grade turn hue toward the target title's theme. Under the shoulder and CA9 (7), theme colour matches on saturation per hue only (O1). For hue, two options (CA9 (6)): (a) a bounded, measured per-hue turn inside the grade, behind `--grade-hue-turn`: one function of hue and the light state, a knot turning only where light and materials are in band and the two targets differ, by at most their measured gap per bin and inside O2's answer, fitted to both targets and reported both ways, with and without the turn; (b) the hue residual recorded as accepted, stated per type beside both targets | Keep the shoulder: it holds hue through the curve, and (a) does not need it dropped. For hue, (b) until CA7 (6) shows a hue gap left in a bin once SK11, WA9, VG and SU have landed; then (a), opt-in, through a blind round before it is a default. The day photographic AgX (`--photo-tonemap`), which turns hue today, retires into CA9 as a CA10 row (part 2), so the fit sits on the hue-preserving shoulder |
 | B2; S4 | A lift inside one frame; who owns the curve | No lift; camera owns the grade, light the scene light. Gates CA1 (5) only |
 | B7; S13 | Photographs with exposure data (night street, wet day and night, golden canyon at a matched sun height, Embarcadero toward the bay, marine layer, park lawn, a freeway deck's shade, the low sun's glare) and sun-to-shade walk footage | Approve per file from open sources, kept outside the repository |
 | B8 | `--ref-lookdev`'s camera gains | Out of defaults; retire under CA1 |
@@ -13019,12 +13957,15 @@ and image"; tells 5, 9 and 11 in 12.4; S4, S13 and S14 in 12.5).
 ### 5.19 GA: the game
 
 The game is what a player does in the city: start, move on foot and by
-vehicle, find things to do, know where they are, and keep what they did.
-This chapter covers traversal, the action loop, missions and activities,
-the map and the HUD, input and camera feel, save and load, and start-up
-to play. Read at `main` `46b37bbc` and on the loop's branch `engine/game`
-(`211c1a1bf`, 17 commits, not pushed). The mechanics are the genre's
-common ones and the owner's designs, never a recreation of one game.
+vehicle, find things to do, fight or flee when it comes to that, know
+where they are, and keep what they did. This chapter covers traversal,
+the action loop, the action core (the action verbs, hostile and pursuing
+people, hit reactions, climbing and cover, a mission line and its
+story), missions and activities, aircraft, the map, the HUD and the
+phone, input and camera feel, save and load, and start-up to play. Read
+at `main` `46b37bbc` and on the loop's branch `engine/game` (`211c1a1bf`,
+17 commits, not pushed). The mechanics are the genre's common ones and
+the owner's designs, never a recreation of one game.
 
 #### The rule: a game of the real city
 
@@ -13044,8 +13985,16 @@ common ones and the owner's designs, never a recreation of one game.
 
 #### The owner's rules for this stream
 
-- **The bar** (2026-12-09, R06): a top-tier open-world action game, each
-  part looped until a separate blind critic is won over.
+- **The bar** (2026-12-09, R06): "an open-world action game at the
+  level of the newest top-tier open-world action game", every part at
+  top-tier quality, each part looped until a separate blind critic is
+  won over.
+- **The action core is in scope** (R06): GA13 to GA17 are its steps,
+  with aircraft (GA18) and the phone (GA19). Older plan text narrows it
+  in A1, E1, G3, GA-D1, 4.7, part 1's "Not in this plan" and the
+  vocabulary audit's N/A rows. None of those was labelled a departure
+  from R06; each is one now, listed under "The action core against R06"
+  with the action-game alternative and its cost, so the owner chooses.
 - **Visual first** (2026-12-10, R03; rule 11): the game is in the last
   builder group; inside it the HUD, map, camera and title go first.
 - **San Francisco first, infrastructure built** (2026-12-10, R04, R05;
@@ -13088,6 +14037,7 @@ common ones and the owner's designs, never a recreation of one game.
 | Prompts | The plate carries lift and station prompts. Car, bicycle, boat, door, bed and radio prompts, the key list and debug numbers (fps, speed, player ms) go to the window title | `eo-app/src/play.rs:1747-1770`, `3926-3956` |
 | Places | Street name: nearest within 45 m. Districts: nearest of 13 typed centres. Pause map: layers with counts, Harbor palette, declutter, walk time at 3.5 ft/s, place cards that teleport; no waypoint, route or search; 4 viewpoints. The map's code names a design, `ref_pause_map`, that is not in the repository, with no recorded source (GA-D5) | `eo-ui/src/screens.rs:113`, `293-318`, `1692`, `2800`; `eo-app/src/map_pois.rs:1-50`; `play.rs:4001-4031` |
 | Things to do | Photo mode (lens, focus, exposure, grade; PNG plus settings), radio, time and weather keys, emotes, a bed to 07:00, the ticket kiosk. No goal, mission, score or progress; Journal, Inventory and Garage say "not yet active" | `eo-app/src/photo.rs:1-12`; `eo-ui/src/screens.rs:1713-1720` |
+| Action | No enemy, melee, firing, cover, climb, ragdoll or mission line. Ported from the browser game and idle: an Aim action (right mouse; left trigger) that, held, only switches the walk to the quicker "combat" momentum (acceleration 18 against 11 m/s²); the foot camera's aim, cover and shoulder blends, which play never feeds (aiming and `in_cover` false, `cover_lift` 0 on every frame); the HUD's weapon slot and six weapon silhouettes, filled only by the `--ui` window's demo HUD (a pistol). A struck walker is one dynamic capsule of 75 kg (`--injury-fx`). Police, ambulance and tow units go to incidents, never after the player | `eo-player/src/input.rs:88`, `106`; `momentum.rs:8`, `15-17`; `player.rs:704`, `1473-1477`; `camera.rs:379-398`, `491-498`, `542-544`; `eo-ui/src/lib.rs:145-159`; `icons.rs:388-414`; `eo-app/src/ui.rs:1167-1186`; `eo-player/src/people_contact.rs:496-510`; `eo-sim/src/emergency.rs:1-7` |
 | Life around | Traffic and crowds by hour; `--npc-life` and `--pigeons` off in play; incidents and police, ambulance and tow dispatch exist, off by default | `eo-app/src/play.rs:1202`, `1530-1532`; `eo-sim/src/{incidents,emergency}.rs:1-7` |
 | Save | Only settings persist: a temporary file, then a rename, with no fsync, written on the render thread. F8 writes a physics trace for debugging | `eo-ui/src/settings.rs:1802-1817`, `1937-1944`; `eo-ui/src/lib.rs:754`; `eo-app/src/play.rs:4326-4341` |
 | Settings | 13 of the 20 player settings change nothing in play: display mode (only cycled), V-sync (play's present mode reads the `--no-vsync` switch, never the setting), frame cap, field of view (stored 75°; cameras use 50° on foot and 55° driving), brightness, traffic density (writes `performance.crowd` and `.vehicles` and marks the preset custom, `settings.rs:1759-1761`; the only reader is the preset label `preset_name()`, `settings.rs:215-222`, which eo-app uses to decide whether the stored render scale applies, `eo-app/src/ui.rs:168-171`, `638-641`; traffic and crowds are unchanged), ambience and vehicle volume (audio reads only the master level and the mix), mute unfocused, spatial audio, drive sensitivity, sprint toggle, performance readout (sets `performance.show_fps`, which nothing in play reads). There is no reduced-motion setting: `PlayerSettings` has no field for it, and `Ui::reduced_motion` starts false and is never set. The key list says E enters a vehicle and M opens the map; play uses F, and M is the radio | `eo-ui/src/settings.rs:215-222`, `1307-1328`, `1759-1761`; `eo-ui/src/lib.rs:448`, `550`, `1557`, `1573`; `eo-app/src/ui.rs:168-171`, `638-641`; `eo-app/src/play.rs:3020`; `eo-app/src/audio.rs:663-667`; `eo-player/src/camera.rs:54`, `898`; `screens.rs:1470-1477` |
@@ -13153,6 +14103,10 @@ HUD" was stale (S30).
 | Legibility | WCAG 2.2 SC 1.4.3, 1.4.11, 2.3.1; EBU R 95 (graphics-safe 5 % a side); the open Game Accessibility Guidelines | Contrast, flash and safe-area floors; options |
 | Durable writes | IEEE Std 1003.1-2017 (POSIX) `rename()`, `fsync()`; Apple's fsync(2): on macOS `fsync()` does not force data to stable storage, `fcntl(F_FULLFSYNC)` does; Rust's `File::sync_all` uses `F_FULLFSYNC` on Apple platforms (std `sys/fs/unix.rs`, rustc 1.100.0) | GA8's write rule, shared with 5.20's ON3 item 1 (the save) |
 | Input timing | No published figure taken; to measure, key press to present (H3) | The latency line |
+| The body in a fight or fall | PH8's sources: ANSUR II (US Army, 2012), Dempster 1955 (WADC TR 55-159), the joint range-of-motion rows (candidates, 5.15) | Ragdoll masses and limits (GA15); reach and stature for what a body vaults or climbs (GA16) |
+| Heights to vault and climb | Standards rows: the Type K temporary railing, 32 in (`california-street-standards.json:3968`); CL-6 chain link, 6 ft fabric (`:3985`); the bridge's public safety rail (`:3964`); PH3's kerb and stair rows | Which verb each obstacle takes (GA16) |
+| Hearing | Sound levels in real units at 1 m (5.17) | What a pursuer hears (GA14) |
+| Landing places, airspace | OSM `aeroway=*` inside the map (coverage to read); FAA aeronautical charts (a US government publication; terms to read) | Where aircraft land and may fly (GA18) |
 
 #### The bar
 
@@ -13163,9 +14117,10 @@ doing in the first hour, and has a reason to come back (kept).
 | --- | --- |
 | Start | Control within seconds of the title; Continue returns to the last place; loading shows progress |
 | Input and cameras | Every press honoured; forgiving edges; gamepad with rumble and remapping; a chase camera that lags, leads and pulls back with speed, never inside a wall |
-| Traversal | Run, climb, vault, swim and fall with weight; any vehicle entered from the one faced; public transport ridden |
-| Map and HUD | Layers, legend, search, a waypoint routed on roads, quick travel to places found; few HUD elements, each when needed; legible on any frame |
-| Activities and action | Missions, side jobs, races, collections, chance events, each with a start, goal, failure and reward; a notice level, pursuits, harm with consequences |
+| Traversal | Run, climb, vault, take cover, swim and fall with weight; any vehicle entered from the one faced; public transport ridden; aircraft flown |
+| Map and HUD | Layers, legend, search, a waypoint routed on roads, quick travel to places found; few HUD elements, each when needed; legible on any frame; a phone that holds the map, contacts and offers |
+| Action | Fighting in the game's own form, from foot and from vehicles; opponents and police who see, hear, search, pursue, take cover and give up; hits that land where aimed, with reactions, knock-downs and get-ups of weight; a notice level, pursuits, harm with consequences |
+| Activities and story | A mission line with characters and a story; side jobs, races, collections, chance events, each with a start, goal, failure and reward |
 | Progress | A record of what was found; autosave; a crash costs minutes at most |
 | Access | Subtitles, text size, colour-blind options, reduced motion, each HUD element switchable |
 
@@ -13176,10 +14131,33 @@ other tracks named game-side tells: the low, very wide camera reads as a
 game camera (camera track); people at the lens or cut by the frame (tell
 7). No person has judged the game.
 
+#### The action core against R06
+
+R06 (2026-12-09) asks for an open-world action game at the top tier,
+every part at top-tier quality. Older plan text narrows that in the rows
+below. None was labelled a departure; each is one here, with what the
+action game has instead and what that costs. The owner chooses (GA-D1,
+GA-D10 to GA-D13). Part 10's A1, E1 and G3, 4.7 and part 1's "Not in this
+plan" should carry the same framing; until they do, the rows below are
+the game's half of each.
+
+| Where | The narrowing (older text) | The action game (R06) | Its cost | Recommendation |
+| --- | --- | --- | --- | --- |
+| E1 (part 10; this chapter) | "Exploration first ... then GA10 without weapons, then a life" | Exploration in the first ten minutes (GA4), the action core in the owner's form inside the first hour (GA13 to GA17), a life after (GA5) | GA13 to GA17: five Large steps, each a `bench_ab.py` A/B with no switch at every stage on the action path (Cost); counsel and an age rating per region before sale (F2; 5.24's age-rating row) | The action game |
+| GA-D1 (this chapter) | "Not before M2 ... weapons only after PH8, CH3, counsel (F2) and a rating decision" | Planned steps, built opt-in after GA1 and GA3 reach rung 2; counsel and the rating gate shipping, not building | As GA13 to GA15 | In scope; built inside R03's queue (the game group last); shipped after counsel and a rating |
+| A1; part 1's "Not in this plan" | "a scripted story campaign with performance capture" | A mission line with an authored story (GA17): characters of the owner's design, scenes in engine with the near ring's people (CH7, CH11), lines from the string table with subtitles, voices recorded under a release | GA17 (Large): scenes inside play's lines; writing and voices: people's time, measured on the first mission; capture: a hired stage (to quote) or the motion sets CH10 ships (clip lists to read) | The mission line, scenes in engine; capture only if CH's clips fail the near-ring round (CH7) |
+| A1; G3; 4.7 "Destruction at scale" | "large-scale destruction"; "buildings, trees and the ground do not break" | Glass that breaks (cars, shop fronts); marks where hits land (walls, stucco, bark, paint); street objects, fences, small trees and shrubs that bend or snap under a car; cars that burn out. Buildings and the ground stand. Beyond that: buildings that break | Street objects: PH5's 200 awake bodies inside the step line (proposal) and PH7's damage state; marks and glass: PH12's 0.2 ms of the 0.6 ms cars-and-props line (proposal); trees: a broken-limb state per tree beside PH14's sway, memory to measure; what stays broken: ON3's world store, disk to measure. Breaking buildings: no step; their kits, the cooked tiles (4.5) and the world store would all change; not costed | The first set (GA-D13), with PH5, PH7 and PH12; buildings and the ground stand |
+| A1 | "licensed music, famous voices" | Commissioned or openly licensed music on the radio (AU8); voice actors under a release | Per track and per line: to quote; licences per region (RL) | Commissioned or open music; actors under release; no famous voice |
+| A1; D6 | "consoles" | Console builds | The console makers' developer programmes and certification (terms to read); their closed SDK code kept out of the Apache-2.0 tree (RL) | After M4, as A1 and D6 have it: a platform choice, not a mechanic |
+| The vocabulary audit (`Docs/GAME-VOCAB-AUDIT.md:23-24`, `51`, `54`, `92-93`, `172`; untracked, read 2026-12-10) | Hitstop, impact frame, aim assist, telegraphing, difficulty curve, rubber-banding and lag compensation graded N/A ("no combat", "no enemies", "no hit-scan") | Live terms of GA13, GA14 and GA17 | None to re-grade; the steps carry their costs | Re-grade under GA-D7 |
+| GA9's verb table (this chapter) | "mantle" only, though the bar lists climb and vault | Vault, climb, drop and roll, fall, cover (GA16) | GA16 (Large) | GA16 |
+| No step before | Player-flown aircraft and the phone (`input.rs:10-12`: "not ported yet") | Aircraft (GA18, by GA-D12); the phone (GA19) | GA18 Large: the view from above is `elevated_sweep`, 13.25 ms GPU serial sum in play's look at `high` today (5.22), over the 10 ms line. GA19 Medium | GA19 with GA3; GA18 by GA-D12 |
+
 #### The work
 
 GA1 to GA6 keep their ids and the vocabulary plan's sub-ids; GA7 to GA12
-are new. Moved, ids kept:
+are new; GA13 to GA19 (the action core, aircraft and the phone) are new
+on 2026-12-10, from R06. Moved, ids kept:
 
 - **Phase 0:** P0.3 (CI) is done by #99; P0.6 to P0.8 (pass timers,
   counts, the soak) go to PF2 and PF5.
@@ -13201,8 +14179,11 @@ are new. Moved, ids kept:
 - **Phase Q:** Q1 to Q4 are QA's (5.23). Q5's silent-observation form
   and stall log are GA6's; its telemetry is ON11's.
 
-Visible items first; GA1 goes with the steps it gates. The lane is the
-master loop's `game` track; GA6 is judged by people.
+Visible items first; GA1 goes with the steps it gates. The action core
+starts after GA1 and GA3 reach rung 2, GA16 and GA15 first (they need
+no form decided), then GA13 and GA14 once GA-D10 picks the form, then
+GA17. The lane is the master loop's `game` track; GA6 is judged by
+people.
 
 | Item | What | Switch | Size; rung now to target | Cost | Depends | Lane |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -13214,7 +14195,14 @@ master loop's `game` track; GA6 is judged by people.
 | **GA8** Save and load (= ON3 item 1) | A versioned save written safely; autosave; Continue | `--no-save`, `--fresh` | Medium (saving by default, large); 0 to 7, 8 in play test | No render-thread time (a worker writes); the default: `bench_ab.py` A/B with no switch. Write time, size on disk and read time at start-up: to measure | EN1, EN10, ON3 | `game` |
 | **GA4** A loop | Journal, tagged photos, discoveries, timed routes, ambient life, the day, music, traces | Per item below | Medium each (L5's defaults large); 0 to 8 | L5 inside LF's lines, each default by `bench_ab.py` A/B with no switch; L8 inside 96 kB/s a client; the rest to measure | E1, E3, GA8, GA11, LF | `game` |
 | **GA11** Activities as data | One record, one runner, a first set | `--no-activities` | Large; 0 to 8 | `bench_ab.py` A/B with no switch at every stage; CPU a frame and bytes a record, to measure | E1, GA3, GA8, GA12, ON5 | `game` |
-| **GA10** Action loop | Harm, a notice level from the city's rules, pursuit, jobs; combat by decision | `--no-notice`, `--no-pursuit`, `--no-jobs` | Large; 0 to 8 | Zero when off (`emergency.rs:6-7`); on, `bench_ab.py` A/B with no switch at every stage; pursuit cars inside the cars line. Memory and disk: notice and pursuit state, to measure; start-up: to measure | E1, GA-D1, GA-D2, LF6, PH7, PH8 | `game` |
+| **GA10** Action loop | Harm, a notice level from the city's rules, pursuit, jobs; fighting is GA13 | `--no-notice`, `--no-pursuit`, `--no-jobs` | Large; 0 to 8 | Zero when off (`emergency.rs:6-7`); on, `bench_ab.py` A/B with no switch at every stage; pursuit cars inside the cars line. Memory and disk: notice and pursuit state, to measure; start-up: to measure | E1, GA-D2, GA14, GA15, LF6, PH7, PH8 | `game` |
+| **GA16** Climb, vault, cover, fall | GA9's verbs grown: vault, climb, drop and roll, fall, cover; heights from the body against the standards rows; ledges and cover edges found at cook | `--no-vault`, `--no-climb`, `--no-cover`; PH3's `--no-mantle` | Large; 0 to 8 | Inside the player step's 0.5 ms median and 2 ms worst; `bench_ab.py` A/B with no switch at every stage. The ledge and cover stage's cook time, memory and disk per tile: to measure | GA9, PH0, PH1, PH3, CH3, CH4, EN11 | `game` |
+| **GA15** Harm, hit reactions, falls | One harm model; reactions in CH3's graph; knock-downs into PH8's ragdoll and back up | `--no-hit-reactions`; PH8's `--injury-fx` | Large; 0 to 8 | PH8's bodies inside the step line; the reaction layer inside people's 0.8 ms (BG4); `bench_ab.py` A/B with no switch at every stage on the action path. Clips' memory and disk: to measure | GA10, PH0, PH8, PH12, CH3, CH4 | `game`, with `physics` and `people` |
+| **GA13** Action verbs | The owner's form (GA-D10): melee, ranged, both or another; from foot, then from vehicles; the idle Aim action, camera blends and weapon slot fed | `--no-action-verbs` | Large; 0 to 8 | Hits and traces inside the player step's line; models in the 0.6 ms cars-and-props line (BG3); effects in PH12's 0.2 ms share (proposal); the reticle inside the HUD's 0.3 ms; `bench_ab.py` A/B with no switch at every stage on the action path. Memory, disk, start-up: to measure | GA-D10, GA1, GA2 (F5, F6), GA15, PH1, PH12, CH3, F2 | `game` |
+| **GA14** Hostile and pursuing people | Perception, states and moves on the footway and lane graphs, a walkable grid off them; police for GA10, opponents for GA17; bystanders react | `--no-hostile-ai` | Large; 0 to 8 | Thinking on the simulation thread inside its 1 ms a step at 1x, or a line of its own (PF1); bodies in BG4, cars in BG3; `bench_ab.py` A/B with no switch at every stage on the action path. The walkable grid's cook time, memory and disk per tile: to measure | GA10, GA13, LF6, LF10, ST5, PH1, CH3, AU, EN11 | `game`, with `people` |
+| **GA17** Mission line and story | GA11 records chained; givers, scenes in engine, voices, checkpoints | `--no-story`; GA11's `--no-activities` | Large, and people; 0 to 8 | Scenes inside play's lines, each scene's pose in the action path's A/B; records' and voices' memory and disk: to measure; writing and voice time: measured on the first mission | GA-D11, GA11, GA8, GA3 (N8), CH5, CH7, AU, C7, RL4 | `game` |
+| **GA19** The phone | Map, journal, offers, contacts, messages, camera, radio, settings on one device | `--no-phone` | Medium; 0 to 8 | Inside menus' 1.0 ms and the HUD's 0.3 ms (`ui.rs:43-44`); the object in the hand inside BG4; bench bot. Memory and disk: to measure | GA3, GA4, GA17, CH3, GA-D5 | `game` |
+| **GA18** Aircraft | Flown inside the map's edge, by GA-D12 | `--no-aircraft` | Large; 0 to 8 | The flight step inside the player step's line; models in BG3; the view from above on `elevated_sweep`, 13.25 ms at `high` today (5.22), over the line, so opt-in until PF's savings bring it under. Memory, disk, start-up: to measure | GA-D12, PF4, VH, PH0, CA | `game` |
 | **GA5** A life | Home, work, money, trade on the real clock | `--no-life-sim` (new); ON3's and ON5's own | Large; 0 to 8 | `bench_ab.py` A/B with no switch at every stage; client lookups a frame, to measure; server inside ON5's script allowance | E1, E5, ON3, ON5, LF5 | `game` |
 | **GA6** Play tests | Five new players, one form | None | People; 0 to 8 | None in play | GA3, GA7, F1 | `game`; people judge |
 | **GA12** Game from any place | Districts, places, time zone, units, spawns, activities from the record | `--place`, `--data-tier` | Large; 0 to 7 | No frame cost expected, confirmed by `bench_ab.py` A/B with no switch at every stage; per-cell lookup build at start-up and disk per cell, to measure | EN1, EN4, EN5, EN8, EN11, DA4 | `game`, with `world` |
@@ -13314,9 +14302,11 @@ closes; the title as the default by `bench_ab.py` A/B with no switch;
 time to control, and the title still's memory and disk, to measure.
 
 **GA9. Traversal (new).** One verb table (walk, run, crouch, jump,
-mantle, swim, drive, ride, sail, lifts, escalators, transit, fast
-travel), each with its input, prompt, camera and the step that owns its
-physics. Transit ridden: board, ride and leave at a stop on the
+mantle, vault, climb, drop and roll, fall, take cover, swim, drive,
+ride, sail, fly, lifts, escalators, transit, fast travel), each with its
+input, prompt, camera and the step that owns its physics. Vault, climb,
+drop, fall and cover are built in GA16, fly in GA18; GA9 keeps the table
+and the tour. Transit ridden: board, ride and leave at a stop on the
 timetable (VH5, VH6, GTFS; R63), the Embarcadero faregates first. Fast
 travel by GA-D3's rule. The traversal tour: the tap script grown to
 every verb, counting falls through, stuck frames and lost inputs. Files:
@@ -13399,16 +14389,155 @@ level raised by offences the standards rows define (speed over the
 limit, a red light, striking a person, leaving a crash), decaying out of
 sight. Pursuit by the emergency director's units on the street graph,
 with no real agency's marks (GA-D2). Jobs with stakes as GA11 records:
-courier, fares, ambulance and tow runs. Combat and weapons are not
-built; the earlier browser game had them and the HUD keeps their slots
-(`eo-ui/src/lib.rs:145`; `eo-player/src/input.rs:10-12`). GA-D1 decides.
-Files: `eo-sim/src/{incidents,emergency}.rs`, `eo-app/src/play.rs`,
-`eo-ui`. Reference: CVC 22352 and the signal rows in
+courier, fares, ambulance and tow runs. Fighting is GA13, in the
+owner's form (GA-D10); police who see, search and give up are GA14; the
+harm model and reactions are GA15. The earlier browser game had weapons,
+and the HUD keeps their slot (`eo-ui/src/lib.rs:145-185`;
+`eo-player/src/input.rs:10-12`); GA13 fills it. Files:
+`eo-sim/src/{incidents,emergency}.rs`, `eo-app/src/play.rs`, `eo-ui`.
+Reference: CVC 22352 and the signal rows in
 `california-street-standards.json`. Cost (large): the director claims
 zero when off (`eo-sim/src/emergency.rs:6-7`); on, `bench_ab.py` A/B
 with no switch at every stage; pursuit cars in the cars line; the notice
 and pursuit state's memory and disk (in the save) and any start-up time,
 to measure.
+
+**GA16. Climb, vault, cover and fall (new).** GA9's verb table gains
+vault (low obstacles), climb (ledges, fences, ladders), drop and roll,
+fall and cover; mantle stays PH3's. Which verb an obstacle takes comes
+from the body's measured reach and stature (ANSUR II, PH3's sources)
+against the world's measured heights: PH3's kerb and stair rows, the Type
+K railing at 32 in (`california-street-standards.json:3968`), CL-6 chain
+link with 6 ft fabric (`:3985`), the bridge's public safety rail
+(`:3964`). Ledges and cover edges are found in PH1's solids when a tile
+is cooked (EN11), never placed by hand, so a vault or a cover spot exists
+wherever its shape is drawn. Cover holds the body to a wall, a corner or
+a low wall, with a peek (and blind fire if GA13 has ranged). The foot
+camera's cover blend is fed (`camera.rs:491-498`; play holds `in_cover`
+false and `cover_lift` 0 today, `player.rs:1475-1477`). A fall's harm
+(GA15) reads the drop, never the height above zero (FX10). Files:
+`eo-player/src/{character,player,camera,tuning}.rs` (`character.rs:18`:
+"Not ported: ... mantles"), a ledge and cover stage beside `cook_tile`
+(`eo-player/src/world.rs:584`). Reference: the standards rows above;
+ANSUR II; harm by fall height from open injury studies (to read), until
+then a motion-ledger row set in play tests (G4). Cost (large): inside the
+player step's 0.5 ms median and 2 ms worst; `bench_ab.py` A/B with no
+switch at every stage; the stage's cook time, memory and disk per tile,
+to measure from the `startup:` lines and the cache folder, cold and warm.
+
+**GA15. Harm, hit reactions and falls (new; with CH and PH).** One harm
+model for the player and for people, by body region and direction: hits
+(GA13), falls (GA16), crashes and being struck by a car (PH7, PH8). GA10's
+harm is this model. A light hit is a flinch or a stagger blended in CH3's
+one animation graph; past a threshold, a knock-down into PH8's active
+ragdoll (measured masses, joint limits) and a blend back to a get-up clip
+(PH8 item 2). The player stumbles, falls and gets up; what follows zero
+health (a hospital, an arrest, a retry) is the owner's rule (GA-D10),
+resumed from GA8's last save. The HUD's health bar shows this model or
+goes (GA10). Files: `eo-player/src/people_contact.rs` (one capsule today,
+`:496-510`), a harm module in `eo-player` (new), `eo-agents/src/{locomotion,pose_pool}.rs`,
+`eo-app/src/agents.rs`. Reference: PH8's sources (ANSUR II; Dempster
+1955; the joint-range rows); hit, fall and get-up clips from the motion
+sets CH10 already ships (their clip lists to read), else captured (to
+find). Cost (large): PH8's bodies inside the step line, on a strike path;
+the reaction layer inside people's 0.8 ms (BG4) through CH3; `bench_ab.py`
+A/B with no switch at every stage on the action path; clips' memory and
+disk, to measure.
+
+**GA13. The action verbs (new).** The form is the owner's (GA-D10):
+melee (strike, block, dodge, grab, takedown), ranged (aim, fire, reload,
+throw), both, or another form the owner designs. From foot first; from a
+vehicle (ramming, acting from a seat) second. What exists is fed, not
+replaced: the Aim action and its "combat" momentum (`input.rs:88`,
+`106`; `momentum.rs:15-17`; `player.rs:704`), the foot camera's aim and
+shoulder blends (`camera.rs:379-398`, `542-544`), the HUD's weapon slot
+and silhouettes (`eo-ui/src/lib.rs:145-159`; `icons.rs:388-414`). A hit
+is one contact event (PH12): GA15 turns it into harm and a reaction, F6
+into sound, shake and rumble, PH12 into marks and broken glass. Traces
+run against PH1's solids, so nothing hits through a drawn wall or misses
+a drawn one. Aim assist and lock-on are motion-ledger rows (PH0), each a
+named setting (G4). The action map grows the browser game's actions
+(`input.rs:10-12`), on keys and pad (F5), every press latched (GA1). No
+maker's name, mark or exact shape on any weapon (RL4). Files:
+`eo-player/src/{input,player,momentum,camera}.rs`, an action module in
+`eo-player` (new), `eo-ui/src/{lib,icons,screens}.rs`,
+`eo-app/src/play.rs`. Reference: the owner's designs; strike speeds and
+forces from open biomechanics studies (to read); projectile motion from
+gravity and published drag coefficients (to find); harm values are
+ledger rows the owner approves. Cost (large): hits and traces inside the
+player step's 0.5 ms median and 2 ms worst (`Docs/VEHICLE-PHYSICS.md:213`);
+models in the 0.6 ms cars-and-props line (BG3); muzzle and impact effects
+in PH12's 0.2 ms share (proposal); the reticle inside the HUD's 0.3 ms;
+`bench_ab.py` A/B with no switch at every stage on the action path;
+models' and clips' memory and disk, and any start-up: to measure.
+
+**GA14. Hostile and pursuing people (new).** People and drivers who
+perceive, decide and move against the player: police for GA10's notice
+level, and the opponents GA17's missions place. Sight is a cone tested
+against PH1's solids and the hour's darkness; hearing is AU's events at
+their levels in real units (5.17) against the place's ambient level.
+States: unaware, suspicious, searching, engaging, in cover, fleeing,
+giving up; each change is logged. On foot they move on the footway graph
+and by car on the lane graph (`eo-sim/src/routing.rs:1-4`;
+`find_footway_route` `:349`, `find_lane_route` `:624`; ST5's one lane
+graph), keeping LF1's rules unless a named row lets them break one. Off
+the graph (plazas, parks, interiors) they move on a walkable grid cooked
+per tile from PH1's solids, keyed as EN11 and built near the camera
+(contract 21). Groups split and flank; bystanders flee, hide or stop
+(LF6's reactions). A fight or a pursuit replays the same from its seed
+(LF10, PH11). Services wear no real agency's marks (GA-D2). Files: a
+hostile-agent module in `eo-sim` (new), `eo-sim/src/{routing,network,emergency,pedestrians}.rs`,
+`eo-app/src/agents.rs`, the walkable-grid stage beside `cook_tile`.
+Reference: the street graphs; human field of view and hearing
+thresholds from open sources (to read); reaction, search and give-up
+times are design rows set in play tests (G4). Cost (large): thinking on
+the simulation thread inside its 1 ms a step at 1x (part 7; 5.16), or a
+line of its own set in PF1; bodies in people's 0.8 ms (BG4), pursuit
+cars in the cars line (BG3); `bench_ab.py` A/B with no switch at every
+stage on the action path; the walkable grid's cook time, memory and disk
+per tile, to measure, cold and warm.
+
+**GA17. A mission line and its story (new; on GA11's records).** Missions
+are GA11 records in chains: prerequisites, branches, givers (characters
+of the owner's design), checkpoints and retry through GA8, failure and
+reward. Scenes play in engine: a camera track (CA), people from the near
+ring (CH7; faces and speech shapes, CH5), lines from the string table
+with subtitles (N8), voices recorded under a release (AU). The owner
+writes the story, or agents draft it in the same format (ON4, 4.9) and
+the owner approves it. Real names follow C7 and RL4; no real person's
+likeness. Each mission ships a headless run that completes it and one
+that fails it, as GA11's records do. Files: GA11's record and runner, a
+scene player under `eo-app/src/play/` (new), the string table (N8).
+Reference: the owner's designs; the place pack's ids (EN4). Cost
+(large): scenes inside play's lines (no new pass), each scene's pose
+added to the action path's A/B; records' and voices' memory and disk, to
+measure; writing and voice time, measured on the first mission.
+
+**GA19. The phone (new).** One device in play holds the map (GA3), the
+journal (L1), offers and contacts (GA17), messages, the camera (photo
+mode), the radio and settings, so no screen needs the pause menu. It is
+drawn as an interface panel and as an object in the hand (CH3). The
+browser game had a phone action (`input.rs:10-12`); it returns on keys
+and pad. Its design is the owner's, recorded with provenance (GA-D5's
+rule), never one title's. Files: `eo-ui/src/screens.rs` (new screens),
+`eo-player/src/input.rs`, `eo-app/src/{play,ui}.rs`. Reference: WCAG 2.2
+SC 1.4.3 for its text. Cost (medium): inside menus' 1.0 ms and the HUD's
+0.3 ms (`ui.rs:43-44`); the object in the hand inside BG4; the bench
+bot; memory and disk, to measure.
+
+**GA18. Aircraft (new; by GA-D12).** A helicopter, a light aircraft or
+both, flown inside the map's edge. Take-off and landing at the landing
+places OSM maps inside the map (`aeroway=*`, coverage to read); where
+they may fly from FAA aeronautical charts (terms to read). The flight
+model's coefficients from published data (to find), stepped with the
+player (PH0's checks); the camera is CA's; the models are VH's. Far
+detail past the map waits for M5 (4.7). Files: a flight module in
+`eo-player` (new), `eo-player/src/{input,camera}.rs`, VH's model files.
+Cost (large): the flight step inside the player step's line; models in
+BG3; the city from the air is the `elevated_sweep` path, 13.25 ms GPU
+serial sum in play's look at `high` (5.22), over the 10 ms line, so GA18
+stays opt-in until PF's pixel-equal savings bring that path under it (no
+cuts, R36); memory, disk and start-up, to measure.
 
 **GA5. A life.** With platform stages 3 to 5: home, work, money and
 trade on the real clock, shops open by OSM's hours and LF5. Free (R88):
@@ -13449,11 +14578,15 @@ size, cold and warm.
 No game switch has a bench number: nothing is pushed (S1, S2). The
 proof size sets who measures the frame (2026-12-08, R24; CLAUDE.md
 "Proof sizes"). Medium steps read the bench bot's comment; Large steps
-(GA9, GA10, GA11, GA12, GA5, GA2's F5, and every default flip, P0.1's
-included) run `bench_ab.py` themselves, base against the step with no
-switch, at every stage, and report GPU serial sum and fastest CPU frame
-per path beyond the measured noise. Every step also reports memory, disk,
-and cold and warm launch against the work table's Cost column. The bench
+(GA9, GA10, GA11, GA12, GA5, GA13 to GA18, GA2's F5, and every default
+flip, P0.1's included) run `bench_ab.py` themselves, base against the
+step with no switch, at every stage, and report GPU serial sum and
+fastest CPU frame per path beyond the measured noise. The five bench
+paths hold no fight, pursuit or flight: an action path (a seeded fight
+and pursuit at a corridor pose; a proposal) joins PF11's list, as CH14
+adds a crowd path, and GA18 reads `elevated_sweep`. Every step also
+reports memory, disk, and cold and warm launch against the work table's
+Cost column. The bench
 paths are offscreen and draw no HUD or menu, so interface steps add
 `--ui-bench` medians and p95s and the play window's frame timers. A
 step that does not fit stays opt-in until a pixel-equal saving pays for
@@ -13471,7 +14604,10 @@ and the city's coordinates (`eo-look/src/sun.rs:8-10`); four viewpoints
 in one file and marks from the city's registries; a rail agency's
 colours and the regional fare card's name and colours at the kiosk
 (`eo-ui/src/clipper.rs:1-6`); miles per hour by default; English typed
-in code.
+in code; swimming falls back to a fixed sea level of -0.55 m in game y
+where the ground gives no water column (`eo-player/src/swim.rs:215-216`;
+`SEA_LEVEL_Y` at `eo-water/src/shoreline.rs:13`, a copy at
+`eo-data/src/lib.rs:631`).
 
 **How it holds any place (GA12).** A game record in the place pack:
 districts (the city's layer at tier S, OSM boundaries otherwise), places
@@ -13483,11 +14619,16 @@ of their inputs and source, built near the camera (EN11, contract 21).
 Saves and activities keyed by place, cell and street ids, positions as a
 cell id and an offset (EN1), never game metres; the lint fails on a
 coordinate or place name in game code (EN4). Strings in a table per
-language; units from the record.
+language; units from the record. The action core reads the same chain:
+offences and which services respond (EN8); hostile agents on the place's
+footway and lane graphs and its walkable grid, per tile (GA14); landing
+places and airspace from the record (GA18); missions keyed to place and
+street ids (GA17 on GA11). Heights are read against the record's sea
+level, never against y = 0 or a constant.
 
 **Proven** on San Francisco and code-made fixtures, no second city
-(R05), on EN5's set, which is 4.2's FX1 to FX9 (5.1 EN5). San Francisco
-(FX1) keeps its HUD names where polygons agree with today's centres,
+(R05), on EN5's set, which is 4.2's FX1 to FX10 (5.1 EN5; O9). San
+Francisco (FX1) keeps its HUD names where polygons agree with today's centres,
 each change listed. FX4: the clock shows local time, including a day
 with no sunset. FX5 (the pole) and FX6 (the antimeridian): the map
 neither wraps nor splits, and a save round-trips. FX8 (a place record
@@ -13495,7 +14636,11 @@ that is not San Francisco, written by the test): units, time zone and
 driving side come from the record (UTC+5:45 with a daylight rule across
 the new year, left-hand driving, metric signs), and the spawn, HUD, map,
 one timed route and a save work from rules alone; the run stops on any
-missing row.
+missing row. FX10 (heights: FX3's block at 4,000 m above its record's
+sea level and 30 m below it): the spawn stands on the block's ground; a
+save round-trips the height; a fall's harm reads the drop (GA16, GA15);
+swimming and boarding read the record's water edge, not y = 0 or
+`SEA_LEVEL_Y`; an aircraft's height reads the record's sea level (GA18).
 
 #### Proof
 
@@ -13505,13 +14650,20 @@ missing row.
 | GA1 | `tap_latch`; a shown setting that changes nothing in play fails; plants fail named tests; the clock on both change dates | `--tap-script` in the real window from the head binary, clean tree, display awake, through `run-eo.sh` | Every tap on a stepless frame and every between-redraw tap jumps (at least 6 of each, a proposal: the branch's uncited `MIN_STEPLESS`); off loses them |
 | GA2 | Assist windows; zero shake with P0.2's reduced-motion setting on; momentum in equals out | Frame-step captures at 30, 60, 144 fps; a matched drive clip; menus by pad alone | No stepping seen; curves against ledger values |
 | GA7 | Resume parse; a relaunch with nothing changed builds nothing | Cold and warm launches through the `--play` launcher and `run-eo.sh`; launches eo-guard paused are discarded | Time to control per cache state |
-| GA9 | Verb table complete; boarding on the timetable | The tour headless and in the window | No fall through, stuck frame or lost input |
-| GA8 | Round trip equal; a kill between write and rename loses nothing (ON8.6; this tests the rename's atomicity only); the write cut after each step (temporary file written, synced, renamed, folder synced) reloads the last good save; the sync is `File::sync_all`; an old version loads | Quit and relaunch in the window | Every field equal after reload; the last good save loads after every cut |
+| GA9 | Verb table complete; boarding on the timetable; swim entry at FX10's two heights reads the record's water edge | The tour headless and in the window | No fall through, stuck frame or lost input |
+| GA8 | Round trip equal, the height included at FX10's two heights; a kill between write and rename loses nothing (ON8.6; this tests the rename's atomicity only); the write cut after each step (temporary file written, synced, renamed, folder synced) reloads the last good save; the sync is `File::sync_all`; an old version loads | Quit and relaunch in the window | Every field equal after reload; the last good save loads after every cut |
 | GA4, GA11 | Journal persists; photo tags on known poses; each record's complete and fail runs; a bad record refused | One activity of each kind in the window | Every San Francisco record completes headless |
 | GA10 | Each offence raises the notice by its row; a pursuit repeats in replay | Pursuit clips | Every scripted offence detected |
+| GA16 | Each standards height (Type K, CL-6, the bridge rail, kerb, stair) takes its verb from the body's reach; ledges and cover found at cook on a fixture block; fall harm by drop at FX10's two heights | The traversal tour with the new verbs, headless and in the window | No fall through, stuck frame or lost input on any vault, climb or cover |
+| GA15 | Ragdoll angles inside the joint-range rows; harm by region per its row; a get-up with no pop | Frame-step captures of knock-downs and get-ups | Every knock-down ends standing or at rest inside the limits |
+| GA13 | Each verb fires once per press (GA1's latch); a trace stops at a drawn solid and not before; aim assist inside its ledger row | A matched clip of each verb at a corridor pose; the action path's A/B | Every scripted hit lands where traced; none through a drawn wall |
+| GA14 | Sight blocked by solids; hearing by level; each state change logged; a fight and a pursuit repeat from their seed | Fight and pursuit clips; the action path headless and in the window | Every scripted escape and capture repeats; no agent through a wall or off its graph or grid |
+| GA17 | Each mission's complete and fail runs; a broken chain refused with a reason | One mission played in the window | Every San Francisco mission completes headless |
+| GA19 | Every phone screen reachable by keys and pad; its text at 4.5:1 | Phone frames at corridor poses, day and night | Every screen opens and closes in one press |
+| GA18 | Take-off and landing at each mapped landing place; the map's edge holds | Flight clips; `elevated_sweep` A/B | No crash at the edge; the path inside its line before any default |
 | GA5 | Shops open and closed by their records' hours at known times; no path buys money | The day-of-trade test (ON5) | A day of trade balances to the cent across a restart |
 | GA6 | The form and the stall log parse | Five new players, twenty minutes each (proposal), silent observation | Five of five finish a first day unaided; the form's scores; rung 8 by people |
-| GA12 | Place lint; the fixtures above (FX4, FX5, FX6, FX8) | San Francisco (FX1) unchanged but for listed district names | Fixtures pass from rules alone |
+| GA12 | Place lint; the fixtures above (FX4, FX5, FX6, FX8, FX10) | San Francisco (FX1) unchanged but for listed district names | Fixtures pass from rules alone |
 
 Every switch passes the effect test (QA12) and the inclusion test (EN6).
 Machine critics steer visible items with the loop's bar (at least three
@@ -13526,9 +14678,13 @@ is judged in a blind HUD round and in play tests. People judge at rung
   kernel panic, with 24 eo-app runs holding 325 GiB of 256 GiB
   (`MASTER-LOOP.md:73-84`); the owner asked that it never happen again.
   Every GA run (the `--tap-script` window runs, GA7's launch timings,
-  GA9's tour, `--ui-bench`, the Large steps' `bench_ab.py` A/Bs) goes
+  GA9's tour, `--ui-bench`, the Large steps' `bench_ab.py` A/Bs, the
+  action path's fight, pursuit and flight runs for GA13 to GA18) goes
   through `run-eo.sh`. It admits at most 7 eo-app runs machine-wide, each
   only while 55 % of memory is free, with one eo-app at a time per track.
+  Ragdolls, hostile agents and the walkable grid add to a run's peak;
+  each action step states its peak from `ram.log` before its runs share
+  a slot.
   With a run wrapper `bench_ab.py` starts every run of an A/B at once
   (`native/tools/bench_ab.py:32-36`), so the run slots, not the script,
   keep the count. A launch that eo-guard paused is discarded from GA7's
@@ -13539,9 +14695,20 @@ is judged in a blind HUD round and in play tests. People judge at rung
 - **Shared files:** `play.rs` (7,076 lines), `ui.rs`, `player.rs` change
   on other branches; `engine/game` conflicts with `engine/proof` in
   `ui.rs`. Merges go one at a time.
-- **Last in the queue** (R03); E1 unanswered blocks GA4, GA5, GA10, GA11.
-- **A real city in an action game:** real places, agencies and transit
-  names; harm and pursuit raise rating and legal questions (F2, RL4).
+- **Last in the queue** (R03); E1 unanswered blocks GA4, GA5, GA10,
+  GA11 and GA13 to GA17; GA-D10 unanswered blocks GA13 and GA14.
+- **The action core's size:** six Large steps (GA13 to GA18) in the last
+  builder group, with no builder yet and an action path still to add to
+  PF11's list. Reading them as optional again would narrow R06 without
+  the owner's word.
+- **A real city in an action game:** fights, weapons and pursuits in
+  real streets, near real businesses, landmarks and transit names, raise
+  rating and legal questions: counsel before shipping (F2, RL4), an age
+  rating per region (5.24), no real agency's or maker's marks (GA-D2,
+  GA13), no real person's likeness (GA17).
+- **Repeatable fights:** a fight or pursuit must replay from its seed to
+  be proven; the crowd's lockstep and wall-time clips (LF10, PH15) show
+  how easily two runs differ.
 - **Feel against truth:** measured speeds may feel slow (G4). **Data:**
   OSM hours are uneven; Muni's licence is revocable.
 - **A HUD over a photoreal frame** needs a halo or plate that may read as
@@ -13556,18 +14723,24 @@ is judged in a blind HUD round and in play tests. People judge at rung
 
 | Id | Decision | Recommendation |
 | --- | --- | --- |
-| E1 | The game on one page: first ten minutes, first hour, tenth hour; a score or not; that it is free (R88) and where revenue comes from | Exploration first (GA4) on GA11's format, then GA10 without weapons, then a life (GA5). Free; revenue through the platform (5.20), never by selling advantage |
+| A1 (the game's half) | What the goal leaves out: a story campaign, large-scale destruction, licensed music, famous voices, consoles | Each is a departure from R06 (2026-12-09); "The action core against R06" gives each one's action-game alternative and cost. Recommended: a mission line (GA-D11); glass, marks, street objects and small trees that break, buildings and the ground standing (GA-D13); commissioned or open music and actors under release; consoles after M4 |
+| E1 | The game on one page: first ten minutes, first hour, tenth hour; a score or not; that it is free (R88) and where revenue comes from | Changed (R06). Two choices: (a) the action game R06 asks for: exploration in the first ten minutes (GA4 on GA11's format), the action core in the owner's form inside the first hour (GA13 to GA16), a mission line (GA17), a life after (GA5); (b) the older reading, exploration, then GA10 without weapons, then a life: a departure from R06 that leaves out GA13, GA14 and GA17 and most of GA15 and GA16. Recommended (a). Free; revenue through the platform (5.20), never by selling advantage |
 | E2, S20 | The HUD a new player sees, and the halo's look | Changes part 10 E2 and 12.5 S20 (both "minimal by default"). Whichever HUD ships first carries the legible text treatment: main's full HUD fails this chapter's 4.5:1 rule (main's HUD path, the branch's binary with the switch off, dirty tree, off equals base unshown: its clock 1.16:1 in real play, 1.29 to 2.70:1 at three of four corridor poses). The branch's minimal default dropped the radar without the owner's approval. Minimal against full, with the radar one setting away either way, and the halo's look are decided by one blind round |
 | E3 | Ambient systems on in play | One at a time, each with its default A/B (LF) |
 | E4, S19 | Gamepad now or later (part 10 says now; 12.5 says keys first) | Approve the dependency now under D4 (open-source, cross-platform, licence read first); build after GA1 and GA3 reach rung 2 |
 | S21 | Real-window runs need an awake display | The owner keeps it awake; agents change no system setting |
-| GA-D1 | Combat and weapons: in the game or not, and when | Not before M2. Harm, pursuit and jobs first; weapons only after PH8, CH3, counsel (F2) and a rating decision |
+| G3 (the game's half) | How far damage goes | As GA-D13. "Trees do not break" is a departure from R06's bar unless the owner keeps it |
+| GA-D1 | Combat and weapons: in the game or not, and when | Changed (R06). In: GA13 to GA17 are planned, costed steps, built opt-in after GA1 and GA3 reach rung 2, GA15 after PH8 and CH3. Counsel (F2) and an age rating per region (5.24) gate shipping, not building. The older answer ("not before M2"; weapons only after counsel and a rating decision) is a departure from R06; choosing it leaves out GA13 and narrows GA14 to traffic pursuit |
+| GA-D10 | The action form | The owner's design: melee (strikes, blocks, grabs, takedowns), ranged (aim, fire, throw), both, or another form. Melee costs strikes and blocks on GA15's reactions; ranged adds traces against PH1's solids, impact marks, the aim camera and a reticle; both costs both. If both, melee first: it reuses PH8 and CH3 and needs no projectile. Also: what follows zero health (a hospital, an arrest, a retry) |
+| GA-D11 | Story: an authored mission line with characters, or jobs only | An authored line on GA11's records (GA17), scenes in engine, voices under a release, written or approved by the owner. Jobs only is a departure from R06 that saves GA17's writing and voices |
+| GA-D12 | Aircraft flown by the player: which, and when | A helicopter first if the landing places OSM maps inside the map are helipads and no runway (to read); inside the map's edge, opt-in until `elevated_sweep` (13.25 ms at `high` today, 5.22) is under the 10 ms line by pixel-equal savings (R36). Leaving aircraft out is a departure from the bar's Traversal row |
+| GA-D13 | What breaks in play (G3's game half) | Glass in cars and shop fronts; marks where hits land; street objects, fences, small trees and shrubs struck by a car; cars. Buildings and the ground stand: breaking them has no step and is not costed. What stays broken lives in ON3's world store |
 | GA-D2 | Which services pursue and respond, and how they look | Generic services, no real agency's marks; offences from standards rows only |
 | GA-D3 | Fast travel and dev tools in play (map teleport, free camera, a new car on V, time and weather keys) | Fast travel to places found, behind the fade; free camera, time and weather in photo mode and a sandbox menu; the new-car key behind a development switch |
 | GA-D4 | Where saves live | One save file per place beside the settings now (GA8 = 5.20's ON3 item 1, one write rule); the server's store (ON3 item 3) later, same format |
 | GA-D5 | The HUD, settings and pause-map designs named in code comments (`ref_hud_driving_v2`, `ref_settings_graphics_v2`, `ref_pause_map`: `screens.rs:106`, `113`, `338`, `356`, `752`, `1184`, `1692`) are not in the repository, with no recorded source | Record them as the owner's designs with provenance, or redraw; interface design only, never world reference |
 | GA-D6 | Does R02's "theme colour" reach the HUD and map | No, for the interface only. This departs from the register's applied reading of R02 (point 3), which puts the theme palette inside the display grade fitted to both targets. Why: the owner chose the Harbor palette on 2026-12-08 (R31); interface text and marks must hold WCAG's 4.5:1 and 3:1 floors over any frame, which a fitted grade does not promise; and fitting the HUD to the target title's frames would copy its interface, which this chapter's rule forbids. The grade alone is fitted. Confirm with O1 |
-| GA-D7 | The untracked vocabulary audit and plan | Track the audit as a dated record; retire the plan into this chapter, with Phase H to ON8, ON9, PH11 and EN10, Phase W to the look and performance streams (W24's corrective shapes to CH, its OIT to PF: both to confirm, since no chapter carries them yet), Phase Q to QA and GA6 |
+| GA-D7 | The untracked vocabulary audit and plan | Track the audit as a dated record; retire the plan into this chapter, with Phase H to ON8, ON9, PH11 and EN10, Phase W to the look and performance streams (W24's corrective shapes to CH, its OIT to PF: both to confirm, since no chapter carries them yet), Phase Q to QA and GA6. The audit's N/A rows for combat (hitstop, impact frame, aim assist, telegraphing, difficulty curve, rubber-banding, lag compensation) are re-graded under R06 as GA13, GA14 and GA17's terms |
 | GA-D8 | `--latch-taps` as the default | Yes at rung 6, with the owner's word: it fixes a lost input |
 | GA-D9 | Transit names at the kiosk and faregates | Keep in development builds; generic words in a shipped build until counsel (RL4, F2) |
 
@@ -13577,9 +14750,11 @@ Branch state, rungs, next tasks and blockers live in part 12: "GA the
 game" in 12.3, the tells in 12.4, S19 to S21 in 12.5.
 
 **Earth-ready because** the game reads districts, places, time, units,
-spawns and activities from the place record, keys every save and
-activity to place and cell ids, and caches its lookups per cell from
-those inputs alone.
+spawns, activities, offences, services and landing places from the
+place record, moves its pursuers on each place's own graphs and
+per-tile grid, reads heights against the record's sea level, keys every
+save, mission and activity to place and cell ids, and caches its lookups
+per cell from those inputs alone.
 
 ### 5.20 ON: online, persistence and the platform
 
@@ -13993,7 +15168,7 @@ map (the owner, 2026-12-10), so a tool goes ahead only with the visible
 step it gates, named (part 2, rule 11). One goes ahead of all of them:
 after the crash of 04:02 on 2026-12-10 the owner said "make sure it never
 happen again", and every capture, bench and build shares one machine
-(part 2, rule 16; TL16.5, which is 5.22's PF6.7; the account is under
+(part 2, rule 16; TL16.5, the tool step of 5.22's PF6.7; the account is under
 "What the checks and critics found"). The live panel and the prompt are
 4.9, 4.10 and EN17 to EN28; this chapter gives them their inspector, views
 and evidence.
@@ -14184,7 +15359,7 @@ Tests run by filter, each under a minute (the owner, 2026-12-08).
 
 | Order | Step | Gates | Switch | Size, rung | Depends on | Lane, track |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | TL16.5 (new; it is 5.22's PF6.7) | Every capture, bench and build on the shared machine | None: a tool | Medium, 7 | 5.22 PF6.7 (PFD7); TL7 (9) for its reserves (20 GB a run until then); TO2 | Proof; harness, with 5.22 |
+| 1 | TL16.5 (new; PF6.7's tool step, 5.22) | Every capture, bench and build on the shared machine | None: a tool | Medium, 7 | 5.22 PF6.7 (PFD7); TL7 (9) for its reserves (20 GB a run until then); TO2 | Proof; harness, with 5.22 |
 | 2 | TL7 | Every pair and blind round | `--no-capture-clock-wait` (QA17's; captures only) | Medium, 7 | QA17, S3 (people stream for a fix in the simulation) | Proof; proof |
 | 3 | TL1 | Every look and sound step (law 2); TL2's references | None | Medium, 7 | B7, S13, F5, TO1 | Truth and light |
 | 4 | TL2 | CA's grade (camera first), LI9; CA7, QA15 | None: a tool | Medium, 7 | TL1, TL7; LI1, CA0; O1, O3 | Truth and light; camera, light |
@@ -14218,8 +15393,9 @@ owns the step and decision S3. TL13 runs QA16's checks; QA16 owns the
 procedure. TL12 extends EN21's resume file: one record, one format. TL16
 (1) runs the Python tools' tests in CI beside QA18, which owns the Cargo
 tests under a minute. The proof ladder lands in the rules once, through
-QA19's completion-report lines; TL11 points to it. TL16.5 is PF6.7, built
-once under 5.22; TL16 (5) names what this chapter adds to it.
+QA19's completion-report lines; TL11 points to it. TL16.5 is PF6.7's tool
+step: 5.22 owns the rule and its one test, the 24-run burst (PF6.7 (7));
+TL16 (5) names this chapter's part.
 
 Parts keep their numbers (TL5's part 1 is TL5.1):
 
@@ -14240,7 +15416,7 @@ Parts keep their numbers (TL5's part 1 is TL5.1):
 | **TL15** A frame cost for every branch (new) | The bench bot benches a named local branch head (a loop track or integration) against `main` without a push, at its low ticket, once the owner allows (S2, 5.22 PFD5); results stay local until a pull request carries them | A loop branch gets a table per path; a planted 5 % slower path is reported beyond noise |
 | **TL10** Pack tools | (1) A validator for EN3's place pack and DA14's place record. (2) The layer manifest check (`layer_manifest.py check`, `engine/proof`: 36 place layers, 80 crate tables, 54 provenance gaps). (3) The venue pack tool (IN1; its format draft is outside the repository) | Bad packs refused with a reason; a fixture pack made in code passes |
 | **TL11** The agents' rule | `main`'s guide has proof sizes (AGENTS.md:181-213), tests under a minute (`:63`, `:176`) and the street reference rule (`:351-379`). The general reference rule sits in `backup/main-dirty-2026-12-09` (`d38898c28`), on no pushed branch. TL11 lands it, with the grade amendment once O1 is confirmed, and the memory rule: every eo-app and Cargo run on a shared machine starts through TL16.5's admission (part 2, rule 16; 3.7). The proof ladder (G7) lands once, through QA19's completion-report lines (5.23). The place rule joins with EN4's lint, the registration rule with EN6's test | Every session reads them at start; a check finds CLAUDE.md and AGENTS.md in agreement |
-| **TL16** The tool shelf (new) | (1) Every tracked tool's tests in CI when tools change (109 run nowhere today), each under a minute; QA18 owns the Cargo tests beside them. (2) A privacy lint: no private path, private folder name or target-title name in a tracked file. (3) Tracked twins of the loop's generic tools, paths from the environment (TO2). (4) One of each: capture tool (TL7), pairer (TL13), colour module (TL2), Blender runner (TL14), switch registry (S9). (5) TL16.5, the machine-wide admission rule (after the crash of 2026-12-10). TL16.5 is PF6.7, built once under 5.22: the run slots and `eo-guard.py` under `native/tools/` (5.22's proposal), eo-app taking its own slot before it loads a world, the 10-run forced-state test. This chapter adds three things to it: (a) reserves per kind (capture, bench, `--audio-render`, the city-loading tests, Blender, Cargo) from TL7 (9)'s footprints, in place of the fixed 20 GB, with a run past its reserve paused first; (b) Cargo builds and tests counted against the same line; (c) the 24-run burst beside PF6.7's 10-run test. Each is raised to 5.22's writer | A planted private path and a planted failing tool test each fail CI. TL16.5's burst, under a minute with no GPU: 24 stand-ins (named through `EO_GUARD_NAME`) each declare a capture's peak as their reserve but allocate about 64 MiB; the admission line reads a simulated machine (RAM-size and free-memory overrides, as `EO_GUARD_FORCE` forces the guard's state today), so the 24, started together, are judged at the 04:02 load with no real memory pressure: no more are admitted than the reserves allow and the rest wait; a planted Cargo stand-in counts against the same line; the one real allocation, a stand-in past a small test reserve (reserve 1 GB, allocate 2 GB), is paused. The whole test allocates at most 5 % of RAM (proposal; about 3.5 GB here, 24 x 64 MiB plus 2 GB) |
+| **TL16** The tool shelf (new) | (1) Every tracked tool's tests in CI when tools change (109 run nowhere today), each under a minute; QA18 owns the Cargo tests beside them. (2) A privacy lint: no private path, private folder name or target-title name in a tracked file. (3) Tracked twins of the loop's generic tools, paths from the environment (TO2). (4) One of each: capture tool (TL7), pairer (TL13), colour module (TL2), Blender runner (TL14), switch registry (S9). (5) TL16.5, the machine-wide admission rule (after the crash of 2026-12-10), the tool step of PF6.7. 5.22 owns the rule and its one test (PF6.7 (7)): the run slots and `eo-guard.py` under `native/tools/` (5.22's proposal); eo-app taking its slot where it takes GPU turns (`eo-render/src/gpu_turn.rs:6-11`); reserves per kind (capture, bench, `--audio-render`, the city-loading tests, Blender, Cargo) from TL7 (9)'s footprints in place of the fixed 20 GB, a run past its reserve paused first; Cargo builds and tests on the same line; and the 24-run burst, which replaces the earlier 10-run test. This chapter raised the reserves, the Cargo line and the burst; 5.22 now carries all three. This chapter's part: TL7 (9) records the footprints the reserves come from, TL14 (6) runs Blender as its own kind, the burst's file sits with the tool tests (TL16 (1)), and TL11 writes the rule into AGENTS.md | A planted private path and a planted failing tool test each fail CI. TL16.5's one test is PF6.7's 24-run burst, as 5.22 defines it (under a minute, no GPU, a simulated machine at the 04:02 load). It runs on the shared Mac: the guard reads macOS footprint and the Tests workflow runs on Linux (`.github/workflows/tests.yml:68`). The 5 % cap 5.22 cites from here: the burst allocates at most 5 % of RAM (proposal; about 3.5 GB here, 24 x 64 MiB plus a 2 GB over-reserve stand-in) |
 
 **Files and data** (at `main` `46b37bbc` unless a branch is named; "new"
 names are proposals):
@@ -14263,7 +15439,7 @@ names are proposals):
 | TL14 | `scripts/blender_run.py` (new); `scripts/setup-assets.py`; the 13 scripts and `scripts/blender-buildings/gas-station/README.md` that name `/Applications/Blender.app`; `scripts/assets/build-hybrid-rooms-v1.py:65` | The provenance files' version fields; TO3's pins |
 | TL15 | `native/tools/bench_bot.py:64-69` | S2, 5.22 PFD5 |
 | TL16 | `.github/workflows/tests.yml`; the privacy lint `native/tools/privacy_lint.py` (new); `native/tools/tests/`, `native/tools/critic/tests/` | TO2's list of generic tools |
-| TL16.5 | PF6.7's: the slots and guard under `native/tools/` (5.22's location), `eo-app/src/main.rs` (the slot at start), `eo-app/tests/frame_budget.rs:20`, `native/tools/bench_ab.py:32-36,260`; this chapter's: a reserves-per-kind table beside them (new) and the Cargo wrapper's slot | TL7 (9)'s footprints; `ram.log`; the guard's log |
+| TL16.5 | PF6.7's, as 5.22 lists them: the slots, guard, reserves per kind, Cargo slot and burst test under `native/tools/` (5.22's location); eo-app's slot in `eo-render/src/gpu_turn.rs:6-11` and `eo-app/src/main.rs`; `eo-app/tests/frame_budget.rs:20`, `eo-app/tests/occlusion_check.rs:17`; `native/tools/bench_ab.py:32-36,260` | TL7 (9)'s footprints; `ram.log`; the guard's log |
 
 **The live panel and the prompt** (4.9, EN17 to EN28) take TL5.1's pick
 (the thing under the crosshair, the prompt's context), TL6 as a panel
@@ -14330,9 +15506,10 @@ The sandbox stage is a place with no city.
 - **Tools in the game:** off is pixel-equal on the cards and within noise
   on the bench bot's paths (TL6 by its own `bench_ab.py`, as Large); on,
   a capture shows the tool ran (rung 2).
-- **The machine:** PF6.7's 10-run test and TL16.5's 24-run burst pass
-  before any session relies on the rule; neither can load the machine (at
-  most 5 % of RAM, proposal).
+- **The machine:** the rule's one test, the 24-run burst (5.22, PF6.7
+  (7); it replaces the earlier 10-run test), passes before any session
+  relies on the rule; it cannot load the machine (at most 5 % of RAM,
+  proposal).
 - **Rung 7:** a session that did not build the tool runs it again from a
   clean clone (QA11). Critics do not judge tools: the visible steps a tool
   gates are judged by people (rung 8); the gate's verdict stays REJECT.
@@ -14350,7 +15527,7 @@ The sandbox stage is a place with no city.
   exposure and reflections carried from the poses before; most on/off
   pairs stay undecided until TL7's wait lands.
 - **The shared machine** (the crash and what is left: "What the checks and
-  critics found"). Until PF6.7 and TL16 (5)'s additions land, the rule is
+  critics found"). Until PF6.7 lands, the rule is
   private and a bypassing run meets only the guard. To measure: each
   kind's peak with the play look's switches on, and Cargo's. The disk has
   a 250 GB floor and the rounds grow. EN21 and EN26 cut launch cost; the
@@ -14371,7 +15548,7 @@ The sandbox stage is a place with no city.
 | TO4 (new) | Resume the sandbox (paused 2026-12-05) | The inspector in play first; the sandbox as TL9's stage once TL14 and EN6 exist, from the backup branch's map loader |
 | TO5 (new) | Retention of TL8's nightly sets and the loop's rounds. Beside D7, the cache's standing prune rule (answered 2026-12-09 for the lawn blades only, R08), which this does not change | Keep the last 14 nights and every accepted set (proposal); the rounds stay until the owner's word, like every cache but the lawn blades |
 | TO6 (new) | Two defaults that change no frame in play: TL7's clock wait (captures only, QA17's switch) and TL12's shot record (files a saved photo writes) | On when each passes its proof, each with its `--no-` switch, as Medium (AGENTS.md:181-213 counts a changed default as Large; neither changes a frame a player sees); the owner's word first (R37) |
-| PFD7; 3.7's memory row | The memory rule after the 04:02 crash for every session and every tool that starts eo-app or Cargo, not only the loop | Yes: PF6.7, built once under 5.22, with TL16 (5)'s three additions; AGENTS.md carries it (TL11) |
+| PFD7; 3.7's memory row | The memory rule after the 04:02 crash for every session and every tool that starts eo-app or Cargo, not only the loop | Yes: PF6.7, built once under 5.22 with reserves per kind, Cargo on the same line and the 24-run burst as its one test; AGENTS.md carries it (TL11) |
 | S2 | Draft pull requests so the bench bot can cost loop branches | TL15's local mode instead, as 5.22's PFD5: no push, low ticket, results private. It replaces 12.5's earlier "yes, for branches with a switch at rung 3": the wave rule pushes nothing (2026-12-09, R06), and a push needs the owner's word; 12.5 should say the same |
 | B7, S13 | Standing approval for reference downloads | Yes to B7 for named open sources, as part 10 recommends, with the licence checked per file; TL1's gap list makes each batch. Today each file needs the owner's yes |
 | F5 | The owner's own shoot: raw photographs with a chart, and field recordings | Yes: plain-camera night, wet and golden-hour gaps close at once; field recordings on the same trip with a calibrated Class 2 meter (AU12, AO1) |
@@ -14529,13 +15706,15 @@ since:
 | Guard | Where | What it does | Status |
 | --- | --- | --- | --- |
 | Run slots | `~/Code/earth/eo-critic/tools/run-eo.sh:35-44,52-60` | Every eo-app run through the wrapper, perf or free, takes a slot first. At most `EO_MAX_RUNS` at once: 60 % of RAM over a 20 GB reserve (`EO_RUN_RESERVE_GB`), 7 on this Mac. The 20 GB is what `run-eo.sh` calls the most a capture has peaked at, read as resident memory (`/usr/bin/time -l`, `run-eo.sh:203`); peak footprint is 25.7 GB in the load (#107) and 27.0 GB for a play-look capture (loop `status/water.md`), and 7 such runs are 189 GB (arithmetic). Each run kind's peak footprint: to measure. A slot is given only while `EO_MIN_FREE_PCT`, 55 %, of memory is free | In use since 04:15. Outside the repository, untracked |
-| Memory guard | `~/Code/earth/eo-critic/tools/eo-guard.py` (thresholds `:50-52`) | Every 3 s reads the pressure level, free memory, the compressor, swap and the resident memory of processes named `eo-app*`. 'Tight' (pressure level 2, free under 20 %, compressor at 32 GiB, swap at 4 GiB or eo-app over 65 % of RAM) pauses the newest eo-app, never the last one running. 'Critical' (level 4, free under 8 %, compressor at 64 GiB, swap at 16 GiB or eo-app over 80 %) kills the newest. It also pauses the newest once more than `EO_GUARD_MAX`, 9, are running (`:20,47,165`). Resumes the oldest first once clear. The 65 % and 80 % rules sum resident memory, not footprint (`:122,141`). A pause is SIGSTOP (`:211`): the paused run keeps its memory | Running since 04:15. Outside the repository, untracked |
+| Memory guard | `~/Code/earth/eo-critic/tools/eo-guard.py` (thresholds `:50-52`) | Every 3 s reads the pressure level, free memory, the compressor and swap without a fork (`:58-95`), and, from one forked `/bin/ps` (`:107-112`), the resident memory of processes named `eo-app*`. 'Tight' (pressure level 2, free under 20 %, compressor at 32 GiB, swap at 4 GiB or eo-app over 65 % of RAM) pauses the newest eo-app, never the last one running. 'Critical' (level 4, free under 8 %, compressor at 64 GiB, swap at 16 GiB or eo-app over 80 %) kills the newest. It also pauses the newest once more than `EO_GUARD_MAX`, 9, are running (`:20,47,165`). Resumes the oldest first once clear. The 65 % and 80 % rules sum resident memory, not footprint (`:122,141`). A pause is SIGSTOP (`:211`): the paused run keeps its memory | Running since 04:15. Outside the repository, untracked |
 | Fewer builders | `engine-loop/MASTER-LOOP.md` | The loop runs 8 builders (was 12) and one eo-app at a time per track | Since 04:20 |
 | Cargo slots | `engine-loop/tools/cargo-slot.sh:7-15` | The loop's builds and tests take one of 6 slots, `CARGO_BUILD_JOBS` 4; no memory check. A session outside the loop takes none | Since 2026-12-09 22:47 (file date). Outside the repository |
 
-From 04:15 to 05:25 the guard's log shows at most 7 eo-app running, at
-most 95.1 GiB resident, free memory never under 82 %, and no pause or kill
-(`~/Code/earth/eo-critic/guard.log`). The guard has a forced-state hook
+From 04:15 to 07:00 the guard's five-minute status lines show at most 7
+eo-app running, at most 95.1 GiB resident, free memory never under 82 %,
+and no pause or kill (`~/Code/earth/eo-critic/guard.log`, read 07:03; a
+peak between two status lines is not in the log). The guard has run
+unchanged since 04:12 (file date). The guard has a forced-state hook
 for tests (`EO_GUARD_FORCE`, `eo-guard.py:31,48`). Two hand runs used it
 at 04:11 and 04:14 (session record): three stand-ins named through
 `EO_GUARD_NAME` were paused at 'tight' and past the cap, killed at
@@ -14567,7 +15746,37 @@ What the slots and the guard do not cover:
   65 % and 80 % rules both read RSS, which misses GPU memory.
 - **A pause holds what it paused:** SIGSTOP frees no memory, and if the
   paused run holds the GPU turn (`.eo-run-lock`, `run-eo.sh:49`), every
-  other bench waits until it resumes.
+  other bench waits until it resumes. A stopped run is still alive to the
+  slot check (`kill -0`, `run-eo.sh:93,160`), so it keeps its slot too.
+- **Blind when the machine thrashes** (9.1, RK1 item 12): each tick the
+  guard forks `/bin/ps` with a 10 s timeout (`eo-guard.py:107-112`). When
+  the fork or the read fails, the list is set empty (`:200-201`), and the
+  guard then neither kills, which needs a non-empty list (`:161`), nor
+  pauses, which needs more than one running run (`:163`). A fork needs
+  memory, and at 04:02 15 MB were free. The same failed read empties its
+  record of the runs it paused (`:202`), so those are never resumed
+  (`:160`, `:167-169`), and the loop's rules forbid a resume by hand
+  (`engine-loop/tools/master-loop.js:140`): they stay stopped, holding
+  their memory and their slots, until someone kills them.
+- **The wrong process killed** (RK1 item 13): at 'critical' the guard
+  kills the newest process named `eo-app*`, one every 5 s
+  (`eo-guard.py:143-144,161-162`), whatever fills memory. When the hog is
+  a Cargo build, an `eo_app-<hash>` or `integration-<hash>` test binary,
+  Blender or `eo-server`, eo-app runs die one by one and the hog keeps
+  running.
+- **Per-run variables change the machine's limits** (RK1 item 14).
+  `EO_RUN_RESERVE_GB` is read per run and sets that run's own cap
+  (`run-eo.sh:59-60,164`): a run that sets 10 is admitted while fewer than
+  15 slots are held (153 / 10; arithmetic), past the 7. `EO_CRITIC_DIR`
+  moves the slot folder and the heartbeat (`:48,57`), and with them the
+  guard's lock (`eo-guard.py:42-45`): such runs count in a pool of their
+  own and start a second guard. `EO_GUARD` naming a missing file starts no
+  guard (`run-eo.sh:62,145`). The guard takes the environment of the run
+  that starts it (`run-eo.sh:148`; `eo-guard.py:46-48`), so one session's
+  `EO_GUARD_FORCE=ok`, `EO_GUARD_NAME` or `EO_GUARD_MAX` sets it for every
+  run on the machine until it exits. The loop's rules forbid only
+  `EO_GUARD_OFF`, `EO_MAX_RUNS` and `EO_MIN_FREE_PCT`
+  (`master-loop.js:140`).
 
 Part 3 records the same (3.3, "Memory limits"; 3.4, "Machine") and raises
 the limits as a standing rule for every session (3.9).
@@ -14705,7 +15914,7 @@ then.
 
 | Step | Files |
 | --- | --- |
-| PF6.7 | Today `~/Code/earth/eo-critic/tools/run-eo.sh`, `eo-guard.py` and the loop's `engine-loop/tools/cargo-slot.sh`, untracked. In the tree under `native/tools/` (proposal), with no absolute path, settings from the environment and a launch agent for the guard; eo-app's slot beside its GPU turn in `eo-render/src/gpu_turn.rs` (`:6-11`, `EO_GPU_GATE`; taken from `GpuContext::new`) and `eo-app/src/main.rs`; `eo-app/tests/frame_budget.rs:20`, `eo-app/tests/occlusion_check.rs:17`; `native/tools/bench_ab.py:32-36,260`; AGENTS.md:86-89 and its long-run rule (TL11) |
+| PF6.7 | Today `~/Code/earth/eo-critic/tools/run-eo.sh`, `eo-guard.py` and the loop's `engine-loop/tools/cargo-slot.sh`, untracked; the faults to fix are at `eo-guard.py:107-112` (the forked read), `:156-170` (`decide`), `:199-202` (the empty list and the lost pause record), `:42-48` and `run-eo.sh:48,57-62,148` (the per-run variables; `native/tools/bench_bot.py:98` passes two of them through). In the tree under `native/tools/` (proposal), with no absolute path, settings from the environment and a launch agent for the guard; eo-app's slot beside its GPU turn in `eo-render/src/gpu_turn.rs` (`:6-11`, `EO_GPU_GATE`; taken from `GpuContext::new`) and `eo-app/src/main.rs`; `eo-app/tests/frame_budget.rs:20`, `eo-app/tests/occlusion_check.rs:17`; `native/tools/bench_ab.py:32-36,260`; AGENTS.md:86-89 and its long-run rule (TL11) |
 | PF1 | `eo-app/src/bench.rs` (prints each stream against its line); `eo-app/src/quality.rs:407-416`; EN14's budget table, a data file read at run time (its name set by EN14) |
 | PF2 | `eo-app/src/bench.rs:1365-1370`; `eo-render/src/hitch.rs`; `eo-app/src/perf_log.rs`; `native/tools/registry/pass-timers.json` (`engine/proof`) |
 | PF3 | `eo-render/src/bounds.rs`, `counted.rs`, `split_finish.rs`; the vendored `native/vendor/wgpu-hal/src/metal/` (PFD8) |
@@ -14813,7 +16022,9 @@ slope over the soak.
 
 (7) **The machine-wide guard in the tree** (PFD7; owner, 2026-12-10).
 This stream owns the rule; TL16.5 (5.21) is its tool step and TL11 (5.21)
-writes it into AGENTS.md.
+writes it into AGENTS.md. It fixes the guard's own faults as well as the
+gaps around it (9.1, RK1 items 12 to 14): a guard ported as it is would
+still do nothing at the 04:02 state.
 
 - **Who takes a slot:** every eo-app run and every Cargo build or test
   run. Test binaries that load the city count as eo-app (the GPU tests,
@@ -14828,8 +16039,8 @@ writes it into AGENTS.md.
   loop's `cargo-slot.sh`, with the memory check it lacks.
 - **The guard runs from login:** a launch agent starts it, as one starts
   the bench bot; `run-eo.sh` still restarts it when its heartbeat is
-  stale. It watches Cargo and the drawing test binaries as well as
-  `eo-app*`.
+  stale. It watches every admitted run, Cargo and the drawing test
+  binaries included, by its slot (below), not only `eo-app*`.
 - **Reserves from footprint:** each run kind's reserve (load, capture,
   bench, `--audio-render`, the city-loading tests, Blender, Cargo) is its
   measured peak footprint (TL7 (9)'s manifests), 20 GB a run until
@@ -14842,26 +16053,119 @@ writes it into AGENTS.md.
   holds the GPU turn, or the turn passes on when its holder is paused
   (proposal: the first; SIGSTOP cannot be caught, so the run cannot hand
   it back itself). Since a pause frees nothing, a pause that does not
-  clear the state in time becomes a kill of the newest (proposal; the
-  wait to measure in the burst test).
+  clear the state in time becomes a kill of that run ("No run stays
+  paused", below).
+- **The guard sees when the machine thrashes** (RK1 item 12). It reads
+  processes without a fork, through `libproc`: `proc_listallpids` for the
+  pids, `proc_pidinfo` for each name, parent and start time, and
+  `proc_pid_rusage` for footprint (macOS 27.2 SDK, `libproc.h:93,96,111`;
+  `sys/proc_info.h:64,80`), the way it already reads memory through
+  `sysctlbyname` (`eo-guard.py:58-63`). The same call gives the footprint
+  the reserves need (`ri_phys_footprint`, `sys/resource.h:211`). If a read
+  still fails, the guard acts on its last good list, never on an empty
+  one, and before each signal checks that the pid's start time still
+  matches that list, so a reused pid is never hit. A failed read never
+  touches its pause record. The read's time per tick: to measure in the
+  burst.
+- **At 'critical', the largest of ours goes** (RK1 item 13). The guard
+  knows our runs by their slots, not by name: each slot file is named by
+  its holder's pid (the wrapper's today, `run-eo.sh:165`; eo-app's own
+  once it takes its slot at `GpuContext::new`), and the run is that pid's
+  process tree. Names cannot tell them apart: every crate's
+  `tests/integration.rs` builds as `integration-<hash>` (RK1 item 2), and
+  Cargo, rustc, Blender and `eo-server` are not `eo-app*`. At 'critical'
+  it kills the admitted run whose tree has the largest footprint,
+  whatever its kind, and logs its name, kind and footprint: the largest
+  frees the most in one step, where newest-first can take several kills
+  while the hog grows. The same line names the largest process on the
+  machine. One outside the rule (the owner's apps, the system, a session
+  that took no slot) is never signalled: the guard writes a NOTICE line
+  and sets a hold the slot check reads, so no new run is admitted until
+  the state clears, and the loop's tick treats a NOTICE as it treats a
+  KILL line (part 8's interim rule (c)). 'Tight' still pauses, first a
+  run past its reserve, then the newest.
+- **No run stays paused** (RK1 item 12; the loop forbids a resume by
+  hand, `master-loop.js:140`). The guard writes each pause to a record in
+  its folder (pid, start time, the time of the pause) and reads it back
+  at start. Each tick a recorded run still stopped resumes, oldest first,
+  once the state clears (as today, `eo-guard.py:167-169`); one stopped
+  past a pause limit with the state not clear is killed, which frees its
+  memory and its slot (the limit: proposal, set from the burst's waits). A
+  guard that starts with no record treats a stopped process in a slot's
+  tree as its own pause. A stopped process with neither a slot nor a
+  record (a debugger, a shell's suspend) is never touched. A session that
+  finds a run stopped calls the guard's recovery step (`--recover`,
+  proposal), which applies the same rule once; no one sends SIGCONT by
+  hand.
+- **Settings locked, one guard** (RK1 item 14). The cap, each kind's
+  reserve, the memory line, the slot folder, the guard's folder, lock and
+  thresholds are read from one tracked settings file by the slots and the
+  guard alike, never from a run's environment. `EO_MAX_RUNS`,
+  `EO_MIN_FREE_PCT`, `EO_GUARD`, `EO_GUARD_OFF`, every other `EO_GUARD_*`
+  variable and an `EO_RUN_RESERVE_GB` under the run's kind's reserve have
+  no effect, and a warning line in the run's output and in `ram.log` names
+  each one set; a run may raise its own reserve, never lower it
+  (proposal). The slot and guard folder is split from `EO_CRITIC_DIR`,
+  which keeps naming the critic tools' data folder
+  (`native/tools/critic/common.py:39`). Warned and ignored, not refused:
+  the bench bot keeps `EO_CRITIC_DIR` and `EO_MIN_FREE_PCT` from its own
+  environment for the wrapper (`native/tools/bench_bot.py:98,209`), and
+  the critic tests set `EO_CRITIC_DIR` to a temporary folder
+  (`native/tools/critic/tests/test_critic.py:56`), so a refusal would
+  stop them. The guard starts from its launch agent, or from the wrapper
+  with a cleared environment, so no run's variables reach it, and its
+  lock sits at one path no variable moves: one guard per machine. The
+  test hooks (a forced state, a simulated machine, a planted read
+  failure) work only in a test mode with its own temporary folder, lock,
+  slots and settings, which signals only its own stand-ins.
 - **The tracked rules that let runs load together are amended:**
   AGENTS.md:86-89 ("benches started together load together") and
   `bench_ab.py:32-36` (with a wrapper set, every run starts at once): every
   run takes its slot before it loads (5.23's PFD7 row).
 
 Proof, a planted-overload test under a minute with no GPU (TL16.5's
-burst; it replaces the earlier 10-run test): 24 stand-in runs started
-together, the load at 04:02. Each holds a capture's peak footprint as its
-declared reserve but allocates about 64 MiB, and the admission reads a
-simulated machine (RAM and free-memory overrides, as `EO_GUARD_FORCE`
-forces the guard's state today), so a failing rule cannot load the real
-one. No more are admitted than the reserves allow and the rest wait. A
-planted Cargo stand-in counts against the same line. A stand-in past a
-small reserve (reserve 1 GB, allocate 2 GB) is paused. With the state
-forced, the newest pauses at 'tight' and is killed at 'critical', and a
-paused run resumes once the state clears. A stand-in holding the GPU turn
-is never left paused with it. The whole test allocates at most 5 % of RAM
-(proposal, as 5.21).
+burst; it replaces the earlier 10-run test). It runs in the guard's test
+mode: its own temporary folder, lock, slots and settings; a simulated
+machine (RAM, free memory, the state and each stand-in's footprint
+planted, as `EO_GUARD_FORCE` forces the state today); signals only to its
+own stand-ins; shortened ticks and waits (proposal). So a failing rule
+cannot load the real machine or touch its guard. 24 stand-in runs start
+together, the load at 04:02. Each declares a capture's peak footprint as
+its reserve but allocates about 64 MiB. The plants below are among the 24.
+
+- **Admission:** no more are admitted than the reserves allow, and the
+  rest wait. A planted Cargo stand-in counts against the same line.
+- **Pause and kill:** a stand-in past a small reserve (reserve 1 GB,
+  allocate 2 GB) is paused. With the state forced, the newest pauses at
+  'tight' and the largest admitted run is killed at 'critical'. A paused
+  run resumes once the state clears. A stand-in holding the GPU turn is
+  never left paused with it.
+- **A failed process read** (RK1 item 12): with the state at 'tight' and
+  then 'critical', the read fails for several ticks. The guard still
+  pauses and kills from its last list, keeps its pause record, and
+  resumes its paused stand-ins once reads return and the state clears.
+- **A hog not named eo-app** (item 13): a stand-in named as a test binary
+  (`integration-<hash>`), holding a slot, has the largest planted
+  footprint. At 'critical' it is killed and no eo-app stand-in is. A
+  larger planted process outside the rule (no slot) is named in a NOTICE
+  line and never signalled.
+- **The planted variables** (item 14): stand-ins started with
+  `EO_RUN_RESERVE_GB=10`, `EO_CRITIC_DIR` at another folder, `EO_GUARD`
+  at a missing file, `EO_GUARD_FORCE=ok`, `EO_GUARD_NAME`,
+  `EO_GUARD_MAX`, `EO_MAX_RUNS`, `EO_MIN_FREE_PCT` or `EO_GUARD_OFF`
+  change nothing: the same admitted reserves, one guard lock and one
+  heartbeat, the same state and actions, and a warning line naming each
+  variable.
+- **An orphaned pause:** the test's guard is killed while a stand-in is
+  paused and started again, once with its record left in place and once
+  with it removed. Both times the stand-in resumes once the state clears,
+  or is killed at the pause limit; none stays stopped past it. A stopped
+  stand-in with no slot and no record is left alone.
+
+The whole test allocates at most 5 % of RAM (proposal, as 5.21). Part 6's
+M0 machine exit is this test, so it carries the last four plants and the
+largest-run kill too; on 2026-12-10 part 6 lists the burst without them,
+with the newest killed at 'critical'.
 
 Proof for (1) to (6): the player line on a 16 GB, 8 GB machine when D5
 gives one.
@@ -14987,17 +16291,23 @@ no second city is built or downloaded (owner, 2026-12-10).
   fixture's data half (PF14); the planted overload: 24 stand-ins started
   together, no more admitted than their reserves allow, a planted Cargo
   run counted against the same line, a stand-in past its reserve paused,
-  the newest paused at 'tight' and killed at 'critical', and no paused
-  run left holding the GPU turn (PF6.7). On the Mac: `frame_budget`,
-  `occlusion_check`, the fixture's frame half.
+  the newest paused at 'tight', the largest admitted run killed at
+  'critical', no paused run left holding the GPU turn; a planted failed
+  process read still acted on, with the pause record kept; a planted hog
+  not named eo-app killed in place of eo-app, and one outside the rule
+  named, never signalled; the planted per-run variables without effect
+  and warned, one guard; an orphaned pause resumed or killed at its
+  limit (PF6.7). Part 6's M0 machine exit takes the same plants. On the
+  Mac: `frame_budget`, `occlusion_check`, the fixture's frame half.
 - **Benches:** `bench_ab.py` per path and the bot; absolute `--check-max`
   claims only on an idle machine (R39), said so.
 - **Captures:** pixel-equal pairs, `look_digest`, data digests.
 - **Soak and clips:** the soak; play clips judged by people (rung 8).
 - **Machine:** the guard's log has no kill in a full loop round; every
   eo-app, every drawing test binary and every Cargo run in `ps` holds a
-  slot; after a reboot the guard's heartbeat is fresh before any run
-  starts (PF6.7).
+  slot; no run in `ps` stays stopped past the pause limit; the guard runs
+  as one process with one lock; after a reboot the guard's heartbeat is
+  fresh before any run starts (PF6.7).
 - **Critics:** rung 7 on the w2 verifier's bar (9 or more, no claim
   refuted, none unverified; `engine-loop/tools/master-loop.js:285`);
   integrity tells feed PF8. The gate's verdict stays REJECT.
@@ -15021,7 +16331,11 @@ no second city is built or downloaded (owner, 2026-12-10).
    wrapped run does; the slots cap 7 and the guard 9; the reserve and the
    guard's rules read resident memory, under the 25.7 to 27.0 GB peak
    footprints; a pause keeps its memory and, on the GPU turn's holder,
-   stalls every bench.
+   stalls every bench; when its forked `ps` fails the guard neither
+   pauses nor kills and forgets the runs it paused, which then stay
+   stopped; at 'critical' it kills eo-app whatever the hog; and per-run
+   variables lower a run's reserve, move the slots or start a second
+   guard (RK1 items 12 to 14, 9.1).
 4. **One platform:** a 256 GB unified-memory Mac hides an 8 GB card's
    limit (D5, D6). **Disk:** about 1 TB filled in two days, the cache only
    part of it (session record, 2026-12-02 15:00: 2.8 GB free).
@@ -15040,7 +16354,7 @@ no second city is built or downloaded (owner, 2026-12-10).
 | PFD4 (new) | The glass face merge (about 25 of 50 ms at a 4K storefront; the 2026-12-08 glass-pass study, session record) | Not a speedup, it changes the look: only through BU17 with photographs and the visual gate |
 | PFD5 (new) | Frame cost for unpushed loop branches: draft pull requests (S2) or a local-branch mode of the bot | The local mode: same paths and table, no push |
 | PFD6 (new) | A perf lane in w2 beside camera and light, pixel-equal only, one merge at a time | Yes; every look step waits on its room |
-| PFD7 (new) | Bring the machine-wide guard into the tree (owner, 2026-12-10, "make sure it never happen again"; R26's load limit inside eo-app folded in) | Yes, first: one tracked admission rule (PF6.7, built as TL16.5) for every eo-app run and every Cargo build or test run, city-loading test binaries counted as eo-app; eo-app taking its slot where it takes GPU turns (`eo-render/src/gpu_turn.rs`); reserves from each kind's measured peak footprint (TL7 (9); 20 GB until then); one run cap in one place; the guard started at login, reading footprint, never pausing the GPU turn's holder; written into AGENTS.md (TL11); proved by the 24-run burst. It supersedes R30's "captures start at once" and the 2026-12-08 evening's no-cap words, and extends R77. Part 3's standing-rule decision (3.9) covers the same limits for every session |
+| PFD7 (new) | Bring the machine-wide guard into the tree (owner, 2026-12-10, "make sure it never happen again"; R26's load limit inside eo-app folded in) | Yes, first: one tracked admission rule (PF6.7, built as TL16.5) for every eo-app run and every Cargo build or test run, city-loading test binaries counted as eo-app; eo-app taking its slot where it takes GPU turns (`eo-render/src/gpu_turn.rs`); reserves from each kind's measured peak footprint (TL7 (9); 20 GB until then); one run cap in one place; the guard started at login, reading footprint, never pausing the GPU turn's holder; the guard reading processes without a fork, or acting on its last list; at 'critical' killing the largest admitted run, whatever its kind, and naming, never signalling, a hog outside the rule; settings locked against per-run variables, one guard per machine; no run left paused (a pause record the guard keeps, a pause limit, a `--recover` step in place of a resume by hand) (RK1 items 12 to 14); written into AGENTS.md (TL11); proved by the 24-run burst with a planted failed read, a planted hog not named eo-app, the planted variables and an orphaned pause. It supersedes R30's "captures start at once" and the 2026-12-08 evening's no-cap words, and extends R77. Part 3's standing-rule decision (3.9) covers the same limits for every session |
 | PFD8 (new) | GPU-built command lists through indirect command buffers in the vendored graphics layer (PF3) | Evaluate after PF3's other steps; if taken, decide it as 4.10's D17 decides the pipeline store (a change to the vendored layer), never as a new dependency (D4) |
 | D5 | Machines (part 10: a second capture and bench machine, a Windows reference machine, storage) | Keep part 10's second capture and bench machine: one shared machine crashed on 2026-12-10, and every proof stops with it. Add a 16 GB, 8 GB-card PC as the memory and minimum reference. Both in M0 |
 | D6 | Platforms (part 10; backs Risk 4) | As part 10: Windows and macOS for M4, Linux once someone tests it; D5's reference PC makes the Windows line measurable |
@@ -15087,13 +16401,13 @@ display grade only. QA scores both halves every round (QA15).
 | --- | --- | --- |
 | The gate | `Docs/VISUAL_QUALITY_GATE.md`: eight scene cards at 16:9 and 1440p or more, at least five independent reviewers, a 100-point rubric in eight weighted dimensions (lines 90-144). Approval: a weighted mean of 82 or more, every dimension at its floor, no critical artefact in any card, and at least 4 of 5 reviewers at 4 or more on the street, architecture, lighting and character cards (140-142). The AAA label also needs two independent rounds in a row to pass after a clean-build recapture (143-144). Critical rejections (146-156). Its one audit (2026-08-10) judged the earlier browser build. No round has been held on the native build (9-11), and no card set has carried frame times (167-174) | No human round anywhere |
 | The cards | `eo-app --scene-cards --out DIR`, 2560 x 1440 by default, a manifest per card (`native/eo-app/src/bench/scene_cards.rs:1-9`) | The loop captures 13 to 23 frames per track at 1920 x 1080, card frames among them for 16 of 26 tracks (`engine-loop/tools/BLIND-PAIRS.md`, rule 1 and the order table; the two integration sets take 24) |
-| Machine critics | `native/tools/critic/`: capture rounds under a GPU lock; region metrics in labelled colour spaces; blind packs with one known-bad sentinel set; forms locked by SHA-256 before the reveal; Krippendorff's α, a sign test and the sentinel rule (`aggregate.py:57,86,137`); photo tools with the owner's approval per batch; 57 unit tests | The master loop (`engine-loop/tools/master-loop.js`, private; five copies dated 12-10 sit in `tools/`, the current one rewritten at 04:17 after the crash (8 builders, not 12; slots by priority; a memory rule), so it is cited by function, not line): per round a target-title critic, a real-photo critic and, for non-visual tracks, a rung-7 verifier (`targetCriticPrompt`, `photoCriticPrompt`, `verifierPrompt`, called once each by `critique()`). Pairs by `blindpair.py`: sides by salted hash, key sealed, metadata stripped, the reference scaled and centre-cropped to our frame, no reference shown twice in a kind. Wave w2's pass (`score()`'s `visualOK` and `verifyOK`): at least 3 target pairs, 70 % won and our mean at least 9 of 10; at least half the photo pairs taken for the photograph; a verifier score of at least 9 with nothing refuted or unverified. A round under the best composite plus 0.3 gets a fresh-eyes diagnosis (`runTrack()`'s diagnosis call) |
+| Machine critics | `native/tools/critic/`: capture rounds under a GPU lock; region metrics in labelled colour spaces; blind packs with one known-bad sentinel set; forms locked by SHA-256 before the reveal; Krippendorff's α, a sign test and the sentinel rule (`aggregate.py:57,86,137`); photo tools with the owner's approval per batch; 57 unit tests | The master loop (`engine-loop/tools/master-loop.js`, private; five copies dated 12-10 sit in `tools/`; the current one carries the 04:17 rewrite after the crash (8 builders, not 12; slots by priority; a memory rule) and, since 05:56, a fallback for saving `REPORT.md`, so it is cited by function, not line): per round a target-title critic, a real-photo critic and, for non-visual tracks, a rung-7 verifier (`targetCriticPrompt`, `photoCriticPrompt`, `verifierPrompt`, called once each by `critique()`). Pairs by `blindpair.py`: sides by salted hash, key sealed, metadata stripped, the reference scaled and centre-cropped to our frame, no reference shown twice in a kind. Wave w2's pass (`score()`'s `visualOK` and `verifyOK`): at least 3 target pairs, 70 % won and our mean at least 9 of 10; at least half the photo pairs taken for the photograph; a verifier score of at least 9 with nothing refuted or unverified. A round under the best composite plus 0.3 gets a fresh-eyes diagnosis (`runTrack()`'s diagnosis call) |
 | The ladder in the rules | Proof sizes (AGENTS.md:181-212), the verification matrix (:214-242), quality claims (:381-399). The completion report (:486-500) has no line for a rung | QA10's step ledger (`native/tools/step_ledger.py`, generated `Docs/STEP-LEDGER.md`): 258 steps; 252 at rung 0, 2 re-shown at rung 2, 4 builders' claims at rungs 1 and 2 |
 | Switches | No registry | EN12's `native/tools/registry/switches.json`: 1,465 names, 933 features, 209 set by the play look. QA12's static census (`inert-census.md`): 30 taken and read by nothing, 4 read only by position, 32 refused by every parser, 11 named in a README and refused. CI already fails a pull request that grows a list: `008f3cf9` runs `check --base HEAD^1`, which exits 1 when a name joins one (`native/tools/switch_registry.py:851-860` at `dd691b20`) |
 | CI | Since #99: the GPU-free tests of the changed crates and their dependents on every pull request, all of them nightly (`.github/workflows/tests.yml`), against `scripts/ci/test-expectations.txt`: 47 `fails`, 135 `needs-gpu`, 3 `timing`, 1 `flaky`, 1 `gpu-bench`, 9 `threads`. A new `fails` line needs the owner (`test-expectations.txt:8-9`) | `engine/proof` adds CI checks of the generated tables (`c4dc7c80`) |
 | Bench | `native/tools/bench_ab.py`: A B B A, the serial GPU sum and the fastest CPU frame, noise floor 0.2 ms GPU and 0.35 ms CPU (`bench_ab.py:58`); the bench bot on five paths for pushed pull requests (`native/tools/bench_bot.py:68`) | Nothing is pushed, so no branch has a bot cost (12.1) |
 | Run limits | None in eo-app. `bench_ab.py` starts each run through an optional `EO_RUN_WRAPPER`, and with one set it starts every run at once (`bench_ab.py:32-36,260,300-301`). AGENTS.md lets benches started together load together and take GPU turns (:86-89). Nothing caps how many runs load at once; both rules are how the 04:02 A/Bs loaded together (PFD7 amends them) | Since 04:15, after the 04:02 kernel panic (Measured): `~/Code/earth/eo-critic/tools/run-eo.sh` admits at most 7 eo-app runs machine-wide (60 % of the 256 GiB over a 20 GiB reserve a run, "the most a capture has peaked at"; `run-eo.sh:38-39,59-60`), each only while 55 % of memory is free. Every run takes a slot, perf or not (`run-eo.sh:35-40`). This supersedes R30 (2026-12-08: "remove all of it unless FPS/perf", under which only perf runs queued and captures started at once); the fix is of 2026-12-10. `eo-guard.py` pauses the newest run under memory pressure, kills the newest when memory is critical, and pauses past 9 running. The loop resumed at 04:20 with 8 builders (was 12) and one eo-app at a time per track (`MASTER-LOOP.md`, `HARNESS.md` "Memory limits"). Under the cap, 7 runs held 62.6 to 95.1 GiB at 04:25-04:45 (`eo-critic/guard.log`). The loop's builds and tests are bounded only by its `tools/cargo-slot.sh`: 6 slots, `CARGO_BUILD_JOBS` 4, no memory check (Risks, "Builds and tests have no memory bound") |
-| Colour | The virtual chart test (`native/eo-look/src/tone/camera.rs:303`, `the_virtual_chart_renders_neutral_greys_and_keeps_hues`) checks `Rendering::Aces2` only; play's look adds the cine camera (`native/eo-app/src/play.rs:1455`), which it does not run. It is a recorded failure (`scripts/ci/test-expectations.txt:84`: Aces2 keeps 0.799 of the saturated patches' chroma, under 0.85) | `engine-loop/tools/colourmatch.py` and `COLOUR.md` (2026-12-10): every visual round reports its deltas against the photographs and the target title |
+| Colour | The virtual chart test (`native/eo-look/src/tone/camera.rs:303`, `the_virtual_chart_renders_neutral_greys_and_keeps_hues`) checks `Rendering::Aces2` only; play's look adds the cine camera (`native/eo-app/src/play.rs:1455`), which it does not run. It is a recorded failure (`scripts/ci/test-expectations.txt:84`: Aces2 keeps 0.799 of the saturated patches' chroma, under 0.85) | `engine-loop/tools/colourmatch.py` and `COLOUR.md` (2026-12-10): every visual round reports its deltas against the photographs and the target title. Its `--sheet` option writes contact sheets that paste target-title frames beside ours and the photographs, wherever a pose or scene type has one (`COLOUR.md`, "Sheets"). At 07:06, 25 folders of them held 627 JPEGs, 178 MiB, all in private round and baseline folders (`find`, `du`). The loop's `RULES` keep the frames in private folders (`master-loop.js`); the gate forbids them in any generated report (A11) |
 
 **Measured.**
 
@@ -15208,6 +16522,10 @@ display grade only. QA scores both halves every round (QA15).
     (`eo-guard.py:120`), so it cannot pause the test executables cargo
     names `eo_app-<hash>` (eo-app's unit tests, run by `--bins` and by
     `--tests` alike).
+14. **Target frames in generated sheets.** `colourmatch.py --sheet`
+    pastes target-title frames into generated images (627 at 07:06),
+    which the gate's benchmark policy forbids "in any generated report"
+    (`Docs/VISUAL_QUALITY_GATE.md:22-23`). No ruling covers it (A11).
 
 #### What real life looks like
 
@@ -15329,13 +16647,13 @@ The steps. QA1 to QA14 keep their ids; QA15 to QA20 are new.
 | **QA6** Random cards | A sampler draws poses by seed from the place's walkable network at eye height, at a real hour with that hour's weather. Eye height today is 1.6 m over the drawn ground in the critic tools (`native/tools/critic/capture_round.py:8,415`); it is to come from the people survey's bodies at true scale, 1.64 m and 1.78 m in shoes (owner, 2026-12-03, R45; CH2; CA6), with the eye's drop below the crown to source from an open body-measurement survey. Its first use is in the loop: from wave w3, the last round of each wave adds six seeded poses per track that no builder has seen (proposal). Its second: a fix for a kind (a shared generator or material) is proven by a citywide census and seeded varied captures, not a hand-picked card (R12, 2026-12-09) | From M2 the gate runs on these; a builder cannot name the poses before the reveal; a fix for a kind shows its census and its seeded set |
 | **QA7** The floor, citywide | One page of integrity numbers: the geometry gate's counts and ST16's gates, PH1's sweep, doors and floors, stand-ins (QA12), registration gaps (EN6), open ledger rows (LI0, PH0), the place-lint count (EN4), DA1's 54 provenance gaps | Every number tracked weekly; each only falls |
 | **QA8** The head-to-head | Private, tallies only, judged by people at M1 and M3 (A4). A1's half in every category is the people's mark; the loop's 70 % steers (O6). Each tally carries its interval | Tallies at M1 and M3 |
-| **QA9** Evidence, every week | One page for the owner: captures and side-by-sides, the ledger's rung counts, QA7's floor, QA13's top ten and how each has moved, QA15's colour gaps per scene type, the hours sessions spent waiting on evidence (the owner's complaint of 2026-12-08), the guard's pauses and kills of the week (`guard.log`), the decisions waiting | The owner's hour |
+| **QA9** Evidence, every week | One page for the owner: captures and side-by-sides (ours and photographs; no target-title frame, A11), the ledger's rung counts, QA7's floor, QA13's top ten and how each has moved, QA15's colour gaps per scene type, the hours sessions spent waiting on evidence (the owner's complaint of 2026-12-08), the guard's pauses and kills of the week (`guard.log`), the decisions waiting | The owner's hour |
 | **QA10** The step ledger | One generated table: every step id, its rung, the commit, its evidence bundle, who confirmed it and when. Fixes the branch owes: fetch the commit in a shallow clone; check that each evidence path exists and names the commit; record the latest review. Status pages and part 12 read it | Every step has a rung; none says "done"; a made-up commit and a missing path are refused |
 | **QA11** The independent check | A session that did not build the step runs its bundle again from a clean clone and in the packaged build, and hunts the fault: each switch both ways, the edge of the area, EN5's fixture places (they are what "a second place" means: O9, 2026-12-10), a cold cache. Its verdict moves the rung; the builder's does not | A planted half-built step is caught; each planted fault of part 2's list is caught |
 | **QA12** The effect test | For every switch in the registry (EN12), a matched on and off pair on the card it names. It fails if nothing differs, or if anything differs with the switch off. Fallback and coverage counters print with every capture. Nightly through the capture queue, oldest check first; a new switch is tested in its own change. A switch becomes a default only with a passed review and the owner's word (2026-12-05, 2026-12-09) | A census of every inert switch and stand-in; both lists only shrink; a switch wired to nothing by any of the planted forms is caught |
 | **QA13** The tell list | Every reason a judge gave for picking out a game frame, counted, ranked and mapped to a gate dimension and a stream, per round. Look work is ordered by it inside visual first | The first human list from QA3. A tell closes only when a later human round stops naming it |
 | **QA14** The three-way test | Part 1's procedure: the scenes built once in an open format and loaded by this engine, by Blender's path tracer and, in private, by the leading real-time engine (A6); measures and tolerances fixed before the first run; one table per round, per measure | A baseline table against the known answers and Blender's path tracer; a planted lifted shadow is caught |
-| **QA15** The colour score (new) | Every visual round runs `colourmatch.py` on its after capture: the deltas per scene type against the photographs (scene light) and against both targets (the grade), beside the target critic's colour score, which steers only. A grade measure moved away from both targets fails the round, and a light measure moved away from the photographs fails the round (part 1; the owner, 2026-12-10, R02). A frame captured before its exposure settled is refused first. Tracked text carries ours, the photographs' numbers and the direction of the target title's (O3) | A planted grade change away from both targets fails; a planted light change away from the photographs fails; the tool's noise from two runs of one binary is on record |
+| **QA15** The colour score (new) | Every visual round runs `colourmatch.py` on its after capture: the deltas per scene type against the photographs (scene light) and against both targets (the grade), beside the target critic's colour score, which steers only. A grade measure moved away from both targets fails the round, and a light measure moved away from the photographs fails the round (part 1; the owner, 2026-12-10, R02). A frame captured before its exposure settled is refused first. Tracked text carries ours, the photographs' numbers and the direction of the target title's (O3). Until A11 is answered, a sheet shows the target side as numbers only (its L histogram, hue strip, palette and tone curve), and the sheet writer refuses to paste any file of the target set, checked against the sha256 prefixes in `pair-map.json`'s `_target_ids` | A planted grade change away from both targets fails; a planted light change away from the photographs fails; a planted target frame in a sheet is refused; the tool's noise from two runs of one binary is on record |
 | **QA16** The critics' own checks (new) | (1) One scorer reads the sealed key and the pair count the fixed set promises; the builder never returns sides, and a mismatch voids the round. (2) A sentinel pair per kind: our frame with `--no-props --no-shadows` beside the same reference, as `native/tools/critic` does; a critic that prefers it or takes it for the photograph is dropped for the round. (3) One pair shown twice under two names. (4) Two critics per kind when the agent budget allows, with α per round. (5) The photo critic's confidence and its tells per frame, counted by region, beside its binary answer. (6) Pairs at the gate's resolution from wave w3 (A9), once a 1440p run's settle time and memory are measured under the 7-run cap. w2's tallies stand only as recounted from the keys on disk | A planted swapped key is caught; the sentinel is caught every round; agreement on the repeated pair is stated |
 | **QA17** Pairs that repeat (new) | The capture waits until the crowd's clock reads the shot's target before it reads the frame, and measures which cause holds: the warm-up's length, or the simulation thread's latest frame (decision S3). If the simulation is the cause, the people stream makes the step deterministic | A same-binary noise pair with 13 of 13 clocks equal and its noise bound; off equals before on a card with people |
 | **QA18** Tests under a minute, one count (new) | (1) Each of the 85 tests over 60 s gets a variant that a pull request and a local filtered run finish in under 60 s, on a fixture or one tile; the city-scale test stays nightly. (2) One count of failing tests, generated from `test-expectations.txt` into the README; PF9 fixes them, none loosened. (3) CI flags a test that crosses 60 s in a pull request run (proposal). (4) The 135 GPU tests run nightly on the Mac, one test binary at a time, each through `run-eo.sh` (a run slot) or the GPU queue, with a listed verdict (proposal; GPU time to measure). `--tests` adds the GPU benches `frame_budget` and `occlusion_check`, which start eo-app outside `run-eo.sh` (`Command::new(env!("CARGO_BIN_EXE_eo-app"))`, `native/eo-app/tests/frame_budget.rs:20`) and take no run slot; the guard sees them, as their process is named `eo-app`. The unit-test binary `eo_app-<hash>` (run by `--bins` as well, the form the loop's RULES in `master-loop.js` recommend) is invisible to the guard (known fault 13), and several of its tests take 10 to 13 GiB each (#99). So `--tests` and `--bins` alike run only that way | A planted slow test is flagged; the README and CI agree; the nightly GPU run's peak memory is logged and inside the cap |
@@ -15358,7 +16676,7 @@ where a step adds no eo-app code.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | QA17 | Rung 3 of every visual step | `--no-capture-clock-wait` (captures only) | Medium, 7 | None in play; a longer settle per shot, to measure; a run holds its slot and its memory for that time. Start-up: none at launch; the clock wait counts against capture settle, to measure (settle per shot with the switch on and off) | `bench/shots.rs:902-955`, `agents.rs:2566`, `capture_check.py` | S3 | proof, with people; M0 |
 | 2 | QA16 | Every machine score | None (loop tools) | Medium, 7 | Two pairs more per set, and one sentinel launch per set; critic time to measure. Memory: a run's memory per launch; A9's 1440p runs to measure. Disk: two pairs more per set; at 1440p a PNG has 1.78 times the pixels of 1080p's (about 3.4 MiB today), its size to measure. Start-up: none | `master-loop.js`, `blindpair.py`, `BLIND-PAIRS.md` (private); `aggregate.py` | A9 | harness; M0 (wave w3) |
-| 3 | QA15 | Every visual round; camera first | None (a tool) | Small, 7 | None in play; seconds a round. Start-up: none | `colourmatch.py`, `COLOUR.md`; 17 photographs; 49 target frames | O1, O3; CA0, LI9 | harness, with camera; M0 |
+| 3 | QA15 | Every visual round; camera first | None (a tool) | Small, 7 | None in play; seconds a round. Start-up: none | `colourmatch.py`, `COLOUR.md`; 17 photographs; 49 target frames | O1, O3, A11; CA0, LI9 | harness, with camera; M0 |
 | 4 | QA1 | Every visual claim | None | Medium, 7 | The cards' own frame times; bot cost on five paths. Memory at 2560 x 1440 to measure, inside the 7-run cap; `--check-max` alone on an idle machine. Start-up: none (no eo-app code added) | `scene_cards.rs`, `bench_ab.py`, `--check-max` | D1 | proof; M0 |
 | 5 | QA2, QA3 | Rung 8 | None | People; rung 8's instrument | Paid time, set by the owner. Start-up: none | `blind_pack.py` forms | A3, F1, QA1 | owner; M0 |
 | 6 | QA4, QA5, QA13 | Every later machine score; claim 2 | None | Medium, 7; people | None in play. Start-up: none | `aggregate.py`; TL1's photographs | QA3; B7 for night and wet | proof, owner; M0 |
@@ -15429,7 +16747,7 @@ before it is trusted:
 | QA11 | A half-built step; a San Francisco constant in a fixture run |
 | QA12 | `let _ =`, an unused local, `if false`, a dropped consumer |
 | TL7 | A 0-byte, all-black, wrong-size or duplicated PNG; "device lost" |
-| QA15 | A grade moved away from both targets; a light measure moved away from the photographs |
+| QA15 | A grade moved away from both targets; a light measure moved away from the photographs; a target frame pasted into a sheet (A11) |
 | QA16 | A swapped key; the sentinel |
 | QA18 | A test over 60 s |
 
@@ -15495,8 +16813,18 @@ before it is trusted:
   cover tests: eo-app taking its own slot at start (5.22) admits the
   `--tests` benches, but the unit-test binary never runs eo-app's start
   (proposal: its GPU tests take a run slot before they open a device).
-- **Policy.** The gate forbids third-party frames in any generated report;
-  the loop's private contact sheets hold them (O3). Every CC BY-SA file
+- **Policy.** The gate forbids copying or embedding third-party frames
+  "in this repository or in any generated report", and rejects a round
+  whose review artifact embeds them
+  (`Docs/VISUAL_QUALITY_GATE.md:22-23,156`). The owner's rulings cover
+  private copies for the critics' blind pairs (R49, 2026-12-03; R06,
+  2026-12-09: critics compare "side by side and blind") and the frames
+  as a measured colour target (R02, 2026-12-10). None covers the loop's
+  contact sheets, which paste target frames into generated images beside
+  ours (627 at 07:06, "Where it stands"; known fault 14). Decision A11;
+  until it is answered, no new sheet holds a target frame. O3 is a
+  separate question: grade numbers fitted to the target frames in
+  tracked code. Every CC BY-SA file
   stays out of anything a report shows until its terms are checked: the
   304 360-degree photographs and 346 crops of them, 249 of the 1,710
   iNaturalist photographs, 34 of the 59 plant Commons photographs, all
@@ -15525,6 +16853,7 @@ before it is trusted:
 | A8 (new) | Score w2 only from the sealed keys on disk, and fix the scorer before w3 (QA16) | Yes |
 | A9 (new) | The loop's pairs at the gate's 2560 x 1440 from w3 | Yes, once a 1440p capture's settle time and memory per run are measured under the 7-run cap, and its peak checked against the cap's 20 GiB reserve, before any 1440p run joins the loop ("The memory margin") |
 | A10 (new) | Under-a-minute variants of the 85 slow tests, by their streams (QA18) | Yes; the city-scale tests stay nightly |
+| A11 (new) | Target-title frames in the loop's contact sheets. The gate forbids third-party frames "in any generated report" (`Docs/VISUAL_QUALITY_GATE.md:22-23`); `colourmatch.py --sheet` pastes them beside ours (known fault 14). Stop composing them, or amend the gate's policy for private, unpublished sheets | Stop. A sheet shows the target side as numbers only: the L histogram, hue strip, palette and tone curve `colourmatch.py` already computes, so the measure loses no number. Target images stay only in the critics' blind pairs, which are critic inputs in the private round folders, not reports (R49, R06). The policy stays as written: CLAUDE.md says never weaken a failing gate, and a sheet that reached a gate round would reject it (line 156). Alternative, if the owner wants side-by-sides for his own eye: amend the policy for one class, sheets written only to the private round folders and never sent, served, committed or used as a review artifact. Until it is answered: the loop runs `colourmatch.py` without `--sheet`, or with a target-free sheet once the harness changes it (QA15); no new report, handoff or owner page (QA9) cites or carries a sheet that holds a target frame; the 627 sheets already written stay where they are and are pruned only with the owner's word (D7, S28) |
 | PFD7 (5.22) | The machine-wide guard brought into the tree: a load limit and memory floor that eo-app obeys itself (R26, proposed 2026-12-08; the owner, 2026-12-10) | Yes: one limit built into eo-app that every agent's run and every test obeys. An interim machine-wide limit has existed since the crash fix of 04:12 to 04:15 (`run-eo.sh`, 7 runs, 55 % free, and its guard); it lives in a private wrapper and does not cover tests (known fault 13). Under it every run takes a slot, perf or not (`run-eo.sh:35-40`, 2026-12-10), which supersedes R30 (2026-12-08: only perf runs queued, captures started at once). Two tracked rules still say runs load together, and the 04:02 A/Bs did: AGENTS.md:86-89 ("benches started together load together") and `bench_ab.py:32-36` (with a wrapper set, every run starts at once). Amend both so that every run takes a run slot before it loads (today only the private wrapper makes it wait). R26's other half, the launch cache, is built in part (#106 to #110); the rest goes through D17's store (4.10) and EN30 (5.1) |
 | O1 | Confirm the colour rule's reading (QA15 applies it) | Confirm as written |
 | O9 | Do EN5's fixtures stand for QA11's "second place"? | Yes |
@@ -16134,10 +17463,13 @@ Four things the owner set on 2026-12-10 shape every milestone:
   measurement goes ahead only with the visible step it gates.
 - **No next city, but the infrastructure is built** (R05; O9). M5 is the
   whole-Earth infrastructure. It is built from M0 and proven on San
-  Francisco and on the fixture places made in code (FX1 to FX10, 4.2
-  4.2). Leaving San Francisco is the owner's decision, and C5 is decided:
-  no next place now (R04, R05, 2026-12-10). Nothing past the city is
-  worked now.
+  Francisco and on the fixture places made in code (FX1 to FX10, 4.2).
+  All of it is built now on inputs made in code, including the planet
+  layers, several servers, the vegetation cook, snow, ice, dust and
+  rivers. Leaving San Francisco is the owner's decision, and C5 is
+  decided: no next place now (R04, R05, 2026-12-10). No real place past
+  the city is worked, and no global data past San Francisco's tiles is
+  downloaded (C1, C5).
 - **Runs fit the machine** (rule 16; R100; PFD7). After the kernel panic
   at 04:02 the owner said "make sure it never happen again". M0 starts
   with the memory guard: the loop's harness builds it in the loop's tools
@@ -16151,7 +17483,7 @@ Four things the owner set on 2026-12-10 shape every milestone:
 | M2 | Three districts | A row-house district, the downtown canyon, a wild place | The gate passes on random cards in each; the Golden Gate clip passes beside real footage; there is a first playable day | 3 to 5 months more |
 | M3 | The whole city | All of San Francisco | The gate passes on random citywide cards; the reality test meets its pass mark; transit runs; the action loop runs; the world remembers | 6 to 12 months more |
 | M4 | Open doors | The San Francisco game, packaged | Early access: signed builds, accounts, a hosted world, creators; the stranger test passes | 3 to 6 months more |
-| M5 | Past the city | San Francisco (FX1), FX2 to FX8 and FX10 made in code, and FX9 far from the origin. A real place only by the owner's word | The fixture suite passes with no San Francisco pack loaded, the place lint is at zero and hide-the-survey is run per stream. A next real place waits for the owner | Its steps start in M0. Each exit test is read from the milestone named beside it (below). There is no clock for a next place |
+| M5 | Past the city | San Francisco (FX1), FX2 to FX8 and FX10 made in code, and FX9 far from the origin. A real place only by the owner's word | The fixture suite passes with no San Francisco pack loaded. The planet layers, several servers, the vegetation cook, the sky's states and rivers pass on inputs made in code. The place lint is at zero and hide-the-survey is run per stream. A next real place, and global data past San Francisco's tiles, wait for the owner (C5, C1) | Its steps start in M0. Each exit test is read from the milestone named beside it (below). There is no clock for a next place |
 
 The clocks are the first estimates and have no measured basis. Today no
 step stands above rung 2 as re-shown: QA10's ledger holds 258 steps, 2
@@ -16233,21 +17565,20 @@ is a proposal). Part 12 then restates the clocks from that rate.
 - **Runs fit the machine** (rule 16; R100; PFD7, 10.3; part 8, 8.1).
   - Every eo-app run (capture, bench, GPU test or hand launch), every
     test binary that loads the city and every Cargo run holds a slot from
-    the memory-guarded wrapper. Blender runs and `eo-server` runs do too
-    once PF6.7 admits them as kinds of their own (TL14 (6); 5.20). Until
-    PF6.7 lands, 8.1's rules hold for each kind that has no slot yet.
+    the memory-guarded wrapper. Blender runs, `eo-server` runs and M5's
+    offline cooks do too once PF6.7 admits them as kinds of their own
+    (TL14 (6); 5.20; the last two are this part's proposals for PFD7).
+    Until PF6.7 lands, 8.1's rules hold for each kind that has no slot
+    yet.
   - The limit that binds every milestone is one run cap, in one place,
     with each kind's reserve from its measured peak footprint (PFD7; TL7
     (9)).
-  - Until that table exists, the reserve is the largest footprint logged.
-    The 152 eo-app runs logged from 04:15 to 06:00 on 2026-12-10 peaked
-    at a median of 28.4 GB and at most 35.4 GB; one run before the crash
-    peaked at 44.1 GB (11.1). Today's 20 GB reserve is under the median.
-    TH1 sets the reserve to 35.4 GB, which is 33 in `run-eo.sh`'s unit
-    (`hw.memsize` over 2^30, so GiB). That gives 4 slots: 153 GiB, the
-    60 % of the machine `run-eo.sh:58-60` computes, over 33 (11.3, TH1).
-    Four slots sit under the loop's 8 builders, so eo-app runs wait for
-    a slot.
+  - Until that table exists, the interim reserve and the slot count it
+    gives are set in one place: TH1 (11.3), from the footprints already
+    logged (11.1). 8.1 holds the interim rules beside it. This part
+    states no reserve of its own. Today's reserve, 20 GiB
+    (`run-eo.sh:58-60`), is under the median peak footprint of the runs
+    logged since 04:15 (11.1).
   - A reserve does not cap a run's growth, so the slot and the guard
     read peak footprint, not resident size (PFD7).
   - A run the guard kills (exit 137) is redone later and is never
@@ -16255,8 +17586,11 @@ is a proposal). Part 12 then restates the clocks from that rate.
   - A milestone's large runs state their projected peak footprint first.
     They start only when that peak leaves the wrapper's 55 % of memory
     free (`run-eo.sh:52`; 5.20's rule for bot runs). These are M2's
-    random cards, M3's two-hour traversal, ON14's bot runs and M4's
-    packaged runs.
+    random cards, M3's two-hour traversal, ON14's bot runs, M4's
+    packaged runs, and M5's offline cooks (P7's planet cook and V13's
+    vegetation cook on inputs made in code) and two-server runs. The
+    offline cooks also state the disk they will write first, and stop
+    at the disk floor below.
 - **Disk** (D22; part 7, BG28). Runs and builders stop under 250 GiB
   free, as `df -g` reads it (loop `tools/capture.sh:60-61`; loop
   `tools/master-loop.js:136`).
@@ -16287,7 +17621,7 @@ poses.
 
 | Order | Area | Steps | What it gates |
 | ---: | --- | --- | --- |
-| 0 | The machine (R100, 2026-12-10) | PF6.7, built as TL16.5. PFD7 is open, recommended yes, first (10.3): the goal is decided, and how it holds on the whole machine is not. Until the owner's yes, rule 16 and 10.3's interim list bind every session, and the loop's harness builds the slot and guard changes in its own tools (LN-D1, 8.8). The tracked rule, the guard's login agent and the AGENTS.md change (TL11) wait for the yes. On the yes: one tracked admission rule for every eo-app run, every test binary that loads the city and every Cargo run; each Blender run as its own kind (TL14 (6)); `eo-server` runs as a kind of their own (proposal; 5.20); one run cap, in one place, in place of `run-eo.sh`'s 7 and `eo-guard.py`'s 9 (`eo-guard.py:20,47`); the slot and the guard read peak footprint, not resident size; the guard starts at login. eo-app takes its slot where it already takes GPU turns (`native/eo-render/src/gpu_turn.rs:6-11`). The GPU tests (`native/eo-app/tests/frame_budget.rs:20`, `native/eo-app/tests/occlusion_check.rs:17`) and `bench_ab.py` (`native/tools/bench_ab.py:33`, `:260`) are admitted through it. Each kind's reserve comes from its measured peak footprint (TL7 (9)); until then 33 GiB, the largest footprint logged (TH1; "Runs fit the machine" above). Also: the lawn-blades key fix `e5c6f0777` is not on `main`; it lands alone from `engine/harness-fixes` (LN-D2), and a rebase drops the branches' copies by patch id (8.4, 8.5; 3.9; PF12) | Every later run |
+| 0 | The machine (R100, 2026-12-10) | PF6.7, built as TL16.5. PFD7 is open, recommended yes, first (10.3): the goal is decided, and how it holds on the whole machine is not. Until the owner's yes, rule 16 and 10.3's interim list bind every session, and the loop's harness builds the slot and guard changes in its own tools (LN-D1, 8.8). The tracked rule, the guard's login agent and the AGENTS.md change (TL11) wait for the yes. On the yes: one tracked admission rule for every eo-app run, every test binary that loads the city and every Cargo run; each Blender run as its own kind (TL14 (6)); `eo-server` runs as a kind of their own (proposal; 5.20); one run cap, in one place, in place of `run-eo.sh`'s 7 and `eo-guard.py`'s 9 (`eo-guard.py:20,47`); the slot and the guard read peak footprint, not resident size; the guard starts at login. eo-app takes its slot where it already takes GPU turns (`native/eo-render/src/gpu_turn.rs:6-11`). The GPU tests (`native/eo-app/tests/frame_budget.rs:20`, `native/eo-app/tests/occlusion_check.rs:17`) and `bench_ab.py` (`native/tools/bench_ab.py:33`, `:260`) are admitted through it. Each kind's reserve comes from its measured peak footprint (TL7 (9)); until then, TH1's interim reserve (11.3), with 8.1's interim rules. Also: the lawn-blades key fix `e5c6f0777` is not on `main`; it lands alone from `engine/harness-fixes` (LN-D2), and a rebase drops the branches' copies by patch id (8.4, 8.5; 3.9; PF12) | Every later run |
 | 1 | The trunk | The post-merge verdicts of the 36 pull requests merged on 12-08 and 12-09, #88, #93, #67, #94 and #98 first (D9; 3.9): each tuned term a row in LI0's ledger with its switch, judged under `--true-dark` once LI0 lands (order 3). Each session's uncommitted work on its own branch, the main checkout's six untracked documents included. The main checkout equal to `origin/main`. The one-disk branches backed up on the owner's word (D23). The branch moves are git work and take no builder slot | LI0's rows; CA9's starting curve (#67's, 3.9); every pair against `main` |
 | 2 | The first instruments | CA0 (light apart from curve); LI0.5 (`--luminance-view`); TL1's first index (the eight cards); QA17, then TL7 (the capture line), which QA17 feeds; TL6 (the views). Pulled ahead from order 8: EN12's registry, which CA0, LI0 and TL6 need (5.18, 5.9, 5.21) | Orders 3 and 4; every look (TL1 before any look, rule 11); every rung-3 claim with people in the frame (QA17; 8.2) |
 | 3 | Light truth | LI0 (the ledger, `--true-dark`, the dark room); LI1's sun at the place, its ephemeris tests and a dated photograph's shadows (LI1 items 2, 7 and 8, which TL2 and LI9's matched cards need; 5.9, B10). Item 2 reads today's site constant (`native/eo-look/src/sun.rs:8-10` on `main`; `native/eo-look/data/sun-site.json` on `engine/light`) until EN3's pack lands (order 8). LI1's clock, zone, moon, stars and server instant are M1's. LI8's parade and the asset matrix as counted reports | LI2 to LI8; TL2; LI9 |
@@ -16311,7 +17645,7 @@ Done when every test below passes. Each comes from the chapter named;
 
 | Test | Chapter | Today |
 | --- | --- | --- |
-| **The machine.** (1) PF6.7's planted overload, built as TL16.5's 24-run burst, passes under a minute with no GPU and allocates at most 5 % of RAM (proposal): 24 stand-ins start together; no more are admitted than their reserves allow; a planted Cargo run counts against the same line; a stand-in past its reserve is paused; the newest is paused at "tight" and killed at "critical"; no paused run is left holding the GPU turn. (2) The slot and the guard read each run's peak footprint, not its resident size, and one run cap holds in one place (PFD7). (3) The guard's log has no kill in a full loop round. (4) Through that round, every eo-app, every drawing test binary and every Cargo run in `ps` holds a slot (5.22 Proof), and so does every Blender run and `eo-server` run once PF6.7 admits them (TL14 (6); 5.20). (5) After a reboot, the guard's heartbeat is fresh before any run starts | 5.22 Proof; 5.21 Proof; 10.3, PFD7 | The slots and the guard are outside the repository (`eo-critic/tools/run-eo.sh`, `eo-guard.py`). No slot: the GPU tests, `bench_ab.py` without `EO_RUN_WRAPPER`, hand launches, the drawing test binaries (which the guard does not see either), Blender runs and `eo-server`. Cargo holds the loop's 6 slots with no memory check. The reserve, 20 GB, is under the median peak footprint of the 152 runs logged since 04:15, 28.4 GB; their largest was 35.4 GB, and one run before the crash peaked at 44.1 GB (11.1). Neither reads footprint: the reserve was sized as "the most a capture has peaked at" (`run-eo.sh:39`), `ram.log` keeps resident size only (`run-eo.sh:203-205`), and the guard sums resident size from `ps` (`eo-guard.py:109-122`, `:141`). A play-look capture is 13.0 GB resident at a 27.0 GB footprint (3.3). Two caps: 7 slots (`run-eo.sh:58-60`) and the guard's 9 (`eo-guard.py:20,47`). The guard does not start at login (3.4, 3.9; part 10, PFD7) |
+| **The machine.** (1) PF6.7's planted overload, built as TL16.5's 24-run burst, passes under a minute with no GPU and allocates at most 5 % of RAM (proposal): 24 stand-ins start together; no more are admitted than their reserves allow; a planted Cargo run counts against the same line; a stand-in past its reserve is paused; the newest is paused at "tight" and killed at "critical"; no paused run is left holding the GPU turn. (2) The slot and the guard read each run's peak footprint, not its resident size, and one run cap holds in one place (PFD7). (3) The guard's log has no kill in a full loop round. (4) Through that round, every eo-app, every drawing test binary and every Cargo run in `ps` holds a slot (5.22 Proof), and so does every Blender run and `eo-server` run once PF6.7 admits them (TL14 (6); 5.20). (5) After a reboot, the guard's heartbeat is fresh before any run starts | 5.22 Proof; 5.21 Proof; 10.3, PFD7 | The slots and the guard are outside the repository (`eo-critic/tools/run-eo.sh`, `eo-guard.py`). No slot: the GPU tests, `bench_ab.py` without `EO_RUN_WRAPPER`, hand launches, the drawing test binaries (which the guard does not see either), Blender runs and `eo-server`. Cargo holds the loop's 6 slots with no memory check. The reserve, 20 GiB, is under the median peak footprint of the 150 runs logged since 04:15 with a peak (152 logged), 28.4 GB; their largest was 35.4 GB, and four captures before the crash peaked at 39.2 to 44.1 GB (11.1). Neither reads footprint: the reserve was sized as "the most a capture has peaked at" (`run-eo.sh:39`), `ram.log` keeps resident size only (`run-eo.sh:203-205`), and the guard sums resident size from `ps` (`eo-guard.py:109-122`, `:141`). A play-look capture is 13.0 GB resident at a 27.0 GB footprint (3.3). Two caps: 7 slots (`run-eo.sh:58-60`) and the guard's 9 (`eo-guard.py:20,47`). The guard does not start at login (3.4, 3.9; part 10, PFD7) |
 | **The trunk.** No open pull request or branch lacks a recorded verdict (D9). The 36 pull requests merged on 12-08 and 12-09 each carry a post-merge verdict, #88, #93, #67, #94 and #98 first (3.9). No session's uncommitted work is outside a branch. The main checkout equals `origin/main` | 3.4, 3.5, 3.9 | 0 open pull requests and no verdicts; 85 local branches with none. The checkout is level with `origin/main`, with 6 untracked documents. 18 of 65 worktrees have uncommitted changes, the main checkout among them (`git status` in each, 2026-12-10 06:23); for example `claude/frontage-planner` with 7 files and `engine/world` with 23. The count moves as builders work. The earlier parked work on `backup/main-dirty-2026-12-09` is not sorted (3.4) |
 | **The light ledger.** It lists every row with a size, and `--true-dark` boards of the eight cards sit beside real photographs (LI0) | 5.9 | Partial on `engine/light`: LI0.1 at rung 2, LI0.2 at rung 3; 6 of 18 rows not gated |
 | **Shade and the chart.** The shade finding is assigned to light or to the curve (CA0), and the real chart's first table is on record (CA8) | 5.18 | CA0 at rung 2 on `engine/camera`: the curve takes 1.5 of the 1.6 to 1.7 missing stops. CA8 not shot (F5) |
@@ -16711,13 +18045,23 @@ is claimed when it passes there, and not before. That may lie past M4.
 
 ### M5: past the city
 
-M5 has two halves.
+M5 has two halves. The first is every piece of the whole-Earth
+infrastructure, built now. The second is real places and real global
+data past San Francisco, which wait for the owner. The line between them
+is the owner's words of 2026-12-10, "ignore the next city but the infra
+should be there" (R05): what can be built and proven on inputs made in
+code is infrastructure and is built now; only real global data (C1, O11)
+and real places (C5) wait.
 
 **The infrastructure, built now.** It is built from M0 in the slots the
-visual queue leaves (rule 11). It is proven on San Francisco (FX1) and
-on the fixture places made in code (FX2 to FX8 and FX10), with FX9 far
-from the origin, and with no download (R05, 2026-12-10; O9). The owner's
-list (R05), each with its steps:
+visual queue leaves (rule 11), in 5.1's wave order. It is proven on San
+Francisco (FX1) and on the fixture places made in code (FX2 to FX8 and
+FX10), with FX9 far from the origin, and with no download (R05,
+2026-12-10; O9). Looks are judged in San Francisco only; the fixtures
+prove that the code runs and gives right numbers anywhere (4.2, the
+fixture set).
+
+The owner's list (R05), each with its steps:
 
 | What | Steps |
 | --- | --- |
@@ -16730,13 +18074,33 @@ list (R05), each with its steps:
 | The global street creator as the street stage | ST3, ST17; ST18, the format an agent can read and write (R10) |
 | A deterministic cook | EN32 |
 
+The planet layers and the rest of the whole-Earth work, each with the
+synthetic inputs that prove it (new in this part; raised to the chapters
+named, which today put them after San Francisco):
+
+| What | Steps | Built and proven now, on inputs made in code | Waits for the owner |
+| --- | --- | --- | --- |
+| The planet terrain: the offline cook of levels 0 to 14 (terrain, colour, coast, ocean) and a cube-cell terrain in place of `eo-farshore`'s fixed grids (`Docs/PLANET-SCALE-PLAN.md:786`) | EN16's P7 (5.1) | The cook and the terrain on a DEM made in code over the whole sphere: a height function the test writes, with 5.3's cone, 30° ramp and cliff step at the fixture sites (TE14) and a coast and sea floor made in code. The whole sphere at the install's levels, 0 to 8 (the planet plan, 2.5); levels 9 to 14 only in the cells around each fixture site. The run states its disk and peak footprint first (the run and disk rules above). `--planet-terrain` stays opt-in | The cook over real global sources (C1, O11), and `--planet-terrain` replacing `eo-farshore` in play. Until then TE8 keeps the far ground on the held 1 arc-second DEM (5.3) |
+| The island in the planet: a detailed island's polygon masks the global layer; the terrain blend, roads matched by way id, no doubled buildings (`PLANET-SCALE-PLAN.md:787`) | EN16's P8 | A code-made island: one fixture block, its own polygon, set inside the synthetic planet layer | San Francisco's own seam (the Daly City line, the bridge ends), which reads P7's real cook (C1) |
+| Near detail cooked on the client: levels 13 to 16 from map-data records with the place's rulebook, roads by the creator, buildings by the kit, trees by land cover and canopy height, collision (`PLANET-SCALE-PLAN.md:789`) | EN16's P10; ST17; EN31 | At FX8, from its tier G-shaped inputs for the five adapters and the rulebook layer the test writes (4.2; DA16) | A pilot on a real place (the Bay Area ring or the creator's region two: the planet plan's decision O10; C5), after the planet plan's ODbL review (its decision O6) |
+| Go anywhere: `--spawn lat,lon`, `geo` shots anywhere, the planet map in `eo-ui`, teleport (`PLANET-SCALE-PLAN.md:790`) | EN16's P11 | Spawn and teleport to each fixture site by latitude and longitude; the planet map over the synthetic layer | Real places to go to (C5) |
+| Several servers: one server per region group, handoff at zone borders (`PLANET-SCALE-PLAN.md:791`; 5.20) | EN16's P12; ON13; EN10 | Two `eo-server` processes, one zone group each, with bots crossing the zone border at FX6's antimeridian. Today one server hands cars and walkers across its own region cells as a player walks along Folsom Street (`native/eo-server/tests/handoff.rs:31`; `native/eo-server/src/regions.rs:1-22`); no handoff between two servers exists. Each server run takes its slot (the run rule above; `eo-server` as a kind of its own is a proposal for PFD7) | Hosting several region groups for players. One process serves every zone until a second populated region exists (the planet plan, 1.7, `PLANET-SCALE-PLAN.md:440-444`) |
+| The vegetation cook for all land: stand tiles everywhere, detail tiles where street play is published, validation maps, credits from provenance (`Docs/VEGETATION-PLAN.md:2004`) | V13's pipeline (5.12); V14; EN11 | The same cook on synthetic tier-G layers (land cover, canopy height) at the fixture cells, through V14's queries; the run states its disk and peak footprint first | The run over all land from the global layers (C1; VX2's download, VO31), and its hosting |
+| Snow, ice and dust | 5.10's "Whole Earth" table (no step id yet); SK3, SK5, SK12 | As states of SK3's one weather record and SK5's surface state, read from the pack's climate table (proposal; 5.10 says "through the same record"). At FX4 with a made-up snow-and-ice month and at FX3 with a made-up dust month, both tables written by the test | Their look: no San Francisco reference exists, and looks are judged in San Francisco only (4.2) |
+| Rivers | WA12's water block (5.11; no step id yet); WA7 | A river as a body class of WA12's water block, on the sea's surface model that WA7 brings the lakes onto (proposal; 5.11 says rivers come "through the same surface"). A code-made river place, beside 5.11's five water fixtures | Their look at a real place (C5) |
+
 Each stream's place-record step: TE14, ST12 (rulebooks as fixtures),
 BU2's fixture record, PR12, LI10, WA12, V14, CH15, VH15, PH16, LF14,
 AU13, CA11, GA12, ON13, QA20, RL14, PF14, DA16. The sky's place work has
 no step id: it is 5.10's "Whole Earth" table (the climate, wind and
-aerosol tables from the pack), proven on EN5's fixtures.
+aerosol tables from the pack), proven on EN5's fixtures, and snow, ice
+and dust join it (above).
 
-Exit tests, each read at every milestone's exit from the one named:
+Exit tests, each read at every milestone's exit from the one named. Pass
+bars marked "the planet plan" are its own measures for that step
+(`PLANET-SCALE-PLAN.md:786-791`); the milestones for the planet layers
+follow 5.1's wave 8 (M4, M5), and the rest are proposals placed after
+their needs:
 
 | Test | Steps | Read from |
 | --- | --- | --- |
@@ -16747,7 +18111,16 @@ Exit tests, each read at every milestone's exit from the one named:
 | The place lint's count only falls; it is at zero at M5's exit | EN4 | M1 for the fall; M5 for zero |
 | A San Francisco constant planted in a fixture run is caught (QA20's proof; QA11 plants it, 5.23) | QA20, QA11 | M1 |
 | The sun within 0.01° of the Horizons rows at FX2's and FX4's sites (LI10's bar), then the moon within its tolerance at every fixture site | LI1, LI10 | M0 for the sun; M1 for the moon |
+| The sky from the pack: each fixture's made-up climate table draws as written, with no sky literal in the place lint (5.10's "Whole Earth" proof) | 5.10; SK3, SK12; EN4, EN5 | M2 (proposal: after SK12's record) |
+| Snow, ice and dust follow their made-up months at FX4 and FX3; the same seed gives the same state on client and server | 5.10; SK3, SK5 | M3 (proposal) |
 | A fixture place runs at San Francisco's cost, and cost grows with the view, not the world | PF14 | M2 |
+| A code-made river draws, its level falls downstream as its record says, the shore meets it with no gap in WA4's edge census, and the lint passes | WA12, WA7, WA4 | M3 (proposal: after WA7) |
+| The planet cook on the synthetic sphere gives the same bytes twice. No crack at a cell edge across three cube faces (FX7), across ±180° (FX6) or around the poles (FX5). `climb_out`, `coast_flight` and `orbit` flown over the synthetic layer under 10 ms; upload per frame and disk read per 100 km flown stated (the planet plan, P7) | EN16 (P7), EN32, EN29, EN11 | M4 (5.1's wave 8) |
+| The code-made island's seam: height steps under 5 cm, no gaps, no doubled roads along its polygon (the planet plan, P8) | EN16 (P8), TE14, ST17 | M4 |
+| Near detail at FX8: levels 13 to 16 cooked on the client from its records give the same bytes twice; cook time per cell measured, which sets the planet plan's target; resident memory stated against its 2.7 (the planet plan, P10) | EN16 (P10), ST17, EN31, DA16 | M4 |
+| Spawn and teleport to every fixture site: time to playable, cold and warm, stated; menus inside the planet plan's 1.0 ms (`--ui-bench`; the planet plan, P11) | EN16 (P11), EN29, EN10 | M4 |
+| Two servers hand a body across FX6's zone border with no visible snap; bandwidth at the border stated (the planet plan, P12). Both server runs hold slots | EN16 (P12), EN10, ON13 | M4, with ON10's hosted world (5.20) |
+| The vegetation cook on synthetic layers gives one digest a cell twice (on two machines once D5's second exists); its cook cost per km² is measured, in place of the estimate of 0.25 to 2.6 CPU-seconds (`VEGETATION-PLAN.md:2004`) | V13, V14, EN11 | M4 (proposal: after P7, which V13 reads) |
 | Every place-record step stands at rung 7, re-shown by a session that did not build it | QA11 | Each from the milestone it lands in; all by M5's exit |
 | Hide-the-survey from data on disk, per stream that has an arm | DA7a | M2 |
 | Hide-the-survey for every stream; its global arm after C1's download (O11) | DA7, DA6 | M3 |
@@ -16755,18 +18128,21 @@ Exit tests, each read at every milestone's exit from the one named:
 If global data cannot draw a believable San Francisco, it cannot draw a
 city nobody surveyed.
 
-**Past San Francisco, only by the owner's word.** None of this is worked
-now (R04, R05, 2026-12-10):
+**Past San Francisco, only by the owner's word.** Only real places and
+real global data wait (R04, R05, 2026-12-10). Each runs through the
+pipelines proven above:
 
-- a second city or the Bay Area ring (C5; ON7's second city);
-- the biome set and the whole-Earth cook (V11 to V13);
-- the global floor beyond the city's tiles (DA6 covers San Francisco's
-  tiles only, after C1);
-- EN16's planet layers P7 (`--planet-terrain`), P8 and P10 to P12 (5.3:
-  "P7 and `--planet-terrain` are EN16's"); TE8 uses only P6, in M2;
+- a second city or the Bay Area ring (C5; ON7's second city; V11; P10's
+  pilot);
+- V12's biome proof set: about ten real sites drawn from tier G, each
+  with an independent check (`VEGETATION-PLAN.md:2003`);
+- global sources past San Francisco's tiles (C1, O11): P7's real cook
+  and its install levels, V13's run over all land, the global floor
+  (DA6 covers San Francisco's tiles only, after C1);
+- P8's seam at San Francisco's own edge, which reads P7's real cook;
 - ST12's world places as real places;
-- snow, ice and dust through SK's record (5.10), and rivers through WA's
-  surface (5.11).
+- hosting several region groups for players (P12's deployment);
+- the look of snow, ice, dust and rivers at a real place.
 
 The gate for leaving San Francisco is the hide-the-survey test for every
 stream, then the owner's word naming the place. This half has no clock.
@@ -16778,20 +18154,51 @@ Ids are given only where part 10 has a row.
 
 - **M5 in two halves** follows from C5, decided 2026-12-10 (R04, R05):
   no next place now; the infrastructure is built and proven on San
-  Francisco and the code-made fixtures (O9). It asks nothing new.
+  Francisco and the code-made fixtures (O9). It asks nothing new of the
+  owner. It reads R05's "the infra should be there" as every piece of
+  infrastructure that inputs made in code can prove: the planet layers
+  (EN16's P7, P8 and P10 to P12), V13's cook pipeline, snow, ice and
+  dust through the sky's record, rivers through the water's surface,
+  and two servers handing off at FX6. Only real global data (C1, O11)
+  and real places (C5) wait. Raised to the chapters that today put
+  these after San Francisco, to match:
+  - 5.1: EN16 items 2 and 3 and the wave table's row 8 (their fixture
+    arms at M4; real sources after C1);
+  - 5.3: TE8's line "P7 and `--planet-terrain` are EN16's, after San
+    Francisco";
+  - 5.10: "Snow, ice and dust ... are not worked now" (their states built
+    now on fixtures; their look waits);
+  - 5.11: "rivers arrive at M5" (built now, on a code-made river);
+  - 5.12: VO31 (V13's pipeline built now on synthetic layers; V11, V12,
+    V13's global run and VX2's download after San Francisco);
+  - 5.20: "One server per region group (planet P12) is M5" (two servers
+    built and proven at FX6; hosting several region groups waits);
+  - part 4: the curvature item below.
+- **Curvature at M2** (EN-D1, open). This part follows EN-D1's
+  recommendation: EN16's P6 lands at M2, after EN10, because it shows on
+  the San Francisco map and needs no download (5.1; M2's "Data and
+  engine" row). 4.7 ("A planet to fly over now": "The planet layers,
+  curvature and go anywhere (EN16) wait for M5") and 4.2's "Past the
+  region" line still put curvature at M5. Raised to part 4: both lines
+  to say curvature (P6) is M2 by EN-D1, and that the other planet
+  layers' infrastructure is built now on fixtures, with only their real
+  global data waiting. If the owner answers EN-D1 with M5, this part
+  moves P6 from M2 into M5's built-now half.
 - **The corridor stays the gate.** San Francisco-wide rounds steer (O7).
   Recommended: yes.
 - **The disk floor** is D22: 250 GiB as `df -g` reads it, where the tools
   already stop. Recommended in part 10.
 - **The memory rule** is PFD7: open, recommended yes, first (10.3). It
   binds every session and tool on the machine (3.9), supersedes R30's
-  "captures start at once" and extends R77. This part adds two proposals
+  "captures start at once" and extends R77. The interim reserve, until
+  TL7 (9) measures each kind, is TH1's (11.3), with 8.1's interim
+  rules; this part proposes no number of its own. It adds two proposals
   for PFD7's answer:
-  - the interim reserve at the largest footprint logged, 35.4 GB (33 in
-    `run-eo.sh`'s GiB unit), which gives 4 slots (153 / 33) until TL7
-    (9) measures each kind (TH1, 11.3);
   - `eo-server` runs admitted as a kind of their own, beside Blender
-    (5.20 has no slot for them).
+    (5.20 has no slot for them); M5's two-server runs need it;
+  - the offline cooks (P7's planet cook, V13's vegetation cook)
+    admitted as a kind of their own, with their reserve from a measured
+    peak footprint, and each run's disk stated before it starts.
 - **D20's early starts** ahead of the visual queue. Open; part 4 recommends
   yes.
 - **M2's row-house district** (new). The Outer Sunset block or the
@@ -16823,20 +18230,26 @@ source. A number without one is written "to measure:" with how.
   machine, noise unmeasured), in
   `~/Code/earth/bench-bot/results/pr-121/8a391b239a89-bcab867ffcc0/`
   (`new-1`, `new-2`, their `.log` files).
-- Machine readings (free disk, the guard's log, the run log) are from
-  2026-12-10, 05:39 to 06:08. The peak footprint per run comes from the
-  loop's run logs written 04:15 to 06:08 (and 03:20 to 03:57, before the
-  crash), read at 06:30.
+- Machine readings are from 2026-12-10: free disk at 07:03 (`df -g ~`,
+  7.4), the guard's log 04:15 to 07:05, the run log 04:15 to 06:08. The
+  peak footprint per run comes from the loop's run logs written 04:15 to
+  06:08 (and 03:20 to 03:57, before the crash), read at 06:30.
 
 Ids BG1 to BG38 name the lines, so other parts cite an id and not a line
 of this file. PF1 (5.22) turns these lines into one table the owner signs
 (D2). EN14 (5.1) makes the bench print each stream against its line.
 
+**The frame, first.** With every system at its top tier, the frame does
+not fit in 10 ms. Today's play look plus the claims that carry a number
+is over the line on every path, summed or GPU alone, and no measured
+pixel-equal saving closes the gap (7.1, "The account"). So the trade-off
+goes to the owner now, as D1 (7.7), not after the savings are tried.
+
 | Date | Owner's rule | What it sets here |
 | --- | --- | --- |
 | 2026-11-18 (README); CLAUDE.md | The whole frame under 10 ms at 1920 x 1080 | BG1 to BG14 |
 | 2026-12-05 | `hyper` at about 10 ms with every map switch on; pixel-equal speedups only; no render-scale, upscaler, tier or feature cut (R36) | The gate build's line (D1) |
-| 2026-12-10 | "Visual matters the most" (R03) | Look steps get builder slots first and land opt-in; none becomes a default until PF3 to PF5 pay for it (7.1, "The order") |
+| 2026-12-10 | "Visual matters the most" (R03) | Look steps get builder slots first and land opt-in. Whether a passed look step may become a default before a saving pays for it is D1, asked now (7.1, "The account" and "The order") |
 | 2026-12-05 | "Hold until fixed" (PR #61, R42) | A default that costs frame time waits for its saving |
 | 2026-12-09 | "Merge, fix later" (PR #116, R16) | A real place stays on in play's look; its cost is optimised |
 | 2026-12-08 | Start-up builds once, near the camera (R27) | BG29 to BG34 |
@@ -16914,27 +18327,56 @@ today, not a proposal (`Docs/PLANET-SCALE-PLAN.md:174-177`;
 group, from the bench JSON's `gpu_serial_ms`. "Ground" is the four street
 paths; `elevated_sweep` is shown apart.
 
-| Pass group | Bench passes | README line | Ground (ms) | `elevated_sweep` (ms) |
-| --- | --- | --- | ---: | ---: |
-| Culling | `cull`, `shadow_cull`, `pyramid_late_cull` | BG1, 0.2 | 0.31 | 0.31-0.34 |
-| Opaque scene | `city`, `late_city` | BG2 + BG3 + BG4, 3.4; no timer splits them (PF2, CH14) | 3.41-3.82 | 6.59-6.67 |
-| Water and glass | `water_and_glass`, `water_copy_and_ppr`, `water_fft`, `liquid_sim` | Part of BG6 (water) and BG2 (glass); no timer splits them (BGD1) | 3.10-3.53 | 3.50-3.66 |
-| Sun shadows | `shadow_depth` | BG5, 1.5 | 0.13-0.16 | 0.11 |
-| Sky and air | `cloud_shadow`, `sky_lights`, `sky_fx_and_velocity`, `sky_volume` | BG6, 0.6 | 0.67-0.72 | 0.73-0.90 |
-| Ambient occlusion | `ao` (`probe` 0) | None (BGD1) | 0.45-0.50 | 0.26 |
-| Post chain | `sky_resolve`, `sky_bloom`, `post` | BG7, 1.5 | 1.26-1.29 | 2.01-2.06 |
-| **GPU serial sum** | | 10 ms whole frame | **9.43-10.19** | **13.51-14.00** |
-| Render thread, fastest CPU frame | `cpu_encode_submit_ms` min | BG9 + BG10, 0.9 | 2.69-3.05 | 3.25-3.42 |
-| Render thread, median CPU frame | `cpu_encode_submit_ms` median | | 3.52-3.84 | 5.63-5.96 |
+How to read the groups. With traced reflections on, as in play's look
+(bench JSON `rt.reflect.live`), the `city` and `late_city` passes draw
+only the opaque city lists (`eo-render/src/lib.rs:4410`, `:4256`). The
+rest of the city pass (the far layer, distant trees, props, the sea,
+ground cover, people, rooms, far terrain and the sky fill,
+`lib.rs:4294-4360`) is drawn after the traced reflections' composite
+(`:4527`), then car contact (`:4536`), then water. None of those is in
+the bench's serial list (`eo-app/src/bench.rs:1365-1370`), and a serial
+share is a pass's end minus the previous listed end (`:1416-1421`). So
+their time falls into the next listed share: `water_and_glass` on the
+ground paths, `water_copy_and_ppr` on `elevated_sweep`. The old reading of
+this table, "opaque scene = BG2 + BG3 + BG4" and "water and glass", is
+superseded.
 
-- Two readings of one measure. Parts 0 (claim 6), 3 (3.3, Frame), 9
-  (RK7) and 10 (D1) cite #119's table: 9.52 to 13.62 ms GPU serial, play's
-  look at `high`, five paths (`--bench --play-look`; part 3, 3.3). This
-  part reads the bot's two runs of #121 above: 9.43 to 14.00 ms, on a
-  later `main` (`bcab867f`), with `--subway`, per pass from the bench
-  JSON. Both come from one shared machine with noise unmeasured. The
-  budgets read #121's, the newer `main` with its passes on disk; a part
-  that cites #119's range keeps its PR number with it.
+| Pass group | Bench passes (serial shares) | What it holds in play's look | README line | Ground (ms) | `elevated_sweep` (ms) |
+| --- | --- | --- | --- | ---: | ---: |
+| Culling | `cull`, `shadow_cull`, `pyramid_late_cull` | Culling | BG1, 0.2 | 0.31 | 0.31-0.34 |
+| Opaque city | `city`, `late_city` | Buildings, streets, terrain, landmarks | BG2, 2.0 | 3.41-3.82 | 6.59-6.67 |
+| The rest, reflections and water | `water_and_glass`; `water_copy_and_ppr`, `water_fft`, `liquid_sim` | Traced reflections and their composite; the rest of the city pass; car contact; water; glass | BG3 0.6 and BG4 0.8; parts of BG2 (far layer, glass) and BG6 (water, sky fill); the reflections have no line (BGD1) | 3.10-3.53 | 3.50-3.66 |
+| Sun shadows | `shadow_depth` | | BG5, 1.5 | 0.13-0.16 | 0.11 |
+| Sky and air | `cloud_shadow`, `sky_lights`, `sky_fx_and_velocity`, `sky_volume` | | BG6, 0.6 | 0.67-0.72 | 0.73-0.90 |
+| Ambient occlusion | `ao` (`probe` 0) | | None (BGD1) | 0.45-0.50 | 0.26 |
+| Post chain | `sky_resolve`, `sky_bloom`, `post` | | BG7, 1.5 | 1.26-1.29 | 2.01-2.06 |
+| **GPU serial sum** | | | 10 ms whole frame | **9.43-10.19** | **13.51-14.00** |
+| Render thread, fastest CPU frame | `cpu_encode_submit_ms` min | | BG9 + BG10, 0.9 | 2.69-3.05 | 3.25-3.42 |
+| Render thread, median CPU frame | `cpu_encode_submit_ms` median; encoding alone `budget.used_split_ms_median.cpu_encode` | | | 3.52-3.84; encoding 3.0-3.2 | 5.63-5.96; encoding 4.6-4.8 |
+
+- Inside the rest share, the bench's begin-to-end timers (bench JSON
+  `lighting_passes_ms`, medians) read: the rest of the city pass
+  (`city_rest`) 1.77 to 2.94 ms on the ground and 2.24 to 2.30 on
+  `elevated_sweep`; traced reflections 0.47 to 0.70 and 0.24 to 0.25;
+  their composite 0.55 to 0.79 and 0.42 to 0.43. These windows overlap on
+  Apple GPUs (`bench.rs:1362-1364`), so they do not add up to the share.
+  On `elevated_sweep` the water and glass pass's own share,
+  `water_and_glass`, is 0.96 to 0.98 ms. How much of the share is props,
+  people, plants, water or glass: to measure, by adding the passes to the
+  serial list (PF2; BGD1).
+- Two readings of one measure. Parts 0 (claim 6), 1 (claim 6), 3 (3.3,
+  Frame), 6 (M0's gate-build row) and 10 (D1) cite #119's table: 9.52 to
+  13.62 ms GPU serial, play's look at `high`, five paths (`--bench
+  --play-look`; part 3, 3.3). Part 9's RK7 and RK67 cite the bot's two
+  head runs of #121 from this part: 9.43 to 10.19 ms on the ground paths
+  and 13.51 to 14.00 on `elevated_sweep`. 5.22 cites the same bot's base
+  side, `main` `bcab867f` itself: 9.39 to 13.25 ms (`compare.md`). This
+  part reads the head runs, on a later `main` than #119, with `--subway`,
+  per pass from the bench JSON. All come from one shared machine with
+  noise unmeasured. The budgets read #121's; a part that cites #119's
+  range keeps its PR number with it. Part 3's 3.8 says the frame values
+  live in 3.3 "and only there"; this part's per-pass reading is not in
+  3.3, so 3.8 should name 7.1 as its home (7.8, stale cites).
 - `sky_lights` is the local lights' gather and clusters;
   `sky_fx_and_velocity` also carries the agents' velocity and the
   luminaires; `sky_resolve` is the frame's TAA resolve; `sky_bloom` is
@@ -16951,8 +18393,8 @@ paths; `elevated_sweep` is shown apart.
   structures, tunnels and places; its `hyper` column runs 7.7 to 20.0 ms
   (as of 2026-11-20). #116's figures are play's look's median GPU frame
   over 720 frames (`--check-max`), not serial sums: `street_walk` 12.31,
-  `kit_street` 11.26, `night_kit_street` 14.49 ms (5.22). The play-look medians replace
-  the README range for D1.
+  `kit_street` 11.26, `night_kit_street` 14.49 ms (5.22). The play-look
+  medians replace the README range for D1.
 - The Max Cinematic preset (`hyper`) at 4K: 31.9 ms against 13.3 at 1080p
   (R32; 5.22). The preset drops tree crowns, traced reflections and lawn
   detail, so it is not "every map switch on"; the full look at 4K costs
@@ -16976,14 +18418,14 @@ paths; `elevated_sweep` is shown apart.
 
 | Line | Claims (source) | Paid by | Fits? |
 | --- | --- | --- | --- |
-| BG1, BG2 | Vegetation 1.3 at `medium`, 2.5 at `high` (5.12; `Docs/VEGETATION-PLAN.md:1685-1693`); surfaces SU1 to SU12, 0.30 in sum (5.8); texture streaming SU2 0.04 (5.8); the render origin EN10, 0.05 a path (5.1; `PLANET-SCALE-PLAN.md:781`); interiors: a room pose meets the whole frame (IN-D5, 5.6). Buildings, terrain and streets share BG2's 2.0 (5.5 Cost; 5.3); the ST steps stay "within their measured share" of it, to measure (5.4, ST3); VH4's portals and VH5's islands, 1,380 triangles, draw inside it (5.14, per-item table; proposals) | Vegetation: the cuts below. Surfaces: PF3 to PF5. Buildings: no growth of the city draw (5.5). EN10: none named | No for BG2 on today's numbers: the city draw is 3.53 ms on `street_walk` in `hyper`'s play look (#116; 5.5, 5.22), 1.8 times the line before any claim (arithmetic). The claims' own costs: to measure |
-| BG3 | The vegetation plan cuts it to 0.3 (`VEGETATION-PLAN.md:1709`); contact effects 0.2 (PH12, 5.15); VH2, VH13, VH11, VH6, VH8 and VH7 draw inside it, and VH9 inside it or the reserve (5.14, per-item table; proposals, to measure); PR6 to PR8 fit it once PR10 lands (5.7 Cost; proposal) | PR10's timer, small-object culling and levels (5.7); PF4 | No: the vegetation plan cuts BG3 to 0.3 while vehicles, props and PH12 all claim it. The props cull alone is "a flat 0.54 ms today" (same line), so 0.3 cannot hold that, and the cars, the props steps and PH12's 0.2 come on top. PF1 decides the line (D2) |
-| BG4 | A crowd path with its people line (CH14, 5.13); animals inside 0.8 or apart (CH-D7); PR #46's animals at default +0.19 on `authored_street`, busy machine (5.13) | - | To measure |
-| BG5 | LI5 near traced shadows 0.4 (5.9); plant casters 0.4 at `medium`, 0.5 at `high` (`VEGETATION-PLAN.md:1693`; 0.01 to 0.32 today, `:1490`). 5.9 counts plant casters inside LI5 (LI5.3): one claim or two, PF1 settles | Inside the line | Yes on today's numbers: `shadow_depth` 0.11 to 0.16 |
-| BG6 | A sky line apart (SKD6, 5.10): sky-only passes 0.50-0.51 on `street_walk`, 0.66-0.71 on `elevated_sweep`; the ground light map inside the cloud-shadow pass, 0.11-0.17 (5.10, superseding the old 0.15 ms claim); a water line apart (WO6, 5.11): the water pass at `medium` 1.45 on `waterfront`, 3.54 on `bay` (#91) | - | Sky alone fits on the ground paths (0.50 to 0.55) and not on `elevated_sweep` (0.65 to 0.80); with water and glass (3.10 to 3.66) BG6 is far over |
-| BG7 | The vegetation plan cuts it to 1.2 (`VEGETATION-PLAN.md:1711`); the grade (5.18); an unexplained +0.7 ms on `elevated_sweep`, not counted as camera cost until CA4 (5) bisects it (5.18) | - | No: the chain measures 1.26 to 1.29 on the ground and 2.01 to 2.06 on `elevated_sweep` |
+| BG1, BG2 | Vegetation 1.3 at `medium`, 2.5 at `high` (5.12; `Docs/VEGETATION-PLAN.md:1685-1693`); surfaces SU1 to SU12, up to 0.30 a path in sum, SU2's texture streaming 0.04 inside it (5.8); the render origin EN10, 0.05 a path (5.1; `PLANET-SCALE-PLAN.md:781`); interiors: a room pose meets the whole frame (IN-D5, 5.6). Buildings, terrain and streets share BG2's 2.0 (5.5 Cost; 5.3); the ST steps stay "within their measured share" of it, to measure (5.4, ST3); VH4's portals and VH5's islands, 1,380 triangles, draw inside it (5.14, per-item table; proposals) | Vegetation: the cuts below. Surfaces: PF3 to PF5. Buildings: no growth of the city draw (5.5). EN10: none named | No for BG2 before any claim: the opaque city alone is 3.41 to 3.82 ms on the ground paths, 1.7 to 1.9 times the line, and 6.59 to 6.67 on `elevated_sweep`, 3.3 times; 3.53 on `street_walk` in `hyper`'s play look (#116; 5.5, 5.22), 1.8 times (arithmetic). BG1: 0.31 to 0.34 against 0.2. The claims' own costs: to measure |
+| BG3 | The vegetation plan cuts it to 0.3 (`VEGETATION-PLAN.md:1709`); contact effects 0.2 (PH12, 5.15); VH2, VH13, VH11, VH6, VH8 and VH7 draw inside it, and VH9 inside it or the reserve (5.14, per-item table; proposals, to measure); PR6 to PR8 fit it once PR10 lands (5.7 Cost; proposal) | PR10's timer, small-object culling and levels (5.7); PF4 | No: the vegetation plan cuts BG3 to 0.3 while vehicles, props and PH12 all claim it. The props cull alone is "a flat 0.54 ms today" (same line), so 0.3 cannot hold that, and the cars, the props steps and PH12's 0.2 come on top. Today's props and cars draw inside the rest share, unsplit. PF1 decides the line (D2) |
+| BG4 | A crowd path with its people line (CH14, 5.13); animals inside 0.8 or apart (CH-D7); PR #46's animals at default +0.19 on `authored_street`, busy machine (5.13) | - | To measure: people draw inside the rest share (above) |
+| BG5 | LI5 near traced shadows 0.4 (5.9); plant casters 0.4 at `medium`, 0.5 at `high` (`VEGETATION-PLAN.md:1693`; 0.01 to 0.32 today, `:1490`). 5.9 counts plant casters inside LI5 (LI5.3): one claim or two, PF1 settles | Inside the line | Inside its line: `shadow_depth` 0.11 to 0.16. The frame as a whole is over, so the claims still add to it ("The account") |
+| BG6 | A sky line apart (SKD6, 5.10): sky-only passes 0.50-0.51 on `street_walk`, 0.66-0.71 on `elevated_sweep`; the ground light map inside the cloud-shadow pass, 0.11-0.17 (5.10, superseding the old 0.15 ms claim); a water line apart (WO6, 5.11): the water pass at `medium` 1.45 on `waterfront`, 3.54 on `bay` (#91) | - | Sky alone fits on the ground paths (0.50 to 0.55) and not on `elevated_sweep` (0.65 to 0.80). Water's own cost on the standard paths is not read: the share that holds it also holds the rest of the scene and the reflections; on `elevated_sweep` the water and glass pass alone is 0.96 to 0.98 |
+| BG7 | The vegetation plan cuts it to 1.2 (`VEGETATION-PLAN.md:1711`); the grade (5.18); an unexplained +0.7 ms on `elevated_sweep`, not counted as camera cost until CA4 (5) bisects it (5.18) | - | Against 1.5: yes on the ground (1.26 to 1.29), no on `elevated_sweep` (2.01 to 2.06). Against the vegetation plan's 1.2: no on any path |
 | BG8 | The code's 0.3 HUD and 1.0 menus (`ui.rs:43-44`) | - | D2 |
-| BG9, BG10 | Live swaps inside uploads (4.9); sound 0.1 (5.17) | PF3, draw encoding | No: 2.69 to 3.42 fastest, three to four times the line |
+| BG9, BG10 | Live swaps inside uploads (4.9); sound 0.1 (5.17) | PF3, draw encoding | No: 2.69 to 3.42 fastest, three to four times the line; encoding alone is 3.0 to 3.2 ms of the median frame on the ground |
 | BG11 | The player's step, 0.5 median and 2 worst (`VEHICLE-PHYSICS.md:213`); VH6's transit step and VH12's traffic step on a worker or inside this line (5.14, per-item table; proposals) | Workers, or the line (PF1) | The step's medians, yes; its worst, no. 5.15's contended runs A1 and B1 (one each) held the medians inside 0.5 ms; the worst on CPU was 1.81 ms (A1) and 4.28 ms (B1) walking, past the 2 ms worst-step line once; the worst on wall time was 35 to 120 ms, off-CPU and unexplained (5.15, Cost). VH6 and VH12: to measure |
 | BG12 | LI3's scene upkeep 0.3 (5.9); the vegetation plan cuts the reserve to 0.3 (`VEGETATION-PLAN.md:1710`); VH9's vessel, aircraft and far-lamp stream inside the reserve or BG3 (5.14; proposal, PF1 decides) | - | No: LI3 and the vegetation cut together leave 0.0 (arithmetic), so VH9 has room only in BG3, which is itself over |
 | None | LI4's cache update 0.4 and gather 0.9, LI6 1.0: paid by the terms they retire (5.9 cost table). LI7 0.4 on the night paths only (5.9). LI2, LI8: to measure | Retired terms | To measure when they land |
@@ -16994,27 +18436,103 @@ frame (5.12); under the 10 ms rule it needs 2.5, so 1.2 ms has no source
 (arithmetic). Two of its three cuts are below what those
 lines measure today. PF1 decides (D2).
 
-**The order.** The pixel-equal savings of PF3 to PF5 (5.22) come before
-look steps become defaults. PF4 (pixel-equal speedups) leads; PF5 removes
-the stalls; PF3 (draw encoding) pays the render thread, which runs three
-to four times BG9 + BG10. Until then each look step lands opt-in behind
-its `--no-` switch, is judged in the gate build, and states its distance
-from 10 ms. A default that costs frame time waits for its saving (R42). A
-real place stays on and its cost is optimised (R16). No render-scale,
-upscaler, tier or feature cut (R36). D1 names the gate build and the line
-it is judged against on the way.
+**The account: does every system at top tier fit in 10 ms?** The rule
+is `hyper` at about 10 ms with every map switch on and no cut (R36,
+2026-12-05). The arithmetic below uses play's look at `high`, the only
+look measured per pass; `hyper` costs more, by an amount to measure
+(PF11).
 
-"PF4 leads" (5.22, reading "visual first", R03, 2026-12-10) means it
-leads the way to defaults, not the builder slots. Part 8 ranks the proof
-track, which carries PF4, PF5 and PF3, 25th of 26, behind every visual
-track (8.2, group 8; 8.3). So look steps take builder slots first and
-land opt-in (R03), and no look step becomes a default until PF3 to PF5
-have paid for it (R42, R36). With the proof track at rank 25, that
-payment comes late, and every look default waits for it. Conflict, for
-part 8 or D1: build PF4 and PF5 in one of part 8's three ways for a
-gating step (8.2; PF6.7 goes by the harness, LN-D1), or accept that look
-defaults wait for the proof track's turn. This part makes no
-recommendation on the queue.
+| | Ground paths | `elevated_sweep` | Source |
+| --- | ---: | ---: | --- |
+| Today, GPU serial plus fastest render-thread CPU (the README's sum) | 12.2 to 13.2 | 16.8 to 17.4 | The bot's head runs (above); arithmetic |
+| Over 10 ms | 2.2 to 3.2 | 6.8 to 7.4 | Arithmetic |
+| Day claims with a number | 1.15 to 1.25 | 1.21 | Surfaces 0.20 to 0.30 by path (5.8's per-step paths), EN10 0.05 (5.1), PH12 0.2 (5.15), LI3 0.3 and LI5 0.4 (5.9). A claim inside a line with room still adds: the frame as a whole is over |
+| Vegetation at `high`, what it adds | 0 to 2.5 | 0 to 2.5 | Its 2.5 ms cap includes today's plants, which no timer reads (5.12; PF2). What it adds: to measure |
+| Plant casters, if a claim apart from LI5 | 0 to 0.5 | 0 to 0.5 | 5.12 against 5.9's LI5.3; PF1 settles |
+| **Pixel-equal saving needed, summed** | **3.4 to 7.5** | **8.0 to 11.6** | Arithmetic |
+| The same, GPU alone (PFD1's recommended reading, every claim taken as GPU time) | 0.6 to 4.4 | 4.7 to 8.2 | GPU 9.43 to 10.19 and 13.51 to 14.00 plus the claims; arithmetic |
+
+Not counted, so the need is larger: every claim marked "to measure"
+(vehicles, people, interiors, streets, buildings); LI4 and LI6, which
+are to be paid by the terms they retire (5.9), net to measure; LI7's
+0.4 ms on the night paths; `hyper`'s cost over `high`. Under PFD1's
+reading the presented interval's p95 must also be under 10 ms: it is
+11.41 to 16.71 ms on the ground paths and 41.1 to 47.0 on
+`elevated_sweep` (bench JSON `wall_interval_ms_two_frames_in_flight`,
+two frames in flight).
+
+**What PF3 to PF5 are measured to pay, per line.**
+
+| Step (5.22) | Line it pays | Measured saving | Bound today: the pass it works on | To measure |
+| --- | --- | --- | --- | --- |
+| PF4.1 the city shader's spill; PF4.2 per-class glass and probe pipelines | BG2 (glass inside the rest share) | None since #116. Precedent: #116's agents fix and volume classes together took the city draw from 4.38 to 3.53 ms and `water_and_glass` from 7.01 to 3.61 on `street_walk` in `hyper`'s play look (#116 body; 5.22). The agents fix is a bug fix; its part of the 4.25 ms is not split | The opaque city, 3.41 to 3.82 and 6.59 to 6.67. The 2026-12-06 counter trace, before #116: memory-bound by stack traffic, cache limiter 83 %, ALU about 15 %, occupancy 16 % (5.22) | A new trace of the opaque city after #116; then each split by `bench_ab.py` |
+| PF4.3 glass shaded once where exact | BG2 (glass) | None at 1080p. At a 4K storefront in `hyper`, back faces were 26.2 of building glass's 50 ms (2026-12-08 glass-pass study; 5.22). Only the exact part is PF4's; the face merge is BU17's (PFD4) | Inside the rest share, 3.10 to 3.53 and 3.50 to 3.66 | Glass's own share (PF2) |
+| PF4.4 culling for props and plants; PF4.5 geometry | BG1, BG3, vegetation | None | Culling 0.31 to 0.34; props and plants inside the rest share | The rest share split (PF2), then per step |
+| PF4.7 the places' cost | `elevated_sweep` | Owed, not saved: 1.23 ± 0.32 | Stations 0.67, park 0.31 (#118's split; 5.22) | Per step |
+| PF5 worst frames and stalls | BG14 | None on the median (5.22, Cost) | The 625 to 629 ms frames, 591 to 594 ms of them in the streaming pump | Per fix, on `--check-max` |
+| PF3 draw encoding | BG9, BG10 | `--split-finish`: about 1.1 ms of CPU freed for 0.07 to 0.49 ms more GPU (README "Kill switches"; 5.22). Opt-in (PFD3) | Encoding, 3.0 to 3.2 ms of the median CPU frame on the ground and 4.6 to 4.8 on `elevated_sweep` | Per step, from `hitch.rs`'s phases |
+
+**The plain answer.** On what is measured, the planned features, every
+system at its top tier, do not fit in 10 ms. They fit only if PF3 to PF5
+find 3.4 to 11.6 ms of pixel-equal savings a path, summed the README's
+way, or 0.6 to 8.2 ms of GPU under PFD1's reading, before any claim
+still marked "to measure". No measurement shows savings of that size
+today. One change has saved 4.25 ms on one path (#116, a bug fix
+inside it); PF4's pass mark is 0.2 ms a speedup (5.22). This plan does
+not estimate the rest: Law 2 forbids a guessed size, and each step's
+saving is to measure as above.
+
+**The trade-off, asked now (D1, 7.7).** Three ways, under the owner's
+rules:
+
+- (a) **Hold.** Every look default waits until a measured PF4 saving pays
+  for it (R42, 2026-12-05). With the perf work at the proof track's rank,
+  25th of 26 (8.2, 8.3), the visual work of groups 1 to 4 lands opt-in
+  and reaches play only after that turn. That runs against "Visual
+  matters the most" (R03, 2026-12-10).
+- (b) **Land and owe.** A look step that has passed the visual gate and
+  has the owner's word (R37) becomes a default with its measured cost per
+  path. The cost goes on PF4.6's ledger as owed and the perf lane pays it
+  back, as #116's places did ("Merge, fix later", R16, 2026-12-09, here
+  extended from real places to passed look steps). Each run prints the
+  distance to 10 ms. A ceiling holds on the way, on the median
+  (`--check-budget`): no standard path's median frame total goes over
+  16.6 ms, the check line of play's tier
+  (`eo-app/src/quality.rs:409-416`), about one 60 Hz interval (16.7 ms),
+  where it is under today (the ground paths, 13.3 to 14.8 ms, bench JSON
+  `budget.frame_total_ms`); `elevated_sweep`, 21.2 to 22.0 ms today, gets
+  no worse beyond noise.
+- (c) **Cut.** A render-scale, upscaler, tier or feature cut. R36 allows
+  none without the owner's word; not recommended.
+
+Recommended: (b), with the perf lane below and PFD1's measure. 10 ms
+stays the end line (R36): `--check-max` moves to it once PF4 brings the
+standard paths under. PF1 (D2) records each line's measured value and
+what is owed under (b).
+
+**The order (recommended).**
+
+1. PF6.7, the machine guard, first (LN-D1; R100): every bench needs the
+   machine up.
+2. A perf lane beside the camera and light (PFD6, 5.22), built as 8.2's
+   way 3: each PF4 step gets one builder call keyed ahead of group 1,
+   pixel-equal only, one merge at a time; the proof track's other steps
+   keep rank 25. Its benches run wrapped, the A/B one binary at a time
+   while any other run is up (LN-D1 (a)).
+3. Inside the lane: PF4.1 first, since the opaque city is the largest
+   measured over-run (1.7 to 1.9 times BG2 on the ground, 3.3 times on
+   `elevated_sweep`); then PF2's split of the rest share, which PF4.4
+   needs; PF4.7 (the places' 1.23 ms); PF4.3; then PF5's `street_update`
+   stall; then PF3.
+4. The cost to the visual order: each lane call takes one of the 8
+   builder slots, so round 1 of st-render (rank 8, key 7) waits for the
+   first slot that frees (8.2's keys; arithmetic). It changes R03's slot
+   order, so it is the owner's (PFD6).
+5. Look steps keep their slots (R03) and land opt-in behind their `--no-`
+   switches, judged in the gate build with their distance from 10 ms.
+   They become defaults under D1: at once under (b), after their saving
+   under (a).
+6. A real place stays on and its cost is optimised (R16). No cut (R36).
 
 ### 7.2 Memory
 
@@ -17141,10 +18659,11 @@ above a memory floor (R30), and benches started together loaded together
 
 **Since the restart.** From 04:15 to 06:08, 168 runs went through
 `run-eo.sh`, 123 of them captures; waits reached 295 s, median 0
-(`ram.log`). The guard's status lines from 04:15 to 06:05 show at most 7
-eo-app and 95.1 GiB resident, and free memory never under 82 %
-(`eo-critic/guard.log`; 5.22). The lowest free memory after a run was 78 %
-(`ram.log`, 04:42:47; 5.23). No pause or kill was needed.
+(`ram.log`). The guard's status lines from 04:15 to 07:05 show at most 7
+eo-app and 95.1 GiB resident, free memory never under 82 %, and no pause
+or kill (`eo-critic/guard.log`, read 07:06; 5.22). The lowest free memory
+after a run was 78 % (`ram.log`, 04:42:47; 5.23). The machine has run
+since the 04:02 restart without another crash (`uptime`, 07:06).
 
 **What makes it hold on the whole machine** (PFD7; PF6.7 in 5.22; TL16.5
 in 5.21):
@@ -17201,14 +18720,25 @@ machine: 7.4. A second capture and bench machine is D5.
 
 | What | Measured | Source |
 | --- | --- | --- |
-| Free disk | 476 GiB at 03:11; 343 at 05:39; 335 at 05:46; 301 at 06:08, of 1,858 | Part 3, 3.4; `df -g`, 2026-12-10 |
-| Rate | 175 GiB in 2 h 57 min, about 59 GiB an hour; 34 GiB in the last 22 min, about 93 GiB an hour. The floor is 51 GiB away: near 07:00 at the first rate, near 06:41 at the second | Arithmetic |
+| Free disk | 282 GiB of 1,858 at 07:03 on 2026-12-10: 32 GiB above BG28's floor | `df -g ~`, the volume `capture.sh:60` reads |
 | Written 03:10 to 05:40 | 153.8 GiB: the loop's caches 120.4, build targets about 33. Largest: kit tiles per track, 2.1 to 18.5 GiB (the streets tracks 6.1 to 18.5) | `engine-loop/tools/disk-report.sh` (written blocks) |
 | The shared cache | 356 GiB: kit tiles 147.4, lawn blades 87.4 (259 entries), the Beaver Street house 38.3. Over BG25 (300 GB is 279 GiB) | `du`, 2026-12-10; part 3, 3.3 |
 | The live checkout's `native/cache` | 15.4 GiB | Part 3, 3.3 |
 | The loop's private caches | 577, 211, 184 and 82 GB as listed; APFS clones, shared blocks unmeasured | Part 12 (S28) |
 | Loop records | Rounds 37 GiB; bench bot folder 7.9 GiB; QA clones 43 GiB | 5.21, 5.23 |
 | Bounds in code | None | Part 3, 3.3 |
+
+**The disk rule, in one place.** BG28: the capture tool and the
+builders stop writing when `df -g ~` reads under 250 GiB free
+(`capture.sh:60-61`; `master-loop.js:136`). The one reading this plan
+uses is the row above, 282 GiB at 07:03. It gives no time to the floor:
+the rate swings with what the builders write, and the projections the
+plan carried disagreed (06:41 to 07:20, from readings taken between 05:39
+and 06:25). Each loop tick reads `df -g ~` against BG28 instead, and
+`disk-report.sh` says which caches grew. Part 9's RK3, part 8's 8.8,
+part 11's 11.1 and TH4, and M0's disk row (part 6) are to cite this
+reading and this rule in place of their own readings and projections
+(7.8, stale cites).
 
 **Entries per stage** (4.5): street world 302 MiB; structures 315
 MiB; lawn 350 MiB; outcrops 9.2 MB; shop lights to measure; building
@@ -17350,9 +18880,10 @@ the bench (to measure on the packaged build).
 
 | Id | Question | Recommended |
 | --- | --- | --- |
-| D1 | The gate build and its line (`hyper`'s check is 33.3 ms, `quality.rs:414`) | PF11's configuration is the gate build; `--check-max --quality hyper` fails at 16.6 ms now and at 10 ms once PF4 brings the standard paths under it; the distance to 10 ms printed every run (5.22) |
-| D2 | One signed budget table (PF1) | Yes. It settles BG8 (0.2 against the code's 0.3), BG13's 0.2, and the vegetation plan's cuts: its 1.3 ms is paid by measured PF4 savings, not by cutting BG3 or BG7 below what they measure today. It should also carry the player install and cache lines (BG26, BG27), which no part 10 row holds yet |
-| PFD1 | What 10 ms measures: CPU and GPU summed, or the presented interval | Report both (5.22) |
+| D1 | **Asked now.** The gate build, its line (`hyper`'s check is 33.3 ms, `quality.rs:414`), and the frame trade-off: every system at top tier does not fit in 10 ms on what is measured, and needs 3.4 to 11.6 ms of pixel-equal savings a path that no measurement shows (7.1, "The account"). Hold every look default until its saving (a), land passed look steps and owe their cost (b), or cut (c) | (b), with PFD6's perf lane and PFD1's measure (7.1, "The trade-off"). PF11's configuration is the gate build. On the way it is judged at 16.6 ms on the median (`--check-budget`): no standard path's median frame total over it where it is under today, and `elevated_sweep` no worse beyond noise; the distance to 10 ms printed every run (5.22). `--check-max` at 10 ms once PF4 brings the standard paths under it. No cut (R36) |
+| D2 | One signed budget table (PF1) | Yes. Its first page is 7.1's account: each line's measured value beside its line, and what is owed under D1 (b). It settles BG8 (0.2 against the code's 0.3), BG13's 0.2, and the vegetation plan's cuts: its 1.3 ms is paid by measured PF4 savings, not by cutting BG3 or BG7 below what they measure today. It should also carry the player install and cache lines (BG26, BG27), which no part 10 row holds yet |
+| PFD1 | What 10 ms measures: CPU and GPU summed, or the presented interval | 5.22: pass when the GPU serial sum, the render thread's CPU and the presented p95 are each under 10 ms, the sum a column. It sets the size of the gap: 3.4 to 11.6 ms summed, 0.6 to 8.2 ms of GPU alone (7.1) |
+| PFD6 | A perf lane beside the camera and light, pixel-equal only, one merge at a time (5.22) | Yes, as 8.2's way 3: one builder call per PF4 step, keyed ahead of group 1, after PF6.7; PF4.1 first (7.1, "The order"). It changes R03's slot order and delays st-render's round 1 by one slot, so it is the owner's |
 | PFD2 | 1080p or the owner's 4K display | 1080p the rule; 4K a column on every PF11 run (5.22) |
 | PFD7 | The machine-wide guard in the tree | Yes, first (7.3; R100) |
 | D5 | A second capture and bench machine; a Windows reference machine; storage | Yes: one shared machine crashed on 2026-12-10, and every proof stops with it. D5 carries the planet plan's O9 (the player machine, `PLANET-SCALE-PLAN.md:637`; BG15 to BG18) |
@@ -17362,30 +18893,38 @@ the bench (to measure on the packaged build).
 | B9 | The texture memory budget | Set after SU2's coverage table; 1.0 GB proposed for surfaces |
 | The planet plan's O8 and O9 (`PLANET-SCALE-PLAN.md:596`, `:637`) | The disk lines and the player machine | As BG25 to BG27 and the 16 GB, 8 GB machine. Part 10 carries O8's development cache in D7 and O9's player machine in D5; the install and cache lines (BG26, BG27) wait for D2 to take them. Not part 10's O8 (the order) or O9 (fixture places) |
 | IN-D5, SKD6, WO6, CH-D7 | Interiors, sky, water and animals lines | Set in PF1 from measured splits (5.6, 5.10, 5.11, 5.13) |
-| **BGD1** (new) | Lines for passes the README never listed: ambient occlusion (0.45 to 0.50 ms) and glass (inside `water_and_glass`, 3.10 to 3.53) | PF2 splits water from glass first; then PF1 gives glass a share of BG2 and AO a line of its own, from measured numbers |
-| **BGD2** (new) | Prune the loop's private kit-tile folders of rounds whose verdicts are recorded, without asking each time | Yes, keeping the base and the current round. At 59 to 93 GiB an hour the 250 GiB floor stops the builders between about 06:41 and 07:00 (7.4). The shared cache still needs the owner's word |
+| **BGD1** (new) | Lines for passes the README never listed: ambient occlusion (0.45 to 0.50 ms), the traced reflections and their composite, and glass, all but AO inside the rest share (3.10 to 3.53 on the ground) | PF2 first adds the rest of the city pass, the traced reflections, their composite and car contact to the serial list (`bench.rs:1365-1370`), so the rest share splits into its parts; then PF1 gives each a line from measured numbers |
+| **BGD2** (new) | Prune the loop's private kit-tile folders of rounds whose verdicts are recorded, without asking each time | Yes, keeping the base and the current round. At 07:03 the disk was 32 GiB above the 250 GiB floor where the builders stop (7.4). The shared cache still needs the owner's word |
 | **BGD3** (new) | Where San Francisco's cooked island counts: in the install (BG26), as the planet plan writes, or in the first start's cache (BG27), as today | In the cache (BG27) while it is cooked near the camera on first start (R27); the install stays about 8.2 GB today, and about 13.2 to 16.2 GB with planet levels once built (projection). Revisit once BG34 is measured: shipped cooked, the install reaches about 15.2 GB today, and about 20.2 to 23.2 GB with planet levels once built (projection; 7.6) |
 
 ### 7.8 Risks
 
-- **The frame is over now.** Play's look: 9.43 to 14.00 ms GPU alone,
-  12.2 to 17.4 ms with the render thread (7.1). `hyper`: 11.26 to 14.49
-  ms median GPU frame (#116). The park's bank poses: 15.3 to 17.6 ms GPU
-  (5.12). Every new default adds to it.
+- **The frame is over now, and top tier does not fit.** Play's look:
+  9.43 to 14.00 ms GPU alone, 12.2 to 17.4 ms with the render thread
+  (7.1). `hyper`: 11.26 to 14.49 ms median GPU frame (#116). The park's
+  bank poses: 15.3 to 17.6 ms GPU (5.12). With the day claims that carry
+  a number, the frame needs 3.4 to 11.6 ms of pixel-equal savings a path
+  (0.6 to 8.2 of GPU under PFD1), and no measurement shows them (7.1,
+  "The account"). Under D1 (a) the visual work waits for them; D1 is
+  asked now.
 - **Claims exceed what is freed.** Vegetation at `high` needs 2.5 ms and
   the plan frees 1.3. Its BG3 and BG7 cuts are below today's numbers,
   and BG3, cut to 0.3, is also claimed by seven vehicle items, the props
-  steps and PH12. The city draw alone is 1.8 times BG2. The reserve
-  reaches 0.0 after vegetation and LI3, before VH9 (7.1).
+  steps and PH12. The opaque city alone is 1.7 to 1.9 times BG2 on the
+  ground paths and 3.3 times on `elevated_sweep`. The reserve reaches
+  0.0 after vegetation and LI3, before VH9 (7.1).
+- **A share read under the wrong name.** The bench's `water_and_glass`
+  share holds the rest of the city pass and the traced reflections as
+  well (7.1). Any line or saving read from it as water or glass alone is
+  wrong until PF2 splits it (BGD1).
 - **GPU memory is 2.3 to 2.5 times the player line** (about 8.0 GB in the
   counted kinds, about 8.6 GB with every buffer the bench reports,
   against 3.5 GB), and the 4K material and decal arrays alone use 88 % of
   the line. Streaming and caps meet it, not a lower resolution (R96, R36;
   7.2).
-- **Disk.** Free space fell about 59 GiB an hour from 03:11 and about 93
-  GiB an hour from 05:46 to 06:08; 301 GiB were free at 06:08, so the
-  250 GiB floor comes between about 06:41 and 07:00. The shared cache is
-  over BG25, and no cache has a bound in code (7.4; BGD2).
+- **Disk.** 282 GiB free at 07:03, 32 GiB above the 250 GiB floor where
+  the builders and the capture tool stop writing (7.4, BG28). The shared
+  cache is over BG25, and no cache has a bound in code (BGD2).
 - **The machine.** The 20 GiB reserve is under 162 of the 164 logged
   footprint peaks since 04:15 (median 28.4 GB, up to 35.4 GB; 44.1 GB
   before the crash; the two under it were stopped benches) and, since
@@ -17413,13 +18952,30 @@ the bench (to measure on the packaged build).
     sky's fixed buffers are no longer counted twice), about 8.4 GB with
     HLOD, lit fog and the probe grid, and about 8.6 GB with every buffer
     the bench reports (7.2).
-  - Part 9, RK3: "7.4 read about 55 at 05:39" and "near 07:20". 7.4 now
-    reads 59 to 93 GiB an hour, and the floor between about 06:41 and
-    07:00.
-  - Part 10, 10.4: no row for BGD1 to BGD3, though part 10 holds every
-    decision (appendix B flags the same). Part 10's D22 writes "250 GB";
-    the tools stop at 250 as `df -g` reads it, in GiB (BG28; part 6,
-    "Disk").
+  - Disk readings and projections: part 9's RK3 (301 GiB at 06:08, 300 at
+    06:24, the floor "between about 06:41 and" 07:00), part 8's 8.8 (the
+    disk risk's readings to 06:25), part 11's 11.1 ("Disk" and "Disk
+    floor" rows: the floor near 07:00 to 07:20) and TH4 ("about 1.2 h
+    past 06:03"), and part 6's M0 disk row (320 GiB at 06:00). Each is to
+    cite 7.4's one reading, 282 GiB at 07:03, and BG28's rule, with no
+    projection of its own.
+  - Frame values stated outside 3.3: part 1's claim 6 and part 9's RK7
+    restate them. Each is to point to 3.3 (#119's and the README's
+    figures) and to 7.1 (#121's per pass). Part 3's 3.8 is to drop "and
+    only there", or name 7.1 beside 3.3.
+  - 5.22's budget row "Sky, atmosphere, water" sets `water_and_glass`,
+    3.61 ms, against the water line; that share also holds the rest of
+    the city pass and the traced reflections (7.1; BGD1). 5.5's and
+    RK18's "3.53 against 2.0" stands: with traced reflections on, the
+    city pass draws the opaque city alone.
+  - The frame trade-off: part 10's D1 recommends "Nothing becomes a
+    default outside the 10 ms rule", and part 9's RK7 (with 5.22's risk
+    1) leaves the choice for when "the room is short". The room is short
+    now (7.1, "The account"); 7.7's D1 puts the choice with its three
+    ways and a recommendation.
+  - Closed at the second assembly: part 10's 10.4 indexes BGD1 to BGD3,
+    and its D22 reads 250 GiB as `df -g` reads it, where the tools stop
+    (BG28; part 6, "Disk").
   - The machine arithmetic on 25.7 and 27.0 GB footprints or 19.2 GiB
     resident peaks: part 6 (M0's machine rule), part 8 (8.1; its
     "Reserve a run" row), part 9 (RK1, items 5 and 9), part 10 (PFD7,
@@ -17435,8 +18991,10 @@ This part sets what runs first, what runs beside it, and who owns each
 file that more than one lane edits. It carries the owner's order of
 2026-12-10 (R03, working rule 11), San Francisco first of the same day
 (R04, R05, working rule 12), the machine rule of the same day (R100,
-working rule 16) and each stream's own order from part 5. Part 12 says
-where each lane stands. This part holds the rules. Loop files live under
+working rule 16) and each stream's own order from part 5. It weighs the
+older orders against R03: water's start (R19, LN-D6), the physics owner
+(R19, S15, LN-D7) and the live track (D19). Part 12 says where each lane
+stands. This part holds the rules. Loop files live under
 `~/Code/earth/engine-loop/`, outside the repository, and are cited as
 "loop `tools/...`"; a bare `:<line>` after such a cite is a line of the
 same file. In this part G0 to G5 are always 5.12's vegetation steps, never
@@ -17448,19 +19006,29 @@ At 04:02 on 2026-12-10 the shared Mac took a watchdog kernel panic. 24
 eo-app runs held 325 GiB of its 256 GiB (part 3, 3.3). The owner said that
 day: "make sure it never happen again" (R100). So the first item in the
 order is not a look step. Every run on the machine takes a run slot and
-runs under the memory guard (working rule 16). The interim rules below
-bind every session and every tool until PFD7 lands, as part 10 ("The
-machine first: PFD7", "Until it lands") and part 9 (RK1, "Mitigation,
-until PFD7 lands") also say.
+runs under the memory guard (working rule 16).
 
-| Limit | Today | Source |
+R100 already covers every rule that tightens what runs. So every
+tightening in this part is in force now, in every session and every
+tool, and in the live loop from the operator's next step: not at a later
+relaunch, not on a decision's yes and not from w3 ("In force now",
+below). Three things wait for the owner: a loosening, and the tracked
+copy in the repository with the AGENTS.md change (both PFD7, part 10);
+and the guard's login agent, a standing setting on the owner's machine
+(LN-D1). Part 10 ("The machine first: PFD7", "Until it lands") and part
+9 (RK1, "Mitigation, until PFD7 lands") hold the same rules. Where text
+elsewhere has a tightening wait for LN-D1's yes, PFD7 or the next wave
+(11.2 rule 1; 11.3 TH2), this part holds.
+
+| Limit | Today (read 07:06) | Source |
 | --- | --- | --- |
-| eo-app runs at once, machine-wide | At most 7: 60 % of memory over a 20 GiB reserve a run (the header writes GB; RAM is read in GiB, RK1). Each is admitted only while 55 % of memory is free | `~/Code/earth/eo-critic/tools/run-eo.sh` (header; `:58-60`); part 3, 3.3 |
-| The guard | `eo-guard.py` pauses the newest eo-app when memory is tight or more than 9 run. It kills the newest when memory is critical | `eo-guard.py` (docstring; `:47`, `:50-51`); part 3, 3.3 |
+| eo-app runs at once, machine-wide | At most 7 in the script: 60 % of memory (153 GiB) over a 20 GiB reserve a run (the header writes GB; RAM is read in GiB, RK1). At this part's reserve, 42 GiB, 3 (below). Each is admitted only while 55 % of memory is free | `~/Code/earth/eo-critic/tools/run-eo.sh` (header; `:58-60`); part 3, 3.3 |
+| The reserve a run | 20 GiB in the script (`:59`). 42 GiB under this part, set now ("The reserve: one number", below) | `run-eo.sh:59`; this part |
+| The guard | `eo-guard.py` pauses the newest eo-app when memory is tight or more than 9 run. It kills the newest when memory is critical. Since it started at 04:15: 35 five-minute status lines, up to 7 eo-app at once, free memory never under 82 %, no pause and no kill. Lines 5 minutes apart miss what happens between them, so they do not show 7 slots safe | `eo-guard.py` (docstring; `:47`, `:50-51`); `~/Code/earth/eo-critic/guard.log`, read 07:06; part 3, 3.3 |
 | Performance runs | One at a time on GPU turns; a bench hands the GPU back between paths. Captures do not queue behind them (R30) | `run-eo.sh` (header) |
 | Loop builders | 8 at once (12 until the panic) | loop `tools/master-loop.js:17` |
-| Agents outside the builder slots | Critics, verifiers, diagnoses, the harness and the handoff agent. A verifier may build, test and capture (`:222`). An integration's build takes a builder slot (key 5, `:357`); its critics and verifier do not. So the 8 builders do not bound how many eo-app runs start at once: only `run-eo.sh`'s 7 does | loop `tools/master-loop.js:290-303`, `:313-317` |
-| eo-app runs per track | One at a time, except a `bench_ab.py` A/B, which the loop lets run together (`:140`). With the wrapper that is every run of the A/B at once, 4 at `--rounds 2` (`bench_ab.py:270`, `:297-301`). Rule (a) below closes it | loop `tools/master-loop.js:140`; `native/tools/bench_ab.py:270`, `:297-301` |
+| Agents outside the builder slots | Critics, verifiers, diagnoses, the harness and the handoff agent. A verifier may build, test and capture (`:222`). An integration's build takes a builder slot (key 5, `:357`); its critics and verifier do not. So the 8 builders do not bound how many eo-app runs start at once: only `run-eo.sh`'s slot count does (7 today, 3 at this part's reserve) | loop `tools/master-loop.js:290-303`, `:313-317` |
+| eo-app runs per track | One at a time, except a `bench_ab.py` A/B, which the loop lets run together (`:140`). With the wrapper that is every run of the A/B at once, 4 at `--rounds 2` (`bench_ab.py:270`, `:297-301`); each still waits for its own run slot. Rule (a) below closes it | loop `tools/master-loop.js:140`; `native/tools/bench_ab.py:270`, `:297-301` |
 | Cargo builds and test runs | 6 slots, 4 jobs each, no memory check | loop `tools/cargo-slot.sh` (header) |
 | Disk | Builders stop writing under 250 GiB free: the tools say "250 GB" but read `df -g` | loop `tools/master-loop.js:136`; loop `tools/capture.sh:60-61` |
 
@@ -17490,29 +19058,29 @@ it", items 1 to 13; 5.22 PF6.7). Gate zero names every known gap:
   The loop's rules allow it (loop `tools/master-loop.js:140`), and
   AGENTS.md:86-89 says benches "started together load together". The
   04:02 A/Bs loaded together this way (part 10, PFD7).
-- Cargo slots do not check memory. Six test runs at 10 to 13 GiB beside
-  7 runs at 19.2 GiB come to about 212 GiB (part 9, RK1).
+- Cargo slots do not check memory (loop `tools/cargo-slot.sh`, header).
+  Six test runs at 10 to 13 GiB each can hold up to 78 GiB beside the
+  eo-app slots (part 9, RK1; arithmetic). Rule (b) moves the test
+  binaries that load the city into an eo-app slot. What a Cargo build
+  itself peaks at is to measure (TH1); until then `CARGO_SLOTS` stays at
+  6 (`cargo-slot.sh:12`).
 - `eo-server`, Blender renders and other agents' sessions take no slot,
   and the guard watches none of them.
 - Two caps: `run-eo.sh` admits 7 runs; the guard pauses only past 9
-  (`EO_GUARD_MAX`, `eo-guard.py:47`).
+  (`EO_GUARD_MAX`, `eo-guard.py:47`). Rule (f) makes them one number.
 - No login agent starts the guard. After a reboot, a direct launch has
-  no guard until a wrapped run starts one.
-- The reserve, 20 GiB a run, is below what runs take:
-  - peak footprints of 25.7 GB in the load (#107) and 27.0 GB in a
-    play-look capture with water off (part 3, 3.3);
-  - resident peaks of the street captures: since the restart, st-ground
-    at 20.1 GiB (05:48) and 20.9 GiB (06:04, `rounds/w2r1/st-ground/cap/1`);
-    before the crash, st-collision at 20.2 GiB and st-ground at 20.1 GiB
-    (eo-critic `ram.log`; part 9, RK1).
-
-  The wrapper logs peak resident memory, not footprint.
+  no guard until a wrapped run starts one (LN-D1).
+- The script's reserve, 20 GiB a run, is below what runs take: 531 of
+  the 566 footprint peaks logged pass it ("The reserve: one number",
+  below). The wrapper's `ram.log` logs peak resident memory, which reads
+  lower than footprint: the largest street capture read 20.9 GiB
+  resident (06:04, `rounds/w2r1/st-ground/cap/1`; part 9, RK1).
 - A paused run keeps its memory. Paused while it holds the GPU turn, it
   stalls every bench (RK1, item 10).
 - No class waits for the machine to itself: `exclusive` is now an alias
-  of `perf`, one 20 GiB slot beside up to 6 other runs (`run-eo.sh:68`).
-  The Metal trace and counter captures of 2026-12-06 peaked at 188.8 to
-  194.3 GiB (`ram.log`; RK1, item 11).
+  of `perf`, one slot beside the others (`run-eo.sh:68`). The Metal trace
+  and counter captures of 2026-12-06 peaked at 188.8 to 194.3 GiB
+  (`ram.log`; RK1, item 11). Rule (g) holds them until PF6.7.
 - The guard does nothing when the machine thrashes. When its `/bin/ps`
   fork fails it has no process list, so it neither pauses nor kills, and
   it forgets the runs it paused, which are then never resumed
@@ -17521,45 +19089,146 @@ it", items 1 to 13; 5.22 PF6.7). Gate zero names every known gap:
   hog is another process: the `eo_app-<hash>` test binary, Cargo, Blender
   or `eo-server` (`eo-guard.py:143-144`, `:161-162`; RK1, item 13).
 
-The rules that follow:
+**The reserve: one number.** This block is the one place the plan sets
+the memory reserve of a run. 3.3, part 6 ("Runs fit the machine"; M0
+order 0), 7.3 (BG21), part 9 (RK1, RK37), 10.3 (PFD7), 11.2 rule 1 and
+11.3 (TH1), 12.1, 5.11 (Risks), 5.15 (PH15), 5.21 (TL16.5), 5.22 (PF6.7)
+and appendix A (row 15) cite it. Where one of them gives 20 GB or GiB,
+28 GiB, 33 GiB, or the 25.7 and 27.0 GB peaks as what sizes a slot, this
+block holds.
 
-- PF6.7 (5.22) runs first, before group 1 of 8.2. Its tool step is
-  TL16.5 (5.21). It is a tool with no frame cost and takes no look slot.
-  It closes the gaps above: every eo-app run, every city-loading test
-  binary and every Cargo run takes a slot, the guard starts at login and
-  also watches the test binaries that draw, and reserves come from
-  footprint. The proposal (LN-D1) is that the loop's harness builds it in
-  the loop's tools before the next wave starts. The tracked copy waits
-  for PFD7.
-- Until PF6.7 lands, these interim rules bind every session and tool on
-  the machine (part 10, "Until it lands"; part 9, RK1). LN-D1 carries
-  them into the loop's builder rules (loop `tools/master-loop.js:139-140`)
-  at the next relaunch:
-  - **(a)** `bench_ab.py` runs only with `EO_RUN_WRAPPER` set, and with
-    `--no-overlap` while any other run is up. This holds over
-    AGENTS.md:86-89 ("benches started together load together"), which is
-    how the 04:02 A/Bs loaded together (part 10, PFD7), until PFD7
-    amends it (TL11; part 5's introduction, item 8). An A/B run one by one keeps one
-    eo-app per track.
-  - **(b)** eo-app's test binaries run one at a time on the machine and
-    never beside other runs (part 10), wrapped as the GPU test below. A
-    filter that matches more than one city-loading test runs with
-    `--test-threads=1`: several of eo-app's unit tests take 10 to 13 GiB
-    each (#99), and on Cargo's parallel test threads they share one
-    20 GiB slot. CI already runs that binary on one thread for this
-    reason (`scripts/ci/test-expectations.txt:35-41`).
-  - **(c)** Each loop tick reads `guard.log` and `eo-guard.py --status`
-    (loop `MASTER-LOOP.md:84`). A KILL line stops new starts until its
-    cause is written in part 12 (proposal; RK1, part 10).
-  - **(d)** Street captures (st-ground, st-collision) run at
-    `EO_RUN_RESERVE_GB=28`, as water's do (RK37), until PFD7 sets
-    reserves by kind (RK1, proposal). Their resident peaks have passed
-    the 20 GiB reserve since the restart (above). The variable is read
-    per run: such a run starts only while fewer than 5 runs hold slots,
-    and the others still count 20 GiB each (`run-eo.sh:58-60`; RK1).
-  - **(e)** eo-render's test binaries that draw, `eo_render-<hash>` and
-    `integration-<hash>`, run as (b): built with `--no-run`, then one
-    binary at a time under `run-eo.sh` (part 5's introduction, item 8; RK1, item 2).
+- **The number: 42 GiB a run, for every kind of run,** until TH1's table
+  of peak footprint per kind (TL7 (9)) is measured. `run-eo.sh:60` then
+  admits 3 runs: 153 GiB (60 % of 256 GiB, in whole GiB) over 42 is 3.6,
+  so 3. This is TH1's figure (11.3).
+- **Where it comes from.** Every wrapped run writes `/usr/bin/time -l`,
+  with its `peak memory footprint` line, into its log (`run-eo.sh:196`).
+  Read at 07:06 across loop `rounds/` (r1 to r4, w2r1, w2r2): 569 logs,
+  566 with a peak; 3 read under 50 MB and are left out. Median 28.4 GB (26.4 GiB); largest
+  44.1 GB (41.1 GiB), st-render's before capture at 03:55
+  (`rounds/w2r1/st-render/before/1/ped-poses.log`). 531 peaks pass
+  20 GiB, 86 pass 28 GiB, 9 pass 33 GiB and none passes 42 GiB. The 9
+  over 33 GiB are captures and probes of 12-09's rounds and of w2r1
+  before the crash, kinds the loop still runs. Since the restart (207
+  runs after 04:12) the largest is 35.4 GB (33.0 GiB), st-ground's
+  capture at 05:48. The count grows with every run; TH1 re-reads it.
+- **Footprint, not resident.** On this Mac the footprint holds the GPU's
+  private allocations (7.2; `native/eo-app/src/bench.rs:2517-2519` at
+  `46b37bbc`), so it is what a run takes from memory. `ram.log`'s
+  resident peaks read lower (20.9 GiB at most since the restart, above).
+- **Why not 20 GiB.** Seven runs at the largest peak need 309 GB, more
+  than the Mac's 274.9 GB (256 GiB, `sysctl hw.memsize`). Seven at the
+  median need 199 GB (185 GiB), over the 153 GiB the script plans for.
+- **Why not 33 GiB** (part 6, 7.3): 9 logged peaks are above it.
+- **Not the basis any more:** 25.7 GB (the load, #107) and 27.0 GB (water
+  stills, 5.11). Each is one measurement, and both are under the median
+  of the logs.
+- **Where it is set: now,** as the default of `EO_RUN_RESERVE_GB` in
+  `run-eo.sh:59`, by the harness under R100. At 07:06 the script still
+  read 20 (7 slots). The script is replaced by rename, never edited in
+  place (`run-eo.sh:18-19`), so runs started under the old copy keep
+  their rule until they end. The variable is read per run, so a default
+  set for some runs only does not hold: it is the script's default, for
+  every session.
+- **Rules it replaces.** Rule (d)'s 28 GiB for street captures and RK37's
+  28 GiB for water captures. Street captures peaked at 39.2 GB and
+  39.4 GB of footprint before the crash
+  (`rounds/w2r1/st-ground/before/1/poses.log`,
+  `rounds/w2r1/st-collision/before/1/poses.log`), over 28 GiB.
+- **What moves it.** A larger reserve, if a logged peak passes 41 GiB,
+  goes in at once (R100). A smaller one, or a per-kind table that admits
+  more than 3 runs, needs the owner's word, from TH1's table.
+- **What it costs.** 3 eo-app slots under 8 builders: runs wait for a
+  slot, and the script writes "waiting for a run slot" to the run's log
+  each minute (`run-eo.sh:174`). The rounds' length is to
+  measure from the loop's journal (LN-D4; risks in 8.8).
+
+**In force now.** These rules tighten and so are covered by R100. They
+bind every session and tool on the machine from now until PF6.7 lands
+(part 10, "Until it lands"; part 9, RK1), with no decision and no
+relaunch to wait for:
+
+- **(a)** `bench_ab.py` runs only with `EO_RUN_WRAPPER` set, and with
+  `--no-overlap` while any other run is up. This holds over
+  AGENTS.md:86-89 ("benches started together load together"), which is
+  how the 04:02 A/Bs loaded together (part 10, PFD7), until PFD7 amends
+  the file (TL11; part 5's introduction, item 8). An A/B run one by one
+  keeps one eo-app per track.
+- **(b)** eo-app's test binaries run one at a time on the machine and
+  never beside other runs (part 10), wrapped as the GPU test below. A
+  filter that matches more than one city-loading test runs with
+  `--test-threads=1`: several of eo-app's unit tests take 10 to 13 GiB
+  each (#99), and on Cargo's parallel test threads they share one slot.
+  CI already runs that binary on one thread for this reason
+  (`scripts/ci/test-expectations.txt:35-41`).
+- **(c)** Each loop tick reads `guard.log` and `eo-guard.py --status`
+  (loop `MASTER-LOOP.md:84`). A KILL line stops new starts until its
+  cause is written in part 12 (RK1, part 10).
+- **(d)** Superseded 2026-12-10 by the one reserve above. It was: street
+  captures at `EO_RUN_RESERVE_GB=28`.
+- **(e)** eo-render's test binaries that draw, `eo_render-<hash>` and
+  `integration-<hash>`, run as (b): built with `--no-run`, then one
+  binary at a time under `run-eo.sh` (part 5's introduction, item 8;
+  RK1, item 2).
+- **(f) (new)** One cap. The guard's `EO_GUARD_MAX` equals the slot
+  count, 3 (`eo-guard.py:47` reads 9). Once the old copy's runs have
+  ended, a fourth eo-app can only come from outside the wrapper, and the
+  guard pauses the newest of the four.
+- **(g) (new)** No Metal trace or counter capture (188.8 to 194.3 GiB on
+  2026-12-06; RK1, item 11) until PF6.7 gives one class the machine to
+  itself.
+- **The reserve,** 42 GiB (above).
+
+How they reach the live loop, by the operator of the loop's session
+(12.1), now:
+
+1. `run-eo.sh`'s default reserve to 42 (`:59`), by a new copy renamed
+   over the old. It binds every run that starts after, in every session.
+2. The guard's cap to 3 (`eo-guard.py:47`), and the guard restarted,
+   once at most 3 eo-app run: the runs the old copy admitted end first.
+   Set earlier, the guard would pause wrapped runs, and a paused run that
+   holds the GPU turn stalls every bench (RK1, item 10).
+3. The loop's RULES (loop `tools/master-loop.js:139-140`) take (a), (b),
+   (c), (e), (g) and the reserve: "at most 3 runs machine-wide" where
+   they say 7, `--no-overlap` where they let an A/B run its binaries
+   together, test binaries one at a time under `run-eo.sh` where they
+   send `--bins` through `cargo-slot.sh` alone, and `EO_RUN_RESERVE_GB`
+   and `CARGO_SLOTS` beside `EO_MAX_RUNS` in what builders never set.
+   The operator copies `master-loop.js` over the session copy and
+   resumes `wf_45fa8fd2-8ac` with the same arguments (12.1, "How to
+   resume"), as at 02:55, when the owner's priorities went in the same
+   way. Builders cut by the resume start their round again in their own
+   worktrees, which keep their work, as after 02:55 and 04:17 (12.1;
+   loop `tools/master-loop.js:147`).
+4. Each tick from then on applies (c).
+
+Step 1 binds at once and step 2 as soon as the old runs end, both in
+the tools. Step 3 binds each builder from the resume. Until then, the 3
+slots of step 1 already cap what an A/B or a capture of any track can
+load at once.
+
+**Waits for the owner.** Only these:
+
+- a loosening: a smaller reserve, more slots, more builders, or a class
+  let past the slot (PFD7);
+- the tracked copy of PF6.7 in the repository, and the AGENTS.md:86-89
+  and `bench_ab.py:32-36` change (TL11), both PFD7;
+- the guard started at login by a launch agent in `~/Library/LaunchAgents`,
+  a standing setting on the owner's machine (LN-D1). Until then 11.2
+  rule 1's reboot check holds: the first session after a reboot checks
+  the guard's heartbeat before any run.
+
+**PF6.7** (5.22) runs first, before group 1 of 8.2. Its tool step is
+TL16.5 (5.21). It is a tool with no frame cost and takes no look slot.
+It closes the gaps above: every eo-app run, every city-loading test
+binary and every Cargo run takes a slot, the guard also watches the test
+binaries that draw, and reserves come from footprint. Its half in the
+loop's tools is a tightening: the harness builds it before w3, outside
+the builder slots (TH2). The login agent waits for LN-D1 and the tracked
+copy for PFD7.
+
+Further rules:
+
 - Working rule 16 forbids every run that goes around the wrapper. It
   does not forbid GPU tests: AGENTS.md runs them locally
   (AGENTS.md:171, :178-179), and AGENTS.md wins. CI does not run them
@@ -17575,7 +19244,7 @@ The rules that follow:
   `run-eo.sh`, built through `cargo-slot.sh` with `--no-run` first, never
   side by side through `cargo-slot.sh` alone (rule (b)). The loop's rules
   (loop `tools/master-loop.js:139`) still send them through
-  `cargo-slot.sh` alone; LN-D1's harness change adds this rule there.
+  `cargo-slot.sh` alone; the operator's step 3 above changes that now.
 - A run the guard killed (exit 137, with a KILL line in the guard's log)
   is run again. It is never evidence (loop `tools/master-loop.js:140`).
 - The run slots replace the older rule that captures share two slots on
@@ -17622,6 +19291,34 @@ light, buildings, st-render, st-ground, sky, props and veg-leaf. Round 1
 of the camera, surfaces, veg-trees and veg-ground had been judged
 (composites 1.08, 1.03, 1.29 and 1.22; no target pair won). No track had
 passed and nothing had merged (loop `HANDOFF.md`, 05:55).
+
+Builder slots are not run slots. At 8.1's reserve, 3 eo-app runs share
+the machine whatever the builders' keys, and `run-eo.sh` gives a free
+run slot to whichever waiter takes its lock first, with no order by key
+(`run-eo.sh:153-178`). So a low track's capture can take a run slot
+ahead of the camera's (risks, 8.8).
+
+**Wave w3 (proposal: LN-D6, LN-D7, D19).** R19's order (2026-12-09)
+predates R03 (2026-12-10 02:45), and three of the most visible or most
+asked-for lanes had no w2 track under it: water, physics and live. In
+w3, w2's order holds with three tracks added, and every track below each
+moves down:
+
+| w3 rank | Track (kind) | Why there | First round | Answer needed |
+| --- | --- | --- | --- | --- |
+| 11, after sky (group 3) | water (visual) | M1's corridor is the Ferry Building and the Embarcadero, on the bay, and M1's water row starts with WA1, WA9 and WA4 on the corridor's quays (part 6, M1). Waterfront is one of the seven scene types the colour rule is measured on (loop `tools/colourmatch.py:89`). Under R19 its first round falls after day 30 (11.3) | WA1's census and WA9's isolation, in water's own files (`eo-water`, `water.wgsl`, `water_surf.wgsl`) and its own block of the switch parser (8.4); WA1 changes no look, WA9 measures crops against photographs before any fix; then WA4 on the corridor's quays once `claude/streets-int-w2` carries the quay line WA4 reads (8.3, "Where lanes meet") | LN-D6 |
+| 20, after vehicles (head of group 7) | live (both) | The owner asked on 2026-12-09 to change anything live: the side panel, play and prompt, rebuilding only what changed (R13; 4.9, 4.10). D19's condition, the camera's first colour round, is met: the camera's w2r1 was judged by 05:55 (loop `HANDOFF.md`). It ranks after the look tracks because it changes no frame | EN28's record and buffer mechanism, with the grade file `native/eo-look/data/camera-grade.json` baked again and uploaded on change, no shader rebuild (5.18 CA9 point 1; 4b). The camera track supplies the grade rows (4b, "EN28's camera and grade slice"). Then EN24's camera-and-colour section with the exposure row: the meter's reading and window, read-only beside the photographs' exposure data (CA1), once EN12 lands (TH15). Then EN17, EN19 | D19 |
+| 22, after veg-motion (group 7) | physics (both) | Physics has no track and no owner (R19), so every PH step outside veg-motion (PH14, PH13, PH1.2) and st-collision (the rest of PH1) waits on S15. PH15 gates rung 8 of every motion item, veg-motion's included, and has no slot. 5.15's order puts what moves before what is hit, so physics follows veg-motion | PH15, the motion cards, first; then PH12 (with PH2.1 and PH2.2), PH5 (with PH1.1), PH7, each with the PH0 stations it needs; PH4 before any PH1 or PH5 default (5.15). On `engine/physics` (`7c5d9df16`) | LN-D7 (S15) |
+
+The full w3 order, 29 tracks: camera, light, surfaces, buildings;
+veg-trees, veg-leaf, veg-ground; st-render, st-ground, sky, water, props;
+veg-shade, veg-wood, veg-wide; st-layout, frontage-planner; people,
+vehicles; live, veg-motion, physics, st-parking, veg-rows; game,
+st-collision, frontage-data, proof, world. It goes into the loop's
+PRIORITY list (loop `tools/master-loop.js:113`) at w3's launch, after
+TH16 and the 12-17 to 12-18 window (11.3, TH22). Until the owner answers
+a row, its lane keeps its w2 standing (8.3, "Lanes with no track in
+w2"). Water still merges after streets (8.5).
 
 **Rules inside the order:**
 
@@ -17715,7 +19412,7 @@ in one of three ways:
 1. inside the slot of the track whose visible step it gates, as 5.21
    assigns TL2 to the camera and light;
 2. by the loop's harness before the wave, outside the builder slots, as
-   LN-D1 does for PF6.7;
+   for PF6.7's loop half (8.1);
 3. with a key ahead of group 1 for that one step: one builder call on
    that step alone, after which the track's rounds keep their keys (a
    change to the loop script).
@@ -17725,14 +19422,14 @@ rung the gate controls, and its report says so. The proposal (LN-D5):
 
 | Gate | Gates | Track today (rank, round-1 key) | Built by (proposal) |
 | --- | --- | --- | --- |
-| PF6.7 = TL16.5 | Every run (8.1) | proof (25, 24); 5.21: the harness | Way 2, before the next wave (LN-D1) |
+| PF6.7 = TL16.5 | Every run (8.1) | proof (25, 24); 5.21: the harness | Way 2: the harness, before w3, a tightening under R100 (8.1). The login agent: LN-D1 |
 | CA0; LI0 and LI3 | Any tone or shade change; any light change, LI4 to LI6 | camera (1, 0); light (2, 1) | Way 1: first in their own tracks |
 | TL2 | The camera's grade, LI9 (5.21) | camera and light (5.21) | Way 1 |
 | TL1 | Any look | None (5.21: truth and light) | Way 2 for the private index the harness already keeps (loop `refs/INDEX.md` and `tools/pair-map.json`; loop `tools/master-loop.js:372-383`). Way 1 for the tracked index and its check, in the camera's or light's slot, once B7 and S13 are answered |
 | PR1's guard; PR10 | PR7; PR8 and any props default | props (11, 10) | Way 1 |
 | 5.12's G0 rows; V0's tools | 5.12's G1, G3, G4 (G0); V3 (V0's attachment census) | veg-rows (21, 20) | Way 3: pixel-equal or bench-only, so no look slot (5.12) |
 | QA17 | Rung 3 of every visual step (5.23); read here as the rung-3 claims with people or cars in the frame (part 2's allowance, above) | proof (25, 24) | Way 3, ahead of any track's round 2 (S31) |
-| PH15 | Rung 8 for any motion item (5.15) | None: physics has no track (S15) | A claim gate until S15: no motion item claims rung 8 |
+| PH15 | Rung 8 for any motion item (5.15) | None in w2: physics has no track (S15). w3: physics (22, 21), proposal (LN-D7) | Way 1: first in the physics track. Until it lands, no motion item claims rung 8 |
 
 ### 8.3 The lanes
 
@@ -17774,17 +19471,17 @@ Each lane works inside its streams' files (8.4). It asks others through
 | 22 | game (both) | GA3, GA1, GA2, GA7, GA9, GA8 (= ON3's save), GA4, GA11, GA10, GA5, GA6, GA12 with the world track (5.19). ON12 with proof (5.20) | `eo-ui`, `eo-player` input, `play.rs`' input path, `eo-app/src/ui.rs` |
 | 23 | st-collision (verify) | The rest of PH1 in its own slot, PH16 with PH1.10 (5.15); collision on streets and buildings (S15) | `eo-player` solids, until S15 |
 | 24 | frontage-data (verify) | ST4 with frontage-planner; ST10 with vegetation; TE13; DA12 (5.2, 5.3, 5.4) | The street standards file; frontage surveys |
-| 25 | proof (verify) | PF6.7 = TL16.5, built by the harness (8.1, LN-D1). QA17, QA16, QA15, QA1 to QA5 with QA13, then QA10 with QA19, QA12, QA11, QA7 and QA9, QA18, QA6, QA8, QA20 (5.23's order; QA2, QA3 and QA8 with the owner; QA14 with light). PF4, PF5, PF8, PF13, PF3, PF6, PF7, PF12, PF14; gates PF1, PF2, PF11, PF9, PF10 (5.22). TL7, TL12, TL14 (with buildings, props and vehicles), TL15, TL8, TL5 (with live), TL9, TL11, in 5.21's order; TL13 and TL16 with the harness (5.21). EN12, EN17, EN25, EN6, EN14 (5.1). TE10; ON8, ON14; RL2, RL6, RL10 to RL13 (5.24) | The switch registry; capture poses; CI |
+| 25 | proof (verify) | PF6.7 = TL16.5: its loop half built by the harness before w3, its login agent on LN-D1, its tracked copy on PFD7 (8.1). QA17, QA16, QA15, QA1 to QA5 with QA13, then QA10 with QA19, QA12, QA11, QA7 and QA9, QA18, QA6, QA8, QA20 (5.23's order; QA2, QA3 and QA8 with the owner; QA14 with light). PF4, PF5, PF8, PF13, PF3, PF6, PF7, PF12, PF14; gates PF1, PF2, PF11, PF9, PF10 (5.22). TL7, TL12, TL14 (with buildings, props and vehicles), TL15, TL8, TL5 (with live), TL9, TL11, in 5.21's order; TL13 and TL16 with the harness (5.21). EN12, EN17, EN25, EN6, EN14 (5.1). TE10; ON8, ON14; RL2, RL6, RL10 to RL13 (5.24) | The switch registry; capture poses; CI |
 | 26 | world (verify) | EN1, EN32, EN11's budget; EN2 in its window, EN3, EN4; EN10's render half, EN31, EN7, EN8 with streets; EN11's keys, EN5; EN29, EN30, EN9, EN16's P6 (5.1's waves; EN16's P7 to P12 at M5, after San Francisco). TL10 (5.21: engine readiness). DA (5.2); TE12, TE2, TE14 (5.3); ST17 with st-layout, ST12 as code-made rulebook fixtures, no downloaded city (O9) (5.4); ON3's store, ON4, ON13 (5.20); RL14 (5.24) | `eo-data`'s planet and pack |
 
 **Lanes with no track in w2:**
 
 | Lane | Steps and order | Starts when |
 | --- | --- | --- |
-| live | EN24, EN17, EN19, EN21, EN26, EN25, EN18, EN13 with light's review (5.1: "live with light"), EN22, EN20, EN23 (4.9, 4.10). The camera builds EN28's camera slice. Proof carries EN17 and EN25. EN27 is light's (5.1) | D19: one track after the camera's first colour round |
-| physics | PH15 first. Gates: PH0's stations land with the item each tests; PH4 before PH1 or PH5 becomes a default; PH11 before two players share PH5 or PH7 (5.15). Then PH12 (with PH2.1 and PH2.2), PH5 (with PH1.1), PH7; then PH9, PH8, PH10, PH6; then PH2 and PH3 (5.15). PH13, PH14 and PH1.2 go to veg-motion, the rest of PH1 and PH16 to st-collision. `engine/physics` (`7c5d9df16`) has no owner | S15: the physics track takes PH15 first in the next wave |
+| live | EN28's record and buffer mechanism (the grade file baked again on change), EN24's camera-and-colour section with the exposure row, then EN17, EN19, EN21, EN26, EN25, EN18, EN13 with light's review (5.1: "live with light"), EN22, EN20, EN23 (4.9, 4.10). The camera builds EN28's camera slice. Proof carries EN17 and EN25. EN27 is light's (5.1) | D19: one track after the camera's first colour round, a condition met by 05:55. Recommended: yes, in w3 at rank 20 (8.2, "Wave w3") |
+| physics | PH15 first. Gates: PH0's stations land with the item each tests; PH4 before PH1 or PH5 becomes a default; PH11 before two players share PH5 or PH7 (5.15). Then PH12 (with PH2.1 and PH2.2), PH5 (with PH1.1), PH7; then PH9, PH8, PH10, PH6; then PH2 and PH3 (5.15). PH13, PH14 and PH1.2 go to veg-motion, the rest of PH1 and PH16 to st-collision. `engine/physics` (`7c5d9df16`) has no owner (R19) | S15. Recommended (LN-D7): a physics track in w3 at rank 22, PH15 first (8.2, "Wave w3") |
 | streets, no track | ST11, ST16 (the tools branch), ST18, ST5, then ST2 with ST16, in 5.4's order | 5.4 gives them no w2 track (5.4). ST16's overlap and missed-collision slices start with ST1, as its proof (5.4) |
-| water | WA1 and WA9; WA4, WA2; WA5 with light, then WA3; WA6 beside PH10; WA10, WA8; WA7; WA11 beside; WA12 last (5.11). `engine/water` (`552ac0010`) | After streets lands (R19) |
+| water | WA1 and WA9; WA4, WA2; WA5 with light, then WA3; WA6 beside PH10; WA10, WA8; WA7; WA11 beside; WA12 last (5.11). `engine/water` (`552ac0010`) | After streets lands (R19), which holds until the owner answers LN-D6. Recommended: a track in w3 at rank 11 (8.2, "Wave w3") |
 | venues | IN1, IN2, ON1, ON2. IN1 and IN2 gate IN6's hall with BU10 (5.6, 5.20) | No lane yet |
 | sound | AU2's listening needs a person and can start now; AU2 (0) lands before any clip changes. AU10, AU11 (items 1-2) and AU4.1 take a builder slot after the visual queue. Then the rest of 5.17 in its start order: AU3, AU4.2 to AU4.5, AU6 and AU1 as AU2's batches land; AU5, AU7 and AU9; AU12 on F5's trip, AU13 after EN, AU14 after PF1. AU8 (music) has no place in that order yet (5.17) | AO9 |
 | release | RL1 (game and online, with proof), RL8 (engine readiness: world), RL4 (the owner, then buildings and props), RL5 (vehicles' timetables), then RL3 (the owner, then world), RL7 (game), RL15 and RL9 (the owner), in 5.24's order. Proof carries RL2, RL6, RL10 to RL13 and world RL14 (the rows above) | No w2 track holds them. Each goes to the track of its 5.24 lane, visual items first (5.24, R03); the owner's rows wait for the owner |
@@ -17826,6 +19523,7 @@ now maps to tracks as follows:
 - EN20 needs EN11 (5.1, wave 5). EN22 needs TL5 and ON4 (wave 6).
 - SK9 (sky) needs V8 (veg-motion), SK12 and LI1 (5.10).
 - The quay line in `waterfront.rs` lands with streets, and WA4 reads it.
+- PH15's clips gate rung 8 of veg-motion's PH14 and PH13 (5.15).
 
 ### 8.4 Who owns which file
 
@@ -17861,7 +19559,7 @@ the sentence after the table.
 | `street_pbr.wgsl`, `street_pbr.rs`, `weathering.wgsl`, `weathering.rs`; `cc0.wgsl`, `cc0.rs` | surfaces (Ground; SU3, SU8) | st-render: `street_pbr.wgsl` 15 lines, `cc0.wgsl`. Surfaces' own `street_pbr.wgsl` hunk: 104 lines | Material terms (slabs, asphalt, wear, age, scans) belong to surfaces. Marking and kerb terms belong to st-render. Each side reviews the other's hunks. Large by CLAUDE.md: every street draws them |
 | `draw.wgsl` | none whole: st-render owns its street paths; light owns its light terms | st-render +181/-14; surfaces +4 | Each hunk sits behind its own feature. Light reviews a hunk that touches a light term. EN27 (light's; 5.1) splits the file by module, built on EN13's shared functions (5.1: EN27 needs EN13) |
 | `eo-render/src/street.rs`: the street packs, their streaming and draw | st-render (ST13.1's kerb distance, 5.4) | st-render +86/-4 (the near zone, `--rt-near-streets`); st-collision +42/-2 (the collision ring's near packs, `--no-street-near-ring`); surfaces +61/-1 (SU1's walk-tint count) | Both street hunks raise near-pack requests: the streets integration makes them one rule. Surfaces' hunk takes st-render's review |
-| Landmark surfaces: `landmarks_surface.wgsl`, `landmarks_wire.wgsl`, `landmarks.rs`; `eo-landmarks` `features.rs`, `lib.rs`, `set.rs` | buildings | sky: `landmarks_wire.wgsl`, 22 lines (aerial perspective on the bridge cables, `468d19799`). vehicles: `features.rs`, `lib.rs`, `landmarks.rs`, `set.rs`. light, st-ground, st-collision: `set.rs` | The owner reviews. `waterfront.rs` (st-ground) belongs to water (WA4) once water starts |
+| Landmark surfaces: `landmarks_surface.wgsl`, `landmarks_wire.wgsl`, `landmarks.rs`; `eo-landmarks` `features.rs`, `lib.rs`, `set.rs` | buildings | sky: `landmarks_wire.wgsl`, 22 lines (aerial perspective on the bridge cables, `468d19799`). vehicles: `features.rs`, `lib.rs`, `landmarks.rs`, `set.rs`. light, st-ground, st-collision: `set.rs` | The owner reviews. `waterfront.rs`: the quay line is st-ground's until the streets integration lands; the rest of the file is water's (WA4) once water has a track (LN-D6). Each side's hunk takes the other's review |
 | Kit archetypes: `eo-kit/src/archetypes/`, `typology.rs`, `shop_ground.rs` | buildings (BU4) | st-layout: four archetypes, `typology.rs`, `shop_ground.rs`. frontage-planner: three archetypes | Buildings reviews hunks for the street-facing ground floor and the frontage |
 | The switch parsers: `eo-app/src/main.rs` (18 branches), `eo-app/src/play.rs` (15), `eo-app/src/net.rs` (6) | proof (EN12) | 18 of the 29 branches in `main.rs`, 15 in `play.rs`, 6 in `net.rs`. Largest: st-layout, 100 lines in `main.rs`; game, 410 added and 230 removed in `play.rs` (its input path, `350ef8fba` on); st-collision, 187 in `play.rs` | Each lane adds its switch lines in its own block. No lane moves, reorders or reformats another's. Three registries exist today: EN12's (`native/tools/registry/switches.json`, `engine/proof`), vegetation's `eo-app/src/switches.rs` (`c383e250c`), and the game lane's `eo-app/src/game_lane.rs` (`engine/game`, `350ef8fba`; 5.19). EN12 folds in the other two (5.1; S9). In `net.rs` each lane adds its online arm; ON12 makes `--connect` accept every switch |
 | `eo-app/src/ui.rs`: the HUD in play and the `--ui` window's parser | game (GA3, 5.19); EN24's panel rows (live) through game | game +141/-3; proof +6 (the census parse, the `--switch-report` arm); st-ground and st-render one switch arm each | Switch arms as in the parsers' row. HUD, map and menu code is game's |
@@ -17870,7 +19568,7 @@ the sentence after the table.
 | `eo-render/src/agents.rs` | people | vehicles | People own the people paths, vehicles the vehicle paths. One merges first; the other rebases |
 | `eo-app/src/props.rs`, `eo-props/src/lib.rs` | props | `props.rs`: physics +72/-5 and st-collision +18 (prop solids for collision); veg-trees +26/-2 (`--grown-trees`); light +1/-1 (the canopy feed's module). `eo-props/src/lib.rs`: st-layout +8 (three props switches turned on under `--streetscape`) | Props reviews each hunk. The two solids hunks wait for S15, as in the solids row. st-layout's hunk changes what props draws under `--streetscape`, so it is a props default and takes props' review |
 | Plant drawing: `props_lib2.rs` (veg-leaf, veg-shade, veg-trees), `props_lib.rs` and `eo-render/tests/props.rs` (veg-shade, veg-trees), `eo-app/src/switches.rs` (four veg lanes) | vegetation, merged by the loop | As listed | Disjoint hunks only, in `props_lib2.rs` and `verge_life.rs` (the vegetation global plan, "Shared files"). The integration resolves them before any vegetation merge |
-| Solids: `eo-player/src/solids.rs`, `world.rs`, `lib.rs`, `tests/integration.rs`; `eo-app/src/solids.rs`, `prop_solids.rs` | st-collision, until S15 | physics (`engine/physics`); game: `player.rs` (its input, +81/-2), `lib.rs`; `tests/integration.rs`: st-collision, game and physics, one or two lines each | Two solids modules overlap. Neither merges until S15 says which one stays. `player.rs`' input belongs to game |
+| Solids: `eo-player/src/solids.rs`, `world.rs`, `lib.rs`, `tests/integration.rs`; `eo-app/src/solids.rs`, `prop_solids.rs` | st-collision, until S15 | physics (`engine/physics`); game: `player.rs` (its input, +81/-2), `lib.rs`; `tests/integration.rs`: st-collision, game and physics, one or two lines each | Two solids modules overlap. Neither merges until S15 says which one stays. LN-D7 recommends 5.15's answer: the collision branch's per-tile module stays; `engine/physics`'s ledger, proving ground, step timer, census and inclusion test move onto it; physics owns the contract (layer, body band, material, reasons; PH1.10) and reviews hunks to it; st-collision keeps the rest of PH1 and supplies the streets' records (5.15 S15; SD7 in 5.4). `player.rs`' input belongs to game |
 | `eo-street` (`lib.rs`, `options.rs`, `world_cache.rs`, `ground.rs`), `eo-streetscape`; the streets' own glue and tools: `eo-app/src/streets.rs`, `eo-street/examples/street_scan.rs`, `eo-structures/examples/street_scan_joined.rs`, `eo-player/examples/collision_census.rs`, `eo-app/src/bench/street_bench.rs` | streets: st-layout for layout; st-ground for `ground.rs`, `grounding.rs`, `roadbed.rs`, `one_ground.rs` | `engine/streets` (the gutter pan, `d1396381d`; also `streets.rs`, +13); st-ground, st-layout, st-render and st-collision in the glue and tools | The streets integration resolves them. st-render takes the gutter pan into ST13.2 (SD16) |
 | `scripts/world-data/sources/california-street-standards.json`, `eo-data/src/standards.rs` | streets (frontage-data in w2; EN8 in M1) | None: frontage-data alone (+506; +232/-1) | Every value keeps its source. A departure is a deviation the owner approves (CLAUDE.md) |
 | `eo-landmarks/src/inland_water.rs` | world (EN32) | 19 branches carry their own copy of `e5c6f0777` (the same patch under other ids, patch id `944d7379`): for example `d9c9de232` on `claude/streets-fix-render`, `94d537195` on `engine/camera`, `ea1002439` on `engine/light`; `engine/veg-wood` and `engine/veg-motion` share `3365e2fab`. Only `engine/harness-fixes` holds `e5c6f0777` itself | It lands once and alone from `engine/harness-fixes` (LN-D2), and a rebase drops the copies by patch id. Each integration cherry-picks it if missing (loop `tools/master-loop.js:344`) |
@@ -17932,7 +19630,10 @@ Open asks to light (loop `asks/light.md`, 2026-12-10):
   logs (rung 1); the counters and the `--play` and `--connect` arms
   (rung 2; part 2's ladder). 12.5's S1 says "rung-1 debts" for the same
   list.
-- Water starts after streets lands (R19).
+- Water merges after streets, one branch at a time (R19; S1; 5.11 WO10).
+  Whether its track starts before streets lands is LN-D6 (8.2, "Wave
+  w3"). Until the owner answers, R19 holds: water starts after streets
+  lands.
 - A merge states its frame cost by proof size (rule 13): the bench
   bot's comment for medium, `bench_ab.py` for large.
 
@@ -18038,7 +19739,7 @@ measure.
   meets the budget (`--check-max`) is still read on an idle machine, and
   says so (AGENTS.md:409-420).
 - A visual claim from a test count.
-- A run outside the run slots or 8.1's interim rules:
+- A run outside the run slots or 8.1's rules in force now:
   - an eo-app, a GPU test or a test binary that draws (eo-app's
     `eo_app-<hash>`, eo-render's `eo_render-<hash>` and
     `integration-<hash>`) started bare, or a hand launch;
@@ -18050,9 +19751,11 @@ measure.
     that matches more than one city-loading test run without
     `--test-threads=1` (rules (b), (e));
   - a new start after a KILL line in `guard.log` whose cause part 12
-    does not yet hold (rule (c), proposal);
-  - a street capture at the default 20 GiB reserve instead of
-    `EO_RUN_RESERVE_GB=28` (rule (d), proposal);
+    does not yet hold (rule (c));
+  - a run under a reserve below 8.1's 42 GiB, or with
+    `EO_RUN_RESERVE_GB`, `EO_MAX_RUNS` or `CARGO_SLOTS` set by a builder
+    (8.1, "The reserve: one number");
+  - a Metal trace or counter capture before PF6.7 (rule (g));
   - a Cargo run outside `cargo-slot.sh`.
 - A test run over one minute (rule 13; AGENTS.md:174-177).
 - A claim of a rung that a gate controls before the gate lands (8.2).
@@ -18066,15 +19769,18 @@ measure.
 
 ### 8.8 Decisions, budgets and risks
 
-**New decisions** (for part 10 to add; it has no LN-D row yet):
+**New decisions** (part 10 carries LN-D1 to LN-D5 in 10.3 as owner
+rows, and 10.4 indexes LN-D6 and LN-D7):
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
-| LN-D1 | Gate zero, after R100 ("make sure it never happen again"): PF6.7 (= TL16.5) built by the harness in the loop's tools before the next wave starts, outside the builder slots, ahead of group 1. Until then the loop's builder rules (loop `tools/master-loop.js:139-140`) take 8.1's interim rules at the next relaunch: (a) `bench_ab.py` only wrapped, with `--no-overlap` while any other run is up; (b) eo-app's test binaries one at a time under `run-eo.sh`, never beside other runs, with `--test-threads=1` when a filter matches more than one city-loading test; (c) each tick reads `guard.log` and `eo-guard.py --status`, and a KILL line stops new starts until part 12 holds its cause; (d) street captures at `EO_RUN_RESERVE_GB=28`; (e) eo-render's test binaries that draw as (b) | Yes. The tracked copy follows PFD7 |
+| LN-D1 | Narrowed 2026-12-10. It asked whether the loop takes 8.1's rules at the next relaunch and the harness builds PF6.7 in the loop's tools before the next wave. Those are tightenings, which R100 already covers: they are in force now (8.1, "In force now"), and the harness builds PF6.7's loop half before w3 (TH2). What it still asks: the guard started at login by a launch agent in `~/Library/LaunchAgents`, a standing setting on the owner's machine, so that no run after a reboot goes unguarded (8.1) | Yes. Until then the first session after a reboot checks the guard's heartbeat before any run (11.2 rule 1). The tracked copy follows PFD7 |
 | LN-D2 | `e5c6f0777` (the littoral edge order, which fixes the lawn-blades key) merges to `main` first and alone from `engine/harness-fixes`, before S1's order | Yes. 19 branches carry their own copy under other ids (patch id `944d7379`); a rebase drops them by patch id, and `main` stops writing a 350 MiB entry a launch |
 | LN-D3 | The owner table of 8.4, with its rule: an ask, or a hunk the owner reviews before the branch merges | As written |
 | LN-D4 | A time box on each builder round, after R35's 2.5 h | 2.5 h. A round at the box returns its claim as it stands, and the critics judge what exists |
-| LN-D5 (new) | How a gating step keeps its place under the slot keys: in the slot of the track it gates, by the harness before the wave, or with a key of its own ahead of group 1; until it lands, no round claims a rung it controls | 8.2's gate table: 5.12's G0 rows and V0's tools, and QA17, on a key of their own (S31); TL1's tracked half in the camera's or light's slot; PH15 a claim gate until S15 |
+| LN-D5 (new) | How a gating step keeps its place under the slot keys: in the slot of the track it gates, by the harness before the wave, or with a key of its own ahead of group 1; until it lands, no round claims a rung it controls | 8.2's gate table: 5.12's G0 rows and V0's tools, and QA17, on a key of their own (S31); TL1's tracked half in the camera's or light's slot; PH15 first in the physics track if LN-D7 is yes, a claim gate until then |
+| LN-D6 (new) | Water under R03. R19 (2026-12-09) says water starts after streets lands. R03 (2026-12-10 02:45, "Visual matters the most") came after it, and the plan had not weighed the two. The corridor M1 judges is on the bay, M1's water row starts with WA1, WA9 and WA4 (part 6), and waterfront is one of the colour rule's seven scene types (loop `tools/colourmatch.py:89`). Under R19 water's first round falls after day 30 (11.3). Does "after streets lands" still hold for water's start? | No longer for its start: a water track in w3 at rank 11, after sky (8.2, "Wave w3"). WA1's census and WA9's isolation first, in water's own files; WA4 once the streets integration carries the quay line. Water still merges after streets, one branch at a time (R19; S1; 5.11 WO10). Until the owner answers, R19 holds |
+| LN-D7 (new) | A physics track in w3, which answers S15. R19 records that physics has no owner; outside veg-motion's PH14, PH13 and PH1.2 and st-collision's PH1, every PH step waits on S15, and PH15, which gates rung 8 of every motion item, has no slot | Yes, as 5.15 recommends for S15: a physics track in w3 at rank 22, after veg-motion (8.2, "Wave w3"). PH15 first, then PH12, PH5 and PH7 with the PH0 stations and PH2.1 and PH2.2 they need; PH4 before any PH1 or PH5 default. The collision branch's solids module stays and physics owns its contract (8.4, the solids row); st-collision keeps the rest of PH1 |
 
 **Open decisions this part waits on:**
 
@@ -18082,24 +19788,33 @@ measure.
 - O7: the corridor or San Francisco-wide rounds.
 - O8: rule 10 against the visual-first queue, including the camera's
   reading in 8.2. Recommended: visual first for builders, with people
-  and vehicles after every look group (17th and 18th of 26). Part 10's
-  O8 row is to add the camera-first, grade-last reading of 8.2.
+  and vehicles after every look group (17th and 18th of 26 in w2; 18th
+  and 19th of 29 in w3's proposal). Part 10's O8 row is to add the
+  camera-first, grade-last reading of 8.2.
 - O9: the fixture places made in code as the proof of the whole-Earth
   infrastructure.
 - D8: merge approvals.
-- D19: a live track.
+- D19: a live track. Recommended: yes, in w3 at rank 20, after the
+  look tracks. First slice: EN28's record and buffer mechanism, with
+  `native/eo-look/data/camera-grade.json` baked again and uploaded on
+  change, then EN24's camera-and-colour section with the exposure row
+  (8.2, "Wave w3"). Part 10's D19 row is to carry this recommendation and
+  its date: w3, after the 12-17 to 12-18 window (11.3, TH22).
 - D20: the early engine starts.
 - D22: the disk floor, 200 GB or 250 GB (risks below).
 - TE-D8: a `te-ground` lane.
 - S1: merge order and pushes.
-- S15: the physics owner and which solids module stays.
+- S15: the physics owner and which solids module stays. LN-D7 answers
+  it if yes.
 - S23: the stopped tracks.
 - S28: pruning the private caches beyond the lawn blades.
 - S31: proof's capture repeatability on a key of its own.
 - SD16: the gutter pan.
 - AO9: sound.
 - VO26: 5.12's G1 and G2 opt-in.
-- PFD7: the guard in the tree (R100).
+- PFD7: the guard in the tree (R100). It now covers only the tracked
+  copy, the AGENTS.md:86-89 and `bench_ab.py:32-36` change (TL11) and any
+  loosening; every tightening is in force now (8.1).
 - B10: answered in part by R03, to be confirmed with O8 (8.2).
 
 **Budgets** this part states:
@@ -18107,8 +19822,8 @@ measure.
 | Budget | Value | Source |
 | --- | --- | --- |
 | The frame | Under 10 ms. Cost per bench path from `bench_ab.py`, with no idle machine needed | CLAUDE.md; AGENTS.md:409-420 |
-| Runs at once | 7 eo-app runs machine-wide, each while 55 % of memory is free. 1 per track; a `bench_ab.py` A/B only wrapped, and one run at a time (`--no-overlap`) while any other run is up. Performance runs one at a time on GPU turns. Test binaries that draw (eo-app's and eo-render's) one at a time on the machine, never beside other runs, wrapped, with `--test-threads=1` when a filter matches more than one city-loading test. No new start after a KILL line until part 12 holds its cause (proposal) | `run-eo.sh`; loop `tools/master-loop.js:140`; `native/tools/bench_ab.py:270`, `:297-301`; 8.1, rules (a) to (e); part 9, RK1; part 10, PFD7 |
-| Reserve a run | 20 GiB, against 25.7 GB (load, #107) and 27.0 GB (a capture) peak footprints, and st-ground's resident peaks of 20.1 and 20.9 GiB since the restart (`ram.log`). Street captures at 28 GiB until PFD7 (rule (d), proposal). Each kind's reserve from its peak: to measure (TL7 item 9) | `run-eo.sh:58-60`; part 3, 3.3; part 9, RK1; 5.22 PF6.7 |
+| Runs at once | 3 eo-app runs machine-wide at the 42 GiB reserve (7 while the script still reads 20), each while 55 % of memory is free; the guard's cap the same 3 (rule (f)). 1 per track; a `bench_ab.py` A/B only wrapped, and one run at a time (`--no-overlap`) while any other run is up. Performance runs one at a time on GPU turns. Test binaries that draw (eo-app's and eo-render's) one at a time on the machine, never beside other runs, wrapped, with `--test-threads=1` when a filter matches more than one city-loading test. No new start after a KILL line until part 12 holds its cause. No Metal trace or counter capture before PF6.7 | `run-eo.sh:58-60`; loop `tools/master-loop.js:140`; `native/tools/bench_ab.py:270`, `:297-301`; 8.1, rules (a) to (g); part 9, RK1; part 10, PFD7 |
+| Reserve a run | 42 GiB for every kind, set now: 8.1, "The reserve: one number", the one place the plan sets it. From 566 logged footprint peaks (median 28.4 GB, largest 44.1 GB = 41.1 GiB). Each kind's reserve from its peak: to measure (TH1; TL7 item 9); a looser table needs the owner's word | `run-eo.sh:59`, `:196`; loop `rounds/*/` run logs, read 07:06; 8.1 |
 | Builders and Cargo | 8 builders; 6 Cargo slots of 4 jobs | loop `tools/master-loop.js:17`; loop `tools/cargo-slot.sh` |
 | Disk | Builders stop under 250 GiB free (`df -g`) | loop `tools/master-loop.js:136`; loop `tools/capture.sh:60-61` |
 | Rounds | Up to 3 a wave; from round 2, a diagnosis for a round that did not pass and is under the best earlier round + 0.3 | loop `tools/master-loop.js:16`, `:324-325` |
@@ -18116,20 +19831,31 @@ measure.
 | A test run | Under one minute | AGENTS.md:174-177; rule 13 |
 | Defaults | One lane's default a week; one branch to `main` at a time | `Docs/VEGETATION-PLAN.md:2089-2090`; R19 |
 
-**Risks** (part 9 holds each under the id given; the gates risk is for
-part 9 to add):
+**Risks** (part 9 holds each under the id given; the gates risk and
+the run-slot risk are for part 9 to add):
 
 - **A run around the guard (RK1).** A bare GPU test, a test binary that
   draws and that the guard cannot see (eo-app's under `--bins`,
   eo-render's), an A/B whose runs load together, an unwrapped bench or a
-  hand launch can still fill memory until PF6.7 lands. So can a capture
-  whose footprint passes its 20 GiB reserve; st-ground's resident peaks
-  already have (8.1). 8.1's rules (a) to (e) hold until then.
+  hand launch can still fill memory until PF6.7 lands. So can every run
+  while `run-eo.sh` still reserves 20 GiB: 531 of 566 logged footprint
+  peaks pass it (8.1). 8.1's rules (a) to (g) and the 42 GiB reserve
+  hold from now, not from a relaunch or a decision.
+- **Fewer run slots, slower rounds (for part 9 to add, as its next RK
+  id after the gates risk; it feeds RK5 and RK69).** 3 eo-app slots under
+  8 builders: builders wait for run slots, and `run-eo.sh` gives a free
+  slot to the first waiter, not the lowest key (8.2). A low track's
+  capture can delay the camera's. Mitigation: proof sizes (rule 13); the
+  wait per track, from each run log's "waiting for a run slot" lines
+  (`run-eo.sh:174`), on the weekly page; a run slot ordered by the
+  builder's key, a loop-tools change (proposal, with LN-D5); a looser
+  per-kind table only from TH1's measurements and the owner's word.
 - **The disk (RK3).** Free space read 475 GiB at 02:56 (D22), 343 GiB
   at 05:42 and 307 GiB at 06:05 (part 9, RK3; `df -g`), and 300 GiB at
-  06:25 (`df -g`, read for this part). Over the whole span that is
-  175 GiB in 3 h 29 min, about 50 GiB an hour (arithmetic); over the last
-  20 minutes it is 7 GiB. The rate swings with what the builders write,
+  06:25 and 269 GiB at 07:14 (`df -g`, read for this part). Over the
+  whole span that is 206 GiB in 4 h 18 min, about 48 GiB an hour
+  (arithmetic); from 06:25 to 07:14 it is 31 GiB. At 07:14, 19 GiB were
+  left above the floor. The rate swings with what the builders write,
   so the time to the 250 GiB floor is to measure: `df -g` at each loop
   tick, with loop `tools/disk-report.sh` for what the loop's caches
   hold. At the floor every builder and every capture stops writing (loop
@@ -18140,13 +19866,16 @@ part 9 to add):
   frontage-data, st-collision and game run last. A wave stopped early
   (a crash, a relaunch, a full disk) can end before their first round.
   Each wave's report counts the tracks that had no round. A track with
-  no round in two waves running goes to the owner.
+  no round in two waves running goes to the owner. w3's 29 tracks (8.2)
+  and the 3 run slots (8.1) make a wave longer: its length is to
+  measure from the loop's journal (LN-D4).
 - **Gates behind the looks they gate (LN-D5; for part 9 to add, as its
   next RK id).** Under the keys, 5.12's G0 rows, V0's tools and QA17 come
   after the rounds they gate (8.2). Until LN-D5 is answered, those rounds
   claim no rung the gate controls.
 - **Late streets integration (RK70).** It waits for its slowest track,
-  st-collision at rank 23 and frontage-data at 24.
+  st-collision at rank 23 and frontage-data at 24 (26 and 27 in w3's
+  proposal).
 - **Merge conflicts in the parsers (RK71).** `main.rs` and `play.rs` are
   edited by 18 and 15 branches. The game's rewrite of `play.rs` (230
   lines removed) can meet every lane's switch block. How many conflict:
@@ -18172,7 +19901,9 @@ chapters keep the detail; this part joins them, puts the worst first and
 gives each one an id. Read at `main` `46b37bbc` on 2026-12-10, with the
 loop's run logs to 06:05 that morning (`ram.log`, `guard.log`), `df -g`
 at 06:05 and 06:24, and the bench bot's two runs of PR #121's head
-`8a391b23` (part 7's sources).
+`8a391b23` (part 7's sources). RK1 was read again to 07:09: the run logs,
+the kernel's panic report of 04:03 and the kernel's memory counters
+(`sysctl`).
 
 - **Ids** are RK1 onward, new on 2026-12-10. The 2026-12-08 list had no
   ids; 9.9 maps each of its items onto an RK id. New risks continue the
@@ -18201,32 +19932,50 @@ Groups:
 
 #### RK1 Runs exceed the machine's memory and take it down
 
-**What happened.** At 04:02 on 2026-12-10 the Mac's watchdog panicked the
-kernel. Twelve loop builders had each started captures and an A/B bench
-side by side, and 24 eo-app runs held 325 GiB resident on the 256 GiB
-machine (engine-loop `MASTER-LOOP.md:73-84`; 3.3). `run-eo.sh` checked free
-memory only when a run started, so runs that grew after the check were
-never counted. Two street captures had already peaked over the 20 GiB a
-run slot now reserves: st-collision at 20.2 GiB (03:26) and st-ground at
-20.1 GiB (03:27) (`ram.log`, the maximum resident size from
-`/usr/bin/time -l`). Every proof on the machine stopped, and the runs in
-flight died (RK2).
+**What happened.** At 04:02 on 2026-12-10 the kernel panicked. The
+panic report
+(`/Library/Logs/DiagnosticReports/panic-full-2026-12-10-040311.0002.panic`,
+its `panicString`) gives the cause and the state:
+
+- "watchdog timeout: no checkins from watchdogd in 93 seconds".
+  `watchdogd` runs in user space; for 93 s it got no time to check in.
+- "Compressor Info: 37% of compressed pages limit (OK) and 100% of
+  segments limit (BAD) with 21 swapfiles and OK swap space". The memory
+  compressor ran out of segments, not of pages and not of swap space.
+
+Twelve loop builders had each started captures and an A/B bench side by
+side, and 24 eo-app runs held 325 GiB resident on the 256 GiB machine
+(engine-loop `MASTER-LOOP.md:73-84`; 3.3). `run-eo.sh` checked free memory
+only when a run started, so runs that grew after the check were never
+counted. Four captures of that hour peaked at 39.2 to 44.1 GB of
+footprint: st-collision 39.4 GB (03:26), st-ground 39.2 GB (03:27), props
+41.9 GB (03:54) and st-render 44.1 GB (03:55) (the `peak memory
+footprint` line in each run's log, loop `rounds/w2r1/<track>/before/`).
+The first two read only 20.2 and 20.1 GiB resident in `ram.log`. The
+guard did not exist yet: it was written after the crash (its docstring
+cites it, `eo-guard.py:4-8`), and its log on the machine starts at
+04:15:06 (`guard.log`, first line). Every proof on the machine stopped,
+and the runs in flight died (RK2).
 
 Units: `ram.log` writes "GB" but divides by 2^30, so its peaks are GiB
 (`run-eo.sh:203`). The reserve is compared in GiB as well: RAM is read in
 GiB, and `EO_RUN_RESERVE_GB` divides it (`run-eo.sh:58-60`). Footprints
-keep the GB their sources give.
+keep the GB their sources give; 44.1 GB is 41.1 GiB.
 
-**What holds now.** These are outside the repository and untracked:
+**What holds now.** These are outside the repository and untracked
+(read 07:09):
 
 - `run-eo.sh` gives each eo-app run a slot: at most `EO_MAX_RUNS` at once
-  (60 % of memory over a 20 GiB reserve: 7 on this Mac), each only while
-  55 % of memory is free (`run-eo.sh:52,58-61,164`). It starts the guard
-  when the guard's heartbeat is older than 15 s (`:143-150,180`), and logs
-  each run's peak to `ram.log` (`:203-205`). No class waits for the
-  machine to itself any more: `exclusive` is an alias of `perf`
-  (`run-eo.sh:68`), which takes one 20 GiB slot and the GPU turn and
-  starts beside up to 6 other runs (`:180-191`).
+  (by default 60 % of memory over a 20 GiB reserve: 7 on this Mac), each
+  only while 55 % of memory is free (`run-eo.sh:52,58-61,164`). It starts
+  the guard when the guard's heartbeat is older than 15 s
+  (`:143-150,180`), and logs each run's peak resident size to `ram.log`
+  (`:203-205`). No class waits for the machine to itself any more:
+  `exclusive` is an alias of `perf` (`run-eo.sh:68`), which takes one
+  slot and the GPU turn and starts beside the other runs (`:180-191`).
+- The interim limit (below) is not in the tools yet: `run-eo.sh:59`
+  still reserves 20 GiB (7 slots), `cargo-slot.sh:12` still gives 6
+  Cargo slots with no memory check, and `eo-guard.py:47` still caps at 9.
 - `eo-guard.py` reads memory every 3 s (`eo-guard.py:53`). When memory is
   tight (pressure level 2, free under 20 %, compressor at 32 GiB, swap at
   4 GiB, or eo-app over 65 % of memory; `:51`) it pauses the newest
@@ -18235,6 +19984,10 @@ keep the GB their sources give.
   it kills the newest. Over 9 running, it pauses the newest (`:47`). It
   resumes once the compressor is under 16 GiB and 40 % is free (`:52`).
   It signals only processes whose name starts with `eo-app` (`:46,120`).
+  It reads the kernel through `sysctlbyname`, without forking
+  (`:55-63`, `:90-95`), and the processes by forking `/bin/ps`
+  (`:107-112`). It reads neither the compressor's segment count, which
+  ran out at 04:02, nor the swapfile count.
   Its only tests are two forced-state hand runs at 04:11 and 04:14, with
   stand-ins named through `EO_GUARD_NAME` (session record, 5.22). No
   burst at the 04:02 load has been run (5.22).
@@ -18246,7 +19999,7 @@ keep the GB their sources give.
   (`master-loop.js:140`). With `EO_RUN_WRAPPER` set, `bench_ab.py` starts
   every run of the A/B at once: 4 at the default `--rounds 2`, in A B B A
   order (`native/tools/bench_ab.py:270,297-301`). One track's A/B can so
-  take 4 of the 7 slots (arithmetic).
+  take 4 of today's 7 slots, and all 3 of 8.1's (arithmetic).
 - The rules tell builders to use `cargo test -p eo-app --bins`
   (`master-loop.js:139`). They do not say one at a time, or through
   `run-eo.sh`.
@@ -18254,34 +20007,41 @@ keep the GB their sources give.
   and resuming a paused run by hand (`master-loop.js:140`; engine-loop
   `HARNESS.md:214-221`). They do not forbid the other overrides (item 14
   below).
-- So three of the interim rules below are not in the loop's rules today:
+- So these interim rules below are not in the loop's rules today:
   `--no-overlap`, eo-app's unit-test binary one at a time through
-  `run-eo.sh`, and no per-run overrides.
+  `run-eo.sh`, no per-run overrides, 8.1's 3 run slots and this part's
+  2 Cargo slots (its text says "at most 7 runs", `master-loop.js:140`).
 - The bench bot runs through `run-eo.sh`
   (`native/tools/bench_bot.py:619-627`).
 
 **Measured since the restart.** The guard's five-minute readings from
-04:15:06 to 06:00:36 show at most 7 eo-app running, at most 95.1 GiB
-resident, free memory never under 82 %, and no pause or kill line
-(`guard.log`). In `ram.log`, from 04:15 to 05:35 the highest run peak is
-19.2 GiB. At 05:48 an st-ground capture peaked at 20.1 GiB, over the
-reserve, with 82 % free after it, and at 06:04 the same capture folder's
-run peaked at 20.9 GiB (`rounds/w2r1/st-ground/cap/1`). The street
-captures passed it before the crash too: st-collision 20.2 GiB at 03:26
-and st-ground 20.1 GiB at 03:27. Earlier runs did as well. On 2026-12-06
-captures peaked at up to 24.4 GiB, benches at 24.3, the exclusive
-wrapper scripts `abq-split.sh`, `pgq.sh` and `cutq.sh` at 24.9 (07:12),
-24.7 and 24.5, and the split traces at 34.4 to 66.0 GiB. On 2026-12-09
-the bench bot's play-look benches peaked at 20.1 to 21.3 GiB (`ram.log`;
-item 11 for the largest). So the wrapper's "the most a capture has
-peaked at" (`run-eo.sh:38-39`) does not hold for its own log. Free
-memory after each run since 04:15 was at least 78 % (`ram.log`,
-04:42:47).
+04:15:06 to 07:05:52 show at most 7 eo-app running, at most 95.1 GiB
+resident (04:30:09), free memory never under 82 %, the compressor at
+most 25.6 GiB (06:30:44), swap at most 0.4 GiB, and no pause or kill
+line (`guard.log`, 35 status lines). In `ram.log`, 215 runs from 04:15
+to 07:02, the highest resident peaks are 20.9 GiB (st-ground's capture,
+06:04, `rounds/w2r1/st-ground/cap/1`), 20.4 GiB (veg-shade's kill-switch
+run, 06:57) and 20.1 GiB (st-ground, 05:48); free memory after each run
+was at least 78 %. By footprint, the measure the owner set (R77), the
+214 run logs written from 04:15 to 07:07 peaked at a median of 28.3 GB
+(26.3 GiB) and at most 35.4 GB (33.0 GiB; st-ground's capture, 05:48,
+`rounds/w2r1/st-ground/cap-v1-saw/1/poses.log`); 209 of them passed
+20 GiB, none passed 33 GiB (7.2 reads the 164 to 06:08: the same median
+and largest, to 0.1 GB).
+
+Earlier runs passed the reserve as well. On 2026-12-06 captures peaked at
+up to 24.4 GiB resident, benches at 24.3, the exclusive wrapper scripts
+`abq-split.sh`, `pgq.sh` and `cutq.sh` at 24.9 (07:12), 24.7 and 24.5,
+and the split traces at 34.4 to 66.0 GiB. On 2026-12-09 the bench bot's
+play-look benches peaked at 20.1 to 21.3 GiB (`ram.log`; item 11 for the
+largest). So the wrapper's "the most a capture has peaked at"
+(`run-eo.sh:38-39`) does not hold for its own log.
 
 This shows the limits held for one morning at 8 builders. It does not
 show they always hold. RK1's own closing condition below, every run's
-peak under its kind's reserve, already fails for st-ground at the 20 GiB
-default.
+peak under its kind's reserve, fails for 209 of 214 runs by footprint at
+the 20 GiB default, and holds for all of them at 8.1's interim reserve
+(below).
 
 **What still goes around it** (3.3; 5.22, risk 3; 5.23):
 
@@ -18305,24 +20065,31 @@ default.
    says benches "started together load together".
 4. Hand launches, from any session.
 5. Cargo builds and tests. `cargo-slot.sh` holds 6 slots at
-   `CARGO_BUILD_JOBS` 4, with no memory check (`cargo-slot.sh:7-15`). Six
-   test runs at 10 to 13 GiB beside 7 runs at 19.2 GiB come to about
-   212 GiB (5.23); at 06:04's 20.9 GiB, about 224 GiB (arithmetic).
+   `CARGO_BUILD_JOBS` 4, with no memory check (`cargo-slot.sh:7-15`).
+   By resident size, six test runs at 10 to 13 GiB beside 7 runs at
+   19.2 GiB come to about 212 GiB (5.23); at 06:04's 20.9 GiB, about
+   224 GiB. By footprint, 7 runs at 28.4 to 35.4 GB (185 to 231 GiB)
+   beside 6 test or Cargo runs at 13 GiB (78 GiB) come to 263 to
+   309 GiB (7.3), and at the pre-crash peak, 7 runs at 41.1 GiB, to
+   366 GiB (arithmetic). Each footprint sum is over the machine's
+   256 GiB: the 04:02 load again, with today's tools.
 6. `eo-server` (no memory bound at 512 worlds, 5.20), Blender renders and
    other agents' sessions on the same machine: no slot and no guard.
 7. After a reboot nothing starts the guard until a wrapped run does. No
    login agent holds it (the owner's launch agents hold the bench bot's;
    read 2026-12-10).
 8. Two caps: the slots stop at 7, the guard at 9.
-9. The reserve and the guard read resident memory. Peak footprints are
-   25.7 GB (the load, #107) and 27.0 GB (25.1 GiB; water stills, 5.11).
-   Seven runs at 27.0 GB (176 GiB) overshoot the 153.6 GiB (60 % of
-   256 GiB) the slot count is built on (5.11, derived). Resident peaks
-   pass the reserve too (above).
+9. The reserve and the guard read resident memory, and footprint runs
+   higher: st-collision's capture at 03:26 read 20.2 GiB resident and
+   39.4 GB of footprint (above). Seven runs at the median footprint
+   since 04:15, 26.3 GiB, hold 184 GiB, and at the largest, 33.0 GiB,
+   231 GiB, against the 153.6 GiB (60 % of 256 GiB) the slot count is
+   built on (arithmetic). Water stills (27.0 GB, 25.1 GiB, 5.11) and the
+   load (25.7 GB, #107) sit inside that range.
 10. A pause keeps its memory. Paused on the holder of the GPU turn, it
     stalls every bench.
 11. No class waits for the machine to itself any more (above: `exclusive`
-    is `perf`, one 20 GiB slot beside up to 6 other runs). The trace,
+    is `perf`, today one 20 GiB slot beside up to 6 other runs). The trace,
     counter and spill captures of 2026-12-06 (`trace/traceq.sh`,
     `counters/ctrq.sh`, `spills/spillq.sh`) peaked at 188.8 to
     194.3 GiB (`ram.log`). The wrapper then in force ran them "alone, as
@@ -18340,7 +20107,11 @@ default.
     machine is thrashing, though its comment says "act on memory alone"
     (`:200`). The same failed read also empties its list of the runs it
     paused (`:202`), so those are never resumed (`:160`, `:167-169`), and
-    the loop's rules forbid a resume by hand.
+    the loop's rules forbid a resume by hand. The panic report shows that
+    state: `watchdogd` got no time for 93 s. A forked `ps` needs the same
+    scheduler and a new process, so in the state that ends in a panic
+    the guard is the least likely to read its processes (inference from
+    the report).
 13. The guard kills the wrong process when the hog is not named
     `eo-app`. With the `eo_app-<hash>` test binary, Cargo, Blender or
     `eo-server` filling memory, the critical rule still kills eo-app
@@ -18362,10 +20133,99 @@ default.
       (`run-eo.sh:148`; `eo-guard.py:42-48`). A stray `EO_GUARD_FORCE=ok`,
       `EO_GUARD_NAME` or `EO_GUARD_MAX` in one session sets the guard for
       every run on the machine until the guard exits.
+    - `CARGO_SLOTS` and `CARGO_BUILD_JOBS` are read per call
+      (`cargo-slot.sh:12,15`), and the loop's rules do not name them.
+15. The guard's lines are not the quantity that ran out. Its tight and
+    critical lines are GiB of compressor bytes (32 and 64) and of swap
+    (4 and 16) (`eo-guard.py:50-51`). At 04:02 the segment count was at
+    its limit while compressed pages stood at 37 % of theirs (panic
+    report). Compressor bytes do not track segments: two readings 20 s
+    apart at 07:09 gave 15.5 then 11.8 GiB of compressor bytes
+    (`vm.compressor_bytes_used`) with the segment count unchanged at
+    275,743 of 2,516,582, 11.0 % (`vm.compressor.segment.total`,
+    `vm.compressor.segment.limit`). So how far the 64 GiB line sits from
+    segment exhaustion is not known (to measure: both read on every
+    status line of the guard).
+
+**The interim limit, in one place.** Rule 16 (part 2) puts the one
+interim reserve and slot count in 8.1, "The reserve: one number", and
+only there; TH1 (11.3) computes it from the footprints already logged.
+This part cites that value and states no reserve of its own. Its
+earlier "20 GiB until measured", its street captures at 28 GiB and its
+water captures at 28 GiB (RK37) are withdrawn. A 28 GiB setting limited
+only that run's own start: runs admitted after it still filled to 7 at
+20 GiB each (`run-eo.sh:58-60`, `:164`). What this part reads from 8.1,
+what it adds for Cargo, and the check that the whole fits:
+
+- **Reserve (8.1): 42 GiB a run, every kind.** The largest footprint
+  logged is 44.1 GB, 41.1 GiB (st-render's capture, 03:55, before the
+  crash), and `run-eo.sh` takes a whole number of GiB (`:59-60`). This
+  part's own read agrees: no run log of w2r1 passes 42 GiB, before or
+  after the crash (214 since 04:15, 34 before; read 07:07).
+- **Run slots (8.1): 3.** `run-eo.sh:58-60` gives 256 x 60 / 100 = 153,
+  over 42: 3 in its integer arithmetic (TH1).
+- **The guard's cap (8.1, rule (f)): 3,** the same number, as the default
+  at `eo-guard.py:47` (9 today), so the machine has one cap now
+  (item 8).
+- **Cargo: 2 slots with a memory check, now, not only in PF6.7** (this
+  part's proposal, for 8.1's list beside the reserve).
+  `CARGO_SLOTS` from 6 to 2 (`cargo-slot.sh:12`), and a slot only while
+  `kern.memorystatus_level` is at least 55, the run wrapper's own test
+  (`run-eo.sh:52,56,164`), and the segment line below holds (proposal).
+  Each slot is counted at 14 GiB: at CI's thread counts each test binary
+  fits the CI runner's 14 GiB for tests
+  (`scripts/ci/test-expectations.txt:35-42`), so Cargo tests run at those
+  counts: 4 threads, or the lower count that file gives (1 for eo-app's
+  unit tests, 2 for eo-player's integration tests). A build's own
+  footprint is to measure (TH1): `/usr/bin/time -l` reports only the
+  largest process of a tree, so the tree's sum needs each process's
+  footprint, which PF6.7's guard reads. If a build passes 14 GiB, the
+  Cargo slots drop until the sum below holds.
+- **Drawing test binaries and GPU tests** run through `run-eo.sh`
+  (below), so each holds one of the 3 run slots. Several of eo-app's
+  tests take 10 to 13 GiB each (#99), inside a 42 GiB slot.
+- **Runs known to pass 42 GiB** wait for PF6.7's class that has the
+  machine to itself: the trace, counter and spill captures (188.8 to
+  194.3 GiB; item 11; 8.1, rule (g)), and with them the split traces of
+  2026-12-06 (up to 66.0 GiB resident; this part's proposal).
+- **A segment line, now.** Both wrappers stop admitting while the
+  compressor's segments pass 40 % of their limit or more than 2
+  swapfiles exist (`vm.compressor.segment.total` over
+  `vm.compressor.segment.limit`; `vm.compressor.swapper.swapfile_cnt`).
+  At 07:09, with 6 eo-app running, they read 11.0 % and 1; at the panic,
+  100 % and 21 (proposal; item 15; PF6.7 below for the guard's lines).
+
+The worst case of everything admitted at once:
+
+| Admitted | At once | Counted at | Worst case |
+| --- | --- | --- | --- |
+| eo-app runs, GPU tests and drawing test binaries, through `run-eo.sh` | 3 | 42 GiB, the reserve | 126 GiB |
+| Cargo builds and GPU-free tests, through `cargo-slot.sh` | 2 | 14 GiB (a build's footprint: to measure) | 28 GiB |
+| All admitted | 5 | | 154 GiB, 60 % of 256 GiB |
+| Left for macOS, other sessions, Blender and `eo-server`, which hold no slot | | | 102 GiB |
+
+What the 102 GiB must hold is to measure: PF6.7's guard logs the
+machine's used memory beside our runs' summed footprint on every status
+line. The free-memory test (55 %) stays as a second condition, not the
+bound: at 07:00:50 it read 93 % free with 6 eo-app holding 71.0 GiB
+resident (`guard.log`), so it does not see what admitted runs grow to.
+With today's tools the same sum is 263 to 366 GiB (item 5).
+
+Cost: 3 run slots and 2 Cargo slots under 8 builders, so runs and builds
+wait for slots (RK5). R100 outranks R30: the memory rule wins.
+
+Who sets it: the operator of the loop's session, now, by 8.1's steps 1
+to 4 (12.1); the Cargo line and the segment line go in beside step 1, in
+`cargo-slot.sh` and `run-eo.sh` (proposal). A tighter limit follows
+R100's words; a looser one needs the owner's word (TH1; 8.1, "Waits for
+the owner"). Each value above is tighter than today's.
 
 **Mitigation, until PFD7 lands.** Part 2's rule 16 binds every session
 and every tool on the machine (R100, as 10.2 reads it for PFD7):
 
+- 8.1's reserve, slot count and guard cap, and this part's Cargo line
+  and segment line above, in `run-eo.sh`, `cargo-slot.sh` and
+  `eo-guard.py`;
 - every eo-app through `run-eo.sh`; one eo-app per track; at most 8 loop
   builders;
 - `bench_ab.py` only with `EO_RUN_WRAPPER` set and always with
@@ -18378,22 +20238,24 @@ and every tool on the machine (R100, as 10.2 reads it for PFD7):
 - eo-app's unit-test binary only through `run-eo.sh`, one at a time on
   the machine, with `--test-threads=1` as CI gives it
   (`scripts/ci/test-expectations.txt:41`; QA18 part 4; 8.1);
-- no run through `run-eo.sh` sets `EO_CRITIC_DIR`, any `EO_GUARD*`
-  variable, or `EO_RUN_RESERVE_GB` under 20 (item 14; proposal);
-- every Cargo build or test through `cargo-slot.sh`;
-- street captures (st-ground, st-collision) at `EO_RUN_RESERVE_GB=28`, as
-  water's (RK37), until PFD7 sets reserves by kind (proposal). This
-  limits only that run's own start: it starts only while fewer than 5
-  runs hold slots (`run-eo.sh:58-60`, `:164`; 5.11). Runs admitted after
-  it still fill to 7 at 20 GiB each, so the 28 GiB is not held for it.
-  Their footprint is to measure (TL7 (9));
+- no session sets `EO_CRITIC_DIR`, `EO_RUN_RESERVE_GB`, `EO_MAX_RUNS`,
+  `EO_MIN_FREE_PCT`, any `EO_GUARD*` variable or `CARGO_SLOTS`, and
+  `CARGO_BUILD_JOBS` stays at the 4 the worktrees' `.env` files set
+  (loop `tools/new-track.sh:52`); the harness sets the rest as the tools'
+  defaults (item 14; proposal). This replaces "no `EO_RUN_RESERVE_GB`
+  under 20" and the per-run 28 GiB for street captures;
+- every Cargo build or test through `cargo-slot.sh`, tests at CI's thread
+  counts (above);
+- runs known to pass 42 GiB do not run until PF6.7 (above);
 - `eo-server` benches at 1 and 16 bots; 64 and 256 only under the memory
   rule (ON14);
-- each loop tick reads `guard.log` and `eo-guard.py --status`
-  (`MASTER-LOOP.md:84`). A KILL line stops new starts until its cause is
-  written in part 12 (proposal);
+- each loop tick reads `guard.log`, `eo-guard.py --status` and the
+  segment and swapfile counts (`MASTER-LOOP.md:84`; item 15). A KILL
+  line, or a reading past the segment line, stops new starts until its
+  cause is written in part 12 (proposal);
 - the loop's builder rules (`master-loop.js:139-140`) take the
-  `--no-overlap` rule, the test-binary rule and the overrides rule at the
+  `--no-overlap` rule, the test-binary rule, the overrides rule with
+  `CARGO_SLOTS` named, and the 3 run slots in place of "at most 7" at the
   next relaunch (proposal).
 
 **GPU tests: one rule.** This part's earlier text banned `frame_budget`
@@ -18427,19 +20289,45 @@ reads it) and 11 (11.2, rule 1) now carry this rule.
   launches queue alike; the test binaries' GPU tests (eo-app's and
   eo-render's) take a slot before they open a device, since the guard
   cannot tell `integration-<hash>` binaries apart by name (item 2);
-- each kind of run reserves its measured peak footprint (TL7 (9)); 20 GiB
-  until measured; a class that waits for the machine to itself restored
-  for trace, counter and spill captures, with a reserve from their
-  measured peak (proposal);
+- each kind of run reserves its measured peak footprint (TL7 (9)); rule
+  16's interim reserve until TH1's table sets each kind; the reserves of
+  every admitted eo-app, test binary and Cargo run summed against one
+  line, so the worst case above holds by construction rather than by
+  count (proposal); a class that waits for the machine to itself
+  restored for the trace, counter and spill captures and the split
+  traces, with a reserve from their measured peak (proposal);
 - one cap, in one place; the rule reads its settings from one place and
   ignores per-run overrides, so a caller cannot lower its reserve, move
   the slot folder or set the guard (item 14; proposal);
-- the guard starts at login, reads footprint, also watches `eo_app-*`,
-  `eo_render-*`, `integration-*`, `eo-server` and Cargo, stops new
-  admissions before it pauses anything, and never pauses the holder of
-  the GPU turn;
-- the guard reads processes without forking, or keeps its last list and
-  acts on it; at critical with no eo-app over its reserve, it names the
+- the guard starts at login, also watches `eo_app-*`, `eo_render-*`,
+  `integration-*`, `eo-server` and Cargo, stops new admissions before it
+  pauses anything, and never pauses the holder of the GPU turn;
+- the guard reads everything without forking (items 9, 12 and 15;
+  proposal). From the kernel, through `sysctlbyname` as it does today
+  (`eo-guard.py:55-63`): `kern.memorystatus_level` and
+  `kern.memorystatus_vm_pressure_level`, which it reads already
+  (`:90-95`); the segment count against its limit
+  (`vm.compressor.segment.total`, `vm.compressor.segment.limit`);
+  compressed pages against theirs (`vm.compressor_segment_pages_compressed`,
+  `vm.compressor_segment_pages_compressed_limit`); and the swapfile count
+  (`vm.compressor.swapper.swapfile_cnt`). All seven counters answered
+  on this Mac at 07:09. Each process's footprint comes from libproc
+  (`proc_pid_rusage`, its `ri_phys_footprint`) in place of a forked
+  `ps`; if a read fails, it keeps its last list and acts on it. Which
+  counters the panic's two percentages divide is to confirm against the
+  open xnu source before the lines are set;
+- the lines act well before the segments run out, because at the end
+  user space got no time (`watchdogd`, 93 s), and a guard in user space
+  acts only while it is still scheduled. Admissions stop at 40 % of the
+  segment limit or more than 2 swapfiles (the interim line above); the
+  guard pauses the newest at 50 % and kills the newest at 65 %; the GiB
+  lines of today stay beside them (proposal). Readings to set them
+  against: 11.0 % and 1 swapfile with 6 eo-app running (07:09); 100 %
+  and 21 at the panic. To measure: the highest segment fraction and
+  swapfile count through a full round at 8.1's slots, logged on
+  every status line. If a clean round reaches the admission line, the
+  slots drop; the line does not rise (R100; proposal);
+- at critical with no eo-app over its reserve, the guard names the
   largest process instead of killing eo-app (proposal);
 - AGENTS.md:86-89 and `bench_ab.py:33-36` amended so that runs no longer
   load together (TL11); no absolute path in a tracked file.
@@ -18450,31 +20338,45 @@ proposals: about 64 MiB a stand-in (5.22 PF6.7; 7.3), at most 5 % of
 memory and under a minute (5.21 TL16.5). It passes when the admitted
 reserves never pass the cap and the guard acts on a planted overrun; once
 the guard's fix lands, also on a planted `ps` failure, a planted hog not
-named eo-app, and a stand-in that sets item 14's variables, which must
-change nothing (proposal).
+named eo-app, a planted Cargo stand-in counted against the same sum, and
+a stand-in that sets item 14's variables, which must change nothing
+(proposal). It adds a planted segment-pressure case (proposal): the
+kernel's readings fed from a file, as `EO_GUARD_FORCE=@<file>` feeds the
+state today (`eo-guard.py:127-134`), stepped from the admission line to
+the pause line to the kill line with the process listing planted to
+fail. It passes when no stand-in and no Cargo stand-in is admitted past
+the admission line, the newest is paused at the pause line and killed
+at the kill line, and a paused stand-in resumes once the readings
+clear. The planted readings come from a test-only path, never from the
+environment of a run (item 14).
 
 Then, in the field, 7.3's check: in every round's guard log our runs'
 summed footprint stays under 60 % of RAM, and no kill is needed (to
 measure: the guard logs resident memory today, not footprint). This part
-adds two conditions, because a run that outgrows its slot shows there
-before the sum does: every run's peak under its kind's reserve in
-`ram.log`; and 5.22's machine proof, every eo-app, drawing test binary
-and Cargo run in `ps` holding a slot, and the guard's heartbeat fresh
-after a reboot before any run starts. All three held over a week of the
-loop at its builder count (proposal).
+adds three conditions, because a run that outgrows its slot, or a
+compressor that fragments, shows there before the sum does: every run's
+peak footprint under its kind's reserve (in the run logs until
+`ram.log` gains the footprint, TH1); the segment fraction under the
+admission line on every status line; and 5.22's machine proof, every
+eo-app, drawing test binary and Cargo run in `ps` holding a slot, and
+the guard's heartbeat fresh after a reboot before any run starts. All
+held over a week of the loop at its builder count (proposal).
 
-**What it cannot cover.** A fault inside the driver or the kernel, and a
-program that never asks for a slot. The second machine (D5) keeps proof
-going when this one is down.
+**What it cannot cover.** A fault inside the driver or the kernel; a
+program that never asks for a slot; and a machine that stops scheduling
+user space before the guard's lines are reached, which is why the lines
+sit well below exhaustion. The second machine (D5) keeps proof going
+when this one is down.
 
-**Owner.** PF (PF6.7) with TL (TL16.5, TL11); ST for the street
-captures' reserve; the loop's harness for its builder rules. Decisions:
+**Owner.** PF (PF6.7) with TL (TL16.5, TL11); the loop's operator (12.1)
+for the interim limit in the tools; the loop's harness for its builder
+rules. Decisions:
 PFD7 (the goal decided, R100; how it holds is open, 10.3); LN-D1 (8.8:
 the loop's harness builds PF6.7 as gate zero, outside the builder slots,
 before the next wave; inside this wave PF6.7 sits on the proof track,
 ranked 25th of 26, `master-loop.js:113`); S31 (12.5: proof is 25th of
 26, yet PFD7's admission rule gates every track, so it takes the next
-free builder slot; new, not yet in 10.5); 3.9's standing rule; D5; A9 (a
+free builder slot; new, mapped in 10.5); 3.9's standing rule; D5; A9 (a
 1440p run's peak measured before any joins the loop). It replaces R30's
 "captures start at once" and extends R77.
 
@@ -18485,7 +20387,7 @@ free builder slot; new, not yet in 10.5); 3.9's standing rule; D5; A9 (a
 | RK2 | **A crash or a dying session loses work in flight.** The 04:02 panic killed every run. The loop's own stop before its 03:35 resume ended 11 captures at 03:28:11 (exit 143 in `ram.log`; `master-loop.js:147`, `MASTER-LOOP.md:12`). Two master-loop launches died on 2026-12-09 (an app restart at 23:11, a network outage at 23:31; `MASTER-LOOP.md:3-8`). The streets session's status file, `streets-ground-evidence/STATUS.md` (generated 2026-12-09 22:07), lists three workflow runs started with no result, cut off or still running. The panic cut off camera's before-capture of round w2r1 (5.18). The 25 `engine/*` branches and the streets, frontage and vegetation branches exist on one disk only (D23, read 2026-12-10); worktrees hold uncommitted work (5.4; WA2 and WA4 in one worktree, 5.11); 5.20's drafts sit on one backup branch | 5.4, 5.11, 5.12 (VO14), 5.13 (CH-D1), 5.14 (VHO1), 5.18, 5.20, part 12; the loop's logs | The loop's script resumes from files (`master-loop.js`, its handoff); a capture folder with no DONE file, a WARN.txt or a panic is redone, and nothing it measured counts until re-checked (`master-loop.js:147`); every step committed on its branch; each branch pushed as a backup branch on the owner's word, with no pull request, merge or default (D23); part 12 lists each branch's state | TL (the loop's tools); each stream for its branch. D23, S1 |
 | RK3 | **The disk fills.** About 1 TB filled in two days, and on 2026-12-02 at 15:00 the disk had 2.8 GB free (5.22, risk 4; session record). On 2026-12-10 `df -g` read 476 GiB free at 03:11, 301 at 06:08 (7.4) and 300 at 06:24. 7.4 reads about 59 GiB an hour from 03:11 and about 93 GiB an hour from 05:46 to 06:08, and on that basis puts the 250 GiB floor between about 06:41 and 07:00 (7.4, BGD2). The 06:24 reading, 1 GiB in 16 minutes, shows the rate is not steady: when the floor comes is read from `df -g` each tick, not projected. The shared cache, 356 GiB, is over BG25's 300 GB (279 GiB) (7.4). Private caches hold about 577, 211, 184 and 82 GB (S28); the lawn-blades cache held 87 GB in 259 entries (5.1); its key churned 350 MiB a run until `e5c6f0777`, which is not on main; one walk-in house holds 38.3 GiB of the shared cache, unbounded (5.6); no cache has a bound in code (7.4) | 5.1, 5.6, 5.22, 7.4, 7.8, part 12 | Builders and the capture tool stop under 250 GiB as `df -g` reads it (D22, BG28); the loop's lawn-blades entries are pruned each tick (R08, D7); the loop's kit-tile folders of rounds whose verdicts are recorded pruned without asking each time, keeping the base and the current round (BGD2, recommended); EN11's cache budget and eviction first (D20); a 300 GB development cache line (part 7, proposal); any other prune on the owner's word (S28) | EN (EN11), TL (the loop). BGD2, D7, D20, D22, S28 |
 | RK4 | **One shared machine, one platform.** Absolute claims need an idle machine, and other sessions share this one. A 256 GB unified-memory Mac hides an 8 GB card's limit, and resident memory misses GPU memory on unified memory. Bench noise is not always credible: a path that does not draw the bank read -1.63 ± 0.24 ms GPU (5.12) | 5.12, 5.22, 5.23 | A second capture and bench machine and a 16 GB PC with an 8 GB card, both in M0 (D5); clients on Windows and macOS (D6); A/B on the GPU serial sum and the fastest CPU frame; equality from digests, not from pixels | PF. D5, D6 |
-| RK5 | **Time and load.** From 2026-12-06 to 12-08, 26 sessions spent about 82 of about 116 h waiting, about 71 % (5.23). A full effect census is about 19 run-slot hours. A small change waited 2 h for its evidence (R26). RK1's limits mean fewer runs at once and more waiting: the memory rule wins (R100 over R30) | 5.23, 4.9, 4.10 | Proof sizes (R24, rule 13); start-up built once per tile (R27; EN11, EN30); the launch cache (EN21); tests under a minute (R25; A10, QA18); the bench bot's comment read instead of a bench of one's own | EN (EN21, EN30), QA (QA18), PF. A10 |
+| RK5 | **Time and load.** From 2026-12-06 to 12-08, 26 sessions spent about 82 of about 116 h waiting, about 71 % (5.23). A full effect census is about 19 run-slot hours. A small change waited 2 h for its evidence (R26). RK1's limits mean fewer runs at once and more waiting: 8.1's 3 run slots and RK1's 2 Cargo slots sit under the loop's 8 builders. The memory rule wins (R100 over R30) | 5.23, 4.9, 4.10 | Proof sizes (R24, rule 13); start-up built once per tile (R27; EN11, EN30); the launch cache (EN21); tests under a minute (R25; A10, QA18); the bench bot's comment read instead of a bench of one's own | EN (EN21, EN30), QA (QA18), PF. A10 |
 | RK68 | **A new build's first launch is slow.** In the bot's two launches of PR #121's head, the first took 121.4 s to the first frame and 146.8 s to the first settled path, the second 29.1 and 41.0 s. The first read the street world and the structures from the cache, yet kit prepare, paved plazas, streetcar rails and scene build each took three to seven times longer. The cause is to measure: a busy machine, a shader-cache miss and code-keyed caches are the candidates. Every loop track pays it on each build's first launch. BG33 has no value yet | 7.5, 7.8 | BG33 measured on an idle machine with all five stages on `main`; the launch cache (EN21); start-up per tile near the camera (EN30); PF7's pipeline archive (D17) | EN (EN21, EN30), PF (PF7). D17 |
 
 ### 9.2 The goal and its judging
@@ -18534,7 +20436,7 @@ free builder slot; new, not yet in 10.5); 3.9's standing rule; D5; A9 (a
 | RK34 | **Prop faults.** The main tells need photographs (wear waits on PO1 and SU4); thin wires alias unless the overlay's floor and fade hold; wire limits and gauges without a San Francisco source (PO2, PO3); another stream's commit (`7533d3295`) rides `engine/props`; sourcing can thin the street, and "empty streets" is already a tell (PO5); props alone may not move the score, since half the critics' notes name other streams | 5.7 | Photographs per S13; the limits recorded as deviations until sourced; the foreign commit dropped | PR. PO2, PO3, PO5, S13, S26 |
 | RK35 | **Surface faults.** A curve fault fixed in a material (the sidewalk's 0.4 to 0.8 stop belongs to light and camera); share-alike numbers in the branch's constants; late scans up to 793 s; the branch fails the population test (`eo-app/src/agents.rs:4424,4504`) | 5.8 | SU11.3 first, SU8.4 retires the tints; only CC0, public-domain and CC BY numbers tracked until RL-D1 (TO1); a frame judged only once its log shows the scans ready (TL7); the test checked before a merge | SU. RL-D1 |
 | RK36 | **Vegetation faults.** Real leaf geometry may not fit the frame (VX1 answers); integration before proof (six lanes merged with no test run); branch defaults change play at merge (S16); eight lanes capturing, benching and building at once exhaust memory (RK1) | 5.12 | VG's proof per step; opt-in until the gate; one eo-app per track under RK1's rule | VG. S16, VO rows |
-| RK37 | **Water faults.** The tide half-built: boats sunk 1.2 m and decks flooded 0.89 m at +1.25 m; few references; water stills peak at a 27.0 GB footprint (25.1 GiB), over the 20 GiB reserve | 5.11 | WA's tide step with its pair; water captures at a 28 GiB reserve (`EO_RUN_RESERVE_GB=28`: such a run starts only while fewer than 5 runs hold slots, `run-eo.sh:58-60`; runs after it still fill to 7, so the 28 GiB is not held for it, RK1) until PFD7 sets reserves by kind | WA. PFD7 |
+| RK37 | **Water faults.** The tide half-built: boats sunk 1.2 m and decks flooded 0.89 m at +1.25 m; few references; water stills peak at a 27.0 GB footprint (25.1 GiB), over today's 20 GiB default reserve | 5.11 | WA's tide step with its pair; water captures under 8.1's one interim reserve, which covers them (RK1, "The interim limit"), until PFD7 sets reserves by kind. The earlier per-run 28 GiB (`EO_RUN_RESERVE_GB=28`) is withdrawn: it limited only that run's own start (`run-eo.sh:58-60`, `:164`), and no run sets the reserve now (RK1) | WA. PFD7 |
 | RK38 | **Sky faults.** Layers hide each other; the sky fit darkens wall shade 19 to 25 %; the deck law's spread disagrees (σ 0.43 against 0.36); the airport's records understate the west side's fog; an 11 to 22° sun ramp with no source (S26) | 5.10 | SK's per-layer pairs; the ramp removed unless a value is cited (S26) | SK. S26, SKD rows |
 | RK39 | **Physics faults.** Two solids modules with opposite defaults; solids change play; feel may read slower (G4); determinism across architectures; motion below rung 8 until PH15; no open friction survey of San Francisco's pavements may exist, so wet grip may stay a ledger row | 5.15 | One module (S15, C4); solids opt-in until the pair passes (G9); measured motion by default, assists as named settings (G4) | PH. G4, G9, S15 |
 | RK40 | **The crowd's clock does not repeat,** so no matched pair with people in frame reaches rung 3. Density reads empty (LFD6); the clock is an hour off in winter until LI1; the pigeons' habitat grid is built whole-city and not cached | 5.16, part 12 | LF10 and LF15 first; the grid cached per tile (R27) | LF. LFD6, S3 |
@@ -18585,7 +20487,7 @@ free builder slot; new, not yet in 10.5); 3.9's standing rule; D5; A9 (a
 
 | Id | Risk | From | Mitigation | Owner |
 | --- | --- | --- | --- | --- |
-| RK65 | **One owner.** Decisions queue behind one person: part 10's open rows and 12.5's S1 to S31 wait on the owner, many marked M0 (10.5 maps S1 to S30; S31 is new) | part 10, part 12 | Each decision numbered with a recommendation; work that waits goes opt-in, never default; an art lead with the final say on the look, and a part-time test lead from M2 (F1) | The owner. F1 |
+| RK65 | **One owner.** Decisions queue behind one person: part 10's open rows and 12.5's S1 to S31 wait on the owner, many marked M0 (10.5 maps S1 to S31) | part 10, part 12 | Each decision numbered with a recommendation; work that waits goes opt-in, never default; an art lead with the final say on the look, and a part-time test lead from M2 (F1) | The owner. F1 |
 | RK66 | **Scope.** A top-bar look, an engine, a game, a platform and a planet are five large projects, and the owner aims at the whole Earth (R88) | part 1, part 8 | The order: truth tools and readiness first, the look in one place, the floor everywhere, the game and platform in their own lanes; visual first (R03); no next place now (R04, R05) | The owner. B10, O8 |
 
 ### 9.9 The 2026-12-08 list
@@ -18626,13 +20528,17 @@ This part holds every owner decision in one place.
   applies, for the owner to confirm (O1), with the other readings of the
   owner's words that need a yes.
 - **10.3** lists every decision still open, by group, each with a
-  recommendation. It opens with the machine (PFD7), because the Mac
-  crashed on 2026-12-10 and the owner asked that it never happen again.
-- **10.4** indexes the decisions the stream chapters raise.
-- **10.5** maps part 12.5's waiting list (S1 to S30) onto this part.
+  recommendation. It opens with the machine (PFD7 and LN-D1), because the
+  Mac crashed on 2026-12-10 and the owner said to make sure it never
+  happens again. Those words decide the fixes outside the repository,
+  which go in now; only the tracked form is open.
+- **10.4** indexes the decisions the stream chapters and the other parts
+  raise.
+- **10.5** maps part 12.5's waiting list (S1 to S31) onto this part.
 
 Read at `main` `46b37bbc` on 2026-12-10. No pull request is open
-(`gh pr list --state open`, 2026-12-10).
+(`gh pr list --state open`, 2026-12-10). The machine's state (the guard,
+the loop's rules, the disk) was read at 07:03 that day.
 
 Marks:
 
@@ -18663,7 +20569,7 @@ where the plan applies it.
 
 | Id | The owner's words | Decided | Plan |
 | --- | --- | --- | --- |
-| R100 | After the machine's watchdog kernel panic at 04:02: "make sure it never happen again" | No run of ours takes the shared machine down. At 04:02, 24 eo-app runs held 325 GiB on the 256 GiB Mac: twelve loop builders each ran captures and an A/B bench at once, and `run-eo.sh` checked free memory only when a run started (3.3). Since then `run-eo.sh` admits at most 7 runs at once, each only while 55 % of memory is free, and `eo-guard.py` pauses, then kills, the newest eo-app when memory runs short. The loop resumed at 04:20 with 8 builders, one eo-app per track (`MASTER-LOOP.md`). How the rule holds for every session and tool is PFD7 (10.3) | Part 2 rule 16; 3.3, 3.9; 5.21 TL16.5; 5.22 PF6.7. Replaces R30's "captures start at once" and the 2026-12-08 evening's no-cap words; extends R77; takes in R26's load limit |
+| R100 | After the machine's watchdog kernel panic at 04:02: "make sure it never happen again" | No run of ours takes the shared machine down. At 04:02, 24 eo-app runs held 325 GiB on the 256 GiB Mac: twelve loop builders each ran captures and an A/B bench at once, and `run-eo.sh` checked free memory only when a run started (3.3). Since then `run-eo.sh` admits at most 7 runs at once, each only while 55 % of memory is free, and `eo-guard.py` pauses, then kills, the newest eo-app when memory runs short. The loop resumed at 04:20 with 8 builders, one eo-app per track (`MASTER-LOOP.md`). The words are an instruction: what can be fixed outside the repository goes in now, with no merge and no wait for a later wave (PFD7's fixes 1 to 5, 10.3). Only the tracked form waits for the owner's yes (PFD7) | Part 2 rule 16; 3.3, 3.9; 5.21 TL16.5; 5.22 PF6.7; 8.8 LN-D1. Replaces R30's "captures start at once" and the 2026-12-08 evening's no-cap words; extends R77; takes in R26's load limit |
 | R01 | 02:45 "now finish the whole earth online plan md" | Every part is brought to today; the owner's decisions are marked here with words and dates; part 12 holds the handoff (R09) | All parts |
 | R02 | 02:45 "highly would recommend to check on [the target title's] gameplay and in real life colour and tone mapping, everything to match 1:1, theme colour etc." | Colour and tone match 1:1 the real city and the target title. The reading is O1 (10.2) | Claim 10; law 2; 5.18. Amends R21 and R22 for the display grade only; widens R49 |
 | R03 | 02:45 "Visual matters the most" | Builder slots go visual first: the camera's colour, light, surfaces and buildings; then trees, leaves and ground; then the street's look and ground, the sky and props; people and vehicles late; the non-visual tracks last (`master-loop.js`, its priority list) | Rule 11; part 8; B10, O8 |
@@ -18728,7 +20634,7 @@ where the plan applies it.
 | R46 | 12-03 | An engine and platform others build in, "with or without agent" | `PLATFORM-PLAN.md` and `VENUE-PACK-FORMAT.md`, drafts on `backup/sandbox-wt-2026-12-08` only (E5) |
 | R47 | 12-03 | "a full plan" | Replaced by R28 |
 | R48 | 12-03 | "verify it until it works perfectly... finally merge it into game" | House plans merged opt-in (#78, `--house-plans`, 52 of 58 rows) |
-| R49 | 12-03 | "do whatever you think is best" | The target title's 49 official screenshots kept private, for critics only. R02 widens them to the grade's colour target (O3, O4) |
+| R49 | 12-03 | "do whatever you think is best" | The target title's 49 official press stills kept private, for critics only. R02 widens them to the grade's colour target until in-play frames exist (O3, O4) |
 
 **2026-12-02 and earlier**
 
@@ -18820,8 +20726,11 @@ Every part applies it until the owner answers O1.
    deltas against both targets. A change that moves a grade measure away
    from both targets, or a light measure away from the photographs, is a
    regression, whatever a critic scores.
-7. More gameplay frames of the target title are a download the owner
-   approves (O4).
+7. The target title's gameplay frames are true in-play captures with no
+   HUD, at least five per scene type before a grade mark is read on that
+   type (O4). None exists yet: today's target side is 49 press stills
+   (below), and every report labels it "press stills" until O4's frames
+   exist.
 
 What it changes in earlier decisions: R21 and R22 hold for scene light
 and are amended for the grade; R49's private frames become the grade's
@@ -18830,8 +20739,14 @@ O5 drops it; B12 stands; and claim 3's "Nothing of the target title's
 enters a file the repository tracks" meets fitted numbers in O3. Part 2
 sets the rule out in full (law 2, "The display grade: two targets").
 
-The questions it leaves are O2 to O5 (10.3). Three stream readings and
-one camera rule sit under O1 as well:
+The questions it leaves are O2 to O5 (10.3). O2's recommendation would
+narrow point 3: where the two targets disagree, the grade would move
+toward the target title only inside the photographs' measured spread.
+That is a narrowing of R02's "1:1" with both, and 10.3 names the
+measures it would make inert. Until O2 is answered, point 3 holds as
+written: inside the range between the two, both numbers stated, with no
+aim chosen inside it. Three stream readings and one camera rule sit
+under O1 as well:
 
 - **Theme colour and the interface** (GA-D6, 5.19). Recommended: the
   theme palette stays out of the HUD and map. This departs from point 3
@@ -18846,13 +20761,20 @@ one camera rule sit under O1 as well:
 
 Facts to know before answering:
 
-- **Which target column the tool reads.** The tool weights the target
-  title's cinematic and marketing stills into its target (0.4 and 0.1,
-  `colourmatch.py:88`). The plan's target is the gameplay-only median.
-  Moving the tool to it is a harness fix owed before any grade mark is
-  read (part 1; 5.18 CA7).
-- **What the 49 frames are.** None of them is a proven in-play capture:
-  they are 4K press stills with no HUD.
+- **What the target title's side is today: press stills, not gameplay.**
+  All 49 frames are 3840 x 2160 press stills with no HUD. None is a
+  proven in-play capture, and press stills are probably graded for
+  marketing (`colourmatch.py:91-92`; `COLOUR.md`, section 3). The tool's
+  "gameplay" class means an in-world view a player could get. 14 of the
+  49 are so classed: day street 5, waterfront 4, night 3, wet 2, park
+  and foliage 1, golden hour 1, overcast and fog 0 (the tool's `TARGETS`
+  table, counted at 07:03). This part calls them press stills, and so
+  does every report, until O4's frames exist.
+- **Which column the tool reads.** It weights the stills by its classes
+  (1.0, 0.4 and 0.1, `colourmatch.py:88`). TH3 moves it to the in-world
+  class alone (part 1; 5.18 CA7). That is still a press-stills median.
+  Until a scene type has O4's five in-play frames, its target side
+  steers and sets no grade mark.
 - **One target missing.** Night and wet have no real photograph. A fit
   with only the target title's side is flagged and stays off the default
   (5.18 CA9f, CA9g).
@@ -18881,87 +20803,196 @@ Facts to know before answering:
 | C5 | R04, R05, 2026-12-10 | Decided: no next place now. What is confirmed is the scope of the reading: the infrastructure is still built, and proven on San Francisco and code-made fixtures (O9) |
 | D7 | R08, 2026-12-09 | Decided in part. What is confirmed is the scope of the reading: R08 covers the loop's lawn-blades entries only, not the shared cache's (3.9 asks to extend it) |
 | Group V | R101, 2026-12-09 | Read as decided in part: VO1 to VO23 approved as the long form recommends, except downloads, pushes, pull requests, cache deletion, human rounds, and the rows that are part-10 decisions (VO1, VO2, VO6, VO7, VO12, VO20; the part-10 row governs each, Group V) |
-| PFD7 | R100, 2026-12-10 | The words bind every session and every tool that runs on the machine, not only the loop (3.9) |
+| PFD7 | R100, 2026-12-10 | Decided. What is confirmed is the scope of the reading: the words bind every session and every tool that runs on the machine, not only the loop (3.9), and they decide now, with no merge, every fix outside the repository: the guard's two faults, its login agent, the loop's three interim rules and the one interim reserve (10.3, fixes 1 to 5). Only the tracked form waits for a yes |
+| LN-D1 | R100, 2026-12-10 | Read as decided: the loop's harness builds PF6.7's untracked half now, outside the builder slots, not at the proof track's rank or at w3 (10.3) |
 
 ### 10.3 Decisions still open
 
-#### The machine first: PFD7 (M0, before any other run is added)
+#### The machine first: PFD7 and LN-D1 (M0, before any other run is added)
 
-The owner's words (R100): "make sure it never happen again". The goal is
-decided. What is open is how it holds on the whole machine.
+The owner's words (R100, 2026-12-10, after the 04:02 panic): "make sure
+it never happen again".
 
-- **What holds today.**
-  - The loop's runs go through `run-eo.sh` (engine-loop `HARNESS.md`,
-    "Memory limits"; `MASTER-LOOP.md:73-84`), and so do the bench bot's
-    (`native/tools/bench_bot.py:619-627`): 7 slots, each given only while
-    55 % of memory is free (`run-eo.sh:52,59-60`).
-  - `eo-guard.py` watches every process whose name starts with `eo-app`
-    (`eo-guard.py:46,120`). At 05:40 it read
-    7 eo-app running, none paused, 65.7 GiB, 87 % free (`guard.log`).
-- **What goes around it** (3.3; 5.22; 5.23; 9.1, RK1 items 1 to 7):
-  - eo-app's GPU tests (`native/eo-app/tests/frame_budget.rs:20`,
-    `occlusion_check.rs:17`): no slot, though the guard sees them;
-  - `bench_ab.py` without `EO_RUN_WRAPPER`: no slot, though it runs one
-    run at a time. With one set, every run takes a slot and starts at once
-    unless `--no-overlap` is given (`native/tools/bench_ab.py:32-36`,
-    `:299-300`), and only the 7 slots cap them (3.9). That is not a
-    bypass, but it is how the 04:02 A/Bs loaded together (5.23, PFD7);
-  - hand launches;
-  - the test binaries Cargo builds that draw: eo-app's and eo-render's
-    unit-test binaries `eo_app-<hash>` and `eo_render-<hash>`, and the
-    integration binaries `integration-<hash>`
-    (`native/tools/bench_bot.py:76-78` names all three as GPU users). They
-    take no slot, and the guard does not see them, since it signals only
-    names that start with `eo-app` (`eo-guard.py:46,120`);
-  - Cargo builds and tests (`cargo-slot.sh`: 6 slots, no memory check);
-  - `eo-server`, Blender renders and other agents' sessions on the same
-    machine: no slot and no guard;
-  - the guard after a reboot, since no login agent starts it.
-- **Two caps.** The slots stop at 7 (`run-eo.sh:59-60`, 60 % of memory
-  over a 20 GB reserve) and the guard at 9 (`eo-guard.py:20,47`,
-  `EO_GUARD_MAX`, default 9; 9.1, RK1 item 8).
-- **The reserve is low.** A slot reserves 20 GB of resident memory. Peak
-  footprints are 25.7 GB (the load, #107) and 27.0 GB (a play-look
-  capture, the loop's water status), so 7 runs at 27 GB need 189 GB
-  (176 GiB), against the 154 GiB (60 % of 256 GiB) the 7-slot cap is
-  sized for (9.1, RK1 item 9). The cap overshoots by 22 GiB (arithmetic).
-- **Recommendation: yes, first** (5.22 PFD7; 5.21 TL16.5; 3.9; 5.23):
-  - one tracked admission rule (PF6.7, built once as TL16.5), taken by
-    every eo-app run, every city-loading test binary and every Cargo
-    build or test before it loads;
-  - eo-app takes its slot where it already takes GPU turns
-    (`native/eo-render/src/gpu_turn.rs:1-11`);
-  - reserves from each kind's measured peak footprint (20 GB until then);
-  - one run cap, in one place, in place of the two caps above (RK1 item 8);
-  - the guard started at login, reading footprint, never pausing the
-    holder of the GPU turn (a paused run keeps its memory, and a paused
-    holder stalls every bench; RK1 item 10);
-  - AGENTS.md:86-89 and `bench_ab.py:32-36` amended so that runs no longer
-    load together (TL11);
-  - AGENTS.md's long-run rule says every eo-app run, city-loading test
-    binary and Cargo build or test on a shared machine takes the
-    memory-guarded slot, with its settings from the environment (rule 16;
-    3.9);
-  - no absolute path in a tracked file;
-  - proved by a 24-run burst test that allocates at most 5 % of memory.
-- **Until it lands**, part 2's rule 16 and 9.1's interim list (RK1,
-  "Mitigation, until PFD7 lands") bind every session:
-  - every eo-app through `run-eo.sh`; one eo-app per track; at most 8 loop
-    builders;
-  - `bench_ab.py` only with `EO_RUN_WRAPPER` set, and with `--no-overlap`
-    while any other run is up;
-  - eo-app's test binaries (`--bins` or `--tests`) one at a time, through
-    `run-eo.sh` or the GPU queue, never beside other runs;
-  - every Cargo build or test through `cargo-slot.sh`;
-  - `eo-server` benches at 1 and 16 bots; 64 and 256 only under the
-    memory rule (ON14);
-  - each loop tick reads `guard.log` and `eo-guard.py --status`. A KILL
-    line stops new starts until its cause is written in part 12.
-- **What it replaces.** R30's "captures start at once" and the 2026-12-08
-  evening's "all the runs at the same time without blocking or queue". It
-  extends R77 and holds R26's load limit.
-- **Related rows:** D5 (a second machine), D22 (the disk floor), D23
-  (backups of branches on one disk), A9 (1440p runs under the cap).
+- **Decided 2026-12-10 (R100).** No run of ours takes the machine down,
+  from any session or tool. The words are an instruction, not a
+  question. Every fix that needs no change to a tracked file goes in now,
+  made by the session that runs the master loop (its harness), with no
+  answer and no merge: fixes 1 to 5 below. They do not wait for the proof
+  track's rank (25th of 26, `master-loop.js:113`) or for wave w3 (11.3
+  TH2 dates PF6.7 up to 12-16), because wave w2 runs now with the faults
+  they close. Only the tracked form is open (below). 10.2 lists this
+  reading for confirmation; the work acts on it meanwhile.
+- **What holds today** (read 07:03):
+  - The loop's runs and the bench bot's go through `run-eo.sh` (engine-loop
+    `HARNESS.md`, "Memory limits"; `MASTER-LOOP.md:73-84`;
+    `native/tools/bench_bot.py:619-627`): 7 slots, each given only while
+    55 % of memory is free (`run-eo.sh:52`, `:58-60`, `:164`).
+  - `eo-guard.py` signals only processes whose name starts with `eo-app`
+    (`eo-guard.py:46`, `:120`), and its own cap is 9 (`:47`), so there are
+    two caps (RK1 item 8). At 07:00:50 it read 6 eo-app running, none
+    paused, 71.0 GiB, 93 % free. `guard.log` holds no PAUSE or KILL line.
+  - None of fixes 1 to 5 was in place: `eo-guard.py` was last written at
+    04:12 and `HARNESS.md` at 04:18; `master-loop.js:139-140` still sends
+    `--bins` through `cargo-slot.sh` alone and still lets "a bench_ab.py
+    A/B ... run its two binaries together"; the owner's launch agents hold
+    the bench bot's and none for the guard.
+  - Everything that still goes around the slots and the guard is RK1's
+    items 1 to 14 (9.1).
+
+**Fixes now, under R100** (outside the repository; no merge; no answer
+needed). Numbered inside PFD7 only; they are not decision ids.
+
+1. **The guard acts when `/bin/ps` fails** (RK1 item 12). Today a failed
+   read (`eo-guard.py:107-112`) leaves `ps = []` (`:200-201`). `decide()`
+   then neither kills, which needs a list (`:161`), nor pauses, which
+   needs two running (`:163`), and the set of paused runs is emptied
+   (`:202`), so those are never resumed. So the guard does nothing exactly
+   when the machine thrashes. The fix: keep the last list read and act on
+   it, keep the paused set, and at critical with no list, stop new
+   admissions (proposal). Done when a forced-state hand run with a planted
+   `ps` failure (stand-ins named through `EO_GUARD_NAME`, as the 04:11 and
+   04:14 runs were) pauses or kills, then resumes what it paused.
+2. **The guard goes for the hog, not the newest eo-app** (RK1 item 13).
+   Today the critical rule kills the newest eo-app (`:143-144`,
+   `:161-162`) even when the hog is the `eo_app-<hash>` test binary,
+   Cargo, Blender or `eo-server`, and the hog keeps running. The fix
+   (proposal, after RK1's): the guard also watches our other processes by
+   name (`eo_app-*`, `eo_render-*`, `integration-*`, `eo-server`), and at
+   critical it signals the largest of ours first. When the largest
+   process on the machine is not ours (a Blender session, another agent's
+   session), it writes that process's name and size to `guard.log` and
+   stops new admissions; it frees our runs, newest first, only while
+   memory stays critical, since a panic loses everything. It never
+   signals a process that is not ours. Done when a planted test-binary
+   hog at critical is the process signalled, and a planted hog not ours
+   is named in the log before any eo-app is signalled.
+3. **A login agent starts the guard** and restarts it if it exits, as a
+   launch agent already holds the bench bot (RK1 item 7). Done when, after
+   a log-out and log-in, `eo-critic/.guard-heartbeat` is under 15 s old
+   before any run starts (part 6, M0's machine test (5)).
+4. **The three interim rules reach every builder now**, not at the next
+   relaunch. They go into `HARNESS.md`'s "Memory limits", which every
+   builder reads first (`master-loop.js:174`) and every verifier is
+   pointed to (`:227`), so they bind from the next agent call with no
+   relaunch. They go into the RULES (`master-loop.js:139-140`) for the
+   next launch, in place of "a bench_ab.py A/B may run its two binaries
+   together":
+   - (a) `bench_ab.py` only with `EO_RUN_WRAPPER` set, and always with
+     `--no-overlap` (`native/tools/bench_ab.py:33`, `:299-301`; RK1 item
+     3);
+   - (b) the test binaries that draw (eo-app's `eo_app-<hash>` under
+     `--bins` or `--tests`, eo-render's `eo_render-<hash>` and
+     `integration-<hash>`) built with `--no-run` through `cargo-slot.sh`,
+     then run one binary at a time on the machine under `run-eo.sh`, with
+     `--test-threads=1` (RK1 item 2; 8.1 rules (b) and (e));
+   - (c) no run sets `EO_CRITIC_DIR`, any `EO_GUARD*` variable,
+     `EO_RUN_RESERVE_GB`, `EO_MAX_RUNS`, `EO_MIN_FREE_PCT` or
+     `CARGO_SLOTS` (RK1 item 14; 11.2 rule 1).
+
+   Done when both files carry the three rules, read back at the next
+   handoff.
+5. **One interim reserve** (below) set as `run-eo.sh`'s default
+   (`run-eo.sh:59`), and the guard's cap (`eo-guard.py:47`) set to the
+   slot count it gives, so one cap holds (RK1 items 8 and 9). Done when
+   `run-eo.sh` admits 3 runs and `eo-guard.py --status` reads the same
+   cap.
+
+**The interim reserve: one value.** It is stated here once, and 3.9,
+4.10, part 6, 7.3, 8.1 and 8.8, RK1 and RK37, and 11.3 TH1 cite it.
+
+- 44.1 GB (41.1 GiB) a run: the largest peak footprint in the 567 loop
+  run logs that carry one, st-render's before capture at 03:55 (loop
+  `rounds/w2r1/st-render/before/1/ped-poses.log`). The number is the
+  `peak memory footprint` line of `/usr/bin/time -l`, which
+  `run-eo.sh:196` writes into each run's log (read 07:03).
+- In `run-eo.sh`'s unit, whole GiB (`hw.memsize` over 2^30,
+  `run-eo.sh:58`): `EO_RUN_RESERVE_GB=42`. The cap is 153 / 42 = 3 slots
+  (`run-eo.sh:60`: 256 x 60 / 100 = 153 in integer arithmetic), each
+  still given only while 55 % of memory is free (`run-eo.sh:52`). Three
+  runs at 41.1 GiB are 123 GiB, under the 153 GiB line (arithmetic).
+- It is tighter than today's 7, so it follows R100 with no further word
+  (11.3 TH1). It costs waiting: 3 slots for 8 builders (RK5).
+- It replaces every other value in the plan: "20 GB until then" (this
+  part's earlier text, and 5.22 PFD7), "20 GiB until the table sets
+  it" (7.3), "20 GiB until measured" (RK1), the 28 GiB for street and
+  water captures (8.1 rule (d); 8.8; RK37), 35.4 GB and 4 slots (part 6:
+  the largest since 04:15 only) and "7 runs at 27 GB" (3.9).
+- 20 GB is not the most a capture has peaked at, as `run-eo.sh:38-39`
+  and 4.10 say. Of the 164 runs logged with a peak from 04:15 to 06:08,
+  162 passed it, at a median of 28.4 GB (7.2; 11.1).
+- It holds until TL7 (9)'s table sets a reserve per kind from measured
+  peaks (11.3 TH1).
+
+**The tracked form: open for the owner's yes** (PF6.7, built once as
+TL16.5; 5.22 PFD7; 5.21; 3.9). It changes tracked files (AGENTS.md,
+`bench_ab.py`, `eo-render`), so it merges only on the owner's word, one
+branch at a time (R19, D8). Recommendation: yes, first.
+
+- One tracked admission rule, taken by every eo-app run, every
+  city-loading test binary and every Cargo build or test before it
+  loads.
+- eo-app takes its slot where it already takes GPU turns
+  (`native/eo-render/src/gpu_turn.rs:1-11`), so tests, benches and hand
+  launches queue alike.
+- Reserves from each kind's measured peak footprint; the interim value
+  above until then.
+- One run cap, in one place (RK1 item 8).
+- The guard reads footprint and never pauses the holder of the GPU turn
+  (a paused run keeps its memory, and a paused holder stalls every bench;
+  RK1 item 10).
+- AGENTS.md:86-89 and `bench_ab.py:32-36` amended so that runs no longer
+  load together (TL11).
+- AGENTS.md's long-run rule says every eo-app run, city-loading test
+  binary and Cargo build or test on a shared machine takes the
+  memory-guarded slot, with its settings from one place, so a caller
+  cannot lower its reserve, move the slot folder or set the guard (rule
+  16; 3.9; RK1 item 14).
+- No absolute path in a tracked file.
+- Proved by a 24-run burst test that allocates at most 5 % of memory
+  (proposal; 5.21 TL16.5), with a planted `ps` failure, a planted hog not
+  named `eo-app`, and a stand-in that sets the overrides, which must
+  change nothing (RK1, "How it closes").
+
+| # | Decision | Recommendation |
+| --- | --- | --- |
+| PFD7 | **M0. Decided 2026-12-10 (R100)** for the goal and fixes 1 to 5. Open: the tracked form above | Yes, first. Fixes 1 to 5 do not wait for it |
+| LN-D1 | **M0. Read as decided 2026-12-10 (R100)**; confirm (10.2). Part 8's gate zero (8.8): PF6.7's untracked half (slots for the test binaries and Cargo, the footprint reading, the burst test) built by the loop's harness in its own tools, outside the builder slots, ahead of group 1. Part 8 put it "before the next wave starts" and the interim rules "at the next relaunch" | Now, outside the builder slots, not at proof's rank and not at w3; fixes 1 to 5 first. Wave w3 does not start until the burst test passes. The tracked copy follows PFD7 |
+
+**Who stops what is still not covered** (today, until PF6.7 admits it):
+
+| Gap | What stops it today | Who |
+| --- | --- | --- |
+| Blender renders (headless, R73) | Nothing: no slot and no guard. Rule 16 binds the session that starts one. Interim (proposal): one Blender render on the machine at a time, started only while 55 % of memory is free, its peak logged with `/usr/bin/time -l`. PF6.7 admits Blender as a kind of its own (TL14 (6)) | The session that starts it |
+| `eo-server` (no memory bound at 512 worlds, 5.20) | ON14's rule: benches at 1 and 16 bots; 64 and 256 only under the memory rule. No slot and no guard. PF6.7 admits it as a kind (proposal; 5.20) | The session that runs it (ON) |
+| Other agents' sessions on the machine | Nothing automatic: the guard does not see them. The owner may pause them during our benches (R39). With fix 2, a hog not ours is named in `guard.log` and new admissions stop; the guard never signals it, and frees our runs only while memory stays critical | The owner |
+| Cargo builds and tests | `cargo-slot.sh`: 6 slots of 4 jobs, no memory check (`cargo-slot.sh:7-15`). TH1 measures Cargo's peak and sets `CARGO_SLOTS` to fit (11.2 rule 1) | The loop's harness |
+| Hand launches of eo-app | Rule 16: every eo-app through `run-eo.sh`. The guard sees them, since they are named `eo-app` | Every session |
+| A fault in the driver or the kernel | Nothing (RK1, "What it cannot cover"). A second machine keeps proof going (D5) | The owner (D5) |
+
+**Until the tracked form lands**, part 2's rule 16 and 9.1's list (RK1,
+"Mitigation, until PFD7 lands") bind every session:
+
+- every eo-app through `run-eo.sh` at the interim reserve; one eo-app per
+  track; at most 8 loop builders;
+- fix 4's rules (a) to (c);
+- GPU tests only wrapped and one at a time: built through `cargo-slot.sh`
+  with `--no-run`, then `EO_RUN_CLASS=perf run-eo.sh cargo test
+  --release -p eo-app --test integration frame_budget --
+  --test-threads=1`, and the same for `occlusion_check` (9.1, "GPU
+  tests: one rule");
+- every Cargo build or test through `cargo-slot.sh`;
+- `eo-server` and Blender as the table above;
+- each loop tick reads `guard.log` and `eo-guard.py --status`. A KILL
+  line stops new starts until its cause is written in part 12
+  (proposal).
+
+**What it replaces.** R30's "captures start at once" and the 2026-12-08
+evening's "all the runs at the same time without blocking or queue". It
+extends R77 and holds R26's load limit.
+
+**Related rows:** D5 (a second machine), D22 (the disk floor), D23
+(backups of branches on one disk), A9 (1440p runs under the cap), S31
+(proof's place in the queue, 10.5).
 
 #### A. The goal and its proof
 
@@ -18973,10 +21004,11 @@ decided. What is open is how it holds on the whole machine.
 | A4 | The private head-to-head: people or machine critics | Machine critics steer. People sit one private round at M1 and one at M3, tallies only |
 | A5 | **Decided 2026-12-08 (R20): the live frame.** What the end goal is tested on | The live frame is the claim. Photo mode is scored on its own line |
 | A6 | Claim 9's engine half: the engine's licence read, a copy installed, the test scenes built in it | Yes, in private, tallies only, at M1 and M3. Until then the known answers and Blender's path tracer referee |
-| A7 | (5.23) QA17 before the visual rounds in the loop's queue: every visual rung 3 waits on it | Yes |
+| A7 | (5.23) QA17 before the visual rounds in the loop's queue: every visual rung 3 waits on it | Yes, on a key of its own ahead of any track's round 2 (LN-D5, way 3; S31) |
 | A8 | (5.23) Score w2 only from the sealed keys on disk, and fix the scorer before w3 (QA16) | Yes |
 | A9 | (5.23) The loop's pairs at the gate's 2560 x 1440 from w3 | Yes, once a 1440p run's settle time and peak memory are measured and checked against the slot's reserve (PFD7) |
 | A10 | (5.23) Under-a-minute variants of the 85 slow tests (QA18; R25) | Yes. The city-scale tests stay nightly |
+| A11 | (5.23) Target-title frames in the loop's contact sheets: stop composing them, or amend the gate's policy for private, unpublished sheets | Stop. A sheet shows the target side as numbers only, and the gate's policy stays as written (5.23). Until it is answered, the loop runs `colourmatch.py` without `--sheet` |
 
 #### B. Light
 
@@ -19034,9 +21066,9 @@ decided. What is open is how it holds on the whole machine.
 | D17 | (4.10) A pipeline store in Metal's binary archives: a third change to the vendored graphics layer | Yes, behind its own `--no-pipeline-archive` inside EN26's `--no-change-graph` (5.22 PF7; 4.10 still reads one switch), with its upgrade steps written down, after a test on the macOS in use |
 | D18 | (4.10) The eleven global light settings (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`) | Only the exposure offset becomes a panel row. The rest show read-only while set, as light-ledger rows, and retire with the ledger |
 | D19 | (4.10) A live track in the master loop | One track, after the camera track's first colour round. Its runs take run slots (PFD7) |
-| D20 | **M0.** (4.2) Start EN1, EN2 and EN11's budget, and EN10's render half once measured, ahead of the visual-first queue | Yes: EN2 before more poses are recorded in game metres; EN11's budget because builders stop under 250 GB free |
+| D20 | **M0.** (4.2) Start EN1, EN2 and EN11's budget, and EN10's render half once measured, ahead of the visual-first queue | Yes: EN2 before more poses are recorded in game metres; EN11's budget because builders stop under 250 GiB free (D22) |
 | D21 | (5.1) The load's tile hold (+3 GB at peak, #107) | Keep it in development builds. EN29's caps replace it before a player build |
-| D22 (new) | **M0.** The disk floor: 200 GB (M0's text) or 250 GB (where the capture tool and the loop's builders stop) | 250 GB. Free space fell from 475 GiB at 02:56 to 343 GiB at 05:42 on 2026-12-10 (`df`) |
+| D22 (new) | **M0.** The disk floor: 250 GiB (`df -g`), where the capture tool and builders stop (loop `tools/capture.sh:60-61`; `master-loop.js:136` writes "250 GB" for the same floor). Part 6's M0 already states it | Confirm 250 GiB. Free space fell from 475 GiB at 02:56 to 343 GiB at 05:42 (`df`) and read 282 GiB at 07:03 (`df -g`), 32 GiB above the floor. Each loop tick reads `df -g`; the lasting fix is EN11's budget (D20), and prunes are D7 and S28 |
 | D23 (new) | **M0.** Back up the branches that exist on one disk. The 25 `engine/*` branches and the streets, frontage and vegetation branches are local only. None is on `origin` (read 2026-12-10) | Push each as a backup branch on the owner's word: no pull request, no merge, no force-push, nothing made a default. Frame costs for unpushed branches come from the bench bot's local mode (PFD5), not from draft pull requests (S2). VO14, CH-D1, VHO1 and PO10 are cases of this row. Where they ask for a draft pull request, this row replaces that |
 
 PFD1 to PFD8 are 5.22's (10.4). PFD7 opens this part.
@@ -19079,7 +21111,7 @@ PFD1 to PFD8 are 5.22's (10.4). PFD7 opens this part.
 #### V. Vegetation
 
 The long form's VO1 to VO23, VO24 (added here on 2026-12-08) and 5.12's
-VO25 to VO33 keep their ids.
+VO25 to VO36 keep their ids.
 
 - **Read as decided in part** (R101, 2026-12-09, to confirm in 10.2): VO1
   to VO23 as the long form recommends, except where a decision needs a
@@ -19105,18 +21137,33 @@ VO25 to VO33 keep their ids.
 - **Not now** (R04, R05): VO13, the Bay Area pilot.
 - **5.12's new rows** VO25 to VO29, VO31 and VO33 are recommended as 5.12
   states them. VO26 keeps the plant switches that are on by default on
-  the branches opt-in until judged (S16). VO32 follows O2.
+  the branches opt-in until judged (S16). VO32 follows O2. VO35 and VO36
+  are recommended as 5.12 states them. VO34 (plants that break, V16)
+  narrows G3 and waits on the owner with G3 and 5.19's GA-D13.
 - **VO8**, the licence policy for reference photographs, follows RL-D1's
   one rule.
+
+#### L. The loop and its order (part 8, 8.8)
+
+Part 8 raised LN-D1 to LN-D5 on 2026-12-10. LN-D1 sits with PFD7 under
+"The machine first", above. LN-D6 and LN-D7 (water's start and a physics
+track in w3) came later; 8.8 holds their rows and 10.4 indexes them.
+
+| # | Decision | Recommendation |
+| --- | --- | --- |
+| LN-D2 | **M0.** `e5c6f0777` (the littoral edge order, which fixes the lawn-blades key) merges to `main` first and alone, from `engine/harness-fixes`, before S1's order | Yes, in the first window between waves (11.3 TH4: Thu 12-17), on the owner's word (R19, D8). 19 branches carry their own copy under other ids (patch id `944d7379`); a rebase drops them by patch id. Until it merges, each launch of `main` writes a new 350 MiB lawn-blades entry (8.5) |
+| LN-D3 | 8.4's owner table, with its rule: another lane edits a file through an ask in the owning lane's `asks/<track>.md`, or with a hunk the owning lane reviews before the branch merges | As written |
+| LN-D4 | A time box on each builder round, after R35's 2.5 h. The loop has none today (8.6) | 2.5 h. A round at the box returns its claim as it stands, and the critics judge what exists. Each round's wall time so far is to measure from the loop's journal (8.6) |
+| LN-D5 | **M0.** How a gating step keeps its place under the slot keys: in the slot of the track it gates (way 1), by the harness before the wave (way 2), or with a key of its own ahead of group 1 (way 3). Until it lands, no round claims a rung it controls | 8.2's gate table. PF6.7 by way 2, now (LN-D1). 5.12's G0 rows and V0's tools, and QA17, by way 3: QA17 ahead of any track's round 2 (S31; A7). TL1's tracked half in the camera's or light's slot. PH15 a claim gate until S15 |
 
 #### O. Raised by the owner's words of 2026-12-10
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
-| O1 | **M0.** Confirm the reading of the colour rule (10.2) | Confirm as written |
-| O2 | **M0.** Where the photographs and the target title disagree: which value ships, which target claim 2's reality test uses, and which photographs count | The photograph sets claim 2's test. The grade moves toward the target title only inside the photographs' measured range, with both numbers stated. Plain cameras set the photograph side; phones are reported beside them (B14). Until it is answered, claim 2 is judged against the photographs and the grade stays inside the range between the two targets |
+| O1 | **M0.** Confirm the reading of the colour rule (10.2) | Confirm as written. Two things to see first: the target title's side is press stills today, not gameplay, and needs O4's frames; and O2's recommendation narrows point 3 where the two targets disagree |
+| O2 | **M0.** Where the photographs and the target title disagree: which value ships, which target claim 2's reality test uses, and which photographs count | Claim 2's reality test is judged against the photographs (the end goal, R20). For the grade, the recommendation is a narrowing of R02's "1:1" with both: the grade moves toward the target title only inside the photographs' measured spread, with both numbers stated. That makes the target title inert wherever it lies outside that spread. On today's private baseline it disagrees with the photographs on the day street's highlights (higher than the photographs' 0.255) and blue-sky chroma (lower than their 0.088; ours, 0.028, is below both, so nothing changes there today; part 2's table), and on golden hour's warmth and saturation (higher than the one photograph's; 5.18 CA9d). Whether each lies outside the spread is to measure once the type has five photographs (part 1); golden hour has one, so today its warmth would pull nothing. Night and wet have no photograph, so they would have no grade target at all (CA9f, CA9g). The alternative keeps R02 whole: anywhere inside the range between the two targets (part 2's rule). Plain cameras set the photograph side; phones are reported beside them (B14). Until O2 is answered, part 2's rule holds: inside the range, both numbers stated, no aim chosen inside it. 5.18 CA9's "aim at the nearer end" chooses one and waits on O2 too |
 | O3 | **M0.** May grade numbers fitted to the target title's frames enter tracked code and text, given claim 3's "Nothing of the target title's enters a file the repository tracks"? | Numbers only, aggregate, sourced to a private index id; never frames, file names, paths or the title's name. Until it is answered, tracked text gives only the direction, and the fitted grade (`--camera-colour` on `engine/camera`) stays on its branch behind its switch. If the answer is no, CA9 is refitted to the photographs alone. Either way, 5.9's and 5.10's printed medians and the numbers in `camera_colour.rs`'s comments change before any merge |
-| O4 | More gameplay frames of the target title (overcast, day wet, golden downtown, eye-level night, park lawn, waterfront) | Per batch, each a `DOWNLOAD:` request, kept private |
+| O4 | **M0.** True in-play frames of the target title, HUD off, per scene type. Today's target is 49 press stills, none a proven in-play capture; the 14 the tool classes in-world cover day street 5, waterfront 4, night 3, wet 2, park and foliage 1, golden hour 1 and overcast and fog 0 (10.2) | First, the owner's own captures: the title played on the owner's machine, HUD off, not in photo mode, display settings at the title's defaults, frames saved without loss, each with its scene type, time of day and weather noted. Where that cannot be done, frames from gameplay footage the owner approves per batch (a `DOWNLOAD:` request with source, terms and size), from HUD-free stretches of free play only, with video compression flagged. Both kept private, as R49's frames are; only numbers cross, under O3. At least five per scene type before any grade mark is read on that type: the count part 1 asks of the photographs before their spread is read (proposal). Until then the target side is labelled "press stills" in every report and steers only. An M0 item (part 6), shot or fetched with F5's list |
 | O5 | **M0.** Keep the hue-preserving shoulder (R78) as a constraint on the fitted grade | Keep it unless a measured target turns hue. Play's day curve (`--photo-tonemap`, a per-channel AgX) retires into CA9 as a CA10 row, so the fit sits on the hue-preserving shoulder |
 | O6 | Claim 3's mark: A1's "at least half the pairs in every category", or the loop's 70 % wins with a mean of 9 of 10 | The loop's bar steers the machines. A1's mark is for the people's head-to-head |
 | O7 | **M0.** Does "focus on the current SF map" relax depth before breadth (A2)? | No. The corridor stays the gate; San Francisco-wide rounds steer (rule 1) |
@@ -19125,11 +21172,13 @@ VO25 to VO33 keep their ids.
 | O10 | The street creator as play's default with no second OSM city | Yes, once every San Francisco gate, the fixtures and a blind round pass, with the owner's word at the switch (SD1) |
 | O11 | Claim 8's hide-the-survey test needs San Francisco tiles of global sources (C1) | A `DOWNLOAD:` request when the test is built |
 
-### 10.4 Decisions in the stream chapters
+### 10.4 Decisions in the stream chapters and the other parts
 
 Each chapter holds its own rows with recommendations. Rows that extend a
-group here are carried above: A7 to A10, B14, B15, D14 to D21 and G8 to
-G10. "First" names the rows to answer first: those a merge, a default or the
+group here are carried above: A7 to A11, B14, B15, D14 to D21 and G8 to
+G10. D22 and D23 are new rows of 2026-12-10, raised by this part (the
+disk floor and the branches on one disk), not by a chapter. "First"
+names the rows to answer first: those a merge, a default or the
 chapter's first step waits on, by the chapter's own reading.
 
 | Chapter | Ids | First | Notes |
@@ -19143,22 +21192,31 @@ chapter's first step waits on, by the chapter's own reading.
 | 5.6 IN | IN-D1 to IN-D7 | IN-D4 (C8) | IN-D2 carries R35's veto |
 | 5.7 PR | PO1 to PO11 | PO4 (the hold-backs as defaults); PO6 (the lens fitted per look, against the colour rule) | PO10 falls under D23 |
 | 5.8 SU | Rows by name, no ids: the line between ST8 and SU; retiring the palette normalisation and tone-map tints; licences for shipped sets; SU6 before SU1 | Licences (RL-D8) | 5.8's "CC0 only; CC BY with the owner's word" yields to RL-D8 |
-| 5.9 LI | B14, B15 | B10 | With B1 to B13 and S7 |
+| 5.9 LI | B14, B15 | B10 (a group-B row, not one of 5.9's ids) | With B1 to B13 and S7 |
 | 5.10 SK | SKD1 to SKD6 | SKD1 (play's default day), SKD3 (O2 for the sky) | S26 extended |
 | 5.11 WA | WO1 to WO10 | WO1: commit the uncommitted WA2 and WA4 work now, without a push | Water starts after streets lands (R19) |
-| 5.12 VG | VO1 to VO33 | Group V | |
+| 5.12 VG | VO1 to VO36 | Group V | |
 | 5.13 CH | CH-D1 to CH-D7 | CH-D3 | CH-D1 falls under D23 |
 | 5.14 VH | VHO1 to VHO11 | VHO2 (C6 for cars), VHO9 (`--car-rt` in play) | VHO1 falls under D23 |
 | 5.15 PH | G8 to G10 | S15 | Group G |
 | 5.16 LF | LFD1 to LFD9 | LFD8 (animal defaults) | |
 | 5.17 AU | AO1 to AO9 | AO9 (who runs AU) | Music is AO4; AU8 reaches E1 only through GA4's L7 |
-| 5.18 CA | CAD1 to CAD7 | CAD1, CAD7 | With O1 to O5 |
-| 5.19 GA | GA-D1 to GA-D9 | GA-D6 (under O1), GA-D8 | |
+| 5.18 CA | CAD1 to CAD7 | CAD1, CAD7 | With O1 to O5. CA9's "aim at the nearer end" waits on O2 (part 2's rule holds until then) |
+| 5.19 GA | GA-D1 to GA-D13 | GA-D6 (under O1), GA-D8 | |
 | 5.20 ON | E5.1 to E5.15 | E5.11 | D6 for the server |
 | 5.21 TL | TO1 to TO6 | TO1 (with RL-D1), TO2 | TO2 tracks the run wrapper and guard through PFD7 |
-| 5.22 PF | PFD1 to PFD8 | PFD7 first, then PFD1, PFD5, PFD6 | |
-| 5.23 QA | A7 to A10 | A7, A8 | Group A |
+| 5.22 PF | PFD1 to PFD8 | PFD7 first (decided by R100 but for its tracked form; 10.3), then PFD1, PFD5, PFD6 | |
+| 5.23 QA | A7 to A11 | A7, A8 | Group A |
 | 5.24 RL | RL-D1 to RL-D8 | RL-D1, RL-D7, RL-D8 | |
+
+**Decisions the other parts raise** (new on 2026-12-10):
+
+| Part | Ids | First | Where here |
+| --- | --- | --- | --- |
+| 7.7 | BGD1 to BGD3 | BGD2 (the loop's kit-tile folders, with the disk floor near) | Indexed here only. BGD2 goes with S28 and D7 |
+| 8.8 | LN-D1 to LN-D7 | LN-D1, with PFD7 | 10.3: LN-D1 under "The machine first", LN-D2 to LN-D5 in group L. LN-D6 and LN-D7 indexed here only |
+| 11.4 | TH-D1 | - | Withdrawn 2026-12-10: LN-D5 and S31 hold its question |
+| Appendix A | AXD1 to AXD4 | AXD2 (a case of D23) | Indexed here only. AXD4 says what C4 approves |
 
 **One licence rule.** RL-D1 covers share-alike and non-commercial
 references, and RL-D8 covers what ships. 5.8's licence row, TO1, VO8 and
@@ -19171,13 +21229,15 @@ R78 binds every shipped asset.
 
 - R01 to R99 are the register's and R100 and R101 are added here; new
   owner entries continue from R102.
+- LN-D1 to LN-D7 are part 8's (8.8); 10.3 carries LN-D1 to LN-D5. PFD7's fixes 1 to 5
+  are numbered inside PFD7 only; they are not decision ids.
 - 5.1's early start and tile hold are D20 and D21, so D17 to D19 stay
   4.10's.
 - The frontage design's gates G1 to G17 (5.3, 5.4, 5.5) and the
   vegetation generators V-G0 to V-G6 (5.12) are not decisions; group G is
   physics, G1 to G10.
 - BU-D2 and BU-D4 are retired.
-- Part 12.5's S1 to S30 keep their numbers and are mapped in 10.5. A
+- Part 12.5's S1 to S31 keep their numbers and are mapped in 10.5. A
   waiting decision is raised in 12.5 first, and gets a row here when it
   outlasts one update.
 
@@ -19215,6 +21275,7 @@ R78 binds every shipped asset.
 | S28 | D7 | Answered for the loop's lawn blades (R08); the rest open |
 | S29 | 5.13 | Not now |
 | S30 | Part 12 | The finished stream chapters replace the stale "Today" lines; 12.6 records it |
+| S31 | LN-D1, LN-D5, A7 | New 2026-12-10. Changed: PF6.7 leaves the proof track's queue. The harness builds its untracked half now, outside the builder slots (LN-D1; R100), after fixes 1 to 5 (PFD7). QA17, proof's capture repeatability (the crowd's clock, the pose that never settles), goes on a key of its own ahead of any track's round 2 (LN-D5, way 3; A7). Until it lands, no rung-3 claim with people or cars in the frame (8.2) |
 
 ---
 
@@ -19267,7 +21328,7 @@ at its first citation and the file name after that.
 
 ### 11.1 Day 1, as found
 
-Read from 05:38 to 06:22 on 2026-12-10; each row names its time. GB is
+Read from 05:38 to 07:10 on 2026-12-10; each row names its time. GB is
 10^9 bytes, as `/usr/bin/time -l` counts them; GiB is 2^30 bytes, the
 unit of `df -g` and of the guard.
 
@@ -19277,10 +21338,10 @@ unit of `df -g` and of the guard.
 | Peak footprint | 150 eo-app runs (152 logged; two that exited at once left out), by log time from 04:15 to 06:00, peaked at a median of 28.4 GB (26.5 GiB) and at most 35.4 GB (33.0 GiB): st-ground's capture, loop `rounds/w2r1/st-ground/cap-v1-saw/1/poses.log`, 05:48. The two left out are `light/off-head-unmatched/corridor.log` and `park.log`, 0.04 GB each. Before the crash four captures peaked higher: 44.1 GB (41.1 GiB; st-render, `rounds/w2r1/st-render/before/1/ped-poses.log`, 03:55), 41.9 GB (props, `before/2/ped-poses.log`, 03:54), 39.4 GB (st-collision, `before/1/poses.log`, 03:26) and 39.2 GB (st-ground, `before/1/poses.log`, 03:27). The slot reserves 20 GiB (next row). If the peaks of 7 runs met, they would need 7 × 28.4 GB = 199 GB (185 GiB) at the median and 7 × 35.4 GB = 248 GB (231 GiB) at the largest since 04:15, of the Mac's 256 GiB (274.9 GB); at 44.1 GB, 309 GB (288 GiB), more than the machine (arithmetic). Free memory never fell under 82 % (row above), so they have not met so far. The guard reads resident memory, not footprint (5.22) | The `peak memory footprint` line of `/usr/bin/time -l`, which `eo-critic/tools/run-eo.sh:196` writes into each run's log; loop `rounds/w2r1/`, read 06:05. `ram.log` keeps resident size only (`run-eo.sh:203-205`) |
 | Run limits | At most 7 eo-app runs at once, each only while 55 % of memory is free; 20 GiB reserved a run. The script names the reserve `EO_RUN_RESERVE_GB`, but it divides the machine's memory by 2^30 (`run-eo.sh:58`), so the reserve is in GiB: 153 / 20 = 7 slots. The loop runs 8 builders, one eo-app at a time per track | `eo-critic/tools/run-eo.sh:52,58-60`; loop `tools/master-loop.js:17,140`; part 2 rule 16 |
 | Disk | 340 GiB free of 1.8 TiB at 05:40; 475 GiB at 02:56; 315 GiB at 06:02; 300 GiB at 06:11 and again at 06:22. 159.2 GiB written from 02:56 to 05:40, 125.8 GiB of it in the loop's private caches, most in each track's `kit-tiles` (loop `cache/<track>/kit-tiles`; 2.9 to 18.5 GiB each among the 15 largest folders) | `df`; `df -g` at 06:11 and 06:22; loop `tools/disk-report.sh "2026-12-10 02:56"` (read-only); loop `plan-finish/notes/STATE.md` for 02:56 |
-| Disk floor | Builders stop writing under 250 GiB free, as `df -g` reads it (loop `tools/capture.sh:60-61`; `MASTER-LOOP.md:67` says 250 GB). That is 90 GiB away at 05:40 and 65 GiB at 06:02. From 06:02, at 49 GiB an hour (the mean from 02:56 to 05:40: 135 GiB in 2 h 44 min) the floor falls near 07:20; at the 05:40 to 06:02 rate (25 GiB in 22 min, about 68 GiB an hour) near 07:00. Part 8 gives about 1.2 h past 06:03 (8.8, risks). This is a projection. At 06:22 it was 50 GiB away, with no change since 06:11: the rate is not steady, so each handoff reads it again | Loop `tools/capture.sh:60-61`; loop `MASTER-LOOP.md:67`; the row above; part 8, 8.8 |
+| Disk floor | Builders stop writing under 250 GiB free, as `df -g` reads it (loop `tools/capture.sh:60-61`; `MASTER-LOOP.md:67` says 250 GB). That is 90 GiB away at 05:40 and 65 GiB at 06:02. From 06:02, at 49 GiB an hour (the mean from 02:56 to 05:40: 135 GiB in 2 h 44 min) the floor falls near 07:20; at the 05:40 to 06:02 rate (25 GiB in 22 min, about 68 GiB an hour) near 07:00. Part 8 gives about 1.2 h past 06:03 (8.8, risks). This is a projection. At 06:22 it was 50 GiB away, with no change since 06:11; at 07:10, 28 GiB away (278 GiB free). The rate is not steady, so each handoff reads it again | Loop `tools/capture.sh:60-61`; loop `MASTER-LOOP.md:67`; the row above; part 8, 8.8 |
 | The loop | Wave w2 is live (run `wf_45fa8fd2-8ac`). At 05:23, eight builders were in round 1: camera, light, surfaces, buildings, veg-trees, veg-leaf, veg-ground, st-render. Ten more tracks had a round-1 folder from before the panic, with no `REPORT.md` and no builder: veg-rows, veg-shade, veg-wood, veg-motion, veg-wide, st-layout, st-ground, st-collision, sky and props. Round 1 of st-ground had no blind pairs, so it could not pass. Eight tracks had not started: world, st-parking, frontage-data, frontage-planner, people, vehicles, game and proof. At 05:55: veg-trees, veg-ground, surfaces and camera were judged in round 1, and camera was in round 2; builders were on buildings, light, props, sky, st-ground, st-render and veg-leaf | Loop `HANDOFF.md`, 05:23 and 05:55 |
 | Branch heads | `engine/camera` `f43d858fc` (05:09), `engine/light` `477cb82bd` (05:29), `engine/surfaces` `4888ecc5d` (04:38), `engine/veg-ground` `911d1ab73` (03:34, V6a's `--no-sward-park-map`) | `git log` |
-| Main | `46b37bbc`, equal to `origin/main`. No open pull request. 85 local branches and 95 remote-tracking refs. None of the 25 `engine/*` branches is on `origin`. The main checkout holds 6 untracked documents in `Docs/`. At 06:25, 14 of 65 worktrees held uncommitted changes to tracked files, some of them builders mid-round | `git rev-parse`, `git branch`, `git branch -r`, `gh pr list`; `git status --porcelain` in each worktree of `git worktree list` |
+| Main | `46b37bbc`, equal to `origin/main`. No open pull request. 85 local branches and 95 remote-tracking refs. None of the 25 `engine/*` branches is on `origin`. The main checkout holds 6 untracked documents in `Docs/`. Worktrees with uncommitted work, counted two ways: with changes to tracked files, 14 of 65 at 06:25; with tracked or untracked changes, 18 of 65 at 06:23 (part 6, the main checkout among them). Read again at 07:09: 13 and 17. The 4 between the two counts hold untracked files only, the main checkout among them. Some are builders mid-round, so both counts move | `git rev-parse`, `git branch`, `git branch -r`, `gh pr list`; `git --no-optional-locks status --porcelain` in each worktree of `git worktree list`: a worktree counts as tracked if any line does not start `??`. Part 6 for 06:23 |
 | The plan | Run `wf_e9ba9c23-d72` had rewritten parts 0 to 4, 5.1 to 5.24, 6, 8, 10 and B by 05:49; 5's introduction, 7, 9, 12 and A were not yet written then. No section had passed its verifier. Part 12 is committed at `416379d99` on `docs/engine-plan-status` and `docs/engine-plan-finish`. Neither branch is pushed | The run's sections folder (`ls`, 05:49); `git log`, `git branch -r` |
 | The look | The gate's verdict is REJECT. No human round has been held. Machine critics took 0 of 91 game frames for a photograph, and our frames won 0 of 76 target pairs (12-09 run). In w2's round 1, target pairs won: veg-trees 0 of 11, veg-ground 0 of 9, surfaces 0 of 12, camera 0 of 17 | Part 12; part 1; loop `HANDOFF.md`, 05:55 |
 
@@ -19401,7 +21462,7 @@ answers.**
 | TH2 | Thu 12-10 to Wed 12-16, before w3 starts | PF6.7, the machine guard, built as TL16.5 (5.22, 5.21). LN-D1 (part 8, 8.8): the loop's harness builds it in the loop's tools before the next wave starts, outside the builder slots, ahead of group 1. The tracked copy in the tree follows PFD7. Every eo-app run, every city-loading test binary and every Cargo run takes a slot. eo-app takes its slot at `GpuContext::new`, beside its GPU turn (`native/eo-render/src/gpu_turn.rs:6-11`). A Cargo slot gets the memory check that loop `tools/cargo-slot.sh` lacks. A launch agent starts the guard at login, and the guard also watches `eo_app-*`. One run cap, where today there are 7 slots (`eo-critic/tools/run-eo.sh:59-60`) against the guard's 9 (`eo-critic/tools/eo-guard.py:47`). The guard never pauses the holder of the GPU turn. With it, the loop's RULES gain 11.2 rule 1's lines: test binaries one at a time under `run-eo.sh`, `--no-overlap`, and `CARGO_SLOTS` among what builders may not set. TL11's memory-rule slice runs with it, ahead of TL11's place in 5.21's order (16th): `AGENTS.md:86-89` and `native/tools/bench_ab.py:32-36` amended so that runs no longer load together | Proof; PF, TL; harness | The 24-stand-in burst test passes in under a minute, with no GPU and under 5 % of RAM (a proposal, as 5.21 and 5.22 state it). A verifier signs rung 7. Frames pixel-equal on a matched capture pair with and without the slot, and cost within noise on the bot's five paths (5.21, order paragraph), from `bench_ab.py` until TL15's local mode exists or a push is made on the owner's word | PFD7; LN-D1; S2 / PFD5, or the owner's word to push |
 | TH3 | Thu 12-10 | The colour harness fix. `colourmatch.py`'s aim, agreement, range and deltas move from the weighted median (`CLASS_WEIGHT`, loop `tools/colourmatch.py:88`) to the median of gameplay frames only (part 1; 5.18 CA7). The loop's harness job | Truth and light; harness | The fix's before and after numbers on one round's captures. No grade mark is read before it lands | Nothing (outside the repository) |
 | TH4 | Thu 12-10, before about 07:00 | Keep the disk above the floor. From 06:02, at 49 to 68 GiB an hour, the 250 GiB floor falls near 07:00 to 07:20 on day 1 (11.1; part 8, 8.8: about 1.2 h past 06:03). Builders and captures stop writing there (loop `tools/capture.sh:60-61`; loop `MASTER-LOOP.md:67`). Ask S28 (recommendation: prune old `kit-tiles` hash folders in the loop's caches, loop `cache/<track>/kit-tiles`, by date; D7). Ask D7's extension of R08: the shared cache's lawn-blades (87.4 GiB) pruned on the owner's word. Ask LN-D2: `e5c6f0777`, the lawn-key fix, merges to `main` first and alone (part 8, 8.5), in the first window between waves, Thu 12-17, before TH19 (11.2 rule 3). Until it merges, each launch of `main` writes a new 350 MiB lawn-blades entry (8.5). The lasting fix is EN11's budget, which D20 asks to start early. To measure: how much of the per-track `kit-tiles` is the same stage hash held in more than one track's cache. If most of it is, one shared store by hash replaces the copies (a proposal) | Proof; harness | Free space at each handoff stays above 250 GiB (`df -g`) while the loop runs | S28; D7's extension of R08; LN-D2 and S1 for the merge; D20 for EN11's budget; D22 |
-| TH5 | Thu 12-10 to Sat 12-12 | The owner's first answers, in this order: PFD7 with LN-D1 (the machine); S28 with D22 and D7's extension of R08 (the disk floor falls near 07:00 to 07:20, TH4); D23 (the 25 `engine/*` branches are on one disk, after a crash); LN-D2; LN-D5 with S31 (the gates' keys: QA17, G0's rows and V0's tools; 8.2's gate table); O1 (the reading of the colour rule); O3, O2, O5, CAD7; O8; D20; D1; A3 (recruiting takes longest); F5 with B7 and S13; S2 (now PFD5, the bot's local mode); S1 with D8, before the first merge window (12-17); E1 (the game on one page, part 6, M0 order 12, Planning); LN-D4 (the round's time box). Part 10 (10.3 to 10.5) holds each one with its recommendation, except LN-D1 to LN-D5 (part 8, 8.8) and S31 (part 12, 12.5), which part 10 must still carry. 11.4 lists the answers later rows wait on | Owner | Each one answered, or deferred to a date | Nothing |
+| TH5 | Thu 12-10 to Sat 12-12 | The owner's first answers, in this order: PFD7 with LN-D1 (the machine); S28 with D22 and D7's extension of R08 (the disk floor falls near 07:00 to 07:20, TH4); D23 (the 25 `engine/*` branches are on one disk, after a crash); LN-D2; LN-D5 with S31 (the gates' keys: QA17, G0's rows and V0's tools; 8.2's gate table); O1 (the reading of the colour rule); O3, O2, O5, CAD7; O8; D20; D1; A3 (recruiting takes longest); F5 with B7 and S13; S2 (now PFD5, the bot's local mode); S1 with D8, before the first merge window (12-17); E1 (the game on one page, part 6, M0 order 12, Planning); LN-D4 (the round's time box). Part 10 (10.3 to 10.5) holds each one with its recommendation. 11.4 lists the answers later rows wait on | Owner | Each one answered, or deferred to a date | Nothing |
 | TH6 | Thu 12-10 to Fri 12-11 | The plan lands. Run `wf_e9ba9c23-d72` assembles `Docs/EARTH-ENGINE-PLAN.md` on `docs/engine-plan-finish`, with part 12 ported from `docs/engine-plan-status` (`416379d99`). One docs pull request opens when the owner says: a push, under 11.2 rule 3 | Proof | The pull request is open, docs only, with CI green. Since #120, docs-only pull requests no longer fail the Tests shards | The owner's word to push |
 | TH33 | Thu 12-10 to Sat 12-12 | Back up the branches that exist on one disk (D23): each of the 25 `engine/*` branches, and the streets, frontage and vegetation branches, pushed as a backup branch. No pull request, no merge, no force-push, nothing made a default. Each push takes the owner's word (11.2 rule 3) | Proof | `git branch -r` lists a backup of each, with its SHA recorded | D23 |
 
@@ -19435,7 +21496,7 @@ the gate build, wave w3.**
 | --- | --- | --- | --- | --- | --- |
 | TH19 | Thu 12-17 to Fri 12-18, between waves, after `e5c6f0777` (TH4) | IN12's default to `main`: 833 Mission's garage, as a selection of surveyed garages only, and the 19th Avenue fuel station, on in play, as built in week 1 (TH10). It lands in this window, before w3's briefs, because nothing is pushed or merged while a wave runs (R06; D8), it needs the owner's word (R19), and one lane's default goes a week (part 8, 8.5). It goes ahead of S1's lane order because R16 puts a built real place on at once (5.6; 8.3 rank 4), as a branch of IN12's commits alone (proposal). The Beaver Street house is already on (IN11). Each place keeps its `--no-` switch and states its cost per path. A cost over budget is optimised, not switched off (R16) | Buildings and interiors; buildings | Each place is on in play on `main`, with its cost per path | The owner's word; S1 and D8; TH16; S2 / PFD5 for the bot's cost, or a pull request pushed on the owner's word; IN-D4 for the other 102 garages |
 | TH17 | Thu 12-17 to Fri 12-18, between waves | The gate build is named (D1, QA1) in PF11's configuration: play's look at `hyper` with every map switch on, on `main` after the window's merges (TH4, TH19). The eight cards are recaptured in it, with a bench: `bench_ab.py` through the wrapper with `--no-overlap`, and `--check-max` read with no builder running, because the distance to 10 ms is an absolute claim (part 8, 8.7). PF11's thirteen paths are measured. Cold and warm launch of play's look at one machine state, by 3.9's method (`EO_NATIVE_CACHE` at an empty folder, with the size the cold run writes recorded). PF1's budget table is drafted from these numbers for the owner to sign | Proof; proof | The eight cards, the bench and both launch times are on record, with the distance to 10 ms printed per path. PF1 is given to the owner | D1; D2 and PFD1 for PF1 |
-| TH18 | Week 2 | The trunk (part 6, M0 order 1). The verdict table for every branch: 85 local and 95 remote-tracking refs, with no open pull request (05:38). Each branch is merged, kept by the owner, or closed with its SHA recorded, as `branch-cleanup-2026-12-09.txt` did. A post-merge verdict for each of the 36 pull requests merged on 12-08 and 12-09 (3.6), #88, #93, #67, #94 and #98 first, under `--true-dark`, each tuned term an LI0 ledger row (3.9; D9). Each session's uncommitted work committed to its own branch: 14 of 65 worktrees held uncommitted tracked changes at 06:25 (11.1). The main checkout equal to `origin/main`: level at `46b37bbc` today, with 6 untracked documents (3.4) | Proof | M0's trunk test: no branch lacks a recorded verdict; each of the 36 pull requests carries one; no session's uncommitted work is outside a branch; the main checkout equals `origin/main` | The owner, per branch and per untracked document; TH8 for `--true-dark` |
+| TH18 | Week 2 | The trunk (part 6, M0 order 1). The verdict table for every branch: 85 local and 95 remote-tracking refs, with no open pull request (05:38). Each branch is merged, kept by the owner, or closed with its SHA recorded, as `branch-cleanup-2026-12-09.txt` did. A post-merge verdict for each of the 36 pull requests merged on 12-08 and 12-09 (3.6), #88, #93, #67, #94 and #98 first, under `--true-dark`, each tuned term an LI0 ledger row (3.9; D9). Each session's uncommitted work committed to its own branch, untracked files included: at 07:09, 17 of 65 worktrees held uncommitted work, 13 of them changes to tracked files and 4 untracked files only (11.1). The main checkout equal to `origin/main`: level at `46b37bbc` today, with 6 untracked documents (3.4) | Proof | M0's trunk test: no branch lacks a recorded verdict; each of the 36 pull requests carries one; no session's uncommitted work is outside a branch; the main checkout equals `origin/main` | The owner, per branch and per untracked document; TH8 for `--true-dark` |
 | TH20 | Week 2 | Recruit the panel (QA2: eight paid reviewers, so five can always sit; A3). TL13, the blind review harness, on which the human round runs (5.21 order 5; the loop's harness), after TL7 and QA16 (TH15, TH35). Write the F5 shoot list from TL1's private index: the eight cards, the corridor, and CA8's chart. Settle the reference approvals (B7, S13); then TL1's tracked index and its check, in the camera's or light's slot (LN-D5, Way 1; 8.2's gate table; part 6, M0 order 2) | Proof; harness. Truth and light; camera or light | Eight reviewers named; TL13 at its rung per 5.21; the shoot list given to the owner; TL1's tracked index checked, or its wait on B7 and S13 stated | A3; F5; B7, S13; TL7 and QA16 for TL13; O4 |
 | TH21 | Week 2 | EN wave 1 (5.1): EN1, EN32, EN11's budget, EN28's camera slice, EN19's coarse slice, EN21's resume file. EN12, also wave 1, went ahead to week 1 (TH15). DA1 with them (part 6, M0 order 8, Engine readiness; at rung 1 on `engine/proof`). D20 asks EN1, EN2 and EN11's budget, and EN10's render half once measured, to start ahead of the queue (part 10, D20; part 8, 8.2; 5.1's D20 row). EN10 is wave 3 by 5.1; its render half joins them if the hand-held capture at the south tower shows shake (to measure; 5.1). The rest go in the queue's order either way: EN32 with the world track; DA1 with proof; EN28's camera slice with the camera track; EN19 and EN21 with the live lane (TH32). If D20 is no, EN1 and EN11's budget keep the world track's last place | Engine readiness; world, proof, camera | Each step's rung per 5.1 and 5.2 | D20; D19 for EN19 and EN21 |
 | TH31 | Week 2 | PF9: each of CI's 47 `fails` rows gets an owner (its lane, 8.3) and a fix date. None is loosened (part 6, M0's tests row; 5.22) | Proof; proof | 47 rows, each with an owner and a date, in QA10's ledger | Nothing |
@@ -19531,16 +21592,18 @@ own (TH19).
 
 **Flags for other parts:**
 
-- Part 10 must carry LN-D1 to LN-D5 (part 8, 8.8) and S31 (part 12,
-  12.5).
-- Part 10's D22 says "250 GB". The floor is 250 GiB as `df -g` reads it
-  (part 6; part 8; loop `tools/capture.sh:60-61`).
+- Closed at the second assembly: part 10 carries LN-D1 to LN-D5 (10.3)
+  and S31 (10.5), and its D22 reads 250 GiB as `df -g` reads it (part 6;
+  part 8; loop `tools/capture.sh:60-61`).
 - Part 10's D8: whether the owner's word on one push (a backup branch, the
   docs pull request) lifts the wave rule for that push (11.2 rule 3).
-- Parts 6, 8 and 10 give 25.7 GB (the load, #107) and 27.0 GB (a capture)
-  as the peak footprints. The largest measured is 44.1 GB, and the median
-  of 150 runs is 28.4 GB (11.1; TH1). Part 6's interim proposal (27 GB a
-  run, 6 runs) is superseded by TH1.
+- Closed at the second assembly: parts 6, 8 and 10 no longer size a run
+  on 25.7 GB (the load, #107) or 27.0 GB (a capture). The largest
+  measured is 44.1 GB, and the median of 150 runs is 28.4 GB (11.1; TH1).
+- Part 6's trunk test row gives "18 of 65 worktrees have uncommitted
+  changes" (06:23) without its definition. That count includes untracked
+  files; with tracked files only it was 14 at 06:25 (11.1). Part 6 can
+  name the definition.
 
 The answers the rows wait on, with where each is held:
 
@@ -19621,11 +21684,14 @@ Updated 2026-12-10, read at 05:42: branch heads and commit counts from
 git, the wave's round folders and its run journal, the memory guard's
 log, the loop's `MASTER-LOOP.md` and `HANDOFF.md` (generated 05:55), the
 12-09 checked status of every stream, and the finished sections of this
-plan. Wave w2 is running while this is written, so its lines move by the
-minute: regenerate `HANDOFF.md` (12.1) before trusting any of them. This
-part is the repository's copy of the live state, written so that any
-agent can take over from it alone (the owner, 2026-12-09: the plan
-carries the current tasks and context).
+plan. Read again at 07:03: the machine's limits and logs, the loop's
+script and `MASTER-LOOP.md` (06:32), the judged rounds' sealed keys, the
+docs branches, and every rung of 2 or more against the `--play` and
+`--connect` parsers at each branch head. Wave w2 is running while this
+is written, so its lines move by the minute: regenerate `HANDOFF.md`
+(12.1) before trusting any of them. This part is the repository's copy
+of the live state, written so that any agent can take over from it alone
+(the owner, 2026-12-09: the plan carries the current tasks and context).
 
 What a reader should know first:
 
@@ -19648,9 +21714,17 @@ What a reader should know first:
   1.29). No verifier has reported. Every other rung below is the 12-09
   status pass's, or a finished section's re-reading on 12-10. Work
   committed in w2 is a claim until its round is judged and checked.
-- **After the read** (to 06:00): camera's round 2 began at 05:43:48.
-  Surfaces was judged at 05:46 (0 of 12, 3.08, tone 3.71, 0 of 20) and
-  light at 05:59 (0 of 17, 3.47, tone 4.32, 0 of 20); neither passed.
+- **After the read** (to 07:03; critics' files to 06:54, each recounted
+  from its round's `sealed/keys.json`): surfaces round 1 (05:46: 0 of 12,
+  3.08, tone 3.71, 0 of 20), light round 1 (05:59: 0 of 17, 3.47, 4.32,
+  0 of 20), props round 1 (06:10: 0 of 11, 3.59, 3.82, 0 of 18),
+  st-ground round 1 (06:24: 0 of 8, 2.69, 3.31, 0 of 14), buildings round
+  1 (06:51: 0 of 11, 3.36, 4.32, 0 of 21), and the second rounds of light
+  (06:54: 0 of 17, 4.32, 4.65, 0 of 20) and camera (06:54: 0 of 17, 3.35,
+  4.12, 0 of 17). None passed. Light's and camera's second rounds gained
+  under 0.3, so each has a fresh-eyes diagnosis running (`HANDOFF.md`,
+  07:03). Ten rounds judged in all: 0 of 130 target pairs won, 0 of 189
+  photo pairs taken.
 - **One frame cost is measured, by a builder; none by the bench bot.**
   The bot runs only on pushed pull requests, and nothing is pushed.
   veg-trees ran its own `bench_ab.py` A/B of `--grown-trees` against off
@@ -19665,7 +21739,11 @@ What a reader should know first:
   yet.
 - **Rung 2 rests on the counter half only.** The EN12 registry exists
   only on the unmerged `engine/proof`, so every rung 2 or higher rests on
-  a counter in a play capture (the counter convention, S8).
+  a counter in a play capture (the counter convention, S8). Its other
+  half, `--play` and `--connect` accepting the switch (part 2), was
+  re-checked at 07:03: light, sky, buildings, camera, the street creator,
+  street reflections and street solids fail it and are shown at 1 here
+  (12.2). Of the switches shown at 3, only props' stand.
 - **Pairs do not repeat.** The crowd's clock is not drained before a
   capture, so people and cars move between two runs of one binary. One
   park pose never settles at all (12.4).
@@ -19675,10 +21753,16 @@ What a reader should know first:
   "make sure it never happen again" (R100, part 10). Every eo-app run
   started through `run-eo.sh` (`capture.sh`, or `bench_ab.py` with
   `EO_RUN_WRAPPER`) now takes a run slot, and the memory guard watches
-  it. GPU tests, hand launches, Cargo and Blender still bypass one or
-  both (12.1, "Gaps that remain"). A run that goes around them is a
-  fault (part 2, rule 16). The tracked rule for every session, PFD7, is
-  first in the proof track's order (12.3).
+  it. The largest gap left is the one the live builder rules prescribe:
+  `cargo test -p eo-app --bins` runs the `eo_app-<hash>` test binary with
+  no slot, unseen by the guard, at 10 to 13 GiB a test on parallel test
+  threads (8.1). Part 8's interim rules (a) to (g), the forbidden
+  per-run overrides and the 42 GiB reserve narrow the known gaps until
+  PF6.7 lands; at 07:03 none is in the live rules
+  (`master-loop.js:139-140`) and the reserve is still 20 GiB (12.1,
+  "Machine limits", with who applies them and when). A run that goes
+  around them is a fault (part 2, rule 16). After any crash, 12.1's
+  restart checklist runs before anything else.
 
 ### 12.1 How to pick up the work
 
@@ -19708,12 +21792,77 @@ and never copied into the repository.
    part 5.
 5. Read `asks/<track>.md`: requests from other tracks, dated and signed.
 6. Check the machine: `~/Code/earth/eo-critic/guard.log` (any PAUSE or
-   KILL line) and `python3 ~/Code/earth/eo-critic/tools/eo-guard.py
-   --status`.
+   KILL line), `python3 ~/Code/earth/eo-critic/tools/eo-guard.py
+   --status`, and the guard's heartbeat (it is not in `--status`). After
+   a crash or a reboot, run the checklist below first.
 7. For the history of streets and vegetation, the separate sessions'
    living plans: `~/Code/earth/streets-ground-evidence/PLAN.md` and
    `~/Code/earth/vegetation-fix-evidence/HANDOFF.md`. Both streams now run
    as loop tracks.
+
+**After a crash or a reboot.** In this order; start nothing else until
+step 6 passes. `C` is `~/Code/earth/eo-critic`, `L` is
+`~/Code/earth/engine-loop`.
+
+1. **Was there a reboot?** Compare `sysctl -n kern.boottime` with the
+   newest epoch in `L/status/launches.txt`. A boot after that line means
+   every agent, run and paused process from before it is gone, and
+   `HANDOFF.md`'s "working" list is stale until step 9 logs the resume.
+   On 12-10 the boot was 04:02:52 and the resume line 04:17:30
+   (`1796897850`).
+2. **Start nothing yet:** no eo-app, Cargo build or test, bench, Blender
+   render or `eo-server` before step 6.
+3. **The guard first.** No login agent starts it (11.2; RK1 item 7).
+   `C/.guard-heartbeat` holds epoch seconds; `date +%s` minus it must be
+   under 15, the age past which `run-eo.sh:143-149` restarts the guard.
+   If it is older: check that the shell sets no `EO_GUARD*` variable
+   (the guard keeps the environment it starts with, RK1 item 14), then
+   start it as `run-eo.sh:148` does: `EO_GUARD_DIR=$C nohup
+   /usr/bin/python3 -I $C/tools/eo-guard.py &`. Then `C/guard.log` shows
+   a new `start pid ... max <cap> name eo-app` line with no `FORCE`
+   (the cap is 3 once rule (f) is in, 9 before), the
+   heartbeat is fresh, and `eo-guard.py --status` reads 0 eo-app.
+4. **Stale slots and locks.** Run slots in `C/.eo-slots/` written before
+   the boot clear themselves at the next take (`run-eo.sh:159-160`). The
+   GPU lock `C/.eo-run-lock/` and the tickets in `C/.eo-queue/` clear
+   only when their pid is dead (`:107-109`), and a pid number can be
+   reused after a reboot: remove any of them written before the boot.
+   Cargo slots are `lockf` locks that die with their process;
+   `L/tools/cargo-slot.sh --status` shows six free.
+5. **Paused runs with no guard.** A reboot ends them. With no reboot, a
+   guard that died or lost its list (RK1 item 12) leaves paused eo-app
+   runs that no guard resumes, since a new guard starts with an empty
+   list. Check this after any guard restart too. Find them with `ps -ax -o
+   pid,stat,etime,rss,comm` (state `T`, command `eo-app`). Never SIGCONT
+   one. A session ends its own with SIGKILL (a stopped process does not
+   act on SIGTERM) and redoes the run; another session's is named to the
+   owner.
+6. **Limits before the first run.** The 42 GiB reserve in force
+   (`run-eo.sh:59`, "Machine limits" below); `env | grep -E
+   '^(EO_|CARGO_SLOTS)'` shows none of the forbidden variables;
+   `df -g ~` at least 250 GiB free (`capture.sh:60-61`; D22).
+7. **Evidence cut by the crash.** Run `L/tools/handoff.py`. Then list
+   every capture folder of the wave whose run is gone and that has no
+   `DONE`, has a `WARN.txt`, or holds a log that says `panicked`: in zsh,
+   `for f in $L/rounds/w2*/**/flags.txt(N); do d=${f:h}; [[ -e $d/DONE &&
+   ! -e $d/WARN.txt ]] || print $d; done`, and `grep -l panicked`. Each
+   such set, and each bench folder with no `compare.json`, is redone from
+   its start, never finished from the part, and nothing it measured
+   counts (`master-loop.js:147`). Folders a builder already renamed
+   (`crashed-0402`, `killed-0402`, `cutoff`, `superseded`) stay as
+   records. At 07:03, 32 of the wave's 174 capture folders had no `DONE`
+   (24 renamed so, the rest live or cut) and 13 had a `WARN.txt`.
+   Uncommitted files in a worktree (`HANDOFF.md` lists them) are left for
+   that track's builder: never discarded, never stashed.
+8. **The live rules.** If `master-loop.js:139-140` still lack "Machine
+   limits"' rules (a) to (g) and the override list, add them now (who
+   and when: "Machine limits"), and set `MASTER-LOOP.md:12` and `:18` to
+   8 builders (both still write 12 at 06:32).
+9. **Log, then resume.** Append `<run id> <epoch s> <note>` to
+   `L/status/launches.txt` for each run resumed: the loop and this
+   plan's run. Copy `L/tools/master-loop.js` over the session copy, then
+   resume with `"builders":8` ("How to resume" below). Never resume a run
+   that `HANDOFF.md` calls live, and never run two copies.
 
 **The master loop, wave w2.** `<project>` below is this repository's
 folder under `~/.claude/projects/`.
@@ -19722,9 +21871,9 @@ folder under `~/.claude/projects/`.
 | --- | --- |
 | Run | `wf_45fa8fd2-8ac`, third launch, 2026-12-10 02:45. Stopped and resumed at 02:55 to apply the owner's priorities; resumed again at 03:28 (the journal's builders were created at 03:28:26; `MASTER-LOOP.md` writes 03:35); resumed at 04:17 to 04:20 after the crash (task `wx9hwxval`; builders created at 04:18:04) |
 | Session | `7559d922-fcdc-4917-9d43-23da6860ac5d` (the desktop app's Code tab) |
-| Arguments | `{"wave":"w2","maxRounds":3,"builders":8}`. It was 12 builders before the crash; the script's default is now 8 (`master-loop.js:17`) |
+| Arguments | `{"wave":"w2","maxRounds":3,"builders":8}`. It was 12 builders before the crash; the script's default is now 8 (`master-loop.js:17`). `MASTER-LOOP.md:12` and `:18` still write 12 (06:32; its crash section, `:82`, writes 8): use 8 |
 | Durable script | `~/Code/earth/engine-loop/tools/master-loop.js` (453 lines; changed 05:56) |
-| Session copy | `~/.claude/projects/<project>/7559d922-fcdc-4917-9d43-23da6860ac5d/workflows/scripts/earth-aaa-master-loop-wf_5576465c-313.js`. The Workflow tool loads scripts only from a session's own `workflows/scripts/`. The running copy dates from 04:17 and lacks line 188's report fallback (05:56); copy `master-loop.js` over it before a relaunch |
+| Session copy | `~/.claude/projects/<project>/7559d922-fcdc-4917-9d43-23da6860ac5d/workflows/scripts/earth-aaa-master-loop-wf_5576465c-313.js`. The Workflow tool loads scripts only from a session's own `workflows/scripts/`. The running copy dates from 04:17 and lacks line 188's report fallback (05:56); both copies lack the interim memory rules ("Machine limits"). Copy `master-loop.js` over it before a relaunch |
 | Journal | `~/.claude/projects/<project>/7559d922-fcdc-4917-9d43-23da6860ac5d/subagents/workflows/wf_45fa8fd2-8ac/journal.jsonl` |
 | Launch log | `~/Code/earth/engine-loop/status/launches.txt`: one line `<run id> <epoch s> <note>` per launch or resume |
 | This plan's run | `wf_e9ba9c23-d72`, on `docs/engine-plan-finish` (worktree `plan-wt`, sections in `plan-finish/`). Docs only; it starts no eo-app |
@@ -19738,9 +21887,10 @@ How to resume:
   (`master-loop.js:23`) to that session's folder, reads `HANDOFF.md`, and
   runs that copy with
   `{"wave":"w2","maxRounds":3,"builders":8,"skipHarness":true,"tracks":[<tracks not finished>]}`.
-  `MASTER-LOOP.md` still writes `"builders":12` and points at the durable
-  script itself. Use 8 and the copy, as its crash section and the script
-  say.
+  `MASTER-LOOP.md:17-19` points at the durable script and writes
+  `"builders":12`. Use 8 and the copy. The session that holds the loop
+  sets `:12` and `:18` to 8 at its next tick (this plan's run edits no
+  loop file); until then this line governs.
 - **Never run two copies at once.** They would start duplicate builders
   in the same worktrees.
 - **Log every launch or resume** in `status/launches.txt`.
@@ -19866,9 +22016,12 @@ is superseded by this one.
   02:56, about 48 GiB an hour, part 10 D5; `HANDOFF.md` read 323 GiB at
   05:55). At that rate builders reach the 250 GB stop within about two
   hours; check `df` before resuming (D22).
-- Every cargo build and test through `tools/cargo-slot.sh`: at most 6 at
-  once, `CARGO_BUILD_JOBS` 4. Filtered tests only, each run under a
-  minute; never `cargo test -p eo-app --tests` (use `--bins`).
+- Every Cargo build through `tools/cargo-slot.sh`: at most 6 at once,
+  `CARGO_BUILD_JOBS` 4. Filtered tests only, each run under a minute.
+  Test binaries that load the city or draw run as "Machine limits" rule
+  (b) says, never through `cargo-slot.sh` alone. The live rule (`:139`)
+  still says "use `--bins`"; that form runs the largest memory gap known
+  (8.1), so this part's rule (b) replaces it.
 - Every eo-app through `tools/capture.sh` or `run-eo.sh`, always in the
   play look. A capture counts only if it settled with no panic and no
   `WARN.txt`.
@@ -19883,67 +22036,149 @@ is superseded by this one.
   commit or message; its frames never leave the private folders.
 
 **Machine limits after the 04:02 crash** (the owner, 2026-12-10: "make
-sure it never happen again", R100 in part 10; part 2, rule 16; part 3,
-3.3):
+sure it never happen again", R100 in part 10; part 2, rule 16; 8.1;
+9.1, RK1; 11.2, rule 1). They bind every session and every tool on the
+machine, the loop's builders, critics and verifiers included, until
+PF6.7 lands.
+
+What holds today, outside the repository (read 07:03):
 
 - `~/Code/earth/eo-critic/tools/run-eo.sh` gives every eo-app run started
-  through it, capture or bench, a run slot first. At most 7 run at once
-  (60 % of RAM over a 20 GB reserve per run, `run-eo.sh:38-40`,
-  `:59-60`), and a slot is given only while at least 55 % of memory is
-  free. The run slot is taken
-  before the GPU slot.
-- `eo-guard.py`, started by `run-eo.sh`, reads memory every 3 s and acts
-  on three rules (`eo-guard.py:12-22`, `:156-171`):
-  - **tight** (pressure level 2, free under 20 %, compressor 32 GiB, swap
-    4 GiB, or eo-app over 65 % of RAM): pauses the newest running
-    eo-app, never the last one running;
-  - **critical** (level 4, free under 8 %, compressor 64 GiB, swap
-    16 GiB, or eo-app over 80 %): kills the newest;
-  - **over the cap**: more than `EO_GUARD_MAX` eo-app running (default 9;
-    the log's start line reads "max 9") pauses the newest.
-  It resumes what it paused, oldest first, once memory is back
-  (compressor under 16 GiB, free at least 40 %, fewer than
-  `EO_GUARD_MAX` running).
-- The loop runs 8 builders, and one eo-app at a time per track. A track
-  may run one A/B while none of its captures runs; under the wrapper
-  every run of both sides starts at once (four for two rounds) unless
-  `--no-overlap` (`bench_ab.py:32-36`, `:299`), so pass `--no-overlap`
-  (veg-trees did, `rounds/w2r1/veg-trees/REPORT.md`). Waiting for a slot
-  is normal. A run the guard killed (exit 137 and a KILL line) is redone
-  later, never worked around.
-- Never set `EO_GUARD_OFF`, `EO_MAX_RUNS` or `EO_MIN_FREE_PCT`; never send
-  SIGCONT to a paused run.
-- **Since the restart** (guard log 04:15 to 05:40, read from its 5-minute
-  status lines, not from the 3 s readings): no PAUSE or KILL line; at most
-  7 eo-app runs at once; their summed resident memory at most 95.1 GiB
-  (04:30); free memory never under 82 % (04:40). A peak between two
-  status lines is not in the log. Unchanged to 06:00.
-- **Gaps that remain** (5.22, 5.23, 5.21):
-  - eo-app's GPU tests (`frame_budget.rs:20`, `occlusion_check.rs:17`)
-    and hand launches take no run slot.
-  - `bench_ab.py` takes the wrapper only through `EO_RUN_WRAPPER`
-    (`native/tools/bench_ab.py:32-36`), and under a wrapper it starts
-    every run at once unless `--no-overlap` (`:299`).
-  - The guard starts only from `run-eo.sh`; nothing starts it at login.
-  - The guard sees only processes named `eo-app*`, so the `eo_app-<hash>`
-    test binary, Cargo, eo-server and Blender are unseen.
-    `cargo-slot.sh` checks no memory.
-  - The guard may pause (SIGSTOP) the run that holds the GPU turn: it
-    picks the newest run and knows nothing of turns. PFD7 asks that it
-    never pause the GPU turn's holder.
-  - The 20 GB reserve is resident memory, under the measured peak
-    footprints of 25.7 GB (#107) and 27.0 GB (water, `status/water.md`):
-    seven such runs hold 189 GB.
-- **The fix waiting:** PFD7 (part 10; built as 5.22's PF6.7 and 5.21's
-  TL16.5; "Yes, first"): one tracked admission rule for every eo-app run
-  and every Cargo build or test, a slot taken where eo-app takes GPU
-  turns (`eo-render/src/gpu_turn.rs`), the guard started at login and
-  never pausing the GPU turn's holder, reserves set by footprint, one run
-  cap set in one place and read by both the slots and the guard (today 7
-  against 9), and the rule written into `AGENTS.md`. It is proved by the
-  planted-overload burst (24 stand-ins at the 04:02 load, under a minute,
-  no GPU; 5.22, TL16.5), which replaces the earlier 10-run test. It
-  supersedes R30 ("captures start at once") and extends R77.
+  through it, capture or bench, a run slot first: at most
+  `EO_MAX_RUNS`, 60 % of RAM over `EO_RUN_RESERVE_GB`, both in GiB
+  (`run-eo.sh:58-60`), so 153 / 20 = 7 today; each only while 55 % of
+  memory is free (`:52`). The run slot is taken before the GPU slot.
+- `eo-guard.py`, started by `run-eo.sh`, reads memory every 3 s
+  (`eo-guard.py:12-22`, `:156-171`): **tight** (pressure level 2, free
+  under 20 %, compressor 32 GiB, swap 4 GiB, or eo-app over 65 % of RAM)
+  pauses the newest eo-app, never the last one running; **critical**
+  (level 4, free under 8 %, compressor 64 GiB, swap 16 GiB, or over
+  80 %) kills the newest; more than `EO_GUARD_MAX` running (9) pauses the
+  newest. It resumes what it paused, oldest first, once the compressor
+  is under 16 GiB, 40 % is free and fewer than `EO_GUARD_MAX` run.
+- The loop: 8 builders (`master-loop.js:17`), one eo-app at a time per
+  track. A run the guard killed (exit 137 and a KILL line) is redone,
+  never evidence.
+- **Since the restart** (`guard.log`'s 5-minute status lines, 04:15 to
+  07:00): no PAUSE or KILL line; at most 7 eo-app at once; at most
+  95.1 GiB resident in them (04:30); free memory never under 82 %
+  (04:40). A peak between two status lines is not in the log.
+
+**The reserve: 42 GiB a run, every kind** (8.1, "The reserve: one
+number", which holds where any other part gives 20, 28 or 33). The 20
+GiB default (`run-eo.sh:59`) is under what runs take: of 566 logged
+peak footprints (loop `rounds/` r1 to r4, w2r1, w2r2, read at 07:06),
+the median is 28.4 GB (26.4 GiB) and the largest 44.1 GB (41.1 GiB),
+st-render's before-capture at 03:55; 9 pass 33 GiB, none passes 42
+GiB. Since the restart the largest is 35.4 GB (33.0 GiB, st-ground's
+capture at 05:48; 8.1, 11.1). `run-eo.sh:60` then admits 153 / 42 = 3
+runs. Part 6 (`06-milestones.md:666`) still reads 33 GiB and 4 slots
+from the post-restart runs only; 8.1 and TH1 supersede it. With 3 slots
+under 8 builders, eo-app runs wait for a slot, and the log says so each
+minute (`run-eo.sh:174`): that is the intended cost. The harness sets
+it by writing a new copy of `run-eo.sh` and renaming it over the old,
+never editing it in place (`run-eo.sh:17-18`). A larger reserve goes in
+at once (R100); a smaller one, or more slots, needs the owner's word
+(TH1's per-kind table, TL7 (9)). Not applied at 07:03 (`:59` read 20).
+
+**The interim rules** (8.1, "In force now"; 9.1, RK1, "Mitigation, until
+PFD7 lands"). They tighten, so R100 covers them; they bind every session
+and tool on the machine now, until PF6.7 lands:
+
+- **(a)** `bench_ab.py` runs only with `EO_RUN_WRAPPER` set, and with
+  `--no-overlap` while any other run is up. Without it every run of an
+  A/B starts at once (`native/tools/bench_ab.py:32-36`, `:299`); the
+  04:02 A/Bs loaded together that way. This holds over AGENTS.md:86-89
+  until TL11 amends it.
+- **(b)** eo-app's test binaries, the `eo_app-<hash>` unit-test binary
+  that `--bins` and `--tests` both run, and its GPU tests: built first
+  through `cargo-slot.sh` with `--no-run`, then run one binary at a time
+  on the machine under `run-eo.sh`, never beside other runs, with
+  `--test-threads=1` whenever a filter matches more than one
+  city-loading test. Several take 10 to 13 GiB each (#99), and CI runs
+  that binary on one thread for this reason
+  (`scripts/ci/test-expectations.txt:35-41`). A GPU test runs as
+  `EO_RUN_CLASS=perf run-eo.sh cargo test --release -p eo-app --test
+  integration frame_budget`, and the same for `occlusion_check`: both
+  are modules of eo-app's one `integration` target (`autotests = false`,
+  `native/eo-app/Cargo.toml:2`, `:42-44`), so `--test frame_budget`
+  finds no target (RK1).
+- **(c)** Each loop tick reads `guard.log` and `eo-guard.py --status`. A
+  KILL line stops new starts until its cause is written in part 12
+  (12.4).
+- **(d)** Superseded 2026-12-10 by the one reserve (8.1). It was: street
+  captures at `EO_RUN_RESERVE_GB=28`; street captures peaked at 39.2 and
+  39.4 GB before the crash.
+- **(e)** eo-render's test binaries that draw, `eo_render-<hash>` and
+  `integration-<hash>`, run as (b).
+- **(f)** One cap: the guard's `EO_GUARD_MAX` equals the slot count, 3
+  (`eo-guard.py:47` reads 9), set in the script's default, once the old
+  copy's runs have ended (8.1, step 2).
+- **(g)** No Metal trace or counter capture (188.8 to 194.3 GiB on
+  2026-12-06; RK1, item 11) until PF6.7.
+- **No per-run overrides** (RK1, item 14). No run sets `EO_GUARD_OFF`,
+  `EO_MAX_RUNS` or `EO_MIN_FREE_PCT` (the live rules); nor
+  `EO_RUN_RESERVE_GB` (below the default it admits more runs: at 10, a
+  run is admitted while fewer than 15 slots are held); nor
+  `EO_CRITIC_DIR` (it moves the slot folder, the heartbeat and the
+  guard's lock: a second pool and a second guard); nor `EO_GUARD` (a
+  missing file skips the guard); nor `EO_GUARD_FORCE`, `EO_GUARD_NAME`,
+  `EO_GUARD_MAX`, `EO_GUARD_DIR` or any other `EO_GUARD*` variable (the
+  guard takes the environment of the run that starts it,
+  `run-eo.sh:148`, and keeps it for every run on the machine until it
+  exits); nor `CARGO_SLOTS` (11.2). Never SIGCONT a paused run.
+- Also: every Cargo build through `cargo-slot.sh`, whose `CARGO_SLOTS`
+  the harness sets once TH1 measures Cargo's footprint (11.2);
+  `eo-server` at 1 and 16 bots, 64 and 256 only under the memory rule
+  (ON14); no eo-app by hand outside the wrapper.
+
+**The live rules lag.** At 07:03 the w2 builders' rules
+(`master-loop.js:139-140`, the same in the 04:17 session copy) still say
+"use `--bins`" through `cargo-slot.sh` alone, let "a bench_ab.py A/B ...
+run its two binaries together", forbid only three variables, and say
+nothing of (b), (e), (f), (g) or the other overrides; the verifiers'
+prompt (`:232`) also runs tests through `cargo-slot.sh` alone. The
+script is read at launch, so builders in flight see no edit.
+
+- **Who:** the operator of the loop's session (`7559d922`), or the
+  session that resumes it (8.1, "How they reach the live loop").
+- **When: now,** in 8.1's order. (1) `run-eo.sh`'s default reserve to 42
+  by a renamed copy: binds every run that starts after, in every
+  session. (2) The guard's cap to 3 and the guard restarted once at most
+  3 eo-app run, never earlier (a paused run that holds the GPU turn
+  stalls every bench). (3) Rules (a), (b), (c), (e), (g), the reserve
+  and the override list into `:139-140` and `:232`, the script copied
+  over the session copy, and `wf_45fa8fd2-8ac` resumed with the same
+  arguments, as at 02:55; builders cut by the resume restart their round
+  in their own worktrees (`:147`). (4) Each tick applies (c). Steps 1
+  and 2 bind in the tools at once; step 3 binds each builder from the
+  resume. If a resume must wait for a round to end, append the rules,
+  dated, to each `asks/<key>.md`, which every builder reads at the start
+  of its round (`master-loop.js:175`).
+- **On whose word:** none needed; they only tighten (R100; 8.1, "Waits
+  for the owner"). The owner's word is needed only for a loosening, the
+  tracked PF6.7 and AGENTS.md change (PFD7), and the guard's login agent
+  (LN-D1).
+
+**Gaps the interim rules do not close** (5.21, 5.22, 5.23; RK1 items 6,
+10, 12, 13): `eo-server`, Blender renders and other agents' sessions take
+no slot and the guard does not see them; a paused run keeps its memory,
+and paused while it holds the GPU turn it stalls every bench; when its
+`/bin/ps` fork fails the guard neither pauses nor kills, and forgets
+what it paused; at critical it kills eo-app runs even when the hog is
+another process; until (f) the slots stop at 7 (3 after the reserve)
+and the guard at 9.
+
+**The fix waiting:** PFD7 (part 10; built as 5.22's PF6.7 and 5.21's
+TL16.5; "Yes, first"): one tracked admission rule for every eo-app run,
+every city-loading test binary and every Cargo build or test, a slot
+taken where eo-app takes GPU turns (`eo-render/src/gpu_turn.rs`), the
+guard started at login, watching the test binaries and never pausing
+the GPU turn's holder, reserves set by footprint, one run cap set in one
+place, per-run overrides ignored, and the rule written into `AGENTS.md`.
+It is proved by the planted-overload burst (24 stand-ins at the 04:02
+load, under a minute, no GPU; 5.22, TL16.5). It supersedes R30
+("captures start at once") and extends R77. Its place: 12.2's PF row.
 
 **The loop's layout**, under `~/Code/earth/engine-loop/`:
 
@@ -19972,6 +22207,45 @@ sure it never happen again", R100 in part 10; part 2, rule 16; part 3,
 Timings from `HARNESS.md`: a first build 134.6 to 148.0 s; a build after
 an edit 148.5 s; a filtered test 11.7 to 24.5 s; one capture shot 59 to
 114 s; the default capture set 420 s.
+
+**Start a new track.** S15's physics track, D19's live track, a sound
+track once AO9 names one, water after streets lands (R19) and w3's
+briefs (TH22) all need tracks w2 lacks. A new track needs its decision
+answered first (12.3, "Streams and lanes with no track"), and is added
+between waves or at a relaunch by the session that holds the loop.
+
+1. **Worktree, branch, cache.** `L/tools/new-track.sh <key> [base]`
+   makes `wt/<key>` on `engine/<key>` from `engine/base` (`46b37bbc`)
+   unless a base is named, clones `cache/base` into `cache/<key>`, links
+   `external/` and writes `wt/<key>.env`. On an existing worktree it
+   rebases onto the base and stops on a dirty tree or a conflict, never
+   discarding (11 to 13 s; `HARNESS.md`). The builder cherry-picks the
+   lawn-key fix `e5c6f077` if the base lacks it.
+2. **The entry.** Add it to `TRACKS` (`master-loop.js:33-66`) with its
+   group's helper (`veg`, `st`, `eng`, `:27-31`) or in full:
+   `{ key, group: 'engine', kind: 'visual' | 'verify' | 'both', wt:
+   L/wt/<key>, branch: 'engine/<key>', cache: L/cache/<key>, sources:
+   '<status file, part 5 section, reference rows>', brief: '<step ids in
+   order, the first step, references, kill switch, proof size>' }`, plus
+   `diagnoseFirst: true` for a track that stalled before. `group` must be
+   one of `GROUPS` (`:436`) or the track never runs; only `vegetation`
+   and `streets` get an integration round.
+3. **Its rank.** Add the key to `PRIORITY` (`:113`) at its place in the
+   visual-first queue; a key not listed ranks last (`:114`).
+4. **Its poses.** A visual or both track needs a fixed pose set in
+   `tools/BLIND-PAIRS.md` and its pose ids in `tools/pair-map.json`. Sets
+   change only between waves (its "Changing a set").
+5. **Its brief and asks.** The `brief` field holds the order. A longer
+   brief goes, dated and signed, into `asks/<key>.md`, which the builder
+   reads first each round (as `asks/world.md`'s 2026-12-10 entry). w3's
+   briefs (TH22) are written into these two places from w2's critic
+   notes.
+6. **Its cost to the machine.** A new track adds no builder slot and no
+   run slot. It shares the 8 builders and the run slots (7, or 3 under
+   the 42 GiB reserve) with every other track, one eo-app at a time, so
+   each track added lengthens every other track's wait.
+7. **Launch.** Copy the script over the session copy, launch or resume
+   with the key in `tracks`, and log it in `status/launches.txt`.
 
 **Standing rules** (the owner's, with the plan's laws):
 
@@ -20004,52 +22278,89 @@ answer:
 3. Update 12.2 to 12.5 and add a dated entry at the top of 12.6. Change
    no other part in the same commit.
 4. One writer at a time. The wave's handoff agent writes part 12 on
-   `docs/engine-plan-status` in `docs-wt`; this plan's run writes it on
-   `docs/engine-plan-finish`. Both branches are at `416379d99`. Port the
-   handoff agent's part 12 onto `docs/engine-plan-finish` after this
-   plan lands, keeping this part's ids.
+   `docs/engine-plan-status` in `docs-wt` (head `416379d99`, 12-09
+   21:57); this plan's run writes it on `docs/engine-plan-finish` (head
+   `f445c3092`, 12-10 06:47, "docs(plan): finish the Earth engine
+   plan"). Neither is pushed. Update this line after each commit to
+   either. Port the handoff agent's part 12 onto
+   `docs/engine-plan-finish` after this plan lands, keeping this part's
+   ids.
 
 ### 12.2 Who owns what now
 
 The 24 streams of part 5. "Highest rung shown" is the checked rung, not a
-builder's claim, on the counter convention (S8): the 12-09 status pass,
-or the stream section's re-reading on 12-10 where it moved. Heads are at
-05:42 with commits on `46b37bbc`.
+builder's claim, on the counter convention (S8): the 12-09 status pass, or
+the stream section's re-reading on 12-10 where it moved. On 12-10 at 07:03
+every rung of 2 or more that rests on a switch was checked against both
+parsers at its branch head. Part 2's rung 2 needs "`--play` and
+`--connect` accept it", and no rung is skipped, so a switch either parser
+refuses is shown at 1 here; its counters and pairs stay on file and count
+again once both parsers take it and the rung is re-shown. This is what the
+12-09 pass did for people and vehicles. Parts 5.4, 5.5, 5.9, 5.10, 5.15
+and 5.18 still show the higher rungs. Owners follow part 5's introduction.
+Heads are at 05:42 with commits on `46b37bbc`.
 
 | Stream | Owner now (loop track, priority) | Branch, head | State on 2026-12-10 | Highest rung shown |
 | --- | --- | --- | --- | --- |
-| EN Engine core | proof (25), world (26) | `engine/proof` `dd691b207` (27); `engine/world` `5875c2884` (1) | EN12 registry: 1,465 names for 933 features, 209 set by the play look; counter echoes the table. Neither has a live w2 round; world's first builder (created 03:13:10, last wrote 03:28:10) left 24 files uncommitted | 2 (EN12) |
+| EN Engine core | proof (25), world (26); camera for EN28's slice; the live lane, no track (D19) | `engine/proof` `dd691b207` (27); `engine/world` `5875c2884` (1) | EN12 registry: 1,465 names for 933 features, 209 set by the play look; counter echoes the table. Neither has a live w2 round; world's first builder (created 03:13:10, last wrote 03:28:10) left 24 files uncommitted | 2 (EN12, a tool) |
 | DA World data | proof, frontage-data (24), world | as EN; `claude/frontage-data` | DA1 layer manifest, 54 provenance gaps listed | 1 (DA1) |
-| TE Terrain, ground and rock | st-ground (9) | `claude/streets-fix-ground` `4527ef24c` (48) | TE1 `--one-ground`; `--street-relief` (committed 05:36), TE6's first replacement for the inferred 1V:1.5H cut slope (5.3), on in the play look on its branch (S16) | 1 (TE1) |
-| ST Streets | st-render (8), st-layout (15), frontage-planner (16), st-parking (20), frontage-data (24) | `claude/streets-gsc-merge` `6b3477077` and five fix branches | At `46b37bbc` the geometry gate fails 4 of 7 counts. Creator core counted in play; layout, render, frontage and parking fixes unreviewed; the gutter pan goes to st-render as ST13.2 | 2 (ST3 core; RT near streets) |
-| BU Buildings | buildings (4) | `engine/buildings` `e4b458053` (11) | Record and lidar heights; `--shop-depth` tenancies and `--landmark-trim` committed in w2 | 3 (BU2, BU3 prep) |
-| IN Interiors | buildings | same | Not started; new ids IN9 to IN14 and IN-D1 to IN-D7 (5.6) | 0 |
-| PR Props, signs and wires | props (11) | `engine/props` `ca11730d2` (22) | Stand-ins held back; wire switches now parse online | 3 (PR2, PR7) |
-| SU Surfaces | surfaces (3) | `engine/surfaces` `4888ecc5d` (17) | `--walk-chroma` (SU8) and its play counter committed in w2 | 2 (SU2) |
-| LI Light | light (2) | `engine/light` `477cb82bd` (21) | Canopy shade reworked in w2 after it darkened whole streets | 3 (LI0.2, LI1.2, LI2.1) |
-| SK Sky, weather and air | sky (10) | `engine/sky` `ceb628f45` (15) | `--spectral-air` (SK7) committed in w2 | 3 (SK1, SK2) |
-| WA Water | None; starts after streets lands (the owner, 2026-12-09) | `engine/water` `552ac0010` (2) | `--real-tide`; 4 files uncommitted | 0 (1 for one commit) |
+| TE Terrain, ground and rock | st-ground (9) | `claude/streets-fix-ground` `4527ef24c` (48) | TE1 `--one-ground` (both parsers take it); `--street-relief` (committed 05:36), TE6's first replacement for the inferred 1V:1.5H cut slope (5.3), on in the play look on its branch (S16); round 1 judged 06:24, no pass | 1 (TE1) |
+| ST Streets | st-render (8), st-layout (15), frontage-planner (16), st-parking (20), frontage-data (24) | `claude/streets-gsc-merge` `6b3477077` and five fix branches | At `46b37bbc` the geometry gate fails 4 of 7 counts. Creator core counted in play; layout, render, frontage and parking fixes unreviewed; the gutter pan goes to st-render as ST13.2 | 1 (was 2: `--connect` refuses `--streetscape` and `--no-rt-near-streets`) |
+| BU Buildings | buildings (4) | `engine/buildings` `e4b458053` (11) | Record and lidar heights; `--shop-depth` tenancies and `--landmark-trim` committed in w2; round 1 judged 06:51, no pass | 1 (was 3: neither parser takes `--record-heights` or `--shop-depth`) |
+| IN Interiors | buildings (IN12 at once, IN4 to IN14); light (IN3); venues, no track (IN1, IN2) | `engine/buildings` | Not started. IN12 is first, at once (R16; 5.6; TH10): `--surveyed-garages` (new), then 833 Mission's garage and the 19th Avenue fuel station on in play on the branch | 0 |
+| PR Props, signs and wires | props (11) | `engine/props` `ca11730d2` (22) | Stand-ins held back; wire switches parse online; round 1 judged 06:10, no pass | 3 (PR2, PR7: `play.rs:817`, `net.rs:447`, `:451` take both) |
+| SU Surfaces | surfaces (3) | `engine/surfaces` `4888ecc5d` (17) | `--walk-chroma` (SU8) and its play counter committed in w2 (`--connect` refuses it); round 1 judged, no pass | 2 (SU2: `--kit-scan-gaps` is a tier switch both parsers take) |
+| LI Light | light (2) | `engine/light` `477cb82bd` (21) | Canopy shade reworked in w2 after it darkened whole streets; rounds 1 and 2 judged, no pass | 2 (LI0.1, LI5.4; was 3: `--connect` refuses `--true-dark`, `--real-sun`, `--one-lux-scale`) |
+| SK Sky, weather and air | sky (10) | `engine/sky` `ceb628f45` (15) | `--spectral-air` (SK7) committed in w2 | 1 (was 3: `--connect` refuses `--sky-fit`, `--overcast-measured`) |
+| WA Water | None; starts after streets lands (R19) | `engine/water` `552ac0010` (2) | `--real-tide`; 4 files uncommitted | 0 (1 for one commit) |
 | VG Vegetation | eight `veg-*` tracks (5, 6, 7, 12, 13, 14, 19, 21) | `engine/veg-*` from `c383e250c` | G1 and G2 on by default on their lanes; T2 and T4 merged opt-in at the source tip, where one test fails (`switches.rs:1153`; `veg-trees` adds the rows); veg-trees and veg-ground judged round 1, no pass | 1 |
 | CH Characters and animals | people (17) | `engine/people` `26a571639` (7) | Not started in w2 | 1 |
 | VH Vehicles and transit | vehicles (18) | `engine/vehicles` `53983108e` (9) | Not started in w2 | 1 (2 for the shot-vehicles tool) |
-| PH Physics | st-collision (23) for PH1; veg-motion (19) for PH13, PH14, PH1.2; the rest none until a physics track (S15) | `claude/streets-fix-collision` `9ec0112b8`; `engine/physics` `7c5d9df16` (3) | Two solids modules overlap; 5.15 keeps the collision branch's (PH1.10, S15); `engine/physics` not in w2 | 2 (streets solids); 1 (`engine/physics`) |
-| LF Life | people | - | Not started | 0 |
-| AU Sound | None | - | Not started | 0 |
-| CA Camera and image | camera (1) | `engine/camera` `f43d858fc` (14) | `--camera-colour` (CA9's first slice) committed in w2; round 1 judged, no pass | 2 (CA0) |
+| PH Physics | st-collision (23) for PH1; veg-motion (19) for PH13, PH14, PH1.2; the rest none until a physics track (S15) | `claude/streets-fix-collision` `9ec0112b8`; `engine/physics` `7c5d9df16` (3) | Two solids modules overlap; 5.15 keeps the collision branch's (PH1.10, S15); `engine/physics` not in w2 | 1 (was 2 for the street solids: `--connect` refuses their switches) |
+| LF Life | proof (LF10 first, then people; LF12); people (LF15, LF7 with vehicles); vehicles (LF1, LF6); world (LF14); LF9 no track | `engine/proof`, `engine/people` | Not started | 0 |
+| AU Sound | None: sound has no track (AO9) | - | Not started | 0 |
+| CA Camera and image | camera (1) | `engine/camera` `f43d858fc` (14) | `--camera-colour` (CA9's first slice) committed in w2; rounds 1 and 2 judged, no pass | 1 (was 2: `--connect` refuses `--scene-light-capture`) |
 | GA Game | game (22) | `engine/game` `211c1a1bf` (17) | Not started in w2 | 1 |
-| ON Online and platform | None | `main` | ON8.1, GPU-free tests in CI on pull requests (#99, merged 2026-12-09); the nightly half not shown | 3 (ON8.1) |
-| TL Tools | proof | `engine/proof` | TL7 capture and pair check; the loop's private tools (12.1) are outside the tree | 2 (TL7) |
-| PF Performance and integrity | proof | `engine/proof` | A census of pass timers only; PF6.7 (PFD7) first in proof's order | 0 |
+| ON Online and platform | game (ON12, with proof; ON3.1 = GA8); proof (ON8, ON14); world (ON3's store, ON4, ON13); venues, no track (ON1, ON2); ON5 to ON11 no track (M3, M4) | `main` for ON8.1 | ON8.1, GPU-free tests in CI on pull requests (#99, merged 2026-12-09); the nightly half not shown. ON12 is the step that makes `--connect` take every switch `--play` takes | 3 (ON8.1) |
+| TL Tools | proof; the harness (TL16.5 = PF6.7, TL13, TL16); camera and light (TL2); light (TL3, TL6); TL1 and TL4 no track named | `engine/proof` | TL7 capture and pair check; the loop's private tools (12.1) are outside the tree | 2 (TL7) |
+| PF Performance and integrity | proof; the harness for PF6.7 | `engine/proof` | A census of pass timers only. PF6.7 (PFD7): this wave, first in the proof track's order (25th of 26, `master-loop.js:113`); S31: the next free builder slot; next wave: the harness's gate zero, before w3 (LN-D1) | 0 |
 | QA Proof | proof | `engine/proof` | QA12 static census; QA10 step ledger; no human round | 2 (QA12) |
-| RL Release, law and business | None | - | Not started; RL-D8 raised (5.24) | 0 |
+| RL Release, law and business | proof (RL2, RL6, RL10 to RL13); game (RL1 with proof, RL7); world (RL3, RL8, RL14); the owner (RL3, RL4, RL9, RL15), then buildings and props (RL4); vehicles (RL5) | - | Not started; RL-D8 raised (5.24) | 0 |
+
+**Lowered on 12-10, and why.** Each switch below is taken by the capture
+build; `--connect` (and for buildings `--play`) has no arm for it at the
+head named, so it falls to "unknown argument". Read with `git show` and
+`grep`; nothing was run.
+
+| Step | Switch | Was | Now | No arm in |
+| --- | --- | ---: | ---: | --- |
+| LI0.2, LI1.2, LI2.1 day half | `--true-dark`, `--real-sun`, `--one-lux-scale` | 3 | 1 | `net.rs` at `477cb82bd` and `ae8c11c67` (falls to `:512`); `play.rs:1041` takes them |
+| LI0.5, LI1.3 | `--luminance-view`, `--real-sun` | 2 | 1 | the same |
+| SK1, SK2, `--deck-law` | `--sky-fit`, `--overcast-measured`, `--deck-law` | 3, 3, 2 | 1 | `net.rs` at `ceb628f45` (`:509`); `play.rs:870-872` takes them |
+| BU2, BU3 prep, BU7, BU6's arcade pane | `--record-heights`, `--shop-depth` | 3, 3, 2, 2 | 1 | `play.rs` (`:1116`) and `net.rs` (`:509`) at `e4b458053`; only `main.rs:1113`, `:1116` take them |
+| CA0 | `--scene-light-capture` | 2 | 1 | `net.rs` at `f43d858fc` and `9079d5ef1`; `play.rs` takes it since `0b646fde7` |
+| ST3 creator core | `--streetscape` | 2 | 1 | `net.rs` on all seven street branches, at 05:42 and 07:03 (`:509` at `2a6a511b0`); `play.rs:908` takes it |
+| RT near streets | `--no-rt-near-streets` | 2 | 1 | `net.rs` at `613871499` |
+| PH1 street solids | `--no-landmark-colliders`, `--no-claimed-prism-swap`, `--no-prop-colliders` | 2 | 1 | `net.rs` at `9ec0112b8` |
+
+Kept: PR2 and PR7 at 3 (`play.rs:817` takes them through
+`props2.parse_flag`, `net.rs:447`, `:451`); LI5.4 `--canopy-shade` at 2
+(`net.rs:411`); SU2's `--kit-scan-gaps` at 2 (a tier switch, taken by
+`tier.take` in both parsers, `net.rs:306`); TE1's `--one-ground` at 1.
+The fix in each track is one `net.rs` arm per switch with a parser test,
+as props did (`abed52b65`); ON12 (5.20) later replaces the per-branch
+arms with one registry read by all three parsers. No exception like S8's
+is asked: a capture-only switch costs `--connect` one arm.
 
 ### 12.3 Per stream: what an agent needs to pick it up
 
 Blocks follow the builders' priority (`master-loop.js:113`; visual
-first). Each gives the track and branch, the state at 05:42, the shown
-rungs, the next tasks in order (from the stream's section in part 5),
-the blockers, and the full form. Rungs are the 12-09 status pass's
-unless a line says otherwise.
+first). Each gives the track and branch, the state at 05:42 (later
+rounds in the opening), the shown rungs, the next tasks in order (from
+the stream's section in part 5), the blockers, and the full form. Rungs
+are the 12-09 status pass's, lowered where 12.2's re-check found a
+parser that refuses the switch. Streams and lanes with no track in w2
+close this part.
 
 #### CA camera and image
 
@@ -20057,7 +22368,8 @@ unless a line says otherwise.
   owner, 2026-12-10). `engine/camera` `f43d858fc`, 14 commits.
 - **Round 1, judged** (05:31): 0 of 17 target pairs won, our mean 3.24,
   colour and tone 4.24, 0 of 17 photo pairs taken (composite about
-  1.08); no pass. Round 2 began at 05:43:48, after the read. The report
+  1.08); no pass. Round 2 (06:54: 0 of 17, 3.35, 4.12, 0 of 17) gained
+  under 0.3; its diagnosis was running at 07:03. Round 1's report
   opens with the diagnosis (the critics' fault is chroma, not level; the
   12-09 rounds measured tone only); the commits begin with the fit (5.18).
 - **Wave w2 work.** `--camera-colour` (CA9's first slice, `a3b277158`). The
@@ -20068,8 +22380,12 @@ unless a line says otherwise.
   `--sensor-noise`; `--connect` still refuses all four (`net.rs` on the
   branch names none). Every shot manifest carries a `camera_colour`
   block. `94d537195` (the lawn-key fix) is split off before merge.
-- **Shown** (5.18). CA0 2; CA1, the sensor noise, the CA2 and CA7 tools,
-  and CA9's first slice 1.
+  After the read, `4b54be87a` and `9079d5ef1` (06:16) add
+  `--camera-curve`, one tone curve fitted to the colour match; `--play`
+  takes it, `--connect` does not.
+- **Shown.** CA0 1 (5.18 shows 2; `--connect` refuses
+  `--scene-light-capture`, 12.2); CA1, the sensor noise, the CA2 and CA7
+  tools, and CA9's first slice 1.
 - **Measured** (12-09 base, day street, ours against the photographs):
   lightness median 0.593 against 0.621; contrast 0.683 against 0.679;
   mean chroma 0.019 against 0.039; mid-tone saturation 0.034 against
@@ -20080,7 +22396,9 @@ unless a line says otherwise.
   settles); CA9 the fitted grade per scene type, day street first
   (target-fitted values wait on O3); CA2 stability; CA4 the lens; CA10
   the camera ledger. Answer `asks/proof.md` (the meter state in every
-  still's record); give `--connect` the four switches.
+  still's record). First, a small step: give `--connect` an arm for each
+  of the five switches, with a parser test, which brings CA0 back to
+  rung 2 once re-shown.
 - **Blockers.** O1, O2, O3 and O5 (the colour rule's reading); F5 (S14),
   which gates only the curve's knee and absolute level, not CA9's colour
   fit (CAD7); light's absolute levels; the crowd clock; captures from
@@ -20091,26 +22409,31 @@ unless a line says otherwise.
 
 - **Track** `light`, 2nd. `engine/light` `477cb82bd`, 21 commits. It owns
   the shared lighting shaders and answers `asks/light.md`.
-- **Wave w2.** Round 1's builder was created at 03:28:26; the crash cut its
-  first capture pass and a new builder was created at 04:18:04 (journal).
-  Building at 05:42; judged at 05:59, after the read, with no pass (the
-  opening). The work is LI5.4, canopy shade: Golden Gate Park's 7,834
-  survey crowns feed the canopy map (`0220a86e5`);
-  `--no-canopy-shade` keeps the frame before in both launchers, with a
-  test (`6f30e9fb7`, `c050a63bf`). Its diff maps showed the switch
-  darkening whole streets' shade 0.15 to 0.5 stop away from any crown
-  (5.9); `dea7243ea` and `ee764678a` nest the crowns in the buildings'
-  skyline and `477cb82bd` caps the screen gather's canopy share. None of
-  this is re-measured yet.
-- **Shown.** LI0.2 `--true-dark` 3; LI1.2 `--real-sun` 3; LI2.1 day half
-  `--one-lux-scale` 3; LI0.1, LI0.5, LI1.3 and LI5.4 at 2; LI1.7 1;
-  LI5.3's plant cast rule (on `veg-shade`) 1; LI0.4 0.
+- **Wave w2.** Round 1's builder was created at 03:28:26; the crash cut
+  its first capture pass and a new builder was created at 04:18:04
+  (journal). Building at 05:42; judged at 05:59 and its round 2 at 06:54,
+  no pass either time (the opening). The work is LI5.4, canopy shade:
+  Golden Gate Park's 7,834 survey crowns feed the canopy map
+  (`0220a86e5`); `--no-canopy-shade` keeps the frame before in both
+  launchers, with a test (`6f30e9fb7`, `c050a63bf`). Its diff maps showed
+  the switch darkening whole streets' shade 0.15 to 0.5 stop away from any
+  crown (5.9); `dea7243ea` and `ee764678a` nest the crowns in the
+  buildings' skyline and `477cb82bd` caps the screen gather's canopy
+  share. None of this is re-measured yet.
+- **Shown.** LI0.1 (the ledger, a tool) and LI5.4 `--canopy-shade` 2.
+  LI0.2 `--true-dark`, LI1.2 `--real-sun` and LI2.1's day half
+  `--one-lux-scale` 1: their rung-3 pairs are on file (5.9 shows 3), but
+  `--connect` has no arm for them, nor for `--luminance-view` (LI0.5, 1)
+  or LI1.3 (1), so rung 2 fails (12.2). LI1.7 1; LI5.3's plant cast rule
+  (on `veg-shade`) 1; LI0.4 0.
 - **Measured.** The sun within 0.0067° of JPL Horizons. Scene shade over
   sun within about 0.4 stop of plain photographs; the display shows it
   1.2 to 2.3 stops darker. Day street against the photographs: sky over
   ground 2.47 stops against 1.13; ground p90 over p10 3.55 against 2.82,
   so the shade is too deep.
-- **Next, in order** (5.9's table):
+- **Next, in order** (5.9's table), after one small step first: the
+  four `net.rs` arms with a parser test, which lets LI0.2, LI1.2 and
+  LI2.1 stand at 3 again once re-shown.
   1. LI9 and LI2, both order 1. LI9: scene light per scene type, the day
      street's absolute level first, with `colourmatch.py` and CA0's
      scene-light capture. LI2: one lux scale; the night half after LI2.2.
@@ -20119,8 +22442,7 @@ unless a line says otherwise.
      measures (S7).
   3. LI7: night lit by its lamps.
   LI0's ledger rows (LI0.1, LI0.2) are the gate each step passes, not a
-  step; with them `--connect` accepts the light switches (`net.rs:512`
-  refuses four on the branch, 5.9).
+  step.
 - **Blockers.** B2 and S4 (who lifts shade); EN12 unmerged; the crowd
   clock; no frame cost (S2); B11.
 - **Full form.** `status/light.md`; 5.9.
@@ -20165,16 +22487,43 @@ unless a line says otherwise.
   was narrowed to `--landmark-trim`, trim and roofs only (`e4b458053`).
   Unsourced shelf facings were set aside
   (`rounds/w2r1/buildings/set-aside/README.txt`).
-- **Shown.** BU2 the building record 3 (170,775 rows); BU3 prep
-  `--record-heights` 3 (64 of 104 towers fitted; median error 6.80 to
-  0.05 m; not cached, 294 to 561 ms at every launch); BU7 arcade rooms 2;
-  BU6 arcade pane 2; IN 0. 12-09 round 1: 3.15 of 10.
-- **Next, in order** (5.5, 5.6): BU6 windows and glass with BU17 glass
-  at budget; BU8 wall materials (`Granite 001 B` on the granite facades
-  first); the record's use field audited (21 arcade towers read wrong);
-  the kit classifier reads the record; the height fit cached.
-- **Blockers.** Photographs of the corridor fronts and tower arcades
-  (S13); LI7 for BU6 and IN7; no frame cost.
+- **Round 1, judged** (06:51, after the read): 0 of 11 target pairs, our
+  mean 3.36, colour and tone 4.32, 0 of 21 photo pairs; no pass. Round 2
+  was building at 07:03.
+- **Shown.** BU2 the building record 1 (170,775 rows; tests 3 of 3), BU3
+  prep `--record-heights` 1 (64 of 104 towers fitted; median error 6.80
+  to 0.05 m; not cached, 294 to 561 ms at every launch), BU7 arcade rooms
+  1, BU6's arcade pane 1. Their pairs and counters are on file (5.5
+  shows 3, 3, 2, 2), but `--play` and `--connect` take neither
+  `--record-heights` nor `--shop-depth` (12.2). IN 0. 12-09 round 1:
+  3.15 of 10.
+- **Next, in order** (5.6, 5.5; TH10):
+  1. **IN12, at once** (5.6: "waiting on no other item"; R16, real places
+     stay on; M0 order 7 in part 6; TH10). First `--surveyed-garages`, a
+     selection that draws only the survey file's garages
+     (`sf-garage-survey.json`, read at `eo-kit/src/garages.rs:382`; one
+     today, building `156123224`, 833 Mission), as
+     `--garage-structures` draws all 103 multi-storey garages
+     (`:510-513`); `--no-surveyed-garages` restores the frame before.
+     Then the play look turns on 833 Mission through it and the 19th
+     Avenue fuel station (`--gas-station`, off at `play.rs:424`), each
+     with its `--no-` switch (`--no-surveyed-garages`,
+     `--no-gas-station`), each switch taken by `--play` and `--connect`,
+     a bench path past each, and its cost per path. A cost over budget is
+     optimised, not switched off (R16). The other 102 garages wait on
+     IN-D4; the boat cabins stay opt-in (R37).
+  2. The `net.rs` and `play.rs` arms for `--record-heights`,
+     `--shop-depth` and `--landmark-trim`, with a parser test: BU2 and
+     BU3 back to 3 once re-shown.
+  3. BU6 windows and glass with BU17 glass at budget; BU8 wall materials
+     (`Granite 001 B` on the granite facades first); the record's use
+     field audited (21 arcade towers read wrong); the kit classifier
+     reads the record; the height fit cached.
+- **Blockers.** IN12's cost per path: the bench bot benches only pushed
+  pull requests, so it needs S2 (PFD5, the bot's local mode) or a push on
+  the owner's word; its default reaches `main` only in the window
+  between waves (TH19; R19, D8). Photographs of the corridor fronts and
+  tower arcades (S13); LI7 for BU6 and IN7; no frame cost.
 - **Full form.** `status/buildings.md`; 5.5, 5.6.
 
 #### VG vegetation
@@ -20254,9 +22603,12 @@ unless a line says otherwise.
   `play.rs:1373` at `4527ef24c`), against TE-D2 and S16; no scan or
   capture of it yet. After the read, `c5917cd92` (05:55) keeps the cut
   slope where no walk holds a retaining face.
-- **Shown.** ST3 creator core `--streetscape` 2; RT near streets 2; PH1
-  landmark, wall and prop solids 2 (landmark coverage 88.4 %); TE1 1;
-  layout fixes 1; render look 1; frontage 0; ST14 0; ST13.2 0.
+- **Shown.** ST3 creator core `--streetscape` 1, RT near streets 1 and
+  PH1's landmark, wall and prop solids 1 (landmark coverage 88.4 %):
+  each was 2 on play-log counters, and `--connect` refuses each switch on
+  every street branch (12.2). TE1 1; layout fixes 1; render look 1;
+  frontage 0; ST14 0; ST13.2 0. st-ground's round 1 was judged at 06:24
+  (0 of 8, 2.69, 3.31, 0 of 14); no pass.
 - **Measured.**
   - Layout tip against the legacy core (1 in 32 tiles): stacked 316
     against 13,168 m²; poking 118 against 12,830 m²; seam steps 1,773
@@ -20311,14 +22663,18 @@ unless a line says otherwise.
   included. At 05:35 `ca0012e43` takes its colour through the
   three-channel chroma correction and `ceb628f45` dumps the clear sky's
   colour at the street photographs' suns in a test. No critic read yet.
-- **Shown.** SK1 `--sky-fit` 3; SK2 `--overcast-measured` 3, `--deck-law`
-  2; SK7 none yet.
+- **Shown.** SK1 `--sky-fit` 1, SK2 `--overcast-measured` 1 and
+  `--deck-law` 1: 5.10 shows 3, 3 and 2, and `play.rs:870-873` takes all
+  four sky switches, but `net.rs` at `ceb628f45` has an arm for none
+  (12.2). SK7 none yet.
 - **Measured.** With the fit, the drawn clear frame is further outside the
   CIE span (28 of 28 samples, against 25 of 28 without). Clear-sky chroma
   on the day street 0.028 against 0.088 in the photographs; the target
   title's frames also hold more sky chroma than ours. Aerial perspective
   is about a quarter of 88 sky tells.
-- **Next, in order** (5.10): SK10 readouts per card; SK1 read in scene
+- **Next, in order** (5.10), after the four `net.rs` arms with a parser
+  test (SK1 and SK2 back to 3 once re-shown): SK10 readouts per card;
+  SK1 read in scene
   luminance; SK11, the sky colour gap split between scene and grade with
   the camera; SK7's far-contrast readout ("find the veil") before more
   change; SK2's same-binary pair for `--deck-law`.
@@ -20337,10 +22693,12 @@ unless a line says otherwise.
   tests load the world once and run under 10 s each (`0faeae71c`); a
   settle that waits names the props condition still open (`ca11730d2`),
   which answers the ask about the park pose that never settles (12.4).
-- **Shown** (5.7). PR2 and PR7 hold-backs 3 (stand-ins 10,449 to 0 in 22
-  of 22 shots); PR1 inventory 2; PR6 `--wire-junctions` and `--wire-gauge`
-  1 each, rung 2 resting on their counters. Loose contact ends within
-  600 m: 224 of 682 to 97 of 808.
+  Round 1 judged at 06:10, after the read: 0 of 11, 3.59, 3.82, 0 of
+  18; no pass.
+- **Shown** (5.7; both parsers re-checked, 12.2). PR2 and PR7 hold-backs 3
+  (stand-ins 10,449 to 0 in 22 of 22 shots); PR1 inventory 2; PR6
+  `--wire-junctions` and `--wire-gauge` 1 each, rung 2 resting on their
+  counters. Loose contact ends within 600 m: 224 of 682 to 97 of 808.
 - **Next, in order** (5.7): PR6, the 97 ends listed by cause, sag from
   span and tension, tree clearance, sourced limits (S26); PR4 signals;
   PR3 signs; PR11 plates and meters; then PR1's guard test (play's
@@ -20424,7 +22782,10 @@ unless a line says otherwise.
      the planted-overload burst (24 stand-ins at the 04:02 load, under a
      minute, no GPU; 5.22, TL16.5), which replaces the earlier 10-run
      test. It brings one run cap, set in one place, read by both the
-     slots and the guard (today 7 against 9).
+     slots and the guard (today 7 against 9). Its place: this wave,
+     first in the proof track's order, and the track is 25th of 26; S31:
+     the next free builder slot; next wave: the harness's gate zero,
+     outside the builder slots, before w3 (LN-D1, 8.8).
   2. Capture repeatability (QA17, TL7): why the crowd clock varies, and a
      wait for it, then a same-binary pair with 13 of 13 equal clocks; the
      park pose `ggp-stow-lake-island-bank` that never settles (`props
@@ -20447,8 +22808,10 @@ unless a line says otherwise.
   against 5 cm and 10 min); the step 0. `--shore-contact` uncommitted.
 - **Next** (5.11): WA1's census and WA9's isolation first (no look
   change); then WA2 rungs 1 and 2.
-- **Blockers.** Streets first; EN12; its capture peaked at 27.0 GB,
-  above the 20 GB run reserve (12.1).
+- **Blockers.** Streets first (R19); EN12; its capture peaked at
+  27.0 GB of footprint, under the one 42 GiB reserve, which replaces
+  RK37's 28 GiB (8.1; 12.1). `new-track.sh water` stops on the 4
+  uncommitted files: commit them on the branch first, never stash.
 - **Full form.** `status/water.md`; 5.11.
 
 #### PH physics
@@ -20463,7 +22826,8 @@ unless a line says otherwise.
   both off. It overlaps st-collision: both add `eo-player/src/solids.rs`
   and `--prop-colliders`. 5.15 keeps the collision branch's module
   (PH1.10) and moves the rest onto it once the owner answers S15.
-- **Shown.** 1 on `engine/physics`; 2 for the streets session's solids.
+- **Shown.** 1 on `engine/physics`; 1 for the streets session's solids
+  (was 2; `--connect` refuses their switches, 12.2).
 - **Next** (5.15, as S15 recommends): `veg-motion` takes PH14, PH13 and
   PH1.2 first, to rung 7. In the next wave a physics track takes PH15
   (motion cards), then PH12, PH5 and PH7 with the PH0 stations and PH2.1
@@ -20471,13 +22835,26 @@ unless a line says otherwise.
 - **Blockers.** S15 waits on the owner; a GPU turn; PH2 waits on SU5.
 - **Full form.** `status/physics.md`; 5.15.
 
-#### AU sound, ON online, RL release
+#### Streams and lanes with no track in w2
 
-None has an owner or a w2 track. AU is at rung 0 (5.17). ON8.1, the
-GPU-free tests in CI on pull requests, stands at rung 3 (#99, merged
-2026-12-09, read from GitHub on 2026-12-10, not re-run); every other ON
-step is at 0 (5.20). RL is at 0, with RL-D8 raised (5.24). Each starts
-from its section's order.
+None takes a builder slot before its decision is answered (TH32). A new
+track is made as 12.1's "Start a new track" says; base `engine/base`
+(`46b37bbc`) unless a row names another. Rungs: AU 0 (5.17); ON8.1 3
+(#99, merged 2026-12-09, read from GitHub on 2026-12-10, not re-run),
+every other ON step 0 (5.20); RL 0, with RL-D8 raised (5.24); LF 0; the
+live lane 0.
+
+| Stream or lane | Branch and base | First startable step | The one decision it waits on | Who may start it |
+| --- | --- | --- | --- | --- |
+| AU sound (5.17) | `engine/sound`, new | AU2's listening, by a person, now. For a builder: AU4.1 (needs no clip), with AU10 and AU11 (1-2), after the visual queue (R03) | AO9: who runs AU, and when. AU2 (0)'s rebuilt inputs also need AO2's downloads | A person for AU2's listening, now; a sound track once AO9 is answered |
+| ON1, ON2 (venues); ON5 to ON11 (5.20) | `engine/venues`, new, shared with IN1 and IN2; ON13 on `engine/world`; ON3's save is GA8 on `engine/game` | ON1 with IN1 (the venue pack's format and loader; the hall's shop bays first). ON5 to ON11 are M3 and M4 | E5 (the platform plan's decisions, answered with ON1); F2 (counsel) for ON9 and ON11 | A venues track on the owner's word (TH32: after day 30) |
+| IN1, IN2 (5.6) | `engine/venues`, as above | IN1 with ON1. IN2, the door contract, waits on LI4, AU5, PH1 and EN11 | IN-D7 (IN1's own open questions) | As ON1 |
+| RL release, law and business (5.24) | `engine/proof` for proof's steps; `engine/game` for RL7; `engine/world` for RL3, RL8, RL14 | RL10, the neutral-text check in CI (R98, R25; no open decision), then RL11 and RL2 | F2 (counsel) for RL3, RL4, RL5, RL12 and RL15; RL-D8 for RL2 | The proof track, after PF6.7, QA17 and EN12; the owner for RL3, RL4, RL9 and RL15 |
+| LF life (5.16) | `engine/proof` for LF10; `engine/people` for LF15 | LF10, the crowd clock drained before a capture (QA17's wait), then LF15, off equals before (the five off-fingerprint failures) | S3 (LFD2): who drains the clock | The proof track on its own key (LN-D5, S31; TH15); people (17th) for LF15 |
+| PH beyond PH1, PH13, PH14, PH1.2 (5.15) | `engine/physics` `7c5d9df16` (3 on `46b37bbc`; worktree `wt/physics`, cache `cache/physics`) | PH15, motion cards; then PH12, PH5, PH7 with PH0's stations and PH2.1, PH2.2; PH4 before any default | S15 | A physics track from w3, if S15 is answered by TH16 |
+| The live lane (4.9, 4.10) | `engine/live`, new | EN24, EN17, EN19, EN21 (EN28's camera slice is the camera track's) | D19: one track, after the camera's first colour round (judged 05:31) | A live track from w3, if D19 is yes by TH16 |
+| TL1, TL4 (5.21) | TL1 on `engine/camera` or `engine/light`, in that track's slot (LN-D5, Way 1); TL4 on `engine/light` | TL1, the reference index: its tracked half (`native/tools/critic/reference_index.jsonl`) and its check. TL4 after TL3, TL6 and TL14 (M1) | B7 with S13 for TL1 | The camera or light track once B7 is answered (TH20) |
+| WA water (5.11) | `engine/water` `552ac0010` (block above) | WA1's census and WA9's isolation | R19: after streets lands | A water track after TH27's streets merge |
 
 ### 12.4 The tell list so far
 
@@ -20493,8 +22870,11 @@ visual tracks and 19 judged rounds; round means 2.44 to 4.13 of 10.
 Verifiers: game 5, 4.5 and 4; proof 4.5, 4 and 4. Wave w2 at 05:42:
 three rounds judged (camera, veg-trees, veg-ground), 0 of 37 target
 pairs won and 0 of 59 photo pairs taken; round means 3.24 to 3.86 of 10,
-colour and tone 4.18 to 4.50; none passed; no verifier result. Ground
-tells are 72 of 1,050 (6.9 %, 5.3).
+colour and tone 4.18 to 4.50. By 07:03: ten rounds judged (eight tracks'
+first rounds, light's and camera's second), 0 of 130 target pairs won
+and 0 of 189 photo pairs taken; round means 2.69 to 4.32, colour and
+tone 3.31 to 4.65 (each recounted from its `sealed/keys.json`). None
+passed; no verifier result. Ground tells are 72 of 1,050 (6.9 %, 5.3).
 
 Ranked by how many tracks' critics named the tell, then by how often.
 Counts are each track's own grouping and are not added across tracks.
@@ -20526,7 +22906,8 @@ merged into the counts.
 short on colour more than on tone: chroma about half the photographs',
 a pale sky, the sky too bright over the ground and the shade too deep.
 The w2 target-title critic scores colour and tone per frame: our frames'
-means were 4.18 to 4.50 of 10 in the three rounds judged at 05:42.
+means were 4.18 to 4.50 of 10 in the three rounds judged at 05:42, and
+3.31 to 4.65 over the ten judged by 07:03.
 
 Faults the verifiers and the status pass found in the work itself, which
 block proof in every stream:
@@ -20537,22 +22918,31 @@ block proof in every stream:
   settled false` in 4 of 4 runs (`asks/proof.md`). Props now names the
   open condition (`ca11730d2`).
 - Switches the capture build accepts are refused by `--play` or
-  `--connect`. In w2, props has both halves (`--connect` at `net.rs:456`,
-  `abed52b65`); camera the `--play` half only (`0b646fde7`). Still open:
-  camera's `--connect`, light (`net.rs:512`), people and vehicles.
+  `--connect`. Re-checked at 07:03 (12.2): props has both halves
+  (`abed52b65`); `--connect` still refuses camera's five, light's four,
+  sky's four, surfaces' `--walk-chroma`, the street creator, street
+  reflections and street solids; buildings' `--record-heights` and
+  `--shop-depth` are refused by both; people and vehicles as on 12-09.
+  The rungs that rested on them are shown at 1.
 - Evidence captured from builds made before the code was committed
   (camera, vehicles, game).
 - Switches with no counter of what they touched (camera, vehicles,
   streets, vegetation; surfaces' `--walk-chroma` now has one).
 - Static checks beaten by cheap planted variants (proof, game).
-- Evidence cut by the crash: light's first capture pass and veg-shade's
-  after-build. Redo such sets; never finish a pair from a partial one.
+- Evidence cut by the crash: light's first capture pass, veg-shade's
+  after-build and camera's before-capture; at 07:03, 32 of w2's 174
+  capture folders had no `DONE` and 13 had a `WARN.txt`. Find them with
+  12.1's restart checklist (step 7). Redo such sets; never finish a pair
+  from a partial one.
+- Guard actions: none since the 04:15 restart (no PAUSE or KILL line to
+  07:00). A KILL line stops new starts until its cause is a row here
+  (12.1, rule (c)).
 - Scans left unfinished (TE1 at `9c04c6d2d`).
 
 ### 12.5 Owner decisions waiting from this work
 
 Numbered S1 onward so each can be answered by number. Part 10's 10.5
-maps each S onto its part-10 row; S31 is new and not yet in 10.5. Part
+maps each S onto its part-10 row; S31, new, is mapped there too. Part
 10's decisions stay where they are; this work now waits on these of
 them: O1 to O11 (the 12-10 words); PFD7 (the memory rule for every
 session); PFD5 (the bench bot's local mode, S2); D23 (backups of the
@@ -20571,7 +22961,7 @@ the finished sections changed.
 | S5 | B11 (part 10): the tests that hold the lifts | Replace them one by one as each ledger row retires by default, each with its matched pair | Light |
 | S6 | B1 and B3 (part 10), waited on by LI1.1's default and LI2.2's proof | As part 10 recommends | Light, water |
 | S7 | The LI5.4 and V2a target. Changed 2026-12-10 | VO28's three measures (5.12, 5.9): ground under a crown 0.12 to 0.30 of open ground at clear noon; sidewalk in tree shade over sun 0.09 to 0.15; blades about 1 of the ground under them. Amend today to 0.114, for the sidewalk measure only: sidewalk in tree shade over sun reads 0.114 at photo C's card (light round 1) against the photographs' 0.151 at C (phone) and 0.152 at J (plain camera; `status/light.md:79-80`; VO28). F5's plain photograph replaces the band if it too measures outside it. Takacs et al. 2016 checks the crown optics in a unit test | Light, vegetation |
-| S8 | Reading the ladder: may rung 2 rest on a capture counter while EN12 is unmerged? May an offline tool stand at rung 2? Is a census of timers PF2's rung 1? | The counter convention as an interim, always stated; offline tools at rung 2 only on real play captures; the timer census is not PF2 | Proof, all |
+| S8 | Reading the ladder: may rung 2 rest on a capture counter while EN12 is unmerged? May an offline tool stand at rung 2? Is a census of timers PF2's rung 1? Changed 2026-12-10: no exception is asked for switches that `--connect` refuses (12.2) | The counter convention as an interim, always stated; offline tools at rung 2 only on real play captures; the timer census is not PF2. The parser half of rung 2 stays: a switch `--connect` refuses is shown at 1 until its arm lands (one `net.rs` arm each), and ON12 removes the gap for good | Proof, all; light, sky, buildings, camera, streets |
 | S9 | One switch registry: EN12, or also vegetation's `switches.rs` and the game lane's table | One, EN12; fold the others in. `veg-trees` added three rows to vegetation's table in w2, so the copy grows | Proof, vegetation, game |
 | S10 | The proof branch's CI rule: fail any pull request that grows the inert-switch, untimed-pass or provenance-gap lists. Changed 2026-12-10 | Keep the failure `engine/proof` already has (`008f3cf9`: `check --base HEAD^1` exits 1). A static false alarm is fixed in the census, not by a warning. The run-time counter later adds a check; it does not turn this one on (5.23). The earlier "a warning first" is superseded | Proof |
 | S11 | The 30 switches read by nothing | Their owners wire or remove each; the unread aliases of `--street-pbr` go | Proof |
@@ -20594,9 +22984,41 @@ the finished sections changed.
 | S28 | Prune the private caches: about 577 GB (proof), 211 GB (buildings), 184 GB (physics, 55 GB of it lawn blades), 82 GB of lawn cache (vegetation, 12-09). Changed 2026-12-10 | Lawn blades answered (R08): pruned each tick. `cache/physics` holds 165 lawn entries, all clones of the shared cache's (5.15); `cache/base` holds 167, with 7 distinct bodies, cloned into every track's cache (`HARNESS.md`). `du` counts clone blocks in full, so the space a prune frees is to measure (`df` before and after). The rest by date, with the owner's word. 343 GiB free at 05:42 (`df`; 475 GiB at 02:56, about 48 GiB an hour, part 10 D5). At that rate builders reach the 250 GB stop within about two hours; check `df` before resuming (D22) | Proof, buildings, physics, vegetation |
 | S29 | A new avatar source | Not now: people come after the world. When they start, the DNA pack first (5.13 CH11) | People |
 | S30 | Stale "Today" lines in parts 5.3, 5.4, 5.7, 5.10, 5.11, 5.14 and 5.19; also 5.18, pull requests called open in 5.1, 5.4, 5.6, 5.9 and 5.13, parts 1 to 3, 4.8, 5.20, 5.22, and the CI counts in appendix A. Changed 2026-12-10 | This plan's run rewrites those sections; S30 closes when its branch lands and a check finds no stale line | Status pass, plan audit |
-| S31 | Proof's place in the queue. New 2026-12-10; not yet in 10.5 | The proof track is 25th of 26, yet PFD7's admission rule and its capture repeatability (the crowd clock, the pose that never settles) gate every other track. Give those two items the next free builder slot (camera's round 2 already began at 05:43:48) | Proof, every visual track |
+| S31 | Proof's place in the queue. New 2026-12-10; mapped in 10.5 | The proof track is 25th of 26, yet PFD7's admission rule and its capture repeatability (the crowd clock, the pose that never settles) gate every other track. Give those two items the next free builder slot (camera's round 2 already began at 05:43:48). In the next wave PF6.7 is the harness's gate zero, outside the builder slots (LN-D1, 8.8) | Proof, every visual track |
 
 ### 12.6 What changed since the last update
+
+**2026-12-10, 07:03 revision** (the review of part 12; read-only checks,
+nothing run or built):
+
+- The crash rules made whole in 12.1: a numbered restart checklist after a
+  crash or reboot (boot time against `launches.txt`, the guard and its
+  heartbeat first, stale slots and locks, paused runs with no guard, the
+  reserve and the forbidden variables, the evidence cut by the crash, the
+  live rules, the log line, then the resume at 8 builders from the current
+  script). "Machine limits" now carries part 8's interim rules (a) to (g),
+  RK1 item 14's per-run overrides, and the one reserve (42 GiB, 3 slots;
+  not applied at 07:03), and says who adds them to the live rules
+  (`master-loop.js:139-140`, `:232`) and when. The rule that sent eo-app's
+  tests through `--bins` with only a Cargo slot is replaced by rule (b).
+- Every rung of 2 or more re-checked against both parsers at its branch
+  head. Lowered to 1: LI0.2, LI1.2, LI2.1, LI0.5, LI1.3; SK1, SK2,
+  `--deck-law`; BU2, BU3 prep, BU7, BU6's pane; CA0; ST3 core; RT near
+  streets; PH1's street solids. PR2 and PR7 stay at 3, with evidence.
+  S8 changed: no exception; one `net.rs` arm per switch, then ON12.
+- IN12 added to 12.2 and first in BU/IN's order, with its switches and
+  its blocker (the bench bot's cost needs S2 or a push on the owner's
+  word).
+- "Start a new track" added to 12.1. "Streams and lanes with no track"
+  replaces the AU, ON and RL block: branch and base, first step, the one
+  decision, and who may start each of AU, ON, IN1 and IN2, RL, LF, PH,
+  the live lane, TL1 and TL4, and WA. ON's, LF's, RL's and TL's owners in
+  12.2 now follow part 5's introduction.
+- PF6.7's place stated in one line (12.2, PF; S31).
+- The docs branches' heads updated (`f445c3092`, `416379d99`).
+- `MASTER-LOOP.md:12` and `:18` still write 12 builders; this part says
+  8 governs and who corrects the file.
+- Ten rounds judged by 07:03, none passed (the opening; 12.4).
 
 **2026-12-10.**
 
@@ -20721,7 +23143,7 @@ row or table, never a line number.
 | --- | --- | --- | --- |
 | [VISUAL_QUALITY_GATE.md](VISUAL_QUALITY_GATE.md) | 174 lines, `e3285c4f6`, 2026-11-18 | The judge: eight scene cards, five independent reviewers, 82 of 100 with every dimension at its floor. Verdict REJECT | Unchanged by this plan; only a new blind review moves the verdict. Claim 1 (part 1); QA runs it (5.23) with TL13's tool. Rows 18 and 19 are read against it |
 | [PLANET-SCALE-PLAN.md](PLANET-SCALE-PLAN.md) | 843, `d19dd645b`, 2026-12-03; "Nothing here is built" (:3) | The planet: frames, cells, origins, cache, streaming, cook | Long form of EN1 (P0), EN2 (P1), EN10 (P2 to P4), EN11 (P5), EN16 (P6 to P8, P10 to P12) and LI1 (P9, the sun); 5.1 holds the steps. Its decisions: table below. Stale: the protocol (:153, :433; row 1), "63 `view_proj` sites" (:391; AX1), "on an idle machine" (:764; row 14), the pilot (:830; row 9) |
-| [VEGETATION-PLAN.md](VEGETATION-PLAN.md) | 2,193, `30be19039`, 2026-12-07 | Plants, growth, wind, seasons, the plant record | Merged as 5.12; its long form. V0 to V13, VX1 to VX3 and VO1 to VO23 keep their ids; 5.12 adds VX4, V14, V15 and VO24 to VO33. Stale: "Nothing here is built" and the planet plan "not yet on `main`" (:5-9); "idle" and "quiet machine" for a change's A/B (:1724, :1917, :2133; row 14). VX1's quiet machine (:1967) is an absolute probe and stands (row 14) |
+| [VEGETATION-PLAN.md](VEGETATION-PLAN.md) | 2,193, `30be19039`, 2026-12-07 | Plants, growth, wind, seasons, the plant record | Merged as 5.12; its long form. V0 to V13, VX1 to VX3 and VO1 to VO23 keep their ids; 5.12 adds VX4, V14 to V17 and VO24 to VO36. Stale: "Nothing here is built" and the planet plan "not yet on `main`" (:5-9); "idle" and "quiet machine" for a change's A/B (:1724, :1917, :2133; row 14). VX1's quiet machine (:1967) is an absolute probe and stands (row 14) |
 | [STREET-CREATOR-PLAN.md](STREET-CREATOR-PLAN.md) | On `main`: 369, `6f19e16bb`, 2026-11-27, "Nothing here is built yet" (:3). On the streets base `6b3477077`: 597 lines (`b55ea1acb`), "active implementation plan, updated 2026-12-08", the S0 to S9 core behind `--streetscape`, the old builder still the default | The global street creator | Long form of ST2 to ST12 (5.4); ST13 to ST18 are new there. `main`'s copy is stale: `native/eo-streetscape` is on `main` (26,064 lines in 19 files, `wc -l native/eo-streetscape/src/*.rs` at `46b37bbc`; opt-in `--streetscape`); the base's copy replaces it when the base lands (AX1). Its M8 and D5 are superseded (row 9); D1 is AXD3 (row 16); its budgets "on an idle machine" (:311; the base's copy :527-528) are row 14 |
 | [HILLS-PLAN.md](HILLS-PLAN.md) | 74, `4b9e0a279`, 2026-11-26 | Ground, rock and hills | Long form of TE, kept and refreshed (TE-D7, TE15). Ground and rock stay TE's; its trees and grass are VG's (row 7). Stale: "Nothing here is merged" (:3; H0 to H4, H6a to H6c, H7 and H7b are on `main`, 5.3 TE15), "scaled 1.25" (:16; row 21). H5 is TE3 |
 | [SF-OCEAN-PRODUCTION-PLAN.md](SF-OCEAN-PRODUCTION-PLAN.md) | 58, `da9742084`, 2026-11-25 | The water bar and five milestones | The bar of 5.11. Milestone 1 is WA1; milestones 2 to 4 are WA8, inside San Francisco; milestone 5, the release review, is the gate's round (5.23), a proposal. Water starts after streets (owner, 2026-12-09). "On an idle machine" (:55) is row 14 |
@@ -20878,8 +23300,8 @@ here (B.2, B.3), lists every id prefix with its range as written now
 (B.4), names the ids of other documents the plan cites (B.5), says how
 to write ids that share a form (B.6) and lists what other parts still
 have to fix (B.7). Ranges were read on 2026-12-10 at 06:24 from every
-part as then written; an id added later continues its prefix and joins
-B.4.
+part as then written, and brought up to date at the plan's second
+assembly; an id added later continues its prefix and joins B.4.
 
 ### B.1 How ids are written
 
@@ -20910,7 +23332,7 @@ B.4.
 - **Decisions.** Part 10 holds groups A to G, V and O (B.4). A chapter that
   adds to one of those groups takes the group's next number: D14 to D16
   and D20 (4.2), D17 to D19 (4.9, 4.10), D21 (5.1), B14 and B15 (5.9), G8
-  to G10 (5.15), A7 to A10 (5.23). Part 10 itself added C8, D22 and D23.
+  to G10 (5.15), A7 to A11 (5.23). Part 10 itself added C8, D22 and D23.
   Each chapter's own decisions carry the chapter's decision prefix (B.4);
   5.8's have names, not ids. Parts 7, 8 and 11 and appendix A have their
   own prefixes too: BGD, LN-D, TH-D and AXD. Part 12.5's waiting
@@ -20957,7 +23379,7 @@ B.4.
 | Vocabulary plan Q1 | QA3 | The first native blind round |
 | Vocabulary plan Q2 to Q4 | TL4, TL8, TL7 | Tools QA's procedures use; 5.19 groups Q1 to Q4 under QA (B.7) |
 | Vocabulary plan Q5 | GA6, ON11 | The silent-observation form and stall log are GA6's; telemetry is ON11's |
-| Vegetation plan V0 to V13, VX1 to VX3, VO1 to VO23 | Unchanged, in 5.12 | The long form at `46b37bbc` stops at VX3 and VO23. VX4 and VO24 were added by 5.12's 2026-12-08 draft (VX4 on the owner's word of 2026-12-08; VO24 on the owner's "Yes, study it", R29). V14, V15, VO25 to VO33 new. VO2, VO7, VO9 to VO12, VO16, VO18, VO19 and VO21 to VO23 are not restated in 5.12: the long form holds them and part 10 reads VO1 to VO23 as decided (R101), to confirm in 10.2 |
+| Vegetation plan V0 to V13, VX1 to VX3, VO1 to VO23 | Unchanged, in 5.12 | The long form at `46b37bbc` stops at VX3 and VO23. VX4 and VO24 were added by 5.12's 2026-12-08 draft (VX4 on the owner's word of 2026-12-08; VO24 on the owner's "Yes, study it", R29). V14 to V17, VO25 to VO36 new. VO2, VO7, VO9 to VO12, VO16, VO18, VO19 and VO21 to VO23 are not restated in 5.12: the long form holds them and part 10 reads VO1 to VO23 as decided (R101), to confirm in 10.2 |
 | Vegetation global plan G0 to G6 | V-G0 to V-G6 (bare G0 to G6 where B.6 allows) | The global plan's section 4: G0 to V4 and V9; G1 to V3 and V6's venation; G2 to V2a (LI5.3's plant casters); G3 and G5 to V6's fronds and mat; G4 to V3's bark and V5's dead wood; G6 to V5 (held) |
 | Vegetation global plan census L5 | Part of V0 (5.12) | |
 | Vegetation global plan lanes L0 to L4 | The loop's tracks: L0 `veg-rows`, L1 `veg-leaf`, L2 `veg-shade`, L3 `veg-ground`, L4 `veg-wood` | The global plan's section 2; part 8 (8.3) |
@@ -21039,9 +23461,9 @@ at `46b37bbc`). VO alone is older; it is the vegetation long form's.
 | WA | Water | WA1 to WA12 | 5.11 | WA9 to WA12 new |
 | WO | 5.11's decisions | WO1 to WO10 | 5.11 | |
 | W | 5.11's water faults | W1 to W7 | 5.11 | Not 12.4's tell numbers; B.6 |
-| V | Vegetation steps | V0 to V15; V2a to V2c, V6a, V8b | 5.12 | V14, V15 new; V11 to V13 after San Francisco (VO31) |
+| V | Vegetation steps | V0 to V17; V2a to V2c, V6a, V8b | 5.12 | V14 to V17 new; V11 to V13 after San Francisco (VO31) |
 | VX | Vegetation experiments | VX1 to VX4 | 5.12 | VX4 from 5.12's 2026-12-08 draft (B.2) |
-| VO | Vegetation decisions | VO1 to VO33 | 5.12; part 10's group V | VO25 to VO33 new; VO24 decided 2026-12-08; VO1 to VO23 read as decided (R101), to confirm in 10.2 |
+| VO | Vegetation decisions | VO1 to VO36 | 5.12; part 10's group V | VO25 to VO36 new; VO24 decided 2026-12-08; VO1 to VO23 read as decided (R101), to confirm in 10.2 |
 | V-G | Vegetation generators | V-G0 to V-G6 | 5.12 | Bare G0 to G6 where B.6 allows |
 | CH | Characters, animals | CH1 to CH15, with parts | 5.13 | CH11 to CH15 new; CH3.4, CH12.2, CH12.6 narrowed |
 | CH-D | 5.13's decisions | CH-D1 to CH-D7 | 5.13 | |
@@ -21050,12 +23472,12 @@ at `46b37bbc`). VO alone is older; it is the vegetation long form's.
 | PH | Physics | PH0 to PH16, with parts | 5.15 | PH13 to PH16, PH1.10 to PH1.12, PH2.7, PH4.5, PH15.3 new |
 | LF | Life, crowds, traffic | LF1 to LF15; LF4.1, LF4.2 | 5.16 | LF10 to LF15 new; LF4.2 is the old far ring |
 | LFD | 5.16's decisions | LFD1 to LFD9 | 5.16 | |
-| AU | Audio | AU1 to AU14, with parts | 5.17 | AU10 to AU14 and AU2 (0) new |
+| AU | Audio | AU1 to AU15, with parts | 5.17 | AU10 to AU15 and AU2 (0) new |
 | AO | 5.17's decisions | AO1 to AO9 | 5.17 | |
 | CA | Camera and image | CA0 to CA11, with parts; CA9a to CA9g | 5.18 | CA9 to CA11 new |
 | CAD | 5.18's decisions | CAD1 to CAD7 | 5.18 | |
-| GA | The game | GA1 to GA12 | 5.19 | GA7 to GA12 new; GA1 to GA6 keep the vocabulary plan's sub-ids (B.2) |
-| GA-D | 5.19's decisions | GA-D1 to GA-D9 | 5.19 | |
+| GA | The game | GA1 to GA19 | 5.19 | GA7 to GA19 new; GA1 to GA6 keep the vocabulary plan's sub-ids (B.2) |
+| GA-D | 5.19's decisions | GA-D1 to GA-D13 | 5.19 | |
 | ON | Online | ON1 to ON14, with parts | 5.20 | ON12 to ON14 new; ON3.1 = GA8 |
 | TL | Tools | TL1 to TL16, with parts | 5.21 | TL12 to TL16 new; TL16.5 = PF6.7 |
 | TO | 5.21's decisions | TO1 to TO6 | 5.21 | |
@@ -21070,20 +23492,20 @@ TH, TH-D, LN-D, BG, BGD, RK, AX, AXD and FX are new on 2026-12-10:
 
 | Prefix | What | Range now | Defined in | Note |
 | --- | --- | --- | --- | --- |
-| A | The goal and its proof | A1 to A10 | Part 10; A7 to A10 in 5.23 | A5 decided 2026-12-08 |
+| A | The goal and its proof | A1 to A11 | Part 10; A7 to A11 in 5.23 | A5 decided 2026-12-08 |
 | B | Light | B1 to B15 | Part 10; B14, B15 in 5.9 | |
 | C | The world and its data | C1 to C8 | Part 10 | C8 new; C5 decided 2026-12-10 (R04, R05): not now |
 | D | The engine and the frame | D1 to D23 | Part 10; D14 to D16 and D20 in 4.2; D17 to D19 in 4.9 and 4.10; D21 in 5.1 | D22, D23 new in part 10 |
 | E | The game and the platform | E1 to E5; E5.1 to E5.15 | Part 10; E5's parts in 5.20 | |
 | F | People, machines and law | F1 to F5 | Part 10 | |
 | G | Physics | G1 to G10 | Part 10; G8 to G10 in 5.15 | |
-| V | Vegetation | VO1 to VO33 | Part 10 (10.3, group V); 5.12 | Its ids are the VO row's (first table) |
+| V | Vegetation | VO1 to VO36 | Part 10 (10.3, group V); 5.12 | Its ids are the VO row's (first table) |
 | O | Raised by the owner's words of 2026-12-10 | O1 to O11 | Part 10 | O1's reading is 10.2 |
-| S | Waiting decisions | S1 to S31 | 12.5 | 10.5 maps S1 to S30; S31 new, not yet mapped in 10.5 |
+| S | Waiting decisions | S1 to S31 | 12.5 | 10.5 maps S1 to S31; S31 new |
 | R | The owner's decisions | R01 to R101 | 10.1 | R95 to R99 the standing rules; R100, R101 added in 10.1 |
 | BG | Budget lines | BG1 to BG38 | Part 7 | BG38 (new) the server tick. Other parts cite a line by its id |
 | BGD | Part 7's decisions | BGD1 to BGD3 | 7.7 | |
-| LN-D | Part 8's decisions | LN-D1 to LN-D5 | 8.8 | Part 10 does not carry them yet (B.7) |
+| LN-D | Part 8's decisions | LN-D1 to LN-D7 | 8.8 | LN-D6, LN-D7 new; 10.3 carries LN-D1 to LN-D5, 10.4 indexes all |
 | RK | Risks | RK1 to RK71 | Part 9 | 9.9 maps the 2026-12-08 list onto them |
 | TH | The thirty days' steps | TH1 to TH35 | 11.3 | Cited in part 0 |
 | TH-D | Part 11's decisions | TH-D1 | 11.4 | Withdrawn 2026-12-10 |
@@ -21131,7 +23553,7 @@ TH, TH-D, LN-D, BG, BGD, RK, AX, AXD and FX are new on 2026-12-10:
 | S with a number | 12.5's S1 to S31; the creator's S0 to S10; the long form's S1 to S4; frontage photographs S1 to S7; sign codes (S1-1) | Bare only for 12.5 |
 | T with a number | The light draft's T0 to T2; tree lanes T1 to T4; frontage types T1 to T4 | With the document or 5.12 named |
 | W with a number | The vocabulary plan's W1 to W24; 5.11's faults W1 to W7; frontage tracks W2-1 to W2-5; the long form's W1; sign codes (W11-2) | "the vocabulary plan's W9", "5.11's fault W3", "frontage track W2-4" |
-| V with a number | Vegetation steps V0 to V15; the frontage design's photographs V1 to V8 | Bare only for vegetation |
+| V with a number | Vegetation steps V0 to V17; the frontage design's photographs V1 to V8 | Bare only for vegetation |
 | M with a number | Milestones M0 to M5; the street creator's milestones M0 to M9; the long form's archetypes M1 to M7 | Bare only for milestones; "street creator M8" |
 
 The vocabulary plan's ids are bare in two places, and correct there.
@@ -21159,8 +23581,7 @@ E5.
   asks for "sun caustics off glass towers" (`Docs/GAME-VOCAB-PLAN.md:171`).
   5.11's caustics are under water only. 5.19 gives the item a stream, or
   marks it dropped.
-- **Part 10's lists.** 10.4 lists the chapters' decision prefixes but not
-  the parts' new ones: BGD1 to BGD3 (7.7), LN-D1 to LN-D5 (8.8 lists
-  them "for part 10 to add; it has no LN-D row yet"),
-  TH-D1 (11.4) and AXD1 to AXD4 (appendix A). 10.5 maps S1 to S30, not
-  S31. Part 10 adds them.
+- **Part 10's lists.** Closed at the second assembly: 10.4 indexes the
+  parts' new prefixes, BGD1 to BGD3 (7.7), LN-D1 to LN-D7 (8.8), TH-D1
+  (11.4) and AXD1 to AXD4 (appendix A); 10.3 carries LN-D1 to LN-D5; and
+  10.5 maps S1 to S31.
