@@ -1081,7 +1081,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" | "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-cinematic" | "--no-garage-cinematic" | "--garage-grime" | "--no-garage-grime" | "--ref-lookdev" | "--no-ref-lookdev" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls"
-            | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--slab-pours" | "--no-slab-pours" | "--lane-wear" | "--no-lane-wear" => {}
+            | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" | "--slab-pours" | "--no-slab-pours" | "--lane-wear" | "--no-lane-wear" | "--walk-chroma" | "--no-walk-chroma" => {}
             // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before,
             // `--no-map-places` leaves out only the places built by hand (the landmarks, a fuel station)
             "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
@@ -4757,6 +4757,14 @@ mod house_tests {
     #[test]
     fn play_accepts_the_underwater_effect_switches() {
         for name in eo_render::water::UNDERWATER_FX_SWITCHES.iter().chain(eo_render::water::UNDERWATER_FX_OPT_IN) {
+            assert!(parse(&[name.to_string()]).is_ok(), "{name}");
+        }
+    }
+
+    /// `--play` accepts the walk's opt-in surface switches, both ways (eo-app models.rs reads them).
+    #[test]
+    fn play_accepts_the_walk_surface_switches() {
+        for name in ["--slab-pours", "--no-slab-pours", "--lane-wear", "--no-lane-wear", "--walk-chroma", "--no-walk-chroma"] {
             assert!(parse(&[name.to_string()]).is_ok(), "{name}");
         }
     }

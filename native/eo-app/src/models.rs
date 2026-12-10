@@ -714,6 +714,13 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if lane_wear {
         eprintln!("lane-wear: on: green lanes take {:.1} tyre marks per metre across, {:.1} mm wide, tones {:.3}-{:.3} at {:.2} of their depth, in two bundles over {:.1} m runs, resin grain {:.2} (street_pbr.rs LANE_*, photo C)", eo_render::street_pbr::LANE_STREAK_PER_M, 2000.0 * eo_render::street_pbr::LANE_STREAK_HALF_M, eo_render::street_pbr::LANE_STREAK_TONE[1], eo_render::street_pbr::LANE_STREAK_TONE[0], eo_render::street_pbr::LANE_STREAK_DEPTH, eo_render::street_pbr::LANE_STREAK_RUN_M, eo_render::street_pbr::LANE_GRAIN);
     }
+    // (`--walk-chroma`, SU1; opt-in in every mode and the play look) the walk's measured colour
+    let walk_chroma = opt_street_switch("walk-chroma", false);
+    eo_render::weathering::set_walk_chroma(walk_chroma);
+    if walk_chroma {
+        let t = eo_render::weathering::walk_chroma_tint();
+        eprintln!("walk-chroma: on: walk tint {:.3} {:.3} {:.3} (B/R {:.3}, was {:.3}), from walk over white paint on SF photographs, B/R {:.3} real vs {:.3} ours (weathering.rs WALK_OVER_PAINT_*; needs --photo-tonemap)", t[0], t[1], t[2], t[2] / t[0], eo_render::weathering::WALK_TINT_CLEAR[2] / eo_render::weathering::WALK_TINT_CLEAR[0], eo_render::weathering::WALK_OVER_PAINT_REAL[2] / eo_render::weathering::WALK_OVER_PAINT_REAL[0], eo_render::weathering::WALK_OVER_PAINT_OURS[2] / eo_render::weathering::WALK_OVER_PAINT_OURS[0]);
+    }
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
     }
