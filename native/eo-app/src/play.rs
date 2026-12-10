@@ -174,6 +174,9 @@ pub struct PlayGlobals {
     // (`--one-ground`, eo-data `one_ground`) one ground height for the streets, the terrain,
     // the seats and collision
     one_ground: Option<bool>,
+    // (`--street-relief`, eo-street `ground::street_relief`) with the one ground, the measured
+    // ground behind a walk cut into a hill, not the inferred cut slope
+    street_relief: Option<bool>,
 }
 
 impl PlayGlobals {
@@ -181,6 +184,7 @@ impl PlayGlobals {
         use std::sync::atomic::Ordering::Relaxed;
         // first: the subway's stairwells below read the street's lift (eo-landmarks `subway_deck`)
         if let Some(v) = self.one_ground { eo_data::one_ground::set(v); }
+        if let Some(v) = self.street_relief { eo_street::ground::set_street_relief(v); }
         if self.play_street_defaults {
             crate::models::set_play_street_defaults(true);
         }
@@ -1363,6 +1367,10 @@ fn play_look_defaults_with(
     // (TE1) one ground height: the street on the surveyed ground, the carpet held under its gutter,
     // the street ground held to the walk round buildings, seats on the drawn ground (eo-data `one_ground`)
     g.one_ground = Some(query("--one-ground", "--no-one-ground", None));
+    // (TE1) with it, the ground behind a walk cut into a hill is the measured ground (the survey
+    // and the cooked 2 m relief of the USGS 3DEP 1 m DEM, eo-hills `relief`), not the inferred
+    // 1V:1.5H cut slope (eo-street `ground::street_relief`)
+    g.street_relief = Some(query("--street-relief", "--no-street-relief", None));
     // Vegetation V1/V2: each street species' own distant forms (`--species-lod`), the SF
     // species table's street forms, and the cited size corrections and young-tree sizing
     // (`--allometry-fix`, `--young-trees`, read with `--tree-sizes`). Each its own switch.
@@ -6390,7 +6398,12 @@ mod play_defaults_tests {
         assert_eq!(parse_full(&raw(&["--play", "--no-one-ground"])).unwrap().2.one_ground, Some(false));
         let names = play_look_switches();
         assert!(names.iter().any(|n| n == "--one-ground") && names.iter().any(|n| n == "--no-one-ground"));
-        for f in ["--road-seams", "--walk-yield-strict", "--junction-ground", "--wall-coping", "--street-ground", "--street-islands", "--cut-slopes"] {
+        // (`--street-relief`) on in the play look too, with its own kill switch
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.street_relief, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-street-relief"])).unwrap().2.street_relief, Some(false));
+        assert_eq!(parse_full(&raw(&["--play", "--no-street-relief"])).unwrap().2.one_ground, Some(true), "and nothing else");
+        assert!(names.iter().any(|n| n == "--street-relief") && names.iter().any(|n| n == "--no-street-relief"));
+        for f in ["--road-seams", "--walk-yield-strict", "--junction-ground", "--wall-coping", "--street-ground", "--street-islands", "--cut-slopes", "--street-relief", "--no-street-relief"] {
             assert!(parse_full(&raw(&["--play", f])).is_ok(), "{f}");
         }
         assert!(!crate::street_geometry_switch("road-seams") && !crate::street_geometry_switch("--no-road-seam"));
