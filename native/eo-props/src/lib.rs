@@ -24,6 +24,10 @@
 //! camera or on which tiles were asked before.
 
 pub mod arbor; // the in-repo street-tree generator (eo-app `--arbor`) and the SF species table (`--species-table`)
+// (V0) the attachment check: leaf stalks against the drawn wood. Declared here, not in arbor/mod.rs,
+// so the arbor cook's key (which hashes mod.rs) does not change: the check only reads forms.
+#[path = "arbor/attach.rs"]
+pub mod arbor_attach;
 pub mod basins; // street tree basins (`--tree-basins`)
 pub mod boats; // moored boats at the floating docks' berths (eo-app `--no-boats`)
 pub mod clearance;
