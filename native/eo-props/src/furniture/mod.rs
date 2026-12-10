@@ -640,6 +640,34 @@ pub fn young_trees() -> bool {
     YOUNG_TREES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--tree-walk-room` (off by default: every seat's through route ends at the band's outer
+/// edge). A list tree (the surveyed list, not the walk's hashed trees) whose seat leaves the
+/// tree kind's through route short of the band's outer edge, on a walk narrower than SF's
+/// minimum sidewalk for a street tree (`street-tree-basin-sf.minSidewalkForTrees`, 2.286 m,
+/// `Standards::tree_basin`), takes its through route on the footway the street draws behind
+/// that edge (`Furniture::drawn_walk_behind`: the street's paving, `Layer::Sidewalk` / `Ramp`,
+/// out to the first building footprint, the least across the trunk's span), at most out to
+/// that minimum. The survey puts the tree on a walk at least that wide (INFERRED from the
+/// standard, which a planting permit meets; older trees may predate it), and the drawn
+/// paving is the walk a pedestrian sees. Where the street draws no such paving the tree is
+/// still refused (`blocks-through-route`); every other seat test stands. It holds for every
+/// list tree and palm, whatever its species. Off, the seat tests are as before.
+static TREE_WALK_ROOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set before the furniture world is built (eo-app, from `--tree-walk-room`).
+pub fn set_tree_walk_room(on: bool) {
+    TREE_WALK_ROOM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn tree_walk_room() -> bool {
+    TREE_WALK_ROOM.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// (`--tree-walk-room`) The step `Furniture::drawn_walk_behind` reads the drawn paving in, m
+/// (INFERRED: a third of the street options' `frontageStep`, 0.15 m, the step the frontage
+/// paving itself is laid out to a footprint in, so its end is found to within 5 cm).
+pub const WALK_ROOM_STEP_M: f64 = 0.05;
+
 /// (`--tree-sizes`) The model scale a DBH-sized tree's crown may take: the list's own
 /// sizes keep the walk's 0.82..1.35; a young tree's crown is far narrower than a street
 /// form's, an old plane's wider.
@@ -675,6 +703,8 @@ pub struct Furniture {
     pub species_table: bool,
     pub allometry_fix: bool,
     pub young_trees: bool,
+    /// `--tree-walk-room` (`tree_walk_room()` when the world was built): see `set_tree_walk_room`.
+    pub tree_walk_room: bool,
     /// The list trees joined to the current DataSF records (with `--tree-sizes`, `--tree-species`
     /// or `--species-table`).
     pub tree_join: Option<crate::tree_survey::TreeJoin>,
@@ -846,6 +876,7 @@ impl Furniture {
             species_table: species_table(),
             allometry_fix: allometry_fix(),
             young_trees: young_trees(),
+            tree_walk_room: tree_walk_room(),
             tree_join: None,
             arbor: crate::arbor::enabled(),
             arbor_variants: vec![],
@@ -1226,6 +1257,38 @@ impl Furniture {
             let at = station + shift;
             at >= sc.tree_s0 && at <= sc.tree_s1 && walk.seat(&sc, walk.tree_spec(&t, at, fit.as_ref()), false).is_ok()
         })
+    }
+
+    /// (`--tree-walk-room`) The footway the street draws behind `outer` (m from run `ei`'s
+    /// centreline) on `side`, across a trunk of radius `r` at `station`: from `outer` out in
+    /// `WALK_ROOM_STEP_M` steps while the drawn top surface is the street's walk paving
+    /// (`Layer::Sidewalk` or `Ramp`: not a carriageway, kerb, bank, planted yard or bare
+    /// ground) and no building footprint (the street's drawn ones or the furniture's index)
+    /// stands there; the least of the trunk's middle and two ends, read at most `need` out (m).
+    pub fn drawn_walk_behind(&self, w: &PropsWorld, ei: usize, side: f64, station: f64, r: f64, outer: f64, need: f64) -> f64 {
+        let e = &w.street.plan.entries[ei];
+        let steps = (need / WALK_ROOM_STEP_M).ceil().max(0.0) as usize;
+        let mut room = need.max(0.0);
+        for s in [station, station - r, station + r] {
+            let st = station_at(e, s, false);
+            let (nx, nz) = (st.nx * st.miter, st.nz * st.miter);
+            let mut here = 0.0;
+            for i in 1..=steps {
+                let d = (i as f64 * WALK_ROOM_STEP_M).min(need);
+                let l = outer + d;
+                let (x, z) = (st.x + nx * side * l, st.z + nz * side * l);
+                let walk = matches!(w.street.paved_layer_at(x, z), Some(eo_street::Layer::Sidewalk | eo_street::Layer::Ramp));
+                if !walk || w.street.buildings.contains(x, z) || self.buildings.distance_within(x, z, 0.0) <= 0.0 {
+                    break;
+                }
+                here = d;
+            }
+            room = room.min(here);
+            if room <= 0.0 {
+                break;
+            }
+        }
+        room
     }
 
     /// (`--tree-keep`) Whether a trunk of radius `r` at `station` on side `side` of ribbon
@@ -2007,6 +2070,8 @@ struct TreeSpec {
     height_m: Option<f64>,
     /// (`--tree-sizes`) the crown and height are the DBH allometry's (`TREE_SIZED_SCALE`).
     sized: bool,
+    /// A list tree (`tree_spec`): the survey stands it here (`--tree-walk-room`).
+    listed: bool,
 }
 
 struct Spec<'k> {
@@ -2199,7 +2264,7 @@ impl<'a> Walk<'a> {
         };
         let wall_reach = f.js.options.wall_reach;
         let reach_kind = KindSpec { reach: Some(wall_reach), ..kind.clone() };
-        let (lateral, limit) = self.lateral_for(&reach_kind, &band);
+        let (lateral, mut limit) = self.lateral_for(&reach_kind, &band);
         if lateral - kind.depth < band.inner - 0.05 {
             return Err("inside-curb");
         }
@@ -2208,7 +2273,20 @@ impl<'a> Walk<'a> {
                 return Err("past-property-line");
             }
             if lateral + kind.depth > limit + 1e-6 {
-                return Err("blocks-through-route");
+                // (`--tree-walk-room`) a list tree's through route runs on over the footway the
+                // street draws behind the band, as far as SF's minimum sidewalk for a street tree
+                // (and the 0.30 m the seat may still nudge out): see `set_tree_walk_room`.
+                let short = lateral + kind.depth - limit;
+                let standard = w.std.tree_basin[0][0] - band.walk;
+                let listed = f.tree_walk_room && matches!(kind_id, "tree" | "palm") && spec.tree.as_ref().is_some_and(|t| t.listed);
+                if !listed || short > standard + 1e-6 {
+                    return Err("blocks-through-route");
+                }
+                let room = f.drawn_walk_behind(w, sc.ei, side, station, kind.radius, band.outer, standard.min(short + 0.30));
+                if room + 1e-6 < short {
+                    return Err("blocks-through-route");
+                }
+                limit += room;
             }
         }
         let st = station_at(e, station, false);
@@ -2993,7 +3071,7 @@ impl<'a> Walk<'a> {
             fit: fit.map(|x| &x.0),
             forced: false,
             node: None,
-            tree: Some(TreeSpec { variant, form: Some(t.form.clone()), leaf: t.leaf.clone(), crown_m: t.crown_m, height_m: t.height_m, sized: t.sized }),
+            tree: Some(TreeSpec { variant, form: Some(t.form.clone()), leaf: t.leaf.clone(), crown_m: t.crown_m, height_m: t.height_m, sized: t.sized, listed: true }),
         }
     }
 
@@ -3059,6 +3137,7 @@ impl<'a> Walk<'a> {
                         crown_m: Some(win.entry.crown_m.unwrap_or(0.0)),
                         height_m: Some(win.entry.height_m.unwrap_or(0.0)),
                         sized: false,
+                        listed: false,
                     }),
                     ..self.spec(lo + nudge, tree_k)
                 };
