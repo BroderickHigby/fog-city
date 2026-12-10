@@ -405,6 +405,117 @@ impl Out<'_> {
         let (c, r) = self.sphere(&meshes);
         self.models[id as usize] = GpuPropModel { meshes: [meshes[0], meshes[1], meshes[2], NONE], lod, center: c, radius: r + pad, cast: [cast, 0, 0, 0] };
     }
+
+    /// The highest point (model metres over its origin, the ground) of a model's levels.
+    fn top(&self, meshes: &[u32]) -> f32 {
+        let mut y = 0.0f32;
+        for &m in meshes.iter().filter(|&&m| m != NONE) {
+            let g = self.meshes[m as usize];
+            for ids in [g.first..g.first + g.count, g.cut_first..g.cut_first + g.cut_count] {
+                for k in &self.i[ids.start as usize..ids.end as usize] {
+                    y = y.max(self.v[(g.base_vertex + *k as i32) as usize].pos[1]);
+                }
+            }
+        }
+        y
+    }
+
+    /// (G2, eo-app `--no-plant-cast-rule`) Marks every plant model for the plant cast rule
+    /// (props_cull.wgsl `pr_plant_casts`): `cast[1]` takes [`CAST_PLANT`] (and [`CAST_EMERGENT`]
+    /// for one standing in water) and `cast[3]` its drawn height (the f32's bits, metres: the top
+    /// of its three levels). Run once the library's last model is set. It changes no cascade a
+    /// model casts into by itself: with the rule off (props.rs `F_PLANT_CAST` clear) the cull
+    /// reads `cast[0]` only, as before.
+    pub(crate) fn plant_casters(&mut self) -> PlantCasterCount {
+        let mut n = PlantCasterCount::default();
+        for id in 0..self.models.len() as u32 {
+            let flags = plant_cast_flags(id);
+            let m = self.models[id as usize];
+            if flags == 0 || m.meshes[..3].iter().all(|&k| k == NONE) {
+                continue;
+            }
+            let top = self.top(&m.meshes[..3]);
+            let model = &mut self.models[id as usize];
+            model.cast[1] = flags;
+            model.cast[3] = top.to_bits();
+            n.plants += 1;
+            if flags & CAST_EMERGENT != 0 {
+                n.emergent += 1;
+            } else if m.cast[0] == 0 {
+                n.ruled += 1;
+            }
+        }
+        self.sources.push(format!(
+            "plant cast rule: {} plant models, {} of them casting by the rule alone, {} standing in water never (props_lib2.rs plant_casters)",
+            n.plants, n.ruled, n.emergent
+        ));
+        n
+    }
+}
+
+/// (G2) `GpuPropModel::cast[1]` bit: the model is a plant (props_cull.wgsl `PR_CAST_PLANT`).
+pub const CAST_PLANT: u32 = 1;
+/// (G2) `GpuPropModel::cast[1]` bit: a plant standing in shallow water (the bank's cattail and
+/// rush, `vegetation_models::bank_cast`), which the plant cast rule never casts: its shadow
+/// would fall on the water plane (props_cull.wgsl `PR_CAST_EMERGENT`).
+pub const CAST_EMERGENT: u32 = 2;
+
+/// What [`Out::plant_casters`] marked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlantCasterCount {
+    /// Plant models (emergent ones included).
+    pub plants: u32,
+    /// Plants whose own table casts into no cascade: the rule's reach.
+    pub ruled: u32,
+    /// Plants standing in water.
+    pub emergent: u32,
+}
+
+/// The plant cast rule's flags for render model `id` ([`CAST_PLANT`], [`CAST_EMERGENT`]; 0 for
+/// anything that is not a plant): the street trees and palms, the ez-tree species, the
+/// vegetation models but the rock blocks, the ground plants and bedding, the cut and worn turf,
+/// the monkeyflower and the tea-tree hedge, the verge's plants, leaf litter, logs and root
+/// flares (not its paper, cups, birds, benches, lamps and bollards), the switchback plants and
+/// the arbor trees.
+pub fn plant_cast_flags(id: u32) -> u32 {
+    use vegetation_models as vm;
+    let within = |base: u32, n: u32| id >= base && id < base + n;
+    if within(vm::V_BANK, 4) {
+        // [Cattail, Willow, Fern, Rush] (vegetation_models.rs `cook_with`)
+        return match id - vm::V_BANK {
+            0 | 3 => CAST_PLANT | CAST_EMERGENT,
+            _ => CAST_PLANT,
+        };
+    }
+    if within(VERGE_LIFE_BASE, CHAIN_LINK_BASE - VERGE_LIFE_BASE) {
+        use eo_landmarks::park_verge_life::Form;
+        let form = eo_landmarks::park_verge_life::FORMS[(id - VERGE_LIFE_BASE) as usize];
+        let plant = form.is_plant() || matches!(form, Form::LeafLitter | Form::FallenLog | Form::MossyRoots);
+        return if plant { CAST_PLANT } else { 0 };
+    }
+    let plant = id == Model::Tree as u32
+        || id == Model::Palm as u32
+        || within(TREE_BASE, MAX_TREE_SPECIES)
+        || (within(vm::VEG_BASE, vm::COUNT) && !within(vm::V_ROCK, vm::V_ROCKS))
+        || within(ground_plant_models::GROUND_PLANT_BASE, BEDDING_BASE + 3 - ground_plant_models::GROUND_PLANT_BASE)
+        || id == CUT_TURF
+        || within(MONKEYFLOWER_BASE, VERGE_LIFE_BASE - MONKEYFLOWER_BASE)
+        || within(SWITCHBACK_PLANT_BASE, switchback_plants::COUNT)
+        || within(arbor_models::ARBOR_BASE, arbor_models::ARBOR_MODELS);
+    if plant { CAST_PLANT } else { 0 }
+}
+
+/// (G2) The least drawn height (m) at which a plant casts into the near sun cascade, for that
+/// cascade's texel `texel_m` (eo-look `Cascade::texel_world`, the look's `cascade_summary`) and the
+/// sun's altitude: two texels over the height the cascade's own receiver bias hides. A point on
+/// level ground reads the map from `normal_bias` up its normal, pulled `depth_bias_m` toward the
+/// sun (look_light.wgsl `lk_cascade`), so an occluder lower than `nb + pull x sin(alt)` never
+/// shades it, and a shadow narrower than two texels is under the map's sampling limit. Both
+/// biases come from eo-look `recommend_bias`, the call that sets the cascade's own.
+pub fn plant_cast_h0(texel_m: f64, sun_alt_deg: f64) -> f32 {
+    let alt = sun_alt_deg.clamp(1.0, 89.0);
+    let (nb, pull, _) = eo_look::shadow::recommend_bias(texel_m, 1.0, alt);
+    (nb + pull * alt.to_radians().sin() + 2.0 * texel_m) as f32
 }
 
 // ---------------------------------------------------------------- colours and primitives (street-furniture.js)
@@ -3701,6 +3812,107 @@ mod stand_in_tests {
             wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
                 .validate(&m)
                 .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        }
+    }
+}
+
+/// (G2) The plant cast rule's cook side: which models are plants, their drawn heights, and the
+/// height the near cascade resolves.
+#[cfg(test)]
+mod plant_cast_tests {
+    use super::*;
+    use eo_look::shadow::{fit_cascades, CascadeCamera, MAP_SIZE};
+
+    /// The play camera's near cascade (eo-look `fit_cascades`, as the look fits it: 0.5 m near,
+    /// 20 km far, 16:9) under the capture set's 13:00 sun on day 265 (52.73 degrees up, the shot
+    /// manifests' `daylight.sun_altitude_deg`), for a vertical field of view.
+    fn near_texel(fov_y_deg: f64) -> f64 {
+        let cam = CascadeCamera { eye: [0.0, 1.7, 0.0], forward: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], fov_y_deg, aspect: 16.0 / 9.0, near: 0.5, far: 20_000.0 };
+        let alt = 52.73f64.to_radians();
+        fit_cascades(&cam, [0.0, alt.sin(), alt.cos()], MAP_SIZE)[0].texel_world
+    }
+
+    #[test]
+    fn the_rule_height_is_two_near_texels_over_the_bias() {
+        for fov in [60.0, 70.0] {
+            let t = near_texel(fov);
+            let h0 = plant_cast_h0(t, 52.73) as f64;
+            let low = plant_cast_h0(t, 20.0) as f64;
+            println!("fov {fov}: near cascade texel {:.2} cm; h0 {:.2} cm at a 52.73 deg sun, {:.2} cm at 20 deg", t * 100.0, h0 * 100.0, low * 100.0);
+            // the bias's own height is under a texel and a half; two texels over it
+            assert!(h0 > 2.0 * t && h0 < 4.0 * t && low > 2.0 * t && low < h0, "{fov}: {h0} for a {t} texel");
+        }
+        // a finer map lowers it in step
+        assert!((plant_cast_h0(0.01, 52.73) * 2.0 - plant_cast_h0(0.02, 52.73)).abs() < 1e-3);
+        // the sun under the horizon or overhead: clamped, finite
+        assert!(plant_cast_h0(0.022, -10.0).is_finite() && plant_cast_h0(0.022, 95.0).is_finite());
+    }
+
+    #[test]
+    fn plant_flags_mark_the_plants_only() {
+        use eo_landmarks::park_verge_life::Form;
+        use vegetation_models as vm;
+        let plant = |id: u32| plant_cast_flags(id) == CAST_PLANT;
+        for id in [Model::Tree as u32, Model::Palm as u32, TREE_BASE, vm::V_GRASS, vm::V_TUFT, vm::V_FLOWER, vm::V_MEADOW, vm::V_LAWN, vm::V_BANK + 1, vm::V_BANK + 2, vm::V_FORK] {
+            assert!(plant(id), "{id} is a plant");
+        }
+        for id in [ground_plant_models::GROUND_PLANT_BASE, BEDDING_BASE, CUT_TURF, MONKEYFLOWER_BASE, TEA_TREE_BASE, TEA_TREE_BASE + 4, WORN_TURF_BASE + 4, SWITCHBACK_PLANT_BASE, arbor_models::ARBOR_BASE] {
+            assert!(plant(id), "{id} is a plant");
+        }
+        for f in [Form::BentGrass, Form::WoodlandIvy, Form::LeafLitter, Form::FallenLog, Form::MossyRoots] {
+            assert!(plant(VERGE_LIFE_BASE + f as u32), "{f:?}");
+        }
+        // the bank's cattail and rush stand in water
+        for k in [0, 3] {
+            assert_eq!(plant_cast_flags(vm::V_BANK + k), CAST_PLANT | CAST_EMERGENT);
+        }
+        // not plants: rocks, birds, the verge's trash and furniture, kit, boats, fences
+        for f in [Form::Paper, Form::Cup, Form::Cock, Form::Hen, Form::ParkBench, Form::ParkLamp, Form::ParkBollard] {
+            assert_eq!(plant_cast_flags(VERGE_LIFE_BASE + f as u32), 0, "{f:?}");
+        }
+        for id in [Model::Hydrant as u32, Model::Planter as u32, OH_BASE, vm::V_ROCK, vm::V_ROCK + vm::V_ROCKS - 1, BOAT_BASE, SIGNAL_POLE_BASE, YARD_ITEM_BASE, HUMMINGBIRD, MALLARD_BASE + 1, CHAIN_LINK_BASE] {
+            assert_eq!(plant_cast_flags(id), 0, "{id} is no plant");
+        }
+    }
+
+    /// `plant_casters` writes a plant's flags and its top (every level, both parts) and leaves
+    /// every other word of every model, and every model that is no plant, as it was.
+    #[test]
+    fn plant_casters_mark_heights_and_change_nothing_else() {
+        let (mut meshes, mut v, mut i, mut materials, mut layers, mut sources, mut missing) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+        let mut models = vec![GpuPropModel { meshes: [NONE; 4], ..Default::default() }; RENDER_MODEL_COUNT];
+        let mut out = Out { b: Builder::default(), meshes: &mut meshes, v: &mut v, i: &mut i, models: &mut models, materials: &mut materials, layers: &mut layers, sources: &mut sources, missing: &mut missing };
+        let level = |out: &mut Out, top: f32, cut: bool| {
+            let a = out.b.vert([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0], [90, 120, 60], 0);
+            let b = out.b.vert([0.2, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0], [90, 120, 60], 0);
+            let c = out.b.vert([0.1, top, 0.0], [0.0, 1.0, 0.0], [0.5, 1.0], [90, 120, 60], 0);
+            out.b.tri(cut, a, b, c);
+            out.finish()
+        };
+        // the grass bunch: its top on the near level's cut-out part; the rock: no plant
+        let ids = [level(&mut out, 0.65, true), level(&mut out, 0.45, false), level(&mut out, 0.34, false)];
+        out.set(vegetation_models::V_GRASS, ids, [9.0, 22.0, 0.0, 60.0], 0, 0.1);
+        let rock = [level(&mut out, 1.2, false); 3];
+        out.set(vegetation_models::V_ROCK, rock, [30.0, 110.0, 0.0, 300.0], 3, 0.0);
+        let cattail = [level(&mut out, 1.5, false); 3];
+        out.set(vegetation_models::V_BANK, cattail, [14.0, 42.0, 0.0, 80.0], 0, 0.1);
+        let before: Vec<GpuPropModel> = out.models.clone();
+        let n = out.plant_casters();
+        assert_eq!(n, PlantCasterCount { plants: 2, ruled: 1, emergent: 1 });
+        let grass = out.models[vegetation_models::V_GRASS as usize];
+        assert_eq!((grass.cast[0], grass.cast[1], f32::from_bits(grass.cast[3])), (0, CAST_PLANT, 0.65));
+        assert_eq!(out.models[vegetation_models::V_BANK as usize].cast[1], CAST_PLANT | CAST_EMERGENT);
+        for (k, (a, b)) in before.iter().zip(out.models.iter()).enumerate() {
+            let same = |m: &GpuPropModel| (m.meshes, m.lod, m.center, m.radius, m.cast[0], m.cast[2]);
+            assert_eq!(same(a), same(b), "model {k}");
+            if plant_cast_flags(k as u32) == 0 || a.meshes[0] == NONE {
+                assert_eq!(bytemuck::bytes_of(a), bytemuck::bytes_of(b), "model {k}: no plant, as before");
+            }
+        }
+        // the shader's names are the library's
+        let src = crate::wgsl!("props_cull.wgsl");
+        for (name, v) in [("PR_CAST_PLANT", CAST_PLANT), ("PR_CAST_EMERGENT", CAST_EMERGENT), ("PR_F_PLANT_CAST", crate::props::F_PLANT_CAST)] {
+            assert!(src.contains(&format!("const {name}: u32 = {v}u;")), "{name} is not {v}");
         }
     }
 }
