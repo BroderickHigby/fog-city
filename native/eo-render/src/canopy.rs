@@ -33,6 +33,24 @@
 //! the crown's leaf area, clumping, layer and base share are INFERRED (below).
 //!
 //! Memory: one `N` x `N` RG32Float texture (512 KiB) and a 16-byte uniform.
+//!
+//! (`--canopy-shade`, plan LI5.4 / V2a; it turns this code on) the crowns' optics
+//! from measurement instead of the inferred leaf area and clumping: a crown passes
+//! the sky as it passes the sun's beam, whose transmissivity through single
+//! street-tree crowns in leaf was measured at 1.3-5.3 % (`BEAM_TRANSMISSIVITY_IN_LEAF`,
+//! Konarska et al. 2014, Theor. Appl. Climatol., doi:10.1007/s00704-013-1000-3,
+//! abstract), the beam's measurement having swept the day's sun elevations as the
+//! sky's light comes from all of them. The crown hides the sky from its base (a
+//! convex crown seen from under it hides at least the disc of its lowest section:
+//! `layer_y` at the base, not a quarter of the way up), with no cap on what
+//! several crowns hide together (`MAX_HIDDEN` is a floor on the light, not a
+//! source). A crown may carry its own opacity (`Crown::opacity`: the corridor's
+//! palms, from the cover of their drawn fronds, eo-landmarks palms.rs).
+//! The proof is the ground's global irradiance 2 m north of a trunk over open
+//! ground, measured under single urban trees in leaf on clear days at 0.02-0.15
+//! (`GLOBAL_TRANSMISSIVITY_UNDER_CROWN`, Takacs et al. 2016, Hungarian
+//! Geographical Bulletin 65(2):155-167, doi:10.15201/hungeobull.65.2.6, Tables 3-4
+//! and the text on the larger horse chestnut), with the trees' sizes of its Table 1.
 
 use std::sync::Mutex;
 
@@ -74,6 +92,22 @@ pub const BYTES: u64 = (N * N * 8) as u64;
 pub const BIND_MAP: u32 = 10;
 pub const BIND_PARAMS: u32 = 11;
 
+/// (`--canopy-shade`) the direct beam's transmissivity through single street-tree crowns
+/// in leaf, the range of the trees' averages (Konarska et al. 2014, abstract).
+pub const BEAM_TRANSMISSIVITY_IN_LEAF: [f64; 2] = [0.013, 0.053];
+/// (`--canopy-shade`, its proof) global irradiance 2 m north of the trunk under single
+/// urban trees in leaf over the open site's, clear minutes (Takacs et al. 2016, Tables 3
+/// and 4 and the larger horse chestnut's "below 0.02 in mid-summer" to S. japonica's 0.149).
+pub const GLOBAL_TRANSMISSIVITY_UNDER_CROWN: [f64; 2] = [0.02, 0.15];
+/// Takacs et al. 2016 Table 1, the five trees: full height, trunk height (the crown's
+/// base) and canopy diameter, m.
+pub const TAKACS_TREES: [[f64; 3]; 5] = [[15.0, 2.0, 10.0], [13.5, 2.5, 9.0], [15.5, 2.5, 9.0], [12.0, 3.0, 12.0], [9.0, 1.8, 14.0]];
+
+/// Whether the crowns take the measured optics (`--canopy-shade`).
+pub fn measured() -> bool {
+    eo_look::light_truth::light_truth().canopy_shade
+}
+
 /// Whether the crowns' code is compiled into the occlusion pass (`ShaderFeatures::canopy_light`).
 pub fn compiled() -> bool {
     crate::look::shader_features().canopy_light
@@ -89,13 +123,22 @@ pub struct Crown {
     pub base_y: f64,
     pub top_y: f64,
     pub radius: f64,
+    /// Its own opacity to the sky (the corridor's palms, from their drawn fronds), else
+    /// the street crown's (`crown_opacity`).
+    pub opacity: Option<f64>,
 }
 
 impl Crown {
-    /// The crown's underside as the ground sees it (world y).
+    /// The crown's underside as the ground sees it (world y): with `--canopy-shade` its base.
     pub fn layer_y(&self) -> f64 {
-        self.base_y + CROWN_LAYER * (self.top_y - self.base_y).max(0.0)
+        layer_y(self.base_y, self.top_y, measured())
     }
+}
+
+/// The underside a ground point sees, between a crown's base and top: its base with the
+/// measured optics, else `CROWN_LAYER` of the way up.
+pub fn layer_y(base_y: f64, top_y: f64, measured: bool) -> f64 {
+    if measured { base_y } else { base_y + CROWN_LAYER * (top_y - base_y).max(0.0) }
 }
 
 /// The view factor from a horizontal element of area to a parallel disc of radius
@@ -126,9 +169,43 @@ pub fn diffuse_transmittance(l: f64) -> f64 {
     2.0 * s / n as f64
 }
 
-/// A crown's opacity to the sky: what its clumped leaves stop.
+/// A crown's opacity to the sky: what its clumped leaves stop (with `--canopy-shade`, what
+/// a measured crown stops of the beam, the range's middle).
 pub fn crown_opacity() -> f64 {
-    1.0 - diffuse_transmittance(CROWN_CLUMPING * CROWN_LAI)
+    opacity_of(measured())
+}
+
+pub fn opacity_of(measured: bool) -> f64 {
+    if measured {
+        1.0 - 0.5 * (BEAM_TRANSMISSIVITY_IN_LEAF[0] + BEAM_TRANSMISSIVITY_IN_LEAF[1])
+    } else {
+        1.0 - diffuse_transmittance(CROWN_CLUMPING * CROWN_LAI)
+    }
+}
+
+/// The clumped leaf area the scattered beam passes: with `--canopy-shade` the leaf area
+/// whose diffuse transmittance is the measured crown's (bisection on `diffuse_transmittance`).
+pub fn leaf_area() -> f64 {
+    leaf_area_of(measured())
+}
+
+pub fn leaf_area_of(measured: bool) -> f64 {
+    if !measured {
+        return CROWN_CLUMPING * CROWN_LAI;
+    }
+    let want = 1.0 - opacity_of(true);
+    let (mut lo, mut hi) = (0.0f64, 40.0f64);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if diffuse_transmittance(mid) > want { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// The most of a point's sky the crowns may hide together: none held back with the
+/// measured optics.
+pub fn max_hidden(measured: bool) -> f64 {
+    if measured { 1.0 } else { MAX_HIDDEN }
 }
 
 /// The leaves' absorptivity per channel (1 - reflectance - transmittance).
@@ -143,7 +220,7 @@ pub fn leaf_absorptivity() -> [f64; 3] {
 /// sun's flecks, which the shadow maps draw).
 pub fn scattered_down(sun_alt_deg: f64) -> [f64; 3] {
     let s = sun_alt_deg.to_radians().sin().max(0.05);
-    let kl = 0.5 / s * CROWN_CLUMPING * CROWN_LAI;
+    let kl = 0.5 / s * leaf_area();
     leaf_absorptivity().map(|a| ((-(a.sqrt()) * kl).exp() - (-kl).exp()).max(0.0))
 }
 
@@ -163,7 +240,8 @@ pub fn reaches(c: &Crown, origin: [f64; 2]) -> bool {
 /// crowns hide, at their opacity; G the lowest base (world y) of the crowns that hide
 /// any of it (a large number where none does).
 pub fn raster(crowns: &[Crown], origin: [f64; 2]) -> Vec<[f32; 2]> {
-    let o = crown_opacity();
+    let o_street = crown_opacity();
+    let cap = max_hidden(measured());
     let mut open = vec![1.0f64; N * N];
     let mut base = vec![1.0e4f64; N * N];
     for c in crowns {
@@ -171,6 +249,7 @@ pub fn raster(crowns: &[Crown], origin: [f64; 2]) -> Vec<[f32; 2]> {
         if h <= 0.0 || c.radius <= 0.0 {
             continue;
         }
+        let o = c.opacity.unwrap_or(o_street);
         let reach = (c.radius + REACH_HEIGHTS * h).min(REACH_M);
         let (cx, cz) = ((c.x - origin[0]) / TEXEL_M, (c.z - origin[1]) / TEXEL_M);
         let r = reach / TEXEL_M;
@@ -195,7 +274,7 @@ pub fn raster(crowns: &[Crown], origin: [f64; 2]) -> Vec<[f32; 2]> {
             }
         }
     }
-    open.iter().zip(&base).map(|(op, b)| [((1.0 - op).min(MAX_HIDDEN)) as f32, *b as f32]).collect()
+    open.iter().zip(&base).map(|(op, b)| [((1.0 - op).min(cap)) as f32, *b as f32]).collect()
 }
 
 /// The map on the GPU: its texture (RG32Float, read with textureLoad) and its params
@@ -278,7 +357,7 @@ pub fn wgsl() -> String {
         a0 = a[0] as f32,
         a1 = a[1] as f32,
         a2 = a[2] as f32,
-        l = (CROWN_CLUMPING * CROWN_LAI) as f32,
+        l = leaf_area() as f32,
         d0 = DAY_SUN_DEG[0].to_radians().sin() as f32,
         d1 = DAY_SUN_DEG[1].to_radians().sin() as f32,
         body = WGSL_BODY
@@ -366,10 +445,42 @@ mod tests {
         assert!((eo_look::phys::weight(DAY_SUN_DEG[1]) - 1.0).abs() < 1e-12);
     }
 
+    /// The global light 2 m north of the trunk, under the crown's shadow, over the open
+    /// site's, for a crown (height, base, diameter) at a diffuse share `fd` of the open
+    /// ground's light: the beam through the crown plus the sky the crown leaves.
+    fn under_crown_global(t: [f64; 3], fd: f64, measured: bool) -> f64 {
+        let (top, base, r) = (t[0], t[1], 0.5 * t[2]);
+        let h = layer_y(base, top, measured);
+        let hidden = (opacity_of(measured) * view_factor(h, 2.0, r)).min(max_hidden(measured));
+        let beam = if measured { 0.5 * (BEAM_TRANSMISSIVITY_IN_LEAF[0] + BEAM_TRANSMISSIVITY_IN_LEAF[1]) } else { diffuse_transmittance(leaf_area_of(false)) };
+        (1.0 - fd) * beam + fd * (1.0 - hidden)
+    }
+
+    /// The proof number of `--canopy-shade`: Takacs et al. 2016's five trees (Table 1) give,
+    /// with the measured optics, a global light 2 m north of the trunk inside the measured
+    /// 0.02-0.15 of the open site, at a clear sky's diffuse share of 0.10-0.25 (the plan's
+    /// table: open shade 10-25 klx under a 100 klx sun). The inferred optics are printed beside.
+    #[test]
+    fn the_measured_crowns_shade_the_ground_as_the_measured_trees_do() {
+        let [lo, hi] = GLOBAL_TRANSMISSIVITY_UNDER_CROWN;
+        for t in TAKACS_TREES {
+            for fd in [0.10, 0.25] {
+                let on = under_crown_global(t, fd, true);
+                let off = under_crown_global(t, fd, false);
+                eprintln!("tree {t:?} diffuse share {fd}: measured optics {on:.3}, inferred optics {off:.3} (measured {lo}-{hi})");
+                assert!((lo..=hi).contains(&on), "tree {t:?} at {fd}: {on:.3} outside {lo}-{hi}");
+            }
+        }
+        // the leaf area the scattered beam takes passes the sky as the measured crown does
+        let l = leaf_area_of(true);
+        assert!((diffuse_transmittance(l) - (1.0 - opacity_of(true))).abs() < 1e-6, "{l}");
+        assert!(l > leaf_area_of(false), "a measured crown is denser than the inferred one");
+    }
+
     #[test]
     fn the_raster_hides_the_sky_under_a_crown_and_none_far_from_it() {
         let origin = [0.0, 0.0];
-        let c = Crown { x: 100.0, z: 100.0, ground_y: 10.0, base_y: 13.0, top_y: 19.0, radius: 3.5 };
+        let c = Crown { x: 100.0, z: 100.0, ground_y: 10.0, base_y: 13.0, top_y: 19.0, radius: 3.5, opacity: None };
         let m = raster(&[c], origin);
         let at = |x: f64, z: f64| m[(z / TEXEL_M) as usize * N + (x / TEXEL_M) as usize];
         let h = c.layer_y() - c.ground_y;
