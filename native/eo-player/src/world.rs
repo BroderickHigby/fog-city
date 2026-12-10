@@ -419,6 +419,12 @@ impl BuildingSet {
         self.solids.iter().all(|s| (s.late() && !open) || s.ready())
     }
 
+    /// Every source's inputs for tile `key` have arrived (a late one only while the gate is open).
+    pub fn solids_ready_for(&self, key: TileKey) -> bool {
+        let open = self.late_gate.load(Ordering::Relaxed);
+        self.solids.iter().all(|s| (s.late() && !open) || s.ready_for(key))
+    }
+
     /// The solids of tile `key` from every source (a late one only while the gate is open).
     pub fn solids_in(&self, key: TileKey) -> TileSolids {
         let mut out = TileSolids::default();
@@ -1515,7 +1521,7 @@ impl CollisionWorld {
             self.buildings.late_gate.store(false, Ordering::Relaxed);
             return;
         }
-        if self.cooker.is_none() || !self.buildings.late_gate.load(Ordering::Relaxed) || !self.buildings.solids_ready() {
+        if self.cooker.is_none() || !self.buildings.late_gate.load(Ordering::Relaxed) {
             return;
         }
         let resident = &self.resident;
@@ -1537,7 +1543,13 @@ impl CollisionWorld {
             self.stats.tiles_refreshed += 1;
         }
         if self.refreshing.len() < REFRESH_IN_FLIGHT {
-            let mut due: Vec<TileKey> = self.resident.iter().filter(|(k, r)| r.incomplete && !self.refreshing.contains(k)).map(|(k, _)| *k).collect();
+            // (a tile whose sources are not all in yet waits: no cook again for nothing)
+            let mut due: Vec<TileKey> = self
+                .resident
+                .iter()
+                .filter(|(k, r)| r.incomplete && !self.refreshing.contains(k) && self.buildings.solids_ready_for(**k))
+                .map(|(k, _)| *k)
+                .collect();
             due.sort_by(|a, b| canonical(a, b, c));
             let ask: Vec<TileKey> = due.into_iter().take(REFRESH_IN_FLIGHT - self.refreshing.len()).collect();
             if let (Some(cooker), false) = (&self.cooker, ask.is_empty()) {

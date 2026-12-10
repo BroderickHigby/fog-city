@@ -126,6 +126,12 @@ pub trait SolidSource: Send + Sync {
     fn ready(&self) -> bool {
         true
     }
+    /// Its inputs for tile `key` have arrived (a source fed tile by tile: the
+    /// props, as their workers cook them). An incomplete tile cooks again once
+    /// every late source is ready for it.
+    fn ready_for(&self, _key: TileKey) -> bool {
+        self.ready()
+    }
     /// Its inputs arrive after the world is made (`LateSolids`): a lockstep
     /// world leaves it out (`BuildingSet::late_gate`).
     fn late(&self) -> bool {
@@ -226,18 +232,19 @@ impl MeshSolids {
     }
 
     /// How much of a footprint the meshes stand over: of the triangles whose
-    /// centroid lies inside `ring`, the area of those that are walls (their
-    /// normal within `WALL_NORMAL_Y` of level), and their height span.
-    pub fn walls_in_ring(&self, ring: &[[f64; 2]]) -> (f64, f64, f64) {
+    /// centroid lies inside `ring` or within `margin` of it, the area of those
+    /// that are walls (their normal within `WALL_NORMAL_Y` of level), and their
+    /// height span.
+    pub fn walls_in_ring(&self, ring: &[[f64; 2]], margin: f64) -> (f64, f64, f64) {
         let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for p in ring {
-            min = [min[0].min(p[0]), min[1].min(p[1])];
-            max = [max[0].max(p[0]), max[1].max(p[1])];
+            min = [min[0].min(p[0] - margin), min[1].min(p[1] - margin)];
+            max = [max[0].max(p[0] + margin), max[1].max(p[1] + margin)];
         }
         let (mut area, mut lo, mut hi) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
         self.triangles(min, max, |t| {
             let c = [(t[0][0] + t[1][0] + t[2][0]) / 3.0, (t[0][2] + t[1][2] + t[2][2]) / 3.0];
-            if !point_in_ring(c[0], c[1], ring) {
+            if !point_in_ring(c[0], c[1], ring) && crate::world::distance_to_ring(c[0], c[1], ring) > margin {
                 return;
             }
             let a = sub(t[1], t[0]);
@@ -308,6 +315,10 @@ impl SolidSource for LateSolids {
         self.slot.get().is_some_and(|s| s.ready())
     }
 
+    fn ready_for(&self, key: TileKey) -> bool {
+        self.slot.get().is_some_and(|s| s.ready_for(key))
+    }
+
     fn late(&self) -> bool {
         true
     }
@@ -347,6 +358,12 @@ pub fn box_colliders(boxes: &[SolidBox], centre: [f64; 2], friction: f32) -> Vec
     }
     out
 }
+
+/// Solids are kept up to this height over the ground they stand on: a
+/// standing walker's capsule (`tuning::capsule`: two half heights and two
+/// radii, 1.8 m). A pole's arm, a lamp's head and a shelter's roof over it
+/// meet no body; the car's chassis is lower.
+pub const SOLID_REACH_M: f64 = 2.0 * (crate::tuning::capsule::HALF_HEIGHT_M + crate::tuning::capsule::RADIUS_M);
 
 /// The least half thickness a solid box is given (m): a thin plate (a sign
 /// post's 3 cm pipe, a gate rail) stays a solid a capsule cannot tunnel at
