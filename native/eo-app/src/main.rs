@@ -1586,7 +1586,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
-    --one-ground         One ground height: streets on the surveyed ground (no 0.34 m fill), the carpet held under the gutter, the street ground held to the walk round buildings (no moat), seats on the drawn ground (on in the play look; --no-one-ground: as before)\n\
+    --one-ground         One ground height: streets on the surveyed ground (no 0.34 m fill), the carpet held under the gutter, the street ground held to the walk round buildings (no moat), seats on the drawn ground (opt-in; --no-one-ground: as before)\n\
     --no-road-seams      Every run drawn whole at its own datum (eo-street seams; on by default)\n\
     --no-walk-yield-strict  Junction walks yield as before the strict rule (on by default)\n\
     --no-junction-ground Junction pads and corners level between their mouths, not following the ground (on by default)\n\
@@ -1594,7 +1594,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-street-ground   No 2 m street ground round the streets: the 8 m carpet only (on by default)\n\
     --no-street-islands  No kerbed islands inside road rings (on by default)\n\
     --no-cut-slopes      No graded cut slope behind a walk cut into a hill (on by default)\n\
-    --street-relief      With --one-ground: the measured ground behind a walk cut into a hill (the survey and the cooked 2 m relief of the 1 m DEM), not the inferred 1V:1.5H cut slope (on in the play look; --no-street-relief: as before)\n\
+    --street-relief      With --one-ground: the measured ground behind a walk cut into a hill (the survey and the cooked 2 m relief of the 1 m DEM), not the inferred 1V:1.5H cut slope (opt-in; --no-street-relief: as before)\n\
     --smooth-curb-step   Smooth angled pedestrian curb traversal without jumping (opt-in; --no-smooth-curb-step)\n\
     --no-real-time-clock In --play: the world clock (water, clouds, escalator steps) advances 1/60 s a frame as before, not by the real frame time\n\
     --sidewalk-blend     Automatic walkable sidewalk-to-ground blending & urban plaza stitching (opt-in; --no-sidewalk-blend)\n\
@@ -1950,15 +1950,14 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
 }
 
 /// The street geometry switches (eo-street), each with its `--no-` form, all on by default but
-/// `--one-ground` (off outside the play look, which turns it on): `--road-seams` (eo-street
+/// `--one-ground` and `--street-relief` (opt-in): `--road-seams` (eo-street
 /// `seams`: two carriageways alongside each other meet at one surface), `--walk-yield-strict`
 /// (`plan`: a junction's walks yield strictly), `--junction-ground` (`mesh`: junction pads and
 /// corners follow the ground between their mouths), `--wall-coping` (`mesh`: a retaining wall
 /// behind a walk stands proud under a coping), `--street-ground` (`ground`: the 2 m street
 /// ground drawn round the streets), `--street-islands` (`ground`: kerbed islands inside road
 /// rings), `--cut-slopes` (`ground`: graded cut slopes behind walks), `--street-relief`
-/// (`ground`: with the one ground, the measured ground behind walks, not the cut slope; off
-/// outside the play look) and `--one-ground` (eo-data `one_ground`: one ground height for the
+/// (`ground`: with the one ground, the measured ground behind walks, not the cut slope) and `--one-ground` (eo-data `one_ground`: one ground height for the
 /// street, the terrain, the seats and collision). Sets the switch when `flag` is one of them and says so. Every argument parser
 /// (this one, `--play`, `--ui`) passes its flags here before any street world is built; the
 /// street world's cache key holds them (eo-street `world_cache::switches`).

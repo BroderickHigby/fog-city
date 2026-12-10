@@ -480,7 +480,7 @@ pub fn streetscape_topology(w: &StreetWorld, city: &City) {
 
 #[allow(dead_code)]
 fn main() {
-    // `EO_ONE_GROUND=1`: the one ground (eo-data `one_ground`, on in play's look; unset: off, as the crate's default)
+    // `EO_ONE_GROUND=1`: the one ground (eo-data `one_ground`, opt-in in play; unset: off, as the crate's default)
     eo_street::StreetOptions::publish_street_fill().unwrap();
     eo_data::one_ground::set(std::env::var("EO_ONE_GROUND").is_ok_and(|v| v == "1"));
     streetscape_switches(streetscape_arg());

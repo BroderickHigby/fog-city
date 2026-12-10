@@ -343,7 +343,7 @@ pub fn cut_slopes() -> bool {
 
 /// (`--street-relief`, TE1) whether, with the one ground (eo-data `one_ground`), the
 /// ground behind a walk cut into a hill is the measured ground (`set_measured_relief`)
-/// instead of the inferred `CUT_SLOPE`. Off by default; the play look turns it on.
+/// instead of the inferred `CUT_SLOPE`. Off unless `--street-relief`.
 static STREET_RELIEF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A measured relief: how far the ground at game (x, z) stands over the 8 m survey

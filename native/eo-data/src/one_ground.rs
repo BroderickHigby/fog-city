@@ -1,4 +1,4 @@
-//! (`--one-ground`, on in the play look; `--no-one-ground` restores the ground as
+//! (`--one-ground`, opt-in; without it, or with `--no-one-ground`, the ground is as
 //! before) One answer to "how high is the ground here" for the streets, the
 //! terrain under and beside them, the buildings' seats and the collision
 //! (Docs/EARTH-ENGINE-PLAN.md TE1, contract 12).
@@ -54,7 +54,7 @@ pub fn set(on: bool) {
     ON.store(if on { 2 } else { 1 }, Ordering::Relaxed);
 }
 
-/// Whether the one ground is on (off unless told: the play look turns it on).
+/// Whether the one ground is on (off unless `--one-ground`).
 pub fn on() -> bool {
     ON.load(Ordering::Relaxed) == 2
 }
