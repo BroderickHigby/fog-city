@@ -1182,6 +1182,8 @@ pub fn common_json(io: &Io, mode: &str) -> Map<String, Value> {
     m.insert("width".into(), json!(io.color.width()));
     m.insert("height".into(), json!(io.color.height()));
     m.insert("switches".into(), switches_json(io.args));
+    // (`--camera-colour`) whether the camera's colour rendering drew this run, and its values.
+    m.insert("camera_colour".into(), eo_render::camera_colour::record());
     m
 }
 
