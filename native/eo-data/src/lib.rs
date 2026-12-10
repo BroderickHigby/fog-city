@@ -39,6 +39,7 @@ pub mod standards;
 pub mod tables; // the crates' data/ tables read at run time, the binaries' built-in copies as fallback (--no-live-data)
 pub mod street_contract; // single-owner shared wire contract types (signs, signals, controls, multimodal)
 pub mod tree_sizes; // the street trees' trunk sizes (DataSF) and the Urban Tree Database allometry
+pub mod veg_cells; // (V0) vegetation per 100 m cell from the data on disk: cover, heights, stems (structural tools)
 pub mod way_traffic; // each drivable way's direction and lanes per direction from a pinned OSM snapshot (--no-osm-way-tags)
 pub use standards::{CaStandards, Rulebook};
 
@@ -81,6 +82,18 @@ impl DataPaths {
     pub fn sf(&self, name: &str) -> PathBuf {
         self.repo_root.join("public/data/sf").join(name)
     }
+}
+
+/// The cooked-data folder of the builders that write beside the model
+/// cache (the hill builder, `eo_hills::cache_dir`; the vegetation cells,
+/// `veg_cells::lidar_path`): `EO_NATIVE_CACHE` as set (even when empty, as
+/// `eo_assets::default_cache_dir` reads it), else `native/cache`. One rule,
+/// so a cook and its reader find the same file.
+pub fn native_cache_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("EO_NATIVE_CACHE") {
+        return p.into();
+    }
+    native_dir().join("cache")
 }
 
 /// The workspace's `native/` folder: each crate's `data/` tables,

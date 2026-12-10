@@ -443,8 +443,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--poster-hoardings" | "--no-poster-hoardings" => {
                 a.props2.parse_flag(s);
             }
-            // the street trees' species table and size corrections (render-only: the server needs none).
-            "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
+            // the street trees' species table and size corrections, (`--inventory-trees`) the
+            // inventory's trees the exported list lacks and (`--tree-walk-room`) a list tree's
+            // through route over the drawn footway (render-only: the server needs none).
+            "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" | "--inventory-trees" | "--no-inventory-trees" | "--tree-walk-room" | "--no-tree-walk-room" => {
                 a.props2.parse_flag(s);
             }
             "--landmark-access" => a.landmark_access = true,
@@ -466,6 +468,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
+            s if s == eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH => {} // the Dolores palm rows as their records give them
             "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
             "--cc0-res" => {
                 val()?;
@@ -3001,6 +3004,24 @@ mod tests {
         assert_eq!(args(&[]), (false, false, false));
         assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
+        // (`--inventory-trees`) opt-in online too, its kill switch accepted.
+        let inventory = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.props2.inventory_trees
+        };
+        assert!(!inventory(&[]));
+        assert!(inventory(&["--inventory-trees"]));
+        assert!(!inventory(&["--inventory-trees", "--no-inventory-trees"]));
+        assert!(!inventory(&["--street-trees"]), "--street-trees leaves the opt-in off");
+        // (`--tree-walk-room`) opt-in online too, its kill switch accepted.
+        let walk_room = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.props2.tree_walk_room
+        };
+        assert!(!walk_room(&[]));
+        assert!(walk_room(&["--tree-walk-room"]));
+        assert!(!walk_room(&["--tree-walk-room", "--no-tree-walk-room"]));
+        assert!(!walk_room(&["--street-trees"]), "--street-trees leaves the opt-in off");
     }
 
     /// The start-up switches parse in both launchers (`main`'s and `--connect`'s) and set

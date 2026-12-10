@@ -76,6 +76,7 @@ pub mod props; // props
 pub mod props_lib; // props
 pub mod props_lib2;
 pub mod props_yards; // the rear-yard fence's model (`--yard-detail`)
+pub mod veg_family; // the vegetation families: every props render model's family, or not a plant (VEGETATION-PLAN V0)
 pub mod yards; // the rear yards' ground classes in the terrain's shader (`--yard-detail`)
 pub mod probe; // facade
 pub mod probe_grid; // the reflection probes on the streets round the camera (lighting)

@@ -4,7 +4,7 @@
 use crate::park_ground_cover::GroundCoverField;
 use crate::park_margins::Margins;
 use crate::plaza::{Bounds, footprint_bounds};
-use crate::vegetation::{Kind, Plant, TIP_NONE, field, hash};
+use crate::vegetation::{Kind, Plant, PlantDetail, TIP_NONE, field, hash};
 use crate::waterfront::{point_in_ring, ring_distance};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -265,6 +265,26 @@ fn in_furniture_focus_zone(x: f64, z: f64) -> bool {
         || ((-6680.0..=-6280.0).contains(&sx) && (935.0..=1140.0).contains(&sz))
 }
 
+/// A woodland ivy patch's tint from its two draws (0..1). With `--ivy-albedo` (its
+/// leaves the ground-plants table's ivy colours) the North Lake bank's ivy tint
+/// (park/north_bank.rs, its `WoodlandIvy`: shade 0.82-1.06 x [0.94, 1.04, 0.92]), on
+/// average about [0.88, 0.98, 0.86]: a little under 1, not centred on it. Off, the
+/// 0.58-0.86 shade drawn before (on average about [0.68, 0.69, 0.62]), which darkened the
+/// patch a second time over the renderer's own shadow and occlusion. The tint is the
+/// whole model's, so with `--ivy-albedo` the patch's runners and fernlets, which keep
+/// their old mesh colours, come out about 1.3-1.4x brighter too, as the North Lake bank
+/// already draws them.
+fn ivy_tint(detail: PlantDetail, shade: f64, warm: f64) -> [f32; 3] {
+    if detail.ivy_albedo {
+        let shade = (0.82 + 0.24 * shade) as f32;
+        [shade * 0.94, shade * 1.04, shade * 0.92]
+    } else {
+        let shade = (0.58 + 0.28 * shade) as f32;
+        let warm = (0.90 + 0.10 * warm) as f32;
+        [shade * warm, shade * 0.96, shade * 0.86]
+    }
+}
+
 pub fn place(
     margins: &Margins,
     cover: &GroundCoverField,
@@ -272,6 +292,7 @@ pub fn place(
     dry: &dyn Fn(f64, f64) -> bool,
     mut emit: impl FnMut(Plant),
 ) -> [usize; FORMS.len()] {
+    let detail = crate::vegetation::plant_detail();
     let mut counts = [0; FORMS.len()];
     let garden = garden_exclusions();
     let scale = eo_data::groundscale::scale();
@@ -519,15 +540,13 @@ pub fn place(
                                     (1.08 + 0.48 * r(9504)) as f32
                                 };
                                 let height = (0.82 + 0.42 * r(9505)) as f32;
-                                let shade = (0.58 + 0.28 * r(9506)) as f32;
-                                let warm = (0.90 + 0.10 * r(9507)) as f32;
                                 emit(Plant {
                                     kind: Kind::Verge(Form::WoodlandIvy),
                                     pos: [x, ground(x, z) - 0.025, z],
                                     yaw: std::f64::consts::TAU * r(9508),
                                     scale: [spread, height, spread],
                                     rank: r(9509) as f32,
-                                    tint: [shade * warm, shade * 0.96, shade * 0.86],
+                                    tint: ivy_tint(detail, r(9506), r(9507)),
                                     grad: grad.map(|g| g.clamp(-0.95, 0.95) as f32),
                                     tip: TIP_NONE,
                                 });
@@ -827,6 +846,33 @@ mod tests {
         assert!(!Form::ParkBench.is_plant());
         assert!(!Form::ParkLamp.is_plant());
         assert!(!Form::ParkBollard.is_plant());
+    }
+
+    #[test]
+    fn ivy_tint_off_is_the_old_shade_and_on_is_the_north_lake_banks() {
+        let mut mean = [0.0f32; 3];
+        let n = 21;
+        for i in 0..n {
+            for j in 0..n {
+                let (s, w) = (i as f64 / (n - 1) as f64, j as f64 / (n - 1) as f64);
+                // off: exactly the tint the planting drew before (written the old way)
+                let shade = (0.58 + 0.28 * s) as f32;
+                let warm = (0.90 + 0.10 * w) as f32;
+                assert_eq!(ivy_tint(PlantDetail::NONE, s, w), [shade * warm, shade * 0.96, shade * 0.86]);
+                assert_eq!(ivy_tint(PlantDetail { ivy_albedo: false, ..PlantDetail::ALL }, s, w), ivy_tint(PlantDetail::NONE, s, w));
+                // on: the North Lake bank's ivy tint (park/north_bank.rs, written its way)
+                let shade = (0.82 + 0.24 * s) as f32;
+                let on = ivy_tint(PlantDetail::ALL, s, w);
+                assert_eq!(on, [shade * 0.94, shade * 1.04, shade * 0.92]);
+                for k in 0..3 {
+                    mean[k] += on[k] / (n * n) as f32;
+                }
+            }
+        }
+        // its mean: 0.94 x [0.94, 1.04, 0.92], under 1 in every channel
+        let want = [0.94 * 0.94, 0.94 * 1.04, 0.94 * 0.92];
+        assert!(mean.iter().zip(want).all(|(m, w)| (m - w).abs() < 1e-3), "{mean:?}");
+        assert!(mean.iter().all(|&m| m < 1.0), "{mean:?}");
     }
 
     #[test]

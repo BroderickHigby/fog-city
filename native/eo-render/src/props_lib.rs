@@ -722,7 +722,14 @@ impl PropLibrary {
         h.update(include_bytes!("props_lib2/conservatory_models.rs"));
         if x.cycle_verge && !x.bed_edges { h.update(b"cycle clipped sod"); }
         if x.polo_hedge { h.update(include_bytes!("props_lib2/tea_tree.rs")); }
-        if x.verge_life { h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs")); }
+        if x.verge_life {
+            h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs"));
+            // (`--ivy-albedo`, `--verge-bark`) the ground-plants table's ivy row and the
+            // coastal trees' bark tints the verge reads (its bark cell is props-js
+            // `vegetationAtlas.bark`, hashed above).
+            h.update(eo_props::ground_plants::species::TABLE_JSON.as_bytes());
+            h.update(include_bytes!("../../eo-props/src/eztree/coastal.rs"));
+        }
         if x.turf_fibres { h.update(b"worn turf clusters"); }
         if x.bank_flowers { h.update(include_bytes!("props_lib2/monkeyflower.rs")); }
         if x.switchback_plants {
@@ -735,6 +742,17 @@ impl PropLibrary {
         h.update([crate::props_lib2::furniture_models::enabled() as u8]);
         // the meadow's materials follow `--no-blade-shading` (vegetation_models.rs).
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
+        // the near-plant detail pass (`--no-plant-detail` and its parts; vegetation_models.rs, verge_life.rs).
+        h.update(eo_landmarks::vegetation::plant_detail().key());
+        // the Dolores stout fan palms' skirts follow `--no-dolores-palm-records` (vegetation_models.rs; off: the key as before).
+        if eo_landmarks::vegetation::dolores_palm_records() {
+            h.update(b"dolores-palm-records-v1");
+        }
+        // (coyote brush's near leaves only with them: off, the key as before. Their colour
+        // follows the atlas, already keyed above.)
+        if eo_landmarks::vegetation::plant_detail().shrub_leaves {
+            h.update(include_bytes!("props_lib2/vegetation_models/shrub_leaves.rs"));
+        }
         // the scrub's models follow the flora pass (`--no-scrub-species`, vegetation_models.rs).
         h.update([eo_landmarks::flora::flora().species as u8]);
         // (and their species' forms and colours, eo_landmarks::flora::SPECIES).

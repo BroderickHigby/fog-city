@@ -179,6 +179,35 @@ pub struct PlayGlobals {
     street_relief: Option<bool>,
 }
 
+/// The vegetation globals the play look sets, for the switch registry's probes (switches.rs:
+/// read-only, so a renamed field breaks the build there, not a test's string match).
+impl PlayGlobals {
+    pub(crate) fn yard_detail(&self) -> Option<bool> {
+        self.yard_detail
+    }
+    pub(crate) fn species_lod(&self) -> Option<bool> {
+        self.species_lod
+    }
+    pub(crate) fn tree_crowns(&self) -> Option<bool> {
+        self.tree_crowns
+    }
+    pub(crate) fn mown_grass(&self) -> Option<bool> {
+        self.mown_grass
+    }
+    pub(crate) fn lawn_mix(&self) -> Option<bool> {
+        self.lawn_mix
+    }
+    pub(crate) fn lawn_kinds(&self) -> Option<bool> {
+        self.lawn_kinds
+    }
+    pub(crate) fn lawn_photoreal(&self) -> Option<bool> {
+        self.lawn_photoreal
+    }
+    pub(crate) fn foliage_photoreal(&self) -> Option<bool> {
+        self.foliage_photoreal
+    }
+}
+
 impl PlayGlobals {
     pub fn apply(&self) {
         use std::sync::atomic::Ordering::Relaxed;
@@ -472,6 +501,13 @@ fn parse(raw: &[String]) -> Result<(Args, PlayOpts)> {
 #[cfg(test)]
 pub(crate) fn parse_full_for_test(raw: &[String]) -> Result<()> {
     parse_full(raw).map(|_| ())
+}
+
+/// `parse_full`'s arguments (with the play look's globals in `Args::play_globals`), for the
+/// switch registry's census (switches.rs).
+#[cfg(test)]
+pub(crate) fn parse_args(raw: &[String]) -> Result<Args> {
+    parse_full(raw).map(|(a, ..)| a)
 }
 
 fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
@@ -866,16 +902,21 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
+            s if eo_landmarks::vegetation::PLANT_DETAIL_SWITCHES.contains(&s) => {} // read by its crate (the near-plant detail pass)
+            // a timing switch of the free camera's bench (main.rs); never in play
+            "--one-cascade" => anyhow::bail!("--one-cascade is bench-only (eo-app --bench), never in play"),
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs)
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
             "--no-real-stature" => {} // read by eo-data (stature.rs)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs)
             "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
+            s if s == eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH => {} // read by its crates (the Dolores palm rows as their records give them)
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs
             s if eo_render::shade_fix::SWITCHES.contains(&s) => {} // read by its crate (`--shade-fix`)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
+            s if s == crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH => {} // read by props/lidar_trees.rs (the lidar far cards in the surveyed park)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // also read by eo-player (world_ground.rs)
             s if eo_player::solids::SWITCHES.contains(&s) => {} // read by eo-player (solids.rs): the drawn solids' collision
@@ -1372,6 +1413,9 @@ fn play_look_defaults_with(
     a.props2.tree_keep = query("--tree-keep", "--no-tree-keep", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_sizes = query("--tree-sizes", "--no-tree-sizes", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_species = query("--tree-species", "--no-tree-species", Some(("--street-trees", "--no-street-trees")));
+    // (`--inventory-trees`, eo-props `inventory_trees`, and `--tree-walk-room`, eo-props
+    // `furniture::set_tree_walk_room`: opt-in, not the play look's until their play-look
+    // captures and bench are taken; `Props2Args::parse_flag` reads them)
     g.road_wear = Some(query("--road-wear", "--no-road-wear", Some(("--street-pbr", "--no-street-pbr"))));
     g.pavement_age = Some(query("--pavement-age", "--no-pavement-age", Some(("--street-pbr", "--no-street-pbr"))));
     g.street_tapers = Some(query("--street-tapers", "--no-street-tapers", Some(("--street-survey", "--no-street-survey"))));
@@ -1405,6 +1449,8 @@ fn play_look_defaults_with(
     // defect of the on image alone is reported by two) the grown arbor trees (5-0 on both poses),
     // the falling leaves (2-0-3 and 0-0-5), the palms' leaflets (5-0), the crown hulls (1-1-3)
     a.props2.arbor2 = query("--arbor2", "--no-arbor2", None);
+    // (`--arbor-fit`, with `--arbor2`) not read here: opt-in (`--play --arbor-fit`, `--play-look
+    // --arbor-fit`) until matched captures and a blind review put it in the play look
     a.props2.leaf_fall = query("--leaf-fall", "--no-leaf-fall", None);
     a.palm_leaflets = query("--palm-leaflets", "--no-palm-leaflets", None);
     g.tree_crowns = Some(query("--tree-crowns", "--no-tree-crowns", None));
@@ -6119,6 +6165,30 @@ mod play_defaults_tests {
         flags.iter().map(|s| (*s).to_string()).collect()
     }
 
+    /// `--one-cascade` (the free camera's bench only, main.rs) is refused in play, its bench included.
+    #[test]
+    fn play_refuses_the_one_cascade_switch() {
+        for line in [&["--play", "--one-cascade", "0"][..], &["--play", "--bench", "--one-cascade", "1"]] {
+            let e = parse_full(&raw(line)).err().unwrap_or_else(|| panic!("{line:?} must be refused")).to_string();
+            assert!(e.contains("--one-cascade"), "{line:?} refused for another reason: {e}");
+        }
+    }
+
+    /// `--no-dolores-palm-records` (eo-landmarks `vegetation.rs` and eo-render
+    /// `vegetation_models.rs` read it) parses in every mode, and changes nothing the parsers keep.
+    #[test]
+    fn the_dolores_palm_records_switch_parses_in_every_mode() {
+        let flag = eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH;
+        assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
+        assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+        assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
+        assert!(parse_full(&raw(&["--play", "--bench", flag])).is_ok(), "--play --bench refuses {flag}");
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", flag])).is_ok(), "--connect refuses {flag}");
+        let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
+        let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
+        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} is read by its crates, not the parser");
+    }
+
     /// The map's marks' switches (map_pois.rs: `--no-map-pois` every mark, `--no-map-places`
     /// only the places built by hand) parse in every mode, and neither changes the run's world.
     #[test]
@@ -6132,6 +6202,15 @@ mod play_defaults_tests {
             let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
             let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
             assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} changes nothing of the run but the map");
+        }
+    }
+
+    /// `--no-park-far-dedupe` (props/lidar_trees.rs, read there) parses with `--play`.
+    #[test]
+    fn play_takes_the_park_far_dedupe_switch() {
+        let name = crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH;
+        for line in [&["--play", name][..], &["--play", "--bench", name]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
         }
     }
 
@@ -6509,6 +6588,14 @@ mod play_defaults_tests {
         assert!(g.play_street_defaults && g.play_facade_defaults);
         assert_eq!(g.yard_detail, Some(true));
         assert!(a.props2.tree_keep && a.props2.tree_sizes && a.props2.tree_species);
+        assert!(!a.props2.inventory_trees, "--inventory-trees is opt-in, not the play look's");
+        let (on, _, _) = parse_full(&raw(&["--play", "--inventory-trees"])).unwrap();
+        assert!(on.props2.inventory_trees, "--inventory-trees in play");
+        let (group, _, _) = parse_full(&raw(&["--play", "--street-trees"])).unwrap();
+        assert!(!group.props2.inventory_trees, "--street-trees leaves the opt-in off");
+        assert!(!a.props2.tree_walk_room && !group.props2.tree_walk_room, "--tree-walk-room is opt-in, not the play look's nor the group's");
+        let (on, _, _) = parse_full(&raw(&["--play", "--tree-walk-room"])).unwrap();
+        assert!(on.props2.tree_walk_room, "--tree-walk-room in play");
         assert!(a.props2.arbor && a.props2.leaf_pbr);
         assert!(a.props2.tree_impostors, "the far trees as impostors in the play look");
         assert_eq!(g.road_wear, Some(true));
@@ -6564,6 +6651,7 @@ mod play_defaults_tests {
             "--no-tree-keep",
             "--no-tree-sizes",
             "--no-tree-species",
+            "--no-inventory-trees",
             "--no-arbor",
             "--no-leaf-pbr",
             "--no-tree-impostors",
@@ -6587,6 +6675,7 @@ mod play_defaults_tests {
         assert!(!a.look.sky.cine_camera);
         assert_eq!(g.yard_detail, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
+        assert!(!a.props2.inventory_trees && !a.props2.tree_walk_room);
         assert!(!a.props2.arbor && !a.props2.leaf_pbr);
         assert!(!a.props2.tree_impostors);
         assert_eq!(g.road_wear, Some(false));
@@ -6730,7 +6819,7 @@ mod play_defaults_tests {
         assert!(!a.beaver_house && !a.look.ocean_life && !a.look.dome_env && !a.look.sky.cine_camera);
         assert!(!g.play_street_defaults && !g.play_facade_defaults);
         assert_eq!(g.yard_detail, None);
-        assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
+        assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species && !a.props2.inventory_trees);
         assert!(!a.props2.arbor && !a.props2.leaf_pbr && !a.props2.tree_impostors);
         assert_eq!(g.road_wear, None);
         assert_eq!(g.pavement_age, None);
@@ -6764,6 +6853,8 @@ mod play_defaults_tests {
         assert_eq!(g.survey_parking, Some(false));
         assert_eq!(g.midblock_crossings, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species && !a.props2.tree_basins);
+        assert!(!a.props2.inventory_trees, "--no-street-trees takes the inventory's trees too");
+        assert!(!a.props2.tree_walk_room, "--no-street-trees takes the walk room too");
         assert_eq!(a.look.water_features & eo_render::water::FEAT_WIND, 0);
         assert_ne!(a.look.water_parts_off & eo_water::switches::LEAN, 0);
         assert!(!a.underwater_habitats && !a.look.ocean_life && !a.cove_detail && !a.look.water_optics);

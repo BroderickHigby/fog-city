@@ -57,6 +57,7 @@ mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF
 mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
 mod startup; // start-up phases: `startup:` lines and the bench report's `load_ms.phases`
+mod switches; // the switch registry: every vegetation switch, its reader, its play-look default and its status (census tests)
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
 mod structures; // grade-separated roads (`--structures`): build and attach
@@ -421,6 +422,10 @@ pub struct PerfArgs {
     /// a capture's or bench's settle pumps once a frame while it only waits on
     /// worker threads (bench.rs `settle_p`; `--no-settle-pace`: every millisecond, as before).
     pub settle_pace: bool,
+    /// (`--one-cascade C`, the free camera's bench only; None: the usual rotation) every
+    /// frame after the first refreshes sun cascade C alone, for every caster
+    /// (eo-render look.rs `refresh_mask`). `bench::run` hands it to the renderer.
+    pub one_cascade: Option<usize>,
 }
 
 /// the drive's camera moves at 60 km/h of wall time so the streamers
@@ -455,6 +460,7 @@ impl Default for PerfArgs {
             submit_pacing: true,
             view_detail: eo_render::view_detail::ViewDetailConfig::on(),
             settle_pace: true,
+            one_cascade: None,
         }
     }
 }
@@ -1378,9 +1384,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok: the park trees only under the aerial image's canopy)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
+            s if s == crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH => {} // read by props/lidar_trees.rs (the lidar far cards inside the surveyed park kept, as before)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
             "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs: the hills' rock placed on the ground read again, its cache written again)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
+            s if s == eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH => {} // read by its crates (the Dolores palm rows as their records give them, eo-landmarks and eo-render)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
             "--no-real-stature" => {} // read by eo-data (stature.rs: the drawn adults at their authored size)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`: the hill builder's 2 m relief over the city's hills)
@@ -1405,6 +1413,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::vegetation::GG3_SWITCHES.contains(&s) => {} // read by its crate (the coastal vegetation)
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) => {} // read by its crate (the second grass pass)
             s if eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the third grass pass)
+            s if eo_landmarks::vegetation::PLANT_DETAIL_SWITCHES.contains(&s) => {} // read by its crate (the near-plant detail pass)
             s if eo_landmarks::flora::FLORA_SWITCHES.contains(&s) => {} // read by its crate (the flora pass)
             s if eo_landmarks::flora2::FLORA2_SWITCHES.contains(&s) => {} // read by its crate (the second flora pass)
             s if eo_landmarks::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the terrain surface)
@@ -1426,6 +1435,13 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--rt-contact`; off by default, in no tier nor the play look) traced contact grounding.
             "--rt-contact" | "--no-rt-contact" => a.look.rt_contact = s == "--rt-contact",
             "--segments" => a.segments = Some(val()?.split(',').map(|s| s.trim().to_string()).collect()),
+            // (bench only, VEGETATION-PLAN V0) every frame refreshes sun cascade C (0, 1 or 2) alone,
+            // for every caster (eo-render look.rs `refresh_mask`); checked after the loop
+            "--one-cascade" => {
+                let v = val()?;
+                let c: usize = v.parse().ok().filter(|&c| c < eo_look::shadow::CASCADES).ok_or_else(|| anyhow::anyhow!("--one-cascade takes a sun cascade 0..{}, not {v}", eo_look::shadow::CASCADES - 1))?;
+                a.perf.one_cascade = Some(c);
+            }
             // occlusion / hitch
             "--no-occlusion" => a.perf.occlusion = false,
             "--occlusion-check" => a.perf.occlusion_check = true,
@@ -1587,7 +1603,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
-    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
+    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins; opt-in --inventory-trees, --tree-walk-room)\n\
     --arbor              Generated hero street-tree species, their own branching and leaf cards (--leaf-pbr two-faced leaves)\n\
     --tree-impostors     Distant trees as octahedral impostors of the near forms (--no-tree-impostor-shadow)\n\
     --yard-detail        Measured rear yards, fences, plantings & back stairs (requires EO_PARCELS_DIR)\n\
@@ -1643,7 +1659,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
 \n\
 Display, world, capture, streaming & hardware:\n\
   --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
-  --frames N --warmup N --drive-frames N --segments LIST --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
+  --frames N --warmup N --drive-frames N --segments LIST (veg: the seven vegetation paths) --one-cascade 0|1|2 --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
   --cache DIR --no-cache --no-street-world-cache --no-structures-cache --no-lawn-blades-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
   --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
   --no-rt-near-streets --no-street-asphalt-4k --no-street-sharp --no-street-bank-pbr --no-street-near-zone --no-smooth-carriageway\n\
@@ -1735,6 +1751,16 @@ Display, world, capture, streaming & hardware:\n\
     if a.frames + a.warmup > 1024 {
         // 4 timestamp queries per frame; one query set holds at most 4096.
         anyhow::bail!("--frames + --warmup must be <= 1024 per segment");
+    }
+    if a.perf.one_cascade.is_some() {
+        // a timing switch: the other cascades' maps go stale, so never in a still, a clip or
+        // play, and never under the budget checks, which judge the frame play draws
+        let stills = ["--shots", "--clip", "--scene-cards", "--scale-card", "--capture-golden-gate-park"];
+        if !a.bench || a.capture || a.check_budget || a.perf.check_max || raw.iter().any(|f| stills.contains(&f.as_str())) {
+            anyhow::bail!(
+                "--one-cascade is bench-only: the timed paths of --bench, without --capture, --shots, --clip, --scene-cards, --scale-card, --capture-golden-gate-park, --check-budget or --check-max"
+            );
+        }
     }
     a.test_character = test_character.selection(a.agents)?;
     // (`--tree-impostors`) read by the far trees' list and the renderer from here on
@@ -2460,6 +2486,18 @@ pub fn load_world(args: &Args) -> Result<World> {
     load_world_with_footways(args, agents::crowd_on(), false)
 }
 
+/// Each world build starts its own terrain workers: unit tests share the machine by
+/// constructing one world at a time (and set the world's process-wide switches under it).
+#[cfg(test)]
+static WORLD_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The tree list's switches, before any list is loaded (the props, the corridor palms, the
+/// far tree cards), so every one reads the same list: (`--inventory-trees`) the inventory's
+/// trees the exported list lacks.
+fn set_tree_list_switches(args: &Args) {
+    eo_props::inventory_trees::set_enabled(args.props2.inventory_trees);
+}
+
 /// `play_solids`: play's collision world will take the drawn solids (eo-player solids.rs):
 /// the landmarks' meshes are kept for it and the planner's city shared with it.
 fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool) -> Result<World> {
@@ -2468,10 +2506,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
     eo_kit::typology::set_detail(args.kit_detail);
     eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
     eo_render::park_tree_mesh::set_wind_forms(args.golden_gate_park && args.park_materials && args.park_margins);
-    // Each world build starts its own terrain workers. Let unit tests share
-    // the machine by constructing one world at a time.
-    #[cfg(test)]
-    static WORLD_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // one world at a time in unit tests (`WORLD_BUILD`).
     #[cfg(test)]
     let _build_guard = WORLD_BUILD.lock().unwrap_or_else(|error| error.into_inner());
     // street props v2 (`--no-street-props-v2`): before anything reads the props manifest.
@@ -2488,6 +2523,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
     args.props2.veg.apply();
     // (`--arbor2`, with `--arbor`) the grown arbor trees: the cook's flag and the walk's placement
     eo_props::arbor::set_arbor2(args.props2.arbor && args.props2.arbor2);
+    // (`--arbor-fit`, with `--arbor2`)
+    eo_props::arbor::set_arbor_fit(args.props2.arbor && args.props2.arbor2 && args.props2.arbor_fit);
+    set_tree_list_switches(args);
     // (`--leaf-fall`) before the props modules are built
     eo_render::props::set_leaf_fall(args.props2.leaf_fall);
     let use_site_driveways = args.gas_station && args.site_driveways;
@@ -3354,7 +3392,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
                     // measured them, each the near tier's model as a card (props/lidar_trees.rs).
                     let far_species = eo_landmarks::vegetation::gg3().far_species;
                     let lidar = crate::props::lidar_trees::placed_in(g.0, g.1, g.2, g.3, &ground, &blocked, false);
-                    trees.extend(lidar.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
+                    // (`--no-park-far-dedupe`) none inside the surveyed park, whose crowns draw its trees: as the lattice
+                    // above and the near tier (props.rs `cook`), Golden Gate Park's west end left to its surveyed crowns.
+                    let (cards, left_out) = crate::props::lidar_trees::lidar_far_cards(&lidar, far_species, park_trees.as_deref());
+                    if left_out > 0 {
+                        eprintln!("park far dedupe: {left_out} of {} lidar far cards inside the surveyed park left to its crowns ({})", lidar.len(), crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH);
+                    }
+                    trees.extend(cards);
                     if cove_detail {
                         eo_render::hlod_trees::fill_black_point(&mut trees, cover, &ground, &blocked);
                     }
@@ -4232,6 +4276,24 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// (`--inventory-trees`, opt-in) the switch as parsed reaches the list loader (eo-props
+    /// `inventory_trees`) through `load_world`'s `set_tree_list_switches`; without it, and with
+    /// `--no-inventory-trees` or `--play-look`, the list as exported. Under `WORLD_BUILD`, as a
+    /// world build sets it.
+    #[test]
+    fn the_inventory_trees_switch_reaches_the_list_loader() {
+        let _build = super::WORLD_BUILD.lock().unwrap_or_else(|e| e.into_inner());
+        let parse = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        for (line, on) in [(&["--inventory-trees"][..], true), (&[], false), (&["--inventory-trees", "--no-inventory-trees"], false), (&["--play-look"], false), (&["--play-look", "--inventory-trees"], true)] {
+            let a = parse(line);
+            assert_eq!(a.props2.inventory_trees, on, "{line:?}");
+            super::set_tree_list_switches(&a);
+            let set = eo_props::inventory_trees::enabled();
+            eo_props::inventory_trees::set_enabled(false);
+            assert_eq!(set, on, "{line:?}: the list loader's switch");
+        }
+    }
+
     /// `--pane-reflectance` / `--no-pane-reflectance` (eo-render `rooms::RoomFixes`) parse here,
     /// with the play look and with `--connect`.
     #[test]
@@ -4241,6 +4303,38 @@ mod tests {
             assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
             assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
         }
+    }
+
+    /// `--one-cascade C` parses with `--bench` alone (a cascade 0-2) into `PerfArgs`, is
+    /// refused in every other mode and under the budget checks, and is off unless given.
+    /// Parsing never sets the renderer's switch (`bench::run` does), so this test touches
+    /// no process-wide state.
+    #[test]
+    fn the_one_cascade_switch_is_bench_only() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for bad in [
+            &["--one-cascade", "1"][..],
+            &["--one-cascade", "3"],
+            &["--bench", "--one-cascade", "3"],
+            &["--bench", "--one-cascade", "near"],
+            &["--bench", "--capture", "--one-cascade", "0"],
+            &["--bench", "--check-budget", "--one-cascade", "0"],
+            &["--bench", "--one-cascade", "0", "--check-max"],
+            &["--shots", "cards.json", "--one-cascade", "0"],
+            &["--clip", "clip.json", "--one-cascade", "0"],
+            &["--scene-cards", "--one-cascade", "0"],
+            &["--scale-card", "--one-cascade", "0"],
+            &["--capture-golden-gate-park", "--one-cascade", "0"],
+            &["--play-look", "--one-cascade", "0"],
+        ] {
+            let e = super::parse_args_from(&raw(bad)).err().unwrap_or_else(|| panic!("{bad:?} must be refused")).to_string();
+            assert!(e.contains("--one-cascade"), "{bad:?} refused for another reason: {e}");
+        }
+        let a = super::parse_args_from(&raw(&["--bench", "--segments", "veg", "--one-cascade", "2"])).unwrap();
+        assert_eq!(a.perf.one_cascade, Some(2));
+        assert_eq!(super::parse_args_from(&raw(&["--bench"])).unwrap().perf.one_cascade, None, "off unless given");
+        assert_eq!(eo_render::look::one_cascade(), None, "parsing sets nothing in the renderer");
+        assert!(super::parse_args_from(&raw(&["--bench", "--veg-one-cascade", "0"])).is_err(), "the old name is gone");
     }
 
     /// Every round-3 track's lists, as main.rs accepts them.
@@ -4447,6 +4541,15 @@ mod tests {
     fn the_underground_cull_switch_parses() {
         assert_eq!(eo_render::sky::UndergroundCull::SWITCH, "--no-underground-cull");
         assert!(super::parse_args_from(&[eo_render::sky::UndergroundCull::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-park-far-dedupe` (props/lidar_trees.rs, read there) parses, alone and with the play look.
+    #[test]
+    fn the_park_far_dedupe_switch_parses() {
+        let name = crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH;
+        assert_eq!(name, "--no-park-far-dedupe");
+        assert!(super::parse_args_from(&[name.to_string()]).is_ok());
+        assert!(super::parse_args_from(&[name.to_string(), "--play-look".into()]).is_ok(), "with the play look");
     }
 
     /// The underwater light-and-effects switches (eo-render `water::UNDERWATER_FX_SWITCHES`,

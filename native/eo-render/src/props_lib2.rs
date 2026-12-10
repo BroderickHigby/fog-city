@@ -1576,8 +1576,8 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         out.sources.push(format!("street overhead: {} sign variants, poles, cabinets, corner signs (procedural, street-overhead.js)", oh.sign_variants.len().min(MAX_SIGN_VARIANTS as usize)));
     }
     // --- the Golden Gate's vegetation and hill rock (nothing draws until the app plants it).
-    vegetation_models::cook(out, x.ez, m_bark, m_leaf);
-    conservatory_models::cook(out, x, m_matte);
+    vegetation_models::cook(out, x.ez, m_bark, m_leaf, &|| atlas_cell_means(repo, js, alpha_test));
+    conservatory_models::cook(out, x, m_matte, m_bark, &js.consts["vegetationAtlas"]["bark"]);
     if x.bank_flowers { monkeyflower::cook(out, m_matte); }
     if x.polo_hedge { tea_tree::cook(out, m_matte); }
     if let Some(bodies) = x.boats {
@@ -1956,6 +1956,40 @@ pub const P_CROWN: u32 = 1 << 26;
 /// The street trees' near ring: their near form to here, the window form past it.
 pub(crate) const TREE_NEAR_M: f32 = 70.0;
 
+/// The vegetation atlas's mean linear colour per cell (the ez-tree export's cells, by
+/// name) over the texels whose alpha passes `alpha_test`, the texels a leaf card shows;
+/// None if the atlas or the export does not load. Measured at cook time, so it follows
+/// the atlas the library is keyed on (`CrownCores`, and coyote brush's near leaves,
+/// vegetation_models/shrub_leaves.rs).
+pub(crate) fn atlas_cell_means(repo: &std::path::Path, js: &JsProps, alpha_test: f32) -> Option<std::collections::HashMap<String, [f32; 3]>> {
+    let atlas = &js.consts["vegetationAtlas"];
+    let path = repo.join("public").join(atlas["url"].as_str().unwrap_or("assets/vegetation/ez-vegetation-atlas-v1.png"));
+    let img = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| decode_png(&b));
+    let (Ok(d), Ok((w, h, rgba))) = (eo_props::eztree::EzData::get(), img) else { return None };
+    let mut leaf_mean = std::collections::HashMap::new();
+    for (name, c) in &d.cells {
+        // UVs y-up; the PNG rows top first.
+        let (x0, x1) = ((c.u0 * w as f64) as usize, ((c.u1 * w as f64) as usize).min(w));
+        let (y0, y1) = (((1.0 - c.v1) * h as f64) as usize, (((1.0 - c.v0) * h as f64) as usize).min(h));
+        let (mut s, mut n) = ([0f64; 3], 0f64);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = &rgba[(y * w + x) * 4..][..4];
+                if p[3] as f32 / 255.0 >= alpha_test {
+                    for k in 0..3 {
+                        s[k] += lin(p[k]) as f64;
+                    }
+                    n += 1.0;
+                }
+            }
+        }
+        if n > 0.0 {
+            leaf_mean.insert(name.clone(), [(s[0] / n) as f32, (s[1] / n) as f32, (s[2] / n) as f32]);
+        }
+    }
+    Some(leaf_mean)
+}
+
 /// `--tree-crowns` (`LibExtras::tree_crowns`): the crown core of a window or
 /// far form (`eo_props::eztree::crown_core`) on the atlas's white cell in its
 /// own material (`P_CROWN`: props_draw.wgsl draws its leaves and frays its
@@ -1984,30 +2018,8 @@ impl CrownCores {
         materials[material as usize].params[3] = TREE_NEAR_M;
         let mut leaf_mean = std::collections::HashMap::new();
         let mut white_uv = [0.5, 0.5];
-        let atlas = &js.consts["vegetationAtlas"];
-        let path = repo.join("public").join(atlas["url"].as_str().unwrap_or("assets/vegetation/ez-vegetation-atlas-v1.png"));
-        let img = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|b| decode_png(&b));
-        if let (Ok(d), Ok((w, h, rgba))) = (eo_props::eztree::EzData::get(), img) {
-            for (name, c) in &d.cells {
-                // UVs y-up; the PNG rows top first.
-                let (x0, x1) = ((c.u0 * w as f64) as usize, ((c.u1 * w as f64) as usize).min(w));
-                let (y0, y1) = (((1.0 - c.v1) * h as f64) as usize, (((1.0 - c.v0) * h as f64) as usize).min(h));
-                let (mut s, mut n) = ([0f64; 3], 0f64);
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        let p = &rgba[(y * w + x) * 4..][..4];
-                        if p[3] as f32 / 255.0 >= alpha_test {
-                            for k in 0..3 {
-                                s[k] += lin(p[k]) as f64;
-                            }
-                            n += 1.0;
-                        }
-                    }
-                }
-                if n > 0.0 {
-                    leaf_mean.insert(name.clone(), [(s[0] / n) as f32, (s[1] / n) as f32, (s[2] / n) as f32]);
-                }
-            }
+        if let (Ok(d), Some(means)) = (eo_props::eztree::EzData::get(), atlas_cell_means(repo, js, alpha_test)) {
+            leaf_mean = means;
             if let Some(c) = d.cells.get("white") {
                 white_uv = [((c.u0 + c.u1) / 2.0) as f32, 1.0 - ((c.v0 + c.v1) / 2.0) as f32];
             }

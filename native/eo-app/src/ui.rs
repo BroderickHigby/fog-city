@@ -374,6 +374,14 @@ pub(crate) fn apply_feature_overrides(
             args.props2.tree_species = v;
             args.props2.tree_basins = v;
         }
+        // (`--inventory-trees`, opt-in) the preset's street trees off take it off; on leaves it as given.
+        if !v && !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--inventory-trees", "--no-inventory-trees"]) {
+            args.props2.inventory_trees = false;
+        }
+        // (`--tree-walk-room`, opt-in) the same.
+        if !v && !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--tree-walk-room", "--no-tree-walk-room"]) {
+            args.props2.tree_walk_room = false;
+        }
     }
     if let Some(v) = f.yard_detail {
         if apply_globals && !cli_has_any(raw, &["--yard-detail", "--no-yard-detail"]) {
@@ -887,6 +895,7 @@ impl Flags {
                 "--no-external" => {} // main's `external_flag`
                 s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // eo-data tables.rs: every data table from the binary's built-in copy
                 "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
+                s if s == eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH => {} // the Dolores palm rows as their records give them
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
                 flag if crate::street_geometry_switch(flag) => {} // `--no-road-seams`, `--no-street-ground`, `--one-ground`, ...
@@ -906,6 +915,13 @@ impl Flags {
         }
         Ok(Flags { mode, args, raw: raw.to_vec(), apply })
     }
+}
+
+/// `Flags::parse_with`'s arguments without stored settings, for the switch registry's census
+/// (switches.rs): the `--ui` window's parser.
+#[cfg(test)]
+pub(crate) fn parse_args(raw: &[String]) -> Result<Args> {
+    Flags::parse_with(raw, None).map(|f| f.args)
 }
 
 /// What a running renderer takes of `wanted` (the settings' look, expanded as

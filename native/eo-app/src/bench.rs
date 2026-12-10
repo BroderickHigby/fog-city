@@ -135,6 +135,7 @@ mod occlusion_check; // occlusion
 mod sky_shots; // sky bench paths and sky metadata
 mod street_bench;
 mod structures_bench; // the grade-separated roads' paths (`--structures`)
+mod veg_bench; // the vegetation paths (`--segments veg`, VEGETATION-PLAN 8.2)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
@@ -452,6 +453,7 @@ fn segments(world: &World, args: &Args, aspect: f32, far: f32) -> Vec<Segment> {
     .chain(structures_bench::freeway_drive_segment(world, frames, aspect, far)) // structures: None without built decks
     .chain(structures_bench::under_viaduct_segment(world, frames, aspect, far))
     .chain(landmarks_bench::segments(world, frames, aspect, far)) // landmarks
+    .chain(veg_bench::segments(world, args, frames, aspect, far)) // (`--segments veg` or their names) none by default
     .chain(view_bench::turn_segments(world, frames, args.warmup, aspect, far))
     .chain(subway_segment(world, frames, aspect, far)) // (`--subway`) None without the stations
     .collect()
@@ -662,6 +664,9 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
 pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     shots::preflight()?; // a shots file that does not parse stops here, before the world loads
     SETTLE_PACE.store(args.perf.settle_pace, std::sync::atomic::Ordering::Relaxed);
+    // (`--one-cascade C`, refused by the parser outside the timed paths) before the renderer
+    // starts: every frame after the first refreshes that sun cascade alone
+    eo_render::look::set_one_cascade(args.perf.one_cascade);
     // the render thread above normal (workers lower themselves when started).
     hitch::set_worker_priority_lowered(args.perf.thread_priority);
     let raised = args.perf.thread_priority && hitch::raise_render_thread();
@@ -812,7 +817,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let cam = crate::park::roman_bridge_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_roman_bridge", description: "Close-up oblique view of the Roman Bridge across Blue Heron Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
-        segs.retain(|s| only.iter().any(|o| o == s.name));
+        // (`--segments veg`) the vegetation paths by their group's name too
+        segs.retain(|s| only.iter().any(|o| o == s.name) || veg_bench::in_group(only, s.name));
     }
     anyhow::ensure!(!segs.is_empty() || skip_segments, "no matching benchmark path");
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
@@ -2252,6 +2258,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the quality tier and the budget the checks used; every lighting option.
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
+    // (`--one-cascade C`) the one sun cascade every frame refreshed, for every caster; null: the usual rotation
+    out["settings"]["one_cascade"] = json!(eo_render::look::one_cascade());
     out["lighting"] = crate::quality::lighting_json(args);
     out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
     out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)

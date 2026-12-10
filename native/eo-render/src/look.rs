@@ -236,6 +236,45 @@ pub const REFRESH_SCHEDULE: [usize; 4] = [0, 1, 0, 2];
 /// 4-frame cadence. `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
 pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b001, 0b011, 0b001, 0b101];
 
+/// (`--one-cascade C`, eo-app's bench only; off: `u32::MAX`) the sun cascade every
+/// frame refreshes, alone (`refresh_mask`).
+static ONE_CASCADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// (`--one-cascade C`, VEGETATION-PLAN V0: a bench-only switch that forces one shadow
+/// cascade for the whole frame) every frame refreshes sun cascade `c` and no other, so a
+/// path's shadow cost is one cascade's on every frame, not the staggered rotation's mix.
+/// It is not a vegetation switch: every caster of the sun pass (buildings, cars, people,
+/// props, plants) draws into cascade `c` alone, since the props' casters follow
+/// `encoded_shadow_mask`; the other cascades keep the maps the first frame drew. What
+/// vegetation adds to that cascade is for the per-family counters and timers to split.
+/// None (the default, and always in play) leaves the refresh as it is. eo-app's bench sets
+/// it from `PerfArgs::one_cascade` and refuses the switch anywhere else.
+pub fn set_one_cascade(c: Option<usize>) {
+    let v = c.filter(|&c| c < CASCADES).map_or(u32::MAX, |c| c as u32);
+    ONE_CASCADE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The cascade `--one-cascade` forces, if any.
+pub fn one_cascade() -> Option<usize> {
+    let v = ONE_CASCADE.load(std::sync::atomic::Ordering::Relaxed);
+    (v != u32::MAX).then_some(v as usize)
+}
+
+/// The cascades an update refreshes (bit c). Every cascade when the maps must all be drawn
+/// again (`force_all`: the first frame, or shadows back on), when the camera jumped or the
+/// key light turned; else the rotation's (`REFRESH_MASKS_STABLE` with `stable`,
+/// `REFRESH_SCHEDULE` without). `one` (`--one-cascade`) is that cascade alone on every
+/// frame but a `force_all` one, the jumps and turns included.
+pub fn refresh_mask(force_all: bool, jumped: bool, turned: bool, stable: bool, rotation: usize, one: Option<usize>) -> u32 {
+    let all = (1u32 << CASCADES) - 1;
+    match one {
+        Some(c) if !force_all && c < CASCADES => 1 << c,
+        _ if force_all || jumped || turned => all,
+        _ if stable => REFRESH_MASKS_STABLE[rotation % REFRESH_MASKS_STABLE.len()],
+        _ => 1u32 << REFRESH_SCHEDULE[rotation % REFRESH_SCHEDULE.len()],
+    }
+}
+
 /// The count emulation's recovery cull of the shadow lists counts every
 /// cascade, each against this update's fit (`encode_shadow_recovery_cull`):
 /// for a cascade the frame does not refresh, that is nearer the box its next
@@ -6418,13 +6457,7 @@ impl LookGpu {
         // refresh below fits one a frame with this frame's light).
         let smooth = self.options.lighting.smooth_time;
         let turned = smooth && st.cascade_dirs.iter().any(|d| d.is_none_or(|d| crate::smooth_time::angle_deg(d, f.key_dir) > crate::smooth_time::REFIT_DEG));
-        let mask = if st.force_all || jumped || turned {
-            (1u32 << CASCADES) - 1
-        } else if self.options.stable_car_shadows {
-            REFRESH_MASKS_STABLE[st.rotation % REFRESH_MASKS_STABLE.len()]
-        } else {
-            1u32 << REFRESH_SCHEDULE[st.rotation % REFRESH_SCHEDULE.len()]
-        };
+        let mask = refresh_mask(st.force_all, jumped, turned, self.options.stable_car_shadows, st.rotation, one_cascade());
         if smooth {
             for c in 0..CASCADES {
                 if mask & (1 << c) != 0 {
@@ -8429,6 +8462,33 @@ mod rt_shadows_tests {
         }
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
+    }
+
+    #[test]
+    fn the_refresh_mask_is_the_rotation_unless_one_cascade_is_forced() {
+        let all = (1u32 << CASCADES) - 1;
+        // without `--one-cascade`: the refresh as `update` chose it before the switch
+        let before = |force_all: bool, jumped: bool, turned: bool, stable: bool, rotation: usize| {
+            if force_all || jumped || turned {
+                all
+            } else if stable {
+                REFRESH_MASKS_STABLE[rotation % REFRESH_MASKS_STABLE.len()]
+            } else {
+                1u32 << REFRESH_SCHEDULE[rotation % REFRESH_SCHEDULE.len()]
+            }
+        };
+        for bits in 0..16u32 {
+            let [f, j, t, s] = [0, 1, 2, 3].map(|k| bits & (1 << k) != 0);
+            for rotation in 0..9 {
+                assert_eq!(refresh_mask(f, j, t, s, rotation, None), before(f, j, t, s, rotation), "force_all {f} jumped {j} turned {t} stable {s} rotation {rotation}");
+                for c in 0..CASCADES {
+                    let want = if f { all } else { 1 << c };
+                    assert_eq!(refresh_mask(f, j, t, s, rotation, Some(c)), want, "cascade {c}: alone, after every cascade once");
+                }
+                assert_eq!(refresh_mask(f, j, t, s, rotation, Some(CASCADES)), before(f, j, t, s, rotation), "no such cascade: as before");
+            }
+        }
+        assert_eq!(one_cascade(), None, "off unless the bench sets it");
     }
 
     #[test]
