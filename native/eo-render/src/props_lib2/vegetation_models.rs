@@ -536,10 +536,39 @@ fn bank_cast(form: BankForm, detail: PlantDetail) -> u32 {
     }
 }
 
+/// (`--plant-bark`) The bank willow's wood on the one procedural-wood path (props_lib2/wood.rs):
+/// its old limbs in the arroyo willow's grey limb bark, its wands and boughs in the
+/// current-year shoot's olive-yellow, each the atlas's scanned bark in metres.
+#[derive(Clone, Copy, Debug)]
+struct WillowWood {
+    limb: wood::Bark,
+    shoot: wood::Bark,
+}
+
+impl WillowWood {
+    /// The willow's wood when `on` (`detail.plant_bark`) and the library's bark `m_bark` is
+    /// textured with the atlas's cell `bark_cell`; else None (and, when on, a line in the
+    /// library's missing list: the willow keeps its pipes).
+    fn new(out: &mut Out, m_bark: u32, bark_cell: &serde_json::Value, on: bool) -> Option<Self> {
+        let limb = wood::plant_bark_with(out, m_bark, bark_cell, wood::BarkClass::WillowLimb, on)?;
+        Some(Self { limb, shoot: limb.of(wood::BarkClass::WillowShoot) })
+    }
+}
+
+/// [`bank_plant_with`] with each plant's own wood (the willow's capped pipes).
+#[cfg(test)]
+fn bank_plant(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mound: &MoundMats, sprigs: u32, detail: PlantDetail) {
+    bank_plant_with(b, form, lod, mats, mound, sprigs, detail, None);
+}
+
 /// Each instance is a colony or stool with a common root system. Keep the
 /// stems and leaf tips grouped at each LOD as individual leaves disappear.
 /// `detail`: the near-plant pass's switches (`eo_landmarks::vegetation::plant_detail()`).
-fn bank_plant(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mound: &MoundMats, sprigs: u32, detail: PlantDetail) {
+/// `wood` (`--plant-bark`): the willow's limbs, wands and boughs each one welded limb in its
+/// bark class ([`WillowWood`]), the wind weights written at every ring as the pipes' were;
+/// None, the capped pipes drawn before.
+#[allow(clippy::too_many_arguments)]
+fn bank_plant_with(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mound: &MoundMats, sprigs: u32, detail: PlantDetail, wood: Option<&WillowWood>) {
     use std::f32::consts::TAU;
     let seed = 371 + 23 * form as u32;
     let r = |i: u32, j: u32| hash3(i as i32, j as i32, 1, seed);
@@ -570,12 +599,20 @@ fn bank_plant(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mo
                     let p1 = [bend_a.cos() * (spread * 0.52), h * 0.56, bend_a.sin() * (spread * 0.52)];
                     let p2 = [cx * spread, h, sz * spread];
 
-                    let s0 = b.v.len();
-                    super::tube(b, mats.dead, p0, p1, 0.013, 4, bark_root);
-                    tag_twig_sway(b, s0, p0, p1, 0.0, 0.05);
-                    let s1 = b.v.len();
-                    super::tube(b, mats.dead, p1, p2, 0.007, 4, bark_mid);
-                    tag_twig_sway(b, s1, p1, p2, 0.05, 0.12);
+                    if let Some(w) = wood {
+                        // one welded limb from the soil to its tip, tapering from the lower
+                        // pipe's radius to the upper's at the knee, round (6 sides for the
+                        // pipes' 4), the pipes' wind weights at its points
+                        let pts = [p0, p1, p2].map(glam::Vec3::from);
+                        wood::limb(b, &w.limb, &pts, &[0.013, 0.007, 0.007], 6, wood::LimbEnd::Point, Some(&[0.0, 0.05, 0.12]));
+                    } else {
+                        let s0 = b.v.len();
+                        super::tube(b, mats.dead, p0, p1, 0.013, 4, bark_root);
+                        tag_twig_sway(b, s0, p0, p1, 0.0, 0.05);
+                        let s1 = b.v.len();
+                        super::tube(b, mats.dead, p1, p2, 0.007, 4, bark_mid);
+                        tag_twig_sway(b, s1, p1, p2, 0.05, 0.12);
+                    }
 
                     // 7 graceful cascading outer weeping wands reaching natural crown perimeter (r <= 1.72 m).
                     for w in 0..7u32 {
@@ -650,7 +687,16 @@ fn bank_plant(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mo
                     let sw0 = (0.08 + 0.08 * (p0[1] / 2.4).clamp(0.0, 1.0)).min(0.20);
                     let sw1 = (sw0 + if weeping { 0.10 } else { 0.06 }).min(0.30);
                     let sw2 = (sw1 + if weeping { 0.12 } else { 0.06 }).min(0.40);
-                    if weeping {
+                    if let Some(w) = wood {
+                        // one welded shoot, open inside its limb, to a point at its tip; under
+                        // the radius floor its bark is laid at its true size
+                        let pts = [p0, p1, p2].map(glam::Vec3::from);
+                        if weeping {
+                            wood::limb(b, &w.shoot, &pts, &[0.0026, 0.0014, 0.0014], 3, wood::LimbEnd::Point, Some(&[sw0, sw1, sw2]));
+                        } else {
+                            wood::limb(b, &w.shoot, &[pts[0], pts[2]], &[0.0022, 0.0022], 3, wood::LimbEnd::Point, Some(&[sw0, sw2]));
+                        }
+                    } else if weeping {
                         let st0 = b.v.len();
                         super::tube(b, mats.dead, p0, p1, 0.0026, 3, twig_col);
                         tag_twig_sway(b, st0, p0, p1, sw0, sw1);
@@ -790,8 +836,14 @@ fn bank_plant(b: &mut Builder, form: BankForm, lod: usize, mats: &MeadowMats, mo
                     let joint = [cx * spread * 0.49, h * 0.70, sz * spread * 0.49];
                     let tip = [cx * spread, h, sz * spread];
                     let bark = [92, 83, 59];
-                    super::tube(b, mats.dead, [cx * 0.21, 0.0, sz * 0.21], joint, 0.023, 5, bark);
-                    super::tube(b, mats.dead, joint, tip, 0.011, 4, bark);
+                    if let Some(w) = wood {
+                        // one welded limb (the pipes' sides; no wind weights, as the pipes')
+                        let pts = [[cx * 0.21, 0.0, sz * 0.21], joint, tip].map(glam::Vec3::from);
+                        wood::limb(b, &w.limb, &pts, &[0.023, 0.011, 0.011], [5, 5, 4][lod], wood::LimbEnd::Point, None);
+                    } else {
+                        super::tube(b, mats.dead, [cx * 0.21, 0.0, sz * 0.21], joint, 0.023, 5, bark);
+                        super::tube(b, mats.dead, joint, tip, 0.011, 4, bark);
+                    }
                     for j in 0..[8, 6, 5][lod] {
                         let f = 0.32 + 0.70 * r(k, j + 10);
                         let y = h * (1.0 - (1.0 - f) * (1.0 - f));
@@ -1776,12 +1828,15 @@ pub(crate) type CellMeans<'a> = &'a dyn Fn() -> Option<std::collections::HashMap
 /// Add the vegetation models (`m_bark`, `m_leaf`: the library's atlas bark
 /// and leaf materials, also the grass cards'), under this process's near-plant
 /// detail switches.
-pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, cell_means: CellMeans) {
-    cook_with(out, ez, m_bark, m_leaf, eo_landmarks::vegetation::plant_detail(), cell_means);
+pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, bark_cell: &serde_json::Value, cell_means: CellMeans) {
+    cook_with(out, ez, m_bark, m_leaf, bark_cell, eo_landmarks::vegetation::plant_detail(), cell_means);
 }
 
 /// `cook` under the near-plant detail switches `detail`.
-pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, detail: eo_landmarks::vegetation::PlantDetail, cell_means: CellMeans) {
+/// `bark_cell`: the vegetation atlas's bark cell (props-js `vegetationAtlas.bark`), the wood's
+/// with `--plant-bark` (`detail.plant_bark`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, bark_cell: &serde_json::Value, detail: eo_landmarks::vegetation::PlantDetail, cell_means: CellMeans) {
     let thin = |k: u32| {
         let t = THIN[(k - VEG_BASE) as usize];
         (t.0, t.1)
@@ -1942,11 +1997,13 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
     } else {
         m_sprig
     };
-    // the near-plant pass (`detail`: `--no-plant-detail` and its parts): the fern's pinnae and casters.
+    // the near-plant pass (`detail`: `--no-plant-detail` and its parts): the fern's pinnae and
+    // casters, and (`--plant-bark`) the willow's wood.
+    let willow_wood = WillowWood::new(out, m_bark, bark_cell, detail.plant_bark);
     for (i, form) in [BankForm::Cattail, BankForm::Willow, BankForm::Fern, BankForm::Rush].into_iter().enumerate() {
         let mut ids = [NONE; 3];
         for (lod, id) in ids.iter_mut().enumerate() {
-            bank_plant(&mut out.b, form, lod, &mats, &mound_mats, bank_sprig, detail);
+            bank_plant_with(&mut out.b, form, lod, &mats, &mound_mats, bank_sprig, detail, willow_wood.as_ref());
             *id = out.finish();
         }
         let model = V_BANK + i as u32;
@@ -5319,6 +5376,63 @@ mod tests {
                 .collect();
             assert!(tris[0] < 12_000 && tris[1] < 3_000 && tris[2] < 400, "{k}: {tris:?}");
             assert!(tris[0] > tris[1] && tris[1] > tris[2]);
+        }
+    }
+
+    /// (`--plant-bark`) The bank willow's wood on the one wood path ([`WillowWood`]): at every
+    /// level no capped pipe is left (nothing on the flat wood material); every wood vertex is
+    /// on the atlas bark, inside its cell, in its class's colour at its height (the old
+    /// limbs' grey, the shoots' olive-yellow); no triangle mixes the bark with another
+    /// material; the near level's wind weights are the pipes' (0 in the soil, at most the
+    /// wands' 0.40), the far levels' none, as the pipes'; the leaves are the same vertex for
+    /// vertex; and the triangles stay within a regression cap set after measuring this change
+    /// (run with `--nocapture` for the counts).
+    #[test]
+    fn plant_bark_draws_the_willow_wood_on_the_wood_path() {
+        let mats = MeadowMats { live: 0, dead: 1, mat: 2, flesh: 3 };
+        let mound = MoundMats { leaf: 4, flower: 5 };
+        const BARK: u32 = 9;
+        // (a bark cell as props-js gives one: its values here only place the UVs)
+        let cell = serde_json::json!({"u0": 0.0, "v0": 0.0, "u1": 1.0, "v1": 0.25, "tiles": 4});
+        let limb = wood::Bark::of_class(BARK, &cell, wood::BarkClass::WillowLimb).expect("a cell");
+        let w = WillowWood { limb, shoot: limb.of(wood::BarkClass::WillowShoot) };
+        let q = 1.0 / 65535.0;
+        for lod in 0..3 {
+            let (mut old, mut new) = (Builder::default(), Builder::default());
+            bank_plant(&mut old, BankForm::Willow, lod, &mats, &mound, 6, PlantDetail::ALL);
+            bank_plant_with(&mut new, BankForm::Willow, lod, &mats, &mound, 6, PlantDetail::ALL, Some(&w));
+            let tris = |b: &Builder| (b.opaque.len() + b.cut.len()) / 3;
+            println!("willow LOD{lod}: {} -> {} tris", tris(&old), tris(&new));
+            assert!(old.v.iter().any(|v| v.material == mats.dead));
+            assert!(new.v.iter().all(|v| v.material != mats.dead), "LOD{lod}: a pipe is left");
+            let bark: Vec<&crate::props_lib::PropVertex> = new.v.iter().filter(|v| v.material == BARK).collect();
+            assert!(bark.len() > 40, "LOD{lod}: {} bark vertices", bark.len());
+            let (mut limbs, mut shoots) = (0, 0);
+            for v in &bark {
+                let c = [v.color[0], v.color[1], v.color[2]];
+                limbs += usize::from(c == w.limb.colour(v.pos[1]));
+                shoots += usize::from(c == w.shoot.colour(v.pos[1]));
+                assert!(c == w.limb.colour(v.pos[1]) || c == w.shoot.colour(v.pos[1]), "LOD{lod}: {c:?} at {:?}", v.pos);
+                let [u, t] = v.uv.map(|c| c as f32 / 65535.0);
+                assert!((-q..=1.0 + q).contains(&u) && (0.75 - q..=1.0 + q).contains(&t), "LOD{lod}: uv {u} {t}");
+                let sway = f32::from_bits(v.pad);
+                if lod == 0 {
+                    assert!((0.0..=0.40 + 1e-6).contains(&sway), "LOD{lod}: sway {sway}");
+                    if v.pos[1] < -0.17 {
+                        assert!(sway < 1e-3, "in the soil: sway {sway}");
+                    }
+                } else {
+                    assert_eq!(v.pad, 0);
+                }
+            }
+            assert!(limbs > 0 && (lod > 0 || shoots > 0), "LOD{lod}: limbs {limbs} shoots {shoots}");
+            for t in new.opaque.chunks_exact(3).chain(new.cut.chunks_exact(3)) {
+                let k = t.iter().filter(|&&i| new.v[i as usize].material == BARK).count();
+                assert!(k == 0 || k == 3, "LOD{lod}: a triangle mixes the bark with another material");
+            }
+            let rest = |b: &Builder, wood: u32| b.v.iter().filter(|v| v.material != wood).flat_map(|v| bytemuck::bytes_of(v).to_vec()).collect::<Vec<u8>>();
+            assert!(rest(&old, mats.dead) == rest(&new, BARK), "LOD{lod}: the leaves changed");
+            assert!(tris(&new) * 4 <= tris(&old) * 5, "LOD{lod}: {} -> {} tris", tris(&old), tris(&new));
         }
     }
 

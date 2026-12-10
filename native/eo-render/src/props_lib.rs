@@ -724,6 +724,8 @@ impl PropLibrary {
         if x.polo_hedge { h.update(include_bytes!("props_lib2/tea_tree.rs")); }
         if x.verge_life {
             h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs"));
+            // (its wood is drawn by the one procedural-wood path)
+            h.update(include_bytes!("props_lib2/wood.rs"));
             // (`--ivy-albedo`, `--verge-bark`) the ground-plants table's ivy row and the
             // coastal trees' bark tints the verge reads (its bark cell is props-js
             // `vegetationAtlas.bark`, hashed above).
@@ -744,6 +746,12 @@ impl PropLibrary {
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
         // the near-plant detail pass (`--no-plant-detail` and its parts; vegetation_models.rs, verge_life.rs).
         h.update(eo_landmarks::vegetation::plant_detail().key());
+        // (`--plant-bark`, opt-in) the willow's, the verge's and the tea tree's wood on the one
+        // wood path and its measured bark classes (off: nothing added here).
+        if eo_landmarks::vegetation::plant_detail().plant_bark {
+            h.update(b"plant-bark-v1");
+            h.update(include_bytes!("props_lib2/wood.rs"));
+        }
         // the Dolores stout fan palms' skirts follow `--no-dolores-palm-records` (vegetation_models.rs; off: the key as before).
         if eo_landmarks::vegetation::dolores_palm_records() {
             h.update(b"dolores-palm-records-v1");

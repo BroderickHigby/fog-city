@@ -708,7 +708,7 @@ mod tests {
         let (mut meshes, mut v, mut i, mut materials, mut layers, mut sources, mut missing) = (vec![], vec![], vec![], vec![PropMaterial::default(); 2], vec![], vec![], vec![]);
         let mut models = vec![GpuPropModel { meshes: [NONE; 4], ..Default::default() }; crate::props_lib2::RENDER_MODEL_COUNT];
         let mut out = Out { b: Builder::default(), meshes: &mut meshes, v: &mut v, i: &mut i, models: &mut models, materials: &mut materials, layers: &mut layers, sources: &mut sources, missing: &mut missing };
-        super::super::cook_with(&mut out, lib, 0, 1, detail, &cell_means);
+        super::super::cook_with(&mut out, lib, 0, 1, &serde_json::Value::Null, detail, &cell_means);
         let mut entries = vec![];
         let mut levels = vec![];
         for model in V_SHRUB..V_SHRUB + 2 {
