@@ -232,10 +232,12 @@ pub struct Props2Args {
     /// `--young-trees` (off by default; with `--tree-sizes`): a placeholder DBH sized from its
     /// planting date, block or a young prior (eo-props `furniture::set_young_trees`).
     pub young_trees: bool,
-    /// `--inventory-trees` (on in the play look and with `--street-trees`, off elsewhere, as the
-    /// other street-tree switches; `--no-inventory-trees` draws the list as exported): the current
-    /// DataSF inventory's trees the exported list lacks (planted since, as the Valencia Street
-    /// hornbeam) appended to it (eo-props `inventory_trees`).
+    /// `--inventory-trees` (opt-in in every mode, the play look's included, until its play-look
+    /// captures and bench are taken; `--no-inventory-trees` and `--no-street-trees` draw the list
+    /// as exported): the current DataSF inventory's trees the exported list lacks, appended to it
+    /// (eo-props `inventory_trees`). The export skipped about 5,000 young trees (that they are
+    /// its 'sapling' rows is INFERRED from their planting dates and trunks), among them the
+    /// Valencia Street hornbeam (DataSF 235591).
     pub inventory_trees: bool,
     /// `--arbor` (on in the play look, off elsewhere; `--no-arbor`): a list tree of a hero species (London plane,
     /// water gum, NZ Christmas tree, Indian laurel fig, Brisbane box, southern magnolia, by its
@@ -470,7 +472,6 @@ impl Props2Args {
                 self.tree_keep = true;
                 self.tree_sizes = true;
                 self.tree_species = true;
-                self.inventory_trees = true;
             }
             "--no-street-trees" => {
                 self.tree_keep = false;
@@ -3858,11 +3859,14 @@ mod tests {
     #[test]
     fn inventory_trees_are_off_by_default_and_their_switches_toggle_them() {
         assert!(!Props2Args::default().inventory_trees);
-        for (flag, on) in [("--no-inventory-trees", false), ("--inventory-trees", true), ("--no-street-trees", false), ("--street-trees", true)] {
+        for (flag, on) in [("--no-inventory-trees", false), ("--inventory-trees", true), ("--no-street-trees", false)] {
             let mut a = Props2Args::default();
             a.inventory_trees = !on;
             assert!(a.parse_flag(flag) && a.inventory_trees == on, "{flag}");
         }
+        // opt-in: the street-tree group turns its members on, not this one.
+        let mut a = Props2Args::default();
+        assert!(a.parse_flag("--street-trees") && a.tree_keep && !a.inventory_trees);
         // --no-props2 leaves it as it was, as it does the other tree switches.
         let mut a = Props2Args::default();
         assert!(a.parse_flag("--no-inventory-trees") && a.parse_flag("--no-props2") && !a.inventory_trees);

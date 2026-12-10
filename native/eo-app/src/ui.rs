@@ -374,8 +374,9 @@ pub(crate) fn apply_feature_overrides(
             args.props2.tree_species = v;
             args.props2.tree_basins = v;
         }
-        if !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--inventory-trees", "--no-inventory-trees"]) {
-            args.props2.inventory_trees = v;
+        // (`--inventory-trees`, opt-in) the preset's street trees off take it off; on leaves it as given.
+        if !v && !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--inventory-trees", "--no-inventory-trees"]) {
+            args.props2.inventory_trees = false;
         }
     }
     if let Some(v) = f.yard_detail {

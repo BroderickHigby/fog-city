@@ -443,8 +443,9 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--poster-hoardings" | "--no-poster-hoardings" => {
                 a.props2.parse_flag(s);
             }
-            // the street trees' species table and size corrections (render-only: the server needs none).
-            "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
+            // the street trees' species table and size corrections, and (`--inventory-trees`) the
+            // inventory's trees the exported list lacks (render-only: the server needs none).
+            "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" | "--inventory-trees" | "--no-inventory-trees" => {
                 a.props2.parse_flag(s);
             }
             "--landmark-access" => a.landmark_access = true,
@@ -2998,6 +2999,15 @@ mod tests {
         assert_eq!(args(&[]), (false, false, false));
         assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
+        // (`--inventory-trees`) opt-in online too, its kill switch accepted.
+        let inventory = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.props2.inventory_trees
+        };
+        assert!(!inventory(&[]));
+        assert!(inventory(&["--inventory-trees"]));
+        assert!(!inventory(&["--inventory-trees", "--no-inventory-trees"]));
+        assert!(!inventory(&["--street-trees"]), "--street-trees leaves the opt-in off");
     }
 
     /// The start-up switches parse in both launchers (`main`'s and `--connect`'s) and set

@@ -1334,8 +1334,8 @@ fn play_look_defaults_with(
     a.props2.tree_keep = query("--tree-keep", "--no-tree-keep", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_sizes = query("--tree-sizes", "--no-tree-sizes", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_species = query("--tree-species", "--no-tree-species", Some(("--street-trees", "--no-street-trees")));
-    // (eo-props `inventory_trees`) the inventory's trees the exported list lacks, as the Valencia hornbeam
-    a.props2.inventory_trees = query("--inventory-trees", "--no-inventory-trees", Some(("--street-trees", "--no-street-trees")));
+    // (`--inventory-trees`, eo-props `inventory_trees`: opt-in, not the play look's until its
+    // play-look captures and bench are taken; `Props2Args::parse_flag` reads it)
     g.road_wear = Some(query("--road-wear", "--no-road-wear", Some(("--street-pbr", "--no-street-pbr"))));
     g.pavement_age = Some(query("--pavement-age", "--no-pavement-age", Some(("--street-pbr", "--no-street-pbr"))));
     g.street_tapers = Some(query("--street-tapers", "--no-street-tapers", Some(("--street-survey", "--no-street-survey"))));
@@ -6287,7 +6287,11 @@ mod play_defaults_tests {
         assert!(g.play_street_defaults && g.play_facade_defaults);
         assert_eq!(g.yard_detail, Some(true));
         assert!(a.props2.tree_keep && a.props2.tree_sizes && a.props2.tree_species);
-        assert!(a.props2.inventory_trees, "the inventory's trees the export lacks, in the play look");
+        assert!(!a.props2.inventory_trees, "--inventory-trees is opt-in, not the play look's");
+        let (on, _, _) = parse_full(&raw(&["--play", "--inventory-trees"])).unwrap();
+        assert!(on.props2.inventory_trees, "--inventory-trees in play");
+        let (group, _, _) = parse_full(&raw(&["--play", "--street-trees"])).unwrap();
+        assert!(!group.props2.inventory_trees, "--street-trees leaves the opt-in off");
         assert!(a.props2.arbor && a.props2.leaf_pbr);
         assert!(a.props2.tree_impostors, "the far trees as impostors in the play look");
         assert_eq!(g.road_wear, Some(true));

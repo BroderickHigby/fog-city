@@ -1,5 +1,6 @@
-//! (`--inventory-trees`, eo-app; on in the play look and with `--street-trees`,
-//! `--no-inventory-trees` restores the list as exported) The trees of the current
+//! (`--inventory-trees`, eo-app; opt-in in every mode until its play-look captures and
+//! bench are taken, `--no-inventory-trees` and `--no-street-trees` restore the list as
+//! exported) The trees of the current
 //! DataSF Street Tree List (eo-data `tree_sizes`, `public/data/sf/sf-tree-sizes.json.gz`)
 //! that the game's list (`props-js.json.gz` `trees`, exported 2026-10-20 by the earlier
 //! browser version) does not carry, appended to it.

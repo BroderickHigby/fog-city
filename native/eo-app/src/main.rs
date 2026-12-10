@@ -1555,7 +1555,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
-    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins, --inventory-trees)\n\
+    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins; opt-in --inventory-trees)\n\
     --arbor              Generated hero street-tree species, their own branching and leaf cards (--leaf-pbr two-faced leaves)\n\
     --tree-impostors     Distant trees as octahedral impostors of the near forms (--no-tree-impostor-shadow)\n\
     --yard-detail        Measured rear yards, fences, plantings & back stairs (requires EO_PARCELS_DIR)\n\
@@ -2205,16 +2205,25 @@ pub fn load_world(args: &Args) -> Result<World> {
     load_world_with_footways(args, agents::crowd_on())
 }
 
+/// Each world build starts its own terrain workers: unit tests share the machine by
+/// constructing one world at a time (and set the world's process-wide switches under it).
+#[cfg(test)]
+static WORLD_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The tree list's switches, before any list is loaded (the props, the corridor palms, the
+/// far tree cards), so every one reads the same list: (`--inventory-trees`) the inventory's
+/// trees the exported list lacks.
+fn set_tree_list_switches(args: &Args) {
+    eo_props::inventory_trees::set_enabled(args.props2.inventory_trees);
+}
+
 fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut laps = startup::Laps::new();
     let palm_leaflets = args.palm_leaflets;
     eo_kit::typology::set_detail(args.kit_detail);
     eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
     eo_render::park_tree_mesh::set_wind_forms(args.golden_gate_park && args.park_materials && args.park_margins);
-    // Each world build starts its own terrain workers. Let unit tests share
-    // the machine by constructing one world at a time.
-    #[cfg(test)]
-    static WORLD_BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // one world at a time in unit tests (`WORLD_BUILD`).
     #[cfg(test)]
     let _build_guard = WORLD_BUILD.lock().unwrap_or_else(|error| error.into_inner());
     // street props v2 (`--no-street-props-v2`): before anything reads the props manifest.
@@ -2233,9 +2242,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_props::arbor::set_arbor2(args.props2.arbor && args.props2.arbor2);
     // (`--arbor-fit`, with `--arbor2`)
     eo_props::arbor::set_arbor_fit(args.props2.arbor && args.props2.arbor2 && args.props2.arbor_fit);
-    // (`--inventory-trees`) the inventory's trees the exported list lacks: before any list is loaded
-    // (the props, the corridor palms, the far tree cards), so every one reads the same list.
-    eo_props::inventory_trees::set_enabled(args.props2.inventory_trees);
+    set_tree_list_switches(args);
     // (`--leaf-fall`) before the props modules are built
     eo_render::props::set_leaf_fall(args.props2.leaf_fall);
     let use_site_driveways = args.gas_station && args.site_driveways;
@@ -3831,6 +3838,24 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// (`--inventory-trees`, opt-in) the switch as parsed reaches the list loader (eo-props
+    /// `inventory_trees`) through `load_world`'s `set_tree_list_switches`; without it, and with
+    /// `--no-inventory-trees` or `--play-look`, the list as exported. Under `WORLD_BUILD`, as a
+    /// world build sets it.
+    #[test]
+    fn the_inventory_trees_switch_reaches_the_list_loader() {
+        let _build = super::WORLD_BUILD.lock().unwrap_or_else(|e| e.into_inner());
+        let parse = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        for (line, on) in [(&["--inventory-trees"][..], true), (&[], false), (&["--inventory-trees", "--no-inventory-trees"], false), (&["--play-look"], false), (&["--play-look", "--inventory-trees"], true)] {
+            let a = parse(line);
+            assert_eq!(a.props2.inventory_trees, on, "{line:?}");
+            super::set_tree_list_switches(&a);
+            let set = eo_props::inventory_trees::enabled();
+            eo_props::inventory_trees::set_enabled(false);
+            assert_eq!(set, on, "{line:?}: the list loader's switch");
+        }
+    }
+
     /// `--pane-reflectance` / `--no-pane-reflectance` (eo-render `rooms::RoomFixes`) parse here,
     /// with the play look and with `--connect`.
     #[test]
