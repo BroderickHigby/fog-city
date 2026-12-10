@@ -3501,6 +3501,14 @@ mod window {
             if let Some((r, false)) = script {
                 anyhow::bail!("--tap-script failed: {}", r["verdict"]);
             }
+            if game.tap_script > 0 && game.play_hud {
+                // (`--play-hud`) with the script: the play HUD drew on the frames of play, minimal
+                // for this run's player (who never set the interface: no radar)
+                let h = &report["hud"];
+                let (branch, drawn, radar) = (h["branch_frames"].as_u64(), h["frames_drawn"].as_u64(), h["frames_with_radar"].as_u64());
+                anyhow::ensure!(branch > Some(0) && drawn > Some(0) && radar == Some(0),
+                    "--play-hud: the play HUD's branch ran {branch:?} frames, the HUD drew {drawn:?}, {radar:?} with the radar");
+            }
             Ok(())
         }
 
