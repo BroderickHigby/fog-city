@@ -187,6 +187,17 @@
       "replaced_by": "LI2.1 (one scale in lux end to end); the night half waits for the night sky in lux (LI2.2)",
       "status": "open",
       "gate": null
+    },
+    {
+      "id": "mirror-spec-occlusion-floor",
+      "class": "cap",
+      "file": "eo-render/src/look_light.wgsl",
+      "what": "(--unified-reflect, on in play) a mirror-class surface (glass, clear coat, wet film, lake water, roughness 0.09 or under) keeps at least 45 % of its environment reflection however occluded it is: spec_occ = mix(0.45, 1, spec_occ). Read while sizing the card3 arcade: the narrow pillar fins under the overhang take 95 % of their light from the sky's specular (probe term 14: 0.152 of 0.160), 32 x the tiled face beside them.",
+      "size": "specular occlusion floored at 0.45",
+      "switch": null,
+      "replaced_by": "LI6.1 (one reflection path: a traced or screen hit sees the soffit, not the sky)",
+      "status": "open",
+      "gate": "shader"
     }
   ],
   "not_located": [

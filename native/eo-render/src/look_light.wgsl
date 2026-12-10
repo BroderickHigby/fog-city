@@ -1983,7 +1983,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
 // sf:UNIFIED_REFLECT+
-    if (ur_outdoor && ur_cls == REFL_MIRROR && (!(SF_GAME_CINEMATIC || SF_PHOTOREAL) || glass)) {
+    // LIGHT-LEDGER(mirror-spec-occlusion-floor): a mirror-class surface's reflection is never
+    // occluded under 45 %, whatever blocks it (a fin under an arcade reflects the open sky).
+    if (ur_outdoor && ur_cls == REFL_MIRROR && (!(SF_GAME_CINEMATIC || SF_PHOTOREAL) || glass) && !SF_TRUE_DARK) {
         spec_occ = mix(0.45, 1.0, spec_occ);
     }
 // sf:end
