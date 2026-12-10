@@ -124,6 +124,11 @@ pub const LANE_STREAK_HALF_M: f64 = 0.0025;
 /// A mark's luminance over the paint beside it: the runs' median 0.763 and their 10th
 /// percentile 0.595 (each mark draws its own between these).
 pub const LANE_STREAK_TONE: [f64; 2] = [0.763, 0.595];
+/// The share of a mark's measured depth (1 - tone) it is drawn at. The photograph's tones are of
+/// its dark pixels, edges and blur included; drawn at full depth, the arm's-length frame's dark
+/// pixels (rounds/r3/surfaces, l5, the same tool) came out at median 0.672 / p10 0.479 against
+/// photo C's 0.763 / 0.595, a depth 1.39x / 1.29x too deep. Calibrated against that measurement.
+pub const LANE_STREAK_DEPTH: f64 = 0.75;
 /// The marks lie along the lane in bundles, each bundle its own slight angle off the lane's
 /// axis (up to this slope; read off the photograph, where the bundles cross at a few
 /// degrees: an estimate, not a measurement) over a run of this length (m; the marks in C
@@ -140,6 +145,24 @@ pub const LANE_STREAK_CELL_M: f64 = 0.05;
 pub const LANE_STREAK_START: f64 = 0.2;
 pub const LANE_STREAK_LEN: [f64; 2] = [0.48, 0.8];
 pub const LANE_STREAK_FADE_M: f64 = 0.4;
+/// The tracks' form (estimates read off photo C, not measurements; the density and tones above
+/// are held to the measurement): a bundle sways across the lane by up to `SWAY_M` over
+/// `SWAY_L` (m), as a steered wheel does; each mark wanders off the bundle's line by up to
+/// `WANDER_M` over `WANDER_L`; its rubber thins to `LAY_MIN` of its depth in breaks about
+/// `BREAK_L` long; its width spreads 0.6-1.4 x `LANE_STREAK_HALF_M`.
+pub const LANE_STREAK_SWAY_M: f64 = 0.04;
+pub const LANE_STREAK_SWAY_L: f64 = 4.0;
+pub const LANE_STREAK_WANDER_M: f64 = 0.02;
+pub const LANE_STREAK_WANDER_L: f64 = 1.2;
+pub const LANE_STREAK_LAY_MIN: f64 = 0.35;
+pub const LANE_STREAK_BREAK_L: f64 = 0.5;
+/// The resin's aggregate grain: the share of the asphalt scan's albedo spread the paint takes,
+/// set so the paint's spread over its local mean in the arm's-length frame (l5) comes to photo
+/// C's (measure-real-lane.jsonl: CV 0.116-0.174, gradient rms 0.080-0.134; the game with marks
+/// only, 0.118 / 0.067; at 0.4, 0.238 / 0.192, so the grain's own share adds in quadrature to
+/// 0.207 / 0.180 per 0.4 and the photographs' middle, 0.145 / 0.107, needs 0.16-0.18).
+/// Calibrated against that measurement (rounds/r3/surfaces/measure-lane-proof.txt).
+pub const LANE_GRAIN: f64 = 0.17;
 
 /// The mean share of a run a mark covers (its mean length less half of each fade).
 pub fn lane_streak_extent() -> f64 {
@@ -1175,7 +1198,7 @@ pub fn wgsl() -> String {
     s.push_str(&format!("const SF_LANE_WEAR: bool = {};\n", lane_wear()));
     s.push_str(&format!("const SP_LANE_STREAK_SHARE: f32 = {:.6};\n", lane_streak_share()));
     s.push_str(&format!("const SP_LANE_STREAK_HALF_M: f32 = {LANE_STREAK_HALF_M:.6};\n"));
-    s.push_str(&format!("const SP_LANE_STREAK_TONE: vec2<f32> = vec2<f32>({:.6}, {:.6});\n", LANE_STREAK_TONE[0], LANE_STREAK_TONE[1]));
+    s.push_str(&format!("const SP_LANE_STREAK_TONE: vec2<f32> = vec2<f32>({:.6}, {:.6});\n", 1.0 - LANE_STREAK_DEPTH * (1.0 - LANE_STREAK_TONE[0]), 1.0 - LANE_STREAK_DEPTH * (1.0 - LANE_STREAK_TONE[1])));
     s.push_str(&format!("const SP_LANE_STREAK_SLOPE: f32 = {LANE_STREAK_SLOPE:.6};\n"));
     s.push_str(&format!("const SP_LANE_STREAK_RUN_M: f32 = {LANE_STREAK_RUN_M:.6};\n"));
     s.push_str(&format!("const SP_LANE_STREAK_CELL_M: f32 = {LANE_STREAK_CELL_M:.6};\n"));
@@ -1183,6 +1206,13 @@ pub fn wgsl() -> String {
     s.push_str(&format!("const SP_LANE_STREAK_LEN: vec2<f32> = vec2<f32>({:.6}, {:.6});\n", LANE_STREAK_LEN[0], LANE_STREAK_LEN[1]));
     s.push_str(&format!("const SP_LANE_STREAK_FADE_M: f32 = {LANE_STREAK_FADE_M:.6};\n"));
     s.push_str(&format!("const SP_LANE_STREAK_EXTENT: f32 = {:.6};\n", lane_streak_extent()));
+    s.push_str(&format!("const SP_LANE_GRAIN: f32 = {LANE_GRAIN:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_SWAY_M: f32 = {LANE_STREAK_SWAY_M:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_SWAY_L: f32 = {LANE_STREAK_SWAY_L:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_WANDER_M: f32 = {LANE_STREAK_WANDER_M:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_WANDER_L: f32 = {LANE_STREAK_WANDER_L:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_LAY_MIN: f32 = {LANE_STREAK_LAY_MIN:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_BREAK_L: f32 = {LANE_STREAK_BREAK_L:.6};\n"));
     for (k, v) in [
         ("RP_PACKED_BIT", RP_PACKED_BIT),
         ("RP_MAT_CONCRETE_BROOM", RP_MAT_CONCRETE_BROOM),

@@ -1444,6 +1444,10 @@ fn sp_lane_wear(s: ptr<function, Surface>, world: vec3<f32>, an: f32, g: vec2<f3
     let t = st_tap(world.xz * k, dpx.xz * k, dpy.xz * k, 0);
     (*s).ao = (*s).ao * mix(1.0, min(1.0, t.ao / ST_ASPHALT_MEAN_AO), ST_ASPHALT_AO_STRENGTH);
     (*s).n = normalize((*s).n + vec3<f32>(t.tn.x, 0.0, t.tn.y) * ST_ASPHALT_NORMAL);
+    // and the anti-skid aggregate in the resin shows as grain: the scan's albedo over its mean,
+    // at the share that brings the paint's own spread to the photograph's (street_pbr.rs LANE_GRAIN)
+    let rel = dot(t.albedo, vec3<f32>(0.2126, 0.7152, 0.0722)) / max(dot(ST_ASPHALT_MEAN, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
+    (*s).albedo = (*s).albedo * mix(1.0, clamp(rel, 0.3, 2.5), SP_LANE_GRAIN);
     // the lane's frame: across in metres from its edge; along anchored on the street tile's
     // corner (the along direction comes from screen derivatives: from the world's origin its
     // noise would be centimetres, from the tile's corner millimetres, as `wr_run`)
@@ -1470,27 +1474,39 @@ fn sp_lane_wear(s: ptr<function, Surface>, world: vec3<f32>, an: f32, g: vec2<f3
             let ri = floor(ru / run) + tk;
             let lu = ru - floor(ru / run) * run;
             let slope = (st_hash(vec2<f32>(ri, fo) + vec2<f32>(3.1, 9.7)) * 2.0 - 1.0) * SP_LANE_STREAK_SLOPE;
-            let xf = x - slope * (lu - 0.5 * run);
-            let ci = floor(xf / cell);
-            let key = vec2<f32>(ci + 17.0 * fo, ri);
-            if (st_hash(key + vec2<f32>(41.3, 5.9)) < SP_LANE_STREAK_SHARE) {
-                let h1 = st_hash(key + vec2<f32>(7.7, 63.1));
-                let h2 = st_hash(key + vec2<f32>(29.5, 11.3));
-                let h3 = st_hash(key + vec2<f32>(88.1, 37.9));
-                // the mark inside its cell, its extent along the run (faded at its ends), its tone
-                let d = abs(xf - (ci + 0.05 + 0.9 * h1) * cell);
-                let a0 = h2 * SP_LANE_STREAK_START * run;
-                let a1 = a0 + mix(SP_LANE_STREAK_LEN.x, SP_LANE_STREAK_LEN.y, h3) * run;
-                let ext = smoothstep(a0, a0 + SP_LANE_STREAK_FADE_M, lu) * (1.0 - smoothstep(a1 - SP_LANE_STREAK_FADE_M, a1, lu));
-                let tone = mix(SP_LANE_STREAK_TONE.x, SP_LANE_STREAK_TONE.y, h3);
-                dark = dark * (1.0 - (1.0 - tone) * wx_band(d, SP_LANE_STREAK_HALF_M, fx) * ext);
+            // the bundle steered as a wheel is: a slow sway across its run
+            let sway = SP_LANE_STREAK_SWAY_M * sin(6.2831853 * (lu / SP_LANE_STREAK_SWAY_L + st_hash(vec2<f32>(ri, fo) + vec2<f32>(12.7, 1.3))));
+            let xf = x - slope * (lu - 0.5 * run) - sway;
+            let c0 = floor(xf / cell);
+            // a mark wanders off its line (a tyre's track is never ruled), so the cells either side are looked at too
+            for (var j = -1; j <= 1; j = j + 1) {
+                let ci = c0 + f32(j);
+                let key = vec2<f32>(ci + 17.0 * fo, ri);
+                if (st_hash(key + vec2<f32>(41.3, 5.9)) < SP_LANE_STREAK_SHARE) {
+                    let h1 = st_hash(key + vec2<f32>(7.7, 63.1));
+                    let h2 = st_hash(key + vec2<f32>(29.5, 11.3));
+                    let h3 = st_hash(key + vec2<f32>(88.1, 37.9));
+                    let h4 = st_hash(key + vec2<f32>(53.3, 71.7));
+                    let wan = SP_LANE_STREAK_WANDER_M * (st_noise(vec2<f32>(lu / SP_LANE_STREAK_WANDER_L, 31.0 * h4)) * 2.0 - 1.0);
+                    // the mark inside its cell, its extent along the run (faded at its ends), its tone
+                    let d = abs(xf - (ci + 0.05 + 0.9 * h1) * cell - wan);
+                    let a0 = h2 * SP_LANE_STREAK_START * run;
+                    let a1 = a0 + mix(SP_LANE_STREAK_LEN.x, SP_LANE_STREAK_LEN.y, h3) * run;
+                    let ext = smoothstep(a0, a0 + SP_LANE_STREAK_FADE_M, lu) * (1.0 - smoothstep(a1 - SP_LANE_STREAK_FADE_M, a1, lu));
+                    // the rubber laid unevenly: the mark thins and breaks along its length, its width varies
+                    let lay = mix(SP_LANE_STREAK_LAY_MIN, 1.0, smoothstep(0.3, 0.6, st_noise(vec2<f32>(lu / SP_LANE_STREAK_BREAK_L, 17.0 * h1 + 3.0))));
+                    let hw = SP_LANE_STREAK_HALF_M * mix(0.6, 1.4, h4);
+                    let tone = mix(SP_LANE_STREAK_TONE.x, SP_LANE_STREAK_TONE.y, h3);
+                    dark = dark * (1.0 - (1.0 - tone) * wx_band(d, hw, fx) * ext * lay);
+                }
             }
         }
     }
     // past a cell a pixel, the marks' mean: two bundles, the share of cells, the mark's width,
-    // the tones' mean depth, over the extent's mean share of a run
+    // the tones' mean depth, over the extent's mean share of a run, at the lay's middle depth
     let mean_dark = 1.0 - 2.0 * SP_LANE_STREAK_SHARE * (2.0 * SP_LANE_STREAK_HALF_M / cell)
-        * (1.0 - 0.5 * (SP_LANE_STREAK_TONE.x + SP_LANE_STREAK_TONE.y)) * SP_LANE_STREAK_EXTENT;
+        * (1.0 - 0.5 * (SP_LANE_STREAK_TONE.x + SP_LANE_STREAK_TONE.y)) * SP_LANE_STREAK_EXTENT
+        * 0.5 * (1.0 + SP_LANE_STREAK_LAY_MIN);
     (*s).albedo = (*s).albedo * mix(mean_dark, dark, keep);
 }
 
