@@ -462,6 +462,17 @@ fn street_lifts(one_ground: bool, legacy_road_lift: f64, legacy_footway_lift: f6
     if one_ground { (open_ground_lift, open_ground_lift - gutter + face + fall) } else { (legacy_road_lift, legacy_footway_lift) }
 }
 
+/// (`--one-ground`, eo-data `one_ground`) What the landmarks and the relief read of the
+/// street's ground from the options table (`options` and `derived`): the fill the datum stood
+/// on over the open ground before (`roadLift - openGroundLiftM`) and how far the one ground
+/// holds the carpet under its datum (`gutterDepth` and `ground::UNDER_PAVING_M`,
+/// `StreetWorld::terrain_cap`).
+fn publish_one_ground(o: &Value, d: &Value) -> Result<()> {
+    eo_data::one_ground::publish_street_fill(num(o, "roadLift")? - num(d, "openGroundLiftM")?);
+    eo_data::one_ground::publish_carpet_hold(num(o, "gutterDepth")? + crate::ground::UNDER_PAVING_M);
+    Ok(())
+}
+
 fn num(v: &Value, key: &str) -> Result<f64> {
     v.get(key).and_then(|x| x.as_f64()).ok_or_else(|| anyhow!("street-options.json: no number \"{key}\""))
 }
@@ -485,8 +496,7 @@ impl StreetOptions {
         let root: Value = serde_json::from_str(OPTIONS_JSON)?;
         let o = root.get("options").ok_or_else(|| anyhow!("street-options.json: no options"))?;
         let d = root.get("derived").ok_or_else(|| anyhow!("street-options.json: no derived"))?;
-        eo_data::one_ground::publish_street_fill(num(o, "roadLift")? - num(d, "openGroundLiftM")?);
-        Ok(())
+        publish_one_ground(o, d)
     }
 
     pub fn load() -> Result<Self> {
@@ -571,7 +581,7 @@ impl StreetOptions {
         // `footwayLift` rule `standards_check` holds the JSON's value to); off, as exported.
         let open_ground_lift = num(d, "openGroundLiftM")?;
         let legacy_road_lift = num(o, "roadLift")?;
-        eo_data::one_ground::publish_street_fill(legacy_road_lift - open_ground_lift);
+        publish_one_ground(o, d)?;
         let section = [num(o, "gutterDepth")?, num(o, "curbFaceHeight")?, num(o, "curbTopFall")?];
         let (road_lift, footway_lift) = street_lifts(eo_data::one_ground::on(), legacy_road_lift, num(d, "footwayLiftM")?, open_ground_lift, section);
         Ok(Self {
