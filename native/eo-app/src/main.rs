@@ -1415,6 +1415,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the third grass pass)
             s if eo_landmarks::vegetation::PLANT_DETAIL_SWITCHES.contains(&s) => {} // read by its crate (the near-plant detail pass)
             s if eo_render::props_leaf_vein::SWITCHES.contains(&s) => {} // read by its crate (the leaves' venation programs)
+            s if s == eo_landmarks::park_verge_life::NO_SWARD_PARK_MAP_SWITCH => {} // read by its crate (with --turf-sward, the park's open lawn in the sward's lawn map)
             s if eo_landmarks::flora::FLORA_SWITCHES.contains(&s) => {} // read by its crate (the flora pass)
             s if eo_landmarks::flora2::FLORA2_SWITCHES.contains(&s) => {} // read by its crate (the second flora pass)
             s if eo_landmarks::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the terrain surface)
@@ -3220,6 +3221,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
         let (filled, tried) = ls.add_quay_fill(&|x, z| elevation.sample(x, z), &walk_at, &|x, z| sw.buildings.contains(x, z), &|x, z| sw.carpet_y(x, z), sw.ramp_running_slope_max);
         eprintln!("quay fill: {filled} of {tried} stations along the quay walls paved on to the street's walk ({:.0} ms)", t.elapsed().as_secs_f64() * 1e3);
     }
+    // (`--turf-sward`, unless `--no-sward-park-map`) the park's open lawn feeds the sward's lawn map
+    eo_landmarks::park_verge_life::set_turf_sward(args.look.turf_sward);
     let (park, park_structures) = if args.golden_gate_park && landmark_set.is_some() {
         let (site, structures) = park::Preview::build(&paths.repo_root, &city, &elevation, land.as_deref(), street_world.as_deref(), park::SiteOptions {
             water: args.look.water,
