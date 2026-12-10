@@ -46,6 +46,8 @@ pub mod vegetation_models;
 pub mod park_botanical_atlas;
 /// (`--arbor`) the arbor street trees (render ids from `ARBOR_BASE`, the library's last meshes).
 pub mod arbor_models;
+/// (`--grown-trees`) the pollarded planes' hero level: each one's close mesh (`meshes[3]`, to 20 m).
+pub mod arbor_hero;
 /// The street's ground plants (eo-props `ground_plants`; `--basin-plants` .. `--wall-ivy`), after the yards' models.
 pub mod ground_plant_models;
 pub mod chain_link_models; // the chain-link fence (`--underpass-dressing`)
@@ -306,6 +308,11 @@ pub struct LibExtras<'a> {
     /// `ARBOR_BASE + slot`, the library's last meshes. None (the default): no such models, the
     /// library as before; `PropLibrary::key_with` hashes them only when given.
     pub arbor: Option<&'a eo_props::arbor::ArborLibrary>,
+    /// (eo-app `--grown-trees`, with `arbor`) the pollarded London planes grown to the leaf
+    /// (eo-props `arbor::hero3`), each drawn as its slot's close level to `arbor_hero::HERO_RANGE_M`
+    /// (`arbor_hero`). None (the default): no close level, the library as before; the key hashes
+    /// them only when given.
+    pub heroes: Option<&'a [eo_props::arbor::hero3::HeroForm]>,
     /// (eo-app `--leaf-pbr`, with `arbor`) the arbor leaves' materials carry their optics and
     /// their alpha-tested parts draw in the leaf pipeline (props.rs, props_leaf_pbr.wgsl). Off
     /// (the default): the regular cut-out pipeline; the key hashes it only when on.

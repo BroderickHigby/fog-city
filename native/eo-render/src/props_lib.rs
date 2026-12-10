@@ -878,6 +878,15 @@ impl PropLibrary {
             if x.leaf_pbr {
                 h.update(b"leaf-pbr");
             }
+            // (`--grown-trees`) the hero levels only when given (off: the key as before)
+            if let Some(hs) = x.heroes {
+                h.update(b"grown-trees");
+                h.update(include_bytes!("props_lib2/arbor_hero.rs"));
+                h.update(include_bytes!("../../eo-props/src/arbor/hero3.rs"));
+                h.update(include_bytes!("../../eo-props/src/arbor/trunk_params.rs"));
+                h.update(eo_props::arbor::hero3::LEAVES_PROVENANCE.as_bytes());
+                h.update(eo_props::arbor::hero3::encode(hs));
+            }
         }
         // (`--tree-impostors`) the street trees' camera end only when on (off: the key as before).
         if x.tree_impostors {
@@ -1511,6 +1520,14 @@ impl PropLibrary {
             }
             // (`--arbor`) the arbor trees, the library's last meshes (off: the library as before)
             let arbor = crate::props_lib2::arbor_models::cook(&mut out, repo, extras, m_bark);
+            // (`--grown-trees`) the pollarded planes' close level, after the arbor meshes (so the leaf
+            // pipeline takes its leaves); off: the library as before
+            if let (Some(_), Some(lib), Some(hs)) = (&arbor, extras.arbor, extras.heroes) {
+                match crate::props_lib2::arbor_hero::bark_cell(repo, js) {
+                    Some(bark) => crate::props_lib2::arbor_hero::cook(&mut out, repo, lib, hs, bark, extras.leaf_pbr),
+                    None => out.missing.push("grown trees: the vegetation atlas's bark cell did not load; no hero level drawn".into()),
+                }
+            }
             (info, arbor)
         };
         let (info, arbor) = info;
