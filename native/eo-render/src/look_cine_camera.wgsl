@@ -117,6 +117,28 @@ fn cam_one_response(x0: vec3<f32>) -> vec3<f32> {
     return cam_gamut(x * (cam_one_response_y(y) / y));
 }
 
+/// (`--sensor-noise`, with `--one-camera`; sensor_noise.rs) the sensor's noise on the exposed light
+/// `x` (display-linear, the meter's average at 0.18): luminance only, white, variance
+/// g a y + g^2 b, g the ISO over base the camera picks for the scene's EV100 (eo-look
+/// `tone::camera_iso`), the EV100 read from the exposure `e` (renderer units to display-linear)
+/// as a reflected-light meter does (ISO 2720, K = 12.5).
+fn cam_sensor_noise(x: vec3<f32>, pos: vec2<f32>, seed: u32, e: f32) -> vec3<f32> {
+    let y = dot(max(x, vec3<f32>(0.0)), CAM_LW);
+    let ev = log2(max(0.18 * SN_CD_PER_UNIT / max(e, 1e-30), 1e-30) * 100.0 / SN_METER_K);
+    let iso = clamp(100.0 * exp2(SN_ISO_LIMIT_EV - ev), SN_ISO_BASE, SN_ISO_MAX);
+    let g = iso / SN_ISO_BASE;
+    let sig = sqrt(g * SN_SHOT_A * y + g * g * SN_READ_B);
+    // a unit Gaussian per pixel and frame (Box-Muller on two of the pixel's uniforms)
+    let p = vec2<i32>(pos);
+    let u1 = max(0.5 * (ph_rand(p, seed, 21u) + 1.0), 1e-7);
+    let u2 = 0.5 * (ph_rand(p, seed, 22u) + 1.0);
+    let n = sqrt(-2.0 * log(u1)) * cos(6.2831853 * u2);
+    if (!(y > 1e-10)) {
+        return max(x, vec3<f32>(0.0));
+    }
+    return max(x * (1.0 + n * sig / y), vec3<f32>(0.0));
+}
+
 /// Linear sRGB -> Oklab (cine_post.rs `oklab`).
 fn cam_oklab(c: vec3<f32>) -> vec3<f32> {
     let x = max(c, vec3<f32>(0.0));
@@ -986,6 +1008,10 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         if (SF_CAM_FLARE) {
             xo = xo + cam_spikes(pos, dims) * wbg;
         }
+        if (SF_SENSOR_NOISE) {
+            // (`--sensor-noise`) the sensor records the light the lens forms, with its noise.
+            xo = cam_sensor_noise(xo, pos, u32(max(look.post2.w, 0.0)) % 4096u, e0 * cam_state.gain);
+        }
         d = to_srgb(cam_one_response(xo));
     } else {
         // the exposure (the hour's x the meter's), the local exposure, the sun's glare.
@@ -1072,6 +1098,8 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // about Gaussian), peaking in the shadows and low mid-tones (`cam2.x` at its peak: more at night),
     // clean in bright skies/highlights, fading cleanly to zero at true black. Under `SF_CINEMATIC_SHADERS`,
     // adds tactile organic 35mm emulsion texture with whisper-subtle silver-halide dye variation.
+    // (`--sensor-noise` with `--one-camera`) the sensor's noise is in the exposure above: no grain here.
+    if (!(SF_SENSOR_NOISE && SF_ONE_CAMERA)) {
     let y = clamp(dot(d, CAM_LW), 0.0, 1.0);
     let seed = u32(max(look.post2.w, 0.0)) % 4096u;
 // sf:PHOTOREAL+
@@ -1121,6 +1149,7 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         }
     }
 // sf:end
+    }
     // Display dither: triangular, +-1 step of 8-bit (as `finish_color`).
     let amp = look.post2.y;
     let n = hash(pos, look.post2.w) + hash(pos.yx * 1.31, look.post2.w + 3.7) - 1.0;
