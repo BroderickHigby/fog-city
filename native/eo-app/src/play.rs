@@ -1128,6 +1128,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if crate::kit_look_switch(flag) => {}
             // `--no-road-seams`, `--no-street-ground`, ... (main.rs `street_geometry_switch`)
             flag if crate::street_geometry_switch(flag) => {}
+            // the terrain surface's switches (`--no-terrain-detail`, `--no-gg3-ground`, ...): read
+            // by eo-landmarks `features` from the command line, as in main.rs; the drawn 2 m
+            // relief beside the streets (and the collision that follows it) can be A/B'd in play
+            s if eo_landmarks::features::GG3_SWITCHES.contains(&s) => {}
             // (`--light-balance`, eo-render light_balance.rs) read from `raw` in `intercept`
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
@@ -6390,6 +6394,10 @@ mod play_defaults_tests {
             assert!(parse_full(&raw(&["--play", f])).is_ok(), "{f}");
         }
         assert!(!crate::street_geometry_switch("road-seams") && !crate::street_geometry_switch("--no-road-seam"));
+        // the terrain surface's switches (the 2 m relief beside the streets) parse in play too
+        for &f in eo_landmarks::features::GG3_SWITCHES {
+            assert!(parse_full(&raw(&["--play", f])).is_ok(), "{f}");
+        }
     }
 
     #[test]
