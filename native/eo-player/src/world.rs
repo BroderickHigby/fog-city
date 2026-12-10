@@ -2175,6 +2175,29 @@ impl CollisionWorld {
         Some(([at.translation.x as f64, at.translation.y as f64, at.translation.z as f64], [half.x as f64, half.y as f64, half.z as f64], (z.x as f64).atan2(z.z as f64)))
     }
 
+    /// The boxes of the drawn solids' compound colliders whose bounds meet the
+    /// box `centre` +- `half` (a report: what holds a stalled body): each one's
+    /// collider, centre, half extents and yaw (`solid_box_hit`).
+    pub fn solid_boxes_near(&self, centre: DVec3, half: DVec3) -> Vec<(ColliderHandle, [f64; 3], [f64; 3], f64)> {
+        let (lo, hi) = (centre - half, centre + half);
+        let bounds = Aabb::new(Vector::new(lo.x as f32, lo.y as f32, lo.z as f32), Vector::new(hi.x as f32, hi.y as f32, hi.z as f32));
+        let mut out = vec![];
+        for (h, c) in self.physics.intersect_aabb_conservative(bounds, QueryFilter::default()) {
+            let Some(compound) = c.shape().as_compound().filter(|_| crate::solids::is_solid(c.user_data)) else { continue };
+            for (pose, shape) in compound.shapes() {
+                let at = *c.position() * *pose;
+                let Some(cuboid) = shape.as_cuboid() else { continue };
+                if !shape.compute_aabb(&at).intersects(&bounds) {
+                    continue;
+                }
+                let z = at.rotation * Vector::Z;
+                let e = cuboid.half_extents;
+                out.push((h, [at.translation.x as f64, at.translation.y as f64, at.translation.z as f64], [e.x as f64, e.y as f64, e.z as f64], (z.x as f64).atan2(z.z as f64)));
+            }
+        }
+        out
+    }
+
     /// A ray against the given layers. `exclude` skips a body (the driven car).
     pub fn raycast(&self, origin: DVec3, dir: DVec3, max: f64, filter: Group, exclude: Option<RigidBodyHandle>) -> Option<RayHit> {
         let ray = Ray::new(Vector::new(origin.x as f32, origin.y as f32, origin.z as f32), Vector::new(dir.x as f32, dir.y as f32, dir.z as f32));

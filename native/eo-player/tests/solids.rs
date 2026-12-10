@@ -210,6 +210,11 @@ fn the_drawn_solids_are_told_from_the_ground_and_the_prisms() {
     assert_eq!(world.solid_source_name(hit.collider), Some("solids"));
     let (centre, half, _) = world.solid_box_hit(hit.collider, origin, DVec3::NEG_X, 10.0).unwrap();
     assert!((centre[0] + 5.0).abs() < 1e-3 && (half[1] - 0.46).abs() < 1e-3, "{centre:?} {half:?}");
+    // the boxes round a point: the pole beside it, and none where nothing stands
+    let near = world.solid_boxes_near(DVec3::new(-4.7, 0.9, 0.0), DVec3::new(0.45, 1.0, 0.45));
+    assert_eq!(near.len(), 1, "{near:?}");
+    assert!((near[0].1[0] + 5.0).abs() < 1e-3);
+    assert!(world.solid_boxes_near(DVec3::new(-2.0, 0.9, 0.0), DVec3::new(0.45, 1.0, 0.45)).is_empty());
 }
 
 #[test]
