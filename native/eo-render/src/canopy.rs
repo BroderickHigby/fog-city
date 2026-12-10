@@ -254,8 +254,184 @@ pub fn raster(crowns: &[Crown], origin: [f64; 2]) -> Vec<[f32; 2]> {
     raster_of(crowns, origin, measured())
 }
 
+/// `raster` with the buildings' skyline round the map (`--canopy-shade`: `Skyline`).
+pub fn raster_in(crowns: &[Crown], origin: [f64; 2], skyline: Option<&Skyline>) -> Vec<[f32; 2]> {
+    raster_nested(crowns, origin, measured(), skyline)
+}
+
 /// `raster` with the optics named: the measured (`--canopy-shade`) or the inferred.
 pub fn raster_of(crowns: &[Crown], origin: [f64; 2], measured: bool) -> Vec<[f32; 2]> {
+    raster_nested(crowns, origin, measured, None)
+}
+
+/// (`--canopy-shade`) The buildings round the map, to nest the crowns in the street's own
+/// skyline: per `TEXEL_M` texel the tallest building over the ground there (m), in a window
+/// `SKYLINE_MARGIN_M` wider than the map on every side.
+///
+/// Two occluders of a point's sky in one direction hide it once: a crown standing in front
+/// of a wall (or under the wall's elevation) hides no sky the wall has not already hidden.
+/// The ambient volume (ambient_bake.rs) carries the walls' share and the occlusion pass
+/// multiplies the crowns' in after it, so a crown seen low against a street's facades was
+/// counted twice: the first `--canopy-shade` captures darkened the shade of whole downtown
+/// and residential streets by 0.15-0.5 stop away from any crown (light w2r1 diff maps). Here a
+/// crown hides only the part of its elevation band above the buildings' horizon in its
+/// direction (`unnested_share`), with the buildings' footprints and heights from the city's
+/// own data (eo-data `Building`: DataSF / OSM rings, resolved heights), and the map holds
+/// that share over the sky the buildings leave the point (`sky_above`): the lighting takes
+/// the ambient volume's visibility times one less the map, so the two together leave the
+/// buildings' sky less the crowns' part above it. The ground is taken as level across the
+/// window (a building's height over its own ground against the crown's layer over its own
+/// ground). The crowns' scattered beam (`ao_canopy`) rides on the same share: right under
+/// a crown it is within a few % of the crown's own share, and it is lost only where a crown
+/// stands wholly under a facade's horizon, a few hundredths of a share of a few % of the beam.
+#[derive(Clone, Debug)]
+pub struct Skyline {
+    pub origin: [f64; 2],
+    pub n: usize,
+    pub heights: Vec<f32>,
+}
+
+/// The skyline window's margin past the map on every side (m): a building farther than this
+/// from the map's edge is not in it.
+pub const SKYLINE_MARGIN_M: f64 = 128.0;
+/// The horizon is sampled in this many azimuths round a point (the first due +x).
+pub const SKYLINE_AZIMUTHS: usize = 8;
+
+impl Skyline {
+    /// An empty window round the map made at `origin`.
+    pub fn for_map(origin: [f64; 2]) -> Self {
+        let n = ((N as f64 * TEXEL_M + 2.0 * SKYLINE_MARGIN_M) / TEXEL_M).round() as usize;
+        Self { origin: [origin[0] - SKYLINE_MARGIN_M, origin[1] - SKYLINE_MARGIN_M], n, heights: vec![0.0; n * n] }
+    }
+
+    /// The window's bounds (min x, min z, max x, max z).
+    pub fn bounds(&self) -> [f64; 4] {
+        let e = self.n as f64 * TEXEL_M;
+        [self.origin[0], self.origin[1], self.origin[0] + e, self.origin[1] + e]
+    }
+
+    /// Fills a footprint ring (x, z) at `height` over its ground: every texel whose centre
+    /// lies inside the ring (even-odd) takes the taller of its height and this.
+    pub fn add_ring(&mut self, ring: &[[f32; 2]], height: f32) {
+        if ring.len() < 3 || !(height > 0.0) {
+            return;
+        }
+        let (mut zmin, mut zmax) = (f64::MAX, f64::MIN);
+        for p in ring {
+            zmin = zmin.min(p[1] as f64);
+            zmax = zmax.max(p[1] as f64);
+        }
+        let j0 = (((zmin - self.origin[1]) / TEXEL_M - 0.5).ceil().max(0.0)) as usize;
+        let j1 = (((zmax - self.origin[1]) / TEXEL_M - 0.5).floor()).min(self.n as f64 - 1.0);
+        if j1 < 0.0 {
+            return;
+        }
+        let mut xs: Vec<f64> = Vec::new();
+        for j in j0..=(j1 as usize) {
+            let z = self.origin[1] + (j as f64 + 0.5) * TEXEL_M;
+            xs.clear();
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let (az, bz) = (a[1] as f64, b[1] as f64);
+                if (az <= z) != (bz <= z) {
+                    xs.push(a[0] as f64 + (z - az) / (bz - az) * (b[0] as f64 - a[0] as f64));
+                }
+            }
+            xs.sort_by(|a, b| a.total_cmp(b));
+            for pair in xs.chunks_exact(2) {
+                let i0 = (((pair[0] - self.origin[0]) / TEXEL_M - 0.5).ceil().max(0.0)) as usize;
+                let i1 = ((pair[1] - self.origin[0]) / TEXEL_M - 0.5).floor().min(self.n as f64 - 1.0);
+                if i1 < 0.0 {
+                    continue;
+                }
+                for i in i0..=(i1 as usize) {
+                    let h = &mut self.heights[j * self.n + i];
+                    *h = h.max(height);
+                }
+            }
+        }
+    }
+
+    fn height_at(&self, x: f64, z: f64) -> f32 {
+        let (i, j) = (((x - self.origin[0]) / TEXEL_M).floor(), ((z - self.origin[1]) / TEXEL_M).floor());
+        if i < 0.0 || j < 0.0 || i >= self.n as f64 || j >= self.n as f64 {
+            return 0.0;
+        }
+        self.heights[j as usize * self.n + i as usize]
+    }
+
+    /// The tangent of the buildings' horizon seen from the ground at (x, z) toward the unit
+    /// direction `dir`: the most of height over distance along it, out to the window's edge
+    /// (1 m steps to 32 m, 2 m to 64 m, 4 m beyond). A point inside a footprint sees none.
+    pub fn horizon_tan(&self, x: f64, z: f64, dir: [f64; 2]) -> f64 {
+        let reach = SKYLINE_MARGIN_M + 0.5 * N as f64 * TEXEL_M;
+        let mut best = 0.0f64;
+        let mut s = 1.0;
+        while s <= reach {
+            let h = self.height_at(x + dir[0] * s, z + dir[1] * s) as f64;
+            if h > 0.0 {
+                best = best.max(h / s);
+            }
+            s += if s < 32.0 { 1.0 } else if s < 64.0 { 2.0 } else { 4.0 };
+        }
+        best
+    }
+
+    /// The horizon's tangent in each of `SKYLINE_AZIMUTHS` azimuths round (x, z).
+    pub fn horizon(&self, x: f64, z: f64) -> [f32; SKYLINE_AZIMUTHS] {
+        std::array::from_fn(|k| {
+            let a = k as f64 * std::f64::consts::TAU / SKYLINE_AZIMUTHS as f64;
+            self.horizon_tan(x, z, [a.cos(), a.sin()]) as f32
+        })
+    }
+}
+
+/// The share of an elevation band [lo, hi] (radians) of the cosine-weighted sky that lies
+/// above a horizon at `b`: the band carries sin^2 hi - sin^2 lo of a level point's sky light.
+pub fn band_above(lo: f64, hi: f64, b: f64) -> f64 {
+    if b <= lo {
+        return 1.0;
+    }
+    if b >= hi {
+        return 0.0;
+    }
+    let s2 = |a: f64| a.sin().powi(2);
+    ((s2(hi) - s2(b)) / (s2(hi) - s2(lo)).max(1e-12)).clamp(0.0, 1.0)
+}
+
+/// The share of a crown's hidden sky the buildings do not already hide, for a point `d` from
+/// its trunk (unit direction `to_trunk`) under a crown layer `h` over the ground of radius `r`,
+/// with the buildings' horizon tangents round the point (`horizon`, `SKYLINE_AZIMUTHS`, the
+/// first due +x). Beside the crown it hides the band from its far edge to its near edge
+/// toward the trunk (the nearest sampled azimuth); over the point it hides the cap above its
+/// edge in every azimuth, each azimuth weighted by its cap's light.
+pub fn unnested_share(h: f64, d: f64, r: f64, to_trunk: [f64; 2], horizon: &[f32; SKYLINE_AZIMUTHS]) -> f64 {
+    let step = std::f64::consts::TAU / SKYLINE_AZIMUTHS as f64;
+    if d > r {
+        let az = to_trunk[1].atan2(to_trunk[0]).rem_euclid(std::f64::consts::TAU);
+        let k = ((az / step).round() as usize) % SKYLINE_AZIMUTHS;
+        let b = (horizon[k] as f64).atan();
+        return band_above((h / (d + r)).atan(), (h / (d - r)).atan(), b);
+    }
+    let (mut num, mut den) = (0.0, 0.0);
+    for (k, t) in horizon.iter().enumerate() {
+        let a = k as f64 * step;
+        let u = [a.cos(), a.sin()];
+        // the crown's edge along u: |p + t u - c| = r, with c at d toward the trunk
+        let c = d * (u[0] * to_trunk[0] + u[1] * to_trunk[1]);
+        let reach = c + (r * r - (d * d - c * c)).max(0.0).sqrt();
+        let lo = (h / reach.max(1e-6)).atan();
+        let w = 1.0 - lo.sin().powi(2);
+        num += w * band_above(lo, std::f64::consts::FRAC_PI_2, (*t as f64).atan());
+        den += w;
+    }
+    if den > 0.0 { num / den } else { 1.0 }
+}
+
+/// `raster_of`, with the crowns nested in the buildings' skyline when one is given
+/// (`--canopy-shade`; `None` keeps the crowns over open ground, as before).
+pub fn raster_nested(crowns: &[Crown], origin: [f64; 2], measured: bool, skyline: Option<&Skyline>) -> Vec<[f32; 2]> {
+    let mut horizons: Vec<Option<[f32; SKYLINE_AZIMUTHS]>> = if skyline.is_some() { vec![None; N * N] } else { Vec::new() };
     let o_street = opacity_of(measured);
     let cap = max_hidden(measured);
     let mut open = vec![1.0f64; N * N];
@@ -278,11 +454,20 @@ pub fn raster_of(crowns: &[Crown], origin: [f64; 2], measured: bool) -> Vec<[f32
                 if d > reach {
                     continue;
                 }
-                let f = o * view_factor(h, d, c.radius);
+                let mut f = o * view_factor(h, d, c.radius);
                 if f < 1e-3 {
                     continue;
                 }
                 let k = j as usize * N + i as usize;
+                if let Some(sk) = skyline {
+                    let (wx, wz) = (origin[0] + px, origin[1] + pz);
+                    let hz = horizons[k].get_or_insert_with(|| sk.horizon(wx, wz));
+                    let to = if d > 1e-6 { [(c.x - wx) / d, (c.z - wz) / d] } else { [1.0, 0.0] };
+                    f *= unnested_share(h, d, c.radius, to, hz);
+                    if f < 1e-3 {
+                        continue;
+                    }
+                }
                 open[k] *= 1.0 - f;
                 if f > 0.02 {
                     base[k] = base[k].min(c.base_y);
@@ -290,7 +475,21 @@ pub fn raster_of(crowns: &[Crown], origin: [f64; 2], measured: bool) -> Vec<[f32
             }
         }
     }
-    open.iter().zip(&base).map(|(op, b)| [((1.0 - op).min(cap)) as f32, *b as f32]).collect()
+    // nested: the crowns' share above the buildings over the sky the buildings leave, which
+    // the ambient volume already carries (its visibility times one less this share leaves
+    // the buildings' sky less the crowns' part of it)
+    let open_sky = |k: usize| horizons.get(k).and_then(|h| h.as_ref()).map_or(1.0, |h| sky_above(h).max(MIN_OPEN_SKY));
+    open.iter().zip(&base).enumerate().map(|(k, (op, b))| [((1.0 - op) / open_sky(k)).min(cap) as f32, *b as f32]).collect()
+}
+
+/// The least share of the sky the buildings leave a point that the nesting divides by (a
+/// point deep in a light well keeps the crowns' share as it is past this).
+pub const MIN_OPEN_SKY: f64 = 0.05;
+
+/// The share of a level point's cosine-weighted sky over the buildings' horizon round it
+/// (each azimuth's sky above an elevation b carries cos^2 b of it).
+pub fn sky_above(horizon: &[f32; SKYLINE_AZIMUTHS]) -> f64 {
+    horizon.iter().map(|t| 1.0 / (1.0 + (*t as f64).powi(2))).sum::<f64>() / SKYLINE_AZIMUTHS as f64
 }
 
 /// The map on the GPU: its texture (RG32Float, read with textureLoad) and its params
@@ -515,6 +714,49 @@ mod tests {
         let o = origin_for([1000.0, -1000.0]);
         assert_eq!(o, [992.0 - 128.0, -992.0 - 128.0]);
         assert!(reaches(&c, origin) && !reaches(&Crown { x: 400.0, ..c }, origin));
+    }
+
+    /// (`--canopy-shade`) Nested occluders: a street tree's crown seen from the road in front
+    /// of the frontage behind it hides no sky the facade has not already hidden, while the
+    /// ground under the crown keeps most of its shade (the facade hides only the low sky on
+    /// its own side); over open ground (an empty skyline) the map is the one without walls.
+    #[test]
+    fn a_crown_in_front_of_a_facade_hides_no_more_sky_and_keeps_its_shade_under_it() {
+        let origin = [0.0, 0.0];
+        // a street tree: crown base 3.5 m, top 9 m, radius 3 m, its trunk at (100.5, 100.5)
+        let c = Crown { x: 100.5, z: 100.5, ground_y: 0.0, base_y: 3.5, top_y: 9.0, radius: 3.0, opacity: None };
+        let open = raster_nested(&[c], origin, true, None);
+        let empty = Skyline::for_map(origin);
+        assert_eq!(raster_nested(&[c], origin, true, Some(&empty)), open, "no buildings: the open-ground map");
+        // the frontage 3.5 m behind the trunk, 12 m tall (a three-storey row), 80 m long
+        let mut sk = Skyline::for_map(origin);
+        sk.add_ring(&[[104.0, 60.0], [120.0, 60.0], [120.0, 140.0], [104.0, 140.0]], 12.0);
+        assert_eq!(sk.height_at(104.5, 100.5), 12.0);
+        assert_eq!(sk.height_at(103.5, 100.5), 0.0);
+        let nested = raster_nested(&[c], origin, true, Some(&sk));
+        let at = |m: &Vec<[f32; 2]>, x: usize, z: usize| m[z * N + x][0] as f64;
+        // the sky a point keeps: the buildings' (the ambient volume's) times one less the map
+        let kept = |m: &Vec<[f32; 2]>, x: usize, z: usize| {
+            let vb = sky_above(&sk.horizon(origin[0] + x as f64 + 0.5, origin[1] + z as f64 + 0.5));
+            (vb, vb * (1.0 - at(m, x, z)))
+        };
+        // the road 8 m in front of the trunk: the crown sits under the facade's horizon, so
+        // the point keeps all the sky the buildings leave it
+        let (road_open, road) = (at(&open, 92, 100), at(&nested, 92, 100));
+        let (vb_road, kept_road) = kept(&nested, 92, 100);
+        // under the crown, 1 m to the road side of the trunk: the buildings' sky less the
+        // crown's part above the facade, as much shade as the walls-blind map gave
+        let (vb, kept_under) = kept(&nested, 99, 100);
+        let (_, kept_blind) = kept(&open, 99, 100);
+        eprintln!("road 8 m out: {road_open:.4} -> {road:.4} (sky kept {kept_road:.3} of the buildings' {vb_road:.3}); under the crown: {:.4} -> {:.4}, sky kept {kept_under:.3} (walls-blind {kept_blind:.3}) of the buildings' {vb:.3}", at(&open, 99, 100), at(&nested, 99, 100));
+        assert!(road_open > 0.01 && road < 1e-3 && (kept_road - vb_road).abs() < 1e-3, "in front of the facade: {road_open} -> {road}");
+        assert!(vb < 0.9 && kept_under < 0.75 * vb, "under the crown the crown still shades: {kept_under} of {vb}");
+        assert!((kept_under - kept_blind).abs() < 0.05 * vb, "under the crown: {kept_under} against {kept_blind}");
+        // the band's light: all of it over a horizon under it, none under one over it
+        assert_eq!(band_above(0.3, 0.6, 0.1), 1.0);
+        assert_eq!(band_above(0.3, 0.6, 0.7), 0.0);
+        let half = band_above(0.0, std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_4);
+        assert!((half - 0.5).abs() < 1e-9, "45 degrees halves a level point's sky light: {half}");
     }
 
     #[test]
