@@ -367,6 +367,10 @@ pub fn wgsl_constants() -> String {
     s.push_str(&crate::sky::interiors_wgsl());
     // the switches of the room fixes (see `RoomFixes`).
     let f = RoomFixes::from_args();
+    if f.window_daylight {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| eprintln!("window daylight: the rooms compiled with RM_WIN_DAYLIGHT on (--window-daylight): homes' coverings lit through the glass's Tv, no 0.55 day cut, near panes draw their covering"));
+    }
     s.push_str(&format!(
         "const RM_FRAMES: bool = {};\nconst RM_DAY_DEPTH: f32 = {:?};\nconst RM_DAY_THROUGH: f32 = {:?};\nconst RM_BLIND_RUNS: bool = {};\nconst RM_PANE_TV: bool = {};\nconst RM_PANE_TV_SHIFT: u32 = {}u;\nconst RM_PANE_TV_REFERENCE: f32 = {:?};\nconst RM_LIT_RUNS: bool = {};\nconst RM_RUN_LIT: f32 = {:?};\nconst RM_LIT_IN_RUN: f32 = {:?};\nconst RM_ATLAS: bool = {};\nconst RM_ATLAS_FORCE: bool = {};\nconst RM_ATLAS_ROOMS: u32 = {}u;\nconst RM_PANE_PHYS: bool = {};\nconst RM_PANE_F0: f32 = {:?};\nconst RM_PANE_TAU2: f32 = {:?};\nconst RM_PANE_IGU_F0: f32 = {:?};\nconst RM_PANE_CLEAR_TV: f32 = {:?};\nconst RM_WIN_DAYLIGHT: bool = {};\n",
         f.frames,
