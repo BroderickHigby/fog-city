@@ -97,6 +97,15 @@ pub fn on_street(legacy_lift: f64) -> f64 {
     }
 }
 
+/// How far the one ground lowers what met the street at its old datum, game metres
+/// (`on_street(h) == h - street_drop()`): the published fill with the one ground on, else 0.
+/// A baked asset laid out at the old datum (the subway station's art) is checked against
+/// its layout there and moved down by this.
+pub fn street_drop() -> f64 {
+    let lift = 0.0;
+    lift - on_street(lift)
+}
+
 /// The caches' tag for the one ground: empty when off, so every key is as before.
 pub fn cache_tag() -> &'static str {
     if on() { ":one-ground-v1" } else { "" }
@@ -113,11 +122,13 @@ mod tests {
         assert_eq!(street_lift(0.45, 0.11), 0.45);
         assert_eq!(cache_tag(), "");
         assert_eq!(on_street(0.45), 0.45);
+        assert_eq!(street_drop(), 0.0);
         set(true);
         assert_eq!(street_lift(0.45, 0.11), 0.11);
         assert!(!cache_tag().is_empty());
         publish_street_fill(0.34);
         assert!((on_street(0.45) - 0.11).abs() < 1e-12);
+        assert!((street_drop() - 0.34).abs() < 1e-12);
         ON.store(before, Ordering::Relaxed);
     }
 }
