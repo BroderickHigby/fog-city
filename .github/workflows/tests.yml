@@ -94,14 +94,14 @@ jobs:
         # switch_census_registry_matches_the_parsers. Python standard library
         # only; seconds.
         run: |
-          python3 native/tools/switch_registry.py check
-          python3 native/tools/pass_timer_census.py --check
+          # on a pull request, the inert-switch, untimed-pass and provenance-gap lists may only
+          # shrink against the base (HEAD^1 of the merge commit CI checks out)
+          base=""
+          if [ "${{ github.event_name }}" = pull_request ]; then base="--base HEAD^1"; fi
+          python3 native/tools/switch_registry.py check $base
+          python3 native/tools/pass_timer_census.py --check $base
           python3 native/tools/step_ledger.py check
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            python3 scripts/world-data/layer_manifest.py check --base HEAD^1
-          else
-            python3 scripts/world-data/layer_manifest.py check
-          fi
+          python3 scripts/world-data/layer_manifest.py check $base
           python3 -I -m unittest discover -s native/tools/tests -p 'test_proof_tools.py'
           python3 -I -m unittest discover -s native/tools/critic/tests -p 'test_capture_check.py'
 
