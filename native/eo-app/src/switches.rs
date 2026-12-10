@@ -506,7 +506,7 @@ pub const SWITCHES: &[Switch] = &[
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).shrub_leaves))
         .calls(&[".shrub_leaves"]),
-    row("", "--no-plant-cast-rule", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (plant_cast_rule); eo-render props.rs F_PLANT_CAST, props_lib2.rs plant_casters, props_cull.wgsl pr_plant_casts", "G2: every plant that casts into no cascade of its own casts once its drawn height reaches two near-cascade texels over the receiver bias: into the near cascade, and the outer ones under the cull's size floors; plants in water never")
+    row("", "--no-plant-cast-rule", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (plant_cast_rule); eo-render props.rs F_PLANT_CAST, props_lib2.rs plant_casters, props_cull.wgsl pr_plant_casts", "G2: every plant that casts into no cascade of its own casts into the near one once its drawn height reaches two of its texels over the receiver bias; plants in water never")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).plant_cast_rule))
         .calls(&[".plant_cast_rule", "plant_casters(", "plant_cast_h0("]),
