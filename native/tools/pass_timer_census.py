@@ -3,6 +3,11 @@
 
     python3 native/tools/pass_timer_census.py            # prints the counts
     python3 native/tools/pass_timer_census.py --write    # also writes native/tools/registry/pass-timers.json
+    python3 native/tools/pass_timer_census.py --check    # fails when the tracked file is stale
+
+The tracked file holds no line numbers (an edit that moves a pass does not
+make it stale); a site is named by its file, kind, label and its place among
+that file's sites.
 
 Every `begin_render_pass(` and `begin_compute_pass(` in the crates' non-test
 code is a pass site. A site is timed when its descriptor's
@@ -46,7 +51,6 @@ def census() -> dict:
                     depth += {"(": 1, ")": -1}.get(text[i], 0)
                     i += 1
                 arg = text[m.end(): i - 1]
-                line = text.count("\n", 0, m.start()) + 1
                 label = re.search(r'label:\s*Some\(\s*"([^"]+)"', arg)
                 tw = re.search(r"timestamp_writes\s*(?::\s*([^,}]+))?", arg)
                 if tw is None:
@@ -56,7 +60,7 @@ def census() -> dict:
                     state = "untimed" if val == "None" else "timed"
                 sites.append({
                     "file": f.relative_to(ROOT).as_posix(),
-                    "line": line,
+                    "n": sum(1 for s in sites if s["file"] == f.relative_to(ROOT).as_posix()) + 1,
                     "kind": m.group(1),
                     "label": label.group(1) if label else None,
                     "timer": state,
@@ -75,13 +79,21 @@ def census() -> dict:
     }
 
 
+OUT = NATIVE / "tools" / "registry" / "pass-timers.json"
+
+
 def main(argv: list[str]) -> int:
     c = census()
     print(json.dumps(c["counts"]))
     if "--write" in argv:
-        out = NATIVE / "tools" / "registry" / "pass-timers.json"
-        out.write_text(json.dumps(c, indent=1) + "\n")
-        print(f"written {out.relative_to(ROOT)}")
+        OUT.write_text(json.dumps(c, indent=1) + "\n")
+        print(f"written {OUT.relative_to(ROOT)}")
+    if "--check" in argv:
+        old = json.loads(OUT.read_text()) if OUT.exists() else None
+        if old != c:
+            print(f"{OUT.relative_to(ROOT)} is stale: run pass_timer_census.py --write", file=sys.stderr)
+            return 1
+        print("pass-timer census fresh")
     return 0
 
 

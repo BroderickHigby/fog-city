@@ -74,6 +74,48 @@ class SwitchRegistry(unittest.TestCase):
             self.assertEqual(status["qa-refused"], ["refused"])
             self.assertIn("qa-planted-inert", md)
 
+    def _reg(self, path, text, old=None):
+        path.write_text(text)
+        sites = registry.scan([path])
+        census = {"names": [accepted(n) for n in sites if n != "--qa-refused"] + [refused("--qa-refused")], "play_look_defaults": []}
+        return registry.build(None, files=[path], census=census, old=old)
+
+    def test_moved_lines_keep_the_registry_fresh_and_a_new_switch_makes_it_stale(self):
+        # round 1's registry stored every site's line number: any edit above a site made it stale
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "eo-qa" / "src" / "lib.rs"
+            f.parent.mkdir(parents=True)
+            reg, md = self._reg(f, PLANTED)
+            for r in reg["switches"]:
+                r["added"], r["added_commit"] = "2026-12-01", "c4d7fdcd"
+            moved, _ = self._reg(f, "\n\n// a comment\n" + PLANTED, old=reg)
+            self.assertEqual(registry.compare(reg, moved), [])
+            self.assertEqual(moved["switches"][0]["added_commit"], "c4d7fdcd")  # kept, not re-blamed
+            grown, _ = self._reg(f, PLANTED.replace('"--qa-live" => {}', '"--qa-live" => {}\n        "--qa-planted-new" => {}'), old=reg)
+            errs = " ".join(registry.compare(reg, grown))
+            self.assertIn("qa-planted-new: named in code", errs)
+
+    def test_only_switch_lists_give_bare_names(self):
+        # round 1 listed the bench's pass table rows ("cull", 0) as switches --cull and --no-cull
+        src = 'const SERIAL: &[(&str, usize)] = &[\n    ("cull", 0),\n];\nconst SET_A_SWITCHES: &[(&str, u32)] = &[\n    ("leaf-litter", SET_A_LEAF_LITTER),\n];\n'
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "eo-qa" / "src" / "lib.rs"
+            f.parent.mkdir(parents=True)
+            f.write_text(src)
+            sites = registry.scan([f])
+            self.assertNotIn("--cull", sites)
+            self.assertIn("--leaf-litter", sites)
+            self.assertIn("--no-leaf-litter", sites)
+
+    def test_streams_match_whole_words(self):
+        # round 1 put agent-density under SU because "age" is in "agent"
+        self.assertEqual(registry.stream_of("agent-density", ["eo-app"])[0], "CH")
+        self.assertEqual(registry.stream_of("aged-aggregate", ["eo-app"])[0], "ST")
+        self.assertEqual(registry.stream_of("lamps", [])[0], "LI")
+
+    def test_the_tracked_registry_is_fresh(self):
+        self.assertEqual(registry.check(registry.OUT_DIR, None), [])
+
 
 class StepLedger(unittest.TestCase):
     PLAN = "| Step | What |\n| --- | --- |\n| **EN12** The switch registry | x |\n| **V2a** Light under trees | y |\n| **LI0** | Truth tools: z |\n"
@@ -95,7 +137,29 @@ class StepLedger(unittest.TestCase):
         errs = " ".join(ledger.validate(steps, bad))
         for want in ("not a step", "needs a commit", "not the builder", "name the rung"):
             self.assertIn(want, errs)
-        self.assertEqual(ledger.validate(steps, [{"id": "EN12", "rung": 1, "commit": "a", "evidence": "e"}]), [])
+        self.assertEqual(ledger.validate(steps, [{"id": "EN12", "rung": 1, "commit": "a", "evidence": "e"}], commits=False), [])
+
+    def test_round_one_critics_plants_are_refused(self):
+        # each was accepted by round 1's validate
+        steps = ledger.plan_steps(self.PLAN)
+        ok = {"id": "EN12", "rung": 2, "commit": "c4d7fdcd", "evidence": "e", "built_by": "me"}
+        self.assertEqual(ledger.validate(steps, [ok]), [])
+        cases = [
+            ([ok, {**ok, "rung": 1}], "two rows for one step"),
+            ([{**ok, "commit": "0badc0de"}], "not in the repository"),
+            ([{**ok, "rung": 3}], "needs its proof"),
+            ([{**ok, "rung": 7, "proof": "p", "confirmed_by": "other"}], "date and the confirmer's evidence"),
+            ([{**ok, "reviews": [{"by": "me", "on": "2026-12-09", "rung": 2, "evidence": "x"}]}], "not the builder"),
+            ([{**ok, "reviews": [{"by": "critic", "rung": 2}]}], "a rung, a date and its evidence"),
+        ]
+        for rows, want in cases:
+            self.assertIn(want, " ".join(ledger.validate(steps, rows)), rows)
+
+    def test_a_review_sets_the_standing_rung_and_a_step_can_fall(self):
+        r = {"id": "EN12", "rung": 3}
+        self.assertEqual(ledger.standing(r), (3, "claimed"))
+        self.assertEqual(ledger.standing({**r, "reviews": [{"rung": 3}]}), (3, "reviewed"))
+        self.assertEqual(ledger.standing({**r, "reviews": [{"rung": 3}, {"rung": 2}]}), (2, "fallen"))
 
 
 class LayerManifest(unittest.TestCase):
@@ -127,9 +191,19 @@ class LayerManifest(unittest.TestCase):
             got = [(Path(n).name, nt is not None) for n, _, nt in layers.crate_tables(native)]
             self.assertEqual(got, [("kept.json", True), ("planted.json.gz", False)])
 
-    def test_the_tracked_manifest_is_fresh_and_under_its_ceiling(self):
+    def test_every_open_gap_is_listed_and_the_list_only_shrinks(self):
+        # round 1 passed a changed digest, a missing licence and missing builders, and held the
+        # crate tables under a count anyone could raise
         man = layers.build()
-        self.assertLessEqual(len(man["crate_table_gaps"]["no_notice"]), layers.CRATE_TABLES_WITHOUT_NOTICE_CEILING)
+        known = layers.known_gaps(layers.KNOWN_GAPS.read_text())
+        self.assertEqual(layers.gap_errors(man, known, None), [])
+        self.assertIn(("gaps", "digest_differs_from_notice", "sf-footprint-supplement.json"), known)
+        planted = {**man, "gaps": {**man["gaps"], "no_licence": man["gaps"]["no_licence"] + ["qa-planted.json"]}}
+        self.assertIn("qa-planted.json: a provenance gap not listed", " ".join(layers.gap_errors(planted, known, None)))
+        fixed = {**man, "gaps": {**man["gaps"], "digest_differs_from_notice": []}}
+        self.assertIn("fixed: delete its entry", " ".join(layers.gap_errors(fixed, known, None)))
+        grown = known | {("gaps", "no_licence", "qa-planted.json")}
+        self.assertIn("the list only shrinks", " ".join(layers.gap_errors(planted, grown, known)))
         self.assertEqual(man["gaps"]["no_notice"], [])
 
 
@@ -138,6 +212,24 @@ class PassTimers(unittest.TestCase):
         c = passes.census()
         self.assertEqual(c["counts"]["sites"], c["counts"]["timed"] + c["counts"]["untimed"] + c["counts"]["unknown"])
         self.assertGreater(c["counts"]["sites"], 50)
+
+    def test_the_tracked_census_is_fresh_and_a_planted_untimed_pass_is_counted(self):
+        self.assertEqual(json.loads(passes.OUT.read_text()), passes.census())
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "native" / "eo-qa" / "src"
+            src.mkdir(parents=True)
+            (src / "lib.rs").write_text(
+                'fn a(e: &mut E) { e.begin_render_pass(&D { label: Some("qa timed"), timestamp_writes: tw, ..Default::default() }); }\n'
+                'fn b(e: &mut E) { e.begin_compute_pass(&C { label: Some("qa planted"), timestamp_writes: None }); }\n'
+                '\n\nfn c(e: &mut E) { e.begin_render_pass(&desc); }\n')
+            root, native = passes.ROOT, passes.NATIVE
+            passes.ROOT, passes.NATIVE = Path(d), Path(d) / "native"
+            try:
+                c = passes.census()
+            finally:
+                passes.ROOT, passes.NATIVE = root, native
+            self.assertEqual(c["counts"], {"sites": 3, "timed": 1, "untimed": 1, "unknown": 1})
+            self.assertEqual([s["n"] for s in c["sites"]], [1, 2, 3])
 
 
 if __name__ == "__main__":

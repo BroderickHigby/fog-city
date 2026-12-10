@@ -7,7 +7,16 @@
    "commit": "2901fd54",
    "evidence": "engine-loop/rounds/r1/proof (README.txt; switch report lines in caps/proof-r1-after/*.log)",
    "built_by": "proof track r1",
-   "note": "Registry generated from code (native/tools/registry/switches.json: 1471 names, 936 features), each name asked of eo-app's five parsers by --switch-census. In real play captures --switch-report printed 7 of 7 and 6 of 6 given switches registered (4 of 4 logs), 28 of 28 in a 22-switch run. Not built: default per tier, review date, and the README table, settings screen and capture list generated from it."
+   "note": "Registry generated from code (native/tools/registry/switches.json: 1471 names, 936 features), each name asked of eo-app's five parsers by --switch-census. In real play captures --switch-report printed 7 of 7 and 6 of 6 given switches registered (4 of 4 logs), 28 of 28 in a 22-switch run. Not built: default per tier, review date, and the README table, settings screen and capture list generated from it.",
+   "reviews": [
+    {
+     "by": "engine-loop critic r1",
+     "on": "2026-12-09",
+     "rung": 2,
+     "evidence": "engine-loop/qa/proof-r1 (clean clone of 140c8715); caps/qa-proof-r1-before, -after, -planted",
+     "note": "Rung 2 reproduced from a clean clone. Faults named: the registry was stale at its commit; no check ran in CI; capture_check passed WARN.txt, no logs, no DONE, two builds and an unregistered switch."
+    }
+   ]
   },
   {
    "id": "QA10",
@@ -47,7 +56,16 @@
    "commit": "1c7a2484",
    "evidence": "engine-loop/rounds/r1/proof/capture-check-*.txt",
    "built_by": "proof track r1",
-   "note": "Run on the round's real captures: 6 clean captures accepted, a killed run refused, a base-against-feature pair refused; every real pair refused on the shots whose crowd moved (20 of 26 in the full pair). On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built."
+   "note": "Run on the round's real captures: 6 clean captures accepted, a killed run refused, a base-against-feature pair refused; every real pair refused on the shots whose crowd moved (20 of 26 in the full pair). On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built.",
+   "reviews": [
+    {
+     "by": "engine-loop critic r1",
+     "on": "2026-12-09",
+     "rung": 2,
+     "evidence": "engine-loop/qa/proof-r1 (clean clone of 140c8715); caps/qa-proof-r1-before, -after, -planted",
+     "note": "Rung 2 reproduced from a clean clone. Faults named: WARN.txt, no logs, no DONE, two builds and an unregistered switch were accepted; every real pair refused by the crowd's clock."
+    }
+   ]
   }
  ]
 }
