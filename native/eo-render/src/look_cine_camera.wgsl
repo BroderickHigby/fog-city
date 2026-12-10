@@ -202,6 +202,56 @@ fn cam_colour(c0: vec3<f32>) -> vec3<f32> {
     return cam_gamut(max(cam_oklab_inv(vec3<f32>(l, lab.yz * k)), vec3<f32>(0.0)));
 }
 
+/// (`--camera-curve`; CPU reference camera_curve.rs `render`) one display tone curve on the
+/// display's Oklab lightness L: f(L) = L + w.x t(L) + w.y h(L) + w.z m(L) (`CAM_CURVE_W`), with
+/// t = L (1 - L / at.x)^2 under at.x (the toe), h = 4 u^2 (1 - u), u = (L - at.y) / (1 - at.y) over
+/// at.y (the bright end), m = g(L) - (1 - L) g(0) - L g(1), g(x) = d exp(-(d / at.w)^2), d = x - at.z
+/// (the mid-tones' slope, black and white kept), the terms
+/// faded by the hour's day share (none at night); the linear
+/// light scaled by (f(L) / L)^3 (Oklab L, a, b alike: hue and saturation kept, a grey stays grey);
+/// a colour lifted past the display's top desaturated toward its luminance until it fits (CPU
+/// `fit_display`), a colour inside left as it is.
+fn cam_curve(c0: vec3<f32>) -> vec3<f32> {
+    let x = max(c0, vec3<f32>(0.0));
+    let l = clamp(cam_oklab(x).x, 0.0, 1.0);
+    if (!(l > 1e-6)) {
+        return x;
+    }
+    var t = 0.0;
+    if (l < CAM_CURVE_AT.x) {
+        let q = 1.0 - l / CAM_CURVE_AT.x;
+        t = l * q * q;
+    }
+    let u = clamp((l - CAM_CURVE_AT.y) / (1.0 - CAM_CURVE_AT.y), 0.0, 1.0);
+    let h = 4.0 * u * u * (1.0 - u);
+    // the mid-tones' term less its straight line between black and white (black and white stay put)
+    let d = l - CAM_CURVE_AT.z;
+    let e = d / CAM_CURVE_AT.w;
+    let d0 = -CAM_CURVE_AT.z;
+    let e0 = d0 / CAM_CURVE_AT.w;
+    let d1 = 1.0 - CAM_CURVE_AT.z;
+    let e1 = d1 / CAM_CURVE_AT.w;
+    let m = d * exp(-e * e) - (1.0 - l) * d0 * exp(-e0 * e0) - l * d1 * exp(-e1 * e1);
+    // the hour's day share (cine_post.rs `day_share` of the sun's altitude, -9 .. +2 deg): none at night
+    let alt = degrees(asin(clamp(look.sun.y, -1.0, 1.0)));
+    let dt = clamp((alt + 9.0) / 11.0, 0.0, 1.0);
+    let day = dt * dt * (3.0 - 2.0 * dt);
+    let f = clamp(l + day * (CAM_CURVE_W.x * t + CAM_CURVE_W.y * h + CAM_CURVE_W.z * m), 0.0, 1.0);
+    let r = f / l;
+    let o = x * (r * r * r);
+    let mx = max(o.r, max(o.g, o.b));
+    if (!(mx > 1.0)) {
+        return o;
+    }
+    // lifted past the display's top: desaturated toward its own luminance until it fits
+    let y = dot(o, CAM_LW);
+    if (y >= 1.0) {
+        return vec3<f32>(1.0);
+    }
+    let k = (1.0 - y) / (mx - y);
+    return clamp(vec3<f32>(y) + (o - vec3<f32>(y)) * k, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 /// (`--camera-hue`, `SF_CAM_HUE`; CPU reference cine_post.rs `hue_tone`) the
 /// filmic curve on the luminance alone: a grey of the colour's luminance through
 /// `cam_agx` (so greys land where they did), the colour scaled by the display
@@ -1128,6 +1178,10 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         // (`--camera-colour`) the camera's colour rendering, after the grade (camera_colour.rs).
         if (SF_CAM_COLOUR) {
             d = to_srgb(cam_colour(from_srgb(clamp(d, vec3<f32>(0.0), vec3<f32>(1.0)))));
+        }
+        // (`--camera-curve`) one display tone curve on the lightness, after the colour (camera_curve.rs).
+        if (SF_CAM_CURVE) {
+            d = to_srgb(cam_curve(from_srgb(clamp(d, vec3<f32>(0.0), vec3<f32>(1.0)))));
         }
     }
     // film grain: one luminance pattern a little over a pixel across (`ph_grain` / `cam_grain_4k`,

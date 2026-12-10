@@ -2126,6 +2126,8 @@ fn later_wgsl() -> String {
     o += &crate::sensor_noise::wgsl(crate::sensor_noise::enabled());
     // (`--camera-colour`) the camera's colour rendering after the grade (camera_colour.rs).
     o += &crate::camera_colour::wgsl(crate::camera_colour::enabled());
+    // (`--camera-curve`) one display tone curve on the lightness, after the colour (camera_curve.rs).
+    o += &crate::camera_curve::wgsl(crate::camera_curve::enabled());
     o += &format!(
         "const SF_CAM_SHADE_BAL: bool = {};\nconst CAM_SHADE_BAL_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_PX_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_DEGREE: f32 = {};\nconst CAM_SHADE_BAL_LIMIT: f32 = {};\n",
         bits & CAM_BIT_SHADE_BAL != 0,
@@ -3223,6 +3225,10 @@ mod tests {
             let cc_off = crate::camera_colour::wgsl(false);
             assert!(post.contains(&cc_off));
             validate("look_cine.wgsl + camera, --camera-colour", &post.replace(&cc_off, &crate::camera_colour::wgsl(true)));
+            // (`--camera-curve`) and with the display tone curve on as well.
+            let cu_off = crate::camera_curve::wgsl(false);
+            assert!(post.contains(&cu_off));
+            validate("look_cine.wgsl + camera, --camera-colour --camera-curve", &post.replace(&cc_off, &crate::camera_colour::wgsl(true)).replace(&cu_off, &crate::camera_curve::wgsl(true)));
             let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), bloom_wgsl(true), crate::wgsl!("sky_bloom.wgsl"));
             assert!(src.contains(&format!("const SF_CAM_HALATION: bool = {};", bits & CAM_BIT_HALATION != 0)));
             validate("sky_bloom.wgsl + camera", &src);
