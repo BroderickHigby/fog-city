@@ -2,13 +2,13 @@
  "generated_by": "scripts/world-data/layer_manifest.py build",
  "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets. Every open provenance gap is listed by name in scripts/world-data/layer-gaps.json, a list that only shrinks.",
  "counts": {
-  "layers": 36,
+  "layers": 40,
   "no_notice": 0,
   "no_licence": 1,
   "no_recorded_digest": 4,
   "no_builder": 12,
   "no_reader": 1,
-  "no_retrieval_date": 28,
+  "no_retrieval_date": 32,
   "builder_missing_from_repo": 6,
   "digest_differs_from_notice": 1
  },
@@ -38,7 +38,7 @@
    "sf-footprint-supplement.json"
   ],
   "no_reader": [
-   "sf-parking-osm.json.gz"
+   "sf-parcel-fronts-v1.bin.gz"
   ],
   "no_retrieval_date": [
    "building-metadata/v1/",
@@ -56,14 +56,18 @@
    "golden-gate-park-widths.json.gz",
    "house-plans.json",
    "sf-bikeways.json.gz",
+   "sf-building-record.json.gz",
    "sf-city.json.gz",
    "sf-elevation.bin.gz",
    "sf-footprint-supplement.json",
    "sf-footprints.json.gz",
+   "sf-frontage-areas-v1.json.gz",
+   "sf-frontage-survey-v1.bin.gz",
    "sf-garages.json.gz",
    "sf-lot-survey.json.gz",
    "sf-lots-parks.json.gz",
    "sf-map-citywide.json.gz",
+   "sf-parcel-fronts-v1.bin.gz",
    "sf-parking-osm.json.gz",
    "sf-parking.json.gz",
    "sf-pavement.json.gz",
@@ -103,6 +107,7 @@
     "readers": [
      "eo-app",
      "eo-data",
+     "eo-frontage",
      "eo-kit",
      "eo-render",
      "eo-sim"
@@ -130,6 +135,7 @@
     "readers": [
      "eo-app",
      "eo-data",
+     "eo-frontage",
      "eo-kit",
      "eo-render",
      "eo-sim"
@@ -180,6 +186,7 @@
     "builder_in_repo": true,
     "readers": [
      "eo-app",
+     "eo-data",
      "eo-landmarks"
     ],
     "tier": null,
@@ -526,6 +533,29 @@
     "known_errors": null
    },
    {
+    "layer": "sf-building-record.json.gz",
+    "files": 1,
+    "bytes": 5736503,
+    "sha256": "af176d87dd482763e8012680eedda856eaad9f1c2c8116e9c6b2ab2a3825b34b",
+    "notice": "public/data/sf/sf-building-record.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "af176d87dd482763e8012680eedda856eaad9f1c2c8116e9c6b2ab2a3825b34b",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-building-record.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data",
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
     "layer": "sf-city.json.gz",
     "files": 1,
     "bytes": 6907396,
@@ -626,6 +656,51 @@
     "known_errors": null
    },
    {
+    "layer": "sf-frontage-areas-v1.json.gz",
+    "files": 1,
+    "bytes": 246258,
+    "sha256": "5f39a7729076a6bcca97baaffd142b1047134a78973e3aa56f2b633e250b59bd",
+    "notice": "public/data/sf/sf-frontage-areas-v1.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "5f39a7729076a6bcca97baaffd142b1047134a78973e3aa56f2b633e250b59bd",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/eo-kit/examples/frontage_survey.rs",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-frontage"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-frontage-survey-v1.bin.gz",
+    "files": 1,
+    "bytes": 9500819,
+    "sha256": "8daed7f119dbc937b8b108c810cc5fe252d50d2424772550542c0f342b3906c7",
+    "notice": "public/data/sf/sf-frontage-survey-v1.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC-BY-4.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "8daed7f119dbc937b8b108c810cc5fe252d50d2424772550542c0f342b3906c7",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/eo-kit/examples/frontage_survey.rs",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-frontage"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
     "layer": "sf-garages.json.gz",
     "files": 1,
     "bytes": 6129,
@@ -641,9 +716,11 @@
     "builder": "scripts/world-data/build-sf-garages.py",
     "builder_in_repo": true,
     "readers": [
+     "eo-data",
      "eo-kit",
      "eo-render",
-     "eo-street"
+     "eo-street",
+     "eo-streetscape"
     ],
     "tier": null,
     "coverage": null,
@@ -750,6 +827,26 @@
     "known_errors": null
    },
    {
+    "layer": "sf-parcel-fronts-v1.bin.gz",
+    "files": 1,
+    "bytes": 6141333,
+    "sha256": "5dc74f47374e8ea163ddcbd283e4d308375700f9641dac1c1893ec78dba7ed29",
+    "notice": "public/data/sf/sf-parcel-fronts-v1.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "5dc74f47374e8ea163ddcbd283e4d308375700f9641dac1c1893ec78dba7ed29",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/eo-kit/examples/frontage_survey.rs",
+    "builder_in_repo": true,
+    "readers": null,
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
     "layer": "sf-parking-osm.json.gz",
     "files": 1,
     "bytes": 216240,
@@ -763,7 +860,10 @@
     "retrieved": null,
     "builder": "scripts/world-data/build-sf-parking-osm.py",
     "builder_in_repo": true,
-    "readers": null,
+    "readers": [
+     "eo-data",
+     "eo-streetscape"
+    ],
     "tier": null,
     "coverage": null,
     "known_errors": null
@@ -784,7 +884,8 @@
     "builder_in_repo": true,
     "readers": [
      "eo-data",
-     "eo-street"
+     "eo-street",
+     "eo-streetscape"
     ],
     "tier": null,
     "coverage": null,
@@ -848,7 +949,8 @@
     "builder_in_repo": false,
     "readers": [
      "eo-app",
-     "eo-render"
+     "eo-render",
+     "eo-street"
     ],
     "tier": null,
     "coverage": null,
@@ -893,7 +995,9 @@
     "builder": "scripts/world-data/build-sf-tree-sizes.py",
     "builder_in_repo": true,
     "readers": [
-     "eo-data"
+     "eo-app",
+     "eo-data",
+     "eo-props"
     ],
     "tier": null,
     "coverage": null,
@@ -928,10 +1032,10 @@
   ]
  },
  "crate_table_counts": {
-  "tables": 80,
+  "tables": 92,
   "no_notice": 37,
   "no_licence": 5,
-  "no_reader": 4,
+  "no_reader": 6,
   "digest_differs_from_notice": 0
  },
  "crate_table_gaps": {
@@ -985,7 +1089,9 @@
    "native/assets/lawn-sky-poses.json",
    "native/assets/polo-perimeter-lidar.json",
    "native/eo-landmarks/data/bay-center-anchorage.json",
-   "native/eo-props/data/sign-atlas-js.json.gz"
+   "native/eo-props/data/sign-atlas-js.json.gz",
+   "native/eo-water/data/tide-level-check.txt",
+   "scripts/world-data/sources/sf-frontage-area-traits.json"
   ],
   "digest_differs_from_notice": []
  },
@@ -1093,6 +1199,7 @@
     "eo-assets",
     "eo-data",
     "eo-landmarks",
+    "eo-render",
     "eo-streetscape"
    ],
    "tier": null,
@@ -1116,6 +1223,28 @@
    "readers": [
     "eo-data",
     "eo-farshore"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/fonts/kenpixel.ttf",
+   "files": 1,
+   "bytes": 18068,
+   "sha256": "fd42226067fc44707d41ef9f43597574c6a0fd415249416b38cf93371a7a611a",
+   "notice": "native/assets/fonts/kenpixel.NOTICE.txt",
+   "licences": [
+    "CC0-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props",
+    "eo-ui"
    ],
    "tier": null,
    "coverage": null,
@@ -1603,6 +1732,7 @@
    "readers": [
     "eo-app",
     "eo-assets",
+    "eo-frontage",
     "eo-kit",
     "eo-landmarks",
     "eo-render"
@@ -1669,7 +1799,8 @@
    "builder_in_repo": null,
    "readers": [
     "eo-data",
-    "eo-sim"
+    "eo-sim",
+    "eo-streetscape"
    ],
    "tier": null,
    "coverage": null,
@@ -1690,7 +1821,8 @@
    "builder": null,
    "builder_in_repo": null,
    "readers": [
-    "eo-data"
+    "eo-data",
+    "eo-streetscape"
    ],
    "tier": null,
    "coverage": null,
@@ -1907,6 +2039,28 @@
    "known_errors": null
   },
   {
+   "layer": "native/eo-landmarks/data/sf-rail-platforms.json",
+   "files": 1,
+   "bytes": 50927,
+   "sha256": "dfe452771d6c909f8a4337013ecea9dc766649099e22e1415503d56c40cadc17",
+   "notice": "native/eo-landmarks/data/sf-rail-platforms.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": "dfe452771d6c909f8a4337013ecea9dc766649099e22e1415503d56c40cadc17",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": "scripts/world-data/build-sf-rail-platforms.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
    "layer": "native/eo-landmarks/data/sf-rail-tunnels.json",
    "files": 1,
    "bytes": 3995,
@@ -2058,6 +2212,28 @@
    "known_errors": null
   },
   {
+   "layer": "native/eo-look/data/light-ledger.json",
+   "files": 1,
+   "bytes": 10513,
+   "sha256": "9e681bad7cca9e05ecc698e56acc358ae1bf70aabb077ba0742a1552f6d372cf",
+   "notice": "native/eo-look/data/light-ledger.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-look",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
    "layer": "native/eo-look/data/look-oracle.json",
    "files": 1,
    "bytes": 364723,
@@ -2090,6 +2266,72 @@
    "builder_in_repo": null,
    "readers": [
     "eo-look"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/sun-horizons-2026.json",
+   "files": 1,
+   "bytes": 23772,
+   "sha256": "debd3fb99e9b5f6712aa42646519bd0cad0928181277fa15a8a76553710c6979",
+   "notice": "native/eo-look/data/sun-horizons-2026.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-look"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/sun-site.json",
+   "files": 1,
+   "bytes": 1065,
+   "sha256": "59324680957aff83cff9e698c0543e40085e8974069b507c2fc587efaff78abd",
+   "notice": "native/eo-look/data/sun-site.NOTICE.txt",
+   "licences": [
+    "Apache-2.0",
+    "public-domain"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-look"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/arbor-fit-plan.json",
+   "files": 1,
+   "bytes": 23658,
+   "sha256": "e75869f821a34e77a0b4fe6fab723a1bed67f300d1138d85147614ebf6e6de15",
+   "notice": "native/eo-props/data/arbor-fit-plan.NOTICE.txt",
+   "licences": [
+    "PDDL-1.0",
+    "public-domain"
+   ],
+   "recorded_output_sha256": "e75869f821a34e77a0b4fe6fab723a1bed67f300d1138d85147614ebf6e6de15",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-props"
    ],
    "tier": null,
    "coverage": null,
@@ -2209,7 +2451,9 @@
    "builder": "scripts/world-data/build-sf-ground-plants.py",
    "builder_in_repo": true,
    "readers": [
-    "eo-props"
+    "eo-landmarks",
+    "eo-props",
+    "eo-render"
    ],
    "tier": null,
    "coverage": null,
@@ -2232,6 +2476,7 @@
    "builder": "scripts/world-data/build-sf-tree-species.py",
    "builder_in_repo": true,
    "readers": [
+    "eo-landmarks",
     "eo-props"
    ],
    "tier": null,
@@ -2273,6 +2518,27 @@
    "builder": null,
    "builder_in_repo": null,
    "readers": null,
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/trolley-overhead-gauge.json",
+   "files": 1,
+   "bytes": 2817,
+   "sha256": "38d6e731668f63a87e4e1ecf4d4527597d282f0583d025f99c661bfa57895561",
+   "notice": "native/eo-props/data/trolley-overhead-gauge.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
    "tier": null,
    "coverage": null,
    "known_errors": null
@@ -2459,6 +2725,50 @@
    "known_errors": null
   },
   {
+   "layer": "native/eo-water/data/tide-level-check.txt",
+   "files": 1,
+   "bytes": 1447,
+   "sha256": "eae3213f13c1793547383521ed7cc342ba0ed9753aad72339f35e3de15a190a3",
+   "notice": "native/eo-water/data/tide-level-check.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": [
+    "2026-12-09"
+   ],
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": null,
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-water/data/tide-level.json",
+   "files": 1,
+   "bytes": 3724,
+   "sha256": "e227b9572b5624e08a5e8f9709606cdad1159f2bb9f4e5d922c7e1b7e3cb9fb5",
+   "notice": "native/eo-water/data/tide-level.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "e227b9572b5624e08a5e8f9709606cdad1159f2bb9f4e5d922c7e1b7e3cb9fb5",
+   "digest_matches_notice": true,
+   "retrieved": [
+    "2026-12-09"
+   ],
+   "builder": "native/eo-water/data/build-tide-level.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-water"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
    "layer": "public/assets/bicycles/commuter.provenance.json",
    "files": 1,
    "bytes": 3006,
@@ -2522,6 +2832,27 @@
    "known_errors": null
   },
   {
+   "layer": "public/assets/vegetation/arbor/leaves/london-plane-leaves.provenance.json",
+   "files": 1,
+   "bytes": 3383,
+   "sha256": "e3e037227a1d7c0cc5ccf9da7a403d21a0d60a657351ae682355348cc8d89e76",
+   "notice": "self",
+   "licences": [
+    "CC0-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
    "layer": "public/assets/vegetation/ez-vegetation-v1.provenance.json",
    "files": 1,
    "bytes": 8064,
@@ -2545,8 +2876,8 @@
   {
    "layer": "scripts/world-data/sources/amsterdam-nl-street-standards.json",
    "files": 1,
-   "bytes": 56372,
-   "sha256": "ad4b9ff0ae11d4ca6b94ef58f9dba1ebadf6c0174fab34170a2ba6228cdc2ebf",
+   "bytes": 68530,
+   "sha256": "89c230f77a43ad738ea1f47d5205dbb9e46dba6ec9574ffbb0d26b616c966316",
    "notice": null,
    "licences": null,
    "recorded_output_sha256": null,
@@ -2564,8 +2895,8 @@
   {
    "layer": "scripts/world-data/sources/california-street-standards.json",
    "files": 1,
-   "bytes": 244310,
-   "sha256": "e8aa15477b8ef297473c7bfea3b2c9aac873b191a3db3e1cd398f87f13530779",
+   "bytes": 282484,
+   "sha256": "d5729da9d71e7d1d0fc713c6dfdc220e56fb4985adce8d59003c9572813be36c",
    "notice": null,
    "licences": null,
    "recorded_output_sha256": null,
@@ -2575,10 +2906,51 @@
    "builder_in_repo": null,
    "readers": [
     "eo-data",
+    "eo-frontage",
     "eo-landmarks",
     "eo-sim",
     "eo-street"
    ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "scripts/world-data/sources/london-uk-street-standards.json",
+   "files": 1,
+   "bytes": 100659,
+   "sha256": "a8aa941ec1719c19e0c32bf656d428cf01d14bfa14f5f297520ebc99d9951d6a",
+   "notice": "scripts/world-data/sources/london-uk-street-standards.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "scripts/world-data/sources/sf-frontage-area-traits.json",
+   "files": 1,
+   "bytes": 9623,
+   "sha256": "28ee85d83103c6d5ed0e2264f142e07d6ae00acc3e0e269b7640894a3c854600",
+   "notice": "scripts/world-data/sources/sf-frontage-area-traits.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": null,
    "tier": null,
    "coverage": null,
    "known_errors": null
@@ -2606,8 +2978,8 @@
   {
    "layer": "scripts/world-data/sources/tokyo-jp-street-standards.json",
    "files": 1,
-   "bytes": 60520,
-   "sha256": "0cb58f2c72f72135b58247e0f2483329609210978a32807d6a103d5fa264d74f",
+   "bytes": 73277,
+   "sha256": "0c748392600617a8ccd970c5b5f11125f6cae11e0ffc43283d5d420122c62c55",
    "notice": null,
    "licences": null,
    "recorded_output_sha256": null,
@@ -2625,8 +2997,8 @@
   {
    "layer": "scripts/world-data/sources/un-vienna-baseline-street-standards.json",
    "files": 1,
-   "bytes": 64575,
-   "sha256": "185c6f2ad08e53e1edb478a5363d62fdc240e1ad825ab70d4a392fbe2354a401",
+   "bytes": 81567,
+   "sha256": "60bfa79764e57b1f244eef9527f9bc9f2a1b1f7bca66a3404ad1a1234fc57a13",
    "notice": null,
    "licences": null,
    "recorded_output_sha256": null,
