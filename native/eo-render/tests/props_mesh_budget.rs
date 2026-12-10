@@ -21,10 +21,15 @@
 use eo_render::props_lib::PropLibrary;
 use eo_render::props_lib2::{self as lib2, LibExtras};
 
+/// The ground plants' switches (`eo_props::ground_plants::set_switches`) are process-wide: a
+/// test of this binary that sets them holds this lock (`veg_family.rs` cooks them too).
+pub static GROUND_PLANT_SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn the_play_look_library_fits_the_mesh_cap() {
-    // the rear yards as the play look turns them on (eo-app play.rs `PlayGlobals::apply`); the
-    // only test of this binary, so no other thread reads the environment
+    let _plants = GROUND_PLANT_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+    // the rear yards as the play look turns them on (eo-app play.rs `PlayGlobals::apply`); every
+    // test of this binary that reads it sets the same value
     unsafe { std::env::set_var("EO_YARD_DETAIL", "on") };
     let paths = eo_data::DataPaths::discover().expect("repo data");
     let js = eo_props::JsProps::load().unwrap();
