@@ -50,7 +50,7 @@ switch!(
     set_encroach,
     encroach,
     false,
-    "Decision 7: stairs into the public frontage zone within the SFPW minor encroachment shares. Off (no approval recorded): placement step d is skipped and the stair is held."
+    "Decision 7: stairs into the public frontage zone within the SFPW minor encroachment shares. Off (no approval recorded): placement step d is skipped and the stair is held (no placement). On: step d is reached and held with reason Decision 7 until the decision is approved and the shares are checked."
 );
 switch!(ABE3, set_abe3, abe3, false, "Decision 9: ABE-3 sawtooth entrance zones. Off (recommended): recessed entries only.");
 

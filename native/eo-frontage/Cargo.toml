@@ -9,8 +9,11 @@ publish = false
 
 [dependencies]
 eo-data = { path = "../eo-data" }
+eo-kit = { path = "../eo-kit" }
+flate2 = "1.1.11"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] } # store.rs: a warm tile reads back the exact plan (as eo-props, eo-sim)
+sha2 = "0.11.1" # store.rs: the digest of a tile's inputs (already in the workspace: eo-data, eo-assets)
 
 [[test]]
 name = "integration"

@@ -40,6 +40,7 @@
 //! | `walls` | walls, terraces and guards | W2-2 |
 //! | `entry` | storefront entries | W2-2 |
 //! | `base` | the base band | W2-2 |
+//! | `planner` | `plan_building`: the elements in order, and the kit's `FrontageFit` | W2-2 |
 //! | `records` | ground records (the plan's surfaces as the ground) | W2-4 |
 //! | `solids` | neutral collision output | W2-4 |
 //! | `mesh` | neutral kit-pack geometry, near and mid rungs | W2-3 |
@@ -63,6 +64,7 @@ pub mod held;
 pub mod input;
 pub mod levels;
 pub mod mesh;
+pub mod planner;
 pub mod props;
 pub mod records;
 pub mod solids;
@@ -84,6 +86,8 @@ pub const FRONTAGE_SOURCE_HASH: &str = env!("FRONTAGE_SOURCE_HASH");
 pub type P2 = [f64; 2];
 /// A point in world coordinates (x, y, z), metres, y up.
 pub type P3 = [f64; 3];
+
+pub use planner::plan_building;
 
 /// Where an element's values came from (gate G17: no drawn element without a
 /// source tag).
@@ -145,6 +149,8 @@ pub struct FrontagePlan {
     pub base: Vec<base::BaseBand>,
     /// Every element that was not built, with its reason (gate G17).
     pub held: Vec<held::Held>,
+    /// What the kit plans the building with (None: the kit as before).
+    pub fit: Option<eo_kit::frontage_fit::FrontageFit>,
 }
 
 impl FrontagePlan {

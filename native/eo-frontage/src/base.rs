@@ -23,3 +23,16 @@ pub struct BaseBand {
     pub stations: Vec<BaseStation>,
     pub sources: Vec<Source>,
 }
+
+use crate::held::{Element, Held};
+use crate::input::{Rows, row};
+use crate::yard::FrontFrame;
+
+/// One front's base band (design 7.9): bottom g_f - embed, top y_f + c at
+/// every station. `y_f` is the floor drawn (the plan's, or the kit's own
+/// where R is held) and `slot` the kit's base slot.
+pub fn plan_base(frame: &FrontFrame, y_f: f64, slot: f64, rows: &Rows) -> Result<BaseBand, Held> {
+    let embed = rows.get(row::SLAB_EMBED).ok_or_else(|| Held::new(Element::BaseBand, row::SLAB_EMBED.missing()).on_edge(frame.edge.index))?;
+    let stations = frame.stations.iter().map(|t| BaseStation { s: t.s, ground: t.g_f, bottom: t.g_f - embed, top: (y_f + slot).max(t.g_f) }).collect();
+    Ok(BaseBand { edge: frame.edge.index, stations, sources: vec![row::SLAB_EMBED.source(), Source::geometry("g_f at every station; top the floor plus the kit's base slot")] })
+}

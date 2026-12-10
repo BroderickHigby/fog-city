@@ -1,0 +1,18 @@
+{
+  "generated": "2026-12-09",
+  "note": "TEST FIXTURE ONLY. The candidate and NEW-S rows of frontage design v2 section 8.1 that track W2-1 (commit B1) adds to scripts/world-data/sources/california-street-standards.json. Values are copied from the candidate file frontage-standards-rows.json (streets-ground-evidence/frontage-standards) and the design's 7.3 table, each with the source it cites. The planner reads them only through eo_data::standards::Rulebook, chained above the bundled SF layer; with the bundled rulebook alone every element that needs one of these rows is HELD.",
+  "entries": [
+    { "id": "dwelling-stair-crc", "metricValue": { "riserMax": 0.197, "treadMin": 0.254, "uniformityTolerance": 0.0095, "widthMin": 0.914, "landingDepthMin": 0.914, "flightRiseMax": 3.734 }, "source": "candidate row: City of Carmel-by-the-Sea Construction Job Aid 3 'Basic Stairs' (2016 CBC/CRC), CRC R311.7" },
+    { "id": "dwelling-stair-guard-crc", "metricValue": { "handrailRisersMin": 4, "handrailHeightMin": 0.864, "handrailHeightMax": 0.965, "openingSphereMax": 0.1016, "stairTriangleSphereMax": 0.1524 }, "source": "NEW-S (design 7.3): SSF 2025 CRC handout; CRC R311.7.8 (handrail where 4 or more risers, 34-38 in), R312.1.3 (4 in sphere, 6 in stair triangle)" },
+    { "id": "guard-required-drop", "metricValue": { "dropTrigger": 0.762, "horizontalZone": 0.914 }, "source": "candidate row: 2025 CBC as reproduced in DSA 2025 California Standards for Accessible Design (30 in within 36 in)" },
+    { "id": "guard-height", "metricValue": { "min": 1.067, "dwellingMin": 0.914, "dwellingStairSideMin": 0.864, "dwellingGuardAsHandrailMin": 0.864, "dwellingGuardAsHandrailMax": 0.965 }, "source": "candidate row (CBC 1015.3, 42 in) plus key dwellingMin 36 in (CRC R312.1.2; owner decision 3, 2026-12-09)" },
+    { "id": "exterior-door-landing-drop-dwelling", "metricValue": { "dwellingDropMax": 0.197, "otherDropMax": 0.178, "exteriorLandingSlopeMax": 0.0208 }, "source": "candidate row: 2025 CBC as reproduced in DSA 2025" },
+    { "id": "front-setback-stairs-fences-sf", "metricValue": { "stairWidthShareMax": 0.667, "railingAboveSurfaceMax": 1.067 }, "source": "candidate row: SF Planning Code Sec. 136(c)(13)-(17), Ordinance No. 63-11" },
+    { "id": "minor-sidewalk-encroachment-heights-sf", "metricValue": { "warpedDrivewayRailingMin": 0.762, "throughwayClear": 1.829 }, "source": "candidate row: SF Public Works Minor Encroachment Permit page (node/35276)" },
+    { "id": "minor-sidewalk-encroachment-limits-sf", "metricValue": { "areaShareMax": 0.1, "widthShareMax": 0.25 }, "source": "candidate row: SF Public Works Code Sec. 723.2(a)-(b)(1), Ordinance No. 117-25" },
+    { "id": "sidewalk-slab-thickness-color-sf", "metricValue": { "thickness": 0.0889 }, "source": "candidate row: SF Public Works Standard Specifications Part 2 (3.5 in slab)" },
+    { "id": "sidewalk-stepped-steep-street-sf", "metricValue": 0.3, "source": "candidate row: SF Public Works Standard Plan ABE-3" },
+    { "id": "stair-bottom-riser-sloped-walk", "metricValue": { "slopeMax": 0.0833 }, "source": "NEW-S (design 7.3 step 6): 2025 CBC 1011.5.4.1, bottom riser variation on a walk sloping at most 1:12" },
+    { "id": "stair-width-min", "metricValue": { "other": 0.914 }, "source": "design 7.3 'per CBC rows': CBC 1011.2 exception, 36 in for an occupant load under 50; no row exists yet (B1 to add and check)" }
+  ]
+}

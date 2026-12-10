@@ -66,9 +66,9 @@ pub enum Reason {
     NoFront,
     /// The street core gave no ground under a point the plan needs.
     NoGround,
-    /// The building's occupancy (units) is unknown and the element's rows differ
-    /// by occupancy with no bound that satisfies both.
-    OccupancyUnknown,
+    /// Another door of the building is held, so the kit keeps every stoop it
+    /// draws and the frontage draws none (no door gets two stairs).
+    SiblingHeld,
 }
 
 /// One held element of one building.
