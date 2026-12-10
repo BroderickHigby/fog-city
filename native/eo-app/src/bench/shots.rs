@@ -1538,6 +1538,25 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     Ok(Value::Object(m))
 }
 
+/// (`--player-stance`) A shot's stance number: a hash of its name, so a shot
+/// keeps its stance from run to run and neighbouring shots differ.
+fn stance_n(name: &str) -> u64 {
+    name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+}
+
+/// (`--player-stance`) The standing loop a drawn subject stands in, for the shot's manifest:
+/// the switch, the slot, loop and its role (`idle-a` with the switch off), out of how many.
+fn stance_json(lib: Option<&eo_agents::library::Library>, a: &GpuAgent) -> serde_json::Value {
+    let Some(mo) = lib.map(|l| &l.meta.motion) else { return json!(null) };
+    let slot = a.clip as usize;
+    let role = mo.loops.get(slot).and_then(|ls| {
+        let total = mo.slot_frames[slot].max(1) as f32;
+        let f = a.clip_phase * total;
+        ls.iter().find(|l| f >= l.first as f32 && f < (l.first + l.frames + 1) as f32).map(|l| l.role.clone())
+    });
+    json!({ "on": eo_agents::motion::player_stance(), "slot": slot, "role": role, "repertoire": eo_agents::motion::stance_loops(mo).len(), "walking": a.speed > 0.0 })
+}
+
 pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     // A still must not depend on how long anything ran: the water's clock is fixed, its FFT runs every frame.
@@ -1559,6 +1578,10 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                 // the subject: the player's body (a chosen person model), the street's people kept clear of it.
                 if let Some((feet, yaw, model, walking)) = shot.subject {
                     let lib = io.agents.lib.clone();
+                    // (`--player-stance`) each shot's subject draws its stance by the shot's name.
+                    if eo_agents::motion::player_stance() {
+                        eo_agents::motion::set_player_stance_n(stance_n(&spec.name));
+                    }
                     let body = lib.as_deref().and_then(|l| {
                         let (speed, phase) = if walking { (eo_player::tuning::speed::WALK_MPS, 0.3) } else { (0.0, 0.0) };
                         let mut a = eo_agents::feed::player_body(l, feet, yaw, speed, phase, 0.0)?;
@@ -1568,6 +1591,9 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         }
                         Some(a)
                     });
+                    if let Some(a) = &body {
+                        shot.info.insert("subject_stance".into(), stance_json(lib.as_deref(), a));
+                    }
                     match body {
                         Some(a) => shot.extras = vec![a],
                         None => shot.notes.push("no subject: the optional people assets are absent".into()),
