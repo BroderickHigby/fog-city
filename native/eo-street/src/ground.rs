@@ -246,7 +246,7 @@ fn tri_height(t: &[[f64; 3]; 3], x: f64, z: f64) -> Option<f64> {
 }
 
 /// Whether (x, z) lies in the counter-clockwise convex `hull` grown by `margin`.
-fn inside_convex(hull: &[[f64; 2]], x: f64, z: f64, margin: f64) -> bool {
+pub(crate) fn inside_convex(hull: &[[f64; 2]], x: f64, z: f64, margin: f64) -> bool {
     (0..hull.len()).all(|i| {
         let (a, b) = (hull[i], hull[(i + 1) % hull.len()]);
         let (ex, ez) = (b[0] - a[0], b[1] - a[1]);
@@ -637,7 +637,7 @@ impl StreetWorld {
 
 
     /// Each junction's pad outline (`StreetWorld::node_hulls`).
-    fn node_hulls(&self) -> &Vec<Vec<[f64; 2]>> {
+    pub(crate) fn node_hulls(&self) -> &Vec<Vec<[f64; 2]>> {
         self.node_hulls.get_or_init(|| {
             self.plan
                 .nodes

@@ -452,6 +452,22 @@ pub fn tapers() -> bool {
     TAPERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--no-pad-cap-hull` for every street world this process builds: a
+/// junction holds the 8 m ground carpet down only under its pad (the hull of
+/// its approach mouths, `TERRAIN_CAP_MARGIN_M` past it), not over the whole
+/// disc out to its farthest mouth. On by default; off restores the disc (a
+/// slip lane's long trim made it 130 m across, the ground dug 26 m under the
+/// streets crossing it).
+static PAD_CAP_HULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_pad_cap_hull(on: bool) {
+    PAD_CAP_HULL.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn pad_cap_hull() -> bool {
+    PAD_CAP_HULL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn num(v: &Value, key: &str) -> Result<f64> {
     v.get(key).and_then(|x| x.as_f64()).ok_or_else(|| anyhow!("street-options.json: no number \"{key}\""))
 }

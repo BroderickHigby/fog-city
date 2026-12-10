@@ -516,6 +516,7 @@ fn switches() -> Vec<(&'static str, bool)> {
         ("BIKEWAYS", options::bikeways()),
         ("BIKE_LANE_GREEN", options::bike_lane_green()),
         ("TAPERS", options::tapers()),
+        ("PAD_CAP_HULL", options::pad_cap_hull()),
     ]
 }
 
