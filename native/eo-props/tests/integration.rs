@@ -28,3 +28,4 @@ mod tree_basins;
 mod tree_impostor_fates;
 mod tunnels;
 mod wall_meter;
+mod wire_junctions;
