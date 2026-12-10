@@ -151,9 +151,11 @@ beside it and again under `EO_CRITIC_DIR/photoref-backup/`.
 - `pose_from_photo.py`: EXIF to `geo_eye` and `_place`: GPS,
   `GPSImgDirection`, the vertical field of view from the 35 mm-equivalent
   focal length for the photo cut to the capture's aspect, the hour and day
-  converted to the game's fixed UTC−7.
+  converted to the game's fixed UTC−7; the eye at the card's own
+  `height_m`, else the gate's 1.7 m (cards_check.EYE_HEIGHT_M); a card's
+  top-level `fov` before its pose's, as eo-app reads them (pose_fit too).
 - `capture_round.py place-eyes`: for a card with `_place`, renders a probe
-  and writes an `eye` pose 1.6 m over the probe's
+  and writes an `eye` pose `_place.height_m` (1.6 m without it) over the probe's
   `resolved.eye_geodetic.drawn_ground_y` (the v2 cards need no probe).
 - `pose_fit.py`: edge-chamfer grid search, ±8 m, ±12° heading, ±5° pitch,
   ±10 % field of view at 480p, leaves and sky masked out; one wide render

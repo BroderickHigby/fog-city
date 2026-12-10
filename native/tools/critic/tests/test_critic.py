@@ -846,6 +846,12 @@ class PoseTests(unittest.TestCase):
         v = pose_from_photo.pose({"width": 10, "height": 10}, {"geo_eye": {"lat": 37.78, "lon": -122.41, "height_m": 1.7, "heading": 33, "pitch": 4.0, "fov": 50}})
         self.assertEqual((v["geo_eye"]["heading"], v["geo_eye"]["pitch"], v["geo_eye"]["fov"]), (33, 4.0, 50))
         self.assertNotIn("geo_eye", pose_from_photo.pose({"width": 10, "height": 10}, {}))
+        # the eye keeps the card's height (the gate's 1.7 m on a v2 card), else the gate's; a top-level fov first, as eo-app reads it
+        self.assertEqual(v["geo_eye"]["height_m"], 1.7)
+        self.assertEqual(p["geo_eye"]["height_m"], cards_check.EYE_HEIGHT_M)
+        self.assertEqual(q["_place"]["height_m"], cards_check.EYE_HEIGHT_M)
+        w = pose_from_photo.pose({"width": 10, "height": 10}, {"fov": 40, "geo_eye": {"lat": 37.78, "lon": -122.41, "height_m": 2.5, "heading": 33, "fov": 50}})
+        self.assertEqual((w["geo_eye"]["height_m"], w["geo_eye"]["fov"]), (2.5, 40))
 
     def test_pose_fit_moves_a_geo_eye(self):
         fr = cards_check.plan_frame(os.path.join(common.REPO, "public", "data", "sf"))
@@ -863,6 +869,12 @@ class PoseTests(unittest.TestCase):
         out = pose_fit.fitted_card(card, {"geo_eye": s["geo_eye"], "yaw": 331.0, "pitch": 7.0, "fov": 58.0})
         self.assertEqual(out["geo_eye"]["lat"], s["geo_eye"]["lat"])
         self.assertEqual((out["geo_eye"]["heading"], out["geo_eye"]["pitch"], out["geo_eye"]["fov"]), (331.0, 7.0, 58.0))
+        self.assertNotIn("fov", out)
+        # eo-app takes a top-level fov before the pose's: pose_fit starts from it and writes the fit there too
+        top = {**card, "fov": 45.0}
+        self.assertEqual(pose_fit.card_pose(top), (329.0, 8.0, 45.0))
+        out = pose_fit.fitted_card(top, {"geo_eye": s["geo_eye"], "yaw": 331.0, "pitch": 7.0, "fov": 47.0})
+        self.assertEqual((out["fov"], out["geo_eye"]["fov"]), (47.0, 47.0))
         eye = pose_fit.wide_shots({"name": "e", "eye": [1.0, 2.0, 3.0], "yaw": 10.0, "pitch": 0.0, "fov": 50.0}, [0.0, 4.0], 70.0)
         self.assertEqual(next(s for s in eye if s["_off"] == [4.0, 0.0])["eye"], [5.0, 2.0, 3.0])
 

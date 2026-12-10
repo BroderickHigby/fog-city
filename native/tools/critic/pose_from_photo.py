@@ -27,6 +27,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import cards_check  # noqa: E402
 import common  # noqa: E402
 import photoref_lib as pl  # noqa: E402
 
@@ -119,7 +120,8 @@ def pose(ex, card=None, aspect=16 / 9.0):
     if ex.get("focal_35mm") and ex.get("width") and ex.get("height"):
         fov = vfov_from_35mm(ex["focal_35mm"], ex["width"], ex["height"], aspect)
     else:
-        fov = place.get("fov")
+        # eo-app's order: the card's top-level fov, then its pose's
+        fov = (card or {}).get("fov", place.get("fov"))
         notes.append("no 35 mm-equivalent focal length: the card's field of view (fit it with pose_fit.py)")
     local = pl.parse_exif_datetime(ex.get("DateTimeOriginal"))
     off = pl.parse_offset(ex.get("OffsetTimeOriginal")) if ex.get("OffsetTimeOriginal") else None
@@ -130,8 +132,10 @@ def pose(ex, card=None, aspect=16 / 9.0):
     if lat is None:
         lat, lon = place.get("lat"), place.get("lon")
         notes.append("no GPS: the card's place")
+    # the card's own eye height, else the gate's (cards_check.EYE_HEIGHT_M, eo-app bench.rs)
+    height = place.get("height_m") if isinstance(place.get("height_m"), (int, float)) else cards_check.EYE_HEIGHT_M
     stand = {"lat": lat, "lon": lon, "heading": round(heading, 2) if heading is not None else None,
-             "pitch": place.get("pitch", 0.0), "fov": round(fov, 2) if fov else None, "height_m": 1.6}
+             "pitch": place.get("pitch", 0.0), "fov": round(fov, 2) if fov else None, "height_m": height}
     return {
         # the v2 cards' pose (eo-app geo_eye: the eye height_m over the drawn street surface), when the photo or card gives all of it
         **({"geo_eye": dict(stand)} if all(stand[k] is not None for k in ("lat", "lon", "heading", "fov")) else {}),

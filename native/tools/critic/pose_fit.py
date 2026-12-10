@@ -238,10 +238,11 @@ LIGHT_KEYS = ("day_of_year", "world_time_s", "water_clock", "sky", "sky_oktas")
 
 
 def card_pose(card):
-    """(yaw, pitch, vertical fov) of an `eye` card or a `geo_eye` card."""
+    """(yaw, pitch, vertical fov) of an `eye` card or a `geo_eye` card; the fov in eo-app's order (shots.rs: the
+    top-level `fov`, then the pose's)."""
     if "geo_eye" in card:
         g = card["geo_eye"]
-        return g["heading"], g.get("pitch", 0.0), g.get("fov", card.get("fov", 52.0))
+        return g["heading"], g.get("pitch", 0.0), card.get("fov", g.get("fov", 52.0))
     if "eye" in card:
         return card["yaw"], card.get("pitch", 0.0), card.get("fov", 52.0)
     common.die(f"{card.get('name')}: pose_fit needs an `eye` or a `geo_eye` pose")
@@ -275,6 +276,9 @@ def fitted_card(card, best):
     out = dict(card)
     if "geo_eye" in card:
         out["geo_eye"] = {**best["geo_eye"], "heading": best["yaw"], "pitch": best["pitch"], "fov": best["fov"]}
+        if "fov" in card:
+            # eo-app reads the top-level fov first: the fitted one goes there too
+            out["fov"] = best["fov"]
     else:
         out.update({"eye": best["eye"], "yaw": best["yaw"], "pitch": best["pitch"], "fov": best["fov"]})
     return out
