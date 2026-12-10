@@ -171,11 +171,16 @@ pub struct PlayGlobals {
     // (its third round) the underground stations, a world switch, and their baked art
     subway: Option<bool>,
     subway_art: Option<bool>,
+    // (`--one-ground`, eo-data `one_ground`) one ground height for the streets, the terrain,
+    // the seats and collision
+    one_ground: Option<bool>,
 }
 
 impl PlayGlobals {
     pub fn apply(&self) {
         use std::sync::atomic::Ordering::Relaxed;
+        // first: the subway's stairwells below read the street's lift (eo-landmarks `subway_deck`)
+        if let Some(v) = self.one_ground { eo_data::one_ground::set(v); }
         if self.play_street_defaults {
             crate::models::set_play_street_defaults(true);
         }
@@ -1121,6 +1126,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if play_look_switches().iter().any(|n| n == flag) => {}
             // `--stucco-variety`, `--wall-palette-v2` (main.rs `kit_look_switch`)
             flag if crate::kit_look_switch(flag) => {}
+            // `--no-road-seams`, `--no-street-ground`, ... (main.rs `street_geometry_switch`)
+            flag if crate::street_geometry_switch(flag) => {}
             // (`--light-balance`, eo-render light_balance.rs) read from `raw` in `intercept`
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
@@ -1349,6 +1356,9 @@ fn play_look_defaults_with(
     g.midblock_crossings = Some(query("--midblock-crossings", "--no-midblock-crossings", Some(("--street-survey", "--no-street-survey"))));
     // Market Street's footways in the surveyed red brick herringbone (eo-street `special_paving`, HALS CA-164)
     g.market_brick = Some(query("--market-brick", "--no-market-brick", None));
+    // (TE1) one ground height: the street on the surveyed ground, the carpet held under its gutter,
+    // the street ground held to the walk round buildings, seats on the drawn ground (eo-data `one_ground`)
+    g.one_ground = Some(query("--one-ground", "--no-one-ground", None));
     // Vegetation V1/V2: each street species' own distant forms (`--species-lod`), the SF
     // species table's street forms, and the cited size corrections and young-tree sizing
     // (`--allometry-fix`, `--young-trees`, read with `--tree-sizes`). Each its own switch.
@@ -6366,6 +6376,20 @@ mod play_defaults_tests {
         assert_eq!(parse_full(&raw(&["--play", "--no-market-brick"])).unwrap().2.market_brick, Some(false));
         let names = play_look_switches();
         assert!(names.iter().any(|n| n == "--market-brick") && names.iter().any(|n| n == "--no-market-brick"));
+    }
+
+    /// (`--one-ground`, eo-data `one_ground`) on in the play look, `--no-one-ground` turns it
+    /// off, and the play look's line names both forms; the street geometry switches parse.
+    #[test]
+    fn one_ground_is_a_play_default_with_its_kill_switch() {
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.one_ground, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-one-ground"])).unwrap().2.one_ground, Some(false));
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--one-ground") && names.iter().any(|n| n == "--no-one-ground"));
+        for f in ["--road-seams", "--walk-yield-strict", "--junction-ground", "--wall-coping", "--street-ground", "--street-islands", "--cut-slopes"] {
+            assert!(parse_full(&raw(&["--play", f])).is_ok(), "{f}");
+        }
+        assert!(!crate::street_geometry_switch("road-seams") && !crate::street_geometry_switch("--no-road-seam"));
     }
 
     #[test]
