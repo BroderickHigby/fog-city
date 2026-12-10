@@ -135,6 +135,7 @@ mod occlusion_check; // occlusion
 mod sky_shots; // sky bench paths and sky metadata
 mod street_bench;
 mod structures_bench; // the grade-separated roads' paths (`--structures`)
+mod veg_bench; // the vegetation paths (`--segments veg`, VEGETATION-PLAN 8.2)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
@@ -452,6 +453,7 @@ fn segments(world: &World, args: &Args, aspect: f32, far: f32) -> Vec<Segment> {
     .chain(structures_bench::freeway_drive_segment(world, frames, aspect, far)) // structures: None without built decks
     .chain(structures_bench::under_viaduct_segment(world, frames, aspect, far))
     .chain(landmarks_bench::segments(world, frames, aspect, far)) // landmarks
+    .chain(veg_bench::segments(world, args, frames, aspect, far)) // (`--segments veg` or their names) none by default
     .chain(view_bench::turn_segments(world, frames, args.warmup, aspect, far))
     .chain(subway_segment(world, frames, aspect, far)) // (`--subway`) None without the stations
     .collect()
@@ -811,7 +813,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let cam = crate::park::roman_bridge_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_roman_bridge", description: "Close-up oblique view of the Roman Bridge across Blue Heron Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
-        segs.retain(|s| only.iter().any(|o| o == s.name));
+        // (`--segments veg`) the vegetation paths by their group's name too
+        segs.retain(|s| only.iter().any(|o| o == s.name) || veg_bench::in_group(only, s.name));
     }
     anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
