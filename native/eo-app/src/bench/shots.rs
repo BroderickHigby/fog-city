@@ -1243,6 +1243,10 @@ fn light_truth_json(hour: f64) -> Value {
         "canopy_shade": t.canopy_shade,
         "canopy_crown_opacity": eo_render::canopy::crown_opacity(),
         "canopy_palms": crate::props::canopy_feed::palm_count(),
+        // (`--canopy-shade`) the park survey's crowns kept and its palms left out; the crowns
+        // in the map's last raster by source (tree props, corridor palms, park survey)
+        "canopy_park": crate::props::canopy_feed::park_count(),
+        "canopy_in_map": crate::props::canopy_feed::in_map(),
         "lamp_units_per_lux_night_over_day": eo_sky::night::lamp_units_per_lux() * eo_sky::photometry::lux_per_unit(),
         "emitter_units_per_lux_over_day": emitter_over_day,
         "ledger_open_rows": open,

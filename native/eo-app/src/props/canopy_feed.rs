@@ -5,10 +5,15 @@
 //! times its own scale (`PropLibrary::tree_dims`: height, half crown) with its
 //! crown's base at the species' clearance (eo-props `EzSpecies::clearance_m`,
 //! else canopy.rs `CROWN_BASE_SHARE` of its height), on the ground at its foot.
-//! The coastal stands and the parks' survey trees are vegetation plants whose
-//! crown size the instance does not carry. With `--canopy-shade` the corridor's
-//! palms (eo-landmarks palms.rs, drawn as landmarks, not props) are fed once as
-//! they are built (`record_palms`), each at its drawn fronds' height, reach and cover.
+//! The coastal stands are vegetation plants whose crown size the instance does
+//! not carry. With `--canopy-shade` the corridor's palms (eo-landmarks palms.rs,
+//! drawn as landmarks, not props) are fed once as they are built (`record_palms`),
+//! each at its drawn fronds' height, reach and cover; and Golden Gate Park's survey
+//! crowns (eo-landmarks park_canopy.rs, drawn as vegetation plants) once as the park
+//! places them (`record_park`, park.rs), each at its measured height and ellipse
+//! (the radius of the ellipse's area) with its base at canopy.rs
+//! `measured_base_share` of its height. The survey's palms are left out: it gives no
+//! height for their fronds. The shot record counts the crowns by source.
 //!
 //! `record` is called as a tile is cooked (props.rs `cook`, on its worker) and
 //! keeps the tile's crowns; `pump` (props.rs `PropsRuntime::pump`, each frame)
@@ -35,6 +40,12 @@ type Raster = ([f64; 2], Vec<[f32; 2]>, usize);
 static PENDING: Mutex<Option<Receiver<Raster>>> = Mutex::new(None);
 /// (`--canopy-shade`) the corridor palms' crowns, kept for the whole run.
 static PALMS: Mutex<Vec<Crown>> = Mutex::new(Vec::new());
+/// (`--canopy-shade`) Golden Gate Park's survey crowns, kept for the whole run, and the
+/// survey's palms left out.
+static PARK: Mutex<(Vec<Crown>, usize)> = Mutex::new((Vec::new(), 0));
+/// The crowns in the last raster started, by source: cooked tiles' tree props, corridor
+/// palms, park survey crowns.
+static IN_MAP: Mutex<[usize; 3]> = Mutex::new([0; 3]);
 /// A raster has been written to the map.
 static WRITTEN: AtomicBool = AtomicBool::new(false);
 
@@ -89,6 +100,55 @@ pub fn palm_count() -> usize {
     PALMS.lock().unwrap().len()
 }
 
+/// (`--canopy-shade`) Keeps Golden Gate Park's survey crowns as the park places them
+/// (park.rs): every crown but the survey's palms (`park_crowns`).
+pub fn record_park(placed: &[eo_landmarks::park_canopy::PlacedCrown]) {
+    let (crowns, palms) = park_crowns(placed);
+    eprintln!(
+        "canopy-shade: {} park survey crowns into the crowns' map ({palms} survey palms left out: no fronds' height; base at {:.3} of height)",
+        crowns.len(),
+        cn::measured_base_share()
+    );
+    *PARK.lock().unwrap() = (crowns, palms);
+    DIRTY.store(true, Ordering::Relaxed);
+}
+
+/// (`--canopy-shade`) The park survey's crowns kept, and its palms left out (the shot record).
+pub fn park_count() -> [usize; 2] {
+    let g = PARK.lock().unwrap();
+    [g.0.len(), g.1]
+}
+
+/// The crowns in the map's last raster started, by source: tree props, corridor palms,
+/// park survey (the shot record's coverage counter; a settled shot's raster is written).
+pub fn in_map() -> [usize; 3] {
+    *IN_MAP.lock().unwrap()
+}
+
+/// The park survey's placed crowns as the map's (its palms counted, not kept): the trunk
+/// on the drawn ground, the measured height (the form's height scale times its species'
+/// drawn height), the radius of the measured ellipse's area, the base at
+/// `measured_base_share` of the height.
+pub fn park_crowns(placed: &[eo_landmarks::park_canopy::PlacedCrown]) -> (Vec<Crown>, usize) {
+    let share = cn::measured_base_share();
+    let mut palms = 0;
+    let crowns = placed
+        .iter()
+        .filter_map(|p| {
+            if p.palm_scale.is_some() {
+                palms += 1;
+                return None;
+            }
+            let h = f64::from(p.form.height) * f64::from(eo_landmarks::vegetation::FAR_TREE_SIZE[p.form.species as usize].0);
+            let [a, b] = p.radii();
+            let r = (f64::from(a) * f64::from(b)).sqrt();
+            let g = p.stem.y;
+            (h > 0.5 && r > 0.2).then_some(Crown { x: p.stem.x, z: p.stem.z, ground_y: g, base_y: g + share * h, top_y: g + h, radius: r, opacity: None })
+        })
+        .collect();
+    (crowns, palms)
+}
+
 fn palms_to_crowns(palms: &[eo_landmarks::palms::PalmCrown]) -> Vec<Crown> {
     palms
         .iter()
@@ -140,7 +200,13 @@ pub fn pump(ctx: &eo_render::GpuContext, look: &eo_render::look::LookGpu, eye: V
         let t = eo_street::STREET_TILE_M;
         m.retain(|k, _| ((k.0 as f64 + 0.5) * t - eye.x as f64).hypot((k.1 as f64 + 0.5) * t - eye.z as f64) < KEEP_M);
         let palms = PALMS.lock().unwrap();
-        m.values().flat_map(|v| v.iter()).chain(palms.iter()).filter(|c| cn::reaches(c, origin)).copied().collect()
+        let park = PARK.lock().unwrap();
+        let near = |c: &&Crown| cn::reaches(c, origin);
+        let props: Vec<Crown> = m.values().flat_map(|v| v.iter()).filter(near).copied().collect();
+        let (np, nm) = (props.len(), palms.iter().filter(near).count());
+        let crowns: Vec<Crown> = props.into_iter().chain(palms.iter().filter(near).copied()).chain(park.0.iter().filter(near).copied()).collect();
+        *IN_MAP.lock().unwrap() = [np, nm, crowns.len() - np - nm];
+        crowns
     };
     let (tx, rx) = std::sync::mpsc::channel();
     *pending = Some(rx);
@@ -173,5 +239,63 @@ mod tests {
         assert!((c.top_y - (5.0 + 18.0)).abs() < 1e-9 && (c.radius - 6.0).abs() < 1e-9);
         assert!(c.base_y > c.ground_y && c.base_y <= c.ground_y + 0.8 * 18.0 + 1e-9);
         assert!(crowns_of(&[], &[tree(0, 1.0)]).is_empty(), "no species, no crown");
+    }
+
+    /// Golden Gate Park's survey crowns as the map's: every survey crown but its palms, at its
+    /// measured height and ellipse area, its base at the measured trees' share.
+    #[test]
+    fn the_park_survey_crowns_keep_their_measured_size() {
+        let root = eo_data::DataPaths::discover().unwrap().repo_root;
+        let survey = eo_landmarks::park_canopy::Crown::load(&root).unwrap();
+        let placed: Vec<_> = survey.iter().map(|c| c.place(20.0)).collect();
+        let (crowns, palms) = park_crowns(&placed);
+        assert_eq!(crowns.len() + palms, survey.len(), "every crown kept or counted");
+        assert!(crowns.len() > 1000 && palms < survey.len() / 10, "{} crowns, {palms} palms", crowns.len());
+        let share = cn::measured_base_share();
+        assert!((0.15..0.22).contains(&share), "Takacs Table 1: {share}");
+        let mut k = 0;
+        for (c, p) in survey.iter().zip(&placed) {
+            if p.palm_scale.is_some() {
+                continue;
+            }
+            let m = crowns[k];
+            k += 1;
+            assert_eq!((m.x, m.z, m.ground_y), (c.x, c.z, 20.0));
+            assert!((m.top_y - 20.0 - f64::from(c.height)).abs() < 1e-3, "height");
+            assert!((m.radius - (f64::from(c.major) * f64::from(c.minor)).sqrt()).abs() < 1e-3, "ellipse area");
+            assert!((m.base_y - 20.0 - share * f64::from(c.height)).abs() < 1e-3, "base");
+        }
+    }
+
+    /// (`--canopy-shade`, its proof in the park) The densest survey grove's ground, in the sun's
+    /// shadow, takes the light the plan's table measures under a closed forest canopy (0.6-5 %
+    /// of the open ground's) at a clear sky's diffuse share of 0.10-0.25; the map's census is
+    /// printed. The single street tree's proof (Takacs et al. 2016) is canopy.rs's.
+    #[test]
+    fn the_parks_densest_grove_shades_the_ground_as_a_closed_canopy() {
+        let root = eo_data::DataPaths::discover().unwrap().repo_root;
+        let survey = eo_landmarks::park_canopy::Crown::load(&root).unwrap();
+        let placed: Vec<_> = survey.iter().map(|c| c.place(0.0)).collect();
+        let (crowns, _) = park_crowns(&placed);
+        // the map round the crown with most neighbours inside 20 m
+        let dense = crowns.iter().max_by_key(|a| crowns.iter().filter(|b| (a.x - b.x).hypot(a.z - b.z) < 20.0).count()).unwrap();
+        let origin = cn::origin_for([dense.x, dense.z]);
+        let near: Vec<_> = crowns.iter().filter(|c| cn::reaches(c, origin)).copied().collect();
+        let map = cn::raster_of(&near, origin, true);
+        let hidden: Vec<f64> = map.iter().map(|t| f64::from(t[0])).collect();
+        let share = |lo: f64| hidden.iter().filter(|&&h| h > lo).count() as f64 / hidden.len() as f64;
+        let top = hidden.iter().copied().fold(0.0, f64::max);
+        let beam = 0.5 * (cn::BEAM_TRANSMISSIVITY_IN_LEAF[0] + cn::BEAM_TRANSMISSIVITY_IN_LEAF[1]);
+        let [lo, hi] = cn::CLOSED_CANOPY_TRANSMISSIVITY;
+        eprintln!(
+            "park grove map at ({:.0}, {:.0}): {} crowns; texels hiding over 0.1, 0.5, 0.9 of the sky: {:.3}, {:.3}, {:.3}; most hidden {top:.3}",
+            origin[0], origin[1], near.len(), share(0.1), share(0.5), share(0.9)
+        );
+        for fd in [0.10, 0.25] {
+            let g = (1.0 - fd) * beam + fd * (1.0 - top);
+            eprintln!("diffuse share {fd}: the grove's ground takes {g:.4} of the open ground's (closed canopy {lo}-{hi})");
+            assert!((lo..=hi).contains(&g), "{g:.4} at {fd}");
+        }
+        assert!(share(0.5) > 0.05, "a grove, not a lone tree");
     }
 }
