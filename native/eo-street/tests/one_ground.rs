@@ -16,7 +16,8 @@
 //!    the ones held under the walk too, and dug pits under it);
 //! 6. (`--street-relief`) behind the uphill walk the ground is the measured ground (the survey
 //!    and the measured relief where it falls under it), not the inferred cut slope dug under
-//!    the survey; with the switch off, or no measured relief installed, the cut slope as before.
+//!    the survey; with the switch off, no measured relief installed, or no walk on that side
+//!    (no retaining face to meet a step), the cut slope as before.
 //!
 //! One test: the switch is process-wide.
 
@@ -105,6 +106,15 @@ fn world_with(one_ground: bool, f: impl Fn(f64, f64) -> f64, buildings: Vec<Vec<
     let lift = o.open_ground_lift;
     let city = StreetCity { segments: vec![segment(vec![[0.0, 64.0], [200.0, 64.0]], right_of_way)], intersections: vec![], crossings: vec![], crossing_nodes: vec![], continental: vec![] };
     StreetWorld::build(o, city, Terrain { grid: grid(f), carpet_lift: lift }, BuildingIndex::new(buildings))
+}
+
+/// A world of one given segment on the ground `f` (no buildings).
+fn world_of(one_ground: bool, f: impl Fn(f64, f64) -> f64, seg: Segment) -> StreetWorld {
+    eo_data::one_ground::set(one_ground);
+    let o = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+    let lift = o.open_ground_lift;
+    let city = StreetCity { segments: vec![seg], intersections: vec![], crossings: vec![], crossing_nodes: vec![], continental: vec![] };
+    StreetWorld::build(o, city, Terrain { grid: grid(f), carpet_lift: lift }, BuildingIndex::new(vec![]))
 }
 
 /// Over the carriageway's middle stretch (clear of the run's ends) on a 1 m grid, `reach` m
@@ -205,6 +215,14 @@ fn the_one_ground_stands_the_street_on_the_survey_and_holds_the_carpet_just_unde
     let walk = |w: &StreetWorld| w.paved_heights(x, 70.5).into_iter().fold(f64::MIN, f64::max);
     let past_band = |w: &StreetWorld| w.street_ground(x, 64.0 + 30.0);
     let dug = cut.street_ground(x, z);
+    // the same street with no walk on the uphill side: its carriageway edge 5 m north
+    let walkless = || {
+        let mut s = segment(vec![[0.0, 64.0], [200.0, 64.0]], None);
+        s.sidewalk_left = Some(0.0);
+        s
+    };
+    let bare = |w: &StreetWorld| [w.street_ground(90.0, 64.0 + 6.0), w.street_ground(x, 64.0 + 6.0)];
+    let bare_cut = bare(&world_of(true, side_hill, walkless()));
     let (cut_at_x, cut_at_90, cut_walk, cut_past) = (at(&cut, x), at(&cut, 90.0), walk(&cut), past_band(&cut));
     assert!(cut_at_x < -MEASURED_GAIN_M, "the cut slope digs {:.3} m under the survey 1 m behind the walk", -cut_at_x);
     // a measured relief: `MEASURED_UNDER_M` under the survey west of x = 100, none east of it
@@ -215,6 +233,9 @@ fn the_one_ground_stands_the_street_on_the_survey_and_holds_the_carpet_just_unde
     assert!(at(&measured, x).abs() < 1e-9, "no relief measured: the survey, {:.3} off it", at(&measured, x));
     assert!((at(&measured, 90.0) + MEASURED_UNDER_M).abs() < 1e-9, "the measured relief under the survey: {:.3} off it", at(&measured, 90.0));
     assert!(at(&measured, 90.0) > cut_at_90, "the measured ground ({:.3}) stands over the cut slope's ({cut_at_90:.3})", at(&measured, 90.0));
+    // no walk on that side: no retaining face to meet a step, so the cut slope stays
+    let bare_measured = bare(&world_of(true, side_hill, walkless()));
+    assert!(bare_measured.iter().zip(bare_cut).all(|(a, b)| (a - b).abs() < 1e-9), "no walk: the cut slope {bare_cut:?}, not {bare_measured:?}");
     // the walk itself, and the ground past the band, are as before
     assert!((walk(&measured) - cut_walk).abs() < 1e-9, "the walk is where it was");
     assert!((past_band(&measured) - cut_past).abs() < 1e-9, "past the band: the survey, as before");

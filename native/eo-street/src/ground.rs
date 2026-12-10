@@ -643,12 +643,15 @@ impl StreetWorld {
                         // inferred slope: the 8 m survey, lowered where the measured 2 m relief
                         // falls under it (a cut the 8 m cell blurs), faded back to the survey
                         // over the band's end. Where it stands over the walk, the walk's
-                        // retaining face meets it at the back edge (`edge_ground`).
-                        if !measured_read {
+                        // retaining face meets it at the back edge (`edge_ground`). Only behind
+                        // a walk: a carriageway with no walk on this side has no retaining face
+                        // to meet a step (`mesh` grades a verge bank from its edge), so the
+                        // cut slope stays there (a 2 m lattice step drew a saw-toothed bank).
+                        if walk > 0.0 && !measured_read {
                             measured = measured_relief();
                             measured_read = true;
                         }
-                        if let Some((m, _)) = &measured {
+                        if let Some((m, _)) = measured.as_ref().filter(|_| walk > 0.0) {
                             let past = dist - reach;
                             let t = ((CUT_BAND_M - past) / RELIEF_FADE_M).clamp(0.0, 1.0);
                             let fade = t * t * (3.0 - 2.0 * t);

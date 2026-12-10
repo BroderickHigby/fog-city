@@ -81,7 +81,7 @@ pub fn cache_tag() -> String {
     // (`--street-relief`) the drawn ground behind a walk cut into a hill is the measured one
     // (bump `street-relief-v<n>` whenever it draws differently); off: the key as before
     match crate::ground::measured_relief() {
-        Some((_, id)) => format!("{tag}+street-relief-v1:{id}"),
+        Some((_, id)) => format!("{tag}+street-relief-v2:{id}"),
         None => tag,
     }
 }
