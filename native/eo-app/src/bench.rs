@@ -2254,6 +2254,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the quality tier and the budget the checks used; every lighting option.
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
+    // (`--veg-one-cascade C`) the one sun cascade every frame refreshed; null: the usual rotation
+    out["settings"]["veg_one_cascade"] = json!(eo_render::look::one_cascade());
     out["lighting"] = crate::quality::lighting_json(args);
     out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
     out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)

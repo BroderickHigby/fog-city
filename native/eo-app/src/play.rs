@@ -838,6 +838,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
             s if eo_landmarks::vegetation::PLANT_DETAIL_SWITCHES.contains(&s) => {} // read by its crate (the near-plant detail pass)
+            // a timing switch of the free camera's bench (main.rs); never in play
+            "--veg-one-cascade" => anyhow::bail!("--veg-one-cascade is bench-only (eo-app --bench), never in play"),
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs)
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
             "--no-real-stature" => {} // read by eo-data (stature.rs)
@@ -5840,6 +5842,14 @@ mod play_defaults_tests {
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// `--veg-one-cascade` (the free camera's bench only, main.rs) is refused in play, its bench included.
+    #[test]
+    fn play_refuses_the_one_cascade_switch() {
+        for line in [&["--play", "--veg-one-cascade", "0"][..], &["--play", "--bench", "--veg-one-cascade", "1"]] {
+            assert!(parse_full(&raw(line)).is_err(), "{line:?}");
+        }
     }
 
     /// The map's marks' switches (map_pois.rs: `--no-map-pois` every mark, `--no-map-places`
