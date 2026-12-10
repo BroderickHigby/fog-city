@@ -1366,6 +1366,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
             "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs: the hills' rock placed on the ground read again, its cache written again)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
+            s if s == eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH => {} // read by its crates (the Dolores palm rows as their records give them, eo-landmarks and eo-render)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
             "--no-real-stature" => {} // read by eo-data (stature.rs: the drawn adults at their authored size)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`: the hill builder's 2 m relief over the city's hills)

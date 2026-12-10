@@ -882,6 +882,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs)
             "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
+            s if s == eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH => {} // read by its crates (the Dolores palm rows as their records give them)
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs
             s if eo_render::shade_fix::SWITCHES.contains(&s) => {} // read by its crate (`--shade-fix`)
@@ -5888,6 +5889,21 @@ mod play_defaults_tests {
             let e = parse_full(&raw(line)).err().unwrap_or_else(|| panic!("{line:?} must be refused")).to_string();
             assert!(e.contains("--one-cascade"), "{line:?} refused for another reason: {e}");
         }
+    }
+
+    /// `--no-dolores-palm-records` (eo-landmarks `vegetation.rs` and eo-render
+    /// `vegetation_models.rs` read it) parses in every mode, and changes nothing the parsers keep.
+    #[test]
+    fn the_dolores_palm_records_switch_parses_in_every_mode() {
+        let flag = eo_landmarks::vegetation::DOLORES_PALM_RECORDS_SWITCH;
+        assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
+        assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+        assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
+        assert!(parse_full(&raw(&["--play", "--bench", flag])).is_ok(), "--play --bench refuses {flag}");
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", flag])).is_ok(), "--connect refuses {flag}");
+        let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
+        let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
+        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} is read by its crates, not the parser");
     }
 
     /// The map's marks' switches (map_pois.rs: `--no-map-pois` every mark, `--no-map-places`
