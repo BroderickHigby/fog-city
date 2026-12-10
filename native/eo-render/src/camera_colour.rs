@@ -30,9 +30,11 @@
 //! - `v(C) = 1 / (1 + (C / C_SOFT)^2)`: a colour already strong gains less,
 //!   so a saturated material is not pushed past its photograph;
 //! - `n(C) = smoothstep(C_NEUTRAL_LO, C_NEUTRAL, C)`: a grey and a faint tint
-//!   stay as they are (the photographs' sunlit paving reads Oklab C 0.001 to
-//!   0.003; their mid-tones are bimodal, greys and strong colours, where ours
-//!   pile up in faint tints), so only what is already a colour gains;
+//!   stay as they are (the photographs' sunlit asphalt reads Oklab C 0.001 to
+//!   0.003 and photograph B's sunlit sidewalk C 0.021, where card7a's reads
+//!   0.025 before this stage; their mid-tones are bimodal, greys and strong
+//!   colours, where ours pile up in faint tints), so only what is already a
+//!   colour gains;
 //!
 //! then back to linear light and through `cam_gamut` (a colour past the
 //! display's edge is darkened and desaturated along its own hue, never clipped
@@ -52,7 +54,8 @@
 //! street's chroma spread (mid-tone share at C >= 0.06 and at 0.01-0.035,
 //! the lower frame's bright share at C >= 0.035) against the same reference
 //! sets, and holds the chroma of the pixels that were near-neutral and not
-//! sky before (tolerance 0.002, the photographs' paving's whole chroma).
+//! sky before (tolerance 0.002, the chroma of the photographs' sunlit
+//! asphalt).
 //! Fit and residuals: the engine loop's round w2r1/camera (`fit_colour3.py`,
 //! `fit3b-on-before.json`), on the round's 22-frame before capture (engine
 //! /camera 94d53719, play look). Cost 196.6 before, 190.1 after (penalty 1.3).
@@ -60,7 +63,7 @@
 //! The second fit (gain 2.0 and 3.14, `C_SOFT` 0.0275, an ease from 0 to
 //! 0.019) moved the scene medians toward both references, but drawn it
 //! turned faint tints into middle ones: card7a's sunlit sidewalk went from
-//! C 0.025 to 0.048 (cream), and the lower frame's bright share at
+//! C 0.025 to 0.048 (cream; photograph B's sunlit sidewalk reads 0.021), and the lower frame's bright share at
 //! C >= 0.035 from 0.00-0.24 to 0.66-0.95, past both references.
 //!
 //! The first fit (gain 1.6, 1.5, 3.0 at L 0.30, 0.56, 0.86) moved the day
