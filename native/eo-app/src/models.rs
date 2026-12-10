@@ -721,6 +721,14 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         let t = eo_render::weathering::walk_chroma_tint();
         eprintln!("walk-chroma: on: walk tint {:.3} {:.3} {:.3} (B/R {:.3}, was {:.3}), from walk over white paint on SF photographs, B/R {:.3} real vs {:.3} ours (weathering.rs WALK_OVER_PAINT_*){}", t[0], t[1], t[2], t[2] / t[0], eo_render::weathering::WALK_TINT_CLEAR[2] / eo_render::weathering::WALK_TINT_CLEAR[0], eo_render::weathering::WALK_OVER_PAINT_REAL[2] / eo_render::weathering::WALK_OVER_PAINT_REAL[0], eo_render::weathering::WALK_OVER_PAINT_OURS[2] / eo_render::weathering::WALK_OVER_PAINT_OURS[0], if args.look.photo_tonemap { "" } else { "; inert: it needs --photo-tonemap, which is off" });
     }
+    // (`--brick-tone`, SU1; opt-in in every mode and the play look) the brick pavers' measured colour
+    let brick_tone = opt_street_switch("brick-tone", false);
+    eo_render::street_pbr::set_brick_tone(brick_tone);
+    if brick_tone {
+        let (t, x) = (eo_render::street_pbr::plaza_brick_linear(), eo_render::street_pbr::brick_tone_fix());
+        let (r, o) = (eo_render::street_pbr::BRICK_OVER_CONCRETE_REAL, eo_render::street_pbr::BRICK_OVER_KERB_OURS);
+        eprintln!("brick-tone: on: brick pavers at albedo {:.3} (was {:.3}), tone x {:.3} {:.3} {:.3} (B/R {:.3}, was {:.3}), from brick over concrete on Market St photographs, B/R {:.3} and lightness {:.3} real vs B/R {:.3} ours (street_pbr.rs BRICK_OVER_*)", eo_render::street_pbr::brick_tone_albedo(), eo_render::street_pbr::BRICK_PAVER_ALBEDO, x[0], x[1], x[2], t[2] * x[2] / (t[0] * x[0]), t[2] / t[0], r[2] / r[0], eo_render::street_pbr::BRICK_OVER_CONCRETE_Y_REAL, o[2] / o[0]);
+    }
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
     }

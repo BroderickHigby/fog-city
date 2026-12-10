@@ -1241,6 +1241,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--lane-wear" | "--no-lane-wear"
             // (`--walk-chroma`, SU1; opt-in) the walk concrete's colour measured against white paint (eo-render weathering.rs)
             | "--walk-chroma" | "--no-walk-chroma"
+            // (`--brick-tone`, SU1; opt-in) the brick pavers' colour measured against their concrete (eo-render street_pbr.rs)
+            | "--brick-tone" | "--no-brick-tone"
             | "--switchback-streets" | "--no-switchback-streets"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
@@ -1544,6 +1546,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --slab-pours         Walk slabs poured in lot-long runs, their tones from photographs of SF walks (SU3; opt-in; --no-slab-pours: off)\n\
     --lane-wear          Green lanes' tyre marks and road relief measured from a photograph of Valencia St (SU4; opt-in; --no-lane-wear: off)\n\
     --walk-chroma        Walk concrete's colour measured against white paint on SF photographs, needs --photo-tonemap (SU1; opt-in; --no-walk-chroma: off)\n\
+    --brick-tone         Brick pavers' colour and lightness measured against their concrete on Market St photographs (SU1; opt-in; --no-brick-tone: off)\n\
     --kit-scan-gaps      Kit finishes with no scan take their kind's 4K scan class (signal-red as painted-white; SU2; opt-in; --no-kit-scan-gaps: off)\n\
     --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
     --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
