@@ -190,7 +190,10 @@ pub fn install_semantics_provider() {
 pub fn prepare(world: Arc<StreetWorld>, group_base: u32, authored: &mut AuthoredSet, city: &City, palette: Option<StreetPalette>) -> (StreetSet, StreetStatic, Vec<Skirt>) {
     cc0_survey(city); // before any street tile places its decals
     install_semantics_provider(); // before any street tile cooks semantics (`--streetscape` + `--streetscape-look`)
-    eo_render::street::set_smooth_carriageway(crate::street_pbr()); // (`--street-pbr`) before any street tile is cooked
+    // before any street tile is cooked: the carriageway's normals smoothed in every mode
+    // (`--no-smooth-carriageway`: only with a literal `--street-pbr`, as before)
+    eo_render::street::set_smooth_carriageway(eo_render::street_render::smooth_carriageway() || crate::street_pbr());
+    eprintln!("{}", eo_render::street_render::describe());
     let t = std::time::Instant::now();
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
     let (set, st) = StreetSet::prepare(world.clone(), group_base, palette, threads);

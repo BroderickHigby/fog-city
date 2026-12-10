@@ -890,6 +890,7 @@ impl Flags {
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
                 flag if crate::street_geometry_switch(flag) => {} // `--no-road-seams`, `--no-street-ground`, `--one-ground`, ...
+                s if eo_render::street_render::SWITCHES.contains(&s) => {} // read by eo-render (street_render.rs)
                 "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
                 "--cc0-res" => {
                     val()?;

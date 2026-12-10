@@ -468,6 +468,12 @@ fn parse(raw: &[String]) -> Result<(Args, PlayOpts)> {
     parse_full(raw).map(|(a, o, _)| (a, o))
 }
 
+/// (tests) Whether `--play`'s parser takes this line.
+#[cfg(test)]
+pub(crate) fn parse_full_for_test(raw: &[String]) -> Result<()> {
+    parse_full(raw).map(|_| ())
+}
+
 fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     a.bicycle = raw.iter().any(|s| s == "--ride-bicycle")
@@ -873,6 +879,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // also read by eo-player (world_ground.rs)
             "--no-hillside-grounding" => {} // read by eo-street (grounding.rs)
+            s if eo_render::street_render::SWITCHES.contains(&s) => {} // read by eo-render (street_render.rs: the street render fixes)
             "--no-city-planting" => {} // read by props/vegetation.rs
             "--no-ground-cover" => {} // read by eo-landmarks/src/vegetation.rs
             s if s == crate::props::vegetation::CITY_LITHOLOGY_SWITCH => {} // read by props/vegetation.rs (the city's bedrock map)

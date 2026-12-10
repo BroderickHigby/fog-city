@@ -113,6 +113,7 @@ pub mod skyline_field; // citywide 2.5D skyline heightfield + horizon sky-vis / 
 mod sky_reflect; // (`--screen-reflect`) the histories' mip chain (the reflect track)
 pub mod smooth_time; // the drawn hour following the clock (`--smooth-time`)
 pub mod street;
+pub mod street_render; // the street render fixes' kill switches (`--no-rt-near-streets`, `--no-street-asphalt-4k`, ...)
 pub mod structures; // grade-separated roads (`--structures`)
 pub mod scene;
 pub mod surfaces;
@@ -1722,7 +1723,8 @@ impl Renderer {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
+            // (`--no-street-sharp`: 8, as the JS port's) 16, as the CC0 sets'
+            anisotropy_clamp: street_render::street_anisotropy(),
             ..Default::default()
         });
         let (street_albedo, _) = texture_array(ctx, "street-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, 1, 2);
@@ -2039,8 +2041,10 @@ impl Renderer {
             s.bind_local_lights(look_gpu.sky.lights_buffer(), look_gpu.sky.light_count_buffer(), look_gpu.options.rt_local_lights);
             s.bind_interior_volumes(look_gpu.interior_volumes_buffer());
             let rt_objs = rt_static_objects(init.objects, init.materials);
-            let cells = rt_scene::static_cells(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models());
-            eprintln!("rt: scene on ({} static cells, {} triangles; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), s.config);
+            // (`--rt-near-streets`) each street tile's far strips their own source, hidden where its near pack is traced
+            let near_streets = street_render::rt_near_streets();
+            let cells = rt_scene::static_cells_split(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models(), near_streets);
+            eprintln!("rt: scene on ({} static cells, {} triangles; near streets {}; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), if near_streets { "traced" } else { "not traced (--no-rt-near-streets)" }, s.config);
             for (k, g, mn, mx) in cells {
                 s.add(k, g, mn, mx);
             }

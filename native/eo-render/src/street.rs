@@ -939,10 +939,43 @@ pub struct StreetRuntime {
     /// Reusable per-frame scratch sets (`update`) to avoid heap allocations.
     wanted_scratch: HashSet<u32>,
     gone_scratch: HashSet<u32>,
+    /// (`--rt-near-streets`) an uploading pack's traced geometry, added to the traced
+    /// scene when the pack turns resident (`after_pump`), as kit.rs does.
+    rt_pending: HashMap<u32, (Vec<crate::rt_scene::RtGeom>, Vec3, Vec3)>,
+    /// tiles drawn this run with their near pack requested inside the near zone
+    /// whatever the view (`--no-street-near-zone` off), for the bench and the log.
+    pub near_zone_requests: u64,
 }
 
 fn tag_of(tile: u32) -> u64 {
     TAG_STREET | tile as u64
+}
+
+/// (`--no-street-near-zone` off) What a near-zone tile's request rank is lowered by,
+/// so it is cooked before any tile ranked by the view (`view_detail::rank` is at
+/// most `1e6` plus a tile's distance), nearest first: an f32 step at 2e6 is 0.25 m,
+/// so the zone's distances (under `NEAR_ZONE_M`) keep their order.
+const NEAR_ZONE_RANK: f32 = 2.0e6;
+
+/// (`--rt-near-streets`) A near pack's objects as the traced scene's geometries: the
+/// pack's whole vertex range (`vertex_base`, `nv`: each part's indices point into it)
+/// and each non-empty part's index range, material and kind (street 6, paint and
+/// banks 7, the street ground 1: rt_scene.wgsl `rt_albedo` shades all three). None
+/// for a pack with nothing to trace.
+pub(crate) fn rt_geoms(objects: &[GpuObject], vertex_base: u32, nv: u32, min: [f32; 3], max: [f32; 3]) -> Option<(Vec<crate::rt_scene::RtGeom>, Vec3, Vec3)> {
+    let geoms: Vec<crate::rt_scene::RtGeom> = objects
+        .iter()
+        .filter(|o| o.index_count >= 3 && nv > 0)
+        .map(|o| crate::rt_scene::RtGeom {
+            base_vertex: vertex_base,
+            vertex_count: nv,
+            first_index: o.first_index,
+            index_count: o.index_count / 3 * 3,
+            material: o.material,
+            kind: o.kind & 255,
+        })
+        .collect();
+    (!geoms.is_empty()).then(|| (geoms, Vec3::from(min), Vec3::from(max)))
 }
 
 pub fn cook_pack(set: &StreetSet, tile: u32) -> StreetPack {
@@ -998,7 +1031,12 @@ impl StreetRuntime {
                             .enumerate()
                             .map(|(k, &t)| {
                                 let (mn, mx) = set.tile_box(t as usize);
-                                (k, crate::view_detail::rank(v.as_ref(), mn, mx, set.tile_distance(t as usize, c)))
+                                let d = set.tile_distance(t as usize, c);
+                                // (`--no-street-near-zone` off) the tiles round the player first, nearest first
+                                if crate::street_render::near_zone() && d <= crate::street_render::NEAR_ZONE_M {
+                                    return (k, d - NEAR_ZONE_RANK);
+                                }
+                                (k, crate::view_detail::rank(v.as_ref(), mn, mx, d))
                             })
                             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
                         best.map(|(k, _)| {
@@ -1044,6 +1082,8 @@ impl StreetRuntime {
             sem_ever_written: false,
             wanted_scratch: HashSet::new(),
             gone_scratch: HashSet::new(),
+            rt_pending: HashMap::new(),
+            near_zone_requests: 0,
         }
     }
 
@@ -1076,11 +1116,20 @@ impl StreetRuntime {
         let tm = eo_street::STREET_TILE_M;
         let reach = (r.near_drop as f64 / tm).ceil() as i32 + 1;
         let (cx, cz) = eo_street::tile_key(cam.x as f64, cam.z as f64);
+        let near_zone = crate::street_render::near_zone();
         self.wanted_scratch.clear();
         for tz in cz - reach..=cz + reach {
             for tx in cx - reach..=cx + reach {
                 let Some(&t) = self.set.tile_of_key.get(&(tx, tz)) else { continue };
                 let d = self.set.tile_distance(t as usize, cam);
+                if near_zone && d <= crate::street_render::NEAR_ZONE_M {
+                    // (`--no-street-near-zone` off) under and round the player whatever the view
+                    if !self.slots.contains_key(&t) {
+                        self.near_zone_requests += 1;
+                    }
+                    self.wanted_scratch.insert(t);
+                    continue;
+                }
                 if d <= r.near_load || (!under && d <= r.near_drop && self.slots.contains_key(&t)) {
                     if let Some(c) = cone.as_ref() {
                         let (mn, mx) = self.set.tile_box(t as usize);
@@ -1128,6 +1177,7 @@ impl StreetRuntime {
                     }
                     Some(Slot::Uploading(a)) => {
                         self.free(a);
+                        self.rt_pending.remove(&k); // (`--rt-near-streets`) never traced
                         self.stats.packs_dropped_unneeded += 1;
                     }
                     _ => {}
@@ -1155,7 +1205,8 @@ impl StreetRuntime {
                 let verts: &[Vertex] = bytemuck::cast_slice(&pack.vbytes);
                 renderer.groundcover.apply_street_pack(queue, pack.min, pack.max, verts, &pack.ground, &pack.tex);
             }
-            match self.make_job(&mut pack) {
+            let rt = renderer.rt_scene_live() && crate::street_render::rt_near_streets();
+            match self.make_job(&mut pack, rt) {
                 Some((job, a)) => {
                     self.slots.insert(pack.tile, Slot::Uploading(a));
                     uploads.push(job);
@@ -1175,7 +1226,7 @@ impl StreetRuntime {
         self.freed = true;
     }
 
-    fn make_job(&mut self, p: &mut StreetPack) -> Option<(Job, Alloc)> {
+    fn make_job(&mut self, p: &mut StreetPack, rt: bool) -> Option<(Job, Alloc)> {
         let ni = (p.tex.len() + p.plain.len() + p.ground.len()) as u32;
         let objects_needed = if p.ground.is_empty() { 2 } else { 3 };
         let v = self.vtx.alloc(p.nv)?;
@@ -1200,12 +1251,19 @@ impl StreetRuntime {
             // the street ground, shaded as the terrain is (draw.wgsl: kind 1 with the vertex colour material)
             parts.push((n_tex + n_plain, p.ground.len() as u32, ObjectKind::Terrain));
         }
-        for (first, count, kind) in parts {
+        for &(first, count, kind) in &parts {
             let mut ob = GpuObject::new(kind, p.min, p.max, ar.index_base + i + first, count, base_vertex);
             ob.material = if kind == ObjectKind::Street { self.set.palette.map(|q| q.base).unwrap_or(MATERIAL_VERTEX_COLOUR) } else { MATERIAL_VERTEX_COLOUR };
             ob.lod_group = group;
             ob.lod_role = LOD_STREET_NEAR;
             objects.push(ob);
+        }
+        if rt {
+            // (`--rt-near-streets`) the pack's parts as the traced scene's geometries: its whole
+            // vertex range (every part indexes into it) and each part's index range, material and kind.
+            if let Some(entry) = rt_geoms(&objects, ar.vertex_base + v, p.nv, p.min, p.max) {
+                self.rt_pending.insert(p.tile, entry);
+            }
         }
         let mut idx = std::mem::take(&mut p.tex);
         idx.extend_from_slice(&p.plain);
@@ -1275,6 +1333,9 @@ impl StreetRuntime {
 
     fn evict(&mut self, renderer: &crate::Renderer, queue: &wgpu::Queue, tile: u32, a: Alloc) {
         crate::hitch::count(crate::hitch::Event::Eviction, 1); // hitch
+        // (`--rt-near-streets`) out of the traced set this frame, before its ranges are reused
+        renderer.rt_remove(crate::rt_scene::RtKey::Street(self.set.group_base + tile));
+        self.rt_pending.remove(&tile);
         self.write_group(renderer, queue, tile, false);
         let zero = vec![GpuObject::zeroed_street(); a.objects as usize];
         renderer.write(queue, Target::Object, (self.arena.object_base + a.object) as u64 * std::mem::size_of::<GpuObject>() as u64, bytemuck::cast_slice(&zero));
@@ -1309,6 +1370,10 @@ impl StreetRuntime {
             let Some(Slot::Uploading(a)) = self.slots.remove(&tile) else { continue };
             self.slots.insert(tile, Slot::Resident(a));
             crate::hitch::mark(crate::hitch::Mark::StreetTileResident, 1);
+            if let Some((g, mn, mx)) = self.rt_pending.remove(&tile) {
+                // (`--rt-near-streets`) traced from the next encode, in place of the tile's far strips
+                renderer.rt_add(crate::rt_scene::RtKey::Street(self.set.group_base + tile), g, mn, mx);
+            }
             self.write_group(renderer, queue, tile, true);
             self.account(a, true);
             self.stats.packs_uploaded += 1;
@@ -1358,6 +1423,23 @@ impl GpuObject {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (`--rt-near-streets`) A near pack's traced geometry: each drawn part's index range over
+    /// the pack's vertex range, with its material and kind; an empty part is left out, and a
+    /// pack with nothing drawn has nothing to trace.
+    #[test]
+    fn a_near_pack_traces_each_drawn_part() {
+        let street = GpuObject::new(ObjectKind::Street, [0.0; 3], [1.0; 3], 120, 9, 500);
+        let mut paint = GpuObject::new(ObjectKind::StreetPaint, [0.0; 3], [1.0; 3], 129, 7, 500);
+        paint.material = 3;
+        let empty = GpuObject::new(ObjectKind::Terrain, [0.0; 3], [1.0; 3], 136, 0, 500);
+        let (g, mn, mx) = rt_geoms(&[street, paint, empty], 500, 40, [0.0, -1.0, 0.0], [128.0, 4.0, 128.0]).unwrap();
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].base_vertex, g[0].vertex_count, g[0].first_index, g[0].index_count, g[0].kind), (500, 40, 120, 9, 6));
+        assert_eq!((g[1].first_index, g[1].index_count, g[1].material, g[1].kind), (129, 6, 3, 7), "whole triangles only");
+        assert_eq!((mn, mx), (Vec3::new(0.0, -1.0, 0.0), Vec3::new(128.0, 4.0, 128.0)));
+        assert!(rt_geoms(&[empty], 500, 40, [0.0; 3], [1.0; 3]).is_none());
+    }
 
     /// Two carriageway quads meeting at a ridge (a camber's two strips) and a
     /// kerb face beside them: the shared corners take the averaged normal, each
