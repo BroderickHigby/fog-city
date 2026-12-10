@@ -3507,7 +3507,11 @@ fn shade(in: VOut) -> vec4<f32> {
                 }
                 s.alpha = mix(pane_abs, 1.0, tier_b_blend);
                 rm_emit = vec3<f32>(0.0);
-                if (tier_b_blend > 0.001) {
+                // (`--window-daylight`) a near home's pane also reads its Tier B window for the curtain,
+                // blind or sheer there (`rm_cov_share`), drawn over the real room; no Tier B sash bars
+                // while the near room is all there is (the kit's frames are the window's)
+                if (tier_b_blend > 0.001 || RM_WIN_DAYLIGHT) {
+                    rm_sash_off = RM_WIN_DAYLIGHT && tier_b_blend <= 0.001;
                     rm_ws_active = true;
                     rm_ws_day_rad = vec3<f32>(0.0);
                     rm_ws_f0 = tier_a_f0;
@@ -3519,17 +3523,22 @@ fn shade(in: VOut) -> vec4<f32> {
                     }
                     let r_tb = rm_kit_pane(vec4<f32>(in.color, in.aux.y), in.world, ng_out, frame.cam_pos.xyz, room, look.rooms_env, look.rooms_work, objects[in.object].lod_group);
                     rm_ws_active = false;
+                    rm_sash_off = false;
+                    // the Tier B window's weight: the far blend, and near, a home's covering over the room
+                    let tb_w = select(tier_b_blend, tier_b_blend + rm_cov_share * (1.0 - tier_b_blend), RM_WIN_DAYLIGHT && rm_ws_home);
+                    s.alpha = mix(pane_abs, 1.0, tb_w);
                     var through = 1.0;
                     if (RM_PANE_TV) {
                         let tv = f32((m.flags >> RM_PANE_TV_SHIFT) & 15u) / 15.0;
                         through = select(1.0, min(tv * tv / (RM_PANE_TV_REFERENCE * RM_PANE_TV_REFERENCE), 1.0), tv > 0.0);
                     }
-                    if (SF_WINDOW_DEPTH && max(wd_depth.x, wd_depth.y) > 0.01) {
+                    if (SF_WINDOW_DEPTH && max(wd_depth.x, wd_depth.y) > 0.01 && tb_w > 0.001) {
                         let wd = wd_pane(vec4<f32>(in.color, in.aux.y), in.world, ng_out, n_light, v, wd_depth, max(length(dpx), length(dpy)));
                         fr_sun_vis = wd.x;
                         through = through * wd.y;
                     }
-                    let ws_day_gain = select(1.0, select(0.55, 0.92, room == 2u), SF_GLASS_RT);
+                    // (`--window-daylight`) a home's room and covering keep the light the glass lets through
+                    let ws_day_gain = select(select(1.0, select(0.55, 0.92, room == 2u), SF_GLASS_RT), 1.0, RM_WIN_DAYLIGHT && rm_ws_home);
                     var tier_b_rad = (r_tb.night + rm_ws_day_rad * (through * ws_day_gain)) * tint;
                     if (rm_sash_cov > 0.005) {
                         let sash_w = rm_sash_cov * tier_b_blend;
@@ -3544,9 +3553,9 @@ fn shade(in: VOut) -> vec4<f32> {
                         let fv_a = lk_win_f0 + (1.0 - lk_win_f0) * pow(1.0 - nv_a, 4.0);
                         let fv_igu = (2.0 * fv_a) / (1.0 + fv_a);
                         let alpha_est = clamp(mix(s.alpha, 1.0, fv_igu), 0.08, 1.0);
-                        rm_emit = tier_b_rad * (tier_b_blend / alpha_est);
+                        rm_emit = tier_b_rad * (tb_w / alpha_est);
                     } else {
-                        rm_emit = tier_b_rad * tier_b_blend;
+                        rm_emit = tier_b_rad * tb_w;
                     }
                 }
                 glass_canyon = true;
@@ -3637,7 +3646,8 @@ fn shade(in: VOut) -> vec4<f32> {
                 // exterior diffuse `s.albedo`, with a single crisp Fresnel lobe (`lk_win_f0`, no blurry clearcoat).
                 // Unlit daytime residential/office rooms sit 2-3 stops darker than the sunlit outdoor sky
                 // while retail storefronts (`room == 2u`) keep full interior display clarity.
-                let ws_day_gain = select(1.0, select(0.55, 0.92, room == 2u), SF_GLASS_RT);
+                // (`--window-daylight`) a home's room and covering keep the light the glass lets through
+                let ws_day_gain = select(select(1.0, select(0.55, 0.92, room == 2u), SF_GLASS_RT), 1.0, RM_WIN_DAYLIGHT && rm_ws_home);
                 rm_emit = rm_emit + rm_ws_day_rad * (ws_scale * ws_day_gain * ws_tint);
                 s.albedo = vec3<f32>(0.0);
                 s.metal = 0.0;

@@ -8949,3 +8949,41 @@ mod landmark_trim_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod window_daylight_tests {
+    //! (`--window-daylight`, BU6) The switch is one shader constant (rooms.rs `RoomFixes`): off,
+    //! the city and blend shaders carry `RM_WIN_DAYLIGHT` false; on, both validate in naga with
+    //! the hybrid rooms, the traced glass and the window sunlight compiled in.
+    use super::*;
+    use wgpu::naga;
+
+    #[test]
+    fn window_daylight_is_one_constant_and_validates() {
+        let f = ShaderFeatures {
+            hybrid_rooms: true,
+            window_sunlight: true,
+            glass_rt: true,
+            rt_reflect: true,
+            unified_reflect: true,
+            aaa_buildings: AAA_ALL,
+            ..ShaderFeatures::ALL
+        };
+        with_shader_features(f, || {
+            for (name, src) in [
+                ("city", city_shader_source()),
+                ("city general", city_shader_source_class(CITY_GENERAL)),
+                ("blend", city_shader_source_blend()),
+                ("blend rt", city_shader_source_blend_rt(&crate::rt_scene::blend_trace_wgsl(2))),
+            ] {
+                assert!(src.contains("const SF_HYBRID_ROOMS: bool = true;") && src.contains("const SF_GLASS_RT: bool = true;"), "{name}: the paths the switch acts on");
+                assert!(src.contains("const RM_WIN_DAYLIGHT: bool = false;"), "{name}: off by default");
+                let on = src.replacen("const RM_WIN_DAYLIGHT: bool = false;", "const RM_WIN_DAYLIGHT: bool = true;", 1);
+                let m = naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&on)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&on)));
+            }
+        });
+    }
+}
