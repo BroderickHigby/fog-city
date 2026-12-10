@@ -68,6 +68,33 @@ const WALL_FINISHES: [&str; 6] = ["wood-siding", "wood-siding", "wood-siding", "
 const TRIM_FINISHES: [&str; 5] = ["painted-white", "painted-white", "cast-stone-trim", "painted-white", "signal-red"];
 const BAY_SHAPES: [&str; 5] = ["square", "square", "canted", "canted", "round"];
 
+/// `--victorian-post-fix` state: 0 unset (read `EO_VICTORIAN_POST_FIX`), 1 off, 2 on.
+static POST_FIX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// `--no-victorian-post-fix` (the fix is on by default): the porch posts of a
+/// Victorian stoop run from the stoop top to the hood over the door, on any
+/// ground. Off restores the posts as they were, lifted twice by the building's
+/// base height and so up to the roof line (frontage design v2, D1), for A/B.
+/// Until eo-app wires the flag (frontage J1), `EO_VICTORIAN_POST_FIX=off` turns
+/// it off.
+pub fn set_post_fix(on: bool) {
+    POST_FIX.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the porch post fix is on.
+pub fn post_fix() -> bool {
+    match POST_FIX.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => std::env::var("EO_VICTORIAN_POST_FIX").map(|v| v != "off").unwrap_or(true),
+    }
+}
+
+/// The post fix's tag for the kit tile cache key (`rules_cache_tag`; empty off).
+pub fn post_fix_cache_tag() -> &'static str {
+    if post_fix() { "victorian-post-fix-v1" } else { "" }
+}
+
 fn pick<'a>(random: &mut Rng, list: &[&'a str]) -> &'a str {
     list[(list.len() - 1).min((random.next() * list.len() as f64).floor() as usize)]
 }
@@ -513,10 +540,14 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
             let es0 = entry.num("s0");
             let es1 = entry.num("s1");
             // The kit's aperture y0 is `op.y0 + baseY`; the port's aperture
-            // record leaves it out, so read it from the opening record.
+            // record leaves it out, so read it from the opening record, whose
+            // y0 already holds base_y (elevation.rs `OpeningRecord`). Adding
+            // base_y again ran the porch posts up to the roof line on any
+            // ground above 0 (`--no-victorian-post-fix` restores it, for A/B).
             let id = entry.s("id").unwrap_or("");
             let op_y0 = plan.edges[rec].openings.iter().find(|o| o.id == id).map(|o| o.y0).unwrap_or(f64::NAN);
-            let entry_y0 = entry.f("y0").unwrap_or(op_y0 + base_y);
+            let lift_again = if post_fix() { 0.0 } else { base_y };
+            let entry_y0 = entry.f("y0").unwrap_or(op_y0 + lift_again);
             let rise = stoop_rise;
             let steps = 3f64.max(js_round(rise / 0.175));
             let riser = rise / steps;
