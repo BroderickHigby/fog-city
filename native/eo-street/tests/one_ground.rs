@@ -11,7 +11,9 @@
 //!    seated on (no moat down to the carpet);
 //! 5. on a cross slope the carpet stays under the walks and the frontage paved out to the
 //!    property line (`roadbed`: a carpet triangle reaches a cell's diagonal past the band
-//!    `terrain_cap` holds).
+//!    `terrain_cap` holds), and on the uphill side no deeper under them than the gutter's
+//!    invert and `UNDER_PAVING_M` (the fit first lowered every vertex of such a triangle,
+//!    the ones held under the walk too, and dug pits under it).
 //!
 //! One test: the switch is process-wide.
 
@@ -98,9 +100,21 @@ fn world_with(one_ground: bool, f: impl Fn(f64, f64) -> f64, buildings: Vec<Vec<
 /// either side of the centreline: the most the carpet stands over the lowest paving, and the
 /// most the top paving stands over the carpet.
 fn carpet_against_paving(w: &StreetWorld, reach: i32) -> (f64, f64) {
-    let (mut over, mut under) = (f64::MIN, f64::MIN);
+    carpet_against_paving_in(w, -reach, reach)
+}
+
+/// `carpet_against_paving` from `lo` to `hi` m off the centreline (north positive).
+fn carpet_against_paving_in(w: &StreetWorld, lo: i32, hi: i32) -> (f64, f64) {
+    let (over, under, _) = paving_over_carpet(w, lo, hi);
+    (over, under)
+}
+
+/// `carpet_against_paving_in`, and the most the lowest paving (the walk or frontage, not a
+/// bank drawn over it up to the hill) stands over the carpet.
+fn paving_over_carpet(w: &StreetWorld, lo: i32, hi: i32) -> (f64, f64, f64) {
+    let (mut over, mut under, mut lowest_over) = (f64::MIN, f64::MIN, f64::MIN);
     for xi in 30..170 {
-        for dz in -reach..=reach {
+        for dz in lo..=hi {
             let (x, z) = (xi as f64, 64.0 + dz as f64);
             let mut hs = w.paved_heights(x, z);
             if hs.is_empty() {
@@ -110,9 +124,10 @@ fn carpet_against_paving(w: &StreetWorld, reach: i32) -> (f64, f64) {
             let c = w.carpet_y(x, z);
             over = over.max(c - hs[0]);
             under = under.max(hs[hs.len() - 1] - c);
+            lowest_over = lowest_over.max(hs[0] - c);
         }
     }
-    (over, under)
+    (over, under, lowest_over)
 }
 
 #[test]
@@ -160,6 +175,13 @@ fn the_one_ground_stands_the_street_on_the_survey_and_holds_the_carpet_just_unde
     assert!(!frontage.is_empty(), "frontage paved out to the uphill property line");
     let (over, _) = carpet_against_paving(&w, line + 1);
     assert!(over <= POKE_TOL_M, "the carpet rises {over:.3} m through a side hill's walk or frontage");
+    // (the walk's and frontage's own: under the carriageway the downhill half's open ground
+    // is in the carpet's triangles too)
+    let (_, _, under) = paving_over_carpet(&w, CARRIAGEWAY_REACH + 2, line + 1);
+    let o = &w.o;
+    let frontage_top = o.sidewalk_surface_y(0.0, 5.0 + 3.0, 5.0) + o.frontage_lift;
+    let deepest = frontage_top + o.gutter_depth + eo_street::ground::UNDER_PAVING_M;
+    assert!(under <= deepest + STEADY_SLACK_M, "the uphill walk or frontage stands {under:.3} m over the carpet (at most {deepest:.3}): a pit");
 
     eo_data::one_ground::set(before);
 }

@@ -20,6 +20,47 @@ struct Fit<'a> {
     caps: HashMap<Key, f32>,
 }
 
+/// How `Fit::road` lowers a carpet triangle that rises through the road.
+#[derive(Clone, Copy)]
+enum Lower {
+    /// Every vertex by the most it rises through (the carriageway's fit).
+    ByExcess,
+    /// (`--one-ground`, the walks and frontage) Only the vertices not already `margin`
+    /// under the road's plane, all by the least that puts the triangle `margin` under the
+    /// road where they meet (`offending_drop`): the ones held under the paving keep their
+    /// height (lowered by the excess, a vertex held under the walk was dug that far
+    /// again, and the walk stood over a pit), and one up the hill past the frontage goes
+    /// down only as far as the frontage needs, not to the frontage's level.
+    Offending,
+}
+
+/// (`Lower::Offending`) How far the vertices of carpet triangle `ground` not already
+/// `margin` under the road's plane must all go down for the triangle to stand `margin`
+/// under the road over `poly` (their common polygon; both heights affine on it, so its
+/// corners decide): at each corner q the carpet stands e(q) over the road, and lowering
+/// those vertices by d lowers it there by d times their share of q (barycentric).
+/// Where that share is nought the corner lies between the others, already under.
+fn offending_drop(ground: &[Point; 3], poly: &[Point], road_y: &dyn Fn(Point) -> f64, margin: f64) -> f64 {
+    let [g0, g1, g2] = *ground;
+    let det = (g1[0] - g0[0]) * (g2[2] - g0[2]) - (g2[0] - g0[0]) * (g1[2] - g0[2]);
+    if det.abs() < 1e-12 {
+        return 0.0;
+    }
+    let off = ground.map(|g| g[1] > road_y(g) - margin);
+    poly.iter()
+        .filter_map(|&q| {
+            let need = q[1] - road_y(q) + margin;
+            if need <= 0.0 {
+                return None;
+            }
+            let l1 = ((q[0] - g0[0]) * (g2[2] - g0[2]) - (g2[0] - g0[0]) * (q[2] - g0[2])) / det;
+            let l2 = ((g1[0] - g0[0]) * (q[2] - g0[2]) - (q[0] - g0[0]) * (g1[2] - g0[2])) / det;
+            let share: f64 = [1.0 - l1 - l2, l1, l2].iter().zip(off).filter(|(_, o)| *o).map(|(l, _)| l.max(0.0)).sum();
+            Some(if share > 1e-6 { need / share } else { need })
+        })
+        .fold(0.0, f64::max)
+}
+
 impl Fit<'_> {
     fn point(&mut self, key: Key) -> Point {
         *self.vertices.entry(key).or_insert_with(|| {
@@ -32,8 +73,8 @@ impl Fit<'_> {
             ]
         })
     }
-    /// Lower the carpet triangles `road` crosses to `margin` under it.
-    fn road(&mut self, road: [Point; 3], margin: f64) {
+    /// Lower the carpet triangles `road` crosses to `margin` under it, as `lower` says.
+    fn road(&mut self, road: [Point; 3], margin: f64, lower: Lower) {
         let [a, b, c] = road;
         let [bx, by, bz] = std::array::from_fn(|i| b[i] - a[i]);
         let [cx, cy, cz] = std::array::from_fn(|i| c[i] - a[i]);
@@ -63,7 +104,11 @@ impl Fit<'_> {
                     [(x + 1, z + 1), (x, z + 1), (x + 1, z)],
                 ] {
                     let ground = keys.map(|key| self.point(key));
-                    if ground.iter().all(|&p| p[1] <= road_y(p)) {
+                    let clear = match lower {
+                        Lower::ByExcess => 0.0,
+                        Lower::Offending => margin,
+                    };
+                    if ground.iter().all(|&p| p[1] <= road_y(p) - clear) {
                         continue;
                     }
                     let mut poly = ground.to_vec();
@@ -95,14 +140,22 @@ impl Fit<'_> {
                         }
                         poly = result;
                     }
-                    let excess = poly.iter().map(|&p| p[1] - road_y(p)).fold(0.0, f64::max);
-                    if excess <= 0.0 {
+                    let excess = poly.iter().map(|&p| p[1] - road_y(p)).fold(f64::NEG_INFINITY, f64::max);
+                    if excess <= -clear {
                         continue;
                     }
                     // Both heights are affine on their common polygon. Its
                     // highest penetration is attained at one of those vertices.
+                    let drop = match lower {
+                        Lower::ByExcess => 0.0,
+                        Lower::Offending => offending_drop(&ground, &poly, &road_y, margin),
+                    };
                     for (key, p) in keys.into_iter().zip(ground) {
-                        let cap = (p[1] - excess - margin) as f32;
+                        let cap = match lower {
+                            Lower::ByExcess => p[1] - excess - margin,
+                            Lower::Offending if p[1] <= road_y(p) - margin => continue,
+                            Lower::Offending => p[1] - drop,
+                        } as f32;
                         self.caps
                             .entry(key)
                             .and_modify(|c| *c = c.min(cap))
@@ -147,20 +200,20 @@ pub(crate) fn fit(w: &StreetWorld) -> HashMap<Key, f32> {
                     vertex(i + 1, u[1]),
                     vertex(i, u[1]),
                 ];
-                fit.road([a, b, c], w.o.marking_lift);
-                fit.road([a, c, d], w.o.marking_lift);
+                fit.road([a, b, c], w.o.marking_lift, Lower::ByExcess);
+                fit.road([a, c, d], w.o.marking_lift, Lower::ByExcess);
             }
         }
     }
     if let Some(surface) = &w.surveyed_junction {
         for &face in &surface.pavement {
-            fit.road(face.map(|p| p.map(|v| f64::from(v as f32))), w.o.marking_lift);
+            fit.road(face.map(|p| p.map(|v| f64::from(v as f32))), w.o.marking_lift, Lower::ByExcess);
         }
     }
     if eo_data::one_ground::on() && w.o.pavement_repairs {
         for [a, b, c, d] in walk_faces(w) {
-            fit.road([a, b, c], crate::ground::UNDER_PAVING_M);
-            fit.road([a, c, d], crate::ground::UNDER_PAVING_M);
+            fit.road([a, b, c], crate::ground::UNDER_PAVING_M, Lower::Offending);
+            fit.road([a, c, d], crate::ground::UNDER_PAVING_M, Lower::Offending);
         }
     }
     fit.caps
