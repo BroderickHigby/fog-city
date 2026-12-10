@@ -1090,8 +1090,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
             s if s == eo_render::water::SEA_EASE_SWITCH => {}
             // the camera track's opt-in switches; eo-render reads each from the command line itself
-            // (scene_light, one_camera, sensor_noise, camera_colour)
-            "--scene-light-capture" | "--no-scene-light-capture" | "--one-camera" | "--no-one-camera" | "--sensor-noise" | "--no-sensor-noise" | "--camera-colour" | "--no-camera-colour" => {}
+            // (scene_light, one_camera, sensor_noise, camera_colour, camera_curve)
+            "--scene-light-capture" | "--no-scene-light-capture" | "--one-camera" | "--no-one-camera" | "--sensor-noise" | "--no-sensor-noise" | "--camera-colour" | "--no-camera-colour" | "--camera-curve" | "--no-camera-curve" => {}
             // eo-data tables.rs reads `--no-live-data` (every data table from the binary's built-in copy)
             s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {}
             // the underwater environment's opt-in parts (read by apply_cove_look)
@@ -4542,7 +4542,7 @@ mod house_tests {
     /// The camera track's opt-in switches parse in interactive play, each form.
     #[test]
     fn the_camera_switches_parse_in_play() {
-        for form in ["--scene-light-capture", "--no-scene-light-capture", "--one-camera", "--no-one-camera", "--sensor-noise", "--no-sensor-noise", eo_render::camera_colour::SWITCH, eo_render::camera_colour::SWITCH_OFF] {
+        for form in ["--scene-light-capture", "--no-scene-light-capture", "--one-camera", "--no-one-camera", "--sensor-noise", "--no-sensor-noise", eo_render::camera_colour::SWITCH, eo_render::camera_colour::SWITCH_OFF, eo_render::camera_curve::SWITCH, eo_render::camera_curve::SWITCH_OFF] {
             assert!(parse(&[form.to_string()]).is_ok(), "{form}");
         }
     }

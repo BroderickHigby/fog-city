@@ -1622,6 +1622,8 @@ Display, world, capture, streaming & hardware:\n\
             "--sensor-noise" | "--no-sensor-noise" => {}
             // (`--camera-colour`, CA1/CA7; off by default) read by eo_render::camera_colour::enabled
             "--camera-colour" | "--no-camera-colour" => {}
+            // (`--camera-curve`, CA7; off by default) read by eo_render::camera_curve::enabled
+            "--camera-curve" | "--no-camera-curve" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
@@ -3844,6 +3846,15 @@ mod tests {
     #[test]
     fn the_camera_colour_switch_parses() {
         for form in [eo_render::camera_colour::SWITCH, eo_render::camera_colour::SWITCH_OFF] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
+        }
+    }
+
+    /// `--camera-curve` (eo-render `camera_curve`) parses, with the play look.
+    #[test]
+    fn the_camera_curve_switch_parses() {
+        for form in [eo_render::camera_curve::SWITCH, eo_render::camera_curve::SWITCH_OFF] {
             assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
             assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
         }
