@@ -759,6 +759,44 @@ mod tests {
         assert!((half - 0.5).abs() < 1e-9, "45 degrees halves a level point's sky light: {half}");
     }
 
+    /// The screen gather's crowns cap sits on its history's mean, not on the frame's own
+    /// estimate: a frame's visibility lies past 1 by design (one slice weighted against two,
+    /// surfaces_ao_gi.wgsl `gi_store`), so a cap each frame clipped open ground's mean under 1
+    /// with no crown over it (light w2r1: the shaded road at Mission & 3rd 0.17 stop darker
+    /// where the crowns' map was 0). The history's own arithmetic (eo-look screen_gi
+    /// `HISTORY_WEIGHT`) over a frame estimate spread 0.6-1.4 round a mean of 1: capped per
+    /// frame its mean falls by a tenth; capped after the blend at a share of 0 it stays.
+    #[test]
+    fn the_gather_caps_the_mean_not_the_frame() {
+        use crate::look::{ShaderFeatures, ao_shader_source, with_shader_features};
+        let w = eo_look::screen_gi::HISTORY_WEIGHT;
+        let frames = 4000;
+        let est = |k: usize| 1.0 + 0.4 * (2.0 * ((k as f64 * 0.618_033_988_75).fract()) - 1.0);
+        let (mut per_frame, mut after, mut sum_pf, mut sum_af) = (1.0f64, 1.0f64, 0.0, 0.0);
+        for k in 0..frames {
+            per_frame = per_frame + w * (est(k).min(1.0 - 0.0) - per_frame);
+            let share = 0.0;
+            after = after + w * (est(k) - after);
+            if share > 0.0 {
+                after = after.min(1.0 - share);
+            }
+            if k >= frames / 2 {
+                sum_pf += per_frame;
+                sum_af += after;
+            }
+        }
+        let (pf, af) = (sum_pf / (frames / 2) as f64, sum_af / (frames / 2) as f64);
+        eprintln!("open ground's mean visibility: capped per frame {pf:.3}, after the history {af:.3}");
+        assert!(pf < 0.92 && (af - 1.0).abs() < 0.01, "{pf} {af}");
+        // and the shader does so: the gather's cap after its history blend, ao_main's alone per frame
+        let on = with_shader_features(ShaderFeatures { canopy_light: true, screen_gi: true, sun_bounce: true, ..ShaderFeatures::NONE }, ao_shader_source);
+        let blend = on.find("o = mix(h, raw, GI_HISTORY_WEIGHT);").expect("the gather's history blend");
+        let cap = on.find("o.a = min(o.a, 1.0 - gi_cn_share);").expect("the crowns' cap on the mean");
+        assert!(blend < cap && on[blend..cap].lines().count() < 12, "the cap follows the blend in gi_store");
+        assert_eq!(on.matches("vis = min(vis, 1.0 - cn_over.w);").count(), 1, "only ao_main caps its own (clamped) estimate");
+        assert_eq!(on.matches("gi_cn_share = cn_over.w;").count(), 1);
+    }
+
     #[test]
     fn the_shader_text_declares_its_bindings_only_with_the_switch() {
         use crate::look::{ShaderFeatures, with_shader_features};
