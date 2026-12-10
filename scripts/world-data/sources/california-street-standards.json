@@ -4614,6 +4614,156 @@
       "quote": "Existing granite (granodiorite) curbs, surficial bricks, and cobblestones in historic districts must be preserved and restored in-kind.",
       "applicability": "local agency standard",
       "confidence": "primary-source-checked"
+    },
+    {
+      "id": "rail-crossing-stop-bar-setback",
+      "topic": "rail grade crossings",
+      "value": {
+        "minFromNearestRail": 15,
+        "upstreamFromGate": 8
+      },
+      "unit": "ft",
+      "metricValue": {
+        "minFromNearestRail": 4.572,
+        "upstreamFromGate": 2.438
+      },
+      "condition": "Transverse stop line at highway-rail and light-rail grade crossings: approximately 8 ft upstream from automatic gate (if present), and never closer than 15 ft in advance of the nearest rail (aligns with CVC 22451)",
+      "source": "California MUTCD 2026 Edition (FHWA MUTCD 2023 as amended for use in California), effective 2026-01-18; California Vehicle Code Sec. 22451",
+      "section": "Section 8B.28 (Stop and Yield Lines); Figure 8C-1",
+      "url": "https://dot.ca.gov/programs/safety-programs/camutcd",
+      "quote": "Stop line approximately 8 ft upstream from gate (if present), but no closer than 15 feet from nearest rail.",
+      "applicability": "binding statewide",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "gore-chevron-marking",
+      "topic": "pavement markings",
+      "value": {
+        "channelizingLineWidth": 12,
+        "chevronWidth": 18,
+        "spacingMin": 20,
+        "spacingTypical": 50,
+        "angleDeg": 45
+      },
+      "unit": "in (widths), ft (spacing), deg (angle)",
+      "metricValue": {
+        "channelizingLineWidth": 0.305,
+        "chevronWidth": 0.457,
+        "spacingMin": 6.096,
+        "spacingTypical": 15.24,
+        "angleDeg": 45.0
+      },
+      "condition": "Freeway exit and entrance ramp neutral gore areas: 12 in solid white channelizing lines framing the gore with 18 in wide white chevron stripes angled 45 deg pointing toward approaching traffic, typically spaced 50 ft (20 ft min in compressed gores)",
+      "source": "California MUTCD 2026 Edition (Section 3B.25) & Caltrans Revised Standard Plan RSP A20C (Traffic Lines and Pavement Markers - Typical Details)",
+      "section": "CA MUTCD Section 3B.25 (Chevron and Diagonal Markings); Caltrans RSP A20C",
+      "url": "https://dot.ca.gov/programs/safety-programs/camutcd",
+      "quote": "White chevron markings shall be placed in the neutral area of exit ramp gores; Caltrans RSP A20C specifies 12 in channelizing lines and 18 in white chevrons at 45 degrees.",
+      "applicability": "binding statewide",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "yield-line-shark-teeth",
+      "topic": "pavement markings",
+      "value": {
+        "baseMin": 12,
+        "baseMax": 24,
+        "heightMin": 18,
+        "heightMax": 36,
+        "spacingMin": 3,
+        "spacingMax": 12
+      },
+      "unit": "in",
+      "metricValue": {
+        "baseMin": 0.305,
+        "baseMax": 0.61,
+        "heightMin": 0.457,
+        "heightMax": 0.914,
+        "spacingMin": 0.076,
+        "spacingMax": 0.305
+      },
+      "condition": "Yield line consisting of a row of solid white isosceles triangles pointing toward approaching vehicles: base 12 to 24 in, height 1.5 times base (18 to 36 in), spacing between triangles 3 to 12 in",
+      "source": "California MUTCD 2026 Edition (FHWA MUTCD 2023 as amended for use in California), effective 2026-01-18",
+      "section": "Section 3B.19 (Stop and Yield Lines; 2009 Section 3B.16)",
+      "url": "https://dot.ca.gov/-/media/dot-media/programs/safety-programs/documents/ca-mutcd/2026/2026-camutcd-2026-3b-a11y.pdf",
+      "quote": "Individual triangles comprising a yield line should have a base of 12 to 24 inches wide and a height equal to 1.5 times the base; the space between triangles should be 3 to 12 inches.",
+      "applicability": "guidance",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "mini-roundabout-dome-max-diameter",
+      "topic": "roundabouts",
+      "value": {
+        "domeMinDiameter": 1.0,
+        "domeMaxDiameter": 4.0,
+        "domeMaxHeight": 0.125,
+        "inscribedDiameterMin": 13.7,
+        "inscribedDiameterMax": 27.4
+      },
+      "unit": "m",
+      "metricValue": {
+        "domeMinDiameter": 1.0,
+        "domeMaxDiameter": 4.0,
+        "domeMaxHeight": 0.125,
+        "inscribedDiameterMin": 13.7,
+        "inscribedDiameterMax": 27.4
+      },
+      "condition": "Mini-roundabout fully traversable central island dome: inscribed circle diameter 45 to 90 ft (13.7 to 27.4 m) per FHWA/NCHRP 672, with traversable domed central island up to 4.0 m diameter and 125 mm max crown height (per UK DMRB CD 116 / NCHRP 672)",
+      "source": "FHWA / NCHRP Report 672 (Roundabouts: An Informational Guide, 2nd Ed., Ch. 6) & UK DMRB CD 116 (Geometric Design of Roundabouts)",
+      "section": "NCHRP 672 Exhibit 6-9 & Sec. 6.2.1; DMRB CD 116 Sec. 7.27-7.31",
+      "url": "https://highways.dot.gov/safety/intersection-safety/intersection-types/roundabouts",
+      "quote": "Mini-roundabouts feature an inscribed circle diameter of 45 to 90 ft with a fully traversable central island; domed islands up to 4 m diameter have a maximum crown height of 125 mm.",
+      "applicability": "guidance",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "pedestrian-refuge-island-min-width",
+      "topic": "pedestrian crossings",
+      "value": {
+        "minWidth": 6,
+        "preferredWidth": 8,
+        "cutThroughClearWidthMin": 5
+      },
+      "unit": "ft",
+      "metricValue": {
+        "minWidth": 1.829,
+        "preferredWidth": 2.438,
+        "cutThroughClearWidthMin": 1.524
+      },
+      "condition": "Minimum pedestrian refuge / splitter island width 6 ft (72 in) along pedestrian crossing path (8 ft preferred; 60 in / 5 ft minimum clear width through cut-through pedestrian access route)",
+      "source": "Caltrans Highway Design Manual (HDM Ch. 400 Topic 405.4); U.S. Access Board PROWAG (36 CFR Part 1190, R302.3 & R305.2.4); San Francisco Better Streets Plan (2010)",
+      "section": "HDM Topic 405.4; PROWAG R302.3 / R305.2.4; SF Better Streets Plan Medians & Islands",
+      "url": "https://dot.ca.gov/programs/design/manual-highway-design-manual-hdm",
+      "quote": "The splitter island width should be a minimum of 6 feet at the pedestrian crossing to adequately provide refuge for pedestrians; PROWAG requires 72 inches minimum refuge length and 60 inches minimum clear passage.",
+      "applicability": "binding statewide",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "ramp-meter-default-timing",
+      "topic": "ramp metering",
+      "value": {
+        "greenS": 1.5,
+        "redMinS": 2.5,
+        "cycleMinS": 4.0,
+        "cycleMaxS": 15.0,
+        "carsPerGreen": 1,
+        "stopLineSetbackFromSignal": 12
+      },
+      "unit": "s (intervals/cycle), count (carsPerGreen), ft (stopLineSetbackFromSignal)",
+      "metricValue": {
+        "greenS": 1.5,
+        "redMinS": 2.5,
+        "cycleMinS": 4.0,
+        "cycleMaxS": 15.0,
+        "carsPerGreen": 1,
+        "stopLineSetbackFromSignal": 3.658
+      },
+      "condition": "Caltrans standard one-car-per-green freeway entrance ramp meter: 240 to 900 vph/lane (4.0 s minimum cycle = 1.5 s green + 2.5 s red, up to 15.0 s max cycle); limit line 12 ft upstream of metering signal head",
+      "source": "Caltrans Ramp Metering Design Manual (2023) & Traffic Operations Manual Chapter 215",
+      "section": "Chapter 2 (Design) & TOM Ch. 215 (Metering Rates & Intervals)",
+      "url": "https://dot.ca.gov/programs/traffic-operations/ramp-metering",
+      "quote": "Standard metering rates operate between 240 and 900 vehicles per hour per lane (4.0 s to 15.0 s cycle) at one vehicle per green with minimum green time of 1.0 to 1.5 seconds.",
+      "applicability": "state highway only",
+      "confidence": "primary-source-checked"
     }
   ]
 }

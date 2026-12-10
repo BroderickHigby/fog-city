@@ -365,9 +365,9 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
                 if end - cur > 0.3 {
                     plan.add_box(
                         &edge.basis,
-                        PartArgs::new("water-table", "base", cur, end, base_y - 0.02, base_y + 0.24, -0.02, 0.075f64.min(allow_e))
+                        PartArgs::new("water-table", "base", cur, end, base_y - 0.65, base_y + 0.24, -0.02, 0.075f64.min(allow_e))
                             .edge(edge.index)
-                            .meta(json!({ "archetype": kind, "part": "water-table" })),
+                            .meta(json!({ "archetype": kind, "part": "water-table", "belowFloor": true })),
                     );
                 }
                 cur = cur.max(b);

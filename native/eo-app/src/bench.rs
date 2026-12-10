@@ -721,10 +721,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         None => (&color_view, None),
     };
     let aspect = w as f32 / h as f32;
+    let skip_segments = shots::requested().is_some() || args.capture_park;
     let t_s = Instant::now();
-    let mut segs = segments(&world, args, aspect, args.far);
+    let mut segs = if skip_segments { Vec::new() } else { segments(&world, args, aspect, args.far) };
     // the night, rain and fog paths (the same cameras under another hour or weather).
-    if !args.perf.occlusion_check {
+    if !skip_segments && !args.perf.occlusion_check {
         segs.extend(sky_shots::extra_segments(segments(&world, args, aspect, args.far)));
     }
     // `EO_BENCH_POSES=<pose file>` (the `EO_CAPTURE_POSES` format, or a `--shots` file such as
@@ -813,7 +814,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
-    anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
+    anyhow::ensure!(!segs.is_empty() || skip_segments, "no matching benchmark path");
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
     let first_cam = if args.capture_park { crate::park::cameras(&world, aspect, args.far)[0].1 } else { shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames)) };
     let mut models = ModelRuntime::start(&mut world, args, bases, first_cam.eye, process_start);
@@ -2287,7 +2288,12 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["road_wear"] = serde_json::json!(street_pbr_on || crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
     out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
+    out["streetscape_far_lod"] = serde_json::json!(eo_street::options::streetscape_far_lod()); // streetscape far/coarse static levels (`--streetscape-far-lod`)
+    out["auto_merge_gaps"] = serde_json::json!(eo_street::options::auto_merge_gaps()); // Phase I safe auto-merge (`--no-auto-merge`)
+    out["procedural_signs"] = serde_json::json!(eo_street::options::procedural_signs()); // S7/props procedural traffic signs (`--no-procedural-signs`)
+    out["streetscape_traffic_laws"] = serde_json::json!(eo_street::options::streetscape_traffic_laws()); // StreetContract traffic laws (`--no-streetscape-traffic-laws`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
+    out["aged_signs"] = serde_json::json!(crate::aged_signs()); // physically weathered traffic & storefront signage (`--aged-signs`)
     out["smooth_curb_step"] = serde_json::json!(crate::smooth_curb_step()); // smooth angled pedestrian curb traversal (`--smooth-curb-step`)
     out["sidewalk_blend"] = serde_json::json!(eo_street::options::sidewalk_blend()); // walkable sidewalk-to-ground blending (`--sidewalk-blend`)
     out["driveway_cuts"] = serde_json::json!(eo_street::options::driveway_cuts()); // 3D depressed driveway & lot curb cuts (`--driveway-cuts`)

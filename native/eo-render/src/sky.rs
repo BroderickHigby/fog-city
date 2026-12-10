@@ -1307,11 +1307,13 @@ pub fn cine_lamps_wgsl(on: bool) -> String {
         lamp_spread_enabled(),
     );
     src += &crate::agents::car_lamps_wgsl(); // (`--car-lamps`) the cars' rear lamps, compiled out without it
-    if on {
-        // (stage L3) the streak lights' pick (sky.rs `streaks_pipe`)
+    let sf = crate::look::shader_features();
+    let streaks_on = on || (sf.lamp_streaks && (sf.street & crate::look::STREETSCAPE_LOOK) != 0);
+    if streaks_on {
+        // (stage L3 / `--streetscape-look`) the streak lights' pick (sky.rs `streaks_pipe`)
         src += &format!("const LT_STREAK_CAP: u32 = {STREAK_CAP}u;\n");
         src += crate::wgsl!("sky_streaks.wgsl");
-        if crate::look::shader_features().lamp_streaks {
+        if sf.lamp_streaks {
             src += &crate::sky_reflect::lamp_streaks_gather_wgsl(); // (`--lamp-streaks`, the reflect track)
         }
     }
@@ -1387,8 +1389,11 @@ impl SkyGpu {
         });
         let lamp_map_view = lamp_map.create_view(&wgpu::TextureViewDescriptor::default());
         // (COPY_SRC: the light shadows' tests read the frame's lights, light_shadow.rs)
-        // (`--lamp-streaks`, the reflect track) the cars' rear lamps' records past the cap, only with it compiled in.
-        let lamp_streaks = crate::look::shader_features().cinematic && crate::look::shader_features().lamp_streaks;
+        // (`--lamp-streaks`, the reflect track & `--streetscape-look` wet taillight streaks)
+        // the cars' rear lamps' records past the cap, only with streaks compiled in.
+        let sf_init = crate::look::shader_features();
+        let streaks_compiled = sf_init.cinematic || (sf_init.lamp_streaks && (sf_init.street & crate::look::STREETSCAPE_LOOK) != 0);
+        let lamp_streaks = streaks_compiled && sf_init.lamp_streaks;
         let rear = if lamp_streaks { crate::sky_reflect::lamp_streak_lamps() } else { 0 };
         let frame_lights = buffer("sky-frame-lights", (FRAME_LIGHT_CAP as u64 + rear) * 64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let sprites = buffer("sky-sprites", SPRITE_CAP as u64 * 64, wgpu::BufferUsages::STORAGE);
@@ -1396,8 +1401,8 @@ impl SkyGpu {
         let counter = buffer("sky-light-counter", 32, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
         let ncl = (CLUSTERS[0] * CLUSTERS[1] * CLUSTERS[2]) as u64;
         // (COPY_SRC: the shop lights' tests and cards read the clusters, `lights_readback`)
-        // (`--look cinematic`, stage L3) the streak lights' count and indices after the clusters, only with the look compiled in.
-        let streak_words = if crate::look::shader_features().cinematic { 1 + STREAK_CAP as u64 } else { 0 };
+        // (`--look cinematic`, stage L3 / `--streetscape-look`) the streak lights' count and indices after the clusters.
+        let streak_words = if streaks_compiled { 1 + STREAK_CAP as u64 } else { 0 };
         // (`--lamp-streaks`) the cars' rear lamps' indices after them, only with both compiled in.
         let streak_words = streak_words + rear;
         let clusters = buffer("sky-clusters", (ncl * (1 + CLUSTER_CAP as u64) + streak_words) * 4, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
@@ -1483,9 +1488,9 @@ impl SkyGpu {
             compute("lights_shops", &ll, &lm, "lights_shops"), // (`--shop-light`, `--neon-lights`)
             compute("lights_rank", &ll, &lm, "lights_rank"),   // deterministic nearest-first order
         ];
-        let streaks_pipe = crate::look::shader_features().cinematic.then(|| compute("lights_streaks", &ll, &lm, "lights_streaks"));
+        let streaks_pipe = streaks_compiled.then(|| compute("lights_streaks", &ll, &lm, "lights_streaks"));
         // (`--lamp-streaks`) the cars' rear lamps' pick, after the streaks' (sky_lamp_streaks.wgsl)
-        let lamp_streaks_pipe = (crate::look::shader_features().cinematic && crate::look::shader_features().lamp_streaks).then(|| compute("lights_lamp_streaks", &ll, &lm, "lights_lamp_streaks"));
+        let lamp_streaks_pipe = lamp_streaks.then(|| compute("lights_lamp_streaks", &ll, &lm, "lights_lamp_streaks"));
 
         // Cloud noise (once).
         let (vol_src, noise_src) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
@@ -3162,10 +3167,14 @@ impl SkyGpu {
         let props_flags = (tiles_any as u32) | ((o.neon_lights as u32) << 1) | (((o.shop_light >= 2) as u32) << 2) | ((o.vehicle_signal_lights as u32) << 3);
         let tail_streak_k = if o.lamp_streaks {
             let night_tail = lamp_k * veh * lamps_on;
-            // (`--photoreal`) In daytime overcast/drizzle/rain (`u.wet[0] > 0.12`, `veh > 0`),
-            // modern LED taillights and brake lamps cast vivid crimson streaks on wet asphalt
-            // even while streetlamps remain off (`lamps_on == 0`).
-            let day_tail = if crate::look::shader_features().photoreal && u.wet[0] > 0.12 && veh > 0.0 {
+            // (`--photoreal` / `--streetscape-look`) In daytime overcast/drizzle/rain (`u.wet[0] > 0.12`,
+            // `veh > 0`), modern LED taillights and brake lamps cast subtle crimson streaks on wet
+            // asphalt even while streetlamps remain off (`lamps_on == 0`).
+            let sf_now = crate::look::shader_features();
+            let day_tail = if (sf_now.photoreal || (sf_now.street & crate::look::STREETSCAPE_LOOK) != 0)
+                && u.wet[0] > 0.12
+                && veh > 0.0
+            {
                 day_k * 13.0 * (u.wet[0] as f64).clamp(0.0, 1.0) * veh
             } else {
                 0.0
@@ -3335,13 +3344,14 @@ impl SkyGpu {
         pass.dispatch_workgroups(FRAME_LIGHT_CAP.div_ceil(64), 1, 1);
         pass.set_pipeline(&self.lights_pipes[2]);
         pass.dispatch_workgroups(ncl, 1, 1);
-        // (`--look cinematic`, stage L3) the streak lights, after the clusters
-        if let (Some(p), true) = (&self.streaks_pipe, s.opts.cinematic) {
+        // (`--look cinematic`, stage L3 / `--streetscape-look` wet streaks) the streak lights, after the clusters
+        let ssl_streaks = s.opts.lamp_streaks && (crate::look::shader_features().street & crate::look::STREETSCAPE_LOOK) != 0;
+        if let (Some(p), true) = (&self.streaks_pipe, s.opts.cinematic || ssl_streaks) {
             pass.set_pipeline(p);
             pass.dispatch_workgroups(1, 1, 1);
         }
         // (`--lamp-streaks`) the cars' rear lamps after them (none written while the switch is off)
-        if let (Some(p), true) = (&self.lamp_streaks_pipe, s.opts.cinematic) {
+        if let (Some(p), true) = (&self.lamp_streaks_pipe, s.opts.cinematic || ssl_streaks) {
             pass.set_pipeline(p);
             pass.dispatch_workgroups(1, 1, 1);
         }

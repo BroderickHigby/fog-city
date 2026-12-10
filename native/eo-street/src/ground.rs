@@ -412,7 +412,7 @@ impl StreetWorld {
             self.paving_cache.clear();
             self.surface_cache.clear();
             self.mesh_cache.clear();
-            self.streetscape_cache.lock().unwrap().clear();
+            self.streetscape_cache.clear();
         }
     }
 
@@ -1513,10 +1513,31 @@ impl StreetWorld {
                     }
                     // Never sprout a gap-fill ground ramp from an elevated
                     // paving vertex standing inside a building footprint.
-                    if tri.iter().any(|&(a, b)| {
-                        under[b * ge + a]
-                            && bld[(b as i64 + HOLD_STEPS) as usize * be + (a as i64 + HOLD_STEPS) as usize]
-                    }) {
+                    // Under `--streetscape`, only drop a triangle when ALL its
+                    // under-paving vertices sit inside a building AND its centroid
+                    // lies inside a building footprint — so acute building corners
+                    // beside sidewalks never punch undrawn triangular corner pits!
+                    let skip_bld_gap = if self.o.streetscape {
+                        let cx = (pos[tri[0].1 * ge + tri[0].0][0]
+                            + pos[tri[1].1 * ge + tri[1].0][0]
+                            + pos[tri[2].1 * ge + tri[2].0][0])
+                            / 3.0;
+                        let cz = (pos[tri[0].1 * ge + tri[0].0][2]
+                            + pos[tri[1].1 * ge + tri[1].0][2]
+                            + pos[tri[2].1 * ge + tri[2].0][2])
+                            / 3.0;
+                        self.buildings.contains(cx, cz)
+                            && tri.iter().all(|&(a, b)| {
+                                !under[b * ge + a]
+                                    || bld[(b as i64 + HOLD_STEPS) as usize * be + (a as i64 + HOLD_STEPS) as usize]
+                            })
+                    } else {
+                        tri.iter().any(|&(a, b)| {
+                            under[b * ge + a]
+                                && bld[(b as i64 + HOLD_STEPS) as usize * be + (a as i64 + HOLD_STEPS) as usize]
+                        })
+                    };
+                    if skip_bld_gap {
                         continue;
                     }
                     let ps = tri.map(|(a, b)| pos[b * ge + a]);

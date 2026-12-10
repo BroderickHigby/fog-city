@@ -296,6 +296,19 @@ impl crate::tile_cache::HeapBytes for TileMesh {
 }
 
 impl TileMesh {
+    /// Give back the capacity its buffers' pushes over-allocated (a cached tile is counted by
+    /// capacity, `HeapBytes`).
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.positions.shrink_to_fit();
+        self.normals.shrink_to_fit();
+        self.colors.shrink_to_fit();
+        self.indices.shrink_to_fit();
+        self.layers.shrink_to_fit();
+        self.kerb.shrink_to_fit();
+        self.semantics.shrink_to_fit();
+        self.edge_paving.shrink_to_fit();
+    }
+
     pub(crate) fn mark_edge_paving(&mut self, from_face: usize) {
         let len = self.layers.len();
         if from_face >= len {
@@ -3830,6 +3843,9 @@ impl StreetWorld {
     pub(crate) fn outer_paving_segments_in_bbox(&self, min_x: f64, min_z: f64, max_x: f64, max_z: f64) -> Vec<([f64; 2], [f64; 2])> {
         if !(min_x <= max_x && min_z <= max_z) {
             return Vec::new();
+        }
+        if self.o.streetscape {
+            return self.streetscape_outer_paving_segments_in_bbox(min_x, min_z, max_x, max_z);
         }
         let o = &self.o;
         let margin = 24.0;
