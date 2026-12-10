@@ -1362,6 +1362,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // 13-capsule + local-lamp shadow pass (default on `high`/`hyper`/`--crowd`; `--no-people-capsules` falls back to soft contact).
             // Resolved from `raw` + `a.quality` via `people_ground_switches_from_args` below.
             "--people-contact" | "--no-people-contact" | "--people-capsules" | "--no-people-capsules" => {}
+            // (`--people-depth-contact`; opt-in, off by default) the capsules' ground darkening reckoned
+            // on the surface the depth shows, after the city pass (eo-render people_contact_depth.wgsl);
+            // `--no-people-depth-contact` (or neither) draws the city pass's ground quad as before.
+            "--people-depth-contact" | "--no-people-depth-contact" => {}
+            // (`--player-stance`; opt-in, off by default) the player's body and a capture's standing
+            // subject stand in the crowd's standing repertoire (eo-agents `motion::stance_loop`), a new
+            // stance each time the body sets off; `--no-player-stance` (or neither) stands in `idle-a`.
+            "--player-stance" | "--no-player-stance" => {}
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -1818,7 +1826,19 @@ Display, world, capture, streaming & hardware:\n\
     let (people_contact_on, people_capsules_on) = people_ground_switches_from_args(raw, a.quality);
     eo_render::agents::set_people_contact(people_contact_on);
     eo_render::agents::set_people_capsules(people_capsules_on);
+    eo_render::agents::set_people_depth_contact(people_depth_contact_from_args(raw));
+    eo_agents::motion::set_player_stance(player_stance_from_args(raw));
     Ok(a)
+}
+
+/// `--player-stance`: opt-in, the last of it and `--no-player-stance` wins.
+fn player_stance_from_args(raw: &[String]) -> bool {
+    raw.iter().rev().find(|s| *s == "--player-stance" || *s == "--no-player-stance").is_some_and(|s| s == "--player-stance")
+}
+
+/// `--people-depth-contact`: opt-in, the last of it and `--no-people-depth-contact` wins.
+fn people_depth_contact_from_args(raw: &[String]) -> bool {
+    raw.iter().rev().find(|s| *s == "--people-depth-contact" || *s == "--no-people-depth-contact").is_some_and(|s| s == "--people-depth-contact")
 }
 
 /// Pure resolver for `--people-contact` / `--people-capsules` (and `--crowd` / `--no-crowd`)
