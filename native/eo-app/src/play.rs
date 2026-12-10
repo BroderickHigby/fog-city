@@ -43,11 +43,10 @@ use std::time::Instant;
 const PLAYER_MEDIAN_BUDGET_MS: f64 = 0.5;
 const PLAYER_HITCH_BUDGET_MS: f64 = 2.0;
 
-/// A game-lane switch that is off unless given: `--NAME` turns it on, `--no-NAME` off, the
-/// last on the line wins (`--latch-taps`, `--play-hud`).
-pub(crate) fn game_switch(raw: &[String], name: &str) -> bool {
-    let (on, off) = (format!("--{name}"), format!("--no-{name}"));
-    raw.iter().rev().find(|s| **s == on || **s == off).is_some_and(|s| *s == on)
+/// (game_lane.rs test) The game lane's switches as the `--play` line's parser reads them.
+#[cfg(test)]
+pub(crate) fn parse_game(raw: &[String]) -> Result<crate::game_lane::GameSwitches> {
+    parse_full(raw).map(|(a, _, _)| a.game)
 }
 
 mod trace;
@@ -55,6 +54,8 @@ mod boarding_bench;
 mod bicycle_bench;
 mod handling_bench;
 mod vehicle_scenes;
+mod counters; // the play window's game-lane counters (`play-counters.json`)
+mod tap_script; // (`--tap-script N`) scripted Jump taps through the play window's own key handler
 mod tap_bench; // the scripted Jump taps at 144 and 240 fps (`--segments jump_taps`, `--latch-taps`)
 mod swim_bench; // the scripted swims (`--segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`)
 mod swim_surge; // (`--swim-surge`) the beach surf's push on a swimmer
@@ -287,6 +288,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
 /// main.rs's defaults (`parse_args`), field by field: `Args` has no Default.
 fn base_args() -> Args {
     Args {
+        game: Default::default(),
         interior_lighting: true,
         house_finishes: false,
         house_patina: false,
@@ -486,11 +488,13 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             it.by_ref().take(n).for_each(drop);
             continue;
         }
+        if let Some(n) = a.game.take(s, it.as_slice().first().map(String::as_str))? {
+            it.by_ref().take(n).for_each(drop); // (game_lane.rs) the game lane's switches
+            continue;
+        }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--play" | "--play-look" | "--ui" | "--no-settings-apply" => {}
-            // (off by default) read from the raw line by the window (`game_switch`)
-            "--latch-taps" | "--no-latch-taps" | "--play-hud" | "--no-play-hud" => {}
             "--vehicle" => o.vehicle.model = VehicleModel::parse(&val()?)?,
             "--cargo-kg" => o.vehicle.cargo_kg = val()?.parse()?,
             "--occupants-kg" => o.vehicle.occupants_kg = val()?.parse()?,
@@ -2748,7 +2752,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     }
     // (`--latch-taps`) the scripted Jump taps (tap_bench.rs), only when `--segments` names them
     if opts.segments.as_ref().is_some_and(|only| only.iter().any(|s| s == tap_bench::ROUTE)) {
-        let latch = game_switch(&std::env::args().collect::<Vec<_>>(), "latch-taps");
+        let latch = args.game.latch_taps;
         let (report, ok) = tap_bench::run(args, opts, &world, walk.path[0], latch)?;
         verdicts.push((tap_bench::ROUTE, ok));
         reports.push(report);
@@ -2767,6 +2771,9 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     if !failed.is_empty() {
         println!("player route checks failed for {failed:?}");
         anyhow::ensure!(!args.perf.check_max, "player route checks failed for {failed:?}");
+        // (`--segments jump_taps`) a check, not a timing: its failure is the run's, with or
+        // without `--check-max`
+        anyhow::ensure!(!failed.contains(&tap_bench::ROUTE), "player route checks failed for {failed:?}");
     }
     anyhow::ensure!(reports.iter().all(|r| r["frames_feet_under_ground"].as_u64() == Some(0)),
         "character penetrated the route floor, see {}", out.display());
@@ -2848,12 +2855,14 @@ mod window {
         interact_requested: bool,
         lift_floor_requested: u8,
         vehicle_toggle_requested: bool,
-        /// (`--latch-taps`) A Space press seen since the last drawn frame (a tap may start and
-        /// finish between redraws), and whether taps are latched at all.
-        jump_requested: bool,
-        latch_taps: bool,
         /// (`--play-hud`) The HUD drawn on every frame of play, minimal unless the player chose.
         play_hud: bool,
+        /// The game lane's counters of this run (`play-counters.json`, play/counters.rs).
+        counters: counters::PlayCounters,
+        /// (`--tap-script N`) the scripted taps fed through `key_input`, and their clock.
+        tap_script: Option<tap_script::TapScript>,
+        script_t0: Option<Instant>,
+        grab_frame: bool,
         looking: bool,
         last: Instant,
         location_notice: Option<(Instant, String)>,
@@ -2963,7 +2972,7 @@ mod window {
             player
         };
         player.character.smooth_curb_step = opts.smooth_curb_step;
-        player.latch_taps = game_switch(cli_raw, "latch-taps"); // (`--latch-taps`)
+        player.latch_taps = args.game.latch_taps; // (`--latch-taps`, game_lane.rs)
         let event_loop = EventLoop::new()?;
         let swim_feed = swim_water::SwimWaterFeed::new(opts.swim, &world);
         let mut app = App {
@@ -2998,14 +3007,16 @@ mod window {
             subway_life,
             player,
             start_boat,
-            map: ActionMap::default(),
+            map: { let mut m = ActionMap::default(); m.latch_taps = args.game.latch_taps; m }, // (`--latch-taps`)
             raw: RawInput::default(),
             interact_requested: false,
             lift_floor_requested: 0,
             vehicle_toggle_requested: false,
-            jump_requested: false,
-            latch_taps: game_switch(cli_raw, "latch-taps"),
-            play_hud: game_switch(cli_raw, "play-hud"),
+            play_hud: args.game.play_hud,
+            counters: counters::PlayCounters::default(),
+            tap_script: (args.game.tap_script > 0).then(|| tap_script::TapScript::new(args.game.tap_script)),
+            script_t0: None,
+            grab_frame: false,
             looking: false,
             last: Instant::now(),
             location_notice: None,
@@ -3021,7 +3032,7 @@ mod window {
             real_time_clock: opts.real_time_clock,
         };
         event_loop.run_app(&mut app)?;
-        Ok(())
+        app.write_counters()
     }
 
     impl App {
@@ -3148,7 +3159,7 @@ mod window {
             self.interact_requested = false;
             self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
-            self.jump_requested = false;
+            self.raw.down_since.clear();
             self.player.clear_vehicle_toggle();
             self.player.clear_latched_taps();
             self.ui_input = eo_ui::Input::default();
@@ -3169,7 +3180,7 @@ mod window {
             self.interact_requested = false;
             self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
-            self.jump_requested = false;
+            self.raw.down_since.clear();
             self.player.clear_vehicle_toggle();
             self.player.clear_latched_taps();
             self.ui_input = eo_ui::Input::default();
@@ -3200,6 +3211,287 @@ mod window {
             }
             self.set_looking(true);
             eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "clipper kiosk closed");
+        }
+
+        /// One key of the play window, as winit delivers it (`window_event`) and as the scripted
+        /// taps of `--tap-script` feed it (play/tap_script.rs): the same handler for both.
+        fn key_input(&mut self, code: KeyCode, state: ElementState, repeat: bool) {
+            let name = format!("{code:?}");
+            if self.paused || self.clipper_kiosk_open {
+                if state == ElementState::Pressed {
+                    let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                    if !repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
+                        return;
+                    }
+                    self.ui_input.keys |= match code {
+                        KeyCode::ArrowUp => eo_ui::key::UP,
+                        KeyCode::ArrowDown => eo_ui::key::DOWN,
+                        KeyCode::ArrowLeft => eo_ui::key::LEFT,
+                        KeyCode::ArrowRight => eo_ui::key::RIGHT,
+                        KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => eo_ui::key::ENTER,
+                        KeyCode::Escape => eo_ui::key::ESCAPE,
+                        KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
+                        KeyCode::Tab => eo_ui::key::TAB,
+                        KeyCode::KeyR => eo_ui::key::RESET,
+                        KeyCode::Digit1 => eo_ui::key::DIGIT_1,
+                        KeyCode::Digit2 => eo_ui::key::DIGIT_2,
+                        KeyCode::Digit3 => eo_ui::key::DIGIT_3,
+                        KeyCode::Digit4 => eo_ui::key::DIGIT_4,
+                        _ => 0,
+                    };
+                    self.raw.held.insert(name);
+                } else {
+                    self.raw.held.remove(&name);
+                }
+                return;
+            }
+            match state {
+                ElementState::Pressed => {
+                    let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
+                    if !repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
+                        return;
+                    }
+                    let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
+                    if self.fly.as_ref().is_some_and(|f| f.on) {
+                        // fly mode: O or Esc lands back on the player; the clock and weather keys
+                        // work as on foot; every other key flies the camera or does nothing.
+                        if (code == crate::fly::TOGGLE || code == KeyCode::Escape) && !repeat {
+                            self.toggle_fly();
+                            return;
+                        }
+                        if code == crate::fly::TELEPORT && !repeat {
+                            self.teleport_here();
+                            return;
+                        }
+                        if !matches!(code, KeyCode::BracketLeft | KeyCode::BracketRight | KeyCode::Backslash | KeyCode::KeyK) {
+                            self.raw.held.insert(name);
+                            return;
+                        }
+                    }
+                    if (code == crate::photo::TOGGLE && !repeat && self.photo.is_some()) || (code == KeyCode::Escape && photo_on) {
+                        self.toggle_photo();
+                        return;
+                    }
+                    if photo_on && self.photo.as_mut().is_some_and(|p| p.key(code)) {
+                        return;
+                    }
+                    // (in photo mode O is the photo camera's orbit, taken above)
+                    if code == crate::fly::TOGGLE && !repeat && self.fly.is_some() {
+                        self.toggle_fly();
+                        return;
+                    }
+                    if code == KeyCode::F5 && !repeat && !photo_on && self.player.mode == Mode::OnFoot {
+                        self.first_person = !self.first_person;
+                        let label = if self.first_person { "First-person camera - " } else { "Third-person camera - " };
+                        self.location_notice = Some((Instant::now(), label.to_owned()));
+                        return;
+                    }
+                    if code == KeyCode::F8 && !repeat && !photo_on {
+                        let dir = self.args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
+                        let sky = self.gfx.as_ref().map_or(self.args.look.sky, |g| {
+                            let live = &g.renderer.look.sky;
+                            eo_render::sky::SkyOptions { world_time_s: live.world_time(), ..live.options() }
+                        });
+                        let options = trace::LocationWorld::of(&self.args, self.world.street.as_deref());
+                        let notice = match trace::Location::capture(&self.player, &self.cw, &self.world.city, options, sky, &dir) {
+                            Ok((_, street)) => format!("Location saved near {} - ", street.as_deref().unwrap_or("unnamed road")),
+                            Err(error) => {
+                                eprintln!("could not save physics location: {error:#}");
+                                "Could not save physics location - ".to_owned()
+                            }
+                        };
+                        if let Some(g) = &self.gfx { g.window.set_title(&format!("{notice}Earth Online")); }
+                        self.location_notice = Some((Instant::now(), notice));
+                        return;
+                    }
+                    // A quick tap may start and finish between redraws.
+                    // (in photo mode E flies the camera up: no interaction)
+                    if code == KeyCode::KeyE && !repeat && !photo_on {
+                        self.interact_requested = true;
+                    }
+                    // (in photo mode F belongs to the photo panel: no car)
+                    if code == KeyCode::KeyF && !repeat && !photo_on {
+                        self.vehicle_toggle_requested = true;
+                    }
+                    if code == KeyCode::Escape && !repeat {
+                        self.open_pause();
+                        return;
+                    }
+                    // (photo mode holds the player and the hour: no sleeping; nor while getting in or out of the car)
+                    if code == KeyCode::KeyR && !repeat && self.player.mode == Mode::OnFoot && !photo_on && !self.car_access.is_active() {
+                        if let (Some(house), Some(g)) = (&self.world.house, &self.gfx) {
+                            if house.by_bed(self.player.character.feet()) {
+                                g.renderer.look.set_time_of_day(7.0);
+                                self.player.character.teleport_feet(house.wake_position());
+                            }
+                        }
+                    }
+                    if code == KeyCode::KeyV && !repeat && !photo_on {
+                        self.spawn_car_ahead();
+                    }
+                    // Interactive elevator cab direct floor buttons (`1`, `2`, `3`) take priority
+                    // over emotes while standing inside a station elevator cab.
+                    if !photo_on
+                        && !repeat
+                        && self.player.mode == Mode::OnFoot
+                        && !self.car_access.is_active()
+                        && self.player.in_lift_cab(&self.cw)
+                    {
+                        let floor = match code {
+                            KeyCode::Digit1 | KeyCode::Numpad1 => Some(1),
+                            KeyCode::Digit2 | KeyCode::Numpad2 => Some(2),
+                            KeyCode::Digit3 | KeyCode::Numpad3 => Some(3),
+                            _ => None,
+                        };
+                        if let Some(f) = floor {
+                            self.lift_floor_requested = f;
+                            return;
+                        }
+                    }
+                    // Lounging & emotes on foot: L cycles relaxed ground lounging poses
+                    // (lie back -> side elbow -> stomach -> lean-back sit -> stand up);
+                    // Digit5..Digit8 pick each lounging pose directly; Digit1..Digit4 play
+                    // wave/point/crouch/selfie; Digit0 stands back up.
+                    if !photo_on
+                        && !repeat
+                        && self.player.mode == Mode::OnFoot
+                        && !self.car_access.is_active()
+                        && !self.player.is_swimming(&self.cw)
+                        && let Some(g) = &mut self.gfx
+                    {
+                        use eo_net::presence::Emote;
+                        match code {
+                            KeyCode::KeyL if self.args.lounge_motions => {
+                                g.visual.cycle_lounge();
+                                return;
+                            }
+                            KeyCode::Digit5 if self.args.lounge_motions => {
+                                g.visual.set_emote(Emote::LieBack);
+                                return;
+                            }
+                            KeyCode::Digit6 if self.args.lounge_motions => {
+                                g.visual.set_emote(Emote::LieSide);
+                                return;
+                            }
+                            KeyCode::Digit7 if self.args.lounge_motions => {
+                                g.visual.set_emote(Emote::LieStomach);
+                                return;
+                            }
+                            KeyCode::Digit8 if self.args.lounge_motions => {
+                                g.visual.set_emote(Emote::SitLounge);
+                                return;
+                            }
+                            KeyCode::Digit1 => {
+                                g.visual.set_emote(Emote::Wave);
+                                return;
+                            }
+                            KeyCode::Digit2 => {
+                                g.visual.set_emote(Emote::Point);
+                                return;
+                            }
+                            KeyCode::Digit3 => {
+                                g.visual.set_emote(Emote::Sit);
+                                return;
+                            }
+                            KeyCode::Digit4 => {
+                                g.visual.set_emote(Emote::Selfie);
+                                return;
+                            }
+                            KeyCode::Digit0 => {
+                                g.visual.clear_emote();
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if code == KeyCode::KeyM && !repeat && !photo_on
+                        && matches!(self.player.mode, Mode::Driving(_)) && !self.car_access.is_active()
+                        && let Some(g) = self.gfx.as_mut()
+                    {
+                        g.audio.cycle_radio();
+                    }
+                    // Live realistic clock & weather controls in play mode:
+                    // `[` / `]` scrub time by 30 minutes, `\` syncs to current San Francisco time,
+                    // `K` cycles weather presets and dynamic weather schedule.
+                    if !photo_on && let Some(g) = &self.gfx {
+                        if code == KeyCode::BracketLeft || code == KeyCode::BracketRight {
+                            let step = if code == KeyCode::BracketRight { 0.5 } else { -0.5 };
+                            let next = (g.renderer.look.time_of_day() + step).rem_euclid(24.0);
+                            g.renderer.look.set_time_of_day(next);
+                            return;
+                        }
+                        if code == KeyCode::Backslash && !repeat {
+                            g.renderer.look.set_time_of_day(sf_clock_hour_now());
+                            return;
+                        }
+                        if code == KeyCode::KeyK && !repeat {
+                            let mut sky = g.renderer.look.sky.options();
+                            sky.weather = next_weather(sky.weather);
+                            g.renderer.look.set_sky_options(sky);
+                            return;
+                        }
+                    }
+                    if code == KeyCode::KeyR {
+                        if photo_on { return; }
+                        self.raw.direction_pressed |= !repeat;
+                    }
+                    if !repeat {
+                        // (`--latch-taps`) a press the action map reads as a tap of every action
+                        // bound to the key, even if it is released before the next frame; the fly
+                        // camera's and photo mode's keys returned above, so they never reach it
+                        self.raw.down_since.insert(name.clone());
+                    }
+                    self.raw.held.insert(name);
+                }
+                ElementState::Released => {
+                    self.raw.held.remove(&name);
+                }
+            }
+        }
+
+        /// (`--tap-script N`) The script's keys for this frame, fed through `key_input` before
+        /// the redraw reads them.
+        fn run_tap_script(&mut self, el: &ActiveEventLoop) {
+            let Some(mut script) = self.tap_script.take() else { return };
+            let t0 = *self.script_t0.get_or_insert_with(Instant::now);
+            let seen = tap_script::Seen {
+                now_s: t0.elapsed().as_secs_f64(),
+                grounded: self.player.mode == Mode::OnFoot && self.player.character.grounded && !self.player.is_swimming(&self.cw),
+                jumps_started: self.player.jump_counts.jumps_started,
+                fly_exists: self.fly.is_some(),
+                fly_on: self.fly.as_ref().is_some_and(|f| f.on),
+            };
+            for act in script.before_frame(&seen) {
+                match act {
+                    tap_script::Act::Key(code, down) => {
+                        self.key_input(code, if down { ElementState::Pressed } else { ElementState::Released }, false);
+                    }
+                    tap_script::Act::Grab => self.grab_frame = true,
+                    tap_script::Act::Exit => el.exit(),
+                }
+            }
+            self.tap_script = Some(script);
+        }
+
+        /// Writes `play-counters.json` (play/counters.rs) when any game switch or `--tap-script`
+        /// was given; with `--tap-script` a failed verdict is the run's error (a non-zero exit).
+        fn write_counters(&self) -> Result<()> {
+            let game = self.args.game;
+            if game == crate::game_lane::GameSwitches::default() {
+                return Ok(());
+            }
+            let script = self.tap_script.as_ref().map(|s| s.report(game.latch_taps));
+            let hud = self.gfx.as_ref().and_then(|g| g.ui.as_ref()).map(|u| u.hud_readout());
+            let report = self.counters.report(game, &self.map, self.player.jump_counts, hud, script.as_ref().map(|s| s.0.clone()));
+            let dir = self.args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
+            std::fs::create_dir_all(&dir)?;
+            let path = dir.join("play-counters.json");
+            std::fs::write(&path, serde_json::to_string_pretty(&report)?)?;
+            eprintln!("play counters: {} ({})", path.display(), serde_json::to_string(&report)?);
+            if let Some((r, false)) = script {
+                anyhow::bail!("--tap-script failed: {}", r["verdict"]);
+            }
+            Ok(())
         }
 
         fn set_looking(&mut self, on: bool) {
@@ -3238,6 +3530,7 @@ mod window {
             let frozen = photo_on || self.paused;
             // fly mode: the world runs on, the player gets no input (the keys and mouse fly the camera).
             let wdt = if frozen { 0.0 } else { dt };
+            self.counters.frame(dt, !frozen && !fly_on); // (play/counters.rs)
             // The world clock runs on the frame's real time, as the player's fixed steps do: a running
             // escalator's steps (draw.wgsl `esc_move`) then keep pace with the belt that carries the body
             // at any frame rate (at 1/60 s a frame they lagged it at under 60 fps).
@@ -3250,6 +3543,10 @@ mod window {
             let mut bench_step = crate::subway_life::BenchSitStep::default();
             let mut open_kiosk_now = false;
             let mut faregate_tapped = false;
+            if frozen || fly_on || self.clipper_kiosk_open {
+                // (`--latch-taps`) no frame of the player's reads these presses: none is kept for later
+                self.raw.down_since.clear();
+            }
             if !frozen {
                 let frame = if fly_on || self.clipper_kiosk_open { Default::default() } else { self.map.resolve(&mut self.raw, dt, false) };
                 let mut interact = if self.clipper_kiosk_open {
@@ -3388,10 +3685,6 @@ mod window {
                 // demo avatar's animated entry or exit when it can start (car_access.rs), else F as before.
                 if self.player.is_swimming(&self.cw) {
                     input.jump |= frame.held(eo_player::input::Action::Jump);
-                }
-                // (`--latch-taps`) a Space press and release between two redraws
-                if std::mem::take(&mut self.jump_requested) && !self.kit_doors.as_ref().is_some_and(|d| d.swinging()) {
-                    input.jump = true;
                 }
                 input.vehicle_toggle |= std::mem::take(&mut self.vehicle_toggle_requested);
                 if self.gfx.as_ref().map_or(self.args.look.sky.weather_fx, |g| g.renderer.look.sky.options().weather_fx) {
@@ -3849,6 +4142,7 @@ mod window {
                 // (`--play-hud`) on every frame of play, not only with a prompt
                 // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths, benches)
                 // and underground Clipper balance pill.
+                self.counters.hud_branch_frames += u64::from(self.play_hud && g.ui.is_some());
                 if let Some(ui) = g.ui.as_mut() {
                     ui.set_screen(eo_ui::Screen::Hud);
                     ui.photo = None;
@@ -3915,6 +4209,15 @@ mod window {
             eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
                 eo_render::pace::submit(&g.ctx.queue, cbs); // counted
             });
+            if std::mem::take(&mut self.grab_frame) {
+                // (`--tap-script`) the frame the player sees, HUD and all, as presented
+                let dir = self.args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
+                let path = dir.join("play-frame.png");
+                match crate::ui::save_surface_png(&g.ctx, &surf.texture, g.config.format, &path) {
+                    Ok(()) => eprintln!("play frame: {}", path.display()),
+                    Err(e) => eprintln!("play frame: not saved: {e:#}"),
+                }
+            }
             g.window.pre_present_notify();
             g.ctx.queue.present(surf);
             g.perf.frame_end(&g.renderer, cam.eye, fg);
@@ -4102,7 +4405,7 @@ mod window {
                 self.interact_requested = false;
                 self.lift_floor_requested = 0;
                 self.vehicle_toggle_requested = false;
-                self.jump_requested = false;
+                self.raw.down_since.clear();
                 self.player.clear_latched_taps();
             }
         }
@@ -4297,235 +4600,7 @@ mod window {
                 }
                 WindowEvent::KeyboardInput { event, .. } => {
                     if let PhysicalKey::Code(code) = event.physical_key {
-                        let name = format!("{code:?}");
-                        if self.paused || self.clipper_kiosk_open {
-                            if event.state == ElementState::Pressed {
-                                let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
-                                if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
-                                    return;
-                                }
-                                self.ui_input.keys |= match code {
-                                    KeyCode::ArrowUp => eo_ui::key::UP,
-                                    KeyCode::ArrowDown => eo_ui::key::DOWN,
-                                    KeyCode::ArrowLeft => eo_ui::key::LEFT,
-                                    KeyCode::ArrowRight => eo_ui::key::RIGHT,
-                                    KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => eo_ui::key::ENTER,
-                                    KeyCode::Escape => eo_ui::key::ESCAPE,
-                                    KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
-                                    KeyCode::Tab => eo_ui::key::TAB,
-                                    KeyCode::KeyR => eo_ui::key::RESET,
-                                    KeyCode::Digit1 => eo_ui::key::DIGIT_1,
-                                    KeyCode::Digit2 => eo_ui::key::DIGIT_2,
-                                    KeyCode::Digit3 => eo_ui::key::DIGIT_3,
-                                    KeyCode::Digit4 => eo_ui::key::DIGIT_4,
-                                    _ => 0,
-                                };
-                                self.raw.held.insert(name);
-                            } else {
-                                self.raw.held.remove(&name);
-                            }
-                            return;
-                        }
-                        match event.state {
-                            ElementState::Pressed => {
-                                let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
-                                if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
-                                    return;
-                                }
-                                let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
-                                if self.fly.as_ref().is_some_and(|f| f.on) {
-                                    // fly mode: O or Esc lands back on the player; the clock and weather keys
-                                    // work as on foot; every other key flies the camera or does nothing.
-                                    if (code == crate::fly::TOGGLE || code == KeyCode::Escape) && !event.repeat {
-                                        self.toggle_fly();
-                                        return;
-                                    }
-                                    if code == crate::fly::TELEPORT && !event.repeat {
-                                        self.teleport_here();
-                                        return;
-                                    }
-                                    if !matches!(code, KeyCode::BracketLeft | KeyCode::BracketRight | KeyCode::Backslash | KeyCode::KeyK) {
-                                        self.raw.held.insert(name);
-                                        return;
-                                    }
-                                }
-                                if (code == crate::photo::TOGGLE && !event.repeat && self.photo.is_some()) || (code == KeyCode::Escape && photo_on) {
-                                    self.toggle_photo();
-                                    return;
-                                }
-                                if photo_on && self.photo.as_mut().is_some_and(|p| p.key(code)) {
-                                    return;
-                                }
-                                // (in photo mode O is the photo camera's orbit, taken above)
-                                if code == crate::fly::TOGGLE && !event.repeat && self.fly.is_some() {
-                                    self.toggle_fly();
-                                    return;
-                                }
-                                if code == KeyCode::F5 && !event.repeat && !photo_on && self.player.mode == Mode::OnFoot {
-                                    self.first_person = !self.first_person;
-                                    let label = if self.first_person { "First-person camera - " } else { "Third-person camera - " };
-                                    self.location_notice = Some((Instant::now(), label.to_owned()));
-                                    return;
-                                }
-                                if code == KeyCode::F8 && !event.repeat && !photo_on {
-                                    let dir = self.args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
-                                    let sky = self.gfx.as_ref().map_or(self.args.look.sky, |g| {
-                                        let live = &g.renderer.look.sky;
-                                        eo_render::sky::SkyOptions { world_time_s: live.world_time(), ..live.options() }
-                                    });
-                                    let options = trace::LocationWorld::of(&self.args, self.world.street.as_deref());
-                                    let notice = match trace::Location::capture(&self.player, &self.cw, &self.world.city, options, sky, &dir) {
-                                        Ok((_, street)) => format!("Location saved near {} - ", street.as_deref().unwrap_or("unnamed road")),
-                                        Err(error) => {
-                                            eprintln!("could not save physics location: {error:#}");
-                                            "Could not save physics location - ".to_owned()
-                                        }
-                                    };
-                                    if let Some(g) = &self.gfx { g.window.set_title(&format!("{notice}Earth Online")); }
-                                    self.location_notice = Some((Instant::now(), notice));
-                                    return;
-                                }
-                                // A quick tap may start and finish between redraws.
-                                // (in photo mode E flies the camera up: no interaction)
-                                if code == KeyCode::KeyE && !event.repeat && !photo_on {
-                                    self.interact_requested = true;
-                                }
-                                // (in photo mode F belongs to the photo panel: no car)
-                                if code == KeyCode::KeyF && !event.repeat && !photo_on {
-                                    self.vehicle_toggle_requested = true;
-                                }
-                                // (`--latch-taps`) Space, as E and F: a tap between redraws still jumps
-                                if self.latch_taps && code == KeyCode::Space && !event.repeat && !photo_on {
-                                    self.jump_requested = true;
-                                }
-                                if code == KeyCode::Escape && !event.repeat {
-                                    self.open_pause();
-                                    return;
-                                }
-                                // (photo mode holds the player and the hour: no sleeping; nor while getting in or out of the car)
-                                if code == KeyCode::KeyR && !event.repeat && self.player.mode == Mode::OnFoot && !photo_on && !self.car_access.is_active() {
-                                    if let (Some(house), Some(g)) = (&self.world.house, &self.gfx) {
-                                        if house.by_bed(self.player.character.feet()) {
-                                            g.renderer.look.set_time_of_day(7.0);
-                                            self.player.character.teleport_feet(house.wake_position());
-                                        }
-                                    }
-                                }
-                                if code == KeyCode::KeyV && !event.repeat && !photo_on {
-                                    self.spawn_car_ahead();
-                                }
-                                // Interactive elevator cab direct floor buttons (`1`, `2`, `3`) take priority
-                                // over emotes while standing inside a station elevator cab.
-                                if !photo_on
-                                    && !event.repeat
-                                    && self.player.mode == Mode::OnFoot
-                                    && !self.car_access.is_active()
-                                    && self.player.in_lift_cab(&self.cw)
-                                {
-                                    let floor = match code {
-                                        KeyCode::Digit1 | KeyCode::Numpad1 => Some(1),
-                                        KeyCode::Digit2 | KeyCode::Numpad2 => Some(2),
-                                        KeyCode::Digit3 | KeyCode::Numpad3 => Some(3),
-                                        _ => None,
-                                    };
-                                    if let Some(f) = floor {
-                                        self.lift_floor_requested = f;
-                                        return;
-                                    }
-                                }
-                                // Lounging & emotes on foot: L cycles relaxed ground lounging poses
-                                // (lie back -> side elbow -> stomach -> lean-back sit -> stand up);
-                                // Digit5..Digit8 pick each lounging pose directly; Digit1..Digit4 play
-                                // wave/point/crouch/selfie; Digit0 stands back up.
-                                if !photo_on
-                                    && !event.repeat
-                                    && self.player.mode == Mode::OnFoot
-                                    && !self.car_access.is_active()
-                                    && !self.player.is_swimming(&self.cw)
-                                    && let Some(g) = &mut self.gfx
-                                {
-                                    use eo_net::presence::Emote;
-                                    match code {
-                                        KeyCode::KeyL if self.args.lounge_motions => {
-                                            g.visual.cycle_lounge();
-                                            return;
-                                        }
-                                        KeyCode::Digit5 if self.args.lounge_motions => {
-                                            g.visual.set_emote(Emote::LieBack);
-                                            return;
-                                        }
-                                        KeyCode::Digit6 if self.args.lounge_motions => {
-                                            g.visual.set_emote(Emote::LieSide);
-                                            return;
-                                        }
-                                        KeyCode::Digit7 if self.args.lounge_motions => {
-                                            g.visual.set_emote(Emote::LieStomach);
-                                            return;
-                                        }
-                                        KeyCode::Digit8 if self.args.lounge_motions => {
-                                            g.visual.set_emote(Emote::SitLounge);
-                                            return;
-                                        }
-                                        KeyCode::Digit1 => {
-                                            g.visual.set_emote(Emote::Wave);
-                                            return;
-                                        }
-                                        KeyCode::Digit2 => {
-                                            g.visual.set_emote(Emote::Point);
-                                            return;
-                                        }
-                                        KeyCode::Digit3 => {
-                                            g.visual.set_emote(Emote::Sit);
-                                            return;
-                                        }
-                                        KeyCode::Digit4 => {
-                                            g.visual.set_emote(Emote::Selfie);
-                                            return;
-                                        }
-                                        KeyCode::Digit0 => {
-                                            g.visual.clear_emote();
-                                            return;
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                                if code == KeyCode::KeyM && !event.repeat && !photo_on
-                                    && matches!(self.player.mode, Mode::Driving(_)) && !self.car_access.is_active()
-                                    && let Some(g) = self.gfx.as_mut()
-                                {
-                                    g.audio.cycle_radio();
-                                }
-                                // Live realistic clock & weather controls in play mode:
-                                // `[` / `]` scrub time by 30 minutes, `\` syncs to current San Francisco time,
-                                // `K` cycles weather presets and dynamic weather schedule.
-                                if !photo_on && let Some(g) = &self.gfx {
-                                    if code == KeyCode::BracketLeft || code == KeyCode::BracketRight {
-                                        let step = if code == KeyCode::BracketRight { 0.5 } else { -0.5 };
-                                        let next = (g.renderer.look.time_of_day() + step).rem_euclid(24.0);
-                                        g.renderer.look.set_time_of_day(next);
-                                        return;
-                                    }
-                                    if code == KeyCode::Backslash && !event.repeat {
-                                        g.renderer.look.set_time_of_day(sf_clock_hour_now());
-                                        return;
-                                    }
-                                    if code == KeyCode::KeyK && !event.repeat {
-                                        let mut sky = g.renderer.look.sky.options();
-                                        sky.weather = next_weather(sky.weather);
-                                        g.renderer.look.set_sky_options(sky);
-                                        return;
-                                    }
-                                }
-                                if code == KeyCode::KeyR {
-                                    if photo_on { return; }
-                                    self.raw.direction_pressed |= !event.repeat;
-                                }
-                                self.raw.held.insert(name);
-                            }
-                            ElementState::Released => {
-                                self.raw.held.remove(&name);
-                            }
-                        }
+                        self.key_input(code, event.state, event.repeat);
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
@@ -4547,7 +4622,10 @@ mod window {
                         });
                     }
                 }
-                WindowEvent::RedrawRequested => self.redraw(el),
+                WindowEvent::RedrawRequested => {
+                    self.run_tap_script(el);
+                    self.redraw(el);
+                }
                 _ => {}
             }
         }

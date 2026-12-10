@@ -143,6 +143,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
 /// main.rs's defaults, field by field (`Args` has no Default).
 fn base_args() -> Args {
     Args {
+        game: Default::default(),
         interior_lighting: true,
         house_finishes: false,
         house_patina: false,

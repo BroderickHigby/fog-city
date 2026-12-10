@@ -724,11 +724,13 @@ impl Flags {
                 it.by_ref().take(n).for_each(drop);
                 continue;
             }
+            if let Some(n) = args.game.take(s, it.as_slice().first().map(String::as_str))? {
+                it.by_ref().take(n).for_each(drop); // (game_lane.rs) the game lane's switches
+                continue;
+            }
             let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
             match s.as_str() {
                 "--ui" => {}
-                // (off by default) game-lane switches read from the raw line (play.rs `game_switch`)
-                "--latch-taps" | "--no-latch-taps" | "--play-hud" | "--no-play-hud" => {}
                 // (`--capture-ui hud-play`) read from the raw line by `HudBackdrop::from_env`
                 "--hud-backdrop" | "--hud-geo" => drop(val()?),
                 "--ui-bench" => mode = Mode::Bench,
@@ -978,6 +980,7 @@ pub(crate) fn live_look(start: &eo_render::look::LookOptions, wanted: &eo_render
 /// The app's defaults (`parse_args` in main.rs with no flags).
 fn default_args() -> Args {
     Args {
+        game: Default::default(),
         interior_lighting: true,
         house_finishes: false,
         house_patina: false,
@@ -1214,6 +1217,12 @@ fn offscreen(ctx: &GpuContext, w: u32, h: u32) -> Offscreen {
     Offscreen { color, srgb, unorm }
 }
 
+/// (game_lane.rs test) The game lane's switches as the `--ui` line's parser reads them.
+#[cfg(test)]
+pub(crate) fn parse_game(raw: &[String]) -> Result<crate::game_lane::GameSwitches> {
+    Flags::parse_with(raw, None).map(|f| f.args.game)
+}
+
 /// (`--capture-ui hud-play --hud-backdrop FRAME.png --hud-geo LAT,LON,HEADING_DEG,HOUR`) The HUD
 /// over a frame already captured in the play look (a `--shots` or `--scene-cards` PNG of the
 /// same size), at that frame's eye: the frame's pixels are kept wherever the HUD draws nothing.
@@ -1270,7 +1279,19 @@ fn clear_ts(enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, ts: Option
     });
 }
 
+/// (play's `--tap-script`) A presented surface as a PNG: BGRA surfaces swapped to RGBA.
+pub(crate) fn save_surface_png(ctx: &GpuContext, tex: &wgpu::Texture, format: wgpu::TextureFormat, path: &std::path::Path) -> Result<()> {
+    anyhow::ensure!(tex.usage().contains(wgpu::TextureUsages::COPY_SRC), "the surface cannot be copied");
+    let bgra = matches!(format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+    anyhow::ensure!(bgra || matches!(format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb), "surface format {format:?}");
+    save_png_swapped(ctx, tex, path, bgra)
+}
+
 fn save_png(ctx: &GpuContext, tex: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
+    save_png_swapped(ctx, tex, path, false)
+}
+
+fn save_png_swapped(ctx: &GpuContext, tex: &wgpu::Texture, path: &std::path::Path, bgra: bool) -> Result<()> {
     let (w, h) = (tex.width(), tex.height());
     let row = (w * 4).div_ceil(256) * 256;
     let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ui capture"), size: row as u64 * h as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -1285,6 +1306,9 @@ fn save_png(ctx: &GpuContext, tex: &wgpu::Texture, path: &std::path::Path) -> Re
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h as usize {
         rgba.extend_from_slice(&bytes[y * row as usize..y * row as usize + w as usize * 4]);
+    }
+    if bgra {
+        rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
     }
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut e = png::Encoder::new(file, w, h);
@@ -1702,8 +1726,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 ui.hud = HudState { player: ui.hud.player, heading: ui.hud.heading, hour: cam_hour as f32, ..HudState::default() };
-                let raw: Vec<String> = std::env::args().collect();
-                let play_hud = crate::play::game_switch(&raw, "play-hud");
+                let play_hud = args.game.play_hud;
                 ui.settings.player.hud_visibility = if play_hud { eo_ui::settings::PLAY_HUD_VISIBILITY } else { "off" }.into();
                 ui.text_halo = play_hud;
                 if let Some(b) = &backdrop {
@@ -1998,7 +2021,7 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
     let mut ui = make_ui(&ctx, &street.world.city, land.as_ref(), &paths, None, args.structures.is_some_and(|o| o.tunnels));
     let heading = yaw_of(street.heading);
     ui.hud = demo_hud(crate::bench::spawn(), heading);
-    if crate::play::game_switch(&std::env::args().collect::<Vec<_>>(), "play-hud") {
+    if args.game.play_hud {
         // (`--play-hud`) the HUD play draws: minimal, no weapon (the game has none)
         ui.hud = HudState { player: ui.hud.player, heading, ..HudState::default() };
         ui.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
@@ -2841,21 +2864,23 @@ mod tests {
         }
     }
 
-    /// (`--latch-taps`, `--play-hud`) The game-lane switches parse on the UI lines and change
-    /// no arg; each is off unless given, the last of `--X` / `--no-X` winning.
+    /// (`--latch-taps`, `--play-hud`) The game-lane switches parse on the UI lines into
+    /// `Args::game` only (game_lane.rs), each off unless given; the minimal HUD is a mode the
+    /// interface screen offers.
     #[test]
     fn game_lane_switches_are_off_unless_given() {
         let base = args(&["--ui"], None);
+        assert_eq!(base.game, crate::game_lane::GameSwitches::default());
         for flag in ["--latch-taps", "--no-latch-taps", "--play-hud", "--no-play-hud"] {
-            assert!(same(&args(&["--ui", flag], None), &base), "--ui {flag}");
+            let mut a = args(&["--ui", flag], None);
+            a.game = base.game;
+            assert!(same(&a, &base), "--ui {flag} changes only Args::game");
             assert!(Flags::parse_with(&line(&["--capture-ui", "hud-play", flag]), None).is_ok(), "--capture-ui hud-play {flag}");
         }
-        let on = |v: &[&str], name| crate::play::game_switch(&line(v), name);
-        assert!(!on(&["--play"], "play-hud"));
-        assert!(on(&["--play", "--play-hud"], "play-hud"));
-        assert!(!on(&["--play", "--play-hud", "--no-play-hud"], "play-hud"));
-        assert!(on(&["--play", "--no-latch-taps", "--latch-taps"], "latch-taps"));
-        assert!(!on(&["--play", "--play-hud"], "latch-taps"));
+        assert!(args(&["--ui", "--play-hud"], None).game.play_hud);
+        assert!(!args(&["--ui", "--play-hud", "--no-play-hud"], None).game.play_hud);
+        assert!(args(&["--ui", "--no-latch-taps", "--latch-taps"], None).game.latch_taps);
+        assert!(!args(&["--ui", "--play-hud"], None).game.latch_taps);
         assert_eq!(eo_ui::settings::PLAY_HUD_VISIBILITY, "minimal");
         assert!(eo_ui::settings::HUD_VISIBILITY_MODES.contains(&eo_ui::settings::PLAY_HUD_VISIBILITY));
     }
