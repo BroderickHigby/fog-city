@@ -3039,6 +3039,12 @@ mod window {
         fn init(&mut self, el: &ActiveEventLoop) -> Result<()> {
             let attrs = Window::default_attributes().with_title("Earth Online native - play").with_inner_size(PhysicalSize::new(self.args.width, self.args.height));
             let window = Arc::new(el.create_window(attrs)?);
+            if self.tap_script.is_some() {
+                // (`--tap-script`) a covered window presents nothing (wgpu Occluded): the scripted
+                // run keeps its window above the others
+                window.set_window_level(winit::window::WindowLevel::AlwaysOnTop);
+                window.focus_window();
+            }
             let opts = GpuOptions { indirect_validation: self.args.indirect_validation, force_no_indirect_count: self.args.no_indirect_count, force_no_count_emulation: self.args.no_count_emulation, bounded_draws: self.args.bounded_draws, ..Default::default() };
             let instance = GpuContext::create_instance(&opts);
             let surface = instance.create_surface(window.clone())?;
@@ -3460,6 +3466,7 @@ mod window {
                 jumps_started: self.player.jump_counts.jumps_started,
                 fly_exists: self.fly.is_some(),
                 fly_on: self.fly.as_ref().is_some_and(|f| f.on),
+                presented_frames: self.counters.presented_frames,
             };
             for act in script.before_frame(&seen) {
                 match act {
@@ -3482,7 +3489,10 @@ mod window {
             }
             let script = self.tap_script.as_ref().map(|s| s.report(game.latch_taps));
             let hud = self.gfx.as_ref().and_then(|g| g.ui.as_ref()).map(|u| u.hud_readout());
-            let report = self.counters.report(game, &self.map, self.player.jump_counts, hud, script.as_ref().map(|s| s.0.clone()));
+            let mut report = self.counters.report(game, &self.map, self.player.jump_counts, hud, script.as_ref().map(|s| s.0.clone()));
+            let feet = self.player.character.feet();
+            report["end"] = serde_json::json!({ "feet": [feet.x, feet.y, feet.z], "grounded": self.player.character.grounded,
+                "swimming": self.player.is_swimming(&self.cw), "on_foot": self.player.mode == Mode::OnFoot });
             let dir = self.args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
             std::fs::create_dir_all(&dir)?;
             let path = dir.join("play-counters.json");
@@ -3870,10 +3880,12 @@ mod window {
             let surf = match acquired {
                 wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                 _ => {
+                    self.counters.unpresented_frames += 1; // (a covered window: wgpu Occluded)
                     g.surface.configure(&g.ctx.device, &g.config);
                     return;
                 }
             };
+            self.counters.presented_frames += 1;
             let tv = surf.texture.create_view(&Default::default());
             g.models.set_camera(cam.eye);
             if let Err(e) = g.models.pump(&g.ctx, &g.renderer, &self.world, cam.eye) {

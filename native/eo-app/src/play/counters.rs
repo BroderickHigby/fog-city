@@ -17,6 +17,9 @@ pub(super) struct PlayCounters {
     /// (`--play-hud`) Frames of play whose HUD branch ran (the window's own count, beside the
     /// HUD's `HudReadout`).
     pub hud_branch_frames: u64,
+    /// Frames that reached the screen, and frames the surface refused (a covered window).
+    pub presented_frames: u64,
+    pub unpresented_frames: u64,
 }
 
 impl PlayCounters {
@@ -54,6 +57,8 @@ impl PlayCounters {
             "frames": self.frames,
             "play_frames": self.play_frames,
             "short_frames": self.short_frames,
+            "presented_frames": self.presented_frames,
+            "unpresented_frames": self.unpresented_frames,
             "frame_ms": { "median": median, "fastest": ms.first(), "slowest": ms.last() },
             "taps": { "edges_between_redraws": map.edges_between_redraws },
             "player": {

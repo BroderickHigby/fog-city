@@ -27,6 +27,8 @@ const WARM_S: f64 = 10.0;
 const READY_S: f64 = 0.6;
 /// A jump starts on the step that takes the tap; this is ample.
 const MEASURE_S: f64 = 1.0;
+/// Frames on screen before the first tap: the run is of a window a player sees.
+const PRESENTED_BEFORE: u64 = 120;
 /// The script gives up if the body is not on the ground for this long.
 const STUCK_S: f64 = 120.0;
 /// Fly mode: the Jump key's taps and the hold, then how long the body is watched.
@@ -48,6 +50,8 @@ pub(super) struct Seen {
     pub jumps_started: u64,
     pub fly_exists: bool,
     pub fly_on: bool,
+    /// Frames that reached the screen so far (a covered window presents none).
+    pub presented_frames: u64,
 }
 
 /// What the script asks of the window before the frame.
@@ -69,7 +73,7 @@ enum Kind {
 enum Phase {
     Warm,
     Ready,
-    Measure { at: f64, jumps_before: u64, kind: Kind, release: bool },
+    Measure { at: f64, jumps_before: u64, kind: Kind, release: bool, presented_before: u64 },
     Grabbed { at: f64 },
     FlyEnter { at: f64 },
     FlyTaps { at: f64, k: u32, jumps_before: u64 },
@@ -82,7 +86,9 @@ pub(super) struct TapScript {
     phase: Phase,
     ground_since: Option<f64>,
     phase_since: f64,
-    given: Vec<(Kind, bool, f64)>,
+    /// Each tap: its kind, whether it jumped, when, and whether frames reached the screen while
+    /// it was measured.
+    given: Vec<(Kind, bool, f64, bool)>,
     fly: Option<serde_json::Value>,
     failure: Option<String>,
 }
@@ -100,11 +106,11 @@ impl TapScript {
         let mut acts = vec![];
         match self.phase {
             Phase::Warm => {
-                if s.now_s >= WARM_S && stood {
+                if s.now_s >= WARM_S && stood && s.presented_frames >= PRESENTED_BEFORE {
                     self.phase = Phase::Ready;
                     self.phase_since = s.now_s;
                 } else if s.now_s > STUCK_S {
-                    self.failure = Some(format!("the body was not on the ground {STUCK_S} s after start"));
+                    self.failure = Some(format!("{STUCK_S} s after start: on the ground {stood}, {} frames on screen", s.presented_frames));
                     self.phase = Phase::Done;
                 }
             }
@@ -118,18 +124,18 @@ impl TapScript {
                     if kind == Kind::Between {
                         acts.push(Act::Key(key, false));
                     }
-                    self.phase = Phase::Measure { at: s.now_s, jumps_before: s.jumps_started, kind, release: kind == Kind::OneFrame };
+                    self.phase = Phase::Measure { at: s.now_s, jumps_before: s.jumps_started, kind, release: kind == Kind::OneFrame, presented_before: s.presented_frames };
                 } else if s.now_s - self.phase_since > STUCK_S {
                     self.failure = Some(format!("tap {}: the body was not on the ground for {STUCK_S} s", self.given.len()));
                     self.phase = Phase::Done;
                 }
             }
-            Phase::Measure { at, jumps_before, kind, ref mut release } => {
+            Phase::Measure { at, jumps_before, kind, ref mut release, presented_before } => {
                 if std::mem::take(release) {
                     acts.push(Act::Key(key, false));
                 }
                 if s.jumps_started > jumps_before || s.now_s - at >= MEASURE_S {
-                    self.given.push((kind, s.jumps_started > jumps_before, at));
+                    self.given.push((kind, s.jumps_started > jumps_before, at, s.presented_frames > presented_before));
                     self.phase = Phase::Ready;
                     self.phase_since = s.now_s;
                     self.ground_since = None; // stand again before the next tap
@@ -208,6 +214,7 @@ impl TapScript {
         (
             json!({
                 "taps": self.taps, "given": all, "jumped": all_jumped,
+                "given_on_screen": self.given.iter().filter(|g| g.3).count(),
                 "between": { "given": count(Kind::Between), "jumped": jumped(Kind::Between) },
                 "one_frame": { "given": count(Kind::OneFrame), "jumped": jumped(Kind::OneFrame) },
                 "misses": misses, "fly": self.fly, "failure": self.failure,
@@ -231,7 +238,7 @@ mod tests {
         let mut keys = vec![];
         let mut ended = false;
         while t < 60.0 && !ended {
-            let acts = sc.before_frame(&Seen { now_s: t, grounded: true, jumps_started: jumps, fly_exists: true, fly_on });
+            let acts = sc.before_frame(&Seen { now_s: t, grounded: true, jumps_started: jumps, fly_exists: true, fly_on, presented_frames: (t * 144.0) as u64 });
             for a in acts {
                 match a {
                     Act::Key(k, down) => {
