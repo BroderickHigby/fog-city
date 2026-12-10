@@ -96,6 +96,36 @@ fn inventory_trees_append_what_the_list_lacks() {
         let (x, z) = (t.data[i * t.stride] as f64 / 10.0, t.data[i * t.stride + 1] as f64 / 10.0);
         table.nearest(x, z, 0.1).is_none_or(|k| !table.species[table.trees[k].species as usize].starts_with("Cordyline"))
     }), "no cabbage tree appended");
+    // the records the export could not name (its `unknown`, 84: `::` and `:: To Be Determine`)
+    // it skipped in whole: none is appended. A blank name (no `::`), which it listed, may be.
+    assert!(whole.iter().any(|k| k == eo_props::inventory_trees::UNKNOWN_KEY), "{whole:?}");
+    let blank = |s: &str| s.split_once("::").is_some_and(|(sci, _)| sci.trim().is_empty());
+    let unnamed = table.trees.iter().filter(|r| blank(&table.species[r.species as usize])).count();
+    assert_eq!(js.trees.source["skipped"][eo_props::inventory_trees::UNKNOWN_KEY].as_u64(), Some(unnamed as u64), "the export's unknown are the unnamed records");
+    // no appended tree stands on (the decimetre point of) a record with no scientific name.
+    let unnamed_at: std::collections::HashSet<(i32, i32)> =
+        table.trees.iter().filter(|r| blank(&table.species[r.species as usize])).map(|r| ((r.x * 10.0).round() as i32, (r.z * 10.0).round() as i32)).collect();
+    let on_unnamed = (n..n + a.appended).filter(|&i| unnamed_at.contains(&(t.data[i * t.stride], t.data[i * t.stride + 1]))).count();
+    assert_eq!(on_unnamed, 0, "no record the export could not name is appended");
+}
+
+/// A world with its furniture under the play look's street-tree switches (eo-app play.rs), the
+/// street as built by default, its list as exported or with the inventory's trees appended.
+fn walk_world(street: &Arc<eo_street::StreetWorld>, city: &eo_data::City, table: &TreeSizes, appended: bool) -> (eo_props::PropsWorld, eo_props::inventory_trees::Appended) {
+    let p = eo_data::DataPaths::discover().unwrap();
+    let std = eo_props::Standards::load(&eo_data::CaStandards::load(&p).unwrap()).unwrap();
+    let mut js = eo_props::JsProps::load().unwrap();
+    let a = if appended { eo_props::inventory_trees::append(&mut js.trees, table) } else { Default::default() };
+    let w = eo_props::PropsWorld::new(street.clone(), Arc::new(js), std);
+    let _switches = crate::furniture_switches();
+    for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
+        f(true);
+    }
+    w.install_furniture(&city.buildings).unwrap();
+    for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
+        f(false);
+    }
+    (w, a)
 }
 
 #[test]

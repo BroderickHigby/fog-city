@@ -25,7 +25,9 @@
 //! - a name the export skipped in whole: a `source.skipped` key whose count is at least the
 //!   records named with it now (Cordyline australis: 1,438 skipped, 1,438 records). A key
 //!   counting a few of a taxon's many records ("Agonis flexuosa": 2 of 941) skipped rows,
-//!   not the taxon, and leaves the rest in;
+//!   not the taxon, and leaves the rest in. The key `unknown` names the records whose
+//!   scientific name is blank (`::` and `:: To Be Determine`: 17 and 67 records, the 84 it
+//!   counts); every other key, the names that begin with it;
 //! - a name with no list precedent whose species-table row draws as no street form
 //!   (`arbor::species::SpeciesTable::street_form`: a palm row), or that is not in the
 //!   table: no model draws it.
@@ -75,8 +77,21 @@ const COLUMNS: usize = 6;
 /// list tree within `JOIN_M` among a cell and its eight neighbours.
 const CELL_M: f64 = 4.0;
 
-/// The name prefixes the export skipped in whole: each `source.skipped` key whose count is
-/// at least the records of `table` whose name begins with it.
+/// The export's `source.skipped` key for the records it could not name.
+pub const UNKNOWN_KEY: &str = "unknown";
+
+/// Whether the export's `source.skipped` key `key` names the record named `name` (the
+/// inventory's "Scientific :: Common"): `unknown` a blank scientific name (`::`,
+/// `:: To Be Determine`), any other key the names that begin with it.
+pub fn skip_key_names(key: &str, name: &str) -> bool {
+    if key == UNKNOWN_KEY {
+        return name.split_once("::").is_some_and(|(sci, _)| sci.trim().is_empty());
+    }
+    name.starts_with(key)
+}
+
+/// The keys the export skipped in whole: each `source.skipped` key whose count is at least
+/// the records of `table` it names (`skip_key_names`).
 pub fn skipped_in_whole(list: &TreeSurvey, table: &TreeSizes) -> Vec<String> {
     let Some(skipped) = list.source.get("skipped").and_then(|s| s.as_object()) else {
         return vec![];
@@ -88,7 +103,7 @@ pub fn skipped_in_whole(list: &TreeSurvey, table: &TreeSizes) -> Vec<String> {
     skipped
         .iter()
         .filter_map(|(key, n)| {
-            let records: usize = table.species.iter().zip(&named).filter(|(s, _)| s.starts_with(key.as_str())).map(|(_, c)| c).sum();
+            let records: usize = table.species.iter().zip(&named).filter(|(s, _)| skip_key_names(key, s)).map(|(_, c)| c).sum();
             (records > 0 && n.as_u64().is_some_and(|n| n as usize >= records)).then(|| key.clone())
         })
         .collect()
@@ -133,7 +148,7 @@ pub fn append(list: &mut TreeSurvey, table: &TreeSizes) -> Appended {
         }
         out.missing += 1;
         let raw = table.species.get(r.species as usize).map(|s| s.as_str()).unwrap_or("");
-        if skipped.iter().any(|s| raw.starts_with(s.as_str())) {
+        if skipped.iter().any(|key| skip_key_names(key, raw)) {
             out.export_skipped += 1;
             continue;
         }
