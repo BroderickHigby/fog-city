@@ -454,7 +454,7 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).blade_shading))
         .calls(&[".blade_shading"]),
     // ---- the leaves' venation programs (eo-render props_leaf_vein) ----
-    row("", "--no-leaf-venation", C::CommandLine, L::Leaves, true, true, "eo-render props_leaf_vein (leaf_venation; props_draw.wgsl `lv:` blocks)", "the leaves' venation programs and gloss by their rows' leaf types")
+    row("", "--no-leaf-venation", C::CommandLine, L::Leaves, true, true, "eo-render props_leaf_vein (leaf_venation; props_draw.wgsl `lv:` blocks)", "the leaves' venation programs by their rows' leaf types")
         .probe(|_, r| Some(eo_render::props_leaf_vein::from_args(r)))
         .calls(&["props_leaf_vein::select("]),
     // ---- the third grass pass (eo-landmarks vegetation::Grass3) ----
