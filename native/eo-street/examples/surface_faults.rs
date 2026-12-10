@@ -46,6 +46,21 @@ fn covering(m: &TileMesh, x: f64, z: f64) -> Vec<(f64, Layer, u8, u32)> {
     out
 }
 
+/// Rings round a hole searched for paving, metres: a hole whose street is drawn a little
+/// narrower or off the plan's line finds paving within a metre; a street the creator does
+/// not draw finds none.
+const HOLE_SEARCH_RADII_M: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
+
+/// The smallest of `HOLE_SEARCH_RADII_M` at which any of 8 points round `p` is paved.
+fn paving_within(w: &StreetWorld, p: [f64; 2]) -> Option<f64> {
+    HOLE_SEARCH_RADII_M.into_iter().find(|&r| {
+        (0..8).any(|q| {
+            let a = q as f64 * std::f64::consts::FRAC_PI_4;
+            !w.paved_heights(p[0] + r * a.cos(), p[1] + r * a.sin()).is_empty()
+        })
+    })
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |k: &str| args.iter().find_map(|a| a.strip_prefix(k)).and_then(|s| s.parse::<usize>().ok());
@@ -95,7 +110,9 @@ fn main() {
                         let mut hs = w.paved_heights(p[0], p[1]);
                         if hs.is_empty() {
                             t[1] += 1;
-                            out.push(format!("hole tile {k:?} at {:.2},{:.2} entry {ei} '{name}' {hw} u {:.2} of half {:.2}", p[0], p[1], e.half * 0.9 * kk as f64 / 3.0, e.half));
+                            let near = paving_within(&w, p);
+                            let near = near.map_or("none within 8 m".to_string(), |r| format!("paving within {r} m"));
+                            out.push(format!("hole tile {k:?} at {:.2},{:.2} entry {ei} '{name}' {hw} u {:.2} of half {:.2}; {near}", p[0], p[1], e.half * 0.9 * kk as f64 / 3.0, e.half));
                             continue;
                         }
                         hs.sort_by(|x, y| x.partial_cmp(y).unwrap());

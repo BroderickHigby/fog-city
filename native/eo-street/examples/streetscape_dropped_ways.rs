@@ -63,7 +63,9 @@ fn main() {
         println!("{hw:<16} {n:>6} {:>10.2} {m:>8} {:>10.2}", l / 1000.0, ml / 1000.0);
     }
     missing.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (len, id, name, hw, src, at) in missing.iter().take(80) {
+    // `--all`: every missing way, else the 80 longest
+    let shown = if std::env::args().any(|a| a == "--all") { missing.len() } else { 80 };
+    for (len, id, name, hw, src, at) in missing.iter().take(shown) {
         println!("missing {id} '{name}' {hw} {len:.0} m, in source {src}, at {:.0},{:.0}", at[0], at[1]);
     }
 }
