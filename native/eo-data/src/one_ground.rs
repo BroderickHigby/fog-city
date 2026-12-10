@@ -42,6 +42,9 @@ static ON: AtomicU8 = AtomicU8::new(0);
 /// The fill the street stood on over the open ground before (`roadLift -
 /// openGroundLiftM`, game metres) as `f64` bits; `UNPUBLISHED`: not yet told.
 static FILL_BITS: AtomicU64 = AtomicU64::new(UNPUBLISHED);
+/// How far the street holds the ground carpet under its datum with the one ground (the
+/// gutter's depth and the margin under the paving, game metres) as `f64` bits.
+static HOLD_BITS: AtomicU64 = AtomicU64::new(UNPUBLISHED);
 const UNPUBLISHED: u64 = u64::MAX;
 static WARNED: AtomicBool = AtomicBool::new(false);
 
@@ -97,6 +100,23 @@ pub fn on_street(legacy_lift: f64) -> f64 {
     }
 }
 
+/// eo-street, with the fill (`publish_street_fill`): how far the one ground holds the 8 m
+/// carpet under the street's datum (the gutter's invert and the margin under the paving,
+/// eo-street `StreetWorld::terrain_cap`), game metres.
+pub fn publish_carpet_hold(hold: f64) {
+    HOLD_BITS.store(hold.to_bits(), Ordering::Relaxed);
+}
+
+/// How far the street holds the carpet under the open ground's own level with the one ground
+/// on (its datum is the open ground's: `publish_carpet_hold`), game metres; 0 with it off (the
+/// street's hold was the fill's, at the open ground's level) or before it is published. The
+/// 2 m relief (eo-render `terrain_detail`) does not read this hold as a press: on level ground
+/// the carpet beside a street is the open ground, as before the one ground.
+pub fn carpet_hold() -> f64 {
+    let bits = HOLD_BITS.load(Ordering::Relaxed);
+    if on() && bits != UNPUBLISHED { f64::from_bits(bits) } else { 0.0 }
+}
+
 /// How far the one ground lowers what met the street at its old datum, game metres
 /// (`on_street(h) == h - street_drop()`): the published fill with the one ground on, else 0.
 /// A baked asset laid out at the old datum (the subway station's art) is checked against
@@ -123,7 +143,10 @@ mod tests {
         assert_eq!(cache_tag(), "");
         assert_eq!(on_street(0.45), 0.45);
         assert_eq!(street_drop(), 0.0);
+        publish_carpet_hold(0.06);
+        assert_eq!(carpet_hold(), 0.0);
         set(true);
+        assert_eq!(carpet_hold(), 0.06);
         assert_eq!(street_lift(0.45, 0.11), 0.11);
         assert!(!cache_tag().is_empty());
         publish_street_fill(0.34);
