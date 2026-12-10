@@ -4,36 +4,46 @@
 //! default list or in `STANDARD_SEGMENTS`, so a bench without them is unchanged.
 //!
 //! Every pose is a latitude and longitude converted through the city's `GeoFrame` (no map
-//! metres here), so a path stands on the same ground at any plan scale. Where each one is
-//! and why (the numbers measured from the repository's data and the OSM snapshot; the
-//! checks are `lanes/v0-b-bench-families/tools/` in the vegetation evidence folder):
+//! metres here), so a path stands on the same ground at any plan scale. The paths are
+//! meant to run with `--play-look`: without it the park, the arbor trees and the ground
+//! plants are off, and each path's description says so (`NOT THE PLAY LOOK`, `PARK OFF`).
 //!
-//! - `tree_street`: Octavia Boulevard from Haight Street toward Market Street, 150 m at
-//!   heading 165. 142 DataSF inventory trees stand within 20 m of the walk (86 Chinese elms,
-//!   30 Lombardy poplars, 5 London planes, 4 Canary Island date palms), in the densest
-//!   150 x 40 m strip the trees-v0 map's search found inside the street grid. The line
-//!   follows the boulevard's carriageway; the eye is moved
-//!   onto the nearest drawn sidewalk across it (`footway`), and the description says how
-//!   much of the walk found one.
+//! Where each one is and why. Every number below is measured from tracked files by
+//! `native/tools/check_veg_bench_paths.py`: sf-city.json.gz (its projection, and its roads,
+//! which are OSM ways with their ids and tags), sf-lots-parks.json.gz (the OSM greens and
+//! water), sf-tree-sizes.json.gz (the DataSF inventory), sf-tree-allometry.json and
+//! golden-gate-park-canopy.bin.gz. None needs `external/`. The tests below check the same
+//! places at run time.
+//!
+//! - `tree_street`: Octavia Boulevard, 150 m at heading 165, from 35 m south of Page Street,
+//!   past Rose Street, across Haight Street at its middle, to 38 m short of Market Street.
+//!   142 DataSF inventory trees stand within 20 m of the walk (86 Chinese elms, 30 Lombardy
+//!   poplars, 5 London planes, 4 Canary Island date palms). The plan asks for the densest
+//!   street-tree block; that this one is the densest comes from a city-wide search made
+//!   outside the repository and is not checked here, the count is. The line follows the
+//!   boulevard's carriageway; the eye is moved onto the nearest drawn sidewalk across it
+//!   (`footway`), and the description says how much of the walk found one.
 //! - `under_crown`: DataSF tree 13461, a London plane of 50 in DBH in a 4 x 4 ft cutout at
-//!   Drumm and California Streets, the largest plane within 150 m of the gate's corridor.
-//!   Its crown is about 18 m across (the UTD equation for Platanus x acerifolia in the
-//!   inventory's allometry file, McPherson et al. 2016), so a 3 m orbit is under it.
-//! - `park_trail`: Golden Gate Park's North Creek Trail, OSM way 498095285 (dirt footway,
-//!   86 m), out and back, inside the park polygon (way 158602261).
+//!   Drumm and California Streets. Its crown is about 18 m across (the Urban Tree Database
+//!   equation for Platanus x acerifolia in Berkeley, in the inventory's allometry file,
+//!   McPherson et al. 2016), so a 3 m orbit is under it.
+//! - `park_trail`: Golden Gate Park's North Creek Trail, OSM way 498095285 (a dirt footway
+//!   of three nodes, 86 m), out and back, inside the park polygon (way 158602261).
 //! - `forest_walk`: 150 m east through Mount Sutro's forest (OSM nature reserve relation
 //!   3307684, wood way 1300650498). PENDING: the plan's 400 stems per hectare stand is the
 //!   synthetic stand of a later step (B7); until then this walks whatever is drawn there.
-//! - `hill_scrub`: Twin Peaks, 150 m at heading 38 up OSM scrub way 699313766 (8,516 m2),
-//!   every sample inside it (the game plants scrub on mapped scrub).
-//! - `lawn_walk`: Golden Gate Park's Polo Field, 150 m east-west through the infield, 56 of
-//!   61 samples on the grass pitches (OSM ways 1092676135 and 1092676137).
+//! - `hill_scrub`: Twin Peaks, 150 m at heading 38 inside OSM scrub way 699313766
+//!   (8,516 m2), every sample inside it (the game plants scrub on mapped scrub), downhill
+//!   (about 7.5 m lower at its end on the elevation grid).
+//! - `lawn_walk`: Golden Gate Park's Polo Field, 150 m west to east through the infield, 56
+//!   of 61 samples on the grass pitches (OSM ways 1092676135 and 1092676137).
 //! - `canopy_aerial`: a ring 600 m round the park's middle (37.76986, -122.48646), 200 m
-//!   over the ground there (the plan's 150-300 m), looking at the middle, once round; 499
-//!   crowns stand within 300 m of it and the ring crosses the Richmond and Sunset grids.
+//!   over the ground there (the plan's 150-300 m), looking at the middle, once round; 500
+//!   of the park's mapped crowns stand within 300 m of the middle, and the ring leaves the
+//!   park to the north and the south, over the Richmond and the Sunset.
 //!
 //! Framing values with no measured source (sweeps, pitches, the orbit's pitch, the aerial
-//! ring's radius) are INFERRED: the trees-v0 map's proposals, chosen to frame the subject.
+//! ring's radius, the footway search's step) are INFERRED: chosen to frame the subject.
 //! The hour, weather and day are the run's (`--time-of-day`, `--weather`), as for every
 //! other path: pinning them is an owner decision.
 
@@ -78,9 +88,13 @@ pub struct VegPath {
     pub route: Route,
     /// Why it is not yet the path the plan asks for, if it is not.
     pub pending: Option<&'static str>,
+    /// In Golden Gate Park, whose plants are drawn only with `--golden-gate-park` (on in the
+    /// play look).
+    pub in_park: bool,
 }
 
-/// Octavia Boulevard, Haight Street toward Market Street (heading 165, 150 m).
+/// Octavia Boulevard, from 35 m south of Page Street across Haight Street to 38 m short of
+/// Market Street (heading 165, 150 m).
 const OCTAVIA: [LatLon; 2] = [LatLon(37.77357, -122.42402), LatLon(37.77226, -122.42358)];
 /// OSM way 498095285, North Creek Trail (its three nodes).
 const NORTH_CREEK_TRAIL: [LatLon; 3] = [LatLon(37.769591, -122.462658), LatLon(37.769540, -122.463331), LatLon(37.769418, -122.463592)];
@@ -88,7 +102,7 @@ const NORTH_CREEK_TRAIL: [LatLon; 3] = [LatLon(37.769591, -122.462658), LatLon(3
 const SUTRO: [LatLon; 2] = [LatLon(37.7585, -122.458352), LatLon(37.7585, -122.456648)];
 /// 150 m at heading 38 inside OSM scrub way 699313766 (Twin Peaks).
 const TWIN_PEAKS_SCRUB: [LatLon; 2] = [LatLon(37.748688, -122.448657), LatLon(37.749757, -122.447607)];
-/// 150 m east-west through 37.76853, -122.49264 (the Polo Field's infield).
+/// 150 m west to east through 37.76853, -122.49264 (the Polo Field's infield).
 const POLO_FIELD: [LatLon; 2] = [LatLon(37.76853, -122.493492), LatLon(37.76853, -122.491788)];
 
 /// The seven paths, in the plan's order.
@@ -96,9 +110,10 @@ pub static PATHS: [VegPath; 7] = [
     VegPath {
         name: "tree_street",
         stresses: "near street trees and the leaf cap",
-        place: "Octavia Boulevard, Haight Street toward Market Street (142 inventory trees within 20 m)",
+        place: "Octavia Boulevard from 35 m south of Page Street, past Rose Street and across Haight Street, to 38 m short of Market Street (142 inventory trees within 20 m)",
         route: Route::Walk { line: &OCTAVIA, sweep_deg: 60.0, pitch_deg: 5.0, out_and_back: false, footway: true },
         pending: None,
+        in_park: false,
     },
     VegPath {
         name: "under_crown",
@@ -106,6 +121,7 @@ pub static PATHS: [VegPath; 7] = [
         place: "under DataSF tree 13461, a London plane of 50 in DBH at Drumm and California Streets",
         route: Route::Orbit { centre: LatLon(37.793598, -122.396169), radius_m: 3.0, pitch_deg: [10.0, 60.0] },
         pending: None,
+        in_park: false,
     },
     VegPath {
         name: "park_trail",
@@ -113,6 +129,7 @@ pub static PATHS: [VegPath; 7] = [
         place: "Golden Gate Park's North Creek Trail (OSM way 498095285), out and back",
         route: Route::Walk { line: &NORTH_CREEK_TRAIL, sweep_deg: 45.0, pitch_deg: 0.0, out_and_back: true, footway: false },
         pending: None,
+        in_park: true,
     },
     VegPath {
         name: "forest_walk",
@@ -120,20 +137,23 @@ pub static PATHS: [VegPath; 7] = [
         place: "Mount Sutro's forest (OSM relation 3307684), 150 m east",
         route: Route::Walk { line: &SUTRO, sweep_deg: 45.0, pitch_deg: 0.0, out_and_back: false, footway: false },
         pending: Some("the 400 stems per hectare stand is the synthetic stand of step B7, not built: this walks what is drawn there today"),
+        in_park: false,
     },
     VegPath {
         name: "hill_scrub",
         stresses: "a scrub and grass slope",
-        place: "Twin Peaks, up OSM scrub way 699313766",
+        place: "Twin Peaks, down OSM scrub way 699313766 to the north-east",
         route: Route::Walk { line: &TWIN_PEAKS_SCRUB, sweep_deg: 45.0, pitch_deg: 0.0, out_and_back: false, footway: false },
         pending: None,
+        in_park: false,
     },
     VegPath {
         name: "lawn_walk",
         stresses: "open lawn at walking height: the ground generator",
-        place: "Golden Gate Park's Polo Field infield, east to west",
+        place: "Golden Gate Park's Polo Field infield, west to east",
         route: Route::Walk { line: &POLO_FIELD, sweep_deg: 60.0, pitch_deg: -6.0, out_and_back: false, footway: false },
         pending: None,
+        in_park: true,
     },
     VegPath {
         name: "canopy_aerial",
@@ -141,6 +161,7 @@ pub static PATHS: [VegPath; 7] = [
         place: "a ring round Golden Gate Park's middle, over the park and the Richmond and Sunset",
         route: Route::Aerial { centre: LatLon(37.76986, -122.48646), radius_m: 600.0, height_m: 200.0 },
         pending: None,
+        in_park: true,
     },
 ];
 
@@ -212,16 +233,16 @@ const FOOTWAY_REACH_M: f32 = 20.0;
 const FOOTWAY_STEP_M: f32 = 0.5;
 const FOOTWAY_STATION_M: f32 = 2.5;
 
-/// Each sample moved onto the nearest drawn sidewalk across the walk, on the side with more
-/// of it; a station with none takes its neighbours' offset, and the offsets are averaged
-/// over 7 stations so the eye does not jump between sidewalk pieces. Returns the moved
-/// samples and the share of stations that found a sidewalk (0: the line as it is).
-fn on_footway(sw: &eo_street::StreetWorld, eyes: &[Vec3], len_m: f32) -> (Vec<Vec3>, f32) {
+/// Each sample moved onto the nearest drawn sidewalk across the walk (`sidewalk`: whether a
+/// plan point is on one; the runtime asks the street world), on the side with more of it; a
+/// station with none takes the nearest finding station's offset, and the offsets are
+/// averaged over 7 stations so the eye does not jump between sidewalk pieces. Returns the
+/// moved samples and the share of stations that found a sidewalk (0: the line as it is).
+fn on_footway(sidewalk: impl Fn(Vec3) -> bool, eyes: &[Vec3], len_m: f32) -> (Vec<Vec3>, f32) {
     let stations = ((len_m / FOOTWAY_STATION_M).round() as usize).max(1);
     let line = [eyes[0], eyes[eyes.len() - 1]];
     let samples = along(&line, stations);
     let steps = (FOOTWAY_REACH_M / FOOTWAY_STEP_M) as i32;
-    let sidewalk = |p: Vec3| sw.paved_layer_at(p.x as f64, p.z as f64) == Some(eo_street::Layer::Sidewalk);
     // per station, the nearest sidewalk on each side (right of the walk: +).
     let found: Vec<[Option<f32>; 2]> = samples
         .iter()
@@ -267,16 +288,29 @@ fn on_footway(sw: &eo_street::StreetWorld, eyes: &[Vec3], len_m: f32) -> (Vec<Ve
     (moved, hits as f32 / found.len() as f32)
 }
 
-fn segment(world: &World, gf: &GeoFrame, p: &'static VegPath, frames: usize, aspect: f32, far: f32) -> Segment {
+/// What a run leaves out that the path is meant to show, as the start of its description:
+/// the paths are meant for `--play-look`, and the park's for a run with the park.
+fn left_out(p: &VegPath, play_look: bool, park: bool) -> String {
+    let mut s = String::new();
+    if !play_look {
+        s += "NOT THE PLAY LOOK (run with --play-look: without it the plants are the free camera's defaults, the arbor trees and the ground plants off). ";
+    }
+    if p.in_park && !park {
+        s += "PARK OFF (Golden Gate Park's plants are not drawn without --golden-gate-park or --play-look). ";
+    }
+    s
+}
+
+fn segment(world: &World, gf: &GeoFrame, p: &'static VegPath, left_out: &str, frames: usize, aspect: f32, far: f32) -> Segment {
     let ground = |v: Vec3| super::landmarks_bench::ground(world, v.x, v.z);
     let pending = p.pending.map(|why| format!("PENDING ({why}). ")).unwrap_or_default();
-    let head = format!("{pending}vegetation path ({}): {}", p.stresses, p.place);
+    let head = format!("{left_out}{pending}vegetation path ({}): {}", p.stresses, p.place);
     let flat = route_xz(gf, &p.route, SAMPLES);
     match p.route {
         Route::Walk { sweep_deg, pitch_deg, out_and_back, footway, line } => {
             let len_m: f32 = line.windows(2).map(|w| xz(gf, w[0]).distance(xz(gf, w[1]))).sum();
             let (flat, share) = match (&world.street, footway) {
-                (Some(s), true) => on_footway(&s.world, &flat, len_m),
+                (Some(s), true) => on_footway(|v| s.world.paved_layer_at(v.x as f64, v.z as f64) == Some(eo_street::Layer::Sidewalk), &flat, len_m),
                 _ => (flat, 0.0),
             };
             let footway_note = if footway { format!(", the eye on the nearest drawn sidewalk at {:.0} % of the walk's stations (else the line)", share * 100.0) } else { String::new() };
@@ -352,7 +386,17 @@ pub fn segments(world: &World, args: &crate::Args, frames: usize, aspect: f32, f
         return vec![];
     }
     let gf = GeoFrame::of_city(&world.city.meta);
-    wanted.into_iter().map(|p| segment(world, &gf, p, frames, aspect, far)).collect()
+    let (play_look, park) = (args.play_globals.is_some(), args.golden_gate_park);
+    wanted
+        .into_iter()
+        .map(|p| {
+            let note = left_out(p, play_look, park);
+            if !note.is_empty() {
+                eprintln!("bench: {}: {}", p.name, note.trim_end());
+            }
+            segment(world, &gf, p, &note, frames, aspect, far)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -470,6 +514,22 @@ mod tests {
         assert!(lawn >= 0.9, "lawn_walk {:.0} % on the Polo Field's pitches", lawn * 100.0);
         let Route::Aerial { centre, .. } = path("canopy_aerial").route else { panic!("canopy_aerial is aerial") };
         assert!(inside("w158602261", xz(&gf, centre)), "canopy_aerial round the park");
+        // `in_park` (the PARK OFF note) is set on the paths in Golden Gate Park, and only on them
+        for p in &PATHS {
+            let in_park = match p.route {
+                Route::Aerial { centre, .. } | Route::Orbit { centre, .. } => inside("w158602261", xz(&gf, centre)),
+                Route::Walk { .. } => share(p.name, &["w158602261"]) > 0.5,
+            };
+            assert_eq!(p.in_park, in_park, "{}: in_park", p.name);
+        }
+        // hill_scrub walks down the hill (its description says so)
+        let elevation = eo_data::ElevationGrid::load(&paths).unwrap();
+        let Route::Walk { line, .. } = path("hill_scrub").route else { panic!("hill_scrub walks") };
+        let [a, b] = [line[0], line[line.len() - 1]].map(|q| {
+            let v = xz(&gf, q);
+            elevation.sample_surveyed(v.x as f64, v.z as f64).unwrap()
+        });
+        assert!(b < a, "hill_scrub descends: {a:.1} m to {b:.1} m");
     }
 
     #[test]
@@ -487,5 +547,67 @@ mod tests {
         let pts = route_xz(&gf, &PATHS[2].route, 64);
         assert!(pts[0].distance(pts[64]) < 1e-3);
         assert!(pts[32].distance(xz(&gf, line[2])) < 1e-3);
+    }
+
+    /// A 100 m walk east along z = 0 (the right of the walk is +z, south), sampled as a path is.
+    fn east_walk() -> Vec<Vec3> {
+        along(&[Vec3::ZERO, Vec3::new(100.0, 0.0, 0.0)], SAMPLES).into_iter().map(|(p, _)| p).collect()
+    }
+
+    #[test]
+    fn the_footway_moves_the_eye_onto_the_nearest_sidewalk() {
+        let eyes = east_walk();
+        // a sidewalk band 6-9 m to the right, missing for 40 <= x < 60: 8 of the 41 stations
+        // (2.5 m apart) find none and take the nearest finding station's 6 m
+        let band = |p: Vec3| (6.0..=9.0).contains(&p.z) && !(40.0..60.0).contains(&p.x);
+        let (moved, share) = on_footway(band, &eyes, 100.0);
+        assert!((share - 33.0 / 41.0).abs() < 1e-6, "share {share}");
+        assert_eq!(moved.len(), eyes.len());
+        for (m, e) in moved.iter().zip(&eyes) {
+            assert!((m.x - e.x).abs() < 1e-4 && (m.z - 6.0).abs() < 1e-4, "{e} moved to {m}, not onto the band's near edge");
+        }
+        // no sidewalk in reach: the line as it is, share 0
+        let (moved, share) = on_footway(|_| false, &eyes, 100.0);
+        assert_eq!(share, 0.0);
+        assert_eq!(moved, eyes);
+        // a band past the 20 m reach is not found
+        let (moved, share) = on_footway(|p: Vec3| p.z > FOOTWAY_REACH_M + 0.25, &eyes, 100.0);
+        assert_eq!((share, moved == eyes), (0.0, true));
+    }
+
+    #[test]
+    fn the_footway_takes_the_side_with_more_sidewalk_and_eases_between_offsets() {
+        let eyes = east_walk();
+        // the left (north, -z) has a band 3-5 m out all along; the right one only near the start
+        let both = |p: Vec3| (-5.0..=-3.0).contains(&p.z) || ((6.0..=9.0).contains(&p.z) && p.x < 20.0);
+        let (moved, share) = on_footway(both, &eyes, 100.0);
+        assert_eq!(share, 1.0, "every station finds the left band");
+        assert!(moved.iter().all(|m| (m.z + 3.0).abs() < 1e-4), "on the left band's near edge");
+        // the band steps from 4 m to 8 m out at x = 50: the eye eases across it over the
+        // 7-station average (15 m), and never jumps more than a station's share of the step
+        let step = |p: Vec3| if p.x < 50.0 { (4.0..=5.0).contains(&p.z) } else { (8.0..=9.0).contains(&p.z) };
+        let (moved, _) = on_footway(step, &eyes, 100.0);
+        assert!((moved[0].z - 4.0).abs() < 1e-4 && (moved[SAMPLES].z - 8.0).abs() < 1e-4);
+        assert!(moved.windows(2).all(|w| w[1].z >= w[0].z - 1e-5), "monotonic across the step");
+        let max_jump = moved.windows(2).map(|w| w[1].z - w[0].z).fold(0.0f32, f32::max);
+        assert!(max_jump < 4.0 / 7.0, "a jump of {max_jump} m between samples");
+        let eased: Vec<f32> = moved.iter().filter(|m| (m.x - 50.0).abs() < 7.5).map(|m| m.z).collect();
+        assert!(eased.iter().any(|&z| z > 4.5 && z < 7.5), "eased across the step, not stepped");
+    }
+
+    #[test]
+    fn the_description_says_when_the_run_is_not_the_play_look() {
+        let parse = |a: &[&str]| crate::parse_args_from(&strings(a)).unwrap();
+        let play = parse(&["--bench", "--play-look", "--segments", "veg"]);
+        assert!(play.play_globals.is_some() && play.golden_gate_park, "the play look draws the park");
+        for p in &PATHS {
+            assert_eq!(left_out(p, true, true), "", "{}", p.name);
+            let plain = left_out(p, false, false);
+            assert!(plain.starts_with("NOT THE PLAY LOOK"), "{}: {plain}", p.name);
+            assert_eq!(plain.contains("PARK OFF"), p.in_park, "{}: {plain}", p.name);
+            assert_eq!(left_out(p, false, true).contains("PARK OFF"), false, "{}: the park is on", p.name);
+        }
+        let free = parse(&["--bench", "--segments", "veg"]);
+        assert!(free.play_globals.is_none() && !free.golden_gate_park, "a plain bench is not the play look and has no park");
     }
 }
