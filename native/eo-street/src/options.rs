@@ -468,6 +468,65 @@ pub fn pad_cap_hull() -> bool {
     PAD_CAP_HULL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--no-streetscape-level-sections` for every street world this process builds:
+/// (`--streetscape`) a ground street's paving is laid from the ground along its centreline
+/// (`StreetWorldSampler::sample_street_datum`), not the ground under each vertex, so its
+/// carriageway falls across by its crown and its walk by its cross slope only. On by
+/// default; off restores paving that follows the hillside across (roads tilted 10 % and
+/// walks 4 % on SF side slopes).
+static STREETSCAPE_LEVEL_SECTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_level_sections(on: bool) {
+    STREETSCAPE_LEVEL_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_level_sections() -> bool {
+    STREETSCAPE_LEVEL_SECTIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-close-kerbs` for every street world this process builds: (`--streetscape`)
+/// a kerb top or walk edge left open over the carriageway (a corner return, a ramp's flank)
+/// gets its kerb face down to the paving. On by default; off restores the open lip.
+static STREETSCAPE_CLOSE_KERBS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_close_kerbs(on: bool) {
+    STREETSCAPE_CLOSE_KERBS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_close_kerbs() -> bool {
+    STREETSCAPE_CLOSE_KERBS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-apron-ownership` for every street world this process builds:
+/// (`--streetscape`) a frontage apron or bank behind a walk covers only the ground nearer its
+/// own walk edge than any walk edge facing it (across a thin lot, a corner lot, a gap between
+/// two blocks), so two never lie on one point at two levels. On by default; off restores
+/// skirts running on to their building or reach over each other.
+static STREETSCAPE_APRON_OWNERSHIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_apron_ownership(on: bool) {
+    STREETSCAPE_APRON_OWNERSHIP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_apron_ownership() -> bool {
+    STREETSCAPE_APRON_OWNERSHIP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-verge-banks` for every street world this process builds:
+/// (`--streetscape`) open ground falling away behind a walk, no further than `vergeMaxDrop`
+/// and with room, gets an earth bank at the verge grade (`gradedBankReach`, the default
+/// builder's `bank`) down to it. On by default; off restores the coping cap and concrete wall
+/// on every such edge.
+static STREETSCAPE_VERGE_BANKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_verge_banks(on: bool) {
+    STREETSCAPE_VERGE_BANKS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_verge_banks() -> bool {
+    STREETSCAPE_VERGE_BANKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn num(v: &Value, key: &str) -> Result<f64> {
     v.get(key).and_then(|x| x.as_f64()).ok_or_else(|| anyhow!("street-options.json: no number \"{key}\""))
 }
