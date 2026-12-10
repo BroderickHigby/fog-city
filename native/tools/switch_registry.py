@@ -1,26 +1,47 @@
 #!/usr/bin/env python3
 """The switch registry and its inert census (plan steps EN12 and QA12).
 
-One table, generated from code, of every command-line switch the game's
-crates name: its on and off forms, the crates and lines that name it, the
-stream it belongs to, the date of the oldest line naming it, whether the
-play look turns it on, and what eo-app's parsers say about each form.
+One table, generated from committed code, of every command-line switch the
+game's crates name: its on and off forms, the crates and files that name it,
+whether any line outside a parser reads it, the stream it belongs to, the
+date and commit of the oldest line naming it, whether the play look turns it
+on, and what each of eo-app's parsers says about each form.
 
-    python3 native/tools/switch_registry.py scan            # sources only, no eo-app
+    python3 native/tools/switch_registry.py scan              # sources only, no eo-app
     python3 native/tools/switch_registry.py build [--eo-app PATH]
-    python3 native/tools/switch_registry.py check [--eo-app PATH]
+    python3 native/tools/switch_registry.py check             # static: no eo-app (CI)
+    python3 native/tools/switch_registry.py check --census [--eo-app PATH]
 
 `build` writes `native/tools/registry/switches.json` (the registry) and
-`native/tools/registry/inert-census.md` (QA12's static census). `check`
-rebuilds into a temporary folder and fails when the tracked files are stale
-or when a planted inert switch is not caught.
+`native/tools/registry/inert-census.md` (QA12's static census). It refuses
+to run while a crate's sources have uncommitted changes, so the registry is
+always made from code that a commit holds. A row's `added` and
+`added_commit` are kept from the tracked registry once written (git blame
+moves them later whenever the line is edited); a new switch takes them from
+git blame. The registry stores no line numbers, so an edit that only moves
+lines does not make it stale.
+
+`check` rebuilds the registry from the working tree's sources with the
+parser verdicts the tracked registry records, and fails when:
+- a switch named in code is not in the registry, or a row names none;
+- a row's forms, crates, files, reader, stream or status differ from a
+  fresh scan (the status is recomputed from the recorded verdicts);
+- a row has no `added` date, or (in a full clone) its `added_commit` is
+  not a commit of the repository;
+- the census page differs from a fresh build.
+With `--census` it also asks a built eo-app (`--switch-census`) about every
+name and fails when a parser's verdict or a play-look default differs from
+the recorded one. eo-app's test `switch_census_registry_matches_the_parsers`
+does the same from inside the binary, so CI checks the verdicts too.
 
 How a name is found (non-test code under `native/*/src` only):
 - a string literal `"--name"`;
 - a bare name passed to a switch helper (`last_switch("lot-cars")`,
   `group_switch(sub, group)`, `opt_street_switch`, `on_unless_off`,
   `last_switch_in`), which reads `--name` and `--no-name`;
-- a bare name in a `(name, bit)` row of a `*_SWITCHES` list.
+- a bare name in a `(name, CONST)` row or a `[&str; N]` list of a const
+  whose name ends in `SWITCHES` (other const tables, such as the bench's
+  pass list, hold names that are not switches).
 Code under `#[cfg(test)]` modules and test files is left out.
 
 The census categories (QA12, static half):
@@ -84,25 +105,30 @@ BARE = re.compile(r'"([a-z][a-z0-9-]*[a-z0-9])"')
 NAME_BIT_ROW = re.compile(r'\(\s*"([a-z][a-z0-9-]*[a-z0-9])"\s*,\s*[A-Z_0-9]+\s*\)')
 PREFIX_READ = re.compile(r'(?:strip_prefix|starts_with)\(\s*"(--[a-z0-9][a-z0-9-]*-)"\s*\)')
 NOOP_ARM = re.compile(r"=>\s*\{\s*\}")
-CONST_LIST = re.compile(r"\bconst\s+[A-Z0-9_]+\s*:\s*&?\[")
+CONST_LIST = re.compile(r"\b(?:const|static)\s+([A-Z0-9_]+)\s*:\s*&?\[")
 
-# The stream of a switch: by words in its name first, then by its crate.
+# The stream of a switch: by the words of its name first, then by its crate. A
+# word matches a whole word of the name (`age` is not in `agent-density`), with
+# an optional plural s; a pair of words matches two words in a row.
 NAME_STREAMS = [
-    ("VG", r"tree|leaf|leaves|lawn|grass|flora|foliage|crown|canopy|shrub|plant|sward|arbor|turf|hedge|bark|vegetation"),
-    ("WA", r"water|ocean|sea\b|sea-|surf|underwater|kelp|reef|wave|tide|intertidal|dive|swim|coastal|bathym"),
-    ("SK", r"sky|cloud|fog|aerosol|cirrus|haze|weather|rain|wet|drizzle|cumulus|moon|star|season|daylight|photo-date"),
-    ("LI", r"light|lamp|shade|\bgi\b|-gi\b|screen-gi|shadow|bounce|probe|glow|emissive|dark|sun|ambient|occluder|ao\b|rt-|-rt\b|reflect|path-trace"),
-    ("CA", r"camera|exposure|tonemap|tone|bloom|taa|dof|lens|meter|white-balance|cine|grade|optics|vignette|colour|color|sharpen|post"),
-    ("CH", r"npc|crowd|people|person|dog|pigeon|bird|hero|character|skin|hair|cloth|animal|fauna|beaver"),
-    ("LF", r"traffic|signal|crossing|pedestrian-life|street-life|litter"),
-    ("VH", r"car\b|cars\b|-car|vehicle|wheel|bicycle|bike-ride|boat|rail|train|tram|streetcar|subway|station|ferry|bus"),
-    ("ST", r"street|kerb|curb|sidewalk|crosswalk|paving|lane|asphalt|road|pavement|plaza|driveway|bikeway|parking|stall|setts|aggregate|marking|bridge-deck|deck"),
-    ("BU", r"house|garage|kit|facade|wall|roof|stucco|window|glass|building|pane|joinery|interior|room|door|porch|market|supermarket|gas-station|bridge|tunnel|pylon|tower|landmark"),
-    ("AU", r"audio|sound|sfx|music|radio"),
-    ("GA", r"map-|\bmap\b|hud|ui\b|menu|settings|play\b|fly-mode|photo-mode|prompt|panel"),
-    ("PF", r"bench|perf|occlusion|draw|cull|pace|frame|budget|upload|submit|thread|indirect|lod|cache|streaming|vsync|quality|tier"),
-    ("TE", r"terrain|ground|hill|rock|outcrop|relief|elevation|farshore|shore|cliff|sand|beach"),
-    ("SU", r"pbr|cc0|material|texture|decal|patina|grime|age|aged|weather|crack|stain|matte|uv0"),
+    ("VG", "tree leaf leaves lawn grass flora foliage crown canopy shrub plant sward arbor arbor2 turf hedge bark vegetation veg"),
+    ("WA", "water ocean sea surf underwater kelp reef wave tide intertidal dive swim coastal bathymetry"),
+    ("SK", "sky cloud fog aerosol cirrus haze weather rain wet drizzle cumulus moon star season daylight photo-date"),
+    ("LI", "light lamp shade gi screen-gi shadow bounce probe glow emissive dark sun ambient occluder ao rt reflect reflection path-trace"),
+    ("CA", "camera exposure tonemap tone bloom taa dof lens meter white-balance cine grade optics vignette colour color sharpen post"),
+    ("CH", "npc crowd people person dog pigeon bird hero character skin hair cloth animal fauna beaver agent"),
+    ("LF", "traffic signal crossing pedestrian-life street-life litter"),
+    ("VH", "car vehicle wheel bicycle bike-ride boat rail train tram streetcar subway station ferry bus"),
+    ("ST", "street kerb curb sidewalk crosswalk paving lane asphalt road pavement plaza driveway bikeway parking stall setts aggregate marking bridge-deck deck"),
+    ("BU", "house garage kit facade wall roof stucco window glass building pane joinery interior room door porch market supermarket gas-station bridge tunnel pylon tower landmark"),
+    ("AU", "audio sound sfx music radio"),
+    ("GA", "map hud ui menu settings play fly-mode photo-mode prompt panel"),
+    ("PF", "bench perf occlusion draw cull pace frame budget upload submit thread indirect lod cache streaming vsync quality tier"),
+    ("TE", "terrain ground hill rock outcrop relief elevation farshore shore cliff sand beach"),
+    ("SU", "pbr cc0 material texture decal patina grime age aged crack stain matte uv0"),
+]
+NAME_STREAM_RES = [
+    (s, re.compile(r"(?:^|-)(?:" + "|".join(re.escape(w) for w in words.split()) + r")s?(?:-|$)")) for s, words in NAME_STREAMS
 ]
 # crates that build their own program, not eo-app
 OTHER_BINARIES = {"eo-server"}
@@ -194,12 +220,15 @@ def scan(files: list[Path] | None = None) -> dict:
             rel, crate = f.as_posix(), f.parent.parent.name
         text = f.read_text(errors="replace")
         in_list = False
+        switch_list = False  # the open const list's name ends in SWITCHES
         for no, line in non_test_lines(text):
             code = line.split("//", 1)[0] if not line.lstrip().startswith("//") else ""
             if not code.strip():
                 continue
-            if CONST_LIST.search(code):
+            cl = CONST_LIST.search(code)
+            if cl:
                 in_list = True
+                switch_list = cl.group(1).endswith("SWITCHES")
             if NOOP_ARM.search(code):
                 kind = "noop_arm"
             elif re.search(r"\.args?\(|Command::new", code):
@@ -216,17 +245,17 @@ def scan(files: list[Path] | None = None) -> dict:
                 for b in BARE.finditer(m.group(2)):
                     for form in (f"--{b.group(1)}", f"--no-{b.group(1)}"):
                         sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "read"})
-            if in_list and re.search(r"[A-Z0-9_]*SWITCHES\s*:\s*\[&str", code):
+            if switch_list and re.search(r"[A-Z0-9_]*SWITCHES\s*:\s*\[&str", code):
                 # a `[&str; N]` list of bare names a helper reads (`SHORE_GROUND_SWITCHES`)
                 for b in BARE.finditer(code.split("=", 1)[-1]):
                     for form in (f"--{b.group(1)}", f"--no-{b.group(1)}"):
                         sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "list"})
-            if in_list:
+            if switch_list:
                 for m in NAME_BIT_ROW.finditer(code):
                     for form in (f"--{m.group(1)}", f"--no-{m.group(1)}"):
                         sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "list"})
             if in_list and "];" in code:
-                in_list = False
+                in_list = switch_list = False
     # a prefix reader (`a.strip_prefix("--map-palette-")`) reads every name under it
     for prefix, where in prefixes:
         for name in list(sites):
@@ -240,8 +269,8 @@ def feature_of(name: str) -> str:
 
 
 def stream_of(feature: str, crates: list[str]) -> tuple[str, str]:
-    for stream, pat in NAME_STREAMS:
-        if re.search(pat, feature):
+    for stream, pat in NAME_STREAM_RES:
+        if pat.search(feature):
             return stream, "name"
     for c in crates:
         if c in CRATE_STREAMS:
@@ -303,15 +332,42 @@ def doc_names() -> dict[str, list[str]]:
     return out
 
 
+PARSERS = ("main", "main_play_look", "play", "net", "ui")
+
+
 def accepted(c: dict | None) -> bool | None:
     if not c:
         return None
     if "skipped" in c:
         return True
-    return any(c[k]["verdict"] in ("accepted", "error") for k in ("main", "main_play_look", "play", "net", "ui") if k in c)
+    return any(c[k]["verdict"] in ("accepted", "error") for k in PARSERS if k in c)
 
 
-def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | None = None) -> tuple[dict, str]:
+def recorded_census(reg: dict) -> dict:
+    """The census the tracked registry records, in `--switch-census`'s shape (for `check`)."""
+    names, play_look = [], []
+    for r in reg.get("switches", []):
+        for n, v in (r.get("parser") or {}).items():
+            if v is None:
+                continue
+            names.append({"name": n, "skipped": "ends the process"} if v == {} else {"name": n, **{k: {"verdict": x} for k, x in v.items()}})
+        if r.get("play_look_default") is not None:
+            play_look.append({"on": r["on"] or r["off"], "off": r["off"] or r["on"], "on_in_play_look": r["play_look_default"] == "on"})
+    for d in reg.get("documented", []):
+        if d.get("parser") is not None:
+            names.append({"name": d["name"], **{k: {"verdict": x} for k, x in d["parser"].items()}})
+    return {"names": names, "play_look_defaults": play_look}
+
+
+def uncommitted_sources() -> list[str]:
+    """Crate sources with changes no commit holds (tracked or not)."""
+    out = git("status", "--porcelain", "--", "native")
+    return [ln[3:] for ln in out.splitlines() if re.match(r"native/eo-[^/]+/src/.*\.rs$", ln[3:])]
+
+
+def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | None = None, old: dict | None = None) -> tuple[dict, str]:
+    """The registry and the census page. `old` is the tracked registry: its rows keep their
+    `added` and `added_commit`. With files given (tests), no git and no README is read."""
     sites = scan(files)
     docs = doc_names() if files is None else {}
     names = sorted(set(sites) | set(docs))
@@ -323,7 +379,7 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         for row in census["play_look_defaults"]:
             play_look[row["on"]] = row["on_in_play_look"]
             play_look[row["off"]] = row["on_in_play_look"]
-    dates = blame_dates(sites) if files is None else {}
+    kept = {r["feature"]: r for r in (old or {}).get("switches", []) if r.get("added") and (r.get("added_commit") or "0").strip("0")}
 
     feats: dict[str, dict] = {}
     for name in sorted(set(sites)):
@@ -332,6 +388,11 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         feats[f]["off" if name.startswith("--no-") else "on"] = name
         for s in sites[name]:
             feats[f]["sites"].append({**s, "form": name})
+    new = [f for f in feats if f not in kept]
+    if files is None and new:
+        dates = blame_dates({f: feats[f]["sites"] for f in new})
+    else:
+        dates = {}
 
     rows = []
     census_rows = {"refused": [], "other_program": [], "accepted_unread": [], "documented_refused": []}
@@ -342,8 +403,12 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         reads = [s for s in row["sites"] if s["kind"] == "read"]
         lists = [s for s in row["sites"] if s["kind"] == "list"]
         acc = {n: accepted(verdicts.get(n)) for n in forms}
-        when = [dates[(s["file"], s["line"])] for s in row["sites"] if (s["file"], s["line"]) in dates]
-        oldest = min(when) if when else None
+        if f in kept:
+            added, added_commit = kept[f]["added"], kept[f].get("added_commit")
+        else:
+            when = [dates[(s["file"], s["line"])] for s in row["sites"] if (s["file"], s["line"]) in dates]
+            when = [w for w in when if w[1] != "00000000"]  # git blame's mark for an uncommitted line
+            added, added_commit = min(when) if when else (None, None)
         form = "both" if row["on"] and row["off"] else ("kill" if row["off"] else "opt-in")
         pl = next((play_look[n] for n in forms if n in play_look), None)
         entry = {
@@ -354,13 +419,12 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
             "stream": stream,
             "stream_by": by,
             "crates": crates,
+            "files": sorted({s["file"] for s in row["sites"]}),
+            "read": bool(reads or lists),
             "play_look_default": None if pl is None else ("on" if pl else "off"),
-            "added": oldest[0] if oldest else None,
-            "added_commit": oldest[1] if oldest else None,
-            "sites": len(row["sites"]),
-            "read_sites": len(reads),
-            "first_site": f"{row['sites'][0]['file']}:{row['sites'][0]['line']}",
-            "parser": {n: (None if not verdicts.get(n) else {k: verdicts[n][k]["verdict"] for k in ("main", "main_play_look", "play", "net", "ui") if k in verdicts[n]}) for n in forms},
+            "added": added,
+            "added_commit": added_commit,
+            "parser": {n: (None if not verdicts.get(n) else {k: verdicts[n][k]["verdict"] for k in PARSERS if k in verdicts[n]}) for n in forms},
         }
         status = []
         if census:
@@ -379,18 +443,22 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         entry["status"] = status
         rows.append(entry)
 
+    documented = []
+    for name, where in sorted(docs.items()):
+        if name in sites:
+            continue
+        v = verdicts.get(name)
+        documented.append({"name": name, "docs": where[:3], "parser": None if not v else {k: v[k]["verdict"] for k in PARSERS if k in v}})
     if census:
         for name, where in sorted(docs.items()):
             v = verdicts.get(name)
             if v and accepted(v) is False and name not in INTERCEPTS and name not in OTHER_PROGRAM_NAMES:
-                census_rows["documented_refused"].append({"name": name, "docs": where[:3], "in_code": name in sites})
+                census_rows["documented_refused"].append({"name": name, "docs": [w.split(":")[0] for w in where[:3]], "in_code": name in sites})
 
-    commit = git("rev-parse", "--short=8", "HEAD").strip() if files is None else "test"
     reg = {
         "generated_by": "native/tools/switch_registry.py build",
-        "commit": commit,
         "census_ran": bool(census),
-        "note": "added = author date of the oldest non-test line naming the switch (git blame: a later edit of that line moves it later). stream_by name/crate is a keyword rule, not an owner's assignment. play_look_default comes from eo-app's play_look_defaults; tiers set fields, not names, and are not listed yet.",
+        "note": "Generated from committed code; no line numbers are stored. added = author date of the oldest non-test line naming the switch when the row was first written, kept after (git blame moves it later whenever a line is edited). stream_by name/crate is a keyword rule, not an owner's assignment. play_look_default comes from eo-app's play_look_defaults; tiers set fields, not names, and are not listed yet. documented: names a README gives that no code names.",
         "counts": {
             "features": len(rows),
             "names": sum(1 for r in rows for n in (r["on"], r["off"]) if n),
@@ -405,15 +473,19 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         },
         "by_stream": {s: sum(r["stream"] == s for r in rows) for s in sorted({r["stream"] for r in rows})},
         "switches": rows,
+        "documented": documented,
     }
     return reg, census_md(reg, census_rows)
 
 
 def census_md(reg: dict, c: dict) -> str:
+    def first_file(e):
+        return e["files"][0] if e["files"] else ""
+
     out = [
         "# Inert switch census (static, plan QA12)",
         "",
-        f"Generated by `native/tools/switch_registry.py build` at `{reg['commit']}`. Do not edit by hand.",
+        "Generated by `native/tools/switch_registry.py build`; `check` fails when it is stale. Do not edit by hand.",
         "",
         f"{reg['counts']['features']} features, {reg['counts']['names']} names. "
         f"Refused by every eo-app parser: {len(c['refused'])} (and {len(c['other_program'])} that belong to another program). Taken but read by nothing: {len(c['accepted_unread'])}. "
@@ -424,18 +496,18 @@ def census_md(reg: dict, c: dict) -> str:
         "",
         "## Refused by every parser",
         "",
-        "| Feature | Forms | Crates | First site |",
+        "| Feature | Forms | Crates | First file |",
         "| --- | --- | --- | --- |",
     ]
     for e in c["refused"]:
-        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | {', '.join(e['crates'])} | `{e['first_site']}` |")
+        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | {', '.join(e['crates'])} | `{first_file(e)}` |")
     out += ["", "## Another program's argument", "", "Names only `eo-server` reads, or eo-app passes to another program. Not eo-app switches.", "",
-            "| Feature | Forms | First site |", "| --- | --- | --- |"]
+            "| Feature | Forms | First file |", "| --- | --- | --- |"]
     for e in c["other_program"]:
-        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{e['first_site']}` |")
-    out += ["", "## Taken but read by nothing", "", "| Feature | Forms | First site |", "| --- | --- | --- |"]
+        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{first_file(e)}` |")
+    out += ["", "## Taken but read by nothing", "", "| Feature | Forms | First file |", "| --- | --- | --- |"]
     for e in c["accepted_unread"]:
-        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{e['first_site']}` |")
+        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{first_file(e)}` |")
     out += ["", "## Named in a README and refused", "", "| Name | Where | In code |", "| --- | --- | --- |"]
     for e in c["documented_refused"]:
         out.append(f"| `{e['name']}` | {', '.join(e['docs'])} | {'yes' if e['in_code'] else 'no'} |")
@@ -446,31 +518,88 @@ def default_eo_app() -> Path:
     return NATIVE / "target" / "release" / "eo-app"
 
 
+def is_shallow() -> bool:
+    return git("rev-parse", "--is-shallow-repository").strip() == "true"
+
+
+def commit_exists(c: str) -> bool:
+    return subprocess.run(["git", "cat-file", "-e", f"{c}^{{commit}}"], cwd=ROOT, capture_output=True).returncode == 0
+
+
+def compare(old: dict, reg: dict, old_md: str | None = None, md: str | None = None) -> list[str]:
+    """What differs between the tracked registry and a fresh build, row by row."""
+    errs = []
+    a = {r["feature"]: r for r in old.get("switches", [])}
+    b = {r["feature"]: r for r in reg["switches"]}
+    for f in sorted(set(b) - set(a)):
+        errs.append(f"{f}: named in code ({', '.join(b[f]['files'][:2])}) and not in the registry")
+    for f in sorted(set(a) - set(b)):
+        errs.append(f"{f}: in the registry and named by no code")
+    for f in sorted(set(a) & set(b)):
+        for k in b[f]:
+            if a[f].get(k) != b[f][k]:
+                errs.append(f"{f}: {k} recorded {a[f].get(k)!r}, now {b[f][k]!r}")
+    for k in ("counts", "by_stream", "documented"):
+        if old.get(k) != reg.get(k):
+            errs.append(f"{k} recorded {old.get(k)!r}, now {reg.get(k)!r}")
+    if old_md is not None and old_md != md:
+        errs.append("inert-census.md differs from a fresh build")
+    return errs
+
+
+def check(out_dir: Path, eo_app: Path | None) -> list[str]:
+    old = json.loads((out_dir / "switches.json").read_text())
+    census = run_census(eo_app, sorted({n for r in old["switches"] for n in (r["on"], r["off"]) if n} | {d["name"] for d in old.get("documented", [])})) if eo_app else recorded_census(old)
+    reg, md = build(None, census=census, old=old)
+    old_md = (out_dir / "inert-census.md").read_text() if (out_dir / "inert-census.md").exists() else ""
+    errs = compare(old, reg, old_md, md)
+    for r in old["switches"]:
+        if not r.get("added"):
+            errs.append(f"{r['feature']}: no added date (built from uncommitted code?)")
+    if not is_shallow():
+        for c in sorted({r["added_commit"] for r in old["switches"] if r.get("added_commit")}):
+            if not commit_exists(c):
+                errs.append(f"added_commit {c} is not a commit of this repository")
+    return errs
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["scan", "build", "check"])
     ap.add_argument("--eo-app", type=Path, default=default_eo_app())
+    ap.add_argument("--census", action="store_true", help="check: also ask a built eo-app about every name")
     ap.add_argument("--out", type=Path, default=OUT_DIR)
     a = ap.parse_args(argv)
     if a.cmd == "scan":
         sites = scan()
         print(json.dumps({"names": len(sites), "features": len({feature_of(n) for n in sites})}, indent=1))
         return 0
+    if a.cmd == "check":
+        if a.census and not a.eo_app.exists():
+            sys.exit(f"no eo-app at {a.eo_app}: build it first (cargo build --release)")
+        errs = check(a.out, a.eo_app if a.census else None)
+        for e in errs[:60]:
+            print(e, file=sys.stderr)
+        if errs:
+            print(f"registry stale: {len(errs)} differences; commit the code, then run switch_registry.py build", file=sys.stderr)
+            return 1
+        print("registry fresh" + (" (parser verdicts asked of eo-app)" if a.census else " (static; parser verdicts as recorded)"))
+        return 0
+    dirty = uncommitted_sources()
+    if dirty:
+        sys.exit(f"uncommitted crate sources ({len(dirty)}, first {dirty[0]}): commit them first, so the registry describes a commit")
     if not a.eo_app.exists():
         sys.exit(f"no eo-app at {a.eo_app}: build it first (cargo build --release)")
-    reg, md = build(a.eo_app)
-    if a.cmd == "build":
-        a.out.mkdir(parents=True, exist_ok=True)
-        (a.out / "switches.json").write_text(json.dumps(reg, indent=1) + "\n")
-        (a.out / "inert-census.md").write_text(md)
-        print(json.dumps(reg["counts"], indent=1))
-        return 0
-    old = json.loads((a.out / "switches.json").read_text())
-    stale = [k for k in ("counts", "switches") if old.get(k) != reg.get(k)]
-    if stale:
-        print(f"registry stale ({', '.join(stale)}): run switch_registry.py build", file=sys.stderr)
-        return 1
-    print("registry fresh")
+    old_path = a.out / "switches.json"
+    old = json.loads(old_path.read_text()) if old_path.exists() else None
+    reg, md = build(a.eo_app, old=old)
+    missing = [r["feature"] for r in reg["switches"] if not r["added"]]
+    if missing:
+        sys.exit(f"{len(missing)} switches with no committed line ({missing[:5]}): commit them first")
+    a.out.mkdir(parents=True, exist_ok=True)
+    (a.out / "switches.json").write_text(json.dumps(reg, indent=1) + "\n")
+    (a.out / "inert-census.md").write_text(md)
+    print(json.dumps(reg["counts"], indent=1))
     return 0
 
 
