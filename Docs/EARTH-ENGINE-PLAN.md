@@ -23059,6 +23059,15 @@ Where a line below says wave w2 is running, this update holds.
   S12 names (the building record, the frontage survey, the parcel fronts
   and the frontage areas: 21.4 MB, each with its NOTICE), because the
   merged code reads them; S12 is still the owner's before `main`.
+- **CI's generated tables fixed (16:30).** The pull request's first Tests
+  run stopped at its generated-table step, before any test. The owner
+  chose to fix the provenance gaps rather than list them: PF's step table
+  leads with the step again, so the step ledger reads it; the three
+  frontage notices take their files' `-v1` names, and `frontage_survey.rs`
+  writes them so; seven tables the merged tracks read have their NOTICE
+  (the font CC0, NOAA's predictions public domain, five written here with
+  their sources named, Apache-2.0). Every command of that CI step passes
+  locally.
 - **Disk: S28's first step applied.** A fresh dry run of
   `prune-superseded.py` at about 15:30 found one folder,
   `streets-fix-ground-wt/kit-tiles/6ba853d1a6307e8a` (15.2 GB, last
