@@ -33,6 +33,14 @@ use serde::{Deserialize, Serialize};
 /// Terrain elevation query trait (works with real SF `ElevationGrid` or worldwide synthetic terrain).
 pub trait ElevationSampler: Send + Sync {
     fn sample_ground(&self, x: f64, z: f64) -> f64;
+    /// The ground a ground-level street's paving is laid from at (x, z): by default the
+    /// ground there. A sampler may level it across the street (the ground where the
+    /// street's centreline passes, blended between the streets reaching the point) so a
+    /// carriageway falls across by its crown only and a walk by its cross slope only, the
+    /// side slope taken up past the walk (its bank or wall), not tilting the paving.
+    fn sample_street_datum(&self, x: f64, z: f64) -> f64 {
+        self.sample_ground(x, z)
+    }
 }
 
 /// Flat reference ground plane at elevation `y`.
@@ -193,13 +201,13 @@ impl HeightSolution {
         walk_slope_cap_m: f64,
         terrain: &dyn ElevationSampler,
     ) -> f64 {
-        let g_p = terrain.sample_ground(p[0], p[1]);
+        let g_p = terrain.sample_street_datum(p[0], p[1]);
         // Only clamp within `walk_slope_cap_m` (with a smooth fade from 80% to 100% of
         // `walk_slope_cap_m`), where every block/exterior-strip/driveway bbox containing `p`
         // is guaranteed to see the exact same nearest road in `local_roads` — keeping
         // `eval_sidewalk_y(p)` a pure, continuous, tile-invariant function of `p`!
         let g = if d_kerb.is_finite() && d_kerb > 1e-4 && d_kerb < walk_slope_cap_m {
-            let g_k = terrain.sample_ground(q_kerb[0], q_kerb[1]);
+            let g_k = terrain.sample_street_datum(q_kerb[0], q_kerb[1]);
             let max_cross = d_kerb * self.ramp_max_slope.max(self.sidewalk_cross_slope);
             let clamped = g_p.clamp(g_k - max_cross, g_k + max_cross);
             let fade_lo = walk_slope_cap_m * 0.80;
@@ -224,7 +232,7 @@ impl HeightSolution {
         terrain: &dyn ElevationSampler,
     ) -> f64 {
         if j.level_id == 0 {
-            return self.junction_surface_y_anchored(j, xz, terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m, Some(terrain));
+            return self.junction_surface_y_anchored(j, xz, terrain.sample_street_datum(xz[0], xz[1]) + self.road_lift_m, Some(terrain));
         }
         let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
         self.junction_surface_y_anchored(j, xz, center_y, None)
@@ -244,7 +252,7 @@ impl HeightSolution {
         jlayout: &JunctionLayout,
     ) -> f64 {
         let anchor_y = if j.level_id == 0 {
-            terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m
+            terrain.sample_street_datum(xz[0], xz[1]) + self.road_lift_m
         } else {
             self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0)
         };
@@ -282,7 +290,7 @@ impl HeightSolution {
                 hr - f * (hl + hr)
             };
             let datum = if j.level_id == 0 {
-                terrain.sample_ground(qx, qz) + self.road_lift_m
+                terrain.sample_street_datum(qx, qz) + self.road_lift_m
             } else {
                 let s_mouth = if m.at_start {
                     prof.stations_s.first().copied().unwrap_or(0.0)
@@ -357,7 +365,7 @@ impl HeightSolution {
             let qx = m.left_pt[0] + ab[0] * t;
             let qz = m.left_pt[1] + ab[1] * t;
             let datum = if let (0, Some(terr)) = (j.level_id, terrain) {
-                terr.sample_ground(qx, qz) + self.road_lift_m
+                terr.sample_street_datum(qx, qz) + self.road_lift_m
             } else {
                 prof.datum_at_s(s_mouth)
             };
@@ -731,6 +739,9 @@ pub(crate) fn solve_heights_with_datums(
                 let walk_d = if side_sgn > 0 { sec.walk_right_m } else { sec.walk_left_m };
                 let g0 = terrain.sample_ground(a2[0], a2[1]);
                 let g1 = terrain.sample_ground(b2[0], b2[1]);
+                // the walk's outer edge as `eval_sidewalk_y` lays it (from the street datum)
+                let w0 = terrain.sample_street_datum(a2[0], a2[1]);
+                let w1 = terrain.sample_street_datum(b2[0], b2[1]);
                 // Never emit a retaining wall whose midpoint cuts through a ground carriageway or junction!
                 let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
                 if pt_in_ground_road(mid_rw) {
@@ -739,14 +750,14 @@ pub(crate) fn solve_heights_with_datums(
                 // Ground sidewalks follow `terrain(p) + road_lift_m` (mesh.rs `eval_walk_y`) rather
                 // than projecting centerline datum `d0` horizontally across steep sidehills.
                 let walk0 = if sec.has_kerb {
-                    sol_tmp.sidewalk_y(g0 + road_lift_m, walk_d)
+                    sol_tmp.sidewalk_y(w0 + road_lift_m, walk_d)
                 } else {
-                    g0 + road_lift_m
+                    w0 + road_lift_m
                 };
                 let walk1 = if sec.has_kerb {
-                    sol_tmp.sidewalk_y(g1 + road_lift_m, walk_d)
+                    sol_tmp.sidewalk_y(w1 + road_lift_m, walk_d)
                 } else {
-                    g1 + road_lift_m
+                    w1 + road_lift_m
                 };
                 let road_edge0 = if sec.has_kerb { sol_tmp.sidewalk_y(d0, walk_d) } else { d0 };
                 let road_edge1 = if sec.has_kerb { sol_tmp.sidewalk_y(d1, walk_d) } else { d1 };

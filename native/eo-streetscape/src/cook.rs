@@ -107,6 +107,9 @@ impl<'a> ElevationSampler for ShiftedElevation<'a> {
     fn sample_ground(&self, x: f64, z: f64) -> f64 {
         self.inner.sample_ground(x + self.origin_xz[0], z + self.origin_xz[1])
     }
+    fn sample_street_datum(&self, x: f64, z: f64) -> f64 {
+        self.inner.sample_street_datum(x + self.origin_xz[0], z + self.origin_xz[1])
+    }
 }
 
 fn poly_hits_aabb(pts: &[P2], min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> bool {
