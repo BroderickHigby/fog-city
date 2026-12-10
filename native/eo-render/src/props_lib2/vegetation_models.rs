@@ -2082,12 +2082,10 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
     // --- curated park botanical specimens (palms, weeping eucalyptus, blossom, shrubs & flax)
     // on 512px alpha-cutout PBR botanical cards + seamless PBR bark (`park_botanical_atlas.rs`).
     let pb = super::park_botanical_atlas::cook(out);
-    // (`--no-dolores-palm-records`: the stout fan palms keep their dry-thatch skirt.)
-    let records = eo_landmarks::vegetation::dolores_palm_records();
     for k in 0..V_SPECIMENS {
         let mut ids = [NONE; 3];
         for (l, id) in ids.iter_mut().enumerate() {
-            park_specimen(&mut out.b, &pb, k as u8, l as u32, 1400 + k * 29, records);
+            cook_park_specimen(&mut out.b, &pb, k, l as u32);
             *id = out.finish();
         }
         let model = V_SPECIMEN + k;
@@ -4421,10 +4419,16 @@ fn fan_frond(
 /// `style 3` towering slender Dolores Street `Washingtonia robusta` (~31.5 m, bold tufted skyline crown + long shaggy skirt),
 /// `style 4` sturdy compact leaning park fan palm C (~8.1 m: distinct lean & silhouette so foreground palms never look cloned).
 ///
-/// `bare`: no dry-thatch skirt (`skirt_h` 0), every other part as with it. The park's fan
-/// palms stand on clean grey trunks in the open photographs of the grove (Wikimedia Commons
-/// "Mission Dolores Park view January 2026", 4300streetcar, CC BY 4.0; "Dolores Park May
-/// 2025", Alexwennerberg, CC0): `--no-dolores-palm-records` keeps the skirt.
+/// `bare`: no dry-thatch skirt (`skirt_h` 0), every other part as with it. The grove's young,
+/// stout fan palms stand on clean grey trunks in the open photographs of the park (Wikimedia
+/// Commons "Mission Dolores Park view January 2026", 4300streetcar, CC BY 4.0; "Dolores Park
+/// May 2025", Alexwennerberg, CC0); in the 2026 one the taller fan palms beyond them, mid-park
+/// right of the Mission High tower and along Dolores St at the right, keep a band of hanging
+/// dead fronds under the crown, so the medium and tall forms keep theirs. `--no-dolores-palm-records` keeps every
+/// skirt. The skirt is little of the stout palms' side view: its cards (at most 1.4 m out,
+/// the top ~1.9 m of the trunk) sit inside the crown's hanging dry fronds, which hang lower
+/// and wider and are left as they are; flat-fill side views count the same plant pixels with
+/// and without it.
 fn fan_palm(b: &mut Builder, pb: &ParkBotanicalMats, style: u8, lod: u32, seed: u32, bare: bool) {
     let (trunk_h, r_base, r_mid, r_top, bend, skirt_h, fan_scale, n_fronds) = match style {
         0 => (6.2f32, 0.40f32, 0.25f32, 0.29f32, [0.42f32, 0.18f32], 1.62f32, 1.06f32, [46u32, 32, 20][lod as usize]),
@@ -5026,10 +5030,17 @@ fn flax_agave(b: &mut Builder, pb: &ParkBotanicalMats, lod: u32, seed: u32) {
     }
 }
 
+/// Park specimen `k`'s level `lod` as the cook builds it: its seed, and the stout fan palms'
+/// skirts as `--no-dolores-palm-records` says.
+fn cook_park_specimen(b: &mut Builder, pb: &ParkBotanicalMats, k: u32, lod: u32) {
+    park_specimen(b, pb, k as u8, lod, 1400 + k * 29, eo_landmarks::vegetation::dolores_palm_records());
+}
+
 /// Dispatch builder for `eo_landmarks::vegetation::Kind::ParkSpecimen(kind)`.
 ///
 /// `records` (`eo_landmarks::vegetation::dolores_palm_records`): the three stout park fan
-/// palms (the grove's forms) without their dry-thatch skirt; off, every specimen as before.
+/// palms (the grove's forms) without their dry-thatch skirt ([`fan_palm`] `bare`); off, every
+/// specimen as before.
 fn park_specimen(b: &mut Builder, pb: &ParkBotanicalMats, kind: u8, lod: u32, seed: u32, records: bool) {
     use eo_landmarks::vegetation as v;
     match kind {
@@ -5173,6 +5184,23 @@ mod tests {
                 assert_eq!(kept(&off.opaque), on.opaque, "specimen {k} lod {l}");
                 assert_eq!(kept(&off.cut), on.cut, "specimen {k} lod {l}");
                 assert_eq!(off.cut.len() > on.cut.len(), stout, "specimen {k} lod {l}");
+            }
+        }
+    }
+
+    /// The cook builds the specimens with the Dolores palm records as the process's switch
+    /// says: in this process (no `--no-dolores-palm-records`), the stout fan palms bare.
+    #[test]
+    fn the_cook_builds_the_specimens_with_the_dolores_palm_records() {
+        assert!(eo_landmarks::vegetation::dolores_palm_records());
+        let pb = specimen_mats();
+        for k in 0..V_SPECIMENS {
+            for l in 0..3u32 {
+                let (mut cook, mut on) = (Builder::default(), Builder::default());
+                cook_park_specimen(&mut cook, &pb, k, l);
+                park_specimen(&mut on, &pb, k as u8, l, 1400 + k * 29, true);
+                assert_eq!(bytemuck::cast_slice::<PropVertex, u8>(&cook.v), bytemuck::cast_slice::<PropVertex, u8>(&on.v), "specimen {k} lod {l}");
+                assert_eq!((&cook.opaque, &cook.cut), (&on.opaque, &on.cut), "specimen {k} lod {l}");
             }
         }
     }
