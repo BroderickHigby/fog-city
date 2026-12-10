@@ -2555,13 +2555,15 @@ impl TextHalo {
         let pad = self.pad_sigmas * self.sigma;
         let r = Rect::new(x - pad, top - pad, w + 2.0 * pad, line_h + 2.0 * pad);
         let [cr, cg, cb] = self.rgb;
-        // square corners: the line box's corner is `pad` in from both edges
-        p.shadow(r, 0.0, 0.0, self.sigma, rgba(cr, cg, cb, self.alpha_for([text.r, text.g, text.b]) as f32));
+        // corners rounded by `pad`: the line box's corner is then the corner circle's centre,
+        // `pad` from the rounded edge, the same coverage as along the sides
+        p.shadow(r, pad, 0.0, self.sigma, rgba(cr, cg, cb, self.alpha_for([text.r, text.g, text.b]) as f32));
     }
 
     /// The shader's coverage of the halo at the line box's edges and corner: `pad_sigmas`
-    /// feathers inside a square-cornered box (ui.wgsl `MODE_SHADOW`, 0.5 erfc(d / (sqrt 2 sigma))
-    /// at signed distance d = -pad).
+    /// feathers inside the box (ui.wgsl `MODE_SHADOW`, 0.5 erfc(d / (sqrt 2 sigma)) at signed
+    /// distance d = -pad; with corners rounded by `pad` the line box's corner is the corner
+    /// circle's centre, also `pad` inside).
     pub fn coverage_at_line_box(&self) -> f64 {
         crate::contrast::gauss_cdf(f64::from(self.pad_sigmas))
     }
