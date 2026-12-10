@@ -609,6 +609,23 @@ pub const CAM_SUNLIT_SHARE: [f64; 2] = [0.10, 0.30];
 /// comes down. INFERRED from the play look at 12:30 on Hayes Street: held, the sunlit
 /// asphalt's base sits about 0 EV and its leaf shade's about -2.5 EV.
 pub const CAM_SUNLIT_SHADE_EV: [f64; 2] = [-2.5, -0.5];
+/// (`--true-dark`, plan LI0.2) one exposure for the whole frame: the camera's terms that expose
+/// parts of one frame differently, or put light under the frame, go to none. The meter, the
+/// exposure and the display curve stay (a camera is allowed: plan law 1).
+/// - LIGHT-LEDGER(local-exposure): the local exposure's compression of the shadows and the
+///   highlights, its highlight expansion and its detail gain (`cam0.xy`, `cam4.x`, `cam3.z`: 1, none);
+/// - LIGHT-LEDGER(sunlit-hold-giveback): the sunlit meter's hold, whose local exposure gives the
+///   shade back what the hold took (`cam8.z`: 0, so the meter is the whole frame's);
+/// - LIGHT-LEDGER(veiling-floor): the lens's veiling glare as a floor under every pixel (`cam5.x`: 0).
+pub fn true_dark_camera(u: &mut CineUniform) {
+    u.cam0[0] = 1.0;
+    u.cam0[1] = 1.0;
+    u.cam3[2] = 1.0;
+    u.cam4[0] = 1.0;
+    u.cam5[0] = 0.0;
+    u.cam8[2] = 0.0;
+}
+
 /// `--shade-balance` (with `--white-balance`): a second, local balance for the shade's light. The
 /// meter also takes the mean chromaticity of the frame's shaded surfaces (`CAM_SHADE_BAL_EV` at
 /// the hour's exposure) and of its sunlit ones (`CAM_SUNLIT_EV`), each a grey world as the white
@@ -653,6 +670,7 @@ pub const CAM_PHOTO_METER_EV: f64 = 0.5;
 /// (the sun cut to a tenth, measured on the Long Bridge St card: probe 11 against the
 /// physical sun) up to its key; the model's 1.3 EV stopped short and left it dark and flat
 /// (the day keys +0.5 and +1.0 EV drew the same frame). The night's lift is kept.
+/// LIGHT-LEDGER(day-meter-lift) (a whole-frame camera: kept under `--true-dark`, decision B2).
 pub const CAM_PHOTO_METER_LIFT_EV: f64 = 2.5;
 
 /// (`--photo-meter`) the day key, `EO_CAM_METER_EV` when set (a tuning sweep), else `CAM_PHOTO_METER_EV`.
@@ -2785,6 +2803,14 @@ impl CineGpu {
         }
         if camera && station_indoor > 0.0 {
             u.apply_station_indoor(station_indoor);
+        }
+        if camera && eo_look::light_truth::light_truth().true_dark {
+            true_dark_camera(&mut u);
+        }
+        // (`--luminance-view`, plan LI0.5) the scene's log2 luminance in place of the picture
+        // (look_cine_camera.wgsl `cine_camera`, `cam2.z` > 1.5: before the meter and the curve).
+        if camera && eo_look::light_truth::light_truth().luminance_view {
+            u.cam2[2] = 2.0;
         }
         // (`--npc-hero`) the portrait focus in the bloom's spare words (look_cine_camera.wgsl `cam_coc`).
         if camera && crate::look::shader_features().portrait_dof {

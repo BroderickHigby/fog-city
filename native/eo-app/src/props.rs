@@ -19,7 +19,7 @@ pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and 
 pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
 pub(crate) mod grove_trees; // (`--grove-trees`) the Mount Sutro and Pioneer Park groves as the coastal tree models
-mod canopy_feed; // (`--canopy-light`) the trees' crowns for the occlusion pass's map (eo-render canopy.rs)
+pub(crate) mod canopy_feed; // (`--canopy-light`) the trees' crowns for the occlusion pass's map (eo-render canopy.rs)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
 use eo_render::props::{EMPTY, GpuLampLight, GpuPropInstance, GpuWireSeg, INSTANCE_CAPACITY, LAMP_CAPACITY, LIGHT_CAPACITY, WIRE_CAPACITY};

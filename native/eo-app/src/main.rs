@@ -982,6 +982,13 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lamp-spread" => {} // read by eo_render::sky::lamp_spread_enabled
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
+            // (plan LI0, LI1; opt-in) read by eo_look::light_truth::light_truth
+            "--real-sun" | "--no-real-sun" | "--true-dark" | "--no-true-dark" | "--luminance-view" | "--no-luminance-view" | "--one-lux-scale" | "--no-one-lux-scale" => {}
+            // (the corridor's date palm leaflets lit as a measured leaf; opt-in) read by eo_look::light_truth::light_truth
+            "--palm-leaf-light" | "--no-palm-leaf-light" => {}
+            "--sun-year" => {
+                val()?;
+            }
             // test-locked & experimental facade switches (`--aaa-buildings` expands the rest via `eo_render::facade::set_play_defaults`)
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades"
             | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass"
@@ -1000,6 +1007,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach",
             // (`--canopy-light`, eo-render canopy.rs) the trees' crowns over the ground; off by default everywhere
             "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
+            // (plan LI5.4; opt-in) the crowns' map with measured optics and the corridor palms (eo-look light_truth)
+            // (`--no-canopy-shade` anywhere on the line keeps the frame before: eo-look light_truth reads the same)
+            "--canopy-shade" => a.look.canopy_light |= !raw.iter().any(|s| s == "--no-canopy-shade"),
+            "--no-canopy-shade" => {}
             // weather (a preset or the shared schedule) and the stage switches.
             "--weather" => {
                 let v = val()?;
@@ -2829,6 +2840,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
                                     })
                                     .collect();
                                 let _ = s.add_corridor_palms(&list, &|x, z| far_sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
+                                // (`--canopy-shade`, plan LI5.4) the palms' crowns into the canopy map
+                                if eo_look::light_truth::light_truth().canopy_shade {
+                                    let c = eo_landmarks::set::LandmarkSet::corridor_palm_crowns(&list, &|x, z| far_sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
+                                    crate::props::canopy_feed::record_palms(&c);
+                                }
                             }
                             Err(e) => eprintln!("warning: corridor palms not built ({e:#})"),
                         }
@@ -4139,6 +4155,8 @@ fn main() -> Result<()> {
         return test_characters::list();
     }
     groundscale_flags()?;
+    // (plan LI0, LI1) the light-truth switches and the light ledger's coverage, for the run's log
+    eprintln!("{}", eo_look::light_truth::report());
     roofs_flags();
     external_flag();
     cc0_res_flags()?;

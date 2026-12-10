@@ -1077,6 +1077,10 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
     r.bytes.vertex += crate::structures::attach(ctx, &r, world, structures_placement, structures); // the grade-separated roads' static levels (built during the load; nothing without them)
+    // (`--canopy-shade`, plan LI5.4) the buildings' skyline the crowns' map nests the crowns in (props canopy_feed.rs)
+    if eo_look::light_truth::light_truth().canopy_shade {
+        crate::props::canopy_feed::record_city(&world.city);
+    }
     // the ambient volume (`--ambient-volume`): the sky's visibility baked round the camera and over the city (lighting).
     if args.look.lighting.ambient_volume > 0 {
         let lift = eo_assets::placement::PlacementConstants::load()?.construction_lift_m;

@@ -407,6 +407,11 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             // the trees' crowns over the ground (render-only, opt-in; eo-render canopy.rs)
             "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
+            // (`--no-canopy-shade` anywhere on the line keeps the frame before: eo-look light_truth reads the same)
+            "--canopy-shade" => a.look.canopy_light |= !raw.iter().any(|s| s == "--no-canopy-shade"),
+            "--no-canopy-shade" => {}
+            // (the corridor's date palm leaflets lit as a measured leaf; opt-in) read by eo_look::light_truth::light_truth
+            "--palm-leaf-light" | "--no-palm-leaf-light" => {}
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
             "--liquid-micro" | "--no-liquid-micro" => a.look.liquid_micro = s == "--liquid-micro",
@@ -3041,6 +3046,24 @@ mod tests {
         online(&["--load-tile-hold", "--driveway-groups", "--lawn-mask-threads", "--pipeline-threads"]);
         assert_eq!(parts(), (true, true, true, true));
         crate::parse_args_from(&raw(&[eo_structures::NO_FIRST_SOLVE_WARM_SWITCH])).expect("main takes the first solve's switch (read by eo-structures)");
+    }
+
+    /// (`--canopy-shade`, plan LI5.4) the crowns' map is on with the switch and off with its
+    /// `--no-` anywhere on the line (the frame before), in both launchers; `--canopy-light`
+    /// given by name keeps it on.
+    #[test]
+    fn the_canopy_shade_kill_switch_keeps_the_frame_before_in_both_launchers() {
+        let raw = |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
+        let main = |flags: &[&str]| crate::parse_args_from(&raw(flags)).expect("main's arguments parse").look.canopy_light;
+        let online = |flags: &[&str]| parse(&raw(&[&["--connect", "local"][..], flags].concat())).expect("the online arguments parse").0.look.canopy_light;
+        let launchers: [&dyn Fn(&[&str]) -> bool; 2] = [&main, &online];
+        for f in launchers {
+            assert!(!f(&[]));
+            assert!(f(&["--canopy-shade"]));
+            assert!(!f(&["--canopy-shade", "--no-canopy-shade"]));
+            assert!(!f(&["--no-canopy-shade", "--canopy-shade"]));
+            assert!(f(&["--canopy-light", "--canopy-shade", "--no-canopy-shade"]));
+        }
     }
 
     #[test]

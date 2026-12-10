@@ -1869,6 +1869,29 @@ fn gg3_facing_normal(n_in: vec3<f32>, v: vec3<f32>, face: vec3<f32>, rel: vec3<f
     }
     return n;
 }
+// sf:PALM_LEAF_LIGHT+
+// (`--palm-leaf-light`) The corridor's date palm leaflets (eo-landmarks
+// palms.rs) lit as a measured leaf, as the props' leaves are (props_draw.wgsl
+// `pr_foliage`). A leaflet is a thin two-sided scatterer: of the light on the
+// face the eye sees it reflects R, and of the light on its far face it passes
+// T = R x PL_LEAF_T_OVER_R through, mostly diffusely (PL_LEAF_FWD_SHARE of it
+// in a Henyey-Greenstein lobe, g PL_LEAF_FWD_G).
+// PL_LEAF_LUM: a fresh leaf's luminance reflectance, LOPEX93 broadleaf and
+// conifer leaves 0.07 to 0.11 (hlod_trees.rs `LEAF_LUM`, the far crowns'
+// bounds; the far palm card's own tint is 0.10).
+const PL_LEAF_LUM: vec2<f32> = vec2<f32>(0.07, 0.11);
+// PL_LEAF_OWN_LUM: the luminance of palms.rs `LEAF_LINEAR` (INFERRED, the live
+// leaf's colour, 0.036): palms.rs bakes the crown's shade into the vertex
+// colour below it (`tier_ao`, `inner_ao`, a leaflet root's 0.68).
+const PL_LEAF_OWN_LUM: f32 = 0.0363;
+// PL_LEAF_T_OVER_R: LOPEX93's fresh broadleaf transmittance over reflectance
+// over each display primary's band (props_draw.wgsl `PR_LEAF_T_OVER_R` under
+// `--leaf-shade`: 0.08 / 0.09 at 600 nm, 0.12-0.13 / 0.13 at 550 nm, 0.01-0.02 / 0.05 at 450 nm).
+const PL_LEAF_T_OVER_R: vec3<f32> = vec3<f32>(0.8, 0.95, 0.35);
+const PL_LEAF_FWD_G: f32 = 0.5; // props_draw.wgsl PR_LEAF_FWD_G
+const PL_LEAF_FWD_SHARE: f32 = 0.3; // props_draw.wgsl PR_LEAF_FWD_SHARE
+const PL_LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+// sf:end
 
 // The quarter-board probes are prefiltered separately for the scanned oak and
 // its wax. The atlas has a duplicate texel at the azimuth seam in each tile.
@@ -5087,6 +5110,45 @@ fn shade(in: VOut) -> vec4<f32> {
                 let edge_v = smoothstep(0.0, 0.22, h_lob) * smoothstep(5.35, 4.95, h_lob);
                 rm_emit = rm_emit + lob_rad * mix(0.45, 1.0, edge_v);
             }
+        }
+// sf:end
+// sf:PALM_LEAF_LIGHT&!PHOTOREAL_CITY+
+        // (`--palm-leaf-light`) The corridor's date palm leaflets (eo-landmarks palms.rs: the
+        // reference lookdev's test above, which keeps its own palm terms) lit as a measured leaf.
+        if ((lm_kind == 9u || lm_kind == 10u) && (m.flags & F_VERTEX_COLOUR) != 0u && m.params.y < 0.01 && abs(m.params.x - 0.55) < 0.015
+            && s.albedo.g > s.albedo.b * 1.32 && s.albedo.g > s.albedo.r * 0.92) {
+            // The leaflet's reflectance and the crown's shade, apart: the vertex colour's fall below
+            // the live leaf's own colour is the crown's shade baked in, and goes to the occlusion
+            // (which takes the sky's and the bounce's light, not the sun's: the shadow maps cut
+            // that); the reflectance keeps the colour's chroma at a measured leaf's luminance.
+            let pl_lum = max(dot(s.albedo, PL_LUMA), 1e-4);
+            s.ao = s.ao * clamp(pl_lum / PL_LEAF_OWN_LUM, 0.0, 1.0);
+            s.albedo = s.albedo / pl_lum * clamp(pl_lum, PL_LEAF_LUM.x, PL_LEAF_LUM.y);
+            // The light through the leaflet toward the eye (pr_foliage's): T of the sun on the far
+            // face (shadowed there, thinned by the clouds; a share forward in the lobe) and of the
+            // sky's and the ground's light on that face, occluded as the leaf is.
+            let pl_t = s.albedo * PL_LEAF_T_OVER_R;
+            let pl_b = -s.n;
+            let pl_l = look.key_dir.xyz;
+            var pl_e = vec3<f32>(0.0);
+            let pl_bl = max(dot(pl_b, pl_l), 0.0);
+            if (pl_bl > 0.0 && look.sun.y > -0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
+                let pl_cs = dot(-v, pl_l);
+                let pl_g = PL_LEAF_FWD_G;
+                let pl_hg = (1.0 - pl_g * pl_g) / (4.0 * LK_PI * pow(max(1.0 + pl_g * pl_g - 2.0 * pl_g * pl_cs, 1e-4), 1.5));
+                let pl_phase = (1.0 - PL_LEAF_FWD_SHARE) / LK_PI + PL_LEAF_FWD_SHARE * pl_hg;
+                pl_e = look.key.xyz * (pl_bl * pl_phase * lk_shadow(in.world, pl_b) * sky_cloud_transmittance(in.world));
+            }
+            let pl_env = look.ambient.w * look.env_class.x;
+            var pl_irr = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, pl_b.y * 0.5 + 0.5) + look.ambient.xyz + lk_sh(pl_b) * pl_env;
+            if (amb_on()) {
+                pl_irr = amb_irradiance(amb_sample(in.world, pl_b), pl_b, lk_sh(pl_b) * pl_env);
+            }
+            var pl_ao = s.ao;
+            if (frame.copy_step.z < 0.5) {
+                pl_ao = pl_ao * ao_multi_bounce(ao_fetch(in.world).a);
+            }
+            rm_emit += pl_t * (pl_e + pl_irr * pl_ao / LK_PI);
         }
 // sf:end
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).

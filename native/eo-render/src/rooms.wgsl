@@ -691,6 +691,7 @@ fn rm_atlas_room(
     var lit = lit_in;
     if (lobby) {
         // Grand tower lobbies stay warmly lit at night (fixes dead pitch-black FiDi ground arches)
+        // LIGHT-LEDGER(lobby-lamps-on): a lobby's lamps forced on (not gated: a lamp, see the ledger row).
         lit = max(lit, select(0.88, 0.96, SF_AAA_DETAIL));
     }
     var light_rad = lamp_tint * level_in * select(0.28, 0.24, office > 0.5);

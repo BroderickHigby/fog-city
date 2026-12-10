@@ -2941,7 +2941,14 @@ impl SkyGpu {
         s.frame_bloom = glare > 0.;
         let (strength, radius) = (0.26, 0.22);
         let mw = if cine { eo_look::cinematic::grade::bloom_weights().map(|v| v as f32) } else if photo { eo_look::tone::PHOTO_BLOOM_WEIGHTS.map(|v| v as f32) } else { [1.0, 0.8, 0.6, 0.4, 0.2].map(|fv: f64| ((fv + (1.2 - fv - fv) * radius) * strength) as f32) };
-        let lamp_k = terms.lamp_units_per_lux;
+        // LIGHT-LEDGER(lamp-night-scale): the emitters' units per lux is the night rig's,
+        // about 800 x the daylight's (eo-sky `night::lamp_units_per_lux` against
+        // `photometry::lux_per_unit`); `--one-lux-scale` takes the daylight's while the sun is up.
+        let lamp_k = if eo_look::light_truth::light_truth().one_lux_scale {
+            eo_sky::night_photometry::emitter_units_per_lux(terms.lamp_units_per_lux, terms.lamps_on)
+        } else {
+            terms.lamp_units_per_lux
+        };
         let lamps_on = if o.lights { terms.lamps_on } else { 0.0 };
         // (`--shop-light`, `--neon-lights`) the shop windows' and glowing neon signs' lights, once
         // placed: lit with the rooms behind kit glass (rooms.rs `drive`'s dusk), at the lamps' units per candela.
@@ -3155,14 +3162,16 @@ impl SkyGpu {
         // night's ~1.6 lux calibration (`lamp_k`). Ramp smoothly on a log (EV) scale from
         // daytime physical units/lux to night's `lamp_k` as `terms.lamps_on` rises at dusk
         // so wet-weather daytime headlamps shade physically instead of blasting ~400x too bright.
-        let day_k = (1.0 / eo_sky::photometry::lux_per_unit()).min(lamp_k);
+        // (the headlamps keep their own ramp from the night rig's scale, `--one-lux-scale` or not)
+        let veh_night_k = terms.lamp_units_per_lux;
+        let day_k = (1.0 / eo_sky::photometry::lux_per_unit()).min(veh_night_k);
         let night_t = terms.lamps_on.clamp(0.0, 1.0);
         let veh_k = if night_t >= 1.0 {
-            lamp_k
+            veh_night_k
         } else if night_t <= 0.0 {
             day_k
         } else {
-            day_k.powf(1.0 - night_t) * lamp_k.powf(night_t)
+            day_k.powf(1.0 - night_t) * veh_night_k.powf(night_t)
         };
         let props_flags = (tiles_any as u32) | ((o.neon_lights as u32) << 1) | (((o.shop_light >= 2) as u32) << 2) | ((o.vehicle_signal_lights as u32) << 3);
         let tail_streak_k = if o.lamp_streaks {

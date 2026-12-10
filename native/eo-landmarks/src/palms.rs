@@ -647,9 +647,92 @@ pub fn build_albedo(sites: &[Site], ground_at: &dyn Fn(f64, f64) -> f64, detail:
     Palms { trunks: trunks.freeze(), leaves: leaves.freeze(), count: sites.len() }
 }
 
+/// (`--canopy-shade`, eo-render canopy.rs) A palm's crown over the ground, as its drawn
+/// fronds give it: the trunk's place, the ground, the fronds' median height (the
+/// underside the ground sees), their top, the radius holding nine in ten of the frond
+/// points, and the share of that disc the fronds cover seen from under it (their
+/// triangles rastered on a `COVER_CELL_M` grid). Each palm is drawn alone for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PalmCrown {
+    pub x: f64,
+    pub z: f64,
+    pub ground_y: f64,
+    pub base_y: f64,
+    pub top_y: f64,
+    pub radius: f64,
+    pub cover: f64,
+}
+
+/// The cover grid's cell, m.
+pub const COVER_CELL_M: f64 = 0.1;
+
+pub fn canopy_crowns(sites: &[Site], ground_at: &dyn Fn(f64, f64) -> f64, detail: bool, leaflets: bool) -> Vec<PalmCrown> {
+    sites
+        .iter()
+        .filter_map(|site| {
+            let mut trunks = MeshArrays::new("palms:trunks");
+            let mut leaves = MeshArrays::new("palms:leaves");
+            palm(&mut trunks, &mut leaves, site, ground_at, detail, leaflets);
+            let f = leaves.freeze();
+            let pts: Vec<[f64; 3]> = f.positions.chunks_exact(3).map(|v| [v[0] as f64, v[1] as f64, v[2] as f64]).collect();
+            if pts.len() < 3 {
+                return None;
+            }
+            let mut ys: Vec<f64> = pts.iter().map(|p| p[1]).collect();
+            ys.sort_by(f64::total_cmp);
+            let mut ds: Vec<f64> = pts.iter().map(|p| (p[0] - site.x).hypot(p[2] - site.z)).collect();
+            ds.sort_by(f64::total_cmp);
+            let r = ds[(ds.len() * 9) / 10];
+            let n = (2.0 * r / COVER_CELL_M).ceil() as usize + 1;
+            let mut cov = vec![false; n * n];
+            let cell = |x: f64, z: f64| -> (f64, f64) { ((x - site.x + r) / COVER_CELL_M, (z - site.z + r) / COVER_CELL_M) };
+            for t in f.indices.chunks_exact(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| { let p = pts[i as usize]; cell(p[0], p[2]) });
+                let (x0, x1) = (a.0.min(b.0).min(c.0).floor().max(0.0) as usize, (a.0.max(b.0).max(c.0).ceil() as usize).min(n - 1));
+                let (z0, z1) = (a.1.min(b.1).min(c.1).floor().max(0.0) as usize, (a.1.max(b.1).max(c.1).ceil() as usize).min(n - 1));
+                let e = |p: (f64, f64), q: (f64, f64), x: f64, z: f64| (q.0 - p.0) * (z - p.1) - (q.1 - p.1) * (x - p.0);
+                for j in z0..=z1 {
+                    for i in x0..=x1 {
+                        let (x, z) = (i as f64 + 0.5, j as f64 + 0.5);
+                        let (w0, w1, w2) = (e(a, b, x, z), e(b, c, x, z), e(c, a, x, z));
+                        if (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0) {
+                            cov[j * n + i] = true;
+                        }
+                    }
+                }
+            }
+            let (mut inside, mut covered) = (0usize, 0usize);
+            for j in 0..n {
+                for i in 0..n {
+                    let (x, z) = ((i as f64 + 0.5) * COVER_CELL_M - r, (j as f64 + 0.5) * COVER_CELL_M - r);
+                    if x.hypot(z) <= r {
+                        inside += 1;
+                        covered += cov[j * n + i] as usize;
+                    }
+                }
+            }
+            let ground = ground_at(site.x, site.z);
+            Some(PalmCrown { x: site.x, z: site.z, ground_y: ground, base_y: ys[ys.len() / 2], top_y: *ys.last().unwrap(), radius: r, cover: covered as f64 / inside.max(1) as f64 })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_palms_crown_for_the_canopy_map_is_its_drawn_fronds() {
+        let s = Site { x: 10.0, z: -5.0, height_m: Some(13.7), crown_m: Some(9.0), id: 7 };
+        let c = canopy_crowns(&[s], &|_, _| 2.0, true, true);
+        assert_eq!(c.len(), 1);
+        let c = c[0];
+        eprintln!("palm crown: {c:?}");
+        assert!((c.top_y - (2.0 + 13.7)).abs() < 1.2, "{c:?}");
+        assert!(c.base_y > 2.0 + 13.7 - 9.0 && c.base_y < c.top_y, "{c:?}");
+        assert!(c.radius > 2.0 && c.radius < 6.5, "about half the recorded spread: {c:?}");
+        assert!(c.cover > 0.1 && c.cover <= 1.0, "{c:?}");
+    }
 
     #[test]
     fn a_palm_stands_to_its_recorded_height_with_its_cited_trunk() {

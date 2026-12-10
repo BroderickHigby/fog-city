@@ -2232,6 +2232,14 @@ pub struct ShaderFeatures {
     /// Physically based game cinematography lookdev (`--game-cinematic`; `SF_GAME_CINEMATIC`,
     /// `// sf:GAME_CINEMATIC+`). Opt-in (`ALL` and `NONE` leave it false; zero cost when off).
     pub game_cinematic: bool,
+    /// (`--true-dark`, plan LI0.2; opt-in, eo-look `light_truth`) every light-ledger row with a
+    /// shader gate off (`SF_TRUE_DARK`; the rows in eo-look `data/light-ledger.json`, each marked
+    /// `LIGHT-LEDGER(<id>)` where it lives). `ALL` and `NONE` leave it false; off: compiled out.
+    pub true_dark: bool,
+    /// (`--palm-leaf-light`; opt-in, eo-look `light_truth`) the corridor's date palm leaflets lit as
+    /// a measured leaf (draw.wgsl `// sf:PALM_LEAF_LIGHT+`). `ALL` and `NONE` leave it false; off:
+    /// compiled out, the shader text as before.
+    pub palm_leaf_light: bool,
     /// Night practicals: the lamps' pools, glare and low beams (`--night-light`; `SF_NIGHT_LIGHT`,
     /// `// sf:NIGHT_LIGHT+`; eo-sky `night::night_light`). Opt-in (`ALL` and `NONE` leave it false).
     pub night_light: bool,
@@ -2355,6 +2363,8 @@ impl ShaderFeatures {
         air_lens: false,
         cinematic_shaders: false,
         game_cinematic: false,
+        true_dark: false,
+        palm_leaf_light: false,
         night_light: false,
         window_glass: false,
         traced_windows: false,
@@ -2426,6 +2436,8 @@ impl ShaderFeatures {
         air_lens: false,
         cinematic_shaders: false,
         game_cinematic: false,
+        true_dark: false,
+        palm_leaf_light: false,
         night_light: false,
         window_glass: false,
         traced_windows: false,
@@ -2552,6 +2564,8 @@ impl ShaderFeatures {
             air_lens: o.look.is_cinematic() && o.air_lens,
             cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
             game_cinematic: o.game_cinematic,
+            true_dark: eo_look::light_truth::light_truth().true_dark,
+            palm_leaf_light: eo_look::light_truth::light_truth().palm_leaf_light,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             traced_windows: crate::rt_reflect::traced_windows_from_args(),
@@ -2846,6 +2860,7 @@ impl ShaderFeatures {
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_GAME_CINEMATIC", self.game_cinematic),
+                ("SF_TRUE_DARK", self.true_dark),
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
@@ -3061,6 +3076,8 @@ fn sf_select_full(
         // (`--canopy-light`) the crowns over the ground at the occlusion pass's stores (canopy.rs)
         "CANOPY_LIGHT" => f.canopy_light,
         "GAME_CINEMATIC" => f.game_cinematic,
+        // (`--palm-leaf-light`) the corridor's date palm leaflets lit as a measured leaf (draw.wgsl)
+        "PALM_LEAF_LIGHT" => f.palm_leaf_light,
         "AIR_LENS" => f.air_lens,
         // (`--far-haze`) the skyline aerial's day pull-back toward the sun only (sky_resolve.wgsl)
         "FAR_HAZE" => f.far_haze,
@@ -6634,7 +6651,8 @@ impl LookGpu {
             horizon: v4(m.horizon_radiance, m.profile.turbidity),
             // the street field's unlit ground x `NIGHT_GROUND_FILL` by nightness, as the
             // surfaces' night fill (eo-sky frame.rs); its lamp pools and shop spill (`field`) keep theirs.
-            ground: v4(m.ground_radiance.map(|v| v * (1.0 + (eo_sky::frame::NIGHT_GROUND_FILL - 1.0) * eo_sky::night::nightness(m.sun.altitude_deg))), if g.is_some() { 1.0 } else { 0.0 }),
+            // LIGHT-LEDGER(night-fill) (the street field's copy)
+            ground: v4(m.ground_radiance.map(|v| v * (1.0 + (eo_sky::frame::night_ground_fill() - 1.0) * eo_sky::night::nightness(m.sun.altitude_deg))), if g.is_some() { 1.0 } else { 0.0 }),
             dg0: g.map(|g| [g.weight, g.veil_luminance, g.zenith_desaturation, g.horizon_desaturation].map(|x| x as f32)).unwrap_or_default(),
             dg1: g.map(|g| [g.horizon_lift, g.dome_gain * above_gain, g.skyline_share, g.low_sun_share].map(|x| x as f32)).unwrap_or([0.0, 1.0, 0.0, 0.0]),
             dg2: [
@@ -8980,5 +8998,78 @@ mod global_lighting_switch_tests {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod palm_leaf_light_tests {
+    //! (`--palm-leaf-light`) The corridor's date palm leaflets lit as a measured leaf: out of
+    //! the city's shaders without the switch (the text as before), in them (parsing and
+    //! validating) with it, and its constants the measurements they cite.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    /// The numbers of a `const NAME: ... = ...;` line of `src`.
+    fn consts(src: &str, name: &str) -> Vec<f32> {
+        let line = src.lines().find(|l| l.starts_with(&format!("const {name}:"))).unwrap_or_else(|| panic!("no {name}"));
+        let rhs = line.split('=').nth(1).unwrap();
+        let rhs = rhs.rsplit('(').next().unwrap();
+        rhs.split(|c: char| c == ',' || c == ')' || c == ';').map(str::trim).filter(|t| !t.is_empty() && !t.starts_with("//")).map(|t| t.parse::<f32>().unwrap_or_else(|_| panic!("{name}: {t}"))).collect()
+    }
+
+    #[test]
+    fn the_palm_leaf_light_compiles_in_only_with_the_switch() {
+        for base in [ShaderFeatures::NONE, ShaderFeatures::ALL] {
+            with_shader_features(ShaderFeatures { palm_leaf_light: false, ..base }, || {
+                let city = city_shader_source();
+                assert!(!city.contains("--palm-leaf-light") && !city.contains("PL_LEAF_T_OVER_R"), "off: none of it");
+                assert!(!city.contains("sf:PALM_LEAF_LIGHT"), "a marker left");
+            });
+            with_shader_features(ShaderFeatures { palm_leaf_light: true, ..base }, || {
+                let city = city_shader_source();
+                validate("city", &city);
+                validate("far", &city_shader_source_far());
+                assert!(city.contains("PL_LEAF_T_OVER_R") && city.contains("rm_emit += pl_t * (pl_e + pl_irr * pl_ao / LK_PI);"), "on: the measured leaf");
+                assert!(!city.contains("sf:PALM_LEAF_LIGHT"), "a marker left");
+            });
+        }
+        // the reference lookdev (`--photoreal`) keeps its own palm terms
+        with_shader_features(ShaderFeatures { palm_leaf_light: true, photoreal: true, ..ShaderFeatures::ALL }, || {
+            assert!(!city_shader_source().contains("rm_emit += pl_t * (pl_e + pl_irr * pl_ao / LK_PI);"));
+        });
+        assert!(!ShaderFeatures::ALL.palm_leaf_light && !ShaderFeatures::NONE.palm_leaf_light);
+    }
+
+    #[test]
+    fn the_palm_leaf_constants_are_the_measurements_they_cite() {
+        let src = crate::wgsl!("draw.wgsl");
+        assert_eq!(consts(src, "PL_LEAF_LUM"), crate::hlod_trees::LEAF_LUM.to_vec(), "the far crowns' measured bounds");
+        let props = crate::wgsl!("props_draw.wgsl");
+        // the props' leaf under `--leaf-shade` (the second of its two ratios)
+        let pr = props.lines().filter(|l| l.starts_with("const PR_LEAF_T_OVER_R:")).last().unwrap();
+        assert_eq!(consts(src, "PL_LEAF_T_OVER_R"), consts(pr, "PR_LEAF_T_OVER_R"));
+        assert_eq!(consts(src, "PL_LEAF_T_OVER_R"), vec![0.8, 0.95, 0.35]);
+        assert_eq!(consts(src, "PL_LEAF_FWD_G"), consts(props, "PR_LEAF_FWD_G"));
+        assert_eq!(consts(src, "PL_LEAF_FWD_SHARE"), consts(props, "PR_LEAF_FWD_SHARE"));
+        let luma = [0.2126, 0.7152, 0.0722];
+        let lum = |c: [f64; 3]| c.iter().zip(luma).map(|(a, b)| a * b).sum::<f64>();
+        let own = lum(eo_landmarks::palms::LEAF_LINEAR);
+        assert!((consts(src, "PL_LEAF_OWN_LUM")[0] as f64 - own).abs() < 1e-4, "palms.rs LEAF_LINEAR's luminance {own}");
+        assert_eq!(consts(src, "PL_LUMA"), luma.map(|x| x as f32).to_vec());
+        // the far palm card's tint (hlod_trees.rs `street_tree_tint`, sRGB 78 / 96 / 52) is inside the bounds
+        let lin = |u: f64| {
+            let c = u / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let far = lum([lin(78.0), lin(96.0), lin(52.0)]);
+        assert!(far > 0.07 && far < 0.11, "far palm card {far}");
+        assert!(own < crate::hlod_trees::LEAF_LUM[0] as f64, "the corridor's leaf colour lies under a measured leaf's");
     }
 }

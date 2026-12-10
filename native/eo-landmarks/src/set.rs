@@ -1663,6 +1663,17 @@ impl LandmarkSet {
         Some((p.count, tris))
     }
 
+    /// (`--canopy-shade`) the corridor palms' crowns as `add_corridor_palms` draws them
+    /// (the same sites, ground and passes; palms.rs `canopy_crowns`); none when the palms are off.
+    pub fn corridor_palm_crowns(palms: &[(f64, f64, Option<f64>, Option<f64>, u32)], ground_at: &dyn Fn(f64, f64) -> f64, blocked: &dyn Fn(f64, f64) -> bool, leaflets: bool) -> Vec<crate::palms::PalmCrown> {
+        if !crate::features::corridor_palms() {
+            return vec![];
+        }
+        let centre = eo_data::groundscale::plan(crate::ferry_building::spec().tower.centre_surveyed);
+        let sites: Vec<crate::palms::Site> = crate::palms::corridor_sites(palms, centre).into_iter().filter(|s| !blocked(s.x, s.z)).collect();
+        crate::palms::canopy_crowns(&sites, ground_at, crate::features::palm_detail(), leaflets)
+    }
+
     /// Mission Dolores Park hardscape (dolores_park.rs) seated on the drawn
     /// ground (`ground_at`): curving walkways, Helen Diller Playground, iconic
     /// red steel truss footbridge, sports courts, staircases, restroom pavilions,
