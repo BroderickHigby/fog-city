@@ -20,6 +20,7 @@ pub mod movable_spans;
 pub mod shelf;
 pub mod decks; // roof decks the bare-earth survey keeps as ground, brought down to the streets' grade (--no-deck-ground)
 pub mod detail_ground; // a finer drawn ground than the 8 m grid, when a provider is set (none yet)
+pub mod one_ground; // (`--one-ground`) one ground height for the streets, the terrain, the seats and collision (TE1)
 pub mod external; // where the optional open assets are read from (<repo>/external/<set>, or the set's variable)
 pub mod geo; // latitude, longitude and height above mean sea level to game coordinates
 pub mod stature; // the drawn adults at the mean US adult height of their sex (`--no-real-stature`)
