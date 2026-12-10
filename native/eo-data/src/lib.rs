@@ -26,6 +26,7 @@ pub mod geo; // latitude, longitude and height above mean sea level to game coor
 pub mod stature; // the drawn adults at the mean US adult height of their sex (`--no-real-stature`)
 pub mod groundscale; // the street size (1:1 since 2026-12-03; the withdrawn 1.25 plan for A/B)
 pub mod lidar_buildings; // per-building 3D roof, setback and penthouse massing from external/lidar
+pub mod building_record; // the building record (BU2): footprint, lidar height, assessor roll, ground floor, per field with its confidence
 pub mod bikeways; // each street segment's bike facility: class, two-way, barrier, green paint (DataSF / SFMTA)
 pub mod lithology; // the city's bedrock map (USGS geologic map units as rock classes)
 pub mod pavement; // each street segment's pavement condition and last resurfacing (DataSF PCI)

@@ -1128,6 +1128,15 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 a.look.nature = 0;
                 eo_landmarks::features::set_palm_detail(false);
             }
+            // (BU2, off by default) the authored skyline and waterfront buildings at the heights
+            // the building record's lidar measures (eo-landmarks skyline.rs `fit_to_lidar`)
+            "--record-heights" | "--no-record-heights" => eo_landmarks::features::set_record_heights(s == "--record-heights"),
+            // (BU7/IN7, off by default) the towers' arcade storefronts as clear glass over a lit
+            // sales floor (eo-landmarks shopfront.rs, landmarks_surface.wgsl `lm_shopfront`)
+            "--shop-depth" | "--no-shop-depth" => eo_landmarks::features::set_shop_depth(s == "--shop-depth"),
+            // (BU8, off by default) the landmark class draws the skyline's trim and roofs as the
+            // one shader does (look.rs `landmark_class_source`): masonry, not a 10 cm tile grid
+            "--landmark-trim" | "--no-landmark-trim" => eo_render::look::set_landmark_trim(s == "--landmark-trim"),
             "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
@@ -1709,6 +1718,9 @@ Display, world, capture, streaming & hardware:\n\
             "--traced-windows" | "--no-traced-windows" => {}
             // (on; `--no-pane-reflectance` gives clear kit panes the traced windows' own F0 again) read by eo_render::rooms::RoomFixes
             "--pane-reflectance" | "--no-pane-reflectance" => {}
+            // (BU6, off by default, not in the play look) a home's pane by day: covering and room keep the light
+            // the glass lets through, and a near pane shows its covering; read by eo_render::rooms::RoomFixes
+            "--window-daylight" | "--no-window-daylight" => {}
             // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
             "--glass-reproject" | "--no-glass-reproject" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
@@ -4383,6 +4395,17 @@ mod tests {
         assert_eq!(super::parse_args_from(&raw(&["--bench"])).unwrap().perf.one_cascade, None, "off unless given");
         assert_eq!(eo_render::look::one_cascade(), None, "parsing sets nothing in the renderer");
         assert!(super::parse_args_from(&raw(&["--bench", "--veg-one-cascade", "0"])).is_err(), "the old name is gone");
+    }
+
+    /// `--window-daylight` / `--no-window-daylight` (eo-render `rooms::RoomFixes`) parse here,
+    /// with the play look and with `--connect`.
+    #[test]
+    fn the_window_daylight_switch_parses_in_every_mode() {
+        for form in ["--window-daylight", "--no-window-daylight"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
     }
 
     /// Every round-3 track's lists, as main.rs accepts them.

@@ -364,3 +364,31 @@ mod tests {
         assert!(cache_dir_in(&args(&["eo-app"]), None).is_some_and(|p| p.ends_with("../cache")));
     }
 }
+
+static RECORD_HEIGHTS: AtomicBool = AtomicBool::new(false);
+
+/// (BU2) The authored skyline and waterfront buildings fitted to the building
+/// record's lidar: each one whose survey describes its whole footprint is
+/// rebuilt at the height whose top-down median, cell by 50 cm cell above the
+/// local ground, equals the survey's (skyline.rs `fit_to_lidar`). Off by
+/// default (`--record-heights`; off: the authored heights, as before).
+pub fn record_heights() -> bool {
+    RECORD_HEIGHTS.load(Ordering::Relaxed)
+}
+
+pub fn set_record_heights(on: bool) {
+    RECORD_HEIGHTS.store(on, Ordering::Relaxed);
+}
+
+static SHOP_DEPTH: AtomicBool = AtomicBool::new(false);
+
+/// (BU7/IN7) The skyline towers' arcade storefronts as clear glass over a lit
+/// sales floor (shopfront.rs). Off by default (`--shop-depth`; off: the dark
+/// tinted pane, as before).
+pub fn shop_depth() -> bool {
+    SHOP_DEPTH.load(Ordering::Relaxed)
+}
+
+pub fn set_shop_depth(on: bool) {
+    SHOP_DEPTH.store(on, Ordering::Relaxed);
+}
