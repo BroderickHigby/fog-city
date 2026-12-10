@@ -24,6 +24,11 @@ pub struct TreeSurvey {
     pub bounds: Bounds,
     pub data: Vec<i32>,
     pub source: Value,
+    /// (`--inventory-trees`) the export's own trees when the inventory's are appended after
+    /// them (`inventory_trees::append`): every list id from this one on is appended. None:
+    /// the list as exported.
+    #[serde(skip)]
+    pub exported: Option<usize>,
 }
 
 #[derive(Deserialize, Clone, Copy)]

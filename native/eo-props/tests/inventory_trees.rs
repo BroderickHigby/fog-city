@@ -17,6 +17,9 @@ use eo_props::tree_survey::JOIN_M;
 /// Brisbane box and four London planes it carries (sf-tree-sizes treeids).
 const HORNBEAM: i64 = 235591;
 const LISTED: [i64; 5] = [229174, 235590, 235592, 235593, 235594];
+/// A listed southern magnolia (DataSF 137927, a curb-side cutout) an appended tree took the
+/// seat of while the walk seated every tree by station alone.
+const MAGNOLIA: i64 = 137927;
 
 fn table() -> TreeSizes {
     TreeSizes::load(&eo_data::DataPaths::discover().unwrap()).unwrap()
@@ -40,10 +43,11 @@ fn inventory_trees_append_what_the_list_lacks() {
     assert_eq!(&t.data[..before.len()], &before[..], "the exported list is unchanged");
     assert_eq!(t.data.len(), (n + a.appended) * t.stride);
     assert_eq!(a.appended + a.export_skipped + a.no_model, a.missing);
+    assert_eq!((js.trees.exported, t.exported), (None, Some(n)), "the first appended id is the export's count");
     // what `JsProps::load` appends under the switch (worked out once, copied after) is this.
     let mut u = eo_props::JsProps::load().unwrap().trees;
     assert_eq!(eo_props::inventory_trees::apply(&mut u).unwrap(), a);
-    assert_eq!(u.data, t.data);
+    assert_eq!((&u.data, u.exported), (&t.data, t.exported));
     let b = t.bounds;
     let outside = (n..n + a.appended).filter(|&i| {
         let (x, z) = (t.data[i * t.stride] as f64 / 10.0, t.data[i * t.stride + 1] as f64 / 10.0);
@@ -130,25 +134,11 @@ fn walk_world(street: &Arc<eo_street::StreetWorld>, city: &eo_data::City, table:
 
 #[test]
 fn inventory_trees_valencia_hornbeam_reaches_the_walk() {
-    // the play look's street-tree switches (eo-app play.rs), the street as built by default.
     let p = eo_data::DataPaths::discover().unwrap();
     let city = eo_data::City::load(&p).unwrap();
     let street = eo_props::load_street_world(&p).unwrap();
-    let std = eo_props::Standards::load(&eo_data::CaStandards::load(&p).unwrap()).unwrap();
     let table = table();
-    let mut js = eo_props::JsProps::load().unwrap();
-    let a = eo_props::inventory_trees::append(&mut js.trees, &table);
-    let w = eo_props::PropsWorld::new(street, Arc::new(js), std);
-    {
-        let _switches = crate::furniture_switches();
-        for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
-            f(true);
-        }
-        w.install_furniture(&city.buildings).unwrap();
-        for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
-            f(false);
-        }
-    }
+    let (w, a) = walk_world(&street, &city, &table, true);
     let f = w.furniture();
     let j = f.tree_join.as_ref().expect("the join");
     let list_of = |id: i64| {
@@ -172,4 +162,23 @@ fn inventory_trees_valencia_hornbeam_reaches_the_walk() {
     println!("DataSF {HORNBEAM}: list tree {h} on ribbon {}: {}", mine.0, mine.1);
     // On the street as built by default (no `--survey-parking`) the footway holds the row.
     assert_eq!(mine.1, "placed", "the hornbeam on the default street");
+    // The export's trees take their seats before the appended ones: on the hornbeam's ribbon
+    // and the magnolia's, every listed tree's fate is the one it has with the list as exported.
+    let (w0, _) = walk_world(&street, &city, &table, false);
+    let f0 = w0.furniture();
+    let magnolia = list_of(MAGNOLIA).expect("the magnolia is listed");
+    assert!((magnolia as usize) < a.listed);
+    let ribbon = f.tree_owner(&w, magnolia).expect("the magnolia is owned");
+    assert_eq!(f0.tree_owner(&w0, magnolia), Some(ribbon));
+    for ei in [mine.0, ribbon] {
+        let listed = |fates: &[eo_props::furniture::TreeFate]| -> Vec<(u32, &'static str, [u64; 2])> {
+            fates.iter().filter(|t| (t.id as usize) < a.listed).map(|t| (t.id, t.why, [t.at[0].to_bits(), t.at[1].to_bits()])).collect()
+        };
+        let with = listed(&f.entry(&w, ei as usize).tree_fates);
+        let without = listed(&f0.entry(&w0, ei as usize).tree_fates);
+        assert!(!without.is_empty());
+        assert_eq!(with, without, "ribbon {ei}: the listed trees' fates and seats as with the list as exported");
+    }
+    let seat = f.entry(&w, ribbon as usize).tree_fates.iter().find(|t| t.id == magnolia).map(|t| t.why);
+    assert_eq!(seat, Some("placed"), "DataSF {MAGNOLIA} keeps its seat");
 }

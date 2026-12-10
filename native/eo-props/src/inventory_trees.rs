@@ -32,9 +32,11 @@
 //!   (`arbor::species::SpeciesTable::street_form`: a palm row), or that is not in the
 //!   table: no model draws it.
 //!
-//! The appended trees follow the export's, so every list id stays as it was. The furniture
-//! walk seats them by the same tests as any list tree, `tree_survey` joins them to their own
-//! records, and the far cards (eo-render `hlod_trees::street_trees_with`) read the same list.
+//! The appended trees follow the export's, so every list id stays as it was
+//! (`TreeSurvey::exported` is the first appended id). The furniture walk seats them by the
+//! same tests as any list tree, each side's after the export's own, so no listed tree loses
+//! its seat to one; `tree_survey` joins them to their own records, and the far cards
+//! (eo-render `hlod_trees::street_trees_with`) read the same list.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,6 +172,7 @@ pub fn append(list: &mut TreeSurvey, table: &TreeSizes) -> Appended {
         list.data.extend(std::iter::repeat_n(0, st - COLUMNS));
         out.appended += 1;
     }
+    list.exported = Some(listed);
     out
 }
 
@@ -200,5 +203,6 @@ pub fn apply(list: &mut TreeSurvey) -> anyhow::Result<Appended> {
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     anyhow::ensure!(list.data.len() == a.listed * list.stride, "inventory trees: the list is not the export's ({} values, {} expected)", list.data.len(), a.listed * list.stride);
     list.data.extend_from_slice(rows);
+    list.exported = Some(a.listed);
     Ok(*a)
 }

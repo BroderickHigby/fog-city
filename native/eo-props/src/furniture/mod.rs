@@ -2947,7 +2947,10 @@ impl<'a> Walk<'a> {
             }
             out.push((id, station));
         }
-        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // (`--inventory-trees`) the export's trees take their seats first and the appended ones
+        // after, so no listed tree loses its seat to one (off: every tree the export's, by station).
+        let appended = |id: u32| w.js.trees.exported.is_some_and(|n| id as usize >= n);
+        out.sort_by(|a, b| appended(a.0).cmp(&appended(b.0)).then(a.1.total_cmp(&b.1)));
         Some((out, dropped))
     }
 
