@@ -4561,6 +4561,12 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     let dx = dot(d.xz, tt);
     let x0 = dot(world.xz, tt);
     let fp0 = max(length(dpx), length(dpy));
+    // shop or lobby (eo-landmarks shopfront.rs `split`): the record's share of the front in shops,
+    // one tenancy every `base.w` metres along it (by the pane's place, so a tenancy holds its kind)
+    let seg = select(0.0, floor(x0 / m.base.w), m.base.w > 0.5);
+    let shop = st_hash(vec2<f32>(seg * 1.37 + m.params.z * 0.013, 4.1 + m.params.w * 0.017)) < m.base.z;
+    let e_floor = select(LM_SHOP_E_LOBBY, LM_SHOP_E_FLOOR, shop);
+    let e_k = e_floor / LM_SHOP_E_FLOOR; // the ceiling's bounce, the walls' and the troffers' luminance scale with it
     // the room's planes: back wall, floor, ceiling
     var t = depth / dz;
     var hit = 0u;
@@ -4575,7 +4581,7 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     // the island run halfway in (runs of `LM_SHOP_RUN` sections, cross aisles between)
     let run = LM_SHOP_SECTION_M * LM_SHOP_RUN;
     let tg = depth * 0.5 / dz;
-    if (tg < t) {
+    if (shop && tg < t) {
         let yg = world.y + d.y * tg - floor_y;
         let xg = x0 + dx * tg;
         if (yg < LM_SHOP_ISLAND_M && fract(xg / (run + LM_SHOP_AISLE_M)) * (run + LM_SHOP_AISLE_M) < run) {
@@ -4593,7 +4599,7 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         // the floor: 12 in vinyl-composition tiles (half the ceiling module), a tone a tile
         let tile = floor(vec2<f32>(hx, hz) / (LM_SHOP_TILE_M * 0.5));
         let tone = mix(1.0, 0.9 + 0.2 * st_hash(tile + vec2<f32>(3.1, 7.7)), 1.0 - lm_ss(0.05, 0.2, fp));
-        lum = vec3<f32>(LM_SHOP_RHO_F * tone * LM_SHOP_E_FLOOR / LK_PI);
+        lum = vec3<f32>(LM_SHOP_RHO_F * tone * e_floor / LK_PI);
     } else if (hit == 2u) {
         // the lay-in ceiling, a troffer every `LM_SHOP_TROFFER.z` each way (its long side across the front)
         let q = vec2<f32>(hx, hz) / LM_SHOP_TROFFER.z;
@@ -4603,11 +4609,14 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let far = lm_ss(0.15, 0.6, fp);
         let lens = mix(in_lens, lens_share, far);
         let ceil_l = LM_SHOP_RHO_C * LM_SHOP_E_CEIL / LK_PI;
-        lum = vec3<f32>(mix(ceil_l, LM_SHOP_TROFFER_CD, lens));
+        lum = vec3<f32>(mix(ceil_l, LM_SHOP_TROFFER_CD, lens) * e_k);
     } else if (hit == 3u) {
         lum = lm_shop_shelves(hx, hy, LM_SHOP_ISLAND_M, 17.0, fp) * (LM_SHOP_E_VERT / LK_PI);
-    } else {
+    } else if (shop) {
         lum = lm_shop_shelves(hx, hy, LM_SHOP_WALL_M, 5.0, fp) * (LM_SHOP_E_VERT / LK_PI);
+    } else {
+        // a lobby's back wall: plain, at the wall reflectance
+        lum = vec3<f32>(LM_SHOP_RHO_W * LM_SHOP_E_VERT * e_k / LK_PI);
     }
     // through the pane: Schlick's Fresnel at the view's incidence, the glass's transmittance
     let f = LM_SHOP_F0 + (1.0 - LM_SHOP_F0) * pow(1.0 - dz, 5.0);

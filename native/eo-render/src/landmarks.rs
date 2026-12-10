@@ -271,6 +271,8 @@ pub fn material(m: &eo_landmarks::data::Material, anchor: [f64; 2], landmark: bo
                 let v = |k: &str| o.and_then(|o| o[k].as_f64()).unwrap_or(0.0) as f32;
                 g.base[0] = v("ceilingY");
                 g.base[1] = v("depthM");
+                g.base[2] = v("shopShare");
+                g.base[3] = v("segmentM");
             }
             g.thin_absorption = o
                 .and_then(|o| o.get("floorY").or_else(|| o.get("storeyM")))
@@ -1656,7 +1658,7 @@ mod bridge_pavement_tests {
             ("park-bridge-brick", Some(serde_json::json!({ "floorY": 81.2 })), -22.0, 81.2),
             ("lm-ferry-clock-dial", None, -23.0, 0.0),
             ("lm-ferry-clerestory", None, -24.0, 0.0),
-            ("lm-shopfront", Some(serde_json::json!({ "floorY": 3.5, "ceilingY": 9.1, "depthM": 11.0 })), -25.0, 3.5),
+            ("lm-shopfront", Some(serde_json::json!({ "floorY": 3.5, "ceilingY": 9.1, "depthM": 11.0, "shopShare": 0.75, "segmentM": 20.0 })), -25.0, 3.5),
         ];
         // no two tags share a code (`lm_conservatory_surface` dispatches on its whole number)
         for (i, a) in cases.iter().enumerate() {
@@ -1681,7 +1683,7 @@ mod bridge_pavement_tests {
             assert!((g.thin_absorption - expected_floor).abs() < 1e-4, "{tag}: floor got {}", g.thin_absorption);
             assert!((g.params[0] - 0.62).abs() < 1e-5 && (g.params[1] - 0.25).abs() < 1e-5);
             if tag == "lm-shopfront" {
-                assert!((g.base[0] - 9.1).abs() < 1e-5 && (g.base[1] - 11.0).abs() < 1e-5, "the room's ceiling and depth ride in base");
+                assert!(g.base == [9.1, 11.0, 0.75, 20.0], "the room's ceiling, depth, shop share and tenancy ride in base");
             }
         }
         // Existing skyline masonry trim (bayM=0) and tower precast (bayM>0) remain untouched.
