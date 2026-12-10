@@ -133,5 +133,95 @@ class CaptureCheck(unittest.TestCase):
         self.assertTrue(capture_check.check_one(d, allow_dirty=True)["accepted"])
 
 
+class RoundTwoPlants(unittest.TestCase):
+    """Round 2's critic planted these on a copy of a real capture; each was accepted."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cap(self, name="a", **kw):
+        root = self.d / name
+        log = "".join(f"wrote /orig/{name}/corridor/{s}.png and /orig/{name}/corridor/{s}.json (1.0 s)\n" for s in kw.get("shots", ("e1", "e2")))
+        return make_capture(root, log=kw.pop("log", log), **kw)
+
+    def reasons(self, root, **kw):
+        rep = capture_check.check_one(root, **kw)
+        return rep["accepted"], " ".join(rep["reasons"])
+
+    def test_the_clean_capture_with_wrote_lines_passes(self):
+        self.assertEqual(self.reasons(self.cap()), (True, ""))
+
+    def test_a_shot_record_without_settle_is_refused_not_dropped(self):
+        a = self.cap()
+        rec = json.loads((a / "corridor" / "e2.json").read_text())
+        del rec["settle"]
+        (a / "corridor" / "e2.json").write_text(json.dumps(rec))
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("corridor/e2: not settled", why)
+
+    def test_a_deleted_set_and_its_log_are_refused(self):
+        a = self.cap()
+        (a / "DONE").write_text("captured 4 PNGs into x (exit 0; cards 0 s, corridor 9 s, park 0 s, streets 8 s)\n")
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("DONE counts 4 PNGs, the set folders hold 2", why)
+        self.assertIn("no streets/", why)
+        self.assertIn("no streets.log", why)
+
+    def test_a_deleted_shot_is_refused(self):
+        a = self.cap()
+        (a / "corridor" / "e2.png").unlink()
+        (a / "corridor" / "e2.json").unlink()
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("a log says it wrote e2.png, and the folder does not hold it", why)
+        self.assertIn("DONE counts 2 PNGs", why)
+
+    def test_a_shot_no_log_wrote_is_refused(self):
+        a = self.cap(log="wrote /orig/a/corridor/e1.png and /orig/a/corridor/e1.json (1 s)\n")
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("corridor/e2.png: no log says it wrote this picture", why)
+
+    def test_the_shared_cache_in_a_log_is_refused_without_a_warn_file(self):
+        a = self.cap()
+        with (a / "corridor.log").open("a") as f:
+            f.write("cache: /Users/x/Library/Caches/earth-online-cache/street\n")
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("names the shared cache", why)
+
+    def test_another_private_cache_in_a_log_is_refused(self):
+        a = self.cap()
+        with (a / "corridor.log").open("a") as f:
+            f.write("cache: /Users/x/Code/earth/engine-loop/cache/other/street\n")
+        (a / "flags.txt").write_text("--play-look\nEO_NATIVE_CACHE=/Users/x/Code/earth/engine-loop/cache/proof RES=64x36\n")
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("names a cache other than flags.txt's", why)
+
+    def test_a_panic_in_a_file_that_is_not_a_log_is_refused(self):
+        a = self.cap()
+        (a / "cap.out").write_text("thread 'main' panicked at src/x.rs:1:1\n")
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("cap.out: 1x panicked", why)
+
+    def test_given_switches_read_by_nothing_are_refused_unless_an_inert_test(self):
+        line = "switch report: registry 1465 names; given 7; registered 7; unregistered 0; read by nothing 1 [--no-swash-line]\n"
+        a = self.cap()
+        with (a / "corridor.log").open("a") as f:
+            f.write(line)
+        ok, why = self.reasons(a)
+        self.assertFalse(ok)
+        self.assertIn("read by nothing: --no-swash-line", why)
+        self.assertEqual(self.reasons(a, inert_test=True), (True, ""))
+
+
 if __name__ == "__main__":
     unittest.main()

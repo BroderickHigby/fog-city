@@ -16,12 +16,24 @@ One capture is refused when:
   `exit 0`;
 - it has a `WARN.txt` (the capture script's warnings: the shared cache,
   panics, unsettled shots);
-- a log says `panicked`, `did not settle` or `props settled false`;
+- any text file in it (a log, `*.out`, `*.txt`) says `panicked`, or a log
+  says `did not settle` or `props settled false`;
+- a log names the shared cache (`Library/Caches/earth-online-cache`) or a
+  cache folder other than the one `flags.txt` records (`EO_NATIVE_CACHE`),
+  whether or not the capture script wrote a `WARN.txt` about it;
 - a log's `switch report:` line (`--switch-report`) names a switch the
-  registry does not hold (`unregistered N` with N above 0);
+  registry does not hold (`unregistered N` with N above 0), or a given
+  switch the registry marks as read by nothing (`read by nothing N`):
+  such a capture cannot show that switch, unless `--inert-test` (QA12's
+  dynamic census, which captures inert switches on purpose);
+- `DONE`'s count of PNGs differs from the PNGs in the set folders, or a set
+  `DONE` gives time to has no folder or no log;
+- a log says it wrote a picture (`wrote X.png and X.json`) that is not in
+  the folder, or a shot in the folder no log says it wrote;
 - a shot's `settle.settled` is not true, or it says the eye is blocked or
   inside a building (`blocked_view`, `eye_inside_building`, or a note);
-- a shot has no picture, or a picture no record;
+- a shot has no picture, or a picture no record; a JSON beside a picture
+  with no `settle` record is a shot whose record is broken, not a non-shot;
 - its shots disagree on the build commit or the image size;
 - the binary's build commit is not the checkout's (`build.checkout_commit`)
   or `commit.txt`'s: the shots do not show that commit's code;
@@ -59,18 +71,38 @@ SWITCH_REPORT = re.compile(r"switch report: .*?unregistered (\d+)(?: \[([^\]]*)\
 PATH_VALUED = {"--out", "--shots", "--scene-cards-out", "--label"}
 
 
+SHARED_CACHE = "Library/Caches/earth-online-cache"
+WROTE = re.compile(r"^wrote (\S+\.png) and (\S+\.json)", re.M)
+READ_BY_NOTHING = re.compile(r"read by nothing (\d+)(?: \[([^\]]*)\])?")
+DONE_LINE = re.compile(r"captured (\d+) PNGs .*?\(exit (-?\d+); (.*)\)")
+CACHE_PATH = re.compile(r"(/\S*?/(?:cache|earth-online-cache)(?:/[^/\s:,)]+)?)")
+BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".exr", ".bin", ".gz", ".npy"}
+
+
+def in_bin(p: Path, root: Path) -> bool:
+    return "bin" in p.relative_to(root).parts[:-1]
+
+
 def shots(root: Path) -> list[Path]:
+    """Every shot record: a JSON with a `settle` record, or a JSON beside a picture."""
     out = []
     for j in sorted(root.rglob("*.json")):
-        if j.parent.name == "bin":
+        if in_bin(j, root):
             continue
         try:
             d = json.loads(j.read_text())
         except (OSError, ValueError):
-            continue
-        if isinstance(d, dict) and "settle" in d:
+            d = None
+        beside_picture = j.with_suffix(".png").exists() or (j.with_suffix("").is_dir() and any(j.with_suffix("").glob("*.png")))
+        if (isinstance(d, dict) and ("settle" in d or "settle_at_start" in d)) or beside_picture:
             out.append(j)
     return out
+
+
+def tail_match(written: str, have: set[str]) -> bool:
+    """Whether a path a log names is one of the folder's files (the folder may have been copied)."""
+    parts = Path(written).parts
+    return any("/".join(parts[-k:]) in have for k in range(1, min(4, len(parts)) + 1))
 
 
 def normalise_cmd(cmd: list[str], features: set[str]) -> list[str]:
@@ -93,24 +125,52 @@ def normalise_cmd(cmd: list[str], features: set[str]) -> list[str]:
     return out
 
 
-def check_one(root: Path, allow_dirty: bool = False) -> dict:
+def check_one(root: Path, allow_dirty: bool = False, inert_test: bool = False) -> dict:
     reasons: list[str] = []
     counts = {"shots": 0, "pngs": 0, "logs": 0, "switch_reports": 0}
     if not root.is_dir():
         return {"dir": str(root), "accepted": False, "reasons": [f"no folder {root}"], "counts": counts}
-    for log in sorted(root.rglob("*.log")):
-        if log.parent.name == "bin":
+    flags = (root / "flags.txt").read_text(errors="replace") if (root / "flags.txt").exists() else ""
+    m_cache = re.search(r"EO_NATIVE_CACHE=(\S+)", flags)
+    own_cache = m_cache.group(1).rstrip("/") if m_cache else None
+    written: list[str] = []
+    for f in sorted(root.rglob("*")):
+        if not f.is_file() or in_bin(f, root) or f.suffix.lower() in BINARY_SUFFIXES or f.suffix == ".json":
             continue
-        counts["logs"] += 1
-        text = log.read_text(errors="replace")
+        try:
+            text = f.read_text(errors="replace")
+        except OSError:
+            continue
+        rel = f.relative_to(root)
+        is_log = f.suffix == ".log"
+        if is_log:
+            counts["logs"] += 1
         for label, pat in LOG_FAULTS:
+            if not is_log and label != "panicked":
+                continue
+            if f.name == "WARN.txt":
+                continue  # its own reason below
             n = len(pat.findall(text))
             if n:
-                reasons.append(f"{log.relative_to(root)}: {n}x {label}")
+                reasons.append(f"{rel}: {n}x {label}")
+        if not is_log:
+            continue
+        if SHARED_CACHE in text:
+            reasons.append(f"{rel}: names the shared cache ({SHARED_CACHE}): the capture did not use its own cache")
+        elif own_cache:
+            others = sorted({c for c in CACHE_PATH.findall(text) if "/engine-loop/cache/" in c and not c.startswith(own_cache)})
+            if others:
+                reasons.append(f"{rel}: names a cache other than flags.txt's {own_cache}: {others[:2]}")
+        written += [w for w, _ in WROTE.findall(text)]
         for m in SWITCH_REPORT.finditer(text):
             counts["switch_reports"] += 1
             if int(m.group(1)):
-                reasons.append(f"{log.relative_to(root)}: {m.group(1)} unregistered switch(es) given: {m.group(2)}")
+                reasons.append(f"{rel}: {m.group(1)} unregistered switch(es) given: {m.group(2)}")
+        for m in READ_BY_NOTHING.finditer(text):
+            if int(m.group(1)):
+                counts["inert_given"] = max(counts.get("inert_given", 0), int(m.group(1)))
+                if not inert_test:
+                    reasons.append(f"{rel}: {m.group(1)} given switch(es) the registry marks as read by nothing: {m.group(2)} (this capture cannot show them; QA12's census pairs pass --inert-test)")
     if counts["logs"] == 0:
         reasons.append("no logs: panics and unsettled streaming cannot be checked")
     done = root / "DONE"
@@ -118,6 +178,7 @@ def check_one(root: Path, allow_dirty: bool = False) -> dict:
         reasons.append("no DONE: the capture never reached its end")
     elif "exit 0" not in done.read_text():
         reasons.append(f"DONE does not say exit 0: {done.read_text().strip()[:200]}")
+    done_m = DONE_LINE.search(done.read_text()) if done.exists() else None
     warn = root / "WARN.txt"
     if warn.exists():
         lines = [ln for ln in warn.read_text(errors="replace").splitlines() if ln.strip()]
@@ -134,7 +195,8 @@ def check_one(root: Path, allow_dirty: bool = False) -> dict:
         d = json.loads(j.read_text())
         counts["shots"] += 1
         rel = j.relative_to(root).with_suffix("").as_posix()
-        s = d.get("settle") or {}
+        # a frame sequence (card8) records the settle at its first frame
+        s = d.get("settle") or d.get("settle_at_start") or {}
         if s.get("settled") is not True:
             reasons.append(f"{rel}: not settled ({s.get('unsettled')})")
         if d.get("blocked_view"):
@@ -168,13 +230,40 @@ def check_one(root: Path, allow_dirty: bool = False) -> dict:
             # and where it differs every walker has moved
             "people_s": (d.get("agents") or {}).get("sim_time_s") if isinstance(d.get("agents"), dict) else None,
         }
+    have: set[str] = set()
     for png in sorted(root.rglob("*.png")):
-        if png.parent.name == "bin":
+        if in_bin(png, root):
             continue
+        if png.parent == root:
+            continue  # contact sheets at the top are not shots
         counts["pngs"] += 1
-        if not png.with_suffix(".json").exists() and not png.parent.with_suffix(".json").exists():
-            if png.parent != root:  # contact sheets at the top are fine
-                reasons.append(f"{png.relative_to(root)}: picture with no record")
+        rel = png.relative_to(root).as_posix()
+        have.add(rel)
+        have.add(f"{root.name}/{rel}")
+        rec = png.with_suffix(".json") if png.with_suffix(".json").exists() else png.parent.with_suffix(".json")
+        if not rec.exists():
+            reasons.append(f"{rel}: picture with no record")
+    if done_m:
+        want = int(done_m.group(1))
+        if want != counts["pngs"]:
+            reasons.append(f"DONE counts {want} PNGs, the set folders hold {counts['pngs']}: pictures were added or lost after the run")
+        for set_name, secs in re.findall(r"([a-z0-9_-]+) (\d+) s", done_m.group(3)):
+            if int(secs) > 0 and not (root / set_name).is_dir():
+                reasons.append(f"DONE gives the set {set_name} {secs} s, and the folder has no {set_name}/")
+            if int(secs) > 0 and not (root / f"{set_name}.log").exists():
+                reasons.append(f"DONE gives the set {set_name} {secs} s, and there is no {set_name}.log")
+    written_rel = set()
+    for w in written:
+        if not tail_match(w, have):
+            reasons.append(f"a log says it wrote {Path(w).name}, and the folder does not hold it")
+        written_rel.add("/".join(Path(w).parts[-2:]))
+    if written:
+        for j in shots(root):
+            png = j.with_suffix(".png")
+            if png.exists():
+                key = "/".join(png.relative_to(root).parts[-2:]) if len(png.relative_to(root).parts) > 1 else png.name
+                if key not in written_rel and png.name not in {Path(w).name for w in written}:
+                    reasons.append(f"{png.relative_to(root)}: no log says it wrote this picture")
     if counts["shots"] == 0:
         reasons.append("no shots")
     if len(commits) > 1:
@@ -200,8 +289,8 @@ def check_one(root: Path, allow_dirty: bool = False) -> dict:
     }
 
 
-def check_pair(before: Path, after: Path, features: list[str], builds_differ: str | None = None, allow_dirty: bool = False) -> dict:
-    a, b = check_one(before, allow_dirty), check_one(after, allow_dirty)
+def check_pair(before: Path, after: Path, features: list[str], builds_differ: str | None = None, allow_dirty: bool = False, inert_test: bool = False) -> dict:
+    a, b = check_one(before, allow_dirty, inert_test), check_one(after, allow_dirty, inert_test)
     reasons = [f"before: {r}" for r in a["reasons"]] + [f"after: {r}" for r in b["reasons"]]
     if a.get("commit") != b.get("commit") and not builds_differ:
         reasons.append(f"the captures come from different builds ({str(a.get('commit'))[:8]} vs {str(b.get('commit'))[:8]}): a pair that tests a switch uses one binary; name why with --builds-differ")
@@ -244,12 +333,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--feature", action="append", default=[], help="a switch the pair differs by, as --feature=--name (repeatable)")
     ap.add_argument("--builds-differ", metavar="REASON", help="accept a pair from two builds (base vs branch), and say why")
     ap.add_argument("--allow-dirty", action="store_true", help="accept shots drawn from a checkout with changed tracked files")
+    ap.add_argument("--inert-test", action="store_true", help="accept switches the registry marks as read by nothing (QA12's census pairs)")
     a = ap.parse_args(argv)
     if len(a.dirs) == 1:
-        rep = check_one(a.dirs[0], a.allow_dirty)
+        rep = check_one(a.dirs[0], a.allow_dirty, a.inert_test)
         rep.pop("_records", None)
     elif len(a.dirs) == 2:
-        rep = check_pair(a.dirs[0], a.dirs[1], a.feature, a.builds_differ, a.allow_dirty)
+        rep = check_pair(a.dirs[0], a.dirs[1], a.feature, a.builds_differ, a.allow_dirty, a.inert_test)
     else:
         ap.error("one capture folder, or a before and an after")
     print(json.dumps(rep, indent=1))
