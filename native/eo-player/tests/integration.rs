@@ -15,6 +15,7 @@ mod movable_bridges;
 mod ocean_swim;
 mod shock_and_balance;
 mod smooth_curb_step;
+mod solids;
 mod stacked_floors;
 mod step_blend;
 mod structures;
