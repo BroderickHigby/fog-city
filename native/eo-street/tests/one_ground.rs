@@ -44,6 +44,9 @@ const CROSS_SLOPE: f64 = 0.20;
 /// centreline, the walk's back edge stands about 0.2 m over the datum and the slope 0.47 m over
 /// that edge (0.7 m of run at 1V:1.5H): it digs about 1.1 m.
 const MEASURED_GAIN_M: f64 = 0.5;
+/// (6) The synthetic measured relief west of x = 100 stands this far under the survey (m):
+/// less than `MEASURED_GAIN_M`, so the measured ground stands over the cut slope's there.
+const MEASURED_UNDER_M: f64 = 0.25;
 
 fn grid(f: impl Fn(f64, f64) -> f64) -> Arc<ElevationGrid> {
     let (origin_x, origin_z, span, cell) = (-128.0, -128.0, 384.0, 8.0);
@@ -192,34 +195,39 @@ fn the_one_ground_stands_the_street_on_the_survey_and_holds_the_carpet_just_unde
     assert!(under <= deepest + STEADY_SLACK_M, "the uphill walk or frontage stands {under:.3} m over the carpet (at most {deepest:.3}): a pit");
 
     // 6. (`--street-relief`) the side hill's uphill walk ends 8 m north of the centreline:
-    // 1 m past it the cut slope digs under the survey; the measured ground does not
+    // 1 m past it the cut slope digs under the survey; the measured ground does not. The street
+    // ground reads the switch when it is asked (it is set once before any world in eo-app), so
+    // every cut-slope value is taken before the switch is turned on.
     let (x, z) = (100.0, 64.0 + 9.0);
     let cut = world(true, side_hill, vec![]);
-    let survey = side_hill(x, z) + cut.terrain.carpet_lift;
+    // off the survey as the street ground reads it (the grid's f32 heights, not the analytic hill)
+    let at = |w: &StreetWorld, x: f64| w.street_ground(x, z) - (w.terrain.grid.ground(x, z) + w.terrain.carpet_lift);
+    let walk = |w: &StreetWorld| w.paved_heights(x, 70.5).into_iter().fold(f64::MIN, f64::max);
+    let past_band = |w: &StreetWorld| w.street_ground(x, 64.0 + 30.0);
     let dug = cut.street_ground(x, z);
-    assert!(dug < survey - MEASURED_GAIN_M, "the cut slope digs {:.3} m under the survey 2 m behind the walk", survey - dug);
-    // a measured relief: 1 m under the survey west of x = 100, none east of it
-    let relief: eo_street::ground::MeasuredRelief = Arc::new(|x: f64, _: f64| if x < 100.0 { Some(-1.0) } else { None });
+    let (cut_at_x, cut_at_90, cut_walk, cut_past) = (at(&cut, x), at(&cut, 90.0), walk(&cut), past_band(&cut));
+    assert!(cut_at_x < -MEASURED_GAIN_M, "the cut slope digs {:.3} m under the survey 1 m behind the walk", -cut_at_x);
+    // a measured relief: `MEASURED_UNDER_M` under the survey west of x = 100, none east of it
+    let relief: eo_street::ground::MeasuredRelief = Arc::new(|x: f64, _: f64| if x < 100.0 { Some(-MEASURED_UNDER_M) } else { None });
     eo_street::ground::set_measured_relief(relief, "synthetic".into());
     eo_street::ground::set_street_relief(true);
     let measured = world(true, side_hill, vec![]);
-    let at = |w: &StreetWorld, x: f64| w.street_ground(x, z) - (side_hill(x, z) + w.terrain.carpet_lift);
     assert!(at(&measured, x).abs() < 1e-9, "no relief measured: the survey, {:.3} off it", at(&measured, x));
-    assert!((at(&measured, 90.0) + 1.0).abs() < 1e-9, "a measured metre under the survey: {:.3} off it", at(&measured, 90.0));
-    assert!(at(&measured, 90.0) > at(&cut, 90.0), "the measured ground stands over the cut slope's");
+    assert!((at(&measured, 90.0) + MEASURED_UNDER_M).abs() < 1e-9, "the measured relief under the survey: {:.3} off it", at(&measured, 90.0));
+    assert!(at(&measured, 90.0) > cut_at_90, "the measured ground ({:.3}) stands over the cut slope's ({cut_at_90:.3})", at(&measured, 90.0));
     // the walk itself, and the ground past the band, are as before
-    let walk = |w: &StreetWorld| w.paved_heights(x, 70.5).into_iter().fold(f64::MIN, f64::max);
-    assert!((walk(&measured) - walk(&cut)).abs() < 1e-9, "the walk is where it was");
-    assert!((measured.street_ground(x, 64.0 + 30.0) - cut.street_ground(x, 64.0 + 30.0)).abs() < 1e-9, "past the band: the survey, as before");
-    // the kill switch, and the one ground off: the cut slope as before
+    assert!((walk(&measured) - cut_walk).abs() < 1e-9, "the walk is where it was");
+    assert!((past_band(&measured) - cut_past).abs() < 1e-9, "past the band: the survey, as before");
+    // the kill switch: the cut slope as before
     eo_street::ground::set_street_relief(false);
     assert!((world(true, side_hill, vec![]).street_ground(x, z) - dug).abs() < 1e-9, "--no-street-relief: the cut slope");
+    // the one ground off: no measured ground, whatever the switch says
+    let off_cut = world(false, side_hill, vec![]).street_ground(x, z);
     eo_street::ground::set_street_relief(true);
-    assert!(eo_street::ground::measured_relief().is_some());
     let off = world(false, side_hill, vec![]);
     assert!(eo_street::ground::measured_relief().is_none(), "the one ground off: no measured ground");
+    assert!((off.street_ground(x, z) - off_cut).abs() < 1e-9, "the one ground off: as before");
     eo_street::ground::set_street_relief(false);
-    assert!((off.street_ground(x, z) - world(false, side_hill, vec![]).street_ground(x, z)).abs() < 1e-9);
 
     eo_data::one_ground::set(before);
 }
