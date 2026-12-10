@@ -1,6 +1,10 @@
 # The Earth engine: the full plan
 
-Status: draft, 2026-12-08. Nothing in this document is built. It is the plan
+Status: draft, 2026-12-08; part 12 updated 2026-12-09. Work has started:
+since 2026-12-09 the engine loop and separate sessions build steps of
+this plan on unmerged branches, and part 12 holds the live state (who
+owns each stream, the rung each step stands on, the next tasks and the
+decisions waiting). Nothing is merged or a default yet. This is the plan
 above the other plans: it sets the goal, the laws, the engine's parts, the
 work of every system, the order and the tests. It takes over from two
 earlier drafts, whose content is folded in here: the master-plan draft of
@@ -28,7 +32,7 @@ What was read, and where:
   from that commit. The other "today" facts, section 3 and decisions B8
   and D9 have not been re-read there yet.
 
-Nothing was built, run or captured for this plan. The visual gate's
+Nothing was built, run or captured to write parts 1 to 11. The visual gate's
 recorded verdict is **REJECT**
 ([VISUAL_QUALITY_GATE.md](VISUAL_QUALITY_GATE.md)), and nothing here changes
 it.
@@ -181,6 +185,10 @@ in M0 and M1, not M5, so that nothing built on the way needs redoing.
 tools: the light ledger with `--true-dark` boards beside real photographs,
 the sun test against a published ephemeris, the reference index, the
 verdict table for every open branch, and a baseline human round.
+
+**The live state** (part 12): who owns each stream now, the rung each
+step stands on, the next tasks, the tells so far and the owner decisions
+waiting, with how to pick up the work; updated after every round.
 
 ---
 
@@ -3785,6 +3793,986 @@ record of the baseline human round, with the reality test's first score
 and the first tell list. With it the project knows what it has, how
 honest its light is, how it runs, and how far it is from the end goal by
 a person's eye.
+
+## 12. Status and handoff
+
+Updated 2026-12-09, from the checked status of every stream (a second
+pass re-read each claim against its branch, logs and captures, and
+corrected it). This part is the repository's copy of the live state. It
+is written so that any agent can take over or continue from it alone.
+
+What a reader should know first:
+
+- **Nothing is merged, pushed or a default.** Every switch below is
+  opt-in on an unmerged branch, unless a line says otherwise. The
+  visual gate's verdict is still **REJECT**.
+- **No human round has been held.** Every score here comes from machine
+  critics. Only people can say a frame was taken for real (rung 8).
+- **No frame cost has been measured on any branch.** The bench bot
+  runs only on pushed pull requests, and nothing is pushed.
+- **Rung 2 is shown on its counter half only.** Rung 2 asks for the
+  switch in the EN12 registry, and that registry exists only on the
+  unmerged `engine/proof`. Every rung 2 or higher below rests on a
+  counter in a play capture (the loop's counter convention). On the
+  ladder's letter, almost no step anywhere stands above rung 1.
+- **Pairs do not repeat.** The crowd's clock is not drained before a
+  capture, so people and cars move between two runs of one binary. No
+  stream can yet show "off equals the frame before" wherever people
+  are in frame.
+
+### 12.1 How to pick up the work
+
+**Start here.** On the owner's machine (these files are private and
+never copied into the repository):
+
+1. Run `python3 ~/Code/earth/engine-loop/tools/handoff.py`. It
+   regenerates `~/Code/earth/engine-loop/HANDOFF.md` from the loop's
+   journal: every track's commits, rounds, scores, blockers, the critics'
+   full notes and the command that resumes the loop.
+2. Read `~/Code/earth/engine-loop/HANDOFF.md`. It names the target
+   title's frames by path; those paths, frames and the title's name never
+   enter the repository.
+3. Read `~/Code/earth/engine-loop/status/<stream>.md` for the stream you
+   take over (light, surfaces, sky, buildings, props, people, vehicles,
+   camera, game, proof, streets, vegetation, water, physics). Each is the
+   checked status: rung claimed and shown per step, evidence paths,
+   next tasks with their proof, blockers, decisions, and the corrections
+   the checking pass made. `status/data/<stream>.json` holds each
+   round's raw record.
+4. For the two separate sessions, read their own living plans first:
+   `~/Code/earth/streets-ground-evidence/PLAN.md` (streets, ground and
+   collision) and `~/Code/earth/vegetation-fix-evidence/HANDOFF.md`
+   (vegetation).
+
+**The loop's layout**, under `~/Code/earth/engine-loop/`:
+
+| Path | What |
+| --- | --- |
+| `base/` | Worktree on `engine/base`, cut at `46b37bbc` (= `origin/main` on 2026-12-09) |
+| `wt/<track>/` | One worktree per track on branch `engine/<track>`, with `wt/<track>.env` (source it before `cargo` or `eo-app`) and a private data cache `cache/<track>/` |
+| `rounds/r<N>/<track>/` | A round's evidence: captures, logs, counters, measures, and the blind pairs with their sealed key |
+| `qa/` | The rung-7 verifier's clean clones and runs |
+| `caps/` | Shared capture sets (base runs, verifier captures) |
+| `refs/INDEX.md` | The reference index: real photographs with their source and licence, and where the private target frames live. Never copied into a repository |
+| `tools/new-track.sh <key>` | Makes or reuses `wt/<key>` on `engine/<key>`, links `external/`, clones the base's build and cache. On reuse it rebases the track onto `engine/base` and stops on a dirty tree or a conflict; it never discards commits |
+| `tools/capture.sh <worktree> <outdir> [flags]` | The matched capture in the play look: the eight scene cards, the corridor set, the park set and six street poses drawn by a fixed seed, same list and order every run, through `run-eo.sh`, with `commit.txt`, `dirty.txt`, `flags.txt` and `DONE`. It stops under 250 GB free disk |
+| `tools/handoff.py` | Regenerates `HANDOFF.md` |
+| `status/` | The checked status per stream |
+| `docs-wt/` | Worktree on `docs/engine-plan-status`, where this part is edited |
+
+**How the loop runs.** One workflow runs every track in parallel, up to
+five rounds each:
+
+1. A **builder** per track works one round in its own worktree, inside
+   its streams' files, and returns a claim: the rung, the switches, the
+   evidence folder, the numbers and the blockers.
+2. For a visual track a **packer** makes six to ten blind pairs: at least
+   half a game frame beside a real photograph of the same kind of place,
+   the rest beside a private target-title frame of the same kind of
+   scene. Sides are drawn by coin; the key is sealed.
+3. A **blind critic** scores each pair, says which side is the
+   photograph or which is better, and names what gave the game frame
+   away (the tells). For a non-visual track (game, proof) a **rung-7
+   verifier** instead re-runs the bundle from a clean clone, plants
+   faults and confirms a rung.
+4. **The stop rule.** A track stops when the critic is won over (it says
+   so, at least 40 % of real pairs are taken for a photograph and at
+   least half the target pairs are won), or after five rounds, or after
+   two rounds in a row that do not raise the best score by more than 0.2.
+   A track stopped by the last rule goes back to diagnosis, one level of
+   structure down, before any more look work.
+5. A **status pass** then checks every claimed rung against the branch
+   and writes `status/<stream>.md` and this part.
+
+**Standing rules** (the owner's, 2026-12-09, with the plan's laws):
+
+- Nothing is pushed, merged or made a default without the owner's word.
+- One branch merges to `main` at a time; the others rebase after it.
+- The light track owns the shared lighting shaders. Other streams ask it
+  for changes there.
+- Streets (with ground height, and collision on streets and buildings),
+  vegetation and, later, water run as separate sessions, not in the
+  loop. Water starts after streets lands. Physics has no owner yet.
+- Machine critics steer the daily work; the gate's verdict stays REJECT
+  until a human round under
+  [VISUAL_QUALITY_GATE.md](VISUAL_QUALITY_GATE.md) says otherwise.
+- Never name the target title, and never copy its frames or their paths,
+  into any tracked file. Aggregate tallies against it are allowed, as
+  part 1 records them.
+
+**How to keep this part current.** After any round, merge or owner
+answer:
+
+1. Regenerate the handoff: `python3 ~/Code/earth/engine-loop/tools/handoff.py`.
+2. Re-run the status workflow (its script path is in `HANDOFF.md`). It
+   rechecks every rung and rewrites `status/<stream>.md`.
+3. Update this part on branch `docs/engine-plan-status` in
+   `~/Code/earth/engine-loop/docs-wt`: 12.2 to 12.5 from the new status
+   files, and a dated entry at the top of 12.6. Change no other part in
+   the same commit.
+
+### 12.2 Who owns what now
+
+The 24 streams of part 5. "Highest rung shown" is the checked rung, not
+the builder's claim, on the counter convention stated above.
+
+| Stream | Owner now | Branch | State | Highest rung shown |
+| --- | --- | --- | --- | --- |
+| EN Engine core | Loop proof track (stopped) | `engine/proof` | EN12 switch registry generated from code, `--switch-report` in every parser; its counter echoes the table. Other EN steps not started | 2 (EN12) |
+| DA World data | Loop proof track (stopped) | `engine/proof` | DA1 layer manifest: 36 place layers, 80 crate tables, 54 provenance gaps listed. DA2 on not started | 1 (DA1) |
+| TE Terrain, ground and rock | streets-ground session | `claude/streets-fix-ground` | TE1 one ground (`--one-ground`) cuts floating paving 25 % and sunken gaps by half, but doubles ground poking through; no play counter | 1 (TE1) |
+| ST Streets | streets-ground session; `engine/streets` (gutter pan) has no owner | `claude/streets-gsc-merge` (base `6b347707`) and seven wave branches | Geometry gate fails 4 of 7 counts at `46b37bbc`; the global creator core is counted in play; layout, render, frontage and parking fixes in flight, none reviewed | 2 (ST3 core; RT near streets) |
+| BU Buildings | Loop buildings track (round 2 building) | `engine/buildings` | Building record and lidar height fit (`--record-heights`) at rung 3; arcade rooms (`--shop-depth`) at 2, with a rework uncommitted | 3 (BU2, BU3 prep) |
+| IN Interiors | Loop buildings track | `engine/buildings` | Not started. The arcade rooms count for BU7, not IN7 | 0 |
+| PR Props, signs and wires | Loop props track (round 3 captured, not filed) | `engine/props` | Two stand-in hold-backs at rung 3; inventory at 2; `--wire-junctions` at 1 (the online parser lacks it) | 3 (PR2, PR7) |
+| SU Surfaces | Loop surfaces track (round 3 building) | `engine/surfaces` | Scan coverage counter and `--kit-scan-gaps` at 2; `--ms-ggx` at 1; `--slab-pours` and `--lane-wear` at 0 for missing test logs and counts | 2 (SU2) |
+| LI Light | Loop light track (round 3 capturing) | `engine/light` | Ledger, `--true-dark`, the real sun, a luminance view and the day half of one lux scale; canopy shade (LI5.4) building | 3 (LI0.2, LI1.2, LI2.1) |
+| SK Sky, weather and air | Loop sky track (round 3 building) | `engine/sky` | `--sky-fit` and `--overcast-measured` at 3, `--deck-law` at 2; SK1 fails on the drawn frame | 3 (SK1, SK2) |
+| WA Water | None; starts after streets lands (owner) | `engine/water` (left by the loop) | Real tide behind `--real-tide`: the eo-water commit at rung 1, the step at 0; a pier-edge fix uncommitted | 0 (1 for one commit) |
+| VG Vegetation | vegetation-fix session | `claude/vegetation-flat-plants-49f21c` | 46 commits: the North Lake bank plants and six V0 and wave-1 lanes; the merged tip is untested and keeps a stale registry row | 1 |
+| CH Characters and animals | Loop people track (stopped) | `engine/people` | Two opt-in switches (ground contact, player stance) and one arm test, all at rung 1; `--connect` refuses both | 1 |
+| VH Vehicles and transit | Loop vehicles track (stopped) | `engine/vehicles` | Boarding islands, a timetable reader, the bus livery and an LED sign, all opt-in; `--play` refuses every new switch | 1 (2 for the shot-vehicles capture tool) |
+| PH Physics | None; collision on streets and buildings went to the streets-ground session | `engine/physics`; `claude/streets-fix-collision` | `engine/physics`: motion ledger, 3 of 10 proving stations, step timer, prop and trunk solids at 1. The streets session's landmark, claimed-wall and prop colliders at 2. Two solids modules overlap | 2 (streets session); 1 (`engine/physics`) |
+| LF Life | Loop people track (stopped) | - | Not started (LF3, crossing with the signal) | 0 |
+| AU Sound | None | - | Not started | 0 |
+| CA Camera and image | Loop camera track (stopped) | `engine/camera` | Scene-light capture at 2; one camera, sensor noise and the tone and stability tools at 1 | 2 (CA0) |
+| GA Game | Loop game track (stopped) | `engine/game` | `--latch-taps` and `--play-hud` at rung 1 at the branch head (2 at an earlier commit) | 1 |
+| ON Online and platform | None | - | Not started | 0 |
+| TL Tools | Loop proof track (stopped) | `engine/proof` | TL7 capture and pair check at 2; it does not yet read the pictures. The reference index is kept privately (TL1 in part) | 2 (TL7) |
+| PF Performance and integrity | Loop proof track (stopped) | `engine/proof` | Only a census of existing pass timers; no instrument built | 0 |
+| QA Proof | Loop proof track (stopped) | `engine/proof` | QA12 static census of inert switches at 2; QA10 step ledger at 1; no human round (QA2 to QA5) | 2 (QA12) |
+| RL Release, law and business | None | - | Not started | 0 |
+
+### 12.3 Per stream in flight
+
+Each block below is that stream's checked status in one form: state,
+the step table (rung claimed by the builder, rung shown by the check),
+the next tasks in order, and the blockers. The full form, with evidence
+paths, is `status/<stream>.md`.
+
+#### LI light
+
+Owner: the loop's light track. Branch `engine/light`: 13 commits on
+`46b37bbc`, not pushed. Every switch is opt-in.
+
+Two rounds have been judged and the third (LI5.4, canopy shade) is
+capturing. The blind critic scored 3.05 and then 3.65 of 10. In each
+round, 0 of 5 frames were taken for a photograph and 0 of 5 beat the
+target frame. The rise is not the work's: the judged frames changed
+between rounds, and round 2 moved day frames by under 3 % of pixels.
+
+Measured so far:
+
+- **Sun:** within 0.0067° of JPL Horizons; the old series was 0.45° off.
+  This is a rung-5 number, held while the step stands at rung 3.
+- **Shade:** the scene's shade over sun is within about 0.4 stop of
+  plain photographs. The display curve shows shade 1.2 to 2.3 stops
+  darker.
+- **Night lamps:** they count a lux 799 to 1599 times as many units as
+  daylight does.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| LI0.1 | Light ledger, 18 rows, marker test | 3 | 2 | 11 terms not located; its header names a test file that does not exist |
+| LI0.2 | `--true-dark` | 3 | 3 | 6 of 18 rows not gated |
+| LI0.3 | Dark room and lamp room | 0 | 0 | Not built |
+| LI0.4 | Sum check | 2 | 0 | Script outside the tree; sums close 0.64 to 1.0 |
+| LI0.5 | Luminance view | 2 | 2 | log2 look units, not cd/m²; no lux probe |
+| LI1.2 | Real sun (`--real-sun`) | 3 | 3 | Rung 4 blocked; the networked client's parser refuses four light switches |
+| LI1.3 | Time zone from data | 3 | 2 | No winter capture yet; a dated shot can make one |
+| LI1.7 | Ephemeris tests | 3 | 1 | San Francisco meets 12 dates by 7 hours; the two test places have 4 dates |
+| LI2.1 | One lux scale, day half (`--one-lux-scale`) | 3 | 3 | Night half waits on LI2.2; about 1 stop bright in absolute terms |
+| LI5.4 | Canopy map, measured optics (`--canopy-shade`) | building | 2 | Walk under palms moves 5 to 10 % against open walk, part of it a frame-wide shift; the plan asks 70 to 88 % less light; the target number is disputed; `--no-canopy-shade` does not undo it |
+
+Next, in order:
+
+1. LI0.1 and LI0.2: locate and gate the remaining ledger rows that need
+   no decision; let the networked client accept the light switches.
+2. LI0.3: build the dark room and the lamp room.
+3. LI0.4: move the sum check into the tree, with a test.
+4. LI0.5 with TL6: a lux probe and the absolute scale (adopt the camera
+   stream's scene-light capture rather than a second path).
+5. LI1.3 and LI1.8 now, from dated shots: a winter capture, and shadows
+   against a dated photograph. Then LI1.1, one UTC clock (opt-in).
+6. LI2.2: the night sky in lux, then the night half of LI2.1.
+7. LI5.4: finish the canopy map with three-leg pairs, difference maps
+   and a coverage count.
+
+Blockers:
+
+- Decision B2 (camera lifts inside one frame); the display curve belongs
+  to the camera stream.
+- EN12 (the registry) and EN6 are unmerged or not built.
+- Captures are not deterministic: people and cars move between binaries.
+- No bench. Retiring any ledger row by default waits on B11.
+
+#### SU surfaces
+
+Owner: the loop's surfaces track. Branch `engine/surfaces`: 12 commits
+on `46b37bbc`, not pushed. Every switch is opt-in. Two rounds judged; a
+third (`--lane-wear`) is building.
+
+- **Critic.** Round 1 scored 3.44 of 10 and round 2 scored 3.11. Neither
+  round was taken for a photograph (0 of 5) or beat the target (0 of 4).
+  The two rounds used different pose sets, so the scores do not compare.
+- **Rungs.** The built switches change the frame in play, but none logs
+  a count of what it touched, and two have no test log on disk. That,
+  not the look, keeps them at rungs 0 to 1.
+- **Asphalt to sidewalk** measures 0.69 to 0.78 against 0.505 in a
+  matched photograph, while the albedos are inside their measured
+  classes: the sidewalk sits 0.4 to 0.8 stop hot.
+- **What loses** is the sidewalk at arm's length. Slab tones now match
+  the photographs' spread (CV 0.273 against 0.275), but a slab poured
+  apart draws as a hard-edged block and the small decals repeat.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| SU1 | Multi-scatter GGX `--ms-ggx` | 3 | 1 | No play count; no visible change (±0.3 %); the bench was stopped before a result; the light stream must accept the hook; one of three GGX copies not hooked |
+| SU1 | Validator (7 pavement albedos) | 1 | 1 | Green lane paint unranged; no roughness or metalness ranges; the asphalt-to-sidewalk proof fails |
+| SU2 | Scan coverage counter in play | 2 | 2 | 2880 of 4577 materials draw a scan; nobody else has run it |
+| SU2 | `--kit-scan-gaps` | 2 | 2 | No pose frames the 8 materials it changes |
+| SU3 | `--slab-pours` (tones from photographs, 25 ft runs) | 3 | 0 | No test log; no count; the off-walk change is not separated; it makes a street-mesh fault about 5 times more visible; the critic reads a checker |
+| SU4 | `--lane-wear` (green-lane tyre marks from a photograph) | none yet | 0 | No test log or count; no matched off run at the current commit; two of four measures below the photograph |
+| SU1 to SU5 | One BRDF library, streaming, close detail, the age model, the material record | 0 | 0 | Not started |
+
+Next, in order:
+
+1. Log the unit tests of `--slab-pours` and `--lane-wear`, and add a
+   play count to each built switch.
+2. Bench `--ms-ggx` in an unbroken GPU turn; check the failing eo-app
+   population test on base.
+3. Split asphalt to sidewalk into scene light and curve, with the camera
+   stream's scene-light capture.
+4. Validator ranges for green lane paint and for roughness.
+5. Classify the facades, access structures and signage the tag rules
+   miss.
+6. Measure slab gradient, joint contrast, neighbour correlation and the
+   decal repeat from photographs, then hold the slab shader to them.
+7. Finish `--lane-wear` against its photograph if round 3 does not.
+
+Blockers: the light stream must accept the shared-shader hook; the
+streets stream's kerb-distance field blocks `--slab-pours`; light and
+camera own the hot sidewalk and the crushed shade; no frame cost yet;
+rung 5 needs more close sidewalk photographs and a new awning canvas
+set, each needing the owner's approval.
+
+#### SK sky, weather and air
+
+Owner: the loop's sky track. Branch `engine/sky`: 10 commits on
+`46b37bbc`, not pushed. Round 3 is building.
+
+Three opt-in switches are built: `--sky-fit` holds the clear sky inside
+the CIE clear-sky types; `--overcast-measured` removes the play look's
+display lift from a dry overcast sky; `--deck-law` draws a dry deck from
+its optical depth under the CIE overcast law.
+
+- SK1 passes on the CPU tables. On a drawn cloudless frame the fit moves
+  the sky further from the standard at every distance from the sun, so
+  SK1 is not shown true.
+- The overcast sky over the asphalt is 1.09 to 1.22 times the standard's
+  ratio, depending on the sample window.
+- The deck law brings the dome's gradient within 5 % of the standard
+  above 45°, and makes the deck 24 to 66 % smoother.
+- Two judged rounds scored 3.5 and 2.89 of 10; 0 of 10 real pairs were
+  taken for a photograph. The most named sky fault is aerial
+  perspective, about a quarter of 88 tells, and no step has touched it.
+  About half the tells in sky pairs belong to other streams.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| SK1 | `--sky-fit` | 3 | 3 | The drawn frame is further outside the CIE span with the fit (28 of 28 samples, against 25 of 28 without); no bench verdict; the 11 to 22° sun ramp is unmeasured |
+| SK2 | `--overcast-measured` | 3 | 3 | "Off equals before" shown only on cards it does not apply to; no tolerance stated; the plan's SK2 proofs not run |
+| SK2 | `--deck-law` | none yet | 2 | No same-binary pair at the latest commit; no coverage count; 25 to 40° up to 24 % too bright; citations not yet fetched |
+| SK4 | Fog as data (scoping) | 0 | 0 | No cited inland fog measurement |
+| SK3, SK5 to SK9 | Weather record, rain, wind, air, night sky, seasons | 0 | 0 | Not started |
+
+Next, in order:
+
+1. SK1: read the drawn clear sky in scene luminance with the light
+   track's luminance view; rung 5 when every sample more than 5° from
+   the sun is inside CIE 11 to 13 at 5°, 30° and 60°.
+2. SK2: a same-binary pair for `--deck-law` at its latest commit, with a
+   coverage count; deck structure measured as real overcast panoramas
+   are; the citations fetched.
+3. SK1 and SK2: find whether the clear-sky seam is in the physical sky or
+   the camera grade.
+4. SK3: one weather record, with a determinism test and a list of
+   readers.
+5. SK4: a cited, licensed source for the inland fog edge before any
+   build.
+6. SK7: a far-contrast readout against Koschmieder and the airport's
+   visibility, per haze layer, before any change.
+
+Blockers: no quiet GPU for the bench; the track's 8-bit scene readout
+cannot settle truth near white; SK4 needs a cited source and the owner's
+leave for a data file; round 3 is still capturing.
+
+#### BU buildings and IN interiors
+
+Owner: the loop's buildings track. Branch `engine/buildings`: 6 commits
+on `46b37bbc` and 3 uncommitted files (a tenancy rework under debug),
+not pushed. Both switches are opt-in.
+
+One blind round has been judged: 3.15 of 10, 0 of 5 taken for a
+photograph, 0 of 5 beat the target. A second round is being built.
+
+- **The building record** (rung 3): one row per footprint, 170,775 rows
+  joining DataSF lidar statistics, the 2025 assessor roll, and
+  ground-floor use and frontage, each field with its confidence. Its use
+  field is not yet audited: 21 arcade towers read parking garage, school
+  or church against their evident use.
+- **A lidar height fit, `--record-heights`** (rung 3): 64 of 104 eligible
+  buildings fitted, every miss listed. The median error of the model's
+  median height falls from 6.80 m to 0.05 m, the highest-point error
+  from 8.99 m to 2.59 m. It is not cached and costs 0.3 to 0.6 s at
+  every launch.
+- **Lit rooms behind the arcade glass, `--shop-depth`** (rung 2): 104 of
+  142 authored towers. Glass over shaded sidewalk reads -1.18 stops at
+  noon against -1.41 in one real photograph. At night the room is too
+  bright and changes the whole frame.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| BU2 | The building record | 3 | 3 | The kit classifier still reads district names; the use field is wrong on 21 arcade towers; registrations not filled |
+| BU3 (prep) | Heights from lidar | 3 | 3 | Not cached; 31 towers need roof forms and 9 found no fit; no photographs for rung 5 |
+| BU7 | Arcade rooms | none yet | 2 | 38 misses not listed; the night change is not confined; a rework is uncommitted; no bench numbers |
+| BU6 | Arcade pane only | none yet | 2 | Kit windows untouched; waits on LI7 |
+| IN7 | Rooms seen from the street | 0 | 0 | Not started; needs LI7 |
+| BU1, BU4, BU5, BU8 to BU12, IN1 to IN8 | | 0 | 0 | Not started |
+
+Next, in order:
+
+1. Audit the record's use field against the roll and the land-use table.
+2. Make the kit classifier read the record instead of district names.
+3. Cache the height fit under a hash of its inputs.
+4. BU1: measured storey heights and 2.03 m door leaves.
+5. BU3: roof forms for the 40 refused towers.
+6. Land the arcade rooms, with the misses listed and the night change
+   confined or explained.
+
+Blockers: approved photographs of the corridor fronts and tower arcades
+(these also gate the BU8 cladding); a sunken patch on the corridor
+promenade (streets); the lawn cache key (vegetation); BU6 and IN7 wait
+on LI7 (light); no frame cost yet.
+
+#### PR props, signs and wires
+
+Owner: the loop's props track. Branch `engine/props`: 16 commits on
+`46b37bbc`, not pushed, not benched, no default changed. Round 3
+(junction contact wires) has finished its captures but has not been
+filed.
+
+Two blind rounds scored 3.25 and 3.11 of 10: 0 of 9 real pairs taken for
+a photograph, 0 of 8 target pairs beaten. The inventory corrected the
+"Today" list of 5.7: in the play look no missing-model box fires, and the
+only box stand-ins were walk standpipes (8,128 citywide) and walk
+pedestrian-signal posts (2,321). Two opt-in switches hold both back, so no
+stand-in is drawn in 22 of 22 shots. Removing them did not move the
+score. What loses is the surface of models no step has touched: the
+signal pole is 3.7 times flatter in fine detail than the one real pole
+sampled; sign age is a hash split; timber poles have no hardware; the
+overhead has too few wires.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| PR1 | Inventory (`--prop-inventory`) | 2 | 2 | Table not regenerated with the hold-back switches; no test that the stand-in count only falls; 102,770 instances placed by unsourced rules |
+| PR2 | Standpipes held back (`--standpipes-from-facades`) | 3 | 3 | Replacement wall connections not counted; no citywide share |
+| PR7 | Walk ped posts held back (`--ped-posts-from-signals`) | 3 | 3 | No kit built; 138 of 1,074 signalised junctions have no ped head |
+| PR7 | Prop map size (`--prop-maps-full`) | - | 0 | 0.001 to 0.19 % of pixels for +262 MB; reverted. The flat look is in the albedo bake |
+| PR6 | Junction contact wires (`--wire-junctions`) | not filed | 1 | Its online-switch test cannot pass (the online parser lacks the switch); 97 loose ends not listed by cause; one carried pair passes through a tree; thresholds and sag unsourced |
+| PR3, PR4, PR5, PR8, PR10 | Signs, signals, lights, small things, budget | - | 0 | Not started |
+| PR9 | Solid and breakable | - | 0 | Colliders live on `engine/physics` and the streets session |
+
+Next, in order:
+
+1. PR6: add the switch to the online parser and pass its test.
+2. PR6: list the 97 remaining ends by cause; retake close poses with the
+   crowd masked.
+3. PR1: regenerate the table with the switches and guard the stand-in
+   count.
+4. PR2: count wall connections against the fire code's rule citywide.
+5. PR3: sign faces and sizes from the standards table.
+6. PR4: head lens, backplate and mounting from the standards table.
+7. PR6: sag from span and tension per conductor class, tree clearance,
+   `--no-wire-sag`.
+
+Blockers: photo samples need the owner's approval per file; age needs
+SU4; wall connections need a facade-census counter (buildings); 138
+junctions need crosswalk paint (streets); moving people and traffic hide
+small prop changes; no frame cost until a pull request is pushed.
+
+#### CH characters and animals, LF life
+
+Owner: the loop's people track, **stopped** by the two-rounds rule.
+Branch `engine/people`: 7 commits on `46b37bbc`, not pushed.
+
+Three blind rounds scored 2.44, 2.44 and 2.44 of 10: 0 of 12 real pairs
+taken for a photograph, 0 of 12 target pairs beaten. The branch holds two
+opt-in switches and one measurement test, all at rung 1. Two things cap
+every step. First, reachability: `--connect` refuses both switches,
+`--play` refuses `--people-depth-contact`, and neither is registered.
+Second, the crowd's clock is not drained before a capture, so a repeat
+run moves the crowd (10 of 13 shots). Which session does the drain is an
+open owner question.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| CH4 | Ground contact shadow from the surface the depth shows (`--people-depth-contact`) | 2 | 1 | Refused by `--play` and `--connect`; the shot counter lags one shot; the ground changed by about 2 levels of 255; no foot placement |
+| CH3 | The player stands in the crowd's 15 standing loops (`--player-stance`) | 3 | 1 | Refused by `--connect`; no capture in play mode; no off-against-before pair; the stiff-stance tell stayed with it on |
+| CH3 | Hanging arms measured on the cooked bodies: 1.5 to 11.6° off plumb | 1 | 1 | Skips without the optional people assets; its bound guards a broken bake only |
+| CH1 | Chest patch traced to the noon sun shadow on the body | 1 | 0 | A diagnosis for the light stream; nothing built |
+| LF3 | Crossing with the signal | 0 | 0 | Not started |
+
+Next, in order:
+
+1. Make both switches reachable in `--play` and `--connect`, count each
+   shot's own frames, and register them once the registry lands.
+2. Frame the whole person in the people shot set, nobody within 1.5 m
+   of the lens.
+3. CH2: count neighbours and groups sharing one model, clip and phase,
+   then vary them.
+4. CH3: measure stance width, toe-out, pelvic tilt, weight on one leg and
+   foot slide per standing loop against a published quiet-stance study,
+   then blend stances at measured intervals.
+5. CH4: two-bone foot placement on kerbs and a 15 % grade, once the
+   ground there is fixed.
+
+Blockers: the crowd clock drain (owner to assign) and the switch
+registry (proof); on the Nob Hill grade the sidewalk floats 0.65 to 0.7 m
+above the drawn ground (streets); the near sun shadow on people is
+blocky (light); close pedestrian photographs need the owner's approval;
+frame cost needs a quiet GPU window.
+
+#### VH vehicles and transit
+
+Owner: the loop's vehicles track, **stopped** after four rounds by the
+two-rounds rule. Branch `engine/vehicles`: 9 commits on `46b37bbc`, all
+opt-in, not pushed.
+
+Critic scores were 2.69, 2.86 and 2.50 of 10 (the first round's captures
+were void). No frame was taken for a photograph (0 of 13) and none beat
+the target (0 of 10). The commits add boarding islands matched to the
+Muni feed, a reader for the feed's timetable, the measured Muni bus
+livery, and an LED destination sign that shows a route from the feed.
+
+- In every vehicle frame the bus body (front, lamps, mirrors, interior)
+  loses, and so do the missing contact shadows and reflections. Missing
+  contact is the one vehicle tell that rose every round, although the
+  existing car finish was on.
+- More than half the critics' notes are about other streams.
+- The player's build refuses every new switch, and no capture comes from
+  the committed livery or sign code.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| VH1 | Fleet mix | 0 | 0 | No counter of the drawn fleet; source not approved |
+| VH2 | Bus livery `--muni-livery` | 3 | 0 | No test log; no counter; refused in play; captured from an uncommitted build |
+| VH2/VH6 | Bus sign `--bus-sign` | 3 | 0 | No test log; refused in play; uncommitted build; text 28 % bright; route 49 shown 2.3 km from its route |
+| VH4 | Rail tunnel filter (on main) | 3 | 1 | No counter of rail removed; kill switch refused in play |
+| VH4 | Tunnel portals | 0 | 0 | No reference photo; ground broken at the approach |
+| VH5 | Boarding islands `--transit-stops` | 3 | 1 | Refused in play; off not compared with the build before; 20 of 26 surface stops within 15 m; an island over the drawn bike lane; no tolerance named |
+| VH6 | Timetable truth | 1 | 1 | 4,189 calls, vehicle within 6.0 m of its stop on average (worst 11.9 m); nothing drawn |
+| TL | Shot vehicles (capture tool) | 2 | 2 | Unknown whether placed bodies get contact shadows |
+| VH6 running, VH3, VH7 to VH9 | | 0 | 0 | Not started |
+
+Next, in order:
+
+1. Re-show rungs 1 to 3 at the committed tip: test logs, play accepts the
+   switches, counters for livery, sign and tunnel filter, off against the
+   build before, one fixed vehicles card set.
+2. VH1: count the drawn fleet by body, paint and age in the manifest.
+3. VH2: measure tyre contact and glass reflection against the approved
+   bus photograph; check whether placed bodies get contact.
+4. VH5: explain or close the six surface misses and name a tolerance.
+5. VH6: buses that run on their feed routes behind `--transit`, each sign
+   showing its own trip's route.
+6. VH2 look: hand-build the bus front, mirrors, glass and fleet number
+   from the approved photograph.
+
+Blockers: the Embarcadero cross-section and the portal ground (streets);
+no streetcar, portal, trolleybus, close-car or night photograph approved;
+the shared lighting shaders (light); the registry is not on the base; the
+feed licence decision.
+
+#### CA camera and image
+
+Owner: the loop's camera track, **stopped** by the two-rounds rule.
+Branch `engine/camera`: 8 commits on `46b37bbc`, not pushed.
+
+Machine-critic scores were 4.13, 3.22 and 3.51 of 10. Of 17 real pairs,
+none was taken for a photograph; of 12 target frames, none was beaten.
+The score measures whole frames, not this stream's change: about 80 % of
+the tells belong to other streams, and each round judged different pairs.
+
+- **Measurement (CA0):** at photograph A, shade over sky is 0.114 in the
+  scene light against 0.108 to 0.146 real, and 0.040 on the display. The
+  curve takes 1.5 of the 1.6 to 1.7 stops.
+- **`--one-camera`** meters the frame's average at display 0.18 with a
+  slope-1 response. On a build made before its commit it brings that
+  ratio to 0.104/0.119 against 0.108/0.146 real, and moves the mid-tone
+  slope over 26 stills from 1.29-2.96 to 0.92-1.09.
+- **`--sensor-noise`** replaces the display grain with noise fitted to ten
+  photographs (0.68 to 0.75 code values against a real median of 0.71 to
+  1.16). The critic still read those frames as having no noise.
+- Every capture with the one camera came from a binary built before its
+  code was committed.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| CA0 | Scene light beside each still (`--scene-light-capture`) | 3 | 2 | Off equal to before not shown (10 of 26 stills differ beyond noise) |
+| CA1 | One camera, first slice (`--one-camera`) | 3 | 1 | Counter only on pre-commit builds; 2 of 26 stills never settle; knee and lens factor unmeasured |
+| CA1/CA2 | Sensor noise (`--sensor-noise`) | 3 | 1 | No counter; gain above base on 0 of 26 stills |
+| CA2 | Stability number, noise tool | 3 | 1 | No test or planted fault; counts moving people and cars |
+| CA7 | Tone measurement tools | 3 | 1 | Not one command per card; no planted lift; no sky chroma row |
+| CA3 to CA6, CA8 | | - | 0 | Not started; CA8 waits on F5 |
+
+Next, in order:
+
+1. Rebuild at a clean head; sensor-noise and one-camera counters in every
+   shot record; run the noise gain above base once.
+2. Show off equal to before with the agents off, two base runs as the
+   floor.
+3. CA1: find why two stills never settle under the one camera.
+4. CA2: a shimmer-only stability reading with the agents off, catching a
+   planted shimmer.
+5. CA7: one tone command per card, exposure on the K = 12.5 scale, a
+   planted lift caught.
+6. Camera-only blind triads at the matched views, with per-pair scores.
+
+Blockers: CA8's raw chart shoot (F5); the light stream's absolute levels
+(day 0.8 to 1.2 stops over the photographs; night card 6 at EV100 11.9
+against 3 to 6); the crowd clock; EN12 and the capture check not on the
+trunk; no night photograph and no adaptation footage.
+
+#### GA the game
+
+Owner: the loop's game track, **stopped** by the no-gain rule. Branch
+`engine/game`: 17 commits on `46b37bbc`, not pushed.
+
+The rung-7 verifier scored the three rounds 5, 4.5 and 4 of 10; rung
+claimed against confirmed was 3/1, 3/2 and 2/1. Two switches, both off
+unless given: `--latch-taps` (GA1 P0.1) and `--play-hud` (GA3 N1, a
+minimal HUD for a new player, text on a 4.5:1 halo). A test tool,
+`--tap-script N`, sends scripted taps through the play window's own key
+handler.
+
+- **Headless:** a Jump tap jumps 120 of 120 times at 144 and 240 fps with
+  the latch; without it 47 of 120 at 144 fps and 30 of 120 at 240 fps.
+- **Real play window, earlier commit:** 24 of 24 with the latch; without
+  it 12 of 24 at vsync and 9 of 24 without.
+- **Branch head:** no run has drawn a play frame. The session was
+  locked, and at 60 Hz vsync no tap lands on a frame with no step.
+- Main's play already draws the full HUD with the radar; its clock
+  measures 1.3 to 2.7:1 against a daytime sky. With `--play-hud` on the
+  offline capture path the clock measures 12 to 15:1 (rung 1); the only
+  real-play figure, from a build before the head, is 2.45:1, a fail.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| GA1 P0.1 | Latch inputs | 2 | 1 (2 at an earlier commit) | No head run in the real window; 144 fps never reached there |
+| GA1 P0.5 (lane part) | A failed check fails the run | 3 | 1 | The tap verdict exits before the HUD check; planted faults pass the unit tests |
+| GA1 P0.2 to P0.4, P0.6 to P0.9 | | 0 | 0 | Not started |
+| GA2 F5 | Gamepad | 0 | 0 | Needs a new dependency |
+| GA3 N1 | HUD in play | 2 | 1 (2 earlier, halo unchecked) | Halo never checked in real play; radar removal not approved |
+| GA3 N2 to N8 | | 0 | 0 | Prompt tour not attempted |
+| EN12 (lane part) | One switch table for three parsers | 3 | 1 | Lane-local; the full registry is on the proof track |
+| GA4 to GA6 | | 0 | 0 | Wait on E1 |
+
+Next, in order:
+
+1. Rung 2 at the head: record the tap and HUD verdicts separately, then a
+   real-window run from a clean head build with the display awake.
+2. Make the planted faults fail named tests; give the HUD capture an
+   exit code that fails.
+3. GA1 above 60 fps in the real window (at least 6 taps on stepless
+   frames), plus a no-switch pair against base.
+4. The default cost: the bench bot on a pull request; the UI bench again
+   at the head.
+5. GA1 P0.2: give every visible setting a reader.
+6. GA3 hygiene: one contrast implementation, the street line measured in
+   play, chosen values cited, debug numbers out of the window title.
+7. GA3 N2: a scripted tour with one correct prompt per interaction.
+
+Blockers: real-window runs need an awake, unlocked display; a 60 Hz
+vsync display gives no stepless frames; the gamepad needs a new
+dependency; EN12 is not on main; no pull request, so no bench bot.
+
+#### EN, QA, PF, TL, DA proof
+
+Owner: the loop's proof track, **stopped** by the two-rounds rule.
+Branch `engine/proof`: 27 commits on `46b37bbc`, not pushed.
+
+The independent check reproduced rung 2 for EN12 and TL7 in every round,
+and for QA12 in the third. QA10 and DA1 stand at rung 1, with their tests
+rerun by the check. PF2 stands at rung 0: only a census of which passes
+already carry a timer was built. Every other step in these streams is at
+rung 0. Two things hold the track at rung 2: the crowd's clock differs
+from run to run, so most shots of an on/off pair decide nothing; and each
+static check was beaten by a cheap planted variant it had not been tried
+against. A switch's effect can only be shown by running it, with a touch
+counter and a matched pair, and neither exists yet. No capture has been
+taken with a binary built at the branch head.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| EN12 | Switch registry from code (1,465 names, 933 features); `--switch-report` in every parser | 2 | 2 | The counter echoes the table; no runtime count of reads or things touched; no tier defaults, review dates, owners or generated tables |
+| QA12 | Static census: 30 switches read by nothing, 4 by position, 32 refused | 2 | 2 | No matched pairs; the census misses discarded and dead reads |
+| TL7 | Capture and pair check (22 tests); the build stamp follows the checkout | 2 | 2 | Does not check the pictures; no capture at the branch head |
+| QA10 | Generated step ledger; reviews set the standing rung; CI check | 1 | 1 | Commit check skipped in shallow CI clones; evidence paths unchecked; latest review not recorded |
+| DA1 | 36 place layers and 80 crate tables; 54 provenance gaps by name | 1 | 1 | A self-licensed table needs no source; no tier, coverage or error columns |
+| PF2 | Pass census: 106 sites, 16 timed, 58 conditional, 31 untimed | 1 | 0 | No timer, per-label time, hitch, percentile or soak measure built |
+
+Next, in the plan's order:
+
+1. DA1: a table that names its own licence still needs a source and a
+   digest.
+2. EN12 rung 2: a runtime read-and-touch counter per switch, starting
+   with the colour features.
+3. QA10: every step at its true rung (shallow-clone commits, evidence
+   paths, the latest review).
+4. TL7: a capture at the branch head, and a check that reads the
+   pictures (size, blank, duplicate, manifest files, device errors).
+5. The capture side of the crowd clock: measure why it varies and wait
+   for it; then a same-binary noise pair with 13 of 13 equal clocks.
+6. PF2: GPU timers per pass label, summing to the frame within 5 %
+   (large proof size).
+7. QA12 rung 3: the first effect pairs for the switches the play look
+   sets.
+
+Blockers: the crowd's simulation clock if the capture-side wait is not
+enough (people stream); 30 switches read by nothing (their owners); 54
+provenance gaps (data builders or the owner); the owner's word on merging
+a CI rule every pull request would meet.
+
+#### ST streets, TE ground, and collision on streets and buildings
+
+Owner: the separate streets-ground session. Its living plan is private
+(`~/Code/earth/streets-ground-evidence/PLAN.md`). The loop's
+`engine/streets` (`--gutter-pan`, 3 commits) has no owner.
+
+The stream left the loop before its first critic round. Street surfaces
+are still a large share of the other tracks' tells: 253 to 333 of 996,
+depending on the keyword method (kerb and gutter, slabs, asphalt wear,
+geometry, markings). Three measurement tools are written (scorecard v2,
+the street scan as play builds it, a collision census). At `46b37bbc`
+they show:
+
+- The geometry gate fails 4 of 7 counts: stacked 8,255, poking 8,148,
+  cliff 4,792 and sunken 7,308 per km², against limits of 2,400, 330,
+  1,850 and 1,460.
+- About 10 % of the paving floats more than 1 m over the drawn ground.
+- 17 % of landmark solid triangles have a collider.
+
+Wave 1 starts from the integration base `6b347707` (main, the global
+street creator and the tools) in four tracks: layout, one ground (TE1),
+collision (PH1) and street render. One ground cuts floating by 25 % and
+sunken gaps by half, but doubles poking; collision raises landmark
+coverage to 88 % and fits building prisms to the drawn kit. Nothing is
+reviewed, merged or a default.
+
+| Step | What | Branch | Claimed | Shown | Gap |
+| --- | --- | --- | ---: | ---: | --- |
+| ST1, PH1.9 | Tools: scorecard v2, joined scan, collision census | `claude/streets-ground-collision-3caa01` | - | 1 | No planted fault tried; a second session must rerun them |
+| ST1 | The floor | ground, layout | - | 1 | No gate run after any change; the joins test's 3 defects open |
+| TE1 | One ground (`--one-ground`) | `claude/streets-fix-ground` | - | 1 | No play counter; poking +130 %; buried kerb feet +35 % |
+| ST3 | Global creator core (`--streetscape`) | `claude/streets-gsc-merge` | - | 2 | Tilted walks about 100 times legacy; 4 before shots unsettled |
+| ST3 | Layout fixes | `claude/streets-fix-layout` | - | 1 | After scans unfinished; limits are today's values; 3 known failures |
+| PH1 | Landmark, claimed-wall and prop solids | `claude/streets-fix-collision` | - | 2 | No matched pair; the bench walk changes with colliders on; duplicates `engine/physics` |
+| PH1 | Kit prisms and parts | `claude/streets-fix-collision` | - | 1 | No play counter |
+| ST8 | RT near streets | `claude/streets-fix-render` | - | 2 | Off differs from before at 2 poses |
+| ST8 | Street render look (4K asphalt, sharp sampling, bank PBR, near zone) | `claude/streets-fix-render` | - | 1 | No counters; measured road sharpness fell; no luminance ratio |
+| ST4, ST6, TE6 | Frontage data and planner | `claude/frontage-data`, `claude/frontage-planner` | - | 0 | Partly uncommitted; no test log |
+| ST7, ST10 | Parking survey narrows both walks | `claude/streets-fix-parking` | - | 0 | No commit; 210 street trees refused citywide |
+| ST8 | Gutter pan (`--gutter-pan`) | `engine/streets` | - | 0 | No test log, no capture; drawn run 0.52 m against 0.61 m |
+
+Next, in the plan's order:
+
+1. Integrate wave 1 and measure it once with one tool build.
+2. TE1: every drawn ground reads one `ground_at`, with a play counter.
+3. ST3: measure the global creator's tilt and kerb seams; close verge
+   banks, closed surface and the one failing tile.
+4. Parking survey: stop narrowing both walks.
+5. Gutter pan: test, fix the short run, capture at the Embarcadero.
+6. Street render: the kill-switch leak, counters, the luminance ratio and
+   sharpness against the San Francisco photographs.
+7. PH1: a matched bench walk, kit counters, coverage by kind.
+
+Blockers: the wave agents are still running and unreviewed; the gate
+takes 55 min a run; the collider cost cannot be benched until the bench
+walk matches; `--gutter-pan` has no owner; one park texture set is
+missing on the build machine.
+
+#### VG vegetation
+
+Owner: the separate vegetation-fix session. Branch
+`claude/vegetation-flat-plants-49f21c`: 46 commits on `46b37bbc`, not
+pushed. Its living handoff is private
+(`~/Code/earth/vegetation-fix-evidence/HANDOFF.md`).
+
+The loop dropped this stream before its first round, so no loop critic
+scored it. Thirteen commits answer the owner's screenshot of flat,
+untextured plants at the North Lake bank: the sword fern at its published
+frond length with real pinnae; the ivy's colour from the ground-plants
+table; scanned bark on the verge roots and logs; shadows from the bank
+plants. Coyote brush drawn as leaves on twigs looked worse in play, so it
+is held opt-in. The other 33 commits are six lanes merged in by
+cherry-pick: the V0 tools (switch registry, seven bench paths, noise tool
+and cards, 100 m cells, leaf-attachment census), the park far-card dedupe
+and the Dolores palm records. Two lanes are not merged: the Valencia
+street-tree census and the grown-tree height fit.
+
+No test has run on the merged tip. Its registry still lists the coyote
+brush switch under its old name, so one registry test should fail there.
+Every park capture so far drew stand-in park models and 2K park textures,
+because those assets are not set up on this machine. The fixes reach
+about 29 % of the roughly 500,000 logged plant instances, all in Golden
+Gate Park.
+
+First numbers: 84 % of grown-tree leaf stalks sit more than 5 mm from
+drawn wood (V3's measure); park crown heights are within 2 m of the lidar
+in 2 of 115 cells, and cover within 10 points in 77 % of cells against
+the 90 % target (V2c's measure); 64.2 % of the inventory's street trees
+are placed; the lawn-blades cache writes 350 MiB on every run (82 GB so
+far).
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| V5 | Sword fern pinnae, true frond length | 3 | 1 | Not re-tested at the merged tip; no play counter; park assets fell back |
+| V6 | Woodland ivy colour from the table | 3 | 1 | The 0.53 colour ratio is a design value, not a frame measurement |
+| V5 | Root and log bark | 3 | 1 | Not measured against the root photographs |
+| V2a (casting) | Bank ferns and root flares cast shadows | 3 | 1 | Ivy, verge grasses, cattail and rush still cast nothing |
+| V5 | Coyote brush leaves (failed in play, held opt-in) | 1 | 1 | Reaches 0 instances |
+| V0 A1 | Switch registry (stale row after the merge) | 1 | 0 | Duplicates EN12 |
+| V0 B to D | Seven bench paths; noise tool and cards; 100 m cells; leaf-attachment census | 1 | 1 | Not re-tested at the merged tip; the paths never ran in a play build |
+| V2c (before) | No duplicate lidar far cards in the surveyed park | 1 | 1 | No capture from the west, on and off |
+| V4 | Dolores palm rows from their records | 1 | 1 | No capture; 23 rows have no record |
+| V4 interim | Grown street trees fitted to drawn height (`--arbor-fit`, lane) | 1 | 1 | On by default at the committed lane tip; fix pass uncommitted; not merged |
+| V1, V7 | Inventory trees and room for them on the footway (lane, opt-in) | 1 | 1 | A recorded test failure with no rerun; not merged |
+| V2a (light) | Canopy shade (`--canopy-shade`, on `engine/light`) | - | see LI5.4 | Owned by the light stream |
+
+Next, in order:
+
+1. Fix the registry row, then test the merged branch.
+2. Merge the remaining two lanes after their fixes and tests, with
+   `--arbor-fit` opt-in.
+3. Make the lawn-blades cache key stable.
+4. Capture counters and a fallback counter; move the vegetation rows into
+   the engine's one registry.
+5. Measure a noise floor, then matched pairs and kill-switch frames for
+   every switch.
+6. V2c: park crowns from measured heights.
+7. V6a: the sward on the park's surveyed lawns.
+8. V5: one frond form driven by data rows, for every fern.
+
+Blockers: the merged tip is untested; one lane fix pass is still running;
+the park model and 4K texture assets are missing; the lawn cache grows
+350 MiB per run; the machine is contended for benches; Valencia's
+missing trees wait on a street fix; most reference photographs wait on
+the licence decision (VO8).
+
+#### WA water
+
+Owner: none. The water session starts after streets lands (the owner,
+2026-12-09). The loop left branch `engine/water`: 2 commits on
+`46b37bbc`, not pushed.
+
+The commits add the sea's level from the tide station's harmonic
+constants, behind the opt-in `--real-tide`. Against the station's
+published high and low waters on the 15th of each month of 2025, the
+worst error is 3.2 cm and 6 minutes (tolerance 5 cm and 10 minutes). The
+eo-water commit stands at rung 1; the step stands at 0, because the
+renderer commit's tests have not been run. The eo-app wiring and a
+pier-edge fix behind `--shore-contact` exist only uncommitted in the
+worktree, and no capture shows either running. The water was never
+judged; other tracks' critics named its reflections, hard edges, a
+uniform surface and a drawn foam line.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| WA1 | The baseline | 0 | 0 | Not started |
+| WA2 | Sea level and the real tide (`--real-tide`) | 1 | 0 (1 for the eo-water commit: 50 unit and 23 integration tests) | Renderer tests not run; eo-app refuses the switch at the commit; no registry row; no play capture; boats, swimmer and wet bands still read the constant |
+| WA4 | Where water meets things, pier-edge part (`--shore-contact`) | 0 | 0 | Uncommitted; 484 of 3,908 pier edge pieces rebuilt as quay wall in the worktree; no capture |
+| WA3, WA5 to WA8 | | 0 | 0 | Not started |
+
+Next, in order:
+
+1. WA1: the wet-tile coverage map, the habitat list, three timed
+   baseline swims, and the 6 water switches the census marks unread or
+   unproven.
+2. WA2 rungs 1 and 2: run the renderer tests, commit the wiring, add the
+   registry row, then a clean on/off capture whose tide counter shows it
+   ran.
+3. WA2 rung 3: move every still-water reader to the tide or list it as a
+   miss; check pier decks against the year's highest water.
+4. WA2 rungs 4 and 5: registrations, a second station, and shore cards
+   at high and low water against dated open photographs.
+5. WA4 rungs 1 to 3: commit `--shore-contact` with its tests, then the
+   pair at the Ferry Building pit.
+6. Isolate the layer that draws the white foam line, and measure colour
+   and ripple against photographs, before any look work.
+
+Blockers: streets first (the owner); the switch registry is on an
+unmerged branch; the memory floor for captures; the crowd clock;
+reflections and the shared shader go through the light track; ground
+faults at the waterline (streets).
+
+#### PH physics
+
+Owner: none since 2026-12-09. The loop dropped the track, and collision
+on streets and buildings went to the streets-ground session. One build
+round left three commits on `engine/physics`: the motion ledger (20 rows,
+all open, with a marker test); 3 of the proving ground's 10 stations; a
+physics step timer and census; prop and trunk solids cut from the drawn
+meshes, behind `--prop-colliders` and `--plant-colliders`, both off.
+
+Every step stands at rung 1, by filtered tests and one release build.
+The only play-build run waited for the GPU and was stopped, so no step
+time, sweep count or coverage count exists. The branch merges cleanly
+with every other branch today. It overlaps the streets session's
+collision branch: both add `eo-player/src/solids.rs` and
+`--prop-colliders`.
+
+| Step | What | Claimed | Shown | Gap |
+| --- | --- | ---: | ---: | --- |
+| PH0.1 | Motion ledger | - | 1 | Not in CI; no second session |
+| PH0.2 | Proving ground: tilting plane 39.93° vs 40.36°; drop 1.4333 s vs 1.4364 s; 70-0 mph 51.78 m vs 54.86 m | - | 1 | 3 of 10 stations; wet uncited |
+| PH0.4, PH0.5 | Energy and repeat checks | - | 1 | One process only |
+| PH1.1, PH1.2 | Prop and trunk solids | - | 1 | No play-build run with counters |
+| PH1.8 | Inclusion list | - | 1 | The test lists 37 of 39 kinds by hand; 2 placed kinds unclassified; other draw paths have neither a solid nor a reason |
+| PH1.9 | Pass-through sweep | - | 1 | Walker only; never run |
+| PH4.1, PH4.3 | Step timers and census | - | 1 | No bench line yet; no streaming or cook timer |
+
+Next, in order:
+
+1. PH4: run the prepared off/on play-bench pair for the first step times
+   and sweep counts.
+2. PH0: finish the proving ground and add a per-body telemetry trace.
+3. PH1.8: make the inclusion test walk every kind, so it fails on the
+   two it misses.
+4. PH1.9: the full sweep, walker and car, with invisible-wall and
+   coverage counts.
+5. PH1.8: one inclusion list over every draw path, shared with the
+   streets census.
+6. PH1.6: the same solids on client and server; the crowd meets them.
+7. PH4: the remaining timers and the ten-minute soak.
+
+Blockers: no owner; the evidence run needs a GPU turn; PH1.3 and PH1.5
+belong to the streets session; PH2 waits for SU5; EN12 is not on the
+trunk.
+
+### 12.4 The tell list so far
+
+These are the reasons the **machine critics** gave for picking out a game
+frame, across every track's losing pairs (QA13's list, from machines
+only). Only people can close a tell (QA13): a tell closes when a later
+human round stops naming it, and **no human round has been held**. So
+nothing below is closed, and a tell that machines stop naming is not
+closed either.
+
+Tallies so far, from machine critics: 0 of 86 real pairs taken for a
+photograph and 0 of 72 target pairs won, over eight visual tracks; mean
+scores per round from 2.44 to 4.13 of 10.
+
+Ranked by how many tracks' critics named the tell, then by how often.
+Counts are each track's own grouping and are not added across tracks.
+
+| # | Tell | Tracks naming it | Owner streams |
+| --- | --- | ---: | --- |
+| 1 | Paving, asphalt, kerb and gutter and markings clean and tiled: drawn cracks, no gutter pan or lip, no wear, patches or oil, crisp crosswalk bars, slabs read as a grid or checker | 8 | ST (geometry, gutter, markings, placement), SU3/SU4 (material and age), TE1 |
+| 2 | Vegetation as cards: clone palms, hard-edged leaf clusters, sprite grass tufts in joints and lots, no shade under trees | 8 | VG (V4 palms, V5, V7), LI5.4 for the shade |
+| 3 | Facades clean, single-tone and boxy: repeated window grids, square tile grids, no weathering, no setbacks, cornices or tops | 8 | BU8, BU3, BU4, BU11, with SU4 |
+| 4 | Reflections: glass mosaics and flat panes, no Fresnel, blob reflections, no road sheen, smeared water reflections | 6 | LI6, with BU6, VH2 and WA5 |
+| 5 | Shade flat: lifted grey or crushed, no occlusion gradient at wall bases and doorways, weak sun-to-shade separation | 6 | LI4, LI5.3; CA (decision B2, the curve) |
+| 6 | No contact shadow: people, cars, benches and planters float | 5 | LI5.3, CH4, VH2 |
+| 7 | People stiff and waxy: A-pose or locked idle, mitten hands, people at the lens or cut by the frame | 4 | CH3, CH1; capture poses (TL) |
+| 8 | Night: black away from lamps, pools with no source, self-lit window grids and car bodies | 3 | LI2.2, LI2.1 night half, LI7; BU7 at night |
+| 9 | Sky and air: far things as crisp as near or one flat veil, a hard horizon band, flat or sprite clouds, an over-saturated gradient | 3 | SK7, SK2; CA for saturation |
+| 10 | Vehicles clean shells: cloned, low-poly cars, a slab bus front, decal lamps, no trolley poles | 3 | VH2 |
+| 11 | Grain or noise wrong: coloured render noise, or no sensor noise where a camera would show it | 3 | CA (sensor noise) |
+| 12 | Props bare: poles with no base or hardware, pristine flat signs, few taut wires ending in mid-air | 2 | PR4, PR3, PR6, with SU4 |
+
+Faults the rung-7 verifiers and the status pass found in the work itself,
+which block proof in every stream:
+
+- The crowd's clock does not repeat between runs, so no matched pair
+  with people in frame reaches rung 3 (proof, people).
+- Switches accepted by the capture build are refused by `--play` or
+  `--connect` (people, vehicles, light, props): they cannot reach rung 2.
+- Evidence captured from builds made before the code was committed
+  (camera, vehicles, game).
+- Switches with no counter of what they touched (surfaces, camera,
+  vehicles, streets, vegetation).
+- Static checks beaten by cheap planted variants (proof, game).
+
+### 12.5 Owner decisions waiting from this work
+
+Numbered S1 onward so each can be answered by number. Part 10's
+decisions stay as they are; where one of them is now waited on, it is
+named.
+
+| # | Decision | Recommendation | Raised by |
+| --- | --- | --- | --- |
+| S1 | Merge order and pushes. Nothing is pushed or merged | No merge until a branch clears its rung-1 debts (test logs, counters, `--play` and `--connect` arms). Then streets first (already decided), light second as owner of the shared shaders, the rest rebasing one at a time | All |
+| S2 | Draft pull requests only to get the bench bot's frame cost (never merged) | Yes, for branches with a switch at rung 3: light, sky, buildings, props | All |
+| S3 | Who drains the crowd's clock before a capture: the proof session or the people session | The proof track's capture side first (it measures which cause holds); eo-agents changes go to the people stream only if the warm-up is the cause | Proof, people, camera, water |
+| S4 | B2 (part 10), now waited on: may the camera lift shade inside one frame? Also: who owns the display curve, and may light's judged frames use a local, unmerged build with `--one-camera`? | No lift, as part 10 recommends; camera owns the curve, light owns the scene light; yes to the local combined build | Light, camera |
+| S5 | B11 (part 10): the tests that hold the lifts | Replace them one by one as each ledger row retires by default, each with its matched pair | Light |
+| S6 | B1 and B3 (part 10), now waited on by LI1.1's default and LI2.2's proof | As part 10 recommends. The opt-in clock needs no decision | Light, water (tide year) |
+| S7 | The LI5.4/V2a target: the plan's 0.12 to 0.30 under a crown, or Takacs et al. 2016's 0.02 to 0.15 two metres north of the trunk; the plan's "0.196 today" (round 1 read 0.114) | The plan's row is the frame proof; Takacs checks the crown optics in a unit test; amend "today" to the measured 0.114 | Light, vegetation |
+| S8 | Reading the ladder: may rung 2 rest on a capture counter while EN12 is unmerged? May an offline tool stand at rung 2? Is a census of existing timers rung 1 of PF2? | Counter convention as an interim, always stated; offline tools at rung 2 only when run on real play captures; the timer census is not PF2 | Proof, all |
+| S9 | One switch registry: EN12 on `engine/proof`, or also vegetation's `switches.rs` and the game lane's table | One, EN12; fold the other two into it | Proof, vegetation, game |
+| S10 | The proof branch's CI rule: fail any pull request that grows the inert-switch, untimed-pass or provenance-gap lists | Yes, first as a warning, failing once the runtime touch counter exists | Proof |
+| S11 | The 30 switches read by nothing | Their owners wire or remove each; the unread aliases of `--street-pbr` are removed | Proof |
+| S12 | Data to track in git: the 5.7 MB building record (already committed on its branch), 15.9 MB of frontage data, the tide-level layer, and whether crate tables need a notice (37 have none) | Accept each with its NOTICE, builder and digest, as for the footprints; crate tables carry a notice | Buildings, streets, water, proof |
+| S13 | Reference photographs, approved per file or by B7's standing approval: a night street with exposure data, pedestrians, signal poles, worn signs and a webbed trolley junction, a streetcar, the Embarcadero portal, a trolleybus, close cars, close sidewalks and green lanes, the corridor fronts and tower arcades, the bay shore at high and low water, adaptation footage, a golden-hour canyon | Answer B7 with a standing approval for named open sources, with the licence checked per file | Every visual stream |
+| S14 | F5 (part 10): CA8's raw chart shoot | Yes, as part 10 has it; it settles the curve's knee, slope and absolute level | Camera, light |
+| S15 | Physics: who owns PH, and which of the two solids modules stays | Fold PH1 into the streets-ground session's collision branch (more coverage, counters); move the motion ledger, proving ground and step timer onto it; a physics session later for PH0, PH2 and PH4 | Physics, streets |
+| S16 | Defaults: the streets wave-1 switches and the vegetation plant-detail parts are on by default on their branches | Opt-in until each has matched captures, a bench and the gate; keep `--arbor-fit` and `--inventory-trees` opt-in | Streets, vegetation |
+| S17 | A new 4K CC0 woven-canvas set for awnings (34 materials at 533 px/m; no existing set fits) | Yes | Surfaces |
+| S18 | The `--ms-ggx` hook in the shared lighting shader | Light takes it as part of its own merge | Surfaces, light |
+| S19 | The gamepad dependency (GA2 F5) | Keyboard and mouse first; the vocabulary plan's backend when GA2 starts | Game |
+| S20 | What `--play-hud` shows a new player, and the halo's dark-plate look | Minimal by default with the radar as a setting; judge the halo in a blind round before it ships | Game |
+| S21 | Real-window runs need the display awake and unlocked | The owner keeps it awake during such runs; agents do not change system settings | Game |
+| S22 | The SFMTA feed licence (revocable, no sublicence, notice required): may feed-driven vehicles and sign text ship? | Keep them opt-in and unpushed until the licence is read for shipping | Vehicles |
+| S23 | Resume the stopped tracks (people, vehicles, camera, game, proof)? | Not as look loops. Resume each on its proof debts first; vehicles after streets lands and light's surface model; people after the world (the owner's ranking) | Five tracks |
+| S24 | Who owns the rails' look in the street (groove, flangeway, trackway paving) | Streets, with VH4 supplying the rail data | Vehicles, streets |
+| S25 | The gutter pan's source row: the state highway row (2 ft at 8.33 %) or an SF Public Works standard plan | The SF Public Works row if found; else the state row as a recorded deviation | Streets |
+| S26 | Constants with no source: the 11 to 22° sun ramp in `--sky-fit`; the `--wire-junctions` join thresholds | Remove the ramp unless a value is cited; record the thresholds as deviations until sourced | Sky, props |
+| S27 | Downloads: the park models and 4K park textures (missing on this machine), a second OSM city extract, the state's vehicle registration counts, wave buoy records, an inland fog source | Yes to the park assets now; the others once each licence and size are stated | Vegetation, streets, vehicles, water, sky |
+| S28 | Prune the private caches: about 577 GB (proof), 211 GB (buildings), 184 GB (physics), 82 GB of lawn cache | Fix the lawn cache key first, then prune old hash folders by date | Proof, buildings, physics, vegetation |
+| S29 | A new avatar source (the library avatars cap faces, hands and hair) | Not now: people come after the world | People |
+| S30 | Stale "Today" lines found in parts 5.3, 5.4, 5.7, 5.10, 5.11, 5.14 and 5.19 (listed in 12.6) | Correct them in a separate docs commit | Status pass |
+
+### 12.6 What changed since the last update
+
+**2026-12-09, first entry.**
+
+- The engine loop started at `46b37bbc` (= `origin/main`), with tracks
+  for light, surfaces, sky, buildings, props, people, vehicles, camera,
+  game and proof. Streets, vegetation, water and physics began as tracks
+  too.
+- The owner moved vegetation, water, streets (with ground height and
+  collision on streets and buildings) and physics to separate sessions.
+  Water starts after streets lands. Physics has no owner yet; the loop's
+  `engine/streets` and `engine/water` were left as they were.
+- People, vehicles, camera, game and proof stopped under the two-rounds
+  rule. At the time of writing light, surfaces, sky and buildings were
+  building their next round, and props had captured round 3 without
+  filing it.
+- A status pass checked every claimed rung against its branch. It
+  lowered many claims, most often because a switch had no counter, no
+  test log, or was refused by `--play` or `--connect`, or because the
+  evidence came from a build made before the code was committed.
+- This part was added.
+- Found stale, not edited here: 5.3's geometry gate counts (they do
+  not match the gate at `46b37bbc`); 5.4's asphalt-to-sidewalk ratio
+  (0.91 to 0.97; it measures 0.69 to 0.78);
+  5.7's stand-in list (the inventory found only standpipes and walk
+  ped posts); 5.10's "Today" (SK2 stages 1 to 3 exist and are on in the
+  play look; the fog literals sit in three shaders); 5.11 lists #91 as
+  pending (merged 2026-12-08); 5.14's "Today" (the tunnel filter is on
+  main, `--car-finish` and `--lot-cars` exist); 5.19's "Today" (main's
+  `--play` draws the full HUD with the radar).
 
 ---
 
