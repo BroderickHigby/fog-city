@@ -352,6 +352,24 @@ pub fn kerb_stalls() -> bool {
 }
 
 /// `--bikeways` for every street world this process builds (as `set_tapers`).
+static GUTTER_PAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--gutter-pan` for every street world this process builds: the gutter pan's
+/// width and depression from the standards table (`gutter-pan-state-highway`:
+/// 2 ft at 8.33 %, a 51 mm drop, the values `eo-streetscape` already builds)
+/// in place of the options file's 0.45 m and 10 mm. The road datum stays; the
+/// kerb face stays the SF 6 in over the deeper invert, so the derived walk
+/// level (`footway_lift`) comes down by the added depth (41 mm), and with it
+/// everything seated on the walk. (Raising the road instead was measured on
+/// the corridor's tiles: sunken gaps +5 %, against -6 % this way.)
+pub fn set_gutter_pan(on: bool) {
+    GUTTER_PAN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn gutter_pan() -> bool {
+    GUTTER_PAN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static BIKEWAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_bikeways(on: bool) {
@@ -479,7 +497,7 @@ impl StreetOptions {
         let w = root.get("centreLineWarrant").ok_or_else(|| anyhow!("street-options.json: no centreLineWarrant"))?;
         let lwl = d.get("lineWidthLocalM").and_then(|x| x.as_array()).ok_or_else(|| anyhow!("no lineWidthLocalM"))?;
         let ca = CaStandards::bundled()?;
-        Ok(Self {
+        let built = Self {
             driveway: crate::driveway::Dimensions::load(&ca)?,
             pavement_repairs: PAVEMENT_REPAIRS.load(std::sync::atomic::Ordering::Relaxed),
             surveyed_junction: None,
@@ -600,7 +618,21 @@ impl StreetOptions {
             real_paving: real_paving(),
             switchback_streets: switchback_streets(),
             urban_curb_edges: urban_curb_edges(),
-        })
+        };
+        if gutter_pan() { built.with_gutter_pan() } else { Ok(built) }
+    }
+
+    /// `--gutter-pan`: the gutter pan from the standards table (`set_gutter_pan`).
+    pub fn with_gutter_pan(mut self) -> Result<Self> {
+        let rb = eo_data::standards::Rulebook::bundled("us-ca-sf")?;
+        let width = rb.gutter_width()?;
+        let depth = width * rb.gutter_cross_slope()?;
+        // `footwayLiftM` is derived (roadLift - gutterDepth + curbFaceHeight + curbTopFall,
+        // `standards_check`): the walk follows the deeper invert down; the road stays.
+        self.footway_lift -= depth - self.gutter_depth;
+        self.gutter_width = width;
+        self.gutter_depth = depth;
+        Ok(self)
     }
 
     /// The same options with the grade-separated roads' joins (`None` and an
@@ -785,4 +817,34 @@ pub fn standards_check(o: &StreetOptions, ca: &CaStandards) -> Result<Vec<Standa
     eq("footwayLift", o.footway_lift, o.road_lift - o.gutter_depth + o.curb_face_height + o.curb_top_fall, "footwayLiftM(roadLift, gutterDepth, curbFaceHeight, curbTopFall)");
     eq("groundSink", o.ground_sink, -o.open_ground_lift, "openGroundSinkM = -openGroundLiftM");
     Ok(out)
+}
+
+#[cfg(test)]
+mod gutter_pan_tests {
+    use super::*;
+
+    /// `--gutter-pan`: the pan's width and drop are the standards table's
+    /// (`gutter-pan-state-highway`), the kerb face stays SF's 6 in over the new
+    /// invert, the road datum stays, and the derived walk level still obeys
+    /// `footwayLiftM` (every row of `standards_check` that held off holds on).
+    #[test]
+    fn gutter_pan_reads_the_standards_and_keeps_the_kerb() {
+        let off = StreetOptions::load().unwrap();
+        let on = off.clone().with_gutter_pan().unwrap();
+        let rb = eo_data::standards::Rulebook::bundled("us-ca-sf").unwrap();
+        let (w, s) = (rb.gutter_width().unwrap(), rb.gutter_cross_slope().unwrap());
+        assert!((on.gutter_width - w).abs() < 1e-9 && (on.gutter_depth - w * s).abs() < 1e-9);
+        assert!((w - 0.6096).abs() < 0.002 && (w * s - 0.0508).abs() < 0.001, "2 ft at 8.33 %: {w} m, {} m", w * s);
+        assert_eq!(on.road_lift, off.road_lift);
+        let datum = 10.0;
+        let kerb = |o: &StreetOptions| o.curb_top_y(datum) - o.cross_section_y(datum, 100.0, 5.0);
+        assert!((kerb(&on) - kerb(&off)).abs() < 1e-9 && (kerb(&on) - on.curb_face_height).abs() < 1e-9);
+        assert!((on.footway_lift - (off.footway_lift - (on.gutter_depth - off.gutter_depth))).abs() < 1e-9);
+        let ca = CaStandards::bundled().unwrap();
+        let held = |o: &StreetOptions| -> Vec<&'static str> {
+            standards_check(o, &ca).unwrap().into_iter().filter(|c| (c.js - c.rust).abs() < 1e-6).map(|c| c.option).collect()
+        };
+        let (h_off, h_on) = (held(&off), held(&on));
+        assert!(h_off.iter().all(|o| h_on.contains(o)), "off {h_off:?} on {h_on:?}");
+    }
 }

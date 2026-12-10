@@ -66,6 +66,19 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
             }
             Outcome::Uncached => eprintln!("startup: street world {ms:.0} ms after its plan"),
         }
+        if eo_street::gutter_pan() {
+            // `--gutter-pan`: every carriageway run's section reads these options; the
+            // runs drawn with a kerb on at least one side are the ones it reshapes.
+            let kerbed = w.plan.entries.iter().filter(|e| e.walks[0] > 0.0 || e.walks[1] > 0.0).count();
+            eprintln!(
+                "gutter-pan: on; gutter {:.4} m wide, {:.4} m deep, road lift {:.4} m, footway lift {:.4} m; {kerbed} of {} carriageway runs kerbed",
+                w.o.gutter_width,
+                w.o.gutter_depth,
+                w.o.road_lift,
+                w.o.footway_lift,
+                w.plan.entries.len()
+            );
+        }
         Ok(Arc::new(w))
     })
 }

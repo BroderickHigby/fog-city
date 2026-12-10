@@ -701,7 +701,7 @@ mod tests {
     use super::*;
 
     /// Switches the key reads through the options (`StreetOptions::load` copies them).
-    const SWITCHES_IN_OPTIONS: &[&str] = &["PAVEMENT_REPAIRS"];
+    const SWITCHES_IN_OPTIONS: &[&str] = &["PAVEMENT_REPAIRS", "GUTTER_PAN"];
 
     /// Switches that change how the world is built, not the world: each is
     /// left out of the key, so turning it reuses the cached world, and each
