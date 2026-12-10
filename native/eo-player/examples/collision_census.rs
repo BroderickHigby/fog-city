@@ -75,7 +75,7 @@
 //! weighted heights in the park's patches): headless the terrain is the cooked
 //! relief, and the JSON records which.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -157,6 +157,8 @@ const PART_OUTSIDE_M: f64 = eo_player::tuning::capsule::RADIUS_M;
 /// Only drawn kit vertices under the walker's full capsule height over the
 /// drawn floor can be walked into (a canopy or cornice passes overhead).
 const WALK_INTO_HEIGHT_M: f64 = 2.0 * (eo_player::tuning::capsule::RADIUS_M + eo_player::tuning::capsule::HALF_HEIGHT_M);
+/// (solids) A landmark mesh within this (m, in plan) of a drawn-solid site is named at it.
+const SOLID_SITE_M: f64 = 1.5;
 /// The High tier's facade clutter level (eo-app quality.rs `facade_clutter: Some(1)`).
 const HIGH_FACADE_CLUTTER: u8 = 1;
 
@@ -179,8 +181,10 @@ enum Kind {
     StructureBarrier,
     Deck,
     DeckBarrier,
+    /// (`EO_CENSUS_SOLIDS`) a drawn solid: a landmark's mesh as drawn (eo-player solids.rs).
+    Solid,
 }
-const NK: usize = 11;
+const NK: usize = 12;
 const KINDS: [Kind; NK] = [
     Kind::Terrain,
     Kind::CutTerrain,
@@ -193,6 +197,7 @@ const KINDS: [Kind; NK] = [
     Kind::StructureBarrier,
     Kind::Deck,
     Kind::DeckBarrier,
+    Kind::Solid,
 ];
 
 impl Kind {
@@ -209,6 +214,7 @@ impl Kind {
             Kind::StructureBarrier => "structure_barrier",
             Kind::Deck => "deck",
             Kind::DeckBarrier => "deck_barrier",
+            Kind::Solid => "drawn_solid",
         }
     }
     /// Whether the renderer draws a surface where this collider stands: the
@@ -229,7 +235,9 @@ impl Kind {
             return Kind::Terrain;
         }
         let m = c.collision_groups().memberships;
-        if m.contains(layer::STREET) && m.contains(layer::WORLD) {
+        if eo_player::solids::is_solid(c.user_data) {
+            Kind::Solid
+        } else if m.contains(layer::STREET) && m.contains(layer::WORLD) {
             Kind::CutTerrain
         } else if m.contains(layer::STREET) {
             Kind::Street
@@ -1238,16 +1246,30 @@ fn tile(ctx: &Ctx, key: (i32, i32)) -> TileOut {
             };
             let base_y = if planned.plan.base_y.is_nan() { floor.y } else { planned.plan.base_y };
             // (solids) the prism as play's kit spans set it (eo-app solids.rs `KitSolids`): down to the
-            // drawn floor at least (the foundation's bottom, under it, is not copied here), up to the roof top
-            let (base, top) = if ctx.solids { (record_base.min(base_y), base_y + planned.plan.envelope.roof_top) } else { (record_base, record_top) };
+            // drawn floor at least (the foundation's bottom, under it, is not copied here), up to the roof
+            // top; and the parts it does not hold (eo-player solids.rs `KitPrism`) whole boxes of their own
             let ring = &ctx.buildings.buildings[b as usize].ring;
+            let prism = eo_player::solids::KitPrism { ring, top: base_y + planned.plan.envelope.roof_top };
+            let (base, prism_top) = if ctx.solids { (record_base.min(base_y), prism.top) } else { (record_base, record_top) };
+            // the highest a part's box reaches (solids), and whether any part was boxed
+            let mut box_top = f64::NEG_INFINITY;
+            let mut boxed_any = false;
+            let mut boxed = |pts: &[[f64; 3]]| -> bool {
+                if !ctx.solids || pts.is_empty() || prism.holds(pts) {
+                    return false;
+                }
+                box_top = box_top.max(pts.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max));
+                boxed_any = true;
+                true
+            };
             let walk_top = base_y + WALK_INTO_HEIGHT_M;
             let mut drawn_top = f64::NEG_INFINITY;
             let mut outside = (0.0, String::new());
-            let mut vertex = |x: f64, y: f64, z: f64, kind: &dyn Fn() -> String, drawn_top: &mut f64| {
-                // (the drawn top over every vertex; the walk-in volume under the capsule's height)
+            let mut vertex = |x: f64, y: f64, z: f64, kind: &dyn Fn() -> String, drawn_top: &mut f64, has_box: bool| {
+                // (the drawn top over every vertex; the walk-in volume under the capsule's height,
+                // less the parts play boxes)
                 *drawn_top = drawn_top.max(y);
-                if y < walk_top && !world::point_in_ring(x, z, ring) {
+                if !has_box && y < walk_top && !world::point_in_ring(x, z, ring) {
                     let d = world::distance_to_ring(x, z, ring);
                     if d > outside.0 {
                         outside = (d, kind());
@@ -1266,27 +1288,35 @@ fn tile(ctx: &Ctx, key: (i32, i32)) -> TileOut {
             for part in &parts {
                 let mut sink = eo_kit::mesh::Sink::default();
                 eo_kit::mesh::emit_part(&mut sink, part, &mut clamp);
+                let has_box = boxed(&sink.positions);
                 for q in &sink.positions {
-                    vertex(q[0], q[1], q[2], &|| part.kind.clone(), &mut drawn_top);
+                    vertex(q[0], q[1], q[2], &|| part.kind.clone(), &mut drawn_top, has_box);
                 }
             }
             // and the clutter's pieces: street-face boxes in their edge's basis, roof boxes in the world
             if let Some(cp) = &clutter {
                 for (kind, edge, _, bx) in &cp.boxes {
                     let Some(e) = planned.frame.edges.iter().find(|e| e.index == *edge) else { continue };
+                    let mut corners = vec![];
                     for s in [bx.s0, bx.s1] {
                         for w in [bx.w0, bx.w1] {
                             let (x, z) = e.basis.at(s, w);
-                            for y in [bx.y0, bx.y1] {
-                                vertex(x, y, z, &|| format!("clutter:{kind}"), &mut drawn_top);
-                            }
+                            corners.extend([bx.y0, bx.y1].map(|y| [x, y, z]));
                         }
                     }
+                    let has_box = boxed(&corners);
+                    for q in &corners {
+                        vertex(q[0], q[1], q[2], &|| format!("clutter:{kind}"), &mut drawn_top, has_box);
+                    }
                 }
-                for (_, _, hi) in &cp.roof_boxes {
+                for (_, lo, hi) in &cp.roof_boxes {
+                    let corners: Vec<[f64; 3]> = (0..8).map(|k| [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }]).collect();
+                    boxed(&corners);
                     drawn_top = drawn_top.max(hi[1]);
                 }
             }
+            // (solids) the collider top: the prism's or a part's box over it
+            let top = prism_top.max(box_top);
             let drawn_top = if drawn_top.is_finite() { drawn_top } else { base_y + planned.plan.envelope.roof_top };
             let n = ring.len() as f64;
             let (cx, cz) = (ring.iter().map(|p| p[0]).sum::<f64>() / n, ring.iter().map(|p| p[1]).sum::<f64>() / n);
@@ -1299,13 +1329,12 @@ fn tile(ctx: &Ctx, key: (i32, i32)) -> TileOut {
             if row.floor_minus_base < 0.0 {
                 push("bldg_drawn_floor_under_prism".into(), cx, cz, base_y, -row.floor_minus_base);
             }
+            if boxed_any {
+                // (solids) parts standing out of the prism within a body's reach are boxes of their own
+                out.kit_parts_boxed += 1;
+            }
             if row.part_outside > PART_OUTSIDE_M {
-                if ctx.solids {
-                    // (solids) a part standing out of the ring under a walker's reach is a box of its own
-                    out.kit_parts_boxed += 1;
-                } else {
-                    push(format!("bldg_part_outside:{}", row.part_kind), cx, cz, base_y, row.part_outside);
-                }
+                push(format!("bldg_part_outside:{}", row.part_kind), cx, cz, base_y, row.part_outside);
             }
             out.kit.push(row);
         }
@@ -1616,13 +1645,33 @@ fn main() -> Result<()> {
     let lift = placement["constructionLiftM"].as_f64().ok_or_else(|| anyhow!("authored-placement.json: no constructionLiftM"))?;
     let mut buildings = BuildingSet::from_city(&city, lift);
     buildings.open_tunnel_approaches(Some(&*structures));
-    let buildings = buildings.with_decks(decks);
+    let mut buildings = buildings.with_decks(decks);
     // claimed records: drawn by a landmark, the kit draws nothing there (main.rs `landmark_claims`, with play's park)
     let mut claim_ids = eo_landmarks::set::claimed_records_with(eo_landmarks::set::Options::default());
     claim_ids.extend(eo_landmarks::park_buildings::RECORDS.iter().map(|s| s.to_string()));
     claim_ids.extend(eo_landmarks::conservatory::KIOSKS.iter().map(|s| s.to_string()));
     claim_ids.insert(eo_landmarks::conservatory::RECORD_ID.to_string());
     let claimed: HashSet<usize> = city.buildings.iter().enumerate().filter(|(_, b)| claim_ids.contains(b.id.trim_start_matches("sf-building-"))).map(|(i, _)| i).collect();
+    // (solids) play's collision tiles take the landmarks' meshes as drawn, and a claimed record whose
+    // walls they draw gives its prism way to them (eo-app solids.rs `drop_claimed_prisms`)
+    let mut claimed_drop: HashSet<u32> = HashSet::new();
+    if want_solids {
+        let mut ms = eo_player::solids::MeshSolids::new();
+        for (_, m) in set.solid_meshes(&HashSet::new()) {
+            ms.push(&m.positions, &m.indices);
+        }
+        let drop: HashSet<u32> = claimed
+            .iter()
+            .filter(|&&i| ms.covers_record(&buildings.buildings[i].ring, buildings.buildings[i].height))
+            .map(|&i| i as u32)
+            .collect();
+        for ids in buildings.by_tile.values_mut() {
+            ids.retain(|id| !drop.contains(id));
+        }
+        claimed_drop = drop;
+        buildings = buildings.with_solids(vec![Arc::new(ms)]);
+    }
+    let buildings = buildings;
 
     // the ground: the street carpet, then the hill relief over it, as play.rs `collision_world`
     // (`with_detail_or_cached_relief`: the detail-ground provider eo-render installs, headless
@@ -1677,6 +1726,8 @@ fn main() -> Result<()> {
             ear.earcut(b.ring.iter().map(|p| [p[0], p[1]]), &[] as &[u32], &mut tris);
             if tris.is_empty() {
                 "earcut_empty"
+            } else if claimed_drop.contains(&(i as u32)) {
+                "claimed_landmark_walls"
             } else if !kept.contains(&(i as u32)) {
                 "tunnel_approach_left_open"
             } else {
@@ -1915,6 +1966,7 @@ fn main() -> Result<()> {
         }
     }
     let mut csv = String::from("kind,x,z,y,mag\n");
+    let mut solid_sites: Vec<(String, f64, f64, f64, f64)> = vec![];
     let mut kind_counts = BTreeMap::new();
     for (k, cells) in &by_kind {
         let mut v: Vec<(&Worst, f64)> = cells.values().map(|(w, m)| (w, *m)).collect();
@@ -1923,8 +1975,56 @@ fn main() -> Result<()> {
         kind_counts.insert(k.clone(), json!({"sites": v.len(), "max": round(v.first().map_or(0.0, |w| w.1), 3), "mag": meaning, "cell": if agg == Agg::Sum { "sum" } else { "max" }}));
         for (w, m) in v.into_iter().take(WORST_PER_KIND) {
             csv.push_str(&format!("{},{:.2},{:.2},{:.2},{:.3}\n", w.kind, w.x, w.z, w.y, m));
+            if k.contains("drawn_solid") {
+                solid_sites.push((k.clone(), w.x, w.z, w.y, m));
+            }
         }
     }
+    // (solids) which landmark meshes stand at the drawn-solid sites (within SOLID_SITE_M in plan, from
+    // under the drawn surface to a body's height over it)
+    let solid_names: Vec<serde_json::Value> = if want_solids {
+        let no_skip = HashSet::new();
+        let meshes: Vec<(String, &eo_landmarks::Frozen, [f32; 3], [f32; 3])> = set
+            .solid_meshes(&no_skip)
+            .map(|(of, m)| {
+                let name = match of {
+                    eo_landmarks::set::SolidOf::Structure(n) => n.to_string(),
+                    eo_landmarks::set::SolidOf::Draw(id) => format!("draw:{id}"),
+                    eo_landmarks::set::SolidOf::Quay => "quay".to_string(),
+                };
+                let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+                for p in m.positions.chunks_exact(3) {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k]);
+                        hi[k] = hi[k].max(p[k]);
+                    }
+                }
+                (name, m, lo, hi)
+            })
+            .collect();
+        solid_sites
+            .iter()
+            .map(|(kind, x, z, y, mag)| {
+                let (x0, x1, z0, z1, y0, y1) = ((x - SOLID_SITE_M) as f32, (x + SOLID_SITE_M) as f32, (z - SOLID_SITE_M) as f32, (z + SOLID_SITE_M) as f32, (y - SOLID_SITE_M) as f32, (y + WALK_INTO_HEIGHT_M) as f32);
+                let mut names: BTreeSet<String> = BTreeSet::new();
+                for (name, m, lo, hi) in &meshes {
+                    if hi[0] < x0 || lo[0] > x1 || hi[2] < z0 || lo[2] > z1 || hi[1] < y0 || lo[1] > y1 {
+                        continue;
+                    }
+                    let near = m.indices.chunks_exact(3).any(|t| {
+                        let c = [0, 1, 2].map(|k| (0..3).map(|v| m.positions[3 * t[v] as usize + k]).sum::<f32>() / 3.0);
+                        c[0] >= x0 && c[0] <= x1 && c[2] >= z0 && c[2] <= z1 && c[1] >= y0 && c[1] <= y1
+                    });
+                    if near {
+                        names.insert(name.clone());
+                    }
+                }
+                json!({"kind": kind, "x": round(*x, 2), "z": round(*z, 2), "y": round(*y, 2), "mag": round(*mag, 3), "meshes": names})
+            })
+            .collect()
+    } else {
+        vec![]
+    };
 
     // the table
     let pct = |a: f64, b: f64| if b > 0.0 { 100.0 * a / b } else { 0.0 };
@@ -2133,6 +2233,7 @@ fn main() -> Result<()> {
             "records": buildings.buildings.len(),
             "by_reason": reasons,
             "claimed_with_prism": {"count": claimed_with_prism.len(), "ids": claimed_with_prism},
+            "claimed_prism_given_to_landmark_walls": claimed_drop.len(),
             "overhang_past_centroid_tile_m": quantiles(&mut overhang.clone()),
             "overhang_counts": {"over_0m": ov(0.0), "over_quarter_tile": ov(OVERHANG_QUARTER_TILE_M), "over_step_radius": ov(STEP_RADIUS_M), "over_load_radius": ov(LOAD_RADIUS_M)},
             "kit": {
@@ -2153,6 +2254,7 @@ fn main() -> Result<()> {
             "street_strip_m2_per_sampled_tile": {"near": round(near / n, 1), "far": round(far / n, 1), "coarse": round(coarse / n, 1)},
         },
         "worst_kinds": kind_counts,
+        "drawn_solid_sites": solid_names,
         "per_tile": per_tile,
     });
     if let Some(dir) = out_path.parent() {
