@@ -1059,7 +1059,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--streetscape-level-sections" | "--no-streetscape-level-sections"
             | "--streetscape-close-kerbs" | "--no-streetscape-close-kerbs"
             | "--streetscape-apron-ownership" | "--no-streetscape-apron-ownership"
-            | "--streetscape-verge-banks" | "--no-streetscape-verge-banks" => {}
+            | "--streetscape-verge-banks" | "--no-streetscape-verge-banks"
+            | "--streetscape-paint-over" | "--no-streetscape-paint-over" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
@@ -4825,6 +4826,7 @@ mod house_tests {
             "streetscape-close-kerbs",
             "streetscape-apron-ownership",
             "streetscape-verge-banks",
+            "streetscape-paint-over",
             "kit-wall-feet",
             "signal-corridor-finishes",
             "fit-name-blades",

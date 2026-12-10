@@ -1245,6 +1245,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--streetscape-close-kerbs" | "--no-streetscape-close-kerbs"
             | "--streetscape-apron-ownership" | "--no-streetscape-apron-ownership"
             | "--streetscape-verge-banks" | "--no-streetscape-verge-banks"
+            | "--streetscape-paint-over" | "--no-streetscape-paint-over"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
             | "--real-time-clock" | "--no-real-time-clock"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
@@ -1522,6 +1523,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-streetscape-close-kerbs With --streetscape: kerb tops left open over the carriageway (corner returns, ramp flanks) keep no kerb face again\n\
     --no-streetscape-apron-ownership With --streetscape: frontage aprons and banks behind facing walks run on over each other again (two levels on one point)\n\
     --no-streetscape-verge-banks With --streetscape: ground falling away behind a walk gets the coping cap and concrete wall again, never an earth bank\n\
+    --no-streetscape-paint-over With --streetscape: green bike crossings drawn as a second carriageway sheet 6 mm over the datum again (under the junction asphalt between their corners), and markings lifted over the asphalt at their corners only\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
@@ -1965,6 +1967,14 @@ pub fn streetscape_apron_ownership() -> bool {
 /// `options::streetscape_verge_banks`); on by default, the last switch wins.
 pub fn streetscape_verge_banks() -> bool {
     last_switch("streetscape-verge-banks").unwrap_or(true)
+}
+
+/// `--streetscape-paint-over` / `--no-streetscape-paint-over`: (`--streetscape`) green bike
+/// crossings are paint on the junction asphalt and every ground marking clears the asphalt
+/// across its whole face (eo-street `options::streetscape_paint_over`); on by default, the last
+/// switch wins.
+pub fn streetscape_paint_over() -> bool {
+    last_switch("streetscape-paint-over").unwrap_or(true)
 }
 
 /// `--kit-wall-feet` / `--no-kit-wall-feet`: the fronts' base courses carried below the floor
@@ -4057,6 +4067,7 @@ fn main() -> Result<()> {
     eo_street::options::set_streetscape_close_kerbs(streetscape_close_kerbs());
     eo_street::options::set_streetscape_apron_ownership(streetscape_apron_ownership());
     eo_street::options::set_streetscape_verge_banks(streetscape_verge_banks());
+    eo_street::options::set_streetscape_paint_over(streetscape_paint_over());
     eo_render::street::set_streetscape_look(streetscape_look());
     // the global creator's kit and props defaults (on with `--streetscape`; off: as before its merge)
     eo_kit::typology::set_wall_feet(kit_wall_feet());
