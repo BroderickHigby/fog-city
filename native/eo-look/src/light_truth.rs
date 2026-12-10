@@ -37,6 +37,12 @@ pub struct LightTruth {
     /// corridor's palms in it at the size their drawn fronds have. Off by
     /// default; off is today's frame.
     pub canopy_shade: bool,
+    /// `--palm-leaf-light` (plan V2a / LI5, the corridor's date palms): a
+    /// leaflet's reflectance held in a measured leaf's range and its light
+    /// passed through as a measured leaf passes it (eo-render draw.wgsl
+    /// `PL_LEAF_LUM`, `PL_LEAF_T_OVER_R`), the sun's and the sky's, in place of
+    /// the inferred backlight term. Off by default; off is today's frame.
+    pub palm_leaf_light: bool,
 }
 
 impl LightTruth {
@@ -56,6 +62,7 @@ impl LightTruth {
             luminance_view: (has("--luminance-view") || env_view) && !has("--no-luminance-view"),
             one_lux_scale: has("--one-lux-scale") && !has("--no-one-lux-scale"),
             canopy_shade: has("--canopy-shade") && !has("--no-canopy-shade"),
+            palm_leaf_light: has("--palm-leaf-light") && !has("--no-palm-leaf-light"),
         }
     }
 }
@@ -124,13 +131,14 @@ pub fn report() -> String {
     let t = light_truth();
     let (g, n) = true_dark_coverage();
     format!(
-        "light-truth: true_dark {} (ledger: {g} of {n} open rows gated), real_sun {} (year {}), luminance_view {}, one_lux_scale {}, canopy_shade {}",
+        "light-truth: true_dark {} (ledger: {g} of {n} open rows gated), real_sun {} (year {}), luminance_view {}, one_lux_scale {}, canopy_shade {}, palm_leaf_light {}",
         if t.true_dark { "on" } else { "off" },
         if t.real_sun { "on" } else { "off" },
         t.sun_year,
         if t.luminance_view { "on" } else { "off" },
         if t.one_lux_scale { "on" } else { "off" },
-        if t.canopy_shade { "on" } else { "off" }
+        if t.canopy_shade { "on" } else { "off" },
+        if t.palm_leaf_light { "on" } else { "off" }
     )
 }
 
@@ -201,5 +209,7 @@ mod tests {
         assert!(a(&["--luminance-view"]).luminance_view && !a(&["--luminance-view", "--no-luminance-view"]).luminance_view);
         assert!(!a(&[]).one_lux_scale && a(&["--one-lux-scale"]).one_lux_scale && !a(&["--one-lux-scale", "--no-one-lux-scale"]).one_lux_scale);
         assert!(!a(&[]).canopy_shade && a(&["--canopy-shade"]).canopy_shade && !a(&["--canopy-shade", "--no-canopy-shade"]).canopy_shade);
+        assert!(!a(&[]).palm_leaf_light && a(&["--palm-leaf-light"]).palm_leaf_light && !a(&["--palm-leaf-light", "--no-palm-leaf-light"]).palm_leaf_light);
+        assert!(!a(&["--no-palm-leaf-light", "--palm-leaf-light"]).palm_leaf_light, "the kill switch wins wherever it stands");
     }
 }
