@@ -906,6 +906,13 @@ impl Flags {
     }
 }
 
+/// `Flags::parse_with`'s arguments without stored settings, for the switch registry's census
+/// (switches.rs): the `--ui` window's parser.
+#[cfg(test)]
+pub(crate) fn parse_args(raw: &[String]) -> Result<Args> {
+    Flags::parse_with(raw, None).map(|f| f.args)
+}
+
 /// What a running renderer takes of `wanted` (the settings' look, expanded as
 /// at start), given the look it started with (`start`). At once: the sun's
 /// shadows (on and off, the map size, the slope bias), the sky's stages and

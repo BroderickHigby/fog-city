@@ -5,15 +5,23 @@
 //! reads it yet. Vegetation rows first; the other families join later (EN12).
 //!
 //! Nothing here changes how a switch parses or what the look digest hashes
-//! (slice A2): the census tests below hold the table to what main.rs's
-//! `parse_args_from` and play.rs's `parse_full` do today, and fail when a
-//! vegetation switch is added, renamed or moved in the play look without its row.
+//! (slice A2): the census tests below hold the table to what the three parsers do
+//! today (main.rs's `parse_args_from`, play.rs's `parse_full` and the `--ui`
+//! window's ui.rs `Flags::parse_with`), and fail when a vegetation switch is
+//! added, renamed or moved in the play look without its row. They read the
+//! workspace's tracked sources (`git ls-files`) without this file, whose own names
+//! would otherwise pass its census.
 //!
 //! A row's `plain` and `play_look` are the feature's state with neither of its
 //! forms on the command line: in a plain run (no tier switch, no play look) and
 //! in the play look (`--play`, `--play-look`). A `probe` reads that state back
 //! from a parse; rows without one are read by their crate from the command line
 //! through a once-only reader that a test cannot call.
+//!
+//! A row's `status` is tested where the row lists its chain's `calls` (the setter
+//! the parse reaches, the reader the feature asks): a live row's are each called
+//! outside the tests, an inert row's chain misses one. For a row without `calls`
+//! the status rests on reading the code (its `gates`), not on a test.
 
 // (the registry is read by its census tests until slice A2 hashes its rows into the
 // look digest and A6 prints them; nothing in the app reads it yet)
@@ -33,7 +41,10 @@ pub enum Family {
 pub enum Kind {
     Feature,
     /// One switch for several rows (`--no-grass2`, `--street-trees`): each of them
-    /// names it as its `group`.
+    /// names it as its `group`. A row's `group` can also be another feature's own off
+    /// form, when that feature's reader turns the row off too (`--no-turf` stops the
+    /// lawn blades: eo-render lawn_blades.rs `enabled`), or a roll-up of other families'
+    /// features as well (`CROSS_FAMILY_GROUPS`).
     Group,
 }
 
@@ -107,6 +118,11 @@ pub struct Switch {
     /// What it gates; for an inert or reserved row, where its chain stops (file:line).
     pub gates: &'static str,
     pub probe: Option<Probe>,
+    /// Call sites on the chain from the parse to the feature, as the code writes them
+    /// (`set_lawn_mix(`, `lawn_mix_enabled(`, `.naip_planting`): a live row's are each
+    /// called in the workspace's code outside its tests; an inert row's chain misses at
+    /// least one. Empty: the status rests on reading the code.
+    pub calls: &'static [&'static str],
 }
 
 impl std::fmt::Debug for Switch {
@@ -139,20 +155,22 @@ impl Switch {
     const fn value(self, v: &'static str) -> Self {
         Switch { value: Some(v), ..self }
     }
+    const fn calls(self, c: &'static [&'static str]) -> Self {
+        Switch { calls: c, ..self }
+    }
 }
 
 /// A live vegetation feature: its forms, carrier and play-look rule, its state with
 /// neither form given (plain run, play look), its reader and what it gates.
 #[allow(clippy::too_many_arguments)]
 const fn row(on: &'static str, off: &'static str, carrier: Carrier, look: Look, plain: bool, play_look: bool, reader: &'static str, gates: &'static str) -> Switch {
-    Switch { on, off, value: None, family: Family::Vegetation, kind: Kind::Feature, status: Status::Live, reader, carrier, look, plain, play_look, group: None, gates, probe: None }
+    Switch { on, off, value: None, family: Family::Vegetation, kind: Kind::Feature, status: Status::Live, reader, carrier, look, plain, play_look, group: None, gates, probe: None, calls: &[] }
 }
 
-/// A play-look global's value under the play look (None in a plain run, or where the
-/// look left it unset). `PlayGlobals` keeps its fields to play.rs; its `Debug` names them.
-fn play_global(a: &Args, field: &str) -> Option<bool> {
-    let g = format!("{:?}", a.play_globals.as_ref()?);
-    [("Some(true)", true), ("Some(false)", false)].into_iter().find(|(v, _)| g.contains(&format!(" {field}: {v}"))).map(|(_, on)| on)
+/// A play-look global's value under the play look (None in a plain run, which has no
+/// `PlayGlobals`, or where the look left it unset), by play.rs's own accessor.
+fn pg(a: &Args, field: fn(&crate::play::PlayGlobals) -> Option<bool>) -> Option<bool> {
+    a.play_globals.as_ref().and_then(field)
 }
 
 fn nature(a: &Args, bit: u32) -> Option<bool> {
@@ -193,30 +211,39 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|a, _| Some(a.props2.allometry_fix)),
     row("--young-trees", "--no-young-trees", C::Args, L::Query, false, true, "eo-props furniture::set_young_trees", "(with --tree-sizes) a placeholder trunk diameter sized from its planting date, block or a young prior")
         .probe(|a, _| Some(a.props2.young_trees)),
-    row("--species-lod", "--no-species-lod", C::PlayGlobals, L::Query, false, true, "eo-props eztree::species_lod_enabled (EO_SPECIES_LOD from PlayGlobals; main.rs roofs_flags in a plain run)", "each street species' own window and distant forms")
-        .probe(|a, _| play_global(a, "species_lod")),
+    row("--species-lod", "--no-species-lod", C::PlayGlobals, L::Query, false, true, "eo-props eztree::species_lod_enabled (set by main.rs roofs_flags from the literal line; PlayGlobals sets EO_SPECIES_LOD)", "each street species' own window and distant forms. LOST IN THE PLAY LOOK: PlayGlobals::apply sets EO_SPECIES_LOD (play.rs:212-215), which nothing reads since the reader became an atomic (eb3e05253; eo-props eztree/crown.rs:37-50); only main.rs roofs_flags sets it (main.rs:3642), from the literal line. So the play look's default stops at the env var: species LOD is off in --play / --play-look unless --species-lod is given (test the_play_look_species_lod_stops_at_an_unread_variable)")
+        .probe(|a, _| pg(a, crate::play::PlayGlobals::species_lod))
+        .calls(&["set_species_lod_enabled(", "species_lod_enabled("]),
     row("--tree-crowns", "--no-tree-crowns", C::PlayGlobals, L::Query, false, true, "eo-props eztree::crown::set_tree_crowns_enabled (PlayGlobals; main.rs roofs_flags in a plain run)", "the distant trees' crown hulls past 70 m")
-        .probe(|a, _| play_global(a, "tree_crowns")),
+        .probe(|a, _| pg(a, crate::play::PlayGlobals::tree_crowns))
+        .calls(&["set_tree_crowns_enabled(", "tree_crowns_enabled("]),
     row("--tree-impostors", "--no-tree-impostors", C::Args, L::Query, false, true, "eo-render tree_impostors::set_enabled (main.rs); eo-app props.rs `ti_on`", "the distant trees as octahedral impostors of the near tier's own forms")
-        .probe(|a, _| Some(a.props2.tree_impostors)),
+        .probe(|a, _| Some(a.props2.tree_impostors))
+        .calls(&["tree_impostors::set_enabled(", "tree_impostors::enabled("]),
     row("", "--no-tree-impostor-shadow", C::Args, L::Leaves, true, true, "eo-render tree_impostors::set_shadows (main.rs)", "(with --tree-impostors) the impostors cast into the far sun map")
-        .probe(|a, _| Some(a.props2.tree_impostor_shadow)),
-    row("", "--no-hlod-trees", C::CommandLine, L::Leaves, true, true, "eo-render hlod::HlodOptions::from_env (`trees`); eo-app props.rs `ti_on`", "the distant trees' far layer (hlod_trees)"),
+        .probe(|a, _| Some(a.props2.tree_impostor_shadow))
+        .calls(&["tree_impostors::set_shadows("]),
+    row("", "--no-hlod-trees", C::CommandLine, L::Leaves, true, true, "eo-render hlod::HlodOptions::from_env (`trees`); eo-app props.rs `ti_on`", "the distant trees' far layer (hlod_trees)")
+        .calls(&["HlodOptions::from_env("]),
     row("", "--no-far-tree-density", C::CommandLine, L::Leaves, true, true, "eo-render far_city::FarCity::from_args (`tree_density`, hlod_trees.rs)", "the far layer's park trees sampled finer than the old 512 m blocks")
         .group("--no-gg2-far")
-        .probe(|_, r| Some(eo_render::far_city::FarCity::from_args(r).tree_density)),
+        .probe(|_, r| Some(eo_render::far_city::FarCity::from_args(r).tree_density))
+        .calls(&["FarCity::current().tree_density"]),
     // ---- the arbor trees and their leaves ----
     row("--arbor", "--no-arbor", C::Args, L::Query, false, true, "eo-app props.rs (the arbor library; eo-props arbor::set_enabled)", "a hero species' list tree drawn as its arbor tree")
         .probe(|a, _| Some(a.props2.arbor)),
     row("--arbor2", "--no-arbor2", C::Args, L::Query, false, true, "eo-props arbor::set_arbor2 (main.rs, with --arbor)", "the arbor trees grown (arbor::grow2): size classes, maintenance histories, space colonization")
-        .probe(|a, _| Some(a.props2.arbor2)),
+        .probe(|a, _| Some(a.props2.arbor2))
+        .calls(&["set_arbor2("]),
     row("--leaf-fall", "--no-leaf-fall", C::Args, L::Query, false, true, "eo-render props::set_leaf_fall (main.rs)", "a leaf now and then falls from a street tree near the camera (props_leaf_fall.wgsl)")
-        .probe(|a, _| Some(a.props2.leaf_fall)),
+        .probe(|a, _| Some(a.props2.leaf_fall))
+        .calls(&["set_leaf_fall(", "leaf_fall("]),
     row("--leaf-pbr", "--no-leaf-pbr", C::Args, L::Query, false, true, "eo-app props.rs (the library's `leaf_pbr`, with --arbor)", "the arbor trees' leaves in their own pipeline (props_leaf_pbr.wgsl)")
         .probe(|a, _| Some(a.props2.leaf_pbr)),
     row("--leaf-diag", "", C::Args, L::Leaves, false, false, "eo-render props::set_leaf_diag (props.rs `leaf_pbr_source_for`)", "the leaf pipeline's debug path, a mode 0-5 (in no look)")
         .value("1")
-        .probe(|a, _| Some(a.props2.veg.leaf_diag != 0)),
+        .probe(|a, _| Some(a.props2.veg.leaf_diag != 0))
+        .calls(&["set_leaf_diag(", "leaf_diag("]),
     row("--palm-leaflets", "--no-palm-leaflets", C::Args, L::Query, false, true, "eo-app main.rs (the palm models' leaflets)", "the palms' fronds as leaflets")
         .probe(|a, _| Some(a.palm_leaflets)),
     // ---- the vegetation programme's wave-1 switches (eo-app props.rs VegSwitches): inert in the base ----
@@ -259,11 +286,13 @@ pub const SWITCHES: &[Switch] = &[
     row("--tree-variety", "--no-tree-variety", C::Args, L::Query, false, true, "eo-props arbor::variety::flags; eo-render props::veg_bits (VEG_TREE_VARIETY)", "INERT: variety::flags() has no caller (eo-props arbor/variety.rs:28-31); no reader of VEG_TREE_VARIETY. Its --no- form is also the lidar parks' switch (next rows)")
         .inert()
         .group("--veg-baseline")
-        .probe(|a, _| Some(a.props2.veg.resolved().tree_variety)),
+        .probe(|a, _| Some(a.props2.veg.resolved().tree_variety))
+        .calls(&["variety::set_flags(", "variety::flags("]),
     row("--tree-taxa", "--no-tree-taxa", C::Args, L::Query, false, true, "eo-props arbor::variety::flags", "INERT: variety::flags() has no caller (eo-props arbor/variety.rs:28-31)")
         .inert()
         .group("--veg-baseline")
-        .probe(|a, _| Some(a.props2.veg.resolved().tree_taxa)),
+        .probe(|a, _| Some(a.props2.veg.resolved().tree_taxa))
+        .calls(&["variety::set_flags(", "variety::flags("]),
     row("--legacy-leaf-hue", "--no-legacy-leaf-hue", C::Args, L::Query, false, true, "eo-render props::veg_bits (VEG_LEGACY_LEAF_HUE, props.rs:526)", "INERT: picks llh:on+ over llh:off+, which hold the same PR_LEAF_CHROMA (eo-render props_leaf_legacy.wgsl:9-14)")
         .inert()
         .group("--veg-baseline")
@@ -289,14 +318,15 @@ pub const SWITCHES: &[Switch] = &[
         .group("--no-ground-plants")
         .probe(|a, _| Some(a.props2.ground_plants & eo_props::ground_plants::IVY != 0)),
     // ---- the nature track (eo-render LookOptions::nature) ----
-    row("--foliage-light", "--no-foliage-light", C::Args, L::Query, false, true, "eo-render look NATURE_FOLIAGE (props_draw.wgsl pr_foliage, hlod_trees.wgsl ft_foliage)", "leaves and palm fronds pass light through. Outside the play look main.rs takes either form for every nature bit (main.rs:1103-1110)")
+    row("--foliage-light", "--no-foliage-light", C::Args, L::Query, false, true, "eo-render look NATURE_FOLIAGE (props_draw.wgsl pr_foliage, hlod_trees.wgsl ft_foliage)", "leaves and palm fronds pass light through. Outside the play look main.rs takes either form for every nature bit at once (main.rs:1104-1111), and --lawn-pattern, --lawn-tone and --lawn-keep one bit each (main.rs:1113-1118): `--no-lawn-pattern --foliage-light` turns the pattern back on, so those kill switches depend on the order of the line (A2/A3). ui.rs takes it for NATURE_FOLIAGE alone (ui.rs:819-820)")
         .probe(|a, _| nature(a, lk::NATURE_FOLIAGE)),
     row("--temporal-lod-fade", "--no-temporal-lod-fade", C::Args, L::Query, false, true, "eo-render look NATURE_LOD_FADE (props_draw.wgsl, hlod_trees.wgsl, tree_impostors.wgsl)", "the level cross-fades' dither moves every frame, so TAA resolves it to a blend")
         .probe(|a, _| nature(a, lk::NATURE_LOD_FADE)),
     row("--turf", "--no-turf", C::Args, L::Query, false, true, "eo-render look NATURE_TURF (landmarks_surface.wgsl nt_turf); eo-render lawn_blades::enabled", "lawns shaded as a grass canopy, and the lawn blades drawn")
         .probe(|a, _| nature(a, lk::NATURE_TURF)),
     row("--palm-detail", "--no-palm-detail", C::Args, L::Query, false, true, "eo-render look NATURE_PALM (props_draw.wgsl pr_palm); eo-landmarks features::set_palm_detail (PlayGlobals)", "the palms' trunk relief and crown shading")
-        .probe(|a, _| nature(a, lk::NATURE_PALM)),
+        .probe(|a, _| nature(a, lk::NATURE_PALM))
+        .calls(&["set_palm_detail(", "features::palm_detail("]),
     row("--hill-cover", "--no-hill-cover", C::Args, L::Query, false, true, "eo-render look NATURE_HILLS (farshore.wgsl fs_cover)", "the far hills' vegetation cover")
         .probe(|a, _| nature(a, lk::NATURE_HILLS)),
     row("--ground-cover", "--no-ground-cover", C::Args, L::Query, false, true, "eo-render look NATURE_COVER (landmarks_surface.wgsl nt_cover; ground2.rs hill_tone)", "the city's hills and wild parks shaded as a mosaic of grass, brush, groves and chert. Its --no- form also clears the GG2 plants (next rows)")
@@ -323,26 +353,36 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|a, _| nature(a, lk::NATURE_LAWN_KEEP)),
     // ---- lawns and foliage (eo-landmarks ground_cover, eo-render lawn blades and props_lib2) ----
     row("--mown-grass", "--no-mown-grass", C::PlayGlobals, L::Query, false, true, "eo-landmarks ground_cover::mown_grass (PlayGlobals; the command line in a plain run)", "OSM's mown grass planted and toned as lawn, not as wild grassland")
-        .probe(|a, _| play_global(a, "mown_grass")),
+        .probe(|a, _| pg(a, crate::play::PlayGlobals::mown_grass))
+        .calls(&["set_mown_grass(", "mown_grass("]),
     row("--lawn-mix", "--no-lawn-mix", C::PlayGlobals, L::Query, false, true, "eo-render lawn_blades::sward::lawn_mix_enabled", "the photographic warm SF lawn material")
-        .probe(|a, r| play_global(a, "lawn_mix").or(Some(eo_render::lawn_blades::sward::lawn_mix_last_given(r).unwrap_or(false)))),
+        .probe(|a, r| pg(a, crate::play::PlayGlobals::lawn_mix).or(Some(eo_render::lawn_blades::sward::lawn_mix_last_given(r).unwrap_or(false))))
+        .calls(&["set_lawn_mix(", "lawn_mix_enabled("]),
     row("--lawn-kinds", "--no-lawn-kinds", C::PlayGlobals, L::Query, false, true, "eo-render lawn_blades::sward::lawn_kinds_enabled", "the near blades' botanical variety")
-        .probe(|a, r| play_global(a, "lawn_kinds").or(Some(eo_render::lawn_blades::sward::lawn_kinds_last_given(r).unwrap_or(false)))),
+        .probe(|a, r| pg(a, crate::play::PlayGlobals::lawn_kinds).or(Some(eo_render::lawn_blades::sward::lawn_kinds_last_given(r).unwrap_or(false))))
+        .calls(&["set_lawn_kinds(", "lawn_kinds_enabled("]),
     row("--lawn-photoreal", "--no-lawn-photoreal", C::PlayGlobals, L::Query, false, true, "eo-render lawn_blades::sward (photoreal turf)", "clumped tufts, folded midribs, sky occlusion and sheen on the turf")
-        .probe(|a, r| play_global(a, "lawn_photoreal").or(Some(eo_render::lawn_blades::sward::lawn_photoreal_last_given(r).unwrap_or(false)))),
+        .probe(|a, r| pg(a, crate::play::PlayGlobals::lawn_photoreal).or(Some(eo_render::lawn_blades::sward::lawn_photoreal_last_given(r).unwrap_or(false))))
+        .calls(&["set_lawn_photoreal(", "lawn_photoreal_enabled("]),
     row("--foliage-photoreal", "--no-foliage-photoreal", C::PlayGlobals, L::Query, false, true, "eo-render props_lib2::foliage_photoreal (props_leaf_pbr.wgsl, props_draw.wgsl)", "multi-bounce foliage light, backlit leaf translucency and cuticle sheen")
-        .probe(|a, r| play_global(a, "foliage_photoreal").or(Some(eo_render::props_lib2::foliage_photoreal_in_args(r)))),
+        .probe(|a, r| pg(a, crate::play::PlayGlobals::foliage_photoreal).or(Some(eo_render::props_lib2::foliage_photoreal_in_args(r))))
+        .calls(&["set_foliage_photoreal(", "foliage_photoreal_enabled("]),
+    // (`--no-turf` is this row's group because eo-render lawn_blades.rs `enabled` reads it too)
     row("", "--no-lawn-blades", C::CommandLine, L::Leaves, true, true, "eo-render lawn_blades::enabled", "the near 3D lawn blades (drawn only with --turf)")
         .group("--no-turf"),
     row("", "--no-lawn-blades-cache", C::Args, L::Leaves, true, true, "eo-app main.rs (the lawn blades' chunk cache)", "the lawn blades' chunks read from and written to the cache (same pixels)")
         .probe(|a, _| Some(!a.no_lawn_blades_cache)),
-    row("--lawn-mask-threads", "--no-lawn-mask-threads", C::Global, L::Leaves, true, true, "eo-render lawn_blades::set_lawn_mask_threads", "the lawn mask built on every core (start-up time; the mask is the same)"),
+    row("--lawn-mask-threads", "--no-lawn-mask-threads", C::Global, L::Leaves, true, true, "eo-render lawn_blades::set_lawn_mask_threads", "the lawn mask built on every core (start-up time; the mask is the same)")
+        .calls(&["set_lawn_mask_threads(", "lawn_mask_threads("]),
     row("--turf-sward", "--no-turf-sward", C::Args, L::Leaves, false, false, "eo-render look turf_sward (turf_sward.wgsl, lawn_blades_sward.rs)", "the mapped lawns as a mown sward (opt-in in every mode)")
         .probe(|a, _| Some(a.look.turf_sward)),
     row("--canopy-light", "--no-canopy-light", C::Args, L::Leaves, false, false, "eo-render canopy.rs (ShaderFeatures::canopy_light)", "the trees' crowns over the ground in the occlusion pass (opt-in in every mode)")
         .probe(|a, _| Some(a.look.canopy_light)),
     row("--leaf-litter", "--no-leaf-litter", C::CommandLine, L::Crate, false, true, "eo-render cc0::set_a_from_args (SET_A_LEAF_LITTER)", "the ground under trees and scrub as the CC0 fallen-leaves scan")
-        .probe(|_, r| Some(eo_render::cc0::set_a_from_args(r) & eo_render::cc0::SET_A_LEAF_LITTER != 0)),
+        .probe(|_, r| Some(eo_render::cc0::set_a_from_args(r) & eo_render::cc0::SET_A_LEAF_LITTER != 0))
+        .calls(&["set_a_from_args(", "SET_A_LEAF_LITTER"]),
+    row("--natural-ground", "--no-natural-ground", C::Args, L::Leaves, false, false, "eo-render look natural_ground (terrain_cover.rs, terrain_cover.wgsl; ShaderFeatures::natural_ground)", "unbuilt, unirrigated ground (hills, coastal scrub, wild grassland) as a statistical canopy of grass, scrub and wood over its floor (opt-in, not in the play look)")
+        .probe(|a, _| Some(a.look.natural_ground)),
     // ---- the street trees' leaf light by tier (eo-render look AAA bits) ----
     row("--leaf-tint", "--no-leaf-tint", C::Tier, L::Tier, false, true, "eo-render look AAA_LEAF_TINT (props_draw.wgsl t_col)", "the street trees' light through their leaves tinted a fixed yellow-green")
         .group("--no-aaa-buildings")
@@ -356,42 +396,53 @@ pub const SWITCHES: &[Switch] = &[
     // ---- the coastal vegetation, GG2 (eo-landmarks vegetation::Switches) ----
     row("", "--no-gg2-vegetation", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::switches", "roll-up of the coastal trees, the GG2 ground cover and the hill rock (--no-hill-rock)")
         .roll_up()
-        .probe(|_, r| Some(eo_landmarks::vegetation::Switches::from_args(r) != eo_landmarks::vegetation::Switches::NONE)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Switches::from_args(r) != eo_landmarks::vegetation::Switches::NONE))
+        .calls(&["vegetation::switches("]),
     row("", "--no-coastal-trees", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::switches (coastal_trees)", "the mapped woods' coastal stands (off: the park species)")
         .group("--no-gg2-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Switches::from_args(r).coastal_trees)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Switches::from_args(r).coastal_trees))
+        .calls(&[".coastal_trees"]),
     row("", "--no-ground-cover", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::switches (ground_cover)", "the GG2 grass, tufts, flowers and scrub. The same name clears NATURE_COVER (--ground-cover above)")
         .group("--no-gg2-vegetation")
         .probe(|_, r| Some(eo_landmarks::vegetation::Switches::from_args(r).ground_cover)),
     // ---- the coastal vegetation, GG3 (eo-landmarks vegetation::Gg3) ----
     row("", "--no-gg3-vegetation", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::gg3", "roll-up of the round-3 vegetation (--no-gg3 also turns it off)")
         .roll_up()
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r) != eo_landmarks::vegetation::Gg3::NONE)),
+        .group("--no-gg3")
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r) != eo_landmarks::vegetation::Gg3::NONE))
+        .calls(&["vegetation::gg3("]),
     row("", "--no-naip-planting", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::gg3 (naip_planting); eo-app props/vegetation.rs city_planting", "where scrub, trees and grass stand from the 0.6 m NAIP image")
         .group("--no-gg3-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).naip_planting)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).naip_planting))
+        .calls(&[".naip_planting"]),
     row("", "--no-veg-scans", C::CommandLine, L::Leaves, false, false, "none", "RESERVED: nothing reads it (eo-landmarks vegetation.rs:245-248; Gg3::from_args never asks for it)")
         .reserved()
         .group("--no-gg3-vegetation"),
     row("", "--no-cliff-rock-cover", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plantable (cliff_rock_cover; ground_cover.rs)", "no plant on a cliff over a beach, mapped bare rock or a sand cliff")
         .group("--no-gg3-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).cliff_rock_cover)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).cliff_rock_cover))
+        .calls(&[".cliff_rock_cover"]),
     row("", "--no-far-species", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::gg3 (far_species; eo-app main.rs hlod trees)", "the far trees take the near tier's coastal species and forms")
         .group("--no-gg3-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).far_species)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).far_species))
+        .calls(&[".far_species"]),
     row("", "--no-far-tree-light", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::gg3 (far_tree_light; eo-render hlod_trees.rs)", "the far tree cards lit as a leaf volume")
         .group("--no-gg3-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).far_tree_light)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).far_tree_light))
+        .calls(&[".far_tree_light"]),
     row("", "--no-bloom-date", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::gg3 (bloom_date)", "the cited bloom window and the flower heads in their own colour")
         .group("--no-gg3-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).bloom_date)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).bloom_date))
+        .calls(&[".bloom_date"]),
     row("", "--no-grass-color-variety", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::gg3 (grass_color_variety, meadow_tint)", "the meadow's colour mosaic")
         .group("--no-gg3-vegetation")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).grass_color_variety)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Gg3::from_args(r).grass_color_variety))
+        .calls(&[".grass_color_variety"]),
     // ---- the second grass pass (eo-landmarks vegetation::Grass2) ----
     row("", "--no-grass2", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass2", "roll-up of the second grass pass")
         .roll_up()
-        .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r) != eo_landmarks::vegetation::Grass2::NONE)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r) != eo_landmarks::vegetation::Grass2::NONE))
+        .calls(&["vegetation::grass2("]),
     row("", "--no-meadow-cover", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass2 (cover)", "a meadow patch in every 1 m cell of grass and scrub cover")
         .group("--no-grass2")
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).cover)),
@@ -400,11 +451,13 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).types)),
     row("", "--no-blade-shading", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass2 (blade_shading; eo-render props_lib.rs, props_draw.wgsl)", "the blades' leaf optics")
         .group("--no-grass2")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).blade_shading)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).blade_shading))
+        .calls(&[".blade_shading"]),
     // ---- the third grass pass (eo-landmarks vegetation::Grass3) ----
     row("", "--no-grass3", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass3", "roll-up of the third grass pass")
         .roll_up()
-        .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r) != eo_landmarks::vegetation::Grass3::NONE)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r) != eo_landmarks::vegetation::Grass3::NONE))
+        .calls(&["vegetation::grass3("]),
     row("", "--no-scrub-mounds", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass3 (scrub)", "the coastal scrub mounds")
         .group("--no-grass3")
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r).scrub)),
@@ -416,35 +469,46 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r).bare)),
     row("", "--no-meadow-breakup", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass3 (breakup)", "the meadow's type and cure fields domain-warped, its levels jittered")
         .group("--no-grass3")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r).breakup)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r).breakup))
+        .calls(&[".breakup"]),
     row("", "--no-mat-free-meadow", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass3 (mats_free; eo-render vegetation_models.rs)", "the meadow patches draw no ground disc under their blades")
         .group("--no-grass3")
-        .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r).mats_free)),
-    row("", "--no-dolores-foliage", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::dolores_foliage", "Mission Dolores Park's curated palms, groves and borders (off: the legacy lattice). Listed in GRASS3_SWITCHES, but Grass3::from_args does not read it"),
-    row("", "--no-city-grass", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::city_grass", "the city's hill parks as annual grassland, not the third pass's short meadow"),
+        .probe(|_, r| Some(eo_landmarks::vegetation::Grass3::from_args(r).mats_free))
+        .calls(&[".mats_free"]),
+    row("", "--no-dolores-foliage", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::dolores_foliage", "Mission Dolores Park's curated palms, groves and borders (off: the legacy lattice). Listed in GRASS3_SWITCHES, but Grass3::from_args does not read it")
+        .calls(&["dolores_foliage("]),
+    row("", "--no-city-grass", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::city_grass", "the city's hill parks as annual grassland, not the third pass's short meadow")
+        .calls(&["city_grass("]),
     // ---- the near-plant detail pass (eo-landmarks vegetation::PlantDetail) ----
     row("", "--no-plant-detail", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail; eo-render PropLibrary::key_with", "roll-up of the near-plant detail pass")
         .roll_up()
-        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r) != eo_landmarks::vegetation::PlantDetail::NONE)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r) != eo_landmarks::vegetation::PlantDetail::NONE))
+        .calls(&["plant_detail("]),
     row("", "--no-fern-pinnae", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (fern_pinnae)", "the sword fern's own pinnae and real frond length")
         .group("--no-plant-detail")
-        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).fern_pinnae)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).fern_pinnae))
+        .calls(&[".fern_pinnae"]),
     row("", "--no-ivy-albedo", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (ivy_albedo; park_verge_life.rs)", "the woodland ivy mats' leaf colour from the ground-plants table")
         .group("--no-plant-detail")
-        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).ivy_albedo)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).ivy_albedo))
+        .calls(&[".ivy_albedo"]),
     row("", "--no-verge-bark", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (verge_bark)", "the verge roots and fallen logs in the atlas's scanned bark")
         .group("--no-plant-detail")
-        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).verge_bark)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).verge_bark))
+        .calls(&[".verge_bark"]),
     row("", "--no-bank-casters", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (bank_casters)", "bank ferns and root flares cast into the near sun cascade")
         .group("--no-plant-detail")
-        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).bank_casters)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).bank_casters))
+        .calls(&[".bank_casters"]),
     row("", "--no-shrub-leaves", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (shrub_leaves)", "the coastal shrubs' near level as leaves on twigs, not photo cards")
         .group("--no-plant-detail")
-        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).shrub_leaves)),
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).shrub_leaves))
+        .calls(&[".shrub_leaves"]),
     // ---- the flora pass (eo-landmarks flora::Flora; its chert and serpentinite are ground, not plants) ----
     row("", "--no-flora", C::CommandLine, L::Leaves, true, true, "eo-landmarks flora::flora", "roll-up of the flora pass (with --no-chert-ground and --no-serpentinite, which are ground)")
         .roll_up()
-        .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r) != eo_landmarks::flora::Flora::NONE)),
+        .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r) != eo_landmarks::flora::Flora::NONE))
+        .calls(&["flora::flora("]),
     row("", "--no-scrub-species", C::CommandLine, L::Leaves, true, true, "eo-landmarks flora::flora (species)", "the scrub as its species, each its own form, leaf and colour")
         .group("--no-flora")
         .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r).species)),
@@ -453,16 +517,22 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r).ramp)),
     row("", "--no-bluff-scrub", C::CommandLine, L::Leaves, true, true, "eo-landmarks flora::flora (bluff)", "the serpentine bluffs' low coast bluff scrub")
         .group("--no-flora")
-        .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r).bluff)),
+        .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r).bluff))
+        .calls(&[".bluff"]),
     row("", "--no-flora-flowers", C::CommandLine, L::Leaves, true, true, "eo-landmarks flora::flora (flowers)", "the season's flowers by species")
         .group("--no-flora")
         .probe(|_, r| Some(eo_landmarks::flora::Flora::from_args(r).flowers)),
     // ---- the city's hill parks (eo-app props/vegetation.rs, props/lidar_trees.rs) ----
-    row("", "--no-lidar-trees", C::CommandLine, L::Leaves, true, true, "eo-app props/lidar_trees.rs", "the hill parks' trees as the USGS 3DEP lidar measured them, not the greens' 14 m lattice"),
-    row("", "--no-tree-variety", C::CommandLine, L::Leaves, true, true, "eo-app props/lidar_trees.rs variety_on", "the lidar parks' own species mixes, lean, hue and card shade. The same name is the inert wave-1 switch (--tree-variety above)"),
-    row("", "--no-city-canopy-trees", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs park_tree_canopy_ok", "the greens' park trees only under the aerial image's canopy"),
-    row("", "--no-city-planting", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs city_planting", "the hill builder's planting map for the vegetation's ground and the park trees"),
-    row("", "--no-tunnel-plant-clearance", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs portal_ground", "no plant where a tunnel portal or open approach replaces soil"),
+    row("", "--no-lidar-trees", C::CommandLine, L::Leaves, true, true, "eo-app props/lidar_trees.rs", "the hill parks' trees as the USGS 3DEP lidar measured them, not the greens' 14 m lattice")
+        .calls(&["lidar_trees::placed_in("]),
+    row("", "--no-tree-variety", C::CommandLine, L::Leaves, true, true, "eo-app props/lidar_trees.rs variety_on", "the lidar parks' own species mixes, lean, hue and card shade. The same name is the inert wave-1 switch (--tree-variety above)")
+        .calls(&["variety_on("]),
+    row("", "--no-city-canopy-trees", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs park_tree_canopy_ok", "the greens' park trees only under the aerial image's canopy")
+        .calls(&["park_tree_canopy_ok("]),
+    row("", "--no-city-planting", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs city_planting", "the hill builder's planting map for the vegetation's ground and the park trees")
+        .calls(&["city_planting("]),
+    row("", "--no-tunnel-plant-clearance", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs portal_ground", "no plant where a tunnel portal or open approach replaces soil")
+        .calls(&["portal_ground("]),
     // ---- Golden Gate Park (eo-app park.rs, props.rs, models.rs; `Args::park_layers_mut`) ----
     row("--park-trees", "--no-park-trees", C::Args, L::Query, false, true, "eo-app props.rs (the park's woodland trees)", "Monterey cypress, pine and blue gum in stands within the wooded park")
         .group(PARK_ALL)
@@ -497,11 +567,44 @@ pub const SWITCHES: &[Switch] = &[
     row("--park-bank-flowers", "--no-park-bank-flowers", C::Args, L::Query, false, true, "eo-app props.rs", "seep monkeyflower and rush along North Lake's shore")
         .group(PARK_ALL)
         .probe(|a, _| Some(a.park_bank_flowers)),
+    // (the park's layers that are vegetation in part: the census holds every layer to a row or a reason)
+    row("--park-materials", "--no-park-materials", C::Args, L::Query, false, true, "eo-app main.rs, models.rs, props.rs (park_materials)", "the park's turf and forest-floor shaders (with its asphalt footways', lakes' and bridge stone's): vegetation in part")
+        .group(PARK_ALL)
+        .probe(|a, _| Some(a.park_materials)),
+    row("--park-margins", "--no-park-margins", C::Args, L::Query, false, true, "eo-app main.rs, props.rs (eo-landmarks park_margins)", "crown growth varied along the measured canopy axes (with the trail edge sampled on tread and ground and the banks graded to the lakes)")
+        .group(PARK_ALL)
+        .probe(|a, _| Some(a.park_margins)),
+    row("--park-aerial-ground", "--no-park-aerial-ground", C::Args, L::Query, false, true, "eo-app main.rs, models.rs (park_aerial_ground)", "the lawns and trail interiors shaded at aerial pixel sizes from the one-metre ground observations")
+        .group(PARK_ALL)
+        .probe(|a, _| Some(a.park_aerial_ground)),
+    row("--park-conservatory", "--no-park-conservatory", C::Args, L::Query, false, true, "eo-app main.rs, props.rs (the Conservatory of Flowers)", "the Conservatory's planting behind its panes and its 25 mapped flowerbeds (with the building, kiosks and Valley stair): vegetation in part")
+        .group(PARK_ALL)
+        .probe(|a, _| Some(a.park_conservatory)),
+    row("--park-bed-edges", "--no-park-bed-edges", C::Args, L::Query, false, true, "eo-app main.rs, props.rs (park_bed_edges)", "each Conservatory bed fitted to the lawn grade: cut sod, loam and low leaves along its border")
+        .group(PARK_ALL)
+        .probe(|a, _| Some(a.park_bed_edges)),
+    row("--park-aaa-assets", "--no-park-aaa-assets", C::Args, L::Query, false, true, "eo-app main.rs, models.rs (park_aaa_assets; eo-landmarks park_aaa, eo-render ShaderFeatures::park_aaa)", "the Conservatory's and windmills' hero models in place of their stand-ins: lily pads, ferns, orchids and potted tropicals as alpha-cut foliage (and benches and windmill gears). On in the play look (play.rs step 13); native/README.md's row says it is off in --play and --play-look")
+        .group(PARK_ALL)
+        .probe(|a, _| Some(a.park_aaa_assets)),
     // ---- rear yards and the Beaver Street house ----
     row("--yard-detail", "--no-yard-detail", C::PlayGlobals, L::Query, false, true, "eo-props yards::set_enabled (PlayGlobals; main.rs roofs_flags in a plain run)", "the measured rear yards: their plantings and trees, fences and back stairs")
-        .probe(|a, _| play_global(a, "yard_detail")),
+        .probe(|a, _| pg(a, crate::play::PlayGlobals::yard_detail))
+        .calls(&["yards::set_enabled(", "yards::enabled("]),
     row("--house-street-garden", "--no-house-street-garden", C::Args, L::Leaves, false, false, "eo-app house.rs (house/street_garden.rs)", "the Beaver Street house's surveyed front planter, its rosettes and grass clumps")
         .probe(|a, _| Some(a.house_street_garden)),
+    // ---- taken by the `--ui` window's parser only (ui.rs:880, "main's roofs_flags"), read by nothing since e79a3fb02 ----
+    row("--yard-lidar-trees", "--no-yard-lidar-trees", C::CommandLine, L::Leaves, false, false, "none since e79a3fb02 (ui.rs:880 takes it for main.rs roofs_flags, which no longer reads it: main.rs:3634-3645)", "INERT: eo-props lidar_trees::set_enabled (lidar_trees.rs:40) has no caller since e79a3fb02, so ENABLED stays false (lidar_trees.rs:38) and the residential lidar trees (eo-app props.rs:2690) are never drawn. main.rs and play.rs refuse it")
+        .inert()
+        .calls(&["lidar_trees::set_enabled(", "lidar_trees::enabled("]),
+    row("", "--no-yard-plants", C::CommandLine, L::Leaves, true, true, "none since e79a3fb02 (ui.rs:880 takes it for main.rs roofs_flags, which no longer reads it)", "INERT: eo-props yards::set_plants_enabled (yards.rs:42) has no caller since e79a3fb02, so the yards' plants stay on with --yard-detail (yards.rs:28, 48-50). main.rs and play.rs refuse it")
+        .inert()
+        .calls(&["set_plants_enabled(", "plants_enabled("]),
+    row("", "--no-ground-green", C::CommandLine, L::Leaves, true, true, "none since e79a3fb02 (ui.rs:880 takes it for main.rs roofs_flags, which no longer reads it)", "INERT: eo-render ground2::set_on (ground2.rs:177) has no caller since e79a3fb02, so the built city's yard-vegetation green (ground2.rs:12-18, 347) stays on. main.rs and play.rs refuse it")
+        .inert()
+        .calls(&["ground2::set_on(", "on(\"green\")"]),
+    row("", "--no-ground-hills", C::CommandLine, L::Leaves, true, true, "none since e79a3fb02 (ui.rs:880 takes it for main.rs roofs_flags, which no longer reads it)", "INERT: eo-render ground2::set_on (ground2.rs:177) has no caller since e79a3fb02, so the unbuilt ground's and parks' summer-grass, scrub and grove tones (ground2.rs:19-23, 347) stay on. main.rs and play.rs refuse it")
+        .inert()
+        .calls(&["ground2::set_on(", "on(\"hills\")"]),
 ];
 
 /// The names two rows share: one name for two features, as the census found them (slice
@@ -532,11 +635,75 @@ pub const NOT_VEGETATION: &[(&str, &str)] = &[
     ("--no-cove-canopy", "as --cove-canopy"),
     ("--reef-canopy-light", "the light under the reef's kelp canopy (underwater habitats; LookOptions reef_canopy_light): the underwater family"),
     ("--no-reef-canopy-light", "as --reef-canopy-light"),
+    ("--black-point-rockweed", "the Black Point intertidal's rockweed (ui.rs:780, Args black_point_rockweed): marine algae, the underwater family"),
+    ("--no-black-point-rockweed", "as --black-point-rockweed"),
+    ("--bike-lane-green", "the bike lanes' green paint (eo-street options bike_lane_green): street markings"),
+    ("--no-bike-lane-green", "as --bike-lane-green"),
+    // (the `--ui` window's names for main.rs roofs_flags, ui.rs:879-880)
+    ("--no-roof-plant", "the roofs' mechanical plant (rooftop units; eo-kit roof_plant_allowance): buildings; ui.rs takes it, nothing reads it since e79a3fb02"),
+    ("--no-yard-objects", "the rear yards' objects (eo-props yards items, props_lib2 yard_items): props; ui.rs takes it, nothing reads it since e79a3fb02"),
+    ("--no-yard-stairs", "the yards' houses' back stairs, doors and downspouts (props_lib2 yard_backs): buildings; ui.rs takes it, nothing reads it since e79a3fb02"),
+    ("--no-yard-wood", "the yards' timber framing and fences (eo-props yards wood_enabled): props; ui.rs takes it, nothing reads it since e79a3fb02"),
+    // Golden Gate Park's layers that are not vegetation (`Args::park_layers_mut`; the play look's step 13)
+    ("--no-golden-gate-park", "the park as a place (lakes, paths, buildings); its vegetation is in its --park-* rows"),
+    ("--no-park-polo-track", "the Polo Fields cycling track's measured asphalt finish: paving"),
+    ("--no-park-cycle-alignment", "the cycling oval's full mapped outline: paving and ground"),
+    ("--no-park-cycle-grade", "the oval and its shoulders on the 1 m bare-earth survey: terrain"),
+    ("--no-park-upper-track", "the Polo Fields' upper dirt track on the walkable ground (it clears planting inside the track): ground"),
+    ("--no-park-upper-wear", "the exposed soil carried into the grass by the 2022 aerial (it keeps tall plants off bare patches): ground"),
+    ("--no-park-bank-relief", "the terrain beside the mapped water bodies at the fine terrain step: terrain"),
+    ("--no-park-birds", "the mallards and blackbirds: animals"),
+    ("--no-park-trails", "the mapped at-grade trails and their finishes: paths"),
+    ("--no-park-lake-optics", "the lakes' ripple packets and shallow-water transition: water"),
+    ("--no-park-widths", "the mapped carriageway and path widths: streets and paths"),
 ];
 
+/// Roll-ups that turn vegetation rows off among other families' features (rows name them
+/// as their `group`; EN12 gives them their own rows).
+pub const CROSS_FAMILY_GROUPS: &[(&str, &str)] = &[
+    ("--no-gg2-far", "the far layer's round-2 work: its fallback, landmark far models, park tree density, Presidio rule and far paint (eo-render far_city.rs:14, 34)"),
+    ("--no-gg3", "the third round: colour, sky, bridges, ground, rock, water and vegetation (eo-landmarks vegetation.rs:276, eo-look features.rs:104, season.rs:73)"),
+    ("--no-golden-gate-park-all", "Golden Gate Park and all its layers, lakes, trails and birds too (main.rs Args::set_golden_gate_park_all)"),
+    ("--no-aaa-buildings", "the tier's AAA building and skyline bits, the street trees' leaf tint and sky wrap among them (quality.rs:1171)"),
+];
+
+/// Registered names only the `--ui` window's parser takes (ui.rs:880): main.rs and play.rs
+/// refuse them, and nothing reads them (their rows are inert).
+pub const UI_ONLY: &[&str] = &["--yard-lidar-trees", "--no-yard-lidar-trees", "--no-yard-plants", "--no-ground-green", "--no-ground-hills"];
+
+/// Registered names (and rows' groups) the `--ui` window's parser (ui.rs `Flags::parse_with`)
+/// refuses today (`unknown argument ... with --ui`): most of the nature bits, the GG2, GG3,
+/// Grass2, Grass3, plant detail and flora tables, the park's layers, the far layer's. The
+/// census keeps this list exact; the window's parsing is A2's (`--ui` is not the play look).
+pub const UI_REFUSES: &[&str] = &[
+    "--bare-ground", "--canopy-light", "--crown-light", "--far-palms", "--ground-cover", "--hill-cover", "--house-street-garden", "--lawn-albedo",
+    "--lawn-keep", "--lawn-mask-threads", "--lawn-pattern", "--lawn-tone", "--leaf-diag", "--leaf-shade", "--mown-grass", "--natural-ground",
+    "--no-bank-casters", "--no-bare-ground", "--no-blade-shading", "--no-bloom-date", "--no-bluff-scrub", "--no-canopy-light", "--no-city-canopy-trees",
+    "--no-city-grass", "--no-city-planting", "--no-cliff-rock-cover", "--no-coastal-trees", "--no-crown-light", "--no-far-palms", "--no-far-species",
+    "--no-far-tree-density", "--no-far-tree-light", "--no-fern-pinnae", "--no-flora", "--no-flora-flowers", "--no-gg2-far", "--no-gg2-vegetation", "--no-gg3",
+    "--no-gg3-vegetation", "--no-golden-gate-park-all", "--no-grass-color-variety", "--no-grass-ramp", "--no-grass2", "--no-grass3", "--no-ground-cover",
+    "--no-hill-cover", "--no-hlod-trees", "--no-house-street-garden", "--no-ivy-albedo", "--no-lawn-albedo", "--no-lawn-keep", "--no-lawn-mask-threads",
+    "--no-lawn-pattern", "--no-lawn-tone", "--no-leaf-shade", "--no-lidar-trees", "--no-mat-free-meadow", "--no-meadow-breakup", "--no-meadow-cover",
+    "--no-meadow-types", "--no-mown-grass", "--no-naip-planting", "--no-natural-ground", "--no-palm-detail", "--no-palm-leaflets", "--no-palm-variety",
+    "--no-park-aaa-assets", "--no-park-aerial-ground", "--no-park-bank-flowers", "--no-park-bed-edges", "--no-park-canopy", "--no-park-conservatory",
+    "--no-park-crown-views", "--no-park-cycle-verge", "--no-park-flower-detail", "--no-park-ground-cover", "--no-park-habitat", "--no-park-margins",
+    "--no-park-materials", "--no-park-polo-hedge", "--no-park-trees", "--no-park-turf-fibres", "--no-park-verge-life", "--no-plant-detail", "--no-scrub-bloom",
+    "--no-scrub-mounds", "--no-scrub-species", "--no-shrub-leaves", "--no-temporal-lod-fade", "--no-tunnel-plant-clearance", "--no-turf", "--no-turf-sward",
+    "--no-veg-scans", "--no-verge-bark", "--no-wet-foliage", "--palm-detail", "--palm-leaflets", "--palm-variety", "--park-aaa-assets", "--park-aerial-ground",
+    "--park-bank-flowers", "--park-bed-edges", "--park-canopy", "--park-conservatory", "--park-crown-views", "--park-cycle-verge", "--park-flower-detail",
+    "--park-ground-cover", "--park-habitat", "--park-margins", "--park-materials", "--park-polo-hedge", "--park-trees", "--park-turf-fibres",
+    "--park-verge-life", "--temporal-lod-fade", "--turf", "--turf-sward", "--wet-foliage",
+];
+
+/// Registered names the `--ui` window's parser takes and drops: the parse does not set the
+/// feature as the form says (the census keeps this list exact). `--street-trees` and
+/// `--no-street-trees` have a no-op arm there (ui.rs:863) ahead of `Props2Args::parse_flag`,
+/// so the window's street trees keep their plain-run state whichever is given.
+pub const UI_DROPS: &[&str] = &["--street-trees"];
+
 /// Registered names (and rows' groups) play.rs's `parse_full` refuses today (`--play:
-/// unknown argument`): a kill switch a player cannot pass. The census keeps this list
-/// exact; a later slice adds the arms (parsing is out of A1's scope).
+/// unknown argument`), besides `UI_ONLY`'s: a kill switch a player cannot pass. The census
+/// keeps this list exact; a later slice adds the arms (parsing is out of A1's scope).
 pub const PLAY_REFUSES: &[&str] = &[
     // the coastal vegetation's GG2 and GG3 tables (main.rs takes them by table, play.rs has no such arm)
     "--no-gg2-vegetation",
@@ -555,6 +722,8 @@ pub const PLAY_REFUSES: &[&str] = &[
     "--no-grass-ramp",
     "--no-bluff-scrub",
     "--no-flora-flowers",
+    // the cross-family roll-ups (CROSS_FAMILY_GROUPS)
+    "--no-gg3",
     // the far layer's (eo-render far_city::SWITCHES, hlod::HlodOptions::FLAGS)
     "--no-gg2-far",
     "--no-far-tree-density",
@@ -572,7 +741,9 @@ pub fn rows_named(name: &str) -> impl Iterator<Item = &'static Switch> + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
 
     fn raw(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -586,6 +757,11 @@ mod tests {
     /// play.rs's parser (`--play`).
     fn play_parse(v: &[String]) -> anyhow::Result<Args> {
         crate::play::parse_args(v)
+    }
+
+    /// The `--ui` window's parser (ui.rs `Flags::parse_with`, without stored settings).
+    fn ui_parse(v: &[String]) -> anyhow::Result<Args> {
+        crate::ui::parse_args(v)
     }
 
     fn unknown(r: &anyhow::Result<Args>) -> bool {
@@ -609,25 +785,48 @@ mod tests {
         rows_named(name).next().is_some()
     }
 
-    /// The process globals main.rs's parser sets from a registered form (`--lawn-mask-threads`,
-    /// `--foliage-light`'s palms, and the lawn and foliage switches it hands on at main.rs:1656-1659),
-    /// put back as they were when the test ends, so the tests after it in this binary (one thread
-    /// in CI) see them unchanged.
+    fn listed(list: &[(&str, &str)], name: &str) -> bool {
+        list.iter().any(|(n, _)| *n == name)
+    }
+
+    /// Whether any of the three parsers takes `name` on its own.
+    fn accepted(name: &str) -> bool {
+        let line = vec![name.to_string()];
+        !unknown(&main_parse(&line))
+            || !unknown(&main_parse(&with(&["--play-look"], &line)))
+            || !unknown(&play_parse(&with(&["--play"], &line)))
+            || !unknown(&ui_parse(&with(&["--ui"], &line)))
+    }
+
+    /// The process globals the parsers set, put back as they were when the test ends, so the
+    /// tests after it in this binary (one thread in CI) see them unchanged: those main.rs's
+    /// `parse_args_from` sets from every line (main.rs:1652-1682: the RT scene, the shade fix,
+    /// the hybrid rooms, the light balance, the lawn and foliage switches, the tree impostors,
+    /// the NPC fade and the people's contact shadows) and from registered forms (palm detail
+    /// with `--foliage-light`, main.rs:1104-1111; `--lawn-mask-threads`, main.rs:750). The
+    /// parsers set no other global from a line these tests give them.
     struct Globals {
         palm_detail: bool,
         lawn_mask_threads: bool,
         lawn: [bool; 3],
         foliage_photoreal: bool,
+        tree_impostors: [bool; 2],
+        render: [bool; 4],
+        agents: [bool; 3],
     }
 
     impl Globals {
         fn keep() -> Self {
             use eo_render::lawn_blades::sward as sw;
+            use eo_render::{agents as ag, tree_impostors as ti};
             Globals {
                 palm_detail: eo_landmarks::features::palm_detail(),
                 lawn_mask_threads: eo_render::lawn_blades::lawn_mask_threads(),
                 lawn: [sw::lawn_mix_enabled(), sw::lawn_kinds_enabled(), sw::lawn_photoreal_enabled()],
                 foliage_photoreal: eo_render::props_lib2::foliage_photoreal_enabled(),
+                tree_impostors: [ti::requested(), ti::shadows()],
+                render: [eo_render::rt_scene::wanted(), eo_render::shade_fix::enabled(), eo_render::hybrid_rooms::enabled(), eo_render::light_balance::enabled()],
+                agents: [ag::npc_fade(), ag::people_contact(), ag::people_capsules()],
             }
         }
     }
@@ -635,12 +834,22 @@ mod tests {
     impl Drop for Globals {
         fn drop(&mut self) {
             use eo_render::lawn_blades::sward as sw;
+            use eo_render::{agents as ag, tree_impostors as ti};
             eo_landmarks::features::set_palm_detail(self.palm_detail);
             eo_render::lawn_blades::set_lawn_mask_threads(self.lawn_mask_threads);
             sw::set_lawn_mix(self.lawn[0]);
             sw::set_lawn_kinds(self.lawn[1]);
             sw::set_lawn_photoreal(self.lawn[2]);
             eo_render::props_lib2::set_foliage_photoreal(self.foliage_photoreal);
+            ti::set_enabled(self.tree_impostors[0]);
+            ti::set_shadows(self.tree_impostors[1]);
+            eo_render::rt_scene::set_wanted(self.render[0]);
+            eo_render::shade_fix::set_enabled(self.render[1]);
+            eo_render::hybrid_rooms::set_enabled(self.render[2]);
+            eo_render::light_balance::set_enabled(self.render[3]);
+            ag::set_npc_fade(self.agents[0]);
+            ag::set_people_contact(self.agents[1]);
+            ag::set_people_capsules(self.agents[2]);
         }
     }
 
@@ -652,38 +861,195 @@ mod tests {
         "garden", "allometry", "eztree", "taxa", "verge", "yard", "yards", "cover", "bare", "naip", "pinnae", "litter",
     ];
 
+    /// Stems a word of a name can hold anywhere (`--no-shrubbery`, `--wildflowers`,
+    /// `--no-understory`, `--no-ground-green`), once "street" (which holds "tree") is taken
+    /// out of it.
+    const VEG_STEMS: &[&str] = &[
+        "tree", "leaf", "leav", "grass", "plant", "veg", "flor", "flower", "shrub", "foliage", "lawn", "turf", "meadow", "canopy", "crown", "bark", "palm", "fern",
+        "ivy", "moss", "weed", "hedge", "scrub", "bloom", "understor", "sward", "garden", "wood", "forest", "grove", "thicket", "bush", "vine", "sapling", "seedling",
+        "petal", "blossom", "frond", "green",
+    ];
+
     fn vegetation_like(name: &str) -> bool {
-        name.trim_start_matches("--").split('-').any(|w| VEG_WORDS.contains(&w))
+        name.trim_start_matches("--").split('-').any(|w| {
+            let w2 = w.replace("street", "");
+            VEG_WORDS.contains(&w) || VEG_STEMS.iter().any(|s| w2.contains(s))
+        })
     }
 
-    /// Every `"--name"` string literal in the workspace's Rust sources (not `target/`, not
-    /// `vendor/`): the names any parser arm or switch table can hold.
-    fn workspace_names() -> BTreeSet<String> {
-        fn walk(dir: &std::path::Path, out: &mut BTreeSet<String>) {
-            let Ok(entries) = std::fs::read_dir(dir) else { return };
-            for e in entries.flatten() {
-                let p = e.path();
-                let name = e.file_name();
-                let name = name.to_string_lossy();
-                if p.is_dir() {
-                    if !(name.starts_with('.') || name == "target" || name == "vendor" || name == "node_modules") {
-                        walk(&p, out);
-                    }
-                } else if name.ends_with(".rs") && let Ok(src) = std::fs::read_to_string(&p) {
-                    for (i, _) in src.match_indices("\"--") {
-                        let rest = &src[i + 1..];
-                        let len = rest[2..].find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')).map_or(rest.len(), |n| n + 2);
-                        if rest[len..].starts_with('"') && len > 2 {
-                            out.insert(rest[..len].to_string());
-                        }
+    /// This file, which the census does not read (its own names would pass its checks).
+    const SELF: &str = "eo-app/src/switches.rs";
+
+    fn native_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the workspace").to_path_buf()
+    }
+
+    /// The `.rs` files under `dir`, as paths from `root`, without dot folders, build output,
+    /// caches (`native/cache`, `native/bench-out`) and links.
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            // (`DirEntry::file_type` does not follow a link: a linked folder is neither)
+            let Ok(ft) = e.file_type() else { continue };
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if ft.is_dir() {
+                if !(name.starts_with('.') || ["target", "vendor", "node_modules", "cache", "bench-out"].contains(&&*name)) {
+                    walk(root, &e.path(), out);
+                }
+            } else if ft.is_file() && name.ends_with(".rs") && let Ok(rel) = e.path().strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+
+    /// The workspace's tracked Rust sources (paths from `native/`, and their text) without
+    /// this file: `git ls-files`, or without git the walk.
+    fn sources() -> &'static [(String, String)] {
+        static S: OnceLock<Vec<(String, String)>> = OnceLock::new();
+        S.get_or_init(|| {
+            let root = native_root();
+            let tracked = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["ls-files", "-z", "--", "*.rs"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect::<Vec<_>>())
+                .filter(|v| !v.is_empty());
+            let paths = tracked.unwrap_or_else(|| {
+                let mut v = Vec::new();
+                walk(&root, &root, &mut v);
+                v
+            });
+            paths.into_iter().filter(|p| p != SELF).filter_map(|p| std::fs::read_to_string(root.join(&p)).ok().map(|s| (p, s))).collect()
+        })
+    }
+
+    /// Every `"--name"` string literal in the sources (this file's aside), with the files
+    /// that hold it: the names any parser arm or switch table can hold.
+    fn workspace_names() -> &'static BTreeMap<String, BTreeSet<&'static str>> {
+        static N: OnceLock<BTreeMap<String, BTreeSet<&'static str>>> = OnceLock::new();
+        N.get_or_init(|| {
+            let mut out: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
+            for (path, src) in sources() {
+                for (i, _) in src.match_indices("\"--") {
+                    let rest = &src[i + 1..];
+                    let len = rest[2..].find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')).map_or(rest.len(), |n| n + 2);
+                    if rest[len..].starts_with('"') && len > 2 {
+                        out.entry(rest[..len].to_string()).or_default().insert(path.as_str());
                     }
                 }
             }
-        }
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the workspace");
-        let mut out = BTreeSet::new();
-        walk(root, &mut out);
-        out
+            out
+        })
+    }
+
+    /// The files a `mod name;` in `path` can be.
+    fn child_files(path: &str, name: &str) -> [String; 2] {
+        let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+        let join = |a: &str, b: &str| if a.is_empty() { b.to_string() } else { format!("{a}/{b}") };
+        let base = if ["mod.rs", "lib.rs", "main.rs"].contains(&file) { dir.to_string() } else { join(dir, file.trim_end_matches(".rs")) };
+        [join(&base, &format!("{name}.rs")), join(&base, &format!("{name}/mod.rs"))]
+    }
+
+    /// The sources' code outside their tests, line by line: without each `#[cfg(test)]` item
+    /// (by its braces; a `#[cfg(test)] mod x;` drops the file it names too), the `tests/`,
+    /// `benches/` and `examples/` folders, and comment lines.
+    fn live_code() -> &'static [(&'static str, Vec<&'static str>)] {
+        static L: OnceLock<Vec<(&'static str, Vec<&'static str>)>> = OnceLock::new();
+        L.get_or_init(|| {
+            let mut test_files = BTreeSet::new();
+            let mut kept = Vec::new();
+            for (path, src) in sources() {
+                if ["tests/", "benches/", "examples/"].iter().any(|d| path.starts_with(d) || path.contains(&format!("/{d}"))) {
+                    continue;
+                }
+                let lines: Vec<&'static str> = src.lines().collect();
+                let mut out = Vec::new();
+                let mut i = 0;
+                while i < lines.len() {
+                    if lines[i].trim() != "#[cfg(test)]" {
+                        if !lines[i].trim_start().starts_with("//") {
+                            out.push(lines[i]);
+                        }
+                        i += 1;
+                        continue;
+                    }
+                    let mut j = i + 1;
+                    while j < lines.len() && lines[j].trim_start().starts_with("#[") {
+                        j += 1;
+                    }
+                    let Some(item) = lines.get(j).map(|l| l.trim()) else { break };
+                    if item.ends_with(';') {
+                        let m = item.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+                        if let Some(name) = m.strip_prefix("mod ") {
+                            test_files.extend(child_files(path, name.trim_end_matches(';').trim()));
+                        }
+                        i = j + 1;
+                        continue;
+                    }
+                    let (mut depth, mut opened, mut k) = (0i32, false, j);
+                    while k < lines.len() {
+                        for c in lines[k].chars() {
+                            match c {
+                                '{' => (depth, opened) = (depth + 1, true),
+                                '}' => depth -= 1,
+                                _ => {}
+                            }
+                        }
+                        k += 1;
+                        if opened && depth <= 0 {
+                            break;
+                        }
+                    }
+                    i = k;
+                }
+                kept.push((path.as_str(), out));
+            }
+            kept.retain(|(p, _)| !test_files.contains(*p));
+            kept
+        })
+    }
+
+    fn ident(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '_'
+    }
+
+    /// The name a call token is about: `set_lawn_mix(` set_lawn_mix, `.naip_planting`
+    /// naip_planting, `on("green")` on.
+    fn token_name(t: &str) -> &str {
+        let t = t.trim_start_matches('.');
+        let t = &t[..t.find('(').unwrap_or(t.len())];
+        t.rsplit("::").next().unwrap_or(t)
+    }
+
+    /// Whether `line` defines `name` (a fn, const or static).
+    fn defines(line: &str, name: &str) -> bool {
+        ["fn ", "const ", "static "].iter().any(|k| [format!("{k}{name}("), format!("{k}{name}<"), format!("{k}{name}:")].iter().any(|d| line.contains(d.as_str())))
+    }
+
+    /// The files whose code outside the tests holds `token` (a call or a read, not the
+    /// definition), at identifier boundaries.
+    fn callers(token: &str) -> Vec<&'static str> {
+        let name = token_name(token);
+        let (head, tail) = (token.chars().next().is_some_and(ident), token.chars().last().is_some_and(ident));
+        let hit = |l: &str| {
+            l.contains(token)
+                && l.match_indices(token).any(|(i, _)| {
+                    (!head || !l[..i].chars().next_back().is_some_and(ident)) && (!tail || !l[i + token.len()..].chars().next().is_some_and(ident))
+                })
+                && !defines(l, name)
+        };
+        live_code().iter().filter(|(_, lines)| lines.iter().any(|l| hit(l))).map(|(p, _)| *p).collect()
+    }
+
+    /// Whether the sources define `token`'s name (a fn, const, static or field).
+    fn defined(token: &str) -> bool {
+        let name = token_name(token);
+        let field = format!("{name}:");
+        sources().iter().any(|(_, s)| s.lines().any(|l| defines(l, name) || l.trim_start().trim_start_matches("pub(crate) ").trim_start_matches("pub ").starts_with(&field)))
     }
 
     /// The vegetation crates' own switch tables, every name of which is registered (or
@@ -711,50 +1077,74 @@ mod tests {
     }
 
     #[test]
+    fn the_census_reads_the_other_files() {
+        let names = workspace_names();
+        assert!(!sources().iter().any(|(p, _)| p == SELF), "the census reads switches.rs itself");
+        // (a name in another crate's file, so the scan reached past this crate and this file)
+        for (name, file) in [
+            ("--no-plant-detail", "eo-landmarks/src/vegetation.rs"),
+            ("--no-hlod-trees", "eo-render/src/hlod.rs"),
+            ("--leaf-litter", "eo-render/src/cc0.rs"),
+            ("--basin-plants", "eo-props/src/ground_plants/mod.rs"),
+            ("--tree-impostors", "eo-app/src/props.rs"),
+        ] {
+            assert!(names.get(name).is_some_and(|f| f.contains(file)), "the source scan missed {name} in {file}");
+        }
+        assert!(names.len() > 1000, "the source scan found {} names; the workspace holds over 1000", names.len());
+        // (the strip keeps the code and drops the tests: `park_layers_mut` is called outside the
+        // tests, the test-only `park_layer_flags` only in play.rs's tests)
+        assert!(!callers("park_layers_mut(").is_empty(), "live_code() lost main.rs's code");
+        assert!(callers("park_layer_flags(").is_empty(), "live_code() kept play.rs's tests");
+    }
+
+    #[test]
     fn every_registered_switch_parses() {
         let _kept = Globals::keep();
-        let mut refused = BTreeSet::new();
+        let (mut play_refused, mut ui_refused) = (BTreeSet::new(), BTreeSet::new());
         for row in SWITCHES {
             for name in row.names() {
                 let line = form(row, name);
-                assert!(!unknown(&main_parse(&with(&["--play-look"], &line))), "main.rs refuses {name} with --play-look");
-                if row.look != Look::Query {
+                let ui_only = UI_ONLY.contains(&name);
+                assert_eq!(!unknown(&main_parse(&with(&["--play-look"], &line))), !ui_only, "main.rs with --play-look and {name} (UI_ONLY names are refused)");
+                if row.look != Look::Query && !ui_only {
                     // (a play-look name with no arm of its own is taken only with --play-look: main.rs:1620-1622)
                     assert!(!unknown(&main_parse(&line)), "main.rs refuses {name}");
                 }
                 for base in [&["--play"][..], &["--play", "--bench"][..]] {
                     if unknown(&play_parse(&with(base, &line))) {
-                        refused.insert(name);
+                        play_refused.insert(name);
                     }
+                }
+                if unknown(&ui_parse(&with(&["--ui"], &line))) {
+                    ui_refused.insert(name);
                 }
             }
             if let Some(g) = row.group {
                 assert!(!unknown(&main_parse(&raw(&["--play-look", g]))), "main.rs refuses {row:?}'s group {g}");
                 if unknown(&play_parse(&raw(&["--play", g]))) {
-                    refused.insert(g);
+                    play_refused.insert(g);
+                }
+                if unknown(&ui_parse(&raw(&["--ui", g]))) {
+                    ui_refused.insert(g);
                 }
             }
         }
-        assert_eq!(refused, PLAY_REFUSES.iter().copied().collect(), "the registered names and groups play.rs refuses (PLAY_REFUSES)");
+        let play_expected: BTreeSet<&str> = PLAY_REFUSES.iter().chain(UI_ONLY).copied().collect();
+        assert_eq!(play_refused, play_expected, "the registered names and groups play.rs refuses (PLAY_REFUSES and UI_ONLY)");
+        assert_eq!(ui_refused, UI_REFUSES.iter().copied().collect(), "the registered names and groups ui.rs refuses (UI_REFUSES)");
     }
 
     #[test]
     fn every_vegetation_switch_the_parsers_accept_is_registered() {
         let _kept = Globals::keep();
-        let mut candidates = workspace_names();
-        // (the walk read the other crates' sources too, or this test would pass on nothing)
-        for name in ["--no-plant-detail", "--no-hlod-trees", "--leaf-litter", "--basin-plants", "--tree-impostors"] {
-            assert!(candidates.contains(name), "the source scan missed {name}");
-        }
+        let mut candidates: BTreeSet<String> = workspace_names().keys().cloned().collect();
         candidates.extend(crate::play::play_look_switches().iter().cloned());
         let mut missing = Vec::new();
         for name in candidates.iter().filter(|n| vegetation_like(n)) {
-            if registered(name) || NOT_VEGETATION.iter().any(|(n, _)| n == name) {
+            if registered(name) || listed(NOT_VEGETATION, name) || listed(CROSS_FAMILY_GROUPS, name) {
                 continue;
             }
-            let line = vec![name.clone()];
-            let accepted = !unknown(&main_parse(&line)) || !unknown(&main_parse(&with(&["--play-look"], &line))) || !unknown(&play_parse(&with(&["--play"], &line)));
-            if accepted {
+            if accepted(name) {
                 missing.push(name.clone());
             }
         }
@@ -762,9 +1152,17 @@ mod tests {
     }
 
     #[test]
+    fn every_golden_gate_park_layer_has_a_row_or_a_reason() {
+        let mut a = main_parse(&[]).unwrap();
+        for (off, _) in a.park_layers_mut() {
+            assert!(registered(off) || listed(NOT_VEGETATION, off), "{off}: a Golden Gate Park layer with no row and no reason in NOT_VEGETATION");
+        }
+    }
+
+    #[test]
     fn every_vegetation_table_name_is_registered() {
         for name in vegetation_tables() {
-            assert!(registered(name) || NOT_VEGETATION.iter().any(|(n, _)| *n == name), "{name} (a vegetation switch table's) has no row");
+            assert!(registered(name) || listed(NOT_VEGETATION, name), "{name} (a vegetation switch table's) has no row");
         }
     }
 
@@ -772,14 +1170,22 @@ mod tests {
     fn every_listed_exception_is_a_name_in_the_code() {
         // (not parsed here: `--front-yards`' arm sets a process global, main.rs kit_look_switch)
         let names = workspace_names();
-        for (name, why) in NOT_VEGETATION.iter().chain(SHARED) {
-            assert!(!why.is_empty() && names.contains(*name), "{name} is listed but no source names it");
+        for (name, why) in NOT_VEGETATION.iter().chain(SHARED).chain(CROSS_FAMILY_GROUPS) {
+            assert!(!why.is_empty() && names.contains_key(*name), "{name} is listed, but no source outside switches.rs names it");
         }
         for (name, _) in SHARED {
             assert!(rows_named(name).count() >= 2, "{name} is listed as shared but is in one row");
         }
-        for name in PLAY_REFUSES {
+        for name in PLAY_REFUSES.iter().chain(UI_REFUSES).chain(UI_DROPS) {
             assert!(registered(name) || SWITCHES.iter().any(|r| r.group == Some(name)), "{name} is neither a row's form nor its group");
+        }
+        for name in UI_ONLY {
+            assert!(registered(name) && !PLAY_REFUSES.contains(name) && !UI_REFUSES.contains(name), "{name}: a UI_ONLY name is a row's form, in no other list");
+        }
+        for row in SWITCHES {
+            if let Some(g) = row.group {
+                assert!(registered(g) || listed(CROSS_FAMILY_GROUPS, g), "{row:?}'s group {g} is neither a row's form nor in CROSS_FAMILY_GROUPS");
+            }
         }
     }
 
@@ -787,7 +1193,7 @@ mod tests {
     fn a_name_is_in_one_row_unless_it_is_listed_as_shared() {
         let mut seen = BTreeSet::new();
         for name in SWITCHES.iter().flat_map(Switch::names) {
-            assert!(seen.insert(name) || SHARED.iter().any(|(n, _)| *n == name), "{name} is in two rows (SHARED lists the known ones)");
+            assert!(seen.insert(name) || listed(SHARED, name), "{name} is in two rows (SHARED lists the known ones)");
         }
     }
 
@@ -795,13 +1201,13 @@ mod tests {
     fn the_registry_agrees_with_the_play_look() {
         let _kept = Globals::keep();
         let look: BTreeSet<&str> = crate::play::play_look_switches().iter().map(String::as_str).collect();
-        let shared = |n: &str| SHARED.iter().any(|(s, _)| *s == n);
         let main_look = raw(&["--play-look"]);
         let play_look = raw(&["--play"]);
+        let ui_plain = raw(&["--ui"]);
         let (a_main, a_play) = (main_parse(&main_look).unwrap(), play_parse(&play_look).unwrap());
-        let plain = main_parse(&[]).unwrap();
+        let (plain, a_ui) = (main_parse(&[]).unwrap(), ui_parse(&ui_plain).unwrap());
         for row in SWITCHES {
-            let own: Vec<_> = row.names().filter(|n| !shared(n)).collect();
+            let own: Vec<_> = row.names().filter(|n| !listed(SHARED, n)).collect();
             if !own.is_empty() {
                 assert_eq!(own.iter().any(|n| look.contains(n)), row.look == Look::Query, "{row:?}: play_look_defaults reads it iff the row says Query");
             }
@@ -815,12 +1221,40 @@ mod tests {
             if let Some(v) = p(&plain, &[]) {
                 assert_eq!(v, row.plain, "{row:?} in a plain run");
             }
+            if let Some(v) = p(&a_ui, &ui_plain) {
+                assert_eq!(v, row.plain, "{row:?} in the --ui window (its defaults are a plain run's)");
+            }
         }
+    }
+
+    #[test]
+    fn each_rows_calls_agree_with_its_status() {
+        for row in SWITCHES {
+            let missing: Vec<_> = row.calls.iter().filter(|t| callers(t).is_empty()).collect();
+            if row.status == Status::Live {
+                assert!(missing.is_empty(), "{row:?} is live, but nothing outside the tests calls {missing:?}");
+            } else if !row.calls.is_empty() {
+                assert!(!missing.is_empty(), "{row:?} is {:?}, but every call on its chain has a caller: {:?}", row.status, row.calls);
+                for t in row.calls {
+                    assert!(defined(t), "{row:?}: {t} names nothing the code defines");
+                }
+            }
+        }
+    }
+
+    /// The play look's species LOD (PlayGlobals `species_lod`) is set as an environment
+    /// variable no code reads, so it never reaches eo-props (the `--species-lod` row's gates).
+    /// When the chain is mended, this fails: correct the row and drop this test.
+    #[test]
+    fn the_play_look_species_lod_stops_at_an_unread_variable() {
+        assert_eq!(callers("\"EO_SPECIES_LOD\""), ["eo-app/src/play.rs"], "the files outside the tests that name EO_SPECIES_LOD (play.rs sets it, PlayGlobals::apply)");
+        assert_eq!(callers("set_species_lod_enabled("), ["eo-app/src/main.rs"], "set_species_lod_enabled is called outside main.rs roofs_flags");
     }
 
     #[test]
     fn each_form_sets_its_feature() {
         let _kept = Globals::keep();
+        let mut ui_drops = BTreeSet::new();
         for row in SWITCHES {
             let Some(p) = row.probe else { continue };
             for (name, want) in [(row.on, true), (row.off, false)] {
@@ -842,8 +1276,15 @@ mod tests {
                     }
                     Err(e) => assert!(row.look == Look::Query && e.to_string().contains("unknown argument"), "{name}: {e}"),
                 }
+                if !UI_REFUSES.contains(&name) {
+                    let u = with(&["--ui"], &f);
+                    if p(&ui_parse(&u).unwrap(), &u).is_some_and(|v| v != want) {
+                        ui_drops.insert(name);
+                    }
+                }
             }
         }
+        assert_eq!(ui_drops, UI_DROPS.iter().copied().collect(), "the registered names the --ui window takes and drops (UI_DROPS)");
     }
 
     #[test]
@@ -865,6 +1306,42 @@ mod tests {
         for (on, off, _) in crate::props::VegSwitches::SWITCHES {
             let r: Vec<_> = rows_named(on).collect();
             assert!(r.len() == 1 && r[0].off == off && r[0].status == Status::Inert, "{on}");
+        }
+    }
+
+    /// The census's counts and rows, for the lane's evidence (`--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn print_the_census() {
+        let _kept = Globals::keep();
+        let count = |f: &dyn Fn(&Switch) -> bool| SWITCHES.iter().filter(|r| f(r)).count();
+        let names: BTreeSet<&str> = SWITCHES.iter().flat_map(Switch::names).collect();
+        let forms = SWITCHES.iter().flat_map(Switch::names).count();
+        println!("rows {} forms {forms} names {}", SWITCHES.len(), names.len());
+        for s in [Status::Live, Status::Inert, Status::Reserved] {
+            println!("status {s:?}: {} rows ({} features, {} groups)", count(&|r| r.status == s), count(&|r| r.status == s && r.kind == Kind::Feature), count(&|r| r.status == s && r.kind == Kind::Group));
+        }
+        for c in [Carrier::Args, Carrier::PlayGlobals, Carrier::Tier, Carrier::CommandLine, Carrier::Global] {
+            println!("carrier {c:?}: {}", count(&|r| r.carrier == c));
+        }
+        for l in [Look::Query, Look::Tier, Look::Crate, Look::Leaves] {
+            println!("look {l:?}: {}", count(&|r| r.look == l));
+        }
+        println!("play look on: {}; plain on: {}; on only in the play look: {}", count(&|r| r.play_look), count(&|r| r.plain), count(&|r| r.play_look && !r.plain));
+        println!("off in both: {:?}", SWITCHES.iter().filter(|r| !r.plain && !r.play_look).map(|r| if r.on.is_empty() { r.off } else { r.on }).collect::<Vec<_>>());
+        println!("probes: {}; no probe: {:?}", count(&|r| r.probe.is_some()), SWITCHES.iter().filter(|r| r.probe.is_none()).map(|r| if r.on.is_empty() { r.off } else { r.on }).collect::<Vec<_>>());
+        println!("calls: {} rows (live {}, inert {}); status by code reading only: {}", count(&|r| !r.calls.is_empty()), count(&|r| !r.calls.is_empty() && r.status == Status::Live), count(&|r| !r.calls.is_empty() && r.status != Status::Live), count(&|r| r.calls.is_empty()));
+        println!("inert: {:?}", SWITCHES.iter().filter(|r| r.status == Status::Inert).map(|r| if r.on.is_empty() { r.off } else { r.on }).collect::<Vec<_>>());
+        println!("reserved: {:?}", SWITCHES.iter().filter(|r| r.status == Status::Reserved).map(|r| r.off).collect::<Vec<_>>());
+        println!("lists: NOT_VEGETATION {} SHARED {} CROSS_FAMILY_GROUPS {} PLAY_REFUSES {} UI_ONLY {} UI_REFUSES {}", NOT_VEGETATION.len(), SHARED.len(), CROSS_FAMILY_GROUPS.len(), PLAY_REFUSES.len(), UI_ONLY.len(), UI_REFUSES.len());
+        let ws = workspace_names();
+        let veg: Vec<&String> = ws.keys().filter(|n| vegetation_like(n)).collect();
+        println!("scan: {} files, {} names outside switches.rs, {} vegetation-like, {} of them accepted by a parser", sources().len(), ws.len(), veg.len(), veg.iter().filter(|n| accepted(n)).count());
+        let plain_refused: Vec<&str> = names.iter().copied().filter(|n| unknown(&main_parse(&raw(&[*n])))).collect();
+        println!("main.rs plain run refuses {}: {plain_refused:?}", plain_refused.len());
+        println!("on\toff\tcarrier\tlook\tplain\tplay_look\tstatus\tkind\tprobe\tcalls");
+        for r in SWITCHES {
+            println!("{}\t{}\t{:?}\t{:?}\t{}\t{}\t{:?}\t{:?}\t{}\t{}", r.on, r.off, r.carrier, r.look, r.plain, r.play_look, r.status, r.kind, r.probe.is_some(), r.calls.join(" "));
         }
     }
 }

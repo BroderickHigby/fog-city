@@ -168,6 +168,35 @@ pub struct PlayGlobals {
     subway_art: Option<bool>,
 }
 
+/// The vegetation globals the play look sets, for the switch registry's probes (switches.rs:
+/// read-only, so a renamed field breaks the build there, not a test's string match).
+impl PlayGlobals {
+    pub(crate) fn yard_detail(&self) -> Option<bool> {
+        self.yard_detail
+    }
+    pub(crate) fn species_lod(&self) -> Option<bool> {
+        self.species_lod
+    }
+    pub(crate) fn tree_crowns(&self) -> Option<bool> {
+        self.tree_crowns
+    }
+    pub(crate) fn mown_grass(&self) -> Option<bool> {
+        self.mown_grass
+    }
+    pub(crate) fn lawn_mix(&self) -> Option<bool> {
+        self.lawn_mix
+    }
+    pub(crate) fn lawn_kinds(&self) -> Option<bool> {
+        self.lawn_kinds
+    }
+    pub(crate) fn lawn_photoreal(&self) -> Option<bool> {
+        self.lawn_photoreal
+    }
+    pub(crate) fn foliage_photoreal(&self) -> Option<bool> {
+        self.foliage_photoreal
+    }
+}
+
 impl PlayGlobals {
     pub fn apply(&self) {
         use std::sync::atomic::Ordering::Relaxed;
