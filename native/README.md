@@ -1496,10 +1496,12 @@ variables count.
 | `EO_SURVEY_ROOT` | none | Golden Gate survey set: NAIP 0.6 m aerial tiles, USGS 3DEP 1 m DEMs, NOAA CUDEM topobathy, scanned rocks and plants (`assets/survey-manifest.json`) | The game (`eo_farshore::survey`), `tools/survey-manifest.mjs` |
 | `EO_TEST_CHARACTERS_ROOT` | none | Local demo avatars and motion packs (`assets/test-characters-manifest.json`) | The game with `--test-character` |
 | `EO_PARCELS_DIR` | none | DataSF parcels and rear-yard survey tables, one folder per area | `--yard-detail`, `yard_survey`, `tools/fetch-parcels.py` |
-| `EO_LIDAR_DIR` | `external/lidar` | USGS 3DEP lidar point clouds (`tools/fetch-lidar.py`) and optional area `trees.json` tables | `eo-hills` `cook -- trees`, `yard_survey` |
+| `EO_LIDAR_DIR` | `external/lidar` | USGS 3DEP lidar point clouds (`tools/fetch-lidar.py`) and optional area `trees.json` tables | `eo-hills` `cook -- trees`, `cook -- cells`, `yard_survey` |
 | `EO_DEM1M_DIR` | `external/dem/1m` | USGS 3DEP 1 m DEM tiles | `eo-hills` `cook -- relief` / `decks` |
 | `EO_AERIAL_DIR` | none | Aerial imagery | `roof_survey`, `yard_survey`, `tools/fetch-aerial.mjs` |
 | `EO_HILLS_TREES` | `<cache>/hills/trees-v1.bin` | Lidar hill-park trees file override | The game (`--no-lidar-trees`) |
+| `EO_VEG_CELLS_LIDAR` | `<cache>/hills/veg-cells-lidar-v1.json` | The lidar's vegetation per 100 m cell, a file to read instead of the cooked one (vegetation V0) | eo-data `veg_cells::lidar_path`, the `veg_cells` example (not the game) |
+| `EO_ATTACH_OUT` | none | A folder for the arbor2 attachment census's tables (`arbor2-attachment.md`, `.json`; vegetation V0) | The eo-props test `arbor_attach::tests::arbor2_attachment_census_reports` (not the game) |
 | `EO_SURVEYED_JUNCTION` | none | Local surveyed junction pavement file for offline testing | The game (`--no-surveyed-junction`) |
 | `EO_TRAFFIC_MODEL_FOOTPRINTS` | none | Traffic Lab vehicle scale report for measured vehicle footprints | Local play and `eo-server` (`--no-traffic-model-footprints`) |
 
@@ -1557,6 +1559,7 @@ It also reads, when present, what the hill builder (`eo-hills`,
 | `<cache>/hills/planting-v1.bin` | The planting rules' NAIP class counts (canopy, low, bare, lush, soil, warm, green) per 2 m texel over the city's greens and open land (eo-app `props/vegetation.rs`; `--no-city-planting`): outside the survey's image the round-3 planting reads them, and a park whose image is cured or bare open ground is unmown grassland | Cooked from the citywide NAIP RGB tiles by `cook -- planting` with the rules' own per-pixel classes; city calibrations in its header |
 | `<cache>/hills/trees-v1.bin` | The hill parks' trees as the lidar measured them: each crown's position (its centroid), height over the ground at the trunk and crown radius, with the parks' green rings the lidar covers (eo-app `props/lidar_trees.rs`; `--no-lidar-trees`): inside the rings these trees replace the greens' park-tree lattice in the near tier and the distant cards | Cooked from the USGS 3DEP lidar CA_SanFrancisco_B23 (public domain; the Entwine copy on the AWS Open Data bucket `usgs-lidar-public`, fetched to octree depth 8 by `tools/fetch-lidar.py` into `EO_LIDAR_DIR`, default `external/lidar`, every file's digest in its area's `PROVENANCE.json`) by `cook -- trees`; the header records each area's files, digests, point density and the trees' statistics, and the agreement with the planting map's aerial canopy |
 | `<cache>/hills/aerial-macro-v1.bin` | The open ground's colour at 2 m (BC7 sRGB with its mips), drawn as the terrain's base colour (eo-render `aerial_ground.rs`; `--no-aerial-ground`) | Cooked from USDA NAIP 0.3 m RGB and 0.6 m CIR tiles (public domain), every tile checked against its manifest digest; the header records the inputs, the class rules and palette, and the NAIP credit |
+| `<cache>/hills/veg-cells-lidar-v1.json` | Not read by the game (vegetation V0, structural tools): the lidar's canopy per 100 m cell of the surveyed plan, the `lidar` layer of eo-data `veg_cells` (cover over the observed 1 m cells, canopy height p50 / p95 / max over the vegetation cells, segmented crowns, the share inside the mapped greens), read by `veg_cells::lidar` and the `veg_cells` example (`EO_VEG_CELLS_LIDAR`); without it the layer is pending | Cooked from the USGS 3DEP lidar CA_SanFrancisco_B23 (public domain; the same areas, files and vegetation rule as `trees-v1.bin`) by `cook -- cells`; the file records each area's provenance and files' digests, the city files it read and the method |
 
 ```sh
 EO_AERIAL_DIR=<NAIP folder from native/tools/fetch-aerial.mjs> \
@@ -1595,8 +1598,10 @@ height p50 / p95 / max and the segmented crowns, into
 `<cache>/hills/veg-cells-lidar-v1.json` (eo-data `veg_cells`, about 10 s for
 the nine areas). The `veg_cells` example writes the layers read from the
 repository (the street-tree list's stems and heights, WorldCover's tree
-share, the Golden Gate Park crowns' cover and heights) and a table of every
-cell the lidar saw whole, each layer side by side.
+share, the Golden Gate Park crowns' cover and heights over the park's
+outline) and a table of every cell the lidar saw whole, each layer side by
+side, with each layer's agreement with the lidar (medians, the cells within
+a reporting band) printed and written under it.
 
 Each data file has a `*.NOTICE.txt` beside it with its source, retrieval,
 digest and required attribution. Models and textures under `public/assets/`
