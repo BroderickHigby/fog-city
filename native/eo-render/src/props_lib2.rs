@@ -505,7 +505,8 @@ pub fn plant_cast_flags(id: u32) -> u32 {
     if plant { CAST_PLANT } else { 0 }
 }
 
-/// (G2) The least drawn height (m) at which a plant casts into the near sun cascade, for that
+/// (G2) The least drawn height (m) at which a plant casts (into the near sun cascade, and the outer
+/// ones under the cull's size floors: props_cull.wgsl `PR_PLANT_REACH`), for the near
 /// cascade's texel `texel_m` (eo-look `Cascade::texel_world`, the look's `cascade_summary`) and the
 /// sun's altitude: two texels over the height the cascade's own receiver bias hides. A point on
 /// level ground reads the map from `normal_bias` up its normal, pulled `depth_bias_m` toward the
@@ -3846,6 +3847,24 @@ mod plant_cast_tests {
         assert!((plant_cast_h0(0.01, 52.73) * 2.0 - plant_cast_h0(0.02, 52.73)).abs() < 1e-3);
         // the sun under the horizon or overhead: clamped, finite
         assert!(plant_cast_h0(0.022, -10.0).is_finite() && plant_cast_h0(0.022, 95.0).is_finite());
+    }
+
+    /// A plant the rule casts reaches every cascade (the outer ones under the cull's size floors),
+    /// because the near one ends a few tens of metres out: a hedge cast into it alone is shaded
+    /// near the camera and flat-lit past that depth.
+    #[test]
+    fn the_rule_reaches_every_cascade_past_the_near_ones_end() {
+        let src = crate::wgsl!("props_cull.wgsl");
+        assert!(src.contains(&format!("const PR_PLANT_REACH: u32 = {}u;", eo_look::shadow::CASCADES)), "the rule reaches every cascade");
+        // the outer cascades' size floors, which keep a small plant in the near one
+        assert!(src.contains("(c == 1u && (s.r < 2.2 || d > 98.0)) || (c == 2u && (s.r < 4.0 || d > 145.0))"));
+        for fov in [60.0, 70.0] {
+            let cam = CascadeCamera { eye: [0.0, 1.7, 0.0], forward: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], fov_y_deg: fov, aspect: 16.0 / 9.0, near: 0.5, far: 20_000.0 };
+            let alt = 52.73f64.to_radians();
+            let c = fit_cascades(&cam, [0.0, alt.sin(), alt.cos()], MAP_SIZE);
+            println!("fov {fov}: cascades end at {:.1}, {:.1}, {:.1} m of depth; texels {:.2}, {:.2}, {:.2} cm", c[0].split_far, c[1].split_far, c[2].split_far, c[0].texel_world * 100.0, c[1].texel_world * 100.0, c[2].texel_world * 100.0);
+            assert!(c[0].split_far > 20.0 && c[0].split_far < 40.0, "{fov}: the near cascade ends at {}", c[0].split_far);
+        }
     }
 
     #[test]

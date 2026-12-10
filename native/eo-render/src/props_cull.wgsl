@@ -119,17 +119,25 @@ const PR_F_PLANT_CAST: u32 = 512u;
 const PR_CAST_PLANT: u32 = 1u;
 const PR_CAST_EMERGENT: u32 = 2u;
 
-// The cascades an instance casts into: its model's own (`casts.x`), or (G2) at least the near
-// one for a plant whose drawn height (`casts.w`, metres: the top of its levels, props_lib2.rs
-// `plant_casters`) times the instance's largest scale and its thinning's growth reaches
-// `pr.mode.w` (props_lib2.rs `plant_cast_h0`: two of the near cascade's texels over the height
-// its receiver bias hides). A plant standing in water (emergent) keeps its own.
+// (G2) the cascades a plant the rule casts reaches: every one (eo-look `CASCADES`); the outer ones
+// only under the classify loop's size and distance floors for every prop (cascade 1 from 2.2 m of
+// radius within 98 m, cascade 2 from 4 m within 145 m), so a small plant still casts into the
+// near cascade alone, and a hedge or shrub stand keeps its shade past the near cascade's end
+// (29 m of depth for the play camera, eo-look `fit_cascades`).
+const PR_PLANT_REACH: u32 = 3u;
+
+// The cascades an instance casts into: its model's own (`casts.x`), or (G2) for a plant whose own
+// table casts into none, every cascade (`PR_PLANT_REACH`) once its drawn height (`casts.w`,
+// metres: the top of its levels, props_lib2.rs `plant_casters`) times the instance's largest
+// scale and its thinning's growth reaches `pr.mode.w` (props_lib2.rs `plant_cast_h0`: two of the
+// near cascade's texels over the height its receiver bias hides). A plant standing in water
+// (emergent) keeps its own.
 fn pr_plant_casts(i: PrInstance, m: PrModel) -> u32 {
-    if ((pr.mode.z & PR_F_PLANT_CAST) == 0u || (m.casts.y & (PR_CAST_PLANT | PR_CAST_EMERGENT)) != PR_CAST_PLANT) {
+    if ((pr.mode.z & PR_F_PLANT_CAST) == 0u || (m.casts.y & (PR_CAST_PLANT | PR_CAST_EMERGENT)) != PR_CAST_PLANT || m.casts.x != 0u) {
         return m.casts.x;
     }
     let h = bitcast<f32>(m.casts.w) * max(max(i.scale.x, i.scale.y), i.scale.z) * pr_veg_scale(i);
-    return select(m.casts.x, max(m.casts.x, 1u), h >= bitcast<f32>(pr.mode.w));
+    return select(0u, PR_PLANT_REACH, h >= bitcast<f32>(pr.mode.w));
 }
 
 fn pr_take(view: u32, mesh: u32) -> u32 {
@@ -266,7 +274,7 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     // coarsest level: a garden holds thousands, and a shrub's shadow is a soft mass.
     // Small props (< 1.8 m radius in cascade 1, < 3.5 m in cascade 2) are sub-texel
     // in outer cascades, and mid-range/outer-cascade casters use their coarsest LOD.
-    // A plant casts into the near cascade by its drawn height (`pr_plant_casts`).
+    // A plant that casts nothing by its own table casts by its drawn height (`pr_plant_casts`).
     let yard = pr_reach(inst) < 1.0;
     let casts = pr_plant_casts(inst, m);
     for (var c = 0u; c < 3u; c = c + 1u) {
