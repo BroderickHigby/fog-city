@@ -449,6 +449,19 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--poster-hoardings" | "--no-poster-hoardings" => {
                 a.props2.parse_flag(s);
             }
+            // (PR1) the walk's boxed pedestrian signal posts held back (eo-props `furniture::set_ped_posts_from_signals`).
+            "--ped-posts-from-signals" | "--no-ped-posts-from-signals" => {
+                a.props2.parse_flag(s);
+            }
+            // (PR1/PR2) the walk's free-standing standpipes held back (eo-props `furniture::set_standpipes_from_facades`).
+            "--standpipes-from-facades" | "--no-standpipes-from-facades" => {
+                a.props2.parse_flag(s);
+            }
+            // (PR6) the trolley overhead: contact wires carried across webbed junctions
+            // (`overhead::set_wire_junctions`), the published wire sizes (`set_wire_gauge`).
+            "--wire-junctions" | "--no-wire-junctions" | "--wire-gauge" | "--no-wire-gauge" => {
+                a.props2.parse_flag(s);
+            }
             // the street trees' species table and size corrections, (`--inventory-trees`) the
             // inventory's trees the exported list lacks and (`--tree-walk-room`) a list tree's
             // through route over the drawn footway (render-only: the server needs none).
@@ -2997,6 +3010,62 @@ mod tests {
         assert!(!parsed(&[]));
         assert!(parsed(&["--poster-hoardings"]));
         assert!(!parsed(&["--poster-hoardings", "--no-poster-hoardings"]));
+    }
+
+    /// Online launches take `--ped-posts-from-signals` (PR1): off by default, on when given, a
+    /// later `--no-ped-posts-from-signals` turns it off again (the only test that sets it).
+    #[test]
+    fn ped_posts_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::furniture::ped_posts_from_signals()
+        };
+        assert!(!eo_props::furniture::ped_posts_from_signals());
+        assert!(run(&["--ped-posts-from-signals"]));
+        assert!(!run(&["--ped-posts-from-signals", "--no-ped-posts-from-signals"]));
+    }
+
+    /// Online launches take `--wire-junctions` (PR6): off by default, on when given, a later
+    /// `--no-wire-junctions` turns it off again (the only test that sets it).
+    #[test]
+    fn wire_junctions_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::overhead::wire_junctions()
+        };
+        assert!(!eo_props::overhead::wire_junctions());
+        assert!(run(&["--wire-junctions"]));
+        assert!(!run(&["--wire-junctions", "--no-wire-junctions"]));
+    }
+
+    /// Online launches take `--wire-gauge` (PR6): off by default, on when given, a later
+    /// `--no-wire-gauge` turns it off again (the only test that sets it).
+    #[test]
+    fn wire_gauge_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::overhead::wire_gauge()
+        };
+        assert!(!eo_props::overhead::wire_gauge());
+        assert!(run(&["--wire-gauge"]));
+        assert!(!run(&["--wire-gauge", "--no-wire-gauge"]));
+    }
+
+    /// Online launches take `--standpipes-from-facades` (PR1/PR2): off by default, on when given,
+    /// a later `--no-standpipes-from-facades` turns it off again (the only test that sets it).
+    #[test]
+    fn standpipes_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::furniture::standpipes_from_facades()
+        };
+        assert!(!eo_props::furniture::standpipes_from_facades());
+        assert!(run(&["--standpipes-from-facades"]));
+        assert!(!run(&["--standpipes-from-facades", "--no-standpipes-from-facades"]));
     }
 
     /// Online launches take the street trees' species table and size corrections.

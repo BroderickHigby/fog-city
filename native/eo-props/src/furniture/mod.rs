@@ -78,6 +78,54 @@ pub struct Item {
     pub side: i8,
     pub station: f64,
     pub node: Option<u32>,
+    /// Which placement phase seated it (PR1 inventory: where the position comes from).
+    pub phase: Phase,
+}
+
+/// The furniture walk's placement phases, in the order a side runs them (`furnish_side`), and
+/// the corner kit (`corner_approach`). With `Item::surveyed` it says where a position comes
+/// from: a record (a phase that read a survey and marked the item surveyed), or a rule.
+/// Bookkeeping only: nothing reads it to place or draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Phase {
+    /// The weighted walk (`choose_kind`): the kind table's weights and gaps from the lost JS
+    /// exporter (`furniture-js.json.gz` `kinds`), no recorded source.
+    #[default]
+    Walk,
+    /// The corner kit (`corner_approach`): a sign pole, and a hashed hydrant (1 in 5) and bollard (1 in 3).
+    Corner,
+    /// `placeSurveyedTransit`: Muni stops (shelters and flags).
+    Transit,
+    /// `placeSurveyedTrees`: the DataSF street tree list.
+    Trees,
+    /// `placeSurveyedMeters`: SFMTA parking meters and pay stations.
+    Meters,
+    /// `placeSurveyedHydrants`: the hydrant points.
+    Hydrants,
+    /// `placeObservedKit`: the observed-block overlays (furniture-js `overlays`).
+    Observed,
+    /// `placeSurveyedDressing`: OSM street points and SFMTA bike racks.
+    Dressing,
+    /// `placeStreetLights`: the district lights, by the surveyed way's spacing.
+    StreetLights,
+}
+
+impl Phase {
+    pub const ALL: [Phase; 9] = [Phase::Walk, Phase::Corner, Phase::Transit, Phase::Trees, Phase::Meters, Phase::Hydrants, Phase::Observed, Phase::Dressing, Phase::StreetLights];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Walk => "walk",
+            Phase::Corner => "corner",
+            Phase::Transit => "transit",
+            Phase::Trees => "trees",
+            Phase::Meters => "meters",
+            Phase::Hydrants => "hydrants",
+            Phase::Observed => "observed",
+            Phase::Dressing => "dressing",
+            Phase::StreetLights => "street-lights",
+        }
+    }
 }
 
 /// A street light's luminaire (the JS lamp practical seated on it, at full `lampsOn`).
@@ -111,6 +159,11 @@ pub struct EntryFurniture {
     pub lights: Vec<LampLight>,
     /// What became of each list tree this ribbon owns (census).
     pub tree_fates: Vec<TreeFate>,
+    /// (x, z) of the items a switch held back from drawing (`--ped-posts-from-signals`,
+    /// `--standpipes-from-facades`): their
+    /// slots stay planned, and placements that keep clear of the drawn props keep clear of
+    /// these too, so the switch removes only the held items.
+    pub held: Vec<[f64; 2]>,
 }
 
 /// What became of one list tree a walk was offered (census, `examples/tree_fates.rs`).
@@ -516,6 +569,57 @@ pub fn set_surveyed_first(on: bool) {
 
 pub fn surveyed_first() -> bool {
     SURVEYED_FIRST.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static PED_POSTS_FROM_SIGNALS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PED_POSTS_HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// (eo-app `--ped-posts-from-signals`, off by default) Set before the furniture world is built.
+/// On: the walk still plans every `pedSignalPost` (its slot and its draws stay, so every other
+/// item stands where it did) but none is drawn. The walk seats them by weight at any signalised
+/// corner (`corner: 4`, no recorded source) and draws them as boxes (`props_lib2`); the
+/// pedestrian heads of a signalised junction are planned by `signals.rs`, one per crossing end
+/// (CA MUTCD 4I.05/4I.06), on the Blender pedestrian posts and mast poles of `signal_poles.rs`
+/// (Caltrans RSP ES-7), so the walk's post is a second, boxed head with no crossing.
+pub fn set_ped_posts_from_signals(on: bool) {
+    PED_POSTS_FROM_SIGNALS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ped_posts_from_signals() -> bool {
+    PED_POSTS_FROM_SIGNALS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How many walk `pedSignalPost` items `--ped-posts-from-signals` has held back from drawing in
+/// this process (counted as each ribbon's props are finished; the shot record's counter).
+pub fn ped_posts_held() -> usize {
+    PED_POSTS_HELD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static STANDPIPES_FROM_FACADES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STANDPIPES_HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// (eo-app `--standpipes-from-facades`, off by default) Set before the furniture world is built.
+/// On: the walk still plans every `standpipe` (its slot stays, so every other item stands where
+/// it did, and placements that keep clear of drawn props keep clear of it) but none is drawn.
+/// The walk seats a free-standing fire department connection at the building line every 30 m
+/// or more by street class alone (`weight [0, 2, 3, 4]`, no recorded source), in front of
+/// houses as much as towers. A standpipe system, and so its connection, is required where the
+/// highest floor stands more than 30 ft above fire department access (California Fire Code
+/// 2022 905.3.1), and the connection sits on the street side of that building (912.2); the
+/// facade kit already places it there, on the wall of street fronts of 4+ storeys
+/// (eo-kit `clutter.rs`, `fit_fdc`).
+pub fn set_standpipes_from_facades(on: bool) {
+    STANDPIPES_FROM_FACADES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn standpipes_from_facades() -> bool {
+    STANDPIPES_FROM_FACADES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How many walk `standpipe` items `--standpipes-from-facades` has held back from drawing in
+/// this process (the shot record's counter).
+pub fn standpipes_held() -> usize {
+    STANDPIPES_HELD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static POSTER_HOARDINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1435,11 +1539,26 @@ impl Furniture {
     fn finish(&self, w: &PropsWorld, ei: usize, ids: Option<&SeedIds>, items: Vec<Item>) -> EntryFurniture {
         let mut props = vec![];
         let mut lights = vec![];
+        let mut held = vec![];
         let hoardings = poster_hoardings();
+        let ped_posts_held = ped_posts_from_signals();
+        let standpipes_held = standpipes_from_facades();
         let wall_meter_on = self.wall_meter_model;
         for it in &items {
             let Some(model) = self.model_of(it.kind) else { continue };
             if model == Model::PosterHoarding && !hoardings {
+                continue;
+            }
+            // (`--ped-posts-from-signals`) the junction's pedestrian heads are the signal plan's.
+            if model == Model::PedSignalPost && ped_posts_held {
+                PED_POSTS_HELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                held.push([it.x, it.z]);
+                continue;
+            }
+            // (`--standpipes-from-facades`) the connections are the facade kit's, on the walls.
+            if model == Model::Standpipe && standpipes_held {
+                STANDPIPES_HELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                held.push([it.x, it.z]);
                 continue;
             }
             // (`--wall-meter-model`) Real SF buildings keep surface-mounted utility meters off
@@ -1480,7 +1599,7 @@ impl Furniture {
         if w.street.o.streetscape {
             self.apply_streetscape_corridor_furniture(w, ei, &mut props, &mut lights);
         }
-        EntryFurniture { items, props, lights, tree_fates: vec![] }
+        EntryFurniture { items, props, lights, tree_fates: vec![], held }
     }
 
     /// (`--streetscape`) SF corridor street-furniture identity:
@@ -2289,11 +2408,13 @@ struct Walk<'a> {
     claimed: HashSet<(Layer, u32)>,
     /// The list trees this walk was offered (census).
     tree_fates: Vec<TreeFate>,
+    /// The phase placing now (`Item::phase`).
+    phase: Phase,
 }
 
 impl<'a> Walk<'a> {
     fn new(w: &'a PropsWorld, f: &'a Furniture, ids: Option<&'a SeedIds>, owner: u32) -> Self {
-        Walk { w, f, ids, owner, occ: Occupancy::default(), items: vec![], last_rejection: "", claimed: HashSet::new(), tree_fates: vec![] }
+        Walk { w, f, ids, owner, occ: Occupancy::default(), items: vec![], last_rejection: "", claimed: HashSet::new(), tree_fates: vec![], phase: Phase::Walk }
     }
 
     fn reject(&mut self, why: &'static str) {
@@ -2660,6 +2781,7 @@ impl<'a> Walk<'a> {
                 side: side as i8,
                 station,
                 node: if spec.forced { spec.node } else { None },
+                phase: if spec.forced { Phase::Corner } else { self.phase },
             },
             occ_r,
         ))
@@ -2765,19 +2887,29 @@ impl<'a> Walk<'a> {
         if sc.s1 - sc.s0 < 2.0 {
             // (`--tree-keep`) a ribbon too short for the walk still seats its list trees.
             if f.tree_keep && sc.tree_s1 > sc.tree_s0 {
+                self.phase = Phase::Trees;
                 self.trees(&sc, overlay, &mut HashSet::new());
+                self.phase = Phase::Walk;
             }
             return;
         }
         let mut rng = StreetRandom::new(&format!("{}:furnish:{}:{}", f.seed, sc.seg_id, int_str(side)));
         let mut suppress: HashSet<&'static str> = HashSet::new();
+        self.phase = Phase::Transit;
         self.transit(&sc, overlay, &mut suppress);
+        self.phase = Phase::Trees;
         self.trees(&sc, overlay, &mut suppress);
+        self.phase = Phase::Meters;
         self.meters(&sc, overlay, &mut suppress);
+        self.phase = Phase::Hydrants;
         self.hydrants(&sc, &mut suppress);
+        self.phase = Phase::Observed;
         self.observed_kit(&sc, overlay, &mut suppress);
+        self.phase = Phase::Dressing;
         self.dressing(&sc, overlay, &mut suppress);
+        self.phase = Phase::StreetLights;
         self.street_lights(&sc);
+        self.phase = Phase::Walk;
         // `state.signInventory`: San Francisco's signs are SFMTA's inventory.
         if !w.js.signs.posts.is_empty() {
             suppress.insert("signPole");

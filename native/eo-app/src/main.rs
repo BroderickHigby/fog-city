@@ -1622,7 +1622,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-map-declutter      Every place pin and mark label drawn, not clustered (a count badge, a click zooms in) or waiting for a closer zoom\n\
     --no-map-walk-time      A pin's card without the distance and the walking time (California MUTCD walking speed, 3.5 ft/s)\n\
     --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
-    --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
+    --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings, --ped-posts-from-signals, --standpipes-from-facades, --wire-junctions, --wire-gauge)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
     --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
     --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\

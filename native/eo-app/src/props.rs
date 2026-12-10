@@ -486,8 +486,24 @@ impl Props2Args {
             "--no-signals" => self.set_signals(false),
             "--signal-light" => self.signal_light = true,
             "--no-signal-light" => self.signal_light = false,
+            // (PR1) the walk's boxed pedestrian signal posts held back; the signal plan's heads stay.
+            "--ped-posts-from-signals" => eo_props::furniture::set_ped_posts_from_signals(true),
+            "--no-ped-posts-from-signals" => eo_props::furniture::set_ped_posts_from_signals(false),
+            // (PR1/PR2) the walk's free-standing fire department connections held back; the facade
+            // kit's wall connections on 4+ storey street fronts stay.
+            "--standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(true),
+            "--no-standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(false),
+            // (PR6) trolley contact wires carried across webbed junctions, hung from the spans.
+            "--wire-junctions" => eo_props::overhead::set_wire_junctions(true),
+            "--no-wire-junctions" => eo_props::overhead::set_wire_junctions(false),
+            // (PR6) the trolley overhead at its published sizes, spans carried down to the fittings.
+            "--wire-gauge" => eo_props::overhead::set_wire_gauge(true),
+            "--no-wire-gauge" => eo_props::overhead::set_wire_gauge(false),
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
+            // (PR1) the props inventory in each shot record (reporting only).
+            "--prop-inventory" => eo_props::inventory::set_capture_inventory(true),
+            "--no-prop-inventory" => eo_props::inventory::set_capture_inventory(false),
             "--wall-meter-model" => self.wall_meter_model = true,
             "--no-wall-meter-model" => self.wall_meter_model = false,
             "--street-trees" => {

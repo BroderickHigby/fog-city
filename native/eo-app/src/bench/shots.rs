@@ -1578,6 +1578,11 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         let nearest: Vec<Value> = c.nearest.iter().map(|(s, p)| json!({ "species": s, "at": p })).collect();
         m.insert("fish".into(), json!({ "window": c.window, "drawn": total, "species": c.drawn.into_iter().collect::<std::collections::BTreeMap<_, _>>(), "nearest": nearest }));
     }
+    if eo_props::inventory::capture_inventory() {
+        // (`--prop-inventory`, PR1) the resident props by model: what draws them, where their positions come from.
+        let resident = io.props.resident_counts();
+        m.insert("prop_inventory".into(), eo_props::inventory::resident_json(resident.iter()));
+    }
     m.insert("notes".into(), json!(notes));
     if let Some(w) = walk_chroma {
         m.insert("walk_chroma".into(), w);

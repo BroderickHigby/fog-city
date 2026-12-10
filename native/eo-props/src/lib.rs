@@ -35,6 +35,7 @@ pub mod data;
 pub mod embarcadero_props; // Embarcadero teal double-globe lamps, Ferry café patios, circular grates & plaza exclusion
 pub mod eztree;
 pub mod furniture;
+pub mod inventory; // PR1: per model, where positions come from and what draws it; stand-ins counted
 pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
 pub mod inventory_trees; // (`--inventory-trees`) the DataSF inventory's trees the exported list lacks
 pub mod lots; // (`--lot-cars`) parked cars in the open-air car parks' stalls (eo-street `--lot-surface`)
@@ -406,6 +407,8 @@ pub struct EntryProps {
     pub lights: Vec<furniture::LampLight>,
     /// The list trees the walk offered this ribbon: where it placed each (x, z), or None.
     pub trees: Vec<(u32, Option<[f64; 2]>)>,
+    /// (x, z) of walk items a switch held back from drawing (`EntryFurniture::held`).
+    pub held: Vec<[f64; 2]>,
 }
 
 /// `SURVEYED_CELL` of street-furniture.js (the tree list's index cell).
@@ -1079,6 +1082,7 @@ impl PropsWorld {
         let fe = self.furniture().entry(self, ei as usize);
         let first_prop = ep.props.len();
         ep.props.extend(fe.props.iter().copied());
+        ep.held.extend(fe.held.iter().copied());
         ep.trees = fe.tree_fates.iter().map(|t| (t.id, (t.why == "placed").then_some(t.at))).collect();
         // (`--tree-basins` or `--streetscape`) a basin (plus flush cast-iron grate on commercial
         // corridors under `--streetscape`) under each street tree and palm on this ribbon's footways.

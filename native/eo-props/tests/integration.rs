@@ -48,3 +48,8 @@ mod tree_basins;
 mod tree_impostor_fates;
 mod tunnels;
 mod wall_meter;
+mod wire_gauge;
+mod wire_junctions;
+
+/// The overhead's switches are process-wide: a test that sets one holds this while it plans.
+pub static OVERHEAD_SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
