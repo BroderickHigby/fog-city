@@ -6,7 +6,14 @@
 //! cargo run --release -p eo-street --example street_scan -- [hits.csv]
 //! cargo run --release -p eo-structures --example street_scan_joined -- [hits.csv] [--no-tunnels] [--no-park-widths] [--no-subway] [--no-urban-curb-edges]   # as --play builds it
 //! EO_SCAN_STEP=16 cargo run --release -p eo-street --example street_scan      # a sample: about 1 tile in 16, by key
+//! cargo run --release -p eo-street --example street_scan -- --streetscape [hits.csv]   # the global street creator
 //! ```
+//!
+//! `--streetscape` (both examples) builds the street as eo-app's
+//! `--streetscape` does (`streetscape_switches`): the global street creator's
+//! near level (`eo-streetscape`, its Phase I topology built with the city's
+//! buildings), its look's real paving and Market Street's brick, the far and
+//! coarse levels the default builder's (`--streetscape-far-lod` off).
 //!
 //! `EO_SCAN_STEP=N` keeps the street tiles whose key hashes to 0 mod N
 //! (`sample_keys`: splitmix64 of the packed key), about 1 in N, and the
@@ -381,7 +388,7 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
     use eo_street::options as o;
     let on = |b: bool| if b { "on" } else { "off" };
     format!(
-        "street switches: tapers {}, bikeways {}, bike lane green {}, survey parking {}, midblock crossings {}, market brick {}, streetscape {}, urban curb edges {}; road seams {}, junction ground {}, street ground {}, front walk floor {}; subway openings {} ({} rings); park widths {}; structures {}",
+        "street switches: tapers {}, bikeways {}, bike lane green {}, survey parking {}, midblock crossings {}, market brick {}, streetscape {} (far lod {}, auto merge {}, real paving {}, sidewalk blend {}, driveway cuts {}, switchbacks {}), urban curb edges {}; road seams {}, junction ground {}, street ground {}, front walk floor {}; subway openings {} ({} rings); park widths {}; structures {}",
         on(o::tapers()),
         on(o::bikeways()),
         on(o::bike_lane_green()),
@@ -389,6 +396,12 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
         on(o::midblock()),
         on(o::market_brick()),
         on(o::streetscape()),
+        on(o::streetscape_far_lod()),
+        on(o::auto_merge_gaps()),
+        on(o::real_paving()),
+        on(o::sidewalk_blend()),
+        on(o::driveway_cuts()),
+        on(o::switchback_streets()),
         on(o::urban_curb_edges()),
         on(eo_street::seams::road_seams()),
         on(eo_street::mesh::junction_ground()),
@@ -404,8 +417,50 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
     )
 }
 
+/// `--streetscape` on the command line (`--no-streetscape` after it wins).
+pub fn streetscape_arg() -> bool {
+    std::env::args().rev().find_map(|a| match a.as_str() {
+        "--streetscape" => Some(true),
+        "--no-streetscape" => Some(false),
+        _ => None,
+    }).unwrap_or(false)
+}
+
+/// Set what eo-app's `--streetscape` sets for the street (eo-app main.rs,
+/// before any world is built: `streetscape()`, and the street look it turns
+/// on unless `--no-streetscape-look`: `real_paving_in`, `market_brick_in`;
+/// the rest at their defaults: `--streetscape-far-lod` off, `--auto-merge`
+/// on, `--sidewalk-blend`, `--driveway-cuts`, `--switchback-streets` off).
+/// Off: the defaults eo-app keeps without it. Call before
+/// `StreetOptions::load`, which reads them.
+pub fn streetscape_switches(on: bool) {
+    use eo_street::options as o;
+    o::set_streetscape(on);
+    o::set_streetscape_far_lod(false);
+    o::set_auto_merge_gaps(true);
+    o::set_sidewalk_blend(false);
+    o::set_driveway_cuts(false);
+    o::set_switchback_streets(false);
+    o::set_real_paving(on);
+    if on {
+        o::set_market_brick(true);
+    }
+}
+
+/// eo-app `streets::spawn`'s step after the street world is built under
+/// `--streetscape`: the global creator's Phase I topology built with the
+/// city's buildings (otherwise built lazily without them by the first tile).
+pub fn streetscape_topology(w: &StreetWorld, city: &City) {
+    if w.o.streetscape {
+        let t = std::time::Instant::now();
+        w.prebuild_streetscape_topology(Some(city));
+        println!("streetscape: Phase I topology in {:.1} s", t.elapsed().as_secs_f64());
+    }
+}
+
 #[allow(dead_code)]
 fn main() {
+    streetscape_switches(streetscape_arg());
     println!("{}", switch_line(false, None));
     let paths = DataPaths::discover().unwrap();
     let city = City::load(&paths).unwrap();
@@ -414,7 +469,8 @@ fn main() {
     let lift = o.open_ground_lift;
     let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
     let w = StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: Arc::new(elev), carpet_lift: lift }, BuildingIndex::new(rings));
-    scan(&w, std::env::args().nth(1));
+    streetscape_topology(&w, &city);
+    scan(&w, std::env::args().skip(1).find(|a| !a.starts_with("--")));
 }
 
 /// `EO_SCAN_STEP=N`: measure the street tiles `sample_keys` keeps (about 1 in
