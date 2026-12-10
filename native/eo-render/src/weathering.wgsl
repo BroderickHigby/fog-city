@@ -112,12 +112,16 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
     // The aged concrete's fold on the walks' and kerbs' concrete; a plaza's pavers (the footway
     // layer with no kerb line) keep their own tone and take only the soiling below.
     if (cls != SC_FOOTWAY || kd >= 0.0) {
-        if (SF_PHOTO_TONEMAP) {
+        if (SF_PHOTO_TONEMAP && WX_WALK_CHROMA) {
+            // (`--walk-chroma`) the walk concrete's colour measured against white paint on SF
+            // photographs (weathering.rs `walk_chroma_tint`), one colour in every weather.
+            (*s).albedo = (*s).albedo * WX_WALK_TINT;
+        } else if (SF_PHOTO_TONEMAP) {
             // (`--photo-tonemap`) Warm buff-sandstone weathered California concrete:
             // preserve overcast's neutral buff-grey while warming sunlit clear-day slabs
             // ~10% further toward golden California sandstone-buff.
             let clear_day = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
-            let walk_tint = mix(vec3<f32>(1.04, 0.96, 0.80), vec3<f32>(1.08, 0.96, 0.72), clear_day);
+            let walk_tint = mix(WX_WALK_TINT_GREY, WX_WALK_TINT_CLEAR, clear_day);
             (*s).albedo = (*s).albedo * walk_tint;
         } else {
             (*s).albedo = (*s).albedo * WX_WALK_FOLD;
