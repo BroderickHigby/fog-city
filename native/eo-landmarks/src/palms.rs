@@ -672,7 +672,8 @@ pub fn canopy_crowns(sites: &[Site], ground_at: &dyn Fn(f64, f64) -> f64, detail
         .filter_map(|site| {
             let mut trunks = MeshArrays::new("palms:trunks");
             let mut leaves = MeshArrays::new("palms:leaves");
-            palm(&mut trunks, &mut leaves, site, ground_at, detail, leaflets);
+            // `measured` only colours the leaflets; the crown reads the fronds' shape
+            palm(&mut trunks, &mut leaves, site, ground_at, detail, leaflets, false);
             let f = leaves.freeze();
             let pts: Vec<[f64; 3]> = f.positions.chunks_exact(3).map(|v| [v[0] as f64, v[1] as f64, v[2] as f64]).collect();
             if pts.len() < 3 {
