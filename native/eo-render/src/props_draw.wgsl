@@ -2280,7 +2280,17 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                 // (`--no-leaf-venation`) the model's venation program (props_leaf_vein.rs): a broad
                 // leaf's own veins in place of the grass blade's keel and ribs; the parallel class keeps them.
                 let lv = select(0u, pr_leaf_prog(inst.model), !thick && !is_spec_blade);
-                if ((lv & 7u) > PR_LV_PARALLEL && near > 0.0) {
+                if (lv > PR_LV_PARALLEL && near > 0.0) {
+                    if (lv == PR_LV_PINNATE && dot(tq, tq) > 1e-24) {
+                        // a pinnate leaf keeps the blade's V fold at its midrib (without the
+                        // parallel ribs): the leaf's two halves take the light apart.
+                        let t = normalize(tq);
+                        let fold = sign(across) * 0.45 + across * abs(across) * 0.55;
+                        let nb = normalize(s.n - t * fold * near);
+                        if (all(nb == nb)) {
+                            s.n = nb;
+                        }
+                    }
                     let vn = pr_leaf_vein(lv, in.uv, near, max(length(duvx), length(duvy)));
                     s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, vn.y, vn.z);
                     s.albedo = s.albedo * vn.x;
@@ -2338,14 +2348,6 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                     blade_t = s.albedo * vec3<f32>(0.75, 0.6, 0.35) * 0.6;
                     s.rough = 0.72;
                 }
-// lv:on+
-                if ((lv & PR_LV_GLOSSY) != 0u) {
-                    // (`--no-leaf-venation`) a glossy, glabrous cuticle: its sheen is the specular
-                    // lobe's, not a hairy blade's grazing velvet.
-                    s.rough = PR_LV_GLOSS_ROUGH;
-                    blade_velvet = vec3<f32>(0.0);
-                }
-// lv:end
             }
             if (SF_GAME_CINEMATIC && inst.model >= PR_SB_PLANT_BASE && inst.model < PR_SB_PLANT_END) {
                 // (`--game-cinematic`) Terraced switchback botanicals (evaluated AFTER `PR_BLADE_PBR`
@@ -2466,16 +2468,17 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
             } else {
 // lv:on+
                 // (`--no-leaf-venation`) a verge form with a program of its own (props_leaf_vein.rs):
-                // the bent grass and plantain parallel, the woodland ivy palmate and glossy.
+                // the bent grass and plantain parallel, the woodland ivy palmate; the roughness,
+                // the root's occlusion, the light through the leaf and the sheen as before.
                 let lv = pr_leaf_prog(inst.model);
                 if (lv != 0u) {
                     let vn = pr_leaf_vein(lv, in.uv, near_k, max(length(duvx), length(duvy)));
                     s.albedo = s.albedo * (vn.x + 0.12 * near_k * (mottle - 0.5));
                     s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, vn.y + (mottle - 0.5) * 0.12 * near_k, vn.z);
-                    s.rough = select(clamp(0.66 + 0.10 * (mottle - 0.5), 0.54, 0.84), PR_LV_GLOSS_ROUGH + 0.06 * (mottle - 0.5), (lv & PR_LV_GLOSSY) != 0u);
+                    s.rough = clamp(mix(0.72, 0.60, near_k) + 0.10 * (mottle - 0.5), 0.54, 0.84);
                     s.ao = s.ao * mix(0.66, 1.02, smoothstep(0.0, 0.08, in.local.y));
                     blade_t = s.albedo * vec3<f32>(0.78, 1.04, 0.22) * 0.50;
-                    blade_velvet = select(vec3<f32>(0.26, 0.32, 0.14) * 0.75, vec3<f32>(0.0), (lv & PR_LV_GLOSSY) != 0u);
+                    blade_velvet = vec3<f32>(0.26, 0.32, 0.14) * 0.75;
                 } else {
 // lv:end
                 // Soft velvety botanical satin with organic curved arcuate pinnate venation,

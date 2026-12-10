@@ -5,10 +5,14 @@
 //! the street's ground plants, the bank willow and fern) took the grass blade's keel and parallel
 //! ribs, and every leaf of the park verge took one arcuate pinnate pattern (the woodland ivy
 //! too). Now each leafy model has a program word ([`program_word`]): its venation class from its
-//! row's leaf type and, for a glossy cuticle, a lower roughness. The shader reads it by the
-//! instance's model (`pr_leaf_prog`, generated here from the rows) and draws the class's veins
-//! (props_leaf_vein.wgsl `pr_leaf_vein`); a model with no program, and the parallel class on
-//! the blade material, keep the shading as before.
+//! row's leaf type. The shader reads it by the instance's model (`pr_leaf_prog`, generated here
+//! from the rows) and draws the class's veins (props_leaf_vein.wgsl `pr_leaf_vein`); a pinnate
+//! leaf on the blade material keeps the blade's V fold at its midrib. A model with no program,
+//! and the parallel class on the blade material, keep the shading as before.
+//!
+//! No gloss yet: the ivy row's glossy cuticle (roughness 0.34, no velvet) was drawn in w2r1 and
+//! turned the shaded ground ivy white-blue (the sky's reflection, which nothing under the canopy
+//! occludes for the props); it waits for that occlusion (the light stream).
 //!
 //! The rows:
 //! * the street's ground plants (eo-props `data/sf-ground-plants-v1.json`): the row's
@@ -16,7 +20,7 @@
 //! * the bank plants (props_lib2 `V_BANK`): cattail and rush monocot blades (parallel), the
 //!   arroyo willow's lanceolate leaves and the sword fern's pinnae (pinnate);
 //! * the park verge (eo-landmarks `park_verge_life::Form`): the bent grass and the plantain
-//!   parallel, the woodland ivy palmate and glossy (its row is the ground plants' `ivy`).
+//!   parallel, the woodland ivy palmate (its row is the ground plants' `ivy`).
 //!
 //! With the switch off the `lv:` blocks of props_draw.wgsl and props_leaf_vein.wgsl are left out,
 //! so the props shader is the one before, byte for byte (the library's meshes do not change
@@ -45,9 +49,6 @@ pub enum Venation {
     /// The same on a fan's UVs (eo-props ground_plants `Gen::fan`).
     PalmateFan = 4,
 }
-
-/// A glossy cuticle (props_leaf_vein.wgsl `PR_LV_GLOSSY`).
-pub const GLOSSY: u32 = 8;
 
 /// Leaves shorter than this show no vein at the near level's distances (a 1 cm leaf at 1 m
 /// spans 10 px at 1080 lines and 60 deg): they keep the shading as before (the moss).
@@ -95,16 +96,9 @@ pub fn ground_plant_venation(sp: &gp::Species) -> Venation {
     }
 }
 
-/// A glossy cuticle by the row: Hedera's leaves (the ivy photograph, vegetation-fix-evidence
-/// refs/: unsaturated sun and sky glints on 6.1 % of the leaf area; the row's `palmate` leaf type is
-/// Hedera's alone in the table).
-pub fn ground_plant_glossy(sp: &gp::Species) -> bool {
-    sp.leaf_shape == "palmate"
-}
-
-/// A model's program word: its venation and the gloss bit.
-pub fn program_word(v: Venation, glossy: bool) -> u32 {
-    v as u32 | if glossy { GLOSSY } else { 0 }
+/// A model's program word: its venation class (props_leaf_vein.wgsl `PR_LV_*`).
+pub fn program_word(v: Venation) -> u32 {
+    v as u32
 }
 
 /// Every model the programs reach: (first model, end, program word), in model order.
@@ -112,21 +106,21 @@ pub fn programs() -> Vec<(u32, u32, u32)> {
     use crate::props_lib2::{ground_plant_models as gpm, vegetation_models as vm, VERGE_LIFE_BASE};
     let mut out = vec![
         // the bank plants (vegetation_models.rs: cattail, willow, fern, rush)
-        (vm::V_BANK, vm::V_BANK + 1, program_word(Venation::Parallel, false)),
-        (vm::V_BANK + 1, vm::V_BANK + 2, program_word(Venation::Pinnate, false)),
-        (vm::V_BANK + 2, vm::V_BANK + 3, program_word(Venation::Pinnate, false)),
-        (vm::V_BANK + 3, vm::V_BANK + 4, program_word(Venation::Parallel, false)),
+        (vm::V_BANK, vm::V_BANK + 1, program_word(Venation::Parallel)),
+        (vm::V_BANK + 1, vm::V_BANK + 2, program_word(Venation::Pinnate)),
+        (vm::V_BANK + 2, vm::V_BANK + 3, program_word(Venation::Pinnate)),
+        (vm::V_BANK + 3, vm::V_BANK + 4, program_word(Venation::Parallel)),
     ];
     // the park verge's leafy forms (their row: the ivy's is the ground plants' `ivy`)
-    for (form, v, glossy) in [(Verge::BentGrass, Venation::Parallel, false), (Verge::Plantain, Venation::Parallel, false), (Verge::WoodlandIvy, Venation::Palmate, true)] {
+    for (form, v) in [(Verge::BentGrass, Venation::Parallel), (Verge::Plantain, Venation::Parallel), (Verge::WoodlandIvy, Venation::Palmate)] {
         let m = VERGE_LIFE_BASE + form as u32;
-        out.push((m, m + 1, program_word(v, glossy)));
+        out.push((m, m + 1, program_word(v)));
     }
     for (s, sp) in gp::table().iter().enumerate().take(gpm::GP_SPECIES as usize) {
         let v = ground_plant_venation(sp);
         if v != Venation::Kept {
             let first = gpm::model_of(s as u32, 0);
-            out.push((first, first + gpm::GP_SLOTS, program_word(v, ground_plant_glossy(sp))));
+            out.push((first, first + gpm::GP_SLOTS, program_word(v)));
         }
     }
     out.sort_unstable();
@@ -183,7 +177,6 @@ mod tests {
         for id in ["oxalis", "dandelion", "alyssum", "sowthistle", "salvia", "rosemary", "lavender", "ceanothus", "valerian"] {
             assert_eq!(by(id), Venation::Pinnate, "{id}");
         }
-        assert!(ground_plant_glossy(&gp::table()[gp::species::index("ivy").unwrap()]));
     }
 
     /// The programs cover the bank plants, the verge's leafy forms and the ground plants, in
@@ -194,7 +187,7 @@ mod tests {
         assert!(p.windows(2).all(|w| w[0].1 <= w[1].0), "overlapping ranges: {p:?}");
         assert!(p.iter().all(|&(a, b, w)| a < b && w != 0));
         let ivy = crate::props_lib2::VERGE_LIFE_BASE + Verge::WoodlandIvy as u32;
-        assert!(p.iter().any(|&(a, _, w)| a == ivy && w == program_word(Venation::Palmate, true)));
+        assert!(p.iter().any(|&(a, _, w)| a == ivy && w == program_word(Venation::Palmate)));
         assert_eq!(p.len(), 4 + 3 + 13, "4 bank plants, 3 verge forms, 13 ground-plant rows");
         let src = prog_wgsl();
         assert_eq!(src.matches("return ").count(), p.len() + 1);

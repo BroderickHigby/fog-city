@@ -3,7 +3,7 @@
 // Appended to props_draw.wgsl by props_leaf_vein.rs only with the switch on (with it off the
 // `lv:` blocks and this text are left out, so the shader is the one before, byte for byte).
 // Each leafy model carries a program word (`pr_leaf_prog`, generated from the models' rows):
-// bits 0..2 its venation class, bit 3 a glossy cuticle. The classes are the leaf-architecture
+// its venation class. The classes are the leaf-architecture
 // ones (Ellis et al. 2009, Manual of Leaf Architecture, Cornell UP: the primary veins' course):
 //   parallel  the monocots' blades and Plantago's ribs;
 //   pinnate   one midrib, secondaries leaving it toward the tip and running to the margin;
@@ -17,12 +17,17 @@
 // glints left out, is 1.40 at the 90th percentile, so PR_LV_PALE 0.4 at a primary's centre;
 // 57 % of the frame's pixels measured). Every term fades by `near`
 // and by the UVs' footprint `fp` (UV units per pixel) before a vein is thinner than a pixel.
+// On the blade material a pinnate leaf also keeps the blade's V fold at the midrib
+// (props_draw.wgsl), without the blade's parallel ribs.
+// No gloss: a glossy cuticle (roughness 0.34 on the ivy) was tried in w2r1 and drew the shaded
+// ground ivy white-blue, the sky's reflection with nothing under the canopy occluding it; the
+// cuticle keeps the leaf-BRDF roughness of props_draw.wgsl until the props' reflections are
+// occluded there (the light stream, 2026-12-10).
 
 const PR_LV_PARALLEL: u32 = 1u;
 const PR_LV_PINNATE: u32 = 2u;
 const PR_LV_PALMATE: u32 = 3u;
 const PR_LV_PALMATE_FAN: u32 = 4u;
-const PR_LV_GLOSSY: u32 = 8u;
 // a primary vein's paleness at its centre (the ivy photograph, above)
 const PR_LV_PALE: f32 = 0.4;
 // a pinnate midrib's paleness (the blades' midrib before: props_draw.wgsl `0.2 * exp(..)`)
@@ -32,10 +37,6 @@ const PR_LV_MIDRIB_PALE: f32 = 0.2;
 const PR_LV_PAIRS: f32 = 9.0;
 // how far toward the tip a secondary rises from the midrib to the margin (share of the length; INFERRED)
 const PR_LV_RISE: f32 = 0.22;
-// a glossy cuticle's roughness (INFERRED from the ivy photograph: unsaturated glints brighter
-// than the leaves' 95th percentile cover 6.1 % of the leaf area, with the blade between them
-// saturated; the blades' 0.55 shows none)
-const PR_LV_GLOSS_ROUGH: f32 = 0.34;
 // the groove's slope at a vein's flank (INFERRED)
 const PR_LV_GROOVE: f32 = 0.25;
 
@@ -50,9 +51,9 @@ fn pr_lv_ray(x: f32, y: f32, a0: f32, w: f32) -> vec3<f32> {
     return vec3<f32>(k, sl * c, -sl * sn);
 }
 
-// x the albedo's gain, y and z the groove's height gradient along u and v (`pr_uv_bump`).
-fn pr_leaf_vein(prog: u32, uv: vec2<f32>, near: f32, fp: f32) -> vec3<f32> {
-    let kind = prog & 7u;
+// `kind` a model's program (`pr_leaf_prog`); x the albedo's gain, y and z the groove's height
+// gradient along u and v (`pr_uv_bump`).
+fn pr_leaf_vein(kind: u32, uv: vec2<f32>, near: f32, fp: f32) -> vec3<f32> {
     let u = uv.x - 0.5;
     let su = select(-1.0, 1.0, u >= 0.0);
     let h = min(abs(u) * 2.0, 1.0);
