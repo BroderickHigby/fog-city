@@ -8,7 +8,7 @@
 //!   cargo run --release -p eo-kit --example frontage_survey -- areas
 //!
 //! `areas` writes `public/data/sf/sf-frontage-areas-v1.json.gz` and
-//! `sf-frontage-areas.NOTICE.txt` (design 4.3): every DataSF Historic District
+//! `sf-frontage-areas-v1.NOTICE.txt` (design 4.3): every DataSF Historic District
 //! (63x5-g3m4, public domain) with its period, status and the dataset's own
 //! description, and the areas of the documents in
 //! `scripts/world-data/sources/sf-frontage-area-traits.json` with the traits
@@ -21,7 +21,7 @@
 //!   cargo run --release -p eo-kit --example frontage_survey -- survey
 //!
 //! `survey` writes `public/data/sf/sf-frontage-survey-v1.bin.gz` and
-//! `sf-frontage-survey.NOTICE.txt` (design 4.2): one record per kit building
+//! `sf-frontage-survey-v1.NOTICE.txt` (design 4.2): one record per kit building
 //! with a street or service front, its front edge, and at every `SURVEY_STEP_M`
 //! along it, from the USGS 3DEP 1 m bare-earth DEM (`<repo>/external/dem/1m`
 //! or `EO_DEM1M_DIR`, every tile checked against its PROVENANCE.json): the
@@ -36,7 +36,7 @@
 //! lidar driveway profiles) are held in this version.
 //!
 //! `parcels` writes `public/data/sf/sf-parcel-fronts-v1.bin.gz` and
-//! `sf-parcel-fronts.NOTICE.txt` from DataSF "Parcels - Active and Retired"
+//! `sf-parcel-fronts-v1.NOTICE.txt` from DataSF "Parcels - Active and Retired"
 //! (acdm-wktn, PDDL 1.0), fetched citywide by `native/tools/fetch-datasf.py
 //! --set parcels-citywide` into `<repo>/external/parcels/citywide/` (or
 //! `EO_PARCELS_DIR/citywide`), its digest checked against the manifest.
@@ -380,7 +380,7 @@ fn parcels() {
     eprintln!("{} lots, {n_runs} open runs ({:.0} km), {near_road} within 30 m of a road centre line; {raw_len} bytes, {gz_len} gzipped", lots.len(), open_m / 1000.0);
     let fetched = manifest["fetched"].as_str().unwrap_or("?");
     write_notice(
-        "sf-parcel-fronts.NOTICE.txt",
+        "sf-parcel-fronts-v1.NOTICE.txt",
         &format!(
             "sf-parcel-fronts-v1.bin.gz - San Francisco lots and their property lines for the frontage
 
@@ -546,7 +546,7 @@ fn areas() {
     let n_areas = file["areas"].as_array().unwrap().len();
     eprintln!("{n_areas} areas, {} trait documents, {n_traits} traits; {} bytes, {gz_len} gzipped", docs.len(), bytes.len());
     write_notice(
-        "sf-frontage-areas.NOTICE.txt",
+        "sf-frontage-areas-v1.NOTICE.txt",
         &format!(
             "sf-frontage-areas-v1.json.gz - the areas whose documents state frontage traits
 
@@ -946,7 +946,7 @@ fn survey() {
     eprintln!("{stats}; {raw} bytes, {gz_len} gzipped ({:.1} s)", t0.elapsed().as_secs_f64());
     let dem_list: Vec<String> = dem_prov["files"].as_array().unwrap().iter().map(|f| format!("  {} ({}) sha256 {}", f["path"].as_str().unwrap_or("?"), f["role"].as_str().unwrap_or("?"), f["sha256"].as_str().unwrap_or("?"))).collect();
     write_notice(
-        "sf-frontage-survey.NOTICE.txt",
+        "sf-frontage-survey-v1.NOTICE.txt",
         &format!(
             "sf-frontage-survey-v1.bin.gz - the ground where each house meets its street, measured
 
