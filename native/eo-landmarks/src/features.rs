@@ -254,6 +254,21 @@ pub fn set_palm_detail(on: bool) {
     PALM_DETAIL.store(on, Ordering::Relaxed);
 }
 
+static PALM_LEAF_ALBEDO: AtomicBool = AtomicBool::new(false);
+
+/// (`--palm-leaf-albedo`, opt-in) The corridor palms' live leaflets at a measured leaf's
+/// reflectance (palms.rs `leaf_linear`: LOPEX93's fresh-leaf luminance, the chroma of the
+/// Embarcadero palms' leaflets in four SF photographs) and the crown's shade no longer baked into
+/// their colour (the renderer's shadow maps and screen occlusion draw it). Off: the INFERRED
+/// colours with the shade baked in, as before.
+pub fn palm_leaf_albedo() -> bool {
+    PALM_LEAF_ALBEDO.load(Ordering::Relaxed)
+}
+
+pub fn set_palm_leaf_albedo(on: bool) {
+    PALM_LEAF_ALBEDO.store(on, Ordering::Relaxed);
+}
+
 /// The Golden Gate shore-ground pass (iteration 2) and its parts, read from
 /// the command line (`eo-app --no-<name>`; main.rs passes the names through):
 /// `--no-gg2-ground` turns every part off at once, restoring the ground,
