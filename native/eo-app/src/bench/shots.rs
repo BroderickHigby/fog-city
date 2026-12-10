@@ -1232,9 +1232,16 @@ fn light_truth_json(hour: f64) -> Value {
     let s = eo_look::sun::sun_direction(hour);
     let site = eo_look::ephemeris::site();
     let o = eo_look::sun::real_sun_at(t.sun_year, day, hour);
+    // (`--one-lux-scale`) the emitters' units per lux at the drawn sun, over the daylight's
+    let nk = eo_sky::night_photometry::lamp_units_per_lux(s.altitude_deg);
+    let ek = if t.one_lux_scale { eo_sky::night_photometry::emitter_units_per_lux(nk, eo_sky::night::lamps_on(s.altitude_deg)) } else { nk };
+    let emitter_over_day = ek * eo_sky::photometry::lux_per_unit();
     json!({
         "true_dark": t.true_dark,
         "luminance_view": t.luminance_view,
+        "one_lux_scale": t.one_lux_scale,
+        "lamp_units_per_lux_night_over_day": eo_sky::night::lamp_units_per_lux() * eo_sky::photometry::lux_per_unit(),
+        "emitter_units_per_lux_over_day": emitter_over_day,
         "ledger_open_rows": open,
         "ledger_rows_gated": gated,
         "real_sun": t.real_sun,
