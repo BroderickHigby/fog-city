@@ -173,7 +173,8 @@ fn cam_oklab_inv(c: vec3<f32>) -> vec3<f32> {
 /// (`--camera-colour`; CPU reference camera_colour.rs `render`) the camera's colour rendering on
 /// the display's linear light: the Oklab chroma C scaled by 1 + (G(L) - 1) v(C) n(C), G piecewise
 /// linear in lightness through `CAM_COLOUR_L` / `CAM_COLOUR_GAIN`, v = 1 / (1 + (C / C_SOFT)^2) (a
-/// strong colour gains less), n = smoothstep(0, C_NEUTRAL, C) (a grey stays grey); lightness and
+/// strong colour gains less), n = smoothstep(C_NEUTRAL_LO, C_NEUTRAL, C) (greys and faint tints
+/// keep their chroma); lightness and
 /// hue kept; then the display gamut's soft edge (`cam_gamut`).
 fn cam_colour(c0: vec3<f32>) -> vec3<f32> {
     let x = max(c0, vec3<f32>(0.0));
@@ -194,8 +195,8 @@ fn cam_colour(c0: vec3<f32>) -> vec3<f32> {
     let q = ch / CAM_COLOUR_C_SOFT;
     let v = 1.0 / (1.0 + q * q);
     var n = 1.0;
-    if (CAM_COLOUR_C_NEUTRAL > 0.0) {
-        n = smoothstep(0.0, CAM_COLOUR_C_NEUTRAL, ch);
+    if (CAM_COLOUR_C_NEUTRAL > CAM_COLOUR_C_NEUTRAL_LO) {
+        n = smoothstep(CAM_COLOUR_C_NEUTRAL_LO, CAM_COLOUR_C_NEUTRAL, ch);
     }
     let k = 1.0 + (g - 1.0) * v * n;
     return cam_gamut(max(cam_oklab_inv(vec3<f32>(l, lab.yz * k)), vec3<f32>(0.0)));

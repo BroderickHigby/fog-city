@@ -29,15 +29,17 @@
 //!   and sky);
 //! - `v(C) = 1 / (1 + (C / C_SOFT)^2)`: a colour already strong gains less,
 //!   so a saturated material is not pushed past its photograph;
-//! - `n(C) = smoothstep(0, C_NEUTRAL, C)`: a grey stays grey (the neutral
-//!   balance, a light metric, is not moved);
+//! - `n(C) = smoothstep(C_NEUTRAL_LO, C_NEUTRAL, C)`: a grey and a faint tint
+//!   stay as they are (the photographs' sunlit paving reads Oklab C 0.001 to
+//!   0.003; their mid-tones are bimodal, greys and strong colours, where ours
+//!   pile up in faint tints), so only what is already a colour gains;
 //!
 //! then back to linear light and through `cam_gamut` (a colour past the
 //! display's edge is darkened and desaturated along its own hue, never clipped
 //! a channel at a time).
 //!
-//! **Values.** Fitted, not tuned by eye: `GAIN`, `C_SOFT` and `C_NEUTRAL`
-//! minimise, over every scene type at once with one parameter set, the
+//! **Values.** Fitted, not tuned by eye: `GAIN`, `C_SOFT`, `C_NEUTRAL_LO` and
+//! `C_NEUTRAL` minimise, over every scene type at once with one parameter set, the
 //! distance of the frames' colour metrics (chroma mean and p90, saturation in
 //! shadow, mid-tone and highlight bands, clean-sky chroma, foliage chroma) to
 //! the owner's aim (2026-12-10): the midpoint of the target's gameplay grade
@@ -46,10 +48,20 @@
 //! near-neutral before) away from the photographs costs as well, and so does
 //! any metric that ends further from its aim than it began and outside the
 //! measure's tolerance (the owner's rule: a change that moves colour away
-//! from both references is a regression). Fit and residuals: the engine
-//! loop's round w2r1/camera (`fit_colour2.py --tol-ok`, `fit3-on-base.json`),
-//! on the play look's 27-frame base capture of 2026-12-09 (main 46b37bbc).
-//! Cost 179.7 before, 134.9 after (penalty 2.9).
+//! from both references is a regression). The fit also grades the day
+//! street's chroma spread (mid-tone share at C >= 0.06 and at 0.01-0.035,
+//! the lower frame's bright share at C >= 0.035) against the same reference
+//! sets, and holds the chroma of the pixels that were near-neutral and not
+//! sky before (tolerance 0.002, the photographs' paving's whole chroma).
+//! Fit and residuals: the engine loop's round w2r1/camera (`fit_colour3.py`,
+//! `fit3b-on-before.json`), on the round's 22-frame before capture (engine
+//! /camera 94d53719, play look). Cost 196.6 before, 190.1 after (penalty 1.3).
+//!
+//! The second fit (gain 2.0 and 3.14, `C_SOFT` 0.0275, an ease from 0 to
+//! 0.019) moved the scene medians toward both references, but drawn it
+//! turned faint tints into middle ones: card7a's sunlit sidewalk went from
+//! C 0.025 to 0.048 (cream), and the lower frame's bright share at
+//! C >= 0.035 from 0.00-0.24 to 0.66-0.95, past both references.
 //!
 //! The first fit (gain 1.6, 1.5, 3.0 at L 0.30, 0.56, 0.86) moved the day
 //! street's shadow saturation from 0.076 to 0.097, away from both references
@@ -74,15 +86,18 @@ pub const KNOTS_L: [f64; 3] = [0.37, 0.56, 0.86];
 
 /// The chroma gain at each knot (`KNOTS_L`), constant past the ends: none in
 /// the shadows (held at 1: they matched both references), then fitted (round
-/// w2r1, `fit3-on-base.json`: 2.0 at middle grey, 3.14 at the sunlit knot).
-pub const GAIN: [f64; 3] = [1.0, 2.0, 3.14];
+/// w2r1, `fit3b-on-before.json`: 1.0 at middle grey, 1.75 at the sunlit knot).
+pub const GAIN: [f64; 3] = [1.0, 1.0, 1.75];
 
 /// The chroma at which the gain over 1 is halved (Oklab C; fitted).
-pub const C_SOFT: f64 = 0.0275;
+pub const C_SOFT: f64 = 0.071;
 
-/// Under this chroma the gain eases to none (Oklab C): a grey keeps its balance
-/// (fitted with the rest: 0.019).
-pub const C_NEUTRAL: f64 = 0.019;
+/// The gain eases in from none at `C_NEUTRAL_LO` to full at `C_NEUTRAL`
+/// (Oklab C; both fitted): greys and faint tints keep their chroma.
+pub const C_NEUTRAL_LO: f64 = 0.034;
+
+/// See `C_NEUTRAL_LO`.
+pub const C_NEUTRAL: f64 = 0.040;
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
@@ -107,7 +122,7 @@ pub fn gain_at(l: f64) -> f64 {
 /// The chroma factor for a pixel of display lightness `l` and chroma `c`.
 pub fn factor(l: f64, c: f64) -> f64 {
     let v = 1.0 / (1.0 + (c / C_SOFT).powi(2));
-    let n = if C_NEUTRAL > 0.0 { smoothstep(0.0, C_NEUTRAL, c) } else { 1.0 };
+    let n = if C_NEUTRAL > C_NEUTRAL_LO { smoothstep(C_NEUTRAL_LO, C_NEUTRAL, c) } else { 1.0 };
     1.0 + (gain_at(l) - 1.0) * v * n
 }
 
@@ -150,6 +165,7 @@ pub fn record() -> serde_json::Value {
         "knots_l": KNOTS_L,
         "gain": GAIN,
         "c_soft": C_SOFT,
+        "c_neutral_lo": C_NEUTRAL_LO,
         "c_neutral": C_NEUTRAL,
         "stage": "display linear, after the hour's grade table and the gamut's soft edge, before grain and dither; play look's path only (not with --one-camera)",
     })
@@ -159,7 +175,7 @@ pub fn record() -> serde_json::Value {
 pub fn wgsl(on: bool) -> String {
     let f = |v: f64| format!("{:?}", v as f32);
     format!(
-        "const SF_CAM_COLOUR: bool = {on};\nconst CAM_COLOUR_L: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_COLOUR_GAIN: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_COLOUR_C_SOFT: f32 = {};\nconst CAM_COLOUR_C_NEUTRAL: f32 = {};\n",
+        "const SF_CAM_COLOUR: bool = {on};\nconst CAM_COLOUR_L: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_COLOUR_GAIN: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_COLOUR_C_SOFT: f32 = {};\nconst CAM_COLOUR_C_NEUTRAL_LO: f32 = {};\nconst CAM_COLOUR_C_NEUTRAL: f32 = {};\n",
         f(KNOTS_L[0]),
         f(KNOTS_L[1]),
         f(KNOTS_L[2]),
@@ -167,6 +183,7 @@ pub fn wgsl(on: bool) -> String {
         f(GAIN[1]),
         f(GAIN[2]),
         f(C_SOFT),
+        f(C_NEUTRAL_LO),
         f(C_NEUTRAL)
     )
 }
@@ -195,8 +212,9 @@ mod tests {
     /// knot's factor (inside the gamut, under the soft edge's knee).
     #[test]
     fn camera_colour_raises_chroma_at_its_lightness_and_hue() {
-        // a warm grey-beige wall at about middle grey (display linear)
-        let c = [0.20, 0.17, 0.13];
+        // a sunlit sky blue (display linear; Oklab L 0.80, C 0.045): past the
+        // neutral ease, between the middle-grey and sunlit knots
+        let c = [0.40, 0.52, 0.70];
         let (a, b) = (lab(c), lab(render(c)));
         assert!((a[0] - b[0]).abs() < 1e-6, "lightness kept: {a:?} {b:?}");
         let (ha, hb) = (a[2].atan2(a[1]), b[2].atan2(b[1]));
