@@ -1,4 +1,4 @@
-//! Coyote brush's near level as leaves on twigs (`--no-shrub-leaves`,
+//! Coyote brush's near level as leaves on twigs (`--shrub-leaves`,
 //! `eo_landmarks::vegetation::PlantDetail::shrub_leaves`): the city pass's
 //! `Kind::Shrub(0)`, model `V_SHRUB`. Off, its near level is the ez-tree
 //! build's photo cards, which minify 2-16x at walking distance and alias into a

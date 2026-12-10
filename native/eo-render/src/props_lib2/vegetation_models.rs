@@ -1786,7 +1786,7 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
         let t = THIN[(k - VEG_BASE) as usize];
         (t.0, t.1)
     };
-    // (`--no-shrub-leaves`) coyote brush's near leaves' and inner mass's materials (none
+    // (`--shrub-leaves`) coyote brush's near leaves' and inner mass's materials (none
     // pushed without the switch, or without the atlas's cell means: then its cards).
     let near_mats = if detail.shrub_leaves && ez.is_some() { shrub_leaves::NearMats::push(out.materials, cell_means) } else { [None; 2] };
     if detail.shrub_leaves && ez.is_some() && near_mats.iter().all(Option::is_none) {
@@ -1807,7 +1807,7 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
                     None
                 };
                 match built.as_ref().or_else(|| ez.get(id, tier, 0).map(|v| &**v)) {
-                    // (`--no-shrub-leaves`) a coastal shrub's near level: coyote brush's leaves on twigs.
+                    // (`--shrub-leaves`) a coastal shrub's near level: coyote brush's leaves on twigs.
                     Some(m) if k == 0 && (V_SHRUB..V_SHRUB + 2).contains(&model) => {
                         let s = (model - V_SHRUB) as usize;
                         shrub_leaves::coastal_shrub_near(&mut out.b, s, m, m_bark, m_leaf, near_mats[s], detail);

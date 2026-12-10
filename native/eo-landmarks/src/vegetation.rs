@@ -344,7 +344,7 @@ pub const PLANT_DETAIL_SWITCHES: &[&str] = &[
     "--no-ivy-albedo",
     "--no-verge-bark",
     "--no-bank-casters",
-    "--no-shrub-leaves",
+    "--shrub-leaves",
 ];
 
 /// The near-plant detail pass's features, each with its `--no-` switch
@@ -369,8 +369,11 @@ pub struct PlantDetail {
     /// `--no-bank-casters`: bank ferns and mossy root flares cast into the
     /// near sun cascade, so the ground under them is shaded; off, no shadow.
     pub bank_casters: bool,
-    /// `--no-shrub-leaves`: coyote brush's near level is leaves on twigs
-    /// instead of photo cards (the sage keeps its cards); off, the cards.
+    /// `--shrub-leaves` (opt-in, off in every look): coyote brush's near
+    /// level is leaves on twigs instead of photo cards (the sage keeps its
+    /// cards). Held back on 2026-12-09: in the play look at the North Lake bank
+    /// the near level drew as a dark solid mass with thick, blunt shoots, worse
+    /// than the cards (vegetation-fix-evidence pairs-r2 lake-bank-0, -6).
     pub shrub_leaves: bool,
 }
 
@@ -383,12 +386,14 @@ impl PlantDetail {
         if has("--no-plant-detail") {
             return Self::NONE;
         }
+        // every part on unless its `--no-` switch, but the coyote brush's leaves, which wait
+        // for `--shrub-leaves`.
         PlantDetail {
             fern_pinnae: !has("--no-fern-pinnae"),
             ivy_albedo: !has("--no-ivy-albedo"),
             verge_bark: !has("--no-verge-bark"),
             bank_casters: !has("--no-bank-casters"),
-            shrub_leaves: !has("--no-shrub-leaves"),
+            shrub_leaves: has("--shrub-leaves"),
         }
     }
 
@@ -2446,6 +2451,22 @@ pub(crate) fn lattice(x0: f64, z0: f64, x1: f64, z1: f64, p: f64, salt: u32, f: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plant_detail_switches_parse_as_documented() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // by default every part is on but the coyote brush's leaves (opt-in).
+        assert_eq!(PlantDetail::from_args(&args(&[])), PlantDetail { shrub_leaves: false, ..PlantDetail::ALL });
+        assert_eq!(PlantDetail::from_args(&args(&["--shrub-leaves"])), PlantDetail::ALL);
+        assert_eq!(PlantDetail::from_args(&args(&["--no-plant-detail", "--shrub-leaves"])), PlantDetail::NONE);
+        let one = |s: &str| PlantDetail::from_args(&args(&[s]));
+        assert!(!one("--no-fern-pinnae").fern_pinnae && one("--no-fern-pinnae").ivy_albedo);
+        assert!(!one("--no-ivy-albedo").ivy_albedo && !one("--no-verge-bark").verge_bark && !one("--no-bank-casters").bank_casters);
+        // every name eo-app accepts is one the parser reads.
+        for s in PLANT_DETAIL_SWITCHES {
+            assert_ne!(one(s), PlantDetail::from_args(&args(&[])), "{s} changes nothing");
+        }
+    }
 
     #[test]
     fn sword_fern_scale_keeps_the_fronds_inside_the_published_leaf() {
