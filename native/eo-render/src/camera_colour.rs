@@ -25,7 +25,8 @@
 //! each pixel's Oklab chroma (its lightness and hue kept) by
 //! `g = 1 + (G(L) - 1) v(C) n(C)`:
 //! - `G(L)` piecewise linear in display lightness through `KNOTS_L` /
-//!   `GAIN` (shade, middle grey, sunlit and sky);
+//!   `GAIN` (none at and under the shadow band's top, middle grey, sunlit
+//!   and sky);
 //! - `v(C) = 1 / (1 + (C / C_SOFT)^2)`: a colour already strong gains less,
 //!   so a saturated material is not pushed past its photograph;
 //! - `n(C) = smoothstep(0, C_NEUTRAL, C)`: a grey stays grey (the neutral
@@ -42,10 +43,19 @@
 //! the owner's aim (2026-12-10): the midpoint of the target's gameplay grade
 //! and the photographs where they agree, the nearer end of the two where they
 //! disagree; a move of the neutral balance (read on the pixels that were
-//! near-neutral before) away from the photographs costs as well. Fit and
-//! residuals: the engine loop's round w2r1/camera (`fit_colour.py`,
-//! `fit-on-base-cn0.02.json`), on the play look's 27-frame base capture of
-//! 2026-12-09 (main 46b37bbc). Cost 179.7 before, 127.4 after.
+//! near-neutral before) away from the photographs costs as well, and so does
+//! any metric that ends further from its aim than it began and outside the
+//! measure's tolerance (the owner's rule: a change that moves colour away
+//! from both references is a regression). Fit and residuals: the engine
+//! loop's round w2r1/camera (`fit_colour2.py --tol-ok`, `fit3-on-base.json`),
+//! on the play look's 27-frame base capture of 2026-12-09 (main 46b37bbc).
+//! Cost 179.7 before, 134.9 after (penalty 2.9).
+//!
+//! The first fit (gain 1.6, 1.5, 3.0 at L 0.30, 0.56, 0.86) moved the day
+//! street's shadow saturation from 0.076 to 0.097, away from both references
+//! (0.066 and 0.074), and foliage chroma past both: the shadows already
+//! matched, so the first knot now sits at the shadow band's top (L 0.37) with
+//! no gain there or below.
 //!
 //! Off (the default) the shaders are the ones before, text for text apart from
 //! the constants this module writes (`SF_CAM_COLOUR` false).
@@ -57,22 +67,22 @@ pub const SWITCH: &str = "--camera-colour";
 /// Its off form.
 pub const SWITCH_OFF: &str = "--no-camera-colour";
 
-/// Display Oklab lightness of the gain's knots: open shade, middle grey
-/// (Oklab L of linear 0.18 is 0.565), sunlit ground and sky.
-pub const KNOTS_L: [f64; 3] = [0.30, 0.56, 0.86];
+/// Display Oklab lightness of the gain's knots: the top of colourmatch's
+/// shadow band (L 0.37, linear Y about 0.05), middle grey (Oklab L of linear
+/// 0.18 is 0.565), sunlit ground and sky.
+pub const KNOTS_L: [f64; 3] = [0.37, 0.56, 0.86];
 
-/// The chroma gain at each knot (`KNOTS_L`), constant past the ends. Fitted
-/// (round w2r1, `fit-on-base-cn0.02.json`): 1.6, 1.5 and 3.0 (the sky and
-/// sunlit knot at the search's upper bound, 3.0: the fit pressed on it).
-pub const GAIN: [f64; 3] = [1.6, 1.5, 3.0];
+/// The chroma gain at each knot (`KNOTS_L`), constant past the ends: none in
+/// the shadows (held at 1: they matched both references), then fitted (round
+/// w2r1, `fit3-on-base.json`: 2.0 at middle grey, 3.14 at the sunlit knot).
+pub const GAIN: [f64; 3] = [1.0, 2.0, 3.14];
 
 /// The chroma at which the gain over 1 is halved (Oklab C; fitted).
-pub const C_SOFT: f64 = 0.035;
+pub const C_SOFT: f64 = 0.0275;
 
 /// Under this chroma the gain eases to none (Oklab C): a grey keeps its balance
-/// (chosen from 0, 0.01 and 0.02 as the one that moved the neutral balance
-/// least for about the same fit: cost 127.4 against 124.0 and 126.0).
-pub const C_NEUTRAL: f64 = 0.02;
+/// (fitted with the rest: 0.019).
+pub const C_NEUTRAL: f64 = 0.019;
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
