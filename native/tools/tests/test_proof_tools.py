@@ -113,6 +113,12 @@ class SwitchRegistry(unittest.TestCase):
         self.assertEqual(registry.stream_of("aged-aggregate", ["eo-app"])[0], "ST")
         self.assertEqual(registry.stream_of("lamps", [])[0], "LI")
 
+    def test_a_readme_edit_that_moves_lines_keeps_the_registry_fresh(self):
+        # found by a shallow-clone run of the CI step: README line numbers were stored
+        reg, _ = registry.build(None, census=registry.recorded_census(json.loads((registry.OUT_DIR / "switches.json").read_text())))
+        for d in reg["documented"]:
+            self.assertTrue(all(":" not in w for w in d["docs"]), d)
+
     def test_the_tracked_registry_is_fresh(self):
         self.assertEqual(registry.check(registry.OUT_DIR, None), [])
 
@@ -146,12 +152,13 @@ class StepLedger(unittest.TestCase):
         self.assertEqual(ledger.validate(steps, [ok]), [])
         cases = [
             ([ok, {**ok, "rung": 1}], "two rows for one step"),
-            ([{**ok, "commit": "0badc0de"}], "not in the repository"),
             ([{**ok, "rung": 3}], "needs its proof"),
             ([{**ok, "rung": 7, "proof": "p", "confirmed_by": "other"}], "date and the confirmer's evidence"),
             ([{**ok, "reviews": [{"by": "me", "on": "2026-12-09", "rung": 2, "evidence": "x"}]}], "not the builder"),
             ([{**ok, "reviews": [{"by": "critic", "rung": 2}]}], "a rung, a date and its evidence"),
         ]
+        if ledger.commit_missing("c4d7fdcd") is not None:  # a shallow clone (CI) cannot tell
+            cases.append(([{**ok, "commit": "0badc0de"}], "not in the repository"))
         for rows, want in cases:
             self.assertIn(want, " ".join(ledger.validate(steps, rows)), rows)
 

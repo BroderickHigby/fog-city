@@ -31202,7 +31202,7 @@
   {
    "name": "--area-paint",
    "docs": [
-    "native/README.md:1248"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31215,8 +31215,7 @@
   {
    "name": "--bay-bed-life",
    "docs": [
-    "native/README.md:1117",
-    "native/README.md:1252"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31229,9 +31228,7 @@
   {
    "name": "--bed-ripples",
    "docs": [
-    "native/README.md:659",
-    "native/README.md:1053",
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31244,9 +31241,7 @@
   {
    "name": "--fish-flight",
    "docs": [
-    "native/README.md:659",
-    "native/README.md:1048",
-    "native/README.md:1079"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31259,9 +31254,7 @@
   {
    "name": "--fish-life",
    "docs": [
-    "native/README.md:659",
-    "native/README.md:1059",
-    "native/README.md:1081"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31274,9 +31267,7 @@
   {
    "name": "--harbor-seals",
    "docs": [
-    "native/README.md:659",
-    "native/README.md:1081",
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31289,7 +31280,7 @@
   {
    "name": "--install",
    "docs": [
-    "native/README.md:537"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31302,9 +31293,7 @@
   {
    "name": "--kelp-forest",
    "docs": [
-    "native/README.md:1020",
-    "native/README.md:1022",
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31317,9 +31306,7 @@
   {
    "name": "--kelp-variety",
    "docs": [
-    "native/README.md:659",
-    "native/README.md:1016",
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31332,7 +31319,7 @@
   {
    "name": "--measured-aerosol",
    "docs": [
-    "native/README.md:584"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31345,7 +31332,7 @@
   {
    "name": "--no-bay-bed-life",
    "docs": [
-    "native/README.md:1252"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31358,7 +31345,7 @@
   {
    "name": "--no-bed-ripples",
    "docs": [
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31371,7 +31358,7 @@
   {
    "name": "--no-fish-flight",
    "docs": [
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31384,7 +31371,7 @@
   {
    "name": "--no-fish-life",
    "docs": [
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31397,7 +31384,7 @@
   {
    "name": "--no-harbor-seals",
    "docs": [
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31410,7 +31397,7 @@
   {
    "name": "--no-kelp-forest",
    "docs": [
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31423,7 +31410,7 @@
   {
    "name": "--no-kelp-variety",
    "docs": [
-    "native/README.md:1251"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31436,7 +31423,7 @@
   {
    "name": "--no-overlap",
    "docs": [
-    "native/README.md:718"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31449,7 +31436,7 @@
   {
    "name": "--no-reef-life",
    "docs": [
-    "native/README.md:1252"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31462,7 +31449,7 @@
   {
    "name": "--offline",
    "docs": [
-    "native/README.md:1643"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31475,7 +31462,7 @@
   {
    "name": "--rear",
    "docs": [
-    "native/README.md:518"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31488,7 +31475,7 @@
   {
    "name": "--record",
    "docs": [
-    "native/README.md:1643"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31501,8 +31488,7 @@
   {
    "name": "--reef-life",
    "docs": [
-    "native/README.md:1094",
-    "native/README.md:1252"
+    "native/README.md"
    ],
    "parser": {
     "main": "accepted",
@@ -31515,7 +31501,7 @@
   {
    "name": "--reference-key",
    "docs": [
-    "native/README.md:537"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31528,7 +31514,7 @@
   {
    "name": "--root",
    "docs": [
-    "native/README.md:1517"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31541,7 +31527,7 @@
   {
    "name": "--runtime",
    "docs": [
-    "native/README.md:538"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",
@@ -31554,7 +31540,7 @@
   {
    "name": "--switch",
    "docs": [
-    "native/README.md:2600"
+    "native/README.md"
    ],
    "parser": {
     "main": "unknown",

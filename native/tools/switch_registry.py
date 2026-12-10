@@ -448,12 +448,13 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         if name in sites:
             continue
         v = verdicts.get(name)
-        documented.append({"name": name, "docs": where[:3], "parser": None if not v else {k: v[k]["verdict"] for k in PARSERS if k in v}})
+        # the documents that name it, never their line numbers (any edit above would move them)
+        documented.append({"name": name, "docs": sorted({w.split(":")[0] for w in where}), "parser": None if not v else {k: v[k]["verdict"] for k in PARSERS if k in v}})
     if census:
         for name, where in sorted(docs.items()):
             v = verdicts.get(name)
             if v and accepted(v) is False and name not in INTERCEPTS and name not in OTHER_PROGRAM_NAMES:
-                census_rows["documented_refused"].append({"name": name, "docs": [w.split(":")[0] for w in where[:3]], "in_code": name in sites})
+                census_rows["documented_refused"].append({"name": name, "docs": sorted({w.split(":")[0] for w in where}), "in_code": name in sites})
 
     reg = {
         "generated_by": "native/tools/switch_registry.py build",
