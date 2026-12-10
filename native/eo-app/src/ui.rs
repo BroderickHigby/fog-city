@@ -889,6 +889,7 @@ impl Flags {
                 "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
+                flag if crate::street_geometry_switch(flag) => {} // `--no-road-seams`, `--no-street-ground`, `--one-ground`, ...
                 "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
                 "--cc0-res" => {
                     val()?;

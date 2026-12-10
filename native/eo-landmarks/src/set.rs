@@ -777,17 +777,19 @@ impl LandmarkSet {
         // The shore edge: the citywide quay wall and the Ferry Plaza pier.
         let t1 = Instant::now();
         let sh = &js.shore;
+        // (`--one-ground`, eo-data `one_ground`) the street's datum the quay, the piers and the Ferry Plaza meet
+        let road_lift = eo_data::one_ground::on_street(sh.road_lift);
         let boundary = eo_water::load_boundary(repo_root)?;
         let oracle = eo_water::shoreline::Oracle::citywide(&boundary).ok_or_else(|| anyhow::anyhow!("no shoreline rings"))?;
         let beaches = crate::shore::load_beaches(repo_root)?;
         let rule = crate::shore::BeachRule { beaches: &beaches, reach_m: sh.beach_wall_reach_m, wide_reach_m: sh.wide_foreshore_reach_m, wide_sources: &sh.wide_foreshore_sources };
         // renderer.js: crest = heightAt + roadLift + 0.04, foot = SEA_LEVEL_Y - 1.6.
-        let top_at = |x: f64, z: f64| height_at(x, z).unwrap_or(0.0) + sh.road_lift + sh.crest_above_road_m;
+        let top_at = |x: f64, z: f64| height_at(x, z).unwrap_or(0.0) + road_lift + sh.crest_above_road_m;
         let wall_colour = crate::geometry::srgb_hex(sh.wall_srgb);
         let fp = &sh.ferry_pier;
         let lift = crate::data::num(&fp.presentation, "deckLiftM");
         let thick = crate::data::num(&fp.presentation, "deckThicknessM");
-        let elev = |x: f64, z: f64| height_at(x, z).unwrap_or(0.0) + sh.road_lift;
+        let elev = |x: f64, z: f64| height_at(x, z).unwrap_or(0.0) + road_lift;
         let mut structures = Vec::new();
         if let Some(gate) = landmarks.iter_mut().find(|l| l.id == "golden-gate-bridge") {
             let key = golden_gate::safety_net::DRAW;
@@ -826,7 +828,7 @@ impl LandmarkSet {
             let line_rings = if crate::features::shore_ground("pier-lines") { wf::load_pier_line_rings(repo_root, &rings)? } else { Vec::new() };
             let first_line_pier = rings.len();
             rings.extend(line_rings.iter().cloned());
-            let piers = wf::plan_piers(&rings, &oracle, height_at, js.sea_level_y, sh.road_lift);
+            let piers = wf::plan_piers(&rings, &oracle, height_at, js.sea_level_y, road_lift);
             let (mut edges, mut c) = wf::classify_edges(&oracle, height_at, js.sea_level_y, &rule, &piers);
             if opts.cove_detail { wf::align_municipal_edges(&mut edges, &mut c, &piers); }
             let wall_edges: Vec<[f64; 4]> = edges.iter().filter(|e| e.pier.is_none()).map(|e| [e.a[0], e.a[1], e.b[0], e.b[1]]).collect();
@@ -836,7 +838,7 @@ impl LandmarkSet {
             let corridor_c = eo_data::groundscale::plan(crate::ferry_building::spec().tower.centre_surveyed);
             let corridor_r = wf::RAILING_CORRIDOR_M * eo_data::groundscale::scale();
             let corridor = crate::features::guard_detail() && crate::features::quay_railing();
-            let js_lift = sh.road_lift + sh.crest_above_road_m;
+            let js_lift = road_lift + sh.crest_above_road_m;
             let crest_at = |x: f64, z: f64| {
                 let lift = if corridor { wf::quay_lift((x - corridor_c[0]).hypot(z - corridor_c[1]), corridor_r, js_lift) } else { js_lift };
                 wf::crest_ground(height_at, x, z) + lift
@@ -1386,7 +1388,7 @@ impl LandmarkSet {
         let Some(press) = self.press.clone() else { return (0, 0) };
         let js = LandmarksJs::get();
         let sh = &js.shore;
-        let crest_at = |x: f64, z: f64| wf::crest_ground(height_at, x, z) + sh.road_lift + sh.crest_above_road_m;
+        let crest_at = |x: f64, z: f64| wf::crest_ground(height_at, x, z) + eo_data::one_ground::on_street(sh.road_lift) + sh.crest_above_road_m;
         let hex = |s: &str| crate::geometry::srgb_hex(u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0x808080));
         let tone = hex(js.open_space.colors.get("path").map(|s| s.as_str()).unwrap_or("#e1e3e4"));
         let concrete = crate::geometry::srgb_hex(sh.wall_srgb);

@@ -388,7 +388,7 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
     use eo_street::options as o;
     let on = |b: bool| if b { "on" } else { "off" };
     format!(
-        "street switches: tapers {}, bikeways {}, bike lane green {}, survey parking {}, midblock crossings {}, market brick {}, streetscape {} (far lod {}, auto merge {}, real paving {}, sidewalk blend {}, driveway cuts {}, switchbacks {}, level sections {}, close kerbs {}, apron ownership {}, verge banks {}, paint over {}), urban curb edges {}; pad cap hull {}, far walk yield {}, road seams {}, junction ground {}, street ground {}, front walk floor {}; subway openings {} ({} rings); park widths {}; structures {}",
+        "street switches: tapers {}, bikeways {}, bike lane green {}, survey parking {}, midblock crossings {}, market brick {}, streetscape {} (far lod {}, auto merge {}, real paving {}, sidewalk blend {}, driveway cuts {}, switchbacks {}, level sections {}, close kerbs {}, apron ownership {}, verge banks {}, paint over {}), urban curb edges {}; pad cap hull {}, far walk yield {}, road seams {}, junction ground {}, street ground {}, front walk floor {}, one ground {}; subway openings {} ({} rings); park widths {}; structures {}",
         on(o::tapers()),
         on(o::bikeways()),
         on(o::bike_lane_green()),
@@ -414,6 +414,7 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
         on(eo_street::mesh::junction_ground()),
         on(eo_street::ground::street_ground_on()),
         on(eo_street::grounding::front_walk_floor()),
+        on(eo_data::one_ground::on()),
         on(!eo_street::ground_openings().is_empty()),
         eo_street::ground_openings().len(),
         on(park_widths),
@@ -479,6 +480,9 @@ pub fn streetscape_topology(w: &StreetWorld, city: &City) {
 
 #[allow(dead_code)]
 fn main() {
+    // `EO_ONE_GROUND=1`: the one ground (eo-data `one_ground`, on in play's look; unset: off, as the crate's default)
+    eo_street::StreetOptions::publish_street_fill().unwrap();
+    eo_data::one_ground::set(std::env::var("EO_ONE_GROUND").is_ok_and(|v| v == "1"));
     streetscape_switches(streetscape_arg());
     println!("{}", switch_line(false, None));
     let paths = DataPaths::discover().unwrap();

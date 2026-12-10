@@ -1504,6 +1504,15 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
+    --one-ground         One ground height: streets on the surveyed ground (no 0.34 m fill), the carpet held under the gutter, the street ground held to the walk round buildings (no moat), seats on the drawn ground (on in the play look; --no-one-ground: as before)\n\
+    --no-road-seams      Every run drawn whole at its own datum (eo-street seams; on by default)\n\
+    --no-walk-yield-strict  Junction walks yield as before the strict rule (on by default)\n\
+    --no-junction-ground Junction pads and corners level between their mouths, not following the ground (on by default)\n\
+    --no-wall-coping     Retaining walls behind walks without their coping (on by default)\n\
+    --no-street-ground   No 2 m street ground round the streets: the 8 m carpet only (on by default)\n\
+    --no-street-islands  No kerbed islands inside road rings (on by default)\n\
+    --no-cut-slopes      No graded cut slope behind a walk cut into a hill (on by default)\n\
+    --street-relief      With --one-ground: the measured ground behind a walk cut into a hill (the survey and the cooked 2 m relief of the 1 m DEM), not the inferred 1V:1.5H cut slope (on in the play look; --no-street-relief: as before)\n\
     --smooth-curb-step   Smooth angled pedestrian curb traversal without jumping (opt-in; --no-smooth-curb-step)\n\
     --no-real-time-clock In --play: the world clock (water, clouds, escalator steps) advances 1/60 s a frame as before, not by the real frame time\n\
     --sidewalk-blend     Automatic walkable sidewalk-to-ground blending & urban plaza stitching (opt-in; --no-sidewalk-blend)\n\
@@ -1651,6 +1660,8 @@ Display, world, capture, streaming & hardware:\n\
             "--glass-reproject" | "--no-glass-reproject" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
+            // the street geometry switches (`--no-road-seams`, `--no-street-ground`, `--one-ground`, ...), before any street world
+            flag if street_geometry_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
             // play_look_defaults reads it from `raw` below.
             flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}
@@ -1803,6 +1814,42 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
         "--street-dress" | "--no-street-dress" => eo_street::street_dress::set_street_dress(flag == "--street-dress"),
         "--enterable-houses" | "--no-enterable-houses" => eo_render::kit::set_enterable_houses(flag == "--enterable-houses"),
         "--house-plans" | "--no-house-plans" => eo_render::enterable::set_house_plans(flag == "--house-plans"),
+        _ => return false,
+    }
+    true
+}
+
+/// The street geometry switches (eo-street), each with its `--no-` form, all on by default but
+/// `--one-ground` (off outside the play look, which turns it on): `--road-seams` (eo-street
+/// `seams`: two carriageways alongside each other meet at one surface), `--walk-yield-strict`
+/// (`plan`: a junction's walks yield strictly), `--junction-ground` (`mesh`: junction pads and
+/// corners follow the ground between their mouths), `--wall-coping` (`mesh`: a retaining wall
+/// behind a walk stands proud under a coping), `--street-ground` (`ground`: the 2 m street
+/// ground drawn round the streets), `--street-islands` (`ground`: kerbed islands inside road
+/// rings), `--cut-slopes` (`ground`: graded cut slopes behind walks), `--street-relief`
+/// (`ground`: with the one ground, the measured ground behind walks, not the cut slope; off
+/// outside the play look) and `--one-ground` (eo-data `one_ground`: one ground height for the
+/// street, the terrain, the seats and collision). Sets the switch when `flag` is one of them and says so. Every argument parser
+/// (this one, `--play`, `--ui`) passes its flags here before any street world is built; the
+/// street world's cache key holds them (eo-street `world_cache::switches`).
+pub(crate) fn street_geometry_switch(flag: &str) -> bool {
+    let (name, on) = match flag.strip_prefix("--no-") {
+        Some(name) => (name, false),
+        None => match flag.strip_prefix("--") {
+            Some(name) => (name, true),
+            None => return false,
+        },
+    };
+    match name {
+        "road-seams" => eo_street::seams::set_road_seams(on),
+        "walk-yield-strict" => eo_street::plan::set_walk_yield_strict(on),
+        "junction-ground" => eo_street::mesh::set_junction_ground(on),
+        "wall-coping" => eo_street::mesh::set_wall_coping(on),
+        "street-ground" => eo_street::ground::set_street_ground(on),
+        "street-islands" => eo_street::ground::set_street_islands(on),
+        "cut-slopes" => eo_street::ground::set_cut_slopes(on),
+        "street-relief" => eo_street::ground::set_street_relief(on),
+        "one-ground" => eo_data::one_ground::set(on),
         _ => return false,
     }
     true
@@ -4018,6 +4065,17 @@ fn main() -> Result<()> {
             anyhow::bail!("multiplayer uses the standard gutter geometry on both peers");
         }
         eo_street::options::set_gutter_pan(true);
+    }
+    // (`--one-ground`) the fill the street datum stood on, for the landmarks that meet the
+    // street (eo-data `one_ground::on_street`), before any mode reads one
+    eo_street::StreetOptions::publish_street_fill()?;
+    // (`--street-relief`) the measured relief the street ground reads behind a walk cut into a
+    // hill: the hill builder's cooked 2 m relief (eo-hills `relief`), read on its first use
+    // (only with the switch and the one ground on); none with `--no-city-relief` or no file
+    if !std::env::args().any(|a| a == "--no-city-relief") {
+        if let Some((relief, id)) = eo_hills::relief::street_sampler(&eo_hills::cache_dir()) {
+            eo_street::ground::set_measured_relief(relief, id);
+        }
     }
     // `--no-osm-way-tags`: the packed files' own road directions and lanes,
     // not the OSM table's (eo-data `way_traffic`). The server always uses the table.

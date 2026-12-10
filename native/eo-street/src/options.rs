@@ -580,6 +580,27 @@ pub fn far_walk_yield() -> bool {
     FAR_WALK_YIELD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The street datum's and the walk's lifts over the survey, game metres: with the
+/// one ground (`one_ground`, eo-data `one_ground`), the datum on the open ground
+/// (`open_ground_lift`) and the walk the standard kerb section over it (`section`:
+/// the gutter's depth under the datum, the kerb face over the gutter, the kerb top's
+/// fall to the walk); off, the ported `roadLift` and `footwayLiftM` as before.
+fn street_lifts(one_ground: bool, legacy_road_lift: f64, legacy_footway_lift: f64, open_ground_lift: f64, section: [f64; 3]) -> (f64, f64) {
+    let [gutter, face, fall] = section;
+    if one_ground { (open_ground_lift, open_ground_lift - gutter + face + fall) } else { (legacy_road_lift, legacy_footway_lift) }
+}
+
+/// (`--one-ground`, eo-data `one_ground`) What the landmarks and the relief read of the
+/// street's ground from the options table (`options` and `derived`): the fill the datum stood
+/// on over the open ground before (`roadLift - openGroundLiftM`) and how far the one ground
+/// holds the carpet under its datum (`gutterDepth` and `ground::UNDER_PAVING_M`,
+/// `StreetWorld::terrain_cap`).
+fn publish_one_ground(o: &Value, d: &Value) -> Result<()> {
+    eo_data::one_ground::publish_street_fill(num(o, "roadLift")? - num(d, "openGroundLiftM")?);
+    eo_data::one_ground::publish_carpet_hold(num(o, "gutterDepth")? + crate::ground::UNDER_PAVING_M);
+    Ok(())
+}
+
 fn num(v: &Value, key: &str) -> Result<f64> {
     v.get(key).and_then(|x| x.as_f64()).ok_or_else(|| anyhow!("street-options.json: no number \"{key}\""))
 }
@@ -596,6 +617,16 @@ fn set(v: &Value, key: &str) -> Result<HashSet<String>> {
 }
 
 impl StreetOptions {
+    /// (`--one-ground`) Publish the fill the street datum stood on over the open ground
+    /// (eo-data `one_ground::publish_street_fill`) from the options table, before any
+    /// landmark reads the street's lift: eo-app calls it before any world is built.
+    pub fn publish_street_fill() -> Result<()> {
+        let root: Value = serde_json::from_str(OPTIONS_JSON)?;
+        let o = root.get("options").ok_or_else(|| anyhow!("street-options.json: no options"))?;
+        let d = root.get("derived").ok_or_else(|| anyhow!("street-options.json: no derived"))?;
+        publish_one_ground(o, d)
+    }
+
     pub fn load() -> Result<Self> {
         let mut options = Self::parse(OPTIONS_JSON)?;
         if !std::env::args_os().any(|arg| arg == "--no-surveyed-junction") {
@@ -673,11 +704,19 @@ impl StreetOptions {
         let w = root.get("centreLineWarrant").ok_or_else(|| anyhow!("street-options.json: no centreLineWarrant"))?;
         let lwl = d.get("lineWidthLocalM").and_then(|x| x.as_array()).ok_or_else(|| anyhow!("no lineWidthLocalM"))?;
         let ca = CaStandards::bundled()?;
+        // (`--one-ground`, eo-data `one_ground`) the street datum on the open ground's own
+        // lift, and the walk its kerb over the road by the kerb's construction (the
+        // `footwayLift` rule `standards_check` holds the JSON's value to); off, as exported.
+        let open_ground_lift = num(d, "openGroundLiftM")?;
+        let legacy_road_lift = num(o, "roadLift")?;
+        publish_one_ground(o, d)?;
+        let section = [num(o, "gutterDepth")?, num(o, "curbFaceHeight")?, num(o, "curbTopFall")?];
+        let (road_lift, footway_lift) = street_lifts(eo_data::one_ground::on(), legacy_road_lift, num(d, "footwayLiftM")?, open_ground_lift, section);
         let built = Self {
             driveway: crate::driveway::Dimensions::load(&ca)?,
             pavement_repairs: PAVEMENT_REPAIRS.load(std::sync::atomic::Ordering::Relaxed),
             surveyed_junction: None,
-            road_lift: num(o, "roadLift")?,
+            road_lift,
             cross_slope: num(o, "crossSlope")?,
             gutter_width: num(o, "gutterWidth")?,
             gutter_depth: num(o, "gutterDepth")?,
@@ -752,8 +791,8 @@ impl StreetOptions {
             centre_shall_lanes: num(w, "shallLanes")?,
             centre_traveled_way_min: num(w, "traveledWayMin")?,
             centre_may_traveled_way_min: num(w, "mayTraveledWayMin")?,
-            footway_lift: num(d, "footwayLiftM")?,
-            open_ground_lift: num(d, "openGroundLiftM")?,
+            footway_lift,
+            open_ground_lift,
             frontage_lift: num(d, "frontageLiftM")?,
             sidewalk_clear_path_min: num(d, "sidewalkClearPathMinM")?,
             twltl_solid_to_broken: num(d, "twltlSolidToBrokenSeparationM")?,
@@ -1028,5 +1067,25 @@ mod gutter_pan_tests {
         };
         let (h_off, h_on) = (held(&off), held(&on));
         assert!(h_off.iter().all(|o| h_on.contains(o)), "off {h_off:?} on {h_on:?}");
+    }
+}
+
+#[cfg(test)]
+mod one_ground_tests {
+    use super::*;
+
+    /// (`--one-ground`) The datum on the open ground and the walk the kerb section over it;
+    /// off, the table's lifts unchanged. Read from the shipped table, so the walk stands the
+    /// same height over the road either way (only the fill under the street goes).
+    #[test]
+    fn the_one_ground_puts_the_datum_on_the_open_ground_and_keeps_the_kerb_section() {
+        let root: Value = serde_json::from_str(OPTIONS_JSON).unwrap();
+        let (o, d) = (&root["options"], &root["derived"]);
+        let (road, walk, open) = (num(o, "roadLift").unwrap(), num(d, "footwayLiftM").unwrap(), num(d, "openGroundLiftM").unwrap());
+        let section = [num(o, "gutterDepth").unwrap(), num(o, "curbFaceHeight").unwrap(), num(o, "curbTopFall").unwrap()];
+        assert_eq!(street_lifts(false, road, walk, open, section), (road, walk));
+        let (r1, w1) = street_lifts(true, road, walk, open, section);
+        assert_eq!(r1, open);
+        assert!(((w1 - r1) - (walk - road)).abs() < 1e-9, "the kerb section over the datum: {} against {}", w1 - r1, walk - road);
     }
 }

@@ -939,6 +939,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eo-data",
+ "eo-hills",
  "eo-landmarks",
  "eo-street",
  "eo-streetscape",

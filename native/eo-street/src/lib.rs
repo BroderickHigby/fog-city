@@ -1751,10 +1751,49 @@ impl StreetWorld {
     /// stands at the street's own datum (`datum - roadLift + openGroundLift`,
     /// ground-datum.js: the carpet sits that far under the road it borders).
     /// None away from streets.
+    ///
+    /// (`--one-ground`, eo-data `one_ground`) The datum stands on the open
+    /// ground, so there is no fill to hold the carpet under: it is held under
+    /// the run's lowest paving instead, its gutter's invert (`gutterDepth` under
+    /// the datum) and `ground::UNDER_PAVING_M` more, and in a sag lowered by the
+    /// rise of the datum's chord a terrain cell's diagonal either side along the
+    /// run over the datum (a carpet triangle spans a cell, so its chord cannot
+    /// rise through the paving; nothing on a steady grade); a junction's pad
+    /// `ground::PAD_SAFETY_M` under that again (the pad is a fan between its
+    /// approaches, not their blend).
     pub fn terrain_cap(&self, x: f64, z: f64) -> Option<f64> {
+        if eo_data::one_ground::on() {
+            let under = -(self.o.gutter_depth + ground::UNDER_PAVING_M);
+            self.street_cap(x, z, &|_, _| under, under - ground::PAD_SAFETY_M, true)
+        } else {
+            let lift = self.terrain.carpet_lift - self.o.road_lift;
+            self.street_cap(x, z, &|_, _| lift, lift, false)
+        }
+    }
+
+    /// (`--one-ground`) The street's own floor at (x, z), where the street
+    /// holds the carpet (`terrain_cap`'s reach): the top of the walk on the
+    /// point's side of each run reaching it (`sidewalk_surface_y` at the walk's
+    /// back edge; the kerb top where the run has no walk there), and a
+    /// junction's kerb top, the lowest of them. A building beside a street is
+    /// seated on its walk (`grounding`), so the street ground round it is held
+    /// no higher than this, never down to the carpet dug under the street.
+    /// None away from streets.
+    pub fn street_floor(&self, x: f64, z: f64) -> Option<f64> {
+        let o = &self.o;
+        let walk_top = |e: &plan::Entry, side: usize| o.sidewalk_surface_y(0.0, e.half + e.walks[side], e.half);
+        self.street_cap(x, z, &walk_top, o.curb_top_y(0.0), false)
+    }
+
+    /// `terrain_cap`'s reach and datums: each run whose corridor (and the cap's
+    /// margin) holds (x, z) gives its datum there plus `run_lift(entry, side)`
+    /// (the side: 0 on the run's normal, 1 opposite, as `plan` frames its
+    /// walks), each junction pad holding it its approaches' datums plus
+    /// `node_lift`; the lowest of them. `sag`: each run's datum lowered by its
+    /// chord's rise over it a terrain cell's diagonal either side along its piece.
+    fn street_cap(&self, x: f64, z: f64, run_lift: &dyn Fn(&plan::Entry, usize) -> f64, node_lift: f64, sag: bool) -> Option<f64> {
         let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
         let mut cap: Option<f64> = None;
-        let lift = self.terrain.carpet_lift - self.o.road_lift;
         if let Some(list) = self.road_cells.get(&k) {
             for &id in list {
                 let (ei, a, b, _) = self.road_pieces[id as usize];
@@ -1780,7 +1819,23 @@ impl StreetWorld {
                 if ((x - px).powi(2) + (z - pz).powi(2)).sqrt() > reach + margin {
                     continue;
                 }
-                let base = self.run_ground(ei as usize, a, t, len2, px, pz) + self.o.road_lift;
+                let side = if (x - px) * -dz + (z - pz) * dx >= 0.0 { 0 } else { 1 };
+                let lift = run_lift(e, side);
+                let mut base = self.run_ground(ei as usize, a, t, len2, px, pz) + self.o.road_lift;
+                if sag {
+                    // in a sag the chord of a carpet triangle (a cell's diagonal at most) stands
+                    // over the datum between its vertices: the datum's chord a diagonal either
+                    // side along the piece, at t, over the datum there (none on a steady grade
+                    // or a crest; four times a diagonal chord's own rise in a sag)
+                    let dt = self.terrain.grid.meta.cell_size * std::f64::consts::SQRT_2 / len2.sqrt();
+                    let (t0, t1) = ((t - dt).max(0.0), (t + dt).min(1.0));
+                    if t1 - t0 > 1e-9 {
+                        let datum = |t2: f64| self.run_ground(ei as usize, a, t2, len2, a[0] + dx * t2, a[1] + dz * t2);
+                        let (y0, y1) = (datum(t0), datum(t1));
+                        let chord = y0 + (y1 - y0) * (t - t0) / (t1 - t0);
+                        base -= (chord + self.o.road_lift - base).max(0.0);
+                    }
+                }
                 let mut y = self.surveyed_datum(e, [px, pz], base).unwrap_or(base).min(base) + lift;
                 // a stub lowered into a tunnel's approach cut (`joins`): the
                 // carpet held under the street as drawn there.
@@ -1813,7 +1868,7 @@ impl StreetWorld {
                     let f = plan::approach_end_frame(&self.plan.entries, app);
                     // (`seams`: a run moved to meet a busier one's surface, as its pad meets it)
                     let d = self.geoms.get(app.entry).filter(|g| g.seamed).and_then(|g| self.datum_at_station(g, f.s)).unwrap_or(self.ground(f.x, f.z) + self.o.road_lift);
-                    let y = d + lift;
+                    let y = d + node_lift;
                     cap = Some(cap.map_or(y, |c: f64| c.min(y)));
                 }
             }
@@ -2882,8 +2937,58 @@ impl StreetWorld {
             }
             return walk;
         }
-        self.carpet_y(x, z)
+        // (`--one-ground`) off the paving, the ground as drawn: the street ground, not the
+        // carpet dug under it (a seat on the dug carpet stood in a moat)
+        if eo_data::one_ground::on() { self.open_ground_at(x, z) } else { self.carpet_y(x, z) }
     }
+
+    /// (`--one-ground`, Docs/EARTH-ENGINE-PLAN.md TE1, contract 12) The ground at (x, z) and
+    /// what it is: the street's walkable paving (the highest triangle), else the open ground
+    /// (`open_ground_at`). Building seats (`surface_at`) read the ground through this one answer.
+    pub fn ground_at(&self, x: f64, z: f64) -> GroundAt {
+        if let Some(y) = self.paved_at(x, z) {
+            return GroundAt { y, class: GroundClass::Paving(self.paved_layer_at(x, z).unwrap_or(Layer::Carriageway)) };
+        }
+        let y = self.open_ground_at(x, z);
+        let class = if y > self.carpet_y(x, z) + ground::SHOW_M { GroundClass::StreetGround } else { GroundClass::Carpet };
+        GroundAt { y, class }
+    }
+
+    /// The open ground at (x, z) by the street ground's own rule, without its lattice (no
+    /// tile is built, so a city-wide sweep can read it): with the street ground on, the
+    /// street ground (`street_ground`), held round a building (`ground_overlay`'s hold, all
+    /// the way: a seat's probes stand at its walls) no higher than the street's floor
+    /// (`street_floor`) with the one ground, else the carpet; drawn only where it stands over
+    /// the 8 m carpet. With the street ground off, the carpet.
+    pub fn open_ground_at(&self, x: f64, z: f64) -> f64 {
+        if let Some(parent) = &self.default_surface_parent {
+            return parent.open_ground_at(x, z);
+        }
+        let carpet = self.carpet_y(x, z);
+        if !self.o.pavement_repairs || !ground::street_ground_on() {
+            return carpet;
+        }
+        let hold = if eo_data::one_ground::on() { self.street_floor(x, z).map_or(carpet, |f| f.max(carpet)) } else { carpet };
+        self.street_ground(x, z).min(hold).max(carpet)
+    }
+}
+
+/// What the ground at a point is (`StreetWorld::ground_at`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GroundClass {
+    /// a walkable street triangle of this layer
+    Paving(Layer),
+    /// the street ground's lattice (`ground::ground_overlay`)
+    StreetGround,
+    /// the 8 m terrain carpet
+    Carpet,
+}
+
+/// The drawn ground at a point: its height and what it is (`StreetWorld::ground_at`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundAt {
+    pub y: f64,
+    pub class: GroundClass,
 }
 
 #[cfg(test)]
