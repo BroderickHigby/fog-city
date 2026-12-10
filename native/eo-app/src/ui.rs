@@ -374,6 +374,9 @@ pub(crate) fn apply_feature_overrides(
             args.props2.tree_species = v;
             args.props2.tree_basins = v;
         }
+        if !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--inventory-trees", "--no-inventory-trees"]) {
+            args.props2.inventory_trees = v;
+        }
     }
     if let Some(v) = f.yard_detail {
         if apply_globals && !cli_has_any(raw, &["--yard-detail", "--no-yard-detail"]) {

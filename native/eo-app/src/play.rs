@@ -1334,6 +1334,8 @@ fn play_look_defaults_with(
     a.props2.tree_keep = query("--tree-keep", "--no-tree-keep", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_sizes = query("--tree-sizes", "--no-tree-sizes", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_species = query("--tree-species", "--no-tree-species", Some(("--street-trees", "--no-street-trees")));
+    // (eo-props `inventory_trees`) the inventory's trees the exported list lacks, as the Valencia hornbeam
+    a.props2.inventory_trees = query("--inventory-trees", "--no-inventory-trees", Some(("--street-trees", "--no-street-trees")));
     g.road_wear = Some(query("--road-wear", "--no-road-wear", Some(("--street-pbr", "--no-street-pbr"))));
     g.pavement_age = Some(query("--pavement-age", "--no-pavement-age", Some(("--street-pbr", "--no-street-pbr"))));
     g.street_tapers = Some(query("--street-tapers", "--no-street-tapers", Some(("--street-survey", "--no-street-survey"))));
@@ -6285,6 +6287,7 @@ mod play_defaults_tests {
         assert!(g.play_street_defaults && g.play_facade_defaults);
         assert_eq!(g.yard_detail, Some(true));
         assert!(a.props2.tree_keep && a.props2.tree_sizes && a.props2.tree_species);
+        assert!(a.props2.inventory_trees, "the inventory's trees the export lacks, in the play look");
         assert!(a.props2.arbor && a.props2.leaf_pbr);
         assert!(a.props2.tree_impostors, "the far trees as impostors in the play look");
         assert_eq!(g.road_wear, Some(true));
@@ -6340,6 +6343,7 @@ mod play_defaults_tests {
             "--no-tree-keep",
             "--no-tree-sizes",
             "--no-tree-species",
+            "--no-inventory-trees",
             "--no-arbor",
             "--no-leaf-pbr",
             "--no-tree-impostors",
@@ -6363,6 +6367,7 @@ mod play_defaults_tests {
         assert!(!a.look.sky.cine_camera);
         assert_eq!(g.yard_detail, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
+        assert!(!a.props2.inventory_trees);
         assert!(!a.props2.arbor && !a.props2.leaf_pbr);
         assert!(!a.props2.tree_impostors);
         assert_eq!(g.road_wear, Some(false));
@@ -6483,7 +6488,7 @@ mod play_defaults_tests {
         assert!(!a.beaver_house && !a.look.ocean_life && !a.look.dome_env && !a.look.sky.cine_camera);
         assert!(!g.play_street_defaults && !g.play_facade_defaults);
         assert_eq!(g.yard_detail, None);
-        assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
+        assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species && !a.props2.inventory_trees);
         assert!(!a.props2.arbor && !a.props2.leaf_pbr && !a.props2.tree_impostors);
         assert_eq!(g.road_wear, None);
         assert_eq!(g.pavement_age, None);
@@ -6517,6 +6522,7 @@ mod play_defaults_tests {
         assert_eq!(g.survey_parking, Some(false));
         assert_eq!(g.midblock_crossings, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species && !a.props2.tree_basins);
+        assert!(!a.props2.inventory_trees, "--no-street-trees takes the inventory's trees too");
         assert_eq!(a.look.water_features & eo_render::water::FEAT_WIND, 0);
         assert_ne!(a.look.water_parts_off & eo_water::switches::LEAN, 0);
         assert!(!a.underwater_habitats && !a.look.ocean_life && !a.cove_detail && !a.look.water_optics);

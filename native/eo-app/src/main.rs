@@ -1555,7 +1555,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
-    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
+    --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins, --inventory-trees)\n\
     --arbor              Generated hero street-tree species, their own branching and leaf cards (--leaf-pbr two-faced leaves)\n\
     --tree-impostors     Distant trees as octahedral impostors of the near forms (--no-tree-impostor-shadow)\n\
     --yard-detail        Measured rear yards, fences, plantings & back stairs (requires EO_PARCELS_DIR)\n\
@@ -2233,6 +2233,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_props::arbor::set_arbor2(args.props2.arbor && args.props2.arbor2);
     // (`--arbor-fit`, with `--arbor2`)
     eo_props::arbor::set_arbor_fit(args.props2.arbor && args.props2.arbor2 && args.props2.arbor_fit);
+    // (`--inventory-trees`) the inventory's trees the exported list lacks: before any list is loaded
+    // (the props, the corridor palms, the far tree cards), so every one reads the same list.
+    eo_props::inventory_trees::set_enabled(args.props2.inventory_trees);
     // (`--leaf-fall`) before the props modules are built
     eo_render::props::set_leaf_fall(args.props2.leaf_fall);
     let use_site_driveways = args.gas_station && args.site_driveways;
