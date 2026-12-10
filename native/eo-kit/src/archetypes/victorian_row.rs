@@ -115,6 +115,26 @@ fn storey_stack(height: f64, want_floor: f64) -> (Vec<f64>, f64, f64) {
     (storeys, floor_level, PARAPET_M)
 }
 
+/// The stack for a fixed storey count with the floor at `want_floor` (frontage
+/// design v2, 3.6): the frontage's floor rise moves the floor, never the
+/// building's storeys (its openings are the kit's own, planned at base 0 with
+/// the archetype's floor, F0). The storeys share the height the floor leaves;
+/// a floor that leaves less than a storey each is clamped to the highest that
+/// fits (the frontage reads `floorLevel` back).
+fn storey_stack_counted(height: f64, want_floor: f64, count: usize) -> (Vec<f64>, f64) {
+    let roof_above = PARAPET_M + COPING_M;
+    let count = count.max(1);
+    let highest = height - roof_above - GROUND_BONUS_M - count as f64 * STOREY_FLOOR_M;
+    let floor_level = 0f64.max(want_floor.min(highest));
+    let usable = STOREY_FLOOR_M.max(height - roof_above - floor_level);
+    let upper = (usable - GROUND_BONUS_M) / count as f64;
+    let mut storeys = vec![upper + GROUND_BONUS_M];
+    for _ in 1..count {
+        storeys.push(upper);
+    }
+    (storeys, floor_level)
+}
+
 /// (widths, orielIndices, entryIndex)
 fn front_bay_plan(front_length: f64, random: &mut Rng) -> (Vec<f64>, Vec<usize>, Option<usize>) {
     let available = 0f64.max(front_length - 2.0 * END_PIER_M);
@@ -160,7 +180,17 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
     let dentils = random.next() < 0.55;
     let stoop_wanted = STOOP_RISE_MIN + random.next() * (STOOP_RISE_MAX - STOOP_RISE_MIN);
     let retail = c.has_retail_ground;
-    let (storeys, floor_level, parapet) = storey_stack(c.height, if retail { 0.0 } else { stoop_wanted });
+    // (frontage design v2, 3.6) the frontage's floor rise R replaces the random
+    // band, never adds to it; the band is still drawn so every later draw is
+    // the same. The height is unchanged, so the roof stands at base_y + height.
+    let fit = crate::frontage_fit::current(&c.record_id);
+    let (own_storeys, own_floor, parapet) = storey_stack(c.height, if retail { 0.0 } else { stoop_wanted });
+    let fit_floor = fit.as_ref().and_then(|f| f.floor_rise);
+    let (storeys, floor_level) = match fit_floor {
+        Some(r) => storey_stack_counted(c.height, r, own_storeys.len()),
+        None => (own_storeys, own_floor),
+    };
+    let floor_clamped = fit_floor.is_some_and(|r| (r - floor_level).abs() > 1e-9);
     let storey_count = storeys.len();
     let front_length = {
         let l = frame.edge_for_role("front").map(|e| e.length).unwrap_or(0.0);
@@ -324,6 +354,13 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
     if gable {
         // the gable's roof (a dark composition shingle, toward the measured roof colour).
         set(obj_mut(&mut spec, "materials"), "pitchedRoof", json!("composition-shingle"));
+    }
+    if let Some(f) = &fit {
+        let m = obj_mut(&mut spec, "archetype");
+        // the frontage draws the stoop and its porch posts (FrontageFit::suppress)
+        set(m, "frontageStoop", json!(f.suppress.stoop));
+        // the fit's floor rise did not fit under the height (the frontage reads it back)
+        set(m, "frontageFloorClamped", json!(floor_clamped));
     }
     spec
 }
@@ -535,7 +572,7 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
     // -- The stoop
     let entry = plan.apertures.iter().find(|a| a.f("edge").map(|e| e as usize) == Some(front.index)).cloned();
     let stoop_rise = meta.num("stoopRise");
-    if let Some(entry) = entry {
+    if let Some(entry) = entry.filter(|_| !meta.truthy("frontageStoop")) {
         if stoop_rise > 0.55 {
             let es0 = entry.num("s0");
             let es1 = entry.num("s1");
