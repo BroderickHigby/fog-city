@@ -1381,6 +1381,15 @@ impl PropsRuntime {
                     let mut fences = crate::yards::fence_instances(&world); // `--yard-detail`
                     // the 7th & Harrison underpass's chain-link fences (`--underpass-dressing`), in the same block.
                     fences.extend(crate::underpass::instances(&world, &eo_data::geo::GeoFrame::of_city(&city.meta)));
+                    if crate::solids::props_wanted() && crate::solids::prop_solids().get().is_none() {
+                        // (play, `--no-prop-colliders` off) each model's solid profile, for the collision tiles
+                        let t = Instant::now();
+                        let ps = Arc::new(crate::solids::PropSolids::new(&lib));
+                        eprintln!("collision: prop profiles for {} of {} models in {:.0} ms", ps.solid_models(), lib.models.len(), t.elapsed().as_secs_f64() * 1e3);
+                        if crate::solids::prop_solids().set(ps.clone()).is_ok() {
+                            crate::solids::prop_slot().set(ps);
+                        }
+                    }
                     Ok(Loaded { world, lib, source, facts, wire_look, boats, fences, ti })
                 })();
                 let _ = tx.send(r.map_err(|e| format!("{e:#}")));
@@ -1457,6 +1466,15 @@ impl PropsRuntime {
                         RING_MID => hill_rock::cook_mid(facts.veg.as_deref(), key),
                         _ => cook(&world, &source, &junctions, key, &p2, &facts),
                     };
+                    if let (0, Some(ps)) = (ring, crate::solids::prop_solids().get()) {
+                        // (play) the tile's props and parked cars as collision solids (solids.rs)
+                        let veh_scale = eo_data::groundscale::vehicles();
+                        let cars = pack.parked.iter().filter_map(|c| {
+                            let s = world.js.spec(&c.car.spec)?;
+                            Some((c.car.pos, c.y as f64, c.car.yaw, [s.length * veh_scale, s.width * veh_scale, s.height * veh_scale]))
+                        });
+                        ps.publish(key, &pack.instances, cars, |x, z| world.ground(x, z));
+                    }
                     in_flight.fetch_sub(1, Ordering::SeqCst);
                     if tx.send((pack, epoch)).is_err() {
                         break;

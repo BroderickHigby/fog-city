@@ -862,6 +862,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // also read by eo-player (world_ground.rs)
+            s if eo_player::solids::SWITCHES.contains(&s) => {} // read by eo-player (solids.rs): the drawn solids' collision
             "--no-hillside-grounding" => {} // read by eo-street (grounding.rs)
             "--no-city-planting" => {} // read by props/vegetation.rs
             "--no-ground-cover" => {} // read by eo-landmarks/src/vegetation.rs
@@ -1607,7 +1608,7 @@ fn play_look_defaults_with(
 }
 
 fn load_world(args: &Args) -> Result<World> {
-    crate::load_world_with_footways(args, true)
+    crate::load_world_with_footways(args, true, true)
 }
 
 /// The collision world over the loaded city: every footprint as its JS prism
@@ -1709,8 +1710,31 @@ fn collision_world(
             decks.parts.push(part);
         }
     }
+    // the drawn solids besides the ground, the street and the prisms (solids.rs, eo-player solids.rs)
+    let mut solids: Vec<Arc<dyn eo_player::solids::SolidSource>> = vec![];
+    if let Some(ls) = &world.landmark_solids {
+        if eo_player::solids::claimed_prism_swap() {
+            let (dropped, kept) = crate::solids::drop_claimed_prisms(&world.city, &world.landmark_claims, ls, &mut buildings);
+            eprintln!("collision: {dropped} claimed records take the landmark's own walls for their prism ({kept} keep it)");
+        }
+        solids.push(ls.clone());
+    }
+    let (kit_prisms, kit_parts) = (eo_player::solids::kit_prisms(), eo_player::solids::kit_part_colliders());
+    if let Some(s) = world.street.as_ref().filter(|_| kit_prisms || kit_parts) {
+        let claimed: std::collections::HashSet<usize> = world.city.buildings.iter().enumerate()
+            .filter(|(_, b)| world.landmark_claims.contains(b.id.trim_start_matches("sf-building-")))
+            .map(|(i, _)| i)
+            .collect();
+        solids.push(Arc::new(crate::solids::KitSolids { city: world.kit_city_shared.clone(), streets: s.world.clone(), claimed: Arc::new(claimed), prisms: kit_prisms, parts: kit_parts }));
+    }
+    if eo_player::solids::prop_colliders() {
+        crate::solids::want_props();
+        solids.push(Arc::new(crate::solids::prop_slot().clone()));
+    }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
-    let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
+    let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks).with_solids(solids)), threads);
+    // play's own world takes the late solids (kit, props) as they arrive; a lockstep one shuts them out
+    collision.buildings.open_late_solids();
     // (the door's leaf is cut from the scene's vertices: once the renderer has taken them, as
     // in the play bench's routes, there is no door to open and the doorway keeps its collision)
     let door = world.house.as_ref().filter(|_| !world.scene_released).map(|house| {
@@ -2107,6 +2131,10 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let path = from_arc(&path, (steep_s - lead).max(0.0));
         let (mut cw, _door) = collision_world(&world, opts.collision_threads, args.landmark_access)?;
         cw.lockstep = recording.is_some() || replay.is_some();
+        if cw.lockstep {
+            // (a recorded or replayed route's tiles never depend on when the late solids arrived)
+            cw.buildings.late_gate.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         let mut start = DVec3::new(path[0][0], world.elevation.ground(path[0][0], path[0][1]), path[0][1]);
         let walk_from = walk_entry.as_ref().map(crate::kit_doors::walk_in_start);
         if let Some(([x, z], _)) = walk_from {
@@ -2731,7 +2759,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let gpu_samples = cabin_timer.as_ref().map(|t| t.samples(&gpu_state.as_ref().unwrap().0, warmup)).transpose()?;
         verdicts.push((name, pass_med && pass_max && under_ground == 0));
         if let Some(trace) = recording { trace.save(&capture_dir)?; }
-        reports.push(json!({
+        let mut report = json!({
             "name": name,
             "frames": player_ms.len(),
             "entry_handoff_ticks": entry_handoff,
@@ -2769,7 +2797,12 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             "player_step_off_cpu_ms": summary(&off_cpu),
             "longest_step": { "frame": worst, "wall_ms": player_ms.get(worst), "ran_ms": player_ran.get(worst), "fixed_step_ms": step_ms.get(worst), "collision_pump_ms": pump_ms.get(worst), "camera_ms": camera_ms.get(worst) },
             "thread_priority": eo_render::hitch::thread_priority(),
-        }));
+        });
+        // the drawn solids' share (eo-player solids.rs: props, kit parts; tiles cooked again once they came)
+        report["tile_cook_ms_total_worker"] = json!(cw.stats.cook_ms_total);
+        report["collision_solid_boxes_inserted"] = json!(cw.stats.solid_boxes_inserted);
+        report["collision_tiles_refreshed"] = json!(cw.stats.tiles_refreshed);
+        reports.push(report);
     }
     // the scripted swims (swim_bench.rs), each only when `--segments` names it
     for name in swim_bench::ROUTES {
