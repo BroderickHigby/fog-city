@@ -410,6 +410,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             // (`--no-canopy-shade` anywhere on the line keeps the frame before: eo-look light_truth reads the same)
             "--canopy-shade" => a.look.canopy_light |= !raw.iter().any(|s| s == "--no-canopy-shade"),
             "--no-canopy-shade" => {}
+            // (the corridor's date palm leaflets lit as a measured leaf; opt-in) read by eo_look::light_truth::light_truth
+            "--palm-leaf-light" | "--no-palm-leaf-light" => {}
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
             "--liquid-micro" | "--no-liquid-micro" => a.look.liquid_micro = s == "--liquid-micro",

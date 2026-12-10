@@ -1039,6 +1039,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
             // (plan LI0, LI1; opt-in) read by eo_look::light_truth::light_truth
             "--real-sun" | "--no-real-sun" | "--true-dark" | "--no-true-dark" | "--luminance-view" | "--no-luminance-view" | "--one-lux-scale" | "--no-one-lux-scale" => {}
+            // (the corridor's date palm leaflets lit as a measured leaf; opt-in) read by eo_look::light_truth::light_truth
+            "--palm-leaf-light" | "--no-palm-leaf-light" => {}
             "--sun-year" => {
                 val()?;
             }
@@ -5862,6 +5864,22 @@ mod play_defaults_tests {
             let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
             let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
             assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} changes nothing of the run but the map");
+        }
+    }
+
+    /// (`--palm-leaf-light`, opt-in; read by eo-look `light_truth`) the switch and its `--no-`
+    /// parse in every mode and change nothing of the run's arguments (the shader alone reads it).
+    #[test]
+    fn the_palm_leaf_light_switch_parses_in_every_mode() {
+        for flag in ["--palm-leaf-light", "--no-palm-leaf-light"] {
+            assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
+            assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
+            assert!(parse_full(&raw(&["--play", "--bench", flag])).is_ok(), "--play --bench refuses {flag}");
+            assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", flag])).is_ok(), "--connect refuses {flag}");
+            let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
+            let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
+            assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} changes nothing of the run's arguments");
         }
     }
 

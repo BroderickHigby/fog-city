@@ -1241,6 +1241,7 @@ fn light_truth_json(hour: f64) -> Value {
         "luminance_view": t.luminance_view,
         "one_lux_scale": t.one_lux_scale,
         "canopy_shade": t.canopy_shade,
+        "palm_leaf_light": t.palm_leaf_light,
         "canopy_crown_opacity": eo_render::canopy::crown_opacity(),
         "canopy_palms": crate::props::canopy_feed::palm_count(),
         // (`--canopy-shade`) the park survey's crowns kept and its palms left out; the crowns
