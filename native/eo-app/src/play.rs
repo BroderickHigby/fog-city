@@ -878,6 +878,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // also read by eo-player (world_ground.rs)
+            s if eo_player::solids::SWITCHES.contains(&s) => {} // read by eo-player (solids.rs): the drawn solids' collision
+            "--no-street-near-ring" => {} // read by solids.rs `street_near_ring` (eo-render street.rs `set_collision_ring`)
             "--no-hillside-grounding" => {} // read by eo-street (grounding.rs)
             s if eo_render::street_render::SWITCHES.contains(&s) => {} // read by eo-render (street_render.rs: the street render fixes)
             "--no-city-planting" => {} // read by props/vegetation.rs
@@ -1646,7 +1648,9 @@ fn play_look_defaults_with(
 }
 
 fn load_world(args: &Args) -> Result<World> {
-    crate::load_world_with_footways(args, true)
+    // (`--no-street-near-ring` off) the street drawn near wherever a body collides with it (eo-render street.rs)
+    eo_render::street::set_collision_ring(pworld::LOAD_RADIUS_M as f32, crate::solids::street_near_ring());
+    crate::load_world_with_footways(args, true, true)
 }
 
 /// The collision world over the loaded city: every footprint as its JS prism
@@ -1748,8 +1752,31 @@ fn collision_world(
             decks.parts.push(part);
         }
     }
+    // the drawn solids besides the ground, the street and the prisms (solids.rs, eo-player solids.rs)
+    let mut solids: Vec<Arc<dyn eo_player::solids::SolidSource>> = vec![];
+    if let Some(ls) = &world.landmark_solids {
+        if eo_player::solids::claimed_prism_swap() {
+            let (dropped, kept) = crate::solids::drop_claimed_prisms(&world.city, &world.landmark_claims, ls, &mut buildings);
+            eprintln!("collision: {dropped} claimed records take the landmark's own walls for their prism ({kept} keep it)");
+        }
+        solids.push(ls.clone());
+    }
+    let (kit_prisms, kit_parts) = (eo_player::solids::kit_prisms(), eo_player::solids::kit_part_colliders());
+    if let Some(s) = world.street.as_ref().filter(|_| kit_prisms || kit_parts) {
+        let claimed: std::collections::HashSet<usize> = world.city.buildings.iter().enumerate()
+            .filter(|(_, b)| world.landmark_claims.contains(b.id.trim_start_matches("sf-building-")))
+            .map(|(i, _)| i)
+            .collect();
+        solids.push(Arc::new(crate::solids::KitSolids::new(world.kit_city_shared.clone(), s.world.clone(), Arc::new(claimed), kit_prisms, kit_parts)));
+    }
+    if eo_player::solids::prop_colliders() {
+        crate::solids::want_props();
+        solids.push(Arc::new(crate::solids::prop_slot().clone()));
+    }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
-    let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
+    let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks).with_solids(solids)), threads);
+    // play's own world takes the late solids (kit, props) as they arrive; a lockstep one shuts them out
+    collision.buildings.open_late_solids();
     // (the door's leaf is cut from the scene's vertices: once the renderer has taken them, as
     // in the play bench's routes, there is no door to open and the doorway keeps its collision)
     let door = world.house.as_ref().filter(|_| !world.scene_released).map(|house| {
@@ -2039,6 +2066,117 @@ fn settle(g: &Gpu, world: &World, models: &mut ModelRuntime, cam: &Camera, timeo
     Ok(t.elapsed().as_secs_f64() * 1e3)
 }
 
+/// A route stalls when its body has moved under this (m, in plan) ...
+const STALL_MOVE_M: f64 = 0.5;
+/// ... for this long (s): longer than a car's stop at a stop line.
+const STALL_S: f64 = 3.0;
+/// The stall probe's rays: heights over the feet (m: a car's bumper and a
+/// walker's knee, waist, chest and head) and their reach (m: past a car's nose).
+const STALL_PROBE_HEIGHTS_M: [f64; 4] = [0.3, 0.9, 1.5, 1.75];
+const STALL_PROBE_REACH_M: f64 = 3.0;
+/// The margin round a stalled walker's capsule within which a drawn solid's box
+/// counts as touching it (m).
+const STALL_TOUCH_M: f64 = 0.1;
+
+/// What a stalled body meets (the play bench's `first_stall`): where it is, and
+/// the nearest collider (its kind, `CollisionWorld::collider_kind`, and where)
+/// along rays in eight directions at a few heights, the driven car left out.
+fn stall_probe(cw: &CollisionWorld, player: &Player, pos: DVec3, frame: usize) -> serde_json::Value {
+    let car = match player.mode {
+        Mode::Driving(k) => player.vehicles.get(k).map(|v| v.body),
+        _ => None,
+    };
+    let mut hits = vec![];
+    for h in STALL_PROBE_HEIGHTS_M {
+        for k in 0..8 {
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            let dir = DVec3::new(a.sin(), 0.0, a.cos());
+            let from = pos + DVec3::Y * h;
+            if let Some(hit) = cw.raycast(from, dir, STALL_PROBE_REACH_M, pworld::layer::WORLD | pworld::layer::STREET, car) {
+                let mut j = json!({"kind": cw.collider_kind(hit.collider), "height_m": h, "heading_deg": (a.to_degrees()).round(), "distance_m": (hit.distance * 100.0).round() / 100.0, "at": [hit.point.x, hit.point.y, hit.point.z]});
+                // a drawn solid: its source, and the box it met (centre, half extents, yaw)
+                if let Some(name) = cw.solid_source_name(hit.collider) {
+                    j["source"] = json!(name);
+                }
+                if let Some((c, half, yaw)) = cw.solid_box_hit(hit.collider, from, dir, STALL_PROBE_REACH_M) {
+                    j["box"] = json!({"center": c, "half": half, "yaw": yaw});
+                }
+                hits.push((hit.distance, j));
+            }
+        }
+    }
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let near: Vec<serde_json::Value> = hits.into_iter().take(6).map(|h| h.1).collect();
+    // on foot: the drawn solids' boxes the capsule's bounds (and a hand's breadth) meet
+    let touching: Vec<serde_json::Value> = if matches!(player.mode, Mode::OnFoot) {
+        let r = eo_player::tuning::capsule::RADIUS_M + STALL_TOUCH_M;
+        let half_h = eo_player::tuning::capsule::CENTER_FROM_FEET_M + STALL_TOUCH_M;
+        cw.solid_boxes_near(pos + DVec3::Y * eo_player::tuning::capsule::CENTER_FROM_FEET_M, DVec3::new(r, half_h, r))
+            .into_iter()
+            .take(8)
+            .map(|(h, c, half, yaw)| json!({"source": cw.solid_source_name(h), "center": c, "half": half, "yaw": yaw}))
+            .collect()
+    } else {
+        vec![]
+    };
+    // every collider whose bounds meet the body's (and a hand's breadth): what it stands on and in
+    let (centre, half) = match player.mode {
+        Mode::OnFoot => {
+            let r = eo_player::tuning::capsule::RADIUS_M + STALL_TOUCH_M;
+            (pos + DVec3::Y * eo_player::tuning::capsule::CENTER_FROM_FEET_M, DVec3::new(r, eo_player::tuning::capsule::CENTER_FROM_FEET_M + STALL_TOUCH_M, r))
+        }
+        _ => (pos + DVec3::Y * STALL_PROBE_HEIGHTS_M[1], DVec3::splat(STALL_PROBE_HEIGHTS_M[1] + STALL_TOUCH_M)),
+    };
+    let around: Vec<serde_json::Value> = cw
+        .colliders_near(centre, half)
+        .into_iter()
+        .map(|(h, kind, source, lo, hi)| {
+            let mut j = json!({"kind": kind, "source": source, "min": lo, "max": hi});
+            // a traffic body (traffic_contact.rs): which, parked or driving, its target and its speed (m/s)
+            if let Some((id, parked, target)) = cw.contact_traffic.driver_of(h) {
+                let speed = cw.physics.colliders.get(h).and_then(|c| c.parent()).and_then(|b| cw.physics.bodies.get(b)).map(|b| b.linvel().length());
+                j["traffic"] = json!({"id": id, "parked": parked, "target_mps": target, "speed_mps": speed});
+            }
+            j
+        })
+        .collect();
+    eprintln!("stall: frame {frame} at ({:.1}, {:.2}, {:.1}) yaw {:.2}: {} touching {} around {}", pos.x, pos.y, pos.z, player.yaw, serde_json::to_string(&near).unwrap_or_default(), serde_json::to_string(&touching).unwrap_or_default(), serde_json::to_string(&around).unwrap_or_default());
+    json!({"frame": frame, "at": [pos.x, pos.y, pos.z], "yaw": player.yaw, "mode": format!("{:?}", player.mode), "nearest": near, "touching": touching, "around": around})
+}
+
+/// The walk pilot's feelers (the play bench): a walker steps round a solid or
+/// a car on its line as a person steps round a parked car or a pole (the pilot walks
+/// straight at its next waypoint). A ray at `FEELER_HEIGHT_M` over the feet
+/// (over a kerb, and over a stair's risers up to 45 degrees) reaching
+/// `FEELER_REACH_M` (past the capsule's radius) along the heading; where it
+/// meets a wall (a normal under `FEELER_WALL_NY` up) the heading turns by the
+/// first of `FEELER_TURNS_RAD` whose ray is clear, the side it last turned to
+/// first.
+const FEELER_HEIGHT_M: f64 = 1.0;
+const FEELER_REACH_M: f64 = 1.0;
+const FEELER_WALL_NY: f64 = 0.5;
+const FEELER_TURNS_RAD: [f64; 4] = [0.4, 0.8, 1.2, 1.6];
+
+/// The heading a walker at `feet` takes instead of `yaw` (`FEELER_HEIGHT_M`),
+/// and the side it turned to (+1 or -1; `side` kept when it walks straight on).
+fn feel_round(cw: &CollisionWorld, feet: DVec3, yaw: f64, side: f64) -> (f64, f64) {
+    let blocked = |a: f64| {
+        cw.raycast(feet + DVec3::Y * FEELER_HEIGHT_M, DVec3::new(a.sin(), 0.0, a.cos()), FEELER_REACH_M, pworld::layer::WORLD | pworld::layer::VEHICLE, None)
+            .is_some_and(|h| h.normal.y.abs() < FEELER_WALL_NY)
+    };
+    if !blocked(yaw) {
+        return (yaw, side);
+    }
+    for turn in FEELER_TURNS_RAD {
+        for s in [side, -side] {
+            if !blocked(yaw + s * turn) {
+                return (yaw + s * turn, s);
+            }
+        }
+    }
+    (yaw, side)
+}
+
 fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     // the player steps on this thread: above normal, workers below.
     let raised = args.perf.thread_priority && eo_render::hitch::raise_render_thread();
@@ -2146,6 +2284,10 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let path = from_arc(&path, (steep_s - lead).max(0.0));
         let (mut cw, _door) = collision_world(&world, opts.collision_threads, args.landmark_access)?;
         cw.lockstep = recording.is_some() || replay.is_some();
+        if cw.lockstep {
+            // (a recorded or replayed route's tiles never depend on when the late solids arrived)
+            cw.buildings.late_gate.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         let mut start = DVec3::new(path[0][0], world.elevation.ground(path[0][0], path[0][1]), path[0][1]);
         let walk_from = walk_entry.as_ref().map(crate::kit_doors::walk_in_start);
         if let Some(([x, z], _)) = walk_from {
@@ -2203,6 +2345,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             if keyboard_drive { handling.start(&player, &mut cw, yaw0); }
         }
         let mut walk_pilot = WalkPilot::new(path.clone(), true);
+        let mut feel_side = 1.0;
         let mut drive_pilot = DrivePilot::new(path.clone(), 50.0 / 3.6);
         let dt = eo_player::tuning::FIXED_STEP_S;
         // Settle the renderer at the start.
@@ -2335,6 +2478,11 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let mut brake_hold_drift = 0.0_f64;
         let mut under_ground = 0usize;
         let mut first_floor_breach = None;
+        // the first stall: the pilot pushes on, the body has not moved for a while (what it meets, `stall_probe`)
+        let mut stall_anchor = (0usize, DVec3::ZERO);
+        let ring_stats = |g: &Option<GpuState>| g.as_ref().and_then(|g| g.5.street.as_ref()).map(|s| (s.stats.ring_far_tiles, s.stats.ring_far_updates, s.updates));
+        let ring0 = ring_stats(&gpu_state);
+        let mut first_stall: Option<serde_json::Value> = None;
         let mut min_gap = f64::MAX;
         let mut four_wheels = 0usize;
         let mut weather_second = None;
@@ -2426,7 +2574,10 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             } else if driving {
                 drive_pilot.input(&player, &cw)
             } else {
-                walk_pilot.input(&mut player, &cw)
+                let input = walk_pilot.input(&mut player, &cw);
+                // (a drawn solid on the pilot's line) step round it (`feel_round`)
+                (player.yaw, feel_side) = feel_round(&cw, player.position(&cw), player.yaw, feel_side);
+                input
             };
             let second = (args.look.sky.world_time_s + i as f64 * dt).floor();
             if args.look.sky.weather_fx && weather_second != Some(second) {
@@ -2536,6 +2687,11 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             }
             if i % 10 == 0 {
                 track.push(pos);
+            }
+            if (pos - stall_anchor.1).with_y(0.0).length() > STALL_MOVE_M || i == 0 {
+                stall_anchor = (i, pos);
+            } else if first_stall.is_none() && (i - stall_anchor.0) as f64 * dt >= STALL_S && !(crossing && crossing_stop.is_some()) {
+                first_stall = Some(stall_probe(&cw, &player, pos, i));
             }
             if let Some((ctx, renderer, color, tv, targets, models)) = &mut gpu_state {
                 let cam = if let Some(c) = dock_walk.as_ref().and_then(|w| w.camera(&cw, i, aspect, args.far)) {
@@ -2770,7 +2926,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let gpu_samples = cabin_timer.as_ref().map(|t| t.samples(&gpu_state.as_ref().unwrap().0, warmup)).transpose()?;
         verdicts.push((name, pass_med && pass_max && under_ground == 0));
         if let Some(trace) = recording { trace.save(&capture_dir)?; }
-        reports.push(json!({
+        let mut report = json!({
             "name": name,
             "frames": player_ms.len(),
             "entry_handoff_ticks": entry_handoff,
@@ -2799,6 +2955,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             "min_ground_gap_m": min_gap,
             "frames_feet_under_ground": under_ground,
             "first_floor_breach": first_floor_breach,
+            "first_stall": first_stall,
             "frames_four_wheels_down": four_wheels,
             "peak_physical_walkers": peak_walker_bodies,
             "walker_vehicle_impacts": cw.walking_bodies.vehicle_impacts,
@@ -2808,7 +2965,21 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             "player_step_off_cpu_ms": summary(&off_cpu),
             "longest_step": { "frame": worst, "wall_ms": player_ms.get(worst), "ran_ms": player_ran.get(worst), "fixed_step_ms": step_ms.get(worst), "collision_pump_ms": pump_ms.get(worst), "camera_ms": camera_ms.get(worst) },
             "thread_priority": eo_render::hitch::thread_priority(),
-        }));
+        });
+        // the drawn solids' share (eo-player solids.rs: props, kit parts; tiles cooked again once they came)
+        report["tile_cook_ms_total_worker"] = json!(cw.stats.cook_ms_total);
+        report["collision_solid_boxes_inserted"] = json!(cw.stats.solid_boxes_inserted);
+        report["collision_tiles_refreshed"] = json!(cw.stats.tiles_refreshed);
+        // the drawn solids: their triangles inserted and the cook time each source took (ms over the tiles)
+        report["collision_solid_triangles_inserted"] = json!(cw.stats.solid_triangles_inserted);
+        report["collision_solid_source_ms"] = json!(cw.buildings.solid_names().into_iter().zip(cw.stats.solid_source_ms.iter().copied()).collect::<std::collections::BTreeMap<_, _>>());
+        // (eo-render street.rs `collision_ring`) street tiles in the collision ring seen drawn as far strips
+        if let (Some(a), Some(b)) = (ring0, ring_stats(&gpu_state)) {
+            report["street_ring_far_tiles"] = json!(b.0 - a.0);
+            report["street_ring_far_updates"] = json!(b.1 - a.1);
+            report["street_updates"] = json!(b.2 - a.2);
+        }
+        reports.push(report);
     }
     // the scripted swims (swim_bench.rs), each only when `--segments` names it
     for name in swim_bench::ROUTES {
@@ -6019,6 +6190,17 @@ mod play_defaults_tests {
             assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
         }
         assert!(!play_look_switches().iter().any(|s| s.contains("fly-mode")), "a control, not part of the play look");
+    }
+
+    #[test]
+    fn play_takes_the_drawn_solid_collision_switches() {
+        // (eo-player solids.rs) each kill switch parses in play, its bench and the capture modes
+        for flag in eo_player::solids::SWITCHES.iter().chain(&["--no-street-near-ring"]) {
+            for line in [&["--play", flag][..], &["--play", "--bench", flag]] {
+                assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+            }
+            assert!(crate::parse_args_from(&raw(&["--bench", "--play-look", flag])).is_ok(), "--bench --play-look {flag}");
+        }
     }
 
     #[test]

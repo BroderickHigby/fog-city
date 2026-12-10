@@ -96,6 +96,7 @@ pub fn stats_json(s: &StreetRuntime) -> serde_json::Value {
         "worker_ms_sum": st.worker_ms, "max_cook_ms": st.max_cook_ms,
         // (`--no-street-near-zone` off) packs requested round the player whatever the view
         "near_zone_requests": s.near_zone_requests,
+        "ring_far_tiles": st.ring_far_tiles, "ring_far_updates": st.ring_far_updates, "updates": s.updates,
         "arena_vertices_used_peak": [a.0, a.1], "arena_indices_used_peak": [a.2, a.3], "arena_objects_used_peak": [a.4, a.5],
     })
 }

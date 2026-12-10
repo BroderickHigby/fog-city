@@ -60,6 +60,7 @@ mod startup; // start-up phases: `startup:` lines and the bench report's `load_m
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
 mod structures; // grade-separated roads (`--structures`): build and attach
+mod solids; // play's drawn solids for collision: landmark meshes, kit prisms and parts, props (eo-player solids.rs)
 mod window;
 mod audio; // the sound (eo-audio), see audio.rs
 mod ui; // the interface (eo-ui): `--ui`, `--capture-ui`, `--ui-bench`; at the crate root so its tests run
@@ -1155,6 +1156,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // eo-player world_ground.rs also reads it (A/B diagnostic switch)
+            s if eo_player::solids::SWITCHES.contains(&s) => {} // read by eo-player (solids.rs): the drawn solids' collision in play
+            "--no-street-near-ring" => {} // play only (solids.rs `street_near_ring`)
             "--no-hillside-grounding" => {} // eo-street grounding.rs reads it (A/B diagnostic switch)
             s if eo_render::street_render::SWITCHES.contains(&s) => {} // read by eo-render street_render.rs (the street render fixes)
             "--start-underwater" => a.start_underwater = true,
@@ -2348,6 +2351,14 @@ pub struct World {
     /// Rendered landmark footways: quay aprons, pier decks and plazas.
     /// Local play uses these triangles for collision and the crowd for footing.
     pub footway_decks: Arc<Vec<[[f32; 3]; 3]>>,
+    /// (`--no-landmark-colliders` off, play) The landmarks' drawn meshes as play's collision
+    /// solids (solids.rs `landmark_solids`); None outside play or without landmarks.
+    pub landmark_solids: Option<Arc<eo_player::solids::MeshSolids>>,
+    /// The records a landmark draws (the kit draws nothing there), ids without `sf-building-`.
+    pub landmark_claims: Arc<HashSet<String>>,
+    /// (play, `--no-kit-prisms` / `--no-kit-part-colliders` off) The planner's city once it is built,
+    /// for the kit's collision solids (solids.rs `KitSolids`); empty until then.
+    pub kit_city_shared: Arc<std::sync::OnceLock<Arc<eo_kit::city::KitCity>>>,
     /// The visible float sides and guide piles used by local hull contacts.
     pub dock_walls: Vec<[[f64; 3]; 3]>,
     /// (`--garage-structures`) The garages' excavations the scene's terrain was cut with, for
@@ -2446,10 +2457,12 @@ pub fn lawn_cache_use(args: &Args) -> eo_render::lawn_blades::cache::CacheUse {
 }
 
 pub fn load_world(args: &Args) -> Result<World> {
-    load_world_with_footways(args, agents::crowd_on())
+    load_world_with_footways(args, agents::crowd_on(), false)
 }
 
-fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
+/// `play_solids`: play's collision world will take the drawn solids (eo-player solids.rs):
+/// the landmarks' meshes are kept for it and the planner's city shared with it.
+fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool) -> Result<World> {
     let mut laps = startup::Laps::new();
     let palm_leaflets = args.palm_leaflets;
     eo_kit::typology::set_detail(args.kit_detail);
@@ -3705,9 +3718,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut dock_walls = Vec::new();
     let mut bridge_walk = None;
     let mut promenades = Vec::new();
+    let mut landmark_solids = None;
     let (mut lift_defs, mut lift_cars) = (vec![], None);
     let landmarks = if let Some(mut set) = landmark_set {
         let _ = landmark_wait_ms;
+        // (the park's own structures are its ground's collision: solids.rs)
+        let park_names: HashSet<String> = park_structures.iter().map(|s| s.name.clone()).collect();
         set.structures.extend(park_structures);
         berths = std::mem::take(&mut set.berths);
         pier_piles = Some(Arc::new(std::mem::take(&mut set.pier_piles)));
@@ -3751,6 +3767,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             if args.props && args.props2.boats && args.props2.features & eo_render::props::F_AFLOAT != 0 {
                 dock_walls = floating_dock_walls(&set.structures, sea);
             }
+        }
+        if play_solids && eo_player::solids::landmark_colliders() {
+            // (play) the landmarks' meshes as they are drawn, for the collision tiles (solids.rs)
+            let t = Instant::now();
+            let m = solids::landmark_solids(&set, &park_names);
+            eprintln!("collision: landmark solids {} triangles, {:.1} MB, {:.0} ms", m.triangle_count(), m.bytes() as f64 / 1e6, t.elapsed().as_secs_f64() * 1e3);
+            landmark_solids = Some(Arc::new(m));
         }
         let mut lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
         lift_defs = set.access.as_deref().map(|a| eo_net::game::decks_of(a).lifts).unwrap_or_default();
@@ -3908,7 +3931,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, inland_water, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades, gas_station_layer_count, gas_station }; // hlod
+    // (play, eo-player solids.rs) the planner's city shared with the kit's collision solids once built
+    let kit_city_shared: Arc<std::sync::OnceLock<Arc<eo_kit::city::KitCity>>> = Arc::new(std::sync::OnceLock::new());
+    let kit_city_rx = match kit_city_rx {
+        Some(rx) if play_solids && (eo_player::solids::kit_prisms() || eo_player::solids::kit_part_colliders()) => Some(solids::tee_kit_city(rx, kit_city_shared.clone())),
+        rx => rx,
+    };
+    let landmark_claims = Arc::new(landmark_claims.clone());
+    let mut world = World { landmark_solids, landmark_claims, kit_city_shared, farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, inland_water, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades, gas_station_layer_count, gas_station }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

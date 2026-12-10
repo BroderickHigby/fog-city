@@ -26,7 +26,7 @@ use crate::upload::{Data, Job, Target, UploadQueue, Write};
 use eo_street::{Layer, StreetWorld, TileMesh};
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -42,6 +42,28 @@ pub const TAG_STREET: u64 = 1 << 59;
 
 /// Camera-to-bounds radii: near enter / exit (level 0), mid enter / exit (level 1).
 pub const DEFAULT_STREET_RADII: [f32; 4] = [220.0, 238.0, 1200.0, 1296.0];
+
+/// (play) The collision ring: the camera-to-tile distance (m) within which
+/// the street a body walks and drives on is collided (eo-player
+/// `LOAD_RADIUS_M`, set by play; 0 outside play). A tile in it that the camera
+/// sees with no near pack resident is drawn as far strips while it collides
+/// as the near street (`StreetStats::ring_far_tiles`).
+static COLLISION_RING_M: AtomicU32 = AtomicU32::new(0);
+/// (play, `--no-street-near-ring` off) The tiles in the collision ring keep
+/// their near packs out of view too, so turning the camera never shows far
+/// strips where a body stands on the near street. Off: in view only, as before.
+static KEEP_RING: AtomicBool = AtomicBool::new(false);
+
+/// (play) Set the collision ring (m) and whether its tiles keep their near packs.
+pub fn set_collision_ring(m: f32, keep: bool) {
+    COLLISION_RING_M.store(m.max(0.0).to_bits(), Ordering::Relaxed);
+    KEEP_RING.store(keep && m > 0.0, Ordering::Relaxed);
+}
+
+/// The collision ring (m; 0: none) and whether its tiles keep their near packs.
+pub fn collision_ring() -> (f32, bool) {
+    (f32::from_bits(COLLISION_RING_M.load(Ordering::Relaxed)), KEEP_RING.load(Ordering::Relaxed))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct StreetRadii {
@@ -902,6 +924,11 @@ pub struct StreetStats {
     pub decals_written: u64,
     pub decals_dropped: u64,
     pub decal_slot_busy: u64,
+    /// (play) Tiles in the collision ring the camera saw with no near pack
+    /// resident (drawn as far strips while collided as the near street),
+    /// summed over updates, and the updates with any (`collision_ring`).
+    pub ring_far_tiles: u64,
+    pub ring_far_updates: u64,
 }
 
 pub struct StreetRuntime {
@@ -1113,6 +1140,8 @@ impl StreetRuntime {
         }
         let under = self.slots.values().any(|s| matches!(s, Slot::Deferred));
         let r = self.radii;
+        let (ring, keep_ring) = collision_ring();
+        let mut ring_far = 0u64;
         let tm = eo_street::STREET_TILE_M;
         let reach = (r.near_drop as f64 / tm).ceil() as i32 + 1;
         let (cx, cz) = eo_street::tile_key(cam.x as f64, cam.z as f64);
@@ -1122,6 +1151,13 @@ impl StreetRuntime {
             for tx in cx - reach..=cx + reach {
                 let Some(&t) = self.set.tile_of_key.get(&(tx, tz)) else { continue };
                 let d = self.set.tile_distance(t as usize, cam);
+                let ringed = ring > 0.0 && d <= ring;
+                if ringed && !matches!(self.slots.get(&t), Some(Slot::Resident(_))) && cone.as_ref().is_none_or(|c| {
+                    let (mn, mx) = self.set.tile_box(t as usize);
+                    c.sees_box(mn, mx)
+                }) {
+                    ring_far += 1;
+                }
                 if near_zone && d <= crate::street_render::NEAR_ZONE_M {
                     // (`--no-street-near-zone` off) under and round the player whatever the view
                     if !self.slots.contains_key(&t) {
@@ -1134,7 +1170,9 @@ impl StreetRuntime {
                     if let Some(c) = cone.as_ref() {
                         let (mn, mx) = self.set.tile_box(t as usize);
                         let held = self.hold.wanted(c, t, mn, mx);
-                        if !held || (under && !c.sees_box(mn, mx)) {
+                        // (play) a tile in the collision ring keeps its near pack out of view too
+                        // (`set_collision_ring`), unless the arena is short of room
+                        if !(ringed && keep_ring && !under) && (!held || (under && !c.sees_box(mn, mx))) {
                             self.near_out_of_view += 1;
                             continue;
                         }
@@ -1146,6 +1184,8 @@ impl StreetRuntime {
         if let Some(c) = cone.as_ref() {
             self.hold.prune(c);
         }
+        self.stats.ring_far_tiles += ring_far;
+        self.stats.ring_far_updates += u64::from(ring_far > 0);
         let mut evictable = 0;
         let gone: Vec<u32> = self
             .slots
