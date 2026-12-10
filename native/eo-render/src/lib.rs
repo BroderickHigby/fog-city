@@ -1843,9 +1843,9 @@ impl Renderer {
             let build_class = |class: u32, label: &str, rt_label: &str, free: bool| {
                 let ct0 = std::time::Instant::now();
                 let raw_csrc = look::city_shader_source_class_split(class, glass_active);
-                if class == look::CITY_LANDMARK && look::landmark_detail_on() {
-                    let kept = raw_csrc.contains("const SF_AAA_DETAIL: bool = true;");
-                    eprintln!("landmark detail: {label} compiled with SF_AAA_DETAIL {} (--landmark-detail)", if kept { "on" } else { "off (the look has no AAA detail)" });
+                if class == look::CITY_LANDMARK && look::landmark_trim_on() {
+                    let on = raw_csrc.contains("const SF_LANDMARK_TRIM: bool = true;");
+                    eprintln!("landmark trim: {label} compiled with SF_LANDMARK_TRIM {} (--landmark-trim)", if on { "on" } else { "off (the look has no AAA detail)" });
                 }
                 // (`VolumeClasses`) the twin for the class's objects no volume reaches
                 let raw_csrc = if free { look::volume_free(raw_csrc) } else { raw_csrc };

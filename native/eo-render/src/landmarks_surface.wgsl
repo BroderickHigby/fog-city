@@ -4831,6 +4831,10 @@ fn lm_conservatory_surface(
     }
 }
 
+// (`--landmark-trim`, look.rs `landmark_class_source`) the landmark class (which folds
+// `SF_AAA_DETAIL`) still draws the precast trim and roofs below as the one shader does.
+const SF_LANDMARK_TRIM: bool = false;
+
 fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let local = world - vec3<f32>(m.params.z, 0.0, m.params.w);
     let fr = fa_frame(n);
@@ -4882,9 +4886,10 @@ fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world:
 // sf:AAA_BUILDINGS+
         let lm_seed = vec2<f32>(m.params.z * 0.0131, m.params.w * 0.0173);
         let is_trim_or_roof = m.rough_flatten < 0.05;
-        if (SF_AAA_DETAIL && n.y > 0.35) {
+        let trim_detail = SF_AAA_DETAIL || SF_LANDMARK_TRIM;
+        if (trim_detail && n.y > 0.35) {
             lm_aaa_roof(s, world, n, dpx, dpy, lm_seed);
-        } else if (SF_AAA_DETAIL && is_trim_or_roof) {
+        } else if (trim_detail && is_trim_or_roof) {
             // Contract with skyline.rs: `precast` with `bayM=0, storeyM=0` denotes landmark masonry
             // trim, cornices, entablatures & pier walls (skip the 40 mm tower V-groove grid).
             lm_aaa_masonry(s, world, n, dpx, dpy, lm_seed, 4.2, true);

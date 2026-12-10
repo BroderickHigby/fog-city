@@ -3351,26 +3351,27 @@ pub const CITY_GLASS: u32 = 5;
 /// The city shader's class line (draw.wgsl `CITY_CLASS`): every class's surface.
 const CITY_CLASS_ALL_WGSL: &str = "const CITY_CLASS: u32 = 0u; // (look.rs city_shader_source_class)\n";
 
-/// (`--landmark-detail`, BU8) keep `SF_AAA_DETAIL` in the landmark class (`CITY_LANDMARK`).
-/// 95181b771 folded it out as a dead flag, but `landmarks_surface.wgsl` reads it in 15
-/// branches (the trim's masonry, roofs, reveals, curtain-wall detail). With it folded, a
-/// skyline trim surface (`precast`, `bayM = 0`) falls through to the tower-panel path,
-/// whose cell clamps to 0.1 m: a 10 cm chamfered tile grid over every arcade pier, lintel,
-/// parapet and cornice. Off keeps the fold (today's output).
-static LANDMARK_DETAIL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// (`--landmark-trim`, BU8) the landmark class (`CITY_LANDMARK`) draws the skyline's trim and
+/// roofs (`precast` with `bayM = 0`: arcade piers, lintels, parapets, cornices; upward precast
+/// faces) as the one shader (`CITY_ALL`) draws them. 95181b771 folded `SF_AAA_DETAIL` out of the
+/// landmark class as a dead flag, so a trim surface there falls through to the tower-panel path,
+/// whose cell clamps to 0.1 m: a 10 cm chamfered tile grid with 40 mm V-grooves. On sets
+/// landmarks_surface.wgsl `SF_LANDMARK_TRIM` (when the look has `SF_AAA_DETAIL`), which routes
+/// only that branch to `lm_aaa_roof` / `lm_aaa_masonry`; the other `SF_AAA_DETAIL` branches stay
+/// folded. Off (the default) keeps today's output.
+static LANDMARK_TRIM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn set_landmark_detail(on: bool) {
-    LANDMARK_DETAIL.store(on, std::sync::atomic::Ordering::Relaxed);
+pub fn set_landmark_trim(on: bool) {
+    LANDMARK_TRIM.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-pub fn landmark_detail_on() -> bool {
-    LANDMARK_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
+pub fn landmark_trim_on() -> bool {
+    LANDMARK_TRIM.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The flags folded out of `CITY_LANDMARK` (`keep_detail`: `--landmark-detail`, which keeps
-/// `SF_AAA_DETAIL` at the look's own value, as the one shader (`CITY_ALL`) draws it).
-fn landmark_class_folds(keep_detail: bool) -> Vec<&'static str> {
-    let mut v = vec![
+/// The flags folded out of `CITY_LANDMARK`.
+fn landmark_class_folds() -> Vec<&'static str> {
+    vec![
         // `cull.wgsl::city_class` sends only `lm_kind != 0` non-kit objects here;
         // kit facades, street surfaces, far boxes, houses, seabed and structures never run.
         "SF_FACADE_GLASS",
@@ -3426,11 +3427,15 @@ fn landmark_class_folds(keep_detail: bool) -> Vec<&'static str> {
         "LK_INTERIOR_PBR",
         "LK_COAT",
         "LK_STREAKS",
-    ];
-    if keep_detail {
-        v.retain(|f| *f != "SF_AAA_DETAIL");
-    }
-    v
+    ]
+}
+
+/// The landmark class's source with `--landmark-trim` (`trim`) applied: `SF_LANDMARK_TRIM` on
+/// when the look draws `SF_AAA_DETAIL` (read before the class folds it).
+fn landmark_class_source(s: String, trim: bool) -> String {
+    let trim = trim && s.contains("const SF_AAA_DETAIL: bool = true;");
+    let s = fold_const_false(s, &landmark_class_folds());
+    if trim { s.replacen("const SF_LANDMARK_TRIM: bool = false;", "const SF_LANDMARK_TRIM: bool = true;", 1) } else { s }
 }
 
 /// Fold a list of compile-time `const SF_*: bool = true;` flags to `false` inside a
@@ -3456,11 +3461,11 @@ pub fn city_shader_source_class(class: u32) -> String {
 /// raymarching out of `CITY_GENERAL` when `glass_split` routes all opaque glass
 /// (`F_GLASS` + kit glass splits) to `CITY_GLASS`.
 pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
-    city_class_source(class, glass_split, landmark_detail_on())
+    city_class_source(class, glass_split, landmark_trim_on())
 }
 
-/// `city_shader_source_class_split` with `--landmark-detail` (`landmark_detail`) given.
-fn city_class_source(class: u32, glass_split: bool, landmark_detail: bool) -> String {
+/// `city_shader_source_class_split` with `--landmark-trim` (`landmark_trim`) given.
+fn city_class_source(class: u32, glass_split: bool, landmark_trim: bool) -> String {
     let f = shader_features();
     let house_v = match class {
         CITY_STREET | CITY_LANDMARK | CITY_GENERAL | CITY_GLASS => false,
@@ -3540,7 +3545,7 @@ fn city_class_source(class: u32, glass_split: bool, landmark_detail: bool) -> St
             }
             fold_const_false(s, &flags)
         }
-        CITY_LANDMARK => fold_const_false(s, &landmark_class_folds(landmark_detail)),
+        CITY_LANDMARK => landmark_class_source(s, landmark_trim),
         CITY_GENERAL => {
             let mut flags = vec![
                 // `CITY_GENERAL` draws buildings, kit, terrain and yards; `street_surface`,
@@ -8917,30 +8922,30 @@ mod global_lighting_switch_tests {
 }
 
 #[cfg(test)]
-mod landmark_detail_tests {
-    //! (`--landmark-detail`, BU8) Only `SF_AAA_DETAIL` leaves the landmark class's fold list; with it
-    //! kept, the landmark class compiles it at the look's value (as the one shader does) and validates.
+mod landmark_trim_tests {
+    //! (`--landmark-trim`, BU8) Off, the landmark class is today's; on, it differs only in
+    //! `SF_LANDMARK_TRIM` (and only when the look has `SF_AAA_DETAIL`), and validates.
     use super::*;
     use wgpu::naga;
 
     #[test]
-    fn landmark_detail_keeps_only_aaa_detail_and_validates() {
-        let off = landmark_class_folds(false);
-        let on = landmark_class_folds(true);
-        assert!(off.contains(&"SF_AAA_DETAIL") && !on.contains(&"SF_AAA_DETAIL"));
-        assert!(off.iter().filter(|f| **f != "SF_AAA_DETAIL").eq(on.iter()), "only SF_AAA_DETAIL changes");
+    fn landmark_trim_sets_only_its_flag_and_validates() {
         with_shader_features(ShaderFeatures { aaa_buildings: AAA_ALL, ..ShaderFeatures::ALL }, || {
             let all = city_shader_source();
-            assert!(all.contains("const SF_AAA_DETAIL: bool = true;"), "the one shader draws landmarks with the AAA detail");
-            let folded = city_class_source(CITY_LANDMARK, false, false);
-            let kept = city_class_source(CITY_LANDMARK, false, true);
-            assert!(folded.contains("const SF_AAA_DETAIL: bool = false;"));
-            assert!(kept.contains("const SF_AAA_DETAIL: bool = true;"));
-            assert_eq!(folded, kept.replacen("const SF_AAA_DETAIL: bool = true;", "const SF_AAA_DETAIL: bool = false;", 1), "nothing else differs");
-            let m = naga::front::wgsl::parse_str(&kept).unwrap_or_else(|e| panic!("city landmark: {}", e.emit_to_string(&kept)));
+            assert!(all.contains("const SF_AAA_DETAIL: bool = true;") && all.contains("const SF_LANDMARK_TRIM: bool = false;"), "the one shader takes the trim path by SF_AAA_DETAIL");
+            let off = city_class_source(CITY_LANDMARK, false, false);
+            let on = city_class_source(CITY_LANDMARK, false, true);
+            assert!(off.contains("const SF_AAA_DETAIL: bool = false;") && off.contains("const SF_LANDMARK_TRIM: bool = false;"));
+            assert!(on.contains("const SF_AAA_DETAIL: bool = false;") && on.contains("const SF_LANDMARK_TRIM: bool = true;"));
+            assert_eq!(off, on.replacen("const SF_LANDMARK_TRIM: bool = true;", "const SF_LANDMARK_TRIM: bool = false;", 1), "nothing else differs");
+            let m = naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("city landmark: {}", e.emit_to_string(&on)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
                 .validate(&m)
-                .unwrap_or_else(|e| panic!("city landmark: {}", e.emit_to_string(&kept)));
+                .unwrap_or_else(|e| panic!("city landmark: {}", e.emit_to_string(&on)));
+        });
+        // a look without the AAA detail: the switch changes nothing
+        with_shader_features(ShaderFeatures { aaa_buildings: AAA_ALL & !AAA_DETAIL, ..ShaderFeatures::ALL }, || {
+            assert_eq!(city_class_source(CITY_LANDMARK, false, false), city_class_source(CITY_LANDMARK, false, true));
         });
     }
 }
