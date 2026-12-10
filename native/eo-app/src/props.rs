@@ -450,6 +450,13 @@ impl Props2Args {
             // (PR1) the walk's boxed pedestrian signal posts held back; the signal plan's heads stay.
             "--ped-posts-from-signals" => eo_props::furniture::set_ped_posts_from_signals(true),
             "--no-ped-posts-from-signals" => eo_props::furniture::set_ped_posts_from_signals(false),
+            // (PR1/PR2) the walk's free-standing fire department connections held back; the facade
+            // kit's wall connections on 4+ storey street fronts stay.
+            "--standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(true),
+            "--no-standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(false),
+            // (PR7, weathered props) the props' normal / ORM arrays at the GLB maps' own size.
+            "--prop-maps-full" => eo_render::props_lib::set_aux_full(true),
+            "--no-prop-maps-full" => eo_render::props_lib::set_aux_full(false),
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
             // (PR1) the props inventory in each shot record (reporting only).

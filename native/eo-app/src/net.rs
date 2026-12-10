@@ -447,6 +447,14 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--ped-posts-from-signals" | "--no-ped-posts-from-signals" => {
                 a.props2.parse_flag(s);
             }
+            // (PR7) the props' normal / ORM arrays at the GLB maps' own size (eo-render `props_lib::set_aux_full`).
+            "--prop-maps-full" | "--no-prop-maps-full" => {
+                a.props2.parse_flag(s);
+            }
+            // (PR1/PR2) the walk's free-standing standpipes held back (eo-props `furniture::set_standpipes_from_facades`).
+            "--standpipes-from-facades" | "--no-standpipes-from-facades" => {
+                a.props2.parse_flag(s);
+            }
             // the street trees' species table and size corrections (render-only: the server needs none).
             "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
                 a.props2.parse_flag(s);
@@ -3002,6 +3010,34 @@ mod tests {
         assert!(!eo_props::furniture::ped_posts_from_signals());
         assert!(run(&["--ped-posts-from-signals"]));
         assert!(!run(&["--ped-posts-from-signals", "--no-ped-posts-from-signals"]));
+    }
+
+    /// Online launches take `--standpipes-from-facades` (PR1/PR2): off by default, on when given,
+    /// a later `--no-standpipes-from-facades` turns it off again (the only test that sets it).
+    #[test]
+    fn standpipes_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::furniture::standpipes_from_facades()
+        };
+        assert!(!eo_props::furniture::standpipes_from_facades());
+        assert!(run(&["--standpipes-from-facades"]));
+        assert!(!run(&["--standpipes-from-facades", "--no-standpipes-from-facades"]));
+    }
+
+    /// Online launches take `--prop-maps-full` (PR7): off by default, on when given, a later
+    /// `--no-prop-maps-full` turns it off again (the only test that sets it).
+    #[test]
+    fn prop_maps_full_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_render::props_lib::aux_res()
+        };
+        assert_eq!(eo_render::props_lib::aux_res(), eo_render::props_lib::AUX_RES);
+        assert_eq!(run(&["--prop-maps-full"]), eo_render::props_lib::AUX_FULL_RES);
+        assert_eq!(run(&["--prop-maps-full", "--no-prop-maps-full"]), eo_render::props_lib::AUX_RES);
     }
 
     /// Online launches take the street trees' species table and size corrections.
