@@ -18,6 +18,7 @@ mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
 pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
+pub(crate) mod grove_trees; // (`--grove-trees`) the Mount Sutro and Pioneer Park groves as the coastal tree models
 mod canopy_feed; // (`--canopy-light`) the trees' crowns for the occlusion pass's map (eo-render canopy.rs)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
@@ -2800,7 +2801,9 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         // (`--no-lidar-trees`, Docs/HILLS-PLAN.md H6c) the hill parks' trees as the USGS 3DEP lidar
         // measured them (position, height, crown), in the lattice's place; the distant cards
         // (main.rs `hlod_trees`) read the same trees.
-        for p in lidar_trees::placed_in(x0, z0, x0 + t, z0 + t, &|x, z| world.ground(x, z), &blocked, true) {
+        // (`--grove-trees`) and the Mount Sutro and Pioneer Park groves' trees, as the same coastal models.
+        let groves = grove_trees::placed_in(x0, z0, x0 + t, z0 + t, &|x, z| world.ground(x, z), &blocked, true);
+        for p in lidar_trees::placed_in(x0, z0, x0 + t, z0 + t, &|x, z| world.ground(x, z), &blocked, true).into_iter().chain(groves) {
             match p.form {
                 lidar_trees::Form::Coastal(sp) => {
                     let k = 0.85 + 0.3 * p.draw as f32;
