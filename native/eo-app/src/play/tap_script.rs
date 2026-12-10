@@ -7,16 +7,26 @@
 //! `Player::advance` at the window's real frame times. Only winit's decoding of the OS event
 //! into a key code is not run.
 //!
-//! Two kinds of tap alternate, both shorter than a frame:
+//! Two kinds of tap alternate:
 //! - `between`: the press and the release both land before one redraw (no frame sees the key
-//!   held). Before `--latch-taps` every such tap is lost, at any frame rate.
-//! - `one_frame`: the press lands before one redraw and the release before the next (one frame
-//!   sees the key held). Before `--latch-taps` it is lost when that frame runs no fixed step.
+//!   held; a hitch of the window does this to a real tap). Before `--latch-taps` every such tap
+//!   is lost, at any frame rate.
+//! - `one_frame`: the press lands before one redraw and the release before the next. Only the
+//!   press's frame matters (Jump acts on its edge), so a longer hold is lost the same way:
+//!   before `--latch-taps` it is lost when that frame runs no fixed step. The script aims these
+//!   at such frames: it presses when the accumulator and the last frame's time predict no step
+//!   (`AIM_FRAMES` at most), so the check does not rest on the machine's load.
 //!
 //! A tap is given only when the body has stood on the ground for `READY_S`; it jumped if
-//! `Player::jump_counts.jumps_started` rose within `MEASURE_S`. Then, if fly mode exists, the
-//! script enters it, taps and holds the Jump key (Space flies the camera up there), and counts
-//! the body's jumps, which must be none; then it lands back and the window closes.
+//! `Player::jump_counts.jumps_started` rose within `MEASURE_S`; it landed on a stepless frame
+//! if `jump_counts.inputs_on_stepless_frames` rose. Until `MIN_STEPLESS` taps have landed on
+//! stepless frames the script taps on, up to `MAX_TAPS_FACTOR` times the taps asked; with
+//! `--latch-taps` fewer is a failed run (inconclusive), never a pass.
+//!
+//! Then the fly-mode probe: a Jump tap latched on a stepless frame, and the fly toggle before
+//! the next frame (the body's steps run on under the flight); the body must not jump. Then, in
+//! fly mode, taps and a hold of the Jump key (Space flies the camera up there): no body jump;
+//! then it lands back and the window closes.
 
 use serde_json::json;
 use winit::keyboard::KeyCode;
@@ -35,6 +45,14 @@ const STUCK_S: f64 = 120.0;
 const FLY_TAPS: u32 = 4;
 const FLY_GAP_S: f64 = 0.3;
 const FLY_HOLD_S: f64 = 0.4;
+/// A `one_frame` tap waits at most this many frames for a frame predicted to run no step.
+const AIM_FRAMES: u32 = 30;
+/// With `--latch-taps`, a pass needs this many taps measured on frames that ran no step.
+const MIN_STEPLESS: usize = 6;
+/// The script taps on, past the taps asked, to at most this many times them.
+const MAX_TAPS_FACTOR: u32 = 4;
+/// The fly-mode probe: tries for a latched tap before the fly toggle.
+const PROBE_TRIES: u32 = 12;
 
 /// The Jump key the script presses: the action map's own first binding.
 pub(super) fn jump_key() -> KeyCode {
@@ -52,6 +70,21 @@ pub(super) struct Seen {
     pub fly_on: bool,
     /// Frames that reached the screen so far (a covered window presents none).
     pub presented_frames: u64,
+    /// The player's time drawn but not stepped, and the last frame of play's time, seconds:
+    /// the next frame runs no step if their sum is short of a fixed step.
+    pub accumulator_s: f64,
+    pub last_frame_s: f64,
+    /// `JumpCounts::inputs_on_stepless_frames` so far.
+    pub stepless_jump_inputs: u64,
+    /// A Jump tap waits for the next fixed step (`Player::jump_latched`).
+    pub jump_latched: bool,
+}
+
+impl Seen {
+    /// The coming frame is predicted to run no fixed step.
+    fn stepless_next(&self) -> bool {
+        self.last_frame_s > 0.0 && self.accumulator_s + self.last_frame_s < eo_player::tuning::FIXED_STEP_S * 0.9
+    }
 }
 
 /// What the script asks of the window before the frame.
@@ -73,8 +106,12 @@ enum Kind {
 enum Phase {
     Warm,
     Ready,
-    Measure { at: f64, jumps_before: u64, kind: Kind, release: bool, presented_before: u64 },
+    Measure { at: f64, jumps_before: u64, kind: Kind, release: bool, presented_before: u64, stepless_before: u64 },
     Grabbed { at: f64 },
+    /// The fly-mode probe: waiting to press, pressed (next frame: latched or not), watching.
+    Probe { tries: u32, aim: u32 },
+    ProbePressed { tries: u32 },
+    ProbeWatch { at: f64, jumps_before: u64 },
     FlyEnter { at: f64 },
     FlyTaps { at: f64, k: u32, jumps_before: u64 },
     FlyLeave { at: f64 },
@@ -86,16 +123,19 @@ pub(super) struct TapScript {
     phase: Phase,
     ground_since: Option<f64>,
     phase_since: f64,
-    /// Each tap: its kind, whether it jumped, when, and whether frames reached the screen while
-    /// it was measured.
-    given: Vec<(Kind, bool, f64, bool)>,
+    /// Frames a `one_frame` tap has waited for a stepless frame.
+    aim: u32,
+    /// Each tap: its kind, whether it jumped, when, whether frames reached the screen while it
+    /// was measured, and whether its press landed on a frame that ran no step.
+    given: Vec<(Kind, bool, f64, bool, bool)>,
     fly: Option<serde_json::Value>,
+    probe: Option<serde_json::Value>,
     failure: Option<String>,
 }
 
 impl TapScript {
     pub fn new(taps: u32) -> Self {
-        Self { taps, phase: Phase::Warm, ground_since: None, phase_since: 0.0, given: vec![], fly: None, failure: None }
+        Self { taps, phase: Phase::Warm, ground_since: None, phase_since: 0.0, aim: 0, given: vec![], fly: None, probe: None, failure: None }
     }
 
     /// The keys to feed before this frame, and whether the run is over.
@@ -115,27 +155,38 @@ impl TapScript {
                 }
             }
             Phase::Ready => {
-                if self.given.len() as u32 >= self.taps {
+                let stepless = self.given.iter().filter(|g| g.4).count();
+                let n = self.given.len() as u32;
+                if n >= self.taps && (stepless >= MIN_STEPLESS || n >= self.taps * MAX_TAPS_FACTOR) {
                     acts.push(Act::Grab); // on foot, standing: the HUD as the player sees it
                     self.phase = Phase::Grabbed { at: s.now_s };
                 } else if stood {
-                    let kind = if self.given.len() % 2 == 0 { Kind::Between } else { Kind::OneFrame };
+                    // past the taps asked, only aimed taps (the stepless ones are short)
+                    let kind = if n < self.taps && n % 2 == 0 { Kind::Between } else { Kind::OneFrame };
+                    if kind == Kind::OneFrame && !s.stepless_next() && self.aim < AIM_FRAMES {
+                        self.aim += 1;
+                        return acts;
+                    }
+                    self.aim = 0;
                     acts.push(Act::Key(key, true));
                     if kind == Kind::Between {
                         acts.push(Act::Key(key, false));
                     }
-                    self.phase = Phase::Measure { at: s.now_s, jumps_before: s.jumps_started, kind, release: kind == Kind::OneFrame, presented_before: s.presented_frames };
+                    self.phase = Phase::Measure {
+                        at: s.now_s, jumps_before: s.jumps_started, kind, release: kind == Kind::OneFrame,
+                        presented_before: s.presented_frames, stepless_before: s.stepless_jump_inputs,
+                    };
                 } else if s.now_s - self.phase_since > STUCK_S {
                     self.failure = Some(format!("tap {}: the body was not on the ground for {STUCK_S} s", self.given.len()));
                     self.phase = Phase::Done;
                 }
             }
-            Phase::Measure { at, jumps_before, kind, ref mut release, presented_before } => {
+            Phase::Measure { at, jumps_before, kind, ref mut release, presented_before, stepless_before } => {
                 if std::mem::take(release) {
                     acts.push(Act::Key(key, false));
                 }
                 if s.jumps_started > jumps_before || s.now_s - at >= MEASURE_S {
-                    self.given.push((kind, s.jumps_started > jumps_before, at, s.presented_frames > presented_before));
+                    self.given.push((kind, s.jumps_started > jumps_before, at, s.presented_frames > presented_before, s.stepless_jump_inputs > stepless_before));
                     self.phase = Phase::Ready;
                     self.phase_since = s.now_s;
                     self.ground_since = None; // stand again before the next tap
@@ -144,13 +195,45 @@ impl TapScript {
             Phase::Grabbed { at } => {
                 // the grabbed frame is drawn on foot; fly mode starts after it
                 if s.now_s - at >= 0.25 {
-                    self.phase = if s.fly_exists {
-                        acts.push(Act::Key(crate::fly::TOGGLE, true));
-                        acts.push(Act::Key(crate::fly::TOGGLE, false));
-                        Phase::FlyEnter { at: s.now_s }
+                    self.phase = if s.fly_exists { Phase::Probe { tries: 0, aim: 0 } } else { Phase::Done };
+                }
+            }
+            Phase::Probe { tries, ref mut aim } => {
+                if tries >= PROBE_TRIES {
+                    // no tap was latched (the latch is off, or no frame ran without a step): fly plainly
+                    self.probe = Some(json!({ "tries": tries, "latched": false }));
+                    acts.push(Act::Key(crate::fly::TOGGLE, true));
+                    acts.push(Act::Key(crate::fly::TOGGLE, false));
+                    self.phase = Phase::FlyEnter { at: s.now_s };
+                } else if stood && (s.stepless_next() || *aim >= AIM_FRAMES) {
+                    acts.push(Act::Key(key, true));
+                    self.phase = Phase::ProbePressed { tries };
+                } else if stood {
+                    *aim += 1;
+                }
+            }
+            Phase::ProbePressed { tries } => {
+                acts.push(Act::Key(key, false));
+                if s.jump_latched {
+                    // the tap waits for a step; fly mode starts before the next frame
+                    acts.push(Act::Key(crate::fly::TOGGLE, true));
+                    acts.push(Act::Key(crate::fly::TOGGLE, false));
+                    self.phase = Phase::ProbeWatch { at: s.now_s, jumps_before: s.jumps_started };
+                } else {
+                    self.ground_since = None; // it jumped (a step ran) or nothing latched: stand again
+                    self.phase = Phase::Probe { tries: tries + 1, aim: 0 };
+                }
+            }
+            Phase::ProbeWatch { at, jumps_before } => {
+                if s.now_s - at >= MEASURE_S {
+                    let body = s.jumps_started - jumps_before;
+                    self.probe = Some(json!({ "latched": true, "fly_on": s.fly_on, "body_jumps": body }));
+                    if !s.fly_on {
+                        self.failure = Some("the fly-mode probe: fly mode did not start".into());
+                        self.phase = Phase::Done;
                     } else {
-                        Phase::Done
-                    };
+                        self.phase = Phase::FlyTaps { at: s.now_s, k: 0, jumps_before: s.jumps_started };
+                    }
                 }
             }
             Phase::FlyEnter { at } => {
@@ -199,26 +282,34 @@ impl TapScript {
         acts
     }
 
-    /// The script's report; `latch` decides the verdict: with `--latch-taps` every tap jumps;
-    /// in fly mode no Jump key ever makes the body jump.
+    /// The script's report; `latch` decides the verdict: with `--latch-taps` every tap jumps
+    /// and at least `MIN_STEPLESS` of them landed on frames that ran no step (fewer: the run
+    /// proves nothing about such frames, and fails); in fly mode, and after the fly-mode probe,
+    /// no Jump key ever makes the body jump.
     pub fn report(&self, latch: bool) -> (serde_json::Value, bool) {
         let count = |k: Kind| self.given.iter().filter(|g| g.0 == k).count();
         let jumped = |k: Kind| self.given.iter().filter(|g| g.0 == k && g.1).count();
         let all = self.given.len();
         let all_jumped = self.given.iter().filter(|g| g.1).count();
-        let fly_ok = self.fly.as_ref().is_none_or(|f| f["body_jumps"].as_u64().is_none_or(|b| b == 0));
-        let taps_ok = all as u32 == self.taps && (!latch || all_jumped == all);
+        let stepless = self.given.iter().filter(|g| g.4).count();
+        let stepless_jumped = self.given.iter().filter(|g| g.4 && g.1).count();
+        let no_body_jump = |v: &Option<serde_json::Value>| v.as_ref().is_none_or(|f| f["body_jumps"].as_u64().is_none_or(|b| b == 0));
+        let fly_ok = no_body_jump(&self.fly) && no_body_jump(&self.probe);
+        let conclusive = stepless >= MIN_STEPLESS;
+        let taps_ok = all as u32 >= self.taps && (!latch || (all_jumped == all && conclusive));
         let ok = self.failure.is_none() && taps_ok && fly_ok;
         let misses: Vec<_> = self.given.iter().enumerate().filter(|g| !g.1.1).take(12)
-            .map(|(i, g)| json!({ "tap": i, "kind": if g.0 == Kind::Between { "between" } else { "one_frame" }, "at_s": g.2 })).collect();
+            .map(|(i, g)| json!({ "tap": i, "kind": if g.0 == Kind::Between { "between" } else { "one_frame" }, "at_s": g.2, "stepless": g.4 })).collect();
         (
             json!({
                 "taps": self.taps, "given": all, "jumped": all_jumped,
+                "on_stepless_frames": { "given": stepless, "jumped": stepless_jumped, "needed": MIN_STEPLESS },
                 "given_on_screen": self.given.iter().filter(|g| g.3).count(),
                 "between": { "given": count(Kind::Between), "jumped": jumped(Kind::Between) },
                 "one_frame": { "given": count(Kind::OneFrame), "jumped": jumped(Kind::OneFrame) },
-                "misses": misses, "fly": self.fly, "failure": self.failure,
-                "verdict": if !ok { "FAIL" } else if latch { "PASS" } else { "PASS (off: the losses are reported, not judged; fly checked)" },
+                "misses": misses, "fly": self.fly, "fly_probe": self.probe, "failure": self.failure,
+                "verdict": if !ok && latch && !conclusive { "FAIL (inconclusive: too few taps on frames with no step)" }
+                    else if !ok { "FAIL" } else if latch { "PASS" } else { "PASS (off: the losses are reported, not judged; fly checked)" },
             }),
             ok,
         )
@@ -229,43 +320,104 @@ impl TapScript {
 mod tests {
     use super::*;
 
-    /// The script waits for the world, taps both kinds in turn on standing ground, measures,
-    /// goes through fly mode and ends; a frame-by-frame walk of its keys.
-    #[test]
-    fn the_tap_script_taps_both_kinds_then_flies_and_ends() {
-        let mut sc = TapScript::new(2);
-        let (mut t, mut jumps, mut fly_on) = (0.0, 0u64, false);
-        let mut keys = vec![];
-        let mut ended = false;
-        while t < 60.0 && !ended {
-            let acts = sc.before_frame(&Seen { now_s: t, grounded: true, jumps_started: jumps, fly_exists: true, fly_on, presented_frames: (t * 144.0) as u64 });
-            for a in acts {
-                match a {
-                    Act::Key(k, down) => {
-                        keys.push((k, down, t));
-                        if k == jump_key() && down && !fly_on {
-                            jumps += 1; // a jump started on that frame's step
-                        }
-                        if k == crate::fly::TOGGLE && down {
-                            fly_on = !fly_on;
-                        }
-                    }
-                    Act::Exit => ended = true,
-                    Act::Grab => {}
-                }
-            }
-            t += 1.0 / 144.0;
+    /// A stand-in for the window and `Player::advance` at a frame time: the accumulator, the
+    /// steps, the latch, and fly mode (whose toggle drops a latched tap unless `leak`).
+    struct Sim {
+        latch: bool,
+        leak: bool,
+        t: f64,
+        acc: f64,
+        last: f64,
+        pending: bool,
+        fly_on: bool,
+        jumps: u64,
+        stepless_inputs: u64,
+        keys: Vec<(KeyCode, bool, f64)>,
+    }
+
+    impl Sim {
+        fn new(latch: bool, leak: bool) -> Self {
+            Self { latch, leak, t: 0.0, acc: 0.0, last: 0.0, pending: false, fly_on: false, jumps: 0, stepless_inputs: 0, keys: vec![] }
         }
-        assert!(ended);
-        let (r, ok) = sc.report(true);
+
+        /// Runs the script to its end at `fps`; its report.
+        fn run(mut self, taps: u32, fps: f64) -> (serde_json::Value, bool, Vec<(KeyCode, bool, f64)>) {
+            let mut sc = TapScript::new(taps);
+            let dt = 1.0 / fps;
+            let mut ended = false;
+            while self.t < 600.0 && !ended {
+                let seen = Seen {
+                    now_s: self.t, grounded: true, jumps_started: self.jumps, fly_exists: true, fly_on: self.fly_on,
+                    presented_frames: (self.t * fps) as u64, accumulator_s: self.acc, last_frame_s: self.last,
+                    stepless_jump_inputs: self.stepless_inputs, jump_latched: self.pending,
+                };
+                let mut edge = false;
+                for a in sc.before_frame(&seen) {
+                    match a {
+                        Act::Key(k, down) => {
+                            self.keys.push((k, down, self.t));
+                            edge |= k == jump_key() && down && !self.fly_on;
+                            if k == crate::fly::TOGGLE && down {
+                                self.fly_on = !self.fly_on;
+                                if !self.leak {
+                                    self.pending = false;
+                                }
+                            }
+                        }
+                        Act::Exit => ended = true,
+                        Act::Grab => {}
+                    }
+                }
+                // `Player::advance`
+                self.acc += dt;
+                let mut n = 0;
+                self.pending |= self.latch && edge;
+                while self.acc >= eo_player::tuning::FIXED_STEP_S - 1e-9 {
+                    self.acc -= eo_player::tuning::FIXED_STEP_S;
+                    if n == 0 && (std::mem::take(&mut self.pending) || edge) {
+                        self.jumps += 1;
+                    }
+                    n += 1;
+                }
+                self.stepless_inputs += u64::from(edge && n == 0);
+                self.last = dt;
+                self.t += dt;
+            }
+            assert!(ended, "the script ended");
+            let (r, ok) = sc.report(self.latch);
+            (r, ok, self.keys)
+        }
+    }
+
+    /// At 144 fps the script taps both kinds on standing ground, aims its one-frame taps at
+    /// frames with no step until enough landed there, probes fly mode and ends: on, every tap
+    /// jumps and the run passes; off, the stepless taps are lost.
+    #[test]
+    fn the_tap_script_aims_at_stepless_frames_then_flies_and_ends() {
+        let (r, ok, keys) = Sim::new(true, false).run(4, 144.0);
         assert!(ok, "{r}");
-        assert_eq!(r["between"]["given"], 1);
-        assert_eq!(r["one_frame"]["given"], 1);
+        assert!(r["on_stepless_frames"]["given"].as_u64() >= Some(MIN_STEPLESS as u64), "{r}");
         assert_eq!(r["fly"]["body_jumps"], 0);
-        // the first tap's press and release on one frame; the second's a frame apart
+        assert_eq!(r["fly_probe"]["latched"], true, "{r}");
+        assert_eq!(r["fly_probe"]["body_jumps"], 0);
         let space: Vec<_> = keys.iter().filter(|k| k.0 == KeyCode::Space).collect();
-        assert_eq!(space[0].2, space[1].2);
-        assert!(space[3].2 > space[2].2);
+        assert_eq!(space[0].2, space[1].2, "a between tap's press and release on one frame");
         assert!(space[0].2 >= WARM_S);
+        let (r, _, _) = Sim::new(false, false).run(4, 144.0);
+        assert_eq!(r["on_stepless_frames"]["jumped"], 0, "off: {r}");
+        assert!(r["on_stepless_frames"]["given"].as_u64() >= Some(MIN_STEPLESS as u64), "off: {r}");
+    }
+
+    /// The checks find their faults: a fly toggle that keeps a latched tap (the body jumps under
+    /// the flight); a run whose frames never lack a step (60 fps exactly) is inconclusive, not
+    /// a pass.
+    #[test]
+    fn the_tap_script_fails_a_fly_leak_and_a_run_with_no_stepless_frame() {
+        let (r, ok, _) = Sim::new(true, true).run(4, 144.0);
+        assert!(!ok, "{r}");
+        assert_eq!(r["fly_probe"]["body_jumps"], 1, "{r}");
+        let (r, ok, _) = Sim::new(true, false).run(4, 1.0 / eo_player::tuning::FIXED_STEP_S);
+        assert!(!ok, "{r}");
+        assert!(r["verdict"].as_str().is_some_and(|v| v.contains("inconclusive")), "{r}");
     }
 }

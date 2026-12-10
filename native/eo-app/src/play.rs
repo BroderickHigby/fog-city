@@ -2863,6 +2863,9 @@ mod window {
         tap_script: Option<tap_script::TapScript>,
         script_t0: Option<Instant>,
         grab_frame: bool,
+        /// (`--tap-script`) The saved play frame and the clock's line box drawn in it
+        /// (`HudReadout::clock_box`), for the clock's contrast in `play-counters.json`.
+        grabbed: Option<(std::path::PathBuf, [f32; 4])>,
         looking: bool,
         last: Instant,
         location_notice: Option<(Instant, String)>,
@@ -3017,6 +3020,7 @@ mod window {
             tap_script: (args.game.tap_script > 0).then(|| tap_script::TapScript::new(args.game.tap_script)),
             script_t0: None,
             grab_frame: false,
+            grabbed: None,
             looking: false,
             last: Instant::now(),
             location_notice: None,
@@ -3130,11 +3134,7 @@ mod window {
                 }),
             );
             u.play_defaults = true;
-            if self.play_hud && u.settings.player.is_default() {
-                // (`--play-hud`) a player who never set the interface gets the minimal HUD
-                u.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
-            }
-            u.text_halo = self.play_hud; // (`--play-hud`) the clock reads over a pale sky
+            crate::game_lane::apply_play_hud(&mut u, self.play_hud); // (`--play-hud`)
             u.map_teleport = crate::fly::map_teleport_enabled(); // the pause map's pin and teleport
             u.set_map_places(crate::map_pois::places_for_run(&self.world, &self.args)); // the places built this run (`--no-map-places`)
             if u.settings.features.is_empty()
@@ -3467,6 +3467,10 @@ mod window {
                 fly_exists: self.fly.is_some(),
                 fly_on: self.fly.as_ref().is_some_and(|f| f.on),
                 presented_frames: self.counters.presented_frames,
+                accumulator_s: self.player.accumulator_s(),
+                last_frame_s: self.counters.frame_ms.last().map_or(0.0, |ms| f64::from(*ms) / 1000.0),
+                stepless_jump_inputs: self.player.jump_counts.inputs_on_stepless_frames,
+                jump_latched: self.player.jump_latched(),
             };
             for act in script.before_frame(&seen) {
                 match act {
@@ -3490,6 +3494,21 @@ mod window {
             let script = self.tap_script.as_ref().map(|s| s.report(game.latch_taps));
             let hud = self.gfx.as_ref().and_then(|g| g.ui.as_ref()).map(|u| u.hud_readout());
             let mut report = self.counters.report(game, &self.map, self.player.jump_counts, hud, script.as_ref().map(|s| s.0.clone()));
+            // the clock in the frame the window presented (`--tap-script`'s grab), measured
+            report["hud"]["clock_contrast"] = match &self.grabbed {
+                Some((path, clock_box)) => match crate::ui::read_png_rgba(path) {
+                    Ok((rgba, w, h)) => match eo_ui::contrast::measure_text(&rgba, w as usize, h as usize, *clock_box) {
+                        Some(m) => serde_json::json!({ "frame": path, "clock_box": clock_box, "glyph_px": m.glyph_px, "ring_px": m.ring_px,
+                            "pale_in_box": m.pale_in_box, "pale_in_margin": m.pale_in_margin,
+                            "glyph_luminance": m.glyph, "ring_median": m.ring_median, "ring_p90": m.ring_p90,
+                            "ratio_p90": m.ratio_p90(), "ratio_median": m.ratio_median(),
+                            "passes": m.passes(eo_ui::contrast::WCAG_TEXT_MIN) }),
+                        None => serde_json::json!({ "frame": path, "clock_box": clock_box, "error": "no glyph in the clock's box" }),
+                    },
+                    Err(e) => serde_json::json!({ "frame": path, "error": format!("{e:#}") }),
+                },
+                None => serde_json::Value::Null,
+            };
             let feet = self.player.character.feet();
             report["end"] = serde_json::json!({ "feet": [feet.x, feet.y, feet.z], "grounded": self.player.character.grounded,
                 "swimming": self.player.is_swimming(&self.cw), "on_foot": self.player.mode == Mode::OnFoot });
@@ -3502,12 +3521,19 @@ mod window {
                 anyhow::bail!("--tap-script failed: {}", r["verdict"]);
             }
             if game.tap_script > 0 && game.play_hud {
-                // (`--play-hud`) with the script: the play HUD drew on the frames of play, minimal
-                // for this run's player (who never set the interface: no radar)
+                // (`--play-hud`) with the script, measured in the window a player sees: the HUD
+                // drew on the frames of play, minimal for this run's player (who never set the
+                // interface: no radar), the clock on its halo on every one of them, and the
+                // clock in the saved frame keeps 4.5:1 against the pale side of the pixels next
+                // to its ink, with no pale pixel round its line box (`contrast::measure_text`)
                 let h = &report["hud"];
-                let (branch, drawn, radar) = (h["branch_frames"].as_u64(), h["frames_drawn"].as_u64(), h["frames_with_radar"].as_u64());
-                anyhow::ensure!(branch > Some(0) && drawn > Some(0) && radar == Some(0),
-                    "--play-hud: the play HUD's branch ran {branch:?} frames, the HUD drew {drawn:?}, {radar:?} with the radar");
+                let (drawn, radar, halo) = (h["frames_drawn"].as_u64(), h["frames_with_radar"].as_u64(), h["frames_with_clock_halo"].as_u64());
+                anyhow::ensure!(drawn > Some(0) && radar == Some(0) && halo == drawn,
+                    "--play-hud: the HUD drew {drawn:?} frames, {radar:?} with the radar, {halo:?} with the clock's halo");
+                let c = &report["hud"]["clock_contrast"];
+                anyhow::ensure!(c["passes"].as_bool() == Some(true),
+                    "--play-hud: the clock in the play frame fails WCAG 2.2 SC 1.4.3's {}:1 (ratio_p90 {}, {} pale pixels round its line box): {c}",
+                    eo_ui::contrast::WCAG_TEXT_MIN, c["ratio_p90"], c["pale_in_margin"]);
             }
             Ok(())
         }
@@ -4162,7 +4188,7 @@ mod window {
                 // (`--play-hud`) on every frame of play, not only with a prompt
                 // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths, benches)
                 // and underground Clipper balance pill.
-                self.counters.hud_branch_frames += u64::from(self.play_hud && g.ui.is_some());
+                self.counters.hud_branch_frames += u64::from(g.ui.is_some()); // with or without the switch
                 if let Some(ui) = g.ui.as_mut() {
                     ui.set_screen(eo_ui::Screen::Hud);
                     ui.photo = None;
@@ -4234,7 +4260,11 @@ mod window {
                 let dir = self.args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
                 let path = dir.join("play-frame.png");
                 match crate::ui::save_surface_png(&g.ctx, &surf.texture, g.config.format, &path) {
-                    Ok(()) => eprintln!("play frame: {}", path.display()),
+                    Ok(()) => {
+                        eprintln!("play frame: {}", path.display());
+                        let clock_box = g.ui.as_ref().map_or([0.0; 4], |u| u.hud_readout().clock_box);
+                        self.grabbed = Some((path, clock_box));
+                    }
                     Err(e) => eprintln!("play frame: not saved: {e:#}"),
                 }
             }
@@ -4451,6 +4481,10 @@ mod window {
             self.interact_requested = false;
             self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
+            // (`--latch-taps`) nor a tap: one latched on the frame before would otherwise be
+            // taken by the body's first step under the flight (`advance` runs on in fly mode)
+            self.raw.down_since.clear();
+            self.player.clear_latched_taps();
         }
 
         /// T in fly mode: stand the player on the spot below the camera (fly.rs `landing`),

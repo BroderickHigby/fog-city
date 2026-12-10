@@ -35,9 +35,23 @@ pub const SWITCHES: &[Switch] = &[
         name: "play-hud",
         step: "GA3",
         what: "the HUD on every frame of play, minimal for a player who never set it, its text on a 4.5:1 halo",
-        counters: &["hud.frames_drawn", "hud.frames_with_street_line"],
+        counters: &["hud.frames_drawn", "hud.frames_with_street_line", "hud.frames_with_clock_halo"],
     },
 ];
+
+/// (`--play-hud`) What the switch does to the play HUD, in one place: the play window
+/// (play.rs `ensure_ui`) and both captures of the HUD (ui.rs `hud-play`, the street bench's UI)
+/// call this and nothing else, so a capture draws what play draws.
+///
+/// On: a player who never set the interface gets the minimal HUD (`PLAY_HUD_VISIBILITY`: no
+/// radar, no health bar), and the clock and street line sit on the derived 4.5:1 halo. Off: as
+/// main, the player's visibility setting (default "full", with the radar) and the old halo.
+pub fn apply_play_hud(ui: &mut eo_ui::Ui, play_hud: bool) {
+    if play_hud && ui.settings.player.is_default() {
+        ui.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
+    }
+    ui.text_halo = play_hud;
+}
 
 /// (`--tap-script N`, a test tool of the play window, not a look) N scripted Jump taps fed
 /// through the window's own key handler (play/tap_script.rs), then the counters are written

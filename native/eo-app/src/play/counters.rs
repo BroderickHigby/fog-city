@@ -14,8 +14,8 @@ pub(super) struct PlayCounters {
     pub short_frames: u64,
     /// Frame times of play, ms, for the report's median and fastest.
     pub frame_ms: Vec<f32>,
-    /// (`--play-hud`) Frames of play whose HUD branch ran (the window's own count, beside the
-    /// HUD's `HudReadout`).
+    /// Frames of play whose HUD branch ran with a UI, with or without `--play-hud` (the
+    /// window's own count, beside the HUD's `HudReadout`).
     pub hud_branch_frames: u64,
     /// Frames that reached the screen, and frames the surface refused (a covered window).
     pub presented_frames: u64,
@@ -73,6 +73,7 @@ impl PlayCounters {
                 "frames_drawn": hud.map_or(0, |h| h.frames),
                 "frames_with_street_line": hud.map_or(0, |h| h.frames_with_street_line),
                 "frames_with_radar": hud.map_or(0, |h| h.frames_with_radar),
+                "frames_with_clock_halo": hud.map_or(0, |h| h.frames_with_clock_halo),
                 "last_street_line": hud.map(|h| h.street_district.clone()),
                 "last_clock": hud.map(|h| h.clock.clone()),
                 "compass": hud.map(|h| h.compass),

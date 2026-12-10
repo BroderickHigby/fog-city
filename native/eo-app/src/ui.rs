@@ -1244,19 +1244,25 @@ impl HudBackdrop {
         let geo = after("--hud-geo").ok_or_else(|| anyhow!("--hud-backdrop needs --hud-geo LAT,LON,HEADING_DEG,HOUR"))?;
         let v: Vec<f64> = geo.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
         anyhow::ensure!(v.len() == 4, "--hud-geo LAT,LON,HEADING_DEG,HOUR");
-        let mut d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path)?));
-        d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-        let mut r = d.read_info()?;
-        let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| anyhow!("{path}: too large"))?];
-        let info = r.next_frame(&mut buf)?;
-        let px = (info.width * info.height) as usize;
-        let rgba = match info.color_type {
-            png::ColorType::Rgba => buf[..px * 4].to_vec(),
-            png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-            other => anyhow::bail!("{path}: colour type {other:?}"),
-        };
-        Ok(Some(Self { rgba, w: info.width, h: info.height, lat: v[0], lon: v[1], heading_deg: v[2], hour: v[3] }))
+        let (rgba, w, h) = read_png_rgba(std::path::Path::new(&path))?;
+        Ok(Some(Self { rgba, w, h, lat: v[0], lon: v[1], heading_deg: v[2], hour: v[3] }))
     }
+}
+
+/// An 8-bit RGB or RGBA PNG as packed RGBA rows, with its width and height.
+pub(crate) fn read_png_rgba(path: &std::path::Path) -> Result<(Vec<u8>, u32, u32)> {
+    let mut d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path)?));
+    d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut r = d.read_info()?;
+    let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| anyhow!("{}: too large", path.display()))?];
+    let info = r.next_frame(&mut buf)?;
+    let px = (info.width * info.height) as usize;
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf[..px * 4].to_vec(),
+        png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        other => anyhow::bail!("{}: colour type {other:?}", path.display()),
+    };
+    Ok((rgba, info.width, info.height))
 }
 
 fn clear(enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
@@ -1721,14 +1727,15 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
             }
             "hud-play" => {
-                // What `--play` draws on foot with no prompt at hand: with `--play-hud` the HUD a
-                // player who never set the interface sees (minimal); without it, as before, none.
+                // What `--play` draws on foot with no prompt at hand, for a player who never set
+                // the interface, wired by play's own `game_lane::apply_play_hud`: off, main's HUD
+                // (it draws on every frame of play: the station life is on; visibility "full",
+                // with the radar); with `--play-hud`, the minimal HUD on its halo.
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 ui.hud = HudState { player: ui.hud.player, heading: ui.hud.heading, hour: cam_hour as f32, ..HudState::default() };
-                let play_hud = args.game.play_hud;
-                ui.settings.player.hud_visibility = if play_hud { eo_ui::settings::PLAY_HUD_VISIBILITY } else { "off" }.into();
-                ui.text_halo = play_hud;
+                ui.settings.player = Default::default();
+                crate::game_lane::apply_play_hud(&mut ui, args.game.play_hud);
                 if let Some(b) = &backdrop {
                     // the frame's own eye and hour; no 3D drawn here (the frame is the 3D)
                     ui.hud.player = gf.plan_xz(b.lat, b.lon).map(|v| v as f32);
@@ -1864,6 +1871,11 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
         let path = dir.join(format!("capture-ui-{name}.png"));
         save_png(&ctx, &off.color, &path)?;
         println!("wrote {}", path.display());
+        if name == "hud-play" {
+            // where `contrast::measure_text` (or rounds' measure-text.py) reads the clock
+            let r = ui.hud_readout();
+            println!("hud clock box: {:?} halo frames {} radar frames {}", r.clock_box, r.frames_with_clock_halo, r.frames_with_radar);
+        }
     }
     for (k, f) in ui.fonts() {
         println!("font {k}: {} -> {} {:?}", f.css_family, f.file.display(), f.variations);
@@ -2024,8 +2036,8 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
     if args.game.play_hud {
         // (`--play-hud`) the HUD play draws: minimal, no weapon (the game has none)
         ui.hud = HudState { player: ui.hud.player, heading, ..HudState::default() };
-        ui.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
-        ui.text_halo = true;
+        ui.settings.player = Default::default(); // a player who never set the interface
+        crate::game_lane::apply_play_hud(&mut ui, true);
     }
     ui.warm(&ctx.device, wgpu::TextureFormat::Rgba8Unorm);
     let cam = street.camera(0.0, 0.0, args.far, W as f32 / H as f32);
