@@ -516,6 +516,13 @@ fn switches() -> Vec<(&'static str, bool)> {
         ("BIKEWAYS", options::bikeways()),
         ("BIKE_LANE_GREEN", options::bike_lane_green()),
         ("TAPERS", options::tapers()),
+        ("PAD_CAP_HULL", options::pad_cap_hull()),
+        ("STREETSCAPE_LEVEL_SECTIONS", options::streetscape_level_sections()),
+        ("STREETSCAPE_CLOSE_KERBS", options::streetscape_close_kerbs()),
+        ("STREETSCAPE_APRON_OWNERSHIP", options::streetscape_apron_ownership()),
+        ("STREETSCAPE_VERGE_BANKS", options::streetscape_verge_banks()),
+        ("STREETSCAPE_PAINT_OVER", options::streetscape_paint_over()),
+        ("FAR_WALK_YIELD", options::far_walk_yield()),
     ]
 }
 

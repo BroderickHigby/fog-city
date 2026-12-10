@@ -1799,6 +1799,16 @@ impl StreetWorld {
                 if ((x - n.position[0]).powi(2) + (z - n.position[1]).powi(2)).sqrt() > r {
                     continue;
                 }
+                // (`--pad-cap-hull`) its pad only, a terrain cell past it (as a run's
+                // corridor): the disc to the farthest mouth, a slip lane's long trim
+                // its radius, held the ground at the junction's datum under every
+                // street crossing it (26 m under one beside a freeway ramp).
+                if options::pad_cap_hull() {
+                    let hull = &self.node_hulls()[ni as usize];
+                    if hull.len() >= 3 && !ground::inside_convex(hull, x, z, TERRAIN_CAP_MARGIN_M * eo_data::groundscale::scale()) {
+                        continue;
+                    }
+                }
                 for app in &n.approaches {
                     let f = plan::approach_end_frame(&self.plan.entries, app);
                     // (`seams`: a run moved to meet a busier one's surface, as its pad meets it)

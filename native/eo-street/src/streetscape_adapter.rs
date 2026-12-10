@@ -81,6 +81,10 @@ impl crate::tile_cache::HeapBytes for StreetscapeWorld {
 /// (`level_id == 0`) runs, built once per `StreetWorld` from `CityStreetTopology` so every
 /// 128 m tile makes a 100% deterministic, tile-border-invariant retain/drop decision (e.g.
 /// `RinconI80 (22,-9)/(22,-8)` along `z = -1024`) independent of per-tile halo clipping.
+/// A ground street's reach (`GlobalGradeFootprint::ground_runs`) runs this far past its
+/// carriageway, kerb and widest walk, game metres.
+const GROUND_RUN_REACH_PAST_WALK_M: f64 = 1.5;
+
 pub(crate) struct GlobalGradeFootprint {
     /// Global grade-separated runs paved by the default builder (`paved_ways`):
     /// `(centerline, length, carriage_reach, aabb)`.
@@ -113,7 +117,7 @@ impl GlobalGradeFootprint {
                 let reach = sec.max_carriage_half()
                     + sec.walk_left_m.max(sec.walk_right_m)
                     + sec.kerb_width_left_m.max(sec.kerb_width_right_m)
-                    + 1.5;
+                    + GROUND_RUN_REACH_PAST_WALK_M;
                 let bb = [mn[0] - reach, mx[0] + reach, mn[1] - reach, mx[1] + reach];
                 let idx = ground_runs.len();
                 ground_runs.push((c.points.clone(), reach, bb));
@@ -236,7 +240,7 @@ impl GradeSeparatedFootprint {
                 let reach = sec.max_carriage_half()
                     + sec.walk_left_m.max(sec.walk_right_m)
                     + sec.kerb_width_left_m.max(sec.kerb_width_right_m)
-                    + 1.5;
+                    + GROUND_RUN_REACH_PAST_WALK_M;
                 let (mn, mx) = eo_streetscape::geom2d::bbox(&tc.centerline);
                 let bb = [mn[0] - reach, mx[0] + reach, mn[1] - reach, mx[1] + reach];
                 if overlaps(&bb) {
@@ -523,13 +527,44 @@ struct ApproachSpan {
 struct StreetWorldSampler<'a> {
     world: &'a StreetWorld,
     spans: Vec<ApproachSpan>,
+    /// (`--streetscape-level-sections`) the ground streets reaching this tile, for
+    /// `sample_street_datum`; empty with it off or without the citywide topology.
+    datum_runs: Vec<DatumRun>,
+    /// `datum_runs` by `DATUM_CELL_M` cell of the tile's window: the runs whose reach
+    /// touches each cell.
+    datum_cells: HashMap<(i32, i32), Vec<u32>>,
+}
+
+/// The street datum field's cell, game metres.
+const DATUM_CELL_M: f64 = 16.0;
+/// How far past a street's reach (carriageway, kerb and walk, `GlobalGradeFootprint`'s
+/// ground reach) its centreline still levels the datum, fading out, game metres: past
+/// the walk's back edge, so its outer edge is still laid level with the kerb (the bank or
+/// wall behind it takes up the side slope).
+const DATUM_REACH_PAST_M: f64 = 3.0;
+/// The centreline ground is sampled this often along a run (then read linearly), game metres.
+const DATUM_STATION_M: f64 = 1.0;
+/// A street reaching a point past its paving weighs in the datum blend as this power of its
+/// fade (1 on its paving, 0 at its reach): next to another street's paving it barely counts.
+const DATUM_FADE_POWER: i32 = 4;
+
+/// One ground-level street of the datum field: its centreline from the citywide topology,
+/// its paving's half width (`core`: carriageway, kerb and widest walk) and how far past it
+/// it still levels the datum (`reach`), and its centreline ground by station (sampled on
+/// demand).
+struct DatumRun {
+    pts: Vec<P2>,
+    cum: Vec<f64>,
+    core: f64,
+    reach: f64,
+    stations: Vec<std::sync::OnceLock<f64>>,
 }
 
 impl<'a> StreetWorldSampler<'a> {
     fn for_tile(world: &'a StreetWorld, key: (i32, i32)) -> Self {
         let mut spans = Vec::new();
         if world.o.structures.is_none() && world.o.landings.is_empty() {
-            return Self { world, spans };
+            return Self::with_datum_runs(world, spans, key);
         }
         let tile_x0 = key.0 as f64 * crate::STREET_TILE_M - 60.0;
         let tile_x1 = (key.0 + 1) as f64 * crate::STREET_TILE_M + 60.0;
@@ -642,11 +677,124 @@ impl<'a> StreetWorldSampler<'a> {
                 }
             }
         }
-        Self { world, spans }
+        Self::with_datum_runs(world, spans, key)
+    }
+
+    /// The sampler with its street datum field (`--streetscape-level-sections`): the
+    /// citywide topology's ground streets whose reach touches the tile's 60 m window.
+    fn with_datum_runs(world: &'a StreetWorld, spans: Vec<ApproachSpan>, key: (i32, i32)) -> Self {
+        let mut out = Self { world, spans, datum_runs: Vec::new(), datum_cells: HashMap::new() };
+        if !crate::options::streetscape_level_sections() {
+            return out;
+        }
+        let Some(global) = world.streetscape_global_grade_footprint() else { return out };
+        let pad = 60.0 + DATUM_REACH_PAST_M;
+        let (x0, x1) = (key.0 as f64 * crate::STREET_TILE_M - pad, (key.0 + 1) as f64 * crate::STREET_TILE_M + pad);
+        let (z0, z1) = (key.1 as f64 * crate::STREET_TILE_M - pad, (key.1 + 1) as f64 * crate::STREET_TILE_M + pad);
+        let mut seen: HashSet<usize> = HashSet::new();
+        let cell = |v: f64| (v / DATUM_CELL_M).floor() as i32;
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let Some(idxs) = global.ground_by_tile.get(&(key.0 + di, key.1 + dj)) else { continue };
+                for &gi in idxs {
+                    if !seen.insert(gi) {
+                        continue;
+                    }
+                    let (pts, reach, bb) = &global.ground_runs[gi];
+                    if pts.len() < 2 || bb[1] < x0 || bb[0] > x1 || bb[3] < z0 || bb[2] > z1 {
+                        continue;
+                    }
+                    let core = (reach - GROUND_RUN_REACH_PAST_WALK_M).max(0.5);
+                    let reach = reach + DATUM_REACH_PAST_M;
+                    let cum = eo_streetscape::geom2d::arc_lengths(pts);
+                    let n = (cum.last().copied().unwrap_or(0.0) / DATUM_STATION_M).ceil() as usize + 1;
+                    let ri = out.datum_runs.len() as u32;
+                    // the cells each piece's reach touches, inside the window
+                    for q in pts.windows(2) {
+                        let (lx, hx) = (q[0][0].min(q[1][0]) - reach, q[0][0].max(q[1][0]) + reach);
+                        let (lz, hz) = (q[0][1].min(q[1][1]) - reach, q[0][1].max(q[1][1]) + reach);
+                        if hx < x0 || lx > x1 || hz < z0 || lz > z1 {
+                            continue;
+                        }
+                        for cz in cell(lz.max(z0))..=cell(hz.min(z1)) {
+                            for cx in cell(lx.max(x0))..=cell(hx.min(x1)) {
+                                let list = out.datum_cells.entry((cx, cz)).or_default();
+                                if list.last() != Some(&ri) {
+                                    list.push(ri);
+                                }
+                            }
+                        }
+                    }
+                    out.datum_runs.push(DatumRun { pts: pts.clone(), cum, core, reach, stations: (0..n).map(|_| std::sync::OnceLock::new()).collect() });
+                }
+            }
+        }
+        for list in out.datum_cells.values_mut() {
+            list.sort_unstable();
+            list.dedup();
+        }
+        out
+    }
+
+    /// A run's centreline ground at station `s` (its stations' samples, read linearly).
+    fn run_ground_at(&self, run: &DatumRun, s: f64) -> f64 {
+        let last = run.stations.len() - 1;
+        let f = (s / DATUM_STATION_M).clamp(0.0, last as f64);
+        let i = (f.floor() as usize).min(last.saturating_sub(1));
+        let at = |k: usize| {
+            *run.stations[k].get_or_init(|| {
+                let p = eo_streetscape::geom2d::sample_polyline(&run.pts, &run.cum, (k as f64 * DATUM_STATION_M).min(*run.cum.last().unwrap())).0;
+                self.sample_ground(p[0], p[1])
+            })
+        };
+        if last == 0 {
+            return at(0);
+        }
+        let t = (f - i as f64).clamp(0.0, 1.0);
+        at(i) + (at(i + 1) - at(i)) * t
     }
 }
 
 impl<'a> ElevationSampler for StreetWorldSampler<'a> {
+    /// (`--streetscape-level-sections`) The ground where the streets reaching (x, z) run:
+    /// each one's centreline ground at the point's station, blended by nearness; a street
+    /// whose paving holds the point outweighs one only reaching it (past its paving its
+    /// weight falls as `DATUM_FADE_POWER` of the fade, so a divided road's two carriageways
+    /// are each laid from their own centreline). Past every street's paving the datum fades
+    /// to the ground itself, gone at the last one's reach. A street is so laid level across,
+    /// its crown and walk cross slope its only fall.
+    fn sample_street_datum(&self, x: f64, z: f64) -> f64 {
+        if self.datum_runs.is_empty() {
+            return self.sample_ground(x, z);
+        }
+        let key = ((x / DATUM_CELL_M).floor() as i32, (z / DATUM_CELL_M).floor() as i32);
+        let Some(list) = self.datum_cells.get(&key) else { return self.sample_ground(x, z) };
+        let (mut w_sum, mut y_sum, mut held) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for &ri in list {
+            let run = &self.datum_runs[ri as usize];
+            let Some((s, _, d, _)) = eo_streetscape::geom2d::project_point_to_polyline([x, z], &run.pts) else { continue };
+            if d >= run.reach {
+                continue;
+            }
+            // 1 on its paving, easing to 0 at its reach
+            let fade = if d <= run.core {
+                1.0
+            } else {
+                let u = ((run.reach - d) / (run.reach - run.core).max(1e-6)).clamp(0.0, 1.0);
+                u * u * (3.0 - 2.0 * u)
+            };
+            held = held.max(fade);
+            let w = fade.powi(DATUM_FADE_POWER) / (d + 3.5).powi(2);
+            w_sum += w;
+            y_sum += w * self.run_ground_at(run, s);
+        }
+        let own = self.sample_ground(x, z);
+        if w_sum <= 0.0 {
+            return own;
+        }
+        own + (y_sum / w_sum - own) * held
+    }
+
     fn sample_ground(&self, x: f64, z: f64) -> f64 {
         let g_raw = self.world.terrain.ground(x, z);
         let floor = self.world.carpet_y(x, z) - 0.36;
@@ -1857,6 +2005,9 @@ impl StreetWorld {
                 self.append_streetscape_verge_skirts(key, &sw, &mut mesh)
             };
             self.run_native_streetscape_antifight_and_tuck(key, &mut mesh, &verge_groups);
+            if crate::options::streetscape_close_kerbs() {
+                close_open_kerb_edges(&mut mesh, sw.heights.curb_height_m);
+            }
             self.append_streetscape_surface_hardware(key, &sw, &mut mesh);
         }
         Some(mesh)
@@ -2005,6 +2156,114 @@ impl StreetWorld {
                 }
             }
             false
+        };
+
+        // (`--streetscape-apron-ownership`) Every ring the skirts start from (the blocks'
+        // `sidewalk_inner_loop`s, the exterior strips' outlines) as raw segments, by cell: a
+        // skirt point belongs to the ring edge nearest it, so two skirts never cover one point.
+        let n_blocks = sw.blocks.blocks.len();
+        let own_pad = pad + frontage_limit.max(verge_max_reach);
+        let mut skirt_segs: Vec<(usize, usize, usize, P2, P2, P2)> = Vec::new();
+        let mut skirt_seg_cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        if crate::options::streetscape_apron_ownership() {
+            let rings = sw
+                .blocks
+                .blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(bi, b)| b.sidewalk_inner_loop.as_deref().map(|r| (bi, true, r)))
+                .chain(sw.blocks.exterior_strips.iter().enumerate().map(|(ei, e)| (n_blocks + ei, false, e.polygon.as_slice())));
+            for (rid, inward, ring) in rings {
+                if ring.len() < 3 {
+                    continue;
+                }
+                let bb = ring_aabb(ring);
+                if bb[1] < x0 - own_pad || bb[0] > x1 + own_pad || bb[3] < z0 - own_pad || bb[2] > z1 + own_pad {
+                    continue;
+                }
+                // each edge's skirt direction, as `emit_ring_skirts` takes it
+                let area2: f64 = (0..ring.len()).map(|k| ring[k][0] * ring[(k + 1) % ring.len()][1] - ring[(k + 1) % ring.len()][0] * ring[k][1]).sum();
+                let wind = if area2 < 0.0 { -1.0 } else { 1.0 };
+                for k in 0..ring.len() {
+                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let l = dx.hypot(dz).max(1e-9);
+                    let raw_n = if inward { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
+                    let si = skirt_segs.len();
+                    skirt_segs.push((rid, k, ring.len(), a, b, [raw_n[0] * wind, raw_n[1] * wind]));
+                    let cell = |v: f64| (v / SKIRT_OWNER_CELL_M).floor() as i32;
+                    for cz in cell(a[1].min(b[1]))..=cell(a[1].max(b[1])) {
+                        for cx in cell(a[0].min(b[0]))..=cell(a[0].max(b[0])) {
+                            skirt_seg_cells.entry((cx, cz)).or_default().push(si);
+                        }
+                    }
+                }
+            }
+        }
+        // The ring edges facing raw edge `raw` of ring `rid` (skirt directions more than
+        // `SKIRT_OWNER_FACING_COS` apart: across a lot or a gap, not round a corner), other
+        // than it and its two neighbours, passing within `reach` of the box `bb`.
+        let skirt_rivals = |rid: usize, raw: usize, own_n: P2, bb: [f64; 4], reach: f64| -> Vec<(P2, P2)> {
+            let mut out: Vec<usize> = Vec::new();
+            let cell = |v: f64| (v / SKIRT_OWNER_CELL_M).floor() as i32;
+            for cz in cell(bb[2] - reach)..=cell(bb[3] + reach) {
+                for cx in cell(bb[0] - reach)..=cell(bb[1] + reach) {
+                    if let Some(list) = skirt_seg_cells.get(&(cx, cz)) {
+                        out.extend(list.iter().copied());
+                    }
+                }
+            }
+            out.sort_unstable();
+            out.dedup();
+            out.into_iter()
+                .filter_map(|si| {
+                    let (r, k, n, a, b, sn) = skirt_segs[si];
+                    let own = r == rid && (k == raw || k == (raw + 1) % n || (k + 1) % n == raw);
+                    let facing = sn[0] * own_n[0] + sn[1] * own_n[1] < SKIRT_OWNER_FACING_COS;
+                    (!own && facing).then_some((a, b))
+                })
+                .collect()
+        };
+        // (`--streetscape-apron-ownership`) the hard paving the tile already draws (carriageway,
+        // lots, kerb tops, walks, junction corners and ramps), by cell: a skirt stops where it
+        // would run under any of it, not only under the rings and roads above.
+        let mut paved_tris: Vec<[P2; 3]> = Vec::new();
+        let mut paved_cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        if crate::options::streetscape_apron_ownership() {
+            let cell = |v: f64| (v / SKIRT_OWNER_CELL_M).floor() as i32;
+            for (t, l) in mesh.layers.iter().enumerate() {
+                if !l.is_hard_paving() {
+                    continue;
+                }
+                let v = [0, 1, 2].map(|q| {
+                    let p = mesh.positions[mesh.indices[3 * t + q] as usize];
+                    [p[0] as f64, p[2] as f64]
+                });
+                let ti = paved_tris.len();
+                paved_tris.push(v);
+                let (mnx, mxx) = (v[0][0].min(v[1][0]).min(v[2][0]), v[0][0].max(v[1][0]).max(v[2][0]));
+                let (mnz, mxz) = (v[0][1].min(v[1][1]).min(v[2][1]), v[0][1].max(v[1][1]).max(v[2][1]));
+                for cz in cell(mnz)..=cell(mxz) {
+                    for cx in cell(mnx)..=cell(mxx) {
+                        paved_cells.entry((cx, cz)).or_default().push(ti);
+                    }
+                }
+            }
+        }
+        // a point inside a drawn paving triangle by more than `SKIRT_PAVED_INSET_M`
+        let on_drawn_paving = |p: P2| -> bool {
+            let key = ((p[0] / SKIRT_OWNER_CELL_M).floor() as i32, (p[1] / SKIRT_OWNER_CELL_M).floor() as i32);
+            paved_cells.get(&key).is_some_and(|list| {
+                list.iter().any(|&ti| {
+                    let v = paved_tris[ti];
+                    let edge = |a: P2, b: P2| {
+                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                        ((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / dx.hypot(dz).max(1e-9)
+                    };
+                    let e = [edge(v[0], v[1]), edge(v[1], v[2]), edge(v[2], v[0])];
+                    e.iter().all(|&d| d > SKIRT_PAVED_INSET_M) || e.iter().all(|&d| d < -SKIRT_PAVED_INSET_M)
+                })
+            })
         };
 
         let sampler = StreetWorldSampler::for_tile(self, key);
@@ -2327,19 +2586,24 @@ impl StreetWorld {
             // Subdivide long edges (`> subdiv_step`) so buildings, empty lots, park lawns, and
             // hillside grade changes resolve individually along every block perimeter.
             let mut ring: Vec<P2> = Vec::with_capacity(raw_ring.len() * 2);
+            // each subdivided vertex's raw edge (the edge it starts a piece of)
+            let mut raw_of: Vec<usize> = Vec::with_capacity(raw_ring.len() * 2);
             for i in 0..raw_ring.len() {
                 let p0 = raw_ring[i];
                 let p1 = raw_ring[(i + 1) % raw_ring.len()];
                 ring.push(p0);
+                raw_of.push(i);
                 let len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
                 if len > subdiv_step {
                     let steps = (len / subdiv_step).ceil() as usize;
                     for s in 1..steps {
                         let t = s as f64 / steps as f64;
                         ring.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
+                        raw_of.push(i);
                     }
                 }
             }
+            let own_ring = skip_block.or(skip_ext.map(|e| n_blocks + e));
             let n = ring.len();
             let signed_area2: f64 = (0..n)
                 .map(|i| {
@@ -2473,14 +2737,58 @@ impl StreetWorld {
                     .unwrap_or(verge_max_reach);
                 let mut max_clear = limit_d;
                 let max_steps = (limit_d / step_m).ceil() as usize;
+                // (`--streetscape-apron-ownership`) the other ring edges near this one, and each
+                // probe's lead over them (its distance to the nearest one less its own depth)
+                let rivals = match own_ring {
+                    Some(rid) if !skirt_segs.is_empty() => {
+                        skirt_rivals(rid, raw_of[i], out_n, [a[0].min(c[0]), a[0].max(c[0]), a[1].min(c[1]), a[1].max(c[1])], limit_d + step_m)
+                    }
+                    _ => Vec::new(),
+                };
+                let lead = |p: P2, d: f64| -> f64 {
+                    rivals
+                        .iter()
+                        .map(|&(sa, sb)| eo_streetscape::geom2d::project_point_to_segment(p, sa, sb).2)
+                        .fold(f64::INFINITY, f64::min)
+                        - d
+                };
+                let mut prev_lead = [f64::INFINITY; 3];
                 for step in 1..=max_steps.min(64) {
                     let d = ((step as f64) * step_m).min(limit_d);
                     let pa = [a[0] + out_n[0] * d, a[1] + out_n[1] * d];
                     let pc = [c[0] + out_n[0] * d, c[1] + out_n[1] * d];
                     let pm = [mid[0] + out_n[0] * d, mid[1] + out_n[1] * d];
+                    if !rivals.is_empty() {
+                        // the depth where a probe's lead runs out: the line two edges share
+                        let d_prev = d - step_m;
+                        let mut owned_to = f64::INFINITY;
+                        for (k, p) in [pa, pm, pc].into_iter().enumerate() {
+                            let l = lead(p, d);
+                            if l < SKIRT_OWNER_TOL_M {
+                                let l0 = prev_lead[k].min(step_m);
+                                let t = if l0 - l > 1e-9 { ((l0 - SKIRT_OWNER_TOL_M) / (l0 - l)).clamp(0.0, 1.0) } else { 0.0 };
+                                owned_to = owned_to.min(d_prev.max(0.0) + (d - d_prev.max(0.0)) * t);
+                            }
+                            prev_lead[k] = l;
+                        }
+                        if owned_to.is_finite() {
+                            max_clear = owned_to.max(0.0);
+                            break;
+                        }
+                    }
+                    // (`--streetscape-apron-ownership`) the edge's middle and its ends drawn
+                    // in by a step (clear of a sharp corner's own walk) against drawn paving
+                    let pull = step_m.min(0.25 * (c[0] - a[0]).hypot(c[1] - a[1]));
+                    let along = {
+                        let l = (c[0] - a[0]).hypot(c[1] - a[1]).max(1e-9);
+                        [(c[0] - a[0]) / l, (c[1] - a[1]) / l]
+                    };
                     let hit = point_on_other_paving(pa, skip_block, skip_ext)
                         || point_on_other_paving(pc, skip_block, skip_ext)
                         || point_on_other_paving(pm, skip_block, skip_ext)
+                        || on_drawn_paving(pm)
+                        || on_drawn_paving([pa[0] + along[0] * pull, pa[1] + along[1] * pull])
+                        || on_drawn_paving([pc[0] - along[0] * pull, pc[1] - along[1] * pull])
                         || self.on_other_carriageway(pa[0], pa[1], usize::MAX)
                         || self.on_other_carriageway(pc[0], pc[1], usize::MAX)
                         || self.on_other_carriageway(pm[0], pm[1], usize::MAX)
@@ -2514,7 +2822,16 @@ impl StreetWorld {
                 } else if rise_near > 0.03 || rise_bank >= curb_h {
                     (true, false, true, -1.0)
                 } else if drop_near > 0.02 || inward {
-                    (true, false, false, -1.0)
+                    // (`--streetscape-verge-banks`) ground falling away behind the walk, no
+                    // further than a bank may fall, with room for the bank at the verge
+                    // grade: an earth bank down to it, as the default builder's `bank`; else
+                    // the coping cap and wall
+                    let bank = self.o.graded_bank_reach(drop_near + self.o.verge_undercut).max(step_m);
+                    if crate::options::streetscape_verge_banks() && drop_near > 0.02 && drop_near <= verge_max_drop && max_clear >= bank {
+                        (true, false, false, bank)
+                    } else {
+                        (true, false, false, -1.0)
+                    }
                 } else {
                     (false, false, false, 0.0)
                 };
@@ -4233,8 +4550,8 @@ impl StreetWorld {
                     let in_cut = self.cut_floor(p_probe[0], p_probe[1]).is_some()
                         || self.cut_floor(a_probe[0], a_probe[1]).is_some()
                         || self.cut_floor(b_probe[0], b_probe[1]).is_some();
-                    let ya = sampler.sample_ground(a[0], a[1]) + sw.heights.road_lift_m;
-                    let yb = sampler.sample_ground(b[0], b[1]) + sw.heights.road_lift_m;
+                    let ya = sampler.sample_street_datum(a[0], a[1]) + sw.heights.road_lift_m;
+                    let yb = sampler.sample_street_datum(b[0], b[1]) + sw.heights.road_lift_m;
                     let eg = self.edge_ground(p_probe[0], p_probe[1]);
                     let drop = 0.5 * (ya + yb) - eg;
                     if !in_cut && drop <= self.o.verge_max_drop {
@@ -4285,8 +4602,8 @@ impl StreetWorld {
                     }
                     let a = kerb_pts[i];
                     let b = kerb_pts[i + 1];
-                    let ya = sampler.sample_ground(a[0], a[1]) + sw.heights.road_lift_m;
-                    let yb = sampler.sample_ground(b[0], b[1]) + sw.heights.road_lift_m;
+                    let ya = sampler.sample_street_datum(a[0], a[1]) + sw.heights.road_lift_m;
+                    let yb = sampler.sample_street_datum(b[0], b[1]) + sw.heights.road_lift_m;
                     let foot_at = |p: P2, y: f64| -> f64 {
                         let eg = self.edge_ground(p[0], p[1]);
                         let cut_min = self.cut_floor(p[0], p[1]).map_or(eg, |f| eg.min(f));
@@ -4620,7 +4937,7 @@ impl StreetWorld {
                         let pts3: Vec<[f64; 3]> = verts
                             .iter()
                             .map(|&p2| {
-                                let raw_y = sampler.sample_ground(p2[0], p2[1]) + sw.heights.road_lift_m + y_off;
+                                let raw_y = sampler.sample_street_datum(p2[0], p2[1]) + sw.heights.road_lift_m + y_off;
                                 let y = raw_y.max(self.carpet_y(p2[0], p2[1]) + 0.025);
                                 [p2[0], y, p2[1]]
                             })
@@ -4660,11 +4977,11 @@ impl StreetWorld {
                         for (vi, &p3) in pts3.iter().enumerate() {
                             let n = if layer == Layer::Carriageway {
                                 let h = 1.5_f64;
-                                let gx = (sampler.sample_ground(p3[0] + h, p3[2])
-                                    - sampler.sample_ground(p3[0] - h, p3[2]))
+                                let gx = (sampler.sample_street_datum(p3[0] + h, p3[2])
+                                    - sampler.sample_street_datum(p3[0] - h, p3[2]))
                                     / (2.0 * h);
-                                let gz = (sampler.sample_ground(p3[0], p3[2] + h)
-                                    - sampler.sample_ground(p3[0], p3[2] - h))
+                                let gz = (sampler.sample_street_datum(p3[0], p3[2] + h)
+                                    - sampler.sample_street_datum(p3[0], p3[2] - h))
                                     / (2.0 * h);
                                 let gx = gx.clamp(-0.08, 0.08);
                                 let gz = gz.clamp(-0.08, 0.08);
@@ -5094,9 +5411,12 @@ impl StreetWorld {
                     auto_merge_gaps: self.o.auto_merge_gaps,
                     procedural_signs: self.o.procedural_signs,
                 };
+                // A tile that does not solve draws no street at all: say why (the solve is
+                // cached per tile, so this prints once a tile).
                 return StreetscapeWorld::build_tile_from_topology(
                     &topo, &source, key, rb, &sampler, opts,
                 )
+                .map_err(|e| eprintln!("streetscape: tile {key:?} did not solve: {e:#}"))
                 .ok();
             }
         }
@@ -5245,7 +5565,7 @@ impl StreetWorld {
                     }
                     let base = out.positions.len() as u32;
                     for p in &pts {
-                        let y = sampler.sample_ground(p[0], p[1]) + road_lift;
+                        let y = sampler.sample_street_datum(p[0], p[1]) + road_lift;
                         out.positions.push([p[0] as f32, y as f32, p[1] as f32]);
                         out.normals.push([0.0, 1.0, 0.0]);
                         out.colors.push(lot_rgba);
@@ -6217,6 +6537,7 @@ impl StreetWorld {
         let mut src_verts: Vec<usize> = Vec::with_capacity(stm.positions.len());
         let mut src_indices: Vec<u32> = Vec::with_capacity(kept_tris.len() * 3);
         let mut layers: Vec<Layer> = Vec::with_capacity(kept_tris.len());
+        let paint_over = crate::options::streetscape_paint_over();
         for t in kept_tris {
             let tri = [stm.indices[3 * t] as usize, stm.indices[3 * t + 1] as usize, stm.indices[3 * t + 2] as usize];
             let sk = stm.surface_kinds[t];
@@ -6229,6 +6550,13 @@ impl StreetWorld {
                 src_indices.push(remap[vi]);
             }
             layers.push(match sk {
+                // (`--streetscape-paint-over`) a green bike crossing band (`CrossbikeBand`, the
+                // only bike-lane surface flagged as a crossing) is coloured pavement painted on
+                // the junction's asphalt: a marking (CA MUTCD Part 3, Section 3H.06), not a
+                // second carriageway sheet millimetres off the first
+                SurfaceKind::BikeLane if paint_over && (stm.semantics[tri[0]].flags & sem_flags::CROSSWALK) != 0 => {
+                    Layer::Marking
+                }
                 SurfaceKind::Asphalt
                 | SurfaceKind::Gutter
                 | SurfaceKind::JunctionPad
@@ -6420,7 +6748,7 @@ impl StreetWorld {
         // depends ONLY on the edge's own 2D endpoints, adjacent triangles and cross-tile edges
         // split identically with zero T-junctions or cracks!
         self.subdivide_ground_paving_to_terrain(&mut mesh, 4.0);
-        Self::lift_ground_markings_over_carriageway(&mut mesh);
+        Self::lift_ground_markings_over_carriageway(&mut mesh, crate::options::streetscape_paint_over());
         mesh
     }
 
@@ -7009,8 +7337,9 @@ impl StreetWorld {
     /// Ensure every ground-level `Layer::Marking` vertex stays cleanly `>= 14 mm` above the
     /// exact barycentric height of any covering ground `Layer::Carriageway` triangle in this tile
     /// so double-yellow centerlines and lane stripes never dip under longer carriageway chords on
-    /// steep SF hill crests or concave sags (e.g. Upper Terrace).
-    fn lift_ground_markings_over_carriageway(mesh: &mut TileMesh) {
+    /// steep SF hill crests or concave sags (e.g. Upper Terrace). With `whole_face`
+    /// (`--streetscape-paint-over`) each marking triangle also clears the carriageway inside it.
+    fn lift_ground_markings_over_carriageway(mesh: &mut TileMesh, whole_face: bool) {
         let tri_count = mesh.layers.len();
         let mut carr_tris: Vec<([[f64; 3]; 3], [f64; 4])> = Vec::new();
         let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
@@ -7088,17 +7417,113 @@ impl StreetWorld {
                     let w2 = 1.0 - w0 - w1;
                     if w0 >= -0.02 && w1 >= -0.02 && w2 >= -0.02 {
                         let cy = w0 * pts[0][1] + w1 * pts[1][1] + w2 * pts[2][1];
-                        if (cy - y).abs() < 1.5 {
+                        if (cy - y).abs() < MARKING_LEVEL_BAND_M {
                             best_y = Some(best_y.map_or(cy, |b| b.max(cy)));
                         }
                     }
                 }
                 if let Some(cy) = best_y {
-                    let min_y = (cy + 0.014) as f32;
+                    let min_y = (cy + MARKING_CLEARANCE_M) as f32;
                     if mesh.positions[vi][1] < min_y {
                         mesh.positions[vi][1] = min_y;
                     }
                 }
+            }
+        }
+        if !whole_face {
+            return;
+        }
+        // (`--streetscape-paint-over`) the whole face: between its corners a marking is a plane
+        // and the asphalt under it is not (a crown, a junction pad's fold), so a wide marking
+        // (a green bike crossing, a crosswalk bar) can still dip under the asphalt inside it.
+        // Both are piecewise linear, so the paint clears the asphalt everywhere once it clears
+        // it at the asphalt's corners inside the paint and where the asphalt's edges cross the
+        // paint's edges: raise each paint triangle whole by the most it falls short there.
+        let height_in = |m: &[[f64; 3]; 3], x: f64, z: f64| -> Option<f64> {
+            let det = (m[1][2] - m[2][2]) * (m[0][0] - m[2][0]) + (m[2][0] - m[1][0]) * (m[0][2] - m[2][2]);
+            if det.abs() < 1e-10 {
+                return None;
+            }
+            let w0 = ((m[1][2] - m[2][2]) * (x - m[2][0]) + (m[2][0] - m[1][0]) * (z - m[2][2])) / det;
+            let w1 = ((m[2][2] - m[0][2]) * (x - m[2][0]) + (m[0][0] - m[2][0]) * (z - m[2][2])) / det;
+            let w2 = 1.0 - w0 - w1;
+            (w0 >= -1e-9 && w1 >= -1e-9 && w2 >= -1e-9).then(|| w0 * m[0][1] + w1 * m[1][1] + w2 * m[2][1])
+        };
+        // where segments p-r and a-b cross in plan: (t along p-r, u along a-b)
+        let cross = |p: [f64; 3], r: [f64; 3], a: [f64; 3], b: [f64; 3]| -> Option<(f64, f64)> {
+            let (dx, dz) = (r[0] - p[0], r[2] - p[2]);
+            let (ex, ez) = (b[0] - a[0], b[2] - a[2]);
+            let den = dx * ez - dz * ex;
+            if den.abs() < 1e-12 {
+                return None;
+            }
+            let (fx, fz) = (a[0] - p[0], a[2] - p[2]);
+            let t = (fx * ez - fz * ex) / den;
+            let u = (fx * dz - fz * dx) / den;
+            ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
+        };
+        let mut raise = vec![0.0f64; mesh.positions.len()];
+        let mut seen: Vec<usize> = Vec::new();
+        for t in 0..tri_count {
+            if mesh.layers[t] != Layer::Marking {
+                continue;
+            }
+            let ix = [0, 1, 2].map(|k| mesh.indices[3 * t + k] as usize);
+            if (mesh.semantics[ix[0]].flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) != 0 {
+                continue;
+            }
+            let m = ix.map(|i| mesh.positions[i].map(|c| c as f64));
+            let mbb = [
+                m[0][0].min(m[1][0]).min(m[2][0]),
+                m[0][0].max(m[1][0]).max(m[2][0]),
+                m[0][2].min(m[1][2]).min(m[2][2]),
+                m[0][2].max(m[1][2]).max(m[2][2]),
+            ];
+            let mut short = 0.0f64;
+            let mut note = |paint_y: f64, asphalt_y: f64| {
+                if (asphalt_y - paint_y).abs() < MARKING_LEVEL_BAND_M {
+                    short = short.max(asphalt_y + MARKING_CLEARANCE_M - paint_y);
+                }
+            };
+            seen.clear();
+            for gz in (mbb[2] / 8.0).floor() as i32..=(mbb[3] / 8.0).floor() as i32 {
+                for gx in (mbb[0] / 8.0).floor() as i32..=(mbb[1] / 8.0).floor() as i32 {
+                    let Some(bucket) = grid.get(&(gx, gz)) else { continue };
+                    for &ci in bucket {
+                        if seen.contains(&ci) {
+                            continue;
+                        }
+                        seen.push(ci);
+                        let (pts, bb) = carr_tris[ci];
+                        if bb[1] < mbb[0] || bb[0] > mbb[1] || bb[3] < mbb[2] || bb[2] > mbb[3] {
+                            continue;
+                        }
+                        for q in pts {
+                            if let Some(paint_y) = height_in(&m, q[0], q[2]) {
+                                note(paint_y, q[1]);
+                            }
+                        }
+                        for e in 0..3 {
+                            let (p, r) = (m[e], m[(e + 1) % 3]);
+                            for f in 0..3 {
+                                let (a, b) = (pts[f], pts[(f + 1) % 3]);
+                                if let Some((tp, ua)) = cross(p, r, a, b) {
+                                    note(p[1] + (r[1] - p[1]) * tp, a[1] + (b[1] - a[1]) * ua);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if short > 0.0 && short <= PAINT_FACE_RAISE_MAX_M {
+                for &i in &ix {
+                    raise[i] = raise[i].max(short);
+                }
+            }
+        }
+        for (p, r) in mesh.positions.iter_mut().zip(raise) {
+            if r > 0.0 {
+                p[1] += r as f32;
             }
         }
     }
@@ -7884,6 +8309,180 @@ fn segment_intersects_aabb(a: [f64; 2], b: [f64; 2], min_x: f64, max_x: f64, min
     t0 <= t1
 }
 
+/// The cell of the skirt rings' segment index (`--streetscape-apron-ownership`), game metres.
+const SKIRT_OWNER_CELL_M: f64 = 8.0;
+/// Two ring edges' skirts can meet when their directions are further apart than this cosine
+/// (120 degrees: facing across a lot or a gap; round a corner the miters part them).
+const SKIRT_OWNER_FACING_COS: f64 = -0.5;
+/// A skirt stops where another ring edge is nearer its point than its own edge by this,
+/// game metres (the two skirts then meet on the line between the edges, within a millimetre).
+const SKIRT_OWNER_TOL_M: f64 = 0.001;
+/// A skirt probe counts as on drawn paving only this far inside one of its triangles, game
+/// metres (`--streetscape-apron-ownership`): a probe on a shared edge or a vertex is off it.
+const SKIRT_PAVED_INSET_M: f64 = 0.01;
+
+/// A kerb face is added under an open kerb edge stepping down this many kerb heights at most
+/// (a deeper drop is a wall's, `RetainingWall`, not a kerb's).
+const KERB_CLOSE_MAX_CURBS: f64 = 3.0;
+/// How far past an open kerb or walk edge the paving under it is looked for, game metres
+/// (the scorecard's seam probe: past f32 crumbs and a clip's gap, inside the narrowest strip).
+const KERB_CLOSE_PROBE_M: f64 = 0.3;
+/// A kerb face's foot is read this far out from its edge, game metres (on the paving below,
+/// not the edge's own triangle).
+const KERB_CLOSE_FOOT_M: f64 = 0.02;
+/// An existing face closes an edge when it passes within this of the edge's midpoint in plan,
+/// game metres.
+const KERB_CLOSE_TOUCH_M: f64 = 0.02;
+/// Plan positions are matched to this, game metres, to pair two triangles' shared edges.
+const KERB_CLOSE_WELD_M: f64 = 0.001;
+
+/// How far a ground marking is kept over the carriageway it is painted on, metres: a depth
+/// margin past the depth buffer's resolution at street range (the corner lift's value since
+/// the global creator's merge), not paint's thickness.
+const MARKING_CLEARANCE_M: f64 = 0.014;
+/// A carriageway further than this above or below a marking is another level's (a deck, a
+/// ramp, the street over a cut), not the paving the marking is painted on, metres.
+const MARKING_LEVEL_BAND_M: f64 = 1.5;
+/// (`--streetscape-paint-over`) A paint triangle short of its clearance by more than this
+/// spans a step between two carriageway sheets (a seam), not a crown or a fold: raised whole it
+/// would stand that far over the lower one, so it keeps the corner lift only, metres (the
+/// crown's rise over a 2 m paint triangle at the urban emax of 6 % is 0.12 m).
+const PAINT_FACE_RAISE_MAX_M: f64 = 0.12;
+
+/// The step a level change may make with no face (a door threshold's height,
+/// `door-threshold-height-max`): past it an open kerb edge gets its face.
+fn kerb_close_min_step_m() -> f64 {
+    static V: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *V.get_or_init(|| eo_data::CaStandards::bundled().and_then(|ca| ca.metric("door-threshold-height-max")).unwrap_or(0.0127))
+}
+
+/// (`--streetscape-close-kerbs`) Every kerb top or walk edge left open over the carriageway
+/// (no other kerb top, walk or ramp beyond it, the carriageway under it by more than a
+/// threshold and at most `KERB_CLOSE_MAX_CURBS` kerbs) gets a kerb face down to the paving,
+/// unless one already spans the step there: a junction's corner returns and a ramp's
+/// flanks were drawn as kerb tops standing open over the pad, a 10-15 cm lip with nothing
+/// under it.
+fn close_open_kerb_edges(mesh: &mut TileMesh, curb_height_m: f64) {
+    let q = |v: f64| (v / KERB_CLOSE_WELD_M).round() as i64;
+    let n_tris = mesh.indices.len() / 3;
+    let mut carr_grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut face_grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut edges: HashMap<((i64, i64), (i64, i64)), u32> = HashMap::new();
+    let mut tris: Vec<[[f64; 3]; 3]> = Vec::with_capacity(n_tris);
+    for t in 0..n_tris {
+        let p = tri_pts(mesh, t);
+        tris.push(p);
+        match mesh.layers[t] {
+            Layer::Carriageway => insert_grid(&mut carr_grid, t, &tri_bbox(&p), 4.0),
+            Layer::CurbFace => insert_grid(&mut face_grid, t, &tri_bbox(&p), 4.0),
+            Layer::CurbTop | Layer::Sidewalk | Layer::Ramp => {
+                for e in 0..3 {
+                    let (a, b) = ((q(p[e][0]), q(p[e][2])), (q(p[(e + 1) % 3][0]), q(p[(e + 1) % 3][2])));
+                    *edges.entry(if a <= b { (a, b) } else { (b, a) }).or_default() += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    let carr_y = |x: f64, z: f64| -> Option<f64> {
+        let list = carr_grid.get(&((x / 4.0).floor() as i32, (z / 4.0).floor() as i32))?;
+        list.iter().filter_map(|&ti| tri_height_at(&tris[ti], x, z)).reduce(f64::max)
+    };
+    // whether a kerb face passing the point spans [lo, hi] (within `tol`)
+    let faced = |x: f64, z: f64, lo: f64, hi: f64, tol: f64| -> bool {
+        let Some(list) = face_grid.get(&((x / 4.0).floor() as i32, (z / 4.0).floor() as i32)) else { return false };
+        let (mut flo, mut fhi) = (f64::MAX, f64::MIN);
+        for &ti in list {
+            let p = &tris[ti];
+            for e in 0..3 {
+                let (a, b) = (p[e], p[(e + 1) % 3]);
+                let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+                let l2 = dx * dx + dz * dz;
+                let s = if l2 < 1e-12 { 0.0 } else { (((x - a[0]) * dx + (z - a[2]) * dz) / l2).clamp(0.0, 1.0) };
+                if (a[0] + s * dx - x).hypot(a[2] + s * dz - z) > KERB_CLOSE_TOUCH_M {
+                    continue;
+                }
+                let h = if l2 < 1e-12 { [a[1], b[1]] } else { [a[1] + s * (b[1] - a[1]); 2] };
+                flo = flo.min(h[0].min(h[1]));
+                fhi = fhi.max(h[0].max(h[1]));
+            }
+        }
+        flo <= lo + tol && fhi >= hi - tol
+    };
+    let (min_step, max_step) = (kerb_close_min_step_m(), KERB_CLOSE_MAX_CURBS * curb_height_m);
+    let mat = crate::material::StreetMaterial::get();
+    let face_rgba = crate::mesh::rgba(mat.tint("curbFace"));
+    let mut quads: Vec<([[f64; 3]; 4], [f32; 3])> = vec![];
+    for t in 0..n_tris {
+        if !matches!(mesh.layers[t], Layer::CurbTop | Layer::Sidewalk) {
+            continue;
+        }
+        let p = &tris[t];
+        for e in 0..3 {
+            let (a, b, c) = (p[e], p[(e + 1) % 3], p[(e + 2) % 3]);
+            let (ka, kb) = ((q(a[0]), q(a[2])), (q(b[0]), q(b[2])));
+            if edges.get(&if ka <= kb { (ka, kb) } else { (kb, ka) }).copied().unwrap_or(0) != 1 {
+                continue;
+            }
+            let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+            let len = dx.hypot(dz);
+            if len < 0.05 {
+                continue;
+            }
+            // outward: away from the triangle's third corner
+            let mut n = [-dz / len, dx / len];
+            let mid = [(a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5];
+            if (c[0] - mid[0]) * n[0] + (c[2] - mid[1]) * n[1] > 0.0 {
+                n = [-n[0], -n[1]];
+            }
+            let probe = [mid[0] + n[0] * KERB_CLOSE_PROBE_M, mid[1] + n[1] * KERB_CLOSE_PROBE_M];
+            let Some(below) = carr_y(probe[0], probe[1]) else { continue };
+            let top = (a[1] + b[1]) * 0.5;
+            let step = top - below;
+            if step <= min_step || step > max_step {
+                continue;
+            }
+            if faced(mid[0], mid[1], below, top, min_step) {
+                continue;
+            }
+            let foot = |v: [f64; 3]| carr_y(v[0] + n[0] * KERB_CLOSE_FOOT_M, v[2] + n[1] * KERB_CLOSE_FOOT_M).unwrap_or(below).min(v[1]);
+            let (fa, fb) = (foot(a), foot(b));
+            quads.push(([[a[0], fa, a[2]], [b[0], fb, b[2]], b, a], [n[0] as f32, 0.0, n[1] as f32]));
+        }
+    }
+    for (quad, nrm) in quads {
+        let base = mesh.positions.len() as u32;
+        let along = [0.0, (quad[1][0] - quad[0][0]).hypot(quad[1][2] - quad[0][2])];
+        for (k, v) in quad.iter().enumerate() {
+            let h = if k >= 2 { v[1] - quad[3 - k][1] } else { 0.0 };
+            let sem = VertexSemantics {
+                surface_kind: SurfaceKind::CurbFace as u8,
+                material_id: SurfaceKind::CurbFace as u8,
+                lane_id: 0,
+                uv: [if k == 1 || k == 2 { along[1] } else { along[0] } as f32, h as f32],
+                wheel_path_coord: -2.0,
+                stop_line_dist_m: -1.0,
+                gutter_dist_m: h as f32,
+                wear_seed: 0,
+                flags: 0,
+            };
+            mesh.positions.push([v[0] as f32, v[1] as f32, v[2] as f32]);
+            mesh.normals.push(nrm);
+            mesh.colors.push(real_paving_vertex_rgba(mat, sem, face_rgba));
+            mesh.kerb.push(h as f32);
+            mesh.semantics.push(sem);
+        }
+        // front face outward: (foot a, foot b, top b) winds to (b - a) x +Y, the edge's right
+        let (d, nn) = ([quad[1][0] - quad[0][0], quad[1][2] - quad[0][2]], [nrm[0] as f64, nrm[2] as f64]);
+        let right = -d[1] * nn[0] + d[0] * nn[1] > 0.0;
+        let tri = |i: [u32; 3]| if right { i } else { [i[0], i[2], i[1]] };
+        for t in [tri([base, base + 1, base + 2]), tri([base, base + 2, base + 3])] {
+            mesh.indices.extend_from_slice(&t);
+            mesh.layers.push(Layer::CurbFace);
+        }
+    }
+}
+
 #[inline]
 fn tri_pts(m: &TileMesh, t: usize) -> [[f64; 3]; 3] {
     [
@@ -7977,4 +8576,60 @@ fn sf_storm_drains_index() -> &'static HashMap<(i32, i32), Vec<P2>> {
         }
         by_tile
     })
+}
+
+#[cfg(test)]
+mod paint_over_tests {
+    use super::*;
+
+    /// A carriageway crowned along x = 0 (rising 0.06 m to the crown from each edge 3 m out,
+    /// the urban emax), and one marking triangle 3 m wide across the crown whose corners sit on
+    /// the two gutters: (paint's lowest clearance over the asphalt, metres).
+    fn crown_and_paint(whole_face: bool) -> f64 {
+        let mut m = TileMesh::default();
+        let crown: f32 = 0.06;
+        let mut tri = |layer: Layer, pts: [[f32; 3]; 3]| {
+            let base = m.positions.len() as u32;
+            for p in pts {
+                m.positions.push(p);
+                m.normals.push([0.0, 1.0, 0.0]);
+                m.colors.push(0);
+                m.kerb.push(-1.0);
+                m.semantics.push(eo_streetscape::VertexSemantics::default());
+            }
+            m.indices.extend_from_slice(&[base, base + 1, base + 2]);
+            m.layers.push(layer);
+        };
+        // asphalt: two planes meeting at the crown x = 0, z in -4..4
+        tri(Layer::Carriageway, [[-3.0, 0.0, -4.0], [0.0, crown, -4.0], [0.0, crown, 4.0]]);
+        tri(Layer::Carriageway, [[-3.0, 0.0, -4.0], [0.0, crown, 4.0], [-3.0, 0.0, 4.0]]);
+        tri(Layer::Carriageway, [[0.0, crown, -4.0], [3.0, 0.0, -4.0], [3.0, 0.0, 4.0]]);
+        tri(Layer::Carriageway, [[0.0, crown, -4.0], [3.0, 0.0, 4.0], [0.0, crown, 4.0]]);
+        // paint: corners off the crown, its middle over it
+        tri(Layer::Marking, [[-1.5, 0.03, -1.0], [1.5, 0.03, -1.0], [0.0, 0.03, 1.0]]);
+        StreetWorld::lift_ground_markings_over_carriageway(&mut m, whole_face);
+        // the paint is the fifth triangle
+        let p = [12, 13, 14].map(|k| m.positions[m.indices[k] as usize].map(f64::from));
+        // the paint's height over the crown line x = 0 (the asphalt's highest), z where the paint is
+        let at = |z: f64| -> f64 {
+            // paint plane through p: y = a x + b z + c
+            let (u, v) = ([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            p[0][1] - (n[0] * (0.0 - p[0][0]) + n[2] * (z - p[0][2])) / n[1]
+        };
+        // the crown runs through the paint from z = -1 (its long edge) to z = 1 (its apex)
+        [-1.0, -0.5, 0.0, 0.5, 1.0].iter().map(|&z| at(z) - f64::from(crown)).fold(f64::INFINITY, f64::min)
+    }
+
+    #[test]
+    fn paint_clears_a_crown_across_its_whole_face() {
+        let corners_only = crown_and_paint(false);
+        let whole = crown_and_paint(true);
+        assert!(corners_only < 0.0, "the corner lift alone leaves the paint under the crown ({corners_only:.3} m)");
+        assert!(
+            whole >= MARKING_CLEARANCE_M - 1e-4,
+            "the whole-face lift keeps the paint {MARKING_CLEARANCE_M} m over the crown, got {whole:.4} m"
+        );
+        assert!(whole <= MARKING_CLEARANCE_M + 0.005, "and raises it no further than it must ({whole:.4} m)");
+    }
 }

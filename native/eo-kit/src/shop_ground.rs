@@ -1279,13 +1279,14 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
                 // No grade: the footway is level with the floor (`hi` = 0).
                 let kick_top = (floor_y + m::KICK).min(riser_top - 0.08);
                 let detail_on = crate::typology::detail_enabled();
-                let apron_foot = if detail_on { floor_y - 0.65 } else { floor_y - m::SKIRT };
+                let feet = crate::typology::wall_feet();
+                let apron_foot = if feet { floor_y - crate::typology::WALL_FOOT_BELOW_FLOOR_M } else { floor_y - m::SKIRT };
                 let apron_p = edge.allowance.min(0.155);
                 let plinth_p = edge.allowance.min(0.105).min(apron_p - 0.025);
                 if detail_on && apron_p >= 0.09 && plinth_p >= 0.055 && kick_top - floor_y >= 0.13 {
                     // Grounded stepped stone/concrete frontage apron + beveled water-table plinth
-                    // extending solidly below `floor_y` (`belowFloor: true`) so storefronts on
-                    // sloped sidewalks never leave an undercut shadow gap!
+                    // (with `--kit-wall-feet`, `typology::wall_feet`: carried below `floor_y`,
+                    // `belowFloor`, so a storefront on a sloped walk shows no undercut).
                     let apron_top = floor_y + 0.065;
                     let bevel_top = floor_y + 0.092;
                     let cap_y = (kick_top - 0.022).max(bevel_top + 0.01);
@@ -1308,14 +1309,14 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
                         )
                         .edge(index)
                         .receive(true)
-                        .meta(json!({ "part": "kick", "tenancy": tenancy_index, "belowFloor": true })),
+                        .meta(if feet { json!({ "part": "kick", "tenancy": tenancy_index, "belowFloor": true }) } else { json!({ "part": "kick", "tenancy": tenancy_index }) }),
                     );
                 } else {
                     plan.add_box(
                         &basis,
                         PartArgs::new(SHOP_DETAIL_KIND, "base", a, b, apron_foot, kick_top, -0.01, 0.06)
                             .edge(index)
-                            .meta(if detail_on {
+                            .meta(if feet {
                                 json!({ "part": "kick", "tenancy": tenancy_index, "belowFloor": true })
                             } else {
                                 json!({ "part": "kick", "tenancy": tenancy_index })
@@ -1421,12 +1422,13 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
                 continue;
             }
             let detail_on = crate::typology::detail_enabled();
-            let pier_foot = if detail_on { floor_y - 0.65 } else { floor_y - m::SKIRT };
+            let feet = crate::typology::wall_feet();
+            let pier_foot = if feet { floor_y - crate::typology::WALL_FOOT_BELOW_FLOOR_M } else { floor_y - m::SKIRT };
             plan.add_box(
                 &basis,
                 PartArgs::new("pilaster", "shopPier", a, b, pier_foot, pier_top, -0.01, pier_projection)
                     .edge(index)
-                    .meta(if detail_on {
+                    .meta(if feet {
                         json!({ "part": "shop-pier", "belowFloor": true })
                     } else {
                         json!({ "part": "shop-pier" })
@@ -1441,7 +1443,7 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
                 &basis,
                 PartArgs::new(SHOP_DETAIL_KIND, "base", a - 0.025, b + 0.025, pier_foot, (floor_y + 0.28).min(pier_top - 0.2), -0.01, pier_base_p)
                     .edge(index)
-                    .meta(if detail_on {
+                    .meta(if feet {
                         json!({ "part": "pier-base", "belowFloor": true })
                     } else {
                         json!({ "part": "pier-base" })

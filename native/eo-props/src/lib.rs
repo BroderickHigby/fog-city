@@ -1790,6 +1790,10 @@ mod streetscape_hook_tests {
 
     #[test]
     fn streetscape_round1_signs_grates_and_sf_corridor_identity() {
+        // the global creator's props switches eo-app turns on with `--streetscape`
+        signal_poles::set_corridor_finishes(true);
+        signal_poles::set_fit_name_blades(true);
+        sign_atlas::art::set_fallback(true);
         let paths = eo_data::DataPaths::discover().unwrap();
         let city = eo_data::City::load(&paths).unwrap();
         let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
@@ -1963,6 +1967,10 @@ mod streetscape_hook_tests {
 
     #[test]
     fn embarcadero_teal_mast_arms_blades_and_valencia_sign_snap() {
+        // the global creator's props switches eo-app turns on with `--streetscape`
+        signal_poles::set_corridor_finishes(true);
+        signal_poles::set_fit_name_blades(true);
+        sign_atlas::art::set_fallback(true);
         let paths = eo_data::DataPaths::discover().unwrap();
         let city = eo_data::City::load(&paths).unwrap();
         let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());

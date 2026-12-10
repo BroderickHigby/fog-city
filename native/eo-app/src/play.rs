@@ -1053,6 +1053,15 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
             "--streetscape-look" | "--no-streetscape-look" => g.streetscape_look = Some(s == "--streetscape-look"),
             "--streetscape-far-lod" | "--no-streetscape-far-lod" => {} // read by main's eo_street::options::set_streetscape_far_lod
+            // read by main before any mode (eo-kit `typology::set_wall_feet`, eo-props `signal_poles`, `sign_atlas::art`)
+            "--kit-wall-feet" | "--no-kit-wall-feet" | "--signal-corridor-finishes" | "--no-signal-corridor-finishes"
+            | "--fit-name-blades" | "--no-fit-name-blades" | "--sign-art-fallback" | "--no-sign-art-fallback"
+            | "--pad-cap-hull" | "--no-pad-cap-hull" | "--far-walk-yield" | "--no-far-walk-yield"
+            | "--streetscape-level-sections" | "--no-streetscape-level-sections"
+            | "--streetscape-close-kerbs" | "--no-streetscape-close-kerbs"
+            | "--streetscape-apron-ownership" | "--no-streetscape-apron-ownership"
+            | "--streetscape-verge-banks" | "--no-streetscape-verge-banks"
+            | "--streetscape-paint-over" | "--no-streetscape-paint-over" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
@@ -4804,6 +4813,29 @@ mod house_tests {
     fn play_accepts_the_underwater_effect_switches() {
         for name in eo_render::water::UNDERWATER_FX_SWITCHES.iter().chain(eo_render::water::UNDERWATER_FX_OPT_IN) {
             assert!(parse(&[name.to_string()]).is_ok(), "{name}");
+        }
+    }
+
+    /// `--play` accepts the street layout fixes' switches and the kit and props gates', in
+    /// both forms (eo-street, eo-kit and eo-props read them before any world is built).
+    #[test]
+    fn play_accepts_the_street_layout_switches() {
+        for name in [
+            "pad-cap-hull",
+            "far-walk-yield",
+            "streetscape-level-sections",
+            "streetscape-close-kerbs",
+            "streetscape-apron-ownership",
+            "streetscape-verge-banks",
+            "streetscape-paint-over",
+            "kit-wall-feet",
+            "signal-corridor-finishes",
+            "fit-name-blades",
+            "sign-art-fallback",
+        ] {
+            for flag in [format!("--{name}"), format!("--no-{name}")] {
+                assert!(parse(&[flag.clone()]).is_ok(), "{flag}");
+            }
         }
     }
 

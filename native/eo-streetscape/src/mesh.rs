@@ -1015,7 +1015,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         hr - f_val * (hl + hr)
                     };
                     let datum = if j.level_id == 0 {
-                        terrain.sample_ground(pt[0], pt[1]) + heights.road_lift_m
+                        terrain.sample_street_datum(pt[0], pt[1]) + heights.road_lift_m
                     } else {
                         let prof = &heights.profiles[m.corridor_idx];
                         let sm = if m.at_start {
@@ -1081,7 +1081,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 !s.has_kerb && matches!(c.highway.as_str(), "motorway" | "motorway_link")
             });
         if is_all_flat_mw {
-            return terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m;
+            return terrain.sample_street_datum(p2[0], p2[1]) + heights.road_lift_m;
         }
         let base_y = heights.junction_surface_y_exact(j, p2, terrain, net, sections, jlayout);
         let fillets = &curbed_fillet_polylines_by_j[ji];
@@ -1095,7 +1095,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             if d_f < heights.gutter_width_m {
                 let t = (d_f / heights.gutter_width_m.max(1e-4)).clamp(0.0, 1.0);
                 let g_invert =
-                    terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m - heights.gutter_depth_m;
+                    terrain.sample_street_datum(p2[0], p2[1]) + heights.road_lift_m - heights.gutter_depth_m;
                 return g_invert + (base_y - g_invert) * t;
             }
         }
@@ -1129,7 +1129,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         let eval_end = |idx: usize| -> f64 {
                             let pt = edge[idx];
                             let d_v = if c.level_id == 0 {
-                                terrain.sample_ground(pt[0], pt[1]) + heights.road_lift_m
+                                terrain.sample_street_datum(pt[0], pt[1]) + heights.road_lift_m
                             } else {
                                 prof.datum_at_s(cum_h[idx])
                             };
@@ -1152,7 +1152,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             .map(|(s, u, _, _)| (s, u))
             .unwrap_or((0.0, 0.0));
         let d_v = if c.level_id == 0 {
-            terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+            terrain.sample_street_datum(p2[0], p2[1]) + heights.road_lift_m
         } else {
             prof.datum_at_s(sp)
         };
@@ -1176,7 +1176,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             return y_own;
         }
         let y_host_rel = if level_id == 0 {
-            y_host + (terrain.sample_ground(p2[0], p2[1]) - terrain.sample_ground(q_host[0], q_host[1]))
+            y_host + (terrain.sample_street_datum(p2[0], p2[1]) - terrain.sample_street_datum(q_host[0], q_host[1]))
         } else {
             y_host
         };
@@ -1261,7 +1261,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         let y = if let Some((s_proj, _, _, _)) = project_point_to_polyline(p, &tc.centerline) {
                             prof.datum_at_s(s_proj)
                         } else {
-                            terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                            terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m
                         };
                         [p[0], y, p[1]]
                     });
@@ -1598,7 +1598,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
 
                     let datum_at = |p2: P2, fallback_d: f64| -> f64 {
                         if c.level_id == 0 {
-                            terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                            terrain.sample_street_datum(p2[0], p2[1]) + heights.road_lift_m
                         } else {
                             fallback_d
                         }
@@ -1772,7 +1772,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                                             .map(|(s, u, _, _)| (s, u))
                                             .unwrap_or((sa, u_lo_a));
                                         let d_v = if c.level_id == 0 {
-                                            terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                                            terrain.sample_street_datum(p2[0], p2[1]) + heights.road_lift_m
                                         } else {
                                             prof.datum_at_s(sp)
                                         };
@@ -2199,8 +2199,8 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         std::mem::swap(&mut a, &mut b);
                         std::mem::swap(&mut s_a, &mut s_b);
                     }
-                    let da = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
-                    let db = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                    let da = terrain.sample_street_datum(a[0], a[1]) + heights.road_lift_m;
+                    let db = terrain.sample_street_datum(b[0], b[1]) + heights.road_lift_m;
                     let ya_bot = if tc.seam_clipped {
                         let host_a = find_best_corridor_host(tc.corridor_idx, a, &local_host_js, &local_host_cs);
                         blend_to_host(c.level_id, a, da - heights.gutter_depth_m, host_a)
@@ -4048,8 +4048,8 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         s_acc += seg_len;
                         continue;
                     }
-                    let da = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
-                    let db = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                    let da = terrain.sample_street_datum(a[0], a[1]) + heights.road_lift_m;
+                    let db = terrain.sample_street_datum(b[0], b[1]) + heights.road_lift_m;
                     let ya_bot = da - heights.gutter_depth_m;
                     let yb_bot = db - heights.gutter_depth_m;
                     let ya_top = heights.curb_top_y(da);
@@ -4242,7 +4242,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     // never project a flat horizontal yellow triangle 50 cm into mid-air, and
                     // match the gutter invert at `frac == 0` cleanly!
                     let y = if j.level_id == 0 {
-                        let base_y = terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m;
+                        let base_y = terrain.sample_street_datum(p2[0], p2[1]) + heights.road_lift_m;
                         (base_y - heights.gutter_depth_m) + frac * heights.curb_height_m + 0.004
                     } else {
                         elev_base_y + frac * heights.curb_height_m + 0.004
@@ -5314,7 +5314,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     let raw_y = if skind == SurfaceKind::Sidewalk {
                         let d = project_point_to_polyline(p, &tc.centerline)
                             .map(|(s, _, _, _)| prof.datum_at_s(s))
-                            .unwrap_or_else(|| terrain.sample_ground(p[0], p[1]) + heights.road_lift_m);
+                            .unwrap_or_else(|| terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m);
                         heights.sidewalk_y(d, 1.0)
                     } else if tc.level_id == 0 {
                         // Weld verge/grass strips smoothly to adjacent curb backs, sidewalks, and
@@ -5424,7 +5424,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 1.0
             };
             let fp = cg.front_pts[k];
-            let gf = terrain.sample_ground(fp[0], fp[1]) + heights.road_lift_m;
+            let gf = terrain.sample_street_datum(fp[0], fp[1]) + heights.road_lift_m;
             let h_front = d.lip_height_m + (1.0 - dep) * (heights.curb_height_m - d.lip_height_m).max(0.0);
             let yf = (gf - heights.gutter_depth_m) + h_front;
             let mp = cg.mid_pts[k];
@@ -5491,7 +5491,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             for tri in tris {
                 let pts = tri.map(|vi| {
                     let p = verts[vi];
-                    let g = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
+                    let g = terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m;
                     let y_sw = heights.sidewalk_y(g, d.host_walk_total_m.min(walk_slope_cap_m));
                     let y = if matches!(
                         d.archetype,
@@ -5549,7 +5549,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             for tri in tris {
                 let pts = tri.map(|vi| {
                     let p = verts[vi];
-                    let y = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + d.lip_height_m;
+                    let y = terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m + d.lip_height_m;
                     [p[0], y, p[1]]
                 });
                 let sems = tri.map(|vi| {
@@ -5602,7 +5602,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 for tri in tris {
                     let pts = tri.map(|vi| {
                         let p = verts[vi];
-                        let y = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
+                        let y = terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m;
                         [p[0], y, p[1]]
                     });
                     let sems = tri.map(|vi| VertexSemantics {
@@ -5633,7 +5633,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 for tri in it {
                     let pts = tri.map(|vi| {
                         let p = iv[vi];
-                        [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + heights.curb_height_m, p[1]]
+                        [p[0], terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m + heights.curb_height_m, p[1]]
                     });
                     let sems = tri.map(|vi| VertexSemantics {
                         surface_kind: SurfaceKind::Median as u8,
@@ -5653,8 +5653,8 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             for k in 0..n {
                 let a = isl[k];
                 let b = isl[(k + 1) % n];
-                let ya = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
-                let yb = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                let ya = terrain.sample_street_datum(a[0], a[1]) + heights.road_lift_m;
+                let yb = terrain.sample_street_datum(b[0], b[1]) + heights.road_lift_m;
                 let sem = VertexSemantics {
                     surface_kind: SurfaceKind::CurbFace as u8,
                     material_id: material_id_for(SurfaceKind::CurbFace),
@@ -5700,7 +5700,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 for tri in ct {
                     let pts = tri.map(|vi| {
                         let p = cv[vi];
-                        [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + wall_h, p[1]]
+                        [p[0], terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m + wall_h, p[1]]
                     });
                     let sems = tri.map(|vi| VertexSemantics {
                         surface_kind: SurfaceKind::RetainingWall as u8,
@@ -5731,8 +5731,8 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             for k in 0..cn {
                 let a = cheek[k];
                 let b = cheek[(k + 1) % cn];
-                let ya = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
-                let yb = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                let ya = terrain.sample_street_datum(a[0], a[1]) + heights.road_lift_m;
+                let yb = terrain.sample_street_datum(b[0], b[1]) + heights.road_lift_m;
                 emit_tri!([[a[0], ya, a[1]], [b[0], yb, b[1]], [b[0], yb + wall_h, b[1]]], rw_gp_rgba, SurfaceKind::RetainingWall, [sem_w; 3]);
                 emit_tri!([[a[0], ya, a[1]], [b[0], yb + wall_h, b[1]], [a[0], ya + wall_h, a[1]]], rw_gp_rgba, SurfaceKind::RetainingWall, [sem_w; 3]);
             }
@@ -5745,7 +5745,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     for tri in it {
                         let pts = tri.map(|vi| {
                             let p = iv[vi];
-                            [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + heights.curb_height_m, p[1]]
+                            [p[0], terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m + heights.curb_height_m, p[1]]
                         });
                         let sems = tri.map(|vi| VertexSemantics {
                             surface_kind: SurfaceKind::CurbTop as u8,
@@ -5766,7 +5766,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
         // Overhead MAX HT horizontal clearance bar beam across portal throat.
         let [ba, bb] = gp.clearance_bar_line;
         if dist(ba, bb) >= 0.5 {
-            let y_bar = terrain.sample_ground(gp.portal_center[0], gp.portal_center[1])
+            let y_bar = terrain.sample_street_datum(gp.portal_center[0], gp.portal_center[1])
                 + heights.road_lift_m
                 + gp.max_height_m;
             let bar_h = 0.20;
@@ -5805,7 +5805,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 for tri in dt_tris {
                     let pts = tri.map(|vi| {
                         let p = dv[vi];
-                        [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m, p[1]]
+                        [p[0], terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m, p[1]]
                     });
                     let sems = tri.map(|vi| VertexSemantics {
                         surface_kind: SurfaceKind::ParkingLot as u8,
@@ -5834,7 +5834,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 add(sb, scale(rn, hw)),
                 add(sa, scale(rn, hw)),
             ];
-            let pts = q.map(|p| [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + 0.012, p[1]]);
+            let pts = q.map(|p| [p[0], terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m + 0.012, p[1]]);
             let sem = VertexSemantics {
                 surface_kind: SurfaceKind::Marking as u8,
                 material_id: material_id_for(SurfaceKind::Marking),
@@ -5867,7 +5867,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             if tc.all_carriageway_polygons().any(|poly| point_in_polygon(p, poly)) {
                 if let Some((s_proj, u_signed, _, _)) = project_point_to_polyline(p, &tc.centerline) {
                     let datum = if level_id == 0 {
-                        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                        terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m
                     } else {
                         heights.profiles[tc.corridor_idx].datum_at_s(s_proj)
                     };
@@ -5909,7 +5909,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 let excess = (u_signed.abs() - half).max(0.0);
                 if excess <= 0.6 {
                     let datum = if level_id == 0 {
-                        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                        terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m
                     } else {
                         heights.profiles[tc.corridor_idx].datum_at_s(s_proj)
                     };
@@ -5936,9 +5936,9 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 .iter()
                 .any(|lot| lot.polygon.len() >= 3 && point_in_polygon(p, &lot.polygon))
         {
-            return terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
+            return terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m;
         }
-        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + heights.cross_slope * 2.0
+        terrain.sample_street_datum(p[0], p[1]) + heights.road_lift_m + heights.cross_slope * 2.0
     };
 
     // 4c. Protected-intersection green `CrossbikeBand` surfaces: evaluated on the EXACT solved

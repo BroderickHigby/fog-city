@@ -4111,7 +4111,7 @@ pub fn apply_contract_heights(
 
     let sample_surface_y = |level_id: i8, corridor_id: u64, xz: P2| -> f64 {
         if level_id == 0 {
-            return terrain.sample_ground(xz[0], xz[1]) + heights.road_lift_m;
+            return terrain.sample_street_datum(xz[0], xz[1]) + heights.road_lift_m;
         }
         if let Some(&ci) = cid_to_idx.get(&corridor_id) {
             let tc = &jlayout.trimmed_corridors[ci];
@@ -4121,7 +4121,7 @@ pub fn apply_contract_heights(
             return heights.profiles[ci].datum_at_s(0.0);
         }
         let _ = sections;
-        terrain.sample_ground(xz[0], xz[1]) + heights.road_lift_m
+        terrain.sample_street_datum(xz[0], xz[1]) + heights.road_lift_m
     };
 
     // Smoothly weld cross-level `TurnArc` heights from `from_lane` end to `to_lane` start.
@@ -4152,7 +4152,7 @@ pub fn apply_contract_heights(
 
     for head in &mut contract.signal_heads {
         let base_y = if head.level_id == 0 {
-            terrain.sample_ground(head.pole_pos_3d[0], head.pole_pos_3d[2]) + heights.road_lift_m + heights.curb_height_m
+            terrain.sample_street_datum(head.pole_pos_3d[0], head.pole_pos_3d[2]) + heights.road_lift_m + heights.curb_height_m
         } else {
             sample_surface_y(head.level_id, 0, [head.pole_pos_3d[0], head.pole_pos_3d[2]])
         };
@@ -4171,13 +4171,13 @@ pub fn apply_contract_heights(
 
     for rc in &mut contract.traffic_graph.rail_crossings {
         for gp in &mut rc.gate_posts_3d {
-            gp[1] = terrain.sample_ground(gp[0], gp[2]) + heights.road_lift_m + heights.curb_height_m;
+            gp[1] = terrain.sample_street_datum(gp[0], gp[2]) + heights.road_lift_m + heights.curb_height_m;
         }
     }
 
     for ql in &mut contract.traffic_graph.queue_loops {
         for pt in &mut ql.loop_points_3d {
-            pt[1] = terrain.sample_ground(pt[0], pt[2]) + heights.road_lift_m;
+            pt[1] = terrain.sample_street_datum(pt[0], pt[2]) + heights.road_lift_m;
         }
     }
 }

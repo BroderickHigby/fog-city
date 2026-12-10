@@ -101,6 +101,21 @@ impl Manifest {
     }
 }
 
+static FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--sign-art-fallback` (eo-app: on with `--streetscape` unless `--no-sign-art-fallback`; off by
+/// default): without the official sign art, [`SignArt::load_default`] draws the arm name blades
+/// with the procedural fallback (system or bundled font). Off: no art, the blades not drawn, as
+/// before the global street creator's merge.
+pub fn set_fallback(on: bool) {
+    FALLBACK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `--sign-art-fallback` is on.
+pub fn fallback() -> bool {
+    FALLBACK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The art's folder this run: the one `EO_SIGN_ART_ROOT` names, else
 /// `<repo>/external/sign-art`; None when neither is known (the drawn faces stay).
 pub fn root() -> Option<PathBuf> {
@@ -252,15 +267,25 @@ impl SignArt {
     }
 
     /// [`SignArt::load`] from [`root`]; when the external sign-art folder is missing or unverified,
-    /// returns [`SignArt::load_fallback`] so overhead D3-1 street-name blades still cook cleanly
-    /// while inventory sign atlases keep their drawn faces (`is_fallback()`).
+    /// with `--sign-art-fallback` ([`set_fallback`]) returns [`SignArt::load_fallback`] so overhead
+    /// D3-1 street-name blades still cook while inventory sign atlases keep their drawn faces
+    /// (`is_fallback()`); without it None (and one line on stderr): the drawings stay, as before
+    /// the global street creator's merge.
     pub fn load_default() -> Option<Self> {
         let Some(r) = root() else {
+            if !fallback() {
+                eprintln!("eo-props: official sign art not used (no sign art folder: {}); the sign atlases keep the drawn faces", eo_data::external::SIGN_ART.looked_in());
+                return None;
+            }
             eprintln!("eo-props: official sign art not used (no sign art folder: {}); using procedural D3-1 blade fallback", eo_data::external::SIGN_ART.looked_in());
             return Self::load_fallback();
         };
         match Self::load(&r) {
             Ok(a) => Some(a),
+            Err(e) if !fallback() => {
+                eprintln!("eo-props: official sign art not used ({e:#}); the sign atlases keep the drawn faces (fetch it with `python3 scripts/setup-assets.py --only sign-art`, or point EO_SIGN_ART_ROOT at a copy)");
+                None
+            }
             Err(e) => {
                 eprintln!("eo-props: official sign art not used ({e:#}); using procedural D3-1 blade fallback (fetch full set with `python3 scripts/setup-assets.py --only sign-art`, or point EO_SIGN_ART_ROOT at a copy)");
                 Self::load_fallback()

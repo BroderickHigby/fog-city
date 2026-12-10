@@ -17,7 +17,12 @@
 //!   `--tunnels`), the structures' cuts left open in the street ground as
 //!   eo-app leaves them.
 //!
-//! `cargo run --release -p eo-structures --example street_scan_joined -- [hits.csv] [--no-tunnels] [--no-park-widths] [--no-subway] [--no-urban-curb-edges]`
+//! `--streetscape`: the street as `--play --streetscape` builds it (the global
+//! street creator's near level, `street_scan::streetscape_switches`; its
+//! Phase I topology built with the city and its sections handed to the
+//! structures' joins, as eo-app `structures::spawn` does).
+//!
+//! `cargo run --release -p eo-structures --example street_scan_joined -- [hits.csv] [--streetscape] [--no-tunnels] [--no-park-widths] [--no-subway] [--no-urban-curb-edges]`
 //! (`EO_SCAN_STEP=N`: about 1 tile in N by key and its junctions, as `street_scan`)
 
 use std::sync::Arc;
@@ -30,6 +35,7 @@ mod street_scan;
 
 fn main() -> anyhow::Result<()> {
     let off = |name: &str| std::env::args().any(|a| a == format!("--no-{name}"));
+    street_scan::streetscape_switches(street_scan::streetscape_arg());
     // play's street switches (play.rs `play_look_defaults_with`: on unless
     // `--no-<switch>`), before any `StreetOptions` is parsed or world built
     eo_street::options::set_tapers(true);
@@ -55,8 +61,12 @@ fn main() -> anyhow::Result<()> {
     let lift = o.open_ground_lift;
     let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
     let streets = StreetWorld::build(o, StreetCity::load_with_park_widths(park_widths)?, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings));
+    street_scan::streetscape_topology(&streets, &city);
     let ca = eo_data::CaStandards::load(&paths)?;
-    let j = eo_structures::build_joined(&streets, &city, &ca, eo_landmarks::LandmarksJs::get(), StructureOptions { tunnels })?;
+    // eo-app `structures::spawn`: under `--streetscape` the Phase I topology's
+    // sections go to the joins before their profiles are solved
+    let sections = streets.o.streetscape.then(|| streets.streetscape_topology().map(|(topo, _)| eo_structures::StaticSectionSource::from_city_topology(&topo))).flatten();
+    let j = eo_structures::build_joined_with_sections(&streets, &city, &ca, eo_landmarks::LandmarksJs::get(), StructureOptions { tunnels }, sections.as_ref().map(|s| s as &dyn eo_structures::StructureSectionSource))?;
     let w = j.streets.unwrap_or(streets);
     if !j.structures.is_empty() {
         let s = Arc::new(j.structures);

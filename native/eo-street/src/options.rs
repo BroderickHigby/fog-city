@@ -470,6 +470,116 @@ pub fn tapers() -> bool {
     TAPERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--no-pad-cap-hull` for every street world this process builds: a
+/// junction holds the 8 m ground carpet down only under its pad (the hull of
+/// its approach mouths, `TERRAIN_CAP_MARGIN_M` past it), not over the whole
+/// disc out to its farthest mouth. On by default; off restores the disc (a
+/// slip lane's long trim made it 130 m across, the ground dug 26 m under the
+/// streets crossing it).
+static PAD_CAP_HULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_pad_cap_hull(on: bool) {
+    PAD_CAP_HULL.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn pad_cap_hull() -> bool {
+    PAD_CAP_HULL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-level-sections` for every street world this process builds:
+/// (`--streetscape`) a ground street's paving is laid from the ground along its centreline
+/// (`StreetWorldSampler::sample_street_datum`), not the ground under each vertex, so its
+/// carriageway falls across by its crown and its walk by its cross slope only. On by
+/// default; off restores paving that follows the hillside across (roads tilted 10 % and
+/// walks 4 % on SF side slopes).
+static STREETSCAPE_LEVEL_SECTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_level_sections(on: bool) {
+    STREETSCAPE_LEVEL_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_level_sections() -> bool {
+    STREETSCAPE_LEVEL_SECTIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-close-kerbs` for every street world this process builds: (`--streetscape`)
+/// a kerb top or walk edge left open over the carriageway (a corner return, a ramp's flank)
+/// gets its kerb face down to the paving. On by default; off restores the open lip.
+static STREETSCAPE_CLOSE_KERBS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_close_kerbs(on: bool) {
+    STREETSCAPE_CLOSE_KERBS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_close_kerbs() -> bool {
+    STREETSCAPE_CLOSE_KERBS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-apron-ownership` for every street world this process builds:
+/// (`--streetscape`) a frontage apron or bank behind a walk covers only the ground nearer its
+/// own walk edge than any walk edge facing it (across a thin lot, a corner lot, a gap between
+/// two blocks), and stops where it would run under any paving the tile draws (a lot, a
+/// junction corner, a ramp), so two never lie on one point at two levels. On by default; off
+/// restores skirts running on to their building or reach over each other and the paving.
+static STREETSCAPE_APRON_OWNERSHIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_apron_ownership(on: bool) {
+    STREETSCAPE_APRON_OWNERSHIP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_apron_ownership() -> bool {
+    STREETSCAPE_APRON_OWNERSHIP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-verge-banks` for every street world this process builds:
+/// (`--streetscape`) open ground falling away behind a walk, no further than `vergeMaxDrop`
+/// and with room, gets an earth bank at the verge grade (`gradedBankReach`, the default
+/// builder's `bank`) down to it. On by default; off restores the coping cap and concrete wall
+/// on every such edge.
+static STREETSCAPE_VERGE_BANKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_verge_banks(on: bool) {
+    STREETSCAPE_VERGE_BANKS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_verge_banks() -> bool {
+    STREETSCAPE_VERGE_BANKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-streetscape-paint-over` for every street world this process builds: (`--streetscape`)
+/// paint lies over the paving it is painted on. A green bike crossing band through a junction
+/// is coloured pavement, which the California MUTCD treats as a marking (Part 3, Section
+/// 3H.06; standards row `green-colored-pavement-bike`), so it joins the marking layer instead
+/// of being a second carriageway sheet a few millimetres off the asphalt; and every ground
+/// marking clears the carriageway under it across its whole face (at the asphalt's own vertices
+/// and edges inside it), not only at its corners. On by default; off restores the band as a
+/// carriageway sheet 6 mm over the datum (under the drawn asphalt between its corners) and the
+/// corner-only lift.
+static STREETSCAPE_PAINT_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_paint_over(on: bool) {
+    STREETSCAPE_PAINT_OVER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_paint_over() -> bool {
+    STREETSCAPE_PAINT_OVER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--no-far-walk-yield` for every street world this process builds: the far and coarse
+/// street levels (seen past about 220 m and 1.2 km) leave out a walk where the near level
+/// yields it (to another roadway or pad) and narrow it where the near level narrows it (to a
+/// busier walk alongside), so it does not lie over the other paving at distance. On by
+/// default; off restores every walk drawn whole at its full width there.
+static FAR_WALK_YIELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_far_walk_yield(on: bool) {
+    FAR_WALK_YIELD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn far_walk_yield() -> bool {
+    FAR_WALK_YIELD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn num(v: &Value, key: &str) -> Result<f64> {
     v.get(key).and_then(|x| x.as_f64()).ok_or_else(|| anyhow!("street-options.json: no number \"{key}\""))
 }
