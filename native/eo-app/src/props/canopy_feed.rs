@@ -48,6 +48,9 @@ static PARK: Mutex<(Vec<Crown>, usize)> = Mutex::new((Vec::new(), 0));
 static IN_MAP: Mutex<[usize; 3]> = Mutex::new([0; 3]);
 /// A raster has been written to the map.
 static WRITTEN: AtomicBool = AtomicBool::new(false);
+/// (`--canopy-shade`) the city's buildings (footprint bounds, ring, height), to nest the crowns
+/// in the street's own skyline (canopy.rs `Skyline`).
+static CITY: OnceLock<Vec<([f32; 4], Vec<[f32; 2]>, f32)>> = OnceLock::new();
 
 /// Tiles whose centre lies further than this from the eye are let go (m): past the map's
 /// half diagonal (181 m) and its crowns' reach, with room for the eye to come back.
@@ -98,6 +101,41 @@ pub fn record_palms(palms: &[eo_landmarks::palms::PalmCrown]) {
 /// (`--canopy-shade`) The corridor palms in the crowns' map (the shot record).
 pub fn palm_count() -> usize {
     PALMS.lock().unwrap().len()
+}
+
+/// (`--canopy-shade`) Keeps the city's buildings for the crowns' skyline (models.rs, as the
+/// city loads): each footprint's bounds, ring and resolved height.
+pub fn record_city(city: &eo_data::City) {
+    let _ = CITY.get_or_init(|| {
+        let b: Vec<_> = city
+            .buildings
+            .iter()
+            .filter(|b| b.ring.len() >= 3 && b.height > 0.0)
+            .map(|b| {
+                let mut bb = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                for p in &b.ring {
+                    bb = [bb[0].min(p[0]), bb[1].min(p[1]), bb[2].max(p[0]), bb[3].max(p[1])];
+                }
+                (bb, b.ring.clone(), b.height)
+            })
+            .collect();
+        eprintln!("canopy-shade: {} building footprints for the crowns' skyline", b.len());
+        b
+    });
+}
+
+/// The buildings' skyline round the map made at `origin`, or None without the city.
+pub fn skyline_for(origin: [f64; 2]) -> Option<cn::Skyline> {
+    let city = CITY.get()?;
+    let mut sk = cn::Skyline::for_map(origin);
+    let w = sk.bounds();
+    for (bb, ring, h) in city {
+        if (bb[2] as f64) < w[0] || (bb[0] as f64) > w[2] || (bb[3] as f64) < w[1] || (bb[1] as f64) > w[3] {
+            continue;
+        }
+        sk.add_ring(ring, *h);
+    }
+    Some(sk)
 }
 
 /// (`--canopy-shade`) Keeps Golden Gate Park's survey crowns as the park places them
@@ -212,7 +250,9 @@ pub fn pump(ctx: &eo_render::GpuContext, look: &eo_render::look::LookGpu, eye: V
     *pending = Some(rx);
     std::thread::spawn(move || {
         let n = crowns.len();
-        let _ = tx.send((origin, cn::raster(&crowns, origin), n));
+        // (`--canopy-shade`) the crowns nested in the buildings' skyline round the map
+        let skyline = if cn::measured() { skyline_for(origin) } else { None };
+        let _ = tx.send((origin, cn::raster_in(&crowns, origin, skyline.as_ref()), n));
     });
 }
 
