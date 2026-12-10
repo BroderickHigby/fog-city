@@ -1435,6 +1435,10 @@ fn main() -> Result<()> {
         }
     };
 
+    // play's one ground (`--one-ground`, on in the play look; `EO_CENSUS_ONE_GROUND=0`: off, as
+    // before), before any options are parsed or the subway reads the street's lift
+    eo_street::StreetOptions::publish_street_fill()?;
+    eo_data::one_ground::set(env_on("EO_CENSUS_ONE_GROUND"));
     // play's street switches (play.rs `play_look_defaults_with`: the street survey, the bike lanes'
     // green, Market brick; quality.rs: High's urban kerb edges)
     eo_street::options::set_tapers(true);

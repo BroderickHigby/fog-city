@@ -17,7 +17,7 @@
 //!   `--tunnels`), the structures' cuts left open in the street ground as
 //!   eo-app leaves them.
 //!
-//! `cargo run --release -p eo-structures --example street_scan_joined -- [hits.csv] [--no-tunnels] [--no-park-widths] [--no-subway] [--no-urban-curb-edges]`
+//! `cargo run --release -p eo-structures --example street_scan_joined -- [hits.csv] [--no-tunnels] [--no-park-widths] [--no-subway] [--no-urban-curb-edges] [--no-one-ground]`
 //! (`EO_SCAN_STEP=N`: about 1 tile in N by key and its junctions, as `street_scan`)
 
 use std::sync::Arc;
@@ -30,6 +30,10 @@ mod street_scan;
 
 fn main() -> anyhow::Result<()> {
     let off = |name: &str| std::env::args().any(|a| a == format!("--no-{name}"));
+    // play's one ground (play.rs `play_look_defaults_with`: `--one-ground`, on unless
+    // `--no-one-ground`), before any options are parsed or the subway reads the street's lift
+    eo_street::StreetOptions::publish_street_fill()?;
+    eo_data::one_ground::set(!off("one-ground"));
     // play's street switches (play.rs `play_look_defaults_with`: on unless
     // `--no-<switch>`), before any `StreetOptions` is parsed or world built
     eo_street::options::set_tapers(true);
