@@ -1334,8 +1334,9 @@ fn play_look_defaults_with(
     a.props2.tree_keep = query("--tree-keep", "--no-tree-keep", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_sizes = query("--tree-sizes", "--no-tree-sizes", Some(("--street-trees", "--no-street-trees")));
     a.props2.tree_species = query("--tree-species", "--no-tree-species", Some(("--street-trees", "--no-street-trees")));
-    // (`--inventory-trees`, eo-props `inventory_trees`: opt-in, not the play look's until its
-    // play-look captures and bench are taken; `Props2Args::parse_flag` reads it)
+    // (`--inventory-trees`, eo-props `inventory_trees`, and `--tree-walk-room`, eo-props
+    // `furniture::set_tree_walk_room`: opt-in, not the play look's until their play-look
+    // captures and bench are taken; `Props2Args::parse_flag` reads them)
     g.road_wear = Some(query("--road-wear", "--no-road-wear", Some(("--street-pbr", "--no-street-pbr"))));
     g.pavement_age = Some(query("--pavement-age", "--no-pavement-age", Some(("--street-pbr", "--no-street-pbr"))));
     g.street_tapers = Some(query("--street-tapers", "--no-street-tapers", Some(("--street-survey", "--no-street-survey"))));
@@ -6292,6 +6293,9 @@ mod play_defaults_tests {
         assert!(on.props2.inventory_trees, "--inventory-trees in play");
         let (group, _, _) = parse_full(&raw(&["--play", "--street-trees"])).unwrap();
         assert!(!group.props2.inventory_trees, "--street-trees leaves the opt-in off");
+        assert!(!a.props2.tree_walk_room && !group.props2.tree_walk_room, "--tree-walk-room is opt-in, not the play look's nor the group's");
+        let (on, _, _) = parse_full(&raw(&["--play", "--tree-walk-room"])).unwrap();
+        assert!(on.props2.tree_walk_room, "--tree-walk-room in play");
         assert!(a.props2.arbor && a.props2.leaf_pbr);
         assert!(a.props2.tree_impostors, "the far trees as impostors in the play look");
         assert_eq!(g.road_wear, Some(true));
@@ -6371,7 +6375,7 @@ mod play_defaults_tests {
         assert!(!a.look.sky.cine_camera);
         assert_eq!(g.yard_detail, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species);
-        assert!(!a.props2.inventory_trees);
+        assert!(!a.props2.inventory_trees && !a.props2.tree_walk_room);
         assert!(!a.props2.arbor && !a.props2.leaf_pbr);
         assert!(!a.props2.tree_impostors);
         assert_eq!(g.road_wear, Some(false));
@@ -6527,6 +6531,7 @@ mod play_defaults_tests {
         assert_eq!(g.midblock_crossings, Some(false));
         assert!(!a.props2.tree_keep && !a.props2.tree_sizes && !a.props2.tree_species && !a.props2.tree_basins);
         assert!(!a.props2.inventory_trees, "--no-street-trees takes the inventory's trees too");
+        assert!(!a.props2.tree_walk_room, "--no-street-trees takes the walk room too");
         assert_eq!(a.look.water_features & eo_render::water::FEAT_WIND, 0);
         assert_ne!(a.look.water_parts_off & eo_water::switches::LEAN, 0);
         assert!(!a.underwater_habitats && !a.look.ocean_life && !a.cove_detail && !a.look.water_optics);

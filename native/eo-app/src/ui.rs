@@ -378,6 +378,10 @@ pub(crate) fn apply_feature_overrides(
         if !v && !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--inventory-trees", "--no-inventory-trees"]) {
             args.props2.inventory_trees = false;
         }
+        // (`--tree-walk-room`, opt-in) the same.
+        if !v && !cli_has_any(raw, &["--street-trees", "--no-street-trees", "--tree-walk-room", "--no-tree-walk-room"]) {
+            args.props2.tree_walk_room = false;
+        }
     }
     if let Some(v) = f.yard_detail {
         if apply_globals && !cli_has_any(raw, &["--yard-detail", "--no-yard-detail"]) {
