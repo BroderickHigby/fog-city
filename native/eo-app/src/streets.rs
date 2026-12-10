@@ -66,6 +66,11 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
             }
             Outcome::Uncached => eprintln!("startup: street world {ms:.0} ms after its plan"),
         }
+        // (`--street-relief`) which ground the street world stands behind its walks
+        match eo_street::ground::measured_relief() {
+            Some((_, id)) => eprintln!("street relief: the measured ground behind walks ({id})"),
+            None => eprintln!("street relief: off (the cut slope behind walks)"),
+        }
         let w = Arc::new(w);
         if w.o.streetscape {
             // Kick off Phase I `CityStreetTopology` immediately in the background so it
