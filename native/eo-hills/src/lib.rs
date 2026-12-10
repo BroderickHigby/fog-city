@@ -10,6 +10,7 @@
 //! EO_AERIAL_DIR=<NAIP folder> cargo run --release -p eo-hills --example cook -- planting
 //! cargo run --release -p eo-hills --example cook -- decks [--survey]
 //! cargo run --release -p eo-hills --example cook -- trees [--preview <dir>]
+//! cargo run --release -p eo-hills --example cook -- cells [--area name ...]
 //! ```
 //!
 //! * [`macro_map`]: the aerial macro colour map (stage H2), a de-lit ground
@@ -25,6 +26,8 @@
 //!   in `<cache>/hills/relief-v1.bin`.
 //! * [`trees`]: the hill parks' trees measured from the USGS 3DEP lidar
 //!   (stage H6c: position, height, crown), in `<cache>/hills/trees-v1.bin`.
+//! * `cook cells` (vegetation V0) writes the lidar's canopy per 100 m cell
+//!   into `<cache>/hills/veg-cells-lidar-v1.json` (read by eo-data `veg_cells`).
 //! * `cook decks` (stage H4) writes the roof decks the bare-earth DEM keeps
 //!   as ground into `native/assets/sf-decks-v1.json` (read by eo-data `decks`).
 

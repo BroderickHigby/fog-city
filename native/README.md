@@ -1583,6 +1583,21 @@ top) and writes its position, height and crown radius into
 greens' tree lattice (`--no-lidar-trees`). Without the file the lattice
 plants every park as before.
 
+```sh
+cargo run --release -p eo-hills --example cook -- cells [--area <name> ...] [--out <file>]
+cargo run --release -p eo-data --example veg_cells -- --out <dir> [--lidar <file>]
+```
+
+(Vegetation V0, structural tools; nothing in the game reads them.) The
+cells cook measures the same lidar per 100 m cell of the surveyed plan:
+canopy cover (the 1 m vegetation cells over the observed ones), canopy
+height p50 / p95 / max and the segmented crowns, into
+`<cache>/hills/veg-cells-lidar-v1.json` (eo-data `veg_cells`, about 10 s for
+the nine areas). The `veg_cells` example writes the layers read from the
+repository (the street-tree list's stems and heights, WorldCover's tree
+share, the Golden Gate Park crowns' cover and heights) and a table of every
+cell the lidar saw whole, each layer side by side.
+
 Each data file has a `*.NOTICE.txt` beside it with its source, retrieval,
 digest and required attribution. Models and textures under `public/assets/`
 are checked against the SHA-256 digest in their provenance file before they
