@@ -80,6 +80,32 @@ switch!(bank_pbr, "--no-street-bank-pbr");
 switch!(near_zone, "--no-street-near-zone");
 switch!(smooth_carriageway, "--no-smooth-carriageway");
 
+thread_local! {
+    /// (tests) the shader fixes forced off on this thread, to validate their `--no-` forms
+    /// without touching the other tests' shaders.
+    static SHADER_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The shader blocks' names (look.rs `sf_select_full`) and whether each is on in a shader built now.
+pub fn shader_feature(name: &str) -> Option<bool> {
+    let on = match name {
+        "STREET_ASPHALT_4K" => asphalt_4k(),
+        "STREET_SHARP" => sharp(),
+        "STREET_BANK_PBR" => bank_pbr(),
+        _ => return None,
+    };
+    Some(on && !SHADER_OFF.with(|c| c.get()))
+}
+
+/// Runs `body` with this module's shader blocks off on this thread (their `--no-` forms).
+#[cfg(test)]
+pub(crate) fn with_shader_fixes_off<R>(body: impl FnOnce() -> R) -> R {
+    SHADER_OFF.with(|c| c.set(true));
+    let r = body();
+    SHADER_OFF.with(|c| c.set(false));
+    r
+}
+
 /// The street scans' sampler's anisotropy this run.
 pub fn street_anisotropy() -> u16 {
     if sharp() { STREET_ANISOTROPY } else { STREET_ANISOTROPY_BEFORE }
@@ -110,6 +136,31 @@ mod tests {
         for s in super::SWITCHES {
             assert!(s.starts_with("--no-"), "{s}");
         }
+    }
+
+    /// The city shader validates (naga) with the shader fixes on and with their `--no-` forms,
+    /// and the on form holds the 4K asphalt base, the sharp gradient and the bank's reach.
+    #[test]
+    fn street_render_shaders_validate_on_and_off() {
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        };
+        // with TAAU compiled in (`--render-scale` < 1), where the street's gradient scale reads its bias
+        let taau = crate::look::ShaderFeatures { taau: true, ..crate::look::shader_features() };
+        let city = || crate::look::with_shader_features(taau, crate::look::city_shader_source);
+        let on = city();
+        validate("street render on", &on);
+        assert!(on.contains("cc0_street_asphalt_base(&f"), "the 4K base is drawn");
+        assert!(on.contains("    gs = taau_grad_scale();\n    return gs;"), "the street takes the TAAU bias");
+        assert!(on.contains("ST_SCAN_CUTOFF_M * CC0_VERGE_FADE_START"), "the banks reach the scan cutoff");
+        let off = super::with_shader_fixes_off(city);
+        validate("street render off", &off);
+        assert!(!off.contains("cc0_street_asphalt_base(&f"));
+        assert!(!off.contains("    gs = taau_grad_scale();\n    return gs;"));
+        assert!(off.contains("smoothstep(140.0, 260.0, dist)"));
     }
 
     #[test]

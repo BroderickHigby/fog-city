@@ -978,13 +978,26 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
 
 // ---- the street dispatch (draw.wgsl `street_surface`) ---------------------------------
 
+// The footprint's geometric mean's margin (the aggregate's `fwp`, and with `--no-street-sharp`
+// off every street detail's fade): a pixel's square footprint is the mean times this.
+const SP_FOOTPRINT_MEAN_K: f32 = 1.2;
+
 fn sp_street(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32, kd: f32, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, tint: vec3<f32>) {
+// sf:STREET_SHARP-
     let fw = wx_fw(dpx, dpy);
+// sf:end
+// sf:STREET_SHARP+
+    // (`--no-street-sharp` off) the details lying on the street fade by the footprint's
+    // geometric mean, as the aggregate's (`fwp` below): a grazing view compresses one axis
+    // only, and a streak or grit along the view keeps its width across it. The long axis
+    // (`wx_fw`) erased the wheel streaks and the grit some 10 m ahead of a walker.
+    let fw = sqrt(length(dpx) * length(dpy)) * SP_FOOTPRINT_MEAN_K;
+// sf:end
     if (cls == SC_ASPHALT || cls == SC_PAD) {
         // the footprint's geometric mean and short axis (`--street-aggregate`)
         let lx = length(dpx);
         let ly = length(dpy);
-        sp_asphalt(s, world, cls, kd, n_geom, fw, vec2<f32>(sqrt(lx * ly) * 1.2, min(lx, ly)));
+        sp_asphalt(s, world, cls, kd, n_geom, fw, vec2<f32>(sqrt(lx * ly) * SP_FOOTPRINT_MEAN_K, min(lx, ly)));
     } else if (cls == SC_GUTTER) {
         sp_gutter(s, world, kd, tint, dpx, dpy, fw);
     } else if (cls == SC_KERB_FACE || cls == SC_KERB_TOP) {

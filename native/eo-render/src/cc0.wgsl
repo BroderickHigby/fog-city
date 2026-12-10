@@ -2841,6 +2841,82 @@ fn cc0_street_asphalt(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy: 
     (*f).tn = mix((*f).tn, vec2<f32>(t.n.x, -t.n.y), w);
 }
 
+// sf:STREET_BANK_PBR+
+// (`--no-street-bank-pbr` off) Where a bank's scan starts to fade, as a share of the street
+// scans' cutoff (ST_SCAN_CUTOFF_M): the walk and the carriageway beside it keep theirs to the cutoff.
+const CC0_VERGE_FADE_START: f32 = 0.75;
+// sf:end
+
+// sf:STREET_ASPHALT_4K+
+// (`--no-street-asphalt-4k` off) The carriageway's base scan from the 4K CC0 asphalt: Poly Haven
+// `worn_asphalt` (its measured 2 m repeat) with `clean_asphalt` (2.1 m) turned over it under a
+// slow world field and by their heights, as the worn walk is laid over the walk. Each set is
+// normalised to its own mean and delivered at the street material's calibrated mean (`mean`,
+// the JS set's): the tone is as before and the scans add their structure. Shading choices
+// (metres; not street dimensions):
+// The blend field's scale between the two sets: several repeats of either, so neither tiles.
+const CC0_ASPHALT_BASE_FIELD_M: f32 = 11.0;
+// How sharply the field and the heights switch between the sets (a height-blend's contrast).
+const CC0_ASPHALT_BASE_FIELD_GAIN: f32 = 2.5;
+const CC0_ASPHALT_BASE_HEIGHT_GAIN: f32 = 1.2;
+// The aggregate tap (draw.wgsl `street_surface`'s large-scale variation over the base): the
+// worn set at this many of its own repeats, turned, so its texels stay under a pixel's
+// footprint beyond about a metre (it was the 2K set at 18 m: blobs magnified up close).
+const CC0_ASPHALT_AGG_REPEATS: f32 = 2.5;
+
+// One CC0 asphalt set at `q` (metres in the street plane) as the street's scan terms (StTap):
+// normalised to its own mean, delivered at the street material's.
+fn cc0_asphalt_scan(q: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32, mean: vec3<f32>, mean_rough: f32, mean_ao: f32) -> StTap {
+    let inv = cc0_linv(layer);
+    let t = cc0_tap(q * inv, gx * inv, gy * inv, layer);
+    var o: StTap;
+    o.albedo = t.alb.rgb / max(cc0_lmean(layer).rgb, vec3<f32>(1e-3)) * mean;
+    o.rough = t.rough / max(cc0_lmisc(layer).x, 0.05) * mean_rough;
+    o.ao = clamp(t.ao / max(cc0_lmisc(layer).y, 0.05) * mean_ao, 0.0, 1.0);
+    o.tn = vec2<f32>(t.n.x, -t.n.y);
+    return o;
+}
+
+// A tangent normal of a tap read through `cc0_turn` back in the street plane's axes
+// (the turn's inverse rotation; its scale does not change a direction).
+fn cc0_unturn_tn(n: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(0.8139 * n.x + 0.5810 * n.y, -0.5810 * n.x + 0.8139 * n.y);
+}
+
+fn cc0_street_asphalt_base(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>, mean: vec3<f32>, mean_rough: f32, mean_ao: f32) {
+    let la = CC0_L_WORN_ASPHALT;
+    let ia = cc0_linv(la);
+    let a = cc0_tap(p * ia, gx * ia, gy * ia, la);
+    let lb = CC0_L_CLEAN_ASPHALT;
+    let ib = cc0_linv(lb);
+    let b = cc0_tap(cc0_turn(p * ib) + 0.37, cc0_turn(gx * ib), cc0_turn(gy * ib), lb);
+    let wm = st_noise(world.xz / CC0_ASPHALT_BASE_FIELD_M + 3.9);
+    let w = clamp((wm - 0.5) * CC0_ASPHALT_BASE_FIELD_GAIN + (b.h - a.h) * CC0_ASPHALT_BASE_HEIGHT_GAIN + 0.5, 0.0, 1.0);
+    let alb = mix(a.alb.rgb / max(cc0_lmean(la).rgb, vec3<f32>(1e-3)), b.alb.rgb / max(cc0_lmean(lb).rgb, vec3<f32>(1e-3)), w);
+    let rough = mix(a.rough / max(cc0_lmisc(la).x, 0.05), b.rough / max(cc0_lmisc(lb).x, 0.05), w);
+    let ao = mix(a.ao / max(cc0_lmisc(la).y, 0.05), b.ao / max(cc0_lmisc(lb).y, 0.05), w);
+    let tn = mix(vec2<f32>(a.n.x, -a.n.y), cc0_unturn_tn(vec2<f32>(b.n.x, -b.n.y)), w);
+    (*f).albedo = alb * mean;
+    (*f).rough = rough * mean_rough;
+    (*f).ao = clamp(ao * mean_ao, 0.0, 1.0);
+    (*f).tn = tn;
+}
+
+// The aggregate tap over the base: the worn set at `CC0_ASPHALT_AGG_REPEATS` of its repeats, turned
+// (albedo and relief: two reads; its roughness and occlusion at the set's mean, identity terms).
+fn cc0_street_asphalt_agg(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, mean: vec3<f32>, mean_rough: f32, mean_ao: f32) -> StTap {
+    let la = CC0_L_WORN_ASPHALT;
+    let ia = cc0_linv(la) / CC0_ASPHALT_AGG_REPEATS;
+    let t = cc0_tap2(cc0_turn(p * ia) + 0.61, cc0_turn(gx * ia), cc0_turn(gy * ia), la);
+    var o: StTap;
+    o.albedo = t.alb.rgb / max(cc0_lmean(la).rgb, vec3<f32>(1e-3)) * mean;
+    o.rough = mean_rough;
+    o.ao = mean_ao;
+    o.tn = cc0_unturn_tn(vec2<f32>(t.n.x, -t.n.y));
+    return o;
+}
+// sf:end
+
 // SF scored sidewalk squares (caMetric 'sidewalk-scoring-grid-sf', the same
 // pitch along and across the walk, from the kerb line): tooled joints as
 // filtered grooves, each square its own pour tone. `across`: metres from the
@@ -3187,7 +3263,13 @@ fn cc0_pad_detail(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
 // wedge between hillside buildings) with weathered grey concrete/granite coping & damp soil/gravel relief.
 fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let dist = length(frame.cam_pos.xyz - world);
+// sf:STREET_BANK_PBR-
     let fade = 1.0 - smoothstep(140.0, 260.0, dist);
+// sf:end
+// sf:STREET_BANK_PBR+
+    // (`--no-street-bank-pbr` off) out to the street scans' own reach, as the walk beside it
+    let fade = 1.0 - smoothstep(ST_SCAN_CUTOFF_M * CC0_VERGE_FADE_START, ST_SCAN_CUTOFF_M, dist);
+// sf:end
     if (fade <= 0.001) {
         return;
     }

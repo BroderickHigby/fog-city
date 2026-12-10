@@ -401,6 +401,17 @@ fn taau_grad_scale() -> f32 {
 }
 // sf:end
 
+/// The street's gradient scale for every texture read and footprint fade of the
+/// street material, its paint and its banks: the TAAU mip bias (`taau_grad_scale`)
+/// with `--no-street-sharp` off, else 1 (only the 2K scans' `st_tap` took it).
+fn street_grad_scale() -> f32 {
+    var gs = 1.0;
+// sf:TAAU&STREET_SHARP+
+    gs = taau_grad_scale();
+// sf:end
+    return gs;
+}
+
 fn st_tap(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> StTap {
     var t: StTap;
 // sf:TAAU-
@@ -530,16 +541,21 @@ fn plaza_slab_record(aux_y: f32, cls: u32, kind: u32) -> i32 {
     return i32(w - PLAZA_SLAB_W0);
 }
 
-fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> Surface {
+fn street_surface(in: VOut, n_geom: vec3<f32>, dpx_raw: vec3<f32>, dpy_raw: vec3<f32>) -> Surface {
     var s: Surface;
     var cls = u32(round(in.aux.x));
     if (SX_EAST_PAVING && cls == SC_EAST_SPAN_ROAD) {
         let p = vec3<f32>(in.world.xz, -1.);
         if (dot(SX_PAVING_JOINTS[0], p) >= 0. && dot(SX_PAVING_JOINTS[2], p) <= 0.) {
-            return east_span_course(in, n_geom, dpx.xz, dpy.xz, dot(SX_PAVING_JOINTS[1], p) >= 0.);
+            return east_span_course(in, n_geom, dpx_raw.xz, dpy_raw.xz, dot(SX_PAVING_JOINTS[1], p) >= 0.);
         }
         cls = SC_ASPHALT;
     }
+    // (`--no-street-sharp` off, under TAAU) the footprint at the output's resolution for every
+    // read and fade below; the 2K scans' `st_tap` takes the raw one (it scales its own).
+    let sg = street_grad_scale();
+    let dpx = dpx_raw * sg;
+    let dpy = dpy_raw * sg;
     let dist = length(frame.cam_pos.xyz - in.world);
     let concrete = cls >= SC_KERB_FACE;
     let layer = select(0, 1, concrete);
@@ -550,20 +566,20 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     // in the street frame; the scans are isotropic, so the street's bearing
     // does not matter).
     var p = in.world.xz;
-    var gx = dpx.xz;
-    var gy = dpy.xz;
+    var gx = dpx_raw.xz;
+    var gy = dpy_raw.xz;
     var t_axis = vec3<f32>(1.0, 0.0, 0.0);
     var b_axis = vec3<f32>(0.0, 0.0, 1.0);
     if (abs(n_geom.y) < 0.6) {
         if (abs(n_geom.x) > abs(n_geom.z)) {
             p = in.world.zy;
-            gx = dpx.zy;
-            gy = dpy.zy;
+            gx = dpx_raw.zy;
+            gy = dpy_raw.zy;
             t_axis = vec3<f32>(0.0, 0.0, 1.0);
         } else {
             p = in.world.xy;
-            gx = dpx.xy;
-            gy = dpy.xy;
+            gx = dpx_raw.xy;
+            gy = dpy_raw.xy;
         }
         b_axis = vec3<f32>(0.0, 1.0, 0.0);
     }
@@ -602,7 +618,12 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     let cc0_concrete = concrete && near_scan && cc0_on(CC0_RUN_STREET);
     if (cc0_concrete) {
         // (a surveyed slab plaza: the walk's concrete, not its style's pavers by its tone)
-        cc0_street_concrete(&f, p, gx, gy, in.world, cls, mean, mean_rough, mean_ao, in.color, in.aux.y >= 0.0 || slab_plaza);
+        cc0_street_concrete(&f, p, gx * sg, gy * sg, in.world, cls, mean, mean_rough, mean_ao, in.color, in.aux.y >= 0.0 || slab_plaza);
+// sf:STREET_ASPHALT_4K+
+    } else if (!concrete && near_scan && cc0_on(CC0_RUN_STREET)) {
+        // (`--no-street-asphalt-4k` off) the carriageway's base: the 4K CC0 asphalt pair (cc0.wgsl)
+        cc0_street_asphalt_base(&f, p, gx * sg, gy * sg, in.world, mean, mean_rough, mean_ao);
+// sf:end
     } else if (near_scan) {
         f = st_tap(p * k, gx * k, gy * k, layer);
     } else {
@@ -620,7 +641,18 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
             let puv = vec2<f32>(-uv.y, uv.x) * ST_PATCH_SCALE + ST_PATCH_OFFSET;
             let pgx = vec2<f32>(-gx.y, gx.x) * (k * ST_PATCH_SCALE);
             let pgy = vec2<f32>(-gy.y, gy.x) * (k * ST_PATCH_SCALE);
+// sf:STREET_ASPHALT_4K-
             let q = st_tap(puv, pgx, pgy, 0);
+// sf:end
+// sf:STREET_ASPHALT_4K+
+            // (`--no-street-asphalt-4k` off) the patch from the 4K clean asphalt, in metres (the same turn and offset)
+            var q: StTap;
+            if (cc0_on(CC0_RUN_STREET)) {
+                q = cc0_asphalt_scan(puv * tile, pgx * (tile * sg), pgy * (tile * sg), CC0_L_CLEAN_ASPHALT, mean, mean_rough, mean_ao);
+            } else {
+                q = st_tap(puv, pgx, pgy, 0);
+            }
+// sf:end
             f.albedo = mix(f.albedo, q.albedo * ST_PATCH_TONE, pm);
             f.tn = mix(f.tn, vec2<f32>(q.tn.y, -q.tn.x), pm);
             f.ao = mix(f.ao, q.ao, pm);
@@ -629,7 +661,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     }
     // cracked asphalt under a slow field, and the tile's street decals (scan stage).
     if (!concrete && near_scan && cc0_on(CC0_RUN_STREET)) {
-        cc0_street_asphalt(&f, p, gx, gy, in.world, select(-1.0, in.aux.y * 6.35, cls == SC_ASPHALT), mean, mean_rough, mean_ao);
+        cc0_street_asphalt(&f, p, gx * sg, gy * sg, in.world, select(-1.0, in.aux.y * 6.35, cls == SC_ASPHALT), mean, mean_rough, mean_ao);
     }
     // a structure's deck (kind 11) takes none of the street tile's decals below it.
     if (near_scan && (objects[in.object].kind & 255u) != 11u) {
@@ -655,7 +687,19 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         // The aggregate tap: the same maps at the coarse tile, a multiplier
         // round one (base fold 1), relief faded harder than the tone.
         let ka = 1.0 / ST_AGG_TILE;
+// sf:STREET_ASPHALT_4K-
         let g = st_tap(p * ka, gx * ka, gy * ka, 0);
+// sf:end
+// sf:STREET_ASPHALT_4K+
+        // (`--no-street-asphalt-4k` off) the aggregate from the 4K worn asphalt at a few of its own
+        // repeats (cc0.wgsl `cc0_street_asphalt_agg`), not the 2K scan magnified over ST_AGG_TILE
+        var g: StTap;
+        if (cc0_street) {
+            g = cc0_street_asphalt_agg(p, gx * sg, gy * sg, mean, mean_rough, mean_ao);
+        } else {
+            g = st_tap(p * ka, gx * ka, gy * ka, 0);
+        }
+// sf:end
         let gamp = ST_AGG_CONTRAST * mix(ST_AGG_FAR_CONTRAST, 1.0, st_fade(ST_AGG_NEAR, ST_AGG_FAR, dist));
         albedo_term = albedo_term * mix(vec3<f32>(1.0), clamp(g.albedo / mean, vec3<f32>(ST_AGG_ALBEDO_CLAMP.x), vec3<f32>(ST_AGG_ALBEDO_CLAMP.y)), gamp);
         rough_term = rough_term * clamp(mix(1.0, g.rough / mean_rough, ST_AGG_ROUGH_GAIN), ST_AGG_ROUGH_CLAMP.x, ST_AGG_ROUGH_CLAMP.y);
@@ -733,7 +777,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         } else if (cls == SC_GUTTER || cls == SC_ASPHALT) {
             cc0_gutter_grime(&s, in.rel, in.aux.y * 6.35, g, rx, ry);
         } else if (cls == SC_KERB_FACE) {
-            cc0_kerb_grime(&s, p, gx, gy, in.aux.y * 6.35);
+            cc0_kerb_grime(&s, p, gx * sg, gy * sg, in.aux.y * 6.35);
         }
     } else if (slab_plaza && !ssl_no_slabs && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
         // a surveyed slab plaza, in every class (the street class compiles
@@ -976,8 +1020,11 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
 // Street paint (`kind == 7`) and structure deck paint/joints (`kind == 11`, non-F_STREET):
 // shared by `CITY_STREET` (split path) and `CITY_ALL` (unsplit/probe path) so `CITY_GENERAL`
 // compiles out street PBR, streetscape wear and streetscape varyings completely.
-fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, paint_kind: u32) -> Surface {
+fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx_raw: vec3<f32>, dpy_raw: vec3<f32>, paint_kind: u32) -> Surface {
     var s: Surface;
+    // (`--no-street-sharp` off, under TAAU) the paint's and the banks' footprint at the output's resolution
+    let dpx = dpx_raw * street_grad_scale();
+    let dpy = dpy_raw * street_grad_scale();
     s.albedo = select(m.base.rgb, in.color, (m.flags & F_VERTEX_COLOUR) != 0u);
     s.rough = m.params.x;
     s.metal = m.params.y;
@@ -1029,9 +1076,17 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy
         } else {
             s.rough = ST_CONCRETE_ROUGHNESS;
             s.env = ENV_SIDEWALK;
+// sf:STREET_BANK_PBR-
             if (SF_AAA_DETAIL && paint_kind == 7u) {
                 cc0_verge_bank(&s, in.world, n, dpx, dpy);
             }
+// sf:end
+// sf:STREET_BANK_PBR+
+            // (`--no-street-bank-pbr` off) the banks and retaining faces in their 4K sets at every tier
+            if (paint_kind == 7u) {
+                cc0_verge_bank(&s, in.world, n, dpx, dpy);
+            }
+// sf:end
 // sf:STREETSCAPE_LOOK+
             if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
                 // Physical sidewalk↔grass/verge seam-contact shading: crevice AO, fine soil/silt/moss
