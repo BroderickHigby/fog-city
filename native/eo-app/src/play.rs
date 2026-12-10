@@ -559,6 +559,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--play" | "--play-look" | "--ui" | "--no-settings-apply" => {}
+            "--switch-report" => {} // main.rs prints the `switch report:` line (switch_census.rs)
             "--vehicle" => o.vehicle.model = VehicleModel::parse(&val()?)?,
             "--cargo-kg" => o.vehicle.cargo_kg = val()?.parse()?,
             "--occupants-kg" => o.vehicle.occupants_kg = val()?.parse()?,
@@ -1388,6 +1389,36 @@ pub fn play_look_switches() -> &'static [String] {
         names.dedup();
         names
     })
+}
+
+/// Every switch pair `play_look_defaults` reads, with whether the play look
+/// turns it on when neither form is given (`--switch-census`, EN12).
+pub(crate) fn play_look_default_table() -> Vec<(String, String, bool)> {
+    let mut a = base_args();
+    let mut tier = crate::quality::Switches::default();
+    if play_tier(&mut tier).is_err() {
+        return Vec::new();
+    }
+    tier.apply(&mut a);
+    let raw = vec!["--play-look".to_string()];
+    let mut rows = Vec::new();
+    play_look_defaults_with(&mut a, &mut PlayGlobals::default(), &mut |on, off, group| {
+        let on_by_default = match group {
+            Some(grp) if grp == ROUND3 => group_flag_default(&raw, on, off, grp.0, grp.1, false),
+            Some((g_on, g_off)) => group_flag_default(&raw, on, off, g_on, g_off, true),
+            None => flag_default(&raw, on, off, true),
+        };
+        rows.push((on.to_string(), off.to_string(), on_by_default));
+        true // read every pair, as `play_look_switches` does
+    });
+    rows.sort();
+    rows.dedup();
+    rows
+}
+
+/// Whether play's own parser (`--play`) takes `name`: Ok, or its error (`--switch-census`).
+pub(crate) fn census_parse(name: &str) -> Result<()> {
+    parse_full(&["--play".to_string(), name.to_string()]).map(|_| ())
 }
 
 fn play_look_defaults_with(

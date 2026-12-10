@@ -675,6 +675,11 @@ pub(crate) fn apply_live_settings(
     }
 }
 
+/// Whether the `--ui` parser takes `name` (no stored settings read): `--switch-census`.
+pub(crate) fn census_parse(name: &str) -> Result<()> {
+    Flags::parse_with(&["--ui".to_string(), name.to_string()], None).map(|_| ())
+}
+
 impl Flags {
     /// The UI flags if any are present (then the app's own parser is not run).
     pub fn from_env() -> Option<Result<Flags>> {
@@ -741,6 +746,7 @@ impl Flags {
                 "--ui" => {}
                 // (`--capture-ui hud-play`) read from the raw line by `HudBackdrop::from_env`
                 "--hud-backdrop" | "--hud-geo" => drop(val()?),
+                "--switch-report" => {} // main.rs prints the `switch report:` line (switch_census.rs)
                 "--ui-bench" => mode = Mode::Bench,
                 "--capture-ui" => {
                     let v = val()?;

@@ -298,6 +298,11 @@ pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
     parse(raw).map(|_| ())
 }
 
+/// Whether `--connect`'s parser takes `name` (`--switch-census`).
+pub(crate) fn census_parse(name: &str) -> Result<()> {
+    parse(&["--connect".to_string(), "local".to_string(), name.to_string()]).map(|_| ())
+}
+
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
     let mut a = base_args();
     let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, subway_spawn: false, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0, people_gait: None };
@@ -311,6 +316,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--connect" => o.connect = val()?,
+            "--switch-report" => {} // main.rs prints the `switch report:` line (switch_census.rs)
             "--net-bench" => o.mode = Mode2::Bench,
             "--net-capture" => o.mode = Mode2::Capture,
             "--vehicle" => o.vehicle.model = eo_player::vehicle::VehicleModel::parse(&val()?)?,

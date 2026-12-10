@@ -65,6 +65,7 @@ mod solids; // play's drawn solids for collision: landmark meshes, kit prisms an
 mod window;
 mod game_lane; // the game lane's switches (GA): one table, read by every parser into `Args::game`
 mod audio; // the sound (eo-audio), see audio.rs
+mod switch_census; // `--switch-census IN OUT` and `--switch-report` (plan EN12, QA12)
 mod ui; // the interface (eo-ui): `--ui`, `--capture-ui`, `--ui-bench`; at the crate root so its tests run
 
 use anyhow::Result;
@@ -531,6 +532,11 @@ const ROAD_REVIEW_SWITCHES: &[&str] = &[
     "--presidio-tunnel-finish", "--no-presidio-tunnel-finish",
     "--golden-gate-wheel-wear", "--no-golden-gate-wheel-wear",
 ];
+
+/// `parse_args_from` for the switch census (switch_census.rs): Ok when the parser takes `raw`.
+pub(crate) fn census_parse_main(raw: &[String]) -> Result<()> {
+    parse_args_from(raw).map(|_| ())
+}
 
 /// `parse_args` over the given arguments (the program name left out).
 fn parse_args_from(raw: &[String]) -> Result<Args> {
@@ -1737,6 +1743,8 @@ Display, world, capture, streaming & hardware:\n\
                 std::process::exit(0);
             }
             "--play-look" => {}
+            // (off unless given) main prints the `switch report:` line at start (switch_census.rs)
+            "--switch-report" => {}
             // (`--window-glass`; off by default, in no tier, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
             // (`--traced-windows`; off by default, in no tier, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
@@ -4279,6 +4287,16 @@ fn main() -> Result<()> {
     devlog::init_from_cli_and_env();
     if std::env::args().nth(1).as_deref() == Some("--list-test-clips") {
         return test_characters::list();
+    }
+    // `--switch-census IN OUT`: ask the parsers about each name and exit (switch_census.rs).
+    {
+        let raw: Vec<String> = std::env::args().skip(1).collect();
+        if raw.iter().any(|a| a == "--switch-census") {
+            return switch_census::run(&raw);
+        }
+        if raw.iter().any(|a| a == "--switch-report") {
+            eprintln!("{}", switch_census::report_line(&raw));
+        }
     }
     groundscale_flags()?;
     // (plan LI0, LI1) the light-truth switches and the light ledger's coverage, for the run's log
