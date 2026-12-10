@@ -952,9 +952,10 @@ fn tag_of(tile: u32) -> u64 {
 }
 
 /// (`--no-street-near-zone` off) What a near-zone tile's request rank is lowered by,
-/// so it is cooked before any tile ranked by the view (`view_detail::rank` is a
-/// distance, at most `1e6` plus one).
-const NEAR_ZONE_RANK: f32 = 1.0e9;
+/// so it is cooked before any tile ranked by the view (`view_detail::rank` is at
+/// most `1e6` plus a tile's distance), nearest first: an f32 step at 2e6 is 0.25 m,
+/// so the zone's distances (under `NEAR_ZONE_M`) keep their order.
+const NEAR_ZONE_RANK: f32 = 2.0e6;
 
 /// (`--rt-near-streets`) A near pack's objects as the traced scene's geometries: the
 /// pack's whole vertex range (`vertex_base`, `nv`: each part's indices point into it)
