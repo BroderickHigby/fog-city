@@ -345,12 +345,14 @@ pub const PLANT_DETAIL_SWITCHES: &[&str] = &[
     "--no-verge-bark",
     "--no-bank-casters",
     "--shrub-leaves",
+    "--no-plant-cast-rule",
 ];
 
 /// The near-plant detail pass's features, each with its `--no-` switch
-/// ([`PLANT_DETAIL_SWITCHES`]). Every one changes only the plant models the
-/// render library cooks (eo-render props_lib2) or the bank plants' sizes, and
-/// `PropLibrary::key_with` hashes the set.
+/// ([`PLANT_DETAIL_SWITCHES`]). Every one but the plant cast rule changes only
+/// the plant models the render library cooks (eo-render props_lib2) or the bank
+/// plants' sizes, and `PropLibrary::key_with` hashes that set ([`Self::key`]); the
+/// cast rule is read by the props cull each frame and changes no cooked model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlantDetail {
     /// `--no-fern-pinnae`: the sword fern (`BankForm::Fern`) carries the
@@ -375,11 +377,20 @@ pub struct PlantDetail {
     /// the near level drew as a dark solid mass with thick, blunt shoots, worse
     /// than the cards (vegetation-fix-evidence pairs-r2 lake-bank-0, -6).
     pub shrub_leaves: bool,
+    /// `--no-plant-cast-rule` (G2, the plant slice of the vegetation plan's
+    /// V2a): every plant model whose own table casts into no sun cascade (ivy,
+    /// the verge's grasses and herbs, the tea-tree hedge, turf, grass bunches,
+    /// tufts, wildflowers, meadows, ground plants) casts into the near one once
+    /// its drawn height reaches two of that cascade's texels over the height its
+    /// receiver bias hides (eo-render props_lib2 `plant_cast_h0`, props_cull.wgsl
+    /// `pr_plant_casts`); plants standing in water (cattail, rush) never. Off,
+    /// each model casts as its own table says.
+    pub plant_cast_rule: bool,
 }
 
 impl PlantDetail {
-    pub const ALL: PlantDetail = PlantDetail { fern_pinnae: true, ivy_albedo: true, verge_bark: true, bank_casters: true, shrub_leaves: true };
-    pub const NONE: PlantDetail = PlantDetail { fern_pinnae: false, ivy_albedo: false, verge_bark: false, bank_casters: false, shrub_leaves: false };
+    pub const ALL: PlantDetail = PlantDetail { fern_pinnae: true, ivy_albedo: true, verge_bark: true, bank_casters: true, shrub_leaves: true, plant_cast_rule: true };
+    pub const NONE: PlantDetail = PlantDetail { fern_pinnae: false, ivy_albedo: false, verge_bark: false, bank_casters: false, shrub_leaves: false, plant_cast_rule: false };
 
     pub fn from_args(args: &[String]) -> Self {
         let has = |s: &str| args.iter().any(|a| a == s);
@@ -394,10 +405,12 @@ impl PlantDetail {
             verge_bark: !has("--no-verge-bark"),
             bank_casters: !has("--no-bank-casters"),
             shrub_leaves: has("--shrub-leaves"),
+            plant_cast_rule: !has("--no-plant-cast-rule"),
         }
     }
 
-    /// The set as bytes, for cache keys.
+    /// The set as bytes, for cache keys: the parts the library cooks (the plant cast
+    /// rule is a cull switch and cooks the same models on and off).
     pub fn key(self) -> [u8; 5] {
         [self.fern_pinnae as u8, self.ivy_albedo as u8, self.verge_bark as u8, self.bank_casters as u8, self.shrub_leaves as u8]
     }
@@ -2630,6 +2643,11 @@ mod tests {
         let one = |s: &str| PlantDetail::from_args(&args(&[s]));
         assert!(!one("--no-fern-pinnae").fern_pinnae && one("--no-fern-pinnae").ivy_albedo);
         assert!(!one("--no-ivy-albedo").ivy_albedo && !one("--no-verge-bark").verge_bark && !one("--no-bank-casters").bank_casters);
+        // the plant cast rule: on by default, off by its own switch or the roll-up, and outside
+        // the library's key (a cull switch: the same models cook on and off).
+        assert!(PlantDetail::from_args(&args(&[])).plant_cast_rule && !one("--no-plant-cast-rule").plant_cast_rule);
+        assert_eq!(PlantDetail { plant_cast_rule: true, ..one("--no-plant-cast-rule") }, PlantDetail::from_args(&args(&[])));
+        assert_eq!(one("--no-plant-cast-rule").key(), PlantDetail::from_args(&args(&[])).key());
         // every name eo-app accepts is one the parser reads.
         for s in PLANT_DETAIL_SWITCHES {
             assert_ne!(one(s), PlantDetail::from_args(&args(&[])), "{s} changes nothing");
