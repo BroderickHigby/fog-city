@@ -1235,6 +1235,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--sidewalk-blend" | "--no-sidewalk-blend"
             | "--driveway-cuts" | "--no-driveway-cuts"
             | "--real-paving" | "--no-real-paving"
+            // (`--slab-pours`, SU3; opt-in) the walk slabs' tones measured from photographs (eo-render street_pbr.rs)
+            | "--slab-pours" | "--no-slab-pours"
             | "--switchback-streets" | "--no-switchback-streets"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
@@ -1535,6 +1537,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --radiance-cache     Real-time world-space cascaded DDGI multi-bounce radiance cache (opt-in; requires ray queries; off in all presets; --no-radiance-cache: off)\n\
     --global-patina      Global material-class surface patina, stair wear & grounding citywide (opt-in; off in all presets; --no-global-patina: off)\n\
     --ms-ggx             The GGX lobe's multiple-scattering term (Turquin 2019; SU1; opt-in; --no-ms-ggx: off)\n\
+    --slab-pours         Walk slabs poured in lot-long runs, their tones from photographs of SF walks (SU3; opt-in; --no-slab-pours: off)\n\
     --kit-scan-gaps      Kit finishes with no scan take their kind's 4K scan class (signal-red as painted-white; SU2; opt-in; --no-kit-scan-gaps: off)\n\
     --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
     --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\

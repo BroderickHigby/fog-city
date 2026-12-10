@@ -702,6 +702,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         crate::real_paving() || eo_street::options::real_paving(),
     );
     eo_render::street_pbr::set_real_paving(real_paving);
+    // (`--slab-pours`, SU3; opt-in in every mode and the play look) the walk slabs' measured pours
+    let slab_pours = opt_street_switch("slab-pours", false);
+    eo_render::street_pbr::set_slab_pours(slab_pours);
+    if slab_pours {
+        eprintln!("slab-pours: on: walk slabs in {:.2} m runs, {:.3} poured apart, tones from {} measured quantiles (street_pbr.rs SLAB_POUR_*)", eo_render::street_pbr::SLAB_POUR_RUN_M, eo_render::street_pbr::SLAB_POUR_PATCH_SHARE, eo_render::street_pbr::SLAB_POUR_Q.len());
+    }
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
     }
