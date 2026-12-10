@@ -1774,11 +1774,17 @@ mod tests {
             let info = wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
-            if check_msl {
-                let opts = wgpu::naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
-                wgpu::naga::back::msl::write_string(&module, &info, &opts, &wgpu::naga::back::msl::PipelineOptions::default())
-                    .unwrap_or_else(|e| panic!("{label} (msl): {e:?}"));
+            // wgpu builds naga's Metal writer on Apple targets only: elsewhere the WGSL is checked alone
+            #[cfg(target_os = "macos")]
+            {
+                if check_msl {
+                    let opts = wgpu::naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
+                    wgpu::naga::back::msl::write_string(&module, &info, &opts, &wgpu::naga::back::msl::PipelineOptions::default())
+                        .unwrap_or_else(|e| panic!("{label} (msl): {e:?}"));
+                }
             }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (info, check_msl);
         };
         let sky_lights_src = || {
             format!(

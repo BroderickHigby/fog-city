@@ -233,14 +233,20 @@ fn aged_signs_and_streetscape_props_shaders_validate_on_and_off() {
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{label}: {e:?}"));
-        let opts = wgpu::naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
-        wgpu::naga::back::msl::write_string(
-            &module,
-            &info,
-            &opts,
-            &wgpu::naga::back::msl::PipelineOptions::default(),
-        )
-        .unwrap_or_else(|e| panic!("{label} (msl): {e:?}"));
+        // wgpu builds naga's Metal writer on Apple targets only: elsewhere the WGSL is checked alone
+        #[cfg(target_os = "macos")]
+        {
+            let opts = wgpu::naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
+            wgpu::naga::back::msl::write_string(
+                &module,
+                &info,
+                &opts,
+                &wgpu::naga::back::msl::PipelineOptions::default(),
+            )
+            .unwrap_or_else(|e| panic!("{label} (msl): {e:?}"));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = info;
     };
 
     // 1. Default `medium` (`ShaderFeatures::NONE`): `SF_AGED_SIGNS` and `SF_STREETSCAPE_SEAMS`
