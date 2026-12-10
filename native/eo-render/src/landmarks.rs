@@ -66,6 +66,17 @@ pub const DRAW_GLASS_PANE: &str = "glass-pane";
 /// that record's slabs.
 pub const PLAZA_SLAB_W0: i8 = -126;
 
+/// The street class of a boarding island's kerb vertex (eo-landmarks
+/// `transit_stops::KERBS`) by its packed normal: the band faces up (kerb top),
+/// the face leans out on its 1:4 batter (normal y 0.24, kerb face).
+pub fn island_kerb_class(packed_normal: u32) -> u8 {
+    if eo_assets::glb::unpack_normal(packed_normal).y > 0.9 {
+        crate::street::class::KERB_TOP
+    } else {
+        crate::street::class::KERB_FACE
+    }
+}
+
 /// The normal w of the slab plaza of survey record `index` (fewer than 126 records).
 pub fn plaza_slab_w(index: usize) -> i8 {
     assert!(index < 126, "plaza survey record {index}: past the normal w's codes");
@@ -538,6 +549,21 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             out.objects += push_chunks(scene, next_chunks(), ObjectKind::LandmarkNoShadow, crate::scene::LOD_ALWAYS, crate::scene::NO_GROUP, mat);
             for o in &mut scene.objects[first..] {
                 o.kind |= BLEND_BIT;
+            }
+            out.always_triangles += s.mesh.triangles();
+            continue;
+        }
+        if s.name == eo_landmarks::transit_stops::KERBS {
+            // (`--transit-stops`) a boarding island's kerb: the street surface's material,
+            // the up-facing band in its kerb-top class and the battered face in its
+            // kerb-face class, at the kerb line (normal w 0), as the kerb across the lane.
+            let mat = materials.street();
+            let first = scene.objects.len();
+            out.objects += push_chunks(scene, next_chunks(), ObjectKind::Street, crate::scene::LOD_ALWAYS, crate::scene::NO_GROUP, mat);
+            let vfirst = scene.objects[first].base_vertex as usize;
+            for v in &mut scene.vertices[vfirst..] {
+                v.color = (v.color & 0x00ff_ffff) | ((island_kerb_class(v.normal) as u32) << 24);
+                v.normal &= 0x00ff_ffff;
             }
             out.always_triangles += s.mesh.triangles();
             continue;
@@ -1510,6 +1536,16 @@ mod plaza_slab_tests {
         assert_eq!(eo_landmarks::plaza::slab_paving_index("plaza-paving"), None);
         let draw = include_str!("draw.wgsl");
         assert!(draw.contains(&format!("const PLAZA_SLAB_W0: f32 = {:.1};", f32::from(PLAZA_SLAB_W0))), "draw.wgsl PLAZA_SLAB_W0");
+    }
+
+    #[test]
+    fn island_kerbs_split_into_the_street_kerb_classes() {
+        use eo_assets::glb::pack_normal;
+        // the band faces up; the face leans out on the 1:4 batter (transit_stops::build).
+        let tilt = 0.25f32.atan();
+        assert_eq!(island_kerb_class(pack_normal(Vec3::Y)), crate::street::class::KERB_TOP);
+        assert_eq!(island_kerb_class(pack_normal(Vec3::new(tilt.cos(), tilt.sin(), 0.0))), crate::street::class::KERB_FACE);
+        assert_eq!(island_kerb_class(pack_normal(Vec3::new(0.0, tilt.sin(), -tilt.cos()))), crate::street::class::KERB_FACE);
     }
 
     /// cc0.wgsl's slab constants are the survey records' (plaza-surveys.json

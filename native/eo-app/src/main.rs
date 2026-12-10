@@ -1246,6 +1246,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-landmarks2" => a.landmarks2 = false,
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
+            "--transit-stops" => eo_landmarks::features::set_transit_stops(true), // the street rail stops' boarding islands (opt-in; off: none, as before)
+            "--bus-sign" => *BUS_SIGN_ROUTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(BUS_SIGN_DEFAULT_ROUTE.to_string()), // the bus's destination sign as an LED matrix with a feed route (opt-in; off: the model's lettering, as before)
+            "--bus-sign-route" => *BUS_SIGN_ROUTE.lock().unwrap_or_else(|e| e.into_inner()) = Some(val()?), // (`--bus-sign` with this route_short_name)
+            "--no-bus-sign" => *BUS_SIGN_ROUTE.lock().unwrap_or_else(|e| e.into_inner()) = None,
+            "--muni-livery" | "--no-muni-livery" => eo_render::agents::set_muni_livery(s == "--muni-livery"), // the city bus in the measured Muni livery (opt-in; off: its paint, as before)
             s if s == eo_landmarks::features::FERRY_PHOTO_FRONTAGE_SWITCH => eo_landmarks::features::set_ferry_photo_frontage(false), // the Ferry Building's slate-blue tints and 10 mm forecourt weld, as before
             s if s == eo_landmarks::features::PLAZA_SURVEYS_SWITCH => eo_landmarks::features::set_plaza_surveys(false), // surveyed plazas paved by tag or hash, as before
             // Underground stations (on in the play look, else opt-in; initialized once at startup by `subway_flags()` and read by
@@ -1622,6 +1627,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-garage-ceiling      With --garage-structures: the slab's underside in the deck's concrete and no beams, pipes or conduit under it (the built ceiling: each column's downstand beam across its stall rows, a run of pipes on hangers along each aisle, the luminaires' conduit)\n\
     --no-map-pois           The pause map and the HUD radar without the garages' marks (with --garage-structures), the railway's stations (with --subway) and rail lines, nor the pause map's places and layer toggles\n\
     --no-map-places         The pause map without its places built by hand (the landmarks this run builds, a fuel station: a badge and a name each, a click marks it and its teleport); the other marks as they are\n\
+    --transit-stops         The street-running rail stops: each mapped streetcar / light-rail boarding island of the corridor as a kerbed concrete island at the city's standard curb height, matched to the transit feeds' rail stops (opt-in; off: no island, as before)\n\
     --no-map-rail-lines     The map's railway as before: only the tunnel ways (with --subway), BART blue and the rest Muni red, not every line of the city in its own colour (BART, Muni Metro, streetcar, cable car, Caltrain)\n\
     --no-map-station-icons  The pause map's stations as dots, as before, not train badges in their lines' colours\n\
     --no-map-layers         No layer toggles on the pause map (Landmarks, Stations, Transit lines, Parking, Fuel, each with its count, and the lines' key): every mark drawn, as before\n\
@@ -1688,6 +1694,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --glass-rt           True 3D hardware RT reflections on building glass (opaque + blended; activates --rt-reflect + glass optics)\n\
     --rt-shadows         Primary hardware RT sun shadows (full-scene contact shadows & soft penumbrae; off in all presets)\n\
     --car-rt             Ray-traced reflections on near cars' paint lacquer, glass & chrome (with an RT switch and --car-finish; off in all presets)\n\
+    --bus-sign           The city bus's front destination sign as a 16 x 160 LED matrix showing the photographed bus's route (49) from the Muni feed (opt-in; off: the model's own lettering, as before)\n\
+    --bus-sign-route R   --bus-sign with the feed route whose route_short_name is R\n\
+    --muni-livery        The city bus in the Muni livery measured on a real Muni bus: silver with red bands (opt-in; off: the bus's own paint, as before)\n\
     --car-rt-maps        With --car-rt: the near cars' paint reflects each car's own traced environment map (off in all presets and the play look)\n\
     --rt-contact         With a traced scene (--rt-shadows): traced near-field occlusion + contact-true RT sun shadows (off in all presets)\n\
     --photoreal          Unified photorealism lookdev pass (opt-in; bundles --light-balance, --air-lens, --camera-chroma, --cinematic-shaders, --grade-retune, --shade-fix; --no-photoreal restores baseline)\n\
@@ -2601,6 +2610,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
     let mut street_plan = (args.streets && !use_site_driveways)
         .then(|| streets::spawn_plan(args.golden_gate_park && args.park_widths));
     let paths = DataPaths::discover()?;
+    load_bus_sign(&paths.repo_root);
     let street_maps_job = args.streets.then(|| spawn_street_maps(paths.repo_root.clone(), cache_dir(args)));
     // the detail sheet, decoded (or read from the cache) beside the load.
     let facade_job = {
@@ -2874,6 +2884,31 @@ fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool)
                         eprintln!("warning: streetcar rails not built ({e:#})");
                     }
                     laps.lap("plazas: streetcar rails");
+                    // the street rail stops' boarding islands (`--transit-stops`), on the drawn street.
+                    {
+                        let m = eo_street::material::StreetMaterial::get();
+                        let hex = |k: &str| {
+                            let c = m.tint(k);
+                            ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32
+                        };
+                        let tints = eo_landmarks::transit_stops::Tints { curb_face: hex("curbFace"), curb_top: hex("curbTop"), top: hex("sidewalk") };
+                        match s.add_transit_stops(&root, &|x, z| sw.surface_at(x, z, None), tints) {
+                            Ok(Some(r)) => {
+                                let matched = r.stops.iter().filter(|s| s.2.is_some_and(|m| m.1 <= eo_landmarks::transit_stops::MATCH_M)).count();
+                                eprintln!(
+                                    "transit stops: {} islands drawn of {} eligible in the corridor ({} merged into an island: {:?}; {} platforms in the table), {} tris; feeds: {} rail stops in the corridor, {} within {} m of an island, read in {:.2} s{}",
+                                    r.islands, r.eligible, r.merged.len(), r.merged, r.table, r.triangles, r.stops.len(), matched, eo_landmarks::transit_stops::MATCH_M, r.feed_s,
+                                    r.feed_error.as_deref().map(|e| format!(" (feeds not read: {e})")).unwrap_or_default()
+                                );
+                                for (id, routes, m) in &r.stops {
+                                    eprintln!("transit stops:   feed stop {id} ({routes}): {}", m.map(|(p, d)| format!("island {p} at {d:.1} m")).unwrap_or_else(|| "no island".into()));
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => eprintln!("warning: transit stops not built ({e:#})"),
+                        }
+                    }
+                    laps.lap("plazas: transit stops");
                     // the corridor's surveyed palms (eo-landmarks palms.rs) from the street tree list.
                     if eo_landmarks::features::corridor_palms() {
                         match eo_props::JsProps::load() {
@@ -4192,6 +4227,29 @@ fn cc0_res_flags() -> Result<()> {
         i += 1;
     }
     Ok(())
+}
+
+/// (`--bus-sign`) The route whose names the bus's destination sign shows:
+/// route 49, the route of the Muni bus the sign was measured on
+/// (engine-loop refs/vehicles/muni-sign.json); `--bus-sign-route` another.
+const BUS_SIGN_DEFAULT_ROUTE: &str = "49";
+static BUS_SIGN_ROUTE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// (`--bus-sign`) Read the sign's route from the Muni feed (at run time; the
+/// feed is never copied) and hand its text to the renderer. No feed or no
+/// such route: a warning, and the model's lettering as without the switch.
+fn load_bus_sign(repo_root: &std::path::Path) {
+    let Some(route) = BUS_SIGN_ROUTE.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    use eo_landmarks::{transit_schedule as sch, transit_stops as ts};
+    let zip = ts::feed_zips(&ts::feeds_root(repo_root)).into_iter().find(|z| z.to_string_lossy().contains("muni"));
+    match zip.map(|z| sch::route_sign(&z, &route)) {
+        Some(Ok(r)) => {
+            eprintln!("bus sign: route {} \"{}\" headsigns \"{}\" / \"{}\" (16 x 160 LED matrix on the city bus)", r.short, r.long, r.headsigns[0], r.headsigns[1]);
+            eo_render::agents::set_bus_sign(Some(eo_render::agents::pack_bus_sign(&r.short, &r.long, [&r.headsigns[0], &r.headsigns[1]])));
+        }
+        Some(Err(e)) => eprintln!("bus sign: off: {e:#}"),
+        None => eprintln!("bus sign: off: no Muni feed under {}", ts::feeds_root(repo_root).display()),
+    }
 }
 
 fn main() -> Result<()> {

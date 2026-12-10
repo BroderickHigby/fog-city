@@ -67,6 +67,8 @@ pub mod towers;
 pub mod towers2; // the landmark buildings' second generators
 pub mod towers3; // their third pass (projector floodlights, the base truss, the fluted shaft, the lattice) and fourth (`towers4_on`)
 pub mod tram;
+pub mod transit_schedule; // where a line's vehicles are at the clock's instant, from the timetable feed (VH6 truth step)
+pub mod transit_stops; // the street rail stops' boarding islands (`--transit-stops`)
 pub mod vegetation; // the coastal tree stands, ground vegetation and hill rock (empty for now)
 pub mod waterfront;
 

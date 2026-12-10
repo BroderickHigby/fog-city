@@ -38,6 +38,25 @@ pub struct Structure {
     pub mesh: Frozen,
 }
 
+/// What `add_transit_stops` built and matched (the capture log's counters).
+#[derive(Clone, Debug)]
+pub struct TransitStopsReport {
+    /// Platforms in the table (the whole city).
+    pub table: usize,
+    /// Islands drawn in the corridor, of `eligible` there.
+    pub islands: usize,
+    pub eligible: usize,
+    /// Small platforms drawn into the island they overlap (OSM way ids).
+    pub merged: Vec<u64>,
+    pub triangles: usize,
+    /// Each feed rail stop in the corridor: stop id, routes, and its nearest island (OSM id, m; 0 inside).
+    pub stops: Vec<(String, String, Option<(u64, f64)>)>,
+    /// Why the feeds were not read, if they were not.
+    pub feed_error: Option<String>,
+    /// Seconds spent reading the feeds.
+    pub feed_s: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Draw {
     /// The draw key (the registry's material key it is drawn with).
@@ -1643,6 +1662,40 @@ impl LandmarkSet {
             self.structures.push(Structure { cast: false, footway: false, kit: None, name: "tram:polish".into(), material: plain_material(crate::tram::POLISH_ROUGHNESS, crate::tram::POLISH_METALNESS, "facade-metal"), mesh: t.polish });
         }
         Ok(Some((t.tracks, t.metres, tris)))
+    }
+
+    /// The corridor's street rail stops (transit_stops.rs): each mapped boarding
+    /// island within `tram::CORRIDOR_M` of the tower as a kerbed slab on
+    /// `surface_at` (the drawn street), in the street's concrete `tints`, and
+    /// the feeds' rail stops matched to them. Nothing when `--transit-stops` is not given.
+    pub fn add_transit_stops(&mut self, repo_root: &std::path::Path, surface_at: &dyn Fn(f64, f64) -> f64, tints: crate::transit_stops::Tints) -> Result<Option<TransitStopsReport>> {
+        use crate::transit_stops as ts;
+        if !crate::features::transit_stops() {
+            return Ok(None);
+        }
+        let paths = eo_data::DataPaths::discover()?;
+        let kerb = ts::Kerb::standard(&eo_data::CaStandards::load(&paths)?)?;
+        let centre = crate::ferry_building::spec().tower.centre_surveyed;
+        let (frame, all) = ts::platforms()?;
+        let (islands, merged) = ts::corridor_platforms(&all, centre, crate::tram::CORRIDOR_M);
+        let built = ts::build(&islands, surface_at, kerb, tints);
+        let t0 = std::time::Instant::now();
+        let (stops, feed_error) = match ts::all_rail_stops(repo_root) {
+            Ok(s) => (s, None),
+            Err(e) => (vec![], Some(format!("{e:#}"))),
+        };
+        let feed_s = t0.elapsed().as_secs_f64();
+        let matched: Vec<(String, String, Option<(u64, f64)>)> = ts::match_stops(&stops, &frame, &islands, centre, crate::tram::CORRIDOR_M)
+            .into_iter()
+            .map(|(s, m)| (s.stop_id.clone(), s.routes.join("+"), m.map(|(p, d)| (p.id, d))))
+            .collect();
+        let tris = built.kerbs.triangles() + built.tops.triangles();
+        // the street's own material: the kerbs in its kerb classes (eo-render landmarks.rs by `ts::KERBS`),
+        // the tops in its footway layer (a footway structure, as the plazas), so the island's
+        // concrete is the sidewalk's and the kerb's across the lane, not a wall scan.
+        self.structures.push(Structure { cast: true, footway: false, kit: None, name: ts::KERBS.into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh: built.kerbs });
+        self.structures.push(Structure { cast: false, footway: true, kit: None, name: ts::TOPS.into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh: built.tops });
+        Ok(Some(TransitStopsReport { table: all.len(), islands: built.count, eligible: islands.len() + merged.len(), merged, triangles: tris, stops: matched, feed_error, feed_s }))
     }
 
     /// The corridor's surveyed palms (palms.rs) on `ground_at` (the drawn

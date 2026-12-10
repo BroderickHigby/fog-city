@@ -229,11 +229,13 @@ pub struct Spec {
     pub subject: Option<SubjectSpec>,
     /// A person standing in the shot (the player's body): feet, game metres, and the compass heading faced.
     pub person: Option<(DVec3, f64)>,
+    /// Vehicles standing in the shot (`"vehicles"`), for a close look at a body.
+    pub vehicles: Vec<VehicleSpec>,
     /// The entry as written.
     pub input: Value,
 }
 
-const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame", "agent_sim_time_s", "lift_pose"];
+const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "vehicles", "frame", "agent_sim_time_s", "lift_pose"];
 
 // ---------------------------------------------------------------------------
 // Photo mode's shots.
@@ -278,6 +280,42 @@ pub struct SubjectSpec {
     pub facing_deg: Option<f64>,
     pub model: Option<usize>,
     pub walking: bool,
+}
+
+/// `"vehicles": [{"body", "lat", "lon", "heading", "paint"}]`: a body of the
+/// vehicle library standing still on the drawn street at (lat, lon), its nose
+/// toward compass `heading` (degrees), painted `paint` (a hex colour; default
+/// the livery set's as-painted white), the simulated traffic near it hidden.
+#[derive(Clone, Debug)]
+pub struct VehicleSpec {
+    pub body: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub heading_deg: f64,
+    pub paint: String,
+}
+
+const VEHICLE_KEYS: &[&str] = &["body", "lat", "lon", "heading", "paint"];
+
+fn parse_vehicles(name: &str, v: &Value) -> Result<Vec<VehicleSpec>> {
+    let a = v.as_array().ok_or_else(|| anyhow!("shot \"{name}\": \"vehicles\" is not a list"))?;
+    a.iter()
+        .map(|e| {
+            let o = e.as_object().ok_or_else(|| anyhow!("shot \"{name}\": a vehicle is not an object"))?;
+            let bad = unknown_keys(o, VEHICLE_KEYS);
+            if !bad.is_empty() {
+                bail!("shot \"{name}\": unknown vehicle keys {bad:?} (known: {VEHICLE_KEYS:?})");
+            }
+            let f = |k: &str| o.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()).ok_or_else(|| anyhow!("shot \"{name}\": vehicle \"{k}\" is not a number"));
+            Ok(VehicleSpec {
+                body: o.get("body").and_then(Value::as_str).ok_or_else(|| anyhow!("shot \"{name}\": vehicle \"body\" is not a string"))?.to_string(),
+                lat: f("lat")?,
+                lon: f("lon")?,
+                heading_deg: o.get("heading").and_then(Value::as_f64).unwrap_or(0.0),
+                paint: o.get("paint").and_then(Value::as_str).unwrap_or("#ffffff").to_string(),
+            })
+        })
+        .collect()
 }
 
 const PHOTO_KEYS: &[&str] = &["focal_mm", "f_number", "focus", "grade", "strength", "filter", "fade", "ev", "vignette", "grain", "letterbox", "frame_offset", "roll", "blades", "rounded", "cat_eye", "peaking"];
@@ -577,7 +615,8 @@ pub fn parse_specs(v: &Value) -> Result<Vec<Spec>> {
             }
             Some(_) => bail!("shot \"{name}\": \"person\" is not an object"),
         };
-        out.push(Spec { name, pose, fov, far, hour, day, sky, game_day, sky_oktas, world_time, live_calendar, weather, what, water_clock, photo, subject, person, input: e.clone() });
+        let vehicles = o.get("vehicles").map(|v| parse_vehicles(&name, v)).transpose()?.unwrap_or_default();
+        out.push(Spec { name, pose, fov, far, hour, day, sky, game_day, sky_oktas, world_time, live_calendar, weather, what, water_clock, photo, subject, person, vehicles, input: e.clone() });
     }
     if out.is_empty() {
         bail!("no shots");
@@ -1627,6 +1666,36 @@ fn stance_json(lib: Option<&eo_agents::library::Library>, a: &GpuAgent) -> serde
     json!({ "on": eo_agents::motion::player_stance(), "slot": slot, "role": role, "repertoire": eo_agents::motion::stance_loops(mo).len(), "walking": a.speed > 0.0 })
 }
 
+/// The shot's `"vehicles"`: each body standing on the drawn street, as a
+/// stopped traffic vehicle (no player flag), the simulated agents within its
+/// length hidden; the manifest says which were drawn.
+fn place_vehicles(io: &mut Io, gf: &GeoFrame, spec: &Spec, shot: &mut Shot) {
+    let mut drawn = Vec::new();
+    for v in &spec.vehicles {
+        let g = gf.to_game(v.lat, v.lon, 0.0, Some(&io.world.elevation));
+        let (x, z) = (g.p[0], g.p[2]);
+        let y = shot_ground_y(io.world, x, z);
+        let h = v.heading_deg.to_radians();
+        // eo-agents: a body's nose is its +z, turned by yaw to (sin yaw, cos yaw) in (x, z); compass north is -z.
+        let q = glam::DQuat::from_rotation_y(h.sin().atan2(-h.cos()));
+        let a = io.agents.lib.as_deref().and_then(|l| eo_agents::feed::player_car(l, &v.body, [x, y, z], q.to_array(), 0.0, 0.0, 0.0, false, &v.paint));
+        let ok = a.is_some();
+        if let Some(mut a) = a {
+            a.flags = 0;
+            // the body's own bounding radius clear of every simulated agent's
+            let r = io.agents.lib.as_deref().and_then(|l| l.models.get(a.model as usize)).map_or(3.0, |m| m.radius * a.scale.max(1.0));
+            io.agents.hide_near.push(([x as f32, y as f32, z as f32], r));
+            shot.extras.push(a);
+        } else {
+            shot.notes.push(format!("vehicle {}: not in the library", v.body));
+        }
+        drawn.push(json!({ "body": v.body, "lat": v.lat, "lon": v.lon, "datum": [x, y, z], "heading_deg": v.heading_deg, "paint": v.paint, "drawn": ok }));
+    }
+    if !drawn.is_empty() {
+        shot.info.insert("vehicles".into(), Value::Array(drawn));
+    }
+}
+
 pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     // A still must not depend on how long anything ran: the water's clock is fixed, its FFT runs every frame.
@@ -1684,6 +1753,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                     shot.extras.extend(body);
                     io.agents.hide_near.push((feet.as_vec3().to_array(), 0.8));
                 }
+                place_vehicles(io, &gf, spec, &mut shot);
                 shoot(io, &common, &shot, dir, timeout)?;
                 eo_render::deck_rooms::set_player(None);
                 io.agents.hide_near.clear();
@@ -1765,6 +1835,19 @@ mod tests {
                 worst = worst.max(off);
             }
             eprintln!("landmark {id}: footprint corners at most {worst:.2} m from their converted position (the building is real size on the {s} x plan)");
+        }
+    }
+
+    #[test]
+    fn a_shot_stands_vehicles_by_body_place_and_heading() {
+        let v: Value = serde_json::from_str(r#"[{"name": "a", "eye": [0, 2, 0], "yaw": 0, "pitch": 0, "vehicles": [{"body": "cityBus", "lat": 37.79, "lon": -122.39, "heading": 45}]}, {"name": "b", "eye": [0, 2, 0], "yaw": 0, "pitch": 0}]"#).unwrap();
+        let s = parse_specs(&v).unwrap();
+        assert_eq!(s[0].vehicles.len(), 1);
+        let b = &s[0].vehicles[0];
+        assert_eq!((b.body.as_str(), b.lat, b.lon, b.heading_deg, b.paint.as_str()), ("cityBus", 37.79, -122.39, 45.0, "#ffffff"));
+        assert!(s[1].vehicles.is_empty(), "no vehicles unless given");
+        for bad in [r#"[{"name": "a", "eye": [0, 2, 0], "yaw": 0, "pitch": 0, "vehicles": {"body": "x"}}]"#, r#"[{"name": "a", "eye": [0, 2, 0], "yaw": 0, "pitch": 0, "vehicles": [{"body": "x", "lat": 1}]}]"#, r#"[{"name": "a", "eye": [0, 2, 0], "yaw": 0, "pitch": 0, "vehicles": [{"body": "x", "lat": 1, "lon": 2, "colour": "red"}]}]"#] {
+            assert!(parse_specs(&serde_json::from_str(bad).unwrap()).is_err(), "{bad}");
         }
     }
 
