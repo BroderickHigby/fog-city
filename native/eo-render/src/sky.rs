@@ -4540,6 +4540,16 @@ mod tests {
         for src in [vol, rs, wire] {
             assert!(src.contains("(u32(skyu.atmo_g.w + 0.5) & 16u) != 0u"), "the law's bit");
         }
+        // the three-channel chroma correction: each shader's copy is the tables' (eo-look
+        // `atmosphere::RGB_CHROMA`, sky_atmo.wgsl `AT_RGB_CHROMA`), and each law uses it
+        let k = eo_look::atmosphere::RGB_CHROMA as f32;
+        for (src, name) in [(vol, "VOL_AIR_RGB_CHROMA"), (rs, "RS_AIR_RGB_CHROMA"), (wire, "LM_AIR_RGB_CHROMA"), (crate::wgsl!("sky_atmo.wgsl"), "AT_RGB_CHROMA")] {
+            assert_eq!(konst(src, name), k, "{name}");
+        }
+        assert!(vol.contains("ins_w = vol_spectral_air_ins(t, tl);"), "the volume's in-scatter");
+        assert!(rs.contains("ins_w = rs_spectral_air_ins(exp(-tau), tl);"), "the resolve's in-scatter");
+        assert!(rs.contains("(t - vec3<f32>(tlk)) * RS_AIR_RGB_CHROMA"), "the resolve's transmittance colour");
+        assert!(wire.contains("(vec3<f32>(tl) - t) * LM_AIR_RGB_CHROMA"), "the wires' in-scatter");
         // the volume and the resolve in the play look's features (and none, and all)
         let play = crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, taa_polish: true, far_haze: true, ..crate::look::ShaderFeatures::ALL };
         let (vol_src, _) = vol.split_once("// ---- noise module").expect("noise marker");
@@ -4931,11 +4941,14 @@ fn spectral_air_ext(atm: &eo_look::atmosphere::Atmosphere, h_m: f64) -> [f64; 3]
 
 /// (`--spectral-air`) Over a path of `d_km` through extinction `ext` (1/km): the in-scatter's
 /// colour against the luminance law's, (1 - T(lambda)) / (1 - T_lum), and the transmittance's,
-/// T(lambda) / T_lum (Rec. 709 luminance weights, as the shaders).
+/// T(lambda) / T_lum (Rec. 709 luminance weights, as the shaders), each with the three-channel
+/// model's chroma correction about its luminance (eo-look `atmosphere::RGB_CHROMA`; the shaders'
+/// `VOL_AIR_RGB_CHROMA`, `RS_AIR_RGB_CHROMA`, `LM_AIR_RGB_CHROMA`).
 fn spectral_air_gain(ext: [f64; 3], d_km: f64) -> ([f64; 3], [f64; 3]) {
+    let k = eo_look::atmosphere::RGB_CHROMA;
     let t = ext.map(|e| (-e * d_km).exp());
     let tl = eo_look::math::luminance(t);
-    (t.map(|x| (1.0 - x) / (1.0 - tl).max(1e-9)), t.map(|x| x / tl.max(1e-9)))
+    (t.map(|x| (1.0 - tl + (tl - x) * k) / (1.0 - tl).max(1e-9)), t.map(|x| (tl + (x - tl) * k) / tl.max(1e-9)))
 }
 
 /// (`--spectral-air`) The law's reach, once per change of the medium or the eye's height band:

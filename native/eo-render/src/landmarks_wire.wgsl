@@ -406,6 +406,10 @@ fn lm_spectral_air_on() -> bool {
     return (u32(skyu.atmo_g.w + 0.5) & 16u) != 0u;
 }
 
+/// (`--spectral-air`) the three-channel model's chroma correction (sky_volume.wgsl
+/// `VOL_AIR_RGB_CHROMA`, eo-look `atmosphere::RGB_CHROMA`).
+const LM_AIR_RGB_CHROMA: f32 = 0.8;
+
 fn lm_aerial_over(dir: vec3<f32>, dist: f32, eye_y: f32, sky: LmAerialSky) -> vec4<f32> {
     let dh = dir.y * dist;
     let dens = sky_path_density(dh);
@@ -424,7 +428,8 @@ fn lm_aerial_over(dir: vec3<f32>, dist: f32, eye_y: f32, sky: LmAerialSky) -> ve
     // (`--spectral-air`) the in-scatter per channel, 1 - T(lambda), the veil's share as before
     var ins_w = vec3<f32>(1.0 - tl);
     if (spec_air) {
-        ins_w = mix(vec3<f32>(1.0) - t, vec3<f32>(1.0 - tl), clamp(skyu.atmo3.x, 0.0, 1.0));
+        let ins_spec = vec3<f32>(1.0 - tl) + (vec3<f32>(tl) - t) * LM_AIR_RGB_CHROMA;
+        ins_w = mix(ins_spec, vec3<f32>(1.0 - tl), clamp(skyu.atmo3.x, 0.0, 1.0));
     }
     return vec4<f32>(sky.colc * ins_w * (1.0 - wv) + sky.colw * wv, tl * (1.0 - wv));
 }

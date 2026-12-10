@@ -660,6 +660,20 @@ fn vol_spectral_air_on() -> bool {
     return (u32(skyu.atmo_g.w + 0.5) & 16u) != 0u;
 }
 
+/// (`--spectral-air`) the three-channel model's chroma correction, as the tables' (eo-look
+/// `atmosphere::RGB_CHROMA`, sky_atmo.wgsl `AT_RGB_CHROMA`; a test in sky.rs holds the copies
+/// equal): one wavelength per channel overstates the colour of a broad band (a lambda^-4 law
+/// through the CIE 1931 observer), so the per-channel law's colour is taken that share of the way
+/// from its luminance.
+const VOL_AIR_RGB_CHROMA: f32 = 0.8;
+
+/// (`--spectral-air`) the in-scatter's weight per channel, 1 - T(lambda) with the chroma
+/// correction about its luminance, 1 - T_lum (Rec. 709 weights sum to 1, so the luminance law's
+/// brightness is kept).
+fn vol_spectral_air_ins(t: vec3<f32>, tl: f32) -> vec3<f32> {
+    return vec3<f32>(1.0 - tl) + (vec3<f32>(tl) - t) * VOL_AIR_RGB_CHROMA;
+}
+
 fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     let dh = dir.y * dist;
     let cine = vol_cine_on();
@@ -776,7 +790,7 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // it, 1 - T_lum in all three.
     var ins_w = vec3<f32>(1.0 - tl);
     if (spec_air) {
-        ins_w = vec3<f32>(1.0) - t;
+        ins_w = vol_spectral_air_ins(t, tl);
     }
     if (!has_veil) {
         if (SF_AIR_LENS && air_w > 0.0) {

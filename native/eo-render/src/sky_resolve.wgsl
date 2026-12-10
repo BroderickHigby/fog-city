@@ -251,7 +251,7 @@ fn rs_fallback_fog(dist: f32, ray: vec3<f32>) -> vec4<f32> {
         // (`--spectral-air`) the in-scatter per channel, 1 - T(lambda) (sky_volume.wgsl `vol_aerial`)
         var ins_w = vec3<f32>(1.0 - tl);
         if (spec_air) {
-            ins_w = vec3<f32>(1.0) - exp(-tau);
+            ins_w = rs_spectral_air_ins(exp(-tau), tl);
         }
         var ap_rgb = dome * ins_w;
         var ap_a = tl;
@@ -627,6 +627,17 @@ fn rs_spectral_air_on() -> bool {
     return (u32(skyu.atmo_g.w + 0.5) & 16u) != 0u;
 }
 
+/// (`--spectral-air`) the three-channel model's chroma correction (sky_volume.wgsl
+/// `VOL_AIR_RGB_CHROMA`, eo-look `atmosphere::RGB_CHROMA`): the per-channel law's colour taken
+/// that share of the way from its luminance.
+const RS_AIR_RGB_CHROMA: f32 = 0.8;
+
+/// (`--spectral-air`) the in-scatter's weight per channel with the chroma correction
+/// (sky_volume.wgsl `vol_spectral_air_ins`).
+fn rs_spectral_air_ins(t: vec3<f32>, tl: f32) -> vec3<f32> {
+    return vec3<f32>(1.0 - tl) + (vec3<f32>(tl) - t) * RS_AIR_RGB_CHROMA;
+}
+
 /// (`--spectral-air`) the cinematic haze's height law and its low-sun gain, as the volume's
 /// (sky_volume.wgsl `VOL_CINE_HAZE_DEAD_M`, `VOL_CINE_HAZE_H_M`, `VOL_CINE_GOLDEN_GAIN`; a test
 /// in sky.rs holds the copies equal).
@@ -668,7 +679,9 @@ fn rs_spectral_air_chroma(dist: f32, ray: vec3<f32>, va: f32) -> vec3<f32> {
         k = clamp(log(clamp(va, 1e-6, 1.0)) / log(tl0), 0.0, 1.0);
     }
     let t = exp(-tau * k);
-    return t / max(dot(t, lum), 1e-6);
+    let tlk = max(dot(t, lum), 1e-6);
+    // the chroma correction about the luminance (`RS_AIR_RGB_CHROMA`)
+    return (vec3<f32>(tlk) + (t - vec3<f32>(tlk)) * RS_AIR_RGB_CHROMA) / tlk;
 }
 
 // (`--photo-tonemap`) Clean pale-blue far skyline horizon aerial scatter with a subtle warm
