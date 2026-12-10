@@ -4520,8 +4520,8 @@ fn lm_shop_stock(i: f32) -> vec3<f32> {
     return LM_SHOP_STOCK[u32(clamp(i, 0.0, 23.0))];
 }
 
-// A shelved face (wall unit or island) at `x` along the front, `y` above the floor, of height
-// `top`: shelf lips, the stock's facings, the dark gap over each row; mean reflectance by `fp`.
+// A shelved face (wall unit or island) at `x` along it, `y` above the floor, of height `top`: shelf
+// lips, the stock's facings, the dark gap over each row; mean reflectance by `fp`.
 fn lm_shop_shelves(x: f32, y: f32, top: f32, salt: f32, fp: f32) -> vec3<f32> {
     let wall = vec3<f32>(LM_SHOP_RHO_W);
     if (y > top) {
@@ -4548,6 +4548,11 @@ fn lm_shop_shelves(x: f32, y: f32, top: f32, salt: f32, fp: f32) -> vec3<f32> {
     return mix(c, mean, lm_ss(0.04, 0.16, fp));
 }
 
+// The byte a pane's vertex colour carries (eo-landmarks shopfront.rs `meshes`: sRGB bytes, decoded by 2.2).
+fn lm_shop_byte(c: f32) -> f32 {
+    return round(pow(max(c, 0.0), 1.0 / 2.2) * 255.0);
+}
+
 fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let floor_y = m.thin_absorption;
     let ceil_y = max(m.base.x, floor_y + 2.0);
@@ -4559,17 +4564,38 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     let dist = length(world - eye);
     let dz = max(dot(d.xz, -nh), 0.03);
     let dx = dot(d.xz, tt);
-    let x0 = dot(world.xz, tt);
     let fp0 = max(length(dpx), length(dpy));
-    // shop or lobby (eo-landmarks shopfront.rs `split`): the record's share of the front in shops,
-    // one tenancy every `base.w` metres along it (by the pane's place, so a tenancy holds its kind)
-    let seg = select(0.0, floor(x0 / m.base.w), m.base.w > 0.5);
-    let shop = st_hash(vec2<f32>(seg * 1.37 + m.params.z * 0.013, 4.1 + m.params.w * 0.017)) < m.base.z;
+    // the pane's place in its tenancy (shopfront.rs `meshes`): red across the bay, green the bay's
+    // width in dm, blue 16 x (tenancy bays - 1) + bays before + 1. The tenancy runs from its first
+    // bay's mullion (x 0) to its last's (`ten_w`), a demising wall at each.
+    // An open edge (blue 0) has no demising walls: its room runs on past the bay.
+    let vc = (*s).albedo;
+    let bay_w = max(lm_shop_byte(vc.g) * 0.1, 0.1);
+    let open = lm_shop_byte(vc.b) < 0.5;
+    let code = max(lm_shop_byte(vc.b) - 1.0, 0.0);
+    let before = code - 16.0 * floor(code / 16.0);
+    let ten_w = select((floor(code / 16.0) + 1.0) * bay_w, 1.0e5, open);
+    let xw = dot(world.xz, tt);
+    let x0 = select(clamp((before + clamp(vc.r, 0.0, 1.0)) * bay_w, 0.0, ten_w), 0.5e5 + xw - 1000.0 * floor(xw / 1000.0), open);
+    // shop or lobby: the draw's (base.z, the record's split); the tenancy's lamp colour and floor by its place
+    let shop = m.base.z > 0.5;
+    let start = select(xw - x0, 0.0, open);
+    let tid = vec2<f32>(round(start * 2.0) * 0.371 + m.params.z * 0.013, round(dot(world.xz, nh)) * 0.293 + m.params.w * 0.017);
+    let cct = LM_SHOP_CCT[u32(clamp(floor(st_hash(tid) * 3.0), 0.0, 2.0))];
+    let rho_f = LM_SHOP_RHO_F_SET[u32(clamp(floor(st_hash(tid + vec2<f32>(5.3, 1.1)) * 3.0), 0.0, 2.0))];
     let e_floor = select(LM_SHOP_E_LOBBY, LM_SHOP_E_FLOOR, shop);
     let e_k = e_floor / LM_SHOP_E_FLOOR; // the ceiling's bounce, the walls' and the troffers' luminance scale with it
-    // the room's planes: back wall, floor, ceiling
+    // the room's planes: back wall, the demising walls, floor, ceiling
     var t = depth / dz;
     var hit = 0u;
+    if (open) {
+    } else if (dx > 1e-4) {
+        let ts = (ten_w - x0) / dx;
+        if (ts < t) { t = ts; hit = 4u; }
+    } else if (dx < -1e-4) {
+        let ts = -x0 / dx;
+        if (ts < t) { t = ts; hit = 4u; }
+    }
     if (d.y < 0.0) {
         let tf = (world.y - floor_y) / -d.y;
         if (tf < t) { t = tf; hit = 1u; }
@@ -4578,13 +4604,14 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let tc = (ceil_y - world.y) / d.y;
         if (tc < t) { t = tc; hit = 2u; }
     }
-    // the island run halfway in (runs of `LM_SHOP_RUN` sections, cross aisles between)
+    // the island runs halfway in (runs of `LM_SHOP_RUN` sections, a cross aisle at each wall and between)
     let run = LM_SHOP_SECTION_M * LM_SHOP_RUN;
     let tg = depth * 0.5 / dz;
     if (shop && tg < t) {
         let yg = world.y + d.y * tg - floor_y;
-        let xg = x0 + dx * tg;
-        if (yg < LM_SHOP_ISLAND_M && fract(xg / (run + LM_SHOP_AISLE_M)) * (run + LM_SHOP_AISLE_M) < run) {
+        let xg = x0 + dx * tg - LM_SHOP_AISLE_M;
+        if (yg < LM_SHOP_ISLAND_M && xg > 0.0 && xg < ten_w - 2.0 * LM_SHOP_AISLE_M
+            && fract(xg / (run + LM_SHOP_AISLE_M)) * (run + LM_SHOP_AISLE_M) < run) {
             t = tg;
             hit = 3u;
         }
@@ -4599,10 +4626,11 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         // the floor: 12 in vinyl-composition tiles (half the ceiling module), a tone a tile
         let tile = floor(vec2<f32>(hx, hz) / (LM_SHOP_TILE_M * 0.5));
         let tone = mix(1.0, 0.9 + 0.2 * st_hash(tile + vec2<f32>(3.1, 7.7)), 1.0 - lm_ss(0.05, 0.2, fp));
-        lum = vec3<f32>(LM_SHOP_RHO_F * tone * e_floor / LK_PI);
+        lum = vec3<f32>(rho_f * tone * e_floor / LK_PI);
     } else if (hit == 2u) {
-        // the lay-in ceiling, a troffer every `LM_SHOP_TROFFER.z` each way (its long side across the front)
-        let q = vec2<f32>(hx, hz) / LM_SHOP_TROFFER.z;
+        // the lay-in ceiling, a troffer every `LM_SHOP_TROFFER.z` each way (its long side across the
+        // front), the grid centred in the tenancy
+        let q = vec2<f32>(hx - 0.5 * ten_w, hz) / LM_SHOP_TROFFER.z + vec2<f32>(0.5 + 0.5 * LM_SHOP_TROFFER.y / LM_SHOP_TROFFER.z, 0.0);
         let fq = fract(q) * LM_SHOP_TROFFER.z;
         let in_lens = step(fq.x, LM_SHOP_TROFFER.y) * step(fq.y, LM_SHOP_TROFFER.x);
         let lens_share = LM_SHOP_TROFFER.x * LM_SHOP_TROFFER.y / (LM_SHOP_TROFFER.z * LM_SHOP_TROFFER.z);
@@ -4612,12 +4640,20 @@ fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         lum = vec3<f32>(mix(ceil_l, LM_SHOP_TROFFER_CD, lens) * e_k);
     } else if (hit == 3u) {
         lum = lm_shop_shelves(hx, hy, LM_SHOP_ISLAND_M, 17.0, fp) * (LM_SHOP_E_VERT / LK_PI);
+    } else if (hit == 4u) {
+        // a demising wall: a shop's wall units run along it (from the glass in), a lobby's is plain
+        let side = select(0.0, 1.0, dx > 0.0);
+        lum = select(vec3<f32>(LM_SHOP_RHO_W),
+                     lm_shop_shelves(hz, hy, LM_SHOP_WALL_M, 9.0 + side * 4.0 + st_hash(tid) * 7.0, fp), shop)
+            * (LM_SHOP_E_VERT * e_k / LK_PI);
     } else if (shop) {
-        lum = lm_shop_shelves(hx, hy, LM_SHOP_WALL_M, 5.0, fp) * (LM_SHOP_E_VERT / LK_PI);
+        lum = lm_shop_shelves(hx, hy, LM_SHOP_WALL_M, 5.0 + st_hash(tid) * 7.0, fp) * (LM_SHOP_E_VERT / LK_PI);
     } else {
         // a lobby's back wall: plain, at the wall reflectance
         lum = vec3<f32>(LM_SHOP_RHO_W * LM_SHOP_E_VERT * e_k / LK_PI);
     }
+    // the tenancy's lamps' colour (luminance 1: shopfront.rs `cct_rgb`)
+    lum = lum * cct;
     // through the pane: Schlick's Fresnel at the view's incidence, the glass's transmittance
     let f = LM_SHOP_F0 + (1.0 - LM_SHOP_F0) * pow(1.0 - dz, 5.0);
     let through = LM_SHOP_TV * (1.0 - f) / (1.0 - LM_SHOP_F0);
