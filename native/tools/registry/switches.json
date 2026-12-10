@@ -4,12 +4,12 @@
  "rule": 2,
  "note": "Generated from committed code; no line numbers are stored. added = author date of the oldest non-test line naming the switch when the row was first written, kept after (git blame moves it later whenever a line is edited). stream_by name/crate is a keyword rule, not an owner's assignment. play_look_default comes from eo-app's play_look_defaults; tiers set fields, not names, and are not listed yet. documented: names a README gives that no code names.",
  "counts": {
-  "features": 1055,
-  "names": 1677,
-  "kill_only": 296,
+  "features": 1054,
+  "names": 1681,
+  "kill_only": 290,
   "opt_in_only": 137,
-  "both_forms": 622,
-  "play_look_on": 211,
+  "both_forms": 627,
+  "play_look_on": 209,
   "refused": 62,
   "other_program": 12,
   "accepted_unread": 30,
@@ -30,7 +30,7 @@
   "PH": 2,
   "PR": 6,
   "SK": 47,
-  "ST": 58,
+  "ST": 57,
   "SU": 19,
   "TE": 47,
   "VG": 93,
@@ -1323,9 +1323,9 @@
   },
   {
    "feature": "bank-casters",
-   "on": null,
+   "on": "--bank-casters",
    "off": "--no-bank-casters",
-   "form": "kill",
+   "form": "both",
    "stream": "GA",
    "stream_by": "crate",
    "crates": [
@@ -1342,6 +1342,13 @@
    "added": "2026-12-09",
    "added_commit": "10f07da5",
    "parser": {
+    "--bank-casters": {
+     "main": "accepted",
+     "main_play_look": "accepted",
+     "play": "accepted",
+     "net": "unknown",
+     "ui": "unknown"
+    },
     "--no-bank-casters": {
      "main": "accepted",
      "main_play_look": "accepted",
@@ -9189,9 +9196,9 @@
   },
   {
    "feature": "fern-pinnae",
-   "on": null,
+   "on": "--fern-pinnae",
    "off": "--no-fern-pinnae",
-   "form": "kill",
+   "form": "both",
    "stream": "GA",
    "stream_by": "crate",
    "crates": [
@@ -9208,6 +9215,13 @@
    "added": "2026-12-09",
    "added_commit": "10f07da5",
    "parser": {
+    "--fern-pinnae": {
+     "main": "accepted",
+     "main_play_look": "accepted",
+     "play": "accepted",
+     "net": "unknown",
+     "ui": "unknown"
+    },
     "--no-fern-pinnae": {
      "main": "accepted",
      "main_play_look": "accepted",
@@ -15184,9 +15198,9 @@
   },
   {
    "feature": "ivy-albedo",
-   "on": null,
+   "on": "--ivy-albedo",
    "off": "--no-ivy-albedo",
-   "form": "kill",
+   "form": "both",
    "stream": "GA",
    "stream_by": "crate",
    "crates": [
@@ -15203,6 +15217,13 @@
    "added": "2026-12-09",
    "added_commit": "10f07da5",
    "parser": {
+    "--ivy-albedo": {
+     "main": "accepted",
+     "main_play_look": "accepted",
+     "play": "accepted",
+     "net": "unknown",
+     "ui": "unknown"
+    },
     "--no-ivy-albedo": {
      "main": "accepted",
      "main_play_look": "accepted",
@@ -17156,9 +17177,9 @@
   },
   {
    "feature": "leaf-venation",
-   "on": null,
+   "on": "--leaf-venation",
    "off": "--no-leaf-venation",
-   "form": "kill",
+   "form": "both",
    "stream": "VG",
    "stream_by": "name",
    "crates": [
@@ -17175,6 +17196,13 @@
    "added": "2026-12-10",
    "added_commit": "8863f1b0",
    "parser": {
+    "--leaf-venation": {
+     "main": "accepted",
+     "main_play_look": "accepted",
+     "play": "accepted",
+     "net": "unknown",
+     "ui": "unknown"
+    },
     "--no-leaf-venation": {
      "main": "accepted",
      "main_play_look": "accepted",
@@ -20428,12 +20456,11 @@
    ],
    "files": [
     "native/eo-app/src/net.rs",
-    "native/eo-app/src/play.rs",
     "native/eo-server/src/main.rs"
    ],
    "read": true,
    "read_by": "direct",
-   "play_look_default": "on",
+   "play_look_default": null,
    "added": "2026-12-10",
    "added_commit": "28f6759b",
    "parser": {
@@ -23678,9 +23705,9 @@
   },
   {
    "feature": "plant-cast-rule",
-   "on": null,
+   "on": "--plant-cast-rule",
    "off": "--no-plant-cast-rule",
-   "form": "kill",
+   "form": "both",
    "stream": "VG",
    "stream_by": "name",
    "crates": [
@@ -23697,6 +23724,13 @@
    "added": "2026-12-10",
    "added_commit": "7449b709",
    "parser": {
+    "--plant-cast-rule": {
+     "main": "accepted",
+     "main_play_look": "accepted",
+     "play": "accepted",
+     "net": "unknown",
+     "ui": "unknown"
+    },
     "--no-plant-cast-rule": {
      "main": "accepted",
      "main_play_look": "accepted",
@@ -30307,42 +30341,6 @@
    "status": []
   },
   {
-   "feature": "street-relief",
-   "on": "--street-relief",
-   "off": "--no-street-relief",
-   "form": "both",
-   "stream": "ST",
-   "stream_by": "name",
-   "crates": [
-    "eo-app"
-   ],
-   "files": [
-    "native/eo-app/src/play.rs"
-   ],
-   "read": true,
-   "read_by": "direct",
-   "play_look_default": "on",
-   "added": "2026-12-10",
-   "added_commit": "e8f43a6b",
-   "parser": {
-    "--street-relief": {
-     "main": "accepted",
-     "main_play_look": "accepted",
-     "play": "accepted",
-     "net": "unknown",
-     "ui": "accepted"
-    },
-    "--no-street-relief": {
-     "main": "accepted",
-     "main_play_look": "accepted",
-     "play": "accepted",
-     "net": "unknown",
-     "ui": "accepted"
-    }
-   },
-   "status": []
-  },
-  {
    "feature": "street-scan-cracks",
    "on": null,
    "off": "--no-street-scan-cracks",
@@ -34514,9 +34512,9 @@
   },
   {
    "feature": "verge-bark",
-   "on": null,
+   "on": "--verge-bark",
    "off": "--no-verge-bark",
-   "form": "kill",
+   "form": "both",
    "stream": "VG",
    "stream_by": "name",
    "crates": [
@@ -34533,6 +34531,13 @@
    "added": "2026-12-09",
    "added_commit": "10f07da5",
    "parser": {
+    "--verge-bark": {
+     "main": "accepted",
+     "main_play_look": "accepted",
+     "play": "accepted",
+     "net": "unknown",
+     "ui": "unknown"
+    },
     "--no-verge-bark": {
      "main": "accepted",
      "main_play_look": "accepted",
@@ -37165,6 +37170,19 @@
    }
   },
   {
+   "name": "--no-street-relief",
+   "docs": [
+    "native/README.md"
+   ],
+   "parser": {
+    "main": "accepted",
+    "main_play_look": "accepted",
+    "play": "accepted",
+    "net": "unknown",
+    "ui": "accepted"
+   }
+  },
+  {
    "name": "--no-victorian-clad-basement",
    "docs": [
     "native/README.md"
@@ -37292,6 +37310,19 @@
     "play": "unknown",
     "net": "unknown",
     "ui": "unknown"
+   }
+  },
+  {
+   "name": "--street-relief",
+   "docs": [
+    "native/README.md"
+   ],
+   "parser": {
+    "main": "accepted",
+    "main_play_look": "accepted",
+    "play": "accepted",
+    "net": "unknown",
+    "ui": "accepted"
    }
   },
   {
