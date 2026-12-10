@@ -5877,6 +5877,15 @@ mod play_defaults_tests {
         }
     }
 
+    /// `--no-park-far-dedupe` (props/lidar_trees.rs, read there) parses with `--play`.
+    #[test]
+    fn play_takes_the_park_far_dedupe_switch() {
+        let name = crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH;
+        for line in [&["--play", name][..], &["--play", "--bench", name]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+        }
+    }
+
     /// `--pane-reflectance` / `--no-pane-reflectance` (eo-render `rooms::RoomFixes`) parse with `--play`.
     #[test]
     fn play_takes_the_pane_reflectance_switch() {

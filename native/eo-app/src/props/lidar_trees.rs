@@ -52,8 +52,9 @@ pub fn variety_on() -> bool {
 
 /// (ahead of Docs/VEGETATION-PLAN.md V2c's one record per crown) The measured trees' distant cards
 /// inside a park whose own crown survey draws its trees kept, as before: in
-/// Golden Gate Park's west end the ggp-west lidar trees then draw a second far
-/// card beside each surveyed crown's past the near tier's 270 m ([`far_cards`]).
+/// Golden Gate Park's west end the ggp-west lidar trees then draw their far
+/// cards past the near tier's 270 m among the surveyed crowns' own, most of
+/// them a second card beside a crown's ([`far_cards`]).
 pub const PARK_FAR_DEDUPE_SWITCH: &str = "--no-park-far-dedupe";
 
 /// Whether the distant cards leave a surveyed park to its crowns ([`PARK_FAR_DEDUPE_SWITCH`] not given).
@@ -431,18 +432,43 @@ pub fn far_tree(p: &Placed, far_species: bool) -> eo_render::hlod_trees::FarTree
     }
 }
 
-/// The distant cards of the placed trees (main.rs `hlod_trees`), each its
-/// [`far_tree`], and how many were left out. With `dedupe`
-/// ([`park_far_dedupe_on`]) none for a coastal tree `in_survey` holds: inside
-/// a park whose own crown survey draws its trees in both tiers (eo-app park.rs
-/// `Preview::has_survey`, Golden Gate Park), where the near tier (props.rs
-/// `cook`, which drops every `Kind::Tree` there) and the greens' lattice cards
-/// (main.rs `hlod_trees`) already leave them out, so each measured crown has
-/// one far card. A [`Form::Broadleaf`] ([`VARIETY_SWITCH`] only) keeps its
-/// card, as the near tier keeps its model, so nothing pops between the tiers.
-/// Without, or with no surveyed park, every placed tree's card in order, as before.
-pub fn far_cards(placed: &[Placed], far_species: bool, in_survey: Option<&dyn Fn(f64, f64) -> bool>, dedupe: bool) -> (Vec<eo_render::hlod_trees::FarTree>, usize) {
-    let inside = |p: &Placed| dedupe && matches!(p.form, Form::Coastal(_)) && in_survey.is_some_and(|f| f(p.x, p.z));
+/// A park the measured trees' distant cards may stand in ([`far_cards`]):
+/// eo-app park.rs [`crate::park::Preview`], Golden Gate Park.
+pub trait SurveyedPark {
+    /// Its own crown survey draws its trees in both tiers (`--park-canopy`).
+    fn has_survey(&self) -> bool;
+    /// `(x, z)` lies inside its outline.
+    fn contains(&self, x: f64, z: f64) -> bool;
+}
+
+impl SurveyedPark for crate::park::Preview {
+    fn has_survey(&self) -> bool {
+        crate::park::Preview::has_survey(self)
+    }
+    fn contains(&self, x: f64, z: f64) -> bool {
+        crate::park::Preview::contains(self, x, z)
+    }
+}
+
+/// The distant cards of the placed trees as main.rs `hlod_trees` draws them:
+/// [`far_cards`] with the park the world loaded and [`park_far_dedupe_on`].
+pub fn lidar_far_cards<P: SurveyedPark>(placed: &[Placed], far_species: bool, park: Option<&P>) -> (Vec<eo_render::hlod_trees::FarTree>, usize) {
+    far_cards(placed, far_species, park, park_far_dedupe_on())
+}
+
+/// The distant cards of the placed trees, each its [`far_tree`], and how many
+/// were left out. With `dedupe` ([`park_far_dedupe_on`]) none for a coastal
+/// tree inside `park` when its own crown survey draws its trees in both tiers
+/// ([`SurveyedPark::has_survey`]), where the near tier (props.rs `cook`, which
+/// drops every `Kind::Tree` there) and the greens' lattice cards (main.rs
+/// `hlod_trees`) already leave them out, so the surveyed crowns alone stand
+/// there. A [`Form::Broadleaf`] ([`VARIETY_SWITCH`] only) keeps its card, as
+/// the near tier keeps its model, so nothing pops between the tiers. Without,
+/// or with no park or one without its survey, every placed tree's card in
+/// order, as before.
+pub fn far_cards<P: SurveyedPark>(placed: &[Placed], far_species: bool, park: Option<&P>, dedupe: bool) -> (Vec<eo_render::hlod_trees::FarTree>, usize) {
+    let park = park.filter(|p| dedupe && p.has_survey());
+    let inside = |p: &Placed| matches!(p.form, Form::Coastal(_)) && park.is_some_and(|s| s.contains(p.x, p.z));
     let cards: Vec<_> = placed.iter().filter(|p| !inside(p)).map(|p| far_tree(p, far_species)).collect();
     let left_out = placed.len() - cards.len();
     (cards, left_out)
@@ -631,39 +657,74 @@ mod tests {
         assert!(gum[2] / gum[1] > 0.72 && cyp[2] / cyp[1] < 0.56, "gum {gum:?} cypress {cyp:?} (before {cyp0:?})");
     }
 
+    /// A test park: a square outline, with or without its crown survey.
+    struct Square {
+        half_m: f64,
+        survey: bool,
+    }
+
+    impl SurveyedPark for Square {
+        fn has_survey(&self) -> bool {
+            self.survey
+        }
+        fn contains(&self, x: f64, z: f64) -> bool {
+            x.abs() < self.half_m && z.abs() < self.half_m
+        }
+    }
+
     /// (`--no-park-far-dedupe`) A surveyed park keeps none of the measured
-    /// coastal trees' far cards; off, or with no surveyed park, the list as
-    /// before, in order. A legacy broadleaf (`--no-tree-variety`) keeps its
-    /// card there, as the near tier keeps its model.
+    /// coastal trees' far cards; off, with no park or with a park whose crown
+    /// survey is off (`has_survey`), the list as before, in order. A legacy
+    /// broadleaf (`--no-tree-variety`) keeps its card there, as the near tier
+    /// keeps its model. The game's own call ([`lidar_far_cards`], main.rs
+    /// `hlod_trees`) is the switch's default: on.
     #[test]
     fn park_far_dedupe_leaves_the_surveyed_park_to_its_crowns() {
         let tree = |k: usize, form: Form| {
             let (x, z) = ((k % 8) as f64 * 40.0 - 140.0, (k / 8) as f64 * 40.0 - 140.0);
             Placed { x, y: 2.0, z, height_m: 12.0 + (k % 5) as f64, crown_r_m: 4.0, form, lean: [0.0; 2], yaw: 0.0, draw: 0.5 }
         };
-        let park = |x: f64, z: f64| x.abs() < 70.0 && z.abs() < 70.0;
+        let park = Square { half_m: 70.0, survey: true };
+        let unsurveyed = Square { half_m: 70.0, survey: false };
         let placed: Vec<Placed> = (0..64).map(|k| tree(k, Form::Coastal((k % 3) as u8))).collect();
         let old: Vec<_> = placed.iter().map(|p| far_tree(p, true)).collect();
         let (on, left_out) = far_cards(&placed, true, Some(&park), true);
-        assert_eq!(left_out, placed.iter().filter(|p| park(p.x, p.z)).count());
+        assert_eq!(left_out, placed.iter().filter(|p| park.contains(p.x, p.z)).count());
         assert!(left_out > 0 && !on.is_empty());
-        assert!(on.iter().all(|c| !park(c.pos[0] as f64, c.pos[2] as f64)), "a far card inside the surveyed park");
-        let outside: Vec<_> = placed.iter().filter(|p| !park(p.x, p.z)).map(|p| far_tree(p, true)).collect();
+        assert!(on.iter().all(|c| !park.contains(c.pos[0] as f64, c.pos[2] as f64)), "a far card inside the surveyed park");
+        let outside: Vec<_> = placed.iter().filter(|p| !park.contains(p.x, p.z)).map(|p| far_tree(p, true)).collect();
         assert_eq!(on, outside, "the cards outside the park as before, in order");
         assert_eq!(far_cards(&placed, true, Some(&park), false), (old.clone(), 0), "--no-park-far-dedupe: the list as before");
-        assert_eq!(far_cards(&placed, true, None, true), (old, 0), "no surveyed park: the list as before");
+        assert_eq!(far_cards::<Square>(&placed, true, None, true), (old.clone(), 0), "no park: the list as before");
+        assert_eq!(far_cards(&placed, true, Some(&unsurveyed), true), (old.clone(), 0), "a park without its crown survey: the list as before");
+        // the game's call: the switch's default, the survey gate inside
+        assert!(park_far_dedupe_on(), "the test process has no {PARK_FAR_DEDUPE_SWITCH}");
+        assert_eq!(lidar_far_cards(&placed, true, Some(&park)), (on, left_out));
+        assert_eq!(lidar_far_cards(&placed, true, Some(&unsurveyed)), (old, 0));
         // the legacy broadleaf: kept in both tiers
         let broad: Vec<Placed> = (0..64).map(|k| tree(k, Form::Broadleaf)).collect();
         let (cards, n) = far_cards(&broad, true, Some(&park), true);
         assert_eq!((cards.len(), n), (broad.len(), 0));
     }
 
-    /// The same on the measured trees and Golden Gate Park's own outline (eo-app
-    /// park.rs `Preview::contains` is `Park::contains`): none of the ggp-west
-    /// lidar trees' far cards inside it. Skipped without the lidar file
-    /// (`<cache>/hills/trees-v1.bin`, `EO_HILLS_TREES`). Nothing is blocked
-    /// here (the game's street world is not loaded), so the count left out is
-    /// the most the game's load can leave out; the load prints its own.
+    /// Golden Gate Park's own outline (eo_landmarks `Park::contains`, which
+    /// eo-app park.rs `Preview::contains` returns), its survey on.
+    struct Ggp(eo_landmarks::park::Park);
+
+    impl SurveyedPark for Ggp {
+        fn has_survey(&self) -> bool {
+            true
+        }
+        fn contains(&self, x: f64, z: f64) -> bool {
+            self.0.contains(x, z)
+        }
+    }
+
+    /// The same on the measured trees and Golden Gate Park's own outline: none
+    /// of the ggp-west lidar trees' far cards inside it. Skipped without the
+    /// lidar file (`<cache>/hills/trees-v1.bin`, `EO_HILLS_TREES`). Nothing is
+    /// blocked here (the game's street world is not loaded), so the count left
+    /// out is the most the game's load can leave out; the load prints its own.
     #[test]
     fn park_far_dedupe_on_the_measured_trees() {
         let Some(lt) = installed() else {
@@ -672,21 +733,20 @@ mod tests {
         };
         let paths = eo_data::DataPaths::discover().unwrap();
         let elevation = eo_data::ElevationGrid::load(&paths).unwrap();
-        let park = eo_landmarks::park::Park::load(&paths.repo_root, &elevation, vec![], vec![]).unwrap();
-        let b = park.bounds();
+        let park = Ggp(eo_landmarks::park::Park::load(&paths.repo_root, &elevation, vec![], vec![]).unwrap());
+        let b = park.0.bounds();
         // the city's box, as main.rs `hlod_trees` gathers them
         let placed = placed_in(elevation.meta.origin_x, elevation.meta.origin_z, elevation.max_x(), elevation.max_z(), &|_, _| 0.0, &|_, _| false, false);
-        let in_park = |x: f64, z: f64| park.contains(x, z);
         let fs = eo_landmarks::vegetation::gg3().far_species;
         let old: Vec<_> = placed.iter().map(|p| far_tree(p, fs)).collect();
-        let (on, left_out) = far_cards(&placed, fs, Some(&in_park), true);
+        let (on, left_out) = lidar_far_cards(&placed, fs, Some(&park));
         let in_box = placed.iter().filter(|p| p.x >= b.min_x && p.x <= b.max_x && p.z >= b.min_z && p.z <= b.max_z).count();
         let areas: Vec<String> = lt.header().areas.iter().map(|a| a.name.clone()).collect();
         eprintln!("park far dedupe: {left_out} of {} placed lidar trees' far cards inside Golden Gate Park's outline left out ({in_box} in its bounding box; areas {areas:?})", placed.len());
         assert!(left_out > 0, "the ggp-west lidar trees lie inside the park");
-        assert!(on.iter().all(|c| !in_park(c.pos[0] as f64, c.pos[2] as f64)), "a lidar far card inside the surveyed park");
+        assert!(on.iter().all(|c| !park.contains(c.pos[0] as f64, c.pos[2] as f64)), "a lidar far card inside the surveyed park");
         assert_eq!(on.len() + left_out, old.len());
-        assert_eq!(far_cards(&placed, fs, Some(&in_park), false), (old, 0), "--no-park-far-dedupe: the list as before");
+        assert_eq!(far_cards(&placed, fs, Some(&park), false), (old, 0), "--no-park-far-dedupe: the list as before");
     }
 
     #[test]
