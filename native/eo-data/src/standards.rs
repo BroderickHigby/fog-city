@@ -399,7 +399,24 @@ pub const CALIFORNIA_STREET_DEVIATIONS: &[Deviation] = &[
         approved_by: Some("user (chat)"),
         approved_on: Some("2026-12-02"),
     },
+    // The frontage workflow (2026-12-09) relayed "guards 36 in for 1-2 unit
+    // dwellings (CRC)"; the sources read give 42 in for California dwellings,
+    // so the value is recorded here, pending the user's own word in chat.
+    Deviation {
+        id: DWELLING_GUARD_36IN_DEVIATION,
+        standard: "dwelling-stair-guard-crc",
+        also: &["guard-height-cbc-1015"],
+        game_value: 0.9144,
+        unit: "m: the guard height on a one- or two-unit dwelling's stair, landing or yard wall (36 in, the national model code's IRC R312.1.2 dwelling guard)",
+        reason: "The frontage design (frontage-design-v2.md, decision 3) asked whether dwelling guards take 42 in or the model code's 36 in; the frontage workflow's task text (2026-12-09) relayed the owner's choice as \"guards 36 in for 1-2 unit dwellings (CRC) and 42 in for 3+ units (CBC)\". The California sources read say 42 in for dwellings too: the 2025 CRC handout of a California building division (`dwelling-stair-guard-crc`) and other California CRC handouts found in a web search. Relayed text is not the user's word in chat, and the value departs from the sourced California row, so it stays pending until the user approves it in chat; until then dwelling guards are 42 in.",
+        status: DeviationStatus::Pending,
+        approved_by: None,
+        approved_on: None,
+    },
 ];
+
+/// The pending entry that would set a one- or two-unit dwelling's guard to 36 in.
+pub const DWELLING_GUARD_36IN_DEVIATION: &str = "dwelling-guard-height-36in";
 
 /// the entry that makes the terrain heights follow the ground plan.
 pub const TERRAIN_HEIGHTS_DEVIATION: &str = "ground-plan-terrain-heights";
@@ -579,6 +596,12 @@ mod deviation_tests {
                 assert!(d.reason.contains("2026-12-03"), "{}: the record says when it was withdrawn", d.id);
                 continue;
             }
+            // relayed by the frontage workflow on 2026-12-09, not yet the user's word in chat
+            if d.id == DWELLING_GUARD_36IN_DEVIATION {
+                assert_eq!(d.status, DeviationStatus::Pending, "{}", d.id);
+                assert!(d.approved_by.is_none() && d.approved_on.is_none(), "{}", d.id);
+                continue;
+            }
             assert_eq!(d.status, DeviationStatus::Approved, "{}", d.id);
             assert_eq!(d.approved_by, Some("user (chat)"), "{}", d.id);
             // the level arms at freeway-ramp junctions on 2026-11-27, the car parks' stall lines
@@ -591,7 +614,8 @@ mod deviation_tests {
             };
             assert_eq!(d.approved_on, Some(on), "{}", d.id);
         }
-        assert_eq!(CALIFORNIA_STREET_DEVIATIONS.len(), GROUND_PLAN_DEVIATIONS.len() + 6);
+        assert_eq!(CALIFORNIA_STREET_DEVIATIONS.len(), GROUND_PLAN_DEVIATIONS.len() + 7);
+        assert!(deviation(DWELLING_GUARD_36IN_DEVIATION).is_err(), "a pending entry cannot be read");
         assert_eq!(deviation("garage-bay-stencil-height").unwrap(), 0.3048, "the garages' bay words: 12 in");
         assert_eq!(deviation("garage-aisle-arrows").unwrap(), 5.4864, "the garages' aisle arrows: 18 ft");
         assert_eq!(deviation("garage-ramp-grade").unwrap(), 0.15, "the garages' ramps: 15 %");
@@ -1037,6 +1061,166 @@ impl StairStandards {
     #[inline]
     pub fn handrail_diameter_m(&self) -> f64 {
         0.5 * (self.handrail_diameter_min_m + self.handrail_diameter_max_m)
+    }
+}
+
+/// Who a frontage element serves, which picks its stair and guard rows: a
+/// one- or two-unit dwelling (the California Residential Code) or anything
+/// else (the California Building Code). Frontage design v2, section 7.3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrontageOccupancy {
+    /// One or two dwelling units (CRC).
+    Dwelling,
+    /// Three or more units, or not a dwelling (CBC).
+    Other,
+}
+
+impl FrontageOccupancy {
+    /// The occupancy of a building with `units` dwelling units (the
+    /// assessor's `residentialUnits`): one or two units are a CRC dwelling.
+    pub fn from_units(units: u32) -> Self {
+        if (1..=2).contains(&units) { FrontageOccupancy::Dwelling } else { FrontageOccupancy::Other }
+    }
+}
+
+/// The stair, landing and guard rows of one occupancy, metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrontageStairRows {
+    pub riser_min_m: f64,
+    pub riser_max_m: f64,
+    pub tread_min_m: f64,
+    /// Largest difference between risers (or treads) of one flight.
+    pub variation_max_m: f64,
+    pub width_min_m: f64,
+    pub landing_depth_min_m: f64,
+    pub flight_rise_max_m: f64,
+    /// A handrail from this many risers on (dwellings); 0: every stair (CBC).
+    pub handrail_risers_min: u32,
+    pub handrail_height_m: [f64; 2],
+    pub guard_height_m: f64,
+    /// A guard on an open stair side that is also the handrail.
+    pub guard_as_handrail_m: [f64; 2],
+}
+
+/// Every standards value the frontage planner and its census read
+/// (frontage design v2, sections 7, 8 and 11), from the active `Rulebook`.
+/// A jurisdiction missing a row errors: the element that needs it is not
+/// built (P5). Measurement tolerances are not here (design 8.4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrontageStandards {
+    pub dwelling: FrontageStairRows,
+    pub other: FrontageStairRows,
+    /// A walking surface more than this over the grade within `guard_zone_m` needs a guard.
+    pub guard_drop_m: f64,
+    pub guard_zone_m: f64,
+    pub guard_opening_sphere_m: f64,
+    pub stair_triangle_sphere_m: f64,
+    /// A dwelling's outside landing may sit this far under its floor.
+    pub landing_drop_dwelling_m: f64,
+    pub landing_slope_max: f64,
+    pub threshold_max_m: f64,
+    pub level_change_max_m: f64,
+    /// The bottom riser on a sloping walk: its slope across the stair's width.
+    pub bottom_riser_slope_max: f64,
+    pub shop_entry_steps_max: f64,
+    pub ramp_slope_max: f64,
+    /// Sidewalk slab (the base band's embed under the walk).
+    pub walk_slab_thickness_m: f64,
+    /// The walk rises this much per unit run from the curb to the property line.
+    pub walk_cross_slope: f64,
+    /// Street grade over which the walk may be stepped.
+    pub stepped_walk_grade: f64,
+    /// Walk grade over which a rough finish is required.
+    pub rough_walk_grade: f64,
+    pub throughway_m: f64,
+    pub encroachment_width_share_max: f64,
+    pub encroachment_area_share_max: f64,
+    pub warp_rail_min_m: f64,
+    /// Stairs and landings in a front setback: share of the lot's width.
+    pub setback_stair_width_share_max: f64,
+    pub setback_railing_max_m: f64,
+    pub garage_door_red_zone_m: f64,
+}
+
+impl Rulebook {
+    /// The frontage rows (`dwelling-stair-guard-crc`, `dwelling-stair-crc`,
+    /// `stair-*`, `guard-*`, `exterior-door-landing-drop-dwelling`,
+    /// `sidewalk-*`, `minor-sidewalk-encroachment-*`,
+    /// `warped-driveway-encroachment-sf`, `front-setback-stairs-fences-sf`,
+    /// `garage-door-width-sf-rdg`). A dwelling's guard height is the
+    /// California row's unless the user approves
+    /// `DWELLING_GUARD_36IN_DEVIATION`.
+    pub fn frontage_standards(&self) -> Result<FrontageStandards> {
+        let crc = "dwelling-stair-guard-crc";
+        let hr = self.metric_range("public-stair-circular-handrail", "height")?;
+        let guard_dwelling = match deviation(DWELLING_GUARD_36IN_DEVIATION) {
+            Ok(v) => v,
+            Err(_) => self.metric_key(crc, "guardHeightMin")?,
+        };
+        let variation = self.metric_key(crc, "variationMax")?;
+        let as_handrail = [self.metric_key(crc, "guardAsHandrailHeightMin")?, self.metric_key(crc, "guardAsHandrailHeightMax")?];
+        let dwelling = FrontageStairRows {
+            riser_min_m: self.metric_key("stair-riser-height", "min")?,
+            riser_max_m: self.metric_key(crc, "riserMax")?,
+            tread_min_m: self.metric_key(crc, "treadMin")?,
+            variation_max_m: variation,
+            width_min_m: self.metric_key(crc, "widthMin")?,
+            landing_depth_min_m: self.metric_key("dwelling-stair-crc", "landingDepthMin")?,
+            flight_rise_max_m: self.metric_key("dwelling-stair-crc", "flightRiseMax")?,
+            handrail_risers_min: self.metric_key(crc, "handrailRisersMin")? as u32,
+            handrail_height_m: [self.metric_key(crc, "handrailHeightMin")?, self.metric_key(crc, "handrailHeightMax")?],
+            guard_height_m: guard_dwelling,
+            guard_as_handrail_m: as_handrail,
+        };
+        let other = FrontageStairRows {
+            riser_min_m: self.metric_key("stair-riser-height", "min")?,
+            riser_max_m: self.metric_key("stair-riser-height", "max")?,
+            tread_min_m: self.metric("stair-tread-depth")?,
+            variation_max_m: variation,
+            width_min_m: self.metric_key(crc, "widthMin")?,
+            landing_depth_min_m: self.metric("stair-landing-depth")?,
+            flight_rise_max_m: self.metric("stair-flight-rise-max")?,
+            handrail_risers_min: 0,
+            handrail_height_m: hr,
+            guard_height_m: self.metric_key("guard-height-cbc-1015", "min")?,
+            guard_as_handrail_m: [self.metric_key("guard-height-cbc-1015", "guardAsHandrailMin")?, self.metric_key("guard-height-cbc-1015", "guardAsHandrailMax")?],
+        };
+        Ok(FrontageStandards {
+            dwelling,
+            other,
+            guard_drop_m: self.metric_key("guard-required-drop", "dropTrigger")?,
+            guard_zone_m: self.metric_key("guard-required-drop", "horizontalZone")?,
+            guard_opening_sphere_m: self.metric_key(crc, "guardOpeningSphere")?,
+            stair_triangle_sphere_m: self.metric_key(crc, "stairTriangleSphere")?,
+            landing_drop_dwelling_m: self.metric_key("exterior-door-landing-drop-dwelling", "dwellingDropMax")?,
+            landing_slope_max: self.metric_key("exterior-door-landing-drop-dwelling", "exteriorLandingSlopeMax")?,
+            threshold_max_m: self.metric("door-threshold-height-max")?,
+            level_change_max_m: self.metric("level-change-vertical-max")?,
+            bottom_riser_slope_max: self.metric_key("stair-bottom-riser-sloped-walk", "slopeAcrossWidthMax")?,
+            shop_entry_steps_max: self.metric("shop-entry-steps-max")?,
+            ramp_slope_max: self.ramp_running_slope_max()?,
+            walk_slab_thickness_m: self.metric_key("sidewalk-slab-thickness-color-sf", "thickness")?,
+            walk_cross_slope: self.metric("sidewalk-cross-slope-sf-spec-204")?,
+            stepped_walk_grade: self.metric("sidewalk-stepped-steep-street-sf")?,
+            rough_walk_grade: self.metric("sidewalk-steep-rough-finish-sf")?,
+            throughway_m: self.metric_key("sidewalk-throughway-zone-sf", "default")?,
+            encroachment_width_share_max: self.metric_key("minor-sidewalk-encroachment-limits-sf", "widthShareMax")?,
+            encroachment_area_share_max: self.metric_key("minor-sidewalk-encroachment-limits-sf", "areaShareMax")?,
+            warp_rail_min_m: self.metric_key("warped-driveway-encroachment-sf", "railOrDiverterMin")?,
+            setback_stair_width_share_max: self.metric_key("front-setback-stairs-fences-sf", "stairWidthShareMax")?,
+            setback_railing_max_m: self.metric_key("front-setback-stairs-fences-sf", "railingAboveSurfaceMax")?,
+            garage_door_red_zone_m: self.metric_key("garage-door-width-sf-rdg", "redZoneEachSide")?,
+        })
+    }
+}
+
+impl FrontageStandards {
+    /// The stair, landing and guard rows of `occupancy`.
+    pub fn stair(&self, occupancy: FrontageOccupancy) -> &FrontageStairRows {
+        match occupancy {
+            FrontageOccupancy::Dwelling => &self.dwelling,
+            FrontageOccupancy::Other => &self.other,
+        }
     }
 }
 
@@ -2757,6 +2941,53 @@ mod rulebook_tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn frontage_rows_resolve_from_the_sf_rulebook() {
+        let rb = Rulebook::bundled("us-ca-sf").unwrap();
+        let f = rb.frontage_standards().unwrap();
+        let inch = 0.0254;
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        // the 2025 CRC handout and CBC 1011.5.2
+        assert!(near(f.dwelling.riser_max_m, 7.75 * inch) && near(f.dwelling.tread_min_m, 10.0 * inch));
+        assert!(near(f.other.riser_max_m, 7.0 * inch) && near(f.other.tread_min_m, 11.0 * inch));
+        assert!(near(f.dwelling.variation_max_m, 0.375 * inch));
+        assert_eq!(f.dwelling.handrail_risers_min, 4);
+        // guards: 30 in drop within 36 in; 42 in for both until the user approves the 36 in entry
+        assert!(near(f.guard_drop_m, 30.0 * inch) && near(f.guard_zone_m, 36.0 * inch));
+        assert!(near(f.other.guard_height_m, 42.0 * inch));
+        assert!(near(f.dwelling.guard_height_m, 42.0 * inch), "the pending 36 in entry is not read");
+        assert!(near(f.guard_opening_sphere_m, 4.0 * inch) && near(f.stair_triangle_sphere_m, 6.0 * inch));
+        // landings and doors
+        assert!(near(f.landing_drop_dwelling_m, 7.75 * inch) && near(f.dwelling.landing_depth_min_m, 36.0 * inch));
+        assert!(near(f.other.landing_depth_min_m, 48.0 * inch));
+        // the walk and the public way
+        assert!(near(f.walk_slab_thickness_m, 3.5 * inch));
+        assert!((f.walk_cross_slope - 0.2 / 12.0).abs() < 1e-4, "1/5 in per ft");
+        assert!(near(f.throughway_m, 6.0 * 0.3048));
+        assert!(near(f.encroachment_width_share_max, 0.25) && near(f.encroachment_area_share_max, 0.10));
+        assert!(near(f.warp_rail_min_m, 30.0 * inch));
+        assert!(near(f.stepped_walk_grade, 0.30) && near(f.rough_walk_grade, 0.10));
+        assert!(near(f.bottom_riser_slope_max, 1.0 / 12.0));
+        assert_eq!(FrontageOccupancy::from_units(2), FrontageOccupancy::Dwelling);
+        assert_eq!(FrontageOccupancy::from_units(3), FrontageOccupancy::Other);
+        assert_eq!(FrontageOccupancy::from_units(0), FrontageOccupancy::Other);
+        // every row the frontage reads carries its citation
+        let ca = CaStandards::bundled().unwrap();
+        ca.check_deviations(CALIFORNIA_STREET_DEVIATIONS).unwrap();
+        for id in [
+            "dwelling-stair-guard-crc", "guard-height-cbc-1015", "stair-bottom-riser-sloped-walk", "stair-dwelling-riser-tread-cbc",
+            "warped-driveway-encroachment-sf", "driveway-construction-sf-87171", "area-well-size", "garage-structure-in-setback-steep-sf",
+        ] {
+            assert!(rb.knows(id), "{id}");
+            assert!(rb.source_of(id).is_some_and(|s| !s.trim().is_empty()), "{id} has a source");
+        }
+        // qualitative rows: known, no number to read
+        for id in ["sidewalk-repair-by-lot-sf", "garage-floor-slope-to-door"] {
+            assert!(rb.knows(id), "{id}");
+            assert!(rb.metric_value(id).is_err(), "{id} has no number");
         }
     }
 }
