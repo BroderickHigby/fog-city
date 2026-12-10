@@ -1019,4 +1019,47 @@ mod cie_sky_tests {
             }
         }
     }
+
+    /// The clear sky's own colour, for comparing with photographs' clean sky
+    /// (`cargo test -p eo-look --release dump_clear_sky_chroma -- --ignored --nocapture`):
+    /// at the suns of the street photographs with a clean sky (street-colour-check/real
+    /// A 2011-08-01 12:07 PDT, B 2026-04-30 10:36, C 2025-06-27 12:36, at 37.74-37.79 N:
+    /// sun 65, 49.5 and 73.5 deg) and at 30 deg, the scene radiance with the three-channel
+    /// correction (as drawn) at elevations 15/30/60 deg, 90 and 180 deg from the sun, and the
+    /// zenith: CIE 1931 xy and Oklab chroma over lightness (C / L does not change with
+    /// exposure, so it compares with a display frame's at any brightness). The coastal
+    /// medium (AOD 0.04) and the runtime's measured clear day (eo-sky
+    /// `frame::CLEAR_DAY_AOD_550`, 0.087; AERONET NASA_Ames 2016-2024 median 0.067).
+    #[test]
+    #[ignore]
+    fn dump_clear_sky_chroma() {
+        fn oklab(c: Rgb) -> [f64; 3] {
+            let l = 0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2];
+            let m = 0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2];
+            let s = 0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2];
+            let (l, m, s) = (l.cbrt(), m.cbrt(), s.cbrt());
+            [
+                0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+            ]
+        }
+        for (name, aod) in [("coastal AOD 0.040", COASTAL_AOD_550), ("clear day AOD 0.087", 0.087)] {
+            let atm = Atmosphere::coastal(aod, COASTAL_ANGSTROM, COASTAL_SSA, COASTAL_AEROSOL_H_KM);
+            let t = tables(&atm, 1.0);
+            for sun_el in [30.0f64, 49.5, 65.0, 73.5] {
+                let s = [(sun_el * DEG).cos(), (sun_el * DEG).sin(), 0.0];
+                let mut row = format!("{name} sun {sun_el:4.1}:");
+                for (az, el) in [(0.0, 90.0), (90.0, 60.0), (180.0, 60.0), (90.0, 30.0), (180.0, 30.0), (90.0, 15.0), (180.0, 15.0)] {
+                    let d = [(el * DEG).cos() * (az * DEG).cos(), (el * DEG).sin(), (el * DEG).cos() * (az * DEG).sin()];
+                    let c = spectral_chroma(t.sky_radiance(d, s, 2.0));
+                    let xy = crate::spectral::srgb_xy(c);
+                    let lab = oklab(c);
+                    let cl = lab[1].hypot(lab[2]) / lab[0].max(1e-9);
+                    row.push_str(&format!(" | az {az:3.0} el {el:2.0}: xy {:.3} {:.3} C/L {cl:.4} B/R {:.2}", xy[0], xy[1], c[2] / c[0].max(1e-12)));
+                }
+                eprintln!("{row}");
+            }
+        }
+    }
 }
