@@ -9,21 +9,39 @@
 //!   far strips (`RtKey::StreetFar`) are no longer traced where its near pack
 //!   is. Off: the traced scene holds the far strips alone, as before.
 //! * `--no-street-asphalt-4k`: the carriageway's base scan is the 4K CC0
-//!   asphalt pair (Poly Haven `worn_asphalt` with `clean_asphalt` turned over
-//!   it, each at its own measured size) normalised to the street material's
-//!   calibrated mean, in place of the earlier 2K asphalt at 3 m and its
-//!   aggregate tap stretched over 18 m (draw.wgsl `street_surface`).
+//!   `asphalt_04` (Poly Haven; weathered grey dense-graded asphalt with its
+//!   aggregate exposed) at its own measured size, read twice and switched
+//!   under a slow field so its repeat never tiles, normalised to the street
+//!   material's calibrated mean; its aggregate tap is the same set at a few of
+//!   its repeats, in place of the earlier 2K asphalt at 3 m and its aggregate
+//!   stretched over 18 m (draw.wgsl `street_surface`). The base and aggregate
+//!   need `asphalt_04` loaded (the play look's set A, cc0.rs
+//!   `SET_A_PLAY_LOOK`; `--no-asphalt-cracks` unloads it and they fall back to
+//!   the 2K scan); the fresh patches read the 4K `clean_asphalt` in metres in
+//!   every mode. `worn_asphalt` and `clean_asphalt` were tried as the base and
+//!   rejected: a leaf-strewn brown path and a featureless new surface, both
+//!   measured smoother than the 2K scan in the road 5-40 m ahead.
 //! * `--no-street-sharp`: every street sampler at 16x anisotropy (was 8x on
 //!   the street scans' sampler), and the TAAU mip bias (`--render-scale` < 1)
-//!   on every street and street-ground texture read and footprint fade, not
-//!   only the 2K scans'.
+//!   on every street, paint and bank texture read and footprint fade, not
+//!   only the 2K scans'; and the details lying on the road (street_pbr.wgsl
+//!   `sp_street`: wheel streaks, grit) fade by the footprint's geometric mean,
+//!   as the aggregate does, not its long axis (which erased them some 10 m
+//!   ahead of a walker's eye).
 //! * `--no-street-bank-pbr`: street banks and retaining faces shaded with the
 //!   shared 4K CC0 concrete / gravel sets by their slope at every quality
 //!   tier (was: only with the AAA detail compiled in, else flat vertex
-//!   colour), out to the street ground scan's own reach.
+//!   colour), out to the street scans' own reach; and the street ground
+//!   overlay (a near pack's kind-1 part, drawn as the terrain is) keeps its
+//!   4K ground scans (cc0.wgsl `cc0_ground`: soil, grass, gravel or concrete
+//!   by its tone) to the AAA reach at every tier (was 130-190 m without the
+//!   AAA detail) and reads them with the street's TAAU bias.
 //! * `--no-street-near-zone`: street tiles within `NEAR_ZONE_M` of the camera
-//!   are requested whatever the view cone says, and cooked first, so the
-//!   player never stands on far strips while a pack is pending.
+//!   are requested whatever the view cone says, and cooked first (nearest
+//!   first, before any tile the view ranks), so the player never stands on
+//!   far strips while turning or crossing a tile edge. It asks for at most
+//!   the four tiles round the camera, which the view would ask for within a
+//!   frame or two anyway: no more packs are cooked at start-up.
 //! * `--no-smooth-carriageway`: the carriageway's normals smoothed across its
 //!   camber strips and junction fans (street.rs `smooth_carriageway`) in every
 //!   mode, not only with a literal `--street-pbr` on the command line.
@@ -153,14 +171,21 @@ mod tests {
         let city = || crate::look::with_shader_features(taau, crate::look::city_shader_source);
         let on = city();
         validate("street render on", &on);
-        assert!(on.contains("cc0_street_asphalt_base(&f"), "the 4K base is drawn");
+        // (the 4K base and aggregate need set A's `asphalt_04`: tests/cc0_set_a.rs checks them)
+        assert!(on.contains("CC0_L_CLEAN_ASPHALT, mean, mean_rough, mean_ao)"), "the fresh patches from the 4K set");
         assert!(on.contains("    gs = taau_grad_scale();\n    return gs;"), "the street takes the TAAU bias");
         assert!(on.contains("ST_SCAN_CUTOFF_M * CC0_VERGE_FADE_START"), "the banks reach the scan cutoff");
+        assert!(on.contains("cc0_street_ground = cc0_plain && objects[in.object].lod_role == ST_LOD_STREET_NEAR;"), "the street ground is known");
+        assert!(on.contains("aaa_near, SF_AAA_DETAIL || cc0_street_ground)"), "the street ground keeps its scans");
+        assert!(on.contains(&format!("const ST_LOD_STREET_NEAR: u32 = {}u;", crate::scene::LOD_STREET_NEAR)));
         let off = super::with_shader_fixes_off(city);
         validate("street render off", &off);
         assert!(!off.contains("cc0_street_asphalt_base(&f"));
+        assert!(!off.contains("CC0_L_CLEAN_ASPHALT, mean, mean_rough, mean_ao)"));
         assert!(!off.contains("    gs = taau_grad_scale();\n    return gs;"));
         assert!(off.contains("smoothstep(140.0, 260.0, dist)"));
+        assert!(!off.contains("cc0_street_ground"));
+        assert!(off.contains("aaa_near, SF_AAA_DETAIL);"));
     }
 
     #[test]

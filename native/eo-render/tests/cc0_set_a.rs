@@ -86,6 +86,11 @@ fn set_a_uses_load_only_their_sets_and_their_shaders_validate() {
         ] {
             assert_eq!(city.contains(marker), bits & bit != 0, "{name}: {marker}");
         }
+        // (eo-render street_render.rs `--no-street-asphalt-4k` off) the carriageway's 4K base and
+        // aggregate read `asphalt_04` exactly where `--asphalt-cracks` loads it
+        let asphalt = bits & rc::SET_A_ASPHALT_CRACKS != 0;
+        assert_eq!(city.contains("cc0_street_asphalt_base(&f"), asphalt, "{name}: the 4K asphalt base");
+        assert_eq!(city.contains("g = cc0_street_asphalt_agg(p"), asphalt, "{name}: the 4K aggregate");
     }
 
     // back off: everything as it was, byte for byte

@@ -412,6 +412,9 @@ fn street_grad_scale() -> f32 {
     return gs;
 }
 
+// An object's LOD role: a street tile's near pack (scene.rs `LOD_STREET_NEAR`).
+const ST_LOD_STREET_NEAR: u32 = 7u;
+
 fn st_tap(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> StTap {
     var t: StTap;
 // sf:TAAU-
@@ -619,9 +622,10 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx_raw: vec3<f32>, dpy_raw: vec3
     if (cc0_concrete) {
         // (a surveyed slab plaza: the walk's concrete, not its style's pavers by its tone)
         cc0_street_concrete(&f, p, gx * sg, gy * sg, in.world, cls, mean, mean_rough, mean_ao, in.color, in.aux.y >= 0.0 || slab_plaza);
-// sf:STREET_ASPHALT_4K+
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS+
     } else if (!concrete && near_scan && cc0_on(CC0_RUN_STREET)) {
-        // (`--no-street-asphalt-4k` off) the carriageway's base: the 4K CC0 asphalt pair (cc0.wgsl)
+        // (`--no-street-asphalt-4k` off, the play look's set A loaded) the carriageway's base: the 4K
+        // CC0 `asphalt_04` (cc0.wgsl)
         cc0_street_asphalt_base(&f, p, gx * sg, gy * sg, in.world, mean, mean_rough, mean_ao);
 // sf:end
     } else if (near_scan) {
@@ -687,12 +691,13 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx_raw: vec3<f32>, dpy_raw: vec3
         // The aggregate tap: the same maps at the coarse tile, a multiplier
         // round one (base fold 1), relief faded harder than the tone.
         let ka = 1.0 / ST_AGG_TILE;
-// sf:STREET_ASPHALT_4K-
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS-
         let g = st_tap(p * ka, gx * ka, gy * ka, 0);
 // sf:end
-// sf:STREET_ASPHALT_4K+
-        // (`--no-street-asphalt-4k` off) the aggregate from the 4K worn asphalt at a few of its own
-        // repeats (cc0.wgsl `cc0_street_asphalt_agg`), not the 2K scan magnified over ST_AGG_TILE
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS+
+        // (`--no-street-asphalt-4k` off, the play look's set A loaded) the aggregate from the base's
+        // 4K `asphalt_04` at a few of its own repeats (cc0.wgsl `cc0_street_asphalt_agg`), not the
+        // 2K scan magnified over ST_AGG_TILE
         var g: StTap;
         if (cc0_street) {
             g = cc0_street_asphalt_agg(p, gx * sg, gy * sg, mean, mean_rough, mean_ao);
@@ -3049,6 +3054,19 @@ fn shade(in: VOut) -> vec4<f32> {
     let surveyed_park_ground = SF_PARK_MATERIALS && cc0_terrain && !surveyed_landing && in.aux.x > 254.5 && in.aux.y < -0.003;
     // (`--yard-detail`) a rear yard's measured ground first (yards.wgsl; false off the yards or without the switch).
     let cc0_plain = cc0_terrain && !cc0_sand && !gg3_ground && !surveyed_landing && !park_ground && !surveyed_park_ground && !yd_ground(&s, in.world, n, dpx, dpy);
+    // the ground scans' footprint (cc0.wgsl `cc0_ground`)
+    var g_dpx = dpx;
+    var g_dpy = dpy;
+// sf:STREET_BANK_PBR+
+    // (`--no-street-bank-pbr` off) a street tile's street ground (its near pack's overlay: kind 1 at
+    // LOD_STREET_NEAR, street.rs) keeps its ground scans as far as the banks beside it at every tier,
+    // read at the output's resolution under TAAU (`street_grad_scale`), as the street's own textures.
+    cc0_street_ground = cc0_plain && objects[in.object].lod_role == ST_LOD_STREET_NEAR;
+    if (cc0_street_ground) {
+        g_dpx = dpx * street_grad_scale();
+        g_dpy = dpy * street_grad_scale();
+    }
+// sf:end
     if (surveyed_landing) {
         s.albedo = in.color;
         s.rough = 0.9;
@@ -3121,12 +3139,12 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:end
 // sf:BARE-
     if (cc0_plain) {
-        cc0_ground(&s, in.world, n, dpx, dpy);
+        cc0_ground(&s, in.world, n, g_dpx, g_dpy);
     }
 // sf:end
 // sf:BARE+
     if (cc0_plain && nb_w.x < 0.999) {
-        cc0_ground(&s, in.world, n, dpx, dpy); // (`--bare-ground`) not under the bare ground and the rock: they draw their own
+        cc0_ground(&s, in.world, n, g_dpx, g_dpy); // (`--bare-ground`) not under the bare ground and the rock: they draw their own
     }
 // sf:end
 // sf:TURF+
