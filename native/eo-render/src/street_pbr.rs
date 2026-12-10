@@ -882,6 +882,13 @@ pub const BRICK_OVER_CONCRETE_Y_REAL: f64 = 0.446;
 /// Per-channel medians: B/R 0.238 (more orange than the real 0.424) and lightness
 /// 1.18-1.75 (lighter than its kerb, where the real brick is darker).
 pub const BRICK_OVER_KERB_OURS: [f64; 3] = [2.004, 0.797, 0.477];
+/// The same reading again with `--brick-tone`'s first pass on (round w2r2's pass-1 captures
+/// at 0419c0e0d; measure/ours-brick-over-kerb-after.json): card1 1.949 0.764 0.800 and
+/// 1.906 0.769 0.804, p01 1.783 0.781 0.803. B/R and lightness landed in the real range
+/// (0.410-0.450, 0.35-0.53), green did not move (G/R 0.39-0.44 against the real 0.49: a
+/// purple cast in the shade); the display curve's toe is not linear in the darker tone,
+/// so the second pass corrects by real over this reading, as the first did.
+pub const BRICK_OVER_KERB_OURS_PASS2: [f64; 3] = [1.906, 0.769, 0.803];
 
 /// `--brick-tone`'s brick albedo (luminance): the measured brick-over-concrete lightness
 /// times the aged walk concrete's albedo (`look::CONCRETE_AGED_ALBEDO`).
@@ -896,12 +903,15 @@ pub fn plaza_brick_linear() -> [f64; 3] {
 }
 
 /// `--brick-tone`'s per-channel factor on the plaza brick tone: real over ours per
-/// channel, scaled so the tone's luminance is kept (the lightness is set apart, by
-/// `brick_tone_albedo` in `sp_pave_cal`).
+/// channel at each pass (`BRICK_OVER_KERB_OURS`, then `BRICK_OVER_KERB_OURS_PASS2` read
+/// with the first pass on), scaled so the tone's luminance is kept (the lightness is
+/// set apart, by `brick_tone_albedo` in `sp_pave_cal`).
 pub fn brick_tone_fix() -> [f64; 3] {
     let y = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let tone = plaza_brick_linear();
-    let r: [f64; 3] = std::array::from_fn(|i| BRICK_OVER_CONCRETE_REAL[i] / BRICK_OVER_KERB_OURS[i]);
+    let r: [f64; 3] = std::array::from_fn(|i| {
+        BRICK_OVER_CONCRETE_REAL[i] / BRICK_OVER_KERB_OURS[i] * BRICK_OVER_CONCRETE_REAL[i] / BRICK_OVER_KERB_OURS_PASS2[i]
+    });
     let k = y(tone) / y(std::array::from_fn(|i| tone[i] * r[i]));
     r.map(|v| v * k)
 }
@@ -1839,7 +1849,7 @@ mod tests {
         use crate::look::{CITY_STREET, ShaderFeatures, PLAZA_SETTS, city_shader_source_class, with_shader_features};
         let y = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         let br = |c: [f64; 3]| c[2] / c[0];
-        for c in [BRICK_OVER_CONCRETE_REAL, BRICK_OVER_KERB_OURS] {
+        for c in [BRICK_OVER_CONCRETE_REAL, BRICK_OVER_KERB_OURS, BRICK_OVER_KERB_OURS_PASS2] {
             assert!((y(c) - 1.0).abs() < 0.04, "{c:?}");
         }
         assert!(br(BRICK_OVER_CONCRETE_REAL) > 0.33 && br(BRICK_OVER_CONCRETE_REAL) < 0.51);
@@ -1849,7 +1859,14 @@ mod tests {
         let x = brick_tone_fix();
         let tx: [f64; 3] = std::array::from_fn(|i| t[i] * x[i]);
         assert!((y(tx) - y(t)).abs() < 1e-9);
-        let want = br(t) * br(BRICK_OVER_CONCRETE_REAL) / br(BRICK_OVER_KERB_OURS);
+        // each pass moves B/R and G/R by real over that pass's reading
+        let gr = |c: [f64; 3]| c[1] / c[0];
+        let want = br(t) * br(BRICK_OVER_CONCRETE_REAL) / br(BRICK_OVER_KERB_OURS) * br(BRICK_OVER_CONCRETE_REAL) / br(BRICK_OVER_KERB_OURS_PASS2);
+        let want_g = gr(t) * gr(BRICK_OVER_CONCRETE_REAL) / gr(BRICK_OVER_KERB_OURS) * gr(BRICK_OVER_CONCRETE_REAL) / gr(BRICK_OVER_KERB_OURS_PASS2);
+        assert!((gr(tx) - want_g).abs() < 1e-9, "{} vs {want_g}", gr(tx));
+        // the first pass left green short (G/R under the real's) and B/R in the real band
+        assert!(gr(BRICK_OVER_KERB_OURS_PASS2) < gr(BRICK_OVER_CONCRETE_REAL));
+        assert!((br(BRICK_OVER_KERB_OURS_PASS2) - br(BRICK_OVER_CONCRETE_REAL)).abs() < 0.03);
         assert!((br(tx) - want).abs() < 1e-9, "{} vs {want}", br(tx));
         assert!(br(tx) > br(t));
         assert!((brick_tone_albedo() - BRICK_OVER_CONCRETE_Y_REAL * crate::look::CONCRETE_AGED_ALBEDO).abs() < 1e-12);
