@@ -36,6 +36,7 @@ pub mod sim_source;
 pub mod standards;
 pub mod tables; // the crates' data/ tables read at run time, the binaries' built-in copies as fallback (--no-live-data)
 pub mod tree_sizes; // the street trees' trunk sizes (DataSF) and the Urban Tree Database allometry
+pub mod veg_cells; // (V0) vegetation per 100 m cell from the data on disk: cover, heights, stems (structural tools)
 pub mod way_traffic; // each drivable way's direction and lanes per direction from a pinned OSM snapshot (--no-osm-way-tags)
 pub use standards::CaStandards;
 
