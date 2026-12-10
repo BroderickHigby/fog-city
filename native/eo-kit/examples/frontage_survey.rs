@@ -18,6 +18,23 @@
 //! (frontage decision 12). Both tables come from `native/tools/fetch-datasf.py`
 //! into `<repo>/external/areas/` (or `EO_AREAS_DIR`), digests checked.
 //!
+//!   cargo run --release -p eo-kit --example frontage_survey -- survey
+//!
+//! `survey` writes `public/data/sf/sf-frontage-survey-v1.bin.gz` and
+//! `sf-frontage-survey.NOTICE.txt` (design 4.2): one record per kit building
+//! with a street or service front, its front edge, and at every `SURVEY_STEP_M`
+//! along it, from the USGS 3DEP 1 m bare-earth DEM (`<repo>/external/dem/1m`
+//! or `EO_DEM1M_DIR`, every tile checked against its PROVENANCE.json): the
+//! setback to the lot's property line (`sf-parcel-fronts-v1`), the yard over
+//! the walk at the property line (a DEM cell inside against one outside,
+//! measured only where the setback holds `MIN_SETBACK_CELLS`), the yard's
+//! profile out of the wall, and the facade foot over the walk; the ground
+//! class of the setback (the Liberty Hill yard survey's 0.5 m classes where
+//! it reaches, else ESA WorldCover 10 m, coarse). Heights are differences in
+//! centimetres within the one DEM, never absolute. What is not measured
+//! carries a held code. The lidar fields of the design (warps, stair fits,
+//! lidar driveway profiles) are held in this version.
+//!
 //! `parcels` writes `public/data/sf/sf-parcel-fronts-v1.bin.gz` and
 //! `sf-parcel-fronts.NOTICE.txt` from DataSF "Parcels - Active and Retired"
 //! (acdm-wktn, PDDL 1.0), fetched citywide by `native/tools/fetch-datasf.py
@@ -572,6 +589,523 @@ from it without a survey or standards row.
     );
 }
 
+// ---------------------------------------------------------------- survey
+
+/// Stations along a front (m): the DEM's own cell.
+const SURVEY_STEP_M: f64 = 1.0;
+/// A property line is measured only with this many DEM cells (1 m) between
+/// the wall and it: one clean cell each side of the line (design 8.4,
+/// `MIN_SETBACK_CELLS`).
+const MIN_SETBACK_CELLS: f64 = 2.0;
+/// The walk is read this far outside the property line and the yard this
+/// far inside it (m): one DEM cell, so neither cell straddles the line.
+const PL_CELL_M: f64 = 1.0;
+/// The facade foot is read one DEM cell out of the wall (m): the bare-earth
+/// DEM interpolates under the building, so the first cell out is the
+/// nearest that is ground.
+const FOOT_M: f64 = 1.0;
+/// The property line is looked for this far out of the wall (m).
+const PL_SEARCH_M: f64 = 30.0;
+/// A wall is looked for this far past its property line (m): a search reach,
+/// not a drawn value, wide enough for the footprints' bays over the walk and
+/// the footprint survey's own error.
+const PAST_PL_M: f64 = 2.0;
+/// A run's ends are put back this far toward the lot's corners for the rays
+/// (m): the parcels step samples every `SAMPLE_M` and calls a sample shared
+/// within `SHARED_M` of a neighbour, so a run stops up to their sum short of
+/// the corner where the street line meets the side line.
+const RUN_END_SLACK_M: f64 = SAMPLE_M + SHARED_M;
+/// The yard profile's samples at most (the first `MAX_YARD` metres out of the wall).
+const MAX_YARD: usize = 12;
+/// USGS Lidar Base Specification QL1/QL2 non-vegetated vertical accuracy,
+/// 95 % (m): a yard step over it is a measured level break (wall or terrace).
+const T_MEAS: f64 = 0.196;
+pub const SURVEY_MAGIC: &[u8; 8] = b"EOFRSV01";
+/// "not measured" in a centimetre field.
+const HELD_CM: i16 = i16::MIN;
+
+// held codes (one byte a station)
+const MEASURED: u8 = 0;
+const HELD_NO_LOT: u8 = 1;
+const HELD_NO_PL: u8 = 2;
+const HELD_SETBACK_UNDER_MIN: u8 = 3;
+const HELD_NO_DEM: u8 = 4;
+/// the lot has no open line at all (every side shared with another lot)
+const HELD_LOT_CLOSED: u8 = 5;
+
+struct DemTile {
+    r: eo_farshore::survey::TiledRaster,
+    primary: bool,
+}
+
+struct Dem {
+    tiles: Vec<DemTile>,
+    frame: eo_data::roof_colours::PlanFrame,
+}
+
+impl Dem {
+    fn at(&self, x: f64, z: f64) -> Option<f64> {
+        let (lon, lat) = self.frame.to_lonlat(x, z);
+        let (e, n) = eo_farshore::survey::dem1m::UTM10N_NAD83.forward(lon, lat);
+        // primaries first, then the gap-fill tiles
+        self.tiles.iter().filter(|t| t.primary).chain(self.tiles.iter().filter(|t| !t.primary)).find_map(|t| t.r.at(e, n)).map(f64::from)
+    }
+}
+
+/// The DEM folder's tiles, each checked against PROVENANCE.json: (dem, provenance sha256, its json).
+fn load_dem(frame: eo_data::roof_colours::PlanFrame) -> (Dem, String, serde_json::Value) {
+    let dir = external_dir("EO_DEM1M_DIR", "dem/1m");
+    let prov_bytes = std::fs::read(dir.join("PROVENANCE.json")).expect("dem/1m/PROVENANCE.json");
+    let prov: serde_json::Value = serde_json::from_slice(&prov_bytes).unwrap();
+    let files = prov["files"].as_array().expect("files").clone();
+    let tiles: Vec<DemTile> = std::thread::scope(|sc| {
+        let hs: Vec<_> = files
+            .iter()
+            .map(|f| {
+                let dir = dir.clone();
+                sc.spawn(move || {
+                    let path = dir.join(f["path"].as_str().unwrap());
+                    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    assert_eq!(Some(sha256_hex(&bytes).as_str()), f["sha256"].as_str(), "{} does not match PROVENANCE.json", path.display());
+                    drop(bytes);
+                    let r = eo_farshore::survey::TiledRaster::open(&path).unwrap();
+                    assert!((r.dx - 1.0).abs() < 1e-6 && (r.dy - 1.0).abs() < 1e-6, "{}: not 1 m", r.name);
+                    DemTile { r, primary: f["role"].as_str() == Some("primary") }
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    (Dem { tiles, frame }, sha256_hex(&prov_bytes), prov)
+}
+
+/// The Liberty Hill yard survey's ground classes (0.5 m; 0 not yard, 1 lawn,
+/// 2 planting, 3 paving, 4 deck), when its folder holds them.
+struct YardGround {
+    nx: usize,
+    nz: usize,
+    x0: f64,
+    z0: f64,
+    cell: f64,
+    class: Vec<u8>,
+    sha: String,
+}
+
+impl YardGround {
+    fn load() -> Option<YardGround> {
+        let p = external_dir("EO_PARCELS_DIR", "parcels").join("liberty-hill").join("yard-ground.bin.gz");
+        let z = std::fs::read(&p).ok()?;
+        let sha = sha256_hex(&z);
+        let mut b = vec![];
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&z[..]), &mut b).ok()?;
+        if &b[..8] != b"EOYARDG1" {
+            return None;
+        }
+        let u = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
+        let f = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as f64;
+        let (nx, nz, x0, z0, cell) = (u(8), u(12), f(16), f(20), f(24));
+        let class = b[28..].to_vec();
+        (class.len() == nx * nz).then_some(YardGround { nx, nz, x0, z0, cell, class, sha })
+    }
+    fn at(&self, x: f64, z: f64) -> Option<u8> {
+        let (i, j) = (((x - self.x0) / self.cell).floor(), ((z - self.z0) / self.cell).floor());
+        if i < 0.0 || j < 0.0 || i as usize >= self.nx || j as usize >= self.nz {
+            return None;
+        }
+        Some(self.class[j as usize * self.nx + i as usize])
+    }
+}
+
+/// The lots as `sf-parcel-fronts-v1` stores them (rings and open runs), with a lookup grid.
+struct Lots {
+    rings: Vec<Vec<[f64; 2]>>,
+    runs: Vec<Vec<Vec<[f64; 2]>>>,
+    grid: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl Lots {
+    fn load(bytes: &[u8]) -> Lots {
+        let b = bytes;
+        assert_eq!(&b[..8], PARCEL_FRONTS_MAGIC);
+        let n = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
+        let mut o = 12;
+        let u16_at = |o: &mut usize| {
+            let v = u16::from_le_bytes([b[*o], b[*o + 1]]) as usize;
+            *o += 2;
+            v
+        };
+        let pt = |o: &mut usize| {
+            let x = i32::from_le_bytes(b[*o..*o + 4].try_into().unwrap()) as f64 / CM;
+            let z = i32::from_le_bytes(b[*o + 4..*o + 8].try_into().unwrap()) as f64 / CM;
+            *o += 8;
+            [x, z]
+        };
+        let (mut rings, mut runs) = (vec![], vec![]);
+        for _ in 0..n {
+            o += 1 + b[o] as usize;
+            let nv = u16_at(&mut o);
+            rings.push((0..nv).map(|_| pt(&mut o)).collect::<Vec<_>>());
+            let nr = b[o] as usize;
+            o += 1;
+            runs.push((0..nr).map(|_| {
+                let np = u16_at(&mut o);
+                let mut r = (0..np).map(|_| pt(&mut o)).collect::<Vec<_>>();
+                o += 2;
+                // a run's ends stop short of the lot's corners by up to the parcels step's
+                // sample and shared-line tolerance: put that back for the rays
+                let ext = |a: [f64; 2], b: [f64; 2]| {
+                    let (dx, dz) = (a[0] - b[0], a[1] - b[1]);
+                    let l = (dx * dx + dz * dz).sqrt().max(1e-9);
+                    [a[0] + dx / l * RUN_END_SLACK_M, a[1] + dz / l * RUN_END_SLACK_M]
+                };
+                if r.len() >= 2 {
+                    let k = r.len();
+                    r[0] = ext(r[0], r[1]);
+                    r[k - 1] = ext(r[k - 1], r[k - 2]);
+                }
+                r
+            }).collect::<Vec<_>>());
+        }
+        let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (i, r) in rings.iter().enumerate() {
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in r {
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+            for gx in (lo[0] / 32.0).floor() as i32..=(hi[0] / 32.0).floor() as i32 {
+                for gz in (lo[1] / 32.0).floor() as i32..=(hi[1] / 32.0).floor() as i32 {
+                    grid.entry((gx, gz)).or_default().push(i as u32);
+                }
+            }
+        }
+        Lots { rings, runs, grid }
+    }
+    fn at(&self, x: f64, z: f64) -> Option<usize> {
+        self.grid.get(&((x / 32.0).floor() as i32, (z / 32.0).floor() as i32))?.iter().map(|&i| i as usize).find(|&i| inside(&self.rings[i], x, z))
+    }
+}
+
+fn inside(r: &[[f64; 2]], x: f64, z: f64) -> bool {
+    let mut c = false;
+    let mut j = r.len() - 1;
+    for i in 0..r.len() {
+        let (a, b) = (r[i], r[j]);
+        if (a[1] > z) != (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0] {
+            c = !c;
+        }
+        j = i;
+    }
+    c
+}
+
+/// Where the ray from `p` along unit `d` first crosses one of `runs` (its distance), within `max`.
+fn ray_hit(runs: &[Vec<[f64; 2]>], p: [f64; 2], d: [f64; 2], max: f64) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for run in runs {
+        for w in run.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let e = [b[0] - a[0], b[1] - a[1]];
+            let den = d[0] * e[1] - d[1] * e[0];
+            if den.abs() < 1e-12 {
+                continue;
+            }
+            let ap = [a[0] - p[0], a[1] - p[1]];
+            let t = (ap[0] * e[1] - ap[1] * e[0]) / den;
+            let u = (ap[0] * d[1] - ap[1] * d[0]) / den;
+            if t > 0.0 && t <= max && (-1e-9..=1.0 + 1e-9).contains(&u) && best.is_none_or(|b| t < b) {
+                best = Some(t);
+            }
+        }
+    }
+    best
+}
+
+fn cm(v: f64) -> i16 {
+    (v * CM).round().clamp(i16::MIN as f64 + 1.0, i16::MAX as f64) as i16
+}
+
+/// One front's survey record.
+struct Front {
+    key: String,
+    start: [f64; 2],
+    end: [f64; 2],
+    lot: bool,
+    lidar_box: bool,
+    stations: Vec<Station>,
+}
+
+struct Station {
+    held: u8,
+    setback: i16,
+    delta_pl: i16,
+    foot: i16,
+    walls: u8,
+    class_src: u8,
+    class: u8,
+    yard: Vec<i16>,
+}
+
+fn survey() {
+    let t0 = std::time::Instant::now();
+    let (city, frame) = city_and_frame();
+    let (dem, dem_prov_sha, dem_prov) = load_dem(frame.clone());
+    eprintln!("DEM: {} tiles checked ({:.1} s)", dem.tiles.len(), t0.elapsed().as_secs_f64());
+    let fronts_bytes = eo_data::read_maybe_gzip(&repo_root().join("public/data/sf/sf-parcel-fronts-v1.bin.gz")).expect("sf-parcel-fronts-v1");
+    let fronts_sha = sha256_hex(&std::fs::read(repo_root().join("public/data/sf/sf-parcel-fronts-v1.bin.gz")).unwrap());
+    let lots = Lots::load(&fronts_bytes);
+    let yard = YardGround::load();
+    let paths = eo_data::DataPaths { repo_root: repo_root() };
+    let cover = eo_data::LandCover::load(&paths).ok();
+    // the lidar boxes on disk (their manifests): the centre and half side, on the plan
+    let lidar_dir = external_dir("EO_LIDAR_DIR", "lidar");
+    let mut boxes: Vec<(String, [f64; 2], f64)> = vec![];
+    for e in std::fs::read_dir(&lidar_dir).into_iter().flatten().flatten() {
+        let Ok(b) = std::fs::read(e.path().join("manifest.json")) else { continue };
+        let Ok(m) = serde_json::from_slice::<serde_json::Value>(&b) else { continue };
+        let a = &m["area"];
+        if let (Some(lat), Some(lon), Some(h)) = (a["lat"].as_f64(), a["lon"].as_f64(), a["half_m"].as_f64()) {
+            let (x, z) = frame.to_plan(lon, lat);
+            boxes.push((e.file_name().to_string_lossy().to_string(), [x, z], h));
+        }
+    }
+    boxes.sort_by(|a, b| a.0.cmp(&b.0));
+    let tenancy = eo_kit::tenancy::Tenancy::load(&paths.repo_root).unwrap();
+    let kc = eo_kit::city::KitCity::build(&city, &tenancy, &eo_kit::city::load_exclusions());
+    eprintln!("city, lots, kit ({:.1} s); lidar boxes {:?}; yard ground {}", t0.elapsed().as_secs_f64(), boxes.iter().map(|b| &b.0).collect::<Vec<_>>(), yard.is_some());
+    // every kit record with a street or service front, in kit-tile order (the DEM's chunks stay warm)
+    let mut order: Vec<usize> = (0..kc.records.len()).filter(|b| !kc.excluded.contains(b)).collect();
+    let tile = |b: usize| {
+        let p = &kc.records[b].polygon;
+        let n = p.len().max(1) as f64;
+        let (x, z) = p.iter().fold((0.0, 0.0), |a, q| (a.0 + q.x, a.1 + q.z));
+        (((z / n) / 128.0).floor() as i64, ((x / n) / 128.0).floor() as i64)
+    };
+    order.sort_by_key(|&b| (tile(b), b));
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(6);
+    let chunk = order.len().div_ceil(threads);
+    let fronts: Vec<Front> = std::thread::scope(|sc| {
+        let hs: Vec<_> = order
+            .chunks(chunk)
+            .map(|bs| {
+                let (kc, dem, lots, yard, cover, boxes) = (&kc, &dem, &lots, &yard, &cover, &boxes);
+                sc.spawn(move || bs.iter().filter_map(|&b| survey_front(kc, b, dem, lots, yard.as_ref(), cover.as_ref(), boxes)).collect::<Vec<_>>())
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    // the file, in building order
+    let mut fronts = fronts;
+    fronts.sort_by(|a, b| a.key.cmp(&b.key));
+    let mut out: Vec<u8> = vec![];
+    out.extend_from_slice(SURVEY_MAGIC);
+    out.extend_from_slice(&(fronts.len() as u32).to_le_bytes());
+    let mut held = [0usize; 6];
+    let (mut n_st, mut measured_pl, mut walls, mut in_box, mut cls) = (0usize, 0usize, 0usize, 0usize, [0usize; 3]);
+    let mut deltas: Vec<f64> = vec![];
+    for f in &fronts {
+        out.push(f.key.len() as u8);
+        out.extend_from_slice(f.key.as_bytes());
+        for p in [f.start, f.end] {
+            out.extend_from_slice(&((p[0] * CM).round() as i32).to_le_bytes());
+            out.extend_from_slice(&((p[1] * CM).round() as i32).to_le_bytes());
+        }
+        out.push(f.lot as u8 | (f.lidar_box as u8) << 1);
+        in_box += f.lidar_box as usize;
+        out.extend_from_slice(&(f.stations.len() as u16).to_le_bytes());
+        for s in &f.stations {
+            out.push(s.held);
+            out.extend_from_slice(&s.setback.to_le_bytes());
+            out.extend_from_slice(&s.delta_pl.to_le_bytes());
+            out.extend_from_slice(&s.foot.to_le_bytes());
+            out.push(s.walls);
+            out.push(s.class_src);
+            out.push(s.class);
+            out.push(s.yard.len() as u8);
+            for y in &s.yard {
+                out.extend_from_slice(&y.to_le_bytes());
+            }
+            held[s.held as usize] += 1;
+            n_st += 1;
+            if s.held == MEASURED {
+                measured_pl += 1;
+                deltas.push(s.delta_pl as f64 / CM);
+            }
+            walls += (s.walls > 0) as usize;
+            cls[s.class_src as usize] += 1;
+        }
+    }
+    let raw = out.len();
+    let (gz_len, gz_sha) = write_public("sf-frontage-survey-v1.bin.gz", &out);
+    deltas.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let q = |p: f64| deltas.get(((deltas.len().max(1) - 1) as f64 * p) as usize).copied().unwrap_or(f64::NAN);
+    let stats = format!(
+        "{} fronts ({} in a lidar box), {n_st} stations: property line measured at {measured_pl} ({:.1} %); held: no lot {}, no open line on the lot {}, no property line within {PL_SEARCH_M} m along the normal {}, setback under {MIN_SETBACK_CELLS} cells {}, no DEM {}; yard minus walk at the line p5 {:.2} p50 {:.2} p95 {:.2} m; level breaks over {T_MEAS} m at {walls} stations; ground class from the yard survey at {}, from ESA WorldCover (coarse) at {}, none at {}",
+        fronts.len(), in_box, 100.0 * measured_pl as f64 / n_st.max(1) as f64, held[1], held[5], held[2], held[3], held[4], q(0.05), q(0.5), q(0.95), cls[1], cls[2], cls[0]
+    );
+    eprintln!("{stats}; {raw} bytes, {gz_len} gzipped ({:.1} s)", t0.elapsed().as_secs_f64());
+    let dem_list: Vec<String> = dem_prov["files"].as_array().unwrap().iter().map(|f| format!("  {} ({}) sha256 {}", f["path"].as_str().unwrap_or("?"), f["role"].as_str().unwrap_or("?"), f["sha256"].as_str().unwrap_or("?"))).collect();
+    write_notice(
+        "sf-frontage-survey.NOTICE.txt",
+        &format!(
+            "sf-frontage-survey-v1.bin.gz - the ground where each house meets its street, measured
+
+Sources:
+- U.S. Geological Survey, 3D Elevation Program, 1 m DEM (bare earth), projects
+  CA_SanFrancisco_B23 and CA_CaliforniaGaps_B23 (NAD83 / UTM 10N, NAVD88 m).
+  Public domain (U.S. Government work). Credit: U.S. Geological Survey.
+  PROVENANCE.json sha256 {dem_prov_sha}; tiles (each checked before use):
+{}
+- The lots and their property lines: public/data/sf/sf-parcel-fronts-v1.bin.gz
+  (DataSF acdm-wktn, PDDL 1.0; road distances ODbL), sha256 {fronts_sha}.
+- The setback's ground class: the Liberty Hill yard survey's 0.5 m classes
+  (USGS 3DEP lidar and USDA NAIP, public domain; built by
+  eo-kit/examples/yard_survey.rs{}), else public/data/sf/sf-land-cover.bin.gz
+  (ESA WorldCover 2021, 10 m, CC BY 4.0: (c) ESA WorldCover project 2021 /
+  Contains modified Copernicus Sentinel data (2021) processed by ESA
+  WorldCover consortium), marked coarse.
+- The buildings' fronts: the kit's frames from public/data/sf/sf-city.json.gz
+  (OpenStreetMap, ODbL 1.0, and DataSF footprints, PDDL 1.0): this file is a
+  Derivative Database of OpenStreetMap, offered under the ODbL 1.0.
+Produced by: native/eo-kit/examples/frontage_survey.rs survey
+Output sha256: {gz_sha} (sf-frontage-survey-v1.bin.gz)
+
+Method: for every kit building with a street or service front, its front edge
+(the kit frame's, at the time of the survey) and, every {SURVEY_STEP_M} m along
+it, a ray out of the wall along the edge's outward normal to the first open
+run of the lot the station stands in (else the building's lot; the property line, within {PL_SEARCH_M} m; a
+run's ends put back {RUN_END_SLACK_M} m toward the lot's corners, the parcels step's
+sample and shared-line tolerances):
+the setback; where the wall stands past the line (a bay over the walk), the ray
+back to it, within {PAST_PL_M} m, as a negative setback. Where the setback holds {MIN_SETBACK_CELLS} DEM cells, the yard over
+the walk at the line: the DEM {PL_CELL_M} m inside the line minus the DEM {PL_CELL_M} m
+outside it. Every station: the facade foot ({FOOT_M} m out of the wall) and the yard
+profile (every metre out of the wall up to the cell inside the line, at most
+{MAX_YARD}) minus the same walk cell; a step over {T_MEAS} m between neighbouring
+yard samples is a measured level break (a wall or terrace). Heights are
+centimetre differences within the one DEM, never absolute heights.
+
+Accuracy: the DEM's, USGS Lidar Base Specification QL1/QL2 non-vegetated
+vertical accuracy RMSE 0.10 m, 95 % 0.196 m. The DEM is bare earth: under a
+building it is interpolated, so the first cell out of a wall is read.
+
+Held (not measured; one code a station): 1 no lot, 2 no property line within
+reach along the normal, 3 setback under {MIN_SETBACK_CELLS} cells (or the wall past the
+line), 4 no DEM, 5 the lot has no open line (every side shared with another lot). Held for every front in
+this version (the frontage design's lidar fields): walk warps at doors, stair
+rise/run/riser fits (to be validated against counted risers before use),
+lidar driveway profiles, fences and gates.
+
+Summary: {stats}.
+
+Format (little endian, gzipped): magic \"EOFRSV01\"; u32 front count; per
+front: u8 length + ASCII building key; the front edge's start and end as
+i32 x, i32 z centimetres on the surveyed 1:1 plan (x east, z south); u8 flags
+(1 the lot was found, 2 inside a lidar box); u16 station count; per station
+(the station k at k x {SURVEY_STEP_M} m from the start): u8 held code; i16 setback cm (negative: the wall
+stands past the line);
+i16 yard minus walk at the line cm; i16 facade foot minus walk cm; u8 level
+breaks in the yard profile; u8 ground class source (0 none, 1 yard survey
+0.5 m, 2 ESA WorldCover 10 m, coarse); u8 class (yard survey: 0 not yard, 1
+lawn, 2 planting, 3 paving, 4 deck; ESA: its class code); u8 yard sample count,
+then i16 cm each (yard minus walk, 1 m apart from {FOOT_M} m out of the wall). A
+centimetre field of -32768 is not measured.
+",
+            dem_list.join("\n"),
+            yard.as_ref().map(|y| format!("; yard-ground.bin.gz sha256 {}", y.sha)).unwrap_or_default(),
+        ),
+    );
+}
+
+fn survey_front(kc: &eo_kit::city::KitCity, b: usize, dem: &Dem, lots: &Lots, yard: Option<&YardGround>, cover: Option<&eo_data::LandCover>, boxes: &[(String, [f64; 2], f64)]) -> Option<Front> {
+    let rec = &kc.records[b];
+    let c = eo_kit::pipeline::classify_loaded(rec)?;
+    if c.archetype == eo_kit::classify::PARKING_STRUCTURE {
+        return None;
+    }
+    let (frame, front, _) = eo_kit::pipeline::resolve_frame(rec, &c, &kc.world, b as u32)?;
+    if front.source != "street" && front.source != "service" {
+        return None;
+    }
+    let fi = eo_kit::pipeline::front_edge_index(&frame, &front);
+    let e = frame.edges.iter().find(|e| e.index == fi)?;
+    let (u, n) = ([e.u.x, e.u.z], [e.n.x, e.n.z]);
+    let at = |s: f64, d: f64| [e.start.x + u[0] * s + n[0] * d, e.start.z + u[1] * s + n[1] * d];
+    let mid = at(e.length * 0.5, -0.3);
+    // the lot the building stands in: its vertex mean's (a front wall's foot can stand past the
+    // property line, where bay windows overhang the walk), else the front's middle just inside
+    let np = rec.polygon.len().max(1) as f64;
+    let (cx, cz) = rec.polygon.iter().fold((0.0, 0.0), |a, q| (a.0 + q.x / np, a.1 + q.z / np));
+    let lot = lots.at(cx, cz).or_else(|| lots.at(mid[0], mid[1]));
+    let lidar_box = boxes.iter().any(|(_, c, h)| (mid[0] - c[0]).abs() <= *h && (mid[1] - c[1]).abs() <= *h);
+    let n_st = ((e.length / SURVEY_STEP_M).floor() as usize).max(1);
+    let mut stations = Vec::with_capacity(n_st + 1);
+    for k in 0..=n_st {
+        let s = (k as f64 * SURVEY_STEP_M).min(e.length);
+        let p = at(s, 0.0);
+        // the signed setback: out along the normal to the lot's open line, or, where the wall
+        // stands past the line, back along it (negative)
+        // the station's own lot (a building can stand on several), else the building's
+        let q = at(s, -0.3);
+        let slot = lots.at(q[0], q[1]).or(lot);
+        let setback = slot.and_then(|li| {
+            if inside(&lots.rings[li], p[0], p[1]) {
+                ray_hit(&lots.runs[li], p, n, PL_SEARCH_M)
+            } else {
+                ray_hit(&lots.runs[li], p, [-n[0], -n[1]], PAST_PL_M).map(|t| -t)
+            }
+        });
+        let walk = setback.and_then(|d| dem.at(p[0] + n[0] * (d.max(0.0) + PL_CELL_M), p[1] + n[1] * (d.max(0.0) + PL_CELL_M)));
+        let held = match (slot, setback, walk) {
+            (None, ..) => HELD_NO_LOT,
+            (Some(li), None, _) if lots.runs[li].is_empty() => HELD_LOT_CLOSED,
+            (Some(_), None, _) => HELD_NO_PL,
+            (Some(_), Some(_), None) => HELD_NO_DEM,
+            (Some(_), Some(d), Some(_)) if d < MIN_SETBACK_CELLS * PL_CELL_M => HELD_SETBACK_UNDER_MIN,
+            _ => MEASURED,
+        };
+        let (mut delta_pl, mut foot, mut yard_cm, mut walls) = (HELD_CM, HELD_CM, vec![], 0u8);
+        if let (Some(d), Some(w)) = (setback, walk) {
+            if held == MEASURED {
+                if let Some(y) = dem.at(p[0] + n[0] * (d - PL_CELL_M), p[1] + n[1] * (d - PL_CELL_M)) {
+                    delta_pl = cm(y - w);
+                }
+            }
+            if let Some(f) = dem.at(p[0] + n[0] * FOOT_M, p[1] + n[1] * FOOT_M) {
+                foot = cm(f - w);
+            }
+            // the yard profile, every metre out of the wall to the cell inside the line
+            let mut prev: Option<f64> = None;
+            let mut dd = FOOT_M;
+            while dd <= d - PL_CELL_M + 1e-9 && yard_cm.len() < MAX_YARD {
+                match dem.at(p[0] + n[0] * dd, p[1] + n[1] * dd) {
+                    Some(y) => {
+                        if prev.is_some_and(|q| (y - q).abs() > T_MEAS) {
+                            walls = walls.saturating_add(1);
+                        }
+                        prev = Some(y);
+                        yard_cm.push(cm(y - w));
+                    }
+                    None => yard_cm.push(HELD_CM),
+                }
+                dd += SURVEY_STEP_M;
+            }
+        }
+        // the setback's ground class, at its middle (or a metre out where none is measured)
+        let cd = setback.map_or(FOOT_M, |d| (d * 0.5).max(0.25));
+        let cp = at(s, cd);
+        let (class_src, class) = match yard.and_then(|y| y.at(cp[0], cp[1])) {
+            Some(cl) => (1u8, cl),
+            None => match cover {
+                Some(lc) => (2u8, lc.class_at(cp[0], cp[1])),
+                None => (0u8, 255u8),
+            },
+        };
+        stations.push(Station { held, setback: setback.map_or(HELD_CM, cm), delta_pl, foot, walls, class_src, class, yard: yard_cm });
+    }
+    Some(Front { key: rec.key.clone(), start: [e.start.x, e.start.z], end: [e.end.x, e.end.z], lot: lot.is_some(), lidar_box, stations })
+}
+
 /// Drops the samples that lie on the straight line between their neighbours
 /// (within a millimetre): the run keeps the outline's own corners.
 fn simplify(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
@@ -593,6 +1127,7 @@ fn main() {
     match args.first().map(|s| s.as_str()) {
         Some("parcels") => parcels(),
         Some("areas") => areas(),
-        _ => eprintln!("usage: frontage_survey parcels|areas"),
+        Some("survey") => survey(),
+        _ => eprintln!("usage: frontage_survey parcels|areas|survey"),
     }
 }

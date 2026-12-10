@@ -743,6 +743,7 @@ version = "0.1.0"
 dependencies = [
  "earcut",
  "eo-data",
+ "eo-farshore",
  "flate2",
  "jpeg-decoder",
  "las",
