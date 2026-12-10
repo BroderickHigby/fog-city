@@ -2293,7 +2293,18 @@ impl PropsGpu {
         let mut plant_h0 = 0u32;
         if feat & F_PLANT_CAST != 0 {
             match (eo_landmarks::vegetation::plant_detail().plant_cast_rule, look.cascade_summary().first()) {
-                (true, Some(&(_, texel))) => plant_h0 = crate::props_lib2::plant_cast_h0(texel, lf.model.sun.altitude_deg).to_bits(),
+                (true, Some(&(_, texel))) => {
+                    let h0 = crate::props_lib2::plant_cast_h0(texel, lf.model.sun.altitude_deg);
+                    plant_h0 = h0.to_bits();
+                    // the height in the log whenever it moves by 5 % (a shot's lens, the sun), so
+                    // a capture shows the rule ran and at what height
+                    static LOGGED: AtomicU32 = AtomicU32::new(0);
+                    let last = f32::from_bits(LOGGED.load(Ordering::Relaxed));
+                    if (h0 - last).abs() > 0.05 * last.max(1e-6) {
+                        LOGGED.store(plant_h0, Ordering::Relaxed);
+                        eprintln!("props2: plant cast rule (G2): near cascade texel {:.2} cm, sun {:.1} deg up, h0 {:.2} cm", texel * 100.0, lf.model.sun.altitude_deg, h0 * 100.0);
+                    }
+                }
                 _ => feat &= !F_PLANT_CAST,
             }
         }
