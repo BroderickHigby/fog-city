@@ -176,26 +176,31 @@ pub fn append(list: &mut TreeSurvey, table: &TreeSizes) -> Appended {
     out
 }
 
-/// [`append`] with the shipped records (`DataPaths::discover`), to the list compiled into
+/// [`append`] with the shipped records (`tree_survey::shared_records`), to the list compiled into
 /// the crate (`JsProps::load`, before its ground-plan scale). The rows are worked out once
-/// a process and copied onto every later load; the first call reports what was done.
+/// a process and copied onto every later load; the first call reports what was done and
+/// what it took (reading the records, and appending).
 pub fn apply(list: &mut TreeSurvey) -> anyhow::Result<Appended> {
     static ROWS: std::sync::OnceLock<Result<(Vec<i32>, Appended), String>> = std::sync::OnceLock::new();
     let (rows, a) = ROWS
         .get_or_init(|| {
-            let paths = eo_data::DataPaths::discover().map_err(|e| format!("{e:#}"))?;
-            let table = TreeSizes::load(&paths).map_err(|e| format!("{e:#}"))?;
+            let t0 = std::time::Instant::now();
+            // (read once a process, shared with the ground plants' kerb sites)
+            let table = crate::tree_survey::shared_records()?;
+            let t1 = std::time::Instant::now();
             let before = list.data.len();
             let mut probe = list.clone();
-            let a = append(&mut probe, &table);
+            let a = append(&mut probe, table);
             eprintln!(
-                "inventory trees: {} of {} records have no list tree within {JOIN_M} m; {} appended to the {} list trees, {} left out as the export skipped their name, {} with no street model",
+                "inventory trees: {} of {} records have no list tree within {JOIN_M} m; {} appended to the {} list trees, {} left out as the export skipped their name, {} with no street model; records read {:.0} ms, appended {:.0} ms",
                 a.missing,
                 table.trees.len(),
                 a.appended,
                 a.listed,
                 a.export_skipped,
-                a.no_model
+                a.no_model,
+                (t1 - t0).as_secs_f64() * 1e3,
+                t1.elapsed().as_secs_f64() * 1e3
             );
             Ok((probe.data.split_off(before), a))
         })

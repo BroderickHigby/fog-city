@@ -33,6 +33,14 @@ pub struct JoinOptions {
 /// The farthest a list tree's point may be from its record (city data metres).
 pub const JOIN_M: f64 = 1.0;
 
+/// The shipped records (`DataPaths::discover`), read once a process for the readers that
+/// only look at them (the ground plants' kerb sites, `--inventory-trees`), or why they could
+/// not be read.
+pub fn shared_records() -> Result<&'static TreeSizes, &'static str> {
+    static T: std::sync::OnceLock<Result<TreeSizes, String>> = std::sync::OnceLock::new();
+    T.get_or_init(|| eo_data::DataPaths::discover().and_then(|p| TreeSizes::load(&p)).map_err(|e| format!("{e:#}"))).as_ref().map_err(|e| e.as_str())
+}
+
 pub struct TreeJoin {
     pub table: TreeSizes,
     /// Per list tree: the record joined (index into `table.trees`).
