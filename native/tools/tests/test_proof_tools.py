@@ -74,6 +74,76 @@ class SwitchRegistry(unittest.TestCase):
             self.assertEqual(status["qa-refused"], ["refused"])
             self.assertIn("qa-planted-inert", md)
 
+    def test_a_name_only_in_a_switch_list_is_read_by_nothing(self):
+        # round 2's critic: `--no-camera-style` was named only in GG3_SWITCHES, and the planted
+        # `meter_highlights: true` left the registry fresh
+        text = '''
+pub const GG3_SWITCHES: &[&str] = &["--no-qa-listed", "--no-qa-read"];
+pub fn from_args(args: &[String]) -> F {
+    let has = |s: &str| args.iter().any(|a| a == s);
+    F { read: !has("--no-qa-read"), listed: true }
+}
+pub const BIT_A: u32 = 1;
+pub const BIT_B: u32 = 2;
+pub const ALL: u32 = BIT_A | BIT_B;
+pub const SWITCHES: [(&str, u32); 2] = [
+    ("--no-qa-bit-used", BIT_A),
+    ("--no-qa-bit-unused", BIT_B),
+];
+pub fn on() -> bool { bits() & BIT_A != 0 }
+pub const VEG_SWITCHES: [(&str, &str, fn(&mut V) -> &mut bool); 2] = [
+    ("--qa-field-read", "--no-qa-field-read", |v| &mut v.field_read),
+    ("--qa-field-dead", "--no-qa-field-dead", |v| &mut v.field_dead),
+];
+pub fn flags(v: &V) -> bool { v.field_read }
+pub const FX_SWITCHES: &[&str] = &["--no-qa-by-index"];
+pub const OPT_SWITCHES: &[&str] = &["--qa-zipped"];
+const OPT_BITS: [u16; 1] = [ZIP_BIT];
+pub fn fx(args: &[String]) -> u16 {
+    let v = FX_SWITCHES.iter().enumerate().filter(|(_, s)| args.contains(s)).count() as u16;
+    for (name, b) in OPT_SWITCHES.iter().zip(OPT_BITS) { let _ = (name, b); }
+    v
+}
+pub fn zipped() -> bool { fx_on(ZIP_BIT) }
+pub fn part_in(args: &[String], name: &str) -> bool { !args.iter().any(|a| a.strip_prefix("--no-") == Some(name)) }
+pub fn part(name: &str) -> bool { part_in(&std::env::args().collect::<Vec<_>>(), name) }
+pub fn uses() -> bool { part("qa-wrapped") }
+pub fn wgsl(on: &dyn Fn(&str) -> bool) -> String { format!("{}", on("qa-closure")) }
+pub fn shader() -> String { wgsl(&|n| part(n)) }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "eo-qa" / "src" / "lib.rs"
+            f.parent.mkdir(parents=True)
+            f.write_text(text)
+            sites = registry.scan([f])
+            census = {"names": [accepted(n) for n in sites], "play_look_defaults": []}
+            reg, md = registry.build(None, files=[f], census=census)
+            by = {r["feature"]: (r["read_by"], r["status"]) for r in reg["switches"]}
+            self.assertEqual(by["qa-listed"], (None, ["accepted_unread"]))
+            self.assertEqual(by["qa-read"], ("direct", []))
+            self.assertEqual(by["qa-bit-used"], ("carrier", []))
+            self.assertEqual(by["qa-bit-unused"], (None, ["accepted_unread"]))  # only ALL names its bit
+            self.assertEqual(by["qa-field-read"], ("carrier", []))
+            self.assertEqual(by["qa-field-dead"], (None, ["accepted_unread"]))
+            self.assertEqual(by["qa-by-index"], ("index", ["read_by_index"]))
+            self.assertEqual(by["qa-zipped"], ("carrier", []))
+            self.assertEqual(by["qa-wrapped"], ("direct", []))  # through a wrapper of a helper
+            self.assertNotIn("--qa-wrapped", sites)  # the helper reads only the --no- form
+            self.assertEqual(by["qa-closure"], ("direct", []))  # through a closure a helper fills
+            self.assertEqual(reg["census"]["accepted_unread"], ["qa-bit-unused", "qa-field-dead", "qa-listed"])
+            # the plant: wire the read switch to nothing
+            f.write_text(text.replace('read: !has("--no-qa-read")', "read: true"))
+            sites2 = registry.scan([f])
+            reg2, _ = registry.build(None, files=[f], census={"names": [accepted(n) for n in sites2], "play_look_defaults": []}, old=reg)
+            self.assertIn("qa-read", reg2["census"]["accepted_unread"])
+            self.assertTrue(any("qa-read: status" in e for e in registry.compare(reg, reg2)))
+            # and once regenerated and committed, the ratchet against the base still fails
+            grown, note = registry.ratchet(reg2, reg)
+            self.assertIsNone(note)
+            self.assertIn("qa-read: joined the census list accepted_unread", " ".join(grown))
+            self.assertEqual(registry.ratchet(reg, reg), ([], None))
+            self.assertEqual(registry.ratchet(reg2, {**reg, "rule": 1})[0], [])
+
     def _reg(self, path, text, old=None):
         path.write_text(text)
         sites = registry.scan([path])

@@ -28,27 +28,43 @@ parser verdicts the tracked registry records, and fails when:
   fresh scan (the status is recomputed from the recorded verdicts);
 - a row has no `added` date, or (in a full clone) its `added_commit` is
   not a commit of the repository;
-- the census page differs from a fresh build.
+- the census page differs from a fresh build;
+- with `--base REV`, a name joined a census list (refused, taken but read by
+  nothing, read only by position, named in a README and refused) since the
+  registry at REV, when both were written under the same `rule`.
 With `--census` it also asks a built eo-app (`--switch-census`) about every
 name and fails when a parser's verdict or a play-look default differs from
 the recorded one. eo-app's test `switch_census_registry_matches_the_parsers`
 does the same from inside the binary, so CI checks the verdicts too.
 
-How a name is found (non-test code under `native/*/src` only):
-- a string literal `"--name"`;
+How a name is found and read (non-test code under `native/*/src` only; see `scan`):
+- a string literal `"--name"` on a line outside a const list and a parser's
+  no-op arm (`=> {}`) is a direct read;
 - a bare name passed to a switch helper (`last_switch("lot-cars")`,
-  `group_switch(sub, group)`, `opt_street_switch`, `on_unless_off`,
-  `last_switch_in`), which reads `--name` and `--no-name`;
-- a bare name in a `(name, CONST)` row or a `[&str; N]` list of a const
-  whose name ends in `SWITCHES` (other const tables, such as the bench's
-  pass list, hold names that are not switches).
-Code under `#[cfg(test)]` modules and test files is left out.
+  `group_switch`, `on_unless_off`, any fn that builds `--{name}` or strips
+  `--no-`, a wrapper that passes its `&str` on to one, and a closure such a
+  helper fills: `gg3_ground_wgsl(&|n| gg3_ground(n))` then `on("x")`) is a
+  direct read of the forms that helper reads;
+- a name in a const list is what a parser accepts, never a read by itself.
+  It reads through a carrier: the bit or field its row pairs it with
+  (`("--no-baker-surf", BAKER_SURF)`, `|v| &mut v.crown_bake`) or the bit a
+  `.iter().zip(BITS)` lines it up with, when a line outside every const list
+  and every const definition names that carrier (`ALL = A | B` is no read);
+- a list walked by `.iter().enumerate()` with no named carrier reads by
+  position only (`read_by_index`): not proven either way.
+A bare name is read from a `(name, CONST)` row or a `[&str; N]` list only in
+a const whose name ends in `SWITCHES`. Code under `#[cfg(test)]` modules and
+test files is left out. What the scan cannot see: a field written and never
+read by its user; a bit a shader tests by its number is followed only as
+`resolve_carriers` says (bit spaces collide). The dynamic half
+(a matched on/off capture per switch) is where those show.
 
 The census categories (QA12, static half):
 - refused: every form is refused by every eo-app parser, so the code that
   reads it cannot be reached from eo-app's command line;
-- accepted_unread: a parser takes it, but no line outside a parser's no-op
-  arm names it, so nothing reads it (a switch wired to nothing);
+- accepted_unread: a parser takes it and nothing reads it (above): a switch
+  wired to nothing;
+- read_by_index: a parser takes it and only a positional walk reads it;
 - documented_refused: a document names it as an eo-app switch and every
   parser refuses it.
 The dynamic half of QA12 (a matched on/off capture per switch) runs through
@@ -82,20 +98,73 @@ BUILDS_NAME = re.compile(r'format!\(\s*"--(?:no-)?\{|strip_prefix\(\s*"--(?:no-)
 OTHER_PROGRAM_NAMES = {"--porcelain", "--release"}
 # names main.rs takes before any parser runs (each starts its own mode)
 INTERCEPTS = {"--switch-census", "--audio-render", "--list-test-clips"}
+# The scan's rule: a registry written under another rule cannot be compared name by name.
+# 2: a const list's entry is not a read; it reads only through a carrier (round 3).
+RULE = 2
+# census lists that may only shrink between commits
+RATCHET = ("refused", "accepted_unread", "read_by_index", "documented_refused")
 
 
-def helper_names(files: list[Path]) -> set[str]:
-    """The switch helpers: HELPERS and every fn whose body builds a switch name."""
-    names = set(HELPERS)
+FN_STR_PARAMS = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*&(?:'[a-z_]+\s+)?str\b")
+FN_CLOSURE_PARAMS = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*(?:&\s*dyn|impl)\s+Fn\(\s*&str\s*\)\s*->\s*bool")
+
+
+def helper_names(files: list[Path]) -> tuple[dict[str, tuple[str, ...]], dict[str, set[str]]]:
+    """The switch helpers and the forms each reads: HELPERS (both forms), every fn whose
+    body builds a switch name (`--no-` alone when it only builds that form), and every fn
+    that passes one of its own `&str` parameters on to a helper (a wrapper such as
+    `shore_ground(name)` over `shore_ground_in(args, name)`), to a fixed point.
+
+    Also the closure parameters that read switches: a fn's `on: &dyn Fn(&str) -> bool`
+    parameter, when some call of the fn passes a helper in (`gg3_ground_wgsl(&|n|
+    gg3_ground(n))`); `on("name")` in its body then reads the helper's forms."""
+    forms: dict[str, tuple[str, ...]] = {h: ("--", "--no-") for h in HELPERS}
+    built: dict[str, set[str]] = defaultdict(set)
+    bodies: list[tuple[str, list[str], list[str], list[str]]] = []  # (fn, &str params, Fn params, lines)
     for f in files:
         current = None
         for _, line in non_test_lines(f.read_text(errors="replace")):
-            m = FN_DEF.search(line)
+            code = line.split("//", 1)[0]
+            m = FN_DEF.search(code)
             if m:
                 current = m.group(1)
-            if current and BUILDS_NAME.search(line):
-                names.add(current)
-    return names
+                sig = code.split(m.group(1), 1)[1]
+                bodies.append((current, FN_STR_PARAMS.findall(sig), FN_CLOSURE_PARAMS.findall(sig), []))
+            if current:
+                for b in BUILDS_NAME.finditer(code):
+                    built[current].add("--no-" if "no-" in b.group(0) else "--")
+                bodies[-1][3].append(code)
+    for fn, kinds in built.items():
+        if fn not in forms:
+            forms[fn] = ("--", "--no-") if "--" in kinds else ("--no-",)
+    grew = True
+    while grew:
+        grew = False
+        call = re.compile(r"\b(" + "|".join(sorted(forms, key=len, reverse=True)) + r")\s*\(([^;]*)")
+        for fn, params, _, lines in bodies:
+            if fn in forms or not params:
+                continue
+            for line in lines:
+                m = call.search(line)
+                if m and m.group(1) != fn and any(re.search(rf"\b{p}\b", m.group(2)) for p in params):
+                    forms[fn] = forms[m.group(1)]
+                    grew = True
+                    break
+    closures: dict[str, set[str]] = defaultdict(set)
+    takers = {fn: cps for fn, _, cps, _ in bodies if cps}
+    if takers:
+        taker_call = re.compile(r"\b(" + "|".join(sorted(takers, key=len, reverse=True)) + r")\s*\(([^;]*)")
+        helper_in = re.compile(r"\b(" + "|".join(sorted(forms, key=len, reverse=True)) + r")\b")
+        for fn, _, _, lines in bodies:
+            for line in lines:
+                for m in taker_call.finditer(line):
+                    if re.search(r"\bfn\s+$", line[: m.start()]):
+                        continue  # the taker's own definition
+                    h = helper_in.search(m.group(2))
+                    if h:
+                        for p in takers[m.group(1)]:
+                            closures[m.group(1)].add(f"{p}\0" + "|".join(forms[h.group(1)]))
+    return forms, closures
 
 
 def helper_call_re(names: set[str]) -> re.Pattern:
@@ -206,12 +275,39 @@ def rust_sources() -> list[Path]:
     return [f for f in files if f.resolve() not in tests and not f.name.endswith("_tests.rs") and "/tests/" not in str(f)]
 
 
-def scan(files: list[Path] | None = None) -> dict:
-    """Every switch name in non-test code: name -> list of sites."""
+TUPLE = re.compile(r"\(([^()]*)\)")
+UPPER_IDENT = re.compile(r"\b([A-Z][A-Z0-9_]*[A-Z0-9])\b")
+MUT_FIELD = re.compile(r"&mut\s+[a-z_][a-z0-9_]*\.([a-z_][a-z0-9_]*)")
+CONST_DEF = re.compile(r"\b(?:const|static)\s+([A-Z][A-Z0-9_]*)\b")
+FIELD_DECL = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?([a-z_][a-z0-9_]*)\s*:\s*[A-Za-z&\[(]")
+
+
+def _ident_list(text: str) -> list[str]:
+    """The identifiers of a one-line const array `[A, B, C]`, in order."""
+    body = text.split("=", 1)[-1]
+    m = re.search(r"\[([^\]]*)\]", body)
+    return UPPER_IDENT.findall(m.group(1)) if m else []
+
+
+def scan(files: list[Path] | None = None, detail: dict | None = None) -> dict:
+    """Every switch name in non-test code: name -> list of sites.
+
+    A site's kind is `read` (a line outside a const list and a parser's no-op arm names
+    it, or a switch helper reads it), `noop_arm`, `arg` (another program's argument) or
+    `list` (an entry of a const list). A list entry is not a read by itself: a list is
+    what a parser accepts. It reads only through a carrier: the bit constant or the field
+    its row pairs it with (`("--no-baker-surf", BAKER_SURF)`, `|v| &mut v.crown_bake`),
+    or the identifier a `.zip(BITS)` lines it up with; the carrier must be named on a
+    line outside every const list and outside its own definition. A list the code walks
+    by position (`.iter().enumerate()`) without a named carrier gives `via: "index"`
+    (read by position, not proven). `detail`, when given, receives the carrier table."""
     files = rust_sources() if files is None else files
-    HELPER_CALL = helper_call_re(helper_names(files))
+    helper_forms, closure_params = helper_names(files)
+    HELPER_CALL = helper_call_re(set(helper_forms))
     sites: dict[str, list[dict]] = defaultdict(list)
     prefixes: list[tuple[str, dict]] = []
+    texts: dict[Path, list[tuple[int, str, str | None]]] = {}  # file -> (line no, code, open const list)
+    list_defs: dict[tuple[str, str], str] = {}  # (file, const name) -> its definition text (one line)
     for f in files:
         try:
             rel = f.relative_to(ROOT).as_posix()
@@ -219,16 +315,42 @@ def scan(files: list[Path] | None = None) -> dict:
         except ValueError:  # a file outside the tree (tests)
             rel, crate = f.as_posix(), f.parent.parent.name
         text = f.read_text(errors="replace")
-        in_list = False
-        switch_list = False  # the open const list's name ends in SWITCHES
+        rows: list[tuple[int, str, str | None]] = []
+        list_name: str | None = None
+        depth = 0
+        index = 0
+        closure_call: re.Pattern | None = None  # `on("name")` in a fn whose `on` reads switches
+        closure_forms: tuple[str, ...] = ()
         for no, line in non_test_lines(text):
             code = line.split("//", 1)[0] if not line.lstrip().startswith("//") else ""
             if not code.strip():
                 continue
-            cl = CONST_LIST.search(code)
-            if cl:
-                in_list = True
-                switch_list = cl.group(1).endswith("SWITCHES")
+            fd = FN_DEF.search(code)
+            if fd:
+                closure_call = None
+                for entry in closure_params.get(fd.group(1), ()):
+                    param, fs = entry.split("\0")
+                    closure_call = re.compile(rf"\b{param}\s*\(\s*\"([a-z][a-z0-9-]*[a-z0-9])\"\s*\)")
+                    closure_forms = tuple(fs.split("|"))
+            if closure_call:
+                for m in closure_call.finditer(code):
+                    for pre in closure_forms:
+                        sites[f"{pre}{m.group(1)}"].append({"file": rel, "line": no, "crate": crate, "kind": "read"})
+            opened_here = False
+            if list_name is None:
+                cl = CONST_LIST.search(code)
+                if cl and "=" in code[cl.end():]:
+                    list_name = cl.group(1)
+                    index = 0
+                    after = code[cl.end():].split("=", 1)[1]
+                    depth = after.count("[") - after.count("]")
+                    list_defs[(rel, list_name)] = code
+                    opened_here = True
+            elif not opened_here:
+                depth += code.count("[") - code.count("]")
+            in_list = list_name
+            rows.append((no, code, in_list))
+            switch_list = bool(in_list) and in_list.endswith("SWITCHES")
             if NOOP_ARM.search(code):
                 kind = "noop_arm"
             elif re.search(r"\.args?\(|Command::new", code):
@@ -239,29 +361,139 @@ def scan(files: list[Path] | None = None) -> dict:
                 if m.group(1) in ("--no-",):  # a generic form reader (`shore_ground_in`), not a family
                     continue
                 prefixes.append((m.group(1), {"file": rel, "line": no, "crate": crate}))
-            for m in LIT.finditer(code):
-                sites[m.group(1)].append({"file": rel, "line": no, "crate": crate, "kind": kind})
+            if kind == "list":
+                body = code.split("=", 1)[1] if opened_here else code
+                tuples = TUPLE.findall(body)
+                chunks = tuples if tuples else [body]
+                for chunk in chunks:
+                    carriers = [c for c in UPPER_IDENT.findall(chunk)] + [f"." + m for m in MUT_FIELD.findall(chunk)]
+                    names = [m.group(1) for m in LIT.finditer(chunk)]
+                    bare = []
+                    if switch_list and (tuples or re.search(r"SWITCHES\s*:\s*\[&str", code)):
+                        bare = [b.group(1) for b in BARE.finditer(chunk) if not b.group(1).startswith("-")]
+                        if tuples:
+                            bare = bare[:1] if re.match(r'\s*"[a-z]', chunk) else []
+                    if not tuples:
+                        # a plain list: every literal is its own entry, in order
+                        for n in names:
+                            sites[n].append({"file": rel, "line": no, "crate": crate, "kind": "list", "list": in_list, "index": index, "carriers": []})
+                            index += 1
+                        for bn in bare:
+                            for form in (f"--{bn}", f"--no-{bn}"):
+                                sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "list", "list": in_list, "index": index, "carriers": []})
+                            index += 1
+                        continue
+                    for n in names:
+                        sites[n].append({"file": rel, "line": no, "crate": crate, "kind": "list", "list": in_list, "index": index, "carriers": carriers})
+                    for bn in bare:
+                        for form in (f"--{bn}", f"--no-{bn}"):
+                            sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "list", "list": in_list, "index": index, "carriers": carriers})
+                    if names or bare:
+                        index += 1
+            else:
+                for m in LIT.finditer(code):
+                    sites[m.group(1)].append({"file": rel, "line": no, "crate": crate, "kind": kind})
             for m in HELPER_CALL.finditer(code):
                 for b in BARE.finditer(m.group(2)):
-                    for form in (f"--{b.group(1)}", f"--no-{b.group(1)}"):
-                        sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "read"})
-            if switch_list and re.search(r"[A-Z0-9_]*SWITCHES\s*:\s*\[&str", code):
-                # a `[&str; N]` list of bare names a helper reads (`SHORE_GROUND_SWITCHES`)
-                for b in BARE.finditer(code.split("=", 1)[-1]):
-                    for form in (f"--{b.group(1)}", f"--no-{b.group(1)}"):
-                        sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "list"})
-            if switch_list:
-                for m in NAME_BIT_ROW.finditer(code):
-                    for form in (f"--{m.group(1)}", f"--no-{m.group(1)}"):
-                        sites[form].append({"file": rel, "line": no, "crate": crate, "kind": "list"})
-            if in_list and "];" in code:
-                in_list = switch_list = False
+                    for pre in helper_forms[m.group(1)]:
+                        sites[f"{pre}{b.group(1)}"].append({"file": rel, "line": no, "crate": crate, "kind": "read"})
+            if in_list and depth <= 0:
+                list_name = None
+        texts[f] = rows
     # a prefix reader (`a.strip_prefix("--map-palette-")`) reads every name under it
     for prefix, where in prefixes:
         for name in list(sites):
             if name.startswith(prefix) and name != prefix.rstrip("-"):
                 sites[name].append({**where, "kind": "read"})
+    wgsl = sorted({w for f in files for w in f.parent.glob("*.wgsl")})
+    resolve_carriers(sites, texts, list_defs, detail, wgsl)
     return {k: v for k, v in sorted(sites.items())}
+
+
+def resolve_carriers(sites: dict, texts: dict, list_defs: dict, detail: dict | None, wgsl: list[Path] | None = None) -> None:
+    """Mark each list site `via`: "carrier" (its bit or field is named where it acts),
+    "index" (its list is walked by position, carrier not named), or None."""
+    # one pass over the lines outside every const list: which constants and fields act
+    used_const: set[str] = set()
+    used_field: set[str] = set()
+    walk_lines: list[tuple[Path, str]] = []
+    for f, rows in texts.items():
+        for _, code, in_list in rows:
+            if in_list:
+                continue
+            # a constant's own definition, or another constant built from it (`ALL = A | B`), is
+            # not a read: a mask of every bit says nothing about any one switch
+            if not CONST_DEF.search(re.sub(r'"(?:\\.|[^"\\])*"', '""', code)):
+                used_const.update(UPPER_IDENT.findall(code))
+            used_field.update(m.group(1) for m in re.finditer(r"\.([a-z_][a-z0-9_]*)\b(?!\s*[(:<])", code))
+            if ".enumerate(" in code or ".zip(" in code:
+                walk_lines.append((f, code))
+
+    # lists walked by position: `LIST.iter().enumerate()`, `LIST.iter().zip(BITS)`
+    by_name: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for (rel, name) in list_defs:
+        by_name[name].append((rel, name))
+    walked: dict[tuple[str, str], list[str] | None] = {}
+    use = re.compile(r"(?:\b([a-z_][a-z0-9_]*)::)?\b([A-Z][A-Z0-9_]*)\s*\.iter\(\)\s*\.(zip|enumerate)\(\s*(?:[a-z_:]*::)?([A-Z][A-Z0-9_]*)?")
+    for f, code in walk_lines:
+        for m in use.finditer(code):
+            for rel, name in by_name.get(m.group(2), []):
+                stem = Path(rel).stem
+                if not (f.as_posix().endswith(rel) or m.group(1) == stem):
+                    continue
+                if m.group(3) == "zip" and m.group(4):
+                    walked[(rel, name)] = next((_ident_list(t) for (r2, n2), t in list_defs.items() if n2 == m.group(4) and r2 == rel), None)
+                else:
+                    walked.setdefault((rel, name), None)
+
+    # A bit a shader tests by its number: `wg_gg2(64u)`. Bit spaces collide (eo-water's
+    # PPR_DASH and eo-render's FEAT_FOAM_LACE are both 8192), so a shader's test function counts
+    # for a Rust file's bits only when it takes at least three bits and every one of them is the
+    # value of a constant that file defines (`wg_gg2`'s 1..128 are eo-water switches.rs's parts;
+    # `wv_feat` also takes 16384, which that file does not hold).
+    const_value: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    space: dict[str, set[int]] = defaultdict(set)
+    num_def = re.compile(r"\b(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:\s*[ui]\d+\s*=\s*(0x[0-9a-fA-F_]+|\d[\d_]*|1\s*<<\s*\d+)\s*;")
+    for f, rows in texts.items():
+        for _, code, _ in rows:
+            m = num_def.search(code)
+            if m:
+                v = m.group(2).replace("_", "")
+                v = 1 << int(v.split("<<")[1]) if "<<" in v else int(v, 0)
+                const_value[m.group(1)].append((f.as_posix(), v))
+                space[f.as_posix()].add(v)
+    shader_tests: dict[str, set[int]] = defaultdict(set)
+    for w in wgsl or []:
+        for m in re.finditer(r"\b([a-z_][a-z0-9_]*)\(\s*(\d+)u\s*\)", w.read_text(errors="replace")):
+            shader_tests[m.group(1)].add(int(m.group(2)))
+    shader_tests = {k: v for k, v in shader_tests.items() if len(v) >= 3}
+
+    def const_used(c: str) -> bool:
+        if c in used_const:
+            return True
+        return any(v in args and args <= space[f] for f, v in const_value.get(c, []) for args in shader_tests.values())
+
+    def field_used(fd: str) -> bool:
+        return fd in used_field
+
+    for name, ss in sites.items():
+        for s in ss:
+            if s.get("kind") != "list":
+                continue
+            carriers = list(s.get("carriers") or [])
+            key = (s["file"], s.get("list"))
+            via = None
+            if key in walked:
+                bits = walked[key]
+                if bits and s["index"] < len(bits):
+                    carriers.append(bits[s["index"]])
+                else:
+                    via = "index"
+            if any((field_used(c[1:]) if c.startswith(".") else const_used(c)) for c in carriers):
+                via = "carrier"
+            s["via"] = via
+            if detail is not None:
+                detail.setdefault(name, []).append({"list": s.get("list"), "file": s["file"], "carriers": carriers, "via": via})
 
 
 def feature_of(name: str) -> str:
@@ -395,13 +627,15 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
         dates = {}
 
     rows = []
-    census_rows = {"refused": [], "other_program": [], "accepted_unread": [], "documented_refused": []}
+    census_rows = {"refused": [], "other_program": [], "accepted_unread": [], "read_by_index": [], "documented_refused": []}
     for f, row in sorted(feats.items()):
         crates = sorted({s["crate"] for s in row["sites"]})
         stream, by = stream_of(f, crates)
         forms = [n for n in (row["on"], row["off"]) if n]
         reads = [s for s in row["sites"] if s["kind"] == "read"]
-        lists = [s for s in row["sites"] if s["kind"] == "list"]
+        carried = [s for s in row["sites"] if s["kind"] == "list" and s.get("via") == "carrier"]
+        indexed = [s for s in row["sites"] if s["kind"] == "list" and s.get("via") == "index"]
+        read_by = "direct" if reads else "carrier" if carried else "index" if indexed else None
         acc = {n: accepted(verdicts.get(n)) for n in forms}
         if f in kept:
             added, added_commit = kept[f]["added"], kept[f].get("added_commit")
@@ -420,7 +654,8 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
             "stream_by": by,
             "crates": crates,
             "files": sorted({s["file"] for s in row["sites"]}),
-            "read": bool(reads or lists),
+            "read": read_by in ("direct", "carrier"),
+            "read_by": read_by,
             "play_look_default": None if pl is None else ("on" if pl else "off"),
             "added": added,
             "added_commit": added_commit,
@@ -437,7 +672,10 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
                 else:
                     status.append("refused")
                     census_rows["refused"].append(entry)
-            elif not reads and not lists:
+            elif read_by == "index":
+                status.append("read_by_index")
+                census_rows["read_by_index"].append(entry)
+            elif read_by is None:
                 status.append("accepted_unread")
                 census_rows["accepted_unread"].append(entry)
         entry["status"] = status
@@ -459,6 +697,7 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
     reg = {
         "generated_by": "native/tools/switch_registry.py build",
         "census_ran": bool(census),
+        "rule": RULE,
         "note": "Generated from committed code; no line numbers are stored. added = author date of the oldest non-test line naming the switch when the row was first written, kept after (git blame moves it later whenever a line is edited). stream_by name/crate is a keyword rule, not an owner's assignment. play_look_default comes from eo-app's play_look_defaults; tiers set fields, not names, and are not listed yet. documented: names a README gives that no code names.",
         "counts": {
             "features": len(rows),
@@ -470,9 +709,11 @@ def build(eo_app: Path | None, files: list[Path] | None = None, census: dict | N
             "refused": len(census_rows["refused"]),
             "other_program": len(census_rows["other_program"]),
             "accepted_unread": len(census_rows["accepted_unread"]),
+            "read_by_index": len(census_rows["read_by_index"]),
             "documented_refused": len(census_rows["documented_refused"]),
         },
         "by_stream": {s: sum(r["stream"] == s for r in rows) for s in sorted({r["stream"] for r in rows})},
+        "census": {k: sorted(e.get("feature") or e["name"] for e in census_rows[k]) for k in RATCHET},
         "switches": rows,
         "documented": documented,
     }
@@ -490,10 +731,13 @@ def census_md(reg: dict, c: dict) -> str:
         "",
         f"{reg['counts']['features']} features, {reg['counts']['names']} names. "
         f"Refused by every eo-app parser: {len(c['refused'])} (and {len(c['other_program'])} that belong to another program). Taken but read by nothing: {len(c['accepted_unread'])}. "
+        f"Read only by position in a list (not proven): {len(c['read_by_index'])}. "
         f"Named in a README and refused: {len(c['documented_refused'])}.",
         "",
         "A refused switch's code cannot be reached from eo-app's command line (it may serve another binary: the crates are listed). "
-        "A switch taken and read by nothing changes nothing (it may be read through a list the scan cannot follow; each is to be checked by a matched on/off pair, the dynamic half of QA12).",
+        "A switch taken and read by nothing changes nothing: no line outside a parser's no-op arm and the const lists names it, and no list row ties it to a bit or field that some line reads. "
+        "A name in a const list is what a parser accepts, not a read. Each is to be checked by a matched on/off pair, the dynamic half of QA12. "
+        "These lists only shrink: `check --base REV` fails when a name joins one (see `rule`).",
         "",
         "## Refused by every parser",
         "",
@@ -508,6 +752,10 @@ def census_md(reg: dict, c: dict) -> str:
         out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{first_file(e)}` |")
     out += ["", "## Taken but read by nothing", "", "| Feature | Forms | First file |", "| --- | --- | --- |"]
     for e in c["accepted_unread"]:
+        out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{first_file(e)}` |")
+    out += ["", "## Read only by position in a list", "", "The list is walked by index (`.iter().enumerate()`) and no row names the bit it sets, so the read is not proven.", "",
+            "| Feature | Forms | First file |", "| --- | --- | --- |"]
+    for e in c["read_by_index"]:
         out.append(f"| {e['feature']} | {' '.join(n for n in (e['on'], e['off']) if n)} | `{first_file(e)}` |")
     out += ["", "## Named in a README and refused", "", "| Name | Where | In code |", "| --- | --- | --- |"]
     for e in c["documented_refused"]:
@@ -540,12 +788,32 @@ def compare(old: dict, reg: dict, old_md: str | None = None, md: str | None = No
         for k in b[f]:
             if a[f].get(k) != b[f][k]:
                 errs.append(f"{f}: {k} recorded {a[f].get(k)!r}, now {b[f][k]!r}")
-    for k in ("counts", "by_stream", "documented"):
+    for k in ("counts", "by_stream", "documented", "census", "rule"):
         if old.get(k) != reg.get(k):
             errs.append(f"{k} recorded {old.get(k)!r}, now {reg.get(k)!r}")
     if old_md is not None and old_md != md:
         errs.append("inert-census.md differs from a fresh build")
     return errs
+
+
+def ratchet(old: dict, base: dict | None) -> tuple[list[str], str | None]:
+    """Names that joined a census list since `base` (the registry at another commit)."""
+    if base is None:
+        return [], "no registry at the base commit: nothing to compare"
+    if base.get("rule") != old.get("rule"):
+        return [], f"the base registry was written under rule {base.get('rule')}, this one under {old.get('rule')}: the census lists are not compared"
+    errs = []
+    for k in RATCHET:
+        grown = sorted(set(old.get("census", {}).get(k, [])) - set(base.get("census", {}).get(k, [])))
+        for n in grown:
+            errs.append(f"{n}: joined the census list {k} (it may only shrink; wire the switch to its code, or remove it)")
+    return errs, None
+
+
+def registry_at(rev: str, out_dir: Path) -> dict | None:
+    rel = (out_dir / "switches.json").resolve().relative_to(ROOT).as_posix()
+    r = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=ROOT, capture_output=True, text=True)
+    return json.loads(r.stdout) if r.returncode == 0 else None
 
 
 def check(out_dir: Path, eo_app: Path | None) -> list[str]:
@@ -570,6 +838,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--eo-app", type=Path, default=default_eo_app())
     ap.add_argument("--census", action="store_true", help="check: also ask a built eo-app about every name")
     ap.add_argument("--out", type=Path, default=OUT_DIR)
+    ap.add_argument("--base", help="check: fail when a name joined a census list since this commit")
     a = ap.parse_args(argv)
     if a.cmd == "scan":
         sites = scan()
@@ -579,6 +848,11 @@ def main(argv: list[str] | None = None) -> int:
         if a.census and not a.eo_app.exists():
             sys.exit(f"no eo-app at {a.eo_app}: build it first (cargo build --release)")
         errs = check(a.out, a.eo_app if a.census else None)
+        if a.base:
+            grown, note = ratchet(json.loads((a.out / "switches.json").read_text()), registry_at(a.base, a.out))
+            if note:
+                print(f"census ratchet: {note}")
+            errs += grown
         for e in errs[:60]:
             print(e, file=sys.stderr)
         if errs:

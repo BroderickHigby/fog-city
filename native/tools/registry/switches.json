@@ -1,6 +1,7 @@
 {
  "generated_by": "native/tools/switch_registry.py build",
  "census_ran": true,
+ "rule": 2,
  "note": "Generated from committed code; no line numbers are stored. added = author date of the oldest non-test line naming the switch when the row was first written, kept after (git blame moves it later whenever a line is edited). stream_by name/crate is a keyword rule, not an owner's assignment. play_look_default comes from eo-app's play_look_defaults; tiers set fields, not names, and are not listed yet. documented: names a README gives that no code names.",
  "counts": {
   "features": 933,
@@ -11,7 +12,8 @@
   "play_look_on": 209,
   "refused": 32,
   "other_program": 12,
-  "accepted_unread": 22,
+  "accepted_unread": 30,
+  "read_by_index": 4,
   "documented_refused": 11
  },
  "by_stream": {
@@ -33,6 +35,93 @@
   "VH": 28,
   "WA": 52
  },
+ "census": {
+  "refused": [
+   "ap-lut",
+   "area-paint",
+   "bay-center-anchorage-opening",
+   "bay-linear-lenses",
+   "bay-lower-lighting",
+   "bay-upper-lamp-alignment",
+   "distant-road-surfaces",
+   "east-span-optics",
+   "east-span-shoulders",
+   "furniture",
+   "golden-gate-deck-seals",
+   "golden-gate-distant-lamps",
+   "golden-gate-exposed-aggregate",
+   "golden-gate-lamp-arms",
+   "golden-gate-lamp-housings",
+   "golden-gate-lens-angles",
+   "golden-gate-lens-light",
+   "golden-gate-road-landings",
+   "golden-gate-safety-railing",
+   "golden-gate-toll-canopy",
+   "golden-gate-toll-cushions",
+   "golden-gate-toll-lanes",
+   "highway-rock-clearance",
+   "joined-road-decks",
+   "pane-transmittance",
+   "room-blind-runs",
+   "room-dim",
+   "room-frames",
+   "room-lit-runs",
+   "shared-ramp-joints",
+   "stacked-portal-cover",
+   "structure-edge-lines"
+  ],
+  "accepted_unread": [
+   "aged-aggregate",
+   "bank-grade",
+   "bluff-soil",
+   "camera-style",
+   "ground-contact",
+   "ground-green",
+   "ground-hills",
+   "ground-steps",
+   "haze-visibility",
+   "matte-wheel-paths",
+   "plaza-setts",
+   "ppr-dash",
+   "roof-colours",
+   "roof-contrast",
+   "roof-parapet",
+   "roof-patches",
+   "roof-plant",
+   "sky-calibration",
+   "spectral-sky",
+   "street-aggregate",
+   "swash-line",
+   "terminator-bias",
+   "veg-scans",
+   "walk-relief",
+   "wall-paint",
+   "yard-lidar-trees",
+   "yard-objects",
+   "yard-plants",
+   "yard-stairs",
+   "yard-wood"
+  ],
+  "read_by_index": [
+   "caustic-detile",
+   "dive-cloud-shadow",
+   "dive-shade",
+   "waterline-meniscus"
+  ],
+  "documented_refused": [
+   "--area-paint",
+   "--install",
+   "--measured-aerosol",
+   "--no-overlap",
+   "--offline",
+   "--rear",
+   "--record",
+   "--reference-key",
+   "--root",
+   "--runtime",
+   "--switch"
+  ]
+ },
  "switches": [
   {
    "feature": "aaa-buildings",
@@ -51,6 +140,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -89,6 +179,7 @@
     "native/eo-render/src/aerial_ground.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "fdd95495",
@@ -120,6 +211,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "fe762ac5",
@@ -155,6 +247,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "cd5ae17d",
@@ -195,6 +288,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "f4065dfb",
@@ -231,6 +325,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -260,6 +355,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "92578ae6",
@@ -295,6 +391,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -325,6 +422,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -353,6 +451,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "2a511e36",
@@ -383,6 +482,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "1b8afc33",
@@ -420,6 +520,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "e363f034",
@@ -455,6 +556,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -492,6 +594,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "bed7d3c9",
@@ -527,6 +630,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -556,6 +660,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -591,6 +696,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -622,6 +728,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "ff76a5b8",
@@ -658,6 +765,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "90163206",
@@ -693,6 +801,7 @@
     "native/eo-render/src/weathering.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "40cbf4e4",
@@ -723,6 +832,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -753,6 +863,7 @@
     "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "4da5c313",
@@ -788,6 +899,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -821,6 +933,7 @@
     "native/eo-audio/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -852,6 +965,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "bdd1363d",
@@ -892,6 +1006,7 @@
     "native/eo-audio/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -920,6 +1035,7 @@
     "native/eo-app/src/audio.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -951,6 +1067,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -988,6 +1105,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "421933ef",
@@ -1015,7 +1133,8 @@
    "files": [
     "native/eo-landmarks/src/features.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "e3abbee5",
@@ -1028,7 +1147,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "bare-ground",
@@ -1046,6 +1167,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "aeba194c",
@@ -1083,6 +1205,7 @@
     "native/eo-water/src/sea.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "b89bebea",
@@ -1111,6 +1234,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -1146,6 +1270,7 @@
     "native/eo-props/src/ground_plants/mod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "2ce0a368",
@@ -1181,6 +1306,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -1211,6 +1337,7 @@
     "native/eo-render/src/landmarks.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -1246,6 +1373,7 @@
     "native/eo-landmarks/src/bay_bridge.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -1283,6 +1411,7 @@
     "native/eo-landmarks/src/bay_bridge/lower_lights.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -1320,6 +1449,7 @@
     "native/eo-landmarks/src/bay_bridge/lower_lights.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -1357,6 +1487,7 @@
     "native/eo-landmarks/src/bay_bridge.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -1396,6 +1527,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -1422,10 +1554,13 @@
     "eo-landmarks"
    ],
    "files": [
+    "native/eo-app/src/ground_tone.rs",
     "native/eo-app/src/main.rs",
+    "native/eo-app/src/props/vegetation.rs",
     "native/eo-landmarks/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -1465,6 +1600,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -1501,6 +1637,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -1529,6 +1666,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -1557,6 +1695,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -1587,6 +1726,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-03",
    "added_commit": "09da386f",
@@ -1627,6 +1767,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "154dc3a3",
@@ -1662,6 +1803,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -1693,6 +1835,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "9252cd92",
@@ -1729,6 +1872,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-21",
    "added_commit": "a8c65439",
@@ -1764,6 +1908,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "94a49c1f",
@@ -1793,6 +1938,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "4c7ea2b9",
@@ -1829,6 +1975,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -1864,6 +2011,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "b3da55e8",
@@ -1893,6 +2041,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -1928,6 +2077,7 @@
     "native/eo-landmarks/src/flora2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "11b08073",
@@ -1956,6 +2106,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a228593b",
@@ -1983,7 +2134,8 @@
    "files": [
     "native/eo-landmarks/src/features.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "e3abbee5",
@@ -1996,7 +2148,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "boat-interiors",
@@ -2013,6 +2167,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -2050,6 +2205,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -2078,6 +2234,7 @@
     "native/eo-landmarks/src/flora2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "11b08073",
@@ -2106,6 +2263,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "d6bfb32e",
@@ -2141,6 +2299,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2169,6 +2328,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2197,6 +2357,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2225,6 +2386,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2253,6 +2415,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2281,6 +2444,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2311,6 +2475,7 @@
     "native/eo-render/src/landmarks.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -2353,6 +2518,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2388,6 +2554,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2416,6 +2583,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2444,6 +2612,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2472,6 +2641,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2500,6 +2670,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2528,6 +2699,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2556,6 +2728,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2584,6 +2757,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2612,6 +2786,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2640,6 +2815,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2668,6 +2844,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2698,6 +2875,7 @@
     "native/eo-render/src/landmarks.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -2733,6 +2911,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "31151c46",
@@ -2761,6 +2940,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2789,6 +2969,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2817,6 +2998,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2845,6 +3027,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "3c971c7e",
@@ -2873,6 +3056,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -2901,6 +3085,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -2931,6 +3116,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -2959,6 +3145,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "eea4fd13",
@@ -2994,6 +3181,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -3031,6 +3219,7 @@
     "native/eo-structures/src/cache.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -3068,6 +3257,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "df813847",
@@ -3105,6 +3295,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "631ad3ac",
@@ -3142,6 +3333,7 @@
     "native/eo-render/src/look/camera_look.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "5300a84e",
@@ -3170,6 +3362,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -3205,6 +3398,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -3240,6 +3434,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -3274,7 +3469,8 @@
    "files": [
     "native/eo-look/src/features.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "69bb701d",
@@ -3287,7 +3483,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "camera-tone",
@@ -3303,6 +3501,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -3340,6 +3539,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "8538c14a",
@@ -3378,6 +3578,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "83b67216",
@@ -3414,6 +3615,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -3442,6 +3644,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -3470,6 +3673,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -3498,6 +3702,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -3527,6 +3732,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3563,6 +3769,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3598,6 +3805,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "82f8e02d",
@@ -3633,6 +3841,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "a0c2ff0f",
@@ -3672,6 +3881,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3711,6 +3921,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3747,6 +3958,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3783,6 +3995,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3819,6 +4032,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -3855,6 +4069,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "a7becba8",
@@ -3892,6 +4107,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "993d01dd",
@@ -3930,6 +4146,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "e1b1c6cf",
@@ -3965,6 +4182,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "eb3e0525",
@@ -4002,6 +4220,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -4038,6 +4257,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -4067,6 +4287,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -4096,6 +4317,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -4125,6 +4347,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -4154,6 +4377,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -4188,7 +4412,8 @@
    "files": [
     "native/eo-render/src/water.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": "index",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -4201,7 +4426,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "read_by_index"
+   ]
   },
   {
    "feature": "cc0",
@@ -4217,6 +4444,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "e79a3fb0",
@@ -4248,6 +4476,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "c5dfa7ab",
@@ -4286,6 +4515,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "c5dfa7ab",
@@ -4314,6 +4544,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -4343,6 +4574,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -4371,6 +4603,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a228593b",
@@ -4403,6 +4636,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -4440,6 +4674,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-04",
    "added_commit": "c8aea5ce",
@@ -4477,6 +4712,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "4b7ebbd7",
@@ -4505,6 +4741,7 @@
     "native/eo-look/src/season.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "2388f474",
@@ -4535,6 +4772,7 @@
     "native/eo-app/src/props/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "547bbb88",
@@ -4563,6 +4801,7 @@
     "native/eo-render/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "53d3d03c",
@@ -4591,6 +4830,7 @@
     "native/eo-render/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "2c911f67",
@@ -4619,6 +4859,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "563b7c75",
@@ -4647,6 +4888,7 @@
     "native/eo-app/src/props/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "2381f382",
@@ -4677,6 +4919,7 @@
     "native/eo-app/src/props/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "547bbb88",
@@ -4710,6 +4953,7 @@
     "native/eo-render/src/terrain_detail.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "4315af5a",
@@ -4741,6 +4985,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "9ee36290",
@@ -4778,6 +5023,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "4b7ebbd7",
@@ -4807,6 +5053,7 @@
     "native/eo-landmarks/src/rocks/scan.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -4835,6 +5082,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "b3da55e8",
@@ -4864,6 +5112,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "20c28e80",
@@ -4895,6 +5144,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "8aeafdf2",
@@ -4931,6 +5181,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "33c7ab1e",
@@ -4968,6 +5219,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -4996,6 +5248,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -5024,6 +5277,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -5055,6 +5309,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -5083,6 +5338,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -5119,6 +5375,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -5149,6 +5406,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "d230aa66",
@@ -5185,6 +5443,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -5213,6 +5472,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -5243,6 +5503,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -5272,6 +5533,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "1937f2c4",
@@ -5308,6 +5570,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-21",
    "added_commit": "74fd87de",
@@ -5344,6 +5607,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "f027fcd8",
@@ -5380,6 +5644,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-21",
    "added_commit": "c5d2e086",
@@ -5416,6 +5681,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "1937f2c4",
@@ -5451,6 +5717,7 @@
     "native/eo-props/src/ground_plants/mod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "2ce0a368",
@@ -5490,6 +5757,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -5525,6 +5793,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -5560,6 +5829,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -5595,6 +5865,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -5632,6 +5903,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "00750380",
@@ -5667,6 +5939,7 @@
     "native/eo-render/src/counted.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-23",
    "added_commit": "5430402d",
@@ -5695,6 +5968,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fcbea3d2",
@@ -5726,6 +6000,7 @@
     "native/eo-data/src/decks.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "eaa1156a",
@@ -5757,6 +6032,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "fdf07fcf",
@@ -5793,6 +6069,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -5824,6 +6101,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -5852,6 +6130,7 @@
     "native/eo-app/src/devlog.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "bebcfb73",
@@ -5887,6 +6166,7 @@
     "native/eo-app/src/devlog.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "bebcfb73",
@@ -5917,6 +6197,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -5952,6 +6233,7 @@
     "native/eo-structures/src/sweep.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -5988,7 +6270,8 @@
    "files": [
     "native/eo-render/src/water.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": "index",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -6001,7 +6284,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "read_by_index"
+   ]
   },
   {
    "feature": "dive-daylight",
@@ -6018,6 +6303,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "2a9119a9",
@@ -6054,6 +6340,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "33c7ab1e",
@@ -6090,6 +6377,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "a3c953f2",
@@ -6125,6 +6413,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -6160,6 +6449,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -6195,6 +6485,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -6229,7 +6520,8 @@
    "files": [
     "native/eo-render/src/water.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": "index",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -6242,7 +6534,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "read_by_index"
+   ]
   },
   {
    "feature": "dive-shafts",
@@ -6258,6 +6552,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -6294,6 +6589,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a3c953f2",
@@ -6330,6 +6626,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-18",
    "added_commit": "cbcac5cd",
@@ -6367,6 +6664,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "00750380",
@@ -6407,6 +6705,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "111c31e2",
@@ -6440,6 +6739,7 @@
     "native/eo-landmarks/src/dolores_landmarks.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "111c31e2",
@@ -6473,6 +6773,7 @@
     "native/eo-landmarks/src/dolores_life.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "111c31e2",
@@ -6506,6 +6807,7 @@
     "native/eo-render/src/look.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "111c31e2",
@@ -6546,6 +6848,7 @@
     "native/eo-landmarks/src/dolores_park.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "111c31e2",
@@ -6575,6 +6878,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -6610,6 +6914,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "eb3e0525",
@@ -6645,6 +6950,7 @@
     "native/eo-render/src/pace.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "52769102",
@@ -6676,6 +6982,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "107bd0e9",
@@ -6711,6 +7018,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -6741,6 +7049,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -6769,6 +7078,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -6797,6 +7107,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -6825,6 +7136,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -6860,6 +7172,7 @@
     "native/eo-street/src/options.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "3a3caac5",
@@ -6896,6 +7209,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "6ad55406",
@@ -6931,6 +7245,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "b85ca015",
@@ -6961,6 +7276,7 @@
     "native/eo-structures/src/skyway_lights.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -6996,6 +7312,7 @@
     "native/eo-structures/src/skyway_lights.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -7035,6 +7352,7 @@
     "native/eo-structures/src/east_span.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -7070,6 +7388,7 @@
     "native/eo-structures/src/east_span.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -7108,6 +7427,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "8d2dad84",
@@ -7143,6 +7463,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "79343bd6",
@@ -7178,6 +7499,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "1389ff5b",
@@ -7216,6 +7538,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "38d46799",
@@ -7245,6 +7568,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -7283,6 +7607,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "83b67216",
@@ -7321,6 +7646,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "83b67216",
@@ -7359,6 +7685,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "83b67216",
@@ -7388,12 +7715,15 @@
    "stream": "BU",
    "stream_by": "crate",
    "crates": [
-    "eo-landmarks"
+    "eo-landmarks",
+    "eo-render"
    ],
    "files": [
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "e3abbee5",
@@ -7425,6 +7755,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "1b8009d1",
@@ -7461,6 +7792,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -7492,6 +7824,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "1273b2ca",
@@ -7533,6 +7866,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -7570,6 +7904,7 @@
     "native/eo-render/src/far_city.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -7601,6 +7936,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "5c672472",
@@ -7636,6 +7972,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -7667,6 +8004,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "5c672472",
@@ -7702,6 +8040,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -7732,6 +8071,7 @@
     "native/eo-render/src/far_city.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -7760,6 +8100,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -7797,6 +8138,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-24",
    "added_commit": "3f1b109c",
@@ -7833,6 +8175,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -7868,6 +8211,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "b3da55e8",
@@ -7898,6 +8242,7 @@
     "native/eo-render/src/sky.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "0edb8ddb",
@@ -7928,6 +8273,7 @@
     "native/eo-render/src/far_city.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -7956,6 +8302,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "b3da55e8",
@@ -7984,6 +8331,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -8015,6 +8363,7 @@
     "native/eo-net/src/game.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -8043,6 +8392,7 @@
     "native/eo-landmarks/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "b84413d7",
@@ -8072,6 +8422,7 @@
     "native/eo-structures/src/joins.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "4f22aa37",
@@ -8109,6 +8460,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "6a7892f4",
@@ -8146,6 +8498,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "6b3da041",
@@ -8181,6 +8534,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "31b37237",
@@ -8209,6 +8563,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a228593b",
@@ -8237,6 +8592,7 @@
     "native/eo-landmarks/src/flora2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "11b08073",
@@ -8266,6 +8622,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "10d37cb7",
@@ -8294,6 +8651,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -8333,6 +8691,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -8372,6 +8731,7 @@
     "native/eo-render/src/props_lib2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "4a33a72f",
@@ -8410,6 +8770,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -8438,6 +8799,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "ffef3422",
@@ -8473,6 +8835,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "fe34019d",
@@ -8508,6 +8871,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -8539,6 +8903,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "dec36926",
@@ -8576,6 +8941,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8613,6 +8979,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8650,6 +9017,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8687,6 +9055,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "a3d51926",
@@ -8724,6 +9093,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8761,6 +9131,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8798,6 +9169,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8835,6 +9207,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "4395c79a",
@@ -8872,6 +9245,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -8909,6 +9283,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "4395c79a",
@@ -8946,6 +9321,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "402331fc",
@@ -8983,6 +9359,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "a3d51926",
@@ -9020,6 +9397,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -9057,6 +9435,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "402331fc",
@@ -9094,6 +9473,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -9131,6 +9511,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -9168,6 +9549,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -9206,6 +9588,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "f4065dfb",
@@ -9241,6 +9624,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "4dd718ef",
@@ -9269,6 +9653,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "4dd718ef",
@@ -9297,6 +9682,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "4dd718ef",
@@ -9325,6 +9711,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "4dd718ef",
@@ -9353,6 +9740,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "4dd718ef",
@@ -9381,6 +9769,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "4dd718ef",
@@ -9411,6 +9800,7 @@
     "native/eo-render/src/look/camera_look.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "5300a84e",
@@ -9441,6 +9831,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "4b7ebbd7",
@@ -9473,6 +9864,7 @@
     "native/eo-render/src/far_city.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "001fc909",
@@ -9503,6 +9895,7 @@
     "native/eo-landmarks/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -9533,6 +9926,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -9563,6 +9957,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -9601,6 +9996,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -9629,6 +10025,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -9657,6 +10054,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "69bb701d",
@@ -9685,6 +10083,7 @@
     "native/eo-landmarks/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "7f6c16d7",
@@ -9713,6 +10112,7 @@
     "native/eo-render/src/pace.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "52769102",
@@ -9742,6 +10142,7 @@
     "native/eo-landmarks/src/rocks/scan.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -9770,6 +10171,7 @@
     "native/eo-look/src/season.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "2388f474",
@@ -9798,6 +10200,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "b3da55e8",
@@ -9826,6 +10229,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -9858,6 +10262,7 @@
     "native/eo-render/src/rt_reflect.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "081a6f42",
@@ -9894,6 +10299,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -9929,6 +10335,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "1804d185",
@@ -9964,6 +10371,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "1804d185",
@@ -10000,6 +10408,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -10035,6 +10444,7 @@
     "native/eo-landmarks/src/golden_gate/marin.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10072,6 +10482,7 @@
     "native/eo-landmarks/src/golden_gate/lamps.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10109,6 +10520,7 @@
     "native/eo-landmarks/src/golden_gate/marin.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10150,6 +10562,7 @@
     "native/eo-landmarks/src/golden_gate/marin.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10187,6 +10600,7 @@
     "native/eo-landmarks/src/golden_gate/floorbeams.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -10222,6 +10636,7 @@
     "native/eo-landmarks/src/golden_gate/lamps.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10259,6 +10674,7 @@
     "native/eo-landmarks/src/golden_gate/lamps.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10296,6 +10712,7 @@
     "native/eo-landmarks/src/golden_gate/lamps.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10333,6 +10750,7 @@
     "native/eo-landmarks/src/golden_gate/lamps.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10372,6 +10790,7 @@
     "native/eo-landmarks/src/golden_gate/safety_net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -10408,6 +10827,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -10444,6 +10864,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "36c20f10",
@@ -10481,6 +10902,7 @@
     "native/eo-landmarks/src/golden_gate/marin.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -10518,6 +10940,7 @@
     "native/eo-landmarks/src/golden_gate/pylon_survey.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -10555,6 +10978,7 @@
     "native/eo-landmarks/src/golden_gate/pylon_survey.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -10592,6 +11016,7 @@
     "native/eo-landmarks/src/access.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10629,6 +11054,7 @@
     "native/eo-landmarks/src/golden_gate/roadside_rail.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10670,6 +11096,7 @@
     "native/eo-landmarks/src/golden_gate/marin.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10705,6 +11132,7 @@
     "native/eo-data/src/toll_plaza.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10742,6 +11170,7 @@
     "native/eo-data/src/toll_plaza.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10779,6 +11208,7 @@
     "native/eo-data/src/bridge_survey.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "305e294b",
@@ -10818,6 +11248,7 @@
     "native/eo-landmarks/src/golden_gate/marin.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -10857,6 +11288,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "7d30c01b",
@@ -10892,6 +11324,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "5f0567fd",
@@ -10920,6 +11353,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a228593b",
@@ -10948,6 +11382,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "94a49c1f",
@@ -10976,6 +11411,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "c840bcde",
@@ -11005,6 +11441,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -11042,6 +11479,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "4b7ebbd7",
@@ -11070,6 +11508,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -11105,6 +11544,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -11138,6 +11578,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -11173,6 +11614,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -11203,6 +11645,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -11233,6 +11676,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "12ceabc8",
@@ -11271,6 +11715,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "8aeafdf2",
@@ -11308,6 +11753,7 @@
     "native/eo-props/src/ground_plants/mod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "2ce0a368",
@@ -11350,6 +11796,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11379,7 +11826,8 @@
     "native/eo-app/src/main.rs",
     "native/eo-landmarks/src/features.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -11399,7 +11847,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "haze-medium",
@@ -11418,6 +11868,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "1b8009d1",
@@ -11452,7 +11903,8 @@
    "files": [
     "native/eo-look/src/features.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "69bb701d",
@@ -11465,7 +11917,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "headlight-shadows",
@@ -11481,6 +11935,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -11519,6 +11974,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11554,6 +12010,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11585,6 +12042,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11607,6 +12065,7 @@
     "native/eo-structures/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -11644,6 +12103,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -11682,6 +12142,7 @@
     "native/eo-landmarks/src/rocks/hills.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-27",
    "added_commit": "6823b5a7",
@@ -11710,6 +12171,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -11746,6 +12208,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -11777,6 +12240,7 @@
     "native/eo-street/src/grounding.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "70e20d83",
@@ -11805,6 +12269,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11833,6 +12298,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11861,6 +12327,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11889,6 +12356,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11917,6 +12385,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11945,6 +12414,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -11973,6 +12443,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -12001,6 +12472,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -12029,6 +12501,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -12057,6 +12530,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -12086,6 +12560,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "2eca4cf6",
@@ -12122,6 +12597,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12158,6 +12634,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12194,6 +12671,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12229,6 +12707,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "e4b49204",
@@ -12266,6 +12745,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "858715ec",
@@ -12302,6 +12782,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12339,6 +12820,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12375,6 +12857,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12411,6 +12894,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12447,6 +12931,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12484,6 +12969,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "e4b49204",
@@ -12520,6 +13006,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "317a321b",
@@ -12549,6 +13036,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12585,6 +13073,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12621,6 +13110,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12657,6 +13147,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12693,6 +13184,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12730,6 +13222,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "681be10e",
@@ -12767,6 +13260,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-21",
    "added_commit": "317a321b",
@@ -12803,6 +13297,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-21",
    "added_commit": "f505c0e5",
@@ -12838,6 +13333,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "79343bd6",
@@ -12874,6 +13370,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "23a2b07e",
@@ -12910,6 +13407,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12946,6 +13444,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -12982,6 +13481,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "51fc815b",
@@ -13018,6 +13518,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -13054,6 +13555,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "576fdc9d",
@@ -13090,6 +13592,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "5ad4664b",
@@ -13125,6 +13628,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13153,6 +13657,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "1804d185",
@@ -13189,6 +13694,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -13224,6 +13730,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13252,6 +13759,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13282,6 +13790,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "eb3e0525",
@@ -13318,6 +13827,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "d89db277",
@@ -13346,6 +13856,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "0f7dfa70",
@@ -13382,6 +13893,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-06",
    "added_commit": "41b71773",
@@ -13418,6 +13930,7 @@
     "native/eo-structures/src/joins.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "3193b3aa",
@@ -13453,6 +13966,7 @@
     "native/eo-structures/src/deck_seams.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -13490,6 +14004,7 @@
     "native/eo-props/src/ground_plants/mod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "2ce0a368",
@@ -13527,6 +14042,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -13565,6 +14081,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13593,6 +14110,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13621,6 +14139,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13649,6 +14168,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13680,6 +14200,7 @@
     "native/eo-kit/src/typology.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -13715,6 +14236,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13743,6 +14265,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13772,6 +14295,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-03",
    "added_commit": "ea95182d",
@@ -13807,6 +14331,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13835,6 +14360,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13863,6 +14389,7 @@
     "native/eo-landmarks/src/flora2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "11b08073",
@@ -13891,6 +14418,7 @@
     "native/eo-landmarks/src/flora2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "11b08073",
@@ -13919,6 +14447,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -13949,6 +14478,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -13986,6 +14516,7 @@
     "native/eo-render/src/look/camera_look.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "5300a84e",
@@ -14016,6 +14547,7 @@
     "native/eo-render/src/sky.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "5c3f854f",
@@ -14046,6 +14578,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -14083,6 +14616,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -14123,6 +14657,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "5f436886",
@@ -14160,6 +14695,7 @@
     "native/eo-render/src/far_city.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -14190,6 +14726,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -14225,6 +14762,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -14253,6 +14791,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -14293,6 +14832,7 @@
     "native/eo-render/src/lawn_blades.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "111c31e2",
@@ -14324,6 +14864,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fc998d02",
@@ -14353,6 +14894,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "a34dda8d",
@@ -14392,6 +14934,7 @@
     "native/eo-render/src/lawn_blades_sward.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "5a7592ce",
@@ -14428,6 +14971,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "6ad55406",
@@ -14467,6 +15011,7 @@
     "native/eo-render/src/lawn_blades_sward.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "5a7592ce",
@@ -14503,6 +15048,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "db39f0ed",
@@ -14542,6 +15088,7 @@
     "native/eo-render/src/lawn_blades_sward.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "4a33a72f",
@@ -14578,6 +15125,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "a34dda8d",
@@ -14613,6 +15161,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -14648,6 +15197,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -14683,6 +15233,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -14719,6 +15270,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -14748,6 +15300,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "90163206",
@@ -14783,6 +15336,7 @@
     "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "4da5c313",
@@ -14818,6 +15372,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -14853,6 +15408,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "1fbd54b3",
@@ -14889,6 +15445,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "ff76a5b8",
@@ -14924,6 +15481,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -14959,6 +15517,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -14994,6 +15553,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "18816fd8",
@@ -15029,6 +15589,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "18816fd8",
@@ -15064,6 +15625,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -15092,6 +15654,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -15127,6 +15690,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -15162,6 +15726,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -15199,6 +15764,7 @@
     "native/eo-app/src/props/lidar_trees.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "2d44f633",
@@ -15227,6 +15793,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "8d2dad84",
@@ -15262,6 +15829,7 @@
     "native/eo-render/src/light_balance.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "9018f708",
@@ -15297,6 +15865,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -15332,6 +15901,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -15370,6 +15940,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "9ee36290",
@@ -15408,6 +15979,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "8646e7b6",
@@ -15444,6 +16016,7 @@
     "native/eo-app/src/switch_census.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "a0c2ff0f",
@@ -15467,6 +16040,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -15504,6 +16078,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -15539,6 +16114,7 @@
     "native/eo-look/src/season.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "2388f474",
@@ -15567,6 +16143,7 @@
     "native/eo-data/src/tables.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "3fd4b7f3",
@@ -15596,6 +16173,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "6ad55406",
@@ -15632,6 +16210,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -15669,6 +16248,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -15706,6 +16286,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -15743,6 +16324,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "d2b5266f",
@@ -15781,6 +16363,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "dc7c5991",
@@ -15819,6 +16402,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -15849,6 +16433,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -15888,6 +16473,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -15927,6 +16513,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -15966,6 +16553,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "cc9c5426",
@@ -16005,6 +16593,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -16044,6 +16633,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -16076,6 +16666,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -16108,6 +16699,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -16140,6 +16732,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "70026e0f",
@@ -16179,6 +16772,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "0ecd4e24",
@@ -16218,6 +16812,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "cc9c5426",
@@ -16257,6 +16852,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "cc9c5426",
@@ -16293,6 +16889,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "612eefc3",
@@ -16325,6 +16922,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fbb95b20",
@@ -16361,6 +16959,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -16398,6 +16997,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-03",
    "added_commit": "382f7a3d",
@@ -16433,6 +17033,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "aeba194c",
@@ -16463,6 +17064,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "665bb937",
@@ -16498,6 +17100,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "cd5ae17d",
@@ -16535,6 +17138,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "aeba194c",
@@ -16563,6 +17167,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "94a49c1f",
@@ -16591,6 +17196,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "94a49c1f",
@@ -16622,6 +17228,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "5f47c958",
@@ -16650,6 +17257,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "69bb701d",
@@ -16683,6 +17291,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "154dc3a3",
@@ -16721,6 +17330,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -16749,6 +17359,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -16781,6 +17392,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -16816,6 +17428,7 @@
     "native/eo-render/src/counted.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "ded257d1",
@@ -16845,6 +17458,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "92578ae6",
@@ -16883,6 +17497,7 @@
     "native/eo-player/src/world_ground.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "b35f401b",
@@ -16914,6 +17529,7 @@
     "native/eo-landmarks/src/ground_cover.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "5eb93f1a",
@@ -16952,6 +17568,7 @@
     "native/eo-render/src/groundcover/rock.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -16980,6 +17597,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17008,6 +17626,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "b3da55e8",
@@ -17036,6 +17655,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17064,6 +17684,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fcbea3d2",
@@ -17093,6 +17714,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "2f746b2f",
@@ -17129,6 +17751,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -17164,6 +17787,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17192,6 +17816,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17220,6 +17845,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fcbea3d2",
@@ -17250,6 +17876,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17278,6 +17905,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "18816fd8",
@@ -17315,6 +17943,7 @@
     "native/eo-sky/src/night.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "0b7bdc08",
@@ -17346,6 +17975,7 @@
     "native/eo-sky/src/night.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-03",
    "added_commit": "2096bf00",
@@ -17385,6 +18015,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -17422,6 +18053,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "fc3452d3",
@@ -17457,6 +18089,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "7b65ae89",
@@ -17492,6 +18125,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "52afefec",
@@ -17529,6 +18163,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "8eb492e3",
@@ -17566,6 +18201,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "off",
    "added": "2026-12-01",
    "added_commit": "fc3452d3",
@@ -17601,6 +18237,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -17630,6 +18267,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -17666,6 +18304,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17696,6 +18335,7 @@
     "native/eo-render/src/groundcover.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17725,6 +18365,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -17754,6 +18395,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "8b4aaa11",
@@ -17790,6 +18432,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "8b4aaa11",
@@ -17827,6 +18470,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -17863,6 +18507,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "7b11c1ad",
@@ -17897,6 +18542,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -17928,6 +18574,7 @@
     "native/eo-landmarks/src/rocks/outcrop_cache.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "60c52914",
@@ -17956,6 +18603,7 @@
     "native/eo-render/src/counted.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "a276b63e",
@@ -17984,6 +18632,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -18012,6 +18661,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -18040,6 +18690,7 @@
     "native/eo-landmarks/src/suspension.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "cb60d65e",
@@ -18068,6 +18719,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "31da5fdf",
@@ -18096,6 +18748,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -18132,6 +18785,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-04",
    "added_commit": "5910546f",
@@ -18167,6 +18821,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -18206,6 +18861,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "b43da034",
@@ -18241,6 +18897,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0156429f",
@@ -18272,6 +18929,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-03",
    "added_commit": "0c49c39a",
@@ -18308,6 +18966,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18344,6 +19003,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18380,6 +19040,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18416,6 +19077,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18452,6 +19114,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18488,6 +19151,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18524,6 +19188,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18560,6 +19225,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18596,6 +19262,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18632,6 +19299,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18668,6 +19336,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18704,6 +19373,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18740,6 +19410,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18776,6 +19447,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18812,6 +19484,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18848,6 +19521,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18884,6 +19558,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18920,6 +19595,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18956,6 +19632,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -18992,6 +19669,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19028,6 +19706,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19064,6 +19743,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19100,6 +19780,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19136,6 +19817,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19172,6 +19854,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19208,6 +19891,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-01",
    "added_commit": "4c1bf403",
@@ -19243,6 +19927,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "a4489f9b",
@@ -19281,6 +19966,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -19317,6 +20003,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -19345,6 +20032,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -19380,6 +20068,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19416,6 +20105,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19452,6 +20142,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19487,6 +20178,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19522,6 +20214,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19560,6 +20253,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-04",
    "added_commit": "5cc45224",
@@ -19595,6 +20289,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19630,6 +20325,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19665,6 +20361,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19700,6 +20397,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19738,6 +20436,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -19766,6 +20465,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19801,6 +20501,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19836,6 +20537,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19871,6 +20573,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -19906,6 +20609,7 @@
     "native/eo-app/src/perf_log.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "f12afcff",
@@ -19934,6 +20638,7 @@
     "native/eo-app/src/perf_log.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "f12afcff",
@@ -19962,6 +20667,7 @@
     "native/eo-app/src/perf_log.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "f12afcff",
@@ -19997,6 +20703,7 @@
     "native/eo-app/src/perf_log.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "f12afcff",
@@ -20026,6 +20733,7 @@
     "native/eo-app/src/photo.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "cbcac5cd",
@@ -20056,6 +20764,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "4b7ebbd7",
@@ -20085,6 +20794,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -20121,6 +20831,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "6595f405",
@@ -20160,6 +20871,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "cbcac5cd",
@@ -20188,6 +20900,7 @@
     "native/eo-look/src/season.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "2388f474",
@@ -20219,6 +20932,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "2b637220",
@@ -20254,6 +20968,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "d6945b76",
@@ -20293,6 +21008,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -20328,6 +21044,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -20355,9 +21072,11 @@
    ],
    "files": [
     "native/eo-app/src/main.rs",
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-landmarks/src/set.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -20393,6 +21112,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "off",
    "added": "2026-12-07",
    "added_commit": "690f5a73",
@@ -20430,6 +21150,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "off",
    "added": "2026-12-02",
    "added_commit": "af4a41bd",
@@ -20466,6 +21187,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "0a6fbe2b",
@@ -20505,6 +21227,7 @@
     "native/eo-render/src/props_lib2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -20539,6 +21262,7 @@
     "native/eo-render/src/props_lib2.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -20567,6 +21291,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "690f5a73",
@@ -20602,6 +21327,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "ab63c47c",
@@ -20630,6 +21356,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "52afefec",
@@ -20666,6 +21393,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "92578ae6",
@@ -20701,6 +21429,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "cd5ae17d",
@@ -20738,6 +21467,7 @@
     "native/eo-landmarks/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "5422d9a2",
@@ -20766,6 +21496,7 @@
     "native/eo-app/src/bench/shots.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -20796,6 +21527,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "dcbaa9af",
@@ -20832,6 +21564,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "0261be04",
@@ -20866,7 +21599,8 @@
    "files": [
     "native/eo-water/src/switches.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -20879,7 +21613,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "presidio-rule",
@@ -20899,6 +21635,7 @@
     "native/eo-render/src/far_city.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "001fc909",
@@ -20929,6 +21666,7 @@
     "native/eo-structures/src/presidio_lining.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -20964,6 +21702,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -20992,6 +21731,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -21020,6 +21760,7 @@
     "native/eo-render/src/probe.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-23",
    "added_commit": "332ac53e",
@@ -21048,6 +21789,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -21084,6 +21826,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "eb3e0525",
@@ -21119,6 +21862,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -21157,6 +21901,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -21185,6 +21930,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -21215,6 +21961,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -21243,6 +21990,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-08",
    "added_commit": "1804d185",
@@ -21278,6 +22026,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "2023a7ef",
@@ -21307,6 +22056,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -21342,6 +22092,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "c78bffb7",
@@ -21384,6 +22135,7 @@
     "native/eo-street/src/options.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "3a3caac5",
@@ -21424,6 +22176,7 @@
     "native/eo-data/src/stature.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "4e9416c3",
@@ -21453,6 +22206,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "c8e74bf7",
@@ -21490,6 +22244,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -21525,6 +22280,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -21553,6 +22309,7 @@
     "native/eo-render/src/look.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "a276b63e",
@@ -21582,6 +22339,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "2a9119a9",
@@ -21618,6 +22376,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "2a9119a9",
@@ -21654,6 +22413,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "2a9119a9",
@@ -21690,6 +22450,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "2a9119a9",
@@ -21727,6 +22488,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "a3d51926",
@@ -21762,6 +22524,7 @@
     "native/eo-render/src/gpu_turn.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "cd1cb616",
@@ -21792,6 +22555,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fcbea3d2",
@@ -21820,6 +22584,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -21849,6 +22614,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -21877,6 +22643,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -21905,6 +22672,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -21935,13 +22703,17 @@
    "stream_by": "crate",
    "crates": [
     "eo-app",
-    "eo-landmarks"
+    "eo-landmarks",
+    "eo-render"
    ],
    "files": [
     "native/eo-app/src/main.rs",
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-landmarks/src/set.rs",
+    "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -21980,6 +22752,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -22016,6 +22789,7 @@
     "native/eo-landmarks/src/rocks/scan.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -22046,6 +22820,7 @@
     "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "4da5c313",
@@ -22083,6 +22858,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22112,6 +22888,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22139,9 +22916,11 @@
    ],
    "files": [
     "native/eo-app/src/main.rs",
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-landmarks/src/set.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -22178,6 +22957,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "33c7ab1e",
@@ -22213,6 +22993,7 @@
     "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "4da5c313",
@@ -22248,6 +23029,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22278,6 +23060,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22308,6 +23091,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22338,6 +23122,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22368,6 +23153,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -22400,6 +23186,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -22435,6 +23222,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "62764c76",
@@ -22467,6 +23255,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -22502,6 +23291,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "62764c76",
@@ -22532,6 +23322,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "62764c76",
@@ -22562,6 +23353,7 @@
     "native/eo-render/src/rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "ea2035e3",
@@ -22592,6 +23384,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "fe34019d",
@@ -22628,6 +23421,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "63f69529",
@@ -22666,6 +23460,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-21",
    "added_commit": "8f4d64ed",
@@ -22701,6 +23496,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -22737,6 +23533,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "a2c299d0",
@@ -22776,6 +23573,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-21",
    "added_commit": "19b64a50",
@@ -22811,6 +23609,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -22846,6 +23645,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "8d2dad84",
@@ -22876,13 +23676,17 @@
    "stream_by": "name",
    "crates": [
     "eo-app",
-    "eo-landmarks"
+    "eo-landmarks",
+    "eo-render"
    ],
    "files": [
     "native/eo-app/src/main.rs",
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-landmarks/src/ground_cover.rs",
+    "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -22912,12 +23716,16 @@
    "stream": "TE",
    "stream_by": "name",
    "crates": [
-    "eo-landmarks"
+    "eo-landmarks",
+    "eo-render"
    ],
    "files": [
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-render/src/cc0.rs",
+    "native/eo-render/src/terrain_detail.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "e3abbee5",
@@ -22947,6 +23755,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "488b890a",
@@ -22976,6 +23785,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "488b890a",
@@ -23005,6 +23815,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "a1176028",
@@ -23034,6 +23845,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "a1176028",
@@ -23063,6 +23875,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "488b890a",
@@ -23092,6 +23905,7 @@
     "native/eo-landmarks/src/rocks/scan.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -23121,6 +23935,7 @@
     "native/eo-landmarks/src/rocks/scan.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -23150,6 +23965,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -23180,6 +23996,7 @@
     "native/eo-render/src/look/camera_look.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "5300a84e",
@@ -23212,6 +24029,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -23249,6 +24067,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -23284,6 +24103,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "aeba194c",
@@ -23312,6 +24132,7 @@
     "native/eo-landmarks/src/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-26",
    "added_commit": "aeba194c",
@@ -23340,6 +24161,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a228593b",
@@ -23368,6 +24190,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -23403,6 +24226,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "415e9a1c",
@@ -23431,6 +24255,7 @@
     "native/eo-water/src/sea.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "48990665",
@@ -23457,10 +24282,12 @@
     "eo-landmarks"
    ],
    "files": [
+    "native/eo-app/src/ground_tone.rs",
     "native/eo-app/src/main.rs",
     "native/eo-landmarks/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "013c9a76",
@@ -23499,6 +24326,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -23527,6 +24355,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -23559,6 +24388,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -23587,6 +24417,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -23617,6 +24448,7 @@
     "native/eo-landmarks/src/flora.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "a228593b",
@@ -23646,6 +24478,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -23674,6 +24507,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "dc864074",
@@ -23704,6 +24538,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -23733,6 +24568,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "83212ff2",
@@ -23768,6 +24604,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "54a580c6",
@@ -23803,6 +24640,7 @@
     "native/eo-render/src/shade_fix.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "3ca513c1",
@@ -23839,6 +24677,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -23867,6 +24706,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -23903,6 +24743,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -23932,6 +24773,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -23967,6 +24809,7 @@
     "native/eo-structures/src/shared_ramp_joints.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -24004,6 +24847,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fcbea3d2",
@@ -24032,6 +24876,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -24070,6 +24915,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "dfcaa7ac",
@@ -24101,6 +24947,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "2eb53662",
@@ -24139,6 +24986,7 @@
     "native/eo-render/src/groundcover.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "20c28e80",
@@ -24169,6 +25017,7 @@
     "native/eo-app/src/net.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "e3285c4f",
@@ -24202,6 +25051,7 @@
     "native/eo-street/src/options.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "3a3caac5",
@@ -24237,6 +25087,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "1389ff5b",
@@ -24272,6 +25123,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "ae4a92ef",
@@ -24309,6 +25161,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -24351,6 +25204,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -24386,6 +25240,7 @@
     "native/eo-render/src/water.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -24424,6 +25279,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "f4065dfb",
@@ -24461,6 +25317,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -24488,7 +25345,8 @@
    "files": [
     "native/eo-look/src/features.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "69bb701d",
@@ -24501,7 +25359,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "sky-day-fade",
@@ -24517,6 +25377,7 @@
     "native/eo-look/src/season.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "2388f474",
@@ -24548,6 +25409,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "1b8009d1",
@@ -24586,6 +25448,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -24614,6 +25477,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "eea4fd13",
@@ -24649,6 +25513,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "eea4fd13",
@@ -24684,6 +25549,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "54a580c6",
@@ -24719,6 +25585,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "18816fd8",
@@ -24754,6 +25621,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "54a580c6",
@@ -24792,6 +25660,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "3a3caac5",
@@ -24827,6 +25696,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -24862,6 +25732,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -24896,6 +25767,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "82fd9095",
@@ -24932,6 +25804,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -24961,6 +25834,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "8d2dad84",
@@ -24998,6 +25872,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -25035,6 +25910,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "e363f034",
@@ -25070,6 +25946,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "5f47c958",
@@ -25101,6 +25978,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "dc213b47",
@@ -25138,6 +26016,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -25169,6 +26048,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "b05a7e41",
@@ -25204,6 +26084,7 @@
     "native/eo-structures/src/island_section.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -25242,6 +26123,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -25277,6 +26159,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "31d689d9",
@@ -25306,6 +26189,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "7bc1e768",
@@ -25342,6 +26226,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-07",
    "added_commit": "ac4e82f8",
@@ -25378,6 +26263,7 @@
     "native/eo-app/src/station.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "6729a315",
@@ -25407,6 +26293,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "1b8bd4b8",
@@ -25442,6 +26329,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -25470,6 +26358,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -25498,6 +26387,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "cd5ae17d",
@@ -25535,6 +26425,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "7a94d4a2",
@@ -25570,6 +26461,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -25605,6 +26497,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -25646,6 +26539,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-24",
    "added_commit": "7bcd5f47",
@@ -25686,6 +26580,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -25726,6 +26621,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "154dc3a3",
@@ -25767,6 +26663,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -25802,6 +26699,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b632875e",
@@ -25841,6 +26739,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "fac6b7f8",
@@ -25872,6 +26771,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -25904,6 +26804,7 @@
     "native/eo-street/src/options.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "1cc0e2da",
@@ -25941,6 +26842,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "b1cd9aed",
@@ -25976,6 +26878,7 @@
     "native/eo-structures/src/section.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -26015,6 +26918,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "e1b1c6cf",
@@ -26056,6 +26960,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -26098,6 +27003,7 @@
     "native/eo-structures/src/cache.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "4f22aa37",
@@ -26126,6 +27032,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "ffef3422",
@@ -26161,6 +27068,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "a7fc954b",
@@ -26196,6 +27104,7 @@
     "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "4da5c313",
@@ -26233,6 +27142,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -26265,6 +27175,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "73a8b517",
@@ -26301,6 +27212,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-05",
    "added_commit": "8d2dad84",
@@ -26337,6 +27249,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -26373,6 +27286,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "e79a3fb0",
@@ -26408,6 +27322,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "69bb701d",
@@ -26437,6 +27352,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "85d14bac",
@@ -26475,6 +27391,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "0f7dfa70",
@@ -26510,6 +27427,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -26539,6 +27457,7 @@
     "native/eo-landmarks/src/rocks/scan.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "37753577",
@@ -26572,6 +27491,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "154dc3a3",
@@ -26608,6 +27528,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "82f8e02d",
@@ -26645,6 +27566,7 @@
     "native/eo-street/src/options.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "6f19e16b",
@@ -26673,6 +27595,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -26701,6 +27624,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "f71facf5",
@@ -26732,6 +27656,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "11ec5221",
@@ -26768,6 +27693,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "11ec5221",
@@ -26804,6 +27730,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "11ec5221",
@@ -26840,6 +27767,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "11ec5221",
@@ -26876,6 +27804,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "11ec5221",
@@ -26912,6 +27841,7 @@
     "native/eo-app/src/switch_census.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "2901fd54",
@@ -26946,6 +27876,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "2901fd54",
@@ -26977,6 +27908,7 @@
     "native/eo-street/src/options.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "1e091d07",
@@ -27012,6 +27944,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -27048,6 +27981,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -27084,6 +28018,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -27119,6 +28054,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -27154,6 +28090,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "5f47c958",
@@ -27178,12 +28115,15 @@
    "stream": "TE",
    "stream_by": "name",
    "crates": [
-    "eo-landmarks"
+    "eo-landmarks",
+    "eo-render"
    ],
    "files": [
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-render/src/scene.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "e3abbee5",
@@ -27212,6 +28152,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -27234,12 +28175,16 @@
    "stream": "TE",
    "stream_by": "name",
    "crates": [
-    "eo-landmarks"
+    "eo-landmarks",
+    "eo-render"
    ],
    "files": [
-    "native/eo-landmarks/src/features.rs"
+    "native/eo-landmarks/src/features.rs",
+    "native/eo-render/src/cc0.rs",
+    "native/eo-render/src/scene.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "e3abbee5",
@@ -27268,6 +28213,7 @@
     "native/eo-app/src/test_characters.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "a0c2ff0f",
@@ -27303,6 +28249,7 @@
     "native/eo-app/src/test_characters.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "a0c2ff0f",
@@ -27333,6 +28280,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -27361,6 +28309,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -27392,6 +28341,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b3c312cc",
@@ -27423,6 +28373,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -27451,6 +28402,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "89183b74",
@@ -27479,6 +28431,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -27507,6 +28460,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "673ab23d",
@@ -27535,6 +28489,7 @@
     "native/eo-render/src/hlod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -27567,6 +28522,7 @@
     "native/eo-render/src/rt_reflect.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "6cf6a2e7",
@@ -27606,6 +28562,7 @@
     "native/eo-server/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "14c7d7ba",
@@ -27643,6 +28600,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -27680,6 +28638,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "b1cd9aed",
@@ -27717,6 +28676,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-29",
    "added_commit": "b1cd9aed",
@@ -27756,6 +28716,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "45aeec71",
@@ -27789,6 +28750,7 @@
     "native/eo-server/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -27822,6 +28784,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -27855,6 +28818,7 @@
     "native/eo-server/src/regions.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-01",
    "added_commit": "204205d6",
@@ -27888,6 +28852,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -27923,6 +28888,7 @@
     "native/eo-render/src/cc0.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "4da5c313",
@@ -27959,6 +28925,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "82f8e02d",
@@ -27998,6 +28965,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -28033,6 +29001,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "c92cb305",
@@ -28062,6 +29031,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "25c00cb3",
@@ -28099,6 +29069,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "58c9cf22",
@@ -28136,6 +29107,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "58c9cf22",
@@ -28173,6 +29145,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-26",
    "added_commit": "58c9cf22",
@@ -28208,6 +29181,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -28246,6 +29220,7 @@
     "native/eo-app/src/props/lidar_trees.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-27",
    "added_commit": "4b9e0a27",
@@ -28281,6 +29256,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": "on",
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -28318,6 +29294,7 @@
     "native/eo-render/src/structures.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -28354,6 +29331,7 @@
     "native/eo-app/src/props/vegetation.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -28384,6 +29362,7 @@
     "native/eo-render/src/structures.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -28421,6 +29400,7 @@
     "native/eo-render/src/scene.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -28451,6 +29431,7 @@
     "native/eo-render/src/groundcover.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -28490,6 +29471,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "396ee568",
@@ -28527,6 +29509,7 @@
     "native/eo-render/src/lawn_blades.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -28563,6 +29546,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "70996141",
@@ -28598,6 +29582,7 @@
     "native/eo-render/src/counted.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "a276b63e",
@@ -28627,6 +29612,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -28655,6 +29641,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -28683,6 +29670,7 @@
     "native/eo-render/src/sky.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "6360a31a",
@@ -28711,6 +29699,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-03",
    "added_commit": "436b6745",
@@ -28751,6 +29740,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-20",
    "added_commit": "a3c953f2",
@@ -28786,6 +29776,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -28821,6 +29812,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -28849,6 +29841,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -28877,6 +29870,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-07",
    "added_commit": "473d79f7",
@@ -28914,6 +29908,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -28950,6 +29945,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-06",
    "added_commit": "340246c7",
@@ -28985,6 +29981,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-30",
    "added_commit": "68815c50",
@@ -29019,7 +30016,8 @@
    "files": [
     "native/eo-landmarks/src/vegetation.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-20",
    "added_commit": "5f0567fd",
@@ -29032,7 +30030,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "accepted_unread"
+   ]
   },
   {
    "feature": "vehicle",
@@ -29049,6 +30049,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -29077,6 +30078,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -29113,6 +30115,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "6129b721",
@@ -29151,6 +30154,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29180,6 +30184,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -29216,6 +30221,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29244,6 +30250,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29272,6 +30279,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29300,6 +30308,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29328,6 +30337,7 @@
     "native/eo-render/src/alloc.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-23",
    "added_commit": "8c7594f5",
@@ -29359,6 +30369,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "5f47c958",
@@ -29387,6 +30398,7 @@
     "native/eo-render/src/lib.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-09",
    "added_commit": "7a01fb4e",
@@ -29420,6 +30432,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b3c312cc",
@@ -29458,6 +30471,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29486,6 +30500,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "cd5ae17d",
@@ -29524,6 +30539,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "e76e6b81",
@@ -29559,6 +30575,7 @@
     "native/eo-props/src/ground_plants/mod.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-29",
    "added_commit": "2ce0a368",
@@ -29594,6 +30611,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "8879bd79",
@@ -29629,6 +30647,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -29659,6 +30678,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "a7fc954b",
@@ -29698,6 +30718,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29726,6 +30747,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -29754,6 +30776,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-19",
    "added_commit": "122ef55c",
@@ -29784,6 +30807,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -29816,6 +30840,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -29853,6 +30878,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -29883,6 +30909,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -29911,6 +30938,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "895ac1b7",
@@ -29939,6 +30967,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "e79a3fb0",
@@ -29970,6 +30999,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -30006,6 +31036,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-18",
    "added_commit": "31d689d9",
@@ -30043,6 +31074,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -30073,6 +31105,7 @@
     "native/eo-water/src/switches.rs"
    ],
    "read": true,
+   "read_by": "carrier",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "fdef1a04",
@@ -30102,6 +31135,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-22",
    "added_commit": "f71facf5",
@@ -30136,7 +31170,8 @@
    "files": [
     "native/eo-render/src/water.rs"
    ],
-   "read": true,
+   "read": false,
+   "read_by": "index",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "5878a89f",
@@ -30149,7 +31184,9 @@
      "ui": "unknown"
     }
    },
-   "status": []
+   "status": [
+    "read_by_index"
+   ]
   },
   {
    "feature": "wb-high-sun",
@@ -30168,6 +31205,7 @@
     "native/eo-look/src/features.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "5f47c958",
@@ -30197,6 +31235,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-02",
    "added_commit": "85d14bac",
@@ -30237,6 +31276,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -30272,6 +31312,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "b3c312cc",
@@ -30311,6 +31352,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -30339,6 +31381,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-05",
    "added_commit": "8d2dad84",
@@ -30374,6 +31417,7 @@
     "native/eo-app/src/quality.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -30409,6 +31453,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -30446,6 +31491,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -30485,6 +31531,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -30520,6 +31567,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "f93c5ae9",
@@ -30557,6 +31605,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-04",
    "added_commit": "665bb937",
@@ -30595,6 +31644,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -30626,6 +31676,7 @@
     "native/eo-render/src/facade.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-25",
    "added_commit": "83b67216",
@@ -30664,6 +31715,7 @@
     "native/eo-render/src/hybrid_rooms.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-12-03",
    "added_commit": "5cd17a51",
@@ -30699,6 +31751,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-02",
    "added_commit": "ba542ab0",
@@ -30736,6 +31789,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -30772,6 +31826,7 @@
     "native/eo-app/src/play.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-12-06",
    "added_commit": "340246c7",
@@ -30811,6 +31866,7 @@
     "native/eo-server/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -30839,6 +31895,7 @@
     "native/eo-app/src/main.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-18",
    "added_commit": "0e2aaaa9",
@@ -30871,6 +31928,7 @@
     "native/eo-ui/src/settings.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "60b68bb3",
@@ -30906,6 +31964,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -30943,6 +32002,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -30973,6 +32033,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -31003,6 +32064,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -31033,6 +32095,7 @@
     "native/eo-app/src/ui.rs"
    ],
    "read": false,
+   "read_by": null,
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "aa1cf33c",
@@ -31065,6 +32128,7 @@
     "native/eo-structures/src/island_lighting.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -31102,6 +32166,7 @@
     "native/eo-structures/src/island_section.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "10ff82b4",
@@ -31139,6 +32204,7 @@
     "native/eo-structures/src/island_lighting.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": null,
    "added": "2026-11-28",
    "added_commit": "9e1422a8",
@@ -31176,6 +32242,7 @@
     "native/eo-app/src/props.rs"
    ],
    "read": true,
+   "read_by": "direct",
    "play_look_default": "on",
    "added": "2026-11-28",
    "added_commit": "e363f034",
