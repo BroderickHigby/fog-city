@@ -23017,15 +23017,20 @@ Where a line below says wave w2 is running, this update holds.
   sampled from `far_sw` as the palms now are. One clash showed only in
   the build: `palms.rs` `canopy_crowns` passes the new `measured` as
   `false` (it reads the fronds' shape; `measured` only colours them).
-- **Unfinished edits are saved, not merged.** Ten checkouts held edits
-  that their builders had not committed when the limit stopped them:
-  never built, tested or judged. Each is one commit on `wip/w2-<key>`
-  over its branch's head, made without touching the checkout (the edits
-  are still in it): `veg-ground` 9 files, `veg-motion` 6, `veg-wood` 1,
-  `vehicles` 6, `people` 1, `world` 24 (among them eo-data `planet.rs`
-  and `place_record.rs` with an SF place record, the world track's first
-  whole-Earth records), `water` 4, `st-collision` 8, `st-parking` 5 and
-  `vegetation-base` 2.
+- **Unfinished edits are saved, not merged.** Fourteen checkouts held
+  edits that their builders had not committed when the limit stopped
+  them: never built, tested or judged. Each is one commit over its
+  branch's head, made without touching the checkout (the edits are still
+  in it). On `wip/w2-<key>`: `veg-ground` 9 files, `veg-motion` 6,
+  `veg-wood` 1, `vehicles` 6, `people` 1, `world` 24 (among them eo-data
+  `planet.rs` and `place_record.rs` with an SF place record, the world
+  track's first whole-Earth records), `water` 4, `st-collision` 8,
+  `st-parking` 5, `vegetation-base` 2, `veg-rows` 5 (`veg_traits.rs`,
+  `veg_generator.rs` and `veg-traits-v1.json` with its NOTICE and
+  builder) and `st-ground` 2. The 12-09 checkouts' leftovers are on
+  `wip/veg-t2-arbor-fit` 1 and `wip/veg-t3-dolores-palm-records` 3. The
+  last four were found at 16:40: they held only new files, which the
+  first pass did not look for.
 - **Checked** (15:36 to 16:00): `cargo check --workspace --all-targets`
   with no error after the `palms.rs` fix; `cargo build --release`; the
   tests over the merged contracts, by filter: eo-street 4 (the gutter
@@ -23045,20 +23050,25 @@ Where a line below says wave w2 is running, this update holds.
   crate is new (the lock adds only the workspace's `eo-frontage`);
   nothing under `artifacts/` or `public/assets/` changes. Not run here:
   captures, benches, the GPU tests and the city-scale tests.
-- **Not changed: the defaults (S16).** The integration keeps each
-  branch's defaults as committed: `--one-ground` and `--street-relief` on
-  in the play look, G1's leaf venation and G2's plant cast rule, the
-  street geometry fixes (`--no-pad-cap-hull`, `--no-far-walk-yield` and
-  the `--streetscape` sub-switches) and the frontage planner's two
-  Victorian fixes. S16 recommends each back to opt-in until its
-  captures, bench, gate and the owner's word. It is still the owner's,
-  and the pull request is not merged to `main` before it is answered.
+- **S16 done (16:50): S16's list is opt-in.** The owner asked to finish
+  the pull request and land it; S16's recommendation is what landing
+  takes. `--one-ground` and `--street-relief` left the play look (its
+  census: 211 to 209 switches on), and `--leaf-venation` (G1) and the
+  near-plant parts `--fern-pinnae`, `--ivy-albedo`, `--verge-bark`,
+  `--bank-casters` and `--plant-cast-rule` (G2) are off unless given,
+  each with its `--no-` form still parsed. Not in S16's list, so as their
+  branches set them: the street geometry fixes (`--no-pad-cap-hull`,
+  `--no-far-walk-yield`, `--no-road-seams` and the rest of their row),
+  the `--streetscape` sub-switches (under the opt-in `--streetscape`) and
+  the frontage planner's two Victorian fixes.
 - **Pushed for checking, not merged.** The owner chose a draft pull
   request (2026-12-10, in chat), from `integrate/all-2026-12-10`: the
   Tests check and the bench bot read it, and `main` is unchanged. It carries the four city data files
   S12 names (the building record, the frontage survey, the parcel fronts
   and the frontage areas: 21.4 MB, each with its NOTICE), because the
-  merged code reads them; S12 is still the owner's before `main`.
+  merged code reads them. The owner's word to land the pull request
+  (16:35) answers S12 for these four layers; the crate tables' notices
+  stay open.
 - **CI's generated tables fixed (16:30).** The pull request's first Tests
   run stopped at its generated-table step, before any test. The owner
   chose to fix the provenance gaps rather than list them: PF's step table
@@ -24629,7 +24639,7 @@ is asked once, in chat.
 | S13 | Reference photographs per file, or B7's standing approval (night streets, pedestrians, poles, worn signs, trolley junctions, streetcars, the Embarcadero portal, trolleybuses, close cars and sidewalks, green lanes, corridor fronts, tower arcades, the bay shore at two tides, adaptation footage, a golden-hour canyon). More target-title frames are O4 | Answer B7 with a standing approval for named open sources, the licence checked per file | Every visual stream |
 | S14 | F5 (part 10): CA8's raw chart shoot | Yes; it settles the curve's knee, slope and absolute level. Colour does not wait on it (CAD7) | Camera, light |
 | S15 | Physics: who owns PH, and which of the two solids modules stays. Changed 2026-12-10 | Keep the collision branch's solids module (PH1.10); PH owns the contract and the streets session supplies records; move the motion ledger, proving ground, step timer and inclusion test onto it. `veg-motion` takes PH14, PH13 and PH1.2 first, to rung 7. In the next wave a physics track takes PH15, then PH12, PH5 and PH7 with the PH0 stations and PH2.1 and PH2.2, then PH4 before any default; `st-collision` keeps the rest of PH1 (5.15) | Physics, streets |
-| S16 | Defaults on branches: `--one-ground` (`play.rs:1369` at `4527ef24c`) and `--street-relief` (`play.rs:1373`, on in the play look since `e8f43a6b6`, 2026-12-10 05:36; both held by the test `one_ground_is_a_play_default_with_its_kill_switch`, `:6396-6405`), G1 `--no-leaf-venation` and G2 `--no-plant-cast-rule` on their lanes, and the bank plant parts. Changed 2026-12-10 | Opt-in until matched captures, a bench, the gate and the owner's word (R37; TE-D2; VO26). Each goes back to opt-in before its integration branch is made | Streets, vegetation |
+| S16 | Defaults on branches: `--one-ground` (`play.rs:1369` at `4527ef24c`) and `--street-relief` (`play.rs:1373`, on in the play look since `e8f43a6b6`, 2026-12-10 05:36; both held by the test `one_ground_is_a_play_default_with_its_kill_switch`, `:6396-6405`), G1 `--no-leaf-venation` and G2 `--no-plant-cast-rule` on their lanes, and the bank plant parts. Changed 2026-12-10. Done 2026-12-10 16:50 on `integrate/all-2026-12-10`, as recommended: each opt-in (the top of this part) | Opt-in until matched captures, a bench, the gate and the owner's word (R37; TE-D2; VO26). Each goes back to opt-in before its integration branch is made | Streets, vegetation |
 | S17 | A new 4K CC0 woven-canvas set for awnings (34 materials at 533 px/m) | Yes | Surfaces |
 | S18 | The `--ms-ggx` hook in the shared lighting shader. Changed 2026-12-10 | Light merges `--ms-ggx` through EN13's library (5.8, 5.9) | Surfaces, light |
 | S19 | The gamepad dependency (GA2 F5). Changed 2026-12-10 | Approve the gamepad dependency now under D4 (open source, cross-platform, licence read first); build it after GA1 and GA3 reach rung 2 (5.19, E4). "Keyboard and mouse first" is superseded | Game |
@@ -24651,6 +24661,15 @@ Applications of 12.1's step 0 are logged here first, one line each:
 `<date time> <session> <step 0 item> <file:line now reads> <done line
 checked>`. None yet: at 07:48 no item was applied, and this plan's run
 applies none (it edits no loop or machine file and starts nothing).
+
+**2026-12-10, 16:50 revision** (the same session, landing the pull
+request on the owner's word):
+
+- **S16 done**: its list is opt-in (the top of this part), with the
+  switch registry rebuilt; the play look turns on 209 switches, not 211.
+- **Fourteen checkouts' unfinished edits are saved**, not ten: four held
+  only new files and were found at 16:40.
+- **S12** is answered for the four layers the pull request carries.
 
 **2026-12-10, 15:45 revision** (a session outside the loop, after the
 wave stopped; it merged and built the integration and started no
