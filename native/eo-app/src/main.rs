@@ -1362,6 +1362,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok: the park trees only under the aerial image's canopy)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
+            "--grove-trees" | "--no-grove-trees" => {} // read by props/grove_trees.rs (the groves' trees as the coastal tree models)
             s if s == crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH => {} // read by props/lidar_trees.rs (the lidar far cards inside the surveyed park kept, as before)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
             "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs: the hills' rock placed on the ground read again, its cache written again)
@@ -2287,6 +2288,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }));
     }
     // the bridges and the citywide shore edge, built beside the load on the drawn ground.
+    // (`--grove-trees`) the groves' trees left to the coastal tree models (props/grove_trees.rs).
+    eo_landmarks::grove::set_grove_trees(crate::props::grove_trees::enabled());
     let landmark_job = args.landmarks.then(|| {
         let (g, p) = (elevation.clone(), paths.clone());
         // `--no-landmarks2` builds the set as the first landmarks slice did.
@@ -3017,6 +3020,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                         eprintln!("park far dedupe: {left_out} of {} lidar far cards inside the surveyed park left to its crowns ({})", lidar.len(), crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH);
                     }
                     trees.extend(cards);
+                    // (`--grove-trees`) the Mount Sutro and Pioneer Park groves' trees, each its coastal model's card.
+                    let groves = crate::props::grove_trees::placed_in(g.0, g.1, g.2, g.3, &ground, &blocked, false);
+                    trees.extend(groves.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
                     if cove_detail {
                         eo_render::hlod_trees::fill_black_point(&mut trees, cover, &ground, &blocked);
                     }

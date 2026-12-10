@@ -529,6 +529,8 @@ pub const SWITCHES: &[Switch] = &[
         .calls(&["lidar_trees::placed_in("]),
     row("", "--no-tree-variety", C::CommandLine, L::Leaves, true, true, "eo-app props/lidar_trees.rs variety_on", "the lidar parks' own species mixes, lean, hue and card shade. The same name is the inert wave-1 switch (--tree-variety above)")
         .calls(&["variety_on("]),
+    row("--grove-trees", "--no-grove-trees", C::CommandLine, L::Leaves, false, false, "eo-app props/grove_trees.rs; eo-landmarks grove.rs grove_trees_on", "the Mount Sutro and Pioneer Park groves' cypress, pine and blue gum as the hill parks' coastal tree models in both tiers (near models, far cards), not the grove landmark's plain icosphere lumps (opt-in)")
+        .calls(&["grove_trees::placed_in(", "set_grove_trees(", "grove_trees_on("]),
     row("", "--no-city-canopy-trees", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs park_tree_canopy_ok", "the greens' park trees only under the aerial image's canopy")
         .calls(&["park_tree_canopy_ok("]),
     row("", "--no-city-planting", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs city_planting", "the hill builder's planting map for the vegetation's ground and the park trees")
@@ -678,12 +680,12 @@ pub const UI_ONLY: &[&str] = &["--yard-lidar-trees", "--no-yard-lidar-trees", "-
 /// Grass2, Grass3, plant detail and flora tables, the park's layers, the far layer's. The
 /// census keeps this list exact; the window's parsing is A2's (`--ui` is not the play look).
 pub const UI_REFUSES: &[&str] = &[
-    "--bare-ground", "--canopy-light", "--crown-light", "--far-palms", "--ground-cover", "--hill-cover", "--house-street-garden", "--lawn-albedo",
+    "--bare-ground", "--canopy-light", "--crown-light", "--far-palms", "--ground-cover", "--grove-trees", "--hill-cover", "--house-street-garden", "--lawn-albedo",
     "--lawn-keep", "--lawn-mask-threads", "--lawn-pattern", "--lawn-tone", "--leaf-diag", "--leaf-shade", "--mown-grass", "--natural-ground",
     "--no-bank-casters", "--no-bare-ground", "--no-blade-shading", "--no-bloom-date", "--no-bluff-scrub", "--no-canopy-light", "--no-city-canopy-trees",
     "--no-city-grass", "--no-city-planting", "--no-cliff-rock-cover", "--no-coastal-trees", "--no-crown-light", "--no-far-palms", "--no-far-species",
     "--no-far-tree-density", "--no-far-tree-light", "--no-fern-pinnae", "--no-flora", "--no-flora-flowers", "--no-gg2-far", "--no-gg2-vegetation", "--no-gg3",
-    "--no-gg3-vegetation", "--no-golden-gate-park-all", "--no-grass-color-variety", "--no-grass-ramp", "--no-grass2", "--no-grass3", "--no-ground-cover",
+    "--no-gg3-vegetation", "--no-golden-gate-park-all", "--no-grass-color-variety", "--no-grove-trees", "--no-grass-ramp", "--no-grass2", "--no-grass3", "--no-ground-cover",
     "--no-hill-cover", "--no-hlod-trees", "--no-house-street-garden", "--no-ivy-albedo", "--no-lawn-albedo", "--no-lawn-keep", "--no-lawn-mask-threads",
     "--no-lawn-pattern", "--no-lawn-tone", "--no-leaf-shade", "--no-lidar-trees", "--no-mat-free-meadow", "--no-meadow-breakup", "--no-meadow-cover",
     "--no-meadow-types", "--no-mown-grass", "--no-naip-planting", "--no-natural-ground", "--no-palm-detail", "--no-palm-leaflets", "--no-palm-variety",
