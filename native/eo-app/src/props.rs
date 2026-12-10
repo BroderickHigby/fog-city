@@ -1521,6 +1521,56 @@ impl PropsRuntime {
                 && canopy_feed::settled())
     }
 
+    /// Which part of [`settled`](Self::settled) is not true, for a settle that waits or times out
+    /// (empty when settled): each open condition with its count.
+    pub fn unsettled(&self) -> String {
+        if self.settled() {
+            return String::new();
+        }
+        let mut open: Vec<String> = vec![];
+        if self.world.is_none() {
+            open.push("world not loaded".into());
+        }
+        if !self.outbox.is_empty() {
+            open.push("outbox not flushed".into());
+        }
+        let pending = self.pending.lock().unwrap().len();
+        if pending > 0 {
+            open.push(format!("pending {pending}"));
+        }
+        let in_flight = self.in_flight.load(Ordering::SeqCst);
+        if in_flight > 0 {
+            open.push(format!("in flight {in_flight}"));
+        }
+        if self.evicting {
+            open.push("evicting".into());
+        }
+        if self.veg_epoch != veg_epoch() {
+            open.push(format!("veg epoch {} of {}", self.veg_epoch, veg_epoch()));
+        }
+        let waiting: Vec<Key> = self.slots.iter().filter(|(_, s)| !matches!(s, Slot::Resident { .. })).map(|(k, _)| *k).collect();
+        if !waiting.is_empty() {
+            open.push(format!("tiles not resident {} of {} (first {:?})", waiting.len(), self.slots.len(), &waiting[..waiting.len().min(4)]));
+        }
+        for (i, r) in self.rings.iter().enumerate() {
+            let rp = r.pending.lock().unwrap().len();
+            let rw: Vec<Key> = r.slots.iter().filter(|(_, s)| !matches!(s, Slot::Resident { .. })).map(|(k, _)| *k).collect();
+            if !r.outbox.is_empty() || rp > 0 || !rw.is_empty() {
+                open.push(format!("veg ring {}: outbox flushed {}, pending {rp}, cells not resident {} of {} (first {:?})", i + 1, r.outbox.is_empty(), rw.len(), r.slots.len(), &rw[..rw.len().min(4)]));
+            }
+        }
+        if let Some(t) = self.ti.as_ref().filter(|t| !(t.supplied && t.estimated && t.drawn)) {
+            open.push(format!("tree impostors supplied {} estimated {} drawn {}", t.supplied, t.estimated, t.drawn));
+        }
+        if !self.ti_waiting.is_empty() {
+            open.push(format!("impostor patches waiting {}", self.ti_waiting.len()));
+        }
+        if !canopy_feed::settled() {
+            open.push("canopy map not settled".into());
+        }
+        format!(" ({})", open.join(", "))
+    }
+
     /// Resident tiles no longer wanted are still being evicted, a few a pump
     /// (`ModelRuntime::pump_bound`'s counterpart).
     pub fn pump_bound(&self) -> bool {
