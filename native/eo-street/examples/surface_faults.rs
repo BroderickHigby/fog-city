@@ -7,12 +7,90 @@
 //! drew it.
 //!
 //! ```sh
-//! cargo run --release -p eo-street --example surface_faults -- [--threads=N] [--step=20] > faults.txt
+//! cargo run --release -p eo-street --example surface_faults -- [--threads=N] [--step=20] [--no-<switch>] > faults.txt
 //! ```
+//!
+//! It also says how far each ground marking's corners stand over the carriageway under them
+//! (`paint float`): the paint-over lift raises a paint triangle whole, so its corners may stand
+//! clear of the asphalt by up to the lift.
 
 use eo_data::{City, DataPaths, ElevationGrid};
 use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain, TileMesh};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+
+#[path = "street_scan.rs"]
+#[allow(dead_code)]
+mod street_scan;
+
+/// A carriageway this far under or over a marking's corner is another level's, not the paving
+/// it is painted on (the adapter's `MARKING_LEVEL_BAND_M`), metres.
+const PAINT_LEVEL_BAND_M: f64 = 1.5;
+/// A marking triangle whose normal's |y| is under this stands (a post, not paint): cos 25 deg,
+/// past the steepest SF street grade (31.5 %, 17.5 deg) with margin.
+const PAINT_FLAT_NY: f64 = 0.906;
+/// The paint-float histogram's upper bounds, metres (the last bucket is everything past 0.12 m,
+/// the paint-over lift's cap).
+const PAINT_FLOAT_BOUNDS_M: [f64; 5] = [0.005, 0.02, 0.05, 0.12, f64::INFINITY];
+
+/// For each ground marking corner over the carriageway in `m`: how far it stands over the
+/// highest carriageway within `PAINT_LEVEL_BAND_M` under it (negative: under the asphalt).
+fn paint_floats(m: &TileMesh) -> Vec<(f64, [f64; 3], u8, u32)> {
+    let tri = |t: usize| [m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]].map(|i| m.positions[i as usize].map(|v| v as f64));
+    let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (t, layer) in m.layers.iter().enumerate() {
+        if *layer != Layer::Carriageway {
+            continue;
+        }
+        let p = tri(t);
+        let (x0, x1) = (p[0][0].min(p[1][0]).min(p[2][0]), p[0][0].max(p[1][0]).max(p[2][0]));
+        let (z0, z1) = (p[0][2].min(p[1][2]).min(p[2][2]), p[0][2].max(p[1][2]).max(p[2][2]));
+        for gx in (x0 / 2.0).floor() as i32..=(x1 / 2.0).floor() as i32 {
+            for gz in (z0 / 2.0).floor() as i32..=(z1 / 2.0).floor() as i32 {
+                grid.entry((gx, gz)).or_default().push(t);
+            }
+        }
+    }
+    let height = |p: &[[f64; 3]; 3], x: f64, z: f64| -> Option<f64> {
+        let det = (p[1][2] - p[2][2]) * (p[0][0] - p[2][0]) + (p[2][0] - p[1][0]) * (p[0][2] - p[2][2]);
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let wa = ((p[1][2] - p[2][2]) * (x - p[2][0]) + (p[2][0] - p[1][0]) * (z - p[2][2])) / det;
+        let wb = ((p[2][2] - p[0][2]) * (x - p[2][0]) + (p[0][0] - p[2][0]) * (z - p[2][2])) / det;
+        let wc = 1.0 - wa - wb;
+        (wa >= -1e-6 && wb >= -1e-6 && wc >= -1e-6).then(|| wa * p[0][1] + wb * p[1][1] + wc * p[2][1])
+    };
+    let mut out = Vec::new();
+    for (t, layer) in m.layers.iter().enumerate() {
+        if *layer != Layer::Marking {
+            continue;
+        }
+        // paint lies flat: the marking layer's standing hardware (delineator posts and the like)
+        // is not paint, so a triangle whose normal leans past `PAINT_FLAT_NY` is left out
+        let p = tri(t);
+        let (u, w) = ([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
+        let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if nl < 1e-12 || (n[1] / nl).abs() < PAINT_FLAT_NY {
+            continue;
+        }
+        for v in p {
+            let Some(list) = grid.get(&((v[0] / 2.0).floor() as i32, (v[2] / 2.0).floor() as i32)) else { continue };
+            let under = list
+                .iter()
+                .filter_map(|&c| height(&tri(c), v[0], v[2]))
+                .filter(|h| (h - v[1]).abs() <= PAINT_LEVEL_BAND_M)
+                .reduce(f64::max);
+            if let Some(h) = under {
+                let i0 = m.indices[3 * t] as usize;
+                let (sk, fl) = m.semantics.get(i0).map_or((255, 0), |s| (s.surface_kind, s.flags));
+                out.push((v[1] - h, v, sk, fl));
+            }
+        }
+    }
+    out
+}
 
 /// Two surfaces closer than this at one probe are one surface's shared edge (the test's rule), m.
 const SHARED_EDGE_M: f64 = 0.0005;
@@ -62,6 +140,8 @@ fn paving_within(w: &StreetWorld, p: [f64; 2]) -> Option<f64> {
 }
 
 fn main() {
+    street_scan::streetscape_switches(true);
+    println!("{}", street_scan::switch_line(false, None));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |k: &str| args.iter().find_map(|a| a.strip_prefix(k)).and_then(|s| s.parse::<usize>().ok());
     let threads = arg("--threads=").unwrap_or(6).max(1);
@@ -79,6 +159,7 @@ fn main() {
     // (probes, holes, fights, walk probes, walk holes) and the fault lines
     let totals = Mutex::new([0usize; 5]);
     let lines = Mutex::new(Vec::<String>::new());
+    let floats = Mutex::new(Vec::<(f64, [f64; 3], u8, u32)>::new());
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| loop {
@@ -89,7 +170,7 @@ fn main() {
                     i
                 };
                 let Some(k) = keys.get(ki).copied() else { break };
-                let _ = w.cached_mesh(k);
+                floats.lock().unwrap().extend(paint_floats(&w.cached_mesh(k)));
                 let refs = w.tiles[&k].clone();
                 let mut t = [0usize; 5];
                 let mut out = Vec::new();
@@ -150,6 +231,34 @@ fn main() {
     for l in &lines {
         println!("{l}");
     }
+    let mut fl_at = floats.into_inner().unwrap();
+    fl_at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // `--float-examples=N`: N marking corners standing over 0.12 m, spread through the list,
+    // with the marking's surface kind and flags
+    if let Some(n) = arg("--float-examples=") {
+        let high: Vec<_> = fl_at.iter().filter(|f| f.0 > 0.12).collect();
+        for k in 0..n.min(high.len()) {
+            let (f, v, sk, flags) = high[k * high.len() / n.min(high.len()).max(1)];
+            println!("paint-float {f:.3} m at {:.2},{:.2} y {:.2} tile {:?} kind {sk} flags {flags}", v[0], v[2], v[1], eo_street::tile_key(v[0], v[2]));
+        }
+    }
+    let fl: Vec<f64> = fl_at.iter().map(|f| f.0).collect();
+    let mut lo = f64::NEG_INFINITY;
+    let mut buckets = vec![format!("under the asphalt {}", fl.iter().filter(|&&f| f < 0.0).count())];
+    for hi in PAINT_FLOAT_BOUNDS_M {
+        let n = fl.iter().filter(|&&f| f >= lo.max(0.0) && f < hi).count();
+        buckets.push(format!("{}-{} m {n}", lo.max(0.0), hi));
+        lo = hi;
+    }
+    let pct = |q: f64| fl.get(((fl.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(f64::NAN);
+    println!(
+        "paint float: {} marking corners over the carriageway; {}; p50 {:.4} p99 {:.4} max {:.4} m",
+        fl.len(),
+        buckets.join(", "),
+        pct(0.5),
+        pct(0.99),
+        pct(1.0)
+    );
     let t = totals.into_inner().unwrap();
     println!(
         "--streetscape {} tiles: probes {}, holes {}, fights {}; walk probes {}, walk holes {}",
