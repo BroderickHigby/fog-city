@@ -477,6 +477,8 @@ pub const SWITCHES: &[Switch] = &[
         .calls(&[".mats_free"]),
     row("", "--no-dolores-foliage", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::dolores_foliage", "Mission Dolores Park's curated palms, groves and borders (off: the legacy lattice). Listed in GRASS3_SWITCHES, but Grass3::from_args does not read it")
         .calls(&["dolores_foliage("]),
+    row("", "--no-dolores-palm-records", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::dolores_palm_records; eo-render vegetation_models.rs, PropLibrary::key_with", "with the curated foliage: the Dolores palm rows a DataSF record or OSM node within 1 m contradicts follow it, and the stout fan palms lose the thatch skirt")
+        .calls(&["dolores_palm_records("]),
     row("", "--no-city-grass", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::city_grass", "the city's hill parks as annual grassland, not the third pass's short meadow")
         .calls(&["city_grass("]),
     // ---- the near-plant detail pass (eo-landmarks vegetation::PlantDetail) ----
@@ -500,7 +502,7 @@ pub const SWITCHES: &[Switch] = &[
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).bank_casters))
         .calls(&[".bank_casters"]),
-    row("", "--no-shrub-leaves", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (shrub_leaves)", "the coastal shrubs' near level as leaves on twigs, not photo cards")
+    row("--shrub-leaves", "", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (shrub_leaves)", "opt-in: the coastal shrubs' near level as leaves on twigs, not photo cards (held back 2026-12-09: drew as a dark solid mass in play)")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).shrub_leaves))
         .calls(&[".shrub_leaves"]),
@@ -688,11 +690,11 @@ pub const UI_REFUSES: &[&str] = &[
     "--no-park-aaa-assets", "--no-park-aerial-ground", "--no-park-bank-flowers", "--no-park-bed-edges", "--no-park-canopy", "--no-park-conservatory",
     "--no-park-crown-views", "--no-park-cycle-verge", "--no-park-flower-detail", "--no-park-ground-cover", "--no-park-habitat", "--no-park-margins",
     "--no-park-materials", "--no-park-polo-hedge", "--no-park-trees", "--no-park-turf-fibres", "--no-park-verge-life", "--no-plant-detail", "--no-scrub-bloom",
-    "--no-scrub-mounds", "--no-scrub-species", "--no-shrub-leaves", "--no-temporal-lod-fade", "--no-tunnel-plant-clearance", "--no-turf", "--no-turf-sward",
+    "--no-scrub-mounds", "--no-scrub-species", "--no-temporal-lod-fade", "--no-tunnel-plant-clearance", "--no-turf", "--no-turf-sward",
     "--no-veg-scans", "--no-verge-bark", "--no-wet-foliage", "--palm-detail", "--palm-leaflets", "--palm-variety", "--park-aaa-assets", "--park-aerial-ground",
     "--park-bank-flowers", "--park-bed-edges", "--park-canopy", "--park-conservatory", "--park-crown-views", "--park-cycle-verge", "--park-flower-detail",
     "--park-ground-cover", "--park-habitat", "--park-margins", "--park-materials", "--park-polo-hedge", "--park-trees", "--park-turf-fibres",
-    "--park-verge-life", "--temporal-lod-fade", "--turf", "--turf-sward", "--wet-foliage",
+    "--park-verge-life", "--shrub-leaves", "--temporal-lod-fade", "--turf", "--turf-sward", "--wet-foliage",
 ];
 
 /// Registered names the `--ui` window's parser takes and drops: the parse does not set the
