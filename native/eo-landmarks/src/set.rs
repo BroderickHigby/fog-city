@@ -682,7 +682,56 @@ fn build_landmark_at(js: &LandmarksJs, id: &str, ground: &GroundGrid, ca: &DeckS
     }, lights))
 }
 
+/// Material surfaces that are water, not solid (`inland_water`).
+const WATER_SURFACES: &[&str] = &["inland-water", "lake-littoral"];
+
+/// A structure is a moving part (drawn per ride) when its name carries one of
+/// these (eo-render `landmarks::append` tags a lift's car and doors so, and an
+/// escapator's steps).
+const MOVING_PARTS: &[&str] = &[":lift-", ":esc-steps"];
+
+/// A grove's leaves (grove.rs draws them under this key).
+const FOLIAGE_DRAW: &str = "crowns";
+
+/// The landmark solid a body meets: not water, not a wire (drawn a pixel wide).
+fn solid_material(m: &Material) -> bool {
+    !m.wire && !m.surface.as_deref().is_some_and(|s| WATER_SURFACES.contains(&s))
+}
+
+/// Where a landmark solid mesh comes from (`LandmarkSet::solid_meshes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SolidOf<'a> {
+    /// A structure (its name).
+    Structure(&'a str),
+    /// A landmark's near or always draw (its id).
+    Draw(&'a str),
+    /// The citywide quay wall.
+    Quay,
+}
+
 impl LandmarkSet {
+    /// The meshes as drawn that are solid to a body (eo-player solids.rs): every
+    /// structure that is not paving (the footway decks are walk decks already),
+    /// the landmarks' near and always draws, and the quay wall; left out: what
+    /// moves (`MOVING_PARTS`), water and wires (`solid_material`), a grove's
+    /// crowns, and the structures named in `skip` (Golden Gate Park's own,
+    /// whose ground is the park's collision).
+    pub fn solid_meshes<'a>(&'a self, skip: &'a std::collections::HashSet<String>) -> impl Iterator<Item = (SolidOf<'a>, &'a Frozen)> + 'a {
+        let structures = self
+            .structures
+            .iter()
+            .filter(move |s| !s.footway && !skip.contains(&s.name) && !MOVING_PARTS.iter().any(|m| s.name.contains(m)) && solid_material(&s.material))
+            .map(|s| (SolidOf::Structure(s.name.as_str()), &s.mesh));
+        let draws = self.landmarks.iter().flat_map(|l| {
+            l.draws
+                .iter()
+                .filter(|d| !matches!(d.role, Role::Far) && d.key != FOLIAGE_DRAW && solid_material(&d.material))
+                .map(move |d| (SolidOf::Draw(l.id.as_str()), &d.mesh))
+        });
+        let quay = self.walls.iter().map(|w| (SolidOf::Quay, &w.near));
+        structures.chain(draws).chain(quay)
+    }
+
     /// Fit the Municipal Pier supports once, before uploading the waterfront.
     pub fn seat_municipal_piles(&mut self, mut bed: impl FnMut(f32, f32) -> f32) {
         for (index, feet) in self.municipal_feet.drain(..) {
