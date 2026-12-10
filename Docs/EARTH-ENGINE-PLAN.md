@@ -22963,6 +22963,120 @@ This part is the repository's copy of the live state, written so that
 any agent can take over from it alone (the owner, 2026-12-09: the plan
 carries the current tasks and context).
 
+**Update 2026-12-10, 15:45: the wave stopped, and its work is merged on
+one branch.** Read from git, the run journal, the run's task outputs and
+the machine between 15:10 and 15:45, in a session outside the loop.
+Where a line below says wave w2 is running, this update holds.
+
+- **Wave w2 stopped at 08:34.** The account that runs the loop's agents
+  reached its weekly usage limit ("resets Dec 16 at 1pm
+  (America/Chicago)"). The run's last agents, `integrate:streets:w2`,
+  `integrate:vegetation:w2` and `handoff:w2`, each failed on that error
+  as they started, and so did their retries: the wave's own integration
+  and handoff never ran (the journal of `wf_45fa8fd2-8ac`, last written
+  08:34). No builder, critic or eo-app has run since. No track passed;
+  12.2's tallies stand.
+- **Every committed branch is merged on `integrate/all-2026-12-10`**,
+  made from `main` `46b37bbc` in `~/Code/earth/integrate-1210-wt` (its
+  `external` link as in the other worktrees): 26 merges, 428 commits over
+  `main`, in this order. The plan (`docs/engine-plan-finish`). The 12-09
+  tracks `engine/streets` (`--gutter-pan`, ST13.2) and `engine/water`
+  (`--real-tide`). The streets tracks `claude/frontage-data`,
+  `claude/streets-fix-layout`, `-ground`, `-render` and `-collision`, and
+  `claude/frontage-planner`. The vegetation tracks `engine/veg-rows`,
+  `-leaf`, `-shade`, `-wood`, `-trees`, `-ground` and `-wide`. The engine
+  tracks `engine/light`, `surfaces`, `sky`, `buildings`, `props`,
+  `people`, `vehicles`, `camera`, `game` and `proof`. Branches inside one
+  of these came in with it (`claude/streets-fix-parking`,
+  `claude/streets-gsc-merge`, `claude/streets-ground-collision-3caa01`,
+  `engine/veg-motion`, `claude/vegetation-flat-plants-49f21c`,
+  `docs/engine-plan-status`). The one commit each of `engine/world` and
+  `engine/harness-fixes` is in by its patch, and the 12-09 workflow
+  branches (`veg/t1` to `t4`, `veg/v0-*`, `worktree-wf_*`) by patch or by
+  a reworded copy. The `backup/*` branches are snapshots and stay out.
+- **Held back: `engine/physics`** (3 commits). It and `st-collision` each
+  add an `eo-player/src/solids.rs` and a `--prop-colliders`. 5.15 and S15
+  keep the collision branch's module and move the motion ledger, the
+  proving ground and the step timer onto it once the owner answers S15,
+  so the branch stays as it is until then.
+- **How the conflicts were settled.** 17 of the 26 merges conflicted, in
+  35 files. Every resolution keeps both sides' work and is in its merge
+  commit; `git rerere` holds each for a replay. Most were two lists grown
+  at the same line: the kill-switch table in `native/README.md` (merged
+  entry by entry against the merge base, no flag of either side lost),
+  the parsers' switch arms, the registry in `switches.rs`, and tests
+  added side by side. Five needed both sides read: `StreetOptions::parse`
+  (the one ground's lifts first, the gutter pan applied on them, so
+  `--gutter-pan` deepens the invert under either datum); the near-street
+  streaming loop in eo-render `street.rs` (the collision ring's count
+  before the near zone's `continue`, since `ringed` is read after it);
+  the landmark class's folds in `look.rs` (the buildings track's
+  `landmark_class_source`, with `SF_AGED_SIGNS`, added since `main`, in
+  its list); the plant cast pass after the grown trees' cook in
+  `props_lib.rs`; and the corridor palms' crowns for `--canopy-shade`,
+  sampled from `far_sw` as the palms now are. One clash showed only in
+  the build: `palms.rs` `canopy_crowns` passes the new `measured` as
+  `false` (it reads the fronds' shape; `measured` only colours them).
+- **Unfinished edits are saved, not merged.** Ten checkouts held edits
+  that their builders had not committed when the limit stopped them:
+  never built, tested or judged. Each is one commit on `wip/w2-<key>`
+  over its branch's head, made without touching the checkout (the edits
+  are still in it): `veg-ground` 9 files, `veg-motion` 6, `veg-wood` 1,
+  `vehicles` 6, `people` 1, `world` 24 (among them eo-data `planet.rs`
+  and `place_record.rs` with an SF place record, the world track's first
+  whole-Earth records), `water` 4, `st-collision` 8, `st-parking` 5 and
+  `vegetation-base` 2.
+- **Checked** (15:36 to 16:00): `cargo check --workspace --all-targets`
+  with no error after the `palms.rs` fix; `cargo build --release`; the
+  tests over the merged contracts, by filter: eo-street 4 (the gutter
+  pan, the one ground, the cache key's switches), eo-landmarks 13 (the
+  plant detail, the palms), eo-render 2 (the near pack's trace, the walk
+  count) and eo-app 67 (the switch registry and census, the parsers'
+  switch tests). eo-app passed after two more fixes: five switches the
+  merged tracks added had no row in the vegetation census (`--plant-bark`
+  took its row from `wip/w2-veg-wood`; `--canopy-shade`,
+  `--palm-leaf-light`, `--fit-name-blades` and `--streetscape-verge-banks`
+  are listed as not vegetation, with their readers), and the EN12
+  registry was rebuilt with `switch_registry.py build` (`check`: fresh).
+  eo-props' `surveyed_furniture` test fails as it does on `main`
+  (`scripts/ci/test-expectations.txt:102`, utility boxes 256 to 185).
+  `test-changed.py --check-listed` and `git diff --check` are clean; no
+  added line names a commercial game, studio or publisher; no external
+  crate is new (the lock adds only the workspace's `eo-frontage`);
+  nothing under `artifacts/` or `public/assets/` changes. Not run here:
+  captures, benches, the GPU tests and the city-scale tests.
+- **Not changed: the defaults (S16).** The integration keeps each
+  branch's defaults as committed: `--one-ground` and `--street-relief` on
+  in the play look, G1's leaf venation and G2's plant cast rule, the
+  street geometry fixes (`--no-pad-cap-hull`, `--no-far-walk-yield` and
+  the `--streetscape` sub-switches) and the frontage planner's two
+  Victorian fixes. S16 recommends each back to opt-in until its
+  captures, bench, gate and the owner's word. It is still the owner's,
+  and the pull request is not merged to `main` before it is answered.
+- **Pushed for checking, not merged.** The owner chose a draft pull
+  request (2026-12-10, in chat), from `integrate/all-2026-12-10`: the
+  Tests check and the bench bot read it, and `main` is unchanged. It carries the four city data files
+  S12 names (the building record, the frontage survey, the parcel fronts
+  and the frontage areas: 21.4 MB, each with its NOTICE), because the
+  merged code reads them; S12 is still the owner's before `main`.
+- **Disk: S28's first step applied.** A fresh dry run of
+  `prune-superseded.py` at about 15:30 found one folder,
+  `streets-fix-ground-wt/kit-tiles/6ba853d1a6307e8a` (15.2 GB, last
+  written 03:36). The owner approved it in chat and it was applied:
+  `df -g ~` read 224 GiB free before and 238 after, still under the
+  250 GiB floor. The owner allowed the integration's build under the
+  floor.
+- **The next session** (the loop's account resets on 2026-12-16 at
+  13:00 CST). 12.1's step 0 first. Then the loop starts from
+  `integrate/all-2026-12-10`, not from the track branches: the private
+  `MASTER-LOOP.md` ("Relaunch from the integration") gives the commands.
+  Each track's worktree moves to the integration, which holds its
+  branch, with its `wip/w2-<key>` commit merged on top where it has one.
+  The run is a fresh `master-loop.js` launch (`skipHarness`, the 26
+  tracks, none passed), not a resume of `wf_45fa8fd2-8ac`, whose session
+  cannot run until the reset. S12, S15, S16 and the rest of S28 wait on
+  the owner as before.
+
 **First: the crash fixes are not in.** The owner, after the 04:02 panic:
 "make sure it never happen again" (R100). The fixes below need no
 answer and no merge (PFD7, 10.3; 8.1, "In force now"), and none was in
@@ -23004,7 +23118,10 @@ What a reader should know first:
 
 - **Nothing is merged, pushed or a default on `main`.** `main` is still
   `46b37bbc` (#121 and #122, 2026-12-09). Every switch below lives on an
-  unmerged branch. A few are already on by default on their own branch
+  unmerged branch. Since 15:45 all of them but `engine/physics` are
+  merged on `integrate/all-2026-12-10` and pushed as a draft pull request
+  (the update above), which also puts the local-only branches' work off
+  this disk (D23). A few are already on by default on their own branch
   (S16). The visual gate's verdict is still **REJECT**.
 - **No human round has been held.** Every score comes from machine
   critics, which steer the work. Only people can say a frame was taken
@@ -24525,6 +24642,24 @@ Applications of 12.1's step 0 are logged here first, one line each:
 `<date time> <session> <step 0 item> <file:line now reads> <done line
 checked>`. None yet: at 07:48 no item was applied, and this plan's run
 applies none (it edits no loop or machine file and starts nothing).
+
+**2026-12-10, 15:45 revision** (a session outside the loop, after the
+wave stopped; it merged and built the integration and started no
+eo-app):
+
+- **The update at the top of this part**: the wave's stop at 08:34 on the
+  usage limit; `integrate/all-2026-12-10` and its order of merges;
+  `engine/physics` held back (S15); the conflicts and how each was
+  settled, and the three fixes the build and the tests needed after them
+  (`palms.rs`, the vegetation census's rows, the EN12 registry); the ten
+  `wip/w2-*` branches; the defaults kept as the branches
+  have them (S16); the draft pull request and the data it carries (S12);
+  S28's first step applied (224 to 238 GiB free); how the next session
+  starts.
+- **Step 0's line 4 failed** (224 GiB free, then 238) and the session
+  built anyway, with the owner's word in chat; no other item of step 0
+  was applied, and no eo-app ran.
+- **The status bullet on `main`** names the integration and D23.
 
 **2026-12-10, 07:48 revision** (the second review of part 12; read-only
 checks, nothing run or built):
