@@ -527,6 +527,21 @@ pub fn streetscape_verge_banks() -> bool {
     STREETSCAPE_VERGE_BANKS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--no-far-walk-yield` for every street world this process builds: the far and coarse
+/// street levels (seen past about 220 m and 1.2 km) leave out a walk where the near level
+/// yields it (to another roadway or pad) and narrow it where the near level narrows it (to a
+/// busier walk alongside), so it does not lie over the other paving at distance. On by
+/// default; off restores every walk drawn whole at its full width there.
+static FAR_WALK_YIELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_far_walk_yield(on: bool) {
+    FAR_WALK_YIELD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn far_walk_yield() -> bool {
+    FAR_WALK_YIELD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn num(v: &Value, key: &str) -> Result<f64> {
     v.get(key).and_then(|x| x.as_f64()).ok_or_else(|| anyhow!("street-options.json: no number \"{key}\""))
 }
