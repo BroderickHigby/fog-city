@@ -8,7 +8,8 @@
 //! still runs to the facades), the Brisbane box and four London planes DataSF lists there are
 //! refused `blocks-through-route` with the switch off, and placed with it on. The same holds,
 //! with the same rule, at other streets and species (`OTHER_SITES`). Every list tree the walk
-//! placed with the switch off it places on the same seat with it on.
+//! placed with the switch off it places on the same seat with it on, there and where a nearer
+//! ribbon's owner test would take it (`KEEP_OWNER`).
 //!
 //! A binary of its own: the street's survey switches and the furniture's are process-wide.
 //!
@@ -21,6 +22,22 @@ use eo_props::furniture::{set_species_table, set_surveyed_first, set_tree_keep, 
 /// The Valencia Street row between 20th and 21st the list carries: a Brisbane box and four
 /// London planes (sf-tree-sizes treeids).
 const VALENCIA: [i64; 5] = [229174, 235590, 235592, 235593, 235594];
+
+/// The same rule at other streets and species, from the play-look census with the switch
+/// (`examples/tree_probe.rs --tree-walk-room --city`): curb-side cutouts refused
+/// `blocks-through-route` on their export walk (m) with it off, placed with it on.
+const OTHER_SITES: [(i64, &str, f64); 5] = [
+    (1353, "Prunus serrulata 'Kwanzan'", 1.50),
+    (5097, "Magnolia grandiflora", 2.02),
+    (13171, "Ficus retusa nitida", 1.65),
+    (51714, "Syagrus romanzoffianum", 1.70),
+    (83462, "Ginkgo biloba", 1.35),
+];
+
+/// List trees placed with the switch off that a nearer ribbon's owner test took while it
+/// tried every kerb shift (its walk then refused them at their own station): the owner test
+/// tries the shifts as the walk does, so each keeps its owner and seat.
+const KEEP_OWNER: [i64; 4] = [188582, 201317, 226564, 230399];
 
 /// The street and street-tree switches as the play look sets them (eo-app play.rs; as the
 /// tree_probe example sets them).
@@ -75,6 +92,26 @@ fn tree_walk_room_seats_the_valencia_row_under_the_street_survey() {
         (ei, t)
     };
     let mut ribbons = vec![];
+    for (id, name, walk) in OTHER_SITES {
+        let k = table.trees.iter().position(|r| r.treeid == id).unwrap();
+        assert!(table.species[table.trees[k].species as usize].starts_with(name), "DataSF {id} is a {name}");
+        let li = list_of(id);
+        let (e0, t0) = fate(&off, li);
+        let (e1, t1) = fate(&on, li);
+        println!("DataSF {id} ({name}): list tree {li}: off ribbon {e0} {}, on ribbon {e1} {} at {:.2?}", t0.why, t1.why, t1.at);
+        let e = &street.plan.entries[e0 as usize];
+        assert!(e.walks.iter().any(|w| (w - walk).abs() < 0.006), "DataSF {id}: an export walk of {walk} m ({:?})", e.walks);
+        assert_eq!((t0.why, t1.why, e0), ("blocks-through-route", "placed", e1), "DataSF {id} ({name})");
+        assert_eq!(street.paved_layer_at(t1.at[0], t1.at[1]), Some(eo_street::Layer::Sidewalk), "DataSF {id} stands on the drawn walk");
+    }
+    for id in KEEP_OWNER {
+        let li = list_of(id);
+        let (e0, t0) = fate(&off, li);
+        let (e1, t1) = fate(&on, li);
+        println!("DataSF {id}: list tree {li}: off ribbon {e0} {} at {:.2?}, on ribbon {e1} {} at {:.2?}", t0.why, t0.at, t1.why, t1.at);
+        assert_eq!((t0.why, e0), ("placed", e1), "DataSF {id} keeps its owner");
+        assert_eq!((t1.why, t1.at), (t0.why, t0.at), "DataSF {id} keeps its seat");
+    }
     for id in VALENCIA {
         let li = list_of(id);
         let (e0, t0) = fate(&off, li);

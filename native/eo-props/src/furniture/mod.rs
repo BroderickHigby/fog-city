@@ -650,8 +650,10 @@ pub fn young_trees() -> bool {
 /// that minimum. The survey puts the tree on a walk at least that wide (INFERRED from the
 /// standard, which a planting permit meets; older trees may predate it), and the drawn
 /// paving is the walk a pedestrian sees. Where the street draws no such paving the tree is
-/// still refused (`blocks-through-route`); every other seat test stands. It holds for every
-/// list tree and palm, whatever its species. Off, the seat tests are as before.
+/// still refused (`blocks-through-route`); every other seat test stands. As that room changes
+/// along the kerb, the owner test (`Furniture::tree_seats`) tries the kerb shifts as the walk
+/// does. It holds for every list tree and palm, whatever its species. Off, the seat tests and
+/// the owner test are as before.
 static TREE_WALK_ROOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Set before the furniture world is built (eo-app, from `--tree-walk-room`).
@@ -1253,6 +1255,28 @@ impl Furniture {
         let walk = Walk::new(w, self, None, ei as u32);
         let Some(sc) = walk.side_ctx(ei, if lateral >= 0.0 { 1.0 } else { -1.0 }) else { return false };
         let fit = walk.tree_fit(&sc, &t);
+        if self.tree_walk_room {
+            // (`--tree-walk-room`) the shifts as the walk tries them (`Walk::trees`): past the
+            // tree's own station only after a refusal the walk slides out of, since the drawn
+            // footway's room changes along the kerb; else a nearer ribbon whose walk refuses
+            // the tree at its station would take it from one that seats it.
+            for &shift in &self.js.consts.kerb_shifts {
+                let at = station + shift;
+                if at < sc.tree_s0 || at > sc.tree_s1 {
+                    continue;
+                }
+                match walk.seat(&sc, walk.tree_spec(&t, at, fit.as_ref()), false) {
+                    Ok(_) => return true,
+                    Err(why) => {
+                        let slides = why == "overlap" || (self.tree_keep && matches!(why, "in-kerb-ramp" | "in-driveway"));
+                        if shift == 0.0 && !slides {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
         self.js.consts.kerb_shifts.iter().any(|&shift| {
             let at = station + shift;
             at >= sc.tree_s0 && at <= sc.tree_s1 && walk.seat(&sc, walk.tree_spec(&t, at, fit.as_ref()), false).is_ok()
