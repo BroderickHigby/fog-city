@@ -18,6 +18,7 @@ mod smooth_curb_step;
 mod solids;
 mod stacked_floors;
 mod step_blend;
+mod tap_latch;
 mod structures;
 mod swim_physics;
 mod switchback_drive;

@@ -63,6 +63,7 @@ mod street_life; // litter, graffiti, posters (`--street-life`): the level and i
 mod structures; // grade-separated roads (`--structures`): build and attach
 mod solids; // play's drawn solids for collision: landmark meshes, kit prisms and parts, props (eo-player solids.rs)
 mod window;
+mod game_lane; // the game lane's switches (GA): one table, read by every parser into `Args::game`
 mod audio; // the sound (eo-audio), see audio.rs
 mod ui; // the interface (eo-ui): `--ui`, `--capture-ui`, `--ui-bench`; at the crate root so its tests run
 
@@ -343,6 +344,8 @@ pub struct Args {
     /// car doors with `--npc-life`, the market's doors, checkout, trolleys and room
     /// tone with `--supermarket`; silent without either.
     pub audio_cues: bool,
+    /// (game_lane.rs) The game lane's switches: `--latch-taps`, `--play-hud`, `--tap-script N`.
+    pub game: game_lane::GameSwitches,
 }
 
 impl Args {
@@ -533,6 +536,7 @@ const ROAD_REVIEW_SWITCHES: &[&str] = &[
 fn parse_args_from(raw: &[String]) -> Result<Args> {
     let mut test_character = test_characters::Options::default();
     let mut a = Args {
+        game: Default::default(),
         interior_lighting: true,
         house_finishes: false,
         house_patina: false,
@@ -702,6 +706,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         }
         if let Some(n) = perf_log::consume_cli_flag(s, it.as_slice().first().map(String::as_str)) {
             it.by_ref().take(n).for_each(drop);
+            continue;
+        }
+        if let Some(n) = a.game.take(s, it.as_slice().first().map(String::as_str))? {
+            it.by_ref().take(n).for_each(drop); // (game_lane.rs) the game lane's switches
             continue;
         }
         let mut val = || it.next().cloned().ok_or_else(|| anyhow::anyhow!("{s} needs a value"));
