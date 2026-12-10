@@ -119,6 +119,13 @@ def row(name: str, path: Path, notice: Path | None, srcs, builders) -> dict:
             h.update(f.relative_to(path).as_posix().encode() + b"\0" + sha256(f).encode())
         digest = h.hexdigest()
     text = notice.read_text(errors="replace") if notice else ""
+    self_notice = False
+    if notice is None and path.is_file() and path.suffix == ".json":
+        # a JSON table that carries its own licence field is its own notice
+        own = path.read_text(errors="replace")
+        fields = " ".join(re.findall(r'"licen[cs]es?"\s*:\s*"([^"]*)"', own))
+        if fields:
+            text, self_notice = fields, True
     lic = [spdx for spdx, pat in LICENCES if re.search(pat, text)]
     out_sha = OUTPUT_SHA.findall(text)
     recorded = None
@@ -139,7 +146,7 @@ def row(name: str, path: Path, notice: Path | None, srcs, builders) -> dict:
         "files": len(files),
         "bytes": size,
         "sha256": digest,
-        "notice": rel(notice) if notice else None,
+        "notice": rel(notice) if notice else ("self" if self_notice else None),
         "licences": lic or None,
         "recorded_output_sha256": recorded,
         "digest_matches_notice": None if recorded is None else recorded == digest,
@@ -153,23 +160,66 @@ def row(name: str, path: Path, notice: Path | None, srcs, builders) -> dict:
     }
 
 
+CODE_SUFFIXES = (".rs", ".wgsl", ".md", ".glsl", ".hlsl", ".metal")
+INCLUDE = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"')
+# tables generated from this repository's own code by its own tools: their provenance is the code
+GENERATED_FROM_CODE = ("native/tools/registry/",)
+
+
+def compiled_in(native: Path) -> list[Path]:
+    """Every file a crate compiles into the binary (`include_str!`, `include_bytes!`)
+    that is not code, a notice or a table generated from the code."""
+    out = set()
+    for crate in sorted(native.glob("eo-*")):
+        src = crate / "src"
+        for f in sorted(src.rglob("*.rs")) if src.is_dir() else []:
+            for m in INCLUDE.finditer(f.read_text(errors="replace")):
+                t = (f.parent / m.group(1)).resolve()
+                if not t.is_file() or t.name.endswith(CODE_SUFFIXES) or t.name.endswith(".NOTICE.txt"):
+                    continue
+                if any(rel(t).startswith(g) for g in GENERATED_FROM_CODE):
+                    continue
+                out.add(t)
+    return sorted(out)
+
+
+def notice_for(p: Path) -> Path | None:
+    n = p.parent / f"{p.name.split('.')[0]}.NOTICE.txt"
+    return n if n.exists() else None
+
+
 def crate_tables(native: Path) -> list[tuple[str, Path, Path | None]]:
-    """(name, data path, notice path) for the data the crates hold themselves:
-    every file under native/<crate>/data/ and the top of native/assets/, less
-    notices, notes, builder scripts and the asset store's manifests (those are
-    covered by artifacts/ASSETS.lock.json and their provenance)."""
-    out = []
+    """(name, data path, notice path) for the data the crates hold or compile in:
+    - every file under native/<crate>/data/ and the top of native/assets/ (less
+      notices, notes and builder scripts), the asset manifests included: a
+      manifest is a table we wrote about other files, and needs its own source;
+    - every data file under native/<crate>/src/ (anything but code and licences);
+    - every file a crate compiles in with `include_str!`/`include_bytes!`,
+      wherever it lives (scripts/world-data/sources/*.json, ...), and the rest
+      of scripts/world-data/sources/.
+    A table's notice is `<stem>.NOTICE.txt` beside it; a JSON table that names its
+    own licence (a `license`/`licence` field) is its own notice."""
+    seen: dict[Path, tuple[str, Path, Path | None]] = {}
     folders = sorted(d for d in native.glob("eo-*/data") if d.is_dir())
     if (native / "assets").is_dir():
         folders.append(native / "assets")
+    sources = native.parent / "scripts" / "world-data" / "sources"
+    if sources.is_dir():
+        folders.append(sources)
     for d in folders:
         for p in sorted(d.iterdir()):
             n = p.name
-            if not p.is_file() or n.endswith((".NOTICE.txt", ".md", ".py", ".txt")) or n.endswith("-manifest.json"):
+            if not p.is_file() or n.endswith((".NOTICE.txt", ".md", ".py", ".txt")):
                 continue
-            notice = d / f"{n.split('.')[0]}.NOTICE.txt"
-            out.append((rel(p), p, notice if notice.exists() else None))
-    return out
+            seen[p.resolve()] = (rel(p), p, notice_for(p))
+    for crate in sorted(native.glob("eo-*")):
+        src = crate / "src"
+        for p in sorted(src.rglob("*")) if src.is_dir() else []:
+            if p.is_file() and not p.name.endswith(CODE_SUFFIXES) and not re.match(r"(LICEN[CS]E|COPYING|NOTICE)", p.name):
+                seen.setdefault(p.resolve(), (rel(p), p, notice_for(p)))
+    for p in compiled_in(native):
+        seen.setdefault(p, (rel(p), p, notice_for(p)))
+    return [seen[k] for k in sorted(seen, key=lambda k: rel(k))]
 
 
 KNOWN_GAPS = ROOT / "scripts" / "world-data" / "layer-gaps.json"
@@ -185,8 +235,17 @@ def law_gaps(man: dict) -> set[tuple[str, str, str]]:
     return {(sec, kind, layer) for sec, kinds in LAW_GAPS.items() for kind in kinds for layer in man[sec][kind]}
 
 
+# The coverage rule: a list written under another rule is not compared entry by entry.
+# 2: compiled-in files, scripts/world-data/sources, data under src/ and the asset manifests are tables (round 3).
+RULE = 2
+
+
 def known_gaps(text: str) -> set[tuple[str, str, str]]:
     return {(e["section"], e["kind"], e["layer"]) for e in json.loads(text)["open"]}
+
+
+def list_rule(text: str) -> int | None:
+    return json.loads(text).get("rule")
 
 
 def gap_errors(man: dict, known: set, base: set | None) -> list[str]:
@@ -252,6 +311,8 @@ def main(argv: list[str]) -> int:
     if cmd == "check":
         errs = []
         known = known_gaps(KNOWN_GAPS.read_text()) if KNOWN_GAPS.exists() else set()
+        if KNOWN_GAPS.exists() and list_rule(KNOWN_GAPS.read_text()) != RULE:
+            errs.append(f"{KNOWN_GAPS.relative_to(ROOT)} says rule {list_rule(KNOWN_GAPS.read_text())}, the check is rule {RULE}")
         base = None
         if "--base" in argv:
             ref = argv[argv.index("--base") + 1]
@@ -260,6 +321,9 @@ def main(argv: list[str]) -> int:
             base = known_gaps(text) if text is not None else None
             if text is None:
                 print(f"{ref} has no {KNOWN_GAPS.relative_to(ROOT)}: the first listing", file=sys.stderr)
+            elif list_rule(text) != RULE:
+                print(f"{ref}'s list was written under rule {list_rule(text)}, this build is rule {RULE}: the list is not compared entry by entry", file=sys.stderr)
+                base = None
         errs += gap_errors(man, known, base)
         if not out.exists():
             errs.append(f"no {out.relative_to(ROOT)}")

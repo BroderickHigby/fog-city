@@ -1,17 +1,35 @@
 {
- "note": "Open provenance gaps, each by name. scripts/world-data/layer_manifest.py check fails on a gap not listed here, on an entry whose gap is fixed (delete it), and with --base on an entry the base does not list: this list only shrinks. Found by DA1 on 2026-12-09; each needs its layer's builder or the owner.",
+ "note": "Open provenance gaps, each by name. scripts/world-data/layer_manifest.py check fails on a gap not listed here, on an entry whose gap is fixed (delete it), and with --base on an entry the base does not list: this list only shrinks. Found by DA1 on 2026-12-09 (rule 2 widened what counts as a table in round 3); each needs its layer's builder or the owner.",
  "open": [
   {
    "section": "crate_table_gaps",
-   "kind": "no_notice",
-   "layer": "native/assets/animal-sounds-owner.json",
-   "note": "a crate-held table with no NOTICE"
+   "kind": "no_licence",
+   "layer": "native/assets/100style-manifest.json",
+   "note": "its notice (or its own licence field) names no licence the check knows (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
   },
   {
    "section": "crate_table_gaps",
-   "kind": "no_notice",
-   "layer": "native/assets/animal-sounds.json",
-   "note": "a crate-held table with no NOTICE"
+   "kind": "no_licence",
+   "layer": "native/assets/animal-sounds-owner.json",
+   "note": "its notice (or its own licence field) names no licence the check knows (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_licence",
+   "layer": "native/assets/people-manifest.json",
+   "note": "its notice (or its own licence field) names no licence the check knows (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_licence",
+   "layer": "native/assets/rocketbox-motions-manifest.json",
+   "note": "its notice (or its own licence field) names no licence the check knows (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_licence",
+   "layer": "native/eo-landmarks/data/plaza-surveys.json",
+   "note": "its notice (or its own licence field) names no licence the check knows (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
   },
   {
    "section": "crate_table_gaps",
@@ -34,12 +52,6 @@
   {
    "section": "crate_table_gaps",
    "kind": "no_notice",
-   "layer": "native/assets/marin-overview-source.json",
-   "note": "a crate-held table with no NOTICE"
-  },
-  {
-   "section": "crate_table_gaps",
-   "kind": "no_notice",
    "layer": "native/assets/polo-perimeter-lidar.json",
    "note": "a crate-held table with no NOTICE"
   },
@@ -54,6 +66,12 @@
    "kind": "no_notice",
    "layer": "native/assets/sf-decks-v1.json",
    "note": "a crate-held table with no NOTICE"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_notice",
+   "layer": "native/assets/test-characters-manifest.json",
+   "note": "a crate-held or compiled-in table with no NOTICE (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
   },
   {
    "section": "crate_table_gaps",
@@ -82,12 +100,6 @@
   {
    "section": "crate_table_gaps",
    "kind": "no_notice",
-   "layer": "native/eo-audio/data/sf-sound-places.json",
-   "note": "a crate-held table with no NOTICE"
-  },
-  {
-   "section": "crate_table_gaps",
-   "kind": "no_notice",
    "layer": "native/eo-kit/data/district-era-prior.data.js",
    "note": "a crate-held table with no NOTICE"
   },
@@ -107,12 +119,6 @@
    "section": "crate_table_gaps",
    "kind": "no_notice",
    "layer": "native/eo-landmarks/data/landmarks-js.json",
-   "note": "a crate-held table with no NOTICE"
-  },
-  {
-   "section": "crate_table_gaps",
-   "kind": "no_notice",
-   "layer": "native/eo-landmarks/data/plaza-surveys.json",
    "note": "a crate-held table with no NOTICE"
   },
   {
@@ -218,6 +224,36 @@
    "note": "a crate-held table with no NOTICE"
   },
   {
+   "section": "crate_table_gaps",
+   "kind": "no_notice",
+   "layer": "scripts/world-data/sources/amsterdam-nl-street-standards.json",
+   "note": "a crate-held or compiled-in table with no NOTICE (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_notice",
+   "layer": "scripts/world-data/sources/california-street-standards.json",
+   "note": "a crate-held or compiled-in table with no NOTICE (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_notice",
+   "layer": "scripts/world-data/sources/sf-garage-survey.json",
+   "note": "a crate-held or compiled-in table with no NOTICE (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_notice",
+   "layer": "scripts/world-data/sources/tokyo-jp-street-standards.json",
+   "note": "a crate-held or compiled-in table with no NOTICE (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
+   "section": "crate_table_gaps",
+   "kind": "no_notice",
+   "layer": "scripts/world-data/sources/un-vienna-baseline-street-standards.json",
+   "note": "a crate-held or compiled-in table with no NOTICE (found by DA1 round 3: compiled-in, sources, src data and manifests now counted)"
+  },
+  {
    "section": "gaps",
    "kind": "builder_missing_from_repo",
    "layer": "sf-elevation.bin.gz",
@@ -289,5 +325,6 @@
    "layer": "sf-map-citywide.json.gz",
    "note": "the notice records no output digest"
   }
- ]
+ ],
+ "rule": 2
 }

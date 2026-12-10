@@ -266,7 +266,32 @@ class LayerManifest(unittest.TestCase):
             (native / "assets").mkdir()
             (native / "assets" / "people-manifest.json").write_text("{}")
             got = [(Path(n).name, nt is not None) for n, _, nt in layers.crate_tables(native)]
-            self.assertEqual(got, [("kept.json", True), ("planted.json.gz", False)])
+            # round 3: an asset manifest is a table too
+            self.assertEqual(got, [("people-manifest.json", False), ("kept.json", True), ("planted.json.gz", False)])
+
+    def test_tables_compiled_in_or_planted_under_src_are_tables(self):
+        # round 2's critic: scripts/world-data/sources/*.json compiled in, native/assets/dem-manifest.json
+        # and a table planted under native/<crate>/src/ were in neither list
+        with tempfile.TemporaryDirectory() as d:
+            native = Path(d)
+            src = native / "eo-qa" / "src"
+            src.mkdir(parents=True)
+            outside = Path(d) / "elsewhere"
+            outside.mkdir()
+            (outside / "standards.json").write_text("{}")
+            (src / "lib.rs").write_text('const A: &[u8] = include_bytes!("../../elsewhere/standards.json");\nconst S: &str = include_str!("draw.wgsl");\n')
+            (src / "draw.wgsl").write_text("")
+            (src / "planted.json").write_text('{"license": "CC0-1.0"}')
+            (src / "LICENSE").write_text("MIT")
+            got = {Path(n).name: (nt is not None) for n, _, nt in layers.crate_tables(native)}
+            self.assertEqual(sorted(got), ["planted.json", "standards.json"])
+            r = layers.row("planted.json", src / "planted.json", None, [], {})
+            self.assertEqual((r["notice"], r["licences"]), ("self", ["CC0-1.0"]))
+
+    def test_the_real_sources_and_dem_manifest_are_counted(self):
+        names = {n for n, _, _ in layers.crate_tables(layers.NATIVE)}
+        self.assertIn("scripts/world-data/sources/california-street-standards.json", names)
+        self.assertIn("native/assets/dem-manifest.json", names)
 
     def test_every_open_gap_is_listed_and_the_list_only_shrinks(self):
         # round 1 passed a changed digest, a missing licence and missing builders, and held the
