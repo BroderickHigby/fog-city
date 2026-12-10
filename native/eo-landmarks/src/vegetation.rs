@@ -369,8 +369,8 @@ pub struct PlantDetail {
     /// `--no-bank-casters`: bank ferns and mossy root flares cast into the
     /// near sun cascade, so the ground under them is shaded; off, no shadow.
     pub bank_casters: bool,
-    /// `--no-shrub-leaves`: the coastal shrubs' (coyote brush, sage) near level
-    /// is leaves on twigs instead of photo cards; off, the cards.
+    /// `--no-shrub-leaves`: coyote brush's near level is leaves on twigs
+    /// instead of photo cards (the sage keeps its cards); off, the cards.
     pub shrub_leaves: bool,
 }
 

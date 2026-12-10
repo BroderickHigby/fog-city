@@ -744,7 +744,8 @@ impl PropLibrary {
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
         // the near-plant detail pass (`--no-plant-detail` and its parts; vegetation_models.rs, verge_life.rs).
         h.update(eo_landmarks::vegetation::plant_detail().key());
-        // (the coastal shrubs' near leaves only with them: off, the key as before.)
+        // (coyote brush's near leaves only with them: off, the key as before. Their colour
+        // follows the atlas, already keyed above.)
         if eo_landmarks::vegetation::plant_detail().shrub_leaves {
             h.update(include_bytes!("props_lib2/vegetation_models/shrub_leaves.rs"));
         }

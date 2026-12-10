@@ -1748,25 +1748,29 @@ fn rock(b: &mut Builder, m: u32, subdiv: u32, seed: u32, bedded: bool, blocky: b
 
 // ------------------------------------------------------------------ the cook
 
+/// The vegetation atlas's mean linear colour per cell, by name (props_lib2.rs
+/// `atlas_cell_means`), read only by a cook that needs it.
+pub(crate) type CellMeans<'a> = &'a dyn Fn() -> Option<std::collections::HashMap<String, [f32; 3]>>;
+
 /// Add the vegetation models (`m_bark`, `m_leaf`: the library's atlas bark
 /// and leaf materials, also the grass cards'), under this process's near-plant
 /// detail switches.
-pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32) {
-    cook_with(out, ez, m_bark, m_leaf, eo_landmarks::vegetation::plant_detail());
+pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, cell_means: CellMeans) {
+    cook_with(out, ez, m_bark, m_leaf, eo_landmarks::vegetation::plant_detail(), cell_means);
 }
 
 /// `cook` under the near-plant detail switches `detail`.
-pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, detail: eo_landmarks::vegetation::PlantDetail) {
+pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, detail: eo_landmarks::vegetation::PlantDetail, cell_means: CellMeans) {
     let thin = |k: u32| {
         let t = THIN[(k - VEG_BASE) as usize];
         (t.0, t.1)
     };
-    // (`--no-shrub-leaves`) the coastal shrubs' near leaves' materials (none pushed without it).
-    let near_leaf = if detail.shrub_leaves && ez.is_some() {
-        [0, 1].map(|k| shrub_leaves::near_leaf_material(out.materials, k))
-    } else {
-        [NONE; 2]
-    };
+    // (`--no-shrub-leaves`) coyote brush's near leaves' and inner mass's materials (none
+    // pushed without the switch, or without the atlas's cell means: then its cards).
+    let near_mats = if detail.shrub_leaves && ez.is_some() { shrub_leaves::NearMats::push(out.materials, cell_means) } else { [None; 2] };
+    if detail.shrub_leaves && ez.is_some() && near_mats.iter().all(Option::is_none) {
+        out.missing.push("coyote brush's near leaves: the vegetation atlas's cell means did not load (its cards drawn)".into());
+    }
     // --- the coastal trees and shrubs: near, coarse, distant from the cooked builds.
     if let Some(ez) = ez {
         let trees = eo_props::eztree::COASTAL_TREES.iter().enumerate().map(|(k, id)| (V_TREE + k as u32, *id, [24.0f32, 68.0], 3u32));
@@ -1782,10 +1786,10 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
                     None
                 };
                 match built.as_ref().or_else(|| ez.get(id, tier, 0).map(|v| &**v)) {
-                    // (`--no-shrub-leaves`) a coastal shrub's near level: leaves on twigs.
+                    // (`--no-shrub-leaves`) a coastal shrub's near level: coyote brush's leaves on twigs.
                     Some(m) if k == 0 && (V_SHRUB..V_SHRUB + 2).contains(&model) => {
                         let s = (model - V_SHRUB) as usize;
-                        shrub_leaves::coastal_shrub_near(&mut out.b, s, m, m_bark, m_leaf, near_leaf[s], detail);
+                        shrub_leaves::coastal_shrub_near(&mut out.b, s, m, m_bark, m_leaf, near_mats[s], detail);
                         ids[k] = out.finish();
                     }
                     Some(m) => {
@@ -1801,8 +1805,8 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
             }
         }
         out.sources.push(format!("coastal trees and scrub: {} ez-tree species (eo_props::eztree coastal.rs)", eo_props::eztree::COASTAL_TREES.len() + eo_props::eztree::COASTAL_SHRUBS.len()));
-        if near_leaf[0] != NONE {
-            out.sources.push("coastal shrubs' near level: leaves on twigs at the Flora of North America's sizes (props_lib2/vegetation_models/shrub_leaves.rs)".into());
+        if near_mats.iter().any(Option::is_some) {
+            out.sources.push("coyote brush's near level: leaves on twigs at the Flora of North America's sizes, the sage's cards kept (props_lib2/vegetation_models/shrub_leaves.rs)".into());
         }
     }
     if ez.is_some() {
