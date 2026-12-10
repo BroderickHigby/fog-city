@@ -31,6 +31,12 @@ pub struct LightTruth {
     /// 800 times as many units per lux, ledger row `lamp-night-scale`). Off by
     /// default; off is today's frame.
     pub one_lux_scale: bool,
+    /// `--canopy-shade` (plan LI5.4 / V2a, first slice): the crowns' map over the
+    /// ground (eo-render canopy.rs, `--canopy-light`'s code, which it turns on)
+    /// with measured crown optics instead of the inferred leaf area, and the
+    /// corridor's palms in it at the size their drawn fronds have. Off by
+    /// default; off is today's frame.
+    pub canopy_shade: bool,
 }
 
 impl LightTruth {
@@ -49,6 +55,7 @@ impl LightTruth {
             true_dark: has("--true-dark") && !has("--no-true-dark"),
             luminance_view: (has("--luminance-view") || env_view) && !has("--no-luminance-view"),
             one_lux_scale: has("--one-lux-scale") && !has("--no-one-lux-scale"),
+            canopy_shade: has("--canopy-shade") && !has("--no-canopy-shade"),
         }
     }
 }
@@ -117,12 +124,13 @@ pub fn report() -> String {
     let t = light_truth();
     let (g, n) = true_dark_coverage();
     format!(
-        "light-truth: true_dark {} (ledger: {g} of {n} open rows gated), real_sun {} (year {}), luminance_view {}, one_lux_scale {}",
+        "light-truth: true_dark {} (ledger: {g} of {n} open rows gated), real_sun {} (year {}), luminance_view {}, one_lux_scale {}, canopy_shade {}",
         if t.true_dark { "on" } else { "off" },
         if t.real_sun { "on" } else { "off" },
         t.sun_year,
         if t.luminance_view { "on" } else { "off" },
-        if t.one_lux_scale { "on" } else { "off" }
+        if t.one_lux_scale { "on" } else { "off" },
+        if t.canopy_shade { "on" } else { "off" }
     )
 }
 
@@ -192,5 +200,6 @@ mod tests {
         assert!(r.real_sun && r.sun_year == 2028);
         assert!(a(&["--luminance-view"]).luminance_view && !a(&["--luminance-view", "--no-luminance-view"]).luminance_view);
         assert!(!a(&[]).one_lux_scale && a(&["--one-lux-scale"]).one_lux_scale && !a(&["--one-lux-scale", "--no-one-lux-scale"]).one_lux_scale);
+        assert!(!a(&[]).canopy_shade && a(&["--canopy-shade"]).canopy_shade && !a(&["--canopy-shade", "--no-canopy-shade"]).canopy_shade);
     }
 }
