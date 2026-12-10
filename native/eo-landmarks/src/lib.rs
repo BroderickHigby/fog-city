@@ -57,6 +57,7 @@ pub mod promenade;
 pub mod rocks; // the shore's boulders and the seawall's armour stone
 pub mod set;
 pub mod shore;
+pub mod shopfront; // (`--shop-depth`) the room behind an authored storefront
 pub mod skyline; // the named skyline towers
 pub mod subway; // the underground stations: plan (OSM indoor mapping) and cited dimensions
 pub mod subway_deck; // their walkable blockout (stage 2)

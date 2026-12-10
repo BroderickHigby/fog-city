@@ -364,3 +364,16 @@ pub fn record_heights() -> bool {
 pub fn set_record_heights(on: bool) {
     RECORD_HEIGHTS.store(on, Ordering::Relaxed);
 }
+
+static SHOP_DEPTH: AtomicBool = AtomicBool::new(false);
+
+/// (BU7/IN7) The skyline towers' arcade storefronts as clear glass over a lit
+/// sales floor (shopfront.rs). Off by default (`--shop-depth`; off: the dark
+/// tinted pane, as before).
+pub fn shop_depth() -> bool {
+    SHOP_DEPTH.load(Ordering::Relaxed)
+}
+
+pub fn set_shop_depth(on: bool) {
+    SHOP_DEPTH.store(on, Ordering::Relaxed);
+}

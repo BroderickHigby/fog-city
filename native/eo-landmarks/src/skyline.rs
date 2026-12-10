@@ -1092,6 +1092,9 @@ struct TowerMeshes {
     metal_far: MeshArrays,
     /// Dedicated glossy reflective glass panes for compact Beaux-Arts hero windows (Near).
     glass_near: MeshArrays,
+    /// (`--shop-depth`) the arcade's storefront glass over its room (shopfront.rs).
+    shop_near: MeshArrays,
+    shop_room: Option<crate::shopfront::Room>,
 }
 
 impl TowerMeshes {
@@ -1105,6 +1108,8 @@ impl TowerMeshes {
             metal_near: MeshArrays::new(&format!("{id}:metal")),
             metal_far: MeshArrays::new(&format!("{id}:far-metal")),
             glass_near: MeshArrays::new(&format!("{id}:glass")),
+            shop_near: MeshArrays::new(&format!("{id}:shop-glass")),
+            shop_room: None,
         }
     }
 
@@ -2325,7 +2330,14 @@ fn emit_ground_arcade(ms: &mut TowerMeshes, near_ring: &[[f64; 2]], y0: f64, bas
         ms.roof_near.loft(&curb_ring, sill_y - 0.018, &lobby_ring, sill_y + 0.008, sill_wash_c, false);
     }
 
-    walls(&mut ms.glass_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
+    if crate::features::shop_depth() {
+        // (`--shop-depth`) clear glass over the room: its floor the street at the base, its
+        // ceiling the lintel's soffit, its depth the lobby plan's 2A/P (shopfront.rs).
+        walls(&mut ms.shop_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
+        ms.shop_room = Some(crate::shopfront::Room { floor_y: base, ceiling_y: y_lobby - 0.58, depth_m: crate::shopfront::room_depth(&lobby_ring) });
+    } else {
+        walls(&mut ms.glass_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
+    }
 
     // 3D beveled horizontal bronze glazing rails (3-strip closed extrusion on hero plans, 2-strip on complex plans).
     let emit_horiz_rail = |metal: &mut MeshArrays, y_bot: f64, y_top: f64, proj: f64, has_bottom: bool| {
@@ -2746,6 +2758,9 @@ pub fn build_tower(e: &Entry, points: &[f64], ground_at: &dyn Fn(f64, f64) -> f6
     if !ms.glass_near.indices.is_empty() {
         draws.push(Draw { key: "glass".into(), role: Role::Near, material: plain_material(0.05, 0.34, "facade-glass", None), mesh: ms.glass_near.freeze() });
     }
+    if let (Some(room), false) = (ms.shop_room, ms.shop_near.indices.is_empty()) {
+        draws.push(Draw { key: "shop-glass".into(), role: Role::Near, material: crate::shopfront::material(room), mesh: ms.shop_near.freeze() });
+    }
 
     // Bounding box over Near draws.
     let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -3034,6 +3049,7 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
     };
     let t_fit = std::time::Instant::now();
     let (mut eligible, mut fitted, mut misses) = (0usize, 0usize, Vec::new());
+    let mut shops: Vec<String> = Vec::new();
     let entries = d_all.buildings.len() + d_all.waterfront.len();
     for e in d_all.buildings.iter().chain(d_all.waterfront.iter()) {
         let Some(points) = recs.get(&e.record) else { continue };
@@ -3077,6 +3093,11 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
             }
         }
         if let Some(mut b) = build_tower(e, points, &ground) {
+            if let Some(dr) = b.landmark.draws.iter().find(|dr| dr.key == "shop-glass") {
+                let o = dr.material.surface_options.as_ref();
+                let v = |k: &str| o.and_then(|o| o[k].as_f64()).unwrap_or(0.0);
+                shops.push(format!("{} (ceiling {:.2} m, depth {:.1} m)", e.id, v("ceilingY") - v("floorY"), v("depthM")));
+            }
             b.landmark.translate(d);
             for l in &mut b.lights {
                 l.pos[0] += d[0];
@@ -3087,6 +3108,10 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
             lights.extend(b.lights);
             out.push(b.landmark);
         }
+    }
+    if crate::features::shop_depth() {
+        // only towers with an arcade (h >= 50 m, a plain first tier: `build_tower`) have shop glass
+        eprintln!("shop depth: {} of {entries} authored entries drew an arcade storefront over its room: [{}]", shops.len(), shops.join("; "));
     }
     if lidar.is_some() {
         eprintln!(

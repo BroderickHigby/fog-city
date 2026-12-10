@@ -1111,6 +1111,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (BU2, off by default) the authored skyline and waterfront buildings at the heights
             // the building record's lidar measures (eo-landmarks skyline.rs `fit_to_lidar`)
             "--record-heights" | "--no-record-heights" => eo_landmarks::features::set_record_heights(s == "--record-heights"),
+            // (BU7/IN7, off by default) the towers' arcade storefronts as clear glass over a lit
+            // sales floor (eo-landmarks shopfront.rs, landmarks_surface.wgsl `lm_shopfront`)
+            "--shop-depth" | "--no-shop-depth" => eo_landmarks::features::set_shop_depth(s == "--shop-depth"),
             "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
