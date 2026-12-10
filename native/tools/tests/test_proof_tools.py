@@ -312,7 +312,7 @@ class LayerManifest(unittest.TestCase):
 class PassTimers(unittest.TestCase):
     def test_the_census_counts_every_site(self):
         c = passes.census()
-        self.assertEqual(c["counts"]["sites"], c["counts"]["timed"] + c["counts"]["untimed"] + c["counts"]["unknown"])
+        self.assertEqual(c["counts"]["sites"], sum(c["counts"][k] for k in passes.STATES))
         self.assertGreater(c["counts"]["sites"], 50)
 
     def test_the_tracked_census_is_fresh_and_a_planted_untimed_pass_is_counted(self):
@@ -323,15 +323,28 @@ class PassTimers(unittest.TestCase):
             (src / "lib.rs").write_text(
                 'fn a(e: &mut E) { e.begin_render_pass(&D { label: Some("qa timed"), timestamp_writes: tw, ..Default::default() }); }\n'
                 'fn b(e: &mut E) { e.begin_compute_pass(&C { label: Some("qa planted"), timestamp_writes: None }); }\n'
-                '\n\nfn c(e: &mut E) { e.begin_render_pass(&desc); }\n')
+                '\n\nfn c(e: &mut E) { e.begin_render_pass(&desc); }\n'
+                'fn d(e: &mut E) { e.begin_compute_pass(&C { label: Some("qa lit"), timestamp_writes: Some(W { query_set: q }) }); }\n'
+                # round 2's critic: an Option that is always None read as timed
+                'fn f(e: &mut E) {\n    let tw = None;\n    e.begin_compute_pass(&C { label: Some("qa never filled"), timestamp_writes: tw });\n}\n')
             root, native = passes.ROOT, passes.NATIVE
             passes.ROOT, passes.NATIVE = Path(d), Path(d) / "native"
             try:
                 c = passes.census()
             finally:
                 passes.ROOT, passes.NATIVE = root, native
-            self.assertEqual(c["counts"], {"sites": 3, "timed": 1, "untimed": 1, "unknown": 1})
-            self.assertEqual([s["n"] for s in c["sites"]], [1, 2, 3])
+            self.assertEqual(c["counts"], {"sites": 5, "timed": 1, "conditional": 1, "untimed": 2, "unknown": 1})
+            self.assertEqual([s["n"] for s in c["sites"]], [1, 2, 3, 4, 5])
+
+    def test_untimed_passes_only_shrink(self):
+        # round 2's critic: a planted untimed pass, then --write, passed --check
+        now = passes.census()
+        base = json.loads(json.dumps(now))
+        f = next(iter(now["by_file"]))
+        base["by_file"][f]["untimed"] = now["by_file"][f]["untimed"] - 1
+        self.assertIn("grew", " ".join(passes.ratchet(now, base)))
+        self.assertEqual(passes.ratchet(now, now), [])
+        self.assertEqual(passes.ratchet(now, {**base, "rule": 1}), [])  # another rule is not compared
 
 
 if __name__ == "__main__":
