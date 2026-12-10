@@ -388,7 +388,7 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
     use eo_street::options as o;
     let on = |b: bool| if b { "on" } else { "off" };
     format!(
-        "street switches: tapers {}, bikeways {}, bike lane green {}, survey parking {}, midblock crossings {}, market brick {}, streetscape {} (far lod {}, auto merge {}, real paving {}, sidewalk blend {}, driveway cuts {}, switchbacks {}), urban curb edges {}; road seams {}, junction ground {}, street ground {}, front walk floor {}; subway openings {} ({} rings); park widths {}; structures {}",
+        "street switches: tapers {}, bikeways {}, bike lane green {}, survey parking {}, midblock crossings {}, market brick {}, streetscape {} (far lod {}, auto merge {}, real paving {}, sidewalk blend {}, driveway cuts {}, switchbacks {}, level sections {}, close kerbs {}, apron ownership {}, verge banks {}), urban curb edges {}; pad cap hull {}, far walk yield {}, road seams {}, junction ground {}, street ground {}, front walk floor {}; subway openings {} ({} rings); park widths {}; structures {}",
         on(o::tapers()),
         on(o::bikeways()),
         on(o::bike_lane_green()),
@@ -402,7 +402,13 @@ pub fn switch_line(park_widths: bool, structures: Option<bool>) -> String {
         on(o::sidewalk_blend()),
         on(o::driveway_cuts()),
         on(o::switchback_streets()),
+        on(o::streetscape_level_sections()),
+        on(o::streetscape_close_kerbs()),
+        on(o::streetscape_apron_ownership()),
+        on(o::streetscape_verge_banks()),
         on(o::urban_curb_edges()),
+        on(o::pad_cap_hull()),
+        on(o::far_walk_yield()),
         on(eo_street::seams::road_seams()),
         on(eo_street::mesh::junction_ground()),
         on(eo_street::ground::street_ground_on()),
@@ -445,6 +451,17 @@ pub fn streetscape_switches(on: bool) {
     if on {
         o::set_market_brick(true);
     }
+    // the street fixes' switches, as eo-app reads them (on unless `--no-<name>` is last)
+    let last = |name: &str| {
+        let (yes, no) = (format!("--{name}"), format!("--no-{name}"));
+        std::env::args().rev().find(|a| *a == yes || *a == no).map(|a| a == yes)
+    };
+    o::set_pad_cap_hull(last("pad-cap-hull").unwrap_or(true));
+    o::set_far_walk_yield(last("far-walk-yield").unwrap_or(true));
+    o::set_streetscape_level_sections(last("streetscape-level-sections").unwrap_or(true));
+    o::set_streetscape_close_kerbs(last("streetscape-close-kerbs").unwrap_or(true));
+    o::set_streetscape_apron_ownership(last("streetscape-apron-ownership").unwrap_or(true));
+    o::set_streetscape_verge_banks(last("streetscape-verge-banks").unwrap_or(true));
 }
 
 /// eo-app `streets::spawn`'s step after the street world is built under
