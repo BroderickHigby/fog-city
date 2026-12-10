@@ -3351,6 +3351,88 @@ pub const CITY_GLASS: u32 = 5;
 /// The city shader's class line (draw.wgsl `CITY_CLASS`): every class's surface.
 const CITY_CLASS_ALL_WGSL: &str = "const CITY_CLASS: u32 = 0u; // (look.rs city_shader_source_class)\n";
 
+/// (`--landmark-detail`, BU8) keep `SF_AAA_DETAIL` in the landmark class (`CITY_LANDMARK`).
+/// 95181b771 folded it out as a dead flag, but `landmarks_surface.wgsl` reads it in 15
+/// branches (the trim's masonry, roofs, reveals, curtain-wall detail). With it folded, a
+/// skyline trim surface (`precast`, `bayM = 0`) falls through to the tower-panel path,
+/// whose cell clamps to 0.1 m: a 10 cm chamfered tile grid over every arcade pier, lintel,
+/// parapet and cornice. Off keeps the fold (today's output).
+static LANDMARK_DETAIL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_landmark_detail(on: bool) {
+    LANDMARK_DETAIL.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn landmark_detail_on() -> bool {
+    LANDMARK_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The flags folded out of `CITY_LANDMARK` (`keep_detail`: `--landmark-detail`, which keeps
+/// `SF_AAA_DETAIL` at the look's own value, as the one shader (`CITY_ALL`) draws it).
+fn landmark_class_folds(keep_detail: bool) -> Vec<&'static str> {
+    let mut v = vec![
+        // `cull.wgsl::city_class` sends only `lm_kind != 0` non-kit objects here;
+        // kit facades, street surfaces, far boxes, houses, seabed and structures never run.
+        "SF_FACADE_GLASS",
+        "SF_FACADE_WEATHER",
+        "SF_CANYON_GLASS",
+        "SF_FACADE_PATINA",
+        "SF_WINDOW_DEPTH",
+        "SF_WINDOW_SUNLIGHT",
+        "SF_HYBRID_ROOMS",
+        "SF_SHOP_LIGHT",
+        "SF_FACADE_CLUTTER",
+        "SF_STREET_LIFE",
+        "SF_ROOM_DEPTH",
+        "SF_OFFICE_FLOORS",
+        "SF_LIT_ROOMS",
+        "SF_FAR_FACADE",
+        "SF_FAR_FACADES",
+        "SF_FAR_RELIEF",
+        "SF_HOUSE",
+        "SF_STRUCTURES",
+        "SF_TUNNELS",
+        "SF_SEABED",
+        "SF_COVE_SEDIMENT",
+        "SF_STREET_PBR",
+        "SF_STREET_WEAR",
+        "SF_STREET_GLARE",
+        "SF_STREET_AGGREGATE",
+        "SF_PLAZA_SETTS",
+        "SF_WALK_RELIEF",
+        "SF_MATTE_WHEEL_PATHS",
+        "SF_AGED_AGGREGATE",
+        "SF_ROAD_WEAR",
+        "SF_PAVEMENT_AGE",
+        "SF_STREETSCAPE_LOOK",
+        "SF_REAL_PAVING",
+        "SF_STRUCTURE_WEATHER",
+        "SF_PALM",
+        "SF_AAA_LEAF_TINT",
+        "SF_AAA_LEAF_SKY_WRAP",
+        "SF_AAA_LEAF_PALETTE",
+        "SF_CAR_MATERIALS",
+        "SF_CAR_REFLECTIONS",
+        "SF_CAR_LAMPS",
+        "SF_CAR_WET",
+        "SF_CAR_FINISH",
+        "SF_CAR_SIGNALS",
+        "SF_REAR_LAMPS",
+        "SF_WIRE_LIGHT",
+        "SF_WET_RELIEF",
+        "SF_LAMP_STREAKS",
+        "SF_AAA_DETAIL",
+        "SF_AAA_SKYLINE_FIELD",
+        "LK_INTERIOR_PBR",
+        "LK_COAT",
+        "LK_STREAKS",
+    ];
+    if keep_detail {
+        v.retain(|f| *f != "SF_AAA_DETAIL");
+    }
+    v
+}
+
 /// Fold a list of compile-time `const SF_*: bool = true;` flags to `false` inside a
 /// specialized pipeline variant whose objects can never reach those branches.
 fn fold_const_false(mut s: String, flags: &[&str]) -> String {
@@ -3374,6 +3456,11 @@ pub fn city_shader_source_class(class: u32) -> String {
 /// raymarching out of `CITY_GENERAL` when `glass_split` routes all opaque glass
 /// (`F_GLASS` + kit glass splits) to `CITY_GLASS`.
 pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
+    city_class_source(class, glass_split, landmark_detail_on())
+}
+
+/// `city_shader_source_class_split` with `--landmark-detail` (`landmark_detail`) given.
+fn city_class_source(class: u32, glass_split: bool, landmark_detail: bool) -> String {
     let f = shader_features();
     let house_v = match class {
         CITY_STREET | CITY_LANDMARK | CITY_GENERAL | CITY_GLASS => false,
@@ -3453,66 +3540,7 @@ pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
             }
             fold_const_false(s, &flags)
         }
-        CITY_LANDMARK => fold_const_false(
-            s,
-            &[
-                // `cull.wgsl::city_class` sends only `lm_kind != 0` non-kit objects here;
-                // kit facades, street surfaces, far boxes, houses, seabed and structures never run.
-                "SF_FACADE_GLASS",
-                "SF_FACADE_WEATHER",
-                "SF_CANYON_GLASS",
-                "SF_FACADE_PATINA",
-                "SF_WINDOW_DEPTH",
-                "SF_WINDOW_SUNLIGHT",
-                "SF_HYBRID_ROOMS",
-                "SF_SHOP_LIGHT",
-                "SF_FACADE_CLUTTER",
-                "SF_STREET_LIFE",
-                "SF_ROOM_DEPTH",
-                "SF_OFFICE_FLOORS",
-                "SF_LIT_ROOMS",
-                "SF_FAR_FACADE",
-                "SF_FAR_FACADES",
-                "SF_FAR_RELIEF",
-                "SF_HOUSE",
-                "SF_STRUCTURES",
-                "SF_TUNNELS",
-                "SF_SEABED",
-                "SF_COVE_SEDIMENT",
-                "SF_STREET_PBR",
-                "SF_STREET_WEAR",
-                "SF_STREET_GLARE",
-                "SF_STREET_AGGREGATE",
-                "SF_PLAZA_SETTS",
-                "SF_WALK_RELIEF",
-                "SF_MATTE_WHEEL_PATHS",
-                "SF_AGED_AGGREGATE",
-                "SF_ROAD_WEAR",
-                "SF_PAVEMENT_AGE",
-                "SF_STREETSCAPE_LOOK",
-                "SF_REAL_PAVING",
-                "SF_STRUCTURE_WEATHER",
-                "SF_PALM",
-                "SF_AAA_LEAF_TINT",
-                "SF_AAA_LEAF_SKY_WRAP",
-                "SF_AAA_LEAF_PALETTE",
-                "SF_CAR_MATERIALS",
-                "SF_CAR_REFLECTIONS",
-                "SF_CAR_LAMPS",
-                "SF_CAR_WET",
-                "SF_CAR_FINISH",
-                "SF_CAR_SIGNALS",
-                "SF_REAR_LAMPS",
-                "SF_WIRE_LIGHT",
-                "SF_WET_RELIEF",
-                "SF_LAMP_STREAKS",
-                "SF_AAA_DETAIL",
-                "SF_AAA_SKYLINE_FIELD",
-                "LK_INTERIOR_PBR",
-                "LK_COAT",
-                "LK_STREAKS",
-            ],
-        ),
+        CITY_LANDMARK => fold_const_false(s, &landmark_class_folds(landmark_detail)),
         CITY_GENERAL => {
             let mut flags = vec![
                 // `CITY_GENERAL` draws buildings, kit, terrain and yards; `street_surface`,
@@ -8885,5 +8913,34 @@ mod global_lighting_switch_tests {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod landmark_detail_tests {
+    //! (`--landmark-detail`, BU8) Only `SF_AAA_DETAIL` leaves the landmark class's fold list; with it
+    //! kept, the landmark class compiles it at the look's value (as the one shader does) and validates.
+    use super::*;
+    use wgpu::naga;
+
+    #[test]
+    fn landmark_detail_keeps_only_aaa_detail_and_validates() {
+        let off = landmark_class_folds(false);
+        let on = landmark_class_folds(true);
+        assert!(off.contains(&"SF_AAA_DETAIL") && !on.contains(&"SF_AAA_DETAIL"));
+        assert!(off.iter().filter(|f| **f != "SF_AAA_DETAIL").eq(on.iter()), "only SF_AAA_DETAIL changes");
+        with_shader_features(ShaderFeatures { aaa_buildings: AAA_ALL, ..ShaderFeatures::ALL }, || {
+            let all = city_shader_source();
+            assert!(all.contains("const SF_AAA_DETAIL: bool = true;"), "the one shader draws landmarks with the AAA detail");
+            let folded = city_class_source(CITY_LANDMARK, false, false);
+            let kept = city_class_source(CITY_LANDMARK, false, true);
+            assert!(folded.contains("const SF_AAA_DETAIL: bool = false;"));
+            assert!(kept.contains("const SF_AAA_DETAIL: bool = true;"));
+            assert_eq!(folded, kept.replacen("const SF_AAA_DETAIL: bool = true;", "const SF_AAA_DETAIL: bool = false;", 1), "nothing else differs");
+            let m = naga::front::wgsl::parse_str(&kept).unwrap_or_else(|e| panic!("city landmark: {}", e.emit_to_string(&kept)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("city landmark: {}", e.emit_to_string(&kept)));
+        });
     }
 }

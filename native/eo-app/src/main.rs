@@ -1114,6 +1114,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (BU7/IN7, off by default) the towers' arcade storefronts as clear glass over a lit
             // sales floor (eo-landmarks shopfront.rs, landmarks_surface.wgsl `lm_shopfront`)
             "--shop-depth" | "--no-shop-depth" => eo_landmarks::features::set_shop_depth(s == "--shop-depth"),
+            // (BU8, off by default) the landmark class keeps `SF_AAA_DETAIL` (look.rs
+            // `landmark_class_folds`): skyline trim as masonry, not a 10 cm tile grid
+            "--landmark-detail" | "--no-landmark-detail" => eo_render::look::set_landmark_detail(s == "--landmark-detail"),
             "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
