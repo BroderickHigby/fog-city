@@ -43,6 +43,10 @@ pub struct OpeningFit {
     /// The opening's sill, world metres, where the frontage fixed one (a door's
     /// threshold, a garage's sill); None: the kit's own.
     pub sill_y: Option<f64>,
+    /// A main-level window the ground in front would bury (design 6.2 step 6):
+    /// drawn as a blank base panel, never raised.
+    #[serde(default)]
+    pub blank: bool,
 }
 
 /// Kit parts the frontage draws instead (it owns them under the fit).
@@ -87,6 +91,13 @@ impl FrontageFit {
         self.openings.iter().find(|o| o.id == id)
     }
 
+    /// The fit's storey-0 opening on a kit edge over the span [s0, s1]: by
+    /// position, so the kit's opening ids (a plan counter) need not match the
+    /// F0 plan's. The fit's span must lie within `SPAN_MATCH_M` at both ends.
+    pub fn opening_at(&self, edge: usize, s0: f64, s1: f64) -> Option<&OpeningFit> {
+        self.openings.iter().find(|o| o.edge == edge && (o.s0 - s0).abs() <= SPAN_MATCH_M && (o.s1 - s1).abs() <= SPAN_MATCH_M)
+    }
+
     /// A digest of the fit for cache keys (stable across runs and machines).
     pub fn digest(&self) -> String {
         use std::hash::{Hash, Hasher};
@@ -95,6 +106,12 @@ impl FrontageFit {
         format!("{:016x}", h.finish())
     }
 }
+
+/// How far a fit's opening span may differ from the kit's at each end and
+/// still be the same opening: the kit's own geometric epsilon (`elevation.rs`
+/// compares spans at 1e-4 m), so only float noise between the F0 plan and the
+/// final plan is absorbed.
+pub const SPAN_MATCH_M: f64 = 1e-4;
 
 thread_local! {
     static FIT: RefCell<Option<(String, FrontageFit)>> = const { RefCell::new(None) };

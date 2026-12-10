@@ -266,7 +266,9 @@ pub fn fit_of(input: &FrontageInput, levels: &Levels, suppress_stoop: bool, base
         .iter()
         .filter_map(|o| {
             let i = input.openings.iter().find(|i| i.id == o.id)?;
-            Some(OpeningFit { id: o.id.clone(), edge: o.edge, s0: i.s0, s1: i.s1, level: o.level, sill_y: o.sill_y })
+            // --no-frontage-grade: every opening at the kit's own level
+            let grade = switches::grade();
+            Some(OpeningFit { id: o.id.clone(), edge: o.edge, s0: i.s0, s1: i.s1, level: o.level, sill_y: o.sill_y.filter(|_| grade), blank: o.buried && grade })
         })
         .collect();
     FrontageFit {

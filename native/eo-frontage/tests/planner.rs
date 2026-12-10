@@ -778,6 +778,15 @@ fn frontage_kill_switches_drop_their_elements() {
     for y in &p.yards {
         assert!(y.surfaces.iter().all(|r| !matches!(r.class, eo_frontage::records::FrontageClass::Soft(_))));
     }
+    // --no-frontage-grade: every opening at the kit's own level, no window blanked
+    let mut sv_buried = survey(&t1, 3.0, Some(0.0), None);
+    sv_buried.by_record.get_mut(&t1.record_id).unwrap()[0].yard_offset = Some(OffsetGrid { s: vec![0.0, FRONT_W], d: vec![0.0, 3.0], dy: vec![0.0, 0.0, 3.0, 3.0], method: Method::Lidar });
+    let on = plan_building(&t1, &st, &rows, &sv_buried, &no_areas());
+    assert!(on.fit.as_ref().unwrap().openings.iter().any(|o| o.blank), "a buried window is blanked");
+    switches::set_grade(false);
+    let p = plan_building(&t1, &st, &rows, &sv_buried, &no_areas());
+    switches::set_grade(true);
+    assert!(p.fit.as_ref().unwrap().openings.iter().all(|o| o.sill_y.is_none() && !o.blank));
     let t2 = building(Kind::T2, 0.0, Some(1));
     switches::set_drives(false);
     let p = plan_building(&t2, &st, &rows, &NoSurvey, &no_areas());

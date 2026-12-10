@@ -1535,7 +1535,7 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
     // the steps where it suppresses the stoop. The roof does not move.
     let frontage = meta.s("frontageKey").and_then(crate::frontage_fit::current);
     let fit_lift = match (&frontage, &entry) {
-        (Some(f), Some(e)) => f.opening(&e.id).and_then(|o| o.sill_y).map(|y| (y - e.y0).max(0.0)),
+        (Some(f), Some(e)) => f.opening_at(entry_edge.index, e.s0, e.s1).or_else(|| f.opening(&e.id)).and_then(|o| o.sill_y).map(|y| (y - e.y0).max(0.0)),
         _ => None,
     };
     let draw_steps = !frontage.as_ref().is_some_and(|f| f.suppress.stoop);
