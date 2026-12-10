@@ -244,11 +244,14 @@ pub struct Props2Args {
     /// and its tips closed (`mesh.rs` `wood2`); a surveyed tree takes a variant of its own recorded
     /// diameter's size class (`arbor::assign_variants_sized`). Off: the arbor trees as before.
     pub arbor2: bool,
-    /// `--arbor-fit` (on by default, with `--arbor --arbor2`; `--no-arbor-fit`): each placed arbor
-    /// tree drawn by a grown variant of about the height it draws at, stretched at most
-    /// `eo_props::arbor::fit::FIT_RANGE` (0.82-1.22) on any axis, and its near cards no larger than
-    /// its species' true leaf (eo-props `arbor::fit`). Off: the variant the walk tags by size
-    /// class, stretched to the street form's height, as before.
+    /// `--arbor-fit` (off by default and in the play look until captures and a blind review; with
+    /// `--arbor --arbor2`; `--no-arbor-fit`): each arbor taxon's grown variants planned from the
+    /// inventory's trees of their size class (eo-props `data/arbor-fit-plan.json`,
+    /// `arbor::grow2::plan_fit`), each placed arbor tree drawn by a variant of its own size class
+    /// grown to about the height it draws at, stretched at most `eo_props::arbor::fit::FIT_RANGE`
+    /// (0.82-1.22) on any axis, its falling leaves and canopy-light crown sized from that, and its
+    /// near cards no larger than its species' true leaf (eo-props `arbor::fit`). Off: the variant
+    /// the walk tags by size class, stretched to the street form's height, as before.
     pub arbor_fit: bool,
     /// `--leaf-fall` (off by default, on in the play look since the blind review of 2026-12-05; `--no-leaf-fall`): now and then a leaf
     /// falls from a street tree near the camera, flutters, tumbles or spins down, drifts with the
@@ -400,7 +403,7 @@ impl VegSwitches {
 
 impl Default for Props2Args {
     fn default() -> Self {
-        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, wall_meter_model: true, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, arbor2: false, arbor_fit: true, leaf_fall: false, leaf_pbr: false, veg: VegSwitches::default(), tree_impostors: false, tree_impostor_shadow: true }
+        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, wall_meter_model: true, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, arbor2: false, arbor_fit: false, leaf_fall: false, leaf_pbr: false, veg: VegSwitches::default(), tree_impostors: false, tree_impostor_shadow: true }
     }
 }
 
@@ -623,13 +626,17 @@ const FALL_CROWN_M: f32 = 3.0;
 const FALL_REACH_M: f32 = 55.0;
 
 /// (`--leaf-fall`) A tree prop as the falling leaves take it: its foot, its height and crown (the
-/// card tree's dimensions for its street species, at its scale: the size every tree draws at), the
-/// ground's slope under it (the terrain over 2 m either way), its kind from its arbor species
-/// (else `LF_KIND_OTHER`) and its midsummer rate (`FALL_RATE`, by its crown's area).
+/// card tree's dimensions for its street species, at its scale: the size every tree draws at; with
+/// `--arbor-fit` an arbor tree's own, `ArborFacts::drawn_dims`), the ground's slope under it (the
+/// terrain over 2 m either way), its kind from its arbor species (else `LF_KIND_OTHER`) and its
+/// midsummer rate (`FALL_RATE`, by its crown's area).
 fn fall_tree(world: &PropsWorld, facts: &LibFacts, p: &eo_props::Prop) -> Option<eo_render::props::FallTree> {
     let (street, slot) = eo_props::arbor::untag_variant(p.variant);
     let d = facts.tree_dims.get(street as usize % facts.tree_dims.len().max(1)).copied().unwrap_or([9.0, 3.0]);
-    let (height, crown_r) = (d[0] * p.scale[1] as f32, d[1] * p.scale[0] as f32);
+    let (height, crown_r) = match facts.arbor.as_ref().and_then(|a| a.drawn_dims(p)) {
+        Some([h, r]) => (h, r),
+        None => (d[0] * p.scale[1] as f32, d[1] * p.scale[0] as f32),
+    };
     if !(height > 2.5 && crown_r > 0.5) {
         return None;
     }
@@ -736,7 +743,9 @@ struct ArborFacts {
     arbor: Vec<[f32; 2]>,
     /// By street variant: near form's leaf width, height (m).
     street: Vec<[f32; 2]>,
-    /// (`--arbor-fit`) The drawn height picks the variant, every axis inside `FIT_RANGE`.
+    /// (`--arbor-fit`) The tagged variant (which the walk picked by the drawn height) stretched
+    /// from the height it stands for, every axis inside `FIT_RANGE`, and the drawn size taken
+    /// from it (`drawn_dims`).
     fit: bool,
 }
 
@@ -763,12 +772,25 @@ impl ArborFacts {
 
     /// A placed street tree's arbor model, scale and tint jitter (`variant` its tagged variant,
     /// `scale` the street form's instance scale, `pos` its foot), or None (untagged, or a size
-    /// missing): `eo_props::arbor::fit::place` (the street form's drawn size, then the tree's own
-    /// from its position; with `--arbor-fit` the drawn height picks the variant and every axis
-    /// stays inside `FIT_RANGE`).
+    /// missing): `eo_props::arbor::fit::place` (the tagged slot; the street form's drawn size, then
+    /// the tree's own from its position; with `--arbor-fit` stretched from the height the variant
+    /// stands for, every axis held inside `FIT_RANGE`).
     fn place(&self, variant: u16, scale: [f32; 3], pos: [f64; 3]) -> Option<(u32, [f32; 3], f32)> {
         let (slot, sc, tint) = eo_props::arbor::fit::place(&self.arbor, &self.street, variant, scale, pos, self.fit)?;
         Some((lib2::arbor_models::ARBOR_BASE + slot as u32, sc, tint))
+    }
+
+    /// (`--arbor-fit`) The height and half crown (m) a placed arbor tree draws at: its slot's grown
+    /// form's times `place`'s scale (across, the mean of its two axes). None without the fit (the
+    /// tree then draws at the street form's size, `LibFacts::tree_dims` times its scale, as the
+    /// falling leaves and the canopy map take it) or untagged.
+    fn drawn_dims(&self, p: &eo_props::Prop) -> Option<[f32; 2]> {
+        if !self.fit {
+            return None;
+        }
+        let (slot, sc, _) = eo_props::arbor::fit::place(&self.arbor, &self.street, p.variant, p.scale, p.pos, true)?;
+        let [width, height] = *self.arbor.get(slot)?;
+        Some([height * sc[1], 0.25 * width * (sc[0] + sc[2])])
     }
 }
 
@@ -2792,7 +2814,8 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     };
     // (`--tree-impostors`) the far trees this tile settles, from its tree props as they stand
     let far = if p2.eztree { far_patches(facts, &props, &settled) } else { vec![] };
-    canopy_feed::record(key, &facts.tree_dims, &props); // (`--canopy-light`) its crowns, as they stand
+    // (`--canopy-light`) its crowns, as they stand (with `--arbor-fit`, an arbor tree's own size)
+    canopy_feed::record(key, &facts.tree_dims, &|p| facts.arbor.as_ref().and_then(|a| a.drawn_dims(p)), &props);
     let signal_hw = facts.signal_poles.as_ref().map(|d| eo_props::signal_poles::hardware(&props, &fittings, d, &hw_options));
     for (pi, p) in props.iter().enumerate() {
         // the walk's kinds (hydrants ... signal cabinets) are `--no-furniture`'s.
@@ -3696,34 +3719,45 @@ mod tests {
         }
     }
 
-    /// (`--arbor-fit`) on by default and parsed both ways (`--no-props2` keeps it); with it a
-    /// tagged tree drawn far taller than its tagged variant takes its taxon's variant grown to about
-    /// that height, inside `FIT_RANGE` on every axis; without it the placement is as before.
+    /// (`--arbor-fit`) off by default and parsed both ways (`--no-props2` keeps it); with it a
+    /// tagged tree keeps its tagged variant (the walk picked it by the drawn height, the same at
+    /// every level and far), stretched from the height the variant stands for
+    /// (`fit::planned_heights`) and held inside `FIT_RANGE` on every axis, and the falling leaves
+    /// and the canopy map take its drawn size from it; without it the placement is as before
+    /// (stretched from the grown height) and they take the street form's.
     #[test]
-    fn arbor_fit_parses_and_fits_the_variant_to_the_drawn_height() {
-        use eo_props::arbor::fit::FIT_RANGE;
+    fn arbor_fit_parses_and_holds_the_tagged_variant() {
+        use eo_props::arbor::fit::{FIT_RANGE, planned_heights};
         use eo_props::arbor::{Taxon, VARIANTS, slot, tag_variant};
         let d = Props2Args::default();
-        assert!(d.arbor_fit);
+        assert!(!d.arbor_fit);
         let mut a = Props2Args::default();
         assert!(a.parse_flag("--no-arbor-fit") && !a.arbor_fit && a.parse_flag("--no-props2") && !a.arbor_fit && a.parse_flag("--arbor-fit") && a.arbor_fit);
-        // the water gum's variants grown 5, 6, .., 20 m; a street form drawing 1.1 x 10 m = 11 m
+        // the water gum's variants grown 5, 6, .., 20 m
         let mut arbor = vec![[4.0, 8.0]; slot(Taxon::SouthernMagnolia, VARIANTS - 1) + 1];
         for v in 0..VARIANTS {
             arbor[slot(Taxon::WaterGum, v)] = [4.0, 5.0 + v as f32];
         }
-        let old = ArborFacts { arbor: arbor.clone(), street: vec![[6.0, 10.0]; 12], fit: false };
-        let fit = ArborFacts { fit: true, ..old.clone() };
-        let v = tag_variant(3, Taxon::WaterGum, 0);
-        for k in 0..64 {
-            let pos = [k as f64 * 7.0, 0.0, 20.0];
-            let (m0, s0, t0) = old.place(v, [0.9, 1.1, 0.9], pos).unwrap();
-            let (m1, s1, t1) = fit.place(v, [0.9, 1.1, 0.9], pos).unwrap();
-            assert_eq!((m0, t0), (lib2::arbor_models::ARBOR_BASE + slot(Taxon::WaterGum, 0) as u32, t1));
-            assert!(s0[1] > 2.0, "the 5 m variant drawn 11 m: {s0:?}");
-            let grown = arbor[(m1 - lib2::arbor_models::ARBOR_BASE) as usize][1];
-            assert!(s1.iter().all(|s| (FIT_RANGE[0]..=FIT_RANGE[1]).contains(s)), "{s1:?} (grown {grown} m)");
-            assert!((grown * s1[1] / (1.1 * 10.0) - 1.0).abs() <= 0.05 + 1e-4, "drawn at the street form's height: {grown} x {s1:?}");
+        for variant in [0, 5, 15] {
+            let (grown, planned) = (5.0 + variant as f32, planned_heights()[slot(Taxon::WaterGum, variant)]);
+            // a street form drawing 1.1 x its height = the height the variant stands for
+            let old = ArborFacts { arbor: arbor.clone(), street: vec![[6.0, planned / 1.1]; 12], fit: false };
+            let fit = ArborFacts { fit: true, ..old.clone() };
+            let v = tag_variant(3, Taxon::WaterGum, variant);
+            for k in 0..64 {
+                let pos = [k as f64 * 7.0, 0.0, 20.0];
+                let prop = eo_props::Prop { model: eo_props::Model::Tree, pos, yaw: 0.0, scale: [0.9, 1.1, 0.9], variant: v, live: eo_props::Live::None };
+                let (m0, s0, t0) = old.place(v, prop.scale, pos).unwrap();
+                let (m1, s1, t1) = fit.place(v, prop.scale, pos).unwrap();
+                let tagged = lib2::arbor_models::ARBOR_BASE + slot(Taxon::WaterGum, variant) as u32;
+                assert_eq!((m0, m1, t0), (tagged, tagged, t1), "the tagged variant, with the fit or without");
+                assert!((grown * s0[1] / planned - 1.0).abs() <= 0.05 + 1e-4, "without: drawn at the street form's height: {grown} x {s0:?}");
+                assert!(s1.iter().all(|s| (FIT_RANGE[0]..=FIT_RANGE[1]).contains(s)), "{s1:?} (grown {grown} m)");
+                assert!((s1[1] - 1.0).abs() <= 0.05 + 1e-4, "with: stretched from the planned {planned} m ({s1:?})");
+                assert_eq!(old.drawn_dims(&prop), None, "without: the street form's size");
+                let [h, r] = fit.drawn_dims(&prop).unwrap();
+                assert!((h - grown * s1[1]).abs() < 1e-4 && (r - 0.25 * 4.0 * (s1[0] + s1[2])).abs() < 1e-4, "with: its own ({h}, {r})");
+            }
         }
     }
 

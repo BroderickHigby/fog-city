@@ -48,8 +48,11 @@ fn clearances() -> &'static [Option<f64>] {
     })
 }
 
-/// A tile's crowns from its tree props (`tree_dims` per street species: height, half crown).
-pub fn crowns_of(tree_dims: &[[f32; 2]], props: &[Prop]) -> Vec<Crown> {
+/// A tile's crowns from its tree props (`tree_dims` per street species: height, half crown; or
+/// `drawn`'s, a tree's own drawn height and half crown where it gives one: `--arbor-fit`'s arbor
+/// trees, props.rs `ArborFacts::drawn_dims`, the crown's base then at the species' clearance
+/// scaled with the tree's height).
+pub fn crowns_of(tree_dims: &[[f32; 2]], drawn: &dyn Fn(&Prop) -> Option<[f32; 2]>, props: &[Prop]) -> Vec<Crown> {
     if tree_dims.is_empty() {
         return vec![];
     }
@@ -60,9 +63,11 @@ pub fn crowns_of(tree_dims: &[[f32; 2]], props: &[Prop]) -> Vec<Crown> {
         .filter_map(|p| {
             let i = eo_props::arbor::untag_variant(p.variant).0 as usize % tree_dims.len();
             let d = tree_dims[i];
-            let h = d[0] as f64 * p.scale[1] as f64;
-            let r = d[1] as f64 * p.scale[0] as f64;
-            let base = clear.get(i).copied().flatten().map_or(h * cn::CROWN_BASE_SHARE, |c| c * p.scale[1] as f64).min(0.8 * h);
+            let (h, r, sy) = match drawn(p) {
+                Some([h, r]) => (h as f64, r as f64, h as f64 / (d[0] as f64).max(1e-3)),
+                None => (d[0] as f64 * p.scale[1] as f64, d[1] as f64 * p.scale[0] as f64, p.scale[1] as f64),
+            };
+            let base = clear.get(i).copied().flatten().map_or(h * cn::CROWN_BASE_SHARE, |c| c * sy).min(0.8 * h);
             let g = p.pos[1];
             (h > 0.5 && r > 0.2).then_some(Crown { x: p.pos[0], z: p.pos[2], ground_y: g, base_y: g + base, top_y: g + h, radius: r })
         })
@@ -70,11 +75,11 @@ pub fn crowns_of(tree_dims: &[[f32; 2]], props: &[Prop]) -> Vec<Crown> {
 }
 
 /// Keeps a cooked tile's crowns (nothing without the switch).
-pub fn record(key: Key, tree_dims: &[[f32; 2]], props: &[Prop]) {
+pub fn record(key: Key, tree_dims: &[[f32; 2]], drawn: &dyn Fn(&Prop) -> Option<[f32; 2]>, props: &[Prop]) {
     if !cn::compiled() {
         return;
     }
-    let crowns = crowns_of(tree_dims, props);
+    let crowns = crowns_of(tree_dims, drawn, props);
     let mut g = CROWNS.lock().unwrap();
     let m = g.get_or_insert_with(HashMap::new);
     if crowns.is_empty() && !m.contains_key(&key) {
@@ -137,12 +142,16 @@ mod tests {
         let dims = [[9.0f32, 3.0], [12.0, 4.0]];
         let tree = |variant: u16, s: f32| Prop { model: Model::Tree, pos: [10.0, 5.0, -3.0], yaw: 0.0, scale: [s, s, s], variant, live: Live::None };
         let lamp = Prop { model: Model::LampCobra, ..tree(0, 1.0) };
-        let c = crowns_of(&dims, &[tree(1, 1.5), lamp]);
+        let c = crowns_of(&dims, &|_| None, &[tree(1, 1.5), lamp]);
         assert_eq!(c.len(), 1, "only the tree");
         let c = c[0];
         assert_eq!((c.x, c.z, c.ground_y), (10.0, -3.0, 5.0));
         assert!((c.top_y - (5.0 + 18.0)).abs() < 1e-9 && (c.radius - 6.0).abs() < 1e-9);
         assert!(c.base_y > c.ground_y && c.base_y <= c.ground_y + 0.8 * 18.0 + 1e-9);
-        assert!(crowns_of(&[], &[tree(0, 1.0)]).is_empty(), "no species, no crown");
+        assert!(crowns_of(&[], &|_| None, &[tree(0, 1.0)]).is_empty(), "no species, no crown");
+        // (`--arbor-fit`) a tree's own drawn size where given, its base scaled with its height
+        let own = crowns_of(&dims, &|p| (p.variant == 1).then_some([15.0, 5.0]), &[tree(1, 1.5)]);
+        assert!((own[0].top_y - (5.0 + 15.0)).abs() < 1e-9 && (own[0].radius - 5.0).abs() < 1e-9, "{:?}", own[0]);
+        assert!(own[0].base_y > own[0].ground_y && own[0].base_y <= own[0].ground_y + 0.8 * 15.0 + 1e-9);
     }
 }
