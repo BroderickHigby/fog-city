@@ -2198,6 +2198,21 @@ impl CollisionWorld {
         out
     }
 
+    /// Every collider whose bounds meet the box `centre` +- `half` (a report:
+    /// what holds a stalled body): its handle, its kind (`collider_kind`), its
+    /// solid source if any, and its bounds (min, max).
+    pub fn colliders_near(&self, centre: DVec3, half: DVec3) -> Vec<(ColliderHandle, &'static str, Option<&'static str>, [f64; 3], [f64; 3])> {
+        let (lo, hi) = (centre - half, centre + half);
+        let bounds = Aabb::new(Vector::new(lo.x as f32, lo.y as f32, lo.z as f32), Vector::new(hi.x as f32, hi.y as f32, hi.z as f32));
+        self.physics
+            .intersect_aabb_conservative(bounds, QueryFilter::default())
+            .filter_map(|(h, c)| {
+                let b = c.compute_aabb();
+                b.intersects(&bounds).then(|| (h, self.collider_kind(h), self.solid_source_name(h), [b.mins.x, b.mins.y, b.mins.z].map(f64::from), [b.maxs.x, b.maxs.y, b.maxs.z].map(f64::from)))
+            })
+            .collect()
+    }
+
     /// A ray against the given layers. `exclude` skips a body (the driven car).
     pub fn raycast(&self, origin: DVec3, dir: DVec3, max: f64, filter: Group, exclude: Option<RigidBodyHandle>) -> Option<RayHit> {
         let ray = Ray::new(Vector::new(origin.x as f32, origin.y as f32, origin.z as f32), Vector::new(dir.x as f32, dir.y as f32, dir.z as f32));
