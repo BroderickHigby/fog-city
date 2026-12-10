@@ -1273,7 +1273,28 @@ fn sword_fronds(lod: usize, seed: u32) -> Vec<SwordFrond> {
             out.push(SwordFrond { pts, fs, len, side, pairs, pinnae, runs, green, stem, tip });
         }
     }
+    if lod > 0 {
+        // mid and far draw fewer fronds than near (`FERN_CROWNS` counts), so each run carries
+        // the near fern's leaf area in its share: every run's area (and so its reach, which is
+        // linear in it) times the whole fern's near pinna area over this level's run area. The
+        // band then reaches past its own pinnae by that factor, as the old fern's longer and
+        // wider far pinnae did, and the fern keeps its cover (and the cascade-0 shadow, drawn
+        // from LOD1 within 10 m, its leaf area) across the 10 m and 28 m switches.
+        let k = fern_level_cover(&out, seed);
+        for run in out.iter_mut().flat_map(|fr| fr.runs.iter_mut()) {
+            run.area *= k;
+            run.mid.len *= k;
+        }
+    }
     out
+}
+
+/// The factor mid and far runs (`fronds`, one level's) scale their leaf area by: the near
+/// fern's drawn pinna area over the runs' own.
+fn fern_level_cover(fronds: &[SwordFrond], seed: u32) -> f32 {
+    let near: f32 = sword_fronds(0, seed).iter().flat_map(|fr| fr.pinnae.iter()).map(|p| fern_pinna_area(p.len)).sum();
+    let runs: f32 = fronds.iter().flat_map(|fr| fr.runs.iter()).map(|r| r.area).sum();
+    if runs > 0.0 { near / runs } else { 1.0 }
 }
 
 /// A pinna: its outline (`fern_pinna_outline`: 6 vertices and 4 triangles, the shortest 5 and
@@ -1921,8 +1942,7 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
     } else {
         m_sprig
     };
-    // the near-plant pass (`--no-plant-detail` and its parts): the fern's pinnae and casters.
-    let detail = eo_landmarks::vegetation::plant_detail();
+    // the near-plant pass (`detail`: `--no-plant-detail` and its parts): the fern's pinnae and casters.
     for (i, form) in [BankForm::Cattail, BankForm::Willow, BankForm::Fern, BankForm::Rush].into_iter().enumerate() {
         let mut ids = [NONE; 3];
         for (lod, id) in ids.iter_mut().enumerate() {
@@ -5527,7 +5547,26 @@ mod tests {
             let n_runs = FERN_RUNS[lod - 1];
             let (mut vc, mut tc) = (0usize, 0usize);
             let mut tips = Vec::new();
-            for fr in sword_fronds(lod, FERN_TEST_SEED) {
+            // the level's cover factor (`fern_level_cover`): the near fern's pinna area over
+            // this level's own runs', recomputed here from the pinnae.
+            let fronds = sword_fronds(lod, FERN_TEST_SEED);
+            let near_area: f32 = sword_fronds(0, FERN_TEST_SEED).iter().flat_map(|fr| fr.pinnae.iter()).map(|p| fern_pinna_area(p.len)).sum();
+            let own_area: f32 = fronds
+                .iter()
+                .flat_map(|fr| {
+                    let off = [0.25f32, 0.75];
+                    (0..2).flat_map(move |si| {
+                        (0..n_runs).map(move |r| {
+                            let (i0, i1) = (r * fr.pairs / n_runs, (r + 1) * fr.pairs / n_runs);
+                            (i0..i1).map(|i| fern_pinna_area((FERN_PINNA_OF_LEAF * fr.len * fern_envelope((i as f32 + off[si]) / fr.pairs as f32)).max(FERN_PINNA_MIN_M))).sum::<f32>()
+                        })
+                    })
+                })
+                .sum();
+            let k = near_area / own_area;
+            assert!(k > 1.0 && k < 2.5, "LOD{lod}: cover factor {k}");
+            let mut level_drawn = 0.0f32;
+            for fr in fronds {
                 // the strip: a pair of vertices a point and the tip.
                 let segs = fr.pts.len() - 1;
                 let w: Vec<f32> = (0..=segs).map(|i| f32::from_bits(b.v[vc + 2 * i].pad)).collect();
@@ -5549,10 +5588,11 @@ mod tests {
                         // its own pinnae (the side's slots i0..i1) and their leaf area.
                         let (i0, i1) = (r * fr.pairs / n_runs, (r + 1) * fr.pairs / n_runs);
                         let lens: Vec<f32> = (i0..i1).map(|i| (FERN_PINNA_OF_LEAF * fr.len * fern_envelope((i as f32 + off) / fr.pairs as f32)).max(FERN_PINNA_MIN_M)).collect();
-                        let pinnae: f32 = lens.iter().map(|&l| fern_pinna_area(l)).sum();
+                        let pinnae: f32 = k * lens.iter().map(|&l| fern_pinna_area(l)).sum::<f32>();
                         let drawn = tri_area(&b, [ids[0], ids[1], ids[2]]) + tri_area(&b, [ids[0], ids[2], ids[3]]);
-                        assert!((drawn - pinnae).abs() < 0.01 * pinnae, "LOD{lod} side {si} run {r}: drawn {drawn} m^2, pinnae {pinnae} m^2");
+                        assert!((drawn - pinnae).abs() < 0.01 * pinnae, "LOD{lod} side {si} run {r}: drawn {drawn} m^2, pinnae x cover {pinnae} m^2");
                         assert!((run.area - pinnae).abs() < 1e-4 * pinnae);
+                        level_drawn += drawn;
                         // the foot and the corners on the rachis, with its wind weight there.
                         for k in [0, 1, 3] {
                             let (d, i, u) = on_line(&fr.pts, pos(k));
@@ -5567,11 +5607,12 @@ mod tests {
                             None => assert!(dist3(pos(3), blade_base) < 1e-4, "LOD{lod}: the band starts {} m off the blade's base", dist3(pos(3), blade_base)),
                         }
                         last_acro = Some(pos(1));
-                        // its tip out from the rachis inside its longest pinna's reach (the
-                        // band never past the pinnae's envelope).
+                        // its tip out from the rachis inside its longest pinna's reach times the
+                        // level's cover factor (the band never past the pinnae's envelope so
+                        // widened).
                         let out = dist3(pos(2), pos(0));
                         let (longest, mean) = (lens.iter().copied().fold(0.0, f32::max), lens.iter().sum::<f32>() / lens.len() as f32);
-                        assert!(out <= 1.05 * longest, "LOD{lod} side {si} run {r}: tip {out} m out, pinnae to {longest} m");
+                        assert!(out <= 1.05 * k * longest, "LOD{lod} side {si} run {r}: tip {out} m out, pinnae to {longest} m, cover x{k}");
                         tips.push((out, mean));
                         vc += 4;
                         tc += 2;
@@ -5580,6 +5621,9 @@ mod tests {
                 }
             }
             assert_eq!((vc, tc), (b.v.len(), b.opaque.len() / 3), "LOD{lod}");
+            // the whole fern keeps the near fern's leaf area at this level (the re-review's
+            // -34 % at LOD1 and -42 % at LOD2 without the cover factor).
+            assert!((level_drawn - near_area).abs() < 0.03 * near_area, "LOD{lod}: the fern's runs draw {level_drawn} m^2, near pinnae {near_area} m^2");
             // the band's outer edge follows the pinnae's envelope: the runs' tips go out with
             // their pinnae's mean length (correlation over every run of the fern).
             let n = tips.len() as f32;
