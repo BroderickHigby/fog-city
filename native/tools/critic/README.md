@@ -106,18 +106,43 @@ beside it and again under `EO_CRITIC_DIR/photoref-backup/`.
 
 ## Poses
 
-- `cards/veg-cards.shots.json`: the vegetation cards, game poses only (no
-  photo identities). `_place` holds each card's latitude, longitude,
-  heading, pitch and field of view; `capture_round.py place-eyes` renders a
-  probe per card and puts the eye 1.6 m over the probe's
-  `resolved.eye_geodetic.drawn_ground_y`.
-- `pose_from_photo.py`: EXIF to `_place`: GPS, `GPSImgDirection`, the
-  vertical field of view from the 35 mm-equivalent focal length for the
-  photo cut to the capture's aspect, the hour and day converted to the
-  game's fixed UTC−7.
+- `cards/veg-cards.shots.json` (v2): the vegetation cards as latitude and
+  longitude poses, no photo identities. `geo_eye` (eye `height_m` over the
+  drawn street surface, compass heading, pitch, field of view) for a stand,
+  `geo` (target, range, heading, tilt) for the aerial. One card per row of
+  the card table of Docs/VEGETATION-PLAN.md section 2.2 (`_class`: near
+  leaf, single tree, street row, park interior, forest edge, hill, lawn at
+  1 m and 4 m, backlight, overcast, aerial, trunk, blossom, bare winter,
+  wet, night under a lamp) and the 13 species cards of the first set
+  (`species`, `re-approve`). Every card pins `time_of_day`, `day_of_year`,
+  `weather`, `world_time_s` and `water_clock`, and says why (`_light`);
+  `_status` is `approved`, `candidate photo`, `needs photo` or
+  `re-approve`; `_subject_trees` are DataSF street-tree ids,
+  `_subject_points` latitude and longitude points; `_pose_source` says where
+  each number came from, and marks what is INFERRED. The two clips of the
+  table (wind, walk-through) are not stills and are not here.
+- `cards_check.py`: before a capture, from the data on disk (no GPU): each
+  pose's eye is above the surveyed ground and outside every surveyed
+  footprint (`sf-city.json.gz`, `sf-footprints.json.gz`,
+  `sf-footprint-supplement.json`), each subject is in the 16:9 frame (trees
+  sized by the allometry as eo-data sizes them), a wrong tree id or species
+  fails, and the class holds (distance band, eight trees in a row, the
+  season's days, the weather, the sun: up in front of a backlight card and
+  on at least one subject crown past the surveyed buildings, past civil
+  twilight for night). `cards_check.py manifests DIR` checks a capture: no
+  refusing note, the resolved eye where the card puts it and above the
+  drawn ground, the subjects in the resolved frame. Exit 1 on any failure.
+- `pose_from_photo.py`: EXIF to `geo_eye` and `_place`: GPS,
+  `GPSImgDirection`, the vertical field of view from the 35 mm-equivalent
+  focal length for the photo cut to the capture's aspect, the hour and day
+  converted to the game's fixed UTC−7.
+- `capture_round.py place-eyes`: for a card with `_place`, renders a probe
+  and writes an `eye` pose 1.6 m over the probe's
+  `resolved.eye_geodetic.drawn_ground_y` (the v2 cards need no probe).
 - `pose_fit.py`: edge-chamfer grid search, ±8 m, ±12° heading, ±5° pitch,
   ±10 % field of view at 480p, leaves and sky masked out; one wide render
-  per eye offset, rotations by exact reprojection.
+  per eye offset, rotations by exact reprojection. A `geo_eye` card moves
+  its latitude and longitude by the city's plan frame.
 
 ## Tests
 
@@ -128,6 +153,9 @@ python3 -I -m unittest discover -s native/tools/critic/tests -v
 No GPU and no network: colour maths against published values (Oklab,
 CIEDE2000), masks, ratios, colour-space labels, DoG bands, SSIM, bands,
 the worktree guard, the lock and its watcher, play-look refusal, the cards
-file, blind packing and label hiding, form validation and locking,
-Krippendorff's α against Krippendorff's worked example, the sentinel rule,
-licences, the UTC−7 clock, field of view and the pose search.
+file against eo-app's shots keys, the framing check on the data on disk
+(every card passes; a turned row, a wrong species, an eye in a building,
+night at noon fail), blind
+packing and label hiding, form validation and locking, Krippendorff's α
+against Krippendorff's worked example, the sentinel rule, licences, the
+UTC−7 clock, field of view and the pose search.

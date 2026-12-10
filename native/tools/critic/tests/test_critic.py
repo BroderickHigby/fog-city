@@ -3,11 +3,13 @@
   python3 -I -m unittest discover -s native/tools/critic/tests -v
 """
 
+import copy
 import datetime as dt
 import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +23,7 @@ sys.path.insert(0, TOOLS)
 import aggregate  # noqa: E402
 import blind_pack  # noqa: E402
 import capture_round  # noqa: E402
+import cards_check  # noqa: E402
 import common  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 import gpu_lock  # noqa: E402
@@ -466,21 +469,44 @@ class CaptureTests(TempDirs):
         self.assertNotEqual(capture_round.switch_digest(["--a", "--no-a"]), capture_round.switch_digest(["--no-a", "--a"]))
 
     def test_cards_file(self):
+        """The v2 cards: latitude and longitude poses eo-app's shots parser takes, the light pinned, no photo identities."""
         cards = common.load_json(os.path.join(TOOLS, "cards", "veg-cards.shots.json"))
         names = [c["name"] for c in cards]
         self.assertEqual(len(names), len(set(names)))
         for want in ("veg-plane-fidi", "veg-fig-unionsq", "veg-box-soma", "veg-nzx-sunset", "veg-watergum-excelsior", "veg-palms-dolores",
                      "veg-cypress-presidio", "veg-pine-presidio", "veg-bluegum-sutro", "veg-kerb-weeds", "veg-front-gardens", "veg-ivy-walls", "veg-park-lawn"):
             self.assertIn(want, names)
-        known = {"name", "eye", "yaw", "pitch", "fov", "time_of_day", "day_of_year", "weather", "what"}
+        # every row of the plan's card table (section 2.2) has a card
+        self.assertEqual(set(cards_check.CLASSES) - {c["_class"] for c in cards}, set())
+        with open(os.path.join(common.REPO, "native", "eo-app", "src", "bench", "shots.rs"), encoding="utf-8") as f:
+            rs = f.read()
+        keys = {n: set(re.findall(r'"([a-z_]+)"', re.search(r"const %s: &\[&str\] = &\[(.*?)\];" % n, rs, re.S).group(1)))
+                for n in ("SHOT_KEYS", "GEO_KEYS", "GEO_EYE_KEYS")}
+        with open(os.path.join(common.REPO, "native", "eo-sky", "src", "weather.rs"), encoding="utf-8") as f:
+            ws = f.read()
+        weathers = set(re.findall(r'Kind::\w+ => "([a-z-]+)"', ws))
+        self.assertIn("damp", weathers)
+        box = cards_check.Elevation(os.path.join(common.REPO, "public", "data", "sf", "sf-elevation.bin.gz"))
+        fr = cards_check.plan_frame(os.path.join(common.REPO, "public", "data", "sf"))
         for c in cards:
-            self.assertEqual(set(k for k in c if not k.startswith("_")) - known, set(), c["name"])
-            self.assertEqual(len(c["eye"]), 3)
-            p = c["_place"]
-            self.assertAlmostEqual(c["eye"][1], p["probe"]["drawn_ground_y"] + 1.6, places=1)
+            self.assertEqual(set(k for k in c if not k.startswith("_")) - keys["SHOT_KEYS"], set(), c["name"])
+            self.assertNotIn("eye", c, c["name"])
+            self.assertEqual(sum(1 for k in ("geo_eye", "geo") if k in c), 1, c["name"])
+            g = c.get("geo_eye") or c.get("geo")
+            self.assertEqual(set(g) - keys["GEO_EYE_KEYS" if "geo_eye" in c else "GEO_KEYS"], set(), c["name"])
+            self.assertTrue(box.contains(*fr.xz(g["lat"], g["lon"])), c["name"])
+            if "geo_eye" in c:
+                self.assertTrue(0.0 < g["height_m"] <= 500.0, c["name"])
+            self.assertTrue(1.0 <= g["fov"] <= 170.0, c["name"])
+            for k in ("time_of_day", "day_of_year", "weather", "world_time_s", "water_clock"):
+                self.assertIn(k, c, c["name"])
+            self.assertTrue(1 <= c["day_of_year"] <= 365, c["name"])
+            self.assertIn(c["weather"], weathers, c["name"])
+            self.assertIn(c["_status"], cards_check.STATUSES, c["name"])
             text = json.dumps(c).lower()
             for bad in ("http", "commons", "inaturalist", "gbif", "/users/", "\\"):
                 self.assertNotIn(bad, text, c["name"])
+
 
 
 # ---------------------------------------------------------------------------
@@ -797,6 +823,135 @@ class PoseTests(unittest.TestCase):
         q = pose_from_photo.pose({"width": 10, "height": 10}, {"_place": {"lat": 1, "lon": 2, "heading": 33, "fov": 50}})
         self.assertEqual(q["_place"]["heading"], 33)
         self.assertTrue(any("card's heading" in n for n in q["_notes"]))
+        # the v2 pose beside `_place`, and a v2 card's geo_eye fills what EXIF lacks
+        self.assertEqual(p["geo_eye"]["heading"], p["_place"]["heading"])
+        self.assertEqual((p["geo_eye"]["lat"], p["geo_eye"]["lon"]), (37.79, -122.4))
+        v = pose_from_photo.pose({"width": 10, "height": 10}, {"geo_eye": {"lat": 37.78, "lon": -122.41, "height_m": 1.7, "heading": 33, "pitch": 4.0, "fov": 50}})
+        self.assertEqual((v["geo_eye"]["heading"], v["geo_eye"]["pitch"], v["geo_eye"]["fov"]), (33, 4.0, 50))
+        self.assertNotIn("geo_eye", pose_from_photo.pose({"width": 10, "height": 10}, {}))
+
+    def test_pose_fit_moves_a_geo_eye(self):
+        fr = cards_check.plan_frame(os.path.join(common.REPO, "public", "data", "sf"))
+        card = {"name": "c", "geo_eye": {"lat": 37.7939432, "lon": -122.3954042, "height_m": 1.7, "heading": 329.0, "pitch": 8.0, "fov": 60.0},
+                "time_of_day": 12.0, "day_of_year": 265, "weather": "clear", "world_time_s": 0.0, "water_clock": 20.0}
+        shots = pose_fit.wide_shots(card, [-4.0, 0.0, 4.0], 80.0, fr)
+        self.assertEqual(len(shots), 9)
+        s = next(s for s in shots if s["_off"] == [4.0, -4.0])
+        x0, z0 = fr.xz(37.7939432, -122.3954042)
+        x1, z1 = fr.xz(s["geo_eye"]["lat"], s["geo_eye"]["lon"])
+        self.assertAlmostEqual(x1 - x0, 4.0, places=2)
+        self.assertAlmostEqual(z1 - z0, -4.0, places=2)
+        self.assertEqual((s["geo_eye"]["heading"], s["geo_eye"]["pitch"], s["geo_eye"]["fov"], s["geo_eye"]["height_m"]), (329.0, 8.0, 80.0, 1.7))
+        self.assertEqual((s["day_of_year"], s["world_time_s"], s["water_clock"]), (265, 0.0, 20.0))
+        out = pose_fit.fitted_card(card, {"geo_eye": s["geo_eye"], "yaw": 331.0, "pitch": 7.0, "fov": 58.0})
+        self.assertEqual(out["geo_eye"]["lat"], s["geo_eye"]["lat"])
+        self.assertEqual((out["geo_eye"]["heading"], out["geo_eye"]["pitch"], out["geo_eye"]["fov"]), (331.0, 7.0, 58.0))
+        eye = pose_fit.wide_shots({"name": "e", "eye": [1.0, 2.0, 3.0], "yaw": 10.0, "pitch": 0.0, "fov": 50.0}, [0.0, 4.0], 70.0)
+        self.assertEqual(next(s for s in eye if s["_off"] == [4.0, 0.0])["eye"], [5.0, 2.0, 3.0])
+
+
+# ---------------------------------------------------------------------------
+
+
+class CardsCheckTests(unittest.TestCase):
+    """cards_check on the data on disk (public/data/sf) and the v2 cards."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = cards_check.Data(os.path.join(common.REPO, "public", "data", "sf"))
+        cls.cards = {c["name"]: c for c in common.load_json(os.path.join(TOOLS, "cards", "veg-cards.shots.json"))}
+
+    def check(self, card):
+        return cards_check.check_card(card, self.data)
+
+    def card(self, name, **change):
+        c = copy.deepcopy(self.cards[name])
+        for k, v in change.items():
+            if k in ("heading", "pitch", "lat", "lon", "height_m"):
+                c["geo_eye"][k] = v
+            else:
+                c[k] = v
+        return c
+
+    def test_every_card_frames_its_subject(self):
+        for name, c in self.cards.items():
+            self.assertEqual(self.check(c)["problems"], [], name)
+
+    def test_turned_row_loses_its_trees(self):
+        c = self.card("veg-row-market")
+        r = self.check(self.card("veg-row-market", heading=(c["geo_eye"]["heading"] + 180.0) % 360.0))
+        self.assertTrue(any("is not in the frame" in p for p in r["problems"]))
+        self.assertTrue(any("subject trees in the frame" in p for p in r["problems"]))
+
+    def test_wrong_species_is_a_wrong_id(self):
+        r = self.check(self.card("veg-row-market", _species=["Ficus microcarpa"]))
+        self.assertTrue(any("not one of ['Ficus microcarpa']" in p for p in r["problems"]))
+        r = self.check(self.card("veg-row-market", _subject_trees=[999999999]))
+        self.assertTrue(any("not in the DataSF street-tree list" in p for p in r["problems"]))
+
+    def test_eye_inside_a_building(self):
+        b = next(it for it in self.data.buildings.items if it[1] > 10.0 and len(it[3]) == 4
+                 and cards_check._inside(it[3], sum(p[0] for p in it[3]) / 4, sum(p[1] for p in it[3]) / 4))
+        x, z = sum(p[0] for p in b[3]) / 4, sum(p[1] for p in b[3]) / 4
+        lat, lon = self.data.frame.latlon(x, z)
+        r = self.check(self.card("veg-forest-edge", lat=lat, lon=lon))
+        self.assertTrue(any(f"inside building {b[0]}" in p for p in r["problems"]), r["problems"])
+        r = self.check(self.card("veg-forest-edge", height_m=0.0))
+        self.assertTrue(any("not above the ground" in p for p in r["problems"]))
+
+    def test_game_metres_are_refused(self):
+        r = self.check({"name": "old", "_class": "species", "_status": "re-approve", "eye": [0, 2, 0], "yaw": 0, "pitch": 0, "fov": 50})
+        self.assertTrue(any("game metres" in p for p in r["problems"]))
+
+    def test_class_rules(self):
+        self.assertTrue(any("not past civil twilight" in p for p in self.check(self.card("veg-night-lamp-market", time_of_day=12.0))["problems"]))
+        self.assertTrue(any("day_of_year 150 is not 1-31" in p for p in self.check(self.card("veg-bare-january", day_of_year=150))["problems"]))
+        self.assertTrue(any("weather 'clear'" in p for p in self.check(self.card("veg-overcast-row", weather="clear"))["problems"]))
+        self.assertTrue(any("weather 'clear'" in p for p in self.check(self.card("veg-wet-market", weather="clear"))["problems"]))
+        self.assertTrue(any("day_of_year 15 is not 79-171" in p for p in self.check(self.card("veg-blossom-hayes", day_of_year=15))["problems"]))
+        c = self.card("veg-backlight-embarcadero")
+        self.assertTrue(any("not up in front" in p for p in self.check(self.card("veg-backlight-embarcadero", heading=(c["geo_eye"]["heading"] + 180.0) % 360.0))["problems"]))
+        self.assertTrue(any("meets the ground" in p for p in self.check(self.card("veg-lawn-1m", pitch=-30.0))["problems"]))
+        # the single-tree card from the trunk card's stand, 2.5 m from the same tree
+        t = self.cards["veg-trunk-plane"]["geo_eye"]
+        self.assertTrue(any("trunk distance 2.5 m is outside 15.0-20.0 m" in p for p in self.check(self.card("veg-single-plane-market", lat=t["lat"], lon=t["lon"]))["problems"]))
+        self.assertTrue(any("_class" in p for p in self.check(self.card("veg-row-market", _class="nope"))["problems"]))
+
+    def test_the_game_sun(self):
+        # the June solstice's noon sun stands 90 - latitude + 23.44 deg up (the obliquity); its azimuth is south
+        alt, az = max(cards_check.sun_at(172, h / 20.0) for h in range(200, 320))
+        self.assertAlmostEqual(alt, 90.0 - cards_check.SUN_LAT_DEG + 23.44, delta=0.3)
+        self.assertAlmostEqual(az, 180.0, delta=3.0)
+        self.assertLess(cards_check.sun_at(265, 21.0)[0], cards_check.CIVIL_TWILIGHT_DEG)
+
+    def test_manifest_after_capture(self):
+        c = self.cards["veg-row-market"]
+        cam, pose = cards_check.pose_of(c, self.data, 16 / 9.0)
+        g = c["geo_eye"]
+        m = {"width": 1920, "height": 1080, "notes": [], "resolved": {"eye": list(cam.eye), "yaw_deg": cam.yaw, "pitch_deg": cam.pitch, "fov_y_deg": cam.vfov, "aspect": 16 / 9.0,
+                                                                     "eye_geodetic": {"lat": g["lat"], "lon": g["lon"], "above_drawn_ground_m": 1.7}}}
+        self.assertEqual(cards_check.check_manifest(c, m, self.data)["problems"], [])
+        bad = copy.deepcopy(m)
+        bad["notes"] = ["streaming did not settle in 150 s"]
+        self.assertTrue(any("capture note" in p for p in cards_check.check_manifest(c, bad, self.data)["problems"]))
+        bad = copy.deepcopy(m)
+        bad["resolved"]["eye_geodetic"]["lat"] += 1e-4
+        self.assertTrue(any("stands" in p for p in cards_check.check_manifest(c, bad, self.data)["problems"]))
+        bad = copy.deepcopy(m)
+        bad["resolved"]["eye_geodetic"]["above_drawn_ground_m"] = -0.3
+        self.assertTrue(any("under the drawn ground" in p for p in cards_check.check_manifest(c, bad, self.data)["problems"]))
+
+    def test_command_line(self):
+        tmp = tempfile.mkdtemp(prefix="eo-cards-check-")
+        try:
+            out = os.path.join(tmp, "check.json")
+            self.assertEqual(cards_check.main(["--only", "veg-row-market,veg-hill-twinpeaks", "--out", out]), 0)
+            self.assertEqual([r["name"] for r in common.load_json(out)["results"]], ["veg-row-market", "veg-hill-twinpeaks"])
+            bad = os.path.join(tmp, "bad.shots.json")
+            common.save_json(bad, [self.card("veg-night-lamp-market", time_of_day=12.0)])
+            self.assertEqual(cards_check.main(["--cards", bad]), 1)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_camera_round_trip(self):
         b = pose_fit.basis(37.0, -8.0)

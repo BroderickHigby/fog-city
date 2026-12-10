@@ -414,7 +414,7 @@ def cmd_place_eyes(a):
             raise common.Refused(f"{c['name']}: the probe found no drawn ground under the eye")
         h = p.get("height_m", 1.6)
         eye = [round(r["eye"][0], 2), round(g + h, 2), round(r["eye"][2], 2)]
-        card = {k: v for k, v in c.items() if k not in ("eye", "yaw", "pitch", "look_at", "geo", "fov")}
+        card = {k: v for k, v in c.items() if k not in ("eye", "yaw", "pitch", "look_at", "geo", "geo_eye", "fov")}
         card.update({"eye": eye, "yaw": p.get("heading", 0.0), "pitch": p.get("pitch", 0.0), "fov": p.get("fov", 50.0)})
         card["_place"] = {**p, "probe": {"drawn_ground_y": round(g, 3), "eye_height_m": h, "probe_commit": (m.get("build") or {}).get("commit"),
                                          "eye_lat": r["eye_geodetic"]["lat"], "eye_lon": r["eye_geodetic"]["lon"]}}
