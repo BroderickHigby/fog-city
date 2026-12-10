@@ -763,3 +763,68 @@ fn props2_boats_drawn_in_their_pose_only_with_their_switch() {
     r.write(&ctx.queue, Target::PropInstances, 0, bytemuck::cast_slice(&[boat(heeled)]));
     assert!(r.vis_writes() > seen, "a write is a visibility write");
 }
+
+/// (G2, `--no-plant-cast-rule`) The plant cast rule's census over a library cooked with the
+/// park's plant families on: every model `plant_casters` marks is a plant of
+/// `plant_cast_flags` with its drawn height, nothing else is marked, and every model that draws
+/// a leaf or meadow material and casts into no cascade of its own is a plant the rule reaches.
+/// Prints each family's plant models, the ones the rule alone casts, and their heights against
+/// the rule's height for the play camera's near cascade.
+#[test]
+fn plant_cast_rule_census() {
+    use eo_render::props_lib::{NONE, P_LEAF};
+    use eo_render::props_lib2::vegetation_models::P_MEADOW;
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let x = LibExtras { ez: Some(&ez), verge_life: true, polo_hedge: true, turf_fibres: true, bedding: true, bed_edges: true, cycle_verge: true, bank_flowers: true, park_birds: true, ..Default::default() };
+    let lib = PropLibrary::cook_full(&paths.repo_root, &js, lens, &x, dome).unwrap();
+    let foliage = |m: &eo_render::props_lib::GpuPropModel| {
+        m.meshes[..3].iter().filter(|&&k| k != NONE).any(|&k| {
+            let g = lib.meshes[k as usize];
+            [g.first..g.first + g.count, g.cut_first..g.cut_first + g.cut_count].into_iter().flatten().any(|i| {
+                let v = lib.vertices[(g.base_vertex + lib.indices[i as usize] as i32) as usize];
+                lib.materials[v.material as usize].flags & (P_LEAF | P_MEADOW) != 0
+            })
+        })
+    };
+    // h0 for the 60-degree play camera's near cascade (as the look fits it) at the capture
+    // set's 13:00 sun on day 265, 52.73 degrees up
+    let alt = 52.73f64.to_radians();
+    let cam = eo_look::shadow::CascadeCamera { eye: [0.0, 1.7, 0.0], forward: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], fov_y_deg: 60.0, aspect: 16.0 / 9.0, near: 0.5, far: 20_000.0 };
+    let texel = eo_look::shadow::fit_cascades(&cam, [0.0, alt.sin(), alt.cos()], eo_look::shadow::MAP_SIZE)[0].texel_world;
+    let h0 = lib2::plant_cast_h0(texel, 52.73);
+    let (mut plants, mut ruled, mut over, mut emergent) = (0, 0, 0, 0);
+    let mut unreached = vec![];
+    for (k, m) in lib.models.iter().enumerate() {
+        let flags = lib2::plant_cast_flags(k as u32);
+        if m.meshes[..3].iter().all(|&i| i == NONE) {
+            assert_eq!(m.cast[1], 0, "model {k}: nothing cooked, nothing marked");
+            continue;
+        }
+        assert_eq!(m.cast[1], flags, "model {k}: its flags");
+        let top = f32::from_bits(m.cast[3]);
+        if flags == 0 {
+            assert_eq!(m.cast[3], 0, "model {k}: no plant, no height");
+            if m.cast[0] == 0 && foliage(m) {
+                unreached.push(k);
+            }
+            continue;
+        }
+        assert!(top > 0.0, "model {k}: a plant with its drawn height");
+        plants += 1;
+        if flags & lib2::CAST_EMERGENT != 0 {
+            emergent += 1;
+        } else if m.cast[0] == 0 {
+            ruled += 1;
+            over += usize::from(top >= h0);
+            println!("rule casts model {k}: top {top:.3} m ({})", if top >= h0 { "over h0 at scale 1" } else { "under h0 at scale 1" });
+        }
+    }
+    println!("plant cast census: {plants} plant models, {ruled} cast by the rule alone ({over} over h0 {h0:.4} m at scale 1, near texel {texel:.4} m), {emergent} in water never");
+    assert!(unreached.is_empty(), "leaf or meadow models that cast nothing and are no plant: {unreached:?}");
+    assert!(ruled >= 20 && over >= 15 && emergent == 2, "{ruled} ruled, {over} over h0, {emergent} emergent");
+}

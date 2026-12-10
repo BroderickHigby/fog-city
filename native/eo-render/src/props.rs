@@ -84,7 +84,12 @@ pub const F_RETRO_VIEWER: u32 = 128;
 /// (eo-app `--no-sign-back-aged` clears it) An arm Street Name sign's back is weathered mill
 /// aluminium: dull and rough, not the bright metal it was.
 pub const F_SIGN_BACK_AGED: u32 = 256;
-pub const F_ALL: u32 = 31 | F_AFLOAT | F_RETRO_VIEWER | F_SIGN_BACK_AGED;
+/// (G2; cleared by eo-app `--no-plant-cast-rule`, eo-landmarks `PlantDetail::plant_cast_rule`) One
+/// shadow rule for plants: a plant whose own table casts into no cascade casts into the near one
+/// once its drawn height reaches `props_lib2::plant_cast_h0` (props_cull.wgsl `pr_plant_casts`,
+/// the height in `PrParams.mode.w`).
+pub const F_PLANT_CAST: u32 = 512;
+pub const F_ALL: u32 = 31 | F_AFLOAT | F_RETRO_VIEWER | F_SIGN_BACK_AGED | F_PLANT_CAST;
 /// A slot no instance uses (its model is out of range).
 pub const EMPTY: GpuPropInstance = GpuPropInstance { pos: [0.0; 3], yaw: 0.0, scale: [0.0; 3], model: u32::MAX, variant: 0, lamp: 0, slope: 0.0, pad: 0 };
 
@@ -2428,6 +2433,27 @@ impl PropsGpu {
         let aces = *self.lens_scale.lock().unwrap() * lens_gain;
         let counts = [self.high_water(), self.mesh_count, INSTANCE_CAPACITY, self.model_count];
         let mut feat = self.features.load(Ordering::Relaxed);
+        // (G2) the least drawn height a plant casts into the near cascade at, from that cascade's
+        // texel and the sun (`PrParams.mode.w`); `--no-plant-cast-rule` clears the bit and the
+        // cull reads the models' own tables as before.
+        let mut plant_h0 = 0u32;
+        if feat & F_PLANT_CAST != 0 {
+            match (eo_landmarks::vegetation::plant_detail().plant_cast_rule, look.cascade_summary().first()) {
+                (true, Some(&(_, texel))) => {
+                    let h0 = crate::props_lib2::plant_cast_h0(texel, lf.model.sun.altitude_deg);
+                    plant_h0 = h0.to_bits();
+                    // the height in the log whenever it moves by 5 % (a shot's lens, the sun), so
+                    // a capture shows the rule ran and at what height
+                    static LOGGED: AtomicU32 = AtomicU32::new(0);
+                    let last = f32::from_bits(LOGGED.load(Ordering::Relaxed));
+                    if (h0 - last).abs() > 0.05 * last.max(1e-6) {
+                        LOGGED.store(plant_h0, Ordering::Relaxed);
+                        eprintln!("props2: plant cast rule (G2): near cascade texel {:.2} cm, sun {:.1} deg up, h0 {:.2} cm", texel * 100.0, lf.model.sun.altitude_deg, h0 * 100.0);
+                    }
+                }
+                _ => feat &= !F_PLANT_CAST,
+            }
+        }
         let mut t = f32::from_bits(self.time_bits.load(Ordering::Relaxed));
         let w = self.wire_look;
         // Default: a light westerly (the bay breeze), amplitude 6 cm at the crown of a 1x tree.
@@ -2455,7 +2481,7 @@ impl PropsGpu {
             planes,
             cam: [cam.eye.x, cam.eye.y, cam.eye.z, 0.0],
             counts,
-            mode: [0, 0, feat, 0],
+            mode: [0, 0, feat, plant_h0],
             view_proj: vp.to_cols_array_2d(),
             lens: [aces / exposure, self.alpha_test, t, self.face_count as f32],
             dome: self.dome,
@@ -2467,8 +2493,8 @@ impl PropsGpu {
         let cascade_bits = if shadow_in { (look.encoded_shadow_mask() & 0b111) << 1 } else { 0 };
         let cam_bits = if occlusion || !cam_in { 0 } else { 0b110001 };
         let run_s = cascade_bits | cam_bits;
-        let s = PrParams { mode: [run_s, run_s, feat, 0], ..base };
-        let c = PrParams { mode: [0b110001, 0b110001, feat, 0], ..base };
+        let s = PrParams { mode: [run_s, run_s, feat, plant_h0], ..base };
+        let c = PrParams { mode: [0b110001, 0b110001, feat, plant_h0], ..base };
         queue.write_buffer(&self.params_s, 0, bytemuck::bytes_of(&s));
         queue.write_buffer(&self.params_c, 0, bytemuck::bytes_of(&c));
         // the wire draw: 6 vertices a slot over every slot (culled slots degenerate,

@@ -1511,6 +1511,9 @@ impl PropLibrary {
             }
             // (`--arbor`) the arbor trees, the library's last meshes (off: the library as before)
             let arbor = crate::props_lib2::arbor_models::cook(&mut out, repo, extras, m_bark);
+            // (G2) every plant model's flags and drawn height for the plant cast rule (the
+            // cull reads them only with `--no-plant-cast-rule` off: props.rs `F_PLANT_CAST`)
+            out.plant_casters();
             (info, arbor)
         };
         let (info, arbor) = info;
