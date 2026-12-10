@@ -2877,6 +2877,12 @@ const CC0_ASPHALT_BASE_FIELD_M: f32 = 11.0;
 // sharp, as two reads of one set mixed half and half lose a third of its contrast.
 const CC0_ASPHALT_BASE_FIELD_GAIN: f32 = 4.0;
 const CC0_ASPHALT_BASE_HEIGHT_GAIN: f32 = 3.0;
+// The base's fine contrast delivered at the 2K scan's, as its tone is at the material's mean
+// (the street's contrast terms, street-material.json, were calibrated on that scan): the two
+// scans' luminance coefficients of variation in linear light at 1 cm texels (what a walker
+// resolves 5-15 m ahead), measured on their diffuse maps: polyhaven-asphalt-02 0.276 at its
+// 3 m repeat, asphalt_04 0.154 at its 4.04 m (0.437 / 0.211 at 5 mm, 0.136 / 0.100 at 4 cm).
+const CC0_ASPHALT_BASE_CONTRAST: f32 = 0.276 / 0.154;
 // The aggregate tap (draw.wgsl `street_surface`'s large-scale variation over the base, with
 // the base): `asphalt_04` at this many of its own repeats (about 10 m), turned, so its weathered
 // patches vary the street over metres while its texels stay under a pixel's footprint (it was
@@ -2914,7 +2920,8 @@ fn cc0_street_asphalt_base(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>,
     let wm = st_noise(world.xz / CC0_ASPHALT_BASE_FIELD_M + 3.9);
     let w = clamp((wm - 0.5) * CC0_ASPHALT_BASE_FIELD_GAIN + (b.h - a.h) * CC0_ASPHALT_BASE_HEIGHT_GAIN + 0.5, 0.0, 1.0);
     let m = cc0_lmisc(l);
-    (*f).albedo = mix(a.alb.rgb, b.alb.rgb, w) / max(cc0_lmean(l).rgb, vec3<f32>(1e-3)) * mean;
+    let ratio = mix(a.alb.rgb, b.alb.rgb, w) / max(cc0_lmean(l).rgb, vec3<f32>(1e-3));
+    (*f).albedo = max(vec3<f32>(1.0) + (ratio - vec3<f32>(1.0)) * CC0_ASPHALT_BASE_CONTRAST, vec3<f32>(0.0)) * mean;
     (*f).rough = mix(a.rough, b.rough, w) / max(m.x, 0.05) * mean_rough;
     (*f).ao = clamp(mix(a.ao, b.ao, w) / max(m.y, 0.05) * mean_ao, 0.0, 1.0);
     (*f).tn = mix(vec2<f32>(a.n.x, -a.n.y), cc0_unturn_tn(vec2<f32>(b.n.x, -b.n.y)), w);
