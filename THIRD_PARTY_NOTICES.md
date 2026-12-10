@@ -136,7 +136,10 @@ carries its sources under `meta.sources`.
   Plant Finder (`vmnk-skih`; its sidewalk plants' type, bloom time, flower colour
   and size) in `native/eo-props/data/sf-ground-plants-v1.json`, and the
   Parcels - Active and Retired (`acdm-wktn`; the active lots' outlines and
-  property lines) in `sf-parcel-fronts-v1.bin.gz`.
+  property lines) in `sf-parcel-fronts-v1.bin.gz`, and the Analysis
+  Neighborhoods (`j2bu-swwd`) in `sf-frontage-areas-v1.json.gz`. The same
+  file carries the Planning Department's Historic Districts (`63x5-g3m4`),
+  public domain per the dataset's metadata.
 - **USDA Forest Service, Urban Tree Database** (`sf-tree-allometry.json`):
   McPherson, E. Gregory; van Doorn, Natalie S.; Peper, Paula J. 2016. Urban
   tree database. Fort Collins, CO: Forest Service Research Data Archive.

@@ -26,6 +26,10 @@ public/data/sf/*.json.gz
 # ...and the SFMTA bikeway network (DataSF ygmz-vaxd, PDDL-1.0, 0.15 MB; see
 # sf-bikeways.NOTICE.txt).
 !public/data/sf/sf-bikeways.json.gz
+# ...and the areas whose documents state street-to-house frontage traits
+# (DataSF 63x5-g3m4 public domain + j2bu-swwd PDDL-1.0, 0.25 MB; see
+# sf-frontage-areas.NOTICE.txt).
+!public/data/sf/sf-frontage-areas-v1.json.gz
 # ...and street pavement condition / resurfacing ages (DataSF 5aye-4rtt +
 # 78va-8dhi, PDDL-1.0, 0.40 MB; see sf-pavement.NOTICE.txt).
 !public/data/sf/sf-pavement.json.gz

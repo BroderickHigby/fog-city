@@ -5,6 +5,19 @@
 //!
 //!   cargo run --release -p eo-kit --example frontage_survey -- parcels
 //!
+//!   cargo run --release -p eo-kit --example frontage_survey -- areas
+//!
+//! `areas` writes `public/data/sf/sf-frontage-areas-v1.json.gz` and
+//! `sf-frontage-areas.NOTICE.txt` (design 4.3): every DataSF Historic District
+//! (63x5-g3m4, public domain) with its period, status and the dataset's own
+//! description, and the areas of the documents in
+//! `scripts/world-data/sources/sf-frontage-area-traits.json` with the traits
+//! each states, quoted with its printed page. The Sunset context statement's
+//! own survey area is only drawn on a map, so its polygon is the Analysis
+//! Neighborhoods `Sunset/Parkside` (j2bu-swwd, PDDL), marked approximate
+//! (frontage decision 12). Both tables come from `native/tools/fetch-datasf.py`
+//! into `<repo>/external/areas/` (or `EO_AREAS_DIR`), digests checked.
+//!
 //! `parcels` writes `public/data/sf/sf-parcel-fronts-v1.bin.gz` and
 //! `sf-parcel-fronts.NOTICE.txt` from DataSF "Parcels - Active and Retired"
 //! (acdm-wktn, PDDL 1.0), fetched citywide by `native/tools/fetch-datasf.py
@@ -393,6 +406,172 @@ in decimetres (65535: none within {ROAD_SEARCH_M} m).
     );
 }
 
+/// GeoJSON (Multi)Polygon rings on the plan, metres to the centimetre:
+/// polygons of rings, the first ring of each its outline.
+fn plan_polygons(g: &serde_json::Value, frame: &eo_data::roof_colours::PlanFrame) -> Vec<Vec<Vec<[f64; 2]>>> {
+    let polys: Vec<&serde_json::Value> = match g["type"].as_str() {
+        Some("MultiPolygon") => g["coordinates"].as_array().map(|a| a.iter().collect()).unwrap_or_default(),
+        Some("Polygon") => vec![&g["coordinates"]],
+        _ => vec![],
+    };
+    polys
+        .into_iter()
+        .filter_map(|poly| {
+            let rings: Vec<Vec<[f64; 2]>> = poly
+                .as_array()?
+                .iter()
+                .filter_map(|r| {
+                    let mut ring: Vec<[f64; 2]> = r
+                        .as_array()?
+                        .iter()
+                        .filter_map(|c| {
+                            let (x, z) = frame.to_plan(c.get(0)?.as_f64()?, c.get(1)?.as_f64()?);
+                            Some([(x * CM).round() / CM, (z * CM).round() / CM])
+                        })
+                        .collect();
+                    if ring.len() > 1 && ring.first() == ring.last() {
+                        ring.pop();
+                    }
+                    ring.dedup();
+                    (ring.len() >= 3).then_some(ring)
+                })
+                .collect();
+            (!rings.is_empty()).then_some(rings)
+        })
+        .collect()
+}
+
+fn areas() {
+    let dir = external_dir("EO_AREAS_DIR", "areas");
+    let (hd_bytes, hd_manifest) = verified(&dir.join("historic-districts"), "historic-districts.geojson");
+    let (an_bytes, an_manifest) = verified(&dir.join("analysis-neighborhoods"), "analysis-neighborhoods.geojson");
+    let traits_path = repo_root().join("scripts/world-data/sources/sf-frontage-area-traits.json");
+    let traits_bytes = std::fs::read(&traits_path).expect("sf-frontage-area-traits.json");
+    let traits: serde_json::Value = serde_json::from_slice(&traits_bytes).expect("traits json");
+    let hd: serde_json::Value = serde_json::from_slice(&hd_bytes).expect("historic districts geojson");
+    let an: serde_json::Value = serde_json::from_slice(&an_bytes).expect("analysis neighbourhoods geojson");
+    let (_, frame) = city_and_frame();
+    let docs = traits["documents"].as_array().expect("documents");
+    let mut used = vec![false; docs.len()];
+    let doc_for = |props: &serde_json::Value, dataset: &str| -> Option<usize> {
+        docs.iter().position(|d| {
+            let m = &d["match"];
+            m["dataset"].as_str() == Some(dataset)
+                && m.as_object().is_some_and(|o| {
+                    o.iter().filter(|(k, _)| !matches!(k.as_str(), "dataset" | "approximate" | "why")).all(|(k, v)| props.get(k) == Some(v))
+                })
+        })
+    };
+    let txt = |v: &serde_json::Value| v.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let mut out_areas = vec![];
+    for (i, f) in hd["features"].as_array().expect("features").iter().enumerate() {
+        let p = &f["properties"];
+        let polys = plan_polygons(&f["geometry"], &frame);
+        if polys.is_empty() {
+            continue;
+        }
+        let doc = doc_for(p, "63x5-g3m4");
+        let mut rec = serde_json::json!({
+            "id": format!("hd-{i:03}"),
+            "source": "DataSF Historic Districts (63x5-g3m4)",
+            "name": txt(&p["name_1"]),
+            "document": txt(&p["docname"]),
+            "case": txt(&p["origin"]),
+            "documentUrl": p["link"]["url"].as_str(),
+            "period": txt(&p["pos_1"]),
+            "adopted": txt(&p["dateadop"]),
+            "status": {"article10": txt(&p["a10"]), "article11": txt(&p["a11"]), "nationalRegister": txt(&p["nr"]), "californiaRegister": txt(&p["cr"])},
+            "description": txt(&p["description"]),
+            "approximate": false,
+            "polygons": polys,
+        });
+        if let Some(d) = doc {
+            used[d] = true;
+            rec["traitDocument"] = docs[d].clone();
+            rec["traitDocument"].as_object_mut().unwrap().remove("match");
+        }
+        out_areas.push(rec);
+    }
+    for f in an["features"].as_array().expect("features") {
+        let p = &f["properties"];
+        let Some(d) = doc_for(p, "j2bu-swwd") else { continue };
+        used[d] = true;
+        let mut doc = docs[d].clone();
+        let why = doc["match"]["why"].clone();
+        doc.as_object_mut().unwrap().remove("match");
+        out_areas.push(serde_json::json!({
+            "id": format!("an-{}", docs[d]["id"].as_str().unwrap_or("?")),
+            "source": "DataSF Analysis Neighborhoods (j2bu-swwd)",
+            "name": txt(&p["nhood"]),
+            "approximate": true,
+            "approximateWhy": why,
+            "polygons": plan_polygons(&f["geometry"], &frame),
+            "traitDocument": doc,
+        }));
+    }
+    for (d, u) in docs.iter().zip(&used) {
+        assert!(*u, "trait document {} matched no area", d["id"]);
+    }
+    let n_traits: usize = docs.iter().map(|d| d["traits"].as_array().map_or(0, |t| t.len())).sum();
+    let file = serde_json::json!({
+        "version": 1,
+        "frame": "surveyed 1:1 plan metres of sf-city.json (x east, z south), to the centimetre",
+        "rule": "a trait applies only inside its area's polygons (frontage design v2, 4.3); outside every polygon the typology falls to the assessor and archetype rule",
+        "sources": {
+            "historicDistricts": {"dataset": "https://data.sfgov.org/d/63x5-g3m4", "license": hd_manifest["license"], "fetched": hd_manifest["fetched"], "sha256": sha256_hex(&hd_bytes)},
+            "analysisNeighborhoods": {"dataset": "https://data.sfgov.org/d/j2bu-swwd", "license": an_manifest["license"], "fetched": an_manifest["fetched"], "sha256": sha256_hex(&an_bytes)},
+            "traits": {"file": "scripts/world-data/sources/sf-frontage-area-traits.json", "sha256": sha256_hex(&traits_bytes)},
+        },
+        "areas": out_areas,
+    });
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let (gz_len, gz_sha) = write_public("sf-frontage-areas-v1.json.gz", &bytes);
+    let n_areas = file["areas"].as_array().unwrap().len();
+    eprintln!("{n_areas} areas, {} trait documents, {n_traits} traits; {} bytes, {gz_len} gzipped", docs.len(), bytes.len());
+    write_notice(
+        "sf-frontage-areas.NOTICE.txt",
+        &format!(
+            "sf-frontage-areas-v1.json.gz - the areas whose documents state frontage traits
+
+Sources:
+- DataSF \"Historic Districts\" (63x5-g3m4): Article 10 and 11, California and
+  National Register historic districts, City and County of San Francisco,
+  Planning Department. Licence per the dataset's metadata: {}.
+  https://data.sfgov.org/d/63x5-g3m4  fetched {}  sha256 {}
+- DataSF \"Analysis Neighborhoods\" (j2bu-swwd), City and County of San
+  Francisco. Licence: {}. https://data.sfgov.org/d/j2bu-swwd
+  fetched {}  sha256 {}
+- The traits each source document states, quoted with the page printed on
+  the cited page: scripts/world-data/sources/sf-frontage-area-traits.json
+  (sha256 {}): the Duboce Park Landmark District case report (2011.0683L)
+  and the Sunset District Residential Builders, 1925-1950 Historic Context
+  Statement (2013), San Francisco Planning Department; short quotations
+  cited for their facts.
+Produced by: native/eo-kit/examples/frontage_survey.rs areas
+Output sha256: {gz_sha} (sf-frontage-areas-v1.json.gz)
+
+Contents: {n_areas} areas: every historic district with its polygons on the
+surveyed 1:1 plan (x east, z south, metres to the centimetre), name, source
+document and its link, period of significance, adoption date and register
+status, and the dataset's own description, verbatim; the Sunset/Parkside
+analysis neighbourhood as the interim, approximate area of the Sunset context
+statement (its own survey area is drawn only on a map in the document,
+frontage decision 12). {n_traits} traits from {} documents, each with its page
+and quotation. A trait is a prior inside its area only: no dimension is drawn
+from it without a survey or standards row.
+",
+            hd_manifest["license"].as_str().unwrap_or("?"),
+            hd_manifest["fetched"].as_str().unwrap_or("?"),
+            sha256_hex(&hd_bytes),
+            an_manifest["license"].as_str().unwrap_or("?"),
+            an_manifest["fetched"].as_str().unwrap_or("?"),
+            sha256_hex(&an_bytes),
+            sha256_hex(&traits_bytes),
+            docs.len(),
+        ),
+    );
+}
+
 /// Drops the samples that lie on the straight line between their neighbours
 /// (within a millimetre): the run keeps the outline's own corners.
 fn simplify(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
@@ -413,6 +592,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("parcels") => parcels(),
-        _ => eprintln!("usage: frontage_survey parcels"),
+        Some("areas") => areas(),
+        _ => eprintln!("usage: frontage_survey parcels|areas"),
     }
 }
