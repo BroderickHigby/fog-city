@@ -102,6 +102,17 @@ pub const GLOBAL_TRANSMISSIVITY_UNDER_CROWN: [f64; 2] = [0.02, 0.15];
 /// Takacs et al. 2016 Table 1, the five trees: full height, trunk height (the crown's
 /// base) and canopy diameter, m.
 pub const TAKACS_TREES: [[f64; 3]; 5] = [[15.0, 2.0, 10.0], [13.5, 2.5, 9.0], [15.5, 2.5, 9.0], [12.0, 3.0, 12.0], [9.0, 1.8, 14.0]];
+/// (`--canopy-shade`, the parks' groves) light on the ground under a closed forest
+/// canopy over the open sky's: 0.6-5 % (plan 5.9's table, its source 5).
+pub const CLOSED_CANOPY_TRANSMISSIVITY: [f64; 2] = [0.006, 0.05];
+
+/// (`--canopy-shade`) A crown's base over the ground, as a share of its height, for a
+/// crown whose source gives no base (the park survey's: a height and an ellipse): the
+/// mean trunk height over full height of the measured trees (Takacs et al. 2016
+/// Table 1, `TAKACS_TREES`), urban trees in leaf grown out, not pruned for a lane.
+pub fn measured_base_share() -> f64 {
+    TAKACS_TREES.iter().map(|t| t[1] / t[0]).sum::<f64>() / TAKACS_TREES.len() as f64
+}
 
 /// Whether the crowns take the measured optics (`--canopy-shade`).
 pub fn measured() -> bool {
@@ -240,12 +251,17 @@ pub fn reaches(c: &Crown, origin: [f64; 2]) -> bool {
 /// crowns hide, at their opacity; G the lowest base (world y) of the crowns that hide
 /// any of it (a large number where none does).
 pub fn raster(crowns: &[Crown], origin: [f64; 2]) -> Vec<[f32; 2]> {
-    let o_street = crown_opacity();
-    let cap = max_hidden(measured());
+    raster_of(crowns, origin, measured())
+}
+
+/// `raster` with the optics named: the measured (`--canopy-shade`) or the inferred.
+pub fn raster_of(crowns: &[Crown], origin: [f64; 2], measured: bool) -> Vec<[f32; 2]> {
+    let o_street = opacity_of(measured);
+    let cap = max_hidden(measured);
     let mut open = vec![1.0f64; N * N];
     let mut base = vec![1.0e4f64; N * N];
     for c in crowns {
-        let h = c.layer_y() - c.ground_y;
+        let h = layer_y(c.base_y, c.top_y, measured) - c.ground_y;
         if h <= 0.0 || c.radius <= 0.0 {
             continue;
         }
