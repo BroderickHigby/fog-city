@@ -1,7 +1,9 @@
 //! The drawn solids besides the ground, the street and the prisms (solids.rs)
 //! collide as drawn: a capsule cannot walk through a landmark's mesh, a prop's
 //! box or a kit stoop's cheek, and climbs a stoop's treads; a car's chassis
-//! stops at a prop; a late source's tiles are cooked again once it arrives.
+//! stops at a prop and at a landmark's wall; the solids are told apart from
+//! the ground (`collider_kind`); a late source's tiles are cooked again once it
+//! arrives.
 
 use eo_player::solids::{LateSolids, MeshSolids, SolidBox, SolidSource, TileSolids};
 use eo_player::world::{BuildingSet, CollisionWorld, GroundProvider, TileKey};
@@ -160,6 +162,54 @@ fn a_car_stops_at_a_prop() {
     // the car's centre never passes the hydrant (the body is over 3.5 m long)
     assert!(max_z < 20.0, "drove through the hydrant: datum z {max_z:.2}");
     assert!(max_z > 15.0, "stopped far short of the hydrant: datum z {max_z:.2}");
+}
+
+#[test]
+fn a_car_stops_at_a_landmark_wall() {
+    // a quay shed's wall across the car's path, 20 m ahead along +z
+    let (p, i) = box_mesh([-66.0, 0.0, 20.0], [-54.0, 4.0, 24.0]);
+    let mut mesh = MeshSolids::new();
+    mesh.push(&p, &i);
+    let buildings = BuildingSet::empty().with_solids(vec![Arc::new(mesh)]);
+    let mut world = CollisionWorld::new(Arc::new(Flat), Arc::new(buildings), 1);
+    world.load_blocking(DVec3::new(-60.0, 0.0, 0.0), 150.0);
+    let mut player = Player::new(DVec3::new(-60.0, 0.0, -3.0), 0.0);
+    player.spawn_vehicle(&mut world, -60.0, 0.0, 0.0);
+    for _ in 0..60 {
+        player.fixed_step(&mut world, &StepInput::default());
+    }
+    player.fixed_step(&mut world, &StepInput { vehicle_toggle: true, ..Default::default() });
+    assert_eq!(player.mode, Mode::Driving(0));
+    let mut max_z = f64::NEG_INFINITY;
+    for _ in 0..(60 * 6) {
+        player.fixed_step(&mut world, &StepInput { throttle: 0.4, ..Default::default() });
+        max_z = max_z.max(player.vehicles[0].datum(&world).z);
+    }
+    assert!(max_z < 20.0, "drove into the shed: datum z {max_z:.2}");
+    assert!(max_z > 15.0, "stopped far short of the shed: datum z {max_z:.2}");
+}
+
+#[test]
+fn the_drawn_solids_are_told_from_the_ground_and_the_prisms() {
+    // a landmark's mesh and a prop's box, each named by `collider_kind`
+    let (p, i) = box_mesh([6.0, 0.0, -5.0], [10.0, 4.0, 5.0]);
+    let mut mesh = MeshSolids::new();
+    mesh.push(&p, &i);
+    let pole = SolidBox { center: [-5.0, 0.46, 0.0], half: [0.09, 0.46, 0.09], yaw: 0.0, support: false };
+    let buildings = BuildingSet::empty().with_solids(vec![Arc::new(mesh), Arc::new(Boxes(vec![pole]))]);
+    let mut world = CollisionWorld::new(Arc::new(Flat), Arc::new(buildings), 1);
+    world.load_blocking(DVec3::ZERO, 150.0);
+    world.step_physics();
+    let kind = |dir: DVec3| world.raycast(DVec3::new(0.0, 0.5, 0.0), dir, 10.0, eo_player::world::layer::WORLD, None).map(|h| world.collider_kind(h.collider));
+    assert_eq!(kind(DVec3::X), Some("drawn_solid_mesh"));
+    assert_eq!(kind(DVec3::NEG_X), Some("drawn_solid_box"));
+    assert_eq!(kind(DVec3::NEG_Y), Some("terrain"));
+    // the box names its source, and the ray finds the pole's box itself
+    let origin = DVec3::new(0.0, 0.5, 0.0);
+    let hit = world.raycast(origin, DVec3::NEG_X, 10.0, eo_player::world::layer::WORLD, None).unwrap();
+    assert_eq!(world.solid_source_name(hit.collider), Some("solids"));
+    let (centre, half, _) = world.solid_box_hit(hit.collider, origin, DVec3::NEG_X, 10.0).unwrap();
+    assert!((centre[0] + 5.0).abs() < 1e-3 && (half[1] - 0.46).abs() < 1e-3, "{centre:?} {half:?}");
 }
 
 #[test]

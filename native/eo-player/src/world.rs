@@ -402,10 +402,17 @@ impl BuildingSet {
         Self { buildings, by_tile, ground_lift_m, decks: Arc::default(), separate: false, solids: Vec::new(), late_gate: Arc::new(AtomicBool::new(false)) }
     }
 
-    /// The same buildings with these solid sources (solids.rs), asked in this order.
+    /// The same buildings with these solid sources (solids.rs), asked in this
+    /// order (at most 255: a box's collider names its source in a byte).
     pub fn with_solids(mut self, sources: Vec<Arc<dyn SolidSource>>) -> Self {
+        assert!(sources.len() < u8::MAX as usize, "too many solid sources");
         self.solids = sources;
         self
+    }
+
+    /// Each solid source's name, in `solids` order.
+    pub fn solid_names(&self) -> Vec<&'static str> {
+        self.solids.iter().map(|s| s.name()).collect()
     }
 
     /// Let the late solid sources answer (a world whose tiles may change when they arrive).
@@ -433,12 +440,16 @@ impl BuildingSet {
         }
         let ids = self.by_tile.get(&key).map_or(&[][..], |v| v.as_slice());
         let open = self.late_gate.load(Ordering::Relaxed);
-        for s in &self.solids {
-            if s.late() && !open {
-                continue;
+        let mut ms = Vec::with_capacity(self.solids.len());
+        for (i, s) in self.solids.iter().enumerate() {
+            let t = Instant::now();
+            if !(s.late() && !open) {
+                out.append(s.tile(key, ids));
+                out.box_source.resize(out.boxes.len(), i as u8);
             }
-            out.append(s.tile(key, ids));
+            ms.push(t.elapsed().as_secs_f64() * 1e3);
         }
+        out.source_ms = ms;
         out
     }
 
@@ -555,6 +566,10 @@ pub struct BuiltTile {
     pub triangles: usize,
     /// The solid boxes (props, kit parts) its compound colliders hold (solids.rs).
     pub solid_boxes: usize,
+    /// The drawn solids' triangles (a landmark's meshes) in its trimesh, and
+    /// the time each solid source took to give them (ms, `BuildingSet::solids` order).
+    pub solid_triangles: usize,
+    pub solid_source_ms: Vec<f64>,
     /// A late solid source was not ready when it was cooked: cooked again and
     /// swapped in once it is (`CollisionWorld::pump`).
     pub incomplete: bool,
@@ -921,9 +936,13 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
     // the drawn solids: the landmarks' meshes (WORLD, walls flagged) and the boxes (props, kit parts)
     if !solids.triangles.is_empty() {
         triangles += solids.triangles.len();
+        let first = colliders.len();
         add_surface_colliders(&mut colliders, &solids.triangles, [cx, cz], layer::WORLD);
+        for c in &mut colliders[first..] {
+            c.user_data = crate::solids::solid_user_data(None);
+        }
     }
-    colliders.extend(crate::solids::box_colliders(&solids.boxes, [cx, cz], tuning::world::BUILDING_FRICTION));
+    colliders.extend(crate::solids::box_colliders(&solids.boxes, &solids.box_source, [cx, cz], tuning::world::BUILDING_FRICTION));
     BuiltTile {
         key,
         colliders,
@@ -933,6 +952,8 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
         cook_ms: t.elapsed().as_secs_f64() * 1e3,
         triangles,
         solid_boxes: solids.boxes.len(),
+        solid_triangles: solids.triangles.len(),
+        solid_source_ms: solids.source_ms.clone(),
         incomplete: solids.incomplete,
     }
 }
@@ -1053,6 +1074,10 @@ pub struct StreamStats {
     pub remove_ms_max: f64,
     /// Solid boxes (props, kit parts) in the tiles inserted (solids.rs).
     pub solid_boxes_inserted: usize,
+    /// The drawn solids' triangles in the tiles inserted, and the cook time
+    /// each solid source took over them (ms, `BuildingSet::solids` order).
+    pub solid_triangles_inserted: usize,
+    pub solid_source_ms: Vec<f64>,
     /// Tiles cooked again and swapped in once a late solid source was ready.
     pub tiles_refreshed: usize,
 }
@@ -1690,6 +1715,13 @@ impl CollisionWorld {
         self.stats.cook_ms_total += b.cook_ms;
         self.stats.cook_ms_max = self.stats.cook_ms_max.max(b.cook_ms);
         self.stats.solid_boxes_inserted += b.solid_boxes;
+        self.stats.solid_triangles_inserted += b.solid_triangles;
+        if self.stats.solid_source_ms.len() < b.solid_source_ms.len() {
+            self.stats.solid_source_ms.resize(b.solid_source_ms.len(), 0.0);
+        }
+        for (a, m) in self.stats.solid_source_ms.iter_mut().zip(&b.solid_source_ms) {
+            *a += m;
+        }
         self.resident.insert(b.key, Resident { colliders: handles, incomplete: b.incomplete, buildings, heights: b.heights, prisms: b.prisms });
         self.stats.insert_ms_max = self.stats.insert_ms_max.max(t.elapsed().as_secs_f64() * 1e3);
     }
@@ -2090,6 +2122,57 @@ impl CollisionWorld {
                 }
             }
         }
+    }
+
+    /// What a collider is, for a report (the play bench's stall probe):
+    /// `drawn_solid_box` (a prop's, a kit part's or a parked car's box,
+    /// solids.rs), `drawn_solid_mesh` (a landmark's mesh), `terrain`, `street`
+    /// (walkable paving and decks), `prism`, `vehicle`, else `barrier` (kerb
+    /// faces, structure and deck barriers).
+    pub fn collider_kind(&self, h: ColliderHandle) -> &'static str {
+        let Some(c) = self.physics.colliders.get(h) else { return "gone" };
+        let m = c.collision_groups().memberships;
+        if crate::solids::is_solid(c.user_data) {
+            if c.shape().as_compound().is_some() { "drawn_solid_box" } else { "drawn_solid_mesh" }
+        } else if c.shape().as_heightfield().is_some() {
+            "terrain"
+        } else if m.contains(layer::STREET) {
+            "street"
+        } else if m.contains(layer::VEHICLE) {
+            "vehicle"
+        } else if c.friction() == tuning::world::BUILDING_FRICTION {
+            "prism"
+        } else {
+            "barrier"
+        }
+    }
+
+    /// The solid source a drawn solid's collider came from (`SolidSource::name`).
+    pub fn solid_source_name(&self, h: ColliderHandle) -> Option<&'static str> {
+        let c = self.physics.colliders.get(h)?;
+        self.buildings.solids.get(crate::solids::solid_source(c.user_data)?).map(|s| s.name())
+    }
+
+    /// The box of a drawn solid's compound collider `h` the ray from `origin`
+    /// along `dir` meets first within `max`: its centre, half extents and yaw
+    /// (its local +Z turned about +Y the three.js way).
+    pub fn solid_box_hit(&self, h: ColliderHandle, origin: DVec3, dir: DVec3, max: f64) -> Option<([f64; 3], [f64; 3], f64)> {
+        let c = self.physics.colliders.get(h)?;
+        let compound = c.shape().as_compound()?;
+        let ray = Ray::new(Vector::new(origin.x as f32, origin.y as f32, origin.z as f32), Vector::new(dir.x as f32, dir.y as f32, dir.z as f32));
+        let mut best: Option<(f32, Pose, &SharedShape)> = None;
+        for (pose, shape) in compound.shapes() {
+            let at = *c.position() * *pose;
+            if let Some(t) = shape.cast_ray(&at, &ray, max as f32, true)
+                && best.as_ref().is_none_or(|b| t < b.0)
+            {
+                best = Some((t, at, shape));
+            }
+        }
+        let (_, at, shape) = best?;
+        let half = shape.as_cuboid()?.half_extents;
+        let z = at.rotation * Vector::Z;
+        Some(([at.translation.x as f64, at.translation.y as f64, at.translation.z as f64], [half.x as f64, half.y as f64, half.z as f64], (z.x as f64).atan2(z.z as f64)))
     }
 
     /// A ray against the given layers. `exclude` skips a body (the driven car).

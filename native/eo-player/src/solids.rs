@@ -99,20 +99,27 @@ pub struct SolidBox {
 pub struct TileSolids {
     /// Drawn triangles (world metres), one WORLD trimesh.
     pub triangles: Vec<[[f64; 3]; 3]>,
-    /// Oriented boxes, one compound per tile.
+    /// Oriented boxes, one compound per source a tile (`box_source`).
     pub boxes: Vec<SolidBox>,
+    /// The source of each box (its index in `BuildingSet::solids`), filled by
+    /// `BuildingSet::solids_in`: the box's collider names it (`solid_user_data`).
+    pub box_source: Vec<u8>,
     /// Prism spans by building index (`BuildingSet::buildings`): (drawn floor, drawn top).
     pub spans: Vec<(u32, f64, f64)>,
     /// A late input was not ready: the tile is cooked again once it is.
     pub incomplete: bool,
+    /// The time each source took (ms), in `BuildingSet::solids` order.
+    pub source_ms: Vec<f64>,
 }
 
 impl TileSolids {
     pub fn append(&mut self, mut other: TileSolids) {
         self.triangles.append(&mut other.triangles);
         self.boxes.append(&mut other.boxes);
+        self.box_source.append(&mut other.box_source);
         self.spans.append(&mut other.spans);
         self.incomplete |= other.incomplete;
+        self.source_ms.append(&mut other.source_ms);
     }
 }
 
@@ -136,6 +143,10 @@ pub trait SolidSource: Send + Sync {
     /// world leaves it out (`BuildingSet::late_gate`).
     fn late(&self) -> bool {
         false
+    }
+    /// What it is, for a report (`CollisionWorld::solid_source_name`).
+    fn name(&self) -> &'static str {
+        "solids"
     }
 }
 
@@ -269,6 +280,35 @@ impl MeshSolids {
 /// footprint, as against the floors and roofs over it.
 pub const WALL_NORMAL_Y: f64 = 0.3;
 
+/// A record a landmark draws keeps its prism unless the landmark's walls
+/// stand over this share of the prism's own wall area (its ring's perimeter
+/// times its height): a landmark that draws the building's walls gives them
+/// their collision; one that draws a sign or a spire leaves the prism.
+pub const CLAIM_WALL_COVER: f64 = 0.5;
+/// Landmark walls within this distance outside a record's ring count as its
+/// walls (a facade drawn on the ring line, its centroid on either side).
+pub const CLAIM_WALL_MARGIN_M: f64 = 1.0;
+
+impl MeshSolids {
+    /// (`--no-claimed-prism-swap` off) The meshes draw the walls of a record
+    /// (its `ring`, `height` m tall) a landmark claims: their wall area over
+    /// its footprint is at least `CLAIM_WALL_COVER` of the prism's, so the
+    /// prism gives way to them (eo-app solids.rs, the collision census).
+    pub fn covers_record(&self, ring: &[[f64; 2]], height: f64) -> bool {
+        if ring.len() < 3 {
+            return false;
+        }
+        let perimeter: f64 = (0..ring.len())
+            .map(|k| {
+                let (a, c) = (ring[k], ring[(k + 1) % ring.len()]);
+                (c[0] - a[0]).hypot(c[1] - a[1])
+            })
+            .sum();
+        let (area, _, _) = self.walls_in_ring(ring, CLAIM_WALL_MARGIN_M);
+        area >= CLAIM_WALL_COVER * perimeter * height
+    }
+}
+
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -277,6 +317,10 @@ impl SolidSource for MeshSolids {
     fn tile(&self, key: TileKey, _buildings: &[u32]) -> TileSolids {
         let (min, max) = tile_rect(key);
         TileSolids { triangles: self.triangles_in(min, max), ..Default::default() }
+    }
+
+    fn name(&self) -> &'static str {
+        "landmark_meshes"
     }
 }
 
@@ -322,20 +366,55 @@ impl SolidSource for LateSolids {
     fn late(&self) -> bool {
         true
     }
+
+    fn name(&self) -> &'static str {
+        self.slot.get().map_or("late", |s| s.name())
+    }
+}
+
+/// The drawn solids' colliders carry this in `user_data` (no other tile
+/// collider sets it), so a tool (the collision census) tells them from the
+/// ground, the street and the prisms.
+pub const SOLID_USER_DATA: u128 = 0x534f_4c49_44; // "SOLID"
+
+/// The bit a box collider's source index starts at in its `user_data`
+/// (over `SOLID_USER_DATA`; 0 there: no source named).
+const SOLID_SOURCE_SHIFT: u32 = 64;
+
+/// A drawn solid's `user_data`: `SOLID_USER_DATA`, and the index of its source
+/// in `BuildingSet::solids` plus one over `SOLID_SOURCE_SHIFT`.
+pub fn solid_user_data(source: Option<u8>) -> u128 {
+    SOLID_USER_DATA | source.map_or(0, |s| (u128::from(s) + 1) << SOLID_SOURCE_SHIFT)
+}
+
+/// A collider's `user_data` marks a drawn solid.
+pub fn is_solid(user_data: u128) -> bool {
+    user_data & ((1u128 << SOLID_SOURCE_SHIFT) - 1) == SOLID_USER_DATA
+}
+
+/// The source index a drawn solid's `user_data` names.
+pub fn solid_source(user_data: u128) -> Option<usize> {
+    is_solid(user_data).then(|| (user_data >> SOLID_SOURCE_SHIFT) as usize).filter(|s| *s > 0).map(|s| s - 1)
 }
 
 /// The tile's boxes as compound colliders about the tile's centre `centre`
-/// (f32 holds the city to a millimetre there): the supporting ones WORLD, the
+/// (f32 holds the city to a millimetre there), one per source (`sources`, by
+/// box; named in its `user_data`) and kind: the supporting ones WORLD, the
 /// rest WORLD | `VERTICAL_FACE`. Boxes thinner than `MIN_HALF_M` on an axis
 /// are thickened to it (a sheet has no inside to resolve against).
-pub fn box_colliders(boxes: &[SolidBox], centre: [f64; 2], friction: f32) -> Vec<Collider> {
+pub fn box_colliders(boxes: &[SolidBox], sources: &[u8], centre: [f64; 2], friction: f32) -> Vec<Collider> {
     let centre = centre.map(|c| f64::from(c as f32));
+    let source = |i: usize| sources.get(i).copied();
+    let mut keys: Vec<Option<u8>> = (0..boxes.len()).map(source).collect();
+    keys.sort_unstable();
+    keys.dedup();
     let mut out = vec![];
-    for support in [true, false] {
+    for (src, support) in keys.into_iter().flat_map(|k| [(k, true), (k, false)]) {
         let parts: Vec<(Pose, SharedShape)> = boxes
             .iter()
-            .filter(|b| b.support == support && b.half.iter().all(|h| h.is_finite() && *h > 0.0))
-            .map(|b| {
+            .enumerate()
+            .filter(|(i, b)| source(*i) == src && b.support == support && b.half.iter().all(|h| h.is_finite() && *h > 0.0))
+            .map(|(_, b)| {
                 let pose = Pose::from_parts(
                     Vector::new((b.center[0] - centre[0]) as f32, b.center[1] as f32, (b.center[2] - centre[1]) as f32),
                     Rotation::from_rotation_y(b.yaw as f32),
@@ -353,6 +432,7 @@ pub fn box_colliders(boxes: &[SolidBox], centre: [f64; 2], friction: f32) -> Vec
                 .translation(Vector::new(centre[0] as f32, 0.0, centre[1] as f32))
                 .friction(friction)
                 .collision_groups(InteractionGroups::new(group, Group::ALL, InteractionTestMode::And))
+                .user_data(solid_user_data(src))
                 .build(),
         );
     }
@@ -364,6 +444,34 @@ pub fn box_colliders(boxes: &[SolidBox], centre: [f64; 2], friction: f32) -> Vec
 /// radii, 1.8 m). A pole's arm, a lamp's head and a shelter's roof over it
 /// meet no body; the car's chassis is lower.
 pub const SOLID_REACH_M: f64 = 2.0 * (crate::tuning::capsule::HALF_HEIGHT_M + crate::tuning::capsule::RADIUS_M);
+
+/// A kit part whose drawn volume stands out of the record ring by no more than
+/// this (m), and over its prism's top by no more, is the prism's: a sill's
+/// lip, a jamb's 3 cm reveal. Past it the part gets a box of its own: a
+/// capsule (0.35 m radius) meets the drawn part before the prism's wall.
+pub const KIT_PART_OUTSIDE_M: f64 = 0.05;
+
+/// A kit building's prism as play cooks it (eo-app solids.rs `KitSolids`, the
+/// collision census): its record ring in plan, up to `top` (world y: the drawn
+/// floor plus the storeys' wall top, parapet and coping, `envelope.roof_top`).
+#[derive(Clone, Copy, Debug)]
+pub struct KitPrism<'a> {
+    pub ring: &'a [[f64; 2]],
+    pub top: f64,
+}
+
+impl KitPrism<'_> {
+    /// The prism holds a drawn part: every point within `KIT_PART_OUTSIDE_M`
+    /// of the ring in plan and of the top. A part it does not hold (a stoop, a
+    /// bay, a canopy, a sill's lip past a reveal, a gable or a tank over the
+    /// roof) is a box of its own, whole: a body, a car or the camera meets the
+    /// drawn part wherever it stands.
+    pub fn holds(&self, points: &[[f64; 3]]) -> bool {
+        points.iter().all(|q| {
+            q[1] <= self.top + KIT_PART_OUTSIDE_M && (point_in_ring(q[0], q[2], self.ring) || crate::world::distance_to_ring(q[0], q[2], self.ring) <= KIT_PART_OUTSIDE_M)
+        })
+    }
+}
 
 /// The least half thickness a solid box is given (m): a thin plate (a sign
 /// post's 3 cm pipe, a gate rail) stays a solid a capsule cannot tunnel at
@@ -521,6 +629,31 @@ mod tests {
         let yaw = std::f64::consts::FRAC_PI_2; // local +Z faces +X
         profile_boxes(&p, [0.0; 3], yaw, [1.0; 3], 10.0, 0.0, &mut out);
         assert!((out[0].center[0] - 1.1).abs() < 1e-6 && out[0].center[2].abs() < 1e-6, "{out:?}");
+    }
+
+    #[test]
+    fn a_kit_prism_holds_the_parts_inside_its_ring_and_under_its_top() {
+        // a 10 m square, its roof with parapet and coping 20 m up
+        let ring = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let k = KitPrism { ring: &ring, top: 20.0 };
+        // a jamb's reveal on the ring line, under the parapet: the prism's
+        assert!(k.holds(&[[5.0, 15.0, -0.03], [5.0, 16.0, 0.2]]));
+        // a bay out of the ring, a gable or a tank over the parapet: a box of its own
+        assert!(!k.holds(&[[5.0, 15.0, -0.6], [5.0, 18.0, 0.0]]));
+        assert!(!k.holds(&[[5.0, 19.0, 5.0], [5.0, 21.5, 5.0]]));
+    }
+
+    #[test]
+    fn each_source_gets_its_own_compound_named_in_its_user_data() {
+        let b = |x: f64, support: bool| SolidBox { center: [x, 0.5, 0.0], half: [0.2, 0.5, 0.2], yaw: 0.0, support };
+        let boxes = [b(1.0, false), b(2.0, true), b(3.0, false), b(4.0, false)];
+        let colliders = box_colliders(&boxes, &[0, 0, 2, 2], [0.0, 0.0], 0.5);
+        let named: Vec<(Option<usize>, usize)> = colliders.iter().map(|c| (solid_source(c.user_data), c.shape().as_compound().unwrap().shapes().len())).collect();
+        // source 0: a support compound and a wall compound; source 2: its walls
+        assert_eq!(named, vec![(Some(0), 1), (Some(0), 1), (Some(2), 2)]);
+        assert!(colliders.iter().all(|c| is_solid(c.user_data)));
+        assert!(is_solid(solid_user_data(None)) && solid_source(solid_user_data(None)).is_none());
+        assert!(!is_solid(0) && !is_solid(SOLID_USER_DATA + 1));
     }
 
     #[test]
