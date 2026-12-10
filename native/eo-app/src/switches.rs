@@ -533,6 +533,10 @@ pub const SWITCHES: &[Switch] = &[
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).plant_cast_rule))
         .calls(&[".plant_cast_rule", "plant_casters(", "plant_cast_h0("]),
+    row("--plant-bark", "", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (plant_bark)", "opt-in: one procedural-wood path for the bank willow's limbs and wands, the verge's roots and logs and the tea-tree hedge's stems (welded limbs, bark in metres, measured bark classes)")
+        .group("--no-plant-detail")
+        .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).plant_bark))
+        .calls(&[".plant_bark"]),
     // ---- the flora pass (eo-landmarks flora::Flora; its chert and serpentinite are ground, not plants) ----
     row("", "--no-flora", C::CommandLine, L::Leaves, true, true, "eo-landmarks flora::flora", "roll-up of the flora pass (with --no-chert-ground and --no-serpentinite, which are ground)")
         .roll_up()
@@ -662,6 +666,14 @@ pub const NOT_VEGETATION: &[(&str, &str)] = &[
     ("--no-tower-crowns", "a tall tower's crown floodlit at night (eo-render hlod.rs tower_crowns): buildings"),
     ("--front-yards", "the front yard paved to the facade at the walk's level (eo-street grounding, main.rs kit_look_switch): street and kit ground"),
     ("--no-front-yards", "as --front-yards"),
+    ("--canopy-shade", "the trees' and the corridor palms' crowns shading the ground with measured crown optics (eo-look light_truth canopy_shade, LI5.4): light"),
+    ("--no-canopy-shade", "as --canopy-shade"),
+    ("--palm-leaf-light", "the sun and sky through a palm leaflet as a measured leaf passes them (eo-look light_truth palm_leaf_light, draw.wgsl PL_LEAF_LUM): light"),
+    ("--no-palm-leaf-light", "as --palm-leaf-light"),
+    ("--fit-name-blades", "a mast arm's Street Name sign scaled down to fit between its heads (eo-props signal_poles.rs, CA MUTCD 2D.43): signs"),
+    ("--no-fit-name-blades", "as --fit-name-blades"),
+    ("--streetscape-verge-banks", "(--streetscape) an earth bank at the verge grade behind a walk instead of the coping wall (eo-street options streetscape_verge_banks): street ground"),
+    ("--no-streetscape-verge-banks", "as --streetscape-verge-banks"),
     ("--cove-canopy", "the Aquatic Park cove's kelp canopy (underwater habitats; LookOptions cove_canopy): marine algae, the underwater family"),
     ("--no-cove-canopy", "as --cove-canopy"),
     ("--reef-canopy-light", "the light under the reef's kelp canopy (underwater habitats; LookOptions reef_canopy_light): the underwater family"),
@@ -723,7 +735,7 @@ pub const UI_REFUSES: &[&str] = &[
     "--no-veg-scans", "--no-verge-bark", "--no-wet-foliage", "--palm-detail", "--palm-leaflets", "--palm-variety", "--park-aaa-assets", "--park-aerial-ground",
     "--park-bank-flowers", "--park-bed-edges", "--park-canopy", "--park-conservatory", "--park-crown-views", "--park-cycle-verge", "--park-flower-detail",
     "--park-ground-cover", "--park-habitat", "--park-margins", "--park-materials", "--park-polo-hedge", "--park-trees", "--park-turf-fibres",
-    "--park-verge-life", "--shrub-leaves", "--temporal-lod-fade", "--turf", "--turf-sward", "--wet-foliage",
+    "--park-verge-life", "--plant-bark", "--shrub-leaves", "--temporal-lod-fade", "--turf", "--turf-sward", "--wet-foliage",
 ];
 
 /// Registered names the `--ui` window's parser takes and drops: the parse does not set the
