@@ -708,6 +708,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if slab_pours {
         eprintln!("slab-pours: on: walk slabs in {:.2} m runs, {:.3} poured apart, tones from {} measured quantiles (street_pbr.rs SLAB_POUR_*)", eo_render::street_pbr::SLAB_POUR_RUN_M, eo_render::street_pbr::SLAB_POUR_PATCH_SHARE, eo_render::street_pbr::SLAB_POUR_Q.len());
     }
+    // (`--lane-wear`, SU4; opt-in in every mode and the play look) a green lane's measured tyre marks
+    let lane_wear = opt_street_switch("lane-wear", false);
+    eo_render::street_pbr::set_lane_wear(lane_wear);
+    if lane_wear {
+        eprintln!("lane-wear: on: green lanes take {:.1} tyre marks per metre across, {:.1} mm wide, tones {:.3}-{:.3}, in two bundles over {:.1} m runs (street_pbr.rs LANE_*, photo C)", eo_render::street_pbr::LANE_STREAK_PER_M, 2000.0 * eo_render::street_pbr::LANE_STREAK_HALF_M, eo_render::street_pbr::LANE_STREAK_TONE[1], eo_render::street_pbr::LANE_STREAK_TONE[0], eo_render::street_pbr::LANE_STREAK_RUN_M);
+    }
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
     }
