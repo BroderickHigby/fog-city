@@ -150,6 +150,8 @@ pub struct LocomotionState {
     air_phase: f64,
     land_timer: f64,
     initialized: bool,
+    /// (`--player-stance`) the body was fully walking at the last step.
+    pub stance_walking: bool,
 }
 
 impl LocomotionState {
