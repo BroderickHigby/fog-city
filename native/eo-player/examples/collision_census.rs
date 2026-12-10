@@ -586,6 +586,8 @@ struct TileOut {
     kit_unplanned: usize,
     kit_skipped_authored: usize,
     kit_skipped_claimed: usize,
+    /// (solids) buildings whose parts out of the ring are boxes of their own.
+    kit_parts_boxed: usize,
     props: BTreeMap<String, usize>,
     parked: usize,
     near_m2: f64,
@@ -605,6 +607,10 @@ struct Ctx<'a> {
     kit: Option<&'a eo_kit::city::KitCity>,
     props: Option<&'a eo_props::PropsWorld>,
     claimed: &'a HashSet<usize>,
+    /// (`EO_CENSUS_SOLIDS`, on by default) play's drawn solids (eo-player solids.rs, eo-app
+    /// solids.rs): a kit building's prism from its drawn floor to its roof top, its parts
+    /// standing out of the ring under a walker's reach boxes of their own.
+    solids: bool,
     /// The kerb's side probes, out from the face: in front, the middle of the
     /// gutter pan (`gutter_width / 2`); behind, the middle of the kerb top
     /// (`curb_top_width / 2`); a structure barrier's both sides at the gutter's.
@@ -1216,7 +1222,7 @@ fn tile(ctx: &Ctx, key: (i32, i32)) -> TileOut {
             e.0 = e.0.min(pr.base_y);
             e.1 = e.1.max(pr.top_y);
         }
-        for (&b, &(base, top)) in &prisms {
+        for (&b, &(record_base, record_top)) in &prisms {
             if kc.excluded.contains(&(b as usize)) {
                 out.kit_skipped_authored += 1;
                 continue;
@@ -1231,6 +1237,9 @@ fn tile(ctx: &Ctx, key: (i32, i32)) -> TileOut {
                 continue;
             };
             let base_y = if planned.plan.base_y.is_nan() { floor.y } else { planned.plan.base_y };
+            // (solids) the prism as play's kit spans set it (eo-app solids.rs `KitSolids`): down to the
+            // drawn floor at least (the foundation's bottom, under it, is not copied here), up to the roof top
+            let (base, top) = if ctx.solids { (record_base.min(base_y), base_y + planned.plan.envelope.roof_top) } else { (record_base, record_top) };
             let ring = &ctx.buildings.buildings[b as usize].ring;
             let walk_top = base_y + WALK_INTO_HEIGHT_M;
             let mut drawn_top = f64::NEG_INFINITY;
@@ -1291,7 +1300,12 @@ fn tile(ctx: &Ctx, key: (i32, i32)) -> TileOut {
                 push("bldg_drawn_floor_under_prism".into(), cx, cz, base_y, -row.floor_minus_base);
             }
             if row.part_outside > PART_OUTSIDE_M {
-                push(format!("bldg_part_outside:{}", row.part_kind), cx, cz, base_y, row.part_outside);
+                if ctx.solids {
+                    // (solids) a part standing out of the ring under a walker's reach is a box of its own
+                    out.kit_parts_boxed += 1;
+                } else {
+                    push(format!("bldg_part_outside:{}", row.part_kind), cx, cz, base_y, row.part_outside);
+                }
             }
             out.kit.push(row);
         }
@@ -1423,6 +1437,7 @@ fn main() -> Result<()> {
     let threads = env_num("EO_CENSUS_THREADS", 6).max(1);
     let limit = env_num("EO_CENSUS_LIMIT", usize::MAX);
     let (want_landmarks, want_props, want_kit) = (env_on("EO_CENSUS_LANDMARKS"), env_on("EO_CENSUS_PROPS"), env_on("EO_CENSUS_KIT"));
+    let want_solids = env_on("EO_CENSUS_SOLIDS");
     let cache_dir = std::env::var_os("EO_CENSUS_CACHE").map(PathBuf::from);
     let mut laps: Vec<(String, f64)> = vec![];
     let mut lap = {
@@ -1720,6 +1735,7 @@ fn main() -> Result<()> {
         kit: kit.as_ref(),
         props: props.as_ref(),
         claimed: &claimed,
+        solids: want_solids,
         front_m: 0.5 * sw.o.gutter_width,
         back_m: 0.5 * sw.o.curb_top_width,
         side_m: 0.5 * sw.o.gutter_width,
@@ -1757,6 +1773,7 @@ fn main() -> Result<()> {
     let (mut fl, mut tp, mut po) = (vec![], vec![], vec![]);
     let mut kit_worst: Vec<(f64, u32, f64, f64)> = vec![];
     let (mut kit_unplanned, mut kit_authored, mut kit_claimed) = (0, 0, 0);
+    let mut kit_boxed = 0usize;
     let mut part_kinds: BTreeMap<String, usize> = BTreeMap::new();
     let mut worst: Vec<Worst> = worst_overhang;
     let mut per_tile = vec![];
@@ -1782,6 +1799,7 @@ fn main() -> Result<()> {
         kit_unplanned += r.kit_unplanned;
         kit_authored += r.kit_skipped_authored;
         kit_claimed += r.kit_skipped_claimed;
+        kit_boxed += r.kit_parts_boxed;
         for k in &r.kit {
             fl.push(k.floor_minus_base);
             tp.push(k.top_minus_top);
@@ -1815,6 +1833,11 @@ fn main() -> Result<()> {
     let mut lm_draw_ids: Vec<String> = vec![];
     let mut e_groups: Vec<Vec<DVec3>> = vec![];
     let mut e_slot: Vec<(u8, usize)> = vec![]; // (0 structure, 1 draw, 2 quay; index)
+    // (solids) the meshes play cooks into each tile they touch (eo-landmarks `solid_meshes`; no park
+    // structures here): every triangle of one is collided by construction
+    let no_skip = HashSet::new();
+    let solid: HashSet<*const eo_landmarks::Frozen> = if want_solids { set.solid_meshes(&no_skip).map(|(_, m)| m as *const _).collect() } else { HashSet::new() };
+    let mut e_solid: Vec<bool> = vec![];
     type Counts<K> = BTreeMap<K, (usize, usize)>;
     let mut e_result: Option<(Counts<(bool, String)>, Counts<String>, (usize, usize))> = None;
     if want_landmarks {
@@ -1828,23 +1851,26 @@ fn main() -> Result<()> {
             lm_struct_names.entry(key).or_default().0 += 1;
             e_groups.push(centroids(&st.mesh));
             e_slot.push((0, i));
+            e_solid.push(solid.contains(&(&st.mesh as *const _)));
         }
         for l in &set.landmarks {
-            let mut cs = vec![];
-            for d in l.draws.iter().filter(|d| !matches!(d.role, eo_landmarks::set::Role::Far)) {
-                cs.extend(centroids(&d.mesh));
-            }
             lm_draw_ids.push(l.id.clone());
-            e_groups.push(cs);
-            e_slot.push((1, lm_draw_ids.len() - 1));
+            for d in l.draws.iter().filter(|d| !matches!(d.role, eo_landmarks::set::Role::Far)) {
+                e_groups.push(centroids(&d.mesh));
+                e_slot.push((1, lm_draw_ids.len() - 1));
+                e_solid.push(solid.contains(&(&d.mesh as *const _)));
+            }
         }
-        let mut quay = vec![];
         for w in &set.walls {
-            quay.extend(centroids(&w.near));
+            e_groups.push(centroids(&w.near));
+            e_slot.push((2, 0));
+            e_solid.push(solid.contains(&(&w.near as *const _)));
         }
-        e_groups.push(quay);
-        e_slot.push((2, 0));
-        let counts = collided_counts(&e_groups, &deck_shapes, structures_ref, threads);
+        let counts: Vec<(usize, usize)> = collided_counts(&e_groups, &deck_shapes, structures_ref, threads)
+            .into_iter()
+            .zip(&e_solid)
+            .map(|((n, c), &s)| (n, if s { n } else { c }))
+            .collect();
         let mut by_name: BTreeMap<(bool, String), (usize, usize)> = BTreeMap::new();
         let mut draws: BTreeMap<String, (usize, usize)> = BTreeMap::new();
         let mut quay_c = (0, 0);
@@ -2074,7 +2100,7 @@ fn main() -> Result<()> {
             "street_world_cache": street_cache,
             "terrain_source": terrain_source,
             "mountain_collision": mountain,
-            "landmarks_listed": want_landmarks, "props": want_props, "kit": want_kit,
+            "landmarks_listed": want_landmarks, "props": want_props, "kit": want_kit, "solids": want_solids,
             "kit_switches": {"detail": eo_kit::typology::detail_enabled(), "clutter_level": eo_kit::clutter::level(), "relief": eo_kit::relief::enabled()},
             "decks": {"parts": buildings.decks.parts.len(), "colliders": deck_shapes.len(), "footway_triangles": footway_tris, "landmark_roads_in_structures": landmark_roads},
             "construction_lift_m": lift,
@@ -2115,6 +2141,7 @@ fn main() -> Result<()> {
                 "drawn_top_minus_prism_top_m": tq, "drawn_top_minus_prism_top_buckets": buckets(&tp),
                 "part_outside_ring_m": quantiles(&mut po.clone()),
                 "buildings_with_part_outside": po.iter().filter(|&&d| d > PART_OUTSIDE_M).count(),
+                "buildings_with_part_outside_boxed": kit_boxed,
                 "part_outside_by_kind": part_kinds,
                 "worst": kit_worst,
             },
