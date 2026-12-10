@@ -108,6 +108,26 @@ pub fn overcast_measured() -> bool {
     *OVERCAST_MEASURED.get_or_init(|| overcast_measured_from_args(&std::env::args().collect::<Vec<_>>()))
 }
 
+/// (`--deck-law`, off by default; `--no-deck-law` the frame before) A dry continuous cloud deck
+/// seen from under it is drawn from its optical depth: the CIE standard overcast sky's
+/// distribution (CIE S 011/E:2003 type 1) over the zenith luminance whose horizontal illuminance
+/// is the sky light the ground gets, each cell by its two-stream diffuse transmittance (the
+/// deck's optical depth from measured coastal stratus). The march's own light came out flat from
+/// 25 to 80 deg where the standard rises 1.6 x (rounds/r2/sky). The last of the two wins.
+pub const DECK_LAW_SWITCHES: &[&str] = &["--deck-law", "--no-deck-law"];
+
+/// `--deck-law` from a command line (off unless asked; the last of the pair wins).
+pub fn deck_law_from_args(args: &[String]) -> bool {
+    args.iter().rev().find(|a| DECK_LAW_SWITCHES.contains(&a.as_str())).is_some_and(|a| a == "--deck-law")
+}
+
+static DECK_LAW: OnceLock<bool> = OnceLock::new();
+
+/// The process's `--deck-law` (from `std::env::args` on first use).
+pub fn deck_law() -> bool {
+    *DECK_LAW.get_or_init(|| deck_law_from_args(&std::env::args().collect::<Vec<_>>()))
+}
+
 /// The colour and camera track's switch names (the roll-up first, then the
 /// kill switches); eo-app accepts them. `--no-gg3` (every round-3 track's
 /// roll-up) turns the colour track off too.
@@ -206,5 +226,14 @@ mod sky_fit_switch_tests {
         assert!(v(&["eo-app", "--play-look", "--overcast-measured"]));
         assert!(!v(&["eo-app", "--overcast-measured", "--no-overcast-measured"]));
         assert!(v(&["eo-app", "--no-overcast-measured", "--overcast-measured"]));
+    }
+
+    #[test]
+    fn deck_law_is_off_unless_asked_and_the_last_switch_wins() {
+        let v = |a: &[&str]| deck_law_from_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!v(&["eo-app", "--play-look"]));
+        assert!(v(&["eo-app", "--play-look", "--deck-law"]));
+        assert!(!v(&["eo-app", "--deck-law", "--no-deck-law"]));
+        assert!(v(&["eo-app", "--no-deck-law", "--deck-law"]));
     }
 }

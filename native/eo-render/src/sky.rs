@@ -2924,6 +2924,15 @@ impl SkyGpu {
         } else {
             atmo_g
         };
+        // (`--deck-law`, eo-look `features::deck_law`) w's bit 8: a dry continuous deck seen from
+        // under it is drawn from its optical depth under the CIE overcast law (sky_volume.wgsl
+        // `vol_deck_law_on`), at the zenith luminance the ground's sky light (`amb_top`) gives.
+        let atmo_g = if eo_look::features::deck_law() {
+            deck_law_report(m.sun.altitude_deg, w.profile.overcast, w.wetness, amb_top, o.volumetric_clouds);
+            [atmo_g[0], atmo_g[1], atmo_g[2], atmo_g[3] + 8.0]
+        } else {
+            atmo_g
+        };
         s.atmo_medium = [[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o, atmo_g];
         let atmo_r0 = 6360.0_f32 + cam.eye.y.max(1.0) * 0.001_f32;
         s.atmo_view_key = Some((s.atmo_medium, [(m.sun.x as f32).to_bits(), (m.sun.y as f32).to_bits(), (m.sun.z as f32).to_bits()], atmo_r0.to_bits()));
@@ -4327,6 +4336,26 @@ mod tests {
     /// (`--sky-fit`) the atmosphere tables' module as `SkyGpu::new` builds it (sky_common +
     /// sky_atmo + sky_atmo_luts) parses and validates; sky_atmo.wgsl's helpers enter the
     /// volume's module too (the test below).
+    /// (`--deck-law`) the shader's constants are the ones computed from their sources.
+    #[test]
+    fn deck_law_constants_match_their_sources() {
+        let src = crate::wgsl!("sky_volume.wgsl");
+        let c = |name: &str| -> f64 {
+            let i = src.find(&format!("const {name}: f32 = ")).unwrap_or_else(|| panic!("{name}"));
+            let rest = &src[i + name.len() + 14..];
+            rest[..rest.find(';').unwrap()].trim().parse().unwrap()
+        };
+        assert!((deck_law::k1() - deck_law::K1).abs() < 1e-4, "K1 {}", deck_law::k1());
+        assert!((c("VOL_DECK_K1") - deck_law::k1()).abs() < 1e-4);
+        assert_eq!((c("VOL_DECK_CIE_A"), c("VOL_DECK_CIE_B")), deck_law::CIE1);
+        assert!((c("VOL_DECK_TAU") - deck_law::tau_mean()).abs() < 1e-3, "tau {}", deck_law::tau_mean());
+        assert!((c("VOL_DECK_SIGMA") - deck_law::sigma()).abs() < 1e-4, "sigma {}", deck_law::sigma());
+        assert_eq!(c("VOL_DECK_G"), deck_law::G);
+        assert!((c("VOL_DECK_CELL_MEAN") - deck_law::cell_mean()).abs() < 2e-4, "cell mean {}", deck_law::cell_mean());
+        // the standard's own shape: a third of the zenith at the horizon
+        assert!((1.0 / deck_law::gradation_zenith() - 0.335).abs() < 0.001);
+    }
+
     #[test]
     fn sky_atmo_luts_shader_validates() {
         let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), crate::wgsl!("sky_atmo.wgsl"), crate::wgsl!("sky_atmo_luts.wgsl"));
@@ -4796,6 +4825,85 @@ mod station_zone_tests {
             let bart_eye = to_world(0.0, 0.0, -12.8);
             assert_eq!(enc.classify(bart_eye, &look_at(bart_eye, to_world(20.0, 0.0, -12.8))), UndergroundFrame::default());
         });
+    }
+}
+
+/// (`--deck-law`) The deck law's reach, once per change of weather: the stratiform share it
+/// takes over (sky_clouds.wgsl `vc_stratus`: coverage 0.72 to 0.94, the volumetric clouds' path
+/// only), the dry share (rain keeps the march), and the zenith luminance it draws the deck at:
+/// pi x luminance(`amb_top`) / K1 (CIE type 1), in look units.
+fn deck_law_report(sun_alt_deg: f64, overcast: f64, wetness: f64, amb_top: [f64; 3], volumetric: bool) {
+    static LAST: std::sync::Mutex<Option<[i64; 3]>> = std::sync::Mutex::new(None);
+    let key = [(sun_alt_deg * 2.0) as i64, (overcast * 100.0) as i64, (wetness * 100.0) as i64];
+    {
+        let mut last = LAST.lock().unwrap();
+        if *last == Some(key) {
+            return;
+        }
+        *last = Some(key);
+    }
+    let l = eo_look::math::luminance(amb_top);
+    eprintln!(
+        "deck-law: sun el {sun_alt_deg:.1} deg, overcast {overcast:.2}, wetness {wetness:.2}, volumetric clouds {volumetric}: sky irradiance / pi {l:.4} -> deck zenith luminance {:.4} (look units), horizon {:.4}",
+        std::f64::consts::PI * l / deck_law::K1,
+        std::f64::consts::PI * l / deck_law::K1 / deck_law::gradation_zenith(),
+    );
+}
+
+/// (`--deck-law`) The deck law's constants, computed from their sources; the shader's copies
+/// (sky_volume.wgsl `VOL_DECK_*`) are checked against these (the computations run in tests).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod deck_law {
+    /// CIE S 011/E:2003 type 1 gradation (a, b).
+    pub const CIE1: (f64, f64) = (4.0, -0.7);
+    /// The type-1 dome's horizontal illuminance over its zenith luminance.
+    pub const K1: f64 = 2.44954;
+    /// Wood & Hartmann (2006), table 2 scene (a): mean LWP (g/m2) and mean^2 / variance.
+    pub const LWP_G_M2: f64 = 58.0;
+    pub const LWP_NU: f64 = 5.02;
+    /// Effective droplet radius (m), INFERRED (a typical marine stratocumulus value).
+    pub const R_EFF_M: f64 = 10e-6;
+    pub const G: f64 = 0.85;
+
+    pub fn phi(z: f64) -> f64 {
+        1.0 + CIE1.0 * (CIE1.1 / z.cos().max(1e-9)).exp()
+    }
+    /// phi(0): the zenith's gradation (the horizon is 1 / this).
+    pub fn gradation_zenith() -> f64 {
+        phi(0.0)
+    }
+    pub fn k1() -> f64 {
+        let n = 20000;
+        let dz = std::f64::consts::FRAC_PI_2 / n as f64;
+        (0..n).map(|i| {
+            let z = (i as f64 + 0.5) * dz;
+            phi(z) / phi(0.0) * z.cos() * z.sin() * dz
+        }).sum::<f64>() * 2.0 * std::f64::consts::PI
+    }
+    /// tau = 3 LWP / (2 rho_w r_e) (Stephens 1978).
+    pub fn tau_mean() -> f64 {
+        3.0 * LWP_G_M2 * 1e-3 / (2.0 * 1000.0 * R_EFF_M)
+    }
+    /// sigma of ln tau: CV_tau = 5/6 / sqrt(nu).
+    pub fn sigma() -> f64 {
+        let cv = 5.0 / 6.0 / LWP_NU.sqrt();
+        (1.0 + cv * cv).ln().sqrt()
+    }
+    pub fn t_diffuse(tau: f64) -> f64 {
+        1.0 / (1.0 + 0.5 * (1.0 - G) * tau)
+    }
+    /// The mean of T(tau) / T(tau mean) over the log-normal (Gauss-Hermite by a fine sum).
+    pub fn cell_mean() -> f64 {
+        let (tm, s) = (tau_mean(), sigma());
+        let n = 4000;
+        let (mut acc, mut wsum) = (0.0, 0.0);
+        for i in 0..n {
+            let z = -8.0 + 16.0 * (i as f64 + 0.5) / n as f64;
+            let w = (-0.5 * z * z).exp();
+            acc += w * t_diffuse(tm * (s * z - 0.5 * s * s).exp()) / t_diffuse(tm);
+            wsum += w;
+        }
+        acc / wsum
     }
 }
 

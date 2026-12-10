@@ -1186,6 +1186,67 @@ fn vol_cirrus2(pxz: vec2<f32>, t: f32, dir: vec3<f32>) -> f32 {
     return clamp(cov * thick * fibre, 0.0, 1.0);
 }
 
+/// (`--deck-law`, `atmo_g.w` bit 8, sky.rs) A continuous deck seen from under it is drawn from
+/// its optical depth: the CIE standard overcast distribution over the zenith luminance that
+/// gives the ground its sky light, times each cell's diffuse transmittance. Constants and their
+/// sources: eo-render sky.rs `deck_law` tests and the sky track's round-3 evidence.
+fn vol_deck_law_on() -> bool {
+    return (u32(skyu.atmo_g.w + 0.5) & 8u) != 0u;
+}
+
+/// CIE S 011/E:2003 type 1 (standard overcast sky, steep gradation): phi(Z) = 1 + a exp(b / cos Z).
+const VOL_DECK_CIE_A: f32 = 4.0;
+const VOL_DECK_CIE_B: f32 = -0.7;
+/// The type-1 dome's horizontal illuminance over its zenith luminance (integral of
+/// phi(Z) / phi(0) cos Z dOmega; the Moon-Spencer form gives 7 pi / 9 = 2.443).
+const VOL_DECK_K1: f32 = 2.44954;
+/// Mean optical depth of the deck: 3 LWP / (2 rho_w r_e) (Stephens 1978) for the mean liquid
+/// water path 58 g/m2 of homogeneous coastal stratus off central California (Wood & Hartmann
+/// 2006, table 2 scene a, 36N 125W) and r_e 10 um (INFERRED: a typical marine droplet radius).
+const VOL_DECK_TAU: f32 = 8.7;
+/// The log-normal width of the deck's optical depth: CV_tau = 5/6 CV_LWP (tau ~ LWP^5/6,
+/// adiabatic, fixed droplet number), CV_LWP = 1 / sqrt(5.02) (the same scene's mean^2 / variance),
+/// sigma = sqrt(ln(1 + CV^2)).
+const VOL_DECK_SIGMA: f32 = 0.3600;
+/// The droplets' asymmetry parameter in the visible (Hansen & Travis 1974).
+const VOL_DECK_G: f32 = 0.85;
+/// Mean of T(tau) / T(tau mean) over that log-normal (the cells' mean brightness, held to 1 so
+/// the dome's illuminance is the ground's).
+const VOL_DECK_CELL_MEAN: f32 = 1.01956;
+/// The cells' largest scale: the coastal stratus scene's characteristic mesoscale length (Wood &
+/// Hartmann 2006, table 2 scene a: 5.4 km). The base noise's G channel has 4 cells a tile.
+const VOL_DECK_CELL_M: f32 = 5400.0;
+/// The base noise's Worley fBm channels (G, B, A: 4, 8, 16 cells a tile) on a horizontal slice:
+/// mean and standard deviation (Monte Carlo of sky_cloud_noise.wgsl's Worley fBm, round-3
+/// evidence `worley-stats.txt`). The channels are summed with weights 1, 2^-1/3, 2^-2/3: a
+/// -5/3 spectrum's amplitude per octave (Cahalan & Snider 1989, stratocumulus liquid water),
+/// so the field runs from 5.4 km down to 0.34 km, about the radiative smoothing scale of the
+/// transmitted light (Davis et al. 1997: 0.2-0.4 km), under which a deck's base shows no cells.
+const VOL_DECK_N_MEAN: f32 = 0.4716;
+const VOL_DECK_N_STD: f32 = 0.1225;
+
+/// The deck's relative luminance from below at a point of its base `xz` (world m, with the
+/// drift): the diffuse transmittance of the column there over the mean column's,
+/// T = 1 / (1 + (1 - g) tau / 2) (two-stream, Bohren 1987), with tau log-normal about the mean.
+fn vol_deck_cell(xz: vec2<f32>, h: f32, lod: f32) -> f32 {
+    let tile = VOL_DECK_CELL_M * 4.0;
+    let n = textureSampleLevel(cl_base, vol_rep, vec3<f32>(xz.x, h, xz.y) / tile, lod);
+    let w = vec3<f32>(1.0, 0.7937, 0.6300);
+    let s = dot(n.gba, w);
+    let mean = VOL_DECK_N_MEAN * (w.x + w.y + w.z);
+    let sd = VOL_DECK_N_STD * sqrt(dot(w, w));
+    let z = (s - mean) / sd;
+    let tau = VOL_DECK_TAU * exp(VOL_DECK_SIGMA * z - 0.5 * VOL_DECK_SIGMA * VOL_DECK_SIGMA);
+    let k = 0.5 * (1.0 - VOL_DECK_G);
+    return (1.0 + k * VOL_DECK_TAU) / (1.0 + k * tau) / VOL_DECK_CELL_MEAN;
+}
+
+/// CIE type 1's gradation over the zenith's, for a direction `y` = sin(elevation) (0 to 1).
+fn vol_deck_gradation(y: f32) -> f32 {
+    let p = 1.0 + VOL_DECK_CIE_A * exp(VOL_DECK_CIE_B / max(y, 1e-3));
+    return p / (1.0 + VOL_DECK_CIE_A * exp(VOL_DECK_CIE_B));
+}
+
 fn vol_remap(v: f32, lo: f32, hi: f32) -> f32 {
     return clamp((v - lo) / max(hi - lo, 1e-4), 0.0, 1.0);
 }
@@ -2089,6 +2150,24 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         let fissure = pow(clamp(1.04 - thick_r, 0.04, 1.0), 2.10);
                         let flash_col = vec3<f32>(0.52, 0.78, 1.52) * max(lk_luma(lu), 0.055);
                         Lc = Lc + alpha * flash_col * cell_glow * fissure * sheet_e * mix(1.0, 2.4, smoothstep(0.05, 0.5, live_f));
+                    }
+                }
+                // (`--deck-law`) a dry continuous deck from below: not the march's light (its
+                // long low paths gathered as much as the short one overhead, and the dome came
+                // out flat from 25 to 80 deg) but the standard overcast distribution over the
+                // zenith luminance whose horizontal illuminance is the sky light the ground gets
+                // (`amb_top`, sky.rs: the sky irradiance / pi), each cell by its transmittance.
+                // A neutral grey: the deck's light is daylight many times scattered (D65, the
+                // look's white). Rain keeps the march (its base, veil and scud above).
+                if (vol_deck_law_on() && !above && strat > 0.0) {
+                    let law_w = strat * (1.0 - smoothstep(2.0, 8.0, skyu.wet.z));
+                    if (law_w > 0.0) {
+                        let pb = eye + dir * t0;
+                        let lod_c = clamp(log2(max(vol_footprint(t0), 1.0) / (VOL_DECK_CELL_M * 4.0 / 128.0)), 0.0, 6.0);
+                        let cell = vol_deck_cell(pb.xz + skyu.cloud2.xy, base, lod_c);
+                        let lz = 3.14159265 * lk_luma(skyu.amb_top.xyz) / VOL_DECK_K1;
+                        let law = vec3<f32>(alpha * lz * vol_deck_gradation(clamp(dir.y, 0.0, 1.0)) * cell);
+                        Lc = mix(Lc, law, law_w);
                     }
                 }
                 // Dedicated soft, wispy 3D volumetric storm scud / shelf fractus (`base - 260..base - 25 m`)
