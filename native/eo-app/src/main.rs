@@ -419,6 +419,10 @@ pub struct PerfArgs {
     /// a capture's or bench's settle pumps once a frame while it only waits on
     /// worker threads (bench.rs `settle_p`; `--no-settle-pace`: every millisecond, as before).
     pub settle_pace: bool,
+    /// (`--one-cascade C`, the free camera's bench only; None: the usual rotation) every
+    /// frame after the first refreshes sun cascade C alone, for every caster
+    /// (eo-render look.rs `refresh_mask`). `bench::run` hands it to the renderer.
+    pub one_cascade: Option<usize>,
 }
 
 /// the drive's camera moves at 60 km/h of wall time so the streamers
@@ -453,6 +457,7 @@ impl Default for PerfArgs {
             submit_pacing: true,
             view_detail: eo_render::view_detail::ViewDetailConfig::on(),
             settle_pace: true,
+            one_cascade: None,
         }
     }
 }
@@ -680,8 +685,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
     }
     // `--scene-cards` renders at 2560 x 1440 unless a size is given.
     let (mut sized, mut scene_cards) = (false, false);
-    // (`--veg-one-cascade C`) the one sun cascade the bench refreshes (set after the loop)
-    let mut veg_one_cascade = None::<usize>;
     let mut screen_gi = None::<bool>;
     let mut npc_fade: Option<bool> = None;
     let mut it = raw.iter();
@@ -1407,11 +1410,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--rt-contact`; off by default, in no tier nor the play look) traced contact grounding.
             "--rt-contact" | "--no-rt-contact" => a.look.rt_contact = s == "--rt-contact",
             "--segments" => a.segments = Some(val()?.split(',').map(|s| s.trim().to_string()).collect()),
-            // (bench only, VEGETATION-PLAN V0) every frame refreshes sun cascade C (0, 1 or 2) alone (eo-render look.rs `refresh_mask`)
-            "--veg-one-cascade" => {
+            // (bench only, VEGETATION-PLAN V0) every frame refreshes sun cascade C (0, 1 or 2) alone,
+            // for every caster (eo-render look.rs `refresh_mask`); checked after the loop
+            "--one-cascade" => {
                 let v = val()?;
-                let c: usize = v.parse().ok().filter(|&c| c < eo_look::shadow::CASCADES).ok_or_else(|| anyhow::anyhow!("--veg-one-cascade takes a sun cascade 0..{}, not {v}", eo_look::shadow::CASCADES - 1))?;
-                veg_one_cascade = Some(c);
+                let c: usize = v.parse().ok().filter(|&c| c < eo_look::shadow::CASCADES).ok_or_else(|| anyhow::anyhow!("--one-cascade takes a sun cascade 0..{}, not {v}", eo_look::shadow::CASCADES - 1))?;
+                a.perf.one_cascade = Some(c);
             }
             // occlusion / hitch
             "--no-occlusion" => a.perf.occlusion = false,
@@ -1604,7 +1608,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
 \n\
 Display, world, capture, streaming & hardware:\n\
   --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
-  --frames N --warmup N --drive-frames N --segments LIST (veg: the seven vegetation paths) --veg-one-cascade 0|1|2 --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
+  --frames N --warmup N --drive-frames N --segments LIST (veg: the seven vegetation paths) --one-cascade 0|1|2 --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
   --cache DIR --no-cache --no-street-world-cache --no-structures-cache --no-lawn-blades-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
   --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
   --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
@@ -1675,13 +1679,15 @@ Display, world, capture, streaming & hardware:\n\
         // 4 timestamp queries per frame; one query set holds at most 4096.
         anyhow::bail!("--frames + --warmup must be <= 1024 per segment");
     }
-    if let Some(c) = veg_one_cascade {
-        // a timing switch: the other cascades' maps go stale, so never in a still, a clip or play
+    if a.perf.one_cascade.is_some() {
+        // a timing switch: the other cascades' maps go stale, so never in a still, a clip or
+        // play, and never under the budget checks, which judge the frame play draws
         let stills = ["--shots", "--clip", "--scene-cards", "--scale-card", "--capture-golden-gate-park"];
-        if !a.bench || a.capture || raw.iter().any(|f| stills.contains(&f.as_str())) {
-            anyhow::bail!("--veg-one-cascade is bench-only: the timed paths of --bench, without --capture, --shots, --clip, --scene-cards or --scale-card");
+        if !a.bench || a.capture || a.check_budget || a.perf.check_max || raw.iter().any(|f| stills.contains(&f.as_str())) {
+            anyhow::bail!(
+                "--one-cascade is bench-only: the timed paths of --bench, without --capture, --shots, --clip, --scene-cards, --scale-card, --capture-golden-gate-park, --check-budget or --check-max"
+            );
         }
-        eo_render::look::set_one_cascade(Some(c));
     }
     a.test_character = test_character.selection(a.agents)?;
     // (`--tree-impostors`) read by the far trees' list and the renderer from here on
@@ -3822,29 +3828,36 @@ mod tests {
         }
     }
 
-    /// `--veg-one-cascade C` parses with `--bench` alone (a cascade 0-2), is refused in every
-    /// other mode, and is off unless given.
+    /// `--one-cascade C` parses with `--bench` alone (a cascade 0-2) into `PerfArgs`, is
+    /// refused in every other mode and under the budget checks, and is off unless given.
+    /// Parsing never sets the renderer's switch (`bench::run` does), so this test touches
+    /// no process-wide state.
     #[test]
     fn the_one_cascade_switch_is_bench_only() {
         let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         for bad in [
-            &["--veg-one-cascade", "1"][..],
-            &["--veg-one-cascade", "3"],
-            &["--bench", "--veg-one-cascade", "3"],
-            &["--bench", "--veg-one-cascade", "near"],
-            &["--bench", "--capture", "--veg-one-cascade", "0"],
-            &["--shots", "cards.json", "--veg-one-cascade", "0"],
-            &["--clip", "clip.json", "--veg-one-cascade", "0"],
-            &["--scene-cards", "--veg-one-cascade", "0"],
-            &["--scale-card", "--veg-one-cascade", "0"],
-            &["--play-look", "--veg-one-cascade", "0"],
+            &["--one-cascade", "1"][..],
+            &["--one-cascade", "3"],
+            &["--bench", "--one-cascade", "3"],
+            &["--bench", "--one-cascade", "near"],
+            &["--bench", "--capture", "--one-cascade", "0"],
+            &["--bench", "--check-budget", "--one-cascade", "0"],
+            &["--bench", "--one-cascade", "0", "--check-max"],
+            &["--shots", "cards.json", "--one-cascade", "0"],
+            &["--clip", "clip.json", "--one-cascade", "0"],
+            &["--scene-cards", "--one-cascade", "0"],
+            &["--scale-card", "--one-cascade", "0"],
+            &["--capture-golden-gate-park", "--one-cascade", "0"],
+            &["--play-look", "--one-cascade", "0"],
         ] {
-            assert!(super::parse_args_from(&raw(bad)).is_err(), "{bad:?} must be refused");
+            let e = super::parse_args_from(&raw(bad)).err().unwrap_or_else(|| panic!("{bad:?} must be refused")).to_string();
+            assert!(e.contains("--one-cascade"), "{bad:?} refused for another reason: {e}");
         }
-        assert_eq!(eo_render::look::one_cascade(), None, "a refused switch sets nothing");
-        assert!(super::parse_args_from(&raw(&["--bench", "--segments", "veg", "--veg-one-cascade", "2"])).is_ok());
-        assert_eq!(eo_render::look::one_cascade(), Some(2));
-        eo_render::look::set_one_cascade(None);
+        let a = super::parse_args_from(&raw(&["--bench", "--segments", "veg", "--one-cascade", "2"])).unwrap();
+        assert_eq!(a.perf.one_cascade, Some(2));
+        assert_eq!(super::parse_args_from(&raw(&["--bench"])).unwrap().perf.one_cascade, None, "off unless given");
+        assert_eq!(eo_render::look::one_cascade(), None, "parsing sets nothing in the renderer");
+        assert!(super::parse_args_from(&raw(&["--bench", "--veg-one-cascade", "0"])).is_err(), "the old name is gone");
     }
 
     /// Every round-3 track's lists, as main.rs accepts them.

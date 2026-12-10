@@ -664,6 +664,9 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
 pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     shots::preflight()?; // a shots file that does not parse stops here, before the world loads
     SETTLE_PACE.store(args.perf.settle_pace, std::sync::atomic::Ordering::Relaxed);
+    // (`--one-cascade C`, refused by the parser outside the timed paths) before the renderer
+    // starts: every frame after the first refreshes that sun cascade alone
+    eo_render::look::set_one_cascade(args.perf.one_cascade);
     // the render thread above normal (workers lower themselves when started).
     hitch::set_worker_priority_lowered(args.perf.thread_priority);
     let raised = args.perf.thread_priority && hitch::raise_render_thread();
@@ -2254,8 +2257,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the quality tier and the budget the checks used; every lighting option.
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
-    // (`--veg-one-cascade C`) the one sun cascade every frame refreshed; null: the usual rotation
-    out["settings"]["veg_one_cascade"] = json!(eo_render::look::one_cascade());
+    // (`--one-cascade C`) the one sun cascade every frame refreshed, for every caster; null: the usual rotation
+    out["settings"]["one_cascade"] = json!(eo_render::look::one_cascade());
     out["lighting"] = crate::quality::lighting_json(args);
     out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
     out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
