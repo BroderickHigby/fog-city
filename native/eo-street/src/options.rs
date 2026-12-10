@@ -187,6 +187,19 @@ pub struct StreetOptions {
     /// zones, zero-fight surface cleanup, and retaining-wall verge closure.
     /// Off by default so the legacy `eo-street` builder stays the untouched fallback.
     pub streetscape: bool,
+    /// (`--no-auto-merge`, under `--streetscape`) Automatically snap/merge converging,
+    /// building-unobstructed, grade-feasible, modal-compatible near-miss endpoints in Phase I
+    /// `CityStreetTopology`. On (`true`) by default; ignored when `--streetscape` is off.
+    pub auto_merge_gaps: bool,
+    /// (`--no-procedural-signs`, under `--streetscape`) Emit procedural traffic signs
+    /// (`SignSpec`) in S7 and fill missing signs in `eo-props` behind SF's surveyed inventory.
+    /// On (`true`) by default; ignored when `--streetscape` is off.
+    pub procedural_signs: bool,
+    /// (`--no-streetscape-traffic-laws`, under `--streetscape`) Stream full `StreetContract`
+    /// traffic laws (`ApproachControl`, signs, signal heads, rail crossings, keep-clear boxes,
+    /// ramp meters, queue loops, crossbikes) into `eo-sim` via `StreetContract::merge_from`.
+    /// On (`true`) by default; ignored when `--streetscape` is off.
+    pub streetscape_traffic_laws: bool,
     /// (`--market-brick`, crate::special_paving) Market Street's footways
     /// between the cross streets the standards table cites laid in red brick
     /// herringbone, as surveyed, instead of scored concrete. Colour and the
@@ -251,6 +264,59 @@ pub fn set_streetscape(on: bool) {
 
 pub fn streetscape() -> bool {
     STREETSCAPE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--streetscape-far-lod` / `--no-streetscape-far-lod` (under `--streetscape`, default: false).
+///
+/// Off (the default), the static far and coarse street levels (`far_tile_mesh`,
+/// `coarse_tile_mesh`, cooked for every tile of the city at startup) are drawn by the
+/// default street builder even under `--streetscape`; only the near level streamed round
+/// the camera is the `eo-streetscape` layout. On, the far and coarse levels are cooked from
+/// a full `eo-streetscape` Phase II tile solve each, as before: measured 2026-12-08, that
+/// cook took 268 s of `--bench` startup (`startup: street tiles`) against 0.25 s, and over
+/// 76 tiles sampled across the city its far and coarse levels held 11x and 9x the default
+/// builder's triangles.
+static STREETSCAPE_FAR_LOD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_streetscape_far_lod(on: bool) {
+    STREETSCAPE_FAR_LOD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_far_lod() -> bool {
+    STREETSCAPE_FAR_LOD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--auto-merge` / `--no-auto-merge` (under `--streetscape`, default: true).
+static AUTO_MERGE_GAPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_auto_merge_gaps(on: bool) {
+    AUTO_MERGE_GAPS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn auto_merge_gaps() -> bool {
+    AUTO_MERGE_GAPS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--procedural-signs` / `--no-procedural-signs` (under `--streetscape`, default: true).
+static PROCEDURAL_SIGNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_procedural_signs(on: bool) {
+    PROCEDURAL_SIGNS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn procedural_signs() -> bool {
+    PROCEDURAL_SIGNS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--streetscape-traffic-laws` / `--no-streetscape-traffic-laws` (under `--streetscape`, default: true).
+static STREETSCAPE_TRAFFIC_LAWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_traffic_laws(on: bool) {
+    STREETSCAPE_TRAFFIC_LAWS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_traffic_laws() -> bool {
+    STREETSCAPE_TRAFFIC_LAWS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--sidewalk-blend` / `--no-sidewalk-blend` for every street world this process builds (default: false).
@@ -612,6 +678,9 @@ impl StreetOptions {
             lot_oil: lot_oil(),
             kerb_stalls: kerb_stalls(),
             streetscape: streetscape(),
+            auto_merge_gaps: auto_merge_gaps(),
+            procedural_signs: procedural_signs(),
+            streetscape_traffic_laws: streetscape_traffic_laws(),
             market_brick: market_brick(),
             sidewalk_blend: sidewalk_blend(),
             driveway_cuts: driveway_cuts(),
@@ -669,6 +738,9 @@ impl StreetOptions {
             (self.lot_surface && self.lot_oil, "lot-oil-v1"),
             (self.kerb_stalls, "kerb-stalls-v1"),
             (self.streetscape, "streetscape-v1"),
+            (self.streetscape && !self.auto_merge_gaps, "no-auto-merge-v1"),
+            (self.streetscape && !self.procedural_signs, "no-procedural-signs-v1"),
+            (self.streetscape && !self.streetscape_traffic_laws, "no-streetscape-traffic-laws-v1"),
             (self.sidewalk_blend, "sidewalk-blend-v1"),
             (self.driveway_cuts, "driveway-cuts-v1"),
             (self.real_paving, "real-paving-v1"),

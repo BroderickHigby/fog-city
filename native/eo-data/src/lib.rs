@@ -32,12 +32,14 @@ pub mod places; // semantic SF place index (homes, workplaces, supermarkets, caf
 pub mod parking_census; // (parking plan P10) kerbside parking supply: census, meters, blue zones (DataSF / SFMTA)
 pub mod street_survey; // kerbside parking (regulations, meters) and mid-block signalised crossings (DataSF / SFMTA)
 pub mod roof_colours; // measured roof colours (aerial imagery)
+pub mod sf_surveys; // single-owner bundle of SF street, bikeway, parking, garage, lot, stop & turn surveys
 pub mod sim_source;
 pub mod standards;
 pub mod tables; // the crates' data/ tables read at run time, the binaries' built-in copies as fallback (--no-live-data)
+pub mod street_contract; // single-owner shared wire contract types (signs, signals, controls, multimodal)
 pub mod tree_sizes; // the street trees' trunk sizes (DataSF) and the Urban Tree Database allometry
 pub mod way_traffic; // each drivable way's direction and lanes per direction from a pinned OSM snapshot (--no-osm-way-tags)
-pub use standards::CaStandards;
+pub use standards::{CaStandards, Rulebook};
 
 /// Where the repository's data lives.
 #[derive(Clone, Debug)]

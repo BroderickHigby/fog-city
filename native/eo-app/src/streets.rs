@@ -79,7 +79,19 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
                 w.plan.entries.len()
             );
         }
-        Ok(Arc::new(w))
+        let w = Arc::new(w);
+        if w.o.streetscape {
+            // Kick off Phase I `CityStreetTopology` immediately in the background so it
+            // overlaps with `KitSet::prepare`, `StreetSet::prepare`, and `build_scene` instead
+            // of stalling `street_job.join()`; any early reader coalesces on the shared build lock.
+            // (The street world cache holds no topology: a cached world builds it here too.)
+            let w_bg = w.clone();
+            let city_bg = city.clone();
+            std::thread::spawn(move || {
+                w_bg.prebuild_streetscape_topology(Some(&city_bg));
+            });
+        }
+        Ok(w)
     })
 }
 

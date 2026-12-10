@@ -1292,6 +1292,18 @@ impl Furniture {
             if model == Model::WallMeter && wall_meter_on {
                 continue;
             }
+            // Under `--streetscape`, keep furniture `Model::SignPole` posts strictly off
+            // `eo-streetscape` yellow tactile curb ramps and crosswalk aprons (`embarcadero_mission` Pin ⑥).
+            if w.street.o.streetscape
+                && model == Model::SignPole
+                && w.street.streetscape_on_curb_ramp_or_crosswalk_apron_at(
+                    it.x,
+                    it.z,
+                    (w.std.detectable_warning_depth * 0.5).max(0.30),
+                )
+            {
+                continue;
+            }
             props.push(Prop {
                 model,
                 pos: [it.x, it.y, it.z],
@@ -1309,7 +1321,163 @@ impl Furniture {
             self.residential_wall_meters(w, ei, ids, &items, &mut props);
         }
         crate::embarcadero_props::apply_entry_promenade(self, w, ei, &mut props, &mut lights);
+        if w.street.o.streetscape {
+            self.apply_streetscape_corridor_furniture(w, ei, &mut props, &mut lights);
+        }
         EntryFurniture { items, props, lights, tree_fates: vec![] }
+    }
+
+    /// (`--streetscape`) SF corridor street-furniture identity:
+    /// - Market Street: Path of Gold triple-globe cast-iron lamp standards (`Model::LampHistoric`,
+    ///   never modern grey cobra/banner poles, `market_vanness` Pin ⑤).
+    /// - Octavia Boulevard: black cast-iron double-globe (twin-acorn) lamp standards
+    ///   (`Model::LampEmbarcadero`) + black domed cast-iron corner bollards (`Model::Bollard`,
+    ///   variant 0) along pedestrian corners (`octavia_fell` Pins ④, ⑤).
+    fn apply_streetscape_corridor_furniture(
+        &self,
+        w: &PropsWorld,
+        ei: usize,
+        props: &mut Vec<Prop>,
+        lights: &mut Vec<LampLight>,
+    ) {
+        let e = &w.street.plan.entries[ei];
+        let seg = w.segment_of(e);
+        let name = seg.street_name.as_str();
+        if name == "Market Street" {
+            let h_col = self.js.consts.lamp_head["column"].height_m;
+            for p in props.iter_mut() {
+                if matches!(p.model, Model::LampCobra | Model::LampBanner) {
+                    p.model = Model::LampHistoric;
+                    p.scale = [1.0, 1.0, 1.0];
+                    if let Some(l) = lights.iter_mut().find(|l| l.base == p.pos) {
+                        *l = self.luminaire([p.pos[0], p.pos[1] + h_col, p.pos[2]], p.pos, h_col, Model::LampHistoric);
+                    }
+                }
+            }
+        } else if name == "Octavia Boulevard" || name == "Octavia Street" {
+            // Upgrade Octavia Boulevard street lamps to double-globe (twin-acorn) cast-iron standards.
+            let offset_back = w.std.kerb_vertical_offset.max(w.street.o.curb_top_width + 0.25);
+            let ramp_r = (w.std.detectable_warning_depth * 0.5).max(0.30);
+            if name == "Octavia Boulevard" {
+                let lamp_h = crate::embarcadero_props::LAMP_LIGHT_HEIGHT_M;
+                let mut extra_lights = Vec::new();
+                let mut twin_count = 0usize;
+                for p in props.iter_mut() {
+                    if matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric) {
+                        p.model = Model::LampEmbarcadero;
+                        p.scale = [1.0, 1.0, 1.0];
+                        p.variant = 0;
+                        // Align twin globe cross-arm perpendicular to the corridor curb.
+                        if let Some((s, _, _)) = project(e, p.pos[0], p.pos[2]) {
+                            let f = station_at(e, s, false);
+                            p.yaw = f.tx.atan2(f.tz);
+                        }
+                        lights.retain(|l| l.base != p.pos);
+                        let (sy, cy) = p.yaw.sin_cos();
+                        for arm_x in [-0.68_f64, 0.68_f64] {
+                            let head = [p.pos[0] + cy * arm_x, p.pos[1] + lamp_h, p.pos[2] - sy * arm_x];
+                            extra_lights.push(self.luminaire(head, p.pos, lamp_h, Model::LampEmbarcadero));
+                        }
+                        twin_count += 1;
+                    }
+                }
+                // If an Octavia Boulevard entry has narrow medians or no district-light survey hits,
+                // stand rhythmic double-globe twin-acorn lamp standards along both flanking median/curb
+                // strips (`octavia_fell` Pin ④), spaced from `lamp_spacing` / `CaStandards`.
+                if twin_count == 0 && e.s1() - e.s0() >= 14.0 {
+                    let spacing = self.lamp_spacing(w, ei).unwrap_or(w.std.signal_view_min * 1.8);
+                    let mut st = e.s0() + w.street.o.ramp_width.max(w.std.throughway_min) + 3.0;
+                    while st <= e.s1() - 3.0 {
+                        let f = station_at(e, st, false);
+                        let yaw = f.tx.atan2(f.tz);
+                        for &side in &[1.0_f64, -1.0_f64] {
+                            let lat = e.half + offset_back;
+                            let x = f.x + f.nx * side * lat;
+                            let z = f.z + f.nz * side * lat;
+                            if self.roadway.hit(x, z, 0.25)
+                                || w.roadway.ramp_hit(x, z, ramp_r)
+                                || w.street.streetscape_on_curb_ramp_or_crosswalk_apron_at(x, z, ramp_r)
+                                || w.street.buildings.contains(x, z)
+                            {
+                                continue;
+                            }
+                            if props.iter().any(|p| (p.pos[0] - x).hypot(p.pos[2] - z) < 8.0 && p.model == Model::LampEmbarcadero) {
+                                continue;
+                            }
+                            let pos = [x, w.ground(x, z), z];
+                            props.push(Prop {
+                                model: Model::LampEmbarcadero,
+                                pos,
+                                yaw,
+                                scale: [1.0, 1.0, 1.0],
+                                variant: 0,
+                                live: Live::None,
+                            });
+                            let (sy, cy) = yaw.sin_cos();
+                            for arm_x in [-0.68_f64, 0.68_f64] {
+                                let head = [pos[0] + cy * arm_x, pos[1] + lamp_h, pos[2] - sy * arm_x];
+                                extra_lights.push(self.luminaire(head, pos, lamp_h, Model::LampEmbarcadero));
+                            }
+                        }
+                        st += spacing;
+                    }
+                }
+                lights.extend(extra_lights);
+            }
+            // Place neat black domed cast-iron bollards (`Model::Bollard`, variant 0) at
+            // pedestrian corners along Octavia Boulevard & Patricia's Green frontage.
+            let bollard_gap = w.std.throughway_min.max(1.22);
+            for (si, &side) in [1.0_f64, -1.0_f64].iter().enumerate() {
+                let walk = e.walks[si];
+                if walk < offset_back + 0.4 {
+                    continue;
+                }
+                let s0 = e.s0();
+                let s1 = e.s1();
+                if s1 - s0 < bollard_gap * 2.5 {
+                    continue;
+                }
+                // Corner bollard cluster near each end of the block (3 bollards behind the curb).
+                let ramp_setback = w.street.o.ramp_width.max(w.std.throughway_min);
+                let mut stations = Vec::new();
+                for k in 0..3 {
+                    let a = s0 + ramp_setback + k as f64 * bollard_gap;
+                    if a < s0 + (s1 - s0) * 0.45 {
+                        stations.push(a);
+                    }
+                    let b = s1 - ramp_setback - k as f64 * bollard_gap;
+                    if b > s0 + (s1 - s0) * 0.55 {
+                        stations.push(b);
+                    }
+                }
+                for st in stations {
+                    let f = station_at(e, st, false);
+                    let lat = e.half + offset_back;
+                    let x = f.x + f.nx * side * lat;
+                    let z = f.z + f.nz * side * lat;
+                    if self.roadway.hit(x, z, 0.35)
+                        || w.roadway.ramp_hit(x, z, ramp_r)
+                        || w.street.streetscape_on_curb_ramp_or_crosswalk_apron_at(x, z, ramp_r)
+                        || w.street.buildings.contains(x, z)
+                        || !w.street.streetscape_is_walk_surface_at(x, z)
+                    {
+                        continue;
+                    }
+                    if props.iter().any(|p| (p.pos[0] - x).hypot(p.pos[2] - z) < 0.85) {
+                        continue;
+                    }
+                    let y = w.ground(x, z);
+                    props.push(Prop {
+                        model: Model::Bollard,
+                        pos: [x, y, z],
+                        yaw: f.tx.atan2(f.tz),
+                        scale: [1.0, 1.0, 1.0],
+                        variant: 0,
+                        live: Live::None,
+                    });
+                }
+            }
+        }
     }
 
     fn is_trade_frontage(&self, x: f64, z: f64, reach: f64) -> bool {
@@ -3244,7 +3412,15 @@ impl<'a> Walk<'a> {
         let way = Furniture::way_id(seg.street_id.as_deref());
         let Some(spacing) = f.lamp_spacing(w, sc.ei) else { return };
         let code = way.and_then(|id| f.light_ways.get(&id)).map(|c| c.to_string());
-        let kind_id = code.and_then(|c| f.js.consts.street_light_kind.get(&c).cloned()).unwrap_or_else(|| "lampCobra".into());
+        let kind_id = if w.street.o.streetscape
+            && matches!(seg.street_name.as_str(), "Market Street" | "Octavia Boulevard")
+        {
+            // Market Street Path of Gold & Octavia Boulevard double-globe historic standards
+            // (Octavia upgrades to `Model::LampEmbarcadero` in `apply_streetscape_corridor_furniture`).
+            "lampHistoric".to_string()
+        } else {
+            code.and_then(|c| f.js.consts.street_light_kind.get(&c).cloned()).unwrap_or_else(|| "lampCobra".into())
+        };
         let k = f.k(&kind_id);
         let pitch = spacing * 2.0;
         let reach = (spacing / 3.0).floor() as i32;

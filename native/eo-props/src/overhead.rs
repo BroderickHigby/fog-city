@@ -1895,7 +1895,10 @@ impl Overhead {
         let bands = [self.fband(w, e, 1.0), self.fband(w, e, -1.0)];
         let ramps = segment_kerb_ramps(e, &w.street.o);
         let key = &self.key[ei];
-        let steel_only = self.overlay[ei].is_some_and(|o| self.overlays[o].steel_poles);
+        // Under `--streetscape`, Market Street carries historic steel transit/Path-of-Gold poles
+        // exclusively (never wooden utility poles, `market_vanness` Pin ⑤).
+        let steel_only = self.overlay[ei].is_some_and(|o| self.overlays[o].steel_poles)
+            || (w.street.o.streetscape && w.segment_of(e).street_name == "Market Street");
         let span_r = self.js.wire_radius(WireKind::Span);
         let bracket_r = self.js.wire_radius(WireKind::Bracket);
         let hanger_r = self.js.wire_radius(WireKind::Hanger);

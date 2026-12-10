@@ -1550,38 +1550,111 @@ mod tests {
 
     #[test]
     fn streetscape_look_shaders_validate_on_and_off() {
-        use crate::look::{CITY_GENERAL, CITY_LANDMARK, CITY_STREET, PAVEMENT_AGE, ROAD_WEAR, STREETSCAPE_LOOK, ShaderFeatures, city_shader_source_class, with_shader_features};
-        let validate = |label: &str, src: &str| {
+        use crate::look::{
+            AGED_AGGREGATE, CITY_GENERAL, CITY_LANDMARK, CITY_SPECIAL, CITY_STREET, MATTE_WHEEL_PATHS,
+            PAVEMENT_AGE, PLAZA_SETTS, REAL_PAVING, ROAD_WEAR, STREETSCAPE_LOOK, STREET_AGGREGATE,
+            STREET_GLARE, STREET_WEAR, WALK_RELIEF, ShaderFeatures, city_shader_source_class,
+            with_shader_features,
+        };
+        let validate = |label: &str, src: &str, check_msl: bool| {
             let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
-            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            let info = wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            if check_msl {
+                let opts = wgpu::naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
+                wgpu::naga::back::msl::write_string(&module, &info, &opts, &wgpu::naga::back::msl::PipelineOptions::default())
+                    .unwrap_or_else(|e| panic!("{label} (msl): {e:?}"));
+            }
         };
-        // Off: zero streetscape functions and zero binding 32 in default shaders.
+        let sky_lights_src = || {
+            format!(
+                "{}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}",
+                crate::wgsl!("sky_common.wgsl"),
+                crate::sky::sea_wgsl(),
+                eo_street::STREET_TILE_M,
+                crate::shop_lights::wgsl(),
+                crate::sky::cine_lamps_wgsl(false)
+                    + &crate::sky::night_photometry_wgsl()
+                    + &crate::sky::lamp_bounce_wgsl()
+                    + &crate::sky::lamp_units_wgsl(),
+                crate::look::sf_select(crate::wgsl!("sky_lights.wgsl"))
+            )
+        };
+        let wire_draw_src = || {
+            let wsrc = crate::look::sf_select(crate::wgsl!("props_wires.wgsl"));
+            let head = wsrc.split("#ifdef_cull").next().unwrap_or("");
+            let a = wsrc.find("#ifdef_draw").map(|i| i + "#ifdef_draw".len()).unwrap_or(0);
+            let b = wsrc.find("#endif_draw").unwrap_or(wsrc.len());
+            format!("{}\n{}\n{head}\n{}\n{}", crate::look::look_common_source(), crate::props::pr_types_src(), &wsrc[a..b], crate::look::LOOK_EXT_WGSL)
+        };
+        // Off (default medium): zero streetscape functions, zero binding 32, zero streaks gather, wire_light off.
         with_shader_features(ShaderFeatures::NONE, || {
             let s = city_shader_source_class(CITY_STREET);
+            assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = false;"));
+            assert!(s.contains("const SF_REAL_PAVING: bool = false;"));
+            assert!(s.contains("const SF_LAMP_STREAKS: bool = false;"));
             assert!(!s.contains("fn ssl_street"), "ssl_street compiled out when off");
             assert!(!s.contains("@binding(32)"), "binding 32 compiled out when off");
-            validate("street-off", &s);
+            validate("street-off", &s, true);
+            let sl = sky_lights_src();
+            assert!(!sl.contains("fn lights_streaks("), "lights_streaks omitted when off");
+            assert!(!sl.contains("fn lights_lamp_streaks("), "lights_lamp_streaks omitted when off");
+            validate("sky-lights-off", &sl, true);
+            let wd = wire_draw_src();
+            assert!(wd.contains("const SF_WIRE_LIGHT: bool = false;"));
+            validate("wires-off", &wd, true);
         });
-        // On standalone & stacked with street_pbr + road_wear + pavement_age + grime.
-        for f in [
-            ShaderFeatures { street: STREETSCAPE_LOOK, ..ShaderFeatures::NONE },
-            ShaderFeatures { street_pbr: true, grime: true, street: STREETSCAPE_LOOK | ROAD_WEAR | PAVEMENT_AGE, ..ShaderFeatures::NONE },
+        // Standalone, mid-stack, and the full auto-enabled `--streetscape` AAA street PBR stack
+        // (including real paving, walk relief, wire lighting, and wet rear-lamp streaks without cinematic).
+        let full_streetscape = ShaderFeatures {
+            street_pbr: true,
+            grime: true,
+            wire_light: true,
+            lamp_streaks: true,
+            street: STREETSCAPE_LOOK
+                | REAL_PAVING
+                | STREET_WEAR
+                | STREET_GLARE
+                | STREET_AGGREGATE
+                | PLAZA_SETTS
+                | WALK_RELIEF
+                | MATTE_WHEEL_PATHS
+                | AGED_AGGREGATE
+                | ROAD_WEAR
+                | PAVEMENT_AGE,
+            ..ShaderFeatures::NONE
+        };
+        for (tag, f, expect_streaks, expect_wires) in [
+            ("standalone", ShaderFeatures { street: STREETSCAPE_LOOK, ..ShaderFeatures::NONE }, false, false),
+            ("stacked", ShaderFeatures { street_pbr: true, grime: true, street: STREETSCAPE_LOOK | ROAD_WEAR | PAVEMENT_AGE, ..ShaderFeatures::NONE }, false, false),
+            ("full-auto", full_streetscape, true, true),
         ] {
             with_shader_features(f, || {
-                for (name, class) in [("street", CITY_STREET), ("general", CITY_GENERAL), ("landmark", CITY_LANDMARK)] {
+                for (name, class) in [
+                    ("street", CITY_STREET),
+                    ("general", CITY_GENERAL),
+                    ("landmark", CITY_LANDMARK),
+                    ("special", CITY_SPECIAL),
+                ] {
                     let s = city_shader_source_class(class);
-                    validate(&format!("streetscape-{name}"), &s);
+                    validate(&format!("streetscape-{tag}-{name}"), &s, true);
                     if class == CITY_STREET {
-                        assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = true;"), "{name}");
-                        assert!(s.contains("fn ssl_street"), "{name}");
-                        assert!(s.contains("@binding(32)"), "{name}");
+                        assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = true;"), "{tag}-{name}");
+                        assert!(s.contains("fn ssl_street"), "{tag}-{name}");
+                        assert!(s.contains("@binding(32)"), "{tag}-{name}");
                     } else {
-                        assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = false;"), "{name} folded false");
-                        assert!(!s.contains("@binding(32)"), "{name} omits streetscape varyings");
+                        assert!(s.contains("const SF_STREETSCAPE_LOOK: bool = false;"), "{tag}-{name} folded false");
+                        assert!(!s.contains("@binding(32)"), "{tag}-{name} omits streetscape varyings");
                     }
                 }
+                let sl = sky_lights_src();
+                assert_eq!(sl.contains("fn lights_streaks("), expect_streaks, "{tag} lights_streaks");
+                assert_eq!(sl.contains("fn lights_lamp_streaks("), expect_streaks, "{tag} lights_lamp_streaks");
+                validate(&format!("sky-lights-{tag}"), &sl, true);
+                let wd = wire_draw_src();
+                assert!(wd.contains(&format!("const SF_WIRE_LIGHT: bool = {expect_wires};")), "{tag} wire_light");
+                validate(&format!("wires-{tag}"), &wd, true);
             });
         }
     }

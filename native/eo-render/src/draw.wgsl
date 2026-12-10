@@ -760,7 +760,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     // Wide Embarcadero & plaza concrete promenades (where `kd < 0` or `length(g) < 0.3` skips
     // `sp_slabs`): organic, weathered slab-to-slab tonal variation & softly ragged damp expansion
     // joints (NEVER razor-straight uniform black CAD grid lines), plus natural patchy depressions.
-    if (SF_STREET_PBR && (cls == SC_FOOTWAY || cls == SC_RAMP) && cc0_p_plaza.w < 0.05 && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && sp_pond_water <= -0.9) {
+    if (SF_STREET_PBR && (cls == SC_FOOTWAY || cls == SC_RAMP) && !ssl_no_slabs && cc0_p_plaza.w < 0.05 && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && sp_pond_water <= -0.9) {
         let fw_p = wx_fw(dpx, dpy);
         let pitch_p = 1.60;
         // Subtle organic jitter so joints feel hand-tooled and weathered, never laser-ruled.
@@ -1010,10 +1010,12 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy
             if (SF_STREET_PBR && paint_kind == 7u && !post) {
                 sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy);
             }
-            // (`--matte-lane-paint`, weathering.rs `matte_lane_paint`) a wide coloured
-            // surfacing is an anti-skid resin with its aggregate: the road's roughness and reflection
-            if (WX_MATTE_LANE_PAINT && area) {
-                s.rough = max(s.rough, ST_ASPHALT_ROUGHNESS);
+            // (`--matte-lane-paint`, weathering.rs `matte_lane_paint`; auto-on under `--streetscape-look`)
+            // a wide coloured surfacing (green bike lane / crossbike) is an anti-skid mineral grit
+            // resin: ALWAYS on `ENV_ASPHALT` with matte roughness (`>= 0.60` dry), NEVER `ENV_PAINTED_METAL`.
+            let is_green_lane = SF_STREETSCAPE_LOOK && s.albedo.g > s.albedo.r * 1.16 && s.albedo.g > s.albedo.b * 1.04;
+            if ((WX_MATTE_LANE_PAINT && area) || is_green_lane) {
+                s.rough = max(s.rough, select(ST_ASPHALT_ROUGHNESS, max(ST_ASPHALT_ROUGHNESS, 0.62), is_green_lane));
                 s.env = ENV_ASPHALT;
             }
             if (SF_STREET_PBR && paint_kind == 7u) {
@@ -1030,6 +1032,26 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy
             if (SF_AAA_DETAIL && paint_kind == 7u) {
                 cc0_verge_bank(&s, in.world, n, dpx, dpy);
             }
+// sf:STREETSCAPE_LOOK+
+            if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
+                // Physical sidewalk↔grass/verge seam-contact shading: crevice AO, fine soil/silt/moss
+                // transition, and subtle edge micro-bevel breaking 0 mm CAD knife-edges while preserving grain.
+                let fw_v = max(length(dpx), length(dpy));
+                let keep_v = 1.0 - smoothstep(0.015, 0.14, fw_v);
+                let kd_v = max(in.aux.y * 6.35, 0.0);
+                let edge_v = 1.0 - smoothstep(0.0, 0.22, kd_v);
+                let tight_v = 1.0 - smoothstep(0.0, 0.055 + 0.5 * fw_v, kd_v);
+                let soil_n = st_noise(in.world.xz * 3.4 + vec2<f32>(4.7, 9.1)) * 0.60
+                    + st_noise(in.world.xz * 12.5 + vec2<f32>(in.world.y * 5.0, 2.3)) * 0.40;
+                let grit_v = edge_v * smoothstep(0.28, 0.78, soil_n);
+                let moss_v = edge_v * smoothstep(0.56, 0.86, st_noise(in.world.xz * 5.2 + vec2<f32>(11.3, 3.7))) * (0.55 + 0.45 * keep_v);
+                let slope_v = 1.0 - clamp(n.y, 0.0, 1.0);
+                s.albedo = s.albedo * mix(vec3<f32>(1.0), vec3<f32>(0.68, 0.64, 0.56), grit_v * 0.44)
+                    * mix(vec3<f32>(1.0), vec3<f32>(0.50, 0.62, 0.40), moss_v * 0.38);
+                s.ao = s.ao * (1.0 - 0.36 * tight_v * keep_v - 0.14 * grit_v - 0.12 * smoothstep(0.15, 0.65, slope_v));
+                s.rough = clamp(s.rough + 0.08 * grit_v + 0.06 * moss_v, 0.68, 0.98);
+            }
+// sf:end
         }
     }
     return s;
@@ -1403,6 +1425,16 @@ fn fc_glow(albedo: vec3<f32>, code: f32, world: vec3<f32>, n_raw: vec3<f32>) -> 
         let m = max(max(col.r, col.g), max(col.b, 1e-4));
         col = pow(col / m, vec3<f32>(1.28)) * max(m, 0.65);
     }
+// sf:AGED_SIGNS+
+    if (SF_AGED_SIGNS) {
+        // Per-sign coastal aging & acrylic diffuser dimming on non-lettered fascia/blade signs.
+        let sh = fract(sin(dot(floor(world.xz * 0.5), vec2<f32>(127.1, 311.7)) + k * 0.73) * 43758.5453);
+        let drip = st_noise(vec2<f32>((world.x + world.z) * 4.5 + sh * 9.0, world.y * 1.6));
+        let haze = 0.82 + 0.22 * sh;
+        col = mix(col, col * vec3<f32>(1.04, 1.00, 0.90), (1.0 - sh) * 0.18) * (1.0 - 0.16 * smoothstep(0.55, 0.88, drip));
+        col = col * haze;
+    }
+// sf:end
     g.emit = col * select(box_gain, neon_gain, neon);
     g.q = world - vec3<f32>(0.0, 1.2, 0.0);
     g.n = vec3<f32>(n_raw.x, 0.0, n_raw.z);
@@ -1578,6 +1610,39 @@ fn sgn_sign(s: ptr<function, Surface>, g: SgnCode, t: vec2<f32>, du: vec2<f32>, 
     if (g.mode == 0u) {
         o.emit = vec3<f32>(0.0);
     }
+// sf:AGED_SIGNS+
+    if (SF_AGED_SIGNS) {
+        // Physically grounded SF storefront fascia & blade sign weathering:
+        // top-rim rain-drip soot, coastal perimeter frame oxidation, dusty acrylic interior bottom lip,
+        // and per-sign roughness/diffuser variance (zero uniform noise; compiled out when off).
+        let s_age = fract(sin(f32(group & 65535u) * 12.9898 + f32(g.cell) * 78.233 + f32(g.field) * 37.719) * 43758.5453);
+        let s_phase = fract(s_age * 17.31 + 0.19);
+        let uv_c = clamp(t, vec2<f32>(0.0), vec2<f32>(1.0));
+        let d_top = max(1.0 - uv_c.y, 0.0);
+        let d_bot = uv_c.y;
+        let d_edge = min(min(uv_c.x, 1.0 - uv_c.x), min(d_top, d_bot));
+        let drip_n = st_noise(vec2<f32>(uv_c.x * 16.0 * max(aspect * 0.25, 0.6) + s_phase * 13.0, uv_c.y * 2.4)) * 0.62
+            + st_noise(vec2<f32>(uv_c.x * 42.0 + s_age * 7.0, uv_c.y * 5.2)) * 0.38;
+        let top_drip = exp(-d_top * mix(4.2, 2.4, s_age)) * smoothstep(0.32, 0.78, drip_n) * (0.45 + 0.55 * s_age);
+        let top_rim = 1.0 - smoothstep(0.0, 0.08, d_top);
+        let bot_dust = (1.0 - smoothstep(0.0, 0.16, d_bot)) * (0.45 + 0.55 * drip_n) * (0.35 + 0.65 * s_age);
+        let frame_ox = (1.0 - smoothstep(0.0, 0.06, d_edge)) * smoothstep(0.38, 0.80, st_noise(uv_c * 24.0 + s_phase * 11.0)) * (0.35 + 0.65 * s_age);
+        let grime = clamp(top_drip * 0.78 + top_rim * 0.26, 0.0, 1.0);
+        // Subtle coastal chalking & acrylic yellowing on older lightboxes while keeping lettering readable.
+        (*s).albedo = (*s).albedo * (1.0 - 0.30 * grime - 0.20 * bot_dust);
+        (*s).albedo = mix((*s).albedo, (*s).albedo * vec3<f32>(1.03, 1.00, 0.91) + vec3<f32>(0.025), frame_ox * 0.35);
+        (*s).ao = (*s).ao * (1.0 - 0.22 * top_rim - 0.16 * bot_dust);
+        // Roughness-first acrylic/enamel contrast: glossier intact panel (0.20..0.34) vs dusty/oxidized edges (0.64..0.82).
+        let base_sr = mix(0.20, 0.44, s_age) + 0.08 * (drip_n - 0.5);
+        let aged_sr = clamp(mix(base_sr, 0.68, grime * 0.72) + 0.16 * frame_ox + 0.14 * bot_dust, 0.16, 0.88);
+        (*s).rough = select(aged_sr, mix(aged_sr, (*s).rough, tube), g.mode == SGN_NEON);
+        if (g.mode != 0u) {
+            // Diffuser age & bottom-lip dust attenuation on illuminated signs.
+            let diff_k = mix(1.04, 0.78, s_age) * (1.0 - 0.26 * bot_dust - 0.18 * grime);
+            o.emit = o.emit * diff_k;
+        }
+    }
+// sf:end
     // its shop: under the box's centre, on the front the query names (a blade's
     // root, toward the wall and down to the window).
     let nf = normalize(vec3<f32>(n_raw.x, 0.0, n_raw.z) + vec3<f32>(1e-6, 0.0, 0.0));
@@ -3328,7 +3393,7 @@ fn shade(in: VOut) -> vec4<f32> {
         s.rough = mix(orm.g, m.params.x, m.rough_flatten);
         s.metal = orm.b;
         var aged_emit_tint = vec3<f32>(1.0);
-        if (SF_AGED_SIGNS && abs(n.y) < 0.55) {
+        if (SF_COASTAL_AGED_SIGNS && abs(n.y) < 0.55) {
             // (`--aged-signs`, kill-switched by `--no-aged-signs`) directional San Francisco coastal
             // weathering for vertical UV0 signs: sun-orientation UV chalking, north-side damp runoff,
             // grazing-angle salt/mineral roughness contrast, and aged backlit acrylic tube falloff.
@@ -4241,6 +4306,48 @@ fn shade(in: VOut) -> vec4<f32> {
     if (sl_level() != 0u && kit_object && (m.flags & F_GLASS) == 0u) {
         sl_kit_wall(&s, in.world, n, in.object, dpx, dpy); // street life (`--street-life`): graffiti, buffs, posters at the building line
     }
+// sf:STREETSCAPE_SEAMS+
+    // (`--streetscape-look`) Physical sidewalk↔building plinth seam-contact shading on kit buildings
+    // and exterior landmark walls (`SF_STREETSCAPE_SEAMS`): tight ground-contact crevice AO, fine
+    // edge grit/silt/moss transition, and 26 mm base-plinth micro-bevel breaking 0 mm CAD knife-edges
+    // without smoothing away brick/stone/stucco micro-grain. Compiled out completely when off.
+    if (SF_STREETSCAPE_SEAMS && (m.flags & F_GLASS) == 0u && !fc_on && !sgn_on && abs(n.y) < 0.45 && frame.copy_step.z < 0.5) {
+        let skind = objects[in.object].kind & 255u;
+        if (kit_object || skind == 4u || skind == 9u || skind == 10u) {
+            let ob_s = objects[in.object];
+            var base_y = ob_s.min.y;
+            if (amb_on()) {
+                base_y = amb_plane(in.world.xz + n.xz * 0.45).z;
+            }
+            let h_seam = in.world.y - base_y;
+            if (h_seam > -0.18 && h_seam < 0.58) {
+                let h_pos = max(h_seam, 0.0);
+                let fw_sm = max(length(dpx), length(dpy));
+                let keep_sm = 1.0 - smoothstep(0.012, 0.14, fw_sm);
+                let u_wall = in.world.x * n.z - in.world.z * n.x;
+                let grit_n = st_noise(vec2<f32>(u_wall * 2.4 + 3.1, h_pos * 5.5 + 1.7)) * 0.60
+                    + st_noise(vec2<f32>(u_wall * 9.5 + 7.3, h_pos * 18.0)) * 0.40;
+                let tight_ao = 1.0 - smoothstep(0.0, 0.13 + 0.4 * fw_sm, h_pos);
+                let splash_h = 0.24 + 0.26 * grit_n;
+                let splash = (1.0 - smoothstep(0.0, splash_h, h_pos)) * (0.45 + 0.55 * grit_n);
+                let moss_n = st_noise(vec2<f32>(u_wall * 1.6 + 11.7, h_pos * 7.0 + 4.3));
+                let shade_side = clamp(0.55 - 0.45 * dot(n.xz, vec2<f32>(-0.42, 0.90)), 0.15, 1.0);
+                let moss_k = (1.0 - smoothstep(0.0, 0.16, h_pos)) * smoothstep(0.58, 0.88, moss_n) * shade_side * keep_sm;
+                // Keep brick/stone/stucco texture detail sharp; modulate contact AO & fine splash silt.
+                s.albedo = s.albedo
+                    * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.70, 0.65), splash * 0.36)
+                    * mix(vec3<f32>(1.0), vec3<f32>(0.50, 0.60, 0.42), moss_k * 0.34);
+                s.ao = s.ao * (1.0 - 0.46 * tight_ao - 0.18 * splash);
+                s.rough = clamp(s.rough + 0.08 * splash + 0.06 * moss_k, 0.22, 0.98);
+                // 26 mm subtle plinth base micro-bevel catching sky/ground transition light.
+                let bev_k = (1.0 - smoothstep(0.0, 0.026 + 0.5 * fw_sm, h_pos)) * keep_sm;
+                if (bev_k > 0.005) {
+                    s.n = normalize(s.n + vec3<f32>(0.0, -0.26 * bev_k, 0.0));
+                }
+            }
+        }
+    }
+// sf:end
     if (SF_HOUSE && wall_pigment.a>.01) {
         // The source pigment already includes its scan, plaster tint and rain streaks.
         // Alpha is the coverage of the projection at material boundaries.

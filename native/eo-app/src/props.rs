@@ -2867,16 +2867,29 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         // (`--lamp-units`, `--luminaires`) a district light's unit seed (its lights carry the same):
         // its glass is lit as its lamp is (props_draw.wgsl `pr_lamp_glass`); 0 for every other kind.
         let district = matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric | Model::LampEmbarcadero);
+        let pad = if district {
+            lamp_seed(p.pos)
+        } else if p.model == Model::SignPost && p.variant != 0 {
+            vegetation::pack_grad(eo_props::signs::unpack_post_lean_variant(p.variant))
+        } else {
+            0
+        };
         instances.push(GpuPropInstance {
             pos: [p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32],
             yaw: yaw as f32,
             scale,
             model,
             // (`--arbor`) a tree's street form's index, its arbor tag read off
-            variant: if p.model == Model::Tree { eo_props::arbor::untag_variant(p.variant).0 as u32 } else { p.variant as u32 },
+            variant: if p.model == Model::Tree {
+                eo_props::arbor::untag_variant(p.variant).0 as u32
+            } else if p.model == Model::SignPost {
+                0
+            } else {
+                p.variant as u32
+            },
             lamp: 0,
             slope: if arbor_tint != 0.0 { arbor_tint } else { slope },
-            pad: if district { lamp_seed(p.pos) } else { 0 },
+            pad,
         });
         match p.live {
             Live::None => {}

@@ -211,6 +211,126 @@ fn prop_shader_validates_each_combination_using_tree_wind_weight() {
     }
 }
 
+#[test]
+fn aged_signs_and_streetscape_props_shaders_validate_on_and_off() {
+    use crate::look::{
+        AGED_SIGNS, CITY_GENERAL, CITY_GLASS, CITY_LANDMARK, CITY_SPECIAL, CITY_STREET,
+        REAL_PAVING, STREETSCAPE_LOOK, ShaderFeatures, city_shader_source_blend,
+        city_shader_source_class, city_shader_source_far, city_shader_source_probe,
+        city_shader_source_wire, with_shader_features,
+    };
+    let validate_msl = |label: &str, src: &str| {
+        let module = wgpu::naga::front::wgsl::parse_str(src)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        let info = wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        let opts = wgpu::naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
+        wgpu::naga::back::msl::write_string(
+            &module,
+            &info,
+            &opts,
+            &wgpu::naga::back::msl::PipelineOptions::default(),
+        )
+        .unwrap_or_else(|e| panic!("{label} (msl): {e:?}"));
+    };
+
+    // 1. Default `medium` (`ShaderFeatures::NONE`): `SF_AGED_SIGNS` and `SF_STREETSCAPE_SEAMS`
+    //    are strictly false and aged-sign helpers are compiled out completely.
+    with_shader_features(ShaderFeatures::NONE, || {
+        let p = prop_draw_source();
+        assert!(p.contains("const SF_AGED_SIGNS: bool = false;"));
+        assert!(p.contains("const SF_STREETSCAPE_LOOK: bool = false;"));
+        assert!(!p.contains("fn pr_aged_sign_front"), "aged-sign helpers stripped when off");
+        validate_msl("props-none", &p);
+        let lp = leaf_pbr_source();
+        assert!(!lp.contains("fn pr_aged_sign_front"));
+        validate_msl("leaf-none", &lp);
+        let cg = city_shader_source_class(CITY_GENERAL);
+        assert!(cg.contains("const SF_AGED_SIGNS: bool = false;"));
+        assert!(cg.contains("const SF_STREETSCAPE_SEAMS: bool = false;"));
+        validate_msl("city-general-none", &cg);
+    });
+
+    // 2. Standalone `--aged-signs` (without `--streetscape-look`).
+    with_shader_features(ShaderFeatures { street: AGED_SIGNS, ..ShaderFeatures::NONE }, || {
+        let p = prop_draw_source();
+        assert!(p.contains("const SF_AGED_SIGNS: bool = true;"));
+        assert!(p.contains("const SF_STREETSCAPE_LOOK: bool = false;"));
+        assert!(p.contains("fn pr_aged_sign_front"));
+        assert!(p.contains("fn pr_aged_sign_back"));
+        assert!(p.contains("fn pr_aged_sign_post"));
+        validate_msl("props-aged-standalone", &p);
+        validate_msl("leaf-aged-standalone", &leaf_pbr_source());
+
+        let cg = city_shader_source_class(CITY_GENERAL);
+        assert!(cg.contains("const SF_AGED_SIGNS: bool = true;"));
+        validate_msl("city-general-aged-standalone", &cg);
+        for (lbl, src) in [
+            ("street", city_shader_source_class(CITY_STREET)),
+            ("landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("glass", city_shader_source_class(CITY_GLASS)),
+            ("special", city_shader_source_class(CITY_SPECIAL)),
+            ("far", city_shader_source_far()),
+            ("wire", city_shader_source_wire()),
+            ("blend", city_shader_source_blend()),
+            ("probe", city_shader_source_probe()),
+        ] {
+            assert!(
+                src.contains("const SF_AGED_SIGNS: bool = false;"),
+                "{lbl} must fold SF_AGED_SIGNS = false"
+            );
+        }
+    });
+
+    // 3. `--streetscape --no-aged-signs` (`STREETSCAPE_LOOK` ON, `AGED_SIGNS` OFF):
+    //    Embarcadero verdigris teal mast arms active in props, seam contact active in city,
+    //    and aged-sign helpers stripped out completely.
+    with_shader_features(
+        ShaderFeatures { street_pbr: true, street: STREETSCAPE_LOOK | REAL_PAVING, ..ShaderFeatures::NONE },
+        || {
+            let p = prop_draw_source();
+            assert!(p.contains("const SF_STREETSCAPE_LOOK: bool = true;"), "props keeps SF_STREETSCAPE_LOOK for Embarcadero teal");
+            assert!(p.contains("const SF_AGED_SIGNS: bool = false;"));
+            assert!(!p.contains("fn pr_aged_sign_front"));
+            validate_msl("props-streetscape-no-aged", &p);
+            let cg = city_shader_source_class(CITY_GENERAL);
+            assert!(cg.contains("const SF_STREETSCAPE_SEAMS: bool = true;"));
+            assert!(cg.contains("const SF_AGED_SIGNS: bool = false;"));
+            validate_msl("city-general-streetscape-no-aged", &cg);
+        },
+    );
+
+    // 4. Full `--streetscape` + `--aged-signs` (and stacked with `game_cinematic` + `ALL`).
+    let full = ShaderFeatures {
+        street_pbr: true,
+        grime: true,
+        wire_light: true,
+        lamp_streaks: true,
+        street: STREETSCAPE_LOOK | REAL_PAVING | AGED_SIGNS,
+        ..ShaderFeatures::NONE
+    };
+    with_shader_features(full, || {
+        let p = prop_draw_source();
+        assert!(p.contains("const SF_STREETSCAPE_LOOK: bool = true;"));
+        assert!(p.contains("const SF_AGED_SIGNS: bool = true;"));
+        assert!(p.contains("fn pr_aged_sign_front"));
+        validate_msl("props-streetscape-aged-full", &p);
+        validate_msl("leaf-streetscape-aged-full", &leaf_pbr_source());
+        for (lbl, cls) in [
+            ("street", CITY_STREET),
+            ("general", CITY_GENERAL),
+            ("landmark", CITY_LANDMARK),
+            ("special", CITY_SPECIAL),
+        ] {
+            validate_msl(&format!("city-{lbl}-streetscape-aged-full"), &city_shader_source_class(cls));
+        }
+    });
+}
+
 /// (`--leaf-pbr`) the leaf pipeline's module parses and validates with each nature and detail
 /// combination the colour module is tested with, and the routed cull too.
 #[test]
@@ -500,12 +620,27 @@ pub(crate) fn pr_types_src() -> String {
 pub(crate) fn pr_types_src_with(birds: bool, bank_flowers: bool, verge_life: bool) -> String {
     // the chain-link fabric (props_lib2.rs `CHAIN_LINK_BASE`, `--underpass-dressing`): sheared along its length by its grade.
     // and switchback terrace botanicals (`SWITCHBACK_PLANT_BASE`, `--switchback-streets`): sheared to exact terrace slope via `pr_veg_grad`.
+    let (ferry_nw, ferry_u, ferry_n, _) = eo_props::embarcadero_props::ferry_frame();
+    let emb_scale = eo_data::groundscale::scale() as f32;
     let chain = format!(
-        "const PR_CHAIN_FABRIC: u32 = {}u;\nconst PR_CHAIN_SCREEN: u32 = {}u;\nconst PR_SB_PLANT_BASE: u32 = {}u;\nconst PR_SB_PLANT_END: u32 = {}u;\n",
+        "const PR_CHAIN_FABRIC: u32 = {}u;\nconst PR_CHAIN_SCREEN: u32 = {}u;\nconst PR_SB_PLANT_BASE: u32 = {}u;\nconst PR_SB_PLANT_END: u32 = {}u;\nconst PR_SIGN_POST: u32 = {}u;\nconst PR_SIGN_POLE: u32 = {}u;\nconst PR_SIGN_MODEL_BASE: u32 = {}u;\nconst PR_SIGN_MODEL_END: u32 = {}u;\nconst PR_SIGNAL_POLE_BASE: u32 = {}u;\nconst PR_SIGNAL_POLE_PARTS: u32 = {}u;\nconst PR_EMB_FERRY_NW: vec2<f32> = vec2<f32>({:.6}, {:.6});\nconst PR_EMB_FERRY_U: vec2<f32> = vec2<f32>({:.6}, {:.6});\nconst PR_EMB_FERRY_N: vec2<f32> = vec2<f32>({:.6}, {:.6});\nconst PR_EMB_SCALE: f32 = {:.6};\n",
         crate::props_lib2::CHAIN_LINK_BASE + crate::props_lib2::chain_link_models::FABRIC,
         crate::props_lib2::CHAIN_LINK_BASE + crate::props_lib2::chain_link_models::WINDSCREEN,
         crate::props_lib2::SWITCHBACK_PLANT_BASE,
-        crate::props_lib2::SWITCHBACK_PLANT_BASE + crate::props_lib2::switchback_plants::COUNT
+        crate::props_lib2::SWITCHBACK_PLANT_BASE + crate::props_lib2::switchback_plants::COUNT,
+        eo_props::Model::SignPost as u32,
+        eo_props::Model::SignPole as u32,
+        crate::props_lib2::SIGN_MODEL_BASE,
+        crate::props_lib2::SIGNAL_POLE_BASE,
+        crate::props_lib2::SIGNAL_POLE_BASE,
+        eo_props::signal_poles::PARTS.len(),
+        ferry_nw[0] as f32,
+        ferry_nw[1] as f32,
+        ferry_u[0] as f32,
+        ferry_u[1] as f32,
+        ferry_n[0] as f32,
+        ferry_n[1] as f32,
+        emb_scale
     );
     let boats = crate::props_lib2::BOAT_BASE..crate::props_lib2::SIGN_MODEL_BASE;
     let verge_base = crate::props_lib2::VERGE_LIFE_BASE;
@@ -542,6 +677,17 @@ pub(crate) fn pr_types_src_with(birds: bool, bank_flowers: bool, verge_life: boo
 //   inside), the sun's glint and its light on the unlit LED module (a phantom) likewise.
 
 static SIGNAL_LIGHT: AtomicBool = AtomicBool::new(true);
+static AGED_SIGNS: AtomicBool = AtomicBool::new(false);
+
+/// (`--aged-signs` / `--no-aged-signs`) Whether physically grounded weathered signage
+/// (`SF_AGED_SIGNS`) is enabled for prop/sign lookdev. Off by default (`medium` parity).
+pub fn set_aged_signs(on: bool) {
+    AGED_SIGNS.store(on, Ordering::Relaxed);
+}
+
+pub fn aged_signs() -> bool {
+    AGED_SIGNS.load(Ordering::Relaxed)
+}
 
 /// Whether the props draw module made after this call shades the signal lenses as
 /// lights (default true; eo-app `--no-signal-light` sets false: the lenses as before).
