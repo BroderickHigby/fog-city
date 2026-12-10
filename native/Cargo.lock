@@ -720,6 +720,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "eo-frontage"
+version = "0.1.0"
+dependencies = [
+ "eo-data",
+ "eo-kit",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "eo-hills"
 version = "0.1.0"
 dependencies = [
