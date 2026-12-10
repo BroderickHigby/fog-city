@@ -1754,9 +1754,10 @@ impl StreetWorld {
     /// (`--one-ground`, eo-data `one_ground`) The datum stands on the open
     /// ground, so there is no fill to hold the carpet under: it is held under
     /// the run's lowest paving instead, its gutter's invert (`gutterDepth` under
-    /// the datum) and `ground::UNDER_PAVING_M` more, at the lowest datum within
-    /// a terrain cell's diagonal along the run (a carpet triangle spans a cell, so
-    /// its chord cannot rise through the paving in a sag); a junction's pad
+    /// the datum) and `ground::UNDER_PAVING_M` more, and in a sag lowered by the
+    /// rise of the datum's chord a terrain cell's diagonal either side along the
+    /// run over the datum (a carpet triangle spans a cell, so its chord cannot
+    /// rise through the paving; nothing on a steady grade); a junction's pad
     /// `ground::PAD_SAFETY_M` under that again (the pad is a fan between its
     /// approaches, not their blend).
     pub fn terrain_cap(&self, x: f64, z: f64) -> Option<f64> {
@@ -1787,8 +1788,8 @@ impl StreetWorld {
     /// margin) holds (x, z) gives its datum there plus `run_lift(entry, side)`
     /// (the side: 0 on the run's normal, 1 opposite, as `plan` frames its
     /// walks), each junction pad holding it its approaches' datums plus
-    /// `node_lift`; the lowest of them. `sag`: each run's datum the lowest
-    /// within a terrain cell's diagonal along its piece.
+    /// `node_lift`; the lowest of them. `sag`: each run's datum lowered by its
+    /// chord's rise over it a terrain cell's diagonal either side along its piece.
     fn street_cap(&self, x: f64, z: f64, run_lift: &dyn Fn(&plan::Entry, usize) -> f64, node_lift: f64, sag: bool) -> Option<f64> {
         let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
         let mut cap: Option<f64> = None;
@@ -1821,11 +1822,17 @@ impl StreetWorld {
                 let lift = run_lift(e, side);
                 let mut base = self.run_ground(ei as usize, a, t, len2, px, pz) + self.o.road_lift;
                 if sag {
-                    // the datum either side along the piece, a cell's diagonal away
+                    // in a sag the chord of a carpet triangle (a cell's diagonal at most) stands
+                    // over the datum between its vertices: the datum's chord a diagonal either
+                    // side along the piece, at t, over the datum there (none on a steady grade
+                    // or a crest; four times a diagonal chord's own rise in a sag)
                     let dt = self.terrain.grid.meta.cell_size * std::f64::consts::SQRT_2 / len2.sqrt();
-                    for t2 in [(t - dt).max(0.0), (t + dt).min(1.0)] {
-                        let (qx, qz) = (a[0] + dx * t2, a[1] + dz * t2);
-                        base = base.min(self.run_ground(ei as usize, a, t2, len2, qx, qz) + self.o.road_lift);
+                    let (t0, t1) = ((t - dt).max(0.0), (t + dt).min(1.0));
+                    if t1 - t0 > 1e-9 {
+                        let datum = |t2: f64| self.run_ground(ei as usize, a, t2, len2, a[0] + dx * t2, a[1] + dz * t2);
+                        let (y0, y1) = (datum(t0), datum(t1));
+                        let chord = y0 + (y1 - y0) * (t - t0) / (t1 - t0);
+                        base -= (chord + self.o.road_lift - base).max(0.0);
                     }
                 }
                 let mut y = self.surveyed_datum(e, [px, pz], base).unwrap_or(base).min(base) + lift;
