@@ -6,8 +6,8 @@ The rungs are the plan's proof ladder (part 2). A step with no row stands at 0, 
 | Rung | Steps (reviewed or never claimed) | Steps (builder's claim only) |
 | --- | ---: | ---: |
 | 0 Planned | 252 | 0 |
-| 1 Written | 0 | 4 |
-| 2 Reachable | 2 | 0 |
+| 1 Written | 0 | 3 |
+| 2 Reachable | 2 | 1 |
 | 3 Effective | 0 | 0 |
 | 4 Complete | 0 | 0 |
 | 5 True | 0 | 0 |
@@ -31,7 +31,7 @@ The rungs are the plan's proof ladder (part 2). A step with no row stands at 0, 
 | EN9 | EN | The place boundary | 0 Planned |  |  |  |  |  |  |  |
 | EN10 | EN | Origins and zones | 0 Planned |  |  |  |  |  |  |  |
 | EN11 | EN | A bounded cache | 0 Planned |  |  |  |  |  |  |  |
-| EN12 | EN | The switch registry | 2 Reachable (reviewed) | 2 | engine-loop critic r1 2026-12-09: 2; engine-loop critic r2 2026-12-09: 2 | b1d7d99e | engine-loop/rounds/r2/proof (README.txt; switch report lines in caps/proof-r2-report*/*.log; ci-sim.log) | proof track r2 |  | Registry built from committed code with no line numbers: 1465 names, 933 features; refused 32 (bench pass rows no longer read as switches). In real play the switch report printed 6 of 6 registered (2 of 2 logs) and named the inert --no-swash-line when given. eo-app's test asks every parser about every registered name; a planted verdict change failed it. CI's plan job runs the static check. Not built: default per tier, review date, and the README table, settings screen and capture list generated from it. |
+| EN12 | EN | The switch registry | 2 Reachable (reviewed) | 2 | engine-loop critic r1 2026-12-09: 2; engine-loop critic r2 2026-12-09: 2 | 9da8a751 | engine-loop/rounds/r3/proof (switch-report-lines.txt: real play names 3 given switches read by nothing; plant-meter-highlights.txt; ci-sim.log) | proof track r3 |  | A const list entry is no read; 30 switches wired to nothing found (22 before). The report echoes the static census; no runtime read counter yet. |
 | EN13 | EN | The shader library | 0 Planned |  |  |  |  |  |  |  |
 | EN14 | EN | Budgets as data | 0 Planned |  |  |  |  |  |  |  |
 | EN15 | EN | Backends and machines | 0 Planned |  |  |  |  |  |  |  |
@@ -48,7 +48,7 @@ The rungs are the plan's proof ladder (part 2). A step with no row stands at 0, 
 | EN26 | EN | The change graph | 0 Planned |  |  |  |  |  |  |  |
 | EN27 | EN | Shaders by module | 0 Planned |  |  |  |  |  |  |  |
 | EN28 | EN | Values as data | 0 Planned |  |  |  |  |  |  |  |
-| DA1 | DA | The layer manifest | 1 Written (claimed) | 1 |  | 9e45d5cc | public/data/sf/LAYERS.json; scripts/world-data/layer-gaps.json; engine-loop/rounds/r2/proof/ci-sim.log | proof track r2 |  | 36 place layers and 58 crate tables. 48 open provenance gaps listed by name (36 crate tables with no notice, 6 missing builders, 4 with no recorded digest, 1 changed digest, 1 with no licence); an unlisted gap, a fixed gap still listed, or a list that grows against the base fails. Tier, coverage and known-error columns empty. |
+| DA1 | DA | The layer manifest | 1 Written (claimed) | 1 |  | 3dbab027 | public/data/sf/LAYERS.json; scripts/world-data/layer-gaps.json | proof track r3 |  | 80 crate and compiled-in tables (58 before); 54 open provenance gaps listed by name. |
 | DA2 | DA | The builders, rebuilt | 0 Planned |  |  |  |  |  |  |  |
 | DA3 | DA | One frame for data | 0 Planned |  |  |  |  |  |  |  |
 | DA4 | DA | Stable ids | 0 Planned |  |  |  |  |  |  |  |
@@ -240,13 +240,13 @@ The rungs are the plan's proof ladder (part 2). A step with no row stands at 0, 
 | TL4 | TL | The offline rig | 0 Planned |  |  |  |  |  |  |  |
 | TL5 | TL | A sandbox and an inspector | 0 Planned |  |  |  |  |  |  |  |
 | TL6 | TL | Views | 0 Planned |  |  |  |  |  |  |  |
-| TL7 | TL | The capture line | 2 Reachable (reviewed) | 2 | engine-loop critic r1 2026-12-09: 2; engine-loop critic r2 2026-12-09: 2 | 0e4c262b | engine-loop/rounds/r2/proof/capture-check-*.txt; engine-loop/rounds/r2/proof/noise-noise.md | proof track r2 |  | Also refuses a WARN.txt, no logs, a missing end marker, an unregistered switch in the report, a stale binary, a dirty checkout, and a pair from two builds unless a reason is named. On the round's real captures: 4 of 4 single captures accepted; round 1's own after capture refused (stale binary). A same-binary repeat pair refused on 10 of 13 shots (people's clock); the 3 matched shots differ by at most 0.147 of 255, the noise floor. Queue across machines and GPU/driver manifests not built. |
+| TL7 | TL | The capture line | 2 Reachable (reviewed) | 2 | engine-loop critic r1 2026-12-09: 2; engine-loop critic r2 2026-12-09: 2 | cf66c9da | engine-loop/rounds/r3/proof (capture-check-plants.txt: six round-2 plants replayed on a copy of a real capture; capture-check-dead3.txt) | proof track r3 |  | Refuses a dropped shot record, a deleted set, a deleted shot, a shared cache in a log, a panic outside a log, and given inert switches. |
 | TL8 | TL | Regression | 0 Planned |  |  |  |  |  |  |  |
 | TL9 | TL | The factory bench | 0 Planned |  |  |  |  |  |  |  |
 | TL10 | TL | Pack tools | 0 Planned |  |  |  |  |  |  |  |
 | TL11 | TL | The agents' rule | 0 Planned |  |  |  |  |  |  |  |
 | PF1 | PF | One budget table | 0 Planned |  |  |  |  |  |  |  |
-| PF2 | PF | Instruments | 1 Written (claimed) | 1 |  | e892d211 | native/tools/registry/pass-timers.json; python3 native/tools/pass_timer_census.py --check | proof track r2 |  | Census only: 74 of 106 pass sites carry a timestamp hook, 31 untimed, 1 unknown; checked in CI with no line numbers. No timer added; the 5 % sum test not run. |
+| PF2 | PF | Instruments | 1 Written (claimed) | 1 |  | 4b0bf923 | native/tools/registry/pass-timers.json; python3 native/tools/pass_timer_census.py --check --base HEAD^1 | proof track r3 |  | Census: 16 timed, 58 conditional (filled only at run time), 31 untimed, 1 unknown of 106; untimed may only shrink. No timer added. |
 | PF3 | PF | The draw-encoding cost | 0 Planned |  |  |  |  |  |  |  |
 | PF4 | PF | Pixel-equal speedups | 0 Planned |  |  |  |  |  |  |  |
 | PF5 | PF | Worst frames | 0 Planned |  |  |  |  |  |  |  |
@@ -264,9 +264,9 @@ The rungs are the plan's proof ladder (part 2). A step with no row stands at 0, 
 | QA7 | QA | The floor, citywide | 0 Planned |  |  |  |  |  |  |  |
 | QA8 | QA | The head-to-head | 0 Planned |  |  |  |  |  |  |  |
 | QA9 | QA | Evidence, every week | 0 Planned |  |  |  |  |  |  |  |
-| QA10 | QA | The step ledger | 1 Written (claimed) | 1 |  | e892d211 | native/tools/tests/test_proof_tools.py; Docs/STEP-LEDGER.md; engine-loop/rounds/r2/proof/ci-sim.log | proof track r2 |  | Rows refused for a second row per step, a missing commit, rung 3 without a proof number, rung 7 without date and confirmer evidence, a review by the builder. Reviews set the standing rung (a step can fall). Checked in CI. Rows only for this track; no status page. |
+| QA10 | QA | The step ledger | 1 Written (claimed) | 1 |  | f0a49ab4 | Docs/STEP-LEDGER.md; native/tools/tests/test_proof_tools.py | proof track r3 |  | Standing is the latest review; builder names compared without case or round marks. |
 | QA11 | QA | The independent check | 0 Planned |  |  |  |  |  |  |  |
-| QA12 | QA | The effect test | 1 Written (claimed) | 1 |  | b1d7d99e | native/tools/registry/inert-census.md; engine-loop/rounds/r2/proof/noise-noise.md | proof track r2 |  | Static half: 32 refused, 22 taken and read by nothing, 11 named in a README and refused. Dynamic half not built: a same-binary repeat moved the crowd on 10 of 13 shots, so no per-switch pair can decide yet. |
+| QA12 | QA | The effect test | 2 Reachable (claimed) | 2 |  | 9da8a751 | engine-loop/rounds/r3/proof (native/tools/registry/inert-census.md; qa12-dead3-pair.md; capture-check-pair-dead3.txt) | proof track r3 |  | Static census: 30 read by nothing, 4 read by position, 32 refused; ratchet with --base. Dynamic sample: 3 dead eo-look switches, 2 of 7 shots with a matched crowd, mean diff at most 0.118 (same-binary noise 0.129). Nightly per-switch pairs not built. |
 | QA13 | QA | The tell list | 0 Planned |  |  |  |  |  |  |  |
 | QA14 | QA | The three-way test | 0 Planned |  |  |  |  |  |  |  |
 | RL1 | RL | The build people download is the build that was judged | 0 Planned |  |  |  |  |  |  |  |
