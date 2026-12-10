@@ -1239,6 +1239,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--signal-corridor-finishes" | "--no-signal-corridor-finishes"
             | "--fit-name-blades" | "--no-fit-name-blades"
             | "--sign-art-fallback" | "--no-sign-art-fallback"
+            | "--pad-cap-hull" | "--no-pad-cap-hull"
+            | "--far-walk-yield" | "--no-far-walk-yield"
+            | "--streetscape-level-sections" | "--no-streetscape-level-sections"
+            | "--streetscape-close-kerbs" | "--no-streetscape-close-kerbs"
+            | "--streetscape-apron-ownership" | "--no-streetscape-apron-ownership"
+            | "--streetscape-verge-banks" | "--no-streetscape-verge-banks"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
             | "--real-time-clock" | "--no-real-time-clock"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
@@ -1510,6 +1516,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-signal-corridor-finishes With --streetscape: every signal pole's finish by the 48 m hash, no corridor boxes (--signal-corridor-finishes: on without it)\n\
     --no-fit-name-blades With --streetscape: a mast arm's name sign too long for its gap is left off, not scaled to fit (--fit-name-blades: on without it)\n\
     --no-sign-art-fallback With --streetscape: without the official sign art no arm name signs, not the procedural fallback (--sign-art-fallback: on without it)\n\
+    --no-pad-cap-hull    A junction holds the ground carpet down over the disc to its farthest mouth again, not only under its pad (a slip lane's trim dug the ground 26 m under streets beside it)\n\
+    --no-far-walk-yield  The far and coarse street levels draw every walk whole again, also where the near level yields or narrows it (walks over other paving past ~220 m)\n\
+    --no-streetscape-level-sections With --streetscape: paving follows the hillside under each vertex again (roads tilted across), not laid level from its centreline ground\n\
+    --no-streetscape-close-kerbs With --streetscape: kerb tops left open over the carriageway (corner returns, ramp flanks) keep no kerb face again\n\
+    --no-streetscape-apron-ownership With --streetscape: frontage aprons and banks behind facing walks run on over each other again (two levels on one point)\n\
+    --no-streetscape-verge-banks With --streetscape: ground falling away behind a walk gets the coping cap and concrete wall again, never an earth bank\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
@@ -1912,6 +1924,47 @@ pub fn pavement_age() -> bool {
 /// Off by default; the last of it and `--no-streetscape` wins.
 pub fn streetscape() -> bool {
     last_switch("streetscape").unwrap_or(false)
+}
+
+/// `--pad-cap-hull` / `--no-pad-cap-hull`: a junction holds the ground carpet down under its
+/// pad only (eo-street `options::pad_cap_hull`); on by default, the last switch wins.
+pub fn pad_cap_hull() -> bool {
+    last_switch("pad-cap-hull").unwrap_or(true)
+}
+
+/// `--far-walk-yield` / `--no-far-walk-yield`: the far and coarse street levels yield and
+/// narrow walks as the near level does (eo-street `options::far_walk_yield`); on by
+/// default, the last switch wins.
+pub fn far_walk_yield() -> bool {
+    last_switch("far-walk-yield").unwrap_or(true)
+}
+
+/// `--streetscape-level-sections` / `--no-streetscape-level-sections`: (`--streetscape`) ground
+/// streets laid level across from their centreline ground (eo-street
+/// `options::streetscape_level_sections`); on by default, the last switch wins.
+pub fn streetscape_level_sections() -> bool {
+    last_switch("streetscape-level-sections").unwrap_or(true)
+}
+
+/// `--streetscape-close-kerbs` / `--no-streetscape-close-kerbs`: (`--streetscape`) open kerb
+/// edges over the carriageway get their kerb face (eo-street `options::streetscape_close_kerbs`);
+/// on by default, the last switch wins.
+pub fn streetscape_close_kerbs() -> bool {
+    last_switch("streetscape-close-kerbs").unwrap_or(true)
+}
+
+/// `--streetscape-apron-ownership` / `--no-streetscape-apron-ownership`: (`--streetscape`) a
+/// frontage apron or bank covers only the ground nearer its own walk edge than a facing one
+/// (eo-street `options::streetscape_apron_ownership`); on by default, the last switch wins.
+pub fn streetscape_apron_ownership() -> bool {
+    last_switch("streetscape-apron-ownership").unwrap_or(true)
+}
+
+/// `--streetscape-verge-banks` / `--no-streetscape-verge-banks`: (`--streetscape`) ground
+/// falling away behind a walk gets an earth bank where it fits (eo-street
+/// `options::streetscape_verge_banks`); on by default, the last switch wins.
+pub fn streetscape_verge_banks() -> bool {
+    last_switch("streetscape-verge-banks").unwrap_or(true)
 }
 
 /// `--kit-wall-feet` / `--no-kit-wall-feet`: the fronts' base courses carried below the floor
@@ -3998,6 +4051,12 @@ fn main() -> Result<()> {
         eo_landmarks::features::set_subway(on);
     }
     eo_street::options::set_streetscape(streetscape());
+    eo_street::options::set_pad_cap_hull(pad_cap_hull());
+    eo_street::options::set_far_walk_yield(far_walk_yield());
+    eo_street::options::set_streetscape_level_sections(streetscape_level_sections());
+    eo_street::options::set_streetscape_close_kerbs(streetscape_close_kerbs());
+    eo_street::options::set_streetscape_apron_ownership(streetscape_apron_ownership());
+    eo_street::options::set_streetscape_verge_banks(streetscape_verge_banks());
     eo_render::street::set_streetscape_look(streetscape_look());
     // the global creator's kit and props defaults (on with `--streetscape`; off: as before its merge)
     eo_kit::typology::set_wall_feet(kit_wall_feet());
