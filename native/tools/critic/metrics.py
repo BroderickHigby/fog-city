@@ -20,8 +20,12 @@ values in 0-255 codes and 0-1, the largest-channel difference's p50/p95/p99
 and the share of pixels over 0, 1 and 4 codes, the per-pixel EV
 (log2 display-linear luminance ratio, b over a, eps one code over black)
 as mean and p50/p95/p99 of its magnitude, and each image's region mean and
-median luminance with their EV. `round --noise` sets each before/after
-statistic against the card's floor: within it, the change is not shown.
+median luminance with their EV. noise-round refuses sides that differ in
+binary, switch set, size or EO_* environment, and records each card's
+digest and resolved pose with its floor. `round --noise` sets each
+before/after statistic against the card's floor: within it, the change is
+not shown; a card whose noise round had another card or resolved another
+pose than the before side has no floor there (`floor_mismatch`).
 
 A masks file (annotated regions; any class it names replaces the automatic one):
   {"units": "norm" | "px", "size": [W, H],
@@ -31,6 +35,7 @@ A masks file (annotated regions; any class it names replaces the automatic one):
 
 import argparse
 import itertools
+import json
 import math
 import os
 import sys
@@ -470,6 +475,27 @@ def _same_pose(ra, rb):
     return all((ra or {}).get(k) == (rb or {}).get(k) for k in keys)
 
 
+# What two sides of a noise round must share: one binary, one switch set, one size, one EO_* environment.
+NOISE_SIDE_KEYS = ("binary_sha256", "switch_digest", "size", "environment")
+
+
+def card_digest(card):
+    """SHA-256 of a card as a round recorded it (its pose, light and clocks; key order ignored)."""
+    return common.sha256_bytes(json.dumps(card, sort_keys=True, ensure_ascii=False).encode("utf-8")) if card else None
+
+
+def floor_mismatch(noise_card, card, before_resolved):
+    """Why a card's noise floor does not apply to this round's before/after (None: it applies): the noise
+    round's card (pose, light, clocks) or the pose its captures resolved differs from this round's."""
+    nd = (noise_card or {}).get("card_sha256")
+    if nd and nd != card_digest(card):
+        return "the noise round's card differs from this round's (its pose, light or clocks)"
+    nr = (noise_card or {}).get("resolved")
+    if nr and not _same_pose(nr, before_resolved):
+        return "the noise round's captures resolved another pose than this round's before side"
+    return None
+
+
 def noise_round(rd, sides, max_edge=DEFAULT_MAX_EDGE):
     """Every card captured on all `sides` of a round (one binary, one switch set): each pair of sides
     compared, the floor the largest over the pairs. Writes metrics/noise.json; returns it."""
@@ -482,16 +508,17 @@ def noise_round(rd, sides, max_edge=DEFAULT_MAX_EDGE):
     first = man["sides"][sides[0]]
     for s in sides[1:]:
         o = man["sides"][s]
-        for key in ("binary_sha256", "switch_digest", "size"):
+        for key in NOISE_SIDE_KEYS:
             if o.get(key) != first.get(key):
-                raise common.Refused(f"sides {sides[0]} and {s} differ in {key}: noise is two captures of one binary and one switch set")
+                raise common.Refused(f"sides {sides[0]} and {s} differ in {key}: noise is two captures of one binary, one switch set and one environment")
     out = {"version": NOISE_VERSION, "round": man.get("id"), "made": common.now_iso(), "sides": list(sides),
            "binary_sha256": first.get("binary_sha256"), "switch_digest": first.get("switch_digest"), "size": first.get("size"),
+           "environment": first.get("environment"),
            "cards_sha256": man.get("cards_sha256"), "floor_is": "per card and region, the largest value of each statistic over the pairs of sides",
            "statistics": {k: u for k, u in NOISE_FLOOR_KEYS}, "cards": {}}
     cache = {}
     for card, caps in sorted(man.get("captures", {}).items()):
-        cs = {"pairs": [], "skipped": []}
+        cs = {"pairs": [], "skipped": [], "card_sha256": card_digest((man.get("cards") or {}).get(card))}
         have = []
         for s in sides:
             e = caps.get(s)
@@ -512,6 +539,7 @@ def noise_round(rd, sides, max_edge=DEFAULT_MAX_EDGE):
             cs["pairs"].append({"a": sa, "b": sb, "file": os.path.join("metrics", "noise", card, f"{sa}--{sb}.json"), "identical": res["identical"], "flat": noise_flat(res)})
         if cs["pairs"]:
             cs["floor"] = noise_floor([p["flat"] for p in cs["pairs"]])
+            cs["resolved"] = have[0][1].get("resolved")
         out["cards"][card] = cs
     common.save_json(os.path.join(rd, "metrics", "noise.json"), out)
     return out
@@ -738,8 +766,13 @@ def cmd_round(a):
         noise = common.load_json(noise_src)
         if noise.get("size") and man.get("sides", {}).get("before", {}).get("size") not in (None, noise["size"]):
             raise common.Refused(f"the noise floor was measured at {noise['size']}, this round's before side at {man['sides']['before']['size']}")
+        before = man.get("sides", {}).get("before", {})
         summary["noise_floor"] = {"file": noise_src, "round": noise.get("round"), "binary_sha256": noise.get("binary_sha256"),
-                                  "rule": "a before/after statistic over the card's floor is beyond the noise; at or under it, the change is not shown by that statistic"}
+                                  "same_binary_as_before": noise.get("binary_sha256") == before.get("binary_sha256"),
+                                  "same_environment_as_before": noise.get("environment") == before.get("environment"),
+                                  "cards_sha256": noise.get("cards_sha256"), "same_cards_file": noise.get("cards_sha256") == man.get("cards_sha256"),
+                                  "rule": ("a before/after statistic over the card's floor is beyond the noise; at or under it, the change is not shown by that "
+                                           "statistic; a card whose noise round had another card or resolved another pose has no floor (floor_mismatch)")}
     for card, sides in man["captures"].items():
         cs = summary["cards"].setdefault(card, {"sides": {}})
         hour = man["cards"][card].get("time_of_day")
@@ -768,9 +801,12 @@ def cmd_round(a):
             if noise is not None:
                 nb = noise_pair(os.path.join(rd, sides["before"]["png"]), os.path.join(rd, sides["after"]["png"]), None, a.max_edge)
                 common.save_json(os.path.join(rd, "metrics", "compare", card + ".noise.json"), nb)
-                floor = (noise["cards"].get(card) or {}).get("floor")
+                nc = noise["cards"].get(card) or {}
+                floor = nc.get("floor")
+                why = floor_mismatch(nc, man["cards"].get(card), sides["before"].get("resolved")) if floor is not None else None
                 cs["before_after_noise"] = {"floor_from": noise_src, "floor_round": noise.get("round"), "floor_binary_sha256": noise.get("binary_sha256"),
-                                            "has_floor": floor is not None, "regions": against_floor(nb, floor)}
+                                            "has_floor": floor is not None and why is None, "floor_mismatch": why,
+                                            "regions": against_floor(nb, None if why else floor)}
         photos = [p for p in approved_photos(ref) if p.get("card") == card]
         cs["photos"] = []
         for p in photos:

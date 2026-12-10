@@ -927,13 +927,14 @@ def _linear_scale(rgb, k):
     return tuple(int(round(im.linear_to_srgb(im.LUT[v] * k) * 255)) for v in rgb)
 
 
-def make_noise_round(tmp, sides, shifts, card="veg-a", binary="0" * 64, poses=None):
+def make_noise_round(tmp, sides, shifts, card="veg-a", binary="0" * 64, poses=None, envs=None):
     """A round of same-binary sides: side i's capture is scene() with its leaf block's red raised by shifts[i] codes."""
     rid = "noise-test"
     rd = common.round_dir(rid)
     man = {"id": rid, "cards": {card: {"name": card}}, "captures": {}, "sides": {}}
     for i, (s, k) in enumerate(zip(sides, shifts)):
-        man["sides"][s] = {"size": [96, 54], "binary_sha256": binary if i == 0 else "0" * 64, "switch_digest": "d" * 64}
+        man["sides"][s] = {"size": [96, 54], "binary_sha256": binary if i == 0 else "0" * 64, "switch_digest": "d" * 64,
+                           "environment": (envs or {}).get(s, {"EO_RUN_LIMIT_S": "900"})}
         d = os.path.join(rd, "captures", s)
         os.makedirs(d, exist_ok=True)
         img = scene(96, 54)
@@ -997,6 +998,9 @@ class NoiseTests(TempDirs):
         rd = make_noise_round(self.tmp, ["noise-a", "noise-b", "noise-c"], [0, 1, 3])
         out = metrics.noise_round(rd, ["noise-a", "noise-b", "noise-c"])
         cs = out["cards"]["veg-a"]
+        self.assertEqual(cs["card_sha256"], metrics.card_digest({"name": "veg-a"}))
+        self.assertEqual(cs["resolved"]["eye"], [1.0, 2.0, 3.0])
+        self.assertEqual(out["environment"], {"EO_RUN_LIMIT_S": "900"})
         self.assertEqual([(p["a"], p["b"]) for p in cs["pairs"]], [("noise-a", "noise-b"), ("noise-a", "noise-c"), ("noise-b", "noise-c")])
         for key in ("mad.u8", "ev.p95_abs", "max_channel_u8.p99"):
             self.assertEqual(cs["floor"]["frame"][key], max(p["flat"]["frame"][key] for p in cs["pairs"]))
@@ -1011,6 +1015,11 @@ class NoiseTests(TempDirs):
         moved = {"noise-b": {"eye": [1.0, 2.0, 3.5], "yaw_deg": 10.0, "pitch_deg": 0.0, "fov_y_deg": 50.0}}
         rd = make_noise_round(self.tmp, ["noise-a", "noise-b"], [0, 1], poses=moved)
         with self.assertRaises(common.Refused):
+            metrics.noise_round(rd, ["noise-a", "noise-b"])
+        shutil.rmtree(rd)
+        # an EO_* variable that differs between the sides can change the look: not one environment
+        rd = make_noise_round(self.tmp, ["noise-a", "noise-b"], [0, 1], envs={"noise-b": {"EO_RUN_LIMIT_S": "900", "EO_LOOK": "x"}})
+        with self.assertRaisesRegex(common.Refused, "environment"):
             metrics.noise_round(rd, ["noise-a", "noise-b"])
 
     def test_refused_capture_is_skipped(self):
@@ -1036,6 +1045,27 @@ class NoiseTests(TempDirs):
         self.assertFalse(ba["regions"]["frame"]["ev.p95_abs"]["beyond_floor"])
         self.assertFalse(s["cards"]["veg-b"]["before_after_noise"]["has_floor"])
         self.assertIsNone(s["cards"]["veg-b"]["before_after_noise"]["regions"]["frame"]["mad.u8"]["beyond_floor"])
+        # a floor taken of another card (pose, light, clocks) or at another resolved pose does not apply: flagged, no floor
+        man = common.load_json(os.path.join(rd, "round.json"))
+        noise["cards"]["veg-a"]["card_sha256"] = metrics.card_digest({**man["cards"]["veg-a"], "time_of_day": 18.5})
+        common.save_json(np_, noise)
+        metrics.cmd_round(argparse.Namespace(round_id=rid, max_edge=960, noise=np_))
+        ba = common.load_json(os.path.join(rd, "metrics", "summary.json"))["cards"]["veg-a"]["before_after_noise"]
+        self.assertFalse(ba["has_floor"])
+        self.assertIn("card differs", ba["floor_mismatch"])
+        self.assertIsNone(ba["regions"]["frame"]["mad.u8"]["beyond_floor"])
+        noise["cards"]["veg-a"]["card_sha256"] = metrics.card_digest(man["cards"]["veg-a"])
+        noise["cards"]["veg-a"]["resolved"] = {"eye": [1.0, 2.0, 3.0], "yaw_deg": 10.0, "pitch_deg": 0.0, "fov_y_deg": 50.0}
+        common.save_json(np_, noise)
+        metrics.cmd_round(argparse.Namespace(round_id=rid, max_edge=960, noise=np_))
+        ba = common.load_json(os.path.join(rd, "metrics", "summary.json"))["cards"]["veg-a"]["before_after_noise"]
+        self.assertIn("another pose", ba["floor_mismatch"])
+        del noise["cards"]["veg-a"]["resolved"]
+        common.save_json(np_, noise)
+        metrics.cmd_round(argparse.Namespace(round_id=rid, max_edge=960, noise=np_))
+        ba = common.load_json(os.path.join(rd, "metrics", "summary.json"))["cards"]["veg-a"]["before_after_noise"]
+        self.assertTrue(ba["has_floor"])
+        self.assertIsNone(ba["floor_mismatch"])
         noise["size"] = [192, 108]
         common.save_json(np_, noise)
         with self.assertRaises(common.Refused):

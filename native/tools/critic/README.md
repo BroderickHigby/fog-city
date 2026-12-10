@@ -172,8 +172,9 @@ Two captures of one binary, one switch set and one pose differ by what the
 renderer does not hold fixed; a before/after shows nothing below that.
 `noise` captures every card after one warm-up side, then compares every
 pair of the same-binary sides (refused if the binary, the switch set, the
-size or a card's resolved pose differs) and keeps, per card and region, the
-largest value of each statistic as the floor (`metrics/noise.json`). Per
+size, the `EO_*` environment or a card's resolved pose differs) and keeps,
+per card and region, the largest value of each statistic as the floor
+(`metrics/noise.json`, with the card's digest and resolved pose). Per
 region (frame, sky, leaves, sunlit and shaded leaves; both frames' masks
 united): the mean absolute difference of the 8-bit sRGB-encoded values in
 codes (0-255) and 0-1, the largest-channel difference's p50/p95/p99 and the
@@ -181,7 +182,10 @@ share of pixels over 0, 1 and 4 codes, the per-pixel EV (log2 of the
 display-linear luminance ratio, eps one code over black) as its mean and
 p50/p95/p99 magnitude, and each image's region mean and median luminance
 with their EV. `round --noise` labels each before/after statistic within or
-beyond the card's floor.
+beyond the card's floor; a card whose noise round had another card (pose,
+light, clocks) or resolved another pose than the before side gets no floor
+(`floor_mismatch` says why), and the summary records whether the floor's
+binary, environment and cards file are the before side's.
 
 ## Tests
 
@@ -194,8 +198,11 @@ CIEDE2000), masks, ratios, colour-space labels, DoG bands, SSIM, bands,
 the worktree guard, the lock and its watcher, play-look refusal, the cards
 file against eo-app's shots keys, the framing check on the data on disk
 (every card passes; a turned row, a wrong species, an eye in a building,
-night at noon fail), the noise measures (zero for equal frames, 1 EV for a
-doubled light, the floor the largest pair, another binary refused), blind
+night at noon, a card with no subject, a subject its data no longer holds,
+a lost manifest, an aerial out of range fail; the deck table, the grid walk,
+the sun's ray over the hills), the noise measures (zero for equal frames,
+1 EV for a doubled light, the floor the largest pair, another binary or
+environment refused, a floor of another card or pose not applied), blind
 packing and label hiding, form validation and locking, Krippendorff's α
 against Krippendorff's worked example, the sentinel rule, licences, the
 UTC−7 clock, field of view and the pose search.
