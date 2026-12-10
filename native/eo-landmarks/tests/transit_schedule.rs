@@ -106,3 +106,14 @@ fn the_corridors_f_cars_run_on_the_drawn_rails() {
     assert!(worst.0 <= ts::MATCH_M, "an F car runs {:.2} m from every drawn rail", worst.0);
     assert!(standing_worst <= ts::MATCH_M, "an F car stands {standing_worst:.2} m from every drawn rail");
 }
+
+#[test]
+fn a_routes_sign_reads_its_names_and_both_headsigns_from_the_feed() {
+    let Some(z) = muni() else { return };
+    let s = sch::route_sign(&z, "49").unwrap();
+    assert_eq!(s.short, "49");
+    assert!(!s.long.is_empty(), "routes.txt gives the 49 a long name");
+    assert!(s.headsigns.iter().all(|h| !h.is_empty()), "both directions carry a headsign: {s:?}");
+    assert_ne!(s.headsigns[0], s.headsigns[1], "the two directions go to different ends: {s:?}");
+    assert!(sch::route_sign(&z, "no-such-route").is_err());
+}

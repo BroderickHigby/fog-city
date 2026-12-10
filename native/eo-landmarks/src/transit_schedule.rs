@@ -282,6 +282,47 @@ impl Schedule {
     }
 }
 
+/// What a route's vehicles show on their destination sign, from the feed
+/// (`--bus-sign`): the route's `route_short_name` and `route_long_name`, and
+/// per `direction_id` (0, 1) the `trip_headsign` most of its trips carry.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RouteSign {
+    pub short: String,
+    pub long: String,
+    pub headsigns: [String; 2],
+}
+
+/// The destination sign of the route whose `route_short_name` is `short` in
+/// the feed `zip` (routes.txt and trips.txt only).
+pub fn route_sign(zip: &Path, short: &str) -> Result<RouteSign> {
+    let z = Zip::open(zip)?;
+    let name = zip.display().to_string();
+    let col = |idx: &HashMap<String, usize>, k: &str| idx.get(k).copied().with_context(|| format!("{name}: no column {k}"));
+    let routes_txt = z.text("routes.txt")?;
+    let (ri, rows) = csv(&routes_txt);
+    let (r_id, r_short, r_long) = (col(&ri, "route_id")?, col(&ri, "route_short_name")?, col(&ri, "route_long_name")?);
+    let mut long = String::new();
+    let mut ids = HashSet::new();
+    for r in rows.filter(|r| r.get(r_short).map(|s| s.trim()) == Some(short)) {
+        ids.insert(r[r_id].trim().to_string());
+        if long.is_empty() {
+            long = r.get(r_long).map(|s| s.trim().to_string()).unwrap_or_default();
+        }
+    }
+    anyhow::ensure!(!ids.is_empty(), "{name}: no route {short}");
+    let trips_txt = z.text("trips.txt")?;
+    let (ti, rows) = csv(&trips_txt);
+    let (t_route, t_dir, t_head) = (col(&ti, "route_id")?, col(&ti, "direction_id")?, col(&ti, "trip_headsign")?);
+    let mut counts: [HashMap<String, usize>; 2] = [HashMap::new(), HashMap::new()];
+    for r in rows.filter(|r| ids.contains(r[t_route].trim())) {
+        let d = usize::from(r[t_dir].trim() == "1");
+        *counts[d].entry(r[t_head].trim().to_string()).or_default() += 1;
+    }
+    // the most trips; a tie goes to the name first in order, so the choice is the same every run.
+    let pick = |m: &HashMap<String, usize>| m.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(k, _)| k.clone()).unwrap_or_default();
+    Ok(RouteSign { short: short.to_string(), long, headsigns: [pick(&counts[0]), pick(&counts[1])] })
+}
+
 /// The nearest distance, m, from a plan point to a set of plan polylines.
 pub fn distance_to_lines(p: [f64; 2], lines: &[(u64, Vec<[f64; 2]>)]) -> f64 {
     let mut best = f64::INFINITY;
