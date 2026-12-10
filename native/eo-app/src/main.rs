@@ -1616,6 +1616,8 @@ Display, world, capture, streaming & hardware:\n\
             "--glass-reproject" | "--no-glass-reproject" => {}
             // (`--scene-light-capture`, CA0; off by default) read by eo_render::scene_light::enabled
             "--scene-light-capture" | "--no-scene-light-capture" => {}
+            // (`--one-camera`, CA1; off by default) read by eo_render::one_camera::enabled
+            "--one-camera" | "--no-one-camera" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
@@ -3811,6 +3813,15 @@ mod tests {
     #[test]
     fn the_scene_light_capture_switch_parses() {
         for form in [eo_render::scene_light::SWITCH, "--no-scene-light-capture"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
+        }
+    }
+
+    /// `--one-camera` (eo-render `one_camera`, CA1) parses, with the play look.
+    #[test]
+    fn the_one_camera_switch_parses() {
+        for form in [eo_render::one_camera::SWITCH, "--no-one-camera"] {
             assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
             assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
         }
