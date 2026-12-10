@@ -453,6 +453,10 @@ pub const SWITCHES: &[Switch] = &[
         .group("--no-grass2")
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).blade_shading))
         .calls(&[".blade_shading"]),
+    // ---- the leaves' venation programs (eo-render props_leaf_vein) ----
+    row("", "--no-leaf-venation", C::CommandLine, L::Leaves, true, true, "eo-render props_leaf_vein (leaf_venation; props_draw.wgsl `lv:` blocks)", "the leaves' venation programs and gloss by their rows' leaf types")
+        .probe(|_, r| Some(eo_render::props_leaf_vein::from_args(r)))
+        .calls(&["props_leaf_vein::select("]),
     // ---- the third grass pass (eo-landmarks vegetation::Grass3) ----
     row("", "--no-grass3", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::grass3", "roll-up of the third grass pass")
         .roll_up()
@@ -685,7 +689,7 @@ pub const UI_REFUSES: &[&str] = &[
     "--no-far-tree-density", "--no-far-tree-light", "--no-fern-pinnae", "--no-flora", "--no-flora-flowers", "--no-gg2-far", "--no-gg2-vegetation", "--no-gg3",
     "--no-gg3-vegetation", "--no-golden-gate-park-all", "--no-grass-color-variety", "--no-grass-ramp", "--no-grass2", "--no-grass3", "--no-ground-cover",
     "--no-hill-cover", "--no-hlod-trees", "--no-house-street-garden", "--no-ivy-albedo", "--no-lawn-albedo", "--no-lawn-keep", "--no-lawn-mask-threads",
-    "--no-lawn-pattern", "--no-lawn-tone", "--no-leaf-shade", "--no-lidar-trees", "--no-mat-free-meadow", "--no-meadow-breakup", "--no-meadow-cover",
+    "--no-lawn-pattern", "--no-lawn-tone", "--no-leaf-shade", "--no-leaf-venation", "--no-lidar-trees", "--no-mat-free-meadow", "--no-meadow-breakup", "--no-meadow-cover",
     "--no-meadow-types", "--no-mown-grass", "--no-naip-planting", "--no-natural-ground", "--no-palm-detail", "--no-palm-leaflets", "--no-palm-variety",
     "--no-park-aaa-assets", "--no-park-aerial-ground", "--no-park-bank-flowers", "--no-park-bed-edges", "--no-park-canopy", "--no-park-conservatory",
     "--no-park-crown-views", "--no-park-cycle-verge", "--no-park-flower-detail", "--no-park-ground-cover", "--no-park-habitat", "--no-park-margins",
@@ -1064,6 +1068,7 @@ mod tests {
         n.extend(v::GRASS2_SWITCHES);
         n.extend(v::GRASS3_SWITCHES);
         n.extend(v::PLANT_DETAIL_SWITCHES);
+        n.extend(eo_render::props_leaf_vein::SWITCHES);
         n.extend([v::CITY_GRASS_SWITCH, v::DOLORES_FOLIAGE_SWITCH]);
         n.extend(eo_landmarks::flora::FLORA_SWITCHES);
         for (on, off, _) in crate::props::VegSwitches::SWITCHES {
