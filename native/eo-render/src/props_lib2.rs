@@ -841,7 +841,7 @@ fn load_glb(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str) -> 
                 Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
                 None => d.clone(),
             };
-            let layer = [map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)];
+            let layer = [map(0, ALBEDO_RES, &white), map(1, crate::props_lib::aux_res(), &flat_n), map(2, crate::props_lib::aux_res(), &flat_orm)];
             out.layers.push(layer);
             out.sources.push(format!("{name}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
             Some((g, out.layers.len() as i32 - 1))
@@ -1089,7 +1089,7 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                 Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
                 None => d.clone(),
             };
-            out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+            out.layers.push([map(0, ALBEDO_RES, &white), map(1, crate::props_lib::aux_res(), &flat_n), map(2, crate::props_lib::aux_res(), &flat_orm)]);
             out.sources.push(format!("{label}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
             let layer = out.layers.len() as i32 - 1;
             let m = glb_mat(out.materials, layer);
@@ -1144,7 +1144,7 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                 Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
                 None => d.clone(),
             };
-            out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+            out.layers.push([map(0, ALBEDO_RES, &white), map(1, crate::props_lib::aux_res(), &flat_n), map(2, crate::props_lib::aux_res(), &flat_orm)]);
             out.sources.push(format!("{label}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
             let layer = out.layers.len() as i32 - 1;
             // Register this GLB in the cached 4K BC7 hero-prop PBR array (1-based index stored in
@@ -1671,7 +1671,7 @@ fn cook_signal_poles(out: &mut Out, repo: &std::path::Path, sp: &eo_props::signa
                     Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
                     None => d.clone(),
                 };
-                out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+                out.layers.push([map(0, ALBEDO_RES, &white), map(1, crate::props_lib::aux_res(), &flat_n), map(2, crate::props_lib::aux_res(), &flat_orm)]);
                 let m = glb_mat(out.materials, out.layers.len() as i32 - 1);
                 atlases.push((albedo, m));
                 m
@@ -1738,7 +1738,7 @@ fn cook_sign_models(out: &mut Out, repo: &std::path::Path, signs: &eo_props::sig
                 Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
                 None => d.clone(),
             };
-            out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+            out.layers.push([map(0, ALBEDO_RES, &white), map(1, crate::props_lib::aux_res(), &flat_n), map(2, crate::props_lib::aux_res(), &flat_orm)]);
             let m = glb_mat(out.materials, out.layers.len() as i32 - 1);
             let mut ids = [0u32; 3];
             for (k, g) in glbs.iter().enumerate() {
@@ -1843,7 +1843,7 @@ fn boat_material(out: &mut Out, g: &Glb, atlases: &mut Vec<(Vec<u8>, u32)>) -> u
         Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
         None => flat_layer(fallback, res),
     };
-    out.layers.push([map(0, ALBEDO_RES, [255; 4]), map(1, AUX_RES, [128, 128, 255, 255]), map(2, AUX_RES, [255, 255, 0, 255])]);
+    out.layers.push([map(0, ALBEDO_RES, [255; 4]), map(1, crate::props_lib::aux_res(), [128, 128, 255, 255]), map(2, crate::props_lib::aux_res(), [255, 255, 0, 255])]);
     let material = glb_mat(out.materials, out.layers.len() as i32 - 1);
     atlases.push((albedo.to_vec(), material));
     material
