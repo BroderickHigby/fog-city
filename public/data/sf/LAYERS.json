@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/world-data/layer_manifest.py build",
- "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets; the tables with no notice are a counted backlog that only falls.",
+ "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets. Every open provenance gap is listed by name in scripts/world-data/layer-gaps.json, a list that only shrinks.",
  "counts": {
   "layers": 36,
   "no_notice": 0,

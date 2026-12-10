@@ -16,8 +16,16 @@ Read from the notice, never written by hand: a field the notice does not
 state is null and counted under `gaps`. Tier (the data-tier g|r|s of DA7),
 coverage and known errors are not in the notices yet and stay null.
 
-`check` fails when a data file has no row, a row has no notice, or the
-tracked manifest differs from a fresh build.
+`check` fails when the tracked manifest differs from a fresh build, or when
+a provenance gap (a layer or crate table with no notice, no licence, no
+recorded output digest, a digest that no longer matches its notice, or a
+builder the repository does not hold) is not listed by name in
+scripts/world-data/layer-gaps.json. A listed gap that is gone fails too
+(delete its entry), so the list only holds open faults. With `--base REF`
+(CI passes the pull request's base) an entry the base's list does not hold
+fails: the list can only shrink, and a new data file lands with its notice,
+licence and digest. Missing builders, readers and retrieval dates are
+counted in the manifest and not enforced.
 """
 from __future__ import annotations
 
@@ -164,9 +172,30 @@ def crate_tables(native: Path) -> list[tuple[str, Path, Path | None]]:
     return out
 
 
-# The crate-held tables with no notice when the manifest first listed them
-# (2026-12-09). The count only falls: a new table lands with its notice.
-CRATE_TABLES_WITHOUT_NOTICE_CEILING = 36
+KNOWN_GAPS = ROOT / "scripts" / "world-data" / "layer-gaps.json"
+# the gaps the provenance law forbids (CLAUDE.md, "Provenance"): each one open is listed by name
+LAW_GAPS = {
+    "gaps": ["no_notice", "no_licence", "no_recorded_digest", "digest_differs_from_notice", "builder_missing_from_repo"],
+    "crate_table_gaps": ["no_notice", "no_licence", "digest_differs_from_notice"],
+}
+
+
+def law_gaps(man: dict) -> set[tuple[str, str, str]]:
+    """(section, kind, layer) for every open gap the provenance law forbids."""
+    return {(sec, kind, layer) for sec, kinds in LAW_GAPS.items() for kind in kinds for layer in man[sec][kind]}
+
+
+def known_gaps(text: str) -> set[tuple[str, str, str]]:
+    return {(e["section"], e["kind"], e["layer"]) for e in json.loads(text)["open"]}
+
+
+def gap_errors(man: dict, known: set, base: set | None) -> list[str]:
+    now = law_gaps(man)
+    errs = [f"{s}.{k}: {layer}: a provenance gap not listed in {KNOWN_GAPS.relative_to(ROOT)}" for s, k, layer in sorted(now - known)]
+    errs += [f"{s}.{k}: {layer}: listed as open but fixed: delete its entry" for s, k, layer in sorted(known - now)]
+    if base is not None:
+        errs += [f"{s}.{k}: {layer}: added to the known gaps (the base does not list it): the list only shrinks" for s, k, layer in sorted(known - base)]
+    return errs
 
 
 def build() -> dict:
@@ -196,7 +225,7 @@ def build() -> dict:
     }
     return {
         "generated_by": "scripts/world-data/layer_manifest.py build",
-        "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets; the tables with no notice are a counted backlog that only falls.",
+        "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets. Every open provenance gap is listed by name in scripts/world-data/layer-gaps.json, a list that only shrinks.",
         "counts": {"layers": len(all_rows), **{k: len(v) for k, v in gaps.items()}},
         "gaps": gaps,
         "places": places,
@@ -204,6 +233,12 @@ def build() -> dict:
         "crate_table_gaps": crate_gaps,
         "crate_tables": crate_rows,
     }
+
+
+def git_show(ref: str, path: Path) -> str | None:
+    import subprocess
+    r = subprocess.run(["git", "show", f"{ref}:{path.relative_to(ROOT).as_posix()}"], cwd=ROOT, capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
 
 
 def main(argv: list[str]) -> int:
@@ -216,17 +251,24 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "check":
         errs = []
-        if man["gaps"]["no_notice"]:
-            errs.append(f"layers with no notice: {man['gaps']['no_notice']}")
-        n = len(man["crate_table_gaps"]["no_notice"])
-        if n > CRATE_TABLES_WITHOUT_NOTICE_CEILING:
-            errs.append(f"{n} crate tables with no notice, over the ceiling of {CRATE_TABLES_WITHOUT_NOTICE_CEILING}: a new table lands with its notice")
+        known = known_gaps(KNOWN_GAPS.read_text()) if KNOWN_GAPS.exists() else set()
+        base = None
+        if "--base" in argv:
+            ref = argv[argv.index("--base") + 1]
+            text = git_show(ref, KNOWN_GAPS)
+            # a base with no list is the commit that first writes it: nothing to shrink from
+            base = known_gaps(text) if text is not None else None
+            if text is None:
+                print(f"{ref} has no {KNOWN_GAPS.relative_to(ROOT)}: the first listing", file=sys.stderr)
+        errs += gap_errors(man, known, base)
         if not out.exists():
             errs.append(f"no {out.relative_to(ROOT)}")
         elif json.loads(out.read_text()) != man:
             errs.append(f"{out.relative_to(ROOT)} is stale: run layer_manifest.py build")
         for e in errs:
             print(e, file=sys.stderr)
+        if not errs:
+            print(f"layer manifest fresh; {len(known)} known provenance gaps open")
         return 1 if errs else 0
     print(__doc__)
     return 2
