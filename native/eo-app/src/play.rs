@@ -446,6 +446,13 @@ fn parse(raw: &[String]) -> Result<(Args, PlayOpts)> {
     parse_full(raw).map(|(a, o, _)| (a, o))
 }
 
+/// `parse_full`'s arguments (with the play look's globals in `Args::play_globals`), for the
+/// switch registry's census (switches.rs).
+#[cfg(test)]
+pub(crate) fn parse_args(raw: &[String]) -> Result<Args> {
+    parse_full(raw).map(|(a, ..)| a)
+}
+
 fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     a.bicycle = raw.iter().any(|s| s == "--ride-bicycle")

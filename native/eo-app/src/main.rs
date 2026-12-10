@@ -57,6 +57,7 @@ mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF
 mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
 mod startup; // start-up phases: `startup:` lines and the bench report's `load_ms.phases`
+mod switches; // the switch registry: every vegetation switch, its reader, its play-look default and its status (census tests)
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
 mod structures; // grade-separated roads (`--structures`): build and attach
