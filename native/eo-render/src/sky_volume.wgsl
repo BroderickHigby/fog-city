@@ -2159,14 +2159,16 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // (`amb_top`, sky.rs: the sky irradiance / pi), each cell by its transmittance.
                 // A neutral grey: the deck's light is daylight many times scattered (D65, the
                 // look's white). Rain keeps the march (its base, veil and scud above).
+                var law_w = 0.0;
+                var law_lz = 0.0;
                 if (vol_deck_law_on() && !above && strat > 0.0) {
-                    let law_w = strat * (1.0 - smoothstep(2.0, 8.0, skyu.wet.z));
+                    law_w = strat * (1.0 - smoothstep(2.0, 8.0, skyu.wet.z));
                     if (law_w > 0.0) {
                         let pb = eye + dir * t0;
                         let lod_c = clamp(log2(max(vol_footprint(t0), 1.0) / (VOL_DECK_CELL_M * 4.0 / 128.0)), 0.0, 6.0);
                         let cell = vol_deck_cell(pb.xz + skyu.cloud2.xy, base, lod_c);
-                        let lz = 3.14159265 * lk_luma(skyu.amb_top.xyz) / VOL_DECK_K1;
-                        let law = vec3<f32>(alpha * lz * vol_deck_gradation(clamp(dir.y, 0.0, 1.0)) * cell);
+                        law_lz = 3.14159265 * lk_luma(skyu.amb_top.xyz) / VOL_DECK_K1;
+                        let law = vec3<f32>(alpha * law_lz * vol_deck_gradation(clamp(dir.y, 0.0, 1.0)) * cell);
                         Lc = mix(Lc, law, law_w);
                     }
                 }
@@ -2241,6 +2243,11 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     if (night_w > 0.01 && skyu.amb_top.w > 0.0) {
                         behind = behind + sky_city_glow(dir, eye, skyu.amb_top.w) * (0.5 * night_w);
                     }
+                    // (`--deck-law`) the air between the eye and the deck is lit by the deck, not by
+                    // the clear sky with its sun: its light tends, over a long path, to the overcast
+                    // sky's horizon luminance (Koschmieder 1924: the air light of an infinite path is
+                    // the horizon sky's), Lz / phi(0) of the law (a third of the zenith).
+                    behind = mix(behind, vec3<f32>(law_lz * vol_deck_gradation(0.0)), law_w);
                     Lc = Lc_h * far_rgb + behind * alpha_h * (vec3<f32>(1.0) - far_rgb);
                     if (above) {
                         L = Lc + (1.0 - alpha_h) * L;
