@@ -4814,6 +4814,28 @@ mod house_tests {
         }
     }
 
+    /// `--play` accepts the street layout fixes' switches and the kit and props gates', in
+    /// both forms (eo-street, eo-kit and eo-props read them before any world is built).
+    #[test]
+    fn play_accepts_the_street_layout_switches() {
+        for name in [
+            "pad-cap-hull",
+            "far-walk-yield",
+            "streetscape-level-sections",
+            "streetscape-close-kerbs",
+            "streetscape-apron-ownership",
+            "streetscape-verge-banks",
+            "kit-wall-feet",
+            "signal-corridor-finishes",
+            "fit-name-blades",
+            "sign-art-fallback",
+        ] {
+            for flag in [format!("--{name}"), format!("--no-{name}")] {
+                assert!(parse(&[flag.clone()]).is_ok(), "{flag}");
+            }
+        }
+    }
+
     /// `--connect` accepts the underwater light-and-effects switches too (render-only).
     #[test]
     fn connect_accepts_the_underwater_effect_switches() {
