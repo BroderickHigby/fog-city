@@ -85,9 +85,9 @@ pub const F_RETRO_VIEWER: u32 = 128;
 /// aluminium: dull and rough, not the bright metal it was.
 pub const F_SIGN_BACK_AGED: u32 = 256;
 /// (G2; cleared by eo-app `--no-plant-cast-rule`, eo-landmarks `PlantDetail::plant_cast_rule`) One
-/// shadow rule for plants: a plant whose own table casts into no cascade casts into every cascade
-/// (under the cull's size and distance floors for the outer ones) once its drawn height reaches
-/// `props_lib2::plant_cast_h0` (props_cull.wgsl `pr_plant_casts`, the height in `PrParams.mode.w`).
+/// shadow rule for plants: a plant whose own table casts into no cascade casts into the near one
+/// once its drawn height reaches `props_lib2::plant_cast_h0` (props_cull.wgsl `pr_plant_casts`,
+/// the height in `PrParams.mode.w`).
 pub const F_PLANT_CAST: u32 = 512;
 pub const F_ALL: u32 = 31 | F_AFLOAT | F_RETRO_VIEWER | F_SIGN_BACK_AGED | F_PLANT_CAST;
 /// A slot no instance uses (its model is out of range).
