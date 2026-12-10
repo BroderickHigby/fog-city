@@ -457,6 +457,9 @@ impl Props2Args {
             // (PR6) trolley contact wires carried across webbed junctions, hung from the spans.
             "--wire-junctions" => eo_props::overhead::set_wire_junctions(true),
             "--no-wire-junctions" => eo_props::overhead::set_wire_junctions(false),
+            // (PR6) the trolley overhead at its published sizes, spans carried down to the fittings.
+            "--wire-gauge" => eo_props::overhead::set_wire_gauge(true),
+            "--no-wire-gauge" => eo_props::overhead::set_wire_gauge(false),
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
             // (PR1) the props inventory in each shot record (reporting only).

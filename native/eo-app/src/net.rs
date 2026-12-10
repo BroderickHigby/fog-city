@@ -3022,6 +3022,20 @@ mod tests {
         assert!(!run(&["--wire-junctions", "--no-wire-junctions"]));
     }
 
+    /// Online launches take `--wire-gauge` (PR6): off by default, on when given, a later
+    /// `--no-wire-gauge` turns it off again (the only test that sets it).
+    #[test]
+    fn wire_gauge_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::overhead::wire_gauge()
+        };
+        assert!(!eo_props::overhead::wire_gauge());
+        assert!(run(&["--wire-gauge"]));
+        assert!(!run(&["--wire-gauge", "--no-wire-gauge"]));
+    }
+
     /// Online launches take `--standpipes-from-facades` (PR1/PR2): off by default, on when given,
     /// a later `--no-standpipes-from-facades` turns it off again (the only test that sets it).
     #[test]
