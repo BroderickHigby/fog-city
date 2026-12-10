@@ -1,3 +1,4 @@
+mod arbor_fit;
 mod boats;
 mod embarcadero_props;
 mod ground_plants_city;
