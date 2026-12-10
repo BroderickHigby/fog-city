@@ -2120,6 +2120,8 @@ fn later_wgsl() -> String {
         f(CAM_TONE_SHADE_EV[1]),
     );
     o += &format!("const SF_CAM_WB_LUMA: bool = {};\n", bits & CAM_BIT_WB_LUMA != 0);
+    // (`--one-camera`, CA1) one metered camera with a plain response (one_camera.rs).
+    o += &crate::one_camera::wgsl(crate::one_camera::enabled());
     o += &format!(
         "const SF_CAM_SHADE_BAL: bool = {};\nconst CAM_SHADE_BAL_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_PX_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_DEGREE: f32 = {};\nconst CAM_SHADE_BAL_LIMIT: f32 = {};\n",
         bits & CAM_BIT_SHADE_BAL != 0,
@@ -3204,6 +3206,11 @@ mod tests {
             let flare = bits & CAM_BIT_FLARE != 0;
             assert_eq!(post.contains("var<storage, read> cam_stars"), flare);
             assert_eq!(camera_compute_source().contains("var<storage, read_write> cam_stars"), flare);
+            // (`--one-camera`, CA1) the pass and the meter validate with it on as well.
+            let off = crate::one_camera::wgsl(false);
+            assert!(post.contains(&off) && camera_compute_source().contains(&off));
+            validate("look_cine.wgsl + camera, --one-camera", &post.replace(&off, &crate::one_camera::wgsl(true)));
+            validate("cine_camera.wgsl, --one-camera", &camera_compute_source().replace(&off, &crate::one_camera::wgsl(true)));
             let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), bloom_wgsl(true), crate::wgsl!("sky_bloom.wgsl"));
             assert!(src.contains(&format!("const SF_CAM_HALATION: bool = {};", bits & CAM_BIT_HALATION != 0)));
             validate("sky_bloom.wgsl + camera", &src);

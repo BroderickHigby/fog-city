@@ -89,6 +89,34 @@ fn cam_gamut(c0: vec3<f32>) -> vec3<f32> {
     return clamp(vec3<f32>(l) + (c - vec3<f32>(l)) * k, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+/// (`--one-camera`, CA1; CPU reference one_camera.rs `response_y`) a plain camera's response on
+/// luminance: display-linear equal to the exposed scene (middle grey 0.18, slope 1) up to
+/// `ONE_CAM_KNEE`, then a parabola flat at 1 at the saturation exposure `ONE_CAM_CLIP` (ISO 12232:
+/// 7.8 x grey's), the colour scaled by its luminance's ratio and brought into the gamut by
+/// `cam_gamut`'s soft edge, never a channel clipped alone.
+fn cam_one_response_y(y: f32) -> f32 {
+    if (!(y > 0.0)) {
+        return 0.0;
+    }
+    if (y <= ONE_CAM_KNEE) {
+        return y;
+    }
+    if (y >= ONE_CAM_CLIP) {
+        return 1.0;
+    }
+    let t = y - ONE_CAM_KNEE;
+    return ONE_CAM_KNEE + t - t * t / (2.0 * (ONE_CAM_CLIP - ONE_CAM_KNEE));
+}
+
+fn cam_one_response(x0: vec3<f32>) -> vec3<f32> {
+    let x = max(x0, vec3<f32>(0.0));
+    let y = dot(x, CAM_LW);
+    if (!(y > 1e-10)) {
+        return vec3<f32>(0.0);
+    }
+    return cam_gamut(x * (cam_one_response_y(y) / y));
+}
+
 /// Linear sRGB -> Oklab (cine_post.rs `oklab`).
 fn cam_oklab(c: vec3<f32>) -> vec3<f32> {
     let x = max(c, vec3<f32>(0.0));
@@ -949,85 +977,96 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     let vig_s = select(vig_k, vig_k * mix(1.0, 0.60, clamp(cine.grade.w, 0.0, 1.0)), SF_PHOTO_TONEMAP);
     c = c * (1.0 - vig_s * (1.0 - c2 * c2));
 // sf:end
-    // the exposure (the hour's x the meter's), the local exposure, the sun's glare.
-    var x = c * (e0 * cam_state.gain);
-    x = x * cam_local(pos, dims, log2(max(dot(c * e0, CAM_LW), 1e-12)));
-    x = cam_push(x);
-    if (SF_CAM_SHADE_BAL && cam_state.shade_k > 0.0) {
-        // (`--shade-balance`) the shade's cast taken off as far as the pixel lies in shade at the
-        // hour's exposure (its luminance kept): only the light's colour moves, not the surface's chroma.
-        let yb = dot(x, CAM_LW);
-        let w = 1.0 - smoothstep(CAM_SHADE_BAL_PX_EV.x, CAM_SHADE_BAL_PX_EV.y, log2(max(dot(c * e0, CAM_LW), 1e-12) / 0.18));
-        let k = cam_state.shade_k * w;
-        let xb = x * exp2(vec3<f32>(k, 0.0, -k));
-        x = xb * (yb / max(dot(xb, CAM_LW), 1e-12));
-    }
-    if (SF_CAM_TONE) {
-        // (`--camera-tone`) the shade's colour toward neutral (`cam5.z` of its chroma kept from
-        // `CAM_TONE_SHADE_EV.x` EV about grey down, all of it from `.y` up): an open shade's sky
-        // blue and a deck's orange bounce read near grey against the warm light.
-        let yx = dot(x, CAM_LW);
-        let ks = mix(cine.cam5.z, 1.0, smoothstep(CAM_TONE_SHADE_EV.x, CAM_TONE_SHADE_EV.y, log2(max(yx, 1e-12) / 0.18)));
-        x = max(vec3<f32>(yx) + (x - vec3<f32>(yx)) * ks, vec3<f32>(0.0));
-        // the lens's veiling glare as a floor: `cam5.x` of the metered mean (exposed).
-        // (`--game-cinematic`) Keep black floor strictly at 0.0 before the H&D shadow toe.
-        if (!SF_GAME_CINEMATIC) {
-            x = x + vec3<f32>(cine.cam5.x * exp2(clamp(cam_state.mean, -20.0, 8.0)) * cam_state.gain);
-        }
-    }
-// sf:PHOTOREAL+
-    // Apply cos^4 optical fall-off consistently to lens flare and softly restrained lamp spikes.
-    x = x + cam_flare(pos, dims) * (wbg * vig);
-    if (SF_CAM_FLARE) {
-        x = x + cam_spikes(pos, dims) * (wbg * (0.45 * vig));
-    }
-// sf:PHOTOREAL-
-    x = x + cam_flare(pos, dims) * wbg;
-    // (`--lens-flare`) the point sources' diffraction spikes (look_cine_flare.wgsl).
-    if (SF_CAM_FLARE) {
-        x = x + cam_spikes(pos, dims) * wbg;
-    }
-// sf:end
-    if (SF_CINEMATIC_SHADERS || SF_GAME_CINEMATIC) {
-        x = cam_filmic_finish(x);
-    }
-    // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
-    // (`--photo-tonemap`) daytime photographic AgX inset + velvety toe + airy shoulder, fading
-    // smoothly to the baseline path across sunrise/sunset so blue hour and night stay untouched.
     var d: vec3<f32>;
-    if (SF_CAM_HUE) {
-        if (SF_PHOTO_TONEMAP) {
-            let pw = clamp(cine.grade.w, 0.0, 1.0);
-            if (pw >= 0.999) {
-                d = to_srgb(cam_photo_agx(x));
-            } else if (pw > 0.001) {
-                d = to_srgb(mix(cam_hue_tone(x), cam_photo_agx(x), pw));
+    if (SF_ONE_CAMERA) {
+        // (`--one-camera`, CA1; one_camera.rs) the metered exposure alone (no local exposure, push,
+        // shade balance or finish), the lens's glare, the plain response, no grade table.
+        var xo = c * (e0 * cam_state.gain);
+        xo = xo + cam_flare(pos, dims) * wbg;
+        if (SF_CAM_FLARE) {
+            xo = xo + cam_spikes(pos, dims) * wbg;
+        }
+        d = to_srgb(cam_one_response(xo));
+    } else {
+        // the exposure (the hour's x the meter's), the local exposure, the sun's glare.
+        var x = c * (e0 * cam_state.gain);
+        x = x * cam_local(pos, dims, log2(max(dot(c * e0, CAM_LW), 1e-12)));
+        x = cam_push(x);
+        if (SF_CAM_SHADE_BAL && cam_state.shade_k > 0.0) {
+            // (`--shade-balance`) the shade's cast taken off as far as the pixel lies in shade at the
+            // hour's exposure (its luminance kept): only the light's colour moves, not the surface's chroma.
+            let yb = dot(x, CAM_LW);
+            let w = 1.0 - smoothstep(CAM_SHADE_BAL_PX_EV.x, CAM_SHADE_BAL_PX_EV.y, log2(max(dot(c * e0, CAM_LW), 1e-12) / 0.18));
+            let k = cam_state.shade_k * w;
+            let xb = x * exp2(vec3<f32>(k, 0.0, -k));
+            x = xb * (yb / max(dot(xb, CAM_LW), 1e-12));
+        }
+        if (SF_CAM_TONE) {
+            // (`--camera-tone`) the shade's colour toward neutral (`cam5.z` of its chroma kept from
+            // `CAM_TONE_SHADE_EV.x` EV about grey down, all of it from `.y` up): an open shade's sky
+            // blue and a deck's orange bounce read near grey against the warm light.
+            let yx = dot(x, CAM_LW);
+            let ks = mix(cine.cam5.z, 1.0, smoothstep(CAM_TONE_SHADE_EV.x, CAM_TONE_SHADE_EV.y, log2(max(yx, 1e-12) / 0.18)));
+            x = max(vec3<f32>(yx) + (x - vec3<f32>(yx)) * ks, vec3<f32>(0.0));
+            // the lens's veiling glare as a floor: `cam5.x` of the metered mean (exposed).
+            // (`--game-cinematic`) Keep black floor strictly at 0.0 before the H&D shadow toe.
+            if (!SF_GAME_CINEMATIC) {
+                x = x + vec3<f32>(cine.cam5.x * exp2(clamp(cam_state.mean, -20.0, 8.0)) * cam_state.gain);
+            }
+        }
+// sf:PHOTOREAL+
+        // Apply cos^4 optical fall-off consistently to lens flare and softly restrained lamp spikes.
+        x = x + cam_flare(pos, dims) * (wbg * vig);
+        if (SF_CAM_FLARE) {
+            x = x + cam_spikes(pos, dims) * (wbg * (0.45 * vig));
+        }
+// sf:PHOTOREAL-
+        x = x + cam_flare(pos, dims) * wbg;
+        // (`--lens-flare`) the point sources' diffraction spikes (look_cine_flare.wgsl).
+        if (SF_CAM_FLARE) {
+            x = x + cam_spikes(pos, dims) * wbg;
+        }
+// sf:end
+        if (SF_CINEMATIC_SHADERS || SF_GAME_CINEMATIC) {
+            x = cam_filmic_finish(x);
+        }
+        // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
+        // (`--photo-tonemap`) daytime photographic AgX inset + velvety toe + airy shoulder, fading
+        // smoothly to the baseline path across sunrise/sunset so blue hour and night stay untouched.
+        if (SF_CAM_HUE) {
+            if (SF_PHOTO_TONEMAP) {
+                let pw = clamp(cine.grade.w, 0.0, 1.0);
+                if (pw >= 0.999) {
+                    d = to_srgb(cam_photo_agx(x));
+                } else if (pw > 0.001) {
+                    d = to_srgb(mix(cam_hue_tone(x), cam_photo_agx(x), pw));
+                } else {
+                    d = to_srgb(cam_hue_tone(x));
+                }
             } else {
                 d = to_srgb(cam_hue_tone(x));
             }
         } else {
-            d = to_srgb(cam_hue_tone(x));
-        }
-    } else {
-        if (SF_PHOTO_TONEMAP) {
-            let pw = clamp(cine.grade.w, 0.0, 1.0);
-            if (pw >= 0.999) {
-                d = to_srgb(cam_photo_agx(x));
-            } else if (pw > 0.001) {
-                d = to_srgb(mix(cam_agx(x), cam_photo_agx(x), pw));
+            if (SF_PHOTO_TONEMAP) {
+                let pw = clamp(cine.grade.w, 0.0, 1.0);
+                if (pw >= 0.999) {
+                    d = to_srgb(cam_photo_agx(x));
+                } else if (pw > 0.001) {
+                    d = to_srgb(mix(cam_agx(x), cam_photo_agx(x), pw));
+                } else {
+                    d = to_srgb(cam_agx(x));
+                }
             } else {
                 d = to_srgb(cam_agx(x));
             }
-        } else {
-            d = to_srgb(cam_agx(x));
         }
-    }
-    // the hour's grade (cine_post.rs bakes the camera's keys when the model is on).
-    d = textureSampleLevel(cine_lut, cine_samp, d * cine.grade.y + vec3<f32>(cine.grade.z), 0.0).rgb;
-    // (`--camera-tone`) the table is open at the top: its colour brought into the display's
-    // gamut by the soft edge (`cam_gamut`), not clipped a channel at a time.
-    if (SF_CAM_TONE) {
-        d = to_srgb(cam_gamut(from_srgb(max(d, vec3<f32>(0.0)))));
+        // the hour's grade (cine_post.rs bakes the camera's keys when the model is on).
+        d = textureSampleLevel(cine_lut, cine_samp, d * cine.grade.y + vec3<f32>(cine.grade.z), 0.0).rgb;
+        // (`--camera-tone`) the table is open at the top: its colour brought into the display's
+        // gamut by the soft edge (`cam_gamut`), not clipped a channel at a time.
+        if (SF_CAM_TONE) {
+            d = to_srgb(cam_gamut(from_srgb(max(d, vec3<f32>(0.0)))));
+        }
     }
     // film grain: one luminance pattern a little over a pixel across (`ph_grain` / `cam_grain_4k`,
     // about Gaussian), peaking in the shadows and low mid-tones (`cam2.x` at its peak: more at night),
