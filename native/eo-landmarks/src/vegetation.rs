@@ -340,17 +340,22 @@ pub const GRASS3_SWITCHES: &[&str] = &["--no-grass3", "--no-scrub-mounds", "--no
 /// "all leaves are too flat" at the North Lake bank).
 pub const PLANT_DETAIL_SWITCHES: &[&str] = &[
     "--no-plant-detail",
+    "--fern-pinnae",
     "--no-fern-pinnae",
+    "--ivy-albedo",
     "--no-ivy-albedo",
+    "--verge-bark",
     "--no-verge-bark",
+    "--bank-casters",
     "--no-bank-casters",
     "--shrub-leaves",
+    "--plant-cast-rule",
     "--no-plant-cast-rule",
     "--plant-bark",
 ];
 
-/// The near-plant detail pass's features, each with its `--no-` switch
-/// ([`PLANT_DETAIL_SWITCHES`]). Every one but the plant cast rule changes only
+/// The near-plant detail pass's features, each opt-in by its own switch with its `--no-` form
+/// (S16; [`PLANT_DETAIL_SWITCHES`]). Every one but the plant cast rule changes only
 /// the plant models the render library cooks (eo-render props_lib2) or the bank
 /// plants' sizes, and `PropLibrary::key_with` hashes that set ([`Self::key`]); the
 /// cast rule is read by the props cull each frame and changes no cooked model.
@@ -407,15 +412,21 @@ impl PlantDetail {
         if has("--no-plant-detail") {
             return Self::NONE;
         }
-        // every part on unless its `--no-` switch, but the coyote brush's leaves, which wait
-        // for `--shrub-leaves`, and the plants' wood, which waits for `--plant-bark`.
+        // (S16) every part off unless its own switch, the last of `--<part>` and `--no-<part>`
+        // deciding, until its captures, bench and gate.
+        let last = |on: &str, off: &str| {
+            args.iter()
+                .rev()
+                .find_map(|a| if a == on { Some(true) } else if a == off { Some(false) } else { None })
+                .unwrap_or(false)
+        };
         PlantDetail {
-            fern_pinnae: !has("--no-fern-pinnae"),
-            ivy_albedo: !has("--no-ivy-albedo"),
-            verge_bark: !has("--no-verge-bark"),
-            bank_casters: !has("--no-bank-casters"),
+            fern_pinnae: last("--fern-pinnae", "--no-fern-pinnae"),
+            ivy_albedo: last("--ivy-albedo", "--no-ivy-albedo"),
+            verge_bark: last("--verge-bark", "--no-verge-bark"),
+            bank_casters: last("--bank-casters", "--no-bank-casters"),
             shrub_leaves: has("--shrub-leaves"),
-            plant_cast_rule: !has("--no-plant-cast-rule"),
+            plant_cast_rule: last("--plant-cast-rule", "--no-plant-cast-rule"),
             plant_bark: has("--plant-bark"),
         }
     }
@@ -2649,22 +2660,30 @@ mod tests {
     #[test]
     fn plant_detail_switches_parse_as_documented() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        // by default every part is on but the coyote brush's leaves and the plants' wood (opt-in).
-        assert_eq!(PlantDetail::from_args(&args(&[])), PlantDetail { shrub_leaves: false, plant_bark: false, ..PlantDetail::ALL });
-        assert_eq!(PlantDetail::from_args(&args(&["--shrub-leaves", "--plant-bark"])), PlantDetail::ALL);
-        assert_eq!(PlantDetail::from_args(&args(&["--no-plant-detail", "--shrub-leaves", "--plant-bark"])), PlantDetail::NONE);
+        // (S16) by default every part is off; each turns on by its own switch.
+        assert_eq!(PlantDetail::from_args(&args(&[])), PlantDetail::NONE);
+        let all = ["--fern-pinnae", "--ivy-albedo", "--verge-bark", "--bank-casters", "--shrub-leaves", "--plant-cast-rule", "--plant-bark"];
+        assert_eq!(PlantDetail::from_args(&args(&all)), PlantDetail::ALL);
+        assert_eq!(PlantDetail::from_args(&args(&[&all[..], &["--no-plant-detail"]].concat())), PlantDetail::NONE);
         assert!(PlantDetail::from_args(&args(&["--plant-bark"])).plant_bark && !PlantDetail::from_args(&args(&["--plant-bark"])).shrub_leaves);
         let one = |s: &str| PlantDetail::from_args(&args(&[s]));
-        assert!(!one("--no-fern-pinnae").fern_pinnae && one("--no-fern-pinnae").ivy_albedo);
-        assert!(!one("--no-ivy-albedo").ivy_albedo && !one("--no-verge-bark").verge_bark && !one("--no-bank-casters").bank_casters);
-        // the plant cast rule: on by default, off by its own switch or the roll-up, and outside
-        // the library's key (a cull switch: the same models cook on and off).
-        assert!(PlantDetail::from_args(&args(&[])).plant_cast_rule && !one("--no-plant-cast-rule").plant_cast_rule);
-        assert_eq!(PlantDetail { plant_cast_rule: true, ..one("--no-plant-cast-rule") }, PlantDetail::from_args(&args(&[])));
-        assert_eq!(one("--no-plant-cast-rule").key(), PlantDetail::from_args(&args(&[])).key());
-        // every name eo-app accepts is one the parser reads.
+        assert!(one("--fern-pinnae").fern_pinnae && !one("--fern-pinnae").ivy_albedo);
+        assert!(one("--ivy-albedo").ivy_albedo && one("--verge-bark").verge_bark && one("--bank-casters").bank_casters);
+        assert!(!PlantDetail::from_args(&args(&["--fern-pinnae", "--no-fern-pinnae"])).fern_pinnae, "the last form decides");
+        // the plant cast rule: off by default, on by its own switch, and outside the library's
+        // key (a cull switch: the same models cook on and off).
+        assert!(!PlantDetail::from_args(&args(&[])).plant_cast_rule && one("--plant-cast-rule").plant_cast_rule);
+        assert_eq!(PlantDetail { plant_cast_rule: false, ..one("--plant-cast-rule") }, PlantDetail::from_args(&args(&[])));
+        assert_eq!(one("--plant-cast-rule").key(), PlantDetail::from_args(&args(&[])).key());
+        // every name eo-app accepts is one the parser reads: an on form alone, an off form after
+        // every part is on.
         for s in PLANT_DETAIL_SWITCHES {
-            assert_ne!(one(s), PlantDetail::from_args(&args(&[])), "{s} changes nothing");
+            let changed = if s.starts_with("--no-") {
+                PlantDetail::from_args(&args(&[&all[..], &[s]].concat())) != PlantDetail::ALL
+            } else {
+                one(s) != PlantDetail::NONE
+            };
+            assert!(changed, "{s} changes nothing");
         }
     }
 

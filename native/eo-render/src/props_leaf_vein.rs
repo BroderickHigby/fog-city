@@ -1,4 +1,4 @@
-//! (`--no-leaf-venation` turns it off) The leaves' venation programs on the shared blade
+//! (`--leaf-venation`, opt-in until its captures and gate, S16) The leaves' venation programs on the shared blade
 //! material (vegetation global plan G1, lane L1).
 //!
 //! Before, every leaf drawn on the meadow's blade material (`P_BLADE_PBR`: the meadow patches,
@@ -32,7 +32,7 @@ use eo_landmarks::park_verge_life::Form as Verge;
 use eo_props::ground_plants::{self as gp, Form};
 
 /// The switch names the parsers take (eo-app main.rs, play.rs) and the registry lists.
-pub const SWITCHES: &[&str] = &["--no-leaf-venation"];
+pub const SWITCHES: &[&str] = &["--leaf-venation", "--no-leaf-venation"];
 
 /// The venation classes (props_leaf_vein.wgsl `PR_LV_*`; Ellis et al. 2009, Manual of Leaf
 /// Architecture: the primary veins' course).
@@ -57,12 +57,20 @@ pub const VEIN_MIN_LEAF_M: f32 = 0.01;
 /// 0 from the command line, 1 on, 2 off (eo-app and the tests set it).
 static STATE: AtomicU8 = AtomicU8::new(0);
 
-/// Whether the venation programs are on for `args` (on unless `--no-leaf-venation`).
+/// Whether the venation programs are on for `args`: off unless `--leaf-venation`, the last of it
+/// and `--no-leaf-venation` deciding.
 pub fn from_args(args: &[String]) -> bool {
-    !args.iter().any(|a| a == "--no-leaf-venation")
+    args.iter()
+        .rev()
+        .find_map(|a| match a.as_str() {
+            "--leaf-venation" => Some(true),
+            "--no-leaf-venation" => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
-/// Whether the props draw module made after this call draws the programs (default on).
+/// Whether the props draw module made after this call draws the programs (default off).
 pub fn leaf_venation() -> bool {
     match STATE.load(Ordering::Relaxed) {
         1 => true,

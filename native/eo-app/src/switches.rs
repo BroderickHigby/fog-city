@@ -473,7 +473,7 @@ pub const SWITCHES: &[Switch] = &[
         .probe(|_, r| Some(eo_landmarks::vegetation::Grass2::from_args(r).blade_shading))
         .calls(&[".blade_shading"]),
     // ---- the leaves' venation programs (eo-render props_leaf_vein) ----
-    row("", "--no-leaf-venation", C::CommandLine, L::Leaves, true, true, "eo-render props_leaf_vein (leaf_venation; props_draw.wgsl `lv:` blocks)", "the leaves' venation programs by their rows' leaf types")
+    row("--leaf-venation", "--no-leaf-venation", C::CommandLine, L::Leaves, false, false, "eo-render props_leaf_vein (leaf_venation; props_draw.wgsl `lv:` blocks)", "the leaves' venation programs by their rows' leaf types")
         .probe(|_, r| Some(eo_render::props_leaf_vein::from_args(r)))
         .calls(&["props_leaf_vein::select("]),
     // ---- the third grass pass (eo-landmarks vegetation::Grass3) ----
@@ -505,23 +505,23 @@ pub const SWITCHES: &[Switch] = &[
     row("", "--no-city-grass", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::city_grass", "the city's hill parks as annual grassland, not the third pass's short meadow")
         .calls(&["city_grass("]),
     // ---- the near-plant detail pass (eo-landmarks vegetation::PlantDetail) ----
-    row("", "--no-plant-detail", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail; eo-render PropLibrary::key_with", "roll-up of the near-plant detail pass")
+    row("", "--no-plant-detail", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail; eo-render PropLibrary::key_with", "roll-up of the near-plant detail pass")
         .roll_up()
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r) != eo_landmarks::vegetation::PlantDetail::NONE))
         .calls(&["plant_detail("]),
-    row("", "--no-fern-pinnae", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (fern_pinnae)", "the sword fern's own pinnae and real frond length")
+    row("--fern-pinnae", "--no-fern-pinnae", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (fern_pinnae)", "the sword fern's own pinnae and real frond length")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).fern_pinnae))
         .calls(&[".fern_pinnae"]),
-    row("", "--no-ivy-albedo", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (ivy_albedo; park_verge_life.rs)", "the woodland ivy mats' leaf colour from the ground-plants table")
+    row("--ivy-albedo", "--no-ivy-albedo", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (ivy_albedo; park_verge_life.rs)", "the woodland ivy mats' leaf colour from the ground-plants table")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).ivy_albedo))
         .calls(&[".ivy_albedo"]),
-    row("", "--no-verge-bark", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (verge_bark)", "the verge roots and fallen logs in the atlas's scanned bark")
+    row("--verge-bark", "--no-verge-bark", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (verge_bark)", "the verge roots and fallen logs in the atlas's scanned bark")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).verge_bark))
         .calls(&[".verge_bark"]),
-    row("", "--no-bank-casters", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (bank_casters)", "bank ferns and root flares cast into the near sun cascade")
+    row("--bank-casters", "--no-bank-casters", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (bank_casters)", "bank ferns and root flares cast into the near sun cascade")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).bank_casters))
         .calls(&[".bank_casters"]),
@@ -529,7 +529,7 @@ pub const SWITCHES: &[Switch] = &[
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).shrub_leaves))
         .calls(&[".shrub_leaves"]),
-    row("", "--no-plant-cast-rule", C::CommandLine, L::Leaves, true, true, "eo-landmarks vegetation::plant_detail (plant_cast_rule); eo-render props.rs F_PLANT_CAST, props_lib2.rs plant_casters, props_cull.wgsl pr_plant_casts", "G2: every plant that casts into no cascade of its own casts into the near one once its drawn height reaches two of its texels over the receiver bias; plants in water never")
+    row("--plant-cast-rule", "--no-plant-cast-rule", C::CommandLine, L::Leaves, false, false, "eo-landmarks vegetation::plant_detail (plant_cast_rule); eo-render props.rs F_PLANT_CAST, props_lib2.rs plant_casters, props_cull.wgsl pr_plant_casts", "G2: every plant that casts into no cascade of its own casts into the near one once its drawn height reaches two of its texels over the receiver bias; plants in water never")
         .group("--no-plant-detail")
         .probe(|_, r| Some(eo_landmarks::vegetation::PlantDetail::from_args(r).plant_cast_rule))
         .calls(&[".plant_cast_rule", "plant_casters(", "plant_cast_h0("]),
@@ -719,8 +719,8 @@ pub const UI_ONLY: &[&str] = &["--yard-lidar-trees", "--no-yard-lidar-trees", "-
 /// Grass2, Grass3, plant detail and flora tables, the park's layers, the far layer's. The
 /// census keeps this list exact; the window's parsing is A2's (`--ui` is not the play look).
 pub const UI_REFUSES: &[&str] = &[
-    "--bare-ground", "--canopy-light", "--crown-light", "--far-palms", "--ground-cover", "--grove-trees", "--hill-cover", "--house-street-garden", "--lawn-albedo",
-    "--lawn-keep", "--lawn-mask-threads", "--lawn-pattern", "--lawn-tone", "--leaf-diag", "--leaf-shade", "--mown-grass", "--natural-ground",
+    "--bank-casters", "--bare-ground", "--canopy-light", "--crown-light", "--far-palms", "--fern-pinnae", "--ground-cover", "--grove-trees", "--hill-cover", "--house-street-garden", "--ivy-albedo", "--lawn-albedo",
+    "--lawn-keep", "--lawn-mask-threads", "--lawn-pattern", "--lawn-tone", "--leaf-diag", "--leaf-shade", "--leaf-venation", "--mown-grass", "--natural-ground",
     "--no-bank-casters", "--no-bare-ground", "--no-blade-shading", "--no-bloom-date", "--no-bluff-scrub", "--no-canopy-light", "--no-city-canopy-trees",
     "--no-city-grass", "--no-city-planting", "--no-cliff-rock-cover", "--no-coastal-trees", "--no-crown-light", "--no-far-palms", "--no-far-species",
     "--no-far-tree-density", "--no-far-tree-light", "--no-fern-pinnae", "--no-flora", "--no-flora-flowers", "--no-gg2-far", "--no-gg2-vegetation", "--no-gg3",
@@ -735,7 +735,7 @@ pub const UI_REFUSES: &[&str] = &[
     "--no-veg-scans", "--no-verge-bark", "--no-wet-foliage", "--palm-detail", "--palm-leaflets", "--palm-variety", "--park-aaa-assets", "--park-aerial-ground",
     "--park-bank-flowers", "--park-bed-edges", "--park-canopy", "--park-conservatory", "--park-crown-views", "--park-cycle-verge", "--park-flower-detail",
     "--park-ground-cover", "--park-habitat", "--park-margins", "--park-materials", "--park-polo-hedge", "--park-trees", "--park-turf-fibres",
-    "--park-verge-life", "--plant-bark", "--shrub-leaves", "--temporal-lod-fade", "--turf", "--turf-sward", "--wet-foliage",
+    "--park-verge-life", "--plant-bark", "--plant-cast-rule", "--shrub-leaves", "--temporal-lod-fade", "--turf", "--turf-sward", "--verge-bark", "--wet-foliage",
 ];
 
 /// Registered names the `--ui` window's parser takes and drops: the parse does not set the
