@@ -112,7 +112,7 @@ carries its sources under `meta.sources`.
 - **OpenStreetMap**: © OpenStreetMap contributors, Open Database License
   (ODbL) 1.0, https://www.openstreetmap.org/copyright. Used in
   `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-parking-osm.json.gz`, `sf-lot-survey.json.gz`, `sf-garages.json.gz`,
-  `sf-map-citywide.json.gz`, `building-metadata/`, the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt)
+  `sf-map-citywide.json.gz`, `building-metadata/`, `sf-parcel-fronts-v1.bin.gz` (its road distances), the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt)
   and the [7th & Harrison underpass site](native/eo-props/data/underpass-7th-harrison.NOTICE.txt),
   and through the street grades of `native/assets/sf-decks-v1.json`.
   These are Derivative Databases of OpenStreetMap and
@@ -134,7 +134,9 @@ carries its sources under `meta.sources`.
   (`vqzx-t7c4`) and Blue Curb Spaces (`g69s-9jxr`), with the same regulations
   and meters, in `sf-parking.json.gz`, and the San Francisco
   Plant Finder (`vmnk-skih`; its sidewalk plants' type, bloom time, flower colour
-  and size) in `native/eo-props/data/sf-ground-plants-v1.json`.
+  and size) in `native/eo-props/data/sf-ground-plants-v1.json`, and the
+  Parcels - Active and Retired (`acdm-wktn`; the active lots' outlines and
+  property lines) in `sf-parcel-fronts-v1.bin.gz`.
 - **USDA Forest Service, Urban Tree Database** (`sf-tree-allometry.json`):
   McPherson, E. Gregory; van Doorn, Natalie S.; Peper, Paula J. 2016. Urban
   tree database. Fort Collins, CO: Forest Service Research Data Archive.
