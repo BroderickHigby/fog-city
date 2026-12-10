@@ -507,6 +507,59 @@ fn props2_arbor_only_with_its_switch() {
     assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2], "three libraries");
 }
 
+/// (`--grown-trees`) Off by default (no heroes given): the arbor library as before. On: each
+/// pollarded London plane slot takes its hero level (eo-props `arbor::hero3`, every leaf on its
+/// shoot) as its close mesh (`meshes[3]`, to `HERO_RANGE_M`), one mesh a hero after every earlier
+/// one; every earlier vertex, index, mesh, material and kit layer as before, every other model
+/// as before byte for byte, a hero slot's three levels and other edges as before; a kit layer and
+/// a leaf material a leaf map, plus the bark's; nothing missing; the keys differ.
+#[test]
+fn props2_grown_trees_only_with_their_switch() {
+    use eo_props::arbor::{Taxon, hero3, slot};
+    use eo_render::props_lib2::arbor_hero::HERO_RANGE_M;
+    use eo_render::props_lib2::arbor_models::ARBOR_BASE;
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let js = eo_props::JsProps::load().unwrap();
+    let ca = eo_data::CaStandards::load(&paths).unwrap();
+    let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+    let dome = lib2::dome_standards(&ca).unwrap();
+    let ez = eo_props::eztree::cook_all(Some(&eo_assets::default_cache_dir())).unwrap();
+    let arbor = eo_props::arbor::cook_all(None).unwrap();
+    let heroes = hero3::cook_heroes(None, eo_props::arbor::grow3::Season::May).unwrap();
+    assert!(LibExtras::default().heroes.is_none(), "off by default");
+    let off = LibExtras { ez: Some(&ez), arbor: Some(&arbor), leaf_pbr: true, ..Default::default() };
+    let on = LibExtras { heroes: Some(heroes.as_slice()), ..off };
+    let cook = |x: &LibExtras| PropLibrary::cook_full(&paths.repo_root, &js, lens, x, dome).unwrap();
+    let (lib_off, lib_on) = (cook(&off), cook(&on));
+    assert!(!lib_on.missing.iter().any(|m| m.contains("grown trees")), "{:?}", lib_on.missing);
+    assert!(lib_on.sources.iter().any(|s| s.starts_with(&format!("grown trees: {} pollarded plane hero levels", heroes.len()))), "{:?}", lib_on.sources.last());
+    let prefix = |on: &[u8], off: &[u8]| on.len() > off.len() && on[..off.len()] == *off;
+    assert!(prefix(bytemuck::cast_slice(&lib_on.vertices), bytemuck::cast_slice(&lib_off.vertices)), "every earlier vertex as before");
+    assert!(prefix(bytemuck::cast_slice(&lib_on.indices), bytemuck::cast_slice(&lib_off.indices)), "every earlier index as before");
+    assert!(prefix(bytemuck::cast_slice(&lib_on.meshes), bytemuck::cast_slice(&lib_off.meshes)), "every earlier mesh as before");
+    assert!(prefix(bytemuck::cast_slice(&lib_on.materials), bytemuck::cast_slice(&lib_off.materials)), "every earlier material as before");
+    assert_eq!(lib_on.meshes.len() - lib_off.meshes.len(), heroes.len(), "one mesh a hero");
+    assert_eq!(lib_on.layers.len() - lib_off.layers.len(), 5, "a kit layer a leaf map and the bark's");
+    assert_eq!(lib_on.materials.len() - lib_off.materials.len(), 5, "a leaf material a leaf map and the wood's");
+    assert_eq!(&lib_on.layers[..lib_off.layers.len()], &lib_off.layers[..]);
+    let slots: Vec<usize> = heroes.iter().map(|h| (ARBOR_BASE as usize) + slot(Taxon::LondonPlane, h.variant)).collect();
+    assert_eq!(lib_on.models.len(), lib_off.models.len());
+    for (k, (a, b)) in lib_off.models.iter().zip(&lib_on.models).enumerate() {
+        if slots.contains(&k) {
+            assert_eq!(a.meshes[3], eo_render::props_lib::NONE, "model {k}: no close level before");
+            assert!(b.meshes[3] as usize >= lib_off.meshes.len(), "model {k}: its hero level among the new meshes");
+            assert_eq!(a.meshes[..3], b.meshes[..3], "model {k}: its three levels as before");
+            assert_eq!(b.lod, [a.lod[0], a.lod[1], HERO_RANGE_M, a.lod[3]], "model {k}: its close level to {HERO_RANGE_M} m");
+            assert!(b.radius >= a.radius, "model {k}: its sphere holds every level");
+            let m = lib_on.meshes[b.meshes[3] as usize];
+            assert!(m.cut_count > 0 && m.count > 0, "model {k}: wood and leaves");
+        } else {
+            assert_eq!(bytemuck::bytes_of(a), bytemuck::bytes_of(b), "model {k}: as before");
+        }
+    }
+    assert_ne!(PropLibrary::key_with(&js, &off, dome), PropLibrary::key_with(&js, &on, dome));
+}
+
 /// (`--tree-impostors`) Off by default, the library as before byte for byte; on, every street
 /// tree model (the ez species' and the arbor slots') takes its mid level's end as its camera end
 /// (`cast[2]`, props_cull.wgsl `ti:`) and nothing else changes; the keys differ.

@@ -2504,6 +2504,8 @@ fn set_tree_list_switches(args: &Args) {
 fn load_world_with_footways(args: &Args, keep_footways: bool, play_solids: bool) -> Result<World> {
     let mut laps = startup::Laps::new();
     let palm_leaflets = args.palm_leaflets;
+    // (`--palm-leaf-albedo`, opt-in) the corridor palms' leaflets at their measured reflectance.
+    eo_landmarks::features::set_palm_leaf_albedo(args.props2.palm_leaf_albedo);
     eo_kit::typology::set_detail(args.kit_detail);
     eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
     eo_render::park_tree_mesh::set_wind_forms(args.golden_gate_park && args.park_materials && args.park_margins);

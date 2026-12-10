@@ -205,6 +205,14 @@ pub const SWITCHES: &[Switch] = &[
     row("--tree-basins", "--no-tree-basins", C::Tier, L::Tier, true, true, "eo-props basins::set_tree_basins (eo-app props.rs)", "the street trees' basins (on in every tier)")
         .group("--no-street-trees")
         .probe(|a, _| Some(a.props2.tree_basins)),
+    row("--inventory-trees", "--no-inventory-trees", C::Args, L::Leaves, false, false, "eo-props inventory_trees::set_enabled (main.rs)", "(opt-in until its play-look captures and bench) the DataSF inventory's trees the 2026-10-20 list export lacks, appended to the list")
+        .group("--no-street-trees")
+        .probe(|a, _| Some(a.props2.inventory_trees))
+        .calls(&["inventory_trees::set_enabled("]),
+    row("--tree-walk-room", "--no-tree-walk-room", C::Args, L::Leaves, false, false, "eo-props furniture::set_tree_walk_room (eo-app props.rs, as the furniture is installed)", "(opt-in until its play-look captures and bench) a list tree on a walk under SF's minimum for a street tree takes its through route on the drawn walk paving behind the band")
+        .group("--no-street-trees")
+        .probe(|a, _| Some(a.props2.tree_walk_room))
+        .calls(&["set_tree_walk_room("]),
     row("--species-table", "--no-species-table", C::Args, L::Query, false, true, "eo-props furniture::set_species_table (arbor::species)", "a list tree drawn as its row's street form in the SF species table")
         .probe(|a, _| Some(a.props2.species_table)),
     row("--allometry-fix", "--no-allometry-fix", C::Args, L::Query, false, true, "eo-props furniture::set_allometry_fix", "(with --tree-sizes) the cited allometry overrides and the archetype crown/height range")
@@ -235,6 +243,12 @@ pub const SWITCHES: &[Switch] = &[
     row("--arbor2", "--no-arbor2", C::Args, L::Query, false, true, "eo-props arbor::set_arbor2 (main.rs, with --arbor)", "the arbor trees grown (arbor::grow2): size classes, maintenance histories, space colonization")
         .probe(|a, _| Some(a.props2.arbor2))
         .calls(&["set_arbor2("]),
+    row("--arbor-fit", "--no-arbor-fit", C::Args, L::Leaves, false, false, "eo-props arbor::set_arbor_fit (main.rs, with --arbor --arbor2)", "(opt-in until captures and a blind review) the arbor variants fitted to the drawn height per taxon, near cards no larger than the species' true leaf (arbor::fit)")
+        .probe(|a, _| Some(a.props2.arbor_fit))
+        .calls(&["set_arbor_fit("]),
+    row("--grown-trees", "--no-grown-trees", C::Args, L::Leaves, false, false, "eo-app props.rs (the library's `heroes`, with --arbor --arbor2; eo-props arbor::hero3::cook_heroes)", "the pollarded London planes' hero level to 20 m: welded wood, this year's shoots, every leaf on its shoot (eo-render props_lib2/arbor_hero.rs)")
+        .probe(|a, _| Some(a.props2.grown_trees))
+        .calls(&["hero3::cook_heroes("]),
     row("--leaf-fall", "--no-leaf-fall", C::Args, L::Query, false, true, "eo-render props::set_leaf_fall (main.rs)", "a leaf now and then falls from a street tree near the camera (props_leaf_fall.wgsl)")
         .probe(|a, _| Some(a.props2.leaf_fall))
         .calls(&["set_leaf_fall(", "leaf_fall("]),
@@ -246,6 +260,9 @@ pub const SWITCHES: &[Switch] = &[
         .calls(&["set_leaf_diag(", "leaf_diag("]),
     row("--palm-leaflets", "--no-palm-leaflets", C::Args, L::Query, false, true, "eo-app main.rs (the palm models' leaflets)", "the palms' fronds as leaflets")
         .probe(|a, _| Some(a.palm_leaflets)),
+    row("--palm-leaf-albedo", "--no-palm-leaf-albedo", C::Args, L::Leaves, false, false, "eo-landmarks features::set_palm_leaf_albedo (main.rs load_world_with_footways; palms.rs leaf_linear)", "the corridor palms' leaflets at a measured leaf's reflectance, the crown's shade not baked into their colour")
+        .probe(|a, _| Some(a.props2.palm_leaf_albedo))
+        .calls(&["set_palm_leaf_albedo(", "features::palm_leaf_albedo("]),
     // ---- the vegetation programme's wave-1 switches (eo-app props.rs VegSwitches): inert in the base ----
     row("--crown-v2", "--no-crown-v2", C::Args, L::Query, false, true, "eo-props arbor::cook::flags", "INERT: CookFlags::effective ANDs it with CROWN_V2_LIVE = false (eo-props arbor/card_geo.rs:45, cook.rs:79-85)")
         .inert()
