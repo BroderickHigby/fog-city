@@ -415,6 +415,94 @@ fn street_grad_scale() -> f32 {
 // An object's LOD role: a street tile's near pack (scene.rs `LOD_STREET_NEAR`).
 const ST_LOD_STREET_NEAR: u32 = 7u;
 
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS&STREET_SCAN_CRACKS+
+// (`--no-street-scan-cracks` off) The carriageway's cracks over the 4K base: the 4K `asphalt_04`
+// has none; the 2K scan it replaced (`polyhaven-asphalt-02`, 3 m tile) carries them, the
+// darkest, sharpest lines a walker sees ahead. Its albedo alpha holds their coverage (eo-assets
+// street_maps.rs `crack_coverage`: a 1.2 cm mask, street_render.rs `SCAN_CRACK_MASK_M` and
+// `SCAN_CRACK_RATIO`), so a mip's alpha is the share of a footprint that is crack. Measured
+// on the scan's diffuse and NRA maps at the mask's own footprint (8-texel blocks, its mip 3,
+// where the far blend below starts, so the far term is what the near read gives there),
+// coverage-weighted: the cracks' mean tone over the street material's mean (ST_ASPHALT_MEAN),
+// per channel (per texel, mip 0, it is 0.286, 0.293, 0.269),
+const ST_CRACK_TONE: vec3<f32> = vec3<f32>(0.368, 0.373, 0.347);
+// and their mean roughness and occlusion over its means (ST_ASPHALT_MEAN_ROUGH, _MEAN_AO).
+const ST_CRACK_ROUGH: f32 = 1.151;
+const ST_CRACK_AO: f32 = 0.898;
+// The mask's footprint (m, street_render.rs `SCAN_CRACK_MASK_M`): finer than it a crack's own
+// texels are drawn; from twice it on, its mean terms at its share of the pixel.
+const ST_CRACK_MASK_M: f32 = 0.012;
+// One step of the cooked coverage (eo-assets `CRACK_ALPHA_SPAN`: a full crack is 127 alpha
+// steps under 255); half a step or less is no crack.
+const ST_CRACK_STEP: f32 = 1.0 / 127.0;
+
+struct StCrack {
+    t: StTap,
+    cov: f32,
+};
+
+// One read of the scan's cracks at `uv` (its tiles) and gradients `gx`, `gy` scaled by `g` (the
+// TAAU bias as `st_tap` takes it): their coverage there, and the scan's terms where there is any.
+fn st_crack_read(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, g: f32) -> StCrack {
+    var o: StCrack;
+    let d = textureSampleGrad(street_albedo, street_sampler, uv, 0, gx * g, gy * g);
+    // (under the ready gate, the 1 x 1 placeholder: none)
+    o.cov = select(clamp((1.0 - d.a) * 255.0 * ST_CRACK_STEP, 0.0, 1.0), 0.0, d.a < 0.5);
+    if (o.cov > 0.5 * ST_CRACK_STEP) {
+        let m = textureSampleGrad(street_nra, street_sampler, uv, 0, gx * g, gy * g);
+        o.t.albedo = d.rgb;
+        o.t.rough = m.b;
+        o.t.ao = clamp((m.a * 255.0 - 128.0) / 127.0, 0.0, 1.0);
+        o.t.tn = m.rg * 2.0 - 1.0;
+    }
+    return o;
+}
+
+// sf:end
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS&STREET_SCAN_CRACKS&TAAU+
+// The cracks' gradient scale: the TAAU mip bias, as the 2K scans' `st_tap` takes it.
+fn st_crack_grad_scale() -> f32 {
+    return taau_grad_scale();
+}
+// sf:end
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS&STREET_SCAN_CRACKS&!TAAU+
+// The cracks' gradient scale (no TAAU compiled in: none).
+fn st_crack_grad_scale() -> f32 {
+    return 1.0;
+}
+// sf:end
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS&STREET_SCAN_CRACKS+
+// The scan's cracks over a base tap `f` (the carriageway; `uv`, `gx`, `gy` in the scan's tiles as
+// `st_tap` takes them; the street material's means). Read twice, the second turned and offset
+// as the base's own second read, switched under the base's slow field (cc0.wgsl
+// `cc0_street_asphalt_base`), so the scan's 3 m repeat never lays one crack down a whole block.
+// Each read's coverage takes the base's terms toward the crack's: up close its own texels,
+// past the mask's footprint its measured mean, so a crack thins with distance by its share of
+// the pixel, as in a photograph, and never vanishes at a threshold.
+fn st_scan_cracks(f: ptr<function, StTap>, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>, mean: vec3<f32>, mean_rough: f32, mean_ao: f32) {
+    let g = st_crack_grad_scale();
+    let far = smoothstep(1.0, 2.0, max(length(gx), length(gy)) * g * ST_ASPHALT_TILE / ST_CRACK_MASK_M);
+    let wb = clamp((st_noise(world.xz / CC0_ASPHALT_BASE_FIELD_M + 3.9) - 0.5) * CC0_ASPHALT_BASE_FIELD_GAIN + 0.5, 0.0, 1.0);
+    for (var i = 0; i < 2; i++) {
+        let second = i == 1;
+        let w = select(1.0 - wb, wb, second);
+        if (w <= 0.5 * ST_CRACK_STEP) {
+            continue;
+        }
+        let r = st_crack_read(select(uv, cc0_turn(uv) + 0.37, second), select(gx, cc0_turn(gx), second), select(gy, cc0_turn(gy), second), g);
+        let k = w * r.cov;
+        if (k <= 0.5 * ST_CRACK_STEP) {
+            continue;
+        }
+        let tn = select(r.t.tn, cc0_unturn_tn(r.t.tn), second);
+        (*f).albedo = mix((*f).albedo, mix(r.t.albedo, ST_CRACK_TONE * mean, far), k);
+        (*f).rough = mix((*f).rough, mix(r.t.rough, ST_CRACK_ROUGH * mean_rough, far), k);
+        (*f).ao = mix((*f).ao, mix(r.t.ao, ST_CRACK_AO * mean_ao, far), k);
+        (*f).tn = mix((*f).tn, tn * (1.0 - far), k);
+    }
+}
+// sf:end
+
 fn st_tap(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> StTap {
     var t: StTap;
 // sf:TAAU-
@@ -627,6 +715,11 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx_raw: vec3<f32>, dpy_raw: vec3
         // (`--no-street-asphalt-4k` off, the play look's set A loaded) the carriageway's base: the 4K
         // CC0 `asphalt_04` (cc0.wgsl)
         cc0_street_asphalt_base(&f, p, gx * sg, gy * sg, in.world, mean, mean_rough, mean_ao);
+// sf:end
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS&STREET_SCAN_CRACKS+
+        // (`--no-street-scan-cracks` off) and the 2K scan's cracks where they lay (its tile, the raw
+        // gradients: the TAAU bias as `st_tap` takes it)
+        st_scan_cracks(&f, p * k, gx * k, gy * k, in.world, mean, mean_rough, mean_ao);
 // sf:end
     } else if (near_scan) {
         f = st_tap(p * k, gx * k, gy * k, layer);

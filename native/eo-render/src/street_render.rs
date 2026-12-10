@@ -48,6 +48,19 @@
 //! * `--no-smooth-carriageway`: the carriageway's normals smoothed across its
 //!   camber strips and junction fans (street.rs `smooth_carriageway`) in every
 //!   mode, not only with a literal `--street-pbr` on the command line.
+//! * `--no-street-scan-cracks`: the cracks of the 2K asphalt scan
+//!   (`polyhaven-asphalt-02`, the base the 4K `asphalt_04` replaced; the 4K set
+//!   has none) laid back over the 4K base where they lay, as a coverage the scan
+//!   carries in its albedo alpha (eo-assets street_maps.rs `crack_coverage`,
+//!   cooked at load and cached). Up close a crack's own texels replace the
+//!   base's terms; past the mask's footprint its share of each pixel is drawn
+//!   at the cracks' measured mean tone, roughness and occlusion, so the cracks
+//!   thin with distance as a photograph's do instead of vanishing ten metres
+//!   ahead. Read twice (the second turned and offset) under the base's own
+//!   slow field, so the scan's 3 m repeat never lays one crack down a whole
+//!   block. Needs the 4K base (`--no-street-asphalt-4k` off, set A's
+//!   `asphalt_04` loaded); off, the scan's alpha is opaque and the shader as
+//!   before.
 //!
 //! Every switch is read from the process's arguments once (any mode: the
 //! shots, `--play`, `--ui`, `--connect`); eo-app's argument parsers accept
@@ -63,6 +76,7 @@ pub const SWITCHES: &[&str] = &[
     "--no-street-bank-pbr",
     "--no-street-near-zone",
     "--no-smooth-carriageway",
+    "--no-street-scan-cracks",
 ];
 
 /// The radius (m, camera to a street tile's rectangle) inside which the near
@@ -73,6 +87,24 @@ pub const SWITCHES: &[&str] = &[
 /// behind the camera that windows in front of it reflect is resident. At most
 /// four tiles (a 128 m tile and three neighbours) sit within it.
 pub const NEAR_ZONE_M: f32 = 64.0;
+
+/// (`--no-street-scan-cracks`) The crack mask's footprint on the 2K asphalt scan (m): at 1.2 cm
+/// boxes the scan's dark binder between its chips averages to its mean and only its cracks
+/// (1-5 cm wide) stay dark. Measured on its diffuse map in linear light (3 m tile, 1.46 mm
+/// texels, 8-texel boxes): 1.55 % of its area under half its mean, 2.28 % under 0.58, the crack
+/// lines and a few binder specks; at the texel itself 18.9 % is under half (binder).
+pub const SCAN_CRACK_MASK_M: f64 = 0.012;
+/// (`--no-street-scan-cracks`) The mask's ramp, luminance over the scan's mean at that footprint:
+/// all crack under the first, none over the second (the mask then covers 1.53 % of the scan; its
+/// coverage-weighted mean tone at the mask's footprint is 0.368, 0.373, 0.347 of the scan's mean,
+/// per channel, draw.wgsl `ST_CRACK_TONE`; per texel 0.286, 0.293, 0.269).
+pub const SCAN_CRACK_RATIO: [f32; 2] = [0.40, 0.58];
+
+/// The crack mask to cook into the asphalt scan's alpha this run (`--no-street-scan-cracks`: none,
+/// the maps and their cache key as before), for a scan tiled every `tile_m` metres.
+pub fn scan_crack_mask(tile_m: f64) -> Option<eo_assets::street_maps::CrackMask> {
+    scan_cracks().then(|| eo_assets::street_maps::CrackMask { size_tiles: SCAN_CRACK_MASK_M / tile_m, ratio: SCAN_CRACK_RATIO })
+}
 
 /// The street samplers' anisotropy with `--no-street-sharp` off (the CC0 sets' own, cc0.rs).
 pub const STREET_ANISOTROPY: u16 = 16;
@@ -100,6 +132,7 @@ switch!(sharp, "--no-street-sharp");
 switch!(bank_pbr, "--no-street-bank-pbr");
 switch!(near_zone, "--no-street-near-zone");
 switch!(smooth_carriageway, "--no-smooth-carriageway");
+switch!(scan_cracks, "--no-street-scan-cracks");
 
 thread_local! {
     /// (tests) the shader fixes forced off on this thread, to validate their `--no-` forms
@@ -113,6 +146,7 @@ pub fn shader_feature(name: &str) -> Option<bool> {
         "STREET_ASPHALT_4K" => asphalt_4k(),
         "STREET_SHARP" => sharp(),
         "STREET_BANK_PBR" => bank_pbr(),
+        "STREET_SCAN_CRACKS" => scan_cracks(),
         _ => return None,
     };
     Some(on && !SHADER_OFF.with(|c| c.get()))
@@ -135,7 +169,7 @@ pub fn street_anisotropy() -> u16 {
 /// One line for the log: which fixes this run draws.
 pub fn describe() -> String {
     format!(
-        "street render: rt near streets {}, 4K asphalt base {}, sharp sampling {}, bank pbr {}, near zone {} ({} m), smooth carriageway {}",
+        "street render: rt near streets {}, 4K asphalt base {}, sharp sampling {}, bank pbr {}, near zone {} ({} m), smooth carriageway {}, scan cracks {}",
         on_off(rt_near_streets()),
         on_off(asphalt_4k()),
         on_off(sharp()),
@@ -143,6 +177,7 @@ pub fn describe() -> String {
         on_off(near_zone()),
         NEAR_ZONE_M,
         on_off(smooth_carriageway()),
+        on_off(scan_cracks()),
     )
 }
 
@@ -189,6 +224,22 @@ mod tests {
         assert!(off.contains("smoothstep(140.0, 260.0, dist)"));
         assert!(!off.contains("cc0_street_ground"));
         assert!(off.contains("aaa_near, SF_AAA_DETAIL);"));
+    }
+
+    /// `--no-street-scan-cracks` takes the scan's cracks out of the shader (its block) and the
+    /// cook out of the street maps (no mask: their cache key and alpha as before).
+    #[test]
+    fn scan_cracks_follow_their_switch() {
+        assert_eq!(super::shader_feature("STREET_SCAN_CRACKS"), Some(true));
+        assert_eq!(super::with_shader_fixes_off(|| super::shader_feature("STREET_SCAN_CRACKS")), Some(false));
+        let m = super::scan_crack_mask(3.0).expect("on by default");
+        assert!((m.size_tiles - super::SCAN_CRACK_MASK_M / 3.0).abs() < 1e-12);
+        assert!(m.ratio[0] < m.ratio[1] && m.ratio[1] < 1.0, "a ramp under the scan's mean");
+        assert!(super::SWITCHES.contains(&"--no-street-scan-cracks"));
+        // the shader's footprint is the cook's
+        let wgsl = include_str!("draw.wgsl");
+        assert!(wgsl.contains(&format!("const ST_CRACK_MASK_M: f32 = {};", super::SCAN_CRACK_MASK_M)), "draw.wgsl ST_CRACK_MASK_M != SCAN_CRACK_MASK_M");
+        assert!(wgsl.contains(&format!("const ST_CRACK_STEP: f32 = 1.0 / {:.1};", eo_assets::street_maps::CRACK_ALPHA_SPAN)), "draw.wgsl ST_CRACK_STEP != 1 / CRACK_ALPHA_SPAN");
     }
 
     #[test]

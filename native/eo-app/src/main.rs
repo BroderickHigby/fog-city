@@ -2270,7 +2270,9 @@ fn spawn_street_maps(repo_root: std::path::PathBuf, cache: Option<std::path::Pat
             (a.id.as_str(), a.provenance.as_str(), a.diffuse.as_str(), a.nra.as_str()),
             (c.id.as_str(), c.provenance.as_str(), c.diffuse.as_str(), c.nra.as_str()),
         ];
-        eo_assets::street_maps::load_cached(&repo_root, &sets, cache.as_deref())
+        // (`--no-street-scan-cracks` off) the asphalt scan's crack coverage in its alpha
+        let cracks = eo_render::street_render::scan_crack_mask(a.tile_metres);
+        eo_assets::street_maps::load_cached(&repo_root, &sets, cache.as_deref(), cracks)
     })
 }
 
