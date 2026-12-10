@@ -5411,9 +5411,12 @@ impl StreetWorld {
                     auto_merge_gaps: self.o.auto_merge_gaps,
                     procedural_signs: self.o.procedural_signs,
                 };
+                // A tile that does not solve draws no street at all: say why (the solve is
+                // cached per tile, so this prints once a tile).
                 return StreetscapeWorld::build_tile_from_topology(
                     &topo, &source, key, rb, &sampler, opts,
                 )
+                .map_err(|e| eprintln!("streetscape: tile {key:?} did not solve: {e:#}"))
                 .ok();
             }
         }
