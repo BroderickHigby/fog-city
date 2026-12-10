@@ -45,6 +45,9 @@ pub struct TreeJoin {
     pub opts: JoinOptions,
     /// Per list tree: where the DBH it is sized from came from (`Dbh` throughout without `young_trees`).
     pub source: Vec<Option<SizeSource>>,
+    /// Per list tree: the DBH (inches) it is sized from, where joined (the record's; with
+    /// `young_trees`, a placeholder's from its planting date, its block or the young prior).
+    pub dbh_in: Vec<Option<f64>>,
     /// List trees whose size the corrections changed (0 without any).
     pub changed: usize,
 }
@@ -64,6 +67,7 @@ impl TreeJoin {
         let mut record = Vec::with_capacity(n);
         let mut size = Vec::with_capacity(n);
         let mut source = Vec::with_capacity(n);
+        let mut dbh_in = Vec::with_capacity(n);
         let (mut joined, mut sized, mut changed) = (0, 0, 0);
         for i in 0..n {
             let r = crate::trees::record(w, i as u32);
@@ -94,9 +98,10 @@ impl TreeJoin {
             record.push(k.map(|k| k as u32));
             size.push(s);
             source.push(src);
+            dbh_in.push(k.and_then(|k| sizer.dbh(k).0));
         }
         drop(sizer);
-        TreeJoin { table, record, size, joined, sized, opts, source, changed }
+        TreeJoin { table, record, size, joined, sized, opts, source, dbh_in, changed }
     }
 
     /// The full species of list tree `i` ("Ulmus parvifolia :: Chinese Elm"), where joined.

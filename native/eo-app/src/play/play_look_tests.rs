@@ -227,6 +227,9 @@ fn play_look_turns_the_arbor_switches_on() {
     assert!(!off.props2.arbor && !off.props2.leaf_pbr, "the kill switches");
     assert!(!main_parse(&["--play-look", "--no-leaf-pbr"]).props2.leaf_pbr && main_parse(&["--play-look", "--no-leaf-pbr"]).props2.arbor, "one without the other");
     assert!(main_parse(&["--play-look", "--no-arbor", "--arbor"]).props2.arbor, "the last wins");
+    // (`--arbor-fit`) on in both, with its kill switch in both
+    assert!(p.props2.arbor_fit && m.props2.arbor_fit, "--arbor-fit in the play look");
+    assert!(!main_parse(&["--play-look", "--no-arbor-fit"]).props2.arbor_fit && !play(&["--no-arbor-fit"]).0.props2.arbor_fit, "--no-arbor-fit");
     let (q, h) = play(&["--no-arbor", "--no-leaf-pbr"]);
     assert_same_frame(&q, &h, &off, "--play --no-arbor --no-leaf-pbr");
     let digest = crate::bench::shots::look_digest;

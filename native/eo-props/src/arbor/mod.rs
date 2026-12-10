@@ -62,6 +62,7 @@ mod cards;
 mod clumps;
 mod cook;
 mod crown_bake;
+pub mod fit;
 mod foliage;
 mod form;
 pub mod grow2;
@@ -77,7 +78,7 @@ mod trunk_params;
 pub mod variety;
 
 pub use cards::{CARDS_PROVENANCE, CARDS2_PROVENANCE, CardClass, CardFile, CardOptics, CardRole, Cards, provenance as cards_provenance};
-pub use cook::{ArborLibrary, CookFlags, cook_all, cook_all_with, cook_flags, flags, set_arbor2, set_cook_flags};
+pub use cook::{ArborLibrary, CookFlags, cook_all, cook_all_with, cook_flags, flags, set_arbor2, set_arbor_fit, set_cook_flags};
 pub use form::{ArborForm, LEVELS, Level, NO_CARD, SideChannels};
 pub use hero::{ArborSpecies, Habit, TAXA, Taxon, species};
 pub use mesh::{build_forms, build_forms_with};
@@ -167,6 +168,27 @@ pub fn assign_variants_sized(points: &[TreePoint], dbh_in: &[Option<f64>], radiu
     assign_among(points, radius, &|i, v| class[i].is_none_or(|c| grow2::size_class(v) == c))
 }
 
+/// (`--arbor-fit`) `assign_variants` among the variants grown to about the height each tree is
+/// estimated to draw at (`drawn_m` in list order; `grown_m` the variants' heights by slot,
+/// `fit::set_grown`): those `fit::fitting_variants` passes, so a tree's variant is stretched
+/// inside `fit::FIT_RANGE` and its neighbours of its species still unlike it. A tree with no
+/// estimate may take any.
+pub fn assign_variants_fit(points: &[TreePoint], drawn_m: &[Option<f64>], grown_m: &[f32], radius: f64) -> Vec<u8> {
+    let mask: Vec<u32> = points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (Some(t), Some(d)) = (p.1, drawn_m.get(i).copied().flatten().filter(|d| d.is_finite() && *d > 0.0)) else { return u32::MAX };
+            let base = t as usize * VARIANTS;
+            match grown_m.get(base..base + VARIANTS) {
+                Some(g) => fit::fitting_variants(g, d as f32),
+                None => u32::MAX,
+            }
+        })
+        .collect();
+    assign_among(points, radius, &|i, v| mask[i] & (1 << v) != 0)
+}
+
 /// `assign_variants`, each tree choosing only among the variants `allowed(tree, variant)` passes
 /// (where none passes, among all).
 fn assign_among(points: &[TreePoint], radius: f64, allowed: &dyn Fn(usize, usize) -> bool) -> Vec<u8> {
@@ -230,5 +252,7 @@ mod tests_trunk;
 mod tests_variety;
 #[cfg(test)]
 mod tests_arbor2;
+#[cfg(test)]
+mod tests_fit;
 #[cfg(test)]
 mod tests_arbor3;

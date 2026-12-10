@@ -1360,6 +1360,9 @@ fn play_look_defaults_with(
     // defect of the on image alone is reported by two) the grown arbor trees (5-0 on both poses),
     // the falling leaves (2-0-3 and 0-0-5), the palms' leaflets (5-0), the crown hulls (1-1-3)
     a.props2.arbor2 = query("--arbor2", "--no-arbor2", None);
+    // (`--arbor-fit`, with `--arbor2`; on by default, not yet through a blind review) each grown
+    // tree drawn by a variant of about its drawn height, at true leaf size
+    a.props2.arbor_fit = query("--arbor-fit", "--no-arbor-fit", None);
     a.props2.leaf_fall = query("--leaf-fall", "--no-leaf-fall", None);
     a.palm_leaflets = query("--palm-leaflets", "--no-palm-leaflets", None);
     g.tree_crowns = Some(query("--tree-crowns", "--no-tree-crowns", None));

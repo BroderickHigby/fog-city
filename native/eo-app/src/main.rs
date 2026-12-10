@@ -2231,6 +2231,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     args.props2.veg.apply();
     // (`--arbor2`, with `--arbor`) the grown arbor trees: the cook's flag and the walk's placement
     eo_props::arbor::set_arbor2(args.props2.arbor && args.props2.arbor2);
+    // (`--arbor-fit`, with `--arbor2`)
+    eo_props::arbor::set_arbor_fit(args.props2.arbor && args.props2.arbor2 && args.props2.arbor_fit);
     // (`--leaf-fall`) before the props modules are built
     eo_render::props::set_leaf_fall(args.props2.leaf_fall);
     let use_site_driveways = args.gas_station && args.site_driveways;

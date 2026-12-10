@@ -909,10 +909,27 @@ impl Furniture {
                     ([r.x, r.z], taxon, if arbor2 { None } else { taxon.and_then(|_| slender(i, r.height_m)) })
                 })
                 .collect();
-            f.arbor_variants = if arbor2 {
-                // (`--arbor2`) a tree's recorded diameter picks its variants' size class
+            let grown = crate::arbor::fit::grown_heights();
+            f.arbor_variants = if arbor2 && crate::arbor::flags().arbor_fit && grown.len() == crate::arbor::TAXA.len() * crate::arbor::VARIANTS {
+                // (`--arbor-fit`) the height a tree draws at picks its variants: those grown to
+                // about that height (its size class from its drawn height; a placeholder
+                // diameter's tree drawn at its young-trees size, `tree_survey`)
+                let drawn: Vec<Option<f64>> = (0..n).map(|i| if pts[i as usize].1.is_some() { f.drawn_height_estimate(w, i) } else { None }).collect();
+                crate::arbor::assign_variants_fit(&pts, &drawn, &grown, crate::arbor::NEIGHBOUR_M)
+            } else if arbor2 {
+                // (`--arbor2`) a tree's recorded diameter picks its variants' size class; (with
+                // `--arbor-fit`, the grown heights unknown) its sizing diameter, a placeholder's
+                // from `--young-trees`
+                let fit = crate::arbor::flags().arbor_fit;
                 let dbh = |i: u32| -> Option<f64> {
                     let j = f.tree_join.as_ref()?;
+                    if fit {
+                        // a recorded diameter over the list's 3.0 in placeholder, or one
+                        // `--young-trees` gave a placeholder's tree
+                        use eo_data::tree_sizes::SizeSource as S;
+                        let from_young = !matches!(j.source.get(i as usize).copied().flatten(), Some(S::Dbh | S::None) | None);
+                        return j.dbh_in.get(i as usize).copied().flatten().filter(|d| *d > 3.0 || (from_young && *d > 0.0));
+                    }
                     let k = (*j.record.get(i as usize)?)?;
                     j.table.trees.get(k as usize)?.dbh_in.filter(|d| *d > 3.0)
                 };
@@ -995,6 +1012,23 @@ impl Furniture {
             None
         };
         let variant = species_variant.or_else(|| crate::eztree::surveyed_tree_variant(&t.form, variants, 0.0, t.leaf.as_deref()).ok()).unwrap_or(0);
+        let (scale, height_scale) = self.middle_scales(&t, variant);
+        let mut tagged = variant as u16;
+        if self.arbor
+            && let Some(taxon) = crate::arbor::taxon_for_genus(&t.genus)
+        {
+            tagged = crate::arbor::tag_variant(tagged, taxon, self.arbor_variants.get(id as usize).copied().unwrap_or(0) as usize);
+        }
+        let yaw = (crate::arbor::instance_hash(t.x, t.z) & 0xffff) as f64 / 65536.0 * std::f64::consts::TAU;
+        // on the terrain plus the footway's lift, as the far list stands it (`PropsWorld::ground`, the
+        // drawn street surface, takes tens of milliseconds a point: the walk's own place replaces this)
+        let y = w.street.ground(t.x, t.z) + w.street.o.footway_lift;
+        Some(crate::Prop { model: crate::Model::Tree, pos: [t.x, y, t.z], yaw, scale: [scale as f32, height_scale as f32, scale as f32], variant: tagged, live: crate::Live::None })
+    }
+
+    /// A list tree's scale and height scale as street form `variant` by `seat`'s rules, their
+    /// random parts at the middle of their spans.
+    fn middle_scales(&self, t: &TreeRec, variant: usize) -> (f64, f64) {
         let species = crate::eztree::street_tree_species().ok().and_then(|s| s.get(variant)).and_then(|id| crate::eztree::ez_species(id).ok());
         // `seat`'s scale, its random part at its middle
         let mut scale = 0.82 + 0.25;
@@ -1018,17 +1052,31 @@ impl Furniture {
             let hf = sp.height_factor.filter(|v| *v != 0.0).unwrap_or(1.0);
             height_scale = clamp(h * hf / sp.height_m, floor, ceiling);
         }
-        let mut tagged = variant as u16;
-        if self.arbor
-            && let Some(taxon) = crate::arbor::taxon_for_genus(&t.genus)
-        {
-            tagged = crate::arbor::tag_variant(tagged, taxon, self.arbor_variants.get(id as usize).copied().unwrap_or(0) as usize);
+        (scale, height_scale)
+    }
+
+    /// (`--arbor-fit`) The height (m) list tree `id` most likely draws at: its street form as
+    /// `tree_spec` picks it (the species table's form, else its species', else its survey form's at
+    /// station 0), its height scale by `seat`'s rules at the middle of their random spans, times
+    /// the form's drawn height (`eztree::street_form_heights`). None for a palm or a form not built.
+    pub fn drawn_height_estimate(&self, w: &PropsWorld, id: u32) -> Option<f64> {
+        let t = self.tree(w, id);
+        if t.form == "palm" {
+            return None;
         }
-        let yaw = (crate::arbor::instance_hash(t.x, t.z) & 0xffff) as f64 / 65536.0 * std::f64::consts::TAU;
-        // on the terrain plus the footway's lift, as the far list stands it (`PropsWorld::ground`, the
-        // drawn street surface, takes tens of milliseconds a point: the walk's own place replaces this)
-        let y = w.street.ground(t.x, t.z) + w.street.o.footway_lift;
-        Some(crate::Prop { model: crate::Model::Tree, pos: [t.x, y, t.z], yaw, scale: [scale as f32, height_scale as f32, scale as f32], variant: tagged, live: crate::Live::None })
+        let variants = self.variant_count(self.k("tree"));
+        let species = self.tree_join.as_ref().and_then(|j| j.species(t.id));
+        let chosen = if self.species_table {
+            species.and_then(|s| crate::arbor::species::table_tree_variant(s, variants, t.leaf.as_deref()))
+        } else if self.tree_species {
+            crate::eztree::species_tree_variant(&t.genus, species, variants, t.leaf.as_deref())
+        } else {
+            None
+        };
+        let variant = chosen.or_else(|| crate::eztree::surveyed_tree_variant(&t.form, variants, 0.0, t.leaf.as_deref()).ok()).unwrap_or(0);
+        let (_, height_scale) = self.middle_scales(&t, variant);
+        let h = crate::eztree::street_form_heights().get(variant).copied().filter(|h| h.is_finite() && *h > 0.0)?;
+        Some(height_scale * h)
     }
 
     /// The runtime's seed id of a ribbon: its first piece's stable key.

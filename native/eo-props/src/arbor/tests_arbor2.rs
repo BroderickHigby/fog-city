@@ -354,8 +354,8 @@ fn join_probe() {
 #[test]
 #[ignore]
 fn tone_probe() {
-    let today = CookFlags { arbor2: false, ..CookFlags::LIVE };
-    let grown = CookFlags::LIVE;
+    let today = CookFlags { arbor2: false, arbor_fit: false, ..CookFlags::LIVE };
+    let grown = CookFlags { arbor_fit: false, ..CookFlags::LIVE };
     for t in TAXA {
         let mut line = format!("{:<18}", species(t).key);
         for (name, f) in [("today", today), ("arbor2", grown)] {
