@@ -2082,10 +2082,12 @@ pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>,
     // --- curated park botanical specimens (palms, weeping eucalyptus, blossom, shrubs & flax)
     // on 512px alpha-cutout PBR botanical cards + seamless PBR bark (`park_botanical_atlas.rs`).
     let pb = super::park_botanical_atlas::cook(out);
+    // (`--no-dolores-palm-records`: the stout fan palms keep their dry-thatch skirt.)
+    let records = eo_landmarks::vegetation::dolores_palm_records();
     for k in 0..V_SPECIMENS {
         let mut ids = [NONE; 3];
         for (l, id) in ids.iter_mut().enumerate() {
-            park_specimen(&mut out.b, &pb, k as u8, l as u32, 1400 + k * 29);
+            park_specimen(&mut out.b, &pb, k as u8, l as u32, 1400 + k * 29, records);
             *id = out.finish();
         }
         let model = V_SPECIMEN + k;
@@ -4418,7 +4420,12 @@ fn fan_frond(
 /// `style 2` medium-tall mid-park fan palm (~15.0 m),
 /// `style 3` towering slender Dolores Street `Washingtonia robusta` (~31.5 m, bold tufted skyline crown + long shaggy skirt),
 /// `style 4` sturdy compact leaning park fan palm C (~8.1 m: distinct lean & silhouette so foreground palms never look cloned).
-fn fan_palm(b: &mut Builder, pb: &ParkBotanicalMats, style: u8, lod: u32, seed: u32) {
+///
+/// `bare`: no dry-thatch skirt (`skirt_h` 0), every other part as with it. The park's fan
+/// palms stand on clean grey trunks in the open photographs of the grove (Wikimedia Commons
+/// "Mission Dolores Park view January 2026", 4300streetcar, CC BY 4.0; "Dolores Park May
+/// 2025", Alexwennerberg, CC0): `--no-dolores-palm-records` keeps the skirt.
+fn fan_palm(b: &mut Builder, pb: &ParkBotanicalMats, style: u8, lod: u32, seed: u32, bare: bool) {
     let (trunk_h, r_base, r_mid, r_top, bend, skirt_h, fan_scale, n_fronds) = match style {
         0 => (6.2f32, 0.40f32, 0.25f32, 0.29f32, [0.42f32, 0.18f32], 1.62f32, 1.06f32, [46u32, 32, 20][lod as usize]),
         1 => (7.4f32, 0.42f32, 0.26f32, 0.30f32, [-0.54f32, 0.28f32], 1.95f32, 1.14f32, [48u32, 34, 20][lod as usize]),
@@ -4426,6 +4433,7 @@ fn fan_palm(b: &mut Builder, pb: &ParkBotanicalMats, style: u8, lod: u32, seed: 
         3 => (27.6f32, 0.38f32, 0.22f32, 0.20f32, [1.85f32, -1.05f32], 3.65f32, 1.56f32, [48u32, 34, 22][lod as usize]),
         _ => (5.4f32, 0.39f32, 0.25f32, 0.28f32, [0.36f32, -0.32f32], 1.48f32, 1.04f32, [44u32, 30, 18][lod as usize]),
     };
+    let skirt_h = if bare { 0.0 } else { skirt_h };
     let (top, sway_top) = palm_trunk(b, pb.bark_fan, pb.bark_wood, pb.fan_dry, trunk_h, r_base, r_mid, r_top, bend, false, skirt_h, lod, seed);
     let crown_c = [top[0], top[1] + 0.62 * fan_scale, top[2]];
     let crown_r = 2.45 * fan_scale;
@@ -5019,14 +5027,17 @@ fn flax_agave(b: &mut Builder, pb: &ParkBotanicalMats, lod: u32, seed: u32) {
 }
 
 /// Dispatch builder for `eo_landmarks::vegetation::Kind::ParkSpecimen(kind)`.
-fn park_specimen(b: &mut Builder, pb: &ParkBotanicalMats, kind: u8, lod: u32, seed: u32) {
+///
+/// `records` (`eo_landmarks::vegetation::dolores_palm_records`): the three stout park fan
+/// palms (the grove's forms) without their dry-thatch skirt; off, every specimen as before.
+fn park_specimen(b: &mut Builder, pb: &ParkBotanicalMats, kind: u8, lod: u32, seed: u32, records: bool) {
     use eo_landmarks::vegetation as v;
     match kind {
-        v::PARK_FAN_PALM_STOUT => fan_palm(b, pb, 0, lod, seed),
-        v::PARK_FAN_PALM_STOUT_B => fan_palm(b, pb, 1, lod, seed + 97),
-        v::PARK_FAN_PALM_MED => fan_palm(b, pb, 2, lod, seed + 193),
-        v::PARK_FAN_PALM_TALL => fan_palm(b, pb, 3, lod, seed + 281),
-        v::PARK_FAN_PALM_STOUT_C => fan_palm(b, pb, 4, lod, seed + 373),
+        v::PARK_FAN_PALM_STOUT => fan_palm(b, pb, 0, lod, seed, records),
+        v::PARK_FAN_PALM_STOUT_B => fan_palm(b, pb, 1, lod, seed + 97, records),
+        v::PARK_FAN_PALM_MED => fan_palm(b, pb, 2, lod, seed + 193, false),
+        v::PARK_FAN_PALM_TALL => fan_palm(b, pb, 3, lod, seed + 281, false),
+        v::PARK_FAN_PALM_STOUT_C => fan_palm(b, pb, 4, lod, seed + 373, records),
         v::PARK_DATE_PALM => date_palm(b, pb, lod, seed),
         v::PARK_BLOSSOM_TREE => blossom_tree(b, pb, lod, seed),
         v::PARK_SHRUB_HEDGE => park_hedge_shrub(b, pb, lod, seed),
@@ -5078,13 +5089,14 @@ mod tests {
             bark_date: 7,
             bark_wood: 8,
         };
-        for k in 0..V_SPECIMENS {
+        // (with and without `--no-dolores-palm-records`: the stout fan palms' skirts)
+        for (records, k) in [false, true].into_iter().flat_map(|r| (0..V_SPECIMENS).map(move |k| (r, k))) {
             let mut tris = [0usize; 3];
             let mut max_y = 0.0f32;
             let mut min_y = f32::INFINITY;
             for (l, t) in tris.iter_mut().enumerate() {
                 let mut b = Builder::default();
-                park_specimen(&mut b, &pb, k as u8, l as u32, 1400 + k * 29);
+                park_specimen(&mut b, &pb, k as u8, l as u32, 1400 + k * 29, records);
                 // Every botanical specimen must emit alpha-cutout geometry at LOD 0, LOD 1 (Cascade 0 sun shadow), and LOD 2.
                 assert!(!b.cut.is_empty(), "specimen {k} lod {l} missing alpha-cutout triangles");
                 *t = (b.opaque.len() + b.cut.len()) / 3;
@@ -5104,7 +5116,7 @@ mod tests {
                     }
                 }
             }
-            assert!(tris[0] > tris[1] && tris[1] > tris[2] && tris[2] > 0, "specimen {k}: tris {tris:?}");
+            assert!(tris[0] > tris[1] && tris[1] > tris[2] && tris[2] > 0, "specimen {k} (records {records}): tris {tris:?}");
             assert!(tris[0] < 9500, "specimen {k} near lod too heavy: {}", tris[0]);
             if k as u8 == eo_landmarks::vegetation::PARK_FAN_PALM_TALL {
                 assert!(max_y > 29.0 && max_y < 36.0, "tall fan palm height {max_y}");
@@ -5123,6 +5135,59 @@ mod tests {
             } else if k as u8 == eo_landmarks::vegetation::PARK_SHRUB_HEDGE {
                 assert!(min_y <= -0.35, "hedge shrub must extend below ground for steep slopes: min_y={min_y}");
             }
+        }
+    }
+
+    /// The specimens' material ids in these tests (any distinct ids).
+    fn specimen_mats() -> ParkBotanicalMats {
+        ParkBotanicalMats { fan_live: 0, fan_dry: 1, date_frond: 2, eucalypt_curtain: 3, shrub_flower: 4, blossom_flax: 5, bark_fan: 6, bark_date: 7, bark_wood: 8 }
+    }
+
+    /// `--no-dolores-palm-records` (records off) builds every specimen as before. With the
+    /// records only the three stout fan palms change, and only by losing the dry-thatch skirt
+    /// (`palm_trunk`: tiers x cards x (nu + 1)(nv + 1) vertices of the dry-frond material): every
+    /// other vertex and triangle is the same, in the same order.
+    #[test]
+    fn dolores_palm_records_take_only_the_stout_fan_palms_skirts() {
+        use eo_landmarks::vegetation as v;
+        let pb = specimen_mats();
+        for k in 0..V_SPECIMENS {
+            let stout = matches!(k as u8, v::PARK_FAN_PALM_STOUT | v::PARK_FAN_PALM_STOUT_B | v::PARK_FAN_PALM_STOUT_C);
+            for l in 0..3u32 {
+                let build = |records| {
+                    let mut b = Builder::default();
+                    park_specimen(&mut b, &pb, k as u8, l, 1400 + k * 29, records);
+                    b
+                };
+                let (off, on) = (build(false), build(true));
+                let skirt = if stout { [4 * 14 * 9, 2 * 10 * 9, 6 * 4][l as usize] } else { 0 };
+                assert_eq!(off.v.len() - on.v.len(), skirt, "specimen {k} lod {l}");
+                let first = off.v.iter().zip(&on.v).position(|(a, b)| bytemuck::bytes_of(a) != bytemuck::bytes_of(b)).unwrap_or(on.v.len());
+                assert!(off.v[first..first + skirt].iter().all(|x| x.material == pb.fan_dry), "specimen {k} lod {l}: the cards taken are the skirt's");
+                let rest = |b: &[PropVertex]| bytemuck::cast_slice::<PropVertex, u8>(b).to_vec();
+                assert_eq!(rest(&off.v[first + skirt..]), rest(&on.v[first..]), "specimen {k} lod {l}: the crown is the same");
+                let kept = |ix: &[u32]| -> Vec<u32> {
+                    let skirt_v = |i: u32| (first..first + skirt).contains(&(i as usize));
+                    ix.chunks_exact(3).filter(|t| !t.iter().any(|&i| skirt_v(i))).flatten().map(|&i| if i as usize >= first + skirt { i - skirt as u32 } else { i }).collect()
+                };
+                assert_eq!(kept(&off.opaque), on.opaque, "specimen {k} lod {l}");
+                assert_eq!(kept(&off.cut), on.cut, "specimen {k} lod {l}");
+                assert_eq!(off.cut.len() > on.cut.len(), stout, "specimen {k} lod {l}");
+            }
+        }
+    }
+
+    /// `eo_landmarks::vegetation::PARK_DATE_PALM_TOP_M` (the Dolores rows sized to a record's
+    /// height) is the date palm's top as the cook builds it (its seed, the near level).
+    #[test]
+    fn the_dolores_records_date_palm_top_is_the_model_top() {
+        use eo_landmarks::vegetation as v;
+        let k = v::PARK_DATE_PALM as u32;
+        for records in [false, true] {
+            let mut b = Builder::default();
+            park_specimen(&mut b, &specimen_mats(), k as u8, 0, 1400 + k * 29, records);
+            let top = b.v.iter().map(|x| x.pos[1]).fold(f32::MIN, f32::max);
+            assert!((top - v::PARK_DATE_PALM_TOP_M).abs() < 0.005, "date palm top {top} m, the constant {} m", v::PARK_DATE_PALM_TOP_M);
         }
     }
 

@@ -19,8 +19,9 @@
 //! - the ground cover (eo-landmarks `GroundCover::digest`, the greens as
 //!   loaded) and whether the lawn is the tended one (`--turf-sward`);
 //! - the switches the build reads: the photoreal lawn's masks
-//!   (`--lawn-photoreal`), the vegetation switches and Dolores' foliage (the
-//!   park tree rings), the ground scale;
+//!   (`--lawn-photoreal`), the vegetation switches, Dolores' foliage and its
+//!   palm records (`--no-dolores-palm-records`; the park tree rings), the
+//!   ground scale;
 //! - `SOURCE_HASH` (build.rs): lawn_blades.rs, this file, the sward's, the
 //!   scene's layout (scene.rs), eo-landmarks' sources and tables, eo-data's
 //!   ground scale.
@@ -150,6 +151,11 @@ pub fn key(objects: &[GpuObject], vertices: &[Vertex], indices: &[u32], tended: 
         u8::from(super::sward::lawn_photoreal_enabled()),
         u8::from(eo_landmarks::vegetation::dolores_foliage()),
     ]);
+    // (the Dolores palm rows' kinds and sizes set their ground rings, lawn_blades.rs pass D;
+    // off: the key as before)
+    if eo_landmarks::vegetation::dolores_palm_records() {
+        h.update(b"dolores-palm-records-v1");
+    }
     h.update(eo_data::groundscale::scale().to_le_bytes());
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

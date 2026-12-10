@@ -744,6 +744,10 @@ impl PropLibrary {
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
         // the near-plant detail pass (`--no-plant-detail` and its parts; vegetation_models.rs, verge_life.rs).
         h.update(eo_landmarks::vegetation::plant_detail().key());
+        // the Dolores stout fan palms' skirts follow `--no-dolores-palm-records` (vegetation_models.rs; off: the key as before).
+        if eo_landmarks::vegetation::dolores_palm_records() {
+            h.update(b"dolores-palm-records-v1");
+        }
         // (coyote brush's near leaves only with them: off, the key as before. Their colour
         // follows the atlas, already keyed above.)
         if eo_landmarks::vegetation::plant_detail().shrub_leaves {
