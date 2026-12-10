@@ -27,6 +27,8 @@ fn main() {
     street_scan::streetscape_switches(street_scan::streetscape_arg());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r: f64 = args.iter().find_map(|a| a.strip_prefix("--r=")).and_then(|s| s.parse().ok()).unwrap_or(20.0);
+    // `--with-verge`: the banks count among the surfaces two of which may cover a point
+    let with_verge = args.iter().any(|a| a == "--with-verge");
     let pts: Vec<[f64; 2]> = args
         .iter()
         .filter(|a| !a.starts_with("--"))
@@ -49,7 +51,7 @@ fn main() {
         println!("\n=== ({:.1}, {:.1}) r {r} m, tile {key:?}; survey ground {:.2}, carpet {:.2}", p[0], p[1], w.ground(p[0], p[1]), w.carpet_y(p[0], p[1]));
         legacy_caps(&w, p);
         if args.iter().any(|a| a == "--cover") {
-            covering(&w, p[0], p[1]);
+            covering(&w, p[0], p[1], with_verge);
         }
         if args.iter().any(|a| a == "--tris") {
             // every triangle of the point's tile with a corner within r
@@ -129,7 +131,7 @@ fn main() {
                 if (x - p[0]).hypot(z - p[1]) > r {
                     continue;
                 }
-                let ls: Vec<(f64, Layer)> = w.paved_layers(x, z).into_iter().filter(|(_, l)| !matches!(l, Layer::Verge | Layer::Ground)).collect();
+                let ls: Vec<(f64, Layer)> = w.paved_layers(x, z).into_iter().filter(|(_, l)| *l != Layer::Ground && (with_verge || *l != Layer::Verge)).collect();
                 // two surfaces apart by more than a shared edge's f32 crumbs (a triangle pair's
                 // common edge on the grid line holds the point twice at one height)
                 let spread = ls.iter().map(|q| q.0).fold(f64::MIN, f64::max) - ls.iter().map(|q| q.0).fold(f64::MAX, f64::min);
@@ -138,7 +140,7 @@ fn main() {
                     if multi <= 8 {
                         println!("    multi at ({x:.1}, {z:.1}): {ls:?}");
                         if multi <= 3 {
-                            covering(&w, x, z);
+                            covering(&w, x, z, with_verge);
                         }
                     }
                 }
@@ -158,14 +160,14 @@ fn main() {
 /// Every walkable triangle of the 3 x 3 near meshes round (x, z) holding the
 /// point: its tile, index, layer, the global creator's surface kind and flags
 /// (under `--streetscape`), and its corners.
-fn covering(w: &StreetWorld, x: f64, z: f64) {
+fn covering(w: &StreetWorld, x: f64, z: f64, with_verge: bool) {
     let key = eo_street::tile_key(x, z);
     for dj in -1..=1 {
         for di in -1..=1 {
             let k = (key.0 + di, key.1 + dj);
             let m = w.cached_mesh(k);
             for (t, l) in m.layers.iter().enumerate() {
-                if !l.walkable() || matches!(l, Layer::Verge | Layer::Ground) {
+                if !l.walkable() || *l == Layer::Ground || (!with_verge && *l == Layer::Verge) {
                     continue;
                 }
                 let v = [0, 1, 2].map(|q| m.positions[m.indices[3 * t + q] as usize].map(f64::from));
