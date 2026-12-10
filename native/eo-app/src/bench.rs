@@ -636,11 +636,11 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
         }
         if t.elapsed().as_secs_f64() > timeout_s {
             // say what never settled instead of passing silently.
-            eprintln!("settle: timed out after {timeout_s:.0} s at eye ({:.0}, {:.0}, {:.0}): {}, props settled {} {}", cam.eye.x, cam.eye.y, cam.eye.z, models.unsettled(), props.as_deref().is_none_or(|p| p.settled()), renderer.ambient.unsettled());
+            eprintln!("settle: timed out after {timeout_s:.0} s at eye ({:.0}, {:.0}, {:.0}): {}, props settled {}{} {}", cam.eye.x, cam.eye.y, cam.eye.z, models.unsettled(), props.as_deref().is_none_or(|p| p.settled()), props.as_deref().map(|p| p.unsettled()).unwrap_or_default(), renderer.ambient.unsettled());
             break;
         }
         if t.elapsed().as_secs_f64() > next_note_s {
-            eprintln!("settle: still waiting after {next_note_s:.0} s: {}, props settled {} {}", models.unsettled(), props.as_deref().is_none_or(|p| p.settled()), renderer.ambient.unsettled());
+            eprintln!("settle: still waiting after {next_note_s:.0} s: {}, props settled {}{} {}", models.unsettled(), props.as_deref().is_none_or(|p| p.settled()), props.as_deref().map(|p| p.unsettled()).unwrap_or_default(), renderer.ambient.unsettled());
             next_note_s += 60.0;
         }
         // Pumping faster lands sooner only what this thread writes or evicts a
