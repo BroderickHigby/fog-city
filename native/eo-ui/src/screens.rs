@@ -2524,6 +2524,52 @@ fn edges(vp: Viewport) -> (f32, f32) {
 }
 
 /// Top-Center Floating Translucent Rounded Pill Compass + Street/District Whisper (`ref_hud_driving_v2` 1:1).
+/// (`Ui::text_halo`, eo-app `--play-hud`) A feathered dark halo under a line of HUD text,
+/// one value for the clock and the street line.
+///
+/// What is derived and what is chosen:
+/// - `alpha` 0.80 is derived: the text (#f6f4ef, relative luminance 0.90) keeps the WCAG 2.2
+///   SC 1.4.3 text contrast of 4.5:1 over the palest play-look sky measured (relative
+///   luminance 0.67, corridor pose e6 of the engine loop's base capture) only if the pixels
+///   round the glyphs fall to 0.16 or below, which a halo of colour `rgb` covering 0.8 of them
+///   gives.
+/// - `sigma` and the pads are chosen, not derived: the smallest feather (6 px) and margins
+///   (14 px each side, 3 px above, 6 px below the line box) whose rendered frames measured
+///   4.5:1 or more next to the glyphs on every corridor pose and on flat white; the check is
+///   `rounds/r2/game/contrast-check.py`, which fails below 4.5:1.
+pub(crate) struct TextHalo {
+    pub alpha: f32,
+    pub rgb: [u8; 3],
+    pub sigma: f32,
+    pub pad_x: f32,
+    pub pad_top: f32,
+    pub pad_bottom: f32,
+}
+
+pub(crate) const PLAY_TEXT_HALO: TextHalo = TextHalo { alpha: 0.80, rgb: [4, 8, 14], sigma: 6.0, pad_x: 14.0, pad_top: 3.0, pad_bottom: 6.0 };
+
+impl TextHalo {
+    /// The halo under text `w` wide whose line box starts at `top` and is `size` tall.
+    fn draw(&self, p: &mut Painter, x: f32, top: f32, w: f32, size: f32) {
+        let r = Rect::new(x - self.pad_x, top - self.pad_top, w + 2.0 * self.pad_x, size + self.pad_top + self.pad_bottom);
+        let [cr, cg, cb] = self.rgb;
+        p.shadow(r, size * 0.5, 1.0, self.sigma, rgba(cr, cg, cb, self.alpha));
+    }
+
+    /// The relative luminance (WCAG 2.2) of a pixel of `under` luminance with the halo's core
+    /// over it (`coverage` of `alpha`), blended in linear light.
+    pub fn surround_luminance(&self, under: f64, coverage: f64) -> f64 {
+        let lin = |c: u8| {
+            let c = f64::from(c) / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let [r, g, b] = self.rgb;
+        let halo = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        let a = f64::from(self.alpha) * coverage;
+        under * (1.0 - a) + halo * a
+    }
+}
+
 fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str) {
     let vp = c.vp;
     let cx = vp.w * 0.5;
@@ -2615,9 +2661,8 @@ fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str
         let lw = p.text_width(street_district, loc_st);
         let loc_y = pill.bottom() + 9.0;
         if c.text_halo {
-            // (`--play-hud`) the clock's halo (see there): 4.5:1 over the palest sky measured
-            let halo = Rect::new(cx - lw * 0.5 - 14.0, loc_y - 3.0, lw + 28.0, loc_sz + 9.0);
-            p.shadow(halo, loc_sz * 0.5, 1.0, 6.0, rgba(4, 8, 14, 0.80));
+            // (`--play-hud`) the street line on the clock's 4.5:1 halo (`PLAY_TEXT_HALO`)
+            PLAY_TEXT_HALO.draw(p, cx - lw * 0.5, loc_y, lw, loc_sz);
         } else {
             let halo = Rect::new(cx - lw * 0.5 - 12.0, loc_y + 1.0, lw + 24.0, loc_sz + 3.0);
             p.shadow(halo, loc_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
@@ -2827,6 +2872,16 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
         format!("{} \u{b7} {}", c.mem.street, district)
     };
 
+    // What this frame draws, for eo-app's play counters (`Ui::hud_readout`).
+    let r = &mut c.mem.readout;
+    r.frames += 1;
+    r.frames_with_street_line += u64::from(pl.show_compass && !street_district.is_empty());
+    r.frames_with_radar += u64::from(pl.show_minimap && !minimal);
+    r.compass = pl.show_compass;
+    if r.street_district != street_district {
+        r.street_district.clone_from(&street_district);
+    }
+
     // 1. Top-Center: Floating Translucent Pill Compass + Street/District Whisper (`ref_hud_driving_v2` 1:1).
     if pl.show_compass {
         hud_compass_pill(p, c, ey, &street_district);
@@ -2861,16 +2916,13 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
     let clk_w = p.text_width(&clock, clk_st);
     let clk_b = p.text.baseline(clk_st, ty, 1.1);
     if c.text_halo {
-        // (`--play-hud`) a feathered dark halo under the clock's text, dark enough that the
-        // clock (#f6f4ef, relative luminance 0.90) keeps the WCAG 2.2 SC 1.4.3 text contrast of
-        // 4.5:1 over the palest play-look sky measured (relative luminance 0.67, corridor e6):
-        // the surround must fall to 0.16, so the halo's core covers 0.8 of it (sigma 6 px, so
-        // the core keeps 0.97 of the alpha on a 9 px taller box than the glyphs).
-        let clk_sz = clk_st.size;
-        let halo = Rect::new(right - clk_w - 14.0, ty - 3.0, clk_w + 28.0, clk_sz + 9.0);
-        p.shadow(halo, clk_sz * 0.5, 1.0, 6.0, rgba(4, 8, 14, 0.80));
+        // (`--play-hud`) the clock on its 4.5:1 halo (`PLAY_TEXT_HALO`)
+        PLAY_TEXT_HALO.draw(p, right - clk_w, ty, clk_w, clk_st.size);
     }
     p.text_shadowed(right - clk_w, clk_b, &clock, clk_st, theme::hex(0xf6f4ef), 0.78);
+    if c.mem.readout.clock != clock {
+        c.mem.readout.clock.clone_from(&clock);
+    }
     *c.fmt = clock;
 
     // 3. Bottom-Left: Sculpted Rounded Tilted Minimap + Razor-Thin Segmented Seafoam Health Bar (`ref_hud_driving_v2` 1:1).
@@ -3161,6 +3213,27 @@ pub(crate) fn devlogs_overlay(p: &mut Painter, c: &mut Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (`PLAY_TEXT_HALO`, eo-app `--play-hud`) The halo's alpha is the derived one: under its
+    /// core the palest play-look sky measured (relative luminance 0.67, corridor e6) falls far
+    /// enough that the HUD text (#f6f4ef) keeps WCAG 2.2's 4.5:1, whether the blend runs in
+    /// linear light or on sRGB-encoded values; 5 % less alpha would not keep it in linear light.
+    #[test]
+    fn the_play_text_halo_keeps_4_5_to_1_over_the_palest_sky() {
+        let to_lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let to_srgb = |l: f64| if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+        let text = 0.2126 * to_lin(246.0 / 255.0) + 0.7152 * to_lin(244.0 / 255.0) + 0.0722 * to_lin(239.0 / 255.0);
+        let ratio = |under: f64| (text + 0.05) / (under + 0.05);
+        let sky = 0.67;
+        let h = &PLAY_TEXT_HALO;
+        let linear = h.surround_luminance(sky, 1.0);
+        let a = f64::from(h.alpha);
+        let halo_srgb = f64::from(h.rgb[1]) / 255.0; // the halo is near black: its green channel stands for it
+        let encoded = to_lin(to_srgb(sky) * (1.0 - a) + halo_srgb * a);
+        assert!(ratio(linear) >= 4.5, "linear blend: {:.2}:1", ratio(linear));
+        assert!(ratio(encoded) >= 4.5, "sRGB blend: {:.2}:1", ratio(encoded));
+        assert!(ratio(h.surround_luminance(sky, 0.95)) < 4.5, "the alpha is the least that keeps 4.5:1, not a margin");
+    }
 
     /// The card's distance and walking time: miles to a tenth, feet under a
     /// tenth of a mile, the minutes rounded up, hours past an hour.

@@ -367,6 +367,23 @@ pub(crate) struct HudMemory {
     pub weapon_at: f64,
     pub street: String,
     pub street_at: [f32; 2],
+    pub readout: HudReadout,
+}
+
+/// What the HUD drew (`Ui::hud_readout`): counted by eo-app's play window (`play-counters.json`)
+/// so a run of real play shows the HUD ran and what it showed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HudReadout {
+    /// Frames the HUD screen drew with its visibility not "off".
+    pub frames: u64,
+    /// Of those, frames whose street and district line was not empty.
+    pub frames_with_street_line: u64,
+    /// Of those, frames that drew the radar plate (visibility "full").
+    pub frames_with_radar: u64,
+    /// The last frame's street and district line, clock and compass.
+    pub street_district: String,
+    pub clock: String,
+    pub compass: bool,
 }
 
 pub(crate) const HUD_MAP_SIZE: u32 = 2048;
@@ -679,6 +696,11 @@ impl Ui {
     }
 
     /// The motion clock, seconds (the host passes its frame time).
+    /// What the HUD drew so far (`HudReadout`).
+    pub fn hud_readout(&self) -> &HudReadout {
+        &self.hud_mem.readout
+    }
+
     pub fn set_time(&mut self, now: f64) {
         self.now = now;
     }
