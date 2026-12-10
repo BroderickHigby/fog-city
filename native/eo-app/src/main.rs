@@ -996,6 +996,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach",
             // (`--canopy-light`, eo-render canopy.rs) the trees' crowns over the ground; off by default everywhere
             "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
+            // (plan LI5.4; opt-in) the crowns' map with measured optics and the corridor palms (eo-look light_truth)
+            "--canopy-shade" => a.look.canopy_light = true,
+            "--no-canopy-shade" => {}
             // weather (a preset or the shared schedule) and the stage switches.
             "--weather" => {
                 let v = val()?;
@@ -2409,6 +2412,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                                     })
                                     .collect();
                                 let _ = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
+                                // (`--canopy-shade`, plan LI5.4) the palms' crowns into the canopy map
+                                if eo_look::light_truth::light_truth().canopy_shade {
+                                    let c = eo_landmarks::set::LandmarkSet::corridor_palm_crowns(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
+                                    crate::props::canopy_feed::record_palms(&c);
+                                }
                             }
                             Err(e) => eprintln!("warning: corridor palms not built ({e:#})"),
                         }

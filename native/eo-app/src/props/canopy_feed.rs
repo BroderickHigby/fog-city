@@ -6,7 +6,9 @@
 //! crown's base at the species' clearance (eo-props `EzSpecies::clearance_m`,
 //! else canopy.rs `CROWN_BASE_SHARE` of its height), on the ground at its foot.
 //! The coastal stands and the parks' survey trees are vegetation plants whose
-//! crown size the instance does not carry; the palms' fronds are not fed.
+//! crown size the instance does not carry. With `--canopy-shade` the corridor's
+//! palms (eo-landmarks palms.rs, drawn as landmarks, not props) are fed once as
+//! they are built (`record_palms`), each at its drawn fronds' height, reach and cover.
 //!
 //! `record` is called as a tile is cooked (props.rs `cook`, on its worker) and
 //! keeps the tile's crowns; `pump` (props.rs `PropsRuntime::pump`, each frame)
@@ -31,6 +33,8 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 /// The raster running on its thread: (origin, texels, crowns in it).
 type Raster = ([f64; 2], Vec<[f32; 2]>, usize);
 static PENDING: Mutex<Option<Receiver<Raster>>> = Mutex::new(None);
+/// (`--canopy-shade`) the corridor palms' crowns, kept for the whole run.
+static PALMS: Mutex<Vec<Crown>> = Mutex::new(Vec::new());
 /// A raster has been written to the map.
 static WRITTEN: AtomicBool = AtomicBool::new(false);
 
@@ -64,8 +68,32 @@ pub fn crowns_of(tree_dims: &[[f32; 2]], props: &[Prop]) -> Vec<Crown> {
             let r = d[1] as f64 * p.scale[0] as f64;
             let base = clear.get(i).copied().flatten().map_or(h * cn::CROWN_BASE_SHARE, |c| c * p.scale[1] as f64).min(0.8 * h);
             let g = p.pos[1];
-            (h > 0.5 && r > 0.2).then_some(Crown { x: p.pos[0], z: p.pos[2], ground_y: g, base_y: g + base, top_y: g + h, radius: r })
+            (h > 0.5 && r > 0.2).then_some(Crown { x: p.pos[0], z: p.pos[2], ground_y: g, base_y: g + base, top_y: g + h, radius: r, opacity: None })
         })
+        .collect()
+}
+
+/// (`--canopy-shade`) Keeps the corridor palms' crowns (eo-landmarks palms.rs `canopy_crowns`):
+/// the fronds' median height as the underside, their cover as the crown's opacity.
+pub fn record_palms(palms: &[eo_landmarks::palms::PalmCrown]) {
+    let crowns: Vec<Crown> = palms_to_crowns(palms);
+    let covers: Vec<f64> = crowns.iter().filter_map(|c| c.opacity).collect();
+    let mean = covers.iter().sum::<f64>() / covers.len().max(1) as f64;
+    eprintln!("canopy-shade: {} corridor palms into the crowns' map (mean frond cover {mean:.2})", crowns.len());
+    *PALMS.lock().unwrap() = crowns;
+    DIRTY.store(true, Ordering::Relaxed);
+}
+
+/// (`--canopy-shade`) The corridor palms in the crowns' map (the shot record).
+pub fn palm_count() -> usize {
+    PALMS.lock().unwrap().len()
+}
+
+fn palms_to_crowns(palms: &[eo_landmarks::palms::PalmCrown]) -> Vec<Crown> {
+    palms
+        .iter()
+        .filter(|p| p.radius > 0.2 && p.base_y > p.ground_y + 0.5)
+        .map(|p| Crown { x: p.x, z: p.z, ground_y: p.ground_y, base_y: p.base_y, top_y: p.top_y, radius: p.radius, opacity: Some(p.cover.clamp(0.0, 1.0)) })
         .collect()
 }
 
@@ -111,7 +139,8 @@ pub fn pump(ctx: &eo_render::GpuContext, look: &eo_render::look::LookGpu, eye: V
         let m = g.get_or_insert_with(HashMap::new);
         let t = eo_street::STREET_TILE_M;
         m.retain(|k, _| ((k.0 as f64 + 0.5) * t - eye.x as f64).hypot((k.1 as f64 + 0.5) * t - eye.z as f64) < KEEP_M);
-        m.values().flat_map(|v| v.iter()).filter(|c| cn::reaches(c, origin)).copied().collect()
+        let palms = PALMS.lock().unwrap();
+        m.values().flat_map(|v| v.iter()).chain(palms.iter()).filter(|c| cn::reaches(c, origin)).copied().collect()
     };
     let (tx, rx) = std::sync::mpsc::channel();
     *pending = Some(rx);
