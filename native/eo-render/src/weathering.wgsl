@@ -654,7 +654,8 @@ fn wx_area_paint(s: ptr<function, Surface>, world: vec3<f32>, an: f32, g: vec2<f
     // the wheel path down the middle: soft streaks along the travel.
     let path = 1.0 - smoothstep(0.15, 0.45, abs(x - 0.5 * w));
     let st = st_noise(vec2<f32>(u / 3.0, x / 0.06) + 5.5) * 0.7 + st_noise(vec2<f32>(u / 0.9, x / 0.025) + 2.1) * 0.3;
-    let tyre = path * mix(0.5, smoothstep(0.35, 0.75, st), wx_keep(0.06, fw));
+    // (`--lane-wear`, street_pbr.wgsl `sp_lane_wear`) the measured tyre marks replace these
+    let tyre = select(path * mix(0.5, smoothstep(0.35, 0.75, st), wx_keep(0.06, fw)), 0.0, SF_LANE_WEAR);
     a = a * (1.0 - WX_AREA_TYRE * tyre * (0.5 + 0.5 * age));
     // the aggregate through the worn binder, at half the lines' share.
     let share = 0.5 * mix(WX_PAINT_SPECK, WX_PAINT_SPECK_OLD, age);

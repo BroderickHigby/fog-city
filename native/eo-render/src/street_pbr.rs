@@ -106,6 +106,76 @@ pub const SLAB_POUR_RUN_CV: f64 = 0.113;
 /// One run's length along the walk: a 25 ft lot (m).
 pub const SLAB_POUR_RUN_M: f64 = 25.0 * 0.3048;
 
+// ---- `--lane-wear` (SU4; street_pbr.wgsl `sp_lane_wear`) ------------------------------------
+// A green lane's tyre marks and relief measured from a photograph instead of the inferred
+// soft wheel-path streaks of weathering.rs `AREA_TYRE`. Source: engine-loop
+// rounds/r3/surfaces/measure-c-streaks.json and measure-real-lane.jsonl, from photo C
+// "Side-running bike lane on Valencia Street, June 2025" (Wikimedia Commons,
+// Pi.1415926535, CC BY-SA 4.0; street-colour-check/real, sunlit 12:36), tools
+// streak_runs.py and lane_stats.py there. The ruler is the lane's solid white line beside
+// the streaks, 4-6 in (CA MUTCD, standards row `bike-lane-line-width`), 160 px across:
+// 6 in gives the values below (4 in would make the marks 1/3 narrower and 1/3 denser).
+// Runs of green pixels under 0.85 of their column's running mean, 3 px or longer.
+
+/// Tyre marks crossing a line across the lane, per metre (1.5 per 100 px at 1050 px/m).
+pub const LANE_STREAK_PER_M: f64 = 16.0;
+/// A mark's half-width (m): its run across, median 3-6 px of 160 px for 0.1524 m, so ~5 mm.
+pub const LANE_STREAK_HALF_M: f64 = 0.0025;
+/// A mark's luminance over the paint beside it: the runs' median 0.763 and their 10th
+/// percentile 0.595 (each mark draws its own between these).
+pub const LANE_STREAK_TONE: [f64; 2] = [0.763, 0.595];
+/// The marks lie along the lane in bundles, each bundle its own slight angle off the lane's
+/// axis (up to this slope; read off the photograph, where the bundles cross at a few
+/// degrees: an estimate, not a measurement) over a run of this length (m; the marks in C
+/// run through the whole 3-4 m near field).
+pub const LANE_STREAK_SLOPE: f64 = 0.08;
+pub const LANE_STREAK_RUN_M: f64 = 6.0;
+/// The lateral cell one mark occupies in each of the two bundles (m): two bundles of one
+/// mark in a share `p` of cells give 2 p / cell crossings per metre.
+pub const LANE_STREAK_CELL_M: f64 = 0.05;
+
+/// A mark's extent along its run: it starts in the first `LANE_STREAK_START` of the run and
+/// runs `LANE_STREAK_LEN` of it (uniform between the two), faded over `LANE_STREAK_FADE_M` at
+/// each end (shading choices of the model's form; the density below is held to the measurement).
+pub const LANE_STREAK_START: f64 = 0.2;
+pub const LANE_STREAK_LEN: [f64; 2] = [0.48, 0.8];
+pub const LANE_STREAK_FADE_M: f64 = 0.4;
+
+/// The mean share of a run a mark covers (its mean length less half of each fade).
+pub fn lane_streak_extent() -> f64 {
+    0.5 * (LANE_STREAK_LEN[0] + LANE_STREAK_LEN[1]) - LANE_STREAK_FADE_M / LANE_STREAK_RUN_M
+}
+
+/// The share of lateral cells holding a mark, so that the marks crossing a line across the
+/// lane come to the measured density: two bundles, one mark a cell, over its mean extent.
+pub fn lane_streak_share() -> f64 {
+    LANE_STREAK_PER_M * LANE_STREAK_CELL_M / (2.0 * lane_streak_extent())
+}
+
+static LANE_WEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enable `--lane-wear` process-wide (opt-in; set before the city shaders are made).
+pub fn set_lane_wear(on: bool) {
+    LANE_WEAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+thread_local! {
+    static LANE_WEAR_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// True when `--lane-wear` is on.
+pub fn lane_wear() -> bool {
+    LANE_WEAR_SCOPE.with(|s| s.get()).unwrap_or_else(|| LANE_WEAR.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Run `body` with `--lane-wear` forced to `on` on the current thread (tests).
+pub fn with_lane_wear<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = LANE_WEAR_SCOPE.with(|s| s.replace(Some(on)));
+    let r = body();
+    LANE_WEAR_SCOPE.with(|s| s.set(old));
+    r
+}
+
 static SLAB_POURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Enable `--slab-pours` process-wide (opt-in; set before the city shaders are made).
@@ -1101,6 +1171,18 @@ pub fn wgsl() -> String {
     s.push_str(&format!("const SP_POUR_PATCH_SHARE: f32 = {SLAB_POUR_PATCH_SHARE:.6};\n"));
     s.push_str(&format!("const SP_POUR_RUN_HALF: f32 = {:.6};\n", 3f64.sqrt() * SLAB_POUR_RUN_CV));
     s.push_str(&format!("const SP_POUR_RUN_M: f32 = {SLAB_POUR_RUN_M:.6};\n"));
+    // (`--lane-wear`) a green lane's measured tyre marks and relief
+    s.push_str(&format!("const SF_LANE_WEAR: bool = {};\n", lane_wear()));
+    s.push_str(&format!("const SP_LANE_STREAK_SHARE: f32 = {:.6};\n", lane_streak_share()));
+    s.push_str(&format!("const SP_LANE_STREAK_HALF_M: f32 = {LANE_STREAK_HALF_M:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_TONE: vec2<f32> = vec2<f32>({:.6}, {:.6});\n", LANE_STREAK_TONE[0], LANE_STREAK_TONE[1]));
+    s.push_str(&format!("const SP_LANE_STREAK_SLOPE: f32 = {LANE_STREAK_SLOPE:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_RUN_M: f32 = {LANE_STREAK_RUN_M:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_CELL_M: f32 = {LANE_STREAK_CELL_M:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_START: f32 = {LANE_STREAK_START:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_LEN: vec2<f32> = vec2<f32>({:.6}, {:.6});\n", LANE_STREAK_LEN[0], LANE_STREAK_LEN[1]));
+    s.push_str(&format!("const SP_LANE_STREAK_FADE_M: f32 = {LANE_STREAK_FADE_M:.6};\n"));
+    s.push_str(&format!("const SP_LANE_STREAK_EXTENT: f32 = {:.6};\n", lane_streak_extent()));
     for (k, v) in [
         ("RP_PACKED_BIT", RP_PACKED_BIT),
         ("RP_MAT_CONCRETE_BROOM", RP_MAT_CONCRETE_BROOM),
@@ -1536,6 +1618,62 @@ mod tests {
         let w = wgsl();
         for k in ["SP_KERB_WET_DARKEN", "SP_GRANITE_DRY_MIN", "SP_GRANITE_WET_MAX", "SP_PAINT_WET_GLOSS", "SP_PAINT_WET_WORN"] {
             assert!(w.contains(&format!("const {k}: f32 = ")), "{k}");
+        }
+    }
+
+    /// (`--lane-wear`) the mark model drawn as the shader draws it comes to the photograph's
+    /// density across the lane (16 marks a metre, photo C), each mark's tone inside the measured
+    /// pair; off by default; the city street shader validates with it on and off.
+    #[test]
+    fn lane_wear_model_matches_the_measurement() {
+        use crate::look::{CITY_STREET, ShaderFeatures, city_shader_source_class, with_shader_features};
+        let share = lane_streak_share();
+        assert!(share > 0.0 && share < 1.0, "share {share}");
+        assert!(LANE_STREAK_TONE[1] < LANE_STREAK_TONE[0] && LANE_STREAK_TONE[0] < 1.0);
+        // count marks under a line across a 1.5 m lane at random places along it: two bundles,
+        // one mark in `share` of the cells, present where its extent covers the line
+        let mut seed = 777u64;
+        let mut r = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (width, trials) = (1.5, 40_000);
+        let cells = (width / LANE_STREAK_CELL_M).round() as usize;
+        let mut marks = 0usize;
+        for _ in 0..trials {
+            let lu = r() * LANE_STREAK_RUN_M;
+            for _bundle in 0..2 {
+                for _ in 0..cells {
+                    if r() < share {
+                        let a0 = r() * LANE_STREAK_START * LANE_STREAK_RUN_M;
+                        let a1 = a0 + (LANE_STREAK_LEN[0] + r() * (LANE_STREAK_LEN[1] - LANE_STREAK_LEN[0])) * LANE_STREAK_RUN_M;
+                        let f = LANE_STREAK_FADE_M;
+                        let s = |e0: f64, e1: f64, x: f64| {
+                            let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+                            t * t * (3.0 - 2.0 * t)
+                        };
+                        if s(a0, a0 + f, lu) * (1.0 - s(a1 - f, a1, lu)) > 0.5 {
+                            marks += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let per_m = marks as f64 / trials as f64 / width;
+        assert!((per_m - LANE_STREAK_PER_M).abs() < 1.5, "model {per_m:.2} marks/m vs measured {LANE_STREAK_PER_M}");
+        assert!(!lane_wear(), "--lane-wear is opt-in");
+        for on in [false, true] {
+            with_lane_wear(on, || {
+                assert!(wgsl().contains(&format!("const SF_LANE_WEAR: bool = {on};")));
+                with_shader_features(ShaderFeatures { street_pbr: true, ..ShaderFeatures::NONE }, || {
+                    let src = city_shader_source_class(CITY_STREET);
+                    let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("lane-wear {on}: {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&module)
+                        .unwrap_or_else(|e| panic!("lane-wear {on}: {e:?}"));
+                    assert!(src.contains("sp_lane_wear(&s,"));
+                });
+            });
         }
     }
 
