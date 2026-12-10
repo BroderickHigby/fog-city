@@ -176,6 +176,17 @@
       "replaced_by": "LI2.3 (one camera), decision B2",
       "status": "open",
       "gate": null
+    },
+    {
+      "id": "lamp-night-scale",
+      "class": "units",
+      "file": "eo-render/src/sky.rs",
+      "what": "Every emitter on the frame's light list (street lamps, props lamps, shop windows, interior practicals at night) is drawn at the night rig's units per lux, which takes the darkest clear hour's unlit fill to stand for 4 lux. The day is calibrated on 90 klx at clear noon. Measured: the night rig counts a lux 799 times as many units as the day does (1599 with the full night gain), so a 100 lux shop spill draws like 80 klx of daylight. At sun 6.5 deg (card3) 15-36 % of the shaded colonnade's and pillar's light was this term.",
+      "size": "x799 by day, x1599 at night (9.6 to 10.6 stops)",
+      "switch": "--one-lux-scale (opt-in): the daylight's units per lux while the sun is up, the night rig's at night, geometric in lamps_on between (the headlamps' existing ramp)",
+      "replaced_by": "LI2.1 (one scale in lux end to end); the night half waits for the night sky in lux (LI2.2)",
+      "status": "open",
+      "gate": null
     }
   ],
   "not_located": [
