@@ -3021,6 +3021,24 @@ mod tests {
         crate::parse_args_from(&raw(&[eo_structures::NO_FIRST_SOLVE_WARM_SWITCH])).expect("main takes the first solve's switch (read by eo-structures)");
     }
 
+    /// (`--canopy-shade`, plan LI5.4) the crowns' map is on with the switch and off with its
+    /// `--no-` anywhere on the line (the frame before), in both launchers; `--canopy-light`
+    /// given by name keeps it on.
+    #[test]
+    fn the_canopy_shade_kill_switch_keeps_the_frame_before_in_both_launchers() {
+        let raw = |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
+        let main = |flags: &[&str]| crate::parse_args_from(&raw(flags)).expect("main's arguments parse").look.canopy_light;
+        let online = |flags: &[&str]| parse(&raw(&[&["--connect", "local"][..], flags].concat())).expect("the online arguments parse").0.look.canopy_light;
+        let launchers: [&dyn Fn(&[&str]) -> bool; 2] = [&main, &online];
+        for f in launchers {
+            assert!(!f(&[]));
+            assert!(f(&["--canopy-shade"]));
+            assert!(!f(&["--canopy-shade", "--no-canopy-shade"]));
+            assert!(!f(&["--no-canopy-shade", "--canopy-shade"]));
+            assert!(f(&["--canopy-light", "--canopy-shade", "--no-canopy-shade"]));
+        }
+    }
+
     #[test]
     fn stable_car_shadows_switch_online() {
         let on = |flags: &[&str]| {
