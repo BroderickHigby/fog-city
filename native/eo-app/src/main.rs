@@ -1155,6 +1155,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // eo-player world_ground.rs also reads it (A/B diagnostic switch)
             "--no-hillside-grounding" => {} // eo-street grounding.rs reads it (A/B diagnostic switch)
+            s if eo_render::street_render::SWITCHES.contains(&s) => {} // read by eo-render street_render.rs (the street render fixes)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
                 let s_site = val()?;
@@ -1610,6 +1611,7 @@ Display, world, capture, streaming & hardware:\n\
   --frames N --warmup N --drive-frames N --segments LIST --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
   --cache DIR --no-cache --no-street-world-cache --no-structures-cache --no-lawn-blades-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
   --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
+  --no-rt-near-streets --no-street-asphalt-4k --no-street-sharp --no-street-bank-pbr --no-street-near-zone --no-smooth-carriageway\n\
   --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
   --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --stable-car-shadows|--no-stable-car-shadows --no-audio --audio-null\n\
   --no-occlusion --occlusion-check --no-view-detail --no-upload-ring --no-submit-pacing --no-thread-priority --no-indirect-count --no-count-emulation --bounded-draws|--no-bounded-draws\n\
@@ -4101,6 +4103,17 @@ mod tests {
     /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`, read by that crate)
     /// parses here and with `--connect` (`--play`: play.rs), and is not part of the play look
     /// or `--window-glass`.
+    #[test]
+    fn the_street_render_switches_parse_in_every_mode() {
+        // (eo-render `street_render::SWITCHES`, read by that crate) the shots, `--play` and `--connect`
+        for form in eo_render::street_render::SWITCHES {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::play::parse_full_for_test(&["--play".into(), form.to_string()]).is_ok(), "{form} with --play");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+    }
+
     #[test]
     fn the_traced_windows_switch_parses_in_every_mode() {
         for form in ["--traced-windows", "--no-traced-windows"] {

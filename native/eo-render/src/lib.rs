@@ -113,6 +113,7 @@ pub mod skyline_field; // citywide 2.5D skyline heightfield + horizon sky-vis / 
 mod sky_reflect; // (`--screen-reflect`) the histories' mip chain (the reflect track)
 pub mod smooth_time; // the drawn hour following the clock (`--smooth-time`)
 pub mod street;
+pub mod street_render; // the street render fixes' kill switches (`--no-rt-near-streets`, `--no-street-asphalt-4k`, ...)
 pub mod structures; // grade-separated roads (`--structures`)
 pub mod scene;
 pub mod surfaces;
@@ -1722,7 +1723,8 @@ impl Renderer {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
+            // (`--no-street-sharp`: 8, as the JS port's) 16, as the CC0 sets'
+            anisotropy_clamp: street_render::street_anisotropy(),
             ..Default::default()
         });
         let (street_albedo, _) = texture_array(ctx, "street-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, 1, 2);
