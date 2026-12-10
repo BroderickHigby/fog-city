@@ -1235,6 +1235,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--streetscape-traffic-laws" | "--no-streetscape-traffic-laws"
             | "--streetscape-look" | "--no-streetscape-look"
             | "--streetscape-far-lod" | "--no-streetscape-far-lod"
+            | "--kit-wall-feet" | "--no-kit-wall-feet"
+            | "--signal-corridor-finishes" | "--no-signal-corridor-finishes"
+            | "--fit-name-blades" | "--no-fit-name-blades"
+            | "--sign-art-fallback" | "--no-sign-art-fallback"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
             | "--real-time-clock" | "--no-real-time-clock"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
@@ -1502,6 +1506,10 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-streetscape-look With --streetscape: disable auto-enabled layout-driven AAA street PBR, real paving, matte lane paint, market brick, lit wires & wet taillight streaks (--streetscape-look restores)\n\
     --aged-signs         Physically grounded weathered traffic, street-name & storefront signage (`SF_AGED_SIGNS`, auto-on with --streetscape + --streetscape-look; --no-aged-signs disables)\n\
     --streetscape-far-lod With --streetscape: cook every tile's far/coarse street levels from eo-streetscape at startup (opt-in, slow; --no-streetscape-far-lod)\n\
+    --no-kit-wall-feet   With --streetscape: the fronts' base courses stop at the floor as before, not carried 0.65 m below it (--kit-wall-feet: on without --streetscape)\n\
+    --no-signal-corridor-finishes With --streetscape: every signal pole's finish by the 48 m hash, no corridor boxes (--signal-corridor-finishes: on without it)\n\
+    --no-fit-name-blades With --streetscape: a mast arm's name sign too long for its gap is left off, not scaled to fit (--fit-name-blades: on without it)\n\
+    --no-sign-art-fallback With --streetscape: without the official sign art no arm name signs, not the procedural fallback (--sign-art-fallback: on without it)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
@@ -1904,6 +1912,34 @@ pub fn pavement_age() -> bool {
 /// Off by default; the last of it and `--no-streetscape` wins.
 pub fn streetscape() -> bool {
     last_switch("streetscape").unwrap_or(false)
+}
+
+/// `--kit-wall-feet` / `--no-kit-wall-feet`: the fronts' base courses carried below the floor
+/// (eo-kit `typology::wall_feet`, `WALL_FOOT_BELOW_FLOOR_M`). On with `--streetscape`, off
+/// without it (the kit as before the global street creator's merge); the last switch wins.
+pub fn kit_wall_feet() -> bool {
+    last_switch("kit-wall-feet").unwrap_or_else(streetscape)
+}
+
+/// `--signal-corridor-finishes` / `--no-signal-corridor-finishes`: the signal poles' corridor
+/// finishes (eo-props `signal_poles::corridor_finishes`). On with `--streetscape`, off without
+/// it; the last switch wins.
+pub fn signal_corridor_finishes() -> bool {
+    last_switch("signal-corridor-finishes").unwrap_or_else(streetscape)
+}
+
+/// `--fit-name-blades` / `--no-fit-name-blades`: mast arm name signs scaled to fit their gap
+/// (eo-props `signal_poles::fit_name_blades`). On with `--streetscape`, off without it; the
+/// last switch wins.
+pub fn fit_name_blades() -> bool {
+    last_switch("fit-name-blades").unwrap_or_else(streetscape)
+}
+
+/// `--sign-art-fallback` / `--no-sign-art-fallback`: the procedural sign art when the official
+/// art is missing (eo-props `sign_atlas::art::set_fallback`). On with `--streetscape`, off
+/// without it; the last switch wins.
+pub fn sign_art_fallback() -> bool {
+    last_switch("sign-art-fallback").unwrap_or_else(streetscape)
 }
 
 /// `--auto-merge` / `--no-auto-merge` (under `--streetscape`): Phase I safe near-miss
@@ -3963,6 +3999,11 @@ fn main() -> Result<()> {
     }
     eo_street::options::set_streetscape(streetscape());
     eo_render::street::set_streetscape_look(streetscape_look());
+    // the global creator's kit and props defaults (on with `--streetscape`; off: as before its merge)
+    eo_kit::typology::set_wall_feet(kit_wall_feet());
+    eo_props::signal_poles::set_corridor_finishes(signal_corridor_finishes());
+    eo_props::signal_poles::set_fit_name_blades(fit_name_blades());
+    eo_props::sign_atlas::art::set_fallback(sign_art_fallback());
     let aged_on = aged_signs();
     eo_render::props::set_aged_signs(aged_on);
     eo_props::signs::set_aged_signs(aged_on);

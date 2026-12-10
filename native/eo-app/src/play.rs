@@ -1052,6 +1052,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
             "--streetscape-look" | "--no-streetscape-look" => g.streetscape_look = Some(s == "--streetscape-look"),
             "--streetscape-far-lod" | "--no-streetscape-far-lod" => {} // read by main's eo_street::options::set_streetscape_far_lod
+            // read by main before any mode (eo-kit `typology::set_wall_feet`, eo-props `signal_poles`, `sign_atlas::art`)
+            "--kit-wall-feet" | "--no-kit-wall-feet" | "--signal-corridor-finishes" | "--no-signal-corridor-finishes"
+            | "--fit-name-blades" | "--no-fit-name-blades" | "--sign-art-fallback" | "--no-sign-art-fallback" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
