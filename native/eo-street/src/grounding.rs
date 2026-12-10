@@ -75,7 +75,9 @@ pub fn cache_tag() -> String {
         (true, true) => "front-walk-floor-v5+front-yards-v5".into(),
     };
     // (`--ground-level`; bump `ground-level-v<n>` whenever its output changes)
-    if ground_level() { format!("{tag}+ground-level-v1") } else { tag }
+    let tag = if ground_level() { format!("{tag}+ground-level-v1") } else { tag };
+    // (`--one-ground`, eo-data `one_ground`) the seats read the drawn ground; off: the key as before
+    format!("{tag}{}", eo_data::one_ground::cache_tag())
 }
 
 static GROUND_LEVEL: AtomicBool = AtomicBool::new(false);

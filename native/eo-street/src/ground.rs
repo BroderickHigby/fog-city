@@ -421,6 +421,16 @@ impl StreetWorld {
         self.ground_cut.get().and_then(|c| c(x, z))
     }
 
+    /// How low the street ground is held round a building at (x, z) (`ground_overlay`'s
+    /// hold): the 8 m carpet; with the one ground (`--one-ground`, eo-data `one_ground`), the
+    /// street's own floor where a street holds the carpet (`StreetWorld::street_floor`), the
+    /// walk a building beside it is seated on, never the carpet dug under the street (the
+    /// hold to it left a moat between the walk and the house).
+    fn hold_floor(&self, x: f64, z: f64) -> f64 {
+        let c = self.carpet_y(x, z);
+        if eo_data::one_ground::on() { self.street_floor(x, z).map_or(c, |f| f.max(c)) } else { c }
+    }
+
     /// The ground the street's own banks and retaining faces meet at (x, z):
     /// `street_ground` with the street ground on, else the 8 m carpet.
     pub fn edge_ground(&self, x: f64, z: f64) -> f64 {
@@ -512,7 +522,9 @@ impl StreetWorld {
     fn fine_cap(&self, x: f64, z: f64) -> Option<f64> {
         let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
         let mut cap: Option<f64> = None;
-        let lift = self.terrain.carpet_lift - self.o.road_lift;
+        // (`--one-ground`: the datum on the open ground, the ground held under the run's
+        // gutter, as `StreetWorld::terrain_cap` holds the carpet)
+        let lift = if eo_data::one_ground::on() { -(self.o.gutter_depth + UNDER_PAVING_M) } else { self.terrain.carpet_lift - self.o.road_lift };
         let margin = 0.0;
         let cut = cut_slopes();
         let mut real: Option<f64> = None;
@@ -664,7 +676,7 @@ impl StreetWorld {
     pub fn fine_cap_sources(&self, x: f64, z: f64) -> Vec<(String, f64)> {
         let mut out = vec![];
         let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
-        let lift = self.terrain.carpet_lift - self.o.road_lift;
+        let lift = if eo_data::one_ground::on() { -(self.o.gutter_depth + UNDER_PAVING_M) } else { self.terrain.carpet_lift - self.o.road_lift };
         if let Some(list) = self.road_cells.get(&k) {
             for &id in list {
                 let (ei, a, b, _) = self.road_pieces[id as usize];
@@ -1262,7 +1274,7 @@ impl StreetWorld {
             let (bi, bj) = (i as i64 + HOLD_STEPS, j as i64 + HOLD_STEPS);
             let d = building_distance(|dx, dz| bld[((bj + dz) as usize) * be + (bi + dx) as usize]);
             if d.is_finite() || self.buildings.contains(px, pz) {
-                let c = self.carpet_y(px, pz);
+                let c = self.hold_floor(px, pz);
                 if y > c {
                     let w = if self.buildings.contains(px, pz) { 0.0 } else { hold_weight(d) };
                     return c + w * (y - c);
@@ -1328,7 +1340,7 @@ impl StreetWorld {
                 let d = building_distance(|dx, dz| bld[((bj + dz) as usize) * be + (bi + dx) as usize]);
                 let held = |px: f64, pz: f64, y: f64| -> f64 {
                     if d.is_finite() {
-                        let c = self.carpet_y(px, pz);
+                        let c = self.hold_floor(px, pz);
                         let floor_cap = if sy_k.is_finite() { c.max(sy_k) } else { c };
                         if y > floor_cap {
                             return floor_cap + hold_weight(d) * (y - floor_cap);

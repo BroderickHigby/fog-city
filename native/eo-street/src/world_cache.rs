@@ -516,6 +516,9 @@ fn switches() -> Vec<(&'static str, bool)> {
         ("BIKEWAYS", options::bikeways()),
         ("BIKE_LANE_GREEN", options::bike_lane_green()),
         ("TAPERS", options::tapers()),
+        // (`--one-ground`, eo-data `one_ground`) the street datum, the carpet's cap and the
+        // street ground's hold (its lifts are in the options too)
+        ("ONE_GROUND", eo_data::one_ground::on()),
     ]
 }
 
