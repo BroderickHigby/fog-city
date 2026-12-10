@@ -81,6 +81,18 @@ impl DataPaths {
     }
 }
 
+/// The cooked-data folder of the builders that write beside the model
+/// cache (the hill builder, `eo_hills::cache_dir`; the vegetation cells,
+/// `veg_cells::lidar_path`): `EO_NATIVE_CACHE` as set (even when empty, as
+/// `eo_assets::default_cache_dir` reads it), else `native/cache`. One rule,
+/// so a cook and its reader find the same file.
+pub fn native_cache_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("EO_NATIVE_CACHE") {
+        return p.into();
+    }
+    native_dir().join("cache")
+}
+
 /// The workspace's `native/` folder: each crate's `data/` tables,
 /// `native/assets/` and the model cache.
 ///

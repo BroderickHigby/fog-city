@@ -53,11 +53,22 @@ fn veg_cells_park_crowns_keep_every_crown() {
     let stems: u32 = l.cells.iter().map(|r| r.stats.stems.unwrap()).sum();
     // golden-gate-park-canopy.NOTICE.txt: 6651 crown candidates
     assert_eq!(stems, 6651);
+    assert_eq!(l.inputs.len(), 2, "the crowns and the park's outline");
+    let mut observed = 0u64;
+    let mut bare = 0usize;
     for r in &l.cells {
         let s = &r.stats;
-        assert_eq!((s.n_obs as f64, s.observed), ((CELL_M * CELL_M) as f64, Some(1.0)));
-        assert!((0.0..=1.0).contains(&s.cover.unwrap()));
+        observed += s.n_obs as u64;
+        assert_eq!(s.observed, Some(s.n_obs as f64 / (CELL_M * CELL_M)));
+        if s.n_obs > 0 {
+            assert!((0.0..=1.0).contains(&s.cover.unwrap()));
+            bare += (s.cover == Some(0.0)) as usize;
+        }
     }
+    // the outline's 1 m samples: the green's area in sf-lots-parks.json.gz, 4,046,032 m², to
+    // within its edge (the polygon's 11.7 km of edge, at most half a sample deep: 0.15 %)
+    assert!((observed as f64 - 4_046_032.0).abs() < 0.002 * 4_046_032.0, "{observed} samples inside the outline");
+    eprintln!("ggp-crowns: {observed} observed samples, {bare} park cells with no crown");
     // the park lies between about 37.764 and 37.775 N (the NOTICE's query box): about 1.2 km of z
     let (j0, j1) = l.cells.iter().fold((i32::MAX, i32::MIN), |a, r| (a.0.min(r.j), a.1.max(r.j)));
     assert!((j1 - j0 + 1) as f64 * CELL_M <= 1500.0, "rows {j0}..{j1}");

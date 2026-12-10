@@ -17,10 +17,12 @@
 //!   unchanged): the share of the cell's pixels in class 10, "Tree cover" (the product's legend;
 //!   [`WORLDCOVER_TREE`]). No heights, no stems.
 //! * `ggp-crowns`: the Golden Gate Park crowns segmented from the 2 m height map
-//!   (`golden-gate-park-canopy.bin.gz`, EOC2, 6,651 crowns): each crown's ellipse on a 1 m grid;
-//!   cover the share of the cell's 1 m samples under a crown, heights over those samples (the
-//!   tallest crown over each), stems the crowns centred in the cell. The source covers the park
-//!   only: a cell on its edge is part outside it.
+//!   (`golden-gate-park-canopy.bin.gz`, EOC2, 6,651 crowns): each crown's ellipse on a 1 m grid.
+//!   The layer observes the park's outline, the builder's own (`sf-lots-parks.json.gz` green
+//!   [`GGP_GREEN_ID`], `native/tools/build-park-canopy.py`): every cell the outline meets is in
+//!   the layer (cover 0 where no crown is), `observed` its share inside the outline; cover the
+//!   share of those samples under a crown, heights over them (the tallest crown over each),
+//!   stems the crowns centred in the cell.
 //! * `lidar`: the USGS 3DEP point cloud of the hill-park areas in `external/lidar`, cooked by
 //!   eo-hills (`cargo run --release -p eo-hills --example cook -- cells`, the trees cook's 1 m
 //!   vegetation grid) into `<cache>/hills/veg-cells-lidar-v1.json` ([`LIDAR_FILE`]). Read by
@@ -44,6 +46,10 @@ pub const VERSION: u32 = 1;
 pub const WORLDCOVER_TREE: u8 = 10;
 /// The grid the crown layer draws its ellipses on (m).
 pub const CROWN_SAMPLE_M: f64 = 1.0;
+/// Golden Gate Park's green in `sf-lots-parks.json.gz` (OSM way 158602261): the boundary the
+/// crown builder segments within (`native/tools/build-park-canopy.py`, `boundary`), so the
+/// crown layer's observed area.
+pub const GGP_GREEN_ID: &str = "w158602261";
 /// The lidar layer's file in the hill builder's cache (`<cache>/hills/`).
 pub const LIDAR_FILE: &str = "veg-cells-lidar-v1.json";
 /// A lidar layer file to read instead of `<cache>/hills/veg-cells-lidar-v1.json`.
@@ -272,6 +278,66 @@ impl Accum {
     }
 }
 
+/// Several overlapping areas' fine samples into one layer (the lidar cook's areas: their boxes
+/// overlap), each fine cell of `fine_m` (cells floored from the plan's origin) counted once: the
+/// first area to sample it owns it, later areas' samples there are left out. A stem counts only
+/// for the area that owns the fine cell it stands in (one crown two areas found counts once; a
+/// stem over none of its area's samples is left out).
+pub struct AreaMerge {
+    acc: Accum,
+    fine_m: f64,
+    owner: std::collections::HashMap<(i64, i64), u16>,
+}
+
+impl AreaMerge {
+    /// Fine cells of `fine_m` metres, each sample standing for `fine_m`² of area.
+    pub fn new(fine_m: f64) -> Self {
+        AreaMerge { acc: Accum::new(fine_m * fine_m), fine_m, owner: Default::default() }
+    }
+    fn fine(&self, x: f64, z: f64) -> (i64, i64) {
+        ((x / self.fine_m).floor() as i64, (z / self.fine_m).floor() as i64)
+    }
+    /// Area `area`'s observed sample at (x, z) ([`Accum::sample_in`]); false (left out) when an
+    /// earlier area owns its fine cell.
+    pub fn sample_in(&mut self, area: u16, x: f64, z: f64, canopy_h: Option<f64>, inside: bool) -> bool {
+        let k = self.fine(x, z);
+        if *self.owner.entry(k).or_insert(area) != area {
+            return false;
+        }
+        self.acc.sample_in(x, z, canopy_h, inside);
+        true
+    }
+    /// Area `area`'s stem at (x, z) ([`Accum::stem`]); false (left out) unless `area` owns the
+    /// fine cell it stands in.
+    pub fn stem(&mut self, area: u16, x: f64, z: f64, height: Option<f64>) -> bool {
+        if self.owner.get(&self.fine(x, z)) != Some(&area) {
+            return false;
+        }
+        self.acc.stem(x, z, height);
+        true
+    }
+    /// [`Accum::finish`].
+    pub fn finish(self, basis: &str, stems: bool) -> BTreeMap<CellKey, CellStats> {
+        self.acc.finish(basis, stems)
+    }
+}
+
+/// The plan columns of row `z` inside `rings` (even-odd: an outer ring and its holes), as
+/// half-open spans `[x0, x1)` sorted west to east.
+fn row_spans(rings: &[Vec<[f64; 2]>], z: f64) -> Vec<(f64, f64)> {
+    let mut xs: Vec<f64> = vec![];
+    for r in rings {
+        for (k, a) in r.iter().enumerate() {
+            let b = r[(k + 1) % r.len()];
+            if (a[1] <= z) != (b[1] <= z) {
+                xs.push(a[0] + (z - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+            }
+        }
+    }
+    xs.sort_by(f64::total_cmp);
+    xs.chunks_exact(2).map(|p| (p[0], p[1])).collect()
+}
+
 fn file_digest(paths: &DataPaths, name: &str) -> Result<(String, String, Vec<u8>)> {
     let p = paths.sf(name);
     let raw = std::fs::read(&p).with_context(|| format!("reading {}", p.display()))?;
@@ -293,7 +359,8 @@ pub fn inventory(paths: &DataPaths) -> Result<Layer> {
     let placeholder = t.young.as_ref().map(|y| y.placeholder_dbh_in);
     let stems = (0..t.trees.len()).map(|i| {
         let r = &t.trees[i];
-        let measured = r.dbh_in.is_some_and(|d| placeholder.is_none_or(|p| d != p));
+        // the placeholder within tree_sizes' own tolerance (`young_dbh`)
+        let measured = r.dbh_in.is_some_and(|d| placeholder.is_none_or(|p| (d - p).abs() >= 1e-9));
         (r.x, r.z, if measured { t.size(i).map(|s| s.1) } else { None })
     });
     let cells = stems_layer(stems);
@@ -369,9 +436,13 @@ impl CrownEllipse {
 }
 
 /// The `ggp-crowns` layer from crowns: each ellipse on a [`CROWN_SAMPLE_M`] grid (sample centres
-/// at half metres), each sample under a crown taking the tallest one's height; cover over the
-/// whole cell (the samples of every cell a crown touches; a cell is all 10,000 samples).
-pub fn crowns_layer(crowns: &[CrownEllipse]) -> BTreeMap<CellKey, CellStats> {
+/// at half metres), each sample under a crown taking the tallest one's height.
+///
+/// With an `outline` (rings, even-odd: the source's own boundary) the observed samples are those
+/// whose centre is inside it: every cell the outline meets is in the layer (cover 0 where no
+/// crown is), crown samples outside it are left out. With none, every cell a crown touches is
+/// observed whole (all 10,000 samples).
+pub fn crowns_layer(crowns: &[CrownEllipse], outline: Option<&[Vec<[f64; 2]>]>) -> BTreeMap<CellKey, CellStats> {
     use std::collections::HashMap;
     let s = CROWN_SAMPLE_M;
     let mut top: HashMap<(i64, i64), f64> = HashMap::new();
@@ -390,14 +461,29 @@ pub fn crowns_layer(crowns: &[CrownEllipse]) -> BTreeMap<CellKey, CellStats> {
         }
     }
     let mut acc = Accum::new(s * s);
-    let mut touched: std::collections::BTreeSet<CellKey> = top.keys().map(|&(i, j)| CellKey::of((i as f64 + 0.5) * s, (j as f64 + 0.5) * s)).collect();
-    touched.extend(crowns.iter().map(|c| CellKey::of(c.x, c.z)));
-    let per = (CELL_M / s).round() as i64;
-    for k in touched {
-        let (i0, j0) = (k.i as i64 * per, k.j as i64 * per);
-        for j in j0..j0 + per {
-            for i in i0..i0 + per {
-                acc.sample((i as f64 + 0.5) * s, (j as f64 + 0.5) * s, top.get(&(i, j)).copied());
+    if let Some(rings) = outline.filter(|r| r.iter().any(|r| r.len() >= 3)) {
+        // the outline's rows, each sample whose centre is inside it
+        let zs = rings.iter().flatten().map(|p| p[1]);
+        let (z0, z1) = zs.fold((f64::INFINITY, f64::NEG_INFINITY), |a, z| (a.0.min(z), a.1.max(z)));
+        for j in (z0 / s).floor() as i64..=(z1 / s).floor() as i64 {
+            let z = (j as f64 + 0.5) * s;
+            for (xa, xb) in row_spans(rings, z) {
+                // centres (i + 0.5) s in [xa, xb)
+                for i in (xa / s - 0.5).ceil() as i64..(xb / s - 0.5).ceil() as i64 {
+                    acc.sample((i as f64 + 0.5) * s, z, top.get(&(i, j)).copied());
+                }
+            }
+        }
+    } else {
+        let mut touched: std::collections::BTreeSet<CellKey> = top.keys().map(|&(i, j)| CellKey::of((i as f64 + 0.5) * s, (j as f64 + 0.5) * s)).collect();
+        touched.extend(crowns.iter().map(|c| CellKey::of(c.x, c.z)));
+        let per = (CELL_M / s).round() as i64;
+        for k in touched {
+            let (i0, j0) = (k.i as i64 * per, k.j as i64 * per);
+            for j in j0..j0 + per {
+                for i in i0..i0 + per {
+                    acc.sample((i as f64 + 0.5) * s, (j as f64 + 0.5) * s, top.get(&(i, j)).copied());
+                }
             }
         }
     }
@@ -429,43 +515,68 @@ pub fn decode_eoc2(bytes: &[u8]) -> Result<Vec<CrownEllipse>> {
         .collect()
 }
 
-/// Golden Gate Park's measured crowns' cells.
+/// A green's rings (its polygon, then its holes; surveyed plan metres) from the bytes of
+/// `sf-lots-parks.json.gz`.
+pub fn green_rings(lots_parks: &[u8], id: &str) -> Result<Vec<Vec<[f64; 2]>>> {
+    #[derive(Deserialize)]
+    struct Green {
+        id: String,
+        #[serde(default)]
+        polygon: Vec<f64>,
+        #[serde(default)]
+        holes: Vec<Vec<f64>>,
+    }
+    #[derive(Deserialize)]
+    struct LotsParks {
+        #[serde(default)]
+        greens: Vec<Green>,
+    }
+    let lp: LotsParks = serde_json::from_slice(lots_parks).context("sf-lots-parks")?;
+    let g = lp.greens.into_iter().find(|g| g.id == id).with_context(|| format!("sf-lots-parks: no green {id}"))?;
+    let ring = |f: &[f64]| f.chunks_exact(2).map(|p| [p[0], p[1]]).collect::<Vec<_>>();
+    let rings: Vec<Vec<[f64; 2]>> = std::iter::once(ring(&g.polygon)).chain(g.holes.iter().map(|h| ring(h))).collect();
+    ensure!(rings[0].len() >= 3, "sf-lots-parks: green {id} has no polygon");
+    Ok(rings)
+}
+
+/// Golden Gate Park's measured crowns' cells, observed over the park's outline.
 pub fn ggp_crowns(paths: &DataPaths) -> Result<Layer> {
     let (k, d, _) = file_digest(paths, "golden-gate-park-canopy.bin.gz")?;
+    let (pk, pd, _) = file_digest(paths, "sf-lots-parks.json.gz")?;
     let crowns = decode_eoc2(&read_maybe_gzip(&paths.sf("golden-gate-park-canopy.bin.gz"))?)?;
+    let outline = green_rings(&read_maybe_gzip(&paths.sf("sf-lots-parks.json.gz"))?, GGP_GREEN_ID)?;
     let mut l = Layer::new(
         "ggp-crowns",
-        "Golden Gate Park crown estimates (golden-gate-park-canopy.bin.gz): crowns segmented from Kabasares (2025), 2 m height above ground map of San Francisco from USGS 3DEP lidar (doi:10.5281/zenodo.15443630), within the city's Urban Tree Canopy polygons (DataSF ni2e-vpbg)",
-        "ODbL 1.0 (derived database) with CC BY 4.0 (height map) attribution: golden-gate-park-canopy.NOTICE.txt",
-        "each crown ellipse rasterised at 1 m (sample centres on half metres); cover: samples under a crown over every sample of the cell; heights: over those samples, each the tallest crown over it; stems: crowns centred in the cell; n_obs: the cell's samples. The source covers the park only",
+        "Golden Gate Park crown estimates (golden-gate-park-canopy.bin.gz): crowns segmented from Kabasares (2025), 2 m height above ground map of San Francisco from USGS 3DEP lidar (doi:10.5281/zenodo.15443630), within the city's Urban Tree Canopy polygons (DataSF ni2e-vpbg) inside the park's outline (sf-lots-parks.json.gz green w158602261, OpenStreetMap)",
+        "ODbL 1.0 (derived database) with CC BY 4.0 (height map) attribution: golden-gate-park-canopy.NOTICE.txt; the outline (c) OpenStreetMap contributors, ODbL 1.0",
+        "each crown ellipse rasterised at 1 m (sample centres on half metres); observed: the samples whose centre is inside the park's outline (sf-lots-parks.json.gz green w158602261, the crown builder's boundary), every cell the outline meets (cover 0 where no crown is); cover: observed samples under a crown over the observed samples; heights: over those samples, each the tallest crown over it (a crown's whole ellipse at its top height); stems: crowns centred in the cell; n_obs: the observed samples",
         "area",
     )
-    .with_cells(crowns_layer(&crowns));
+    .with_cells(crowns_layer(&crowns, Some(&outline)));
     l.inputs.insert(k, d);
+    l.inputs.insert(pk, pd);
     Ok(l)
 }
 
-/// The hill builder's cache (`EO_NATIVE_CACHE`, else `native/cache`; the rule of
-/// `eo_hills::cache_dir`).
-pub fn cache_dir() -> PathBuf {
-    std::env::var_os("EO_NATIVE_CACHE").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| crate::native_dir().join("cache"))
-}
-
-/// The lidar layer's file: [`LIDAR_ENV`] when set, else `<cache>/hills/veg-cells-lidar-v1.json`.
+/// The lidar layer's file: [`LIDAR_ENV`] when set, else `<cache>/hills/veg-cells-lidar-v1.json`
+/// (the cache by `crate::native_cache_dir`, the rule the hill builder writes by).
 pub fn lidar_path() -> PathBuf {
     match std::env::var_os(LIDAR_ENV).filter(|v| !v.is_empty()) {
         Some(p) => PathBuf::from(p),
-        None => cache_dir().join("hills").join(LIDAR_FILE),
+        None => crate::native_cache_dir().join("hills").join(LIDAR_FILE),
     }
 }
 
-/// The lidar layer from `path`: pending (with the reason) when it is not cooked or unreadable.
+/// The lidar layer from `path`: pending (with the reason) when it is not cooked (absent), cannot
+/// be read (the error) or does not parse.
 pub fn lidar(path: &Path) -> Layer {
     const SOURCE: &str = "USGS 3D Elevation Program, CA_SanFrancisco_B23, Entwine Point Tiles (external/lidar)";
     const LICENCE: &str = "Public domain (U.S. Government work)";
+    let pending = |why: String| Layer::pending("lidar", SOURCE, LICENCE, &why);
     match std::fs::read_to_string(path) {
-        Ok(t) => Layer::from_json(&t).unwrap_or_else(|e| Layer::pending("lidar", SOURCE, LICENCE, &format!("{} unreadable: {e:#}", path.display()))),
-        Err(_) => Layer::pending("lidar", SOURCE, LICENCE, &format!("not cooked: {} is absent (cargo run --release -p eo-hills --example cook -- cells, with the areas in external/lidar)", path.display())),
+        Ok(t) => Layer::from_json(&t).unwrap_or_else(|e| pending(format!("{} unreadable: {e:#}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => pending(format!("not cooked: {} is absent (cargo run --release -p eo-hills --example cook -- cells, with the areas in external/lidar)", path.display())),
+        Err(e) => pending(format!("{} could not be read: {e}", path.display())),
     }
 }
 
@@ -521,13 +632,13 @@ mod tests {
     #[test]
     fn crowns_cover_their_area_and_heights_are_per_sample() {
         let disc = CrownEllipse { x: 50.0, z: 50.0, height: 12.0, major: 10.0, minor: 10.0, heading: 0.0 };
-        let c = crowns_layer(&[disc]);
+        let c = crowns_layer(&[disc], None);
         let s = &c[&CellKey { i: 0, j: 0 }];
         let want = std::f64::consts::PI * 100.0 / 10_000.0;
         assert!((s.cover.unwrap() - want).abs() < 0.01, "cover {:?} for {want:.4}", s.cover);
         assert_eq!((s.stems, s.n_obs, s.observed, s.h_p50, s.h_max), (Some(1), 10_000, Some(1.0), Some(12.0), Some(12.0)));
         // across the edge at x = 100: half each side, one stem (its centre's cell)
-        let edge = crowns_layer(&[CrownEllipse { x: 100.0, ..disc }]);
+        let edge = crowns_layer(&[CrownEllipse { x: 100.0, ..disc }], None);
         let (l, r) = (&edge[&CellKey { i: 0, j: 0 }], &edge[&CellKey { i: 1, j: 0 }]);
         assert!((l.cover.unwrap() - r.cover.unwrap()).abs() < 0.002 && (l.cover.unwrap() + r.cover.unwrap() - want).abs() < 0.01);
         assert_eq!((l.stems, r.stems), (Some(0), Some(1)));
@@ -535,11 +646,60 @@ mod tests {
         let e = CrownEllipse { x: 50.0, z: 50.0, height: 8.0, major: 15.0, minor: 2.0, heading: std::f64::consts::FRAC_PI_2 };
         assert!(e.covers(50.5, 64.0) && !e.covers(64.0, 50.5));
         // a short crown under a tall one: the shared samples take the tall one's height
-        let two = crowns_layer(&[disc, CrownEllipse { height: 20.0, major: 5.0, minor: 5.0, ..disc }]);
+        let two = crowns_layer(&[disc, CrownEllipse { height: 20.0, major: 5.0, minor: 5.0, ..disc }], None);
         let t = &two[&CellKey { i: 0, j: 0 }];
         assert_eq!((t.h_max, t.stems), (Some(20.0), Some(2)));
         assert!((t.cover.unwrap() - want).abs() < 0.01, "the union, not the sum");
         assert!(t.h_p50 == Some(12.0) && t.h_p95 == Some(20.0), "{:?} {:?}", t.h_p50, t.h_p95);
+    }
+
+    /// With an outline the layer observes only inside it: a cell the outline meets with no crown
+    /// is in the layer at cover 0; a crown across the outline counts its inside half; a hole is
+    /// not observed.
+    #[test]
+    fn crowns_observe_their_outline() {
+        let outline = vec![vec![[0.0, 0.0], [150.0, 0.0], [150.0, 50.0], [0.0, 50.0]]];
+        let disc = CrownEllipse { x: 50.0, z: 50.0, height: 12.0, major: 10.0, minor: 10.0, heading: 0.0 };
+        let c = crowns_layer(&[disc], Some(&outline));
+        assert_eq!(c.len(), 2);
+        let (a, b) = (&c[&CellKey { i: 0, j: 0 }], &c[&CellKey { i: 1, j: 0 }]);
+        assert_eq!((a.n_obs, a.observed, a.stems, a.h_max), (5000, Some(0.5), Some(1), Some(12.0)));
+        let half = std::f64::consts::PI * 100.0 / 2.0 / 5000.0;
+        assert!((a.cover.unwrap() - half).abs() < 0.005, "{:?} for {half:.4}", a.cover);
+        assert_eq!((b.n_obs, b.observed, b.cover, b.stems, b.h_p50), (2500, Some(0.25), Some(0.0), Some(0), None));
+        // a 20 x 20 m hole in cell (1, 0) is not observed
+        let holed = vec![outline[0].clone(), vec![[110.0, 10.0], [130.0, 10.0], [130.0, 30.0], [110.0, 30.0]]];
+        assert_eq!(crowns_layer(&[disc], Some(&holed))[&CellKey { i: 1, j: 0 }].n_obs, 2500 - 400);
+    }
+
+    /// Overlapping areas (the lidar cook's boxes): each 1 m cell counted once, the first area's;
+    /// a crown two areas found counted once; a stem over none of its area's samples left out.
+    #[test]
+    fn overlapping_areas_count_each_fine_cell_once() {
+        let mut m = AreaMerge::new(1.0);
+        let (mut kept, mut left) = (0, 0);
+        for (area, x0, x1) in [(0u16, 0, 60), (1u16, 40, 100)] {
+            for j in 0..10 {
+                for i in x0..x1 {
+                    // area 0 sees canopy everywhere, area 1 none: the overlap keeps area 0's
+                    if m.sample_in(area, i as f64 + 0.5, j as f64 + 0.5, (area == 0).then_some(5.0), true) {
+                        kept += 1;
+                    } else {
+                        left += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!((kept, left), (1000, 200));
+        assert!(m.stem(0, 50.5, 5.5, None), "area 0's crown in the overlap");
+        assert!(!m.stem(1, 50.7, 5.2, None), "the same crown found by area 1, in area 0's cell");
+        assert!(m.stem(1, 80.5, 5.5, None));
+        assert!(!m.stem(1, 20.5, 5.5, None), "in area 0's cells only");
+        assert!(!m.stem(0, 300.0, 5.0, None), "over no sample");
+        let c = m.finish("area", true);
+        assert_eq!(c.len(), 1);
+        let s = &c[&CellKey { i: 0, j: 0 }];
+        assert_eq!((s.n_obs, s.stems, s.observed, s.cover, s.inside), (1000, Some(2), Some(0.1), Some(0.6), Some(1.0)));
     }
 
     #[test]
@@ -610,6 +770,9 @@ mod tests {
         let p = lidar(Path::new("/nonexistent/veg-cells-lidar-v1.json"));
         assert!(!p.is_ready() && p.cells.is_empty());
         assert!(matches!(&p.status, Status::Pending { reason } if reason.contains("not cooked")));
+        // a file that is there but cannot be read (a folder) says so, not "absent"
+        let d = lidar(Path::new(env!("CARGO_MANIFEST_DIR")));
+        assert!(matches!(&d.status, Status::Pending { reason } if reason.contains("could not be read") && !reason.contains("not cooked")), "{:?}", d.status);
         let json = l.to_json().unwrap().replace("\"version\": 1", "\"version\": 9");
         assert!(Layer::from_json(&json).is_err());
     }
