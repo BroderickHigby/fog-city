@@ -159,6 +159,11 @@ pub struct EntryFurniture {
     pub lights: Vec<LampLight>,
     /// What became of each list tree this ribbon owns (census).
     pub tree_fates: Vec<TreeFate>,
+    /// (x, z) of the items a switch held back from drawing (`--ped-posts-from-signals`,
+    /// `--standpipes-from-facades`): their
+    /// slots stay planned, and placements that keep clear of the drawn props keep clear of
+    /// these too, so the switch removes only the held items.
+    pub held: Vec<[f64; 2]>,
 }
 
 /// What became of one list tree a walk was offered (census, `examples/tree_fates.rs`).
@@ -588,6 +593,33 @@ pub fn ped_posts_from_signals() -> bool {
 /// this process (counted as each ribbon's props are finished; the shot record's counter).
 pub fn ped_posts_held() -> usize {
     PED_POSTS_HELD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static STANDPIPES_FROM_FACADES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STANDPIPES_HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// (eo-app `--standpipes-from-facades`, off by default) Set before the furniture world is built.
+/// On: the walk still plans every `standpipe` (its slot stays, so every other item stands where
+/// it did, and placements that keep clear of drawn props keep clear of it) but none is drawn.
+/// The walk seats a free-standing fire department connection at the building line every 30 m
+/// or more by street class alone (`weight [0, 2, 3, 4]`, no recorded source), in front of
+/// houses as much as towers. A standpipe system, and so its connection, is required where the
+/// highest floor stands more than 30 ft above fire department access (California Fire Code
+/// 2022 905.3.1), and the connection sits on the street side of that building (912.2); the
+/// facade kit already places it there, on the wall of street fronts of 4+ storeys
+/// (eo-kit `clutter.rs`, `fit_fdc`).
+pub fn set_standpipes_from_facades(on: bool) {
+    STANDPIPES_FROM_FACADES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn standpipes_from_facades() -> bool {
+    STANDPIPES_FROM_FACADES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How many walk `standpipe` items `--standpipes-from-facades` has held back from drawing in
+/// this process (the shot record's counter).
+pub fn standpipes_held() -> usize {
+    STANDPIPES_HELD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static POSTER_HOARDINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1351,8 +1383,10 @@ impl Furniture {
     fn finish(&self, w: &PropsWorld, ei: usize, ids: Option<&SeedIds>, items: Vec<Item>) -> EntryFurniture {
         let mut props = vec![];
         let mut lights = vec![];
+        let mut held = vec![];
         let hoardings = poster_hoardings();
         let ped_posts_held = ped_posts_from_signals();
+        let standpipes_held = standpipes_from_facades();
         let wall_meter_on = self.wall_meter_model;
         for it in &items {
             let Some(model) = self.model_of(it.kind) else { continue };
@@ -1362,6 +1396,13 @@ impl Furniture {
             // (`--ped-posts-from-signals`) the junction's pedestrian heads are the signal plan's.
             if model == Model::PedSignalPost && ped_posts_held {
                 PED_POSTS_HELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                held.push([it.x, it.z]);
+                continue;
+            }
+            // (`--standpipes-from-facades`) the connections are the facade kit's, on the walls.
+            if model == Model::Standpipe && standpipes_held {
+                STANDPIPES_HELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                held.push([it.x, it.z]);
                 continue;
             }
             // (`--wall-meter-model`) Real SF buildings keep surface-mounted utility meters off
@@ -1387,7 +1428,7 @@ impl Furniture {
             self.residential_wall_meters(w, ei, ids, &items, &mut props);
         }
         crate::embarcadero_props::apply_entry_promenade(self, w, ei, &mut props, &mut lights);
-        EntryFurniture { items, props, lights, tree_fates: vec![] }
+        EntryFurniture { items, props, lights, tree_fates: vec![], held }
     }
 
     fn is_trade_frontage(&self, x: f64, z: f64, reach: f64) -> bool {

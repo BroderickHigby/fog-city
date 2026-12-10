@@ -2330,7 +2330,13 @@ impl Overhead {
             let mut es: Vec<usize> = n.approaches.iter().map(|a| a.entry).collect();
             es.sort_unstable();
             es.dedup();
-            es.iter().flat_map(|&e| w.entry_props(e as u32).props.iter().map(|p| [p.pos[0], p.pos[2]]).collect::<Vec<_>>()).collect()
+            // (and the items a switch held back, so holding them moves no cabinet)
+            es.iter()
+                .flat_map(|&e| {
+                    let ep = w.entry_props(e as u32);
+                    ep.props.iter().map(|p| [p.pos[0], p.pos[2]]).chain(ep.held.iter().copied()).collect::<Vec<_>>()
+                })
+                .collect()
         } else {
             vec![]
         };

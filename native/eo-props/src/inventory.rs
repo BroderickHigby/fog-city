@@ -77,6 +77,9 @@ pub fn resident_json<'a>(resident: impl IntoIterator<Item = (&'a String, &'a usi
         // (`--ped-posts-from-signals`) the walk's boxed pedestrian posts held back from drawing so far.
         "ped_posts_from_signals": crate::furniture::ped_posts_from_signals(),
         "walk_ped_posts_held": crate::furniture::ped_posts_held(),
+        // (`--standpipes-from-facades`) the walk's free-standing connections held back so far.
+        "standpipes_from_facades": crate::furniture::standpipes_from_facades(),
+        "walk_standpipes_held": crate::furniture::standpipes_held(),
     })
 }
 

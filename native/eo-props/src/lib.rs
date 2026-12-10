@@ -402,6 +402,8 @@ pub struct EntryProps {
     pub lights: Vec<furniture::LampLight>,
     /// The list trees the walk offered this ribbon: where it placed each (x, z), or None.
     pub trees: Vec<(u32, Option<[f64; 2]>)>,
+    /// (x, z) of walk items a switch held back from drawing (`EntryFurniture::held`).
+    pub held: Vec<[f64; 2]>,
 }
 
 /// `SURVEYED_CELL` of street-furniture.js (the tree list's index cell).
@@ -717,6 +719,7 @@ impl PropsWorld {
         let fe = self.furniture().entry(self, ei as usize);
         let first_prop = ep.props.len();
         ep.props.extend(fe.props.iter().copied());
+        ep.held.extend(fe.held.iter().copied());
         ep.trees = fe.tree_fates.iter().map(|t| (t.id, (t.why == "placed").then_some(t.at))).collect();
         // (`--tree-basins`) a basin under each street tree and palm on this ribbon's footways.
         if self.tree_basins {
