@@ -132,6 +132,11 @@ def at_rev(rev: str) -> dict | None:
 
 
 def main(argv: list[str]) -> int:
+    known = {"--write", "--check", "--base"}
+    for i, a in enumerate(argv[1:], 1):
+        if a not in known and argv[i - 1] != "--base":
+            print(f"unknown argument {a!r} (pass_timer_census.py [--write] [--check [--base REV]])", file=sys.stderr)
+            return 2
     c = census()
     print(json.dumps(c["counts"]))
     if "--write" in argv:
