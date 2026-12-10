@@ -29,3 +29,8 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+# (`--inventory-trees`) its process-wide switch, apart from the integration tests.
+[[test]]
+name = "inventory_trees_switch"
+path = "tests/inventory_trees_switch.rs"
