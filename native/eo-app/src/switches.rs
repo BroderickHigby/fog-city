@@ -260,6 +260,9 @@ pub const SWITCHES: &[Switch] = &[
         .calls(&["set_leaf_diag(", "leaf_diag("]),
     row("--palm-leaflets", "--no-palm-leaflets", C::Args, L::Query, false, true, "eo-app main.rs (the palm models' leaflets)", "the palms' fronds as leaflets")
         .probe(|a, _| Some(a.palm_leaflets)),
+    row("--palm-leaf-albedo", "--no-palm-leaf-albedo", C::Args, L::Leaves, false, false, "eo-landmarks features::set_palm_leaf_albedo (main.rs load_world_with_footways; palms.rs leaf_linear)", "the corridor palms' leaflets at a measured leaf's reflectance, the crown's shade not baked into their colour")
+        .probe(|a, _| Some(a.props2.palm_leaf_albedo))
+        .calls(&["set_palm_leaf_albedo(", "features::palm_leaf_albedo("]),
     // ---- the vegetation programme's wave-1 switches (eo-app props.rs VegSwitches): inert in the base ----
     row("--crown-v2", "--no-crown-v2", C::Args, L::Query, false, true, "eo-props arbor::cook::flags", "INERT: CookFlags::effective ANDs it with CROWN_V2_LIVE = false (eo-props arbor/card_geo.rs:45, cook.rs:79-85)")
         .inert()
