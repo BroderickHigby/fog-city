@@ -6534,6 +6534,7 @@ impl StreetWorld {
         let mut src_verts: Vec<usize> = Vec::with_capacity(stm.positions.len());
         let mut src_indices: Vec<u32> = Vec::with_capacity(kept_tris.len() * 3);
         let mut layers: Vec<Layer> = Vec::with_capacity(kept_tris.len());
+        let paint_over = crate::options::streetscape_paint_over();
         for t in kept_tris {
             let tri = [stm.indices[3 * t] as usize, stm.indices[3 * t + 1] as usize, stm.indices[3 * t + 2] as usize];
             let sk = stm.surface_kinds[t];
@@ -6546,6 +6547,13 @@ impl StreetWorld {
                 src_indices.push(remap[vi]);
             }
             layers.push(match sk {
+                // (`--streetscape-paint-over`) a green bike crossing band (`CrossbikeBand`, the
+                // only bike-lane surface flagged as a crossing) is coloured pavement painted on
+                // the junction's asphalt: a marking (CA MUTCD Part 3, Section 3H.06), not a
+                // second carriageway sheet millimetres off the first
+                SurfaceKind::BikeLane if paint_over && (stm.semantics[tri[0]].flags & sem_flags::CROSSWALK) != 0 => {
+                    Layer::Marking
+                }
                 SurfaceKind::Asphalt
                 | SurfaceKind::Gutter
                 | SurfaceKind::JunctionPad
@@ -6737,7 +6745,7 @@ impl StreetWorld {
         // depends ONLY on the edge's own 2D endpoints, adjacent triangles and cross-tile edges
         // split identically with zero T-junctions or cracks!
         self.subdivide_ground_paving_to_terrain(&mut mesh, 4.0);
-        Self::lift_ground_markings_over_carriageway(&mut mesh);
+        Self::lift_ground_markings_over_carriageway(&mut mesh, crate::options::streetscape_paint_over());
         mesh
     }
 
@@ -7326,8 +7334,9 @@ impl StreetWorld {
     /// Ensure every ground-level `Layer::Marking` vertex stays cleanly `>= 14 mm` above the
     /// exact barycentric height of any covering ground `Layer::Carriageway` triangle in this tile
     /// so double-yellow centerlines and lane stripes never dip under longer carriageway chords on
-    /// steep SF hill crests or concave sags (e.g. Upper Terrace).
-    fn lift_ground_markings_over_carriageway(mesh: &mut TileMesh) {
+    /// steep SF hill crests or concave sags (e.g. Upper Terrace). With `whole_face`
+    /// (`--streetscape-paint-over`) each marking triangle also clears the carriageway inside it.
+    fn lift_ground_markings_over_carriageway(mesh: &mut TileMesh, whole_face: bool) {
         let tri_count = mesh.layers.len();
         let mut carr_tris: Vec<([[f64; 3]; 3], [f64; 4])> = Vec::new();
         let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
@@ -7405,17 +7414,113 @@ impl StreetWorld {
                     let w2 = 1.0 - w0 - w1;
                     if w0 >= -0.02 && w1 >= -0.02 && w2 >= -0.02 {
                         let cy = w0 * pts[0][1] + w1 * pts[1][1] + w2 * pts[2][1];
-                        if (cy - y).abs() < 1.5 {
+                        if (cy - y).abs() < MARKING_LEVEL_BAND_M {
                             best_y = Some(best_y.map_or(cy, |b| b.max(cy)));
                         }
                     }
                 }
                 if let Some(cy) = best_y {
-                    let min_y = (cy + 0.014) as f32;
+                    let min_y = (cy + MARKING_CLEARANCE_M) as f32;
                     if mesh.positions[vi][1] < min_y {
                         mesh.positions[vi][1] = min_y;
                     }
                 }
+            }
+        }
+        if !whole_face {
+            return;
+        }
+        // (`--streetscape-paint-over`) the whole face: between its corners a marking is a plane
+        // and the asphalt under it is not (a crown, a junction pad's fold), so a wide marking
+        // (a green bike crossing, a crosswalk bar) can still dip under the asphalt inside it.
+        // Both are piecewise linear, so the paint clears the asphalt everywhere once it clears
+        // it at the asphalt's corners inside the paint and where the asphalt's edges cross the
+        // paint's edges: raise each paint triangle whole by the most it falls short there.
+        let height_in = |m: &[[f64; 3]; 3], x: f64, z: f64| -> Option<f64> {
+            let det = (m[1][2] - m[2][2]) * (m[0][0] - m[2][0]) + (m[2][0] - m[1][0]) * (m[0][2] - m[2][2]);
+            if det.abs() < 1e-10 {
+                return None;
+            }
+            let w0 = ((m[1][2] - m[2][2]) * (x - m[2][0]) + (m[2][0] - m[1][0]) * (z - m[2][2])) / det;
+            let w1 = ((m[2][2] - m[0][2]) * (x - m[2][0]) + (m[0][0] - m[2][0]) * (z - m[2][2])) / det;
+            let w2 = 1.0 - w0 - w1;
+            (w0 >= -1e-9 && w1 >= -1e-9 && w2 >= -1e-9).then(|| w0 * m[0][1] + w1 * m[1][1] + w2 * m[2][1])
+        };
+        // where segments p-r and a-b cross in plan: (t along p-r, u along a-b)
+        let cross = |p: [f64; 3], r: [f64; 3], a: [f64; 3], b: [f64; 3]| -> Option<(f64, f64)> {
+            let (dx, dz) = (r[0] - p[0], r[2] - p[2]);
+            let (ex, ez) = (b[0] - a[0], b[2] - a[2]);
+            let den = dx * ez - dz * ex;
+            if den.abs() < 1e-12 {
+                return None;
+            }
+            let (fx, fz) = (a[0] - p[0], a[2] - p[2]);
+            let t = (fx * ez - fz * ex) / den;
+            let u = (fx * dz - fz * dx) / den;
+            ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
+        };
+        let mut raise = vec![0.0f64; mesh.positions.len()];
+        let mut seen: Vec<usize> = Vec::new();
+        for t in 0..tri_count {
+            if mesh.layers[t] != Layer::Marking {
+                continue;
+            }
+            let ix = [0, 1, 2].map(|k| mesh.indices[3 * t + k] as usize);
+            if (mesh.semantics[ix[0]].flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) != 0 {
+                continue;
+            }
+            let m = ix.map(|i| mesh.positions[i].map(|c| c as f64));
+            let mbb = [
+                m[0][0].min(m[1][0]).min(m[2][0]),
+                m[0][0].max(m[1][0]).max(m[2][0]),
+                m[0][2].min(m[1][2]).min(m[2][2]),
+                m[0][2].max(m[1][2]).max(m[2][2]),
+            ];
+            let mut short = 0.0f64;
+            let mut note = |paint_y: f64, asphalt_y: f64| {
+                if (asphalt_y - paint_y).abs() < MARKING_LEVEL_BAND_M {
+                    short = short.max(asphalt_y + MARKING_CLEARANCE_M - paint_y);
+                }
+            };
+            seen.clear();
+            for gz in (mbb[2] / 8.0).floor() as i32..=(mbb[3] / 8.0).floor() as i32 {
+                for gx in (mbb[0] / 8.0).floor() as i32..=(mbb[1] / 8.0).floor() as i32 {
+                    let Some(bucket) = grid.get(&(gx, gz)) else { continue };
+                    for &ci in bucket {
+                        if seen.contains(&ci) {
+                            continue;
+                        }
+                        seen.push(ci);
+                        let (pts, bb) = carr_tris[ci];
+                        if bb[1] < mbb[0] || bb[0] > mbb[1] || bb[3] < mbb[2] || bb[2] > mbb[3] {
+                            continue;
+                        }
+                        for q in pts {
+                            if let Some(paint_y) = height_in(&m, q[0], q[2]) {
+                                note(paint_y, q[1]);
+                            }
+                        }
+                        for e in 0..3 {
+                            let (p, r) = (m[e], m[(e + 1) % 3]);
+                            for f in 0..3 {
+                                let (a, b) = (pts[f], pts[(f + 1) % 3]);
+                                if let Some((tp, ua)) = cross(p, r, a, b) {
+                                    note(p[1] + (r[1] - p[1]) * tp, a[1] + (b[1] - a[1]) * ua);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if short > 0.0 && short <= PAINT_FACE_RAISE_MAX_M {
+                for &i in &ix {
+                    raise[i] = raise[i].max(short);
+                }
+            }
+        }
+        for (p, r) in mesh.positions.iter_mut().zip(raise) {
+            if r > 0.0 {
+                p[1] += r as f32;
             }
         }
     }
@@ -8228,6 +8333,19 @@ const KERB_CLOSE_TOUCH_M: f64 = 0.02;
 /// Plan positions are matched to this, game metres, to pair two triangles' shared edges.
 const KERB_CLOSE_WELD_M: f64 = 0.001;
 
+/// How far a ground marking is kept over the carriageway it is painted on, metres: a depth
+/// margin past the depth buffer's resolution at street range (the corner lift's value since
+/// the global creator's merge), not paint's thickness.
+const MARKING_CLEARANCE_M: f64 = 0.014;
+/// A carriageway further than this above or below a marking is another level's (a deck, a
+/// ramp, the street over a cut), not the paving the marking is painted on, metres.
+const MARKING_LEVEL_BAND_M: f64 = 1.5;
+/// (`--streetscape-paint-over`) A paint triangle short of its clearance by more than this
+/// spans a step between two carriageway sheets (a seam), not a crown or a fold: raised whole it
+/// would stand that far over the lower one, so it keeps the corner lift only, metres (the
+/// crown's rise over a 2 m paint triangle at the urban emax of 6 % is 0.12 m).
+const PAINT_FACE_RAISE_MAX_M: f64 = 0.12;
+
 /// The step a level change may make with no face (a door threshold's height,
 /// `door-threshold-height-max`): past it an open kerb edge gets its face.
 fn kerb_close_min_step_m() -> f64 {
@@ -8455,4 +8573,60 @@ fn sf_storm_drains_index() -> &'static HashMap<(i32, i32), Vec<P2>> {
         }
         by_tile
     })
+}
+
+#[cfg(test)]
+mod paint_over_tests {
+    use super::*;
+
+    /// A carriageway crowned along x = 0 (rising 0.06 m to the crown from each edge 3 m out,
+    /// the urban emax), and one marking triangle 3 m wide across the crown whose corners sit on
+    /// the two gutters: (paint's lowest clearance over the asphalt, metres).
+    fn crown_and_paint(whole_face: bool) -> f64 {
+        let mut m = TileMesh::default();
+        let crown: f32 = 0.06;
+        let mut tri = |layer: Layer, pts: [[f32; 3]; 3]| {
+            let base = m.positions.len() as u32;
+            for p in pts {
+                m.positions.push(p);
+                m.normals.push([0.0, 1.0, 0.0]);
+                m.colors.push(0);
+                m.kerb.push(-1.0);
+                m.semantics.push(eo_streetscape::VertexSemantics::default());
+            }
+            m.indices.extend_from_slice(&[base, base + 1, base + 2]);
+            m.layers.push(layer);
+        };
+        // asphalt: two planes meeting at the crown x = 0, z in -4..4
+        tri(Layer::Carriageway, [[-3.0, 0.0, -4.0], [0.0, crown, -4.0], [0.0, crown, 4.0]]);
+        tri(Layer::Carriageway, [[-3.0, 0.0, -4.0], [0.0, crown, 4.0], [-3.0, 0.0, 4.0]]);
+        tri(Layer::Carriageway, [[0.0, crown, -4.0], [3.0, 0.0, -4.0], [3.0, 0.0, 4.0]]);
+        tri(Layer::Carriageway, [[0.0, crown, -4.0], [3.0, 0.0, 4.0], [0.0, crown, 4.0]]);
+        // paint: corners off the crown, its middle over it
+        tri(Layer::Marking, [[-1.5, 0.03, -1.0], [1.5, 0.03, -1.0], [0.0, 0.03, 1.0]]);
+        StreetWorld::lift_ground_markings_over_carriageway(&mut m, whole_face);
+        // the paint is the fifth triangle
+        let p = [12, 13, 14].map(|k| m.positions[m.indices[k] as usize].map(f64::from));
+        // the paint's height over the crown line x = 0 (the asphalt's highest), z where the paint is
+        let at = |z: f64| -> f64 {
+            // paint plane through p: y = a x + b z + c
+            let (u, v) = ([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            p[0][1] - (n[0] * (0.0 - p[0][0]) + n[2] * (z - p[0][2])) / n[1]
+        };
+        // the crown runs through the paint from z = -1 (its long edge) to z = 1 (its apex)
+        [-1.0, -0.5, 0.0, 0.5, 1.0].iter().map(|&z| at(z) - f64::from(crown)).fold(f64::INFINITY, f64::min)
+    }
+
+    #[test]
+    fn paint_clears_a_crown_across_its_whole_face() {
+        let corners_only = crown_and_paint(false);
+        let whole = crown_and_paint(true);
+        assert!(corners_only < 0.0, "the corner lift alone leaves the paint under the crown ({corners_only:.3} m)");
+        assert!(
+            whole >= MARKING_CLEARANCE_M - 1e-4,
+            "the whole-face lift keeps the paint {MARKING_CLEARANCE_M} m over the crown, got {whole:.4} m"
+        );
+        assert!(whole <= MARKING_CLEARANCE_M + 0.005, "and raises it no further than it must ({whole:.4} m)");
+    }
 }

@@ -528,6 +528,25 @@ pub fn streetscape_verge_banks() -> bool {
     STREETSCAPE_VERGE_BANKS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--no-streetscape-paint-over` for every street world this process builds: (`--streetscape`)
+/// paint lies over the paving it is painted on. A green bike crossing band through a junction
+/// is coloured pavement, which the California MUTCD treats as a marking (Part 3, Section
+/// 3H.06; standards row `green-colored-pavement-bike`), so it joins the marking layer instead
+/// of being a second carriageway sheet a few millimetres off the asphalt; and every ground
+/// marking clears the carriageway under it across its whole face (at the asphalt's own vertices
+/// and edges inside it), not only at its corners. On by default; off restores the band as a
+/// carriageway sheet 6 mm over the datum (under the drawn asphalt between its corners) and the
+/// corner-only lift.
+static STREETSCAPE_PAINT_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_streetscape_paint_over(on: bool) {
+    STREETSCAPE_PAINT_OVER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_paint_over() -> bool {
+    STREETSCAPE_PAINT_OVER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `--no-far-walk-yield` for every street world this process builds: the far and coarse
 /// street levels (seen past about 220 m and 1.2 km) leave out a walk where the near level
 /// yields it (to another roadway or pad) and narrow it where the near level narrows it (to a

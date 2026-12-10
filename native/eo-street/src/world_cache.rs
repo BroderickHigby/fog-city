@@ -521,6 +521,7 @@ fn switches() -> Vec<(&'static str, bool)> {
         ("STREETSCAPE_CLOSE_KERBS", options::streetscape_close_kerbs()),
         ("STREETSCAPE_APRON_OWNERSHIP", options::streetscape_apron_ownership()),
         ("STREETSCAPE_VERGE_BANKS", options::streetscape_verge_banks()),
+        ("STREETSCAPE_PAINT_OVER", options::streetscape_paint_over()),
         ("FAR_WALK_YIELD", options::far_walk_yield()),
     ]
 }
