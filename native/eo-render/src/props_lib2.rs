@@ -54,6 +54,8 @@ pub mod switchback_plants;
 mod conservatory_models;
 mod monkeyflower;
 mod tea_tree;
+// the one procedural-wood path (`--plant-bark`; the verge's `--verge-bark` wood)
+mod wood;
 
 /// (`--foliage-photoreal` / `--no-foliage-photoreal`) Photorealistic multi-bounce foliage light
 /// transport, dual-sided backlit leaf translucency, waxy cuticle grazing Fresnel sheen, and
@@ -1687,10 +1689,10 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         out.sources.push(format!("street overhead: {} sign variants, poles, cabinets, corner signs (procedural, street-overhead.js)", oh.sign_variants.len().min(MAX_SIGN_VARIANTS as usize)));
     }
     // --- the Golden Gate's vegetation and hill rock (nothing draws until the app plants it).
-    vegetation_models::cook(out, x.ez, m_bark, m_leaf, &|| atlas_cell_means(repo, js, alpha_test));
+    vegetation_models::cook(out, x.ez, m_bark, m_leaf, &js.consts["vegetationAtlas"]["bark"], &|| atlas_cell_means(repo, js, alpha_test));
     conservatory_models::cook(out, x, m_matte, m_bark, &js.consts["vegetationAtlas"]["bark"]);
     if x.bank_flowers { monkeyflower::cook(out, m_matte); }
-    if x.polo_hedge { tea_tree::cook(out, m_matte); }
+    if x.polo_hedge { tea_tree::cook(out, m_matte, m_bark, &js.consts["vegetationAtlas"]["bark"]); }
     if let Some(bodies) = x.boats {
         cook_boats(out, repo, bodies, x.boat_interiors.unwrap_or_default());
     }

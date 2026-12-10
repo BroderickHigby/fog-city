@@ -346,6 +346,7 @@ pub const PLANT_DETAIL_SWITCHES: &[&str] = &[
     "--no-bank-casters",
     "--shrub-leaves",
     "--no-plant-cast-rule",
+    "--plant-bark",
 ];
 
 /// The near-plant detail pass's features, each with its `--no-` switch
@@ -386,11 +387,20 @@ pub struct PlantDetail {
     /// `pr_plant_casts`); plants standing in water (cattail, rush) never. Off,
     /// each model casts as its own table says.
     pub plant_cast_rule: bool,
+    /// `--plant-bark` (opt-in, off in every look until its blind rounds pass): one
+    /// procedural-wood path (eo-render props_lib2/wood.rs, the vegetation plan's G4) for the
+    /// bank willow's limbs and wands, the verge's roots and fallen logs (where `--verge-bark`
+    /// draws them) and the Polo Field tea-tree hedge's stems: each limb one welded surface, the atlas's scanned bark in
+    /// metres with a radius floor, the wind weights written, the tint of the plant's bark
+    /// class measured on photographs; off, each keeps its wood as drawn before.
+    pub plant_bark: bool,
 }
 
 impl PlantDetail {
-    pub const ALL: PlantDetail = PlantDetail { fern_pinnae: true, ivy_albedo: true, verge_bark: true, bank_casters: true, shrub_leaves: true, plant_cast_rule: true };
-    pub const NONE: PlantDetail = PlantDetail { fern_pinnae: false, ivy_albedo: false, verge_bark: false, bank_casters: false, shrub_leaves: false, plant_cast_rule: false };
+    pub const ALL: PlantDetail =
+        PlantDetail { fern_pinnae: true, ivy_albedo: true, verge_bark: true, bank_casters: true, shrub_leaves: true, plant_cast_rule: true, plant_bark: true };
+    pub const NONE: PlantDetail =
+        PlantDetail { fern_pinnae: false, ivy_albedo: false, verge_bark: false, bank_casters: false, shrub_leaves: false, plant_cast_rule: false, plant_bark: false };
 
     pub fn from_args(args: &[String]) -> Self {
         let has = |s: &str| args.iter().any(|a| a == s);
@@ -398,7 +408,7 @@ impl PlantDetail {
             return Self::NONE;
         }
         // every part on unless its `--no-` switch, but the coyote brush's leaves, which wait
-        // for `--shrub-leaves`.
+        // for `--shrub-leaves`, and the plants' wood, which waits for `--plant-bark`.
         PlantDetail {
             fern_pinnae: !has("--no-fern-pinnae"),
             ivy_albedo: !has("--no-ivy-albedo"),
@@ -406,11 +416,14 @@ impl PlantDetail {
             bank_casters: !has("--no-bank-casters"),
             shrub_leaves: has("--shrub-leaves"),
             plant_cast_rule: !has("--no-plant-cast-rule"),
+            plant_bark: has("--plant-bark"),
         }
     }
 
     /// The set as bytes, for cache keys: the parts the library cooks (the plant cast
-    /// rule is a cull switch and cooks the same models on and off).
+    /// rule is a cull switch and cooks the same models on and off; `plant_bark` is
+    /// keyed on its own by eo-render `PropLibrary::key_with`, so with it off the key
+    /// is as before).
     pub fn key(self) -> [u8; 5] {
         [self.fern_pinnae as u8, self.ivy_albedo as u8, self.verge_bark as u8, self.bank_casters as u8, self.shrub_leaves as u8]
     }
@@ -2636,10 +2649,11 @@ mod tests {
     #[test]
     fn plant_detail_switches_parse_as_documented() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        // by default every part is on but the coyote brush's leaves (opt-in).
-        assert_eq!(PlantDetail::from_args(&args(&[])), PlantDetail { shrub_leaves: false, ..PlantDetail::ALL });
-        assert_eq!(PlantDetail::from_args(&args(&["--shrub-leaves"])), PlantDetail::ALL);
-        assert_eq!(PlantDetail::from_args(&args(&["--no-plant-detail", "--shrub-leaves"])), PlantDetail::NONE);
+        // by default every part is on but the coyote brush's leaves and the plants' wood (opt-in).
+        assert_eq!(PlantDetail::from_args(&args(&[])), PlantDetail { shrub_leaves: false, plant_bark: false, ..PlantDetail::ALL });
+        assert_eq!(PlantDetail::from_args(&args(&["--shrub-leaves", "--plant-bark"])), PlantDetail::ALL);
+        assert_eq!(PlantDetail::from_args(&args(&["--no-plant-detail", "--shrub-leaves", "--plant-bark"])), PlantDetail::NONE);
+        assert!(PlantDetail::from_args(&args(&["--plant-bark"])).plant_bark && !PlantDetail::from_args(&args(&["--plant-bark"])).shrub_leaves);
         let one = |s: &str| PlantDetail::from_args(&args(&[s]));
         assert!(!one("--no-fern-pinnae").fern_pinnae && one("--no-fern-pinnae").ivy_albedo);
         assert!(!one("--no-ivy-albedo").ivy_albedo && !one("--no-verge-bark").verge_bark && !one("--no-bank-casters").bank_casters);
