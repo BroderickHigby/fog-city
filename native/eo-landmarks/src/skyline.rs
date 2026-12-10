@@ -2334,7 +2334,7 @@ fn emit_ground_arcade(ms: &mut TowerMeshes, near_ring: &[[f64; 2]], y0: f64, bas
         // (`--shop-depth`) clear glass over the room: its floor the street at the base, its
         // ceiling the lintel's soffit, its depth the lobby plan's 2A/P (shopfront.rs).
         walls(&mut ms.shop_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
-        ms.shop_room = Some(crate::shopfront::Room { floor_y: base, ceiling_y: y_lobby - 0.58, depth_m: crate::shopfront::room_depth(&lobby_ring) });
+        ms.shop_room = Some(crate::shopfront::Room { floor_y: base, ceiling_y: y_lobby - 0.58, depth_m: crate::shopfront::room_depth(&lobby_ring), shop_share: 1.0, segment_m: 0.0 });
     } else {
         walls(&mut ms.glass_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
     }
@@ -3050,6 +3050,19 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
     let t_fit = std::time::Instant::now();
     let (mut eligible, mut fitted, mut misses) = (0usize, 0usize, Vec::new());
     let mut shops: Vec<String> = Vec::new();
+    // (`--shop-depth`) what the building record says stands behind each arcade (shopfront.rs `split`)
+    let fronts = if crate::features::shop_depth() {
+        let ids: HashSet<String> = d_all.buildings.iter().chain(d_all.waterfront.iter()).map(|e| e.record.clone()).collect();
+        match eo_data::building_record::load(&repo_root.join("public/data/sf/sf-building-record.json.gz"), Some(&ids)) {
+            Ok((_, r)) => r,
+            Err(err) => {
+                eprintln!("shop depth: no building record ({err:#}); every arcade a shop");
+                Default::default()
+            }
+        }
+    } else {
+        Default::default()
+    };
     let entries = d_all.buildings.len() + d_all.waterfront.len();
     for e in d_all.buildings.iter().chain(d_all.waterfront.iter()) {
         let Some(points) = recs.get(&e.record) else { continue };
@@ -3093,10 +3106,21 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
             }
         }
         if let Some(mut b) = build_tower(e, points, &ground) {
-            if let Some(dr) = b.landmark.draws.iter().find(|dr| dr.key == "shop-glass") {
+            if let Some(dr) = b.landmark.draws.iter_mut().find(|dr| dr.key == "shop-glass") {
+                let (share, seg, what) = match fronts.get(&e.record) {
+                    Some(r) => {
+                        let (sh, seg) = crate::shopfront::split(r.ground.lobby.as_deref(), r.ground.units, r.ground.frontage_m, r.use_.use_.as_deref());
+                        (sh, seg, format!("lobby {}, {} units, use {}", r.ground.lobby.as_deref().unwrap_or("none"), r.ground.units, r.use_.use_.as_deref().unwrap_or("none")))
+                    }
+                    None => (1.0, 0.0, "no record: a shop".to_string()),
+                };
+                if let Some(o) = dr.material.surface_options.as_mut() {
+                    o["shopShare"] = serde_json::json!(share);
+                    o["segmentM"] = serde_json::json!(seg);
+                }
                 let o = dr.material.surface_options.as_ref();
                 let v = |k: &str| o.and_then(|o| o[k].as_f64()).unwrap_or(0.0);
-                shops.push(format!("{} (ceiling {:.2} m, depth {:.1} m)", e.id, v("ceilingY") - v("floorY"), v("depthM")));
+                shops.push(format!("{} (ceiling {:.2} m, depth {:.1} m, shops {:.2} of the front in {:.1} m tenancies: {what})", e.id, v("ceilingY") - v("floorY"), v("depthM"), share, seg));
             }
             b.landmark.translate(d);
             for l in &mut b.lights {
