@@ -108,13 +108,16 @@ fn inventory_trees_valencia_hornbeam_reaches_the_walk() {
     let table = table();
     let mut js = eo_props::JsProps::load().unwrap();
     let a = eo_props::inventory_trees::append(&mut js.trees, &table);
-    for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
-        f(true);
-    }
     let w = eo_props::PropsWorld::new(street, Arc::new(js), std);
-    w.install_furniture(&city.buildings).unwrap();
-    for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
-        f(false);
+    {
+        let _switches = crate::furniture_switches();
+        for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
+            f(true);
+        }
+        w.install_furniture(&city.buildings).unwrap();
+        for f in [set_tree_keep, set_tree_sizes, set_tree_species, set_species_table] {
+            f(false);
+        }
     }
     let f = w.furniture();
     let j = f.tree_join.as_ref().expect("the join");
