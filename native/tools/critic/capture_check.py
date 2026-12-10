@@ -11,14 +11,27 @@ sub-folders of shots (`cards/`, `corridor/`); every JSON with a `settle`
 record anywhere under it is a shot.
 
 One capture is refused when:
+- it has no log (`*.log`): then nothing above could be checked;
+- it has no `DONE` (the run never reached its end), or `DONE` does not say
+  `exit 0`;
+- it has a `WARN.txt` (the capture script's warnings: the shared cache,
+  panics, unsettled shots);
 - a log says `panicked`, `did not settle` or `props settled false`;
+- a log's `switch report:` line (`--switch-report`) names a switch the
+  registry does not hold (`unregistered N` with N above 0);
 - a shot's `settle.settled` is not true, or it says the eye is blocked or
   inside a building (`blocked_view`, `eye_inside_building`, or a note);
 - a shot has no picture, or a picture no record;
 - its shots disagree on the build commit or the image size;
-- `DONE` exists and does not say `exit 0`.
+- the binary's build commit is not the checkout's (`build.checkout_commit`)
+  or `commit.txt`'s: the shots do not show that commit's code;
+- the checkout had changed tracked files (`checkout_changed_tracked_files`,
+  or lines in `dirty.txt`), unless `--allow-dirty`: no commit holds what
+  was drawn.
 
-A pair is refused when either capture is refused, or when they differ in
+A pair is refused when either capture is refused, when its two captures come
+from different builds (unless `--builds-differ REASON` names why), or when
+they differ in
 image size, in the list and order of shots, in a shot's place, time, asked
 weather (the sky's measured values, such as the drawn exposure, may differ),
 in the people's clock (`agents.sim_time_s`, the crowd's warm-up: where it
@@ -41,6 +54,7 @@ LOG_FAULTS = [
     ("did not settle", re.compile(r"did not settle")),
     ("props settled false", re.compile(r"props settled false")),
 ]
+SWITCH_REPORT = re.compile(r"switch report: .*?unregistered (\d+)(?: \[([^\]]*)\])?")
 # command-line words whose value is a path that differs between any two runs
 PATH_VALUED = {"--out", "--shots", "--scene-cards-out", "--label"}
 
@@ -79,9 +93,9 @@ def normalise_cmd(cmd: list[str], features: set[str]) -> list[str]:
     return out
 
 
-def check_one(root: Path) -> dict:
+def check_one(root: Path, allow_dirty: bool = False) -> dict:
     reasons: list[str] = []
-    counts = {"shots": 0, "pngs": 0, "logs": 0}
+    counts = {"shots": 0, "pngs": 0, "logs": 0, "switch_reports": 0}
     if not root.is_dir():
         return {"dir": str(root), "accepted": False, "reasons": [f"no folder {root}"], "counts": counts}
     for log in sorted(root.rglob("*.log")):
@@ -93,9 +107,27 @@ def check_one(root: Path) -> dict:
             n = len(pat.findall(text))
             if n:
                 reasons.append(f"{log.relative_to(root)}: {n}x {label}")
+        for m in SWITCH_REPORT.finditer(text):
+            counts["switch_reports"] += 1
+            if int(m.group(1)):
+                reasons.append(f"{log.relative_to(root)}: {m.group(1)} unregistered switch(es) given: {m.group(2)}")
+    if counts["logs"] == 0:
+        reasons.append("no logs: panics and unsettled streaming cannot be checked")
     done = root / "DONE"
-    if done.exists() and "exit 0" not in done.read_text():
+    if not done.exists():
+        reasons.append("no DONE: the capture never reached its end")
+    elif "exit 0" not in done.read_text():
         reasons.append(f"DONE does not say exit 0: {done.read_text().strip()[:200]}")
+    warn = root / "WARN.txt"
+    if warn.exists():
+        lines = [ln for ln in warn.read_text(errors="replace").splitlines() if ln.strip()]
+        reasons.append(f"WARN.txt: {'; '.join(lines[:3]) or '(empty)'}")
+    commit_txt = (root / "commit.txt").read_text().strip() if (root / "commit.txt").exists() else None
+    dirty_txt = [ln for ln in (root / "dirty.txt").read_text().splitlines() if ln.strip()] if (root / "dirty.txt").exists() else []
+    if dirty_txt and not allow_dirty:
+        reasons.append(f"dirty.txt: {len(dirty_txt)} changed tracked files ({dirty_txt[0].strip()}): no commit holds what was drawn")
+    checkouts = set()
+    dirty_shots = 0
     commits, sizes = set(), set()
     records = {}
     for j in shots(root):
@@ -116,7 +148,12 @@ def check_one(root: Path) -> dict:
         frames_dir = j.with_suffix("")
         if not png.exists() and not (frames_dir.is_dir() and any(frames_dir.glob("*.png"))):
             reasons.append(f"{rel}: no picture")
-        commits.add((d.get("build") or {}).get("commit"))
+        build = d.get("build") or {}
+        commits.add(build.get("commit"))
+        if build.get("checkout_commit"):
+            checkouts.add(build["checkout_commit"])
+        if build.get("checkout_changed_tracked_files"):
+            dirty_shots += 1
         sizes.add((d.get("width"), d.get("height")))
         sky = d.get("sky") if isinstance(d.get("sky"), dict) else {}
         records[rel] = {
@@ -144,6 +181,14 @@ def check_one(root: Path) -> dict:
         reasons.append(f"shots from {len(commits)} builds: {sorted(map(str, commits))}")
     if len(sizes) > 1:
         reasons.append(f"shots at {len(sizes)} sizes: {sorted(map(str, sizes))}")
+    if len(commits) == 1:
+        c = next(iter(commits))
+        for what, other in [("the checkout", sorted(checkouts)), ("commit.txt", [commit_txt] if commit_txt else [])]:
+            for o in other:
+                if not (c and o and (o.startswith(c) or c.startswith(o))):
+                    reasons.append(f"the binary was built at {str(c)[:8]}, {what} is at {str(o)[:8]}: the shots do not show that commit's code (rebuild, then capture)")
+    if dirty_shots and not allow_dirty:
+        reasons.append(f"{dirty_shots} shots record changed tracked files in the checkout: no commit holds what was drawn")
     return {
         "dir": str(root),
         "accepted": not reasons,
@@ -155,9 +200,11 @@ def check_one(root: Path) -> dict:
     }
 
 
-def check_pair(before: Path, after: Path, features: list[str]) -> dict:
-    a, b = check_one(before), check_one(after)
+def check_pair(before: Path, after: Path, features: list[str], builds_differ: str | None = None, allow_dirty: bool = False) -> dict:
+    a, b = check_one(before, allow_dirty), check_one(after, allow_dirty)
     reasons = [f"before: {r}" for r in a["reasons"]] + [f"after: {r}" for r in b["reasons"]]
+    if a.get("commit") != b.get("commit") and not builds_differ:
+        reasons.append(f"the captures come from different builds ({str(a.get('commit'))[:8]} vs {str(b.get('commit'))[:8]}): a pair that tests a switch uses one binary; name why with --builds-differ")
     if a["size"] != b["size"]:
         reasons.append(f"sizes differ: {a['size']} vs {b['size']}")
     ra, rb = a.pop("_records"), b.pop("_records")
@@ -188,19 +235,21 @@ def check_pair(before: Path, after: Path, features: list[str]) -> dict:
     if a.get("env") is not None and b.get("env") is not None and a["env"] != b["env"]:
         reasons.append(f"capture settings differ: {a['env']} vs {b['env']}")
     return {"pair": True, "features": features, "accepted": not reasons, "reasons": reasons, "before": a, "after": b,
-            "same_build": a.get("commit") == b.get("commit")}
+            "same_build": a.get("commit") == b.get("commit"), "builds_differ": builds_differ}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dirs", nargs="+", type=Path)
     ap.add_argument("--feature", action="append", default=[], help="a switch the pair differs by, as --feature=--name (repeatable)")
+    ap.add_argument("--builds-differ", metavar="REASON", help="accept a pair from two builds (base vs branch), and say why")
+    ap.add_argument("--allow-dirty", action="store_true", help="accept shots drawn from a checkout with changed tracked files")
     a = ap.parse_args(argv)
     if len(a.dirs) == 1:
-        rep = check_one(a.dirs[0])
+        rep = check_one(a.dirs[0], a.allow_dirty)
         rep.pop("_records", None)
     elif len(a.dirs) == 2:
-        rep = check_pair(a.dirs[0], a.dirs[1], a.feature)
+        rep = check_pair(a.dirs[0], a.dirs[1], a.feature, a.builds_differ, a.allow_dirty)
     else:
         ap.error("one capture folder, or a before and an after")
     print(json.dumps(rep, indent=1))

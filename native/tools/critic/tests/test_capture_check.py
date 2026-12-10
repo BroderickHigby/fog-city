@@ -16,11 +16,11 @@ sys.path.insert(0, TOOLS)
 import capture_check  # noqa: E402
 
 
-def make_capture(root: Path, extra_flags=(), size=(64, 36), shots=("e1", "e2"), settled=True, log="ok\n", time=12.0, exposure=0.3662063, rain=0.0, people_s=12.0):
+def make_capture(root: Path, extra_flags=(), size=(64, 36), shots=("e1", "e2"), settled=True, log="ok\n", time=12.0, exposure=0.3662063, rain=0.0, people_s=12.0, commit="abc", checkout="abc", changed=0):
     (root / "corridor").mkdir(parents=True)
     for name in shots:
         cmd = [str(root / "bin/eo-app"), "--shots", "/x/corridor.json", "--out", str(root / "corridor"), "--width", str(size[0]), "--height", str(size[1]), "--play-look", *extra_flags]
-        rec = {"name": name, "width": size[0], "height": size[1], "command_line": cmd, "build": {"commit": "abc"},
+        rec = {"name": name, "width": size[0], "height": size[1], "command_line": cmd, "build": {"commit": commit, "checkout_commit": checkout, "checkout_changed_tracked_files": changed},
                "settle": {"settled": settled, "unsettled": None if settled else "street settled false"},
                "input": {"name": name, "time_of_day": time}, "time_of_day": time, "weather": "clear",
                # the shape eo-app writes: the asked-for options and weather beside what the frame measured
@@ -31,6 +31,8 @@ def make_capture(root: Path, extra_flags=(), size=(64, 36), shots=("e1", "e2"), 
         (root / "corridor" / f"{name}.json").write_text(json.dumps(rec))
         (root / "corridor" / f"{name}.png").write_bytes(b"\x89PNG")
     (root / "corridor.log").write_text(log)
+    (root / "commit.txt").write_text(checkout + "\n")
+    (root / "dirty.txt").write_text("")
     (root / "DONE").write_text("captured 2 PNGs (exit 0; corridor 9 s)\n")
     (root / "flags.txt").write_text(f"--play-look {' '.join(extra_flags)}\nEO_NATIVE_CACHE=/c/{root.name} RES={size[0]}x{size[1]} CARD8_S=3\n")
     return root
@@ -92,6 +94,43 @@ class CaptureCheck(unittest.TestCase):
         a = make_capture(self.d / "a")
         b = make_capture(self.d / "b", extra_flags=["--my-feature"], people_s=12.133)
         self.assertIn("people's clock differs", " ".join(capture_check.check_pair(a, b, ["--my-feature"])["reasons"]))
+
+    # planted by the round-1 critic on copies of a real capture; each was accepted then
+    def test_a_warn_file_is_refused(self):
+        a = make_capture(self.d / "a")
+        (a / "WARN.txt").write_text("WARNING: the shared cache was used (not /c/a) in: corridor.log\n")
+        self.assertIn("WARN.txt: WARNING: the shared cache", " ".join(capture_check.check_one(a)["reasons"]))
+
+    def test_a_capture_with_no_logs_is_refused(self):
+        a = make_capture(self.d / "a")
+        (a / "corridor.log").unlink()
+        self.assertIn("no logs", " ".join(capture_check.check_one(a)["reasons"]))
+
+    def test_a_capture_with_no_done_is_refused(self):
+        a = make_capture(self.d / "a")
+        (a / "DONE").unlink()
+        self.assertIn("no DONE", " ".join(capture_check.check_one(a)["reasons"]))
+
+    def test_a_pair_from_two_builds_is_refused_unless_a_reason_is_named(self):
+        a = make_capture(self.d / "a", commit="deadbeef", checkout="deadbeef")
+        b = make_capture(self.d / "b", extra_flags=["--my-feature"])
+        self.assertIn("different builds", " ".join(capture_check.check_pair(a, b, ["--my-feature"])["reasons"]))
+        rep = capture_check.check_pair(a, b, ["--my-feature"], builds_differ="base vs branch")
+        self.assertTrue(rep["accepted"], rep["reasons"])
+
+    def test_an_unregistered_switch_in_the_switch_report_is_refused(self):
+        a = make_capture(self.d / "a", log="switch report: registry 1466 names; given 2; registered 1; unregistered 1 [--qa-planted]; read by nothing 0\n")
+        self.assertIn("--qa-planted", " ".join(capture_check.check_one(a)["reasons"]))
+        ok = make_capture(self.d / "b", log="switch report: registry 1466 names; given 1; registered 1; unregistered 0; read by nothing 0\n")
+        self.assertTrue(capture_check.check_one(ok)["accepted"])
+
+    def test_a_stale_binary_or_a_dirty_checkout_is_refused(self):
+        # found on round 1's own bundle: a binary stamped 46b37bbc drew a checkout at 4e4e32b3
+        a = make_capture(self.d / "a", commit="46b37bbc", checkout="4e4e32b3")
+        self.assertIn("built at 46b37bbc", " ".join(capture_check.check_one(a)["reasons"]))
+        d = make_capture(self.d / "d", changed=1)
+        self.assertIn("changed tracked files", " ".join(capture_check.check_one(d)["reasons"]))
+        self.assertTrue(capture_check.check_one(d, allow_dirty=True)["accepted"])
 
 
 if __name__ == "__main__":
