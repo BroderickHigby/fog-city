@@ -1362,6 +1362,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok: the park trees only under the aerial image's canopy)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
+            s if s == crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH => {} // read by props/lidar_trees.rs (the lidar far cards inside the surveyed park kept, two per crown)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
             "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs: the hills' rock placed on the ground read again, its cache written again)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
@@ -2996,7 +2997,15 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     // measured them, each the near tier's model as a card (props/lidar_trees.rs).
                     let far_species = eo_landmarks::vegetation::gg3().far_species;
                     let lidar = crate::props::lidar_trees::placed_in(g.0, g.1, g.2, g.3, &ground, &blocked, false);
-                    trees.extend(lidar.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
+                    // (`--no-park-far-dedupe`) none inside the surveyed park, whose crowns draw its trees: as the lattice
+                    // above and the near tier (props.rs `cook`), one far card per crown in Golden Gate Park's west end.
+                    let in_survey = park_trees.as_ref().filter(|s| s.has_survey()).map(|s| move |x: f64, z: f64| s.contains(x, z));
+                    let dedupe = crate::props::lidar_trees::park_far_dedupe_on();
+                    let (cards, left_out) = crate::props::lidar_trees::far_cards(&lidar, far_species, in_survey.as_ref().map(|f| f as &dyn Fn(f64, f64) -> bool), dedupe);
+                    if left_out > 0 {
+                        eprintln!("park far dedupe: {left_out} of {} lidar far cards inside the surveyed park left to its crowns ({})", lidar.len(), crate::props::lidar_trees::PARK_FAR_DEDUPE_SWITCH);
+                    }
+                    trees.extend(cards);
                     if cove_detail {
                         eo_render::hlod_trees::fill_black_point(&mut trees, cover, &ground, &blocked);
                     }
