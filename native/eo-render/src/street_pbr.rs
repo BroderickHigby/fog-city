@@ -860,6 +860,81 @@ pub const SETT_ALBEDO: f64 = 0.22;
 pub const BRICK_PAVER_ALBEDO: f64 = 0.28;
 pub const CONCRETE_PAVER_ALBEDO: f64 = 0.3;
 
+/// `--brick-tone` (SU1, material colour): the clay brick pavers' colour and lightness
+/// read against the concrete beside them in the same light, on photographs of Market
+/// Street's brick walks (engine-loop rounds/w2r2/surfaces/tools/chroma_pairs.py: each
+/// patch's mean linear RGB of the pixels within 10 % of its median luminance, the
+/// brick's over the concrete's, scaled to equal Rec. 709 luminance for the colour;
+/// measure/real-brick-over-concrete.json and real-brick-over-paint.json). J (Market St
+/// lanes, 2014, CC BY-SA 2.0): sunlit brick over the sunlit kerb top 1.880 0.821 0.625,
+/// lightness 0.609. P (Panoramax 360 at Market and Kearny, 2026-07-17 19:41 PDT,
+/// CC-BY-SA-4.0): shaded brick over the shaded kerb ramp 1.704 0.824 0.714, lightness
+/// 0.402; two shaded brick patches over the crosswalk's white paint, each divided by
+/// the ramp over the same paint, 1.564 0.856 0.795 (0.424) and 1.668 0.835 0.716
+/// (0.469). Per-channel medians below (B/R 0.424); the real brick is under half as
+/// light as its concrete (0.40-0.61, median 0.446). `BRICK_PAVER_ALBEDO`'s 0.28 is the
+/// LBNL solar reflectance, lifted by the near infrared a red brick reflects.
+pub const BRICK_OVER_CONCRETE_REAL: [f64; 3] = [1.686, 0.8295, 0.715];
+pub const BRICK_OVER_CONCRETE_Y_REAL: f64 = 0.446;
+/// The same reading on the play look with `--walk-chroma` (round w2r1's captures at
+/// 4888ecc5d; measure/ours-brick-over-kerb-w2r1.json): card1, shaded brick over the
+/// kerb top, 2.004 0.797 0.477 and 1.888 0.806 0.495; p01, sunlit, 2.236 0.691 0.354.
+/// Per-channel medians: B/R 0.238 (more orange than the real 0.424) and lightness
+/// 1.18-1.75 (lighter than its kerb, where the real brick is darker).
+pub const BRICK_OVER_KERB_OURS: [f64; 3] = [2.004, 0.797, 0.477];
+
+/// `--brick-tone`'s brick albedo (luminance): the measured brick-over-concrete lightness
+/// times the aged walk concrete's albedo (`look::CONCRETE_AGED_ALBEDO`).
+pub fn brick_tone_albedo() -> f64 {
+    BRICK_OVER_CONCRETE_Y_REAL * crate::look::CONCRETE_AGED_ALBEDO
+}
+
+/// The plaza brick tone the street draws by (landmarks-js.json `plazaBrick`, linear;
+/// cc0.wgsl `CC0_PLAZA_BRICK`).
+pub fn plaza_brick_linear() -> [f64; 3] {
+    eo_landmarks::LandmarksJs::get().open_space.colors.get("plazaBrick").and_then(|h| eo_assets::kit::hex_to_linear(h)).unwrap_or([1.0; 3])
+}
+
+/// `--brick-tone`'s per-channel factor on the plaza brick tone: real over ours per
+/// channel, scaled so the tone's luminance is kept (the lightness is set apart, by
+/// `brick_tone_albedo` in `sp_pave_cal`).
+pub fn brick_tone_fix() -> [f64; 3] {
+    let y = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let tone = plaza_brick_linear();
+    let r: [f64; 3] = std::array::from_fn(|i| BRICK_OVER_CONCRETE_REAL[i] / BRICK_OVER_KERB_OURS[i]);
+    let k = y(tone) / y(std::array::from_fn(|i| tone[i] * r[i]));
+    r.map(|v| v * k)
+}
+
+/// The brick pavers' albedo the shaders draw: measured with `--brick-tone`, else `BRICK_PAVER_ALBEDO`.
+pub fn brick_paver_albedo() -> f64 {
+    if brick_tone() { brick_tone_albedo() } else { BRICK_PAVER_ALBEDO }
+}
+
+static BRICK_TONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enable `--brick-tone` process-wide (opt-in; set before the city shaders are made).
+pub fn set_brick_tone(on: bool) {
+    BRICK_TONE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+thread_local! {
+    static BRICK_TONE_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// True when `--brick-tone` is on.
+pub fn brick_tone() -> bool {
+    BRICK_TONE_SCOPE.with(|s| s.get()).unwrap_or_else(|| BRICK_TONE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Run `body` with `--brick-tone` forced to `on` on the current thread (tests).
+pub fn with_brick_tone<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = BRICK_TONE_SCOPE.with(|s| s.replace(Some(on)));
+    let r = body();
+    BRICK_TONE_SCOPE.with(|s| s.set(old));
+    r
+}
+
 /// (`--real-paving` / `--no-real-paving`) Switch names for real-life street/sidewalk paving dispatch.
 pub const REAL_PAVING_SWITCH: &str = "--real-paving";
 pub const NO_REAL_PAVING_SWITCH: &str = "--no-real-paving";
@@ -1017,7 +1092,7 @@ pub fn wgsl() -> String {
         ("SP_PAINT_ROUGH", PAINT_ROUGH),
         ("SP_PAINT_ROUGH_AGED", PAINT_ROUGH_AGED),
         ("SP_SETT_ALBEDO", SETT_ALBEDO),
-        ("SP_BRICK_PAVER_ALBEDO", BRICK_PAVER_ALBEDO),
+        ("SP_BRICK_PAVER_ALBEDO", brick_paver_albedo()),
         ("SP_CONCRETE_PAVER_ALBEDO", CONCRETE_PAVER_ALBEDO),
         ("SW_WEB_CELL_M", WEAR_WEB_CELL_M),
         ("SW_WEB_ACROSS_SHARE", WEAR_WEB_ACROSS_SHARE),
@@ -1194,6 +1269,10 @@ pub fn wgsl() -> String {
     s.push_str(&format!("const SP_POUR_PATCH_SHARE: f32 = {SLAB_POUR_PATCH_SHARE:.6};\n"));
     s.push_str(&format!("const SP_POUR_RUN_HALF: f32 = {:.6};\n", 3f64.sqrt() * SLAB_POUR_RUN_CV));
     s.push_str(&format!("const SP_POUR_RUN_M: f32 = {SLAB_POUR_RUN_M:.6};\n"));
+    // (`--brick-tone`) the brick pavers' measured colour (their albedo is SP_BRICK_PAVER_ALBEDO's)
+    let bf = if brick_tone() { brick_tone_fix() } else { [1.0; 3] };
+    s.push_str(&format!("const SF_BRICK_TONE: bool = {};\n", brick_tone()));
+    s.push_str(&format!("const SP_BRICK_TONE_FIX: vec3<f32> = vec3<f32>({:.6}, {:.6}, {:.6});\n", bf[0], bf[1], bf[2]));
     // (`--lane-wear`) a green lane's measured tyre marks and relief
     s.push_str(&format!("const SF_LANE_WEAR: bool = {};\n", lane_wear()));
     s.push_str(&format!("const SP_LANE_STREAK_SHARE: f32 = {:.6};\n", lane_streak_share()));
@@ -1746,6 +1825,50 @@ mod tests {
                         .validate(&module)
                         .unwrap_or_else(|e| panic!("slab-pours {on}: {e:?}"));
                     assert!(src.contains("fn sp_pour_tone("));
+                });
+            });
+        }
+    }
+
+    /// (`--brick-tone`) the readings are luminance-normalised, the real brick sits in its measured
+    /// band against its concrete and ours is more orange; the fix keeps the tone's luminance and
+    /// moves its B/R by real over ours; the albedo is the measured lightness of the aged walk's;
+    /// off by default, the shader constants follow the switch and the street shader validates both ways.
+    #[test]
+    fn brick_tone_matches_the_measurement() {
+        use crate::look::{CITY_STREET, ShaderFeatures, PLAZA_SETTS, city_shader_source_class, with_shader_features};
+        let y = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let br = |c: [f64; 3]| c[2] / c[0];
+        for c in [BRICK_OVER_CONCRETE_REAL, BRICK_OVER_KERB_OURS] {
+            assert!((y(c) - 1.0).abs() < 0.04, "{c:?}");
+        }
+        assert!(br(BRICK_OVER_CONCRETE_REAL) > 0.33 && br(BRICK_OVER_CONCRETE_REAL) < 0.51);
+        assert!(br(BRICK_OVER_KERB_OURS) < 0.33);
+        assert!(BRICK_OVER_CONCRETE_Y_REAL > 0.40 && BRICK_OVER_CONCRETE_Y_REAL < 0.61);
+        let t = plaza_brick_linear();
+        let x = brick_tone_fix();
+        let tx: [f64; 3] = std::array::from_fn(|i| t[i] * x[i]);
+        assert!((y(tx) - y(t)).abs() < 1e-9);
+        let want = br(t) * br(BRICK_OVER_CONCRETE_REAL) / br(BRICK_OVER_KERB_OURS);
+        assert!((br(tx) - want).abs() < 1e-9, "{} vs {want}", br(tx));
+        assert!(br(tx) > br(t));
+        assert!((brick_tone_albedo() - BRICK_OVER_CONCRETE_Y_REAL * crate::look::CONCRETE_AGED_ALBEDO).abs() < 1e-12);
+        assert!(brick_tone_albedo() < BRICK_PAVER_ALBEDO);
+        assert!(!brick_tone(), "--brick-tone is opt-in");
+        assert_eq!(brick_paver_albedo(), BRICK_PAVER_ALBEDO);
+        for on in [false, true] {
+            with_brick_tone(on, || {
+                let w = wgsl();
+                assert!(w.contains(&format!("const SF_BRICK_TONE: bool = {on};")));
+                assert_eq!(w.contains("const SP_BRICK_TONE_FIX: vec3<f32> = vec3<f32>(1.000000, 1.000000, 1.000000);"), !on);
+                assert_eq!(brick_paver_albedo(), if on { brick_tone_albedo() } else { BRICK_PAVER_ALBEDO });
+                with_shader_features(ShaderFeatures { street_pbr: true, street: PLAZA_SETTS, ..ShaderFeatures::NONE }, || {
+                    let src = city_shader_source_class(CITY_STREET);
+                    let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("brick-tone {on}: {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&module)
+                        .unwrap_or_else(|e| panic!("brick-tone {on}: {e:?}"));
+                    assert!(src.contains("SP_BRICK_TONE_FIX / max(ST_CONCRETE_BASE"));
                 });
             });
         }

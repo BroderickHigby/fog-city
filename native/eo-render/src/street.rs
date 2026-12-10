@@ -315,6 +315,27 @@ pub fn walk_concrete_triangles(m: &TileMesh) -> u32 {
         .count() as u32
 }
 
+/// (`--brick-tone`'s count, SU1) The triangles of a tile laid as brick pavers, the ones
+/// the measured brick tone reaches (cc0.wgsl `cc0_street_concrete`: a footway off a
+/// kerb line's run, all three corners `kerb < 0`, whose tone is warmer than half the
+/// plaza brick's; the shader's test on the first corner's linear tone).
+pub fn brick_paver_triangles(m: &TileMesh) -> u32 {
+    let y = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let warm = |c: [f64; 3]| (c[0] - c[2]) / y(c).max(1e-3);
+    let line = 0.5 * warm(crate::street_pbr::plaza_brick_linear());
+    let off_run = |t: usize| (0..3).all(|k| m.indices.get(3 * t + k).and_then(|&v| m.kerb.get(v as usize)).is_some_and(|&d| d < 0.0));
+    let lin = |v: u32| eo_look::math::srgb_to_linear(v as f64 / 255.0);
+    m.layers
+        .iter()
+        .enumerate()
+        .filter(|&(t, layer)| {
+            *layer == Layer::Sidewalk
+                && off_run(t)
+                && m.indices.get(3 * t).and_then(|&v| m.colors.get(v as usize)).is_some_and(|&c| warm([lin(c & 255), lin((c >> 8) & 255), lin((c >> 16) & 255)]) > line)
+        })
+        .count() as u32
+}
+
 /// The terrain's vertex colour at a plan point (scene.rs `colour_at`, the
 /// ground tone and the land cover), for the street ground (eo-street
 /// `ground::ground_overlay`), which is drawn as terrain. Set by eo-app once
@@ -878,6 +899,8 @@ pub struct StreetPack {
     pub triangles: u64,
     /// (`--walk-chroma`'s count) the triangles the walk tint reaches (`walk_concrete_triangles`).
     pub walk_triangles: u32,
+    /// (`--brick-tone`'s count) the triangles laid as brick pavers (`brick_paver_triangles`).
+    pub brick_triangles: u32,
     /// the tile's street decals (when the CC0 decal buffers are attached).
     pub decals: Option<crate::cc0_decals::TileDecals>,
     /// optional per-vertex layout semantics bytes (`--streetscape-look`, `eo-streetscape`).
@@ -894,6 +917,8 @@ struct Alloc {
     objects: u32,
     /// the pack's `walk_triangles`, kept for `StreetStats::resident_walk_triangles`.
     walk: u32,
+    /// the pack's `brick_triangles`, kept for `StreetStats::resident_brick_triangles`.
+    brick: u32,
 }
 
 enum Slot {
@@ -917,6 +942,8 @@ pub struct StreetStats {
     pub resident_triangles: u64,
     /// (`--walk-chroma`'s count) of `resident_triangles`, those the walk tint reaches.
     pub resident_walk_triangles: u64,
+    /// (`--brick-tone`'s count) of `resident_triangles`, those laid as brick pavers.
+    pub resident_brick_triangles: u64,
     pub resident_vertex_bytes: u64,
     pub resident_index_bytes: u64,
     pub group_bytes_written: u64,
@@ -988,6 +1015,8 @@ pub fn cook_pack(set: &StreetSet, tile: u32) -> StreetPack {
         triangles: (tex.len() + plain.len() + ground.len()) as u64 / 3,
         // counted only with `--walk-chroma` on (its play counter); 0 off
         walk_triangles: if crate::weathering::walk_chroma() { walk_concrete_triangles(&mesh) } else { 0 },
+        // counted only with `--brick-tone` on (its play counter); 0 off
+        brick_triangles: if crate::street_pbr::brick_tone() { brick_paver_triangles(&mesh) } else { 0 },
         tex,
         plain,
         ground,
@@ -1212,7 +1241,7 @@ impl StreetRuntime {
             self.idx.free(i, ni);
             return None;
         };
-        let a = Alloc { vertex: v, vertices: p.nv, index: i, indices: ni, object: o, objects: objects_needed, walk: p.walk_triangles };
+        let a = Alloc { vertex: v, vertices: p.nv, index: i, indices: ni, object: o, objects: objects_needed, walk: p.walk_triangles, brick: p.brick_triangles };
         let ar = self.arena;
         let group = self.set.group_base + p.tile;
         let base_vertex = (ar.vertex_base + v) as i32;
@@ -1315,12 +1344,14 @@ impl StreetRuntime {
             self.stats.resident += 1;
             self.stats.resident_triangles += tris;
             self.stats.resident_walk_triangles += a.walk as u64;
+            self.stats.resident_brick_triangles += a.brick as u64;
             self.stats.resident_vertex_bytes += vb;
             self.stats.resident_index_bytes += ib;
         } else {
             self.stats.resident -= 1;
             self.stats.resident_triangles -= tris;
             self.stats.resident_walk_triangles -= a.walk as u64;
+            self.stats.resident_brick_triangles -= a.brick as u64;
             self.stats.resident_vertex_bytes -= vb;
             self.stats.resident_index_bytes -= ib;
         }
