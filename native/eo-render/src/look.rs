@@ -236,23 +236,25 @@ pub const REFRESH_SCHEDULE: [usize; 4] = [0, 1, 0, 2];
 /// 4-frame cadence. `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
 pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b001, 0b011, 0b001, 0b101];
 
-/// (`--veg-one-cascade C`, eo-app's bench only; off: `u32::MAX`) the sun cascade every
+/// (`--one-cascade C`, eo-app's bench only; off: `u32::MAX`) the sun cascade every
 /// frame refreshes, alone (`refresh_mask`).
 static ONE_CASCADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
 
-/// (`--veg-one-cascade C`, VEGETATION-PLAN V0: a bench-only switch that forces one shadow
+/// (`--one-cascade C`, VEGETATION-PLAN V0: a bench-only switch that forces one shadow
 /// cascade for the whole frame) every frame refreshes sun cascade `c` and no other, so a
 /// path's shadow cost is one cascade's on every frame, not the staggered rotation's mix.
-/// Every caster of that pass draws into it (the props' casters, vegetation among them,
-/// follow `encoded_shadow_mask`); the other cascades keep the maps the first frame drew.
-/// None (the default, and always in play) leaves the refresh as it is. eo-app sets it
-/// from the bench's command line and refuses it anywhere else.
+/// It is not a vegetation switch: every caster of the sun pass (buildings, cars, people,
+/// props, plants) draws into cascade `c` alone, since the props' casters follow
+/// `encoded_shadow_mask`; the other cascades keep the maps the first frame drew. What
+/// vegetation adds to that cascade is for the per-family counters and timers to split.
+/// None (the default, and always in play) leaves the refresh as it is. eo-app's bench sets
+/// it from `PerfArgs::one_cascade` and refuses the switch anywhere else.
 pub fn set_one_cascade(c: Option<usize>) {
     let v = c.filter(|&c| c < CASCADES).map_or(u32::MAX, |c| c as u32);
     ONE_CASCADE.store(v, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The cascade `--veg-one-cascade` forces, if any.
+/// The cascade `--one-cascade` forces, if any.
 pub fn one_cascade() -> Option<usize> {
     let v = ONE_CASCADE.load(std::sync::atomic::Ordering::Relaxed);
     (v != u32::MAX).then_some(v as usize)
@@ -261,7 +263,7 @@ pub fn one_cascade() -> Option<usize> {
 /// The cascades an update refreshes (bit c). Every cascade when the maps must all be drawn
 /// again (`force_all`: the first frame, or shadows back on), when the camera jumped or the
 /// key light turned; else the rotation's (`REFRESH_MASKS_STABLE` with `stable`,
-/// `REFRESH_SCHEDULE` without). `one` (`--veg-one-cascade`) is that cascade alone on every
+/// `REFRESH_SCHEDULE` without). `one` (`--one-cascade`) is that cascade alone on every
 /// frame but a `force_all` one, the jumps and turns included.
 pub fn refresh_mask(force_all: bool, jumped: bool, turned: bool, stable: bool, rotation: usize, one: Option<usize>) -> u32 {
     let all = (1u32 << CASCADES) - 1;
@@ -8430,7 +8432,7 @@ mod rt_shadows_tests {
     #[test]
     fn the_refresh_mask_is_the_rotation_unless_one_cascade_is_forced() {
         let all = (1u32 << CASCADES) - 1;
-        // without `--veg-one-cascade`: the refresh as `update` chose it before the switch
+        // without `--one-cascade`: the refresh as `update` chose it before the switch
         let before = |force_all: bool, jumped: bool, turned: bool, stable: bool, rotation: usize| {
             if force_all || jumped || turned {
                 all
