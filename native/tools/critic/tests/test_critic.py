@@ -866,6 +866,52 @@ class PoseTests(unittest.TestCase):
         eye = pose_fit.wide_shots({"name": "e", "eye": [1.0, 2.0, 3.0], "yaw": 10.0, "pitch": 0.0, "fov": 50.0}, [0.0, 4.0], 70.0)
         self.assertEqual(next(s for s in eye if s["_off"] == [4.0, 0.0])["eye"], [5.0, 2.0, 3.0])
 
+    def test_camera_round_trip(self):
+        b = pose_fit.basis(37.0, -8.0)
+        for px, py in ((0, 0), (100, 40), (159, 89)):
+            d = pose_fit.pixel_to_dir(px, py, 160, 90, 50.0, b)
+            q = pose_fit.dir_to_pixel(d, 160, 90, 50.0, b)
+            self.assertAlmostEqual(q[0], px, places=6)
+            self.assertAlmostEqual(q[1], py, places=6)
+        f, r, u = pose_fit.basis(90.0, 0.0)  # yaw 90 looks east (+x)
+        self.assertAlmostEqual(f[0], 1.0)
+        f, r, u = pose_fit.basis(0.0, 0.0)  # yaw 0 looks north (-z)
+        self.assertAlmostEqual(f[2], -1.0)
+
+    def test_chamfer_distance(self):
+        w = h = 9
+        e = [0] * (w * h)
+        e[4 * w + 4] = 1
+        d = pose_fit.chamfer_dt(e, w, h)
+        self.assertEqual(d[4 * w + 4], 0)
+        self.assertAlmostEqual(d[4 * w + 7], 3.0)
+        self.assertAlmostEqual(d[7 * w + 7], 4.0)  # 3 diagonal steps of 4/3
+
+    def test_rotation_search_recovers_a_known_pose(self):
+        rng = random.Random(3)
+        ww, wh, wv = 280, 200, 70.0
+        wide = Image.new("L", (ww, wh), 0)
+        d = ImageDraw.Draw(wide)
+        for _ in range(28):
+            x0, y0 = rng.randrange(ww), rng.randrange(wh)
+            d.line([x0, y0, x0 + rng.randrange(-90, 90), y0 + rng.randrange(-90, 90)], fill=255, width=2)
+        we = [1 if v else 0 for v in wide.getdata()]
+        true_yaw, true_pitch, true_fov = 4.5, -2.0, 45.0 * 1.05
+        tw, th = 160, 90
+        wb, tb = pose_fit.basis(0.0, 0.0), pose_fit.basis(true_yaw, true_pitch)
+        te = []
+        for y in range(th):
+            for x in range(tw):
+                q = pose_fit.dir_to_pixel(pose_fit.pixel_to_dir(x, y, tw, th, true_fov, tb), ww, wh, wv, wb)
+                te.append(1 if q and 0 <= q[0] < ww and 0 <= q[1] < wh and we[int(q[1]) * ww + int(q[0])] else 0)
+        target = pose_fit.Target(te, tw, th)
+        w = pose_fit.Wide(we, ww, wh, 0.0, 0.0, wv)
+        s, yaw, pitch, fov = pose_fit.fit_rotation(target, w, 0.0, 0.0, 45.0)
+        self.assertLess(abs(yaw - true_yaw), 0.76)
+        self.assertLess(abs(pitch - true_pitch), 0.76)
+        self.assertLess(abs(fov / true_fov - 1), 0.03)
+        self.assertLess(s, pose_fit.score(target, w, 0.0, 0.0, 45.0))
+
 
 # ---------------------------------------------------------------------------
 
@@ -1095,52 +1141,6 @@ class CardsCheckTests(unittest.TestCase):
             self.assertEqual(cards_check.main(["--cards", bad]), 1)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-
-    def test_camera_round_trip(self):
-        b = pose_fit.basis(37.0, -8.0)
-        for px, py in ((0, 0), (100, 40), (159, 89)):
-            d = pose_fit.pixel_to_dir(px, py, 160, 90, 50.0, b)
-            q = pose_fit.dir_to_pixel(d, 160, 90, 50.0, b)
-            self.assertAlmostEqual(q[0], px, places=6)
-            self.assertAlmostEqual(q[1], py, places=6)
-        f, r, u = pose_fit.basis(90.0, 0.0)  # yaw 90 looks east (+x)
-        self.assertAlmostEqual(f[0], 1.0)
-        f, r, u = pose_fit.basis(0.0, 0.0)  # yaw 0 looks north (-z)
-        self.assertAlmostEqual(f[2], -1.0)
-
-    def test_chamfer_distance(self):
-        w = h = 9
-        e = [0] * (w * h)
-        e[4 * w + 4] = 1
-        d = pose_fit.chamfer_dt(e, w, h)
-        self.assertEqual(d[4 * w + 4], 0)
-        self.assertAlmostEqual(d[4 * w + 7], 3.0)
-        self.assertAlmostEqual(d[7 * w + 7], 4.0)  # 3 diagonal steps of 4/3
-
-    def test_rotation_search_recovers_a_known_pose(self):
-        rng = random.Random(3)
-        ww, wh, wv = 280, 200, 70.0
-        wide = Image.new("L", (ww, wh), 0)
-        d = ImageDraw.Draw(wide)
-        for _ in range(28):
-            x0, y0 = rng.randrange(ww), rng.randrange(wh)
-            d.line([x0, y0, x0 + rng.randrange(-90, 90), y0 + rng.randrange(-90, 90)], fill=255, width=2)
-        we = [1 if v else 0 for v in wide.getdata()]
-        true_yaw, true_pitch, true_fov = 4.5, -2.0, 45.0 * 1.05
-        tw, th = 160, 90
-        wb, tb = pose_fit.basis(0.0, 0.0), pose_fit.basis(true_yaw, true_pitch)
-        te = []
-        for y in range(th):
-            for x in range(tw):
-                q = pose_fit.dir_to_pixel(pose_fit.pixel_to_dir(x, y, tw, th, true_fov, tb), ww, wh, wv, wb)
-                te.append(1 if q and 0 <= q[0] < ww and 0 <= q[1] < wh and we[int(q[1]) * ww + int(q[0])] else 0)
-        target = pose_fit.Target(te, tw, th)
-        w = pose_fit.Wide(we, ww, wh, 0.0, 0.0, wv)
-        s, yaw, pitch, fov = pose_fit.fit_rotation(target, w, 0.0, 0.0, 45.0)
-        self.assertLess(abs(yaw - true_yaw), 0.76)
-        self.assertLess(abs(pitch - true_pitch), 0.76)
-        self.assertLess(abs(fov / true_fov - 1), 0.03)
-        self.assertLess(s, pose_fit.score(target, w, 0.0, 0.0, 45.0))
 
 
 if __name__ == "__main__":
