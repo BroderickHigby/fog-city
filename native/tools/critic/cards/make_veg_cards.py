@@ -43,8 +43,8 @@ import cards_check as cc  # noqa: E402
 import common  # noqa: E402
 
 OUT = os.path.join(HERE, "veg-cards.shots.json")
-# The first set of cards as the lane found it (claude/vegetation-flat-plants-49f21c).
-V1_COMMIT = "52ad782d6"
+# The first set of cards (11-28): the commit on main that added it (the file is unchanged up to this lane's base).
+V1_COMMIT = "6baf16793"
 V1_PATH = "native/tools/critic/cards/veg-cards.shots.json"
 DEFAULT_OSM = os.path.join(common.REPO, "external", "osm", "SanFrancisco.osm.gz")
 DOLORES_RS = os.path.join(common.REPO, "native", "eo-landmarks", "src", "dolores_park.rs")
