@@ -380,13 +380,11 @@ pub struct PlantDetail {
     /// `--no-plant-cast-rule` (G2, the plant slice of the vegetation plan's
     /// V2a): every plant model whose own table casts into no sun cascade (ivy,
     /// the verge's grasses and herbs, the tea-tree hedge, turf, grass bunches,
-    /// tufts, wildflowers, meadows, ground plants) casts once its drawn height
-    /// reaches two of the near cascade's texels over the height its receiver bias
-    /// hides (eo-render props_lib2 `plant_cast_h0`, props_cull.wgsl
-    /// `pr_plant_casts`): into the near cascade, and into the outer ones where the
-    /// cull's size floors for every prop let it (a hedge, not a tuft); plants
-    /// standing in water (cattail, rush) never. Off, each model casts as its own
-    /// table says.
+    /// tufts, wildflowers, meadows, ground plants) casts into the near one once
+    /// its drawn height reaches two of that cascade's texels over the height its
+    /// receiver bias hides (eo-render props_lib2 `plant_cast_h0`, props_cull.wgsl
+    /// `pr_plant_casts`); plants standing in water (cattail, rush) never. Off,
+    /// each model casts as its own table says.
     pub plant_cast_rule: bool,
 }
 
