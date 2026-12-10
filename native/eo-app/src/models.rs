@@ -712,7 +712,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let lane_wear = opt_street_switch("lane-wear", false);
     eo_render::street_pbr::set_lane_wear(lane_wear);
     if lane_wear {
-        eprintln!("lane-wear: on: green lanes take {:.1} tyre marks per metre across, {:.1} mm wide, tones {:.3}-{:.3}, in two bundles over {:.1} m runs (street_pbr.rs LANE_*, photo C)", eo_render::street_pbr::LANE_STREAK_PER_M, 2000.0 * eo_render::street_pbr::LANE_STREAK_HALF_M, eo_render::street_pbr::LANE_STREAK_TONE[1], eo_render::street_pbr::LANE_STREAK_TONE[0], eo_render::street_pbr::LANE_STREAK_RUN_M);
+        eprintln!("lane-wear: on: green lanes take {:.1} tyre marks per metre across, {:.1} mm wide, tones {:.3}-{:.3} at {:.2} of their depth, in two bundles over {:.1} m runs, resin grain {:.2} (street_pbr.rs LANE_*, photo C)", eo_render::street_pbr::LANE_STREAK_PER_M, 2000.0 * eo_render::street_pbr::LANE_STREAK_HALF_M, eo_render::street_pbr::LANE_STREAK_TONE[1], eo_render::street_pbr::LANE_STREAK_TONE[0], eo_render::street_pbr::LANE_STREAK_DEPTH, eo_render::street_pbr::LANE_STREAK_RUN_M, eo_render::street_pbr::LANE_GRAIN);
     }
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
