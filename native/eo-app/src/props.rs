@@ -454,9 +454,6 @@ impl Props2Args {
             // kit's wall connections on 4+ storey street fronts stay.
             "--standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(true),
             "--no-standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(false),
-            // (PR7, weathered props) the props' normal / ORM arrays at the GLB maps' own size.
-            "--prop-maps-full" => eo_render::props_lib::set_aux_full(true),
-            "--no-prop-maps-full" => eo_render::props_lib::set_aux_full(false),
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
             // (PR1) the props inventory in each shot record (reporting only).
