@@ -76,6 +76,9 @@ fn main() {
                         .fold(0.0f64, f64::max)
                 });
                 let len: f64 = c.points.windows(2).map(|q| (q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1])).sum();
+                let mut tiles: Vec<_> = topo.tile_corridors.iter().filter(|(_, v)| v.contains(&ci)).map(|(k, _)| *k).collect();
+                tiles.sort();
+                println!("  corridor {ci} in tiles {tiles:?}, clusters {} -> {}, section half {:.2}+{:.2}", c.start_cluster, c.end_cluster, topo.sections[ci].carriage_left_m, topo.sections[ci].carriage_right_m);
                 println!(
                     "way {id}: corridor {ci} '{}' {} level {} ways {:?} centreline {:.0} m, way points up to {:.1} m off it",
                     c.name,

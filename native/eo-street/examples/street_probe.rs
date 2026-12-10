@@ -70,6 +70,28 @@ fn main() {
             }
         }
         if let Some(sw) = w.streetscape_tile(key) {
+            // `--ways=a,b`: every corridor of this tile's solve holding one of these source ways,
+            // with its trimmed centreline and carriageway area (a way drawn as nothing shows here)
+            if let Some(ids) = args.iter().find_map(|a| a.strip_prefix("--ways=")) {
+                for id in ids.split(',') {
+                    let hits: Vec<usize> = (0..sw.network.corridors.len())
+                        .filter(|&ci| sw.network.corridors[ci].source_way_ids.iter().any(|s| s.trim_start_matches(|ch: char| !ch.is_ascii_digit()) == id))
+                        .collect();
+                    println!("  way {id}: {} corridors of {} in the solve ({} trimmed)", hits.len(), sw.network.corridors.len(), sw.junctions.trimmed_corridors.len());
+                    for ci in hits {
+                        let c = &sw.network.corridors[ci];
+                        let tc = sw.junctions.trimmed_corridors.iter().find(|t| t.corridor_idx == ci);
+                        println!(
+                            "    corridor {ci} clusters {} -> {}, {} points, length {:.1} m; trimmed {:?}",
+                            c.start_cluster,
+                            c.end_cluster,
+                            c.points.len(),
+                            c.length(),
+                            tc.map(|t| (t.trim_start_m, t.trim_end_m, t.centerline.len(), t.all_carriageway_polygons().map(|q| eo_streetscape::geom2d::polygon_area(q).abs()).sum::<f64>()))
+                        );
+                    }
+                }
+            }
             for (ci, (c, tc)) in sw.network.corridors.iter().zip(&sw.junctions.trimmed_corridors).enumerate() {
                 let Some((s_at, _, dist, _)) = eo_streetscape::geom2d::project_point_to_polyline(p, &tc.centerline) else { continue };
                 if dist > r + 10.0 {
