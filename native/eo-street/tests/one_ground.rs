@@ -8,7 +8,10 @@
 //!    gutter's invert and `ground::UNDER_PAVING_M`), not the grade times a cell's diagonal (the
 //!    first sag rule dug it 1.1 m under a 10 % street);
 //! 4. round a building beside the walk the street ground is held no lower than the walk it is
-//!    seated on (no moat down to the carpet).
+//!    seated on (no moat down to the carpet);
+//! 5. on a cross slope the carpet stays under the walks and the frontage paved out to the
+//!    property line (`roadbed`: a carpet triangle reaches a cell's diagonal past the band
+//!    `terrain_cap` holds).
 //!
 //! One test: the switch is process-wide.
 
@@ -23,6 +26,14 @@ const STEADY_SLACK_M: f64 = 0.01;
 /// How far a carpet vertex may stand over the paving before it is ground showing through (m):
 /// f32 positions in the drawn mesh.
 const POKE_TOL_M: f64 = 0.002;
+/// The synthetic carriageway's half width, whole metres (its 10 m width).
+const CARRIAGEWAY_REACH: i32 = 4;
+/// The synthetic right of way (m): 10 m carriageway, 3 m walks and a 10 m strip to each
+/// property line, paved as frontage past the band `terrain_cap` holds (the walk's back edge
+/// and a cell, 8 m).
+const RIGHT_OF_WAY_M: f64 = 36.0;
+/// A steep San Francisco side hill across the street (rise over run).
+const CROSS_SLOPE: f64 = 0.20;
 
 fn grid(f: impl Fn(f64, f64) -> f64) -> Arc<ElevationGrid> {
     let (origin_x, origin_z, span, cell) = (-128.0, -128.0, 384.0, 8.0);
@@ -41,7 +52,7 @@ fn grid(f: impl Fn(f64, f64) -> f64) -> Arc<ElevationGrid> {
     })
 }
 
-fn segment(points: Vec<[f64; 2]>) -> Segment {
+fn segment(points: Vec<[f64; 2]>, right_of_way: Option<f64>) -> Segment {
     Segment {
         key: Some("s".into()),
         id: "s".into(),
@@ -66,25 +77,30 @@ fn segment(points: Vec<[f64; 2]>) -> Segment {
         street_type: None,
         maxspeed_kmh: Some(40.0),
         maxspeed: "25 mph".into(),
-        right_of_way: None,
+        right_of_way,
         pedestrian_eligible: true,
     }
 }
 
 fn world(one_ground: bool, f: impl Fn(f64, f64) -> f64, buildings: Vec<Vec<[f64; 2]>>) -> StreetWorld {
+    world_with(one_ground, f, buildings, None)
+}
+
+fn world_with(one_ground: bool, f: impl Fn(f64, f64) -> f64, buildings: Vec<Vec<[f64; 2]>>, right_of_way: Option<f64>) -> StreetWorld {
     eo_data::one_ground::set(one_ground);
     let o = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
     let lift = o.open_ground_lift;
-    let city = StreetCity { segments: vec![segment(vec![[0.0, 64.0], [200.0, 64.0]])], intersections: vec![], crossings: vec![], crossing_nodes: vec![], continental: vec![] };
+    let city = StreetCity { segments: vec![segment(vec![[0.0, 64.0], [200.0, 64.0]], right_of_way)], intersections: vec![], crossings: vec![], crossing_nodes: vec![], continental: vec![] };
     StreetWorld::build(o, city, Terrain { grid: grid(f), carpet_lift: lift }, BuildingIndex::new(buildings))
 }
 
-/// Over the carriageway's middle stretch (clear of the run's ends) on a 1 m grid: the most the
-/// carpet stands over the lowest paving, and the most the top paving stands over the carpet.
-fn carpet_against_paving(w: &StreetWorld) -> (f64, f64) {
+/// Over the carriageway's middle stretch (clear of the run's ends) on a 1 m grid, `reach` m
+/// either side of the centreline: the most the carpet stands over the lowest paving, and the
+/// most the top paving stands over the carpet.
+fn carpet_against_paving(w: &StreetWorld, reach: i32) -> (f64, f64) {
     let (mut over, mut under) = (f64::MIN, f64::MIN);
     for xi in 30..170 {
-        for dz in -4..=4 {
+        for dz in -reach..=reach {
             let (x, z) = (xi as f64, 64.0 + dz as f64);
             let mut hs = w.paved_heights(x, z);
             if hs.is_empty() {
@@ -117,13 +133,13 @@ fn the_one_ground_stands_the_street_on_the_survey_and_holds_the_carpet_just_unde
     // 2-3. a steady 10 % grade and a sag: never through the paving; on the grade only the section
     let grade = |x: f64, _: f64| 20.0 + 0.10 * x;
     let w = world(true, grade, vec![]);
-    let (over, under) = carpet_against_paving(&w);
+    let (over, under) = carpet_against_paving(&w, CARRIAGEWAY_REACH);
     let section = w.o.cross_slope * 5.0 + w.o.gutter_depth + eo_street::ground::UNDER_PAVING_M;
     assert!(over <= POKE_TOL_M, "the carpet rises {over:.3} m through a steady grade's paving");
     assert!(under <= section + STEADY_SLACK_M, "a steady grade digs the carpet {under:.3} m under its paving (the section is {section:.3} m)");
     let sag = |x: f64, _: f64| 20.0 + 0.0012 * (x - 100.0).powi(2);
     let w = world(true, sag, vec![]);
-    let (over, _) = carpet_against_paving(&w);
+    let (over, _) = carpet_against_paving(&w, CARRIAGEWAY_REACH);
     assert!(over <= POKE_TOL_M, "the carpet rises {over:.3} m through a sag's paving");
 
     // 4. a house 2 m behind the north walk on ground rising away from the street: the street
@@ -135,6 +151,15 @@ fn the_one_ground_stands_the_street_on_the_survey_and_holds_the_carpet_just_unde
     assert!(walk > f64::MIN, "a walk at the house's front");
     let at_wall = w.open_ground_at(100.0, 73.8);
     assert!(at_wall >= walk - 0.02, "the ground at the house's wall {at_wall:.3} stands under the walk {walk:.3}: a moat");
+
+    // 5. a side hill: the walks and the frontage to the property line, uphill and down
+    let side_hill = |_: f64, z: f64| 20.0 + CROSS_SLOPE * (z - 64.0);
+    let w = world_with(true, side_hill, vec![], Some(RIGHT_OF_WAY_M));
+    let line = (RIGHT_OF_WAY_M / 2.0).ceil() as i32;
+    let frontage = w.paved_heights(100.0, 64.0 + line as f64 - 0.5);
+    assert!(!frontage.is_empty(), "frontage paved out to the uphill property line");
+    let (over, _) = carpet_against_paving(&w, line + 1);
+    assert!(over <= POKE_TOL_M, "the carpet rises {over:.3} m through a side hill's walk or frontage");
 
     eo_data::one_ground::set(before);
 }
