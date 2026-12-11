@@ -1134,6 +1134,15 @@ pub(crate) fn photoreal_masks(tended: bool) -> bool {
     !tended && sward::lawn_photoreal_enabled()
 }
 
+/// (`--turf-sward`, unless `--no-sward-park-map`) Whether today's tufts still draw on the
+/// grass the sward leaves (eo-landmarks `GroundCover::sward_lawn_at` false: the woods'
+/// and banks' grass, the wild parks): the sward is the mapped lawns and the park's surveyed
+/// open lawn, the tufts the rest. Off (the sward without the park's map), the sward
+/// replaces the tufts everywhere, as before.
+pub(crate) fn tufts_beside_sward() -> bool {
+    sward::on() && eo_landmarks::park_verge_life::sward_park_map()
+}
+
 impl LawnBladesData {
     /// Extract all mapped park lawn terrain chunks (dynamically detecting the scene's
     /// terrain cell spacing, e.g. 8 m/2 m at 1.0x or 10 m/2.5 m at 1.25x) and
@@ -1217,10 +1226,13 @@ impl LawnBladesData {
             (ps * 4.0, ps, cm)
         };
 
+        // (the tufts beside the sward) the grass the sward leaves
+        let beside_sward = !tended && tufts_beside_sward();
         let is_mapped_park_lawn = |wx: f32, wz: f32| -> bool {
             match &park_cover {
-                Some(c) if tended => c.tended_lawn_at(wx as f64, wz as f64),
-                Some(c) => c.tone_name_at(wx as f64, wz as f64) == Some("grass"),
+                // (the sward) the tended lawns and the park's surveyed open lawn (`--no-sward-park-map`: the tended only)
+                Some(c) if tended => c.sward_lawn_at(wx as f64, wz as f64),
+                Some(c) => c.tone_name_at(wx as f64, wz as f64) == Some("grass") && !(beside_sward && c.sward_lawn_at(wx as f64, wz as f64)),
                 None => true,
             }
         };

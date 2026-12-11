@@ -83,6 +83,21 @@ impl StepInput {
     }
 }
 
+/// What the on-foot Jump input did (`Player::jump_counts`): play's counters of GA1.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JumpCounts {
+    /// Drawn frames whose input asked for a Jump tap (not a swimmer's held rise).
+    pub inputs: u64,
+    /// Of those, frames that ran no fixed step (any frame shorter than 1/60 s can).
+    pub inputs_on_stepless_frames: u64,
+    /// (`latch_taps`) Of those, taps held for the next step.
+    pub latched_on_stepless_frames: u64,
+    /// (`latch_taps`) Steps that took a tap held from an earlier frame.
+    pub taken_from_latch: u64,
+    /// Jumps the body started (the character left the ground on a Jump).
+    pub jumps_started: u64,
+}
+
 /// `Player::state` (plain data).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerState {
@@ -244,6 +259,17 @@ pub struct Player {
     accumulator: f64,
     pub(crate) pending_vehicle_toggle: bool,
     pub(crate) pending_direction_shift: bool,
+    /// (`latch_taps`) Jump, interact and lift-floor taps that arrived on a drawn frame with no
+    /// fixed step, held for the next step.
+    pending_jump: bool,
+    pending_interact: bool,
+    pending_lift_floor: u8,
+    /// (eo-app `--latch-taps`; off: as before) Keep a Jump, interact or lift-floor tap until a
+    /// fixed step runs, as the vehicle toggle is kept. Off, a tap on a drawn frame that runs no
+    /// fixed step (any frame shorter than 1/60 s, so most frames above 60 fps) is dropped.
+    pub latch_taps: bool,
+    /// What the Jump input did, counted for play's `play-counters.json` (always counted).
+    pub jump_counts: JumpCounts,
     pub(crate) last_camera_distance: f64,
     /// (eo-app `--no-player-interp` / `--no-motion-interp` leave it off: the newest step, as before)
     /// Draw the body and the cars at the frame's time: between their poses before and after the
@@ -302,6 +328,11 @@ impl Player {
             accumulator: 0.0,
             pending_vehicle_toggle: false,
             pending_direction_shift: false,
+            pending_jump: false,
+            pending_interact: false,
+            pending_lift_floor: 0,
+            latch_taps: false,
+            jump_counts: JumpCounts::default(),
             last_camera_distance: camera::on_foot::walk_distance(), // walk_distance()
             step_blend: false,
             blend: StepPoses::default(),
@@ -434,15 +465,45 @@ impl Player {
         self.pending_vehicle_toggle |= input.vehicle_toggle;
         self.pending_direction_shift |= input.shift_direction && matches!(self.mode, Mode::Driving(_));
         let mut i = *input;
+        // (`latch_taps`) a swimmer's Jump is held, not tapped (eo-app ORs the held key into it
+        // while swimming): it rises on every step it is down and is not latched, so a release
+        // never leaves a rise step behind
+        let swimming = input.jump && self.is_swimming(world);
+        let latched_before = self.pending_jump;
+        if self.latch_taps {
+            // (`latch_taps`) a tap waits for the next step; the first step takes it
+            self.pending_jump |= input.jump && !swimming;
+            self.pending_interact |= input.interact;
+            if input.lift_floor != 0 {
+                self.pending_lift_floor = input.lift_floor;
+            }
+        }
+        let mut first = true;
         while self.accumulator >= tuning::FIXED_STEP_S - 1e-9 {
             self.accumulator -= tuning::FIXED_STEP_S;
             i.vehicle_toggle = std::mem::take(&mut self.pending_vehicle_toggle);
             i.shift_direction = std::mem::take(&mut self.pending_direction_shift);
+            if self.latch_taps && first {
+                let from_latch = std::mem::take(&mut self.pending_jump);
+                self.jump_counts.taken_from_latch += u64::from(from_latch && latched_before);
+                i.jump |= from_latch;
+                i.interact |= std::mem::take(&mut self.pending_interact);
+                let floor = std::mem::take(&mut self.pending_lift_floor);
+                if i.lift_floor == 0 {
+                    i.lift_floor = floor;
+                }
+            }
+            first = false;
             self.fixed_step(world, &i);
             if !self.is_swimming(world) { i.jump = false; }
             i.interact = false;
             i.lift_floor = 0;
             n += 1;
+        }
+        if input.jump && !swimming {
+            self.jump_counts.inputs += 1;
+            self.jump_counts.inputs_on_stepless_frames += u64::from(n == 0);
+            self.jump_counts.latched_on_stepless_frames += u64::from(n == 0 && self.pending_jump);
         }
         n
     }
@@ -450,6 +511,24 @@ impl Player {
     /// Cancel a deferred F press when a local animation handles the action.
     pub fn clear_vehicle_toggle(&mut self) {
         self.pending_vehicle_toggle = false;
+    }
+
+    /// (`latch_taps`) Drop latched Jump, interact and lift-floor taps (pause, photo mode, a
+    /// local animation taking the body).
+    pub fn clear_latched_taps(&mut self) {
+        self.pending_jump = false;
+        self.pending_interact = false;
+        self.pending_lift_floor = 0;
+    }
+
+    /// Time drawn but not yet stepped, seconds (less than one fixed step between frames).
+    pub fn accumulator_s(&self) -> f64 {
+        self.accumulator
+    }
+
+    /// (`latch_taps`) Whether a Jump tap waits for the next fixed step.
+    pub fn jump_latched(&self) -> bool {
+        self.pending_jump
     }
 
     /// One 1/60 s step of the player and the physics world.
@@ -702,8 +781,8 @@ impl Player {
         let (wx_speed_scale, wx_push_x, wx_push_z) = self.weather.on_foot_modifiers(before.x, before.z, lx, lz);
         let eff_speed = target_speed * wx_speed_scale;
         let (mut dx, mut dz) = self.momentum.step(lx * eff_speed + wx_push_x, lz * eff_speed + wx_push_z, dt, input.aim || crouched, before.x, before.z);
-        if input.jump && !crouched {
-            self.character.jump(speed::JUMP_MPS);
+        if input.jump && !crouched && self.character.jump(speed::JUMP_MPS) {
+            self.jump_counts.jumps_started += 1;
         }
         // Interactive station elevator free-walk: either walking inside/across an active cab floor,
         // or approaching from outside with closed-door safety barriers and open-doorway entry.
