@@ -360,7 +360,8 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       if (!bodies) return;
       bodies.begin();
       contact.begin();
-      if (walker && !hideBody) {
+      if (hideBody) drawnY = null; // Returning to chase must start at the current floor.
+      else if (walker) {
         const { x, z, heading, speed } = walker;
         // A step up onto a bumper or a curb is drawn over a moment (the knee lifts), never a pop.
         const y = drawnY === null || walker.y < drawnY || move.phase !== 'ground' ? walker.y : drawnY + (walker.y - drawnY) * (1 - Math.exp(-dt / 0.06));
