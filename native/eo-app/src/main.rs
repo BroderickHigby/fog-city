@@ -1609,12 +1609,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-signal-corridor-finishes With --streetscape: every signal pole's finish by the 48 m hash, no corridor boxes (--signal-corridor-finishes: on without it)\n\
     --no-fit-name-blades With --streetscape: a mast arm's name sign too long for its gap is left off, not scaled to fit (--fit-name-blades: on without it)\n\
     --no-sign-art-fallback With --streetscape: without the official sign art no arm name signs, not the procedural fallback (--sign-art-fallback: on without it)\n\
-    --no-pad-cap-hull    A junction holds the ground carpet down over the disc to its farthest mouth again, not only under its pad (a slip lane's trim dug the ground 26 m under streets beside it)\n\
+    --pad-cap-hull       A junction holds the ground carpet down only under its pad, not over the disc to its farthest mouth (opt-in: it lifts the ground over Octavia Boulevard at Market Street)\n\
     --no-far-walk-yield  The far and coarse street levels draw every walk whole again, also where the near level yields or narrows it (walks over other paving past ~220 m)\n\
     --no-streetscape-level-sections With --streetscape: paving follows the hillside under each vertex again (roads tilted across), not laid level from its centreline ground\n\
     --no-streetscape-close-kerbs With --streetscape: kerb tops left open over the carriageway (corner returns, ramp flanks) keep no kerb face again\n\
     --no-streetscape-apron-ownership With --streetscape: frontage aprons and banks behind facing walks run on over each other again (two levels on one point)\n\
-    --no-streetscape-verge-banks With --streetscape: ground falling away behind a walk gets the coping cap and concrete wall again, never an earth bank\n\
+    --streetscape-verge-banks With --streetscape: ground falling away behind a walk gets an earth bank where it fits, not the coping cap and concrete wall (opt-in)\n\
     --no-streetscape-paint-over With --streetscape: green bike crossings drawn as a second carriageway sheet 6 mm over the datum again (under the junction asphalt between their corners), and markings lifted over the asphalt at their corners only\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
@@ -2106,9 +2106,9 @@ pub fn streetscape() -> bool {
 }
 
 /// `--pad-cap-hull` / `--no-pad-cap-hull`: a junction holds the ground carpet down under its
-/// pad only (eo-street `options::pad_cap_hull`); on by default, the last switch wins.
+/// pad only (eo-street `options::pad_cap_hull`); off by default (S16), the last switch wins.
 pub fn pad_cap_hull() -> bool {
-    last_switch("pad-cap-hull").unwrap_or(true)
+    last_switch("pad-cap-hull").unwrap_or(false)
 }
 
 /// `--far-walk-yield` / `--no-far-walk-yield`: the far and coarse street levels yield and
@@ -2141,9 +2141,9 @@ pub fn streetscape_apron_ownership() -> bool {
 
 /// `--streetscape-verge-banks` / `--no-streetscape-verge-banks`: (`--streetscape`) ground
 /// falling away behind a walk gets an earth bank where it fits (eo-street
-/// `options::streetscape_verge_banks`); on by default, the last switch wins.
+/// `options::streetscape_verge_banks`); off by default (S16), the last switch wins.
 pub fn streetscape_verge_banks() -> bool {
-    last_switch("streetscape-verge-banks").unwrap_or(true)
+    last_switch("streetscape-verge-banks").unwrap_or(false)
 }
 
 /// `--streetscape-paint-over` / `--no-streetscape-paint-over`: (`--streetscape`) green bike
