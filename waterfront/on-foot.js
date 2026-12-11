@@ -356,11 +356,11 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       near = vehiclesNear(walker.x, walker.z, car);
       try { stepMove(input, car, pace); } finally { remember(near); }
     },
-    draw(dt) {
+    draw(dt, hideBody = false) {
       if (!bodies) return;
       bodies.begin();
       contact.begin();
-      if (walker) {
+      if (walker && !hideBody) {
         const { x, z, heading, speed } = walker;
         // A step up onto a bumper or a curb is drawn over a moment (the knee lifts), never a pop.
         const y = drawnY === null || walker.y < drawnY || move.phase !== 'ground' ? walker.y : drawnY + (walker.y - drawnY) * (1 - Math.exp(-dt / 0.06));

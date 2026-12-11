@@ -4,7 +4,7 @@ import test from 'node:test';
 import { makeFoot, jumpFoot, stepFoot } from '../../src/sim/foot.ts';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 import { buildWorld, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../../src/sim/world.ts';
-import { ferryArcadeFootWorld } from './ferry-arcade-foot.mjs';
+import { ferryArcadeFootWorld, ferryMarketAt } from './ferry-arcade-foot.mjs';
 import { ferryNorthStation } from './ferry-north-station.mjs';
 import { ferryTransform } from './plan.mjs';
 
@@ -311,7 +311,7 @@ test('west columns and shut rear doors block the player while the northern side 
     const stop = move(walking, start(walking, bay(x,-10.4)), bay(x,-5));
     assert.ok(Math.abs(dist(stop,bay(x,-8.11)) - .35) < .035, 'column footprint ' + x);
   }
-  for (const x of [-18.31, -9.4, 0, 9.4, 18.31]) {
+  for (const x of [-18.31, -9.4, 9.4, 18.31]) {
     const stop = move(walking,start(walking,bay(x+.62,-1)),bay(x+.62,3.7));
     assert.ok(Math.abs(dist(stop,bay(x+.62,1.63)) - .35) < .035, 'rear glass ' + x);
     assert.equal(circleBlockedBand(walking,...bay(x,-2.2),.02,grade+3.7,grade+4.8),false);
@@ -615,4 +615,22 @@ test('the patio railing stops a walker, with open space between the rails and ab
   assert.ok(at(85.38,-2.62,.72,.74), 'table slab');
   assert.equal(at(85.38,-2.62,1.15,1.26), false, 'above the tabletop');
   assert.ok(at(87.63,-1.90,.50,.55), 'terrace planter');
+});
+
+test('walk from the plaza through the central doors, between counters and back outside', () => {
+  const bay = ferry.toWorld, outside = bay(0, -10.4), inside = bay(0, 10.8);
+  const feet = move(walking, start(walking, outside), inside, p => assert.ok(p.grounded));
+  assert.ok(dist(feet, inside) < .05, JSON.stringify(feet));
+  assert.equal(ferryMarketAt(feet), 'Ferry Market');
+  assert.equal(ferryMarketAt(start(walking, outside)), 'Ferry Building');
+  assert.equal(ferryMarketAt(start(walking, bay(9.4, 0))), null);
+  assert.equal(ferryMarketAt({ ...feet, y: 20 }), null);
+  assert.ok(dist(move(walking, feet, outside), outside) < .05);
+  assert.ok(dist(move(street, start(street, outside), inside), inside) > 10);
+  const grade = meshGroundHeight(street, ferry.x, ferry.z);
+  for (const side of [-1, 1]) {
+    assert.ok(circleBlockedBand(walking,...bay(side*3,6),.05,grade+.3,grade+1));
+    assert.ok(circleBlockedBand(walking,...bay(side*2,1.65),.05,grade+.3,grade+1));
+  }
+  assert.ok(circleBlockedBand(walking,...bay(0,12),.05,grade+.3,grade+1));
 });

@@ -75,33 +75,27 @@ export function createDrivingSurface(roads, lawns) {
       grip = 0,
       drag = 0,
       soft = 0,
-      dragRight = 0,
-      dragRear = 0;
+      wheelDrag = null;
     for (let i = 0; i < wheelOffsets.length; i++) {
       const [right, rear] = wheelOffsets[i],
         x = car.x + cos * right - sin * rear,
         z = car.z + sin * right + cos * rear;
       const surface = curb(x, z) > 0.005 ? 'pavement' : kind(x, z),
         m = materials[surface],
-        weight = Math.min(2, susp.normalLoad[i]);
+        weight = car.grounded ? Math.max(0, Math.min(2, susp.normalLoad[i])) : 0;
       wheels.push(surface);
       loadSum += weight;
       grip += m.grip * weight;
-      drag += m.drag * weight;
-      dragRight += right * m.drag * weight;
-      dragRear += rear * m.drag * weight;
-      if (surface !== 'pavement') soft += weight;
+      // Each load is relative to one quarter of the car's weight. A wheel
+      // lifting off the ground must not increase drag on the others.
+      if (m.drag && weight) {
+        wheelDrag ??= [0, 0, 0, 0];
+        wheelDrag[i] = m.drag * weight / 4;
+        drag += wheelDrag[i];
+        soft += weight;
+      }
     }
-    return loadSum > 0 && car.grounded
-      ? {
-          grip: grip / loadSum,
-          drag: drag / loadSum,
-          dragRight: drag ? dragRight / drag : 0,
-          dragRear: drag ? dragRear / drag : 0,
-          soft: soft / loadSum,
-          wheels,
-        }
-      : { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
+    return { wheels, wheelDrag, drag, grip: loadSum ? grip / loadSum : 1, soft: loadSum ? soft / loadSum : 0 };
   }
   return { kind, sample, height: (x, z) => surfaceHeight(kind(x, z), x, z) };
 }
@@ -115,24 +109,37 @@ export function surfaceHeight(kind, x, z) {
 }
 
 export function rollingResistance(car, surface, dt) {
-  if (!surface.drag) return car;
-  const speed = Math.hypot(car.speed, car.lateral);
-  if (speed < 0.001) return car;
-  const keep = Math.max(0, 1 - (surface.drag * dt) / speed);
-  // Apply the resisting force where the loaded tires actually meet the soft
-  // ground. With only the right wheels in sand, the nose pulls to the right.
-  const spin =
-    ((1 - keep) * (surface.dragRight * car.speed + surface.dragRear * car.lateral)) / CAR.yawK2;
-  return { ...car, speed: car.speed * keep, lateral: car.lateral * keep, yawRate: car.yawRate + spin };
+  if (!surface.drag || !car.grounded) return car;
+  let { speed, lateral, yawRate } = car;
+  for (let i = 0; i < wheelOffsets.length; i++) {
+    const drag = surface.wheelDrag[i];
+    if (!drag) continue;
+    const [right, rear] = wheelOffsets[i];
+    // Resist each hub's motion, including rotation about the centre.
+    const forward = car.speed - right * car.yawRate;
+    const side = car.lateral - rear * car.yawRate;
+    const v = Math.hypot(forward, side);
+    if (!v) continue;
+    // Near rest, bound the combined impulse by each wheel's share of
+    // the stopping impulse, allowing for its leverage about the centre.
+    const leverage = 1 + (right * right + rear * rear) / CAR.yawK2;
+    const fraction = drag * Math.min(dt / v, 1 / (surface.drag * leverage));
+    speed -= fraction * forward;
+    lateral -= fraction * side;
+    yawRate += fraction * (right * forward + rear * side) / CAR.yawK2;
+  }
+  return { ...car, speed, lateral, yawRate };
 }
 
-// Each tire can transmit at most its share of μN. Normalize by vehicle mass
-// so the planar integrator receives an acceleration, in m/s², at each corner.
-export function tireContactLimits(car, suspension, surfaces, wetness) {
+// Grip rises less than proportionally with load, so weight transferred
+// to an outside tyre cannot fully replace the inside tyre's lost grip.
+// Keep the original grip at static load. Zero sensitivity is linear.
+export function tireContactLimits(car, suspension, surfaces, wetness, loadSensitivity = 0) {
   const capacity = surfaces.map((surface, i) => {
     const load = car.grounded ? Math.max(0, suspension.normalLoad[i]) : 0;
     const wetGrip = surface === 'pavement' ? 1 - 0.12 * wetness : 1;
-    return (REFERENCE_DRIVE.grip * materials[surface].grip * wetGrip * load) / 4;
+    const effectiveLoad = load / (1 + loadSensitivity * (load - 1));
+    return (REFERENCE_DRIVE.grip * materials[surface].grip * wetGrip * effectiveLoad) / 4;
   });
   // At a crawl absorb short terrain facets. When a car is carrying upward
   // momentum, or approaching a crest at road speed, let gravity decide contact.

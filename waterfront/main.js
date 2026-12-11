@@ -67,7 +67,7 @@ import { createOnFoot } from './on-foot.js';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
 import { createWestBluff } from './marine-drive/west-bluff.js';
 import { addRestaurantDoors } from './soma-streets/golden-eye.js';
-import { ferryArcadeFootWorld } from './south-waterfront/ferry-arcade-foot.mjs';
+import { ferryArcadeFootWorld, ferryMarketAt } from './south-waterfront/ferry-arcade-foot.mjs';
 import { pierHalfPassageFootWorld } from './south-waterfront/pier-half-passage-foot.mjs';
 import { pierFiveNorthFootWorld } from './south-waterfront/pier-five-north-foot.mjs';
 import { pierEntryFootWorld } from './embarcadero/pier-entry-foot.mjs';
@@ -537,8 +537,14 @@ async function start() {
   const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',
     start: params.has('perf') ? params.get('cableAt') : null });
   const westBluff=createWestBluff(scene,ground);
+  // Tires, walking and water checks must agree wherever the pier decks overlap.
+  const northPierHeight = (x,z) =>
+    pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??
+    gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??
+    northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??
+    pierFifteenFloor(x,z) ?? northFloor(x,z);
   const tireHeight = (x, z) => {
-    const deck=pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ?? gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ?? northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ?? pierFifteenFloor(x,z) ?? northFloor(x,z) ?? westBluff.deckAt(x,z);
+    const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);
     if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;
     const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
     return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
@@ -696,7 +702,7 @@ async function start() {
   const tirePuddleAt = (x, z, y) => curbs.contact(x, z) > 0.005 ? 0 : wetPavement.puddleAt(x, z, y);
   const waterCrash=createWaterCrash(), drawWaterCrash=createWaterCrashView(scene);
   function deckAt(x,z) {
-    return pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ?? gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ?? northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ?? pierFifteenFloor(x,z) ?? northFloor(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
+    return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
       ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z);
   }
   const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
@@ -718,9 +724,16 @@ async function start() {
     ruleState = {},
     waitingFor = null, signalWait = null,
     lastContact = null;
-  const southPierFoot = pierFiveLoadingFootWorld(pierThreeNorthFootWorld(pierHalfPassageFootWorld(ferryArcadeFootWorld(coffeeFootWorld(restaurantFootWorld(museumFootWorld(world)))))));
-  const restoredPierFoot = northWingFootWorld(gateFootWorld(pierFifteenFootWorld(pierNineNorthFootWorld(pierNineSouthFootWorld(pierEntryFootWorld(pierWingFootWorld(davisEastFootWorld(pierFiveNorthFootWorld(southPierFoot)))))))));
-  const footWorld = pier19ArchFootWorld(pier19FootWorld(gableFootWorld(pier17FootWorld(restoredPierFoot))));
+  // Each walkable site refines the last one's collision grid. Preserve that order.
+  const footWorld = [
+    museumFootWorld, restaurantFootWorld, coffeeFootWorld, ferryArcadeFootWorld,
+    pierHalfPassageFootWorld, pierThreeNorthFootWorld, pierFiveLoadingFootWorld,
+    pierFiveNorthFootWorld, davisEastFootWorld, pierWingFootWorld, pierEntryFootWorld,
+    pierNineSouthFootWorld, pierNineNorthFootWorld, pierFifteenFootWorld,
+    gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
+    pier19FootWorld, pier19ArchFootWorld,
+  ].reduce((grid, addSite) => addSite(grid), world);
+  let eyeLevel = false;
   const footChase = createChase(camera, footWorld);
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
@@ -852,7 +865,7 @@ async function start() {
   function footSupportHeight(x,z,feetY) {
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;
-    const raised=pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ?? gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ?? northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ?? pierFifteenFloor(x,z) ?? northFloor(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? skyStarBoarding.footHeight(x,z) ?? shoreSurface(x,z)?.y ?? clubFootHeight(x,z)
+    const raised=northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? skyStarBoarding.footHeight(x,z) ?? shoreSurface(x,z)?.y ?? clubFootHeight(x,z)
       ?? museumFootHeight(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
       ?? pier39.shopFloor(x,z) ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z);
     const floor=footPavement.height(x,z,feetY);
@@ -1930,7 +1943,11 @@ async function start() {
     if (k === 'v') cycleWeather();
     if (k === 'm') changeMute();
     if (k === 'b') { sound(); radio?.toggle(); }
-    if (k === 'c' && !walking.player) {
+    if (k === 'c' && walking.player) {
+      eyeLevel = !eyeLevel;
+      cameraInput.clear();
+      if (!eyeLevel) footChase(walking.player, 0, true);
+    } else if (k === 'c') {
       cameraMode = cameraMode === 'chase' ? 'bonnet' : cameraMode === 'bonnet' && !riding ? 'cabin' : 'chase';
       cameraInput.clear();
       chase(car, 0, true);
@@ -2296,7 +2313,7 @@ async function start() {
     } else if (walking.player) {
       const player = walking.player;
       const look = cameraInput.sample(dt,currentPad());
-      if (walking.visible) footChase(player,dt,false,.25,look);
+      if (walking.visible && !eyeLevel) footChase(player,dt,false,.25,look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);
         const angle = player.heading+look.yaw;
@@ -2395,9 +2412,20 @@ async function start() {
     actTarget = walking.player ? interactTarget() : null;
     const speed = car.grounded ? Math.hypot(car.speed, car.lateral) : Infinity;
     // On foot with nothing in reach: point at what is near and works (waterfront/any-car footGuide).
-    guideCar = walking.player && !actTarget && !busy && !race.racing() ? guideTarget() : null;
-    const guide = walking.player && !actTarget && !busy ? footGuide({ drivable: guideCar, racing: race.racing(), fare: Boolean(fareTarget(fare)),
-      taxi: taxiPark || riding ? null : Math.hypot(walking.player.x - car.x, walking.player.z - car.z) }) : '';
+    guideCar = null;
+    let guide = '';
+    if (walking.player && !actTarget && !busy) {
+      const racing = race.racing(), onFare = Boolean(fareTarget(fare));
+      const market = !racing && !onFare && ferryMarketAt(walking.player);
+      if (market === 'Ferry Building') guide = 'Ferry Market · Walk through the middle doors';
+      else if (market) {
+        if (!eyeLevel && !touchScreen.matches) guide = 'C · First-person view';
+      } else {
+        if (!racing) guideCar = guideTarget();
+        const taxi = taxiPark || riding ? null : Math.hypot(walking.player.x - car.x, walking.player.z - car.z);
+        guide = footGuide({ drivable: guideCar, racing, fare: onFare, taxi });
+      }
+    }
     actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
@@ -2464,7 +2492,7 @@ async function start() {
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
     drawWaterCrash(crash);
-    walking.draw(dt);
+    walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body);
     ghosts?.frame(accumulator / DT, camera.position);
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
@@ -2612,7 +2640,7 @@ async function start() {
         else if (v.awake) takeover.place(v);
       }
       if (walking.player) {
-        instruments.walking(walking.player, car, walking.canEnter(car));
+        instruments.walking(walking.player, car, walking.canEnter(car), ferryMarketAt(walking.player));
         if (nearRide && rideRefused?.id === nearRide.id && performance.now() < rideRefused.until) $('notice').textContent = 'No room to pull the driver out';
         else if (actTarget) $('notice').hidden = true;
         // (on the walk to a sports car's door no notice applies: not the taxi's distance either)
@@ -2785,7 +2813,7 @@ async function start() {
         race: { ...race.info(), tune: tuneSwitch, raceTune: Boolean(tuneNow()) },
         ghost: ghosts?.info() ?? null,
         multiplayer: multiplayer?.info() ?? null,
-        onFoot: walking.player && {...walking.player, avatarVisible:walking.visible, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
+        onFoot: walking.player && {...walking.player, eyeLevel, avatarVisible:walking.visible && !eyeLevel, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
         vehicle: riding?.record.model.id ?? 'taxi',
         anyCar: { target: actTarget ? { kind: actTarget.kind, d: +actTarget.d.toFixed(2), id: actTarget.v?.id ?? actTarget.tram?.id ?? null, name: actTarget.name ?? null } : null,
           guide: guideCar ? { kind: guideCar.kind, d: +guideCar.d.toFixed(2), name: guideCar.name ?? null } : null,
@@ -2913,7 +2941,24 @@ async function start() {
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
-  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, fare, menuOpen: !$('options').hidden, cameraMode, autopilot, autopilotEnded }), act: { drive: startAutopilot, cancelDrive: () => { if (autopilot) chooseMode('driver'); }, place: (p) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); }, travel: (x, z) => { const p = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!p) return false; waterCrash.reset(); return recoverCab(p); } } });
+  attachPlayground({
+    scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary },
+    get: () => ({
+      mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null,
+      fare, menuOpen: !$('options').hidden, cameraMode, eyeLevel, autopilot, autopilotEnded,
+    }),
+    act: {
+      drive: startAutopilot,
+      cancelDrive: () => { if (autopilot) chooseMode('driver'); },
+      place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      travel(x, z) {
+        const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects);
+        if (!pose) return false;
+        waterCrash.reset();
+        return recoverCab(pose);
+      },
+    },
+  });
   markLoad('built');
   startDone = true;
   startQueue.started();

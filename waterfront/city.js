@@ -140,6 +140,7 @@ import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
+import { addFerryHall } from './south-waterfront/ferry-hall.js';
 import { splitLandmarks } from './city/landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -480,6 +481,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         palaceModel=model;weatherPalace(model);
         options.lagoonReflection?.setReflectors([model,palaceGrounds,galleryHall]);
       }
+      if (model.name === 'landmark:ferry-building') addFerryHall(model);
       stabilizeTower(model);
       correctMarineDriveLandmark(model);
       finishGoldenGateSet(model);

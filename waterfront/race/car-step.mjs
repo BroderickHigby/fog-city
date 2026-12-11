@@ -1,8 +1,7 @@
 // The per-car step (race plan 2.3 and 2.4, extracted from waterfront/main.js at the start of M2),
 // so the player's car and, from M4, Dax step through the same pipeline: the tyre limits from the
 // suspension's wheel loads, the sim's car step (src/sim/car.ts through journey.mjs advanceCab),
-// the soft-ground drag and the suspension. Pure: no three.js, no DOM. With no race tune this is
-// the code main.js ran inline before, line for line.
+// the soft-ground drag and the suspension. Pure: no three.js, no DOM.
 import { advanceCab } from '../journey.mjs';
 import { rollingResistance, tireContactLimits } from '../landscape/driving-surface.mjs';
 import { stepCurb, hitTumble, startTumble } from '../suspension.mjs';
@@ -27,7 +26,10 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
   // A race car grips and brakes as the dry race tune in every weather (drive notes 2026-11-29,
   // item 4): the wet film keeps its spray, its sound and its tyre marks (tire-feedback.mjs reads the
   // weather's own wetness), not 12% of the tyres. Grass, sand and the wheel loads still count.
-  const limits = tireContactLimits(car, suspension, wheels, tune ? 0 : wetness);
+  // In free driving, transferring load costs grip. Keep the linear response
+  // used to calibrate race times and Ride Along's automated steering.
+  const loadSensitivity = manual && !tune ? .12 : 0;
+  const limits = tireContactLimits(car, suspension, wheels, tune ? 0 : wetness, loadSensitivity);
   limits.serviceBrake = !(manual && handbrake);
   limits.quickReverse = manual;
   limits.arcadeCab = limits.quickReverse;

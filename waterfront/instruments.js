@@ -160,9 +160,9 @@ export function createInstruments(outbound, geography) {
     el('notice').textContent = note;
     drawMap(car, pos, target);
   }
-  function walking(player, cab, canEnter) {
+  function walking(player, cab, canEnter, place) {
     const distance = Math.hypot(player.x - cab.x, player.z - cab.z);
-    el('place').textContent = map.placeAt(player);
+    el('place').textContent = place ?? map.placeAt(player);
     el('direction').textContent = 'ON FOOT';
     el('street').textContent = map.streetAt(player) ?? el('place').textContent;
     el('turn').textContent = '●';
