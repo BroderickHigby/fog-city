@@ -2,6 +2,7 @@
 // https://bcvarch.com/projects/commercial-community/marketplaces/the-ferry-building-marketplace/
 // The bay rhythm and stall depths are approximations, not survey measurements.
 import * as T from 'three';
+import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from './models.js';
 import { center, floor, near, end, pitch, lastBay } from './ferry-hall-plan.mjs';
 
@@ -13,6 +14,7 @@ const tint = (rgb, k) => rgb.map(v => v*k);
 // Spatially varying bounce light, mortar, floor joints and reflections. All of
 // the sampled distances are in metres, even on a repeated section of the nave.
 function light(shader) {
+  shader.uniforms.fcNight = fcUniforms.fcNight;
   shader.vertexShader = 'varying vec3 nave, faceDir, eyeRay;\n' + shader.vertexShader.replace(
     '#include <begin_vertex>', `#include <begin_vertex>
     nave = position;
@@ -22,6 +24,7 @@ function light(shader) {
     faceDir = abs(normal);
     eyeRay = (vec4(cameraPosition - (modelMatrix * vec4(nave,1.)).xyz, 0.) * modelMatrix).xyz;`);
   shader.fragmentShader = `varying vec3 nave, faceDir, eyeRay;
+    uniform float fcNight;
     float jitter(vec2 uv) {
       vec3 a = fract(uv.xyx * vec3(.1031,.103,.0973));
       a += dot(a,a.yzx+33.33);
@@ -35,6 +38,7 @@ function light(shader) {
     }
     ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
     vec3 p=nave;
+    float daylight=1.-fcNight;
     float side=abs(p.z-27.), bay=abs(mod(p.x+4.,8.)-4.);
     float grain=jitter(floor(p.xz*620.+p.y*429.));
     vec3 rgb=diffuseColor.rgb;
@@ -50,14 +54,27 @@ function light(shader) {
       float bridge=abs(abs(p.x)-36.);
       float pool=exp(-pow(abs(bay-1.5)*.96,2.)-pow(abs(side-3.6)*1.9,2.));
       if (p.z<23.) pool=.60*exp(-pow(abs(abs(p.x)-1.43),2.)-pow(abs(mod(p.z+.5,3.)-1.5),2.));
-      vec3 illumination = vec3(.47,.395,.32)+.68*lightwell*smoothstep(.9,3.3,bridge)+vec3(.65,.4,.18)*pool;
+      // Pendant pools and warm spill remain when the sun goes down.
+      vec3 illumination = mix(vec3(.28,.18,.105),vec3(.47,.395,.32),daylight)
+        +.68*daylight*lightwell*smoothstep(.9,3.3,bridge)+vec3(.65,.4,.18)*pool;
+      // Spill from the last lobby pendant crosses the tile joint at 10.18 m.
+      illumination += fcNight * vec3(.46,.50,.53) * (1.-smoothstep(10.18,14.,p.z));
       vec3 v=normalize(eyeRay);
       float sky=abs(p.z-27.-v.z*15./max(v.y,.06));
       rgb *= tile*illumination*(.28+.72*smoothstep(.0,1.1,contact));
-      rgb += vec3(.18,.201,.235)*(1.-smoothstep(.45,9.,sky+grain*2.5))*(1.-v.y);
+      rgb += daylight*vec3(.18,.201,.235)*(1.-smoothstep(.45,9.,sky+grain*2.5))*(1.-v.y);
     } else {
-      float shadow=.50+.50*smoothstep(.18,.82,p.y);
+      // Only the skylight and end glazing have blue > 1.5. The amber
+      // fixtures stay lit and the bounce fades up the walls.
       bool masonry = faceDir.z>.9 && abs(rgb.r-.59)<.001;
+      if (rgb.b>1.5) {
+        rgb=mix(rgb,vec3(.016,.033,.067),fcNight);
+      } else {
+        float rise=smoothstep(3.1,11.5,p.y);
+        vec3 bounce=mix(vec3(1.),vec3(.08,.071,.068),rise);
+        rgb*=mix(vec3(1.),bounce,fcNight);
+      }
+      float shadow=.50+.50*smoothstep(.18,.82,p.y);
       if(masonry) {
         vec2 uv=p.xy*vec2(4.6,12.5);
         uv.x+=.5*mod(floor(uv.y),2.);
