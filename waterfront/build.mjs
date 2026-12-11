@@ -30,7 +30,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), phone: path.join(root, 'phone/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {

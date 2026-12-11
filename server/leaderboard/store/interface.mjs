@@ -14,6 +14,9 @@
 //                                                               parts is a small plain object of whole cents
 //   Email      { playerId, email, status: 'pending' | 'confirmed', consentAt, consentVersion,
 //                confirmHash, unsubscribeHash, confirmedAt }    hashes of the mailed tokens only
+//   DesktopLink { emailKey, email, createdAt, consentVersion, notify, sentAt, tries }
+//                                                               a phone visitor who asked for the game link by mail;
+//                                                               emailKey is the address in lower case, one row per address
 //
 // The order of a day's board: the higher total first; equal totals, the earlier `at` first; if
 // those are equal too, the lower player id first. dailyRankOf and dailyTop both use it, so a
@@ -43,12 +46,18 @@
 //   putEmail(email)                          replaces any earlier address for that player
 //   getEmail(playerId) -> Email | null
 //   confirmEmail(confirmHash, at) -> boolean
-//   unsubscribe(unsubscribeHash) -> boolean  deletes the address and its consent record
+//   unsubscribe(unsubscribeHash) -> boolean  deletes the address and its consent record (an update email or a desktop link)
 //   deleteEmail(playerId) -> boolean
+//   putDesktopLink(link)                     a new request replaces the row of that address: unsent again, no token
+//   pendingDesktopLinks(limit, maxTries) -> [DesktopLink]   unsent, oldest first, tried fewer than maxTries times
+//   desktopLinkSent(emailKey, unsubscribeHash, at) -> boolean   the mail went out with that remove-me token
+//   desktopLinkFailed(emailKey)              one more failed try
+//   pruneDesktopLinks(sentBefore) -> number  deletes rows sent before then that did not ask for launch news
 //   close()
 export const STORE_METHODS = Object.freeze(['createPlayer', 'getPlayer', 'renamePlayer', 'deletePlayer', 'issueRun',
   'claimRun', 'pruneRuns', 'saveBest', 'getBest', 'rankOf', 'top', 'saveGhost', 'getGhost', 'leaderGhost', 'ghostAhead', 'saveDailyBest', 'getDailyBest', 'dailyRankOf',
-  'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail', 'close']);
+  'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail',
+  'putDesktopLink', 'pendingDesktopLinks', 'desktopLinkSent', 'desktopLinkFailed', 'pruneDesktopLinks', 'close']);
 
 export function assertStore(store) {
   const missing = STORE_METHODS.filter((m) => typeof store?.[m] !== 'function');

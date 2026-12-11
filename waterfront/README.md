@@ -70,6 +70,14 @@ The hosted game can count unique visitors, sessions and a few game events in [Po
 | `fare_complete` | `mode`, `cents`, `metres` |
 | `race_start` | `course`, `rematch` |
 | `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
+| `phone_gate_shown` | A phone was shown the desktop-only page: `referrer` (the host it came from, or `direct`) |
+| `desktop_link_requested` | The visitor asked for the link by email: `notify` (ticked the phone launch box). The address is never sent |
+| `desktop_link_failed` | `reason` (`bad_email`, `rate_limited`, `server`, `offline`) |
+| `desktop_link_copied` | The visitor copied the link instead: `copied` |
+
+## Phones
+
+Fog City is desktop-only for now. A small inline script at the top of [index.html](./index.html) sends a phone (by browser name: iPhone, iPod, Android phones) to [phone/](./phone/) before the game's code and city data download. That page offers to email the link (`POST /desktop-link` on the [leaderboard server](../server/leaderboard/README.md#desktop-link)). Tablets and computers get the game, and one that opens the phone page is sent on to it. `?phone=0` opens the game on a phone and `?phone=1` shows the phone page anywhere. To open the game to phones, delete the inline script.
 
 ## Check the drive
 

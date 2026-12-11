@@ -21,10 +21,29 @@ against the deployed address. It uses the repository secrets `CLOUDFLARE_API_TOK
 - **Rate limits.** New players and email links are counted in the database, so every instance
   shares the count. The per-minute limits (any request, signed-in request) are counted by each
   instance: they are a flood brake, not an exact limit.
-- **Email is off.** No mail provider is connected, so `PUT /players/me/email` answers
-  `503 email_off`. Names, times, the daily board and delete-my-data all work.
+- **Email is off until a mail service is connected** (see [Mail](#mail)). Until then
+  `PUT /players/me/email` answers `503 email_off`, and desktop-link requests from the phone page are
+  stored and wait. Names, times, the daily board and delete-my-data all work.
 - **Client address.** From `CF-Connecting-IP`, which Cloudflare sets on every request.
-- **Clean-up.** An hourly schedule deletes run tokens that can no longer be used.
+- **Clean-up.** An hourly schedule deletes run tokens that can no longer be used, mails the
+  desktop links that are waiting and deletes the sent ones after 30 days.
+
+## Mail
+
+The Worker sends mail through whichever of these it finds (`mailerOf` in `worker.mjs`), from
+`MAIL_FROM` (a variable; default `Fog City <hello@fogcity.fun>`):
+
+- **Resend** (resend.com; the free plan covers 3,000 mails a month and 100 a day). Verify
+  `fogcity.fun` there (it lists the DNS records to add), make an API key, and save it as the
+  repository secret `RESEND_API_KEY`. The deploy workflow hands it to the Worker as a secret on the
+  next run on `main` (run "Leaderboard on Cloudflare" by hand to do it at once).
+- **Cloudflare Email Service** (beta; needs the Workers Paid plan to mail any address, and
+  `fogcity.fun` as a domain in the Cloudflare account). Onboard the domain under Email Service >
+  Email Sending, then add `"send_email": [{ "name": "EMAIL" }]` to `wrangler.jsonc`. A binding
+  wins over the Resend key.
+
+Once either is set, the desktop links stored so far go out within the hour. Set `data-email="on"`
+on the game page's board tag to also show the update-email sign-up.
 
 ## Which pages may use it
 

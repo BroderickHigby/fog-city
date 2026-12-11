@@ -21,6 +21,8 @@ function expect(what, got, want) {
 }
 
 expect('health', (await call('GET', '/health')).data, { ok: true });
+// (a bad address, so the check stores nothing and mails nobody)
+expect('desktop link refuses a bad address', (await call('POST', '/desktop-link', { body: { email: 'nope', consentVersion: '2026-12-04' } })).data?.error, 'bad_email');
 const made = await call('POST', '/players');
 expect('new player', made.status, 201);
 if (origin) expect('the page may read the answer', made.headers.get('access-control-allow-origin'), origin);

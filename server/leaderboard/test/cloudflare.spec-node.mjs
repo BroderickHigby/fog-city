@@ -128,3 +128,25 @@ test('the Worker: new players are limited for each address across instances', as
   assert.equal((await call(e, 'POST', '/players', { headers: { 'cf-connecting-ip': '198.51.100.7' } })).status, 201, 'another address is not held back');
   await worker.scheduled({}, e);
 });
+
+test('the Worker: a desktop link waits while there is no mail service, and the hourly run mails it once one is set', async () => {
+  const e = env();
+  const asked = await call(e, 'POST', '/desktop-link', { body: { email: 'rider@example.com', consentVersion: '2026-12-04', notify: true }, headers: { origin: GAME } });
+  assert.deepEqual([asked.status, asked.data], [202, { accepted: true, mailing: false }]);
+  await worker.scheduled({}, e);
+  const store = openD1Store(e.DB);
+  assert.equal((await store.pendingDesktopLinks(10, 5)).length, 1);
+
+  // (the same database, now with a Cloudflare Email Service binding: a new instance in real life)
+  const sent = [];
+  const withMail = { ...e, EMAIL: { async send(m) { sent.push(m); return { messageId: 'm1' }; } }, MAIL_FROM: 'Fog City <play@fogcity.fun>' };
+  await worker.scheduled({}, withMail);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'rider@example.com');
+  assert.deepEqual(sent[0].from, { email: 'play@fogcity.fun', name: 'Fog City' });
+  // (the remove-me link points at this Worker's own address, which the first request recorded)
+  assert.match(sent[0].headers['List-Unsubscribe'], /^<https:\/\/board\.example\/email\/unsubscribe\?token=[\w-]+>$/);
+  assert.deepEqual(await store.pendingDesktopLinks(10, 5), []);
+  await worker.scheduled({}, withMail);
+  assert.equal(sent.length, 1);
+});

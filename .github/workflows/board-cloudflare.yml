@@ -94,6 +94,13 @@ jobs:
           test -n "$url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Board: $url" >> "$GITHUB_STEP_SUMMARY"
+      # (optional: the Resend key that lets the board send mail; see server/leaderboard/cloudflare/README.md "Mail".
+      # Only the real board gets it, so the test copy never mails anyone.)
+      - name: Give the board its mail key
+        if: steps.secrets.outputs.present == 'true' && github.ref == 'refs/heads/main' && env.RESEND_API_KEY != ''
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: printf '%s' "$RESEND_API_KEY" | pnpm dlx wrangler@4.165.0 secret put RESEND_API_KEY --config "$CONFIG" --name "$NAME"
       - name: Check the deployed board
         if: steps.secrets.outputs.present == 'true'
         run: |
