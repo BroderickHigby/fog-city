@@ -23,6 +23,17 @@ import market from '../../assets/blender/data/north-market-contact.json' with { 
 const ferry = ferryTransform();
 const cos = Math.cos(ferry.rotationY), sin = Math.sin(ferry.rotationY);
 const facadeZ = 2.10;
+const hall = 4.55, back = 11.68, rearDoor = 1.68;
+
+// Only the public aisle and the central approach get directions, never the
+// neighboring closed storefronts or the roof above the hall.
+export function ferryMarketAt(player) {
+  const dx = player.x - ferry.x, dz = player.z - ferry.z;
+  const x = Math.abs(dx * cos - dz * sin), z = dx * sin + dz * cos;
+  if (player.y > 8 || x > hall || z > back || z < -15) return null;
+  if (z >= rearDoor) return 'Ferry Market';
+  return x < 3.5 ? 'Ferry Building' : null;
+}
 const wingStart = -93.58, last = -22.52, pitch = (last - wingStart) / 12;
 const first = wingStart + 7 * pitch, count = 5, rear = 4.57;
 const pierHalf = (pitch - 4.10) / 2;
@@ -68,12 +79,15 @@ function westPavilionParts(body, grade, part) {
   const corner = sign => plan.findIndex(([x, z]) => Math.abs(x - sign * 22.52) < .1 && z < -6.65);
   const north = corner(1), south = corner(-1);
   if (north <= 0 || south <= north || south + 1 >= body.length) return null;
-  const rear = 1.68;
+  const rear = rearDoor;
   const rearPoint = (corner, side) => {
     const [x, z] = plan[corner], [otherX, otherZ] = plan[side];
     return ferry.toWorld(x + (otherX - x) * (rear - z) / (otherZ - z), rear);
   };
-  const shell = [...body.slice(0, north), rearPoint(north, north - 1), rearPoint(south, south + 1),
+  // Recess only the walking footprint. Cars still meet the original building.
+  const shell = [...body.slice(0, north), rearPoint(north, north - 1),
+    ferry.toWorld(hall, rear), ferry.toWorld(hall, back),
+    ferry.toWorld(-hall, back), ferry.toWorld(-hall, rear), rearPoint(south, south + 1),
     ...body.slice(south + 1)];
   const parts = [part('body', shell)];
   const solid = (id, a, b, z0, z1, top, bottom) => {
@@ -82,6 +96,16 @@ function westPavilionParts(body, grade, part) {
     if (bottom !== undefined) piece.underY = grade + bottom;
     parts.push(piece);
   };
+  solid('hall-floor', -hall, hall, rear, back, .18);
+  solid('hall-ceiling', -hall, hall, rear, back, undefined, 5.14);
+  for (const sign of [-1, 1]) {
+    const side = (id, x, front, end, top) =>
+      solid(id + sign, sign < 0 ? -hall : x, sign < 0 ? -x : hall, front, end, top);
+    side('jamb', 3, rear, 3.10);
+    side('counter', 2.65, 4.1, 9.6, 1.22);
+    side('sidelight', 1.53, rear - .05, rear, 4.38);
+  }
+  solid('hall-lintel', -1.53, 1.53, rear - .21, rear, undefined, 3.095);
   solid('floor', -22.52, 22.52, -7.08, rear, .17);
   solid('ceiling', -22.52, 22.52, -7, rear, undefined, 5.14);
   solid('north-side-wall', 22.02, 22.56, -7, 2.10);
@@ -103,11 +127,13 @@ function westPavilionParts(body, grade, part) {
     // The door lights give sight into the interior through the closed glazing.
     // Their bars and paired handles project into the public gallery.
     const halfGlass = gap * .82;
-    solid('rear-doors-' + i, center - halfGlass, center + halfGlass, rear - .05, rear, 4.38);
+    if (i !== 2) solid('rear-doors-' + i, center - halfGlass, center + halfGlass, rear - .05, rear, 4.38);
     for (let j = -2; j <= 2; j++) {
+      if (i === 2 && j === 0) continue;
       const x = center + j * halfGlass / 2;
       solid('mullion-' + i + '-' + j, x - .0425, x + .0425, rear - .19, rear, 4.38);
     }
+    if (i === 2) continue;
     for (const sign of [-1,1]) {
       const x = center + sign * .22;
       solid('pull-' + i + '-' + sign, x - .0225, x + .0225, rear - .24, rear, 1.325, .935);

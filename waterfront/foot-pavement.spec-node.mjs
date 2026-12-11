@@ -93,3 +93,19 @@ test('a streamed crosswalk supports shoes and drops its paint when the cell is r
   p.prepare(4,4);assert.ok(Math.abs(p.height(4,4,0)-.047)<1e-5);
   p.surfaces.remove('street-detail:1');assert.ok(Math.abs(p.height(4,4,0)-.014)<1e-5);
 });
+
+test('returning from first person uphill plants the avatar at the new height immediately', async t => {
+  const heights = [];
+  t.mock.method(PlayerBodies, 'load', async () => ({
+    group: new T.Group(), setSupportHeight() {}, begin() {}, end() {},
+    add(id, x, y) { heights.push(y); },
+  }));
+  const walking = createOnFoot(new T.Scene(), buildWorld([]), false, () => [], { prepare() {} }, () => 0);
+  walking.begin(makeFoot(0, 0, 0, 0));
+  await new Promise(resolve => setImmediate(resolve));
+  walking.draw(.02);
+  walking.player.y = 3;
+  walking.draw(.02, true);
+  walking.draw(.02);
+  assert.deepEqual(heights, [0, 3]);
+});
