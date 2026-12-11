@@ -287,9 +287,12 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
      */
     seat(v, cabin) {
       if (figures.has(v) || !v.occupied) return figureOf(v);
-      const occ = createOccupants({ assetRoot, renderer, cabin, driver: v.body ?? civilianFile(v.seed >>> 0) });
+      // Race records name a model. Nearby parked cars store a physics object
+      // in the same field, which can change after the driver takes a seat.
+      const file = typeof v.body === 'string' && v.body ? v.body : civilianFile(v.seed);
+      const occ = createOccupants({ assetRoot, renderer, cabin, driver: file });
       const holder = new T.Group(); holder.name = 'takeover:seated:' + v.id;
-      const fig = { v, occ, holder, body: null, mixer: null, staged: null };
+      const fig = { v, occ, holder, file, body: null, mixer: null, staged: null };
       holder.add(occ.group); scene.add(holder); place(fig);
       figures.set(v, fig);
       return fig;
@@ -299,7 +302,7 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
     /** Remove the seated figure of `v` (the car is far away, or no longer occupied). */
     unseat(v) { const fig = figureOf(v); if (fig && run?.fig !== fig) dispose(fig); },
     /** The seated figures: [{id, loaded}]. */
-    seated() { return [...figures.values()].map((f) => ({ id: f.v.id, loaded: !!f.occ.driverBody(), staged: !!f.staged, file: f.v.body ?? civilianFile(f.v.seed >>> 0) })); },
+    seated() { return [...figures.values()].map((f) => ({ id: f.v.id, loaded: !!f.occ.driverBody(), staged: !!f.staged, file: f.file })); },
     /**
      * Is there room to pull the driver of parked car `v` out by the driver-door `plan` (the
      * driver's own door, and a clear landing beside it)? Ask before stage(): the figure is then

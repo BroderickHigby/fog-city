@@ -118,3 +118,26 @@ test('the run goes along the parked row and speeds up to a run', () => {
   assert.ok(crossedAt > 2.3 + 0.3, 'behind the car, not through it: ' + crossedAt);
   assert.ok(Math.abs(r.x - -uFar) < 0.5 && r.z > 15, JSON.stringify(r));
 });
+
+test('a parked car’s physics body cannot replace a driver model URL or the seated file', async t => {
+  const { Scene } = await import('three');
+  const { createDriverTakeover, civilianFile } = await import('./index.js');
+  const { DAX_FILE } = await import('../occupants/roster.mjs');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    return { ok: false, status: 404 }; // No GLB decoding needed for URL selection.
+  });
+  t.mock.method(console, 'warn', () => {});
+  const takeover = createDriverTakeover({ scene: new Scene(), assetRoot: '/city-assets/' });
+  const state = { x: 0, y: 0, z: 0, heading: 0 };
+  for (const [id, body, expected] of [['pier3-parked:1:2', { mass: 1500 }, civilianFile(64)], ['race:dax', DAX_FILE, DAX_FILE]]) {
+    const car = { id, occupied: true, seed: 64, state, body };
+    const fig = takeover.seat(car);
+    await fig.occ.ready;
+    assert.equal(requests.at(-1), '/city-assets/' + expected);
+    car.body = { mass: 1500 };
+    assert.equal(takeover.seated()[0].file, expected);
+    takeover.unseat(car);
+  }
+});
