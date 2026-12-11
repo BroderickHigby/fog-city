@@ -3,8 +3,38 @@
 // https://commons.wikimedia.org/wiki/File:Farmers_Market_at_the_Ferry_Building_20220528_-_2.jpg
 // Dimensions are estimated. The public entrance remains under the clock.
 import * as T from 'three';
+import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from './models.js';
 import { center, southDoor, gableHalf as half } from './ferry-hall-plan.mjs';
+
+// The parent landmark's baked floodlights don't include the projecting gable.
+// Use the same night transition as the surrounding wings, with a pair of
+// upward pools on the stone and a separate warm interior behind the glass.
+function facadeLight(shader) {
+  shader.uniforms.fcNight = fcUniforms.fcNight;
+  shader.vertexShader = 'varying vec3 facadePoint;\n' + shader.vertexShader.replace(
+    '#include <begin_vertex>', '#include <begin_vertex>\nfacadePoint = position;');
+  shader.fragmentShader = 'varying vec3 facadePoint; uniform float fcNight;\n' + shader.fragmentShader.replace(
+    '#include <opaque_fragment>', `
+      vec3 p = facadePoint;
+      float edge = abs(p.x);
+      bool glazing = p.z > .05 && diffuseColor.b > diffuseColor.r * 1.18;
+      if (glazing) {
+        float pane = floor(p.x / .99 + .5);
+        float reflection = .5 + .5 * cos(pane * 1.34);
+        float sky = smoothstep(.6, 14., p.y);
+        vec3 day = vec3(.073,.113,.165) * (.26 + sky) * (.76 + .32 * reflection);
+        float interior = (.48 + .36 * reflection) * (1. - .76 * sky);
+        float glow = smoothstep(2.32,2.87,p.y) * (1. - smoothstep(2.91,3.22,p.y));
+        outgoingLight += mix(day, vec3(.65,.40,.21) * (interior + glow), fcNight);
+      } else {
+        float d = (edge - 4.8) / (.88 + .15 * p.y);
+        float pool = .71 + .79 / (1. + d*d);
+        float spread = 1. - .62 * smoothstep(5.,17.,p.y);
+        outgoingLight += diffuseColor.rgb * vec3(.74,.505,.30) * pool * spread * fcNight;
+      }
+      #include <opaque_fragment>`);
+}
 
 export function southGable() {
   const b = new Builder();
@@ -48,6 +78,7 @@ export function southGable() {
   }
   box(0,3.46,-.16,7.4,.11,.52,bronze);
   const mesh = new T.Mesh(b.geometry(),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}));
+  mesh.material.onBeforeCompile = facadeLight;
   mesh.name='Ferry Building · south fanlight';
   mesh.position.set(southDoor,0,center);
   mesh.rotation.y=Math.PI/2;

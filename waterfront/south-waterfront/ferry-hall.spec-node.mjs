@@ -51,3 +51,23 @@ test('the shipped Ferry Building has a clear central aisle and two visible marke
     assert.equal(lod.children[0].visible,visible);
   }
 });
+
+test('the gable, nave and fixtures follow the live city lighting through a weather change', async () => {
+  const { Group, ShaderLib } = await import('three');
+  const { fcUniforms } = await import('../../src/render/materials.ts');
+  const { southGable } = await import('./ferry-gable.js');
+  const hall = addFerryHall(new Group());
+  const aisle = hall.getObjectByName('Market arcade').children[0];
+  const surfaces = [southGable(), ...aisle.children];
+  assert.equal(surfaces.length, 3);
+  for (const {material} of surfaces) {
+    const source = material.isMeshStandardMaterial ? ShaderLib.standard : ShaderLib.basic;
+    const shader = {...source, uniforms:{}};
+    material.onBeforeCompile(shader);
+    // Retaining the uniform object lets the next frame see a new value
+    // without rebuilding a material or reloading either landmark model.
+    assert.equal(shader.uniforms.fcNight, fcUniforms.fcNight);
+    assert.match(shader.fragmentShader, /uniform float fcNight;/);
+    assert.ok(shader.fragmentShader.split('fcNight').length >= 3);
+  }
+});
