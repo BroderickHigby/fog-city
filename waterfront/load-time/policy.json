@@ -8,7 +8,7 @@
   "^models/pigeon\\.glb$",
   "walking-dog",
   "^models/street/signal-kit",
-  "^models/crowd/Male_Adult_10\\.glb$"
+  "^models/crowd/(Male_Adult_10|driver)\\.glb$"
  ],
  "early": [
   "^models/[^/]+\\.glb$"

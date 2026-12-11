@@ -105,7 +105,7 @@ The hair values are the least over 20 s of the rider's look about.
 
 ## Bodies and cost
 
-- The driver is `models/crowd/Male_Adult_10.glb`. The promenade never draws this character, so no
+- The driver uses `models/crowd/driver.glb`, a higher-resolution version of `Male_Adult_10.glb`. The promenade never draws this character, so no
   walker looks like the driver.
 - Street walkers and seated passengers use the same eleven-character roster and ID lookup. The twelfth character drives the cab.
 - The bodies are compacted with `src/render/crowd-avatar-compact.ts`, as the promenade does. The

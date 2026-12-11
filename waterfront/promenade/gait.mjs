@@ -1,0 +1,21 @@
+// Hysteresis keeps a walker from restarting a different clip on every little
+// speed change. Stay inside the gait bank's supported playback rates.
+export function walkingGait(look, speed) {
+  const relaxed = look.phase < 2;
+  const strollAt = relaxed ? .92 : .75;
+  const briskAt = relaxed ? 1.69 : 1.31;
+  const previous = look.gait;
+  if (speed < strollAt + (previous === 'stroll' ? .06 : 0)) return look.gait = 'stroll';
+  if (speed < 1.10 + (previous === 'slow' ? .08 : 0)) return look.gait = 'slow';
+  if (speed > briskAt - (previous === 'brisk' ? .11 : 0)) return look.gait = 'brisk';
+  return look.gait = 'casual';
+}
+
+// The VAT shader samples (time - startTime) * rate. Changing rate with a
+// fixed startTime resamples the entire session at the new speed, making feet
+// jump as soon as a person accelerates. Integrate just this frame's stride.
+export function stepStride(look, speed, dt, walkMps, duration) {
+  const rate = Math.min(2.2, speed / (walkMps * look.height));
+  look.stride = ((look.stride ?? look.phase) + dt * rate) % duration;
+  return look.stride;
+}

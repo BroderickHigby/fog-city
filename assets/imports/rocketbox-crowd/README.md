@@ -30,6 +30,12 @@ The conversion is the player's (`assets/imports/rocketbox/convert.py`):
 
 Crowd textures are capped at 512 pixels (colour as JPEG, normals and hair opacity as PNG), because pedestrians are seen from metres away.
 
+## Taxi driver
+
+The playable driver uses the same mesh, skeleton, hair and animations as Male_Adult_10. The two 1024 px colour maps come from the pinned m024 sources. Seated and walking views share this file. Keep the smaller original for distant crowds.
+
+Run `node assets/imports/rocketbox-crowd/driver.mjs SOURCE_DIRECTORY` with the output of `fetch.py` and ImageMagick 7 installed. The script verifies both source hashes before packing the GLB.
+
 ## Dax
 
 `public/models/crowd/dax.glb` is Race Dax's own body (`waterfront/race`, `DAX_FILE` in `waterfront/occupants/roster.mjs`). It is `Male_Adult_06.glb` with its body and head colour maps made again at 1024 pixels from the same pinned 2048-pixel upstream textures (`m011_body_color.tga`, `m011_head_color.tga`). The mesh, rig, clips, normal maps and hair are unchanged. He is the one crowd body seen up close (beside his car, pulled out of it, running for the taxi). The sharper colour maps add about 10 MB of GPU memory while he is loaded.

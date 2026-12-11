@@ -43,8 +43,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
   let carry=0,disposed=false;
   return {
     group:view.group,
-    step(car,fare,doorFraction,boardPoint,otherPeople){
-      stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople);
+    step(car,fare,doorFraction,boardPoint,otherPeople,player){
+      stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);
     },
     draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople);},
     streetHail(car,canStop){return streetHail(state,car,canStop);},

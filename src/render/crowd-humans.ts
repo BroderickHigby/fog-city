@@ -35,11 +35,20 @@ export const CROWD_FORGET_S = 6;
 
 /** The character a person wears: stable for its id, spread evenly over the crowd. */
 export function characterFor(id: number, characters: number = CROWD_FILES.length): number {
-  // murmur3's finaliser: neighbouring ids land on unrelated characters.
-  let h = id >>> 0;
+  // Companions often spawn with consecutive ids. Deal the roster once per block,
+  // shuffling small groups within it. Even across a block boundary, copies of a
+  // character stay at least (characters - 2) ids apart for a full-size roster.
+  const index = id >>> 0;
+  const slot = index % characters;
+  const start = slot - slot % 3;
+  let h = index - slot + start;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) % characters;
+  const width = Math.min(3, characters - start);
+  const shift = (h ^ (h >>> 16)) >>> 0;
+  const pick = start + (slot - start + shift) % width;
+  // Interleave the two halves of the roster (female and male runs in CROWD_FILES).
+  return (pick >> 1) + (pick % 2) * Math.ceil(characters / 2);
 }
 
 export class CrowdHumans {

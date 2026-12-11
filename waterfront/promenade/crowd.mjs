@@ -23,7 +23,7 @@ import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,f
 
 export {DT};
 export const PROFILE=DODGE_PROFILE.person;
-/** People farther than this from the cab are not stepped (they wait where they are). */
+/** Keep the sidewalks active around both the parked cab and its driver on foot. */
 export const SIM_RADIUS=230;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
 const SEED=0x5f3759df;
@@ -427,7 +427,21 @@ function cabBlocks(car,w,u,ahead,tx,tz,nx,nz){
   }
   return Infinity;
 }
-function steer(state,w,track,cells,car){
+// Estimate where our paths meet, at most one stride ahead. Keep the passing
+// lane open until shoulders clear, even after the player has gone alongside.
+function playerAhead(state,player,w,tx,tz,nx,nz){
+  if(!player)return null;
+  const dx=player.x-w.x,dz=player.z-w.z;
+  if(dx*dx+dz*dz>64||Math.abs(player.y-state.surface(w.x,w.z,w.base))>1.8)return null;
+  const along=dx*tx+dz*tz;
+  if(along<-.7)return null;
+  const vx=player.speed*Math.sin(player.heading),vz=-player.speed*Math.cos(player.heading);
+  const forward=vx*tx+vz*tz,closing=w.pref-forward;
+  if(closing<=0&&along>1.1)return null;
+  const time=Math.min(.85,Math.max(0,along)/Math.max(.1,closing));
+  return {u:w.u+dx*nx+dz*nz+time*(vx*nx+vz*nz),distance:Math.max(0,along+time*forward)};
+}
+function steer(state,w,track,cells,car,player){
   const f=track.frame;framePoint(f,w.s,w.u,tmp);
   const tx=tmp.tx*w.dir,tz=tmp.tz*w.dir,nx=tmp.nx,nz=tmp.nz;w.tx=tx;w.tz=tz;
   let [a,b]=track.band(w.s);
@@ -436,7 +450,9 @@ function steer(state,w,track,cells,car){
   if(w.dog&&track.kind==='strip'){a=Math.max(a,.85);b=Math.min(b,1.5);}
   if(b<a)b=a;
   const cabNear=Math.abs(car.x-w.x)<9&&Math.abs(car.z-w.z)<9;
-  const blocked=(u,ahead)=>Math.min(obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz),
+  const passing=playerAhead(state,player,w,tx,tz,nx,nz);
+  const playerBlock=u=>passing&&Math.abs(u-passing.u)<.72?passing.distance:Infinity;
+  const blocked=(u,ahead)=>Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz),
     track.kind==='strip'?stripEnds(state,track,w,u,ahead):Infinity,cabNear?cabBlocks(car,w,u,ahead,tx,tz,nx,nz):Infinity);
   // Joggers plan their own line and pace (runners/gait.mjs: early passing, no weaving, eased pace).
   if(w.jog&&w.leader<0){jogSteer(state,w,track,{a,b,blocked,maxCrossing:MAX_CROSSING});return;}
@@ -450,7 +466,7 @@ function steer(state,w,track,cells,car){
     if(Math.abs(line-lead.u)<.6){line=Math.min(b,Math.max(a,lead.u-side*.72));}
     if(Math.abs(line-lead.u)<.6){line=lead.u;behind=1.1;}
     // Someone coming the other way, or a lamp or tree on our side: fall in behind the leader.
-    if(!behind&&(peopleBlock(cells,w,track,line,LOOK_AHEAD+2,tx,tz,nx,nz)<LOOK_AHEAD+2||obstacleBlocks(track,w.s,w.dir,line,LOOK_AHEAD)<LOOK_AHEAD
+    if(!behind&&(playerBlock(line)<LOOK_AHEAD||peopleBlock(cells,w,track,line,LOOK_AHEAD+2,tx,tz,nx,nz)<LOOK_AHEAD+2||obstacleBlocks(track,w.s,w.dir,line,LOOK_AHEAD)<LOOK_AHEAD
       ||track.kind==='strip'&&stripEnds(state,track,w,line,LOOK_AHEAD)<LOOK_AHEAD)){line=lead.u;behind=1.1;}
     // Drop back before stepping into line behind the leader, never through them.
     if(behind&&(lead.s-w.s)*lead.dir<.9&&Math.abs(w.u-lead.u)>.2)line=w.u;
@@ -483,16 +499,15 @@ function steer(state,w,track,cells,car){
   // Pace: our own, or the pace of whoever is right ahead; a pair keeps together.
   let want=w.pref;
   const block=blocked(w.u,1.4);
-  // Keep about a body's length from whoever is ahead (people do not walk on each other's heels).
-  if(block<1.4)want=Math.min(want,Math.max(0,(block-.85)*1.6));
   // Off the band ahead (a corner of the plaza): slow to a shuffle while stepping back onto it.
   if(w.u>b+.08||w.u<a-.08)want=Math.min(want,.35);
   if(together){
     w.dir=lead.dir;
     const gap=(lead.s-w.s)*w.dir-(behind||.1);
     want=Math.max(0,Math.min(w.pref*1.25,lead.v+gap*.9));
-    if(behind&&block<1.4)want=Math.min(want,Math.max(0,(block-.85)*1.6));
   }
+  // Friends walking abreast match pace unless the player steps into their path.
+  if(block<1.4&&(!together||behind||playerBlock(w.u)<1.4))want=Math.min(want,Math.max(0,(block-.85)*1.6));
   const dv=want-w.v;w.v+=Math.max(-ACCEL*2*DT,Math.min(ACCEL*DT,dv));
   w.s+=w.dir*w.v*DT;
   // Nobody stands nose to nose for long: after a few seconds held up, turn back.
@@ -530,7 +545,7 @@ function endOfRun(state,w,track){
   }
 }
 
-function stepPerson(state,w,v,car,cells,others){
+function stepPerson(state,w,v,car,cells,others,player){
   const track=state.tracks[w.track];
   // Dodging: the sim's own motion on foot, re-aimed if the landing stops being clear.
   if(w.dodge){
@@ -618,7 +633,7 @@ function stepPerson(state,w,v,car,cells,others){
       break;
     }
     default:{
-      steer(state,w,track,cells,car);
+      steer(state,w,track,cells,car,player);
       if(w.leader<0&&!w.jog){
         w.nextPause-=w.v*DT;
         if(w.nextPause<=0){w.nextPause=range(w,70,260);w.mode='pause';w.timer=range(w,2,8);w.v=0;
@@ -925,16 +940,17 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
 }
 
 // ------------------------------------------------------------------ the step
-/** One tick (DT) of everyone near the cab. `car` is the cab's CarState after its own step. */
-export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[]){
+/** One tick (DT) of everyone near the cab or the player on foot. `car` is the cab's CarState after its own step. */
+export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[],player=null){
   const prev=state.prevCar;state.prevCar={...car};
   const v=vehicle(car,prev);
   const active=[];
-  for(const w of state.people)if(!w.onFare&&Math.abs(w.x-car.x)<SIM_RADIUS&&Math.abs(w.z-car.z)<SIM_RADIUS)active.push(w);
+  const nearby=(w,p)=>Math.abs(w.x-p.x)<SIM_RADIUS&&Math.abs(w.z-p.z)<SIM_RADIUS;
+  for(const w of state.people)if(!w.onFare&&(nearby(w,car)||player&&nearby(w,player)))active.push(w);
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
   for(const w of active){
-    stepPerson(state,w,v,car,cells,dodgers);
+    stepPerson(state,w,v,car,cells,dodgers,player);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
     if(!w.dodge&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
       if(state.tick>=w.attention.end)w.attention=null;

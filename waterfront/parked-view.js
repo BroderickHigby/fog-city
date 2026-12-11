@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { parkedFinish, parkingShade } from './parked-detail.mjs';
 import { fleetDrawLift, vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { parkedTint } from './sports-cars.mjs';
@@ -8,6 +9,7 @@ import { warm } from './load-time/warm.js';
 export const PARKED_COLORS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852'];
 const colors = PARKED_COLORS;
 export async function createParkedView(scene, parked) {
+  const shade = parkingShade(scene, parked.cars.length);
   const models = new Map(),
     pose = new T.Object3D(),
     transform = new T.Matrix4(),
@@ -30,11 +32,7 @@ export async function createParkedView(scene, parked) {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const paint = o.material.name === 'paint';
-      const mat = paint ? o.material.clone() : o.material;
-      if (paint) {
-        mat.color.setScalar(1);
-        mat.roughness = 0.36;
-      }
+      const mat = parkedFinish(o.material);
       const mesh = new T.InstancedMesh(o.geometry, mat, size);
       mesh.castShadow = !mat.transparent;
       mesh.receiveShadow = true;
@@ -89,6 +87,7 @@ export async function createParkedView(scene, parked) {
       return;
     seenX = car.x;
     seenZ = car.z;
+    let shaded = 0;
     for (const { cars, sets, tiers, tierOf } of batches) {
       for (const set of sets) set.count = 0;
       for (const v of cars) {
@@ -105,6 +104,7 @@ export async function createParkedView(scene, parked) {
         pose.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
         pose.rotation.set(c.pitch + (v.rock?.pitch ?? 0), -c.heading, -c.roll + (v.rock?.roll ?? 0), 'YXZ'); // (v.rock: a struck car rocks, street-vehicles.mjs)
         pose.updateMatrix();
+        if (d2 < 65 ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);
         color.set(parkedTint(v, colors));
         for (const { local, paint, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
@@ -122,5 +122,6 @@ export async function createParkedView(scene, parked) {
         if (!passCull) own.flush(null);
       }
     }
+    shade.finish(shaded);
   };
 }

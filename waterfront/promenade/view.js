@@ -11,6 +11,7 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
 //    and the farmers market canopies (one instanced draw, no signs or names).
 import * as T from 'three';
+import {walkingGait,stepStride} from './gait.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
@@ -37,7 +38,7 @@ const VAT_WEIGHTS={local:3,attendee:2,engineer:2,founder:1.4,student:1.6,elder:1
 function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}
 const unit=(n,salt)=>hash(n^salt)/4294967296;
 
-function activityFor(w,tick,speed){
+function activityFor(w,tick,speed,look){
   if(w.dodge||w.jog||speed>=2.4)return null;
   if(w.hailSince!==undefined&&!w.onFare&&!w.dodge&&speed<.2&&w.hailActive)return {activity:'hail',t:(tick-w.hailSince)*DT};
   if(w.attention&&tick>=w.attention.start&&tick<w.attention.end)return {activity:'lookAround'};
@@ -45,7 +46,7 @@ function activityFor(w,tick,speed){
     return {activity:'hail',t:(tick-w.hailTick)*DT};
   }
   if(speed>.2){
-    const gait=speed<.88?'stroll':speed<1.15?'slow':speed>1.46?'brisk':'casual';
+    const gait=walkingGait(look,speed);
     // Keep some of the walking clips that came with each character.
     return w.id%4===0?null:{activity:gait};
   }
@@ -150,9 +151,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     return {vat,mesh,lod};
   });
   const vat=vats[0].vat,walk=vat.clipIndex('walk'),idle=vat.clipIndex('idle'),talk=vat.clipIndex('talk');
-  const walkMps=vat.clips[walk].speedMps??1.341;
+  const walkMps=vat.clips[walk].speedMps??1.341,walkDuration=vat.clips[walk].durationS??1;
   const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);
-  const hairs=Object.keys(meta.palette.hair),outfits=Object.keys(meta.palette.outfits).filter(o=>!ADULT_SKIP.has(o));
+  const hairs=Object.keys(meta.palette.hair),outfits=Object.keys(meta.palette.outfits).filter(o=>!ADULT_SKIP.has(o)&&!o.startsWith("runner_"));
   const looks=new Map();
   function lookOf(w){
     let l=looks.get(w.id);if(l)return l;
@@ -161,7 +162,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     if(w.jog)variant=variants.find(v=>v.id==='runner')??variants[0];
     else{const pool=variants.filter(v=>VAT_WEIGHTS[v.id]);const total=pool.reduce((n,v)=>n+VAT_WEIGHTS[v.id],0);
       let r=unit(seed,1)*total;variant=pool.find(v=>(r-=VAT_WEIGHTS[v.id])<=0)??pool[0];}
-    const vo=(variant.outfits??[]).filter(o=>!ADULT_SKIP.has(o)),outfit=(vo.length?vo:outfits)[Math.floor(unit(seed,2)*(vo.length||outfits.length))];
+    const vo=(variant.outfits??[]).filter(o=>!ADULT_SKIP.has(o)&&!o.startsWith("runner_")),outfit=(vo.length?vo:outfits)[Math.floor(unit(seed,2)*(vo.length||outfits.length))];
     const vh=variant.hair??hairs,hair=vh[Math.floor(unit(seed,3)*vh.length)];
     const skin=Math.floor(unit(seed,4)*meta.palette.skinTones.length);
     const [h0,h1]=variant.heightScale??[.96,1.04];
@@ -268,7 +269,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
         const step=wasNear?dt:dt+lookOf(w).phase*.3;
-        item.activity=activityFor(w,state.tick,speed);
+        item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
@@ -289,7 +290,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
-      setVatInstance(mesh,i,{clip,startTime:-look.phase,rate:moving?Math.min(2.2,Math.max(.7,(w.jog&&speed>=1.85?speed*.6:speed)/walkMps)):1,variant:look.variant,palette:look.palette,wet:0});
+      const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
+      setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
     }
     humans.end();runners.end();bags.end();
     seen.clear();for(const id of nearNow)seen.add(id);
