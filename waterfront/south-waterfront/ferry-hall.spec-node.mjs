@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Raycaster, Vector3 } from 'three';
+import { PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addFerryHall } from './ferry-hall.js';
 
@@ -22,7 +22,7 @@ test('the shipped Ferry Building has a clear central aisle and two visible marke
   const root = scene.children[0];
   root.position.y -= root.userData.fcPlacementDatumM;
   const building = scene.clone();
-  addFerryHall(scene);
+  const hall = addFerryHall(scene);
   scene.updateMatrixWorld(true);
   building.updateMatrixWorld(true);
   const ray = new Raycaster();
@@ -32,10 +32,22 @@ test('the shipped Ferry Building has a clear central aisle and two visible marke
   for (const x of [-1,0,1]) for (const y of [.5,1.1,1.8,2.2]) {
     ray.set(new Vector3(x,y,-7), new Vector3(0,0,1));
     const stop = first(scene).point.z;
-    assert.ok(stop > 11.3 && stop <= 11.68, 'sight line ends at the timber rear wall');
+    assert.ok(stop >= 30.99 && stop < 34, 'sight line into the arcade z=' + stop);
   }
   for (const side of [-1,1]) {
     ray.set(new Vector3(0,1.16,6.5),new Vector3(side,0,0));
     assert.ok(Math.abs(first(scene).distance - 2.65) < .001);
+    for (const z of [24,27,30]) {
+      ray.set(new Vector3(0,1.65,z),new Vector3(side,0,0));
+      assert.ok(Math.abs(first(scene).distance - 99.56) < .15,'uninterrupted view down both wings');
+    }
+  }
+  const lod = hall.getObjectByName('Market arcade');
+  const camera = new PerspectiveCamera();
+  for(const [x,z,visible] of [[0,-150,false],[0,-22,true],[99,27,true]]) {
+    camera.position.set(x,1.65,z);
+    camera.updateMatrixWorld();
+    lod.update(camera);
+    assert.equal(lod.children[0].visible,visible);
   }
 });

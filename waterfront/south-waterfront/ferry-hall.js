@@ -2,6 +2,7 @@
 // interior (assets/blender/lib/ferry_west_portico.py) for a full-size market.
 // Coordinates are metres in the authored, tower-centred glTF frame.
 import * as T from 'three';
+import { addNave } from './ferry-hall-nave.js';
 import { Builder } from './models.js';
 
 export function openCentralBay(mesh) {
@@ -37,8 +38,8 @@ function officeGlass(mesh) {
     shader.fragmentShader = 'varying vec3 ferryLocal;\n' + shader.fragmentShader.replace(
       '#include <opaque_fragment>', `
         #ifdef RE_IndirectDiffuse
-        if (ferryLocal.y > 5.0 && ferryLocal.y < 16.0 && ferryLocal.z < 6.0) {
-          float bay = floor((abs(ferryLocal.x) - 22.52) / 5.922);
+        if (ferryLocal.y < 16.0 && ((ferryLocal.y > 5.0 && ferryLocal.z < 6.0) || ferryLocal.x < -99.0)) {
+          float bay = floor(((ferryLocal.x < -99.0 ? ferryLocal.z : abs(ferryLocal.x)) - 22.52) / 5.922);
           float variation = fract(sin(bay * 16.7) * 12.35);
           float sky = smoothstep(6.8, 15.5, ferryLocal.y);
           outgoingLight += vec3(.072, .119, .157) * (.28 + .72 * sky + .24 * variation) * min(1., .11 + length(irradiance));
@@ -46,7 +47,7 @@ function officeGlass(mesh) {
         #endif
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'fc-ferry-office-glass-v1';
+  material.customProgramCacheKey = () => 'fc-ferry-office-glass-v2';
   mesh.material = material;
 }
 
@@ -58,14 +59,14 @@ function interiorLight(shader) {
   shader.fragmentShader = 'varying vec3 hallPoint;\n' + shader.fragmentShader.replace(
     '#include <color_fragment>', `#include <color_fragment>
     vec3 p = vec3(abs(hallPoint.x), hallPoint.y, hallPoint.z);
-    float lamp = clamp(floor((p.z - 2.5) / 3.),0.,2.) * 3. + 4.;
+    float lamp = clamp(floor((p.z - 2.5) / 3.),0.,6.) * 3. + 4.;
     vec3 delta = p - vec3(1.43, 3.22, lamp);
     float bounce = 1. / (1. + dot(delta,delta));
-    float contact = min(abs(p.y-.18),abs(p.z-11.40));
+    float contact = abs(p.y-.18);
     float shade = mix(.62,1.,smoothstep(0.,.38,contact));
     if(p.y<.2) {
       vec2 d = max(vec2(2.75-p.x,abs(p.z-6.85)-2.7),0.);
-      shade = .44 + .56 * smoothstep(0.,.65,min(length(d),11.43-p.z));
+      shade = .44 + .56 * smoothstep(0.,.65,length(d));
     }
     if (p.x>4.1 && p.y>1.5 && p.y<3.2)
       shade *= .48 + .52 * smoothstep(.0,.17,mod(p.y - 1.575,.55));
@@ -73,7 +74,7 @@ function interiorLight(shader) {
     `);
 }
 
-function marketHall() {
+export function marketHall() {
   const b = new Builder();
   const wood = [.27,.116,.047], dark = [.037,.059,.056], brass = [.60,.39,.145];
   const stone = [.65,.55,.40], cream = [.94,.82,.60], green = [.05,.18,.16];
@@ -81,7 +82,7 @@ function marketHall() {
   // Enclosure. The existing side reveals end at 3.03 and the sill is 18 cm up.
   box(0,.05,6.68,9.12,.116,10, dark);
   box(0,5.14,6.68,9.4,.2,10, stone);
-  box(0,.16,11.78,9.4,5,.2,stone);
+
   const cards = [];
   const produce = [
     ['Lemons', '2.25', [.95,.71,.03]], ['Pears', '3.25', [.45,.63,.05]],
@@ -136,8 +137,20 @@ function marketHall() {
       const y=1.52+row*.55;
       box(side*4.34,y,6.85,.39,.055,5.5,wood);
       for (let i=0;i<21;i++) {
-        if ((row*7+i*3+side)%11===1) continue;
+        const display=(row+side+Math.floor(i/4)+2)%5;
         const z=4.36+i*.248, x=side*4.29;
+        if (display===0 || display===2) {
+          // A stack of boxes and a paper packet between the preserves.
+          if(i%4===3) continue;
+          const count=1+(i+row)%3;
+          for(let k=0;k<count;k++) {
+            const top=y+.055+k*.125;
+            box(x,top,z,.214,.118,.218,display ? stone : green);
+            box(x-side*.11,top+.017,z,.007,.08,.112,display ? green : cream);
+          }
+          continue;
+        }
+        if (display===4 && i%4===2) continue;
         const height=.32+.055*Math.sin(row*8+i*1.5+side);
         const jar = (i+row)%5 < 2 ? green : [.4,.18,.055];
         b.column(x,z,y+.055,y+height,.086,.086,6,jar);
@@ -147,29 +160,25 @@ function marketHall() {
     }
   }
   // Porcelain floor, dark border inlay and softer pools beneath the pendants.
-  for (let i=0;i<18;i++) for (let j=0;j<20;j++) {
+  for (let i=0;i<18;i++) for (let j=0;j<17;j++) {
     const x=(i-8.5)*.506,z=1.93+j*.5;
     const gain = .61 + .13*Math.cos((z-4)*2.1) + .035*Math.sin(i*9+j*7) - .04*Math.abs(x);
-    const tile = Math.abs(x)>1.8 && Math.abs(x)<2.35 ? green : stone;
+    const tile = Math.abs(x)>1.8 && Math.abs(x)<2.35 ? green : [.285,.275,.249];
     b.quad([x-.25,.18,z-.247],[x-.25,.18,z+.247],[x+.25,.18,z+.247],[x+.25,.18,z-.247],tile.map(c=>c*gain));
   }
-  for (const z of [4,7,10]) {
+  for (const z of [4,7,10,13,16,19,22]) {
     box(0,4.72,z,9.1,.31,.20,dark);
     box(0,4.72,z,9.1,.045,.23,brass);
     for (const x of [-1.43,1.43]) {
-      b.column(x,z,3.51,4.72,.025,.025,8,brass);
-      b.column(x,z,3.40,3.68,.39,.07,16,green);
-      b.column(x,z,3.38,3.41,.405,.405,16,brass);
-      b.column(x,z,3.22,3.39,.13,.33,16,[3.5,2.44,1.24]);
-      b.column(x,z,3.21,3.23,.135,.135,16,brass);
+      b.column(x,z,3.61,4.72,.016,.016,8,brass);
+      b.column(x,z,3.62,3.79,.091,.07,12,brass);
+      for (let j=0;j<8;j++) {
+        const a = j*Math.PI/8, b1 = (j+1)*Math.PI/8;
+        b.column(x,z,3.42-.23*Math.cos(a),3.42-.23*Math.cos(b1),
+          .23*Math.sin(a),.23*Math.sin(b1),14,[3.9,3.57,2.97],false);
+      }
     }
   }
-  // Entrance frieze and ribbed timber end wall.
-  box(0,.18,11.59,9.1,4.96,.17,wood);
-  for(let i=-27;i<=27;i++) box(i*.16,.18,11.48,.042,4.96,.075,dark);
-  box(0,.18,11.43,9.1,.31,.16,dark);
-  box(0,3.42,11.43,9.1,.06,.16,brass);
-  box(0,1.5,11.4,5.58,1.48,.1,brass);
   box(0,3.24,1.4,4.1,1.08,.12,brass);
 
   // Bake directional falloff into the warm ambient light in the room. One
@@ -202,29 +211,40 @@ function marketHall() {
     const chalk = new T.CanvasTexture(sheet); chalk.colorSpace=T.SRGBColorSpace;
     hall.add(new T.Mesh(labels,new T.MeshBasicMaterial({map:chalk,side:T.DoubleSide})));
     const canvas = document.createElement('canvas');
-    canvas.width=1024; canvas.height=256;
+    canvas.width=1024; canvas.height=512;
     const ctx=canvas.getContext('2d');
-    ctx.fillStyle='#123733'; ctx.fillRect(0,0,1024,256);
+    ctx.fillStyle='#123733'; ctx.fillRect(0,0,1024,512);
     ctx.fillStyle='#f5dfae'; ctx.textAlign='center';
-    ctx.font='48px Georgia, serif'; ctx.fillText('S A N   F R A N C I S C O',512,75);
-    ctx.font='bold 92px Georgia, serif'; ctx.fillText('FERRY MARKET',512,183);
+    ctx.font='48px Georgia, serif'; ctx.fillText('F E R R Y   B U I L D I N G',512,75);
+    ctx.font='bold 92px Georgia, serif'; ctx.fillText('MARKETPLACE',512,183,960);
+    ctx.fillStyle='#fff3d4';
+    ctx.font='bold 114px sans-serif'; ctx.fillText('EXIT',512,376);
+    ctx.font='bold 65px Georgia, serif'; ctx.fillText('THE EMBARCADERO',512,464);
     const map=new T.CanvasTexture(canvas);
     map.colorSpace=T.SRGBColorSpace;
     const material=new T.MeshBasicMaterial({map});
-    for (const [y,z,w] of [[2.24,11.34,5.48],[3.78,1.33,4]]) {
-      const sign=new T.Mesh(new T.PlaneGeometry(w,w/4),material);
-      sign.position.set(0,y,z); sign.rotation.y=Math.PI; hall.add(sign);
+    // Inside, the transom stiles frame the central three metres of the board.
+    for (const outside of [false,true]) {
+      const geometry = new T.PlaneGeometry(outside ? 4 : 2.98,1);
+      const uv = geometry.attributes.uv;
+      for (let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*.5+(outside ? .5 : 0));
+      const sign = new T.Mesh(geometry,material);
+      sign.position.set(0,3.78,outside ? 1.33 : 1.69);
+      if (outside) sign.rotation.y=Math.PI;
+      hall.add(sign);
     }
   }
+  addNave(hall);
   return hall;
 }
 
-export function addFerryHall(model) {
+export function addFerryHall(model, hall = marketHall()) {
   model.getObjectByName('building')?.traverse(mesh => {
     if (!mesh.isMesh) return;
     const name = mesh.material.name;
     if (name === 'ferry_glass_palette') officeGlass(mesh);
     if (['ferry_finish_palette','west_portico_sheltered_stone','light_office_glass.002'].includes(name)) openCentralBay(mesh);
   });
-  model.add(marketHall());
+  model.add(hall);
+  return hall;
 }

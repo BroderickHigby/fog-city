@@ -404,6 +404,13 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
         addLamp(`ferry-lamp-${plan.lamps.length}`, x, z, e.top, bearingOf(e.outward[0], e.outward[1]));
       }
     }
+    // Keep the path through the center of the WETA forecourt open.
+    for (const station of [-152, -119]) {
+      const [x, z] = fb.toWorld(station, 4);
+      addLamp(`weta-light${station}`, x, z, ferryDecks[1].top, Math.PI / 2 - fb.rotationY);
+      const [bx, bz] = fb.toWorld(station + 2.5, 4);
+      addBench(`weta-bench${station}`, bx, bz, ferryDecks[1].top, -fb.rotationY);
+    }
     if (want.flags) for (const [mx, my, mz] of FERRY.flags) {
       const [x, z] = fb.toWorld(mx, mz);
       plan.flags.push({ x, z, y: floor + my - 0.3, height: 8.5, heading: fb.rotationY });

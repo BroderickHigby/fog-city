@@ -5,6 +5,7 @@ import { propsNear } from '../../src/sim/props.ts';
 import { circleBlockedBand } from '../../src/sim/world.ts';
 import { carBox } from '../../src/sim/car.ts';
 import { circleInBoxes } from '../../src/sim/collide.ts';
+import { createFerryShoppers } from './ferry-shoppers.mjs';
 import { stoneTopIn } from '../curbs.mjs';
 
 export const RESIDENT_BLOCKS = [
@@ -142,9 +143,11 @@ function start(route) {
 }
 
 export function createNeighborhoodWalkers(stream, world) {
+  const shoppers = createFerryShoppers(world);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
   let visible = [];
   function reset() {
+    shoppers.reset();
     for (const district of districts)
       if (district.walks) district.walks = district.walks.map((w) => start(w.route));
     visible = [];
@@ -194,6 +197,7 @@ export function createNeighborhoodWalkers(stream, world) {
         }
       }
     }
+    shoppers.step(focus, player, occupied, dt, visible);
     return visible;
   }
   function nearby(point) {

@@ -140,7 +140,7 @@ import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
-import { addFerryHall } from './south-waterfront/ferry-hall.js';
+import { ferryArrival } from './south-waterfront/ferry-arrival.js';
 import { splitLandmarks } from './city/landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -226,6 +226,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     options.appearance ?? loadCityAppearance({ heightFog: options.heightFog === true, streetDetail: !!options.streetJson });
   const manifest = await assets.json(`${TILE_DIR}manifest.json`);
   const spawn = { x: finite(initialPosition?.x), z: finite(initialPosition?.z) };
+  const { spawn: spawnLandmarks, rest: laterLandmarks } = splitLandmarks(landmarksDoc, spawn);
+  const ferry = ferryArrival(root, loader, spawnLandmarks.some(l => l.entry.id === 'ferry-building'), setShadows);
   const focus = { x: spawn.x, z: spawn.z, dirX: 0, dirZ: -1, lastX: spawn.x, lastZ: spawn.z };
   // Each collider gets the world's own record replacements (replaceLandmarkWorld, as the game
   // and the route's sim world do): authored landmark parts, and footprint records cut where
@@ -475,13 +477,15 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     const fallbacks = new LandmarkFallbacks(replacements, hide);
     setShadows(fallbacks.group);
     root.add(fallbacks.group);
+    const terminal = doc.landmarks.find(l => l.id === 'ferry-building');
+    if (terminal) ferry.place(terminal, terrain.height, fallbacks);
     const layer = new LandmarkLayer(doc, registry, terrain.height, hide, (model) => {
       fallbacks.retire(model.name.slice('landmark:'.length));
       if(model.name==='landmark:palace-of-fine-arts') {
         palaceModel=model;weatherPalace(model);
         options.lagoonReflection?.setReflectors([model,palaceGrounds,galleryHall]);
       }
-      if (model.name === 'landmark:ferry-building') addFerryHall(model);
+      if (model.name === 'landmark:ferry-building') ferry.detail(model);
       stabilizeTower(model);
       correctMarineDriveLandmark(model);
       finishGoldenGateSet(model);
@@ -553,7 +557,6 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   // Startup: the spawn's tiles and landmarks first, then the full radius, the far skyline and
   // the other landmarks in the background.
-  const { spawn: spawnLandmarks, rest: laterLandmarks } = splitLandmarks(landmarksDoc, spawn);
   const startedAt = performance.now();
   const spawnKeys = placeLandmarks(spawnLandmarks).catch((err) => { console.warn('[city] spawn landmarks', err); return []; });
   let keys = null;
@@ -660,7 +663,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         office.setNight(night);
         batteryRestaurant.userData.setNight(night);
       }
-      if (time >= clockAt) { clockAt = time + 1; const m = minuteOfDay(); for (const s of landmarkSets) s.layer.update(m); }
+      if (time >= clockAt) { clockAt = time + 1; const m = minuteOfDay(); ferry.update(m); for (const s of landmarkSets) s.layer.update(m); }
       if (time >= trimAt) { trimAt = time + 2; terrain.trim(COLLIDER_KEEP_M, x, z); }
     },
     /** Street wetness and window light for a weather id (or {wetness, night} in 0..1). */
@@ -720,6 +723,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         near: { tiles: streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M), skyline: far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false },
         buildingDetail: streamer.buildingDetailInfo(),
         far: far?.info() ?? null,
+        ferryStage: ferry.stage,
         landmarks: landmarkSets.reduce((n, s) => n + s.layer.count, 0),
         landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds),
         windowAtlas: windowAtlas.state,
@@ -746,6 +750,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       grassDetail?.dispose();
       foliage?.dispose();
       mira.dispose();
+      ferry.dispose();
       fortPoint.dispose();
       restaurants.dispose(); audiffred.dispose(); hillstone.dispose();
       batteryRestaurant.userData.dispose();

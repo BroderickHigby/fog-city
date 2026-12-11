@@ -120,10 +120,14 @@ try {
       }
       await page.waitForFunction(() => window.__waterfront?.info().mode === 'driver', null, { timeout: 30000, polling: 100 });
       sample.drivingMs = await page.evaluate(() => Math.round(performance.now()));
+      sample.ferryAtDrive = await page.evaluate(() => window.__waterfront.info().cityLoad.ferryStage);
       await stage('stream city');
       // A CPU renderer draws about one frame a second, and the city's loading is spread over frames.
       await page.waitForFunction(() => window.__waterfront?.info().cityLoad.settled, null, { timeout: software ? 300000 : 180000, polling: 500 });
       sample.settledMs = await page.evaluate(() => Math.round(performance.now()));
+      // Tile readiness alone used to pass with a solid box over the entire market.
+      sample.ferryAtSettlement = await page.evaluate(() => window.__waterfront.info().cityLoad.ferryStage);
+      assert(['preview','detail'].includes(sample.ferryAtSettlement), 'Ferry Building is still a placeholder');
       await stage('accelerate');
       const startCar = await page.evaluate(() => window.__waterfront.info().car);
       await bounded(page.keyboard.down('ArrowUp'), 30000, 'Press accelerator');

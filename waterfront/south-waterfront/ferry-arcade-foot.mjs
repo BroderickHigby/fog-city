@@ -2,7 +2,9 @@
 // x increases to the north; depth is measured inward from the street face.
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { replaceFootBuilding } from '../foot-building.mjs';
+import { floor, door as rearDoor, lobby as hall, crossAisle, near, far, end, center, southDoor, gableHalf, inMarket } from './ferry-hall-plan.mjs';
 import { ferryTransform } from './plan.mjs';
+import { wetaFootWalls } from './weta-foot.mjs';
 import { ferryNorthStation } from './ferry-north-station.mjs';
 import { addDiningPatioParts } from './ferry-dining-foot.mjs';
 import { addPublicPassageParts, publicPassageProfile, withinPublicPassage } from './ferry-public-passage-foot.mjs';
@@ -23,15 +25,14 @@ import market from '../../assets/blender/data/north-market-contact.json' with { 
 const ferry = ferryTransform();
 const cos = Math.cos(ferry.rotationY), sin = Math.sin(ferry.rotationY);
 const facadeZ = 2.10;
-const hall = 4.55, back = 11.68, rearDoor = 1.68;
 
 // Only the public aisle and the central approach get directions, never the
 // neighboring closed storefronts or the roof above the hall.
 export function ferryMarketAt(player) {
   const dx = player.x - ferry.x, dz = player.z - ferry.z;
   const x = Math.abs(dx * cos - dz * sin), z = dx * sin + dz * cos;
-  if (player.y > 8 || x > hall || z > back || z < -15) return null;
-  if (z >= rearDoor) return 'Ferry Market';
+  if (player.y > 8 || z < -15) return null;
+  if (z >= rearDoor) return inMarket(x,z) ? 'Ferry Building Marketplace' : null;
   return x < 3.5 ? 'Ferry Building' : null;
 }
 const wingStart = -93.58, last = -22.52, pitch = (last - wingStart) / 12;
@@ -86,8 +87,12 @@ function westPavilionParts(body, grade, part) {
   };
   // Recess only the walking footprint. Cars still meet the original building.
   const shell = [...body.slice(0, north), rearPoint(north, north - 1),
-    ferry.toWorld(hall, rear), ferry.toWorld(hall, back),
-    ferry.toWorld(-hall, back), ferry.toWorld(-hall, rear), rearPoint(south, south + 1),
+    ferry.toWorld(hall, rear), ferry.toWorld(hall, 9.6),
+    ferry.toWorld(crossAisle, 9.6), ferry.toWorld(crossAisle, near),
+    ferry.toWorld(end, near), ferry.toWorld(end, far),
+    ferry.toWorld(-end, far), ferry.toWorld(-end, near),
+    ferry.toWorld(-crossAisle, near), ferry.toWorld(-crossAisle, 9.6),
+    ferry.toWorld(-hall, 9.6), ferry.toWorld(-hall, rear), rearPoint(south, south + 1),
     ...body.slice(south + 1)];
   const parts = [part('body', shell)];
   const solid = (id, a, b, z0, z1, top, bottom) => {
@@ -96,13 +101,15 @@ function westPavilionParts(body, grade, part) {
     if (bottom !== undefined) piece.underY = grade + bottom;
     parts.push(piece);
   };
-  solid('hall-floor', -hall, hall, rear, back, .18);
-  solid('hall-ceiling', -hall, hall, rear, back, undefined, 5.14);
+  solid('hall-floor', -hall, hall, rear, near, floor);
+  solid('hall-ceiling', -hall, hall, rear, near, undefined, 5.14);
+  solid('nave-floor', -end, end, near, far, floor);
+  solid('nave-ceiling', -end, end, near, far, undefined, 12.9);
   for (const sign of [-1, 1]) {
     const side = (id, x, front, end, top) =>
       solid(id + sign, sign < 0 ? -hall : x, sign < 0 ? -x : hall, front, end, top);
     side('jamb', 3, rear, 3.10);
-    side('counter', 2.65, 4.1, 9.6, 1.22);
+    side('counter', crossAisle, 4.1, 9.6, 1.22);
     side('sidelight', 1.53, rear - .05, rear, 4.38);
   }
   solid('hall-lintel', -1.53, 1.53, rear - .21, rear, undefined, 3.095);
@@ -365,8 +372,8 @@ function addFinalRoundArch(parts, world, grade, part) {
 }
 
 export function ferryArcadeFootWorld(world) {
-  const source = world.tiles.find(tile => tile.tileId === 't0_-1')
-    ?.buildings.find(b => b.id === '201006.0000058');
+  const tile = world.tiles.find(tile => tile.tileId === 't0_-1');
+  const source = tile?.buildings.find(b => b.id === '201006.0000058');
   if (!source) return world;
   const southBody = recess(source.footprint, [[first, rear], [last, rear]]);
   if (southBody === source.footprint) return world;
@@ -398,6 +405,12 @@ export function ferryArcadeFootWorld(world) {
   // collider would raise the walker above grade at the low end of the aisle.
   const pavilion = westPavilionParts(body, grade, part);
   const parts = pavilion ?? [part('body', body)];
+  const middle = center - facadeZ;
+  parts.push(part('south-doors', rect(southDoor, -101.55, middle-3.47, middle+3.47)));
+  for (const s of [-1,1]) {
+    const a = middle + s*3.47, b = middle + s*gableHalf;
+    parts.push(part('gable-'+s, rect(southDoor-.21, -101.55, Math.min(a,b), Math.max(a,b))));
+  }
   parts.push({ ...part('overhead', strip), underY: grade + 5.84 });
   for (let i = 0; i <= count; i++) {
     const x = first + i * pitch;
@@ -537,7 +550,12 @@ export function ferryArcadeFootWorld(world) {
         solid('chair-back-' + i, backX - .015, backX + .015, seat.depth - .197, seat.depth + .197, base + .815));
     }
   }
-  const walking = replaceFootBuilding(world, source, parts);
+  // The city collider pack places a separate tower mass over the nave.
+  // Preserve its rooftop contact without blocking the floor underneath.
+  const tower = tile.buildings.find(b => b.id === source.id + '-tower');
+  const base = pavilion && tower
+    ? replaceFootBuilding(world, tower, [{ ...tower, underY: source.topY }]) : world;
+  const walking = replaceFootBuilding(base, source, parts);
   const westHeight = returnPaving.grade.map(row => row.map(y => grade + Math.max(.17, y) + .015));
   const west = pavilion ? pavedArea(world, returnPaving.x, returnPaving.z, westHeight, world.walkableGround)
     : world.walkableGround;
@@ -549,5 +567,5 @@ export function ferryArcadeFootWorld(world) {
     paving = pavedArea(world, xs, grid.z, heights, paving, 2.065,
       grid === passageGrade ? withinPublicPassage : undefined);
   }
-  return {...walking, walkableGround: paving};
+  return {...walking, walls:wetaFootWalls(walking.walls), walkableGround: paving};
 }

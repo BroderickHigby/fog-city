@@ -1,6 +1,7 @@
 {
  "start": [
   "^tiles/",
+  "^(asset:|waterfront/south-waterfront/)ferry-preview\\.glb$",
   "^(waterfront/assets/cab/|asset:cab-)",
   "\\.hdr$",
   "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|short-pickup|utility-suv)\\.glb$)",

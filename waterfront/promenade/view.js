@@ -1,3 +1,4 @@
+import {ferryStalls} from './ferry-stalls.js';
 import walkingDogUrl from '../assets/walking-dog.glb?url';
 // Drawing the promenade crowd with the game's shipped people and props. Render-only: positions
 // come from crowd.mjs.
@@ -9,7 +10,7 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //    assets/blender/runtime/humanoid-vat-three.ts): one instanced draw per LOD, a body variant,
 //    palette and clip phase per person, so no two walk in step.
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
-//    and the farmers market canopies (one instanced draw, no signs or names).
+//    and the farmers market canopies (one merged draw).
 import * as T from 'three';
 import {walkingGait,stepStride} from './gait.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
@@ -85,24 +86,6 @@ function flatten(root,targetCount=1,opts={}){
   return merged;
 }
 
-/** A farmers market canopy: white canopy and valance, four legs, a cloth-covered table of crates. */
-function marketStall(){
-  const parts=[],add=(geo,color,x,y,z,ry=0)=>{const g=geo.toNonIndexed();g.rotateY(ry);g.translate(x,y,z);
-    const n=g.attributes.position.count,c=new Float32Array(n*3),col=new T.Color(color);
-    for(let i=0;i<n;i++){c[i*3]=col.r;c[i*3+1]=col.g;c[i*3+2]=col.b;}
-    g.setAttribute('color',new T.BufferAttribute(c,3));for(const k of Object.keys(g.attributes))if(!['position','normal','color'].includes(k))g.deleteAttribute(k);parts.push(g);};
-  const canvas='#eeeae0',frame='#8d8f8e';
-  add(new T.ConeGeometry(2.12,.42,4,1,true),canvas,0,2.62,0,Math.PI/4);
-  for(const [x,z,ry] of [[0,-1.5,0],[0,1.5,0],[-1.5,0,Math.PI/2],[1.5,0,Math.PI/2]])add(new T.BoxGeometry(3,.24,.02),canvas,x,2.3,z,ry);
-  for(const x of [-1.45,1.45])for(const z of [-1.45,1.45])add(new T.CylinderGeometry(.025,.025,2.4,6),frame,x,1.2,z);
-  // The open side faces -Z (toward the strip); the table sits just inside it.
-  add(new T.BoxGeometry(2.5,.72,.78),'#3c5a46',0,.36,-.85);
-  const produce=['#c3462f','#e08a2a','#6f9b3a','#d9b23c','#4f7d2c','#8b2f3c'];
-  for(let i=0;i<6;i++){add(new T.BoxGeometry(.36,.16,.3),'#a07a4f',-1.0+i*.4,.8,-.85);add(new T.BoxGeometry(.32,.07,.26),produce[i],-1.0+i*.4,.9,-.85);}
-  add(new T.BoxGeometry(.5,.45,.4),'#a07a4f',.9,.22,.3);add(new T.BoxGeometry(.5,.45,.4),'#a07a4f',.35,.22,.45);
-  return mergeGeometries(parts,false);
-}
-
 export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
   const nearCap=low?7:NEAR_CAP,nearM=low?30:NEAR_M,nearKeep=low?36:NEAR_KEEP_M;
@@ -172,14 +155,10 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   }
 
   // ---- props
-  const propMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
   const tents=state.tents;
-  const stall=new T.InstancedMesh(marketStall(),propMat,Math.max(1,tents.length));stall.name='promenade:market';
+  const stall=ferryStalls(tents,surface);
+  group.add(stall);
   const o3=new T.Object3D();
-  tents.forEach((t,i)=>{o3.position.set(t.x,surface(t.x,t.z,0),t.z);o3.rotation.set(0,-t.heading,0);o3.scale.setScalar(1);o3.updateMatrix();stall.setMatrixAt(i,o3.matrix);
-    stall.setColorAt(i,new T.Color().setScalar(.9+.1*unit(i,7)));});
-  stall.count=tents.length;stall.computeBoundingSphere();group.add(stall);
-
   const dogWalkers=state.people.filter(w=>w.dog);
   const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));
   const dogPose=new T.Mesh();
@@ -349,8 +328,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   function dispose(){
     humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
-    for(const m of [stall,dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
-    propMat.dispose();dogs?.material.dispose();pigeons?.material.dispose();
+    for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
+    stall.geometry.dispose();stall.material.map.dispose();stall.material.dispose();
+    dogs?.material.dispose();pigeons?.material.dispose();
     crowdGlb.scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose?.();}});
     group.removeFromParent();
   }

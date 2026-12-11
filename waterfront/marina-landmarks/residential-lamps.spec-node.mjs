@@ -27,7 +27,7 @@ test('Marina lights keep surveyed SFPUC feet and the south curb on divided block
 
 test('residential lantern, glazing and pool respond to the collision and shift reset',()=>{
   const scene = new T.Scene();
-  globalThis.document={createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}), fillRect(){}})})};
+  globalThis.document={createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}), fillRect(){}, beginPath(){}, arc(){}, fill(){}, moveTo(){}, lineTo(){}, stroke(){}, fillText(){}})})};
   let street;
   try { street=createRoadside(scene,route,world,makeCurbs(route,roads,world),roads); } finally { delete globalThis.document; }
   const pole=scene.getObjectByName('waterfront-lantern-frames'),lens=scene.getObjectByName('waterfront-lantern-lenses');
