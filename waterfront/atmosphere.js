@@ -164,10 +164,11 @@ export function createAtmosphere(scene, renderer, options = {}) {
 
   const resolved = Object.fromEntries(WEATHER_IDS.map((id) => [id, resolvePreset(PRESETS[id])]));
   let current = resolved[DEFAULT_WEATHER], from = current, to = current, progress = 1;
-  const harborReflection = createHarborReflection(scene,renderer,water.uniforms,[sun,hemi]);
+  const everyFrame = options.everyFrameReflections ?? (() => false);
+  const harborReflection = createHarborReflection(scene,renderer,water.uniforms,[sun,hemi],{ everyFrame });
   const lagoonMaterial=createLagoonMaterial(water.mesh.material);
   const lagoonReflection=createHarborReflection(scene,renderer,lagoonMaterial.uniforms,[sun,hemi],{
-    bounds:new T.Box3(new T.Vector3(-4839,1,-960),new T.Vector3(-4699,2,-715)), layer:24
+    bounds:new T.Box3(new T.Vector3(-4839,1,-960),new T.Vector3(-4699,2,-715)), layer:24, everyFrame
   });
   let weatherId = DEFAULT_WEATHER, waterY = 0, lastSeconds = null, envId = null;
   const phase = { lowA: [0, 0], lowB: [0, 0], high: 0, bank: 0, w1: [0, 0], w2: [0, 0], w3: [0, 0] };

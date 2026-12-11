@@ -6,7 +6,9 @@ import { createBoarding } from './boarding/index.js';
 import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
+import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
 import { wheelTravel } from './driving-pose.mjs';
+import { finishGlass } from './cab-glass.js';
 import { patchLens } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import openCabUrl from './assets/cab/cab-cross-open.glb?url';
@@ -151,10 +153,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
     }
-    if (material.name === 'glass') {
-      material.depthWrite = false;
-      material.opacity = convertible ? 0.19 : 0.43;
-    }
+    if (material.name === 'glass') finishGlass(material, convertible);
   });
   const shell = model.getObjectByName('body');
   const roof = new T.Box3().setFromObject(shell).max.y;
@@ -173,7 +172,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     pivot.add(wheel);
     wheel.position.set(0, 0, 0);
     const radius = ride ? wheel.userData.radius ?? 0.34 : 0.34;
-    return { wheel, pivot, radius, rest: pivot.position.clone(), front: name[0] === 'F' };
+    return { wheel, pivot, radius, rest: pivot.position.clone() };
   });
   const beams = [-1, 1].map(side => {
     // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
@@ -286,11 +285,12 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       body.position.y = susp.offset;
       body.rotation.set(susp.pitch, 0, susp.roll);
       body.updateMatrix();
-      wheels.forEach(({ wheel, pivot, radius, rest, front }, i) => {
+      wheels.forEach(({ wheel, pivot, radius, rest }, i) => {
         const archHeight = anchor.copy(rest).applyMatrix4(body.matrix).y;
         pivot.position.y = rest.y + wheelTravel(rest.y + susp.wheels[i], archHeight, body.matrix.elements[5]);
-        pivot.rotation.y = front ? -c.steer : 0;
-        wheel.rotation.x -= (c.speed * dt) / radius;
+        const angle = wheelSteer(c.steer, i);
+        pivot.rotation.y = -angle;
+        wheel.rotation.x -= (wheelRollSpeed(c, i, angle) * dt) / radius;
       });
       if (door) door.rotation.y = door.userData.openAngle * doorFraction;
       driverDoor.poseDoors(door, doorFraction);

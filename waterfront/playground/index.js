@@ -6,7 +6,7 @@
 //
 // Hook (waterfront/main.js, one import and one call at the end of start-up):
 //   attachPlayground({ scene, roads, world, ground, camera, race,
-//     get: () => ({ mode, car, walking, riding, fare, menuOpen }), act: { place(pose) } })
+//     get: () => ({ mode, car, walking, riding, fare, menuOpen, autopilot, autopilotEnded }), act: { place(pose), drive(target, runActive) } })
 // This module runs its own frame callback after main.js's frame and reads the game only through ctx.
 //
 // For the other sticky builds (globalThis.__fogPlayground):
@@ -16,6 +16,7 @@
 //   on(fn)                events: { type: 'start' | 'result' | 'fail' | 'photo' | 'waypoint', id, kind, ... }; returns an unsubscribe.
 //   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint: a purple line on the road leads to it.
 //   jumpToWaypoint()      Jump there: the cab is put on the waypoint's street (free roam only).
+//   driveToWaypoint()     "Drive me there": the cab drives itself to the waypoint (waterfront/autopilot.mjs); { ok, message }.
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
 import { groundWater } from '../../src/sim/world.ts';
@@ -234,6 +235,7 @@ export function attachPlayground(ctx) {
     const at = navigator.snap(c ? c.start.x : target.x, c ? c.start.z : target.z, c ? 600 : 250);
     if (!at) { toast('No street there: pick a spot nearer a road'); return null; }
     const place = placeOf(at.x, at.z);
+    act.cancelDrive?.();
     waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', ') };
     plot();
     toast(waypoint.route ? `Waypoint set: ${waypoint.name} · ${metres(waypoint.route.length)}` : `Waypoint set: ${waypoint.name}`);
@@ -243,6 +245,7 @@ export function attachPlayground(ctx) {
   }
   function clearWaypoint(note = null) {
     if (!waypoint) return;
+    act.cancelDrive?.();
     waypoint = null; guide.clear();
     if (note) toast(note);
     cityMap.refresh();
@@ -263,6 +266,23 @@ export function attachPlayground(ctx) {
     emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
     return true;
   }
+  // "Drive me there" (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the
+  // cab like Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back.
+  function driveToWaypoint() {
+    if (!waypoint) return { ok: false, message: 'Set a waypoint first' };
+    const out = act.drive?.({ x: waypoint.x, z: waypoint.z, name: waypoint.name }, phase === 'run' || phase === 'count') ?? { ok: false, message: 'Not available here' };
+    if (out.ok) { if (cityMap.isOpen) closeMap(); autopilotOn = true; }
+    toast(out.message, out.ok ? 3.2 : 2.2);
+    return out;
+  }
+  let autopilotOn = false;
+  function followAutopilot(g) {
+    if (autopilotOn && !g.autopilot) {
+      autopilotOn = false;
+      if (g.autopilotEnded === 'arrived' && waypoint) clearWaypoint('You have arrived: ' + waypoint.name);
+      else if (g.autopilotEnded !== 'arrived') toast('You have the wheel');
+    }
+  }
   function followWaypoint(g, dt, shown) {
     const me = playerPos(g);
     if (!waypoint || !me) { guide.update(dt, 0, camera.position, false); return; }
@@ -274,7 +294,7 @@ export function attachPlayground(ctx) {
     else if ((offSince += dt) > 1.2) plot();
     guide.update(dt, waypoint.s, camera.position, shown);
     const left = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
-    if (left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.name);
+    if (!g.autopilot && left < (waypoint.id ? RULES.markerReach : 16)) clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.name);
   }
 
   // ------------------------------------------------------------ the map (L)
@@ -289,6 +309,8 @@ export function attachPlayground(ctx) {
     clear: () => clearWaypoint('Waypoint cleared'),
     start: (id) => begin(id),
     jump: () => jumpToWaypoint(),
+    drive: () => driveToWaypoint(),
+    driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
   });
   const openMap = () => cityMap.open(), closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
@@ -443,7 +465,8 @@ export function attachPlayground(ctx) {
     }
     if (phase !== 'run') { runBox.hidden = true; arrow.hidden = true; }
     // The waypoint's line and arrow: out of the way during a run, a race and a fare (they have their own guides).
-    wayShown = Boolean(waypoint) && !live && g.mode === 'driver' && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
+    followAutopilot(g);
+    wayShown = Boolean(waypoint) && !live && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
     followWaypoint(g, dt, wayShown);
     wayBtn.hidden = !(waypoint && wayShown) || cityMap.isOpen || phase !== 'free';
     if (waypoint && wayShown && me && phase === 'free' && !cityMap.isOpen) {
@@ -487,6 +510,7 @@ export function attachPlayground(ctx) {
     /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
+    driveToWaypoint: () => driveToWaypoint(),
     waypoint: () => waypointInfo(),
     /** Jump there: put the cab on the street at the waypoint (free roam only; refused with a toast otherwise). */
     jumpToWaypoint: () => jumpToWaypoint(),

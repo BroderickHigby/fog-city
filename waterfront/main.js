@@ -198,6 +198,7 @@ import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.m
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createMarkers } from './markers.js';
 import { attachPlayground } from './playground/index.js';
+import { autopilotArrived, autopilotRefusal, routeError, takesWheel } from './autopilot.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from './markings.js';
 import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
@@ -356,8 +357,10 @@ async function start() {
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance(),
     ]);
+  const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
+    everyFrameReflections: () => cinemaFrames,
   });
   sceneLook.attach(scene, sky, { ground: (x, z) => meshGroundHeight(world, x, z) });
   markLoad('world');
@@ -708,6 +711,8 @@ async function start() {
   const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb }), recentDropStreets=[];
   const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};
   let navigation=cityStart?.route ?? route, leg=0;
+  // Autopilot to the map's waypoint (waterfront/autopilot.mjs): Ride Along's driving on a way to { stop }. Any driver input ends it.
+  let autopilot = null, autopilotEnded = null;
   let rules = intersections.forRoute(navigation);
   let simTick = 0,
     ruleState = {},
@@ -1527,6 +1532,7 @@ async function start() {
       }
     }
     passing.reset();
+    if (next !== 'tour' && autopilot) { autopilot = null; autopilotEnded ??= 'taken'; }
     mode = next;
     $('intro').hidden = true;
     $('hud').hidden = false;
@@ -1541,6 +1547,7 @@ async function start() {
     lastHud = -1;
   }
   function changeLeg(next) {
+    autopilot = null;
     tourStall.reset();
     passing.reset();
     navigation=next;
@@ -1553,6 +1560,7 @@ async function start() {
   function recoverCab(safePose) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
+    if (autopilot) chooseMode('driver');
     cancelDriverDoor();
     if (walking.player) { walking.enter(); syncWalkingControls(); }
     tourStall.reset();
@@ -1676,7 +1684,7 @@ async function start() {
     return !fareTarget(fare) && (state === 'boarded' || state === 'exiting' || state === 'alighting');
   }
   function acceptHail(hail) {
-    if (fareTarget(fare) || lettingRiderOut() || race.locked() || multiplayer?.racing()) return;
+    if (fareTarget(fare) || lettingRiderOut() || race.locked() || multiplayer?.racing() || autopilot) return;
     const sequence=meter.read().rides+1;
     const manual=mode==='driver';
     let trip=dispatch.booking(car,sequence,canPlanLoad,hail,manual,recentDropStreets);
@@ -1701,6 +1709,21 @@ async function start() {
     curbDwell = 0;
     menu(false);
     lastHud = -1;
+  }
+  /** "Drive me there" on the map: the cab drives itself to `target` { x, z, name }. Returns { ok, message }. */
+  function startAutopilot(target, runActive = false) {
+    if (mode !== 'driver' && mode !== 'tour') return { ok: false, message: 'Start a drive first' };
+    const refusal = autopilotRefusal({ walking: Boolean(walking.player) || doorBusy(), aboardTram: Boolean(riding?.tram), fare: Boolean(fareTarget(fare)) || lettingRiderOut(),
+      raceLocked: race.locked() || multiplayer?.racing(), runActive });
+    if (refusal) return { ok: false, message: refusal };
+    const way = dispatch.routeTo(car, target);
+    if (way.error) return { ok: false, message: routeError(way.error) };
+    changeLeg(way.route);
+    if (mode !== 'tour') chooseMode('tour');
+    autopilot = { stop: way.stop, name: target.name ?? null, metres: way.metres };
+    autopilotEnded = null;
+    track('autopilot_start', { metres: Math.round(way.metres) });
+    return { ok: true, message: 'Driving you there. Steer, brake or press the pedal to take the wheel.' };
   }
   function canRequestRider() {
     return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
@@ -2034,7 +2057,7 @@ async function start() {
     ghosts?.tick(car);
     multiplayer?.tick({ car, braking, foot: Boolean(walking.player), away: Boolean(riding?.tram), horn: horn && !riding?.tram });
     hornHeld=horn;
-    if (mode === 'tour' && (Math.abs(manual.throttle) > .15 || manual.brake > .15 || Math.abs(manual.steer) > .15)) chooseMode('driver');
+    if (mode === 'tour' && takesWheel(manual)) chooseMode('driver');
     simTick++;
     const rule = drivingRule(rules, ruleState, intersections.controls, pos.s, car.speed, simTick);
     if (fare?.phase==='complete' && !fare.settled
@@ -2045,14 +2068,14 @@ async function start() {
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }
-    if (mode === 'tour' && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick) {
+    if (mode === 'tour' && !autopilot && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick) {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
     }
     // (a stop's kerb is given back to the parked cars once the cab has driven away from it; the cab may be
     // parked while the player is in another car, and a settled fare no longer holds its stops)
     if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : null)) city.streetLife.clearway?.(fareKerb.zone());
-    const passenger = fareTarget(fare);
+    const passenger = autopilot?.stop ?? fareTarget(fare);
     const stopping = rule && (!passenger || rule.s < passenger.s) ? rule : null;
     waitingFor =
       stopping && Math.abs(stopping.s - pos.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
@@ -2072,6 +2095,8 @@ async function start() {
     // Traffic yields to a cable car on its rails as it yields to people crossing.
     for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);
     const stop = stopping ?? passenger;
+    // Pulled up at the waypoint: the wheel is the driver's again.
+    if (autopilot && autopilotArrived(car, autopilot.stop)) { autopilotEnded = 'arrived'; chooseMode('driver'); }
     const lane = mode === 'tour'
       ? passing.update(navigation, pos, car, traffic.vehicles, parked.cars, movingPeople, stop, DT)
       : navigation.lane(pos.s);
@@ -2259,6 +2284,11 @@ async function start() {
       // One camera from the seat to the street: its subject moves from the car to the walker.
       const subject = activeDoor().camera(car, suspension.offset);
       footChase(subject.pose, dt, false, subject.lift, cameraInput.sample(dt,currentPad()));
+    } else if (filmCam?.takeover && takeover.info().hips) {
+      // (a film of the pulled-out driver, film({ takeover: true, side: [dx, dz] }): beside the figure, heights over its ground)
+      const t = takeover.info(), [hx, , hz] = t.hips, g = t.ground ?? t.hips[1] - 0.9;
+      camera.position.set(hx + filmCam.dx * filmCam.dist, g + filmCam.y, hz + filmCam.dz * filmCam.dist);
+      camera.lookAt(hx, g + filmCam.lookY, hz);
     } else if (walking.player && filmCam) {
       const p = walking.player;
       camera.position.set(p.x + filmCam.dx * filmCam.dist, filmCam.y, p.z + filmCam.dz * filmCam.dist);
@@ -2592,7 +2622,7 @@ async function start() {
         pos,
         engine?.dash.gear ?? 0,
         engine?.dash.rpm ?? 850,
-        mode,
+        autopilot ? 'autopilot' : mode,
         fare,
         fareTarget(fare),
         finished,
@@ -2600,7 +2630,7 @@ async function start() {
       );
       const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
-      cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT');
+      cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
       const quoted = onboard || fare?.phase === 'pickup';
       $('trip-meter').hidden = !quoted;
@@ -2736,10 +2766,10 @@ async function start() {
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
       placeCar(x, z, heading, speed = 0) { if (!recoverCab({ x, z, heading, y: ground(x, z) })) return false; car = { ...car, speed }; previousCar = car; return true; },
       // Frame-by-frame film (waterfront/foot-moves): film({ clock: true }) holds the sim until
-      // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there.
+      // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there; with takeover: true it films the pulled-out driver (heights over his ground).
       film(options = null) {
         filmClock = options?.clock ? { pending: 0 } : null;
-        filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), side: options.side } : null;
+        filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), takeover: Boolean(options.takeover), side: options.side } : null;
         if (filmCam) { camera.fov = options.fov ?? 50; camera.updateProjectionMatrix(); }
         return true;
       },
@@ -2780,6 +2810,7 @@ async function start() {
         controls: { ...lastInput },
         braking,
         suspension: { ...suspension },
+        autopilot: autopilot && { name: autopilot.name, stop: { ...autopilot.stop }, left: Math.max(0, autopilot.stop.s - pos.s) }, autopilotEnded,
         routeMetres: pos.s,
         routeLength: navigation.length,
         tourLeg:leg,
@@ -2882,7 +2913,7 @@ async function start() {
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
-  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, fare, menuOpen: !$('options').hidden }), act: { place: (p) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); }, travel: (x, z) => { const p = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!p) return false; waterCrash.reset(); return recoverCab(p); } } });
+  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, fare, menuOpen: !$('options').hidden, autopilot, autopilotEnded }), act: { drive: startAutopilot, cancelDrive: () => { if (autopilot) chooseMode('driver'); }, place: (p) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); }, travel: (x, z) => { const p = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!p) return false; waterCrash.reset(); return recoverCab(p); } } });
   markLoad('built');
   startDone = true;
   startQueue.started();

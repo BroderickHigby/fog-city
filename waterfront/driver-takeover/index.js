@@ -19,8 +19,13 @@ import { boneList, rocketboxBones } from '../boarding/pose.mjs';
 import { fleetDrawLift } from '../family-models.js';
 import { worldXZ, localXZ } from '../driver-door/script.mjs';
 import { TAKE, PATH, pullPath, bodyAt, holding, reachWeight, controlAt, runPath, runStep, advance, smooth01 } from './script.mjs';
+import { gaitRate, clipGroundSpeed, followGround } from './gait.mjs';
+import { HumanFeet } from '../../src/render/human-feet.ts';
+import { ContactShadows } from '../../src/render/contact-shadows.ts';
+import { easeYaw } from '../../src/render/player-body.ts';
 
 export * from './script.mjs';
+export * from './gait.mjs';
 
 const UP = new T.Vector3(0, 1, 0);
 const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3(), _d = new T.Vector3();
@@ -32,7 +37,10 @@ const CONTACT = [['L_Hand', 0.035], ['R_Hand', 0.035], ['L_Forearm', 0.05], ['R_
   ['L_Toe0', 0.03], ['R_Toe0', 0.03], ['L_Foot', 0.075], ['R_Foot', 0.075], ['L_Calf', 0.06], ['R_Calf', 0.06], ['L_Thigh', 0.1], ['R_Thigh', 0.1],
   ['Pelvis', 0.12], ['Spine2', 0.13], ['Head', 0.11]];
 
-/** The civilian's character file for a parked car: stable for its seed, never the taxi driver's body. */
+/**
+ * The civilian's character file for a parked car: stable for its seed, never the taxi driver's body.
+ * A record may name its own body (`v.body`: Race Dax's, DAX_FILE): seat() takes that instead.
+ */
 export function civilianFile(seed) {
   const files = RIDER_FILES.filter((f) => f !== DRIVER_FILE);
   return files[((seed >>> 3) % files.length + files.length) % files.length];
@@ -63,6 +71,28 @@ function aim(bone, child, dir, w = 1) {
 }
 
 /**
+ * The ground speed (m/s) of gait `clip` on `root`'s skeleton, from its planted toe (gait.mjs).
+ * Poses the bones with a mixer of its own and leaves them where the clip ends.
+ */
+function measureGait(root, clip) {
+  if (!clip) return undefined;
+  const mixer = new T.AnimationMixer(root), act = mixer.clipAction(clip);
+  act.play();
+  const L = root.getObjectByName('Bip01_L_Toe0'), R = root.getObjectByName('Bip01_R_Toe0');
+  if (!L || !R) { mixer.stopAllAction(); mixer.uncacheRoot(root); return undefined; }
+  const inv = new T.Matrix4(), toes = [], N = 32;
+  for (let i = 0; i <= N; i++) {
+    mixer.setTime(clip.duration * i / N);
+    root.updateMatrixWorld(true);
+    inv.copy(root.matrixWorld).invert();
+    const l = wpos(L, _a).applyMatrix4(inv), r = wpos(R, _b).applyMatrix4(inv);
+    toes.push([[l.y, l.z], [r.y, r.z]]);
+  }
+  mixer.stopAllAction(); mixer.uncacheRoot(root);
+  return clipGroundSpeed(toes, clip.duration);
+}
+
+/**
  * Options: scene; renderer and assetRoot (as createOccupants); groundAt(x, z, nearY): the height
  * a walker's shoes rest on at a world point (main.js footSupportHeight), or null; curbAt(x, z):
  * the curb stone's top at a world point, or null (it tells which side of a parked car the sidewalk is).
@@ -70,6 +100,11 @@ function aim(bone, child, dir, w = 1) {
 export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', groundAt = () => null, curbAt = () => null } = {}) {
   const figures = new Map();
   let run = null, lastInfo = null;
+  // (a soft shadow under the figure on the ground: it reads as standing on the pavement, not over it)
+  const contact = new ContactShadows(1);
+  contact.mesh.name = 'takeover:contact-shadow';
+  scene.add(contact.mesh);
+  contact.begin(); contact.end();
 
   function figureOf(v) { return figures.get(v) ?? null; }
   function place(fig) {
@@ -94,6 +129,14 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
     body.root.updateWorldMatrix(true, true);
     scene.attach(body.root);
     body.mesh.frustumCulled = false;
+    // (out of the car the figure casts its shadow, as the walking player's body does)
+    body.mesh.castShadow = true;
+    // The skeleton and skin go under one `lift` group: HumanFeet raises only that, by the clearance
+    // the drawn shoes need over the pavement or a curb top, never the body root itself.
+    const lift = new T.Group(); lift.name = 'takeover:lift';
+    for (const child of [...body.root.children]) lift.add(child);
+    body.root.add(lift);
+    r.lift = lift;
     r.root = body.root;
     r.seatQ = body.root.quaternion.clone();
     r.bones = boneList(body.root, body.poses.seated);
@@ -118,28 +161,43 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
     const O = sx < 0 ? 'L' : 'R', I = sx < 0 ? 'R' : 'L';
     const fwd = _b.set(Math.sin(car.heading), 0, -Math.cos(car.heading)).clone(), out = new T.Vector3(Math.cos(car.heading) * sx, 0, Math.sin(car.heading) * sx);
     if (s.phase === 'run') {
-      // away along the parked row, on the body's own run clip
+      // away along the parked row (or to the player's taxi), on the body's own run clip
       if (!r.runner) {
         const clip = body.clips?.find((c) => c.name === 'run') ?? body.clips?.find((c) => c.name === 'walk');
+        // (the stand pose the run blends from: the bones as the angry phase left them, kept before the measure moves them)
+        r.fromPose = r.bones.map((b) => b?.quaternion.clone() ?? null);
+        r.fromPelvis = r.B.Pelvis.position.clone();
+        // (the clip's own ground speed, measured once from its planted toe: the legs play at the run's speed over it)
+        r.clipMps = clip ? measureGait(root, clip) : undefined;
         r.fig.mixer = clip ? new T.AnimationMixer(root) : null;
         r.fig.mixer?.clipAction(clip).play();
         r.runner = { x: root.position.x, z: root.position.z, heading: r.heading, speed: 0, at: 0, y: root.position.y };
         r.runFrom = r.Td;
+        r.drawYaw = r.heading; r.vy = 0;
+        r.feet = new HumanFeet(root, r.lift);
       }
       // (a stride ahead must be free of walls, vehicles, street furniture and people: the game's walking test)
       const from = { x: r.runner.x, y: r.ground ?? r.groundY, z: r.runner.z, heading: r.runner.heading };
       const free = r.space ? (h) => r.space.clearAt(from, from.x + Math.sin(h) * 1.25, from.z - Math.cos(h) * 1.25, 0.3) : null;
       r.runner = { ...runStep(r.runner, r.target ? [r.target] : r.runPoints, dt, free), y: r.runner.y };
-      r.fig.mixer?.update(dt * (0.55 + 0.45 * r.runner.speed / PATH.runSpeed));
+      // the legs: the clip at the run's ground speed over the clip's own, so the planted shoe stays put
+      r.rate = gaitRate(r.runner.speed, r.clipMps);
+      r.fig.mixer?.update(dt * r.rate);
       // (the clip starts from the standing pose: a short blend, so the first stride does not pop)
-      const k = 1 - Math.min(1, (r.Td - r.runFrom) / 0.2);
-      if (k > 0) r.bones.forEach((b, i) => { if (b) b.quaternion.slerp(_q.fromArray(body.poses.stand.quat, i * 4), k); });
-      root.quaternion.copy(facing(r.runner.heading));
-      root.position.set(r.runner.x, r.runner.y, r.runner.z);
-      root.updateMatrixWorld(true);
+      const k = 1 - smooth01((r.Td - r.runFrom) / 0.3);
+      if (k > 0) {
+        r.bones.forEach((b, i) => { if (b && r.fromPose[i]) b.quaternion.slerp(r.fromPose[i], k); });
+        r.B.Pelvis.position.lerp(r.fromPelvis, k);
+      }
+      // the body: turned smoothly to the run's heading, its root on the ground under it
+      r.drawYaw = easeYaw(r.drawYaw, r.runner.heading, dt);
+      root.quaternion.copy(facing(r.drawYaw));
       const g = floor(r.runner.x, r.runner.z, r.runner.y);
-      const low = Math.min(wpos(r.B.L_Toe0, _a).y, wpos(r.B.R_Toe0, _c).y, wpos(r.B.L_Foot, _d).y - 0.05, wpos(r.B.R_Foot, _b).y - 0.05) - 0.03;
-      root.position.y += g - low; r.runner.y = root.position.y;
+      const h = followGround(r.runner.y, r.vy, g, dt);
+      r.runner.y = h.y; r.vy = h.vy;
+      root.position.set(r.runner.x, r.runner.y, r.runner.z);
+      // the shoes: never into the pavement or a curb (the drawn shoe vertices over the ground at each)
+      r.feet.update(true, (x, y, z) => groundAt(x, z, y + 0.3) ?? undefined);
       root.updateMatrixWorld(true);
       r.lowAbove = 0; r.ground = g; r.heading = r.runner.heading;
       r.hips = hipCentre(r, new T.Vector3()).toArray();
@@ -229,7 +287,7 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
      */
     seat(v, cabin) {
       if (figures.has(v) || !v.occupied) return figureOf(v);
-      const occ = createOccupants({ assetRoot, renderer, cabin, driver: civilianFile(v.seed >>> 0) });
+      const occ = createOccupants({ assetRoot, renderer, cabin, driver: v.body ?? civilianFile(v.seed >>> 0) });
       const holder = new T.Group(); holder.name = 'takeover:seated:' + v.id;
       const fig = { v, occ, holder, body: null, mixer: null, staged: null };
       holder.add(occ.group); scene.add(holder); place(fig);
@@ -241,7 +299,7 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
     /** Remove the seated figure of `v` (the car is far away, or no longer occupied). */
     unseat(v) { const fig = figureOf(v); if (fig && run?.fig !== fig) dispose(fig); },
     /** The seated figures: [{id, loaded}]. */
-    seated() { return [...figures.values()].map((f) => ({ id: f.v.id, loaded: !!f.occ.driverBody(), staged: !!f.staged, file: civilianFile(f.v.seed >>> 0) })); },
+    seated() { return [...figures.values()].map((f) => ({ id: f.v.id, loaded: !!f.occ.driverBody(), staged: !!f.staged, file: f.v.body ?? civilianFile(f.v.seed >>> 0) })); },
     /**
      * Is there room to pull the driver of parked car `v` out by the driver-door `plan` (the
      * driver's own door, and a clear landing beside it)? Ask before stage(): the figure is then
@@ -376,17 +434,24 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
         if (!free(r)) { dispose(r.fig); run = null; return; }
       }
       pose(r, dt, camera);
+      // the contact shadow: under the figure while it is down on the pavement, getting up, or running
+      contact.begin();
+      if (r.root && r.ground != null && r.hips && (r.phase === 'run' || r.phase === 'slide' || r.phase === 'down' || r.phase === 'rise' || r.phase === 'angry')) {
+        const lying = r.phase === 'slide' || r.phase === 'down';
+        contact.add(r.hips[0], r.ground, r.hips[2], r.heading ?? 0, lying ? 0.9 : 0.62, lying ? 1.3 : 0.5);
+      }
+      contact.end();
       lastInfo = this.info();
       // gone: far from the car or from the viewer, or after long enough
       if (r.phase === 'run') {
         const far = Math.hypot(r.runner.x - r.car.x, r.runner.z - r.car.z);
         const seen = camera ? Math.hypot(r.runner.x - camera.position.x, r.runner.z - camera.position.z) : far;
         // (a run sent somewhere (runTo) goes on until its caller ends it, or the longest run)
-        if ((!r.target && (far > 70 || seen > PATH.far)) || r.Td - r.runFrom > PATH.maxS) { dispose(r.fig); run = null; }
+        if ((!r.target && (far > 70 || seen > PATH.far)) || r.Td - r.runFrom > PATH.maxS) { dispose(r.fig); run = null; contact.begin(); contact.end(); }
       }
     },
     /** Drop everything in flight (a reset): the figure goes. */
-    cancel() { if (run) { dispose(run.fig); run = null; } },
+    cancel() { if (run) { dispose(run.fig); run = null; } contact.begin(); contact.end(); },
     /** Read-only state for tests. */
     info() {
       const r = run;
@@ -394,8 +459,8 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
       return { active: !r.simDone, busy: true, car: r.v.id, short: r.short, phase: r.phase, t: r.T, drawT: r.Td, controlAt: controlAt(),
         hips: r.hips ?? null, lowAbove: r.lowAbove ?? null, lowest: r.lowName ?? null, ground: r.ground ?? null, sillClear: r.sillClear ?? null,
         landing: r.path && !r.short ? worldXZ(r.car, r.sx * r.path.land.u, r.path.land.z) : null, side: r.lay.side,
-        sidewalk: r.sidewalk ?? null, curb: r.curb ?? null, crossTest: r.crossTest ?? null, runner: r.runner ? { x: r.runner.x, y: r.runner.y, z: r.runner.z, speed: r.runner.speed } : null };
+        sidewalk: r.sidewalk ?? null, curb: r.curb ?? null, crossTest: r.crossTest ?? null, runner: r.runner ? { x: r.runner.x, y: r.runner.y, z: r.runner.z, speed: r.runner.speed, rate: r.rate ?? null, clipMps: r.clipMps ?? null, lift: r.lift?.position.y ?? 0 } : null };
     },
-    dispose() { this.cancel(); for (const fig of [...figures.values()]) dispose(fig); },
+    dispose() { this.cancel(); for (const fig of [...figures.values()]) dispose(fig); contact.mesh.removeFromParent(); contact.dispose(); },
   };
 }
