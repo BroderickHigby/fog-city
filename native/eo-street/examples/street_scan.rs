@@ -458,12 +458,12 @@ pub fn streetscape_switches(on: bool) {
         let (yes, no) = (format!("--{name}"), format!("--no-{name}"));
         std::env::args().rev().find(|a| *a == yes || *a == no).map(|a| a == yes)
     };
-    o::set_pad_cap_hull(last("pad-cap-hull").unwrap_or(true));
+    o::set_pad_cap_hull(last("pad-cap-hull").unwrap_or(false));
     o::set_far_walk_yield(last("far-walk-yield").unwrap_or(true));
     o::set_streetscape_level_sections(last("streetscape-level-sections").unwrap_or(true));
     o::set_streetscape_close_kerbs(last("streetscape-close-kerbs").unwrap_or(true));
     o::set_streetscape_apron_ownership(last("streetscape-apron-ownership").unwrap_or(true));
-    o::set_streetscape_verge_banks(last("streetscape-verge-banks").unwrap_or(true));
+    o::set_streetscape_verge_banks(last("streetscape-verge-banks").unwrap_or(false));
     o::set_streetscape_paint_over(last("streetscape-paint-over").unwrap_or(true));
 }
 

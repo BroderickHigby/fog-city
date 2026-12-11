@@ -470,13 +470,14 @@ pub fn tapers() -> bool {
     TAPERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `--no-pad-cap-hull` for every street world this process builds: a
+/// `--pad-cap-hull` for every street world this process builds: a
 /// junction holds the 8 m ground carpet down only under its pad (the hull of
 /// its approach mouths, `TERRAIN_CAP_MARGIN_M` past it), not over the whole
-/// disc out to its farthest mouth. On by default; off restores the disc (a
-/// slip lane's long trim made it 130 m across, the ground dug 26 m under the
-/// streets crossing it).
-static PAD_CAP_HULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// disc out to its farthest mouth (a slip lane's long trim made the disc 130 m
+/// across, the ground dug 26 m under the streets crossing it). Opt-in (S16):
+/// on, the ground stands 1.9 m over Octavia Boulevard's carriageway at Market
+/// Street, where the disc held it down.
+static PAD_CAP_HULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_pad_cap_hull(on: bool) {
     PAD_CAP_HULL.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -531,12 +532,12 @@ pub fn streetscape_apron_ownership() -> bool {
     STREETSCAPE_APRON_OWNERSHIP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `--no-streetscape-verge-banks` for every street world this process builds:
+/// `--streetscape-verge-banks` for every street world this process builds:
 /// (`--streetscape`) open ground falling away behind a walk, no further than `vergeMaxDrop`
 /// and with room, gets an earth bank at the verge grade (`gradedBankReach`, the default
-/// builder's `bank`) down to it. On by default; off restores the coping cap and concrete wall
-/// on every such edge.
-static STREETSCAPE_VERGE_BANKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// builder's `bank`) down to it. Opt-in (S16): off, every such edge keeps the coping cap and
+/// concrete wall the park seams are checked for (Golden Gate Park's walls became banks).
+static STREETSCAPE_VERGE_BANKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_streetscape_verge_banks(on: bool) {
     STREETSCAPE_VERGE_BANKS.store(on, std::sync::atomic::Ordering::Relaxed);

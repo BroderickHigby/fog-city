@@ -310,6 +310,15 @@ fn streetscape_surface_is_closed_zero_fights_and_populates_semantics() {
 
 #[test]
 fn streetscape_verge_banks_stay_off_the_paving_zero_pokes() {
+    // the banks are opt-in and the switch is process-wide: on for this world only
+    struct Banks(bool);
+    impl Drop for Banks {
+        fn drop(&mut self) {
+            eo_street::options::set_streetscape_verge_banks(self.0);
+        }
+    }
+    let _banks = Banks(eo_street::options::streetscape_verge_banks());
+    eo_street::options::set_streetscape_verge_banks(true);
     let paths = DataPaths::discover().unwrap();
     let city = City::load(&paths).unwrap();
     let elev = ElevationGrid::load(&paths).unwrap();
