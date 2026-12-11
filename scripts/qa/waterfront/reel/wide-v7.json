@@ -1,0 +1,120 @@
+{
+ "montage_end": 49.47,
+ "endcard": {
+  "in": 49.47,
+  "dur": 3.6,
+  "sec": "a"
+ },
+ "audio": {
+  "in": 0,
+  "dur": 53.07
+ },
+ "segments": [
+  {
+   "src": "golden-gate-full-dusk",
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "ferry-front",
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "palace-fine-arts",
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "v4",
+   "in": 13.6,
+   "sec": "a",
+   "dur": 4.0
+  },
+  {
+   "src": "file",
+   "path": "jump-field-front.mp4",
+   "in": 2.2,
+   "sec": "a",
+   "dur": 6.4
+  },
+  {
+   "src": "city-hall",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "lombard",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "v4",
+   "in": 26.0,
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "coit-north-beach",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "file",
+   "path": "drift-palace.mp4",
+   "in": 3.2,
+   "sec": "a",
+   "dur": 2.4
+  },
+  {
+   "src": "sutro-hill",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "v4",
+   "in": 31.7,
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "downtown-air-800",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "v4",
+   "in": 33.6,
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "bay-bridge-under",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "v4",
+   "in": 37.5,
+   "sec": "a",
+   "dur": 2.4
+  },
+  {
+   "src": "ferry-front-night",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "file",
+   "path": "taxi-wins.mp4",
+   "in": 24.0,
+   "sec": "a",
+   "dur": 4.0
+  },
+  {
+   "src": "golden-gate-air-800",
+   "sec": "a",
+   "dur": 2.47
+  }
+ ]
+}
