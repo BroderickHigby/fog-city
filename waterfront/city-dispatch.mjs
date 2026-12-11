@@ -288,7 +288,9 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       const way = search(origin, goals, stopAt, banned);
       if (!way) return { error: 'no-way' };
       const blocked = firstBlocked(way.route, way.start, way.stop.s);
-      if (blocked === null || blocked.dir === origin.dir) return way;
+      if (blocked === null) return way;
+      // Every route starts on this block. Banning it cannot produce a detour.
+      if (blocked.dir === origin.dir) return { error: 'no-way' };
       banned.add(blocked.dir);
     }
     return { error: 'no-way' };

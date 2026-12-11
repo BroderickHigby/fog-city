@@ -106,3 +106,15 @@ test(`the cab drives itself from the Ferry Building to a waypoint in ${where}, s
   assert(waited > 0, 'waited at a light or stop sign on the way');
   assert(t * DT < 600, 'got there in ' + (t * DT).toFixed(0) + ' s');
 });
+
+test('an obstruction on the starting block cannot bypass lane checks', () => {
+  // A deliberately bad centreline cuts through Financial District buildings.
+  // Graph connectivity alone would allow this trip.
+  const street = { id: 'blocked', a: 'a', b: 'b', name: 'Test', widthM: 8,
+    lanes: 2, kind: 'residential', oneway: true, points: [[-1000, 400], [-750, 400]] };
+  const graph = { edges: [street] };
+  const start = { x: -1000, z: 400, heading: Math.PI / 2 };
+  const target = { x: -760, z: 400 };
+  assert.ok(createCityDispatch(graph).routeTo(start, target).route);
+  assert.equal(createCityDispatch(graph, world).routeTo(start, target).error, 'no-way');
+});
