@@ -380,8 +380,12 @@ fn streetscape_verge_banks_stay_off_the_paving_zero_pokes() {
             }
         }
     }
-    println!("--streetscape verge samples over paving {samples}: above it by > 1 cm {pokes}, {near_building} within 2 m of a building");
-    assert!(samples > 10_000);
+    // the drawn-paving stop (`--streetscape-apron-ownership`) keeps the banks off the paving in
+    // plan, so few of their points have paving under them (1068 of this sample's; 25813 with it
+    // off): the sample is held to the banks it checks, not to that overlap
+    let banks: usize = w.tile_keys().into_iter().step_by(20).map(|k| w.cached_mesh(k).layers.iter().filter(|l| **l == eo_street::Layer::Verge).count()).sum();
+    println!("--streetscape verge samples over paving {samples} of {banks} bank triangles: above it by > 1 cm {pokes}, {near_building} within 2 m of a building");
+    assert!(banks > 10_000, "the sample must hold verge banks to check ({banks} triangles)");
     assert_eq!(pokes, 0, "--streetscape must have 0 verge banks poking over paving");
     assert_eq!(near_building, 0, "--streetscape must have 0 verge banks over paving beside buildings");
 }
