@@ -126,6 +126,18 @@ fn the_global_creator_draws_no_kerb_face_taller_than_a_kerb() {
 
 #[test]
 fn the_global_creator_keeps_its_scorecard_on_sampled_tiles() {
+    // the limits were measured with the pad's cap hull and the verge banks on, opt-in since
+    // S16, and the switches are process-wide: on for this world only
+    struct Fixes([bool; 2]);
+    impl Drop for Fixes {
+        fn drop(&mut self) {
+            eo_street::options::set_pad_cap_hull(self.0[0]);
+            eo_street::options::set_streetscape_verge_banks(self.0[1]);
+        }
+    }
+    let _fixes = Fixes([eo_street::options::pad_cap_hull(), eo_street::options::streetscape_verge_banks()]);
+    eo_street::options::set_pad_cap_hull(true);
+    eo_street::options::set_streetscape_verge_banks(true);
     let (w, keys) = creator_world();
     let c = street_scan::measure(&w, &keys, true);
     let t = &c.t;
