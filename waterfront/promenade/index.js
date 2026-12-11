@@ -71,7 +71,7 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
     },
     visiblePeople(){return view.visiblePeople();},
     localHail(car,canStop,guided=false){return localHail(state,car,canStop,guided);},
-    horn(car){noticeHorn(state,car);},
+    horn(car){noticeHorn(state,car);view.horn();},
     info(){
       return {people:state.people.length,tick:state.tick,...view.stats,...state.stats,passenger:state.passenger?.state??null,
         areas:areas.map(a=>a.id),digest:crowdDigest(state)};

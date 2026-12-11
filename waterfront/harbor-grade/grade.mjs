@@ -308,24 +308,45 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
 
 /** Is (x, z) on any street's pavement (within the half width less 0.3 m of a roads.json edge)? */
 export function streetTest(roads) {
-  const grid = new Map();
+  // Flat storage: 5 floats per segment (ax, az, dx, dz, hw) and a dense 20 m cell grid in CSR form
+  // (start offsets per cell into one Int32Array of segment indices). Same answers as one object per
+  // segment in string-keyed arrays, which held about 55 MB for the whole city; this holds about 6 MB.
+  let n = 0;
+  for (const e of roads.edges) n += Math.max(0, e.points.length - 1);
+  const seg = new Float64Array(n * 5);
+  let i = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const e of roads.edges) {
     const pts = e.points, hw = (e.widthM ?? 8) / 2;
-    for (let j = 1; j < pts.length; j++) {
+    for (let j = 1; j < pts.length; j++, i++) {
       const [ax, az] = pts[j - 1], [bx, bz] = pts[j];
-      const item = { ax, az, dx: bx - ax, dz: bz - az, hw };
-      for (let cx = Math.floor((Math.min(ax, bx) - hw) / CELL); cx <= Math.floor((Math.max(ax, bx) + hw) / CELL); cx++)
-        for (let cz = Math.floor((Math.min(az, bz) - hw) / CELL); cz <= Math.floor((Math.max(az, bz) + hw) / CELL); cz++) {
-          const k = cx + ',' + cz;
-          if (!grid.has(k)) grid.set(k, []);
-          grid.get(k).push(item);
-        }
+      seg[i * 5] = ax; seg[i * 5 + 1] = az; seg[i * 5 + 2] = bx - ax; seg[i * 5 + 3] = bz - az; seg[i * 5 + 4] = hw;
+      x0 = Math.min(x0, Math.floor((Math.min(ax, bx) - hw) / CELL)); x1 = Math.max(x1, Math.floor((Math.max(ax, bx) + hw) / CELL));
+      z0 = Math.min(z0, Math.floor((Math.min(az, bz) - hw) / CELL)); z1 = Math.max(z1, Math.floor((Math.max(az, bz) + hw) / CELL));
     }
   }
-  return (x, z, margin = -0.3) => (grid.get(cellKey(x, z)) ?? []).some((r) => {
-    const l2 = r.dx * r.dx + r.dz * r.dz || 1, t = clamp(((x - r.ax) * r.dx + (z - r.az) * r.dz) / l2, 0, 1);
-    return (x - r.ax - r.dx * t) ** 2 + (z - r.az - r.dz * t) ** 2 < (r.hw + margin) ** 2;
-  });
+  const W = n ? x1 - x0 + 1 : 0, H = n ? z1 - z0 + 1 : 0;
+  const start = new Int32Array(W * H + 1);
+  const visit = (k, fn) => {
+    const o = k * 5, ax = seg[o], az = seg[o + 1], bx = ax + seg[o + 2], bz = az + seg[o + 3], hw = seg[o + 4];
+    for (let cx = Math.floor((Math.min(ax, bx) - hw) / CELL); cx <= Math.floor((Math.max(ax, bx) + hw) / CELL); cx++)
+      for (let cz = Math.floor((Math.min(az, bz) - hw) / CELL); cz <= Math.floor((Math.max(az, bz) + hw) / CELL); cz++)
+        fn((cz - z0) * W + (cx - x0));
+  };
+  for (let k = 0; k < n; k++) visit(k, (c) => start[c + 1]++);
+  for (let c = 0; c < W * H; c++) start[c + 1] += start[c];
+  const fill = start.slice(0, W * H), list = new Int32Array(start[W * H]);
+  for (let k = 0; k < n; k++) visit(k, (c) => { list[fill[c]++] = k; });
+  return (x, z, margin = -0.3) => {
+    const cx = Math.floor(x / CELL) - x0, cz = Math.floor(z / CELL) - z0;
+    if (cx < 0 || cz < 0 || cx >= W || cz >= H) return false;
+    const c = cz * W + cx;
+    for (let m = start[c], end = start[c + 1]; m < end; m++) {
+      const o = list[m] * 5, ax = seg[o], az = seg[o + 1], dx = seg[o + 2], dz = seg[o + 3], hw = seg[o + 4];
+      const l2 = dx * dx + dz * dz || 1, t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+      if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < (hw + margin) ** 2) return true;
+    }
+    return false;
+  };
 }
 
 function rectTouchesRing(x0, z0, x1, z1, ring) {

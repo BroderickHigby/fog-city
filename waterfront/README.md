@@ -23,7 +23,7 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | Drag the view / right stick | Look around, then release to recenter |
 | Hold Q / click the left stick | Look behind the cab |
 | H / bottom gamepad face button | Sound the cab horn |
-| C | Switch between the chase camera and bonnet view |
+| C | Cycle through chase, bonnet and cabin views in the cab. Cabin view hides floating challenge markers. |
 | V / M | Change the weather / toggle sound |
 | R | Recover the cab on the nearest section of the route |
 | L | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set a waypoint |
@@ -40,6 +40,8 @@ Add `?perf=1` for frame timings and read-only `window.__waterfront.info()` telem
 ## Driving and art
 
 The cab uses the shared fixed-step vehicle model for steering, wheel slip, weight transfer, grade, walls and vehicle collisions. Four additional unsprung wheel masses meet the waterfront’s 16 cm sidewalk faces. Braking transfers load to the front tires. Cornering loads the outside tires. Turf, sand and soft marsh change grip and rolling resistance under individual tires. If only one side runs onto a soft shoulder, the drag on that side pulls the nose toward it. Each spring supports the chassis and pushes against its wheel. The side of the car that climbs the curb rises first. Under hard braking the left and right wheels can deliver different impulses. With one side on grass, the wheel on pavement can pull the nose toward that side. A front wheel needs contact to turn the car. Rolling tires leave impressions on soft ground and displace surface water on wet pavement.
+
+Open the map with **L**, pick a street and choose **Drive me there**. Steer, accelerate or brake to take over. Clearing or replacing the waypoint also returns control.
 
 The chase camera sits 2.06 m above the ground at rest. Speed changes its following distance and field of view. The [cab model](./assets/cab/README.md) includes a hinged curbside rear door. The [driver and rider](./occupants/README.md) follow chassis motion. The same rider walks up, vaults the closed rear door of the convertible or boards the sedan through its open door, settles in the rear seat and gets out at the destination.
 

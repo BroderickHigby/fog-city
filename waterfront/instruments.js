@@ -147,6 +147,7 @@ export function createInstruments(outbound, geography) {
     else if (finished) note = 'Arrived at ' + destination;
     else if (fare?.phase === 'complete') note = 'Fare complete';
     else if (fare?.phase === 'expired') note = 'Fare expired';
+    else if (mode === 'autopilot') note = 'Driving you to the waypoint · steer to take over';
     else if (mode === 'tour') note = 'Riding along · steer to take over';
     if(signalWait && !receipt){
       const light='Green in '+signalWait+' s';

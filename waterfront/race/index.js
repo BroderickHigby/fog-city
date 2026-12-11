@@ -29,6 +29,7 @@ import { createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups,
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { sportsVehicles } from '../street-vehicles.mjs';
+import { DAX_FILE } from '../occupants/roster.mjs';
 import { TAKE_SPEED } from '../any-car/rules.mjs';
 import { GO_TICK } from './state.mjs';
 import { BOOST, gainBoost, firing, pipsReady, createLaunch, stepLaunch, LAUNCH, inSlipstream, nearMisses } from './boost.mjs';
@@ -153,7 +154,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let fieldPin = null;
   // Second pass: the swap into the player's taxi (swap.mjs) once his car is taken, and the taxi he drives.
   let swap = null, inTaxi = false;
-  const taxiRecord = { id: 'race:dax-taxi', occupied: true, seed: 64, state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true };
+  const taxiRecord = { id: 'race:dax-taxi', occupied: true, seed: 64, body: DAX_FILE, state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true };
   // Item 11: where a button start begins ({ where: 'here' | 'ferry', s }, null for a honked race), and
   // Dax's arrival beside the player ({ plan, t, done }) before the countdown.
   let startAt = null, arrival = null, buttonAt = -1, buttonWhere = null;
@@ -166,9 +167,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // Dax's seated body: a fixed civilian (driver-takeover) placed on his car's pose each frame.
   // (also the record the player's takeover uses: a parked occupied sports car's fields, his own view)
   let takenCount = 0;
-  const newRecord = () => ({ id: 'race:dax', occupied: true, seed: 64, tint: 3, paint: DAX_PAINT, model: RIPTIDE, state: { x: 0, y: 0, z: 0, heading: 0, speed: 0, lateral: 0 },
+  const newRecord = () => ({ id: 'race:dax', occupied: true, seed: 64, body: DAX_FILE, tint: 3, paint: DAX_PAINT, model: RIPTIDE, state: { x: 0, y: 0, z: 0, heading: 0, speed: 0, lateral: 0 },
     viewKey: 'race:dax:' + takenCount, stray: true, ownView: null, dax: true });
-  let record = newRecord(); // (seed 64: a man in his thirties, not the player's body)
+  let record = newRecord(); // (his own body, DAX_FILE: a man in his thirties, not the player's body)
   const session = (globalThis.crypto?.randomUUID?.() ?? String(Date.now())).slice(0, 8);
   let caption = null, count = null, banner = null, refused = 0;
   let paceBase = 1, auto = null, autoView = null, honks = 0, lastStand = null, balanceBefore = 0, pendingHorn = false;

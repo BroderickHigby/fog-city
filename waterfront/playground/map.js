@@ -108,6 +108,7 @@ export const MAP_CSS = `
 #pg-map .sel .name{font:800 19px/1.15 system-ui;margin:2px 0 4px}#pg-map .sel p{margin:0 0 8px;color:#c8d2da;font-size:13px}
 #pg-map .sel .meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:#9fb0bd;font-size:12.5px;margin-bottom:10px}#pg-map .sel .meta b{color:#eef2f5}
 #pg-map .sel .row{display:flex;gap:8px}#pg-map .sel .row button{flex:1;padding:7px 10px!important;font-size:13px!important}
+#pg-map .sel .row{flex-wrap:wrap}#pg-map .sel .row button.drive{flex-basis:100%;background:${MAP_INK.route}!important;color:#fff!important;font-weight:700!important}
 #pg-map .item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;font-size:13px;cursor:pointer}
 #pg-map .item:hover,#pg-map .item.on{background:#1d2832}#pg-map .item.on{box-shadow:inset 3px 0 0 ${MAP_INK.route}}
 #pg-map .item.off{display:none}
@@ -123,7 +124,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
  * opts: host (the element the map goes in), geography { world, roads, boundary, districts }, list (the challenges),
  * kinds, districts (the playground's, with their sights), landmarks [{ name, x, z }], bests,
  * player() -> { x, z, heading } | null, waypoint() -> { x, z, name, id, route, s } | null,
- * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), start(id), jump() (Jump there), closed().
+ * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), start(id), jump() (Jump there), drive(), closed().
  */
 export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
@@ -477,14 +478,18 @@ export function createCityMap(opts) {
     const row = el('div', { className: 'row' });
     const clear = el('button', { textContent: 'Clear waypoint' }); clear.onclick = () => { opts.clear(); };
     const jump = el('button', { className: 'jump', textContent: 'Jump there', title: 'Put the cab on this street now (double-click the map does the same)' }); jump.onclick = () => { opts.jump?.(); };
+    const drive = opts.drive && el('button', { className: 'drive', textContent: 'Drive me there', title: 'The cab drives itself there, stopping for lights and traffic. Steer, brake or press the pedal to take the wheel back.' });
+    if (drive) drive.onclick = () => opts.drive();
     if (c) {
       const best = bests.get(c.id);
       meta.append(el('span', { textContent: opts.describe(c) }), el('span', { textContent: best ? `Best ${best.score}${best.medal ? ' · ' + best.medal : ''}` : 'Not tried yet' }));
       const go = el('button', { className: 'go', textContent: 'Start now' }); go.onclick = () => opts.start(c.id);
       row.append(go, jump, clear);
+      if (drive) row.prepend(drive);
       selBox.append(el('div', { className: 'kick', textContent: 'Waypoint · ' + kinds[c.kind].label }), el('div', { className: 'name', textContent: c.name }), el('p', { textContent: c.line }), meta, row);
     } else {
       row.append(jump, clear);
+      if (drive) row.prepend(drive);
       selBox.append(el('div', { className: 'kick', textContent: 'Waypoint' }), el('div', { className: 'name', textContent: wp.name }), el('p', { textContent: 'Follow the purple line on the road and on the small map.' }), meta, row);
     }
   }

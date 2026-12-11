@@ -260,5 +260,100 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
     }
     return null;
   }
-  return { booking };
+  /** The streets the cab can drive itself along to `target` {x, z} (the map's waypoint, owner 2026-12-04: "clicking
+   * the map could make the car drive itself there"): the shortest legal way over the same street graph the fares use,
+   * from the block the cab is on, one-way streets the right way, no U-turn at a junction. Returns { route, stop, metres }
+   * (`stop`: the point in the travel lane where the cab stops, with its route metre `s`), or { error } when there is none. */
+  function routeTo(car, target) {
+    const located = locate(car);
+    if (!located) return { error: 'off-street' };
+    const origin = { ...located, car };
+    // The blocks the waypoint can be on: dispatch streets within 60 m of it, each direction a candidate.
+    const goals = new Map();
+    for (const dx of [-200, 0, 200])
+      for (const dz of [-200, 0, 200])
+        for (const street of cells.get(key(target.x + dx, target.z + dz)) ?? []) {
+          const p = projectOnPath(street.path, target.x, target.z);
+          if (p.dist > 60) continue;
+          for (const dir of [street.forward, street.reverse])
+            if (dir) goals.set(dir, { at: dir.forward ? p.s : street.path.len - p.s, off: p.dist });
+        }
+    if (!goals.size) return { error: 'no-street' };
+    // The stop lands a few metres in from either end of its block, clear of the junction.
+    const stopAt = (dir, at) => Math.min(Math.max(at, 6), dir.street.path.len - 4);
+    // The way is checked against the city's collision geometry in its travel lane, as a fare's is: a block the cab
+    // would not fit along (a kiosk, a closed-off stretch) is left out and the way found again.
+    const banned = new Set();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const way = search(origin, goals, stopAt, banned);
+      if (!way) return { error: 'no-way' };
+      const blocked = firstBlocked(way.route, way.start, way.stop.s);
+      if (blocked === null) return way;
+      // Every route starts on this block. Banning it cannot produce a detour.
+      if (blocked.dir === origin.dir) return { error: 'no-way' };
+      banned.add(blocked.dir);
+    }
+    return { error: 'no-way' };
+  }
+  function search(origin, goals, stopAt, banned) {
+    const car = origin.car;
+    let found = null;
+    const own = goals.get(origin.dir);
+    if (own && stopAt(origin.dir, own.at) > origin.s + 8) found = { node: { dir: origin.dir, prev: null }, at: stopAt(origin.dir, own.at), cost: 0 };
+    // Dijkstra over directed blocks (a turn costs a little, so the way keeps to straight runs where it can).
+    const heap = [], best = new Map();
+    const push = (node) => {
+      heap.push(node);
+      for (let i = heap.length - 1; i > 0; ) { const p = (i - 1) >> 1; if (heap[p].cost <= heap[i].cost) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let i = 0; ; ) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].cost < heap[c].cost) c++; if (heap[i].cost <= heap[c].cost) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; }
+      }
+      return top;
+    };
+    push({ dir: origin.dir, prev: null, cost: origin.dir.street.path.len - origin.s });
+    while (heap.length) {
+      const cur = pop();
+      // (every block costs its full length, so once the cheapest open one costs more than the best way found, stop)
+      if (found && cur.cost >= found.cost) break;
+      if (cur.cost > (best.get(cur.dir) ?? Infinity)) continue;
+      for (const dir of exits.get(cur.dir.end) ?? []) {
+        const gap = junctionGap(cur.dir, dir);
+        if (gap > 18 || banned.has(dir)) continue;
+        const length = dir.street.path.len, cost = cur.cost + gap + length + 14 * angle(cur.dir.leave, dir.enter);
+        if (cost >= (best.get(dir) ?? Infinity)) continue;
+        best.set(dir, cost);
+        const node = { dir, prev: cur, cost };
+        const goal = goals.get(dir);
+        if (goal) {
+          const at = stopAt(dir, goal.at), total = cost - length + at;
+          if (!found || total < found.cost) found = { node, at, cost: total };
+        }
+        push(node);
+      }
+    }
+    if (!found) return null;
+    const segments = [], dirs = [];
+    for (let p = found.node; p; p = p.prev) {
+      const e = p.dir.street.edge;
+      segments.push({ id: e.id, name: e.name, width: e.widthM, lanes: e.lanes, oneway: e.oneway, points: p.dir.line });
+      dirs.push(p.dir);
+    }
+    segments.reverse();
+    dirs.reverse();
+    const route = makeRoute({ edges: segments, districts: [{ s: 0, name: found.node.dir.street.edge.name }] });
+    route.dirs = dirs;
+    const s = route.streets.at(-1).s + found.at, start = route.nearest(car.x, car.z).s;
+    return { route, stop: route.at(s, route.lane(s)), metres: s - start, start };
+  }
+  /** The first block of a way where the cab does not fit in its travel lane: { dir } or null. */
+  function firstBlocked(route, from, to) {
+    for (let at = from; at < to; at += 4)
+      if (!cabFits(route.at(at, route.lane(at)))) return { dir: route.dirs[route.streets.indexOf(route.street(at))] };
+    return null;
+  }
+  return { booking, routeTo };
 }

@@ -93,6 +93,11 @@ const LICENSED = new Map([
     sha256: "ecea52827cb058947ccf6059677261353d26618b3c309d55b0c8180847067acc",
     license: "assets/imports/rocketbox-crowd/LICENSE.md",
   }],
+  // Race Dax's body: Male_Adult_06 with 1024 px colour maps from the same pinned upstream textures (rocketbox-crowd/dax.py).
+  ["public/models/crowd/dax.glb", {
+    sha256: "95cc7cb2713f2238d315d2749101900adf8000bb709fea96f3fb775e07d1a52d",
+    license: "assets/imports/rocketbox-crowd/LICENSE.md",
+  }],
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

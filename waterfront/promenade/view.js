@@ -11,6 +11,7 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
 //    and the farmers market canopies (one instanced draw, no signs or names).
 import * as T from 'three';
+import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 import {CrowdHumans} from '../../src/render/crowd-humans.ts';
@@ -216,11 +217,13 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const morph=new T.Mesh();morph.morphTargetInfluences=[0];
 
   // ---- per frame
-  let time=0;
+  const glances=createGlances();
+  let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
   let lastPeople=[],lastLookSweep=0;
   function render(car,dt,camera,otherPeople=[]){
+    glances.begin();
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
     const cx=camera?camera.position.x:car.x,cz=camera?camera.position.z:car.z;
@@ -270,6 +273,10 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         const rigId=w.id;
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
+          if(!w.jog&&w!==pas){
+            const root=humans.rootOf(rigId);
+            if(root)glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y),dt,wasNear);
+          }
           if(w.tote)bags.add(w,humans.rootOf(rigId));
           if(w===pas)passengerHandoff.walker(w.id,humans.rootOf(rigId),dt);
           continue;
@@ -352,5 +359,5 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};
   }
-  return {group,render,stats,dispose,visiblePeople};
+  return {group,render,stats,dispose,visiblePeople,horn(){if(time-hornAt>4.5)hornAt=time;}};
 }

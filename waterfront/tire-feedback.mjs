@@ -15,6 +15,24 @@ import { DT } from '../src/sim/contract.ts';
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
 const H = DT / 2;
 
+// Ackermann steering. Both front wheels aim around the same point on
+// the rear axle. Positive steer is right, so the right wheel turns farther.
+const axleSpacing = wheelOffsets[2][1] - wheelOffsets[0][1];
+export function wheelSteer(steer, index) {
+  if (index >= 2 || !steer) return 0;
+  const slope = Math.tan(steer);
+  return Math.atan(slope / (1 - wheelOffsets[index][0] * slope / axleSpacing));
+}
+
+// Project each hub's velocity along its own tread. A sideways slide scrubs
+// the tyre but doesn't spin it. The outer wheels travel farther in a bend.
+export function wheelRollSpeed(car, index, angle) {
+  const [right, rear] = wheelOffsets[index];
+  const yaw = car.yawRate ?? 0;
+  return (car.speed - yaw * right) * Math.cos(angle)
+    + ((car.lateral ?? 0) - yaw * rear) * Math.sin(angle);
+}
+
 // The tyre force that the pedal asks for this tick, m/s² of the whole car, as
 // the reference model computes it (positive drives along the travel).
 function driveDemand(car, drive, brake) {
@@ -45,7 +63,7 @@ export function tireFeedback(car, suspension, brake, wetness, surfaces, drive) {
     const lateral = car.lateral - car.yawRate * rear;
     const surface = surfaces?.[index] ?? 'pavement',
       paved = surface === 'pavement';
-    const steering = index < 2 ? car.steer : 0;
+    const steering = wheelSteer(car.steer, index);
     const scrub = Math.abs(lateral * Math.cos(steering) - forward * Math.sin(steering));
     const speed = Math.hypot(forward, lateral);
     const load = car.grounded ? clamp01(suspension.normalLoad[index]) : 0;
