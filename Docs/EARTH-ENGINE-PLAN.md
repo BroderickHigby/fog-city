@@ -23116,6 +23116,15 @@ Where a line below says wave w2 is running, this update holds.
     paving against its floor of 10,000 at this head, with or without the
     two switches, and no bank over the paving. The nightly run will
     report it.
+- **Checked by a second agent (18:25): PASS with notes**
+  ([its comment](https://github.com/duolahypercho/earthonline/pull/123#issuecomment-7604948938)).
+  An agent that wrote none of it ran main and `57254e988` in the play
+  look: ten runs, 48 matched pairs (the vegetation and parking cards and
+  nine poses of its own), no error or panic the head adds, and the
+  station's art loads with `--one-ground` too. Its note for one ground's
+  review: with `--one-ground` the near street at Market and Kearny draws
+  in shadow (near-road brightness 160 against 43, 79 on a repeat);
+  something left at the old ground height casting it is a guess.
 - **Disk: S28's first step applied.** A fresh dry run of
   `prune-superseded.py` at about 15:30 found one folder,
   `streets-fix-ground-wt/kit-tiles/6ba853d1a6307e8a` (15.2 GB, last
