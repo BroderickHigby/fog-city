@@ -495,7 +495,7 @@ impl Player {
             }
             first = false;
             self.fixed_step(world, &i);
-            if !self.is_swimming(world) { i.jump = false; }
+            i.jump = i.jump && input.jump && self.is_swimming(world);
             i.interact = false;
             i.lift_floor = 0;
             n += 1;
@@ -506,6 +506,13 @@ impl Player {
             self.jump_counts.latched_on_stepless_frames += u64::from(n == 0 && self.pending_jump);
         }
         n
+    }
+
+    /// Discard local input when play loses focus or controls change hands.
+    pub fn clear_pending_taps(&mut self) {
+        self.clear_vehicle_toggle();
+        self.pending_direction_shift = false;
+        self.clear_latched_taps();
     }
 
     /// Cancel a deferred F press when a local animation handles the action.
@@ -1154,8 +1161,7 @@ impl Player {
     pub fn set_state(&mut self, world: &mut CollisionWorld, s: &PlayerState) {
         self.release_boat(world);
         self.release_bicycle(world);
-        self.pending_vehicle_toggle = false;
-        self.pending_direction_shift = false;
+        self.clear_pending_taps();
         self.character.set_state(&s.character);
         self.momentum = Momentum { vx: s.momentum[0], vz: s.momentum[1], ax: s.momentum[2], az: s.momentum[3], last: s.momentum_last, plant_yaw: s.plant_yaw };
         self.yaw = s.yaw;
@@ -1380,7 +1386,7 @@ impl Player {
 
     /// Take control of the car selected at the start of a local entry animation.
     pub fn enter_vehicle(&mut self, i: usize) {
-        self.clear_vehicle_toggle();
+        self.clear_pending_taps();
         self.mode = Mode::Driving(i);
         self.drive_cam = DriveCamera::default();
         self.momentum.reset();
@@ -1419,7 +1425,7 @@ impl Player {
     }
 
     pub(crate) fn leave_vehicle(&mut self, feet: DVec3, yaw: f64) {
-        self.clear_vehicle_toggle();
+        self.clear_pending_taps();
         self.lift = None;
         self.active_lift_shaft = None;
         self.swim = Default::default();
@@ -1430,7 +1436,6 @@ impl Player {
         self.sprint_held_s = 0.0;
         self.sprint = 0.0;
         self.ground_speed = 0.0;
-        self.pending_direction_shift = false;
         self.mode = Mode::OnFoot;
         self.yaw = yaw;
         self.facing_yaw = yaw;
@@ -1602,6 +1607,57 @@ mod tests {
         fn surface_tile(&self, _key: TileKey) -> Option<SurfaceMesh> {
             None
         }
+    }
+
+    #[test]
+    fn advance_keeps_a_jump_tap_and_uses_the_latest_held_controls() {
+        let mut world = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty()), 1);
+        world.load_blocking(DVec3::ZERO, 40.0);
+        let mut p = Player::new(DVec3::ZERO, 0.0);
+        p.latch_taps = true;
+        let dt = tuning::FIXED_STEP_S;
+        let idle = StepInput::default();
+        p.fixed_step(&mut world, &idle);
+        assert!(p.character.grounded);
+        let start = p.state(&world);
+        let tap = StepInput { jump: true, crouch: true, ..idle };
+        let walk = StepInput { move_y: 1.0, ..idle };
+        assert_eq!(p.advance(&mut world, &tap, 0.25 * dt), 0);
+        assert_eq!(p.advance(&mut world, &walk, 2.75 * dt), 3);
+        assert!(p.character.vertical_velocity > 0.0);
+        let jumped = p.state(&world);
+
+        p.set_state(&mut world, &start);
+        p.fixed_step(&mut world, &StepInput { jump: true, ..walk });
+        p.fixed_step(&mut world, &walk);
+        p.fixed_step(&mut world, &walk);
+        assert_eq!(p.state(&world), jumped);
+
+        assert_eq!(p.advance(&mut world, &tap, 0.5 * dt), 0);
+        p.set_state(&mut world, &start);
+        assert_eq!(p.advance(&mut world, &idle, 0.5 * dt), 1);
+        assert!(p.character.grounded, "a rewind replayed a stale jump");
+    }
+
+    #[test]
+    fn advance_uses_swim_up_only_while_held() {
+        struct Water;
+        impl GroundProvider for Water {
+            fn ground_y(&self, _: f64, _: f64) -> f64 { -5.0 }
+            fn water_column(&self, _: f64, _: f64) -> Option<(f64, f64)> { Some((-5.0, 0.0)) }
+        }
+        let mut world = CollisionWorld::new(Arc::new(Water), Arc::new(BuildingSet::empty()), 1);
+        let feet = DVec3::Y * -3.0;
+        world.load_blocking(feet, 40.0);
+        let mut p = Player::new(feet, 0.0);
+        p.latch_taps = true;
+        let dt = tuning::FIXED_STEP_S;
+        let up = StepInput { jump: true, ..Default::default() };
+        assert_eq!(p.advance(&mut world, &up, 0.5 * dt), 0);
+        assert_eq!(p.advance(&mut world, &StepInput::default(), 0.5 * dt), 1);
+        assert!((p.character.feet().y - feet.y).abs() < 1e-6);
+        assert_eq!(p.advance(&mut world, &up, 3.0 * dt), 3);
+        assert!((p.character.feet().y - feet.y - 3.0 * 1.35 * dt).abs() < 1e-6);
     }
 
     #[test]
@@ -1893,6 +1949,36 @@ mod tests {
         let mut cw = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
         cw.load_blocking(stop(ys[0]), 40.0);
         (cw, ys)
+    }
+
+    #[test]
+    fn advance_buffers_interact_and_the_latest_lift_floor_tap() {
+        let (mut world, ys) = make_interactive_three_stop_station();
+        let mut p = Player::new(DVec3::Y * ys[1], 0.0);
+        p.latch_taps = true;
+        let idle = StepInput::default();
+        let dt = tuning::FIXED_STEP_S;
+        p.fixed_step(&mut world, &idle);
+        assert!(p.in_lift_cab(&world));
+        let start = p.state(&world);
+        let interact = StepInput { interact: true, ..idle };
+        assert_eq!(p.advance(&mut world, &interact, 0.5 * dt), 0);
+        assert_eq!(p.advance(&mut world, &idle, 0.5 * dt), 1);
+        assert_eq!(p.lift_shafts[0].target, 2);
+
+        p.set_state(&mut world, &start);
+        let floor = |lift_floor| StepInput { lift_floor, ..idle };
+        assert_eq!(p.advance(&mut world, &floor(3), 0.25 * dt), 0);
+        assert_eq!(p.advance(&mut world, &floor(1), 0.25 * dt), 0);
+        assert_eq!(p.advance(&mut world, &idle, 0.5 * dt), 1);
+        assert_eq!(p.lift_shafts[0].target, 0);
+
+        p.set_state(&mut world, &start);
+        p.advance(&mut world, &interact, 0.25 * dt);
+        p.advance(&mut world, &floor(1), 0.25 * dt);
+        p.clear_pending_taps();
+        assert_eq!(p.advance(&mut world, &idle, 0.5 * dt), 1);
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Idle);
     }
 
     #[test]
