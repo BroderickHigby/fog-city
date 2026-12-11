@@ -436,7 +436,9 @@ export function attachPlayground(ctx) {
     const live = phase === 'count' || phase === 'run';
     // (a race, the fly view or the intro menu ends a run without a score)
     if (live && (g.mode !== 'driver' || raceBusy())) quit(g.mode !== 'driver' ? 'The run was stopped.' : 'A race started: the run was stopped.');
-    const hideMarkers = g.mode === 'intro' || raceBusy();
+    // Keep the windscreen clear. Active targets and the chosen route draw separately.
+    const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) ||
+      (g.cameraMode === 'cabin' && !g.walking && g.mode !== 'flight');
     openBtn.hidden = g.mode === 'intro';
     if (phase === 'free' && me && eligible(g)) {
       const speed = g.walking ? 0 : Math.abs(g.car.speed);
