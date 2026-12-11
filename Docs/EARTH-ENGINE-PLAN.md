@@ -23056,9 +23056,10 @@ Where a line below says wave w2 is running, this update holds.
   census: 211 to 209 switches on), and `--leaf-venation` (G1) and the
   near-plant parts `--fern-pinnae`, `--ivy-albedo`, `--verge-bark`,
   `--bank-casters` and `--plant-cast-rule` (G2) are off unless given,
-  each with its `--no-` form still parsed. Not in S16's list, so as their
-  branches set them: the street geometry fixes (`--no-pad-cap-hull`,
-  `--no-far-walk-yield`, `--no-road-seams` and the rest of their row),
+  each with its `--no-` form still parsed; `--pad-cap-hull` and
+  `--streetscape-verge-banks` joined them at 18:50 (below). Not in S16's
+  list, so as their branches set them: the other street geometry fixes
+  (`--no-far-walk-yield`, `--no-road-seams` and the rest of their row),
   the `--streetscape` sub-switches (under the opt-in `--streetscape`) and
   the frontage planner's two Victorian fixes.
 - **Pushed for checking, not merged.** The owner chose a draft pull
@@ -23090,6 +23091,31 @@ Where a line below says wave w2 is running, this update holds.
   frontage planner's test took "before B1" from the bundled table, which
   carries B1's rows since `claude/frontage-data`; it now drops the
   fixture's twelve rows from it.
+- **Three more once every test ran (18:50).** With the build fixed, the
+  Tests run passed 3,293 tests and failed three not recorded on main,
+  each traced on the Mac (measured):
+  - `--pad-cap-hull` (`claude/streets-fix-layout`) stood the ground 1.9 m
+    over Octavia Boulevard's carriageway at Market Street, so a car
+    stopped dead there (main's test `sidewalk_corners_leave_the_us_101_exit_and_octavia_carriageways_drivable`),
+    with one ground on or off. It is opt-in now: off is main's junction
+    disc.
+  - `--streetscape-verge-banks` turned Golden Gate Park's walls into
+    earth banks, which the streetscape's park-seam test forbids (105
+    verge triangles where it allows none). It is opt-in too; its own
+    test turns it on for its world.
+  - The facade test pinned the kit typology off for its comparison with
+    the port and never unpinned it, so the shop-light test after it in
+    one process planned as `--no-facade-typology`. It now restores what
+    it set (eo-kit `typology::unpin`).
+  - Open for the next session: with `--no-facade-typology` one shop bay
+    of `sf-building-288633745` stands 0.77 m off its front (0.18 m at
+    most by default); `--pad-cap-hull` must hold the ground under every
+    carriageway its old disc covered before it goes back on; and the
+    city-scale `streetscape_verge_banks_stay_off_the_paving_zero_pokes`,
+    which no pull request's check runs, finds 1,068 verge samples over
+    paving against its floor of 10,000 at this head, with or without the
+    two switches, and no bank over the paving. The nightly run will
+    report it.
 - **Disk: S28's first step applied.** A fresh dry run of
   `prune-superseded.py` at about 15:30 found one folder,
   `streets-fix-ground-wt/kit-tiles/6ba853d1a6307e8a` (15.2 GB, last
@@ -24673,6 +24699,12 @@ Applications of 12.1's step 0 are logged here first, one line each:
 `<date time> <session> <step 0 item> <file:line now reads> <done line
 checked>`. None yet: at 07:48 no item was applied, and this plan's run
 applies none (it edits no loop or machine file and starts nothing).
+
+**2026-12-10, 18:50 revision** (the same session):
+
+- **Three more defects fixed** once every test ran (the top of this part):
+  `--pad-cap-hull` and `--streetscape-verge-banks` are opt-in, and the
+  facade test restores the kit switches it sets. Three items stay open.
 
 **2026-12-10, 17:15 revision** (the same session):
 
