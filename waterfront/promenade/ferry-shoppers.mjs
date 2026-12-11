@@ -1,0 +1,155 @@
+// All paths use the hall's authored metre grid. Shoppers use the promenade's
+// existing people, gestures, bags and shadows.
+import { meshGroundHeight } from '../../src/sim/world.ts';
+import { center, floor, door, far, near } from '../south-waterfront/ferry-hall-plan.mjs';
+import { ferryTransform } from '../south-waterfront/plan.mjs';
+
+const ferry = ferryTransform();
+const cos = Math.cos(ferry.rotationY), sin = Math.sin(ferry.rotationY);
+const yaw = (dx, dz) => Math.atan2(dx, -dz) - ferry.rotationY;
+
+// A stop can face the counter or a companion while the feet are planted.
+function point(x, z, pause = 0, dx = 0, dz = 0) {
+  return { x, z, pause, facing: pause ? yaw(dx, dz) : null };
+}
+
+function visitors() {
+  const people = [];
+  // Distinct ID ranges keep nearby staff, passing walkers and shoppers from
+  // drawing the same outfits in the shared 13-character roster.
+  let nextId = 760500;
+  function add(path, start, pace, role = 'market shopper') {
+    const id = nextId++;
+    const from = path[start], next = (start + 1) % path.length;
+    const heading = from.facing ?? yaw(path[next].x - from.x, path[next].z - from.z);
+    people.push({
+      path, next, pace, x: from.x, z: from.z, wait: from.pause, facing: from.facing,
+      person: { id, role, type: 'walker', v: 0, heading, tote: pace > 0 && id % 3 === 1 },
+    });
+  }
+
+  // Walking in from the plaza, stop to browse, then head back out the
+  // opposite side of the doorway. Even passing visitors leave the centre free.
+  const entry = [
+    point(-3.6, -11.2, 3, -1, 0), point(-1.3,-8.4), point(-.91, .2), point(-.91, 2.8),
+    point(-1.94, 6.9, 7, -1, 0), point(-1.15, 11), point(-1.12, 19.6), point(-.6, 21.4),
+    point(1.06, 21.4, 2, 1, 1), point(1.12, 14), point(1.95, 5.2, 4, 1, 0),
+    point(.9, 2.7), point(.9, .3), point(1.3, -8.7), point(3.8, -11.6, 5, 1, 0),
+    point(3.8, -13), point(1.3, -13.8), point(-2.5,-13.5), point(-3.6,-12.6),
+  ];
+  for (const start of [0, 2, 4, 6, 9, 10, 13]) add(entry, start, 1.1 + start % 4 * .08);
+
+  // Foot traffic in both directions along the nave, with space at its
+  // near and far edges for visitors pausing at the individual shopfronts.
+  nextId = 760520;
+  const aisle = [
+    ...[-87,-69,-42,-28,-12,6,29,48,71,87].map((x,i) => point(x, center - 1 + .32*Math.sin(i*4))),
+    ...[87,64,50,24,13,-5,-22,-41,-67,-87].map((x,i) => point(x, center + 1 + .31*Math.cos(i*2))),
+  ];
+  for (let i=0; i<aisle.length; i++) add(aisle, i, 1.05 + (i*7 % 6) * .085);
+  nextId = 760545;
+  for (const side of [-1, 1]) {
+    for (const [i, x] of [-72,-48,-23,9,32,56,72].entries()) {
+      const z = center + side * 2.8, to = x + (i % 2 ? -8 : 8);
+      const path = [
+        point(x, z, 4 + i, 0, side), point(x + .6, z - side*.55),
+        point(to, z, 9 - i, .3, side), point(to - .45, z - side*.6),
+      ];
+      add(path, (i + (side > 0 ? 1 : 0)) % 4, .86 + i * .043);
+    }
+  }
+  // Small groups stand off the main flow near shopfronts and under the portico.
+  nextId = 760565;
+  for (const [x,z] of [[-8,24.15],[17,29.8],[-32,29.6],[44,24.2],[8,-3],[-5.5,-1]]) {
+    for (const side of [-1,1]) add([point(x + side * .66,z,Infinity,-side,.2)], 0, 0);
+  }
+  // Merchants behind the display cases face into the aisle.
+  nextId = 760595;
+  for (const x of [-16, -8, 0, 8, 16]) {
+    const behind = x !== 16;
+    add([point(x + .57, behind ? far + 1.39 : near - 1.39, Infinity, -.3, behind ? -1 : 1)], 0, 0, 'market vendor');
+  }
+  return people;
+}
+
+function advance(w, people, player, occupied, dt) {
+  const p = w.person;
+  const goal = w.path[w.next];
+  const dx = goal.x - w.x, dz = goal.z - w.z;
+  const d = Math.hypot(dx, dz);
+  const heading = w.wait > 0 ? w.facing : yaw(dx, dz);
+  const turn = Math.atan2(Math.sin(heading - p.heading), Math.cos(heading - p.heading));
+  p.heading += Math.sign(turn) * Math.min(Math.abs(turn), 3.2 * dt);
+  if (w.wait > 0) {
+    p.v = 0;
+    p.mode = 'pause';
+    w.wait -= dt;
+    return;
+  }
+
+  // Ease off before a counter, the back of a queue, or a player blocking the
+  // path. A person to one side or walking away should not jam the passage.
+  const ux = dx / d, uz = dz / d;
+  let room = goal.pause ? d : Infinity;
+  function yieldTo(x, z, margin) {
+    const along = x * ux + z * uz;
+    const across = z * ux - x * uz;
+    if (along > 0 && Math.abs(across) < margin) {
+      room = Math.min(room, Math.max(0, along - Math.sqrt(margin * margin - across * across)));
+    }
+  }
+  if (player) yieldTo(player.x - w.x, player.z - w.z, .83);
+  for (const other of people) {
+    if (other === w || Math.abs(w.x-other.x) > 2 || Math.abs(w.z-other.z) > 2) continue;
+    yieldTo(other.x - w.x, other.z - w.z, .82);
+  }
+  const target = Math.min(w.pace * Math.max(0, Math.cos(turn)), Math.sqrt(3 * room));
+  const v = p.v + Math.max(-2.4 * dt, Math.min(1.4 * dt, target - p.v));
+  let move = Math.min(v * dt, room, d);
+  // The street survey keeps vehicles outside the doors. On the plaza stop
+  // before a parked cab rather than walking through it.
+  if (w.z < 0 && occupied(...ferry.toWorld(w.x + ux * move, w.z + uz * move))) move = 0;
+  p.v = move / dt;
+  p.mode = move > 0 ? 'walk' : 'wait';
+  w.x += ux * move;
+  w.z += uz * move;
+  if (move === d) {
+    w.next = (w.next+1) % w.path.length;
+    w.wait = goal.pause;
+    w.facing = goal.facing;
+  }
+}
+
+export function createFerryShoppers(world, readGrade) {
+  let grade, shoppers, elapsed = 0;
+  function reset() { shoppers = null; grade = undefined; elapsed = 0; }
+  function step(focus, player, occupied, dt, visible) {
+    if (Math.hypot(focus.x - ferry.x, focus.z - ferry.z) > 160 || !(dt > 0)) return;
+    grade ??= readGrade();
+    if (!Number.isFinite(grade)) return;
+    shoppers ??= visitors();
+    elapsed += dt;
+    const walker = player && Math.abs(player.y - grade) < 2
+      ? { x:(player.x-ferry.x)*cos - (player.z-ferry.z)*sin, z:(player.x-ferry.x)*sin + (player.z-ferry.z)*cos }
+      : null;
+    const depth = (focus.x-ferry.x)*sin + (focus.z-ferry.z)*cos;
+    for (const shopper of shoppers) {
+      advance(shopper, shoppers, walker, occupied, dt);
+      // The walls of the cross aisle occlude the wings from the plaza.
+      // Leave the near-body and shadow budgets for pedestrians in view.
+      if (depth < door && shopper.z >= near && Math.abs(shopper.x) > 7) continue;
+      const p = shopper.person;
+      // Companions take turns talking and listening. A vendor occasionally
+      // looks around rather than gesturing continuously at an empty counter.
+      if (!shopper.pace) p.chat = (elapsed + p.id * 4) % 8 < (p.role === 'market vendor' ? 2 : 4);
+      [p.x,p.z] = ferry.toWorld(shopper.x,shopper.z);
+      if (shopper.z < -7) p.y = meshGroundHeight(world, p.x, p.z);
+      else p.y = grade + (shopper.z < door ? .17 : floor);
+      // Don't appear on top of a player when the hall first loads. Once
+      // visible, the normal foot collider lets people brush past each other.
+      p.visible ||= !occupied(p.x,p.z);
+      if (p.visible) visible.push(p);
+    }
+  }
+  return { reset, step };
+}

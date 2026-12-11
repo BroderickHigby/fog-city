@@ -621,7 +621,7 @@ test('walk from the plaza through the central doors, between counters and back o
   const bay = ferry.toWorld, outside = bay(0, -10.4), inside = bay(0, 10.8);
   const feet = move(walking, start(walking, outside), inside, p => assert.ok(p.grounded));
   assert.ok(dist(feet, inside) < .05, JSON.stringify(feet));
-  assert.equal(ferryMarketAt(feet), 'Ferry Market');
+  assert.equal(ferryMarketAt(feet), 'Ferry Building Marketplace');
   assert.equal(ferryMarketAt(start(walking, outside)), 'Ferry Building');
   assert.equal(ferryMarketAt(start(walking, bay(9.4, 0))), null);
   assert.equal(ferryMarketAt({ ...feet, y: 20 }), null);
@@ -632,5 +632,31 @@ test('walk from the plaza through the central doors, between counters and back o
     assert.ok(circleBlockedBand(walking,...bay(side*3,6),.05,grade+.3,grade+1));
     assert.ok(circleBlockedBand(walking,...bay(side*2,1.65),.05,grade+.3,grade+1));
   }
-  assert.ok(circleBlockedBand(walking,...bay(0,12),.05,grade+.3,grade+1));
+  assert.ok(!circleBlockedBand(walking,...bay(0,12),.05,grade+.3,grade+1));
+});
+
+test('walk the full length of the market in either direction and return via the tower', () => {
+  const bay = ferry.toWorld, outside = bay(0,-10), grade = meshGroundHeight(street, ferry.x, ferry.z);
+  for (const z of [22,27,32]) {
+    assert.ok(circleBlockedBand(walking,...bay(-102.4,z),.05,grade+.3,grade+1));
+    assert.ok(!circleBlockedBand(walking,...bay(-103.1,z),.05,grade+.3,grade+1));
+  }
+  const route = [[0,9],[0,27]];
+  for (const side of [-1,1]) {
+    for (let i = 1; i <= 6; i++) route.push([side*i*16,27]);
+    for (let i = 5; i >= 0; i--) route.push([side*i*16,27]);
+  }
+  let feet = start(walking, outside);
+  for (const pos of route) {
+    const goal = bay(...pos);
+    feet = move(walking,feet,goal,p => assert.ok(p.grounded));
+    assert.ok(dist(feet,goal)<.05,'blocked at '+pos);
+    assert.ok(Math.abs(feet.y-grade-.18)<.003);
+    assert.equal(ferryMarketAt(feet),'Ferry Building Marketplace');
+  }
+  for (const pos of [[-99.8,27],[99.8,27],[11,22.9],[0,31.1],[-3,17]]) {
+    assert.ok(circleBlockedBand(walking,...bay(...pos),.05,grade+.3,grade+1), 'solid at '+pos);
+  }
+  const lobby = move(walking,feet,bay(0,9));
+  assert.ok(dist(move(walking,lobby,outside),outside)<.05);
 });

@@ -23,6 +23,8 @@ test('the start sequence never waits on a held file: what it awaits is let throu
     'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/crowd/driver.glb', 'models/street/signal-kit.glb']) {
     assert.equal(classify(city(p)), 'start', p);
   }
+  assert.equal(classify('http://127.0.0.1:4173/assets/ferry-preview-CQ9XdEQ2.glb'), 'start');
+  assert.equal(classify('http://127.0.0.1:5173/waterfront/south-waterfront/ferry-preview.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/cab-cross-open-B4Jq80Up.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/walking-dog-Dh24DXR8.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/urban_street_01_1k-CcmYSV_w.hdr'), 'start');
