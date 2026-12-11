@@ -100,7 +100,7 @@
         "kind": "interruptUpdate",
         "actor": "pusher"
       },
-      "hint": "Interrupt the forced update before its progress bar fills.",
+      "hint": "Walk up to the stage: when the update pusher starts its forced update, rust it before the update finishes.",
       "next": "melt",
       "timeLimitS": 90,
       "onFail": "retry"
@@ -201,7 +201,7 @@
       "outcome": "retry",
       "retryFrom": "stage",
       "hint": "Interrupt the update first; return to the turntable only when the duel starts.",
-      "cooldownS": 10,
+      "cooldownS": 3,
       "lines": [
         {
           "speaker": "cofounder",
@@ -214,7 +214,7 @@
   "provenance": {
     "source": "agent",
     "authorSession": "lane/content/wave3-2026-10-23",
-    "contentHash": "fnv1a32:44ffb0ea",
+    "contentHash": "fnv1a32:9921d9aa",
     "reviewedBy": [],
     "review": "Authored against the campaign design. Pending independent narrative and gameplay review."
   }

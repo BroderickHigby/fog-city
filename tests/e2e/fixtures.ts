@@ -90,6 +90,8 @@ export interface Handle {
   };
   /** The HUD hint on screen now ("" when none). */
   hint?(): string;
+  /** The current mission's place as drawn in the world (src/render/mission-marker.ts). */
+  missionMarker?(): { visible: false } | { visible: true; missionId: string; stepId: string; label: string; x: number; z: number; radius: number };
 }
 
 /** For page.evaluate bodies: `(window as unknown as FogWindow).__fogcity!`. */

@@ -105,7 +105,12 @@
 // holds a robotaxi behind a vehicle it may go round, and a robot told to stand while part-way over a
 // street crossing walks on to the kerb first (agents/runtime.ts). No field rewrite: the save
 // upgrade only restamps; v27-and-earlier replays keep the old rules.
-export const SIM_VERSION = 28;
+// v29: Demo Day made fair (agents/runtime.ts STAGE_VERSION, missions/system.ts INTERRUPT_FAIR_VERSION):
+// a staged mission update pusher waits for a founder within 20 m, updates in plain view and takes
+// 15 s (AttackRequest.windupTicks, optional); the interrupt objective also completes when the pusher
+// was rusted before it began, and fails as soon as an update lands. No field rewrite: the save
+// upgrade only restamps; v28-and-earlier replays keep the 6 s update and the full time limit.
+export const SIM_VERSION = 29;
 export const TICK_HZ = 60;
 export const DT = 1 / 60;
 

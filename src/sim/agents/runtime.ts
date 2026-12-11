@@ -725,6 +725,19 @@ function contentGoalWeights(actor:RuntimeActor,wave:number,encounters=false):Par
   return weights;
 }
 
+/**
+ * v29 (Demo Day made fair): an update pusher posted on a mission stage (wave 4 on) waits until a
+ * founder is within STAGE_AUDIENCE_M before it starts its forced update, starts it in plain view,
+ * and takes STAGE_UPDATE_TICKS to finish it instead of the street's 6 s. The audience reach is
+ * beyond the plain nozzle's 12 m, so a founder walking up sees the update begin before they can
+ * reach it with water, and then has 15 s to rust it.
+ */
+export const STAGE_VERSION=29;
+export const STAGE_AUDIENCE_M=20;
+export const STAGE_UPDATE_TICKS=15*60;
+function stagedPusher(actor:RuntimeActor,sim:Readonly<SimState>,options:AgentRuntimeOptions):boolean{
+  return sim.version>=STAGE_VERSION&&(options.wave??2)>=4&&actor.posted===true&&actor.archetype==="updatePusher"&&actor.significant===true&&actor.id.startsWith("mission:");
+}
 function queueAttack(state:AgentsRuntimeState,actor:RuntimeActor,intent:RobotBrainIntent,sim:Readonly<SimState>,options:AgentRuntimeOptions):void{
   const action=intent.action;
   let kind:AttackKind|undefined,target:BrainTarget|undefined,token="";
@@ -734,7 +747,8 @@ function queueAttack(state:AgentsRuntimeState,actor:RuntimeActor,intent:RobotBra
   const targetActor=target.kind==="robot"?keys(state.actors).map(id=>state.actors[id]!).find(other=>other.numericId===target!.id):undefined;
   if(target.kind==="robot"&&!targetActor)return;
   actor.actionToken=token;actor.attackSequence++;
-  state.attacks.push({id:`${actor.id}:${actor.attackSequence}`,sequence:actor.attackSequence,attackerId:actor.id,targetId:target.kind==="player"?String(target.id):targetActor!.id,kind});
+  state.attacks.push({id:`${actor.id}:${actor.attackSequence}`,sequence:actor.attackSequence,attackerId:actor.id,targetId:target.kind==="player"?String(target.id):targetActor!.id,kind,
+    ...(kind==="forced-update"&&stagedPusher(actor,sim,options)?{windupTicks:STAGE_UPDATE_TICKS}:{})});
 }
 
 const graphCache=new WeakMap<World,SidewalkGraph>();
@@ -796,7 +810,8 @@ export function planAgentRuntime(world:World,sim:Readonly<SimState>,inputs:Input
       const step=stepRobotBrain(actor.brain,{tick:sim.tick,self:{x:actor.x,z:actor.z,heading:actor.heading,rust:own?.rust??0,fogDensity:scripted?0:clamp(options.fogAt?.(actor.x,actor.z)??options.fog??0,0,1),shoved:(own?.stoppedUntil??0)>sim.tick},
         observations:observationSet(world,sim,actor,list,inputs,people,options,protectedActor),conversion:{withinFidelity:fidelity.allowConversion,protectedArea:protectedActor,baseBadCount:naturalBad,badCount},
         acknowledgedUpdates:(activeCombat(sim)?.events??[]).filter(event=>event.kind==="robot.converted"&&event.sourceId===actor.id).flatMap(event=>state.actors[event.targetId]?[{targetId:state.actors[event.targetId]!.numericId,completedTick:event.tick}]:[]),
-        goalWeights:{...contentGoalWeights(actor,options.wave??2,sim.version>=17&&options.engagePlayers===true),...(options.conversionCap!==undefined&&badCount>=options.conversionCap?{forcedUpdate:0}:{})}});
+        goalWeights:{...contentGoalWeights(actor,options.wave??2,sim.version>=17&&options.engagePlayers===true),...(options.conversionCap!==undefined&&badCount>=options.conversionCap?{forcedUpdate:0}:{})},
+        ...(stagedPusher(actor,sim,options)?{stage:{audience:people.some(person=>(person.x-actor.x)*(person.x-actor.x)+(person.z-actor.z)*(person.z-actor.z)<=STAGE_AUDIENCE_M*STAGE_AUDIENCE_M),updateTicks:STAGE_UPDATE_TICKS}}:{})});
       actor.brain=step.state;intent=step.intent;actor.intent=intent;actor.behavior=step.state.mode;actor.hiddenTellId=step.intent.hideOneTell?actor.tellIds[0]??null:null;queueAttack(state,actor,intent,sim,options);
     }
     propose(world,state,actor,graph,intent,options,sim,inputs,list,people,stopped,vehicles);

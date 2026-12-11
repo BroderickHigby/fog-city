@@ -53,7 +53,9 @@ export interface Wall {
 }
 export interface RefillSource extends Vec3 { id: string; kind: "hydrant" | "fountain" | "bay" | "puddle" | "trunk"; radius: number; salt: boolean; ownerId?: string }
 export type AttackKind = "shove" | "snatch" | "ad-blast" | "phone-hack" | "handshake" | "forced-update";
-export interface AttackRequest { id: string; sequence: number; attackerId: string; targetId: string; kind: AttackKind }
+export interface AttackRequest { id: string; sequence: number; attackerId: string; targetId: string; kind: AttackKind;
+  /** v29: a staged mission pusher's longer forced update (agents/runtime.ts STAGE_UPDATE_TICKS); never shorter than the spec. */
+  windupTicks?: number }
 export interface MaintenanceRequest { id: string; sequence: number; kind: "collect-heap" | "restore"; actorId: string; workerId: string; kioskId?: string }
 export interface MaintenanceChannel extends MaintenanceRequest { startedTick: number; lastTick: number }
 export interface StreakGrant { sequence: number; playerId: string; kind: StreakKind }

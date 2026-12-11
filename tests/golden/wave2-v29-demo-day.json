@@ -1,0 +1,12 @@
+{
+  "sourceInput": "wave1-v2.json",
+  "sourcePhysics": "v29: Demo Day's staged update pusher and fair interrupt (no change to this replay's motion); v28 traffic flow is retained; all earlier fixture bytes are preserved",
+  "simVersion": 29,
+  "hashes": [
+    "ce054013",
+    "04e572da",
+    "2e5e821c",
+    "9800cdfc",
+    "5f5eb657"
+  ]
+}

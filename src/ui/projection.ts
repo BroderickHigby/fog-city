@@ -59,6 +59,8 @@ export function uiProjection(state:SimState,playerId:string,roads:RoadGraph|null
   const targetId=mission&&objectiveActor?missionActorBindings(state,mission.id,playerId)[objectiveActor]:undefined;
   const actorTarget=targetId?agentsRuntimeOf(state)?.actors[targetId]:undefined;
   const turntable=duelStep&&body?nearestTurntable(body.x,body.z):undefined;
+  // While the mission's pusher is mid-update, the objective timer counts down to the update landing.
+  const updateLands=step?.type==="objective"&&step.objective.kind==="interruptUpdate"&&targetId?(state.ext.combat?.attacks??[]).find(attack=>attack.kind==="forced-update"&&attack.attackerId===targetId&&!attack.active)?.resolveTick:undefined;
   const target=missionDestination??(turntable?{x:turntable.x,z:turntable.z}:step?.type==="goto"?toLocal(step.target.lat,step.target.lon):step?.type==="trigger"?toLocal(step.event.place.lat,step.event.place.lon):actorTarget?{x:actorTarget.x,z:actorTarget.z}:undefined);
   if(target)blips.push({id:"mission-target",kind:"safehouse",label:mission?.title??uiText("ui.hud.objective"),...target});
   // Street incidents the director staged for this player (src/sim/agents/incidents.ts): a bounty
@@ -102,7 +104,7 @@ export function uiProjection(state:SimState,playerId:string,roads:RoadGraph|null
     // A stolen civilian car (src/sim/steal-car.ts) is driven like the own car: no robotaxi label.
     ...(player?.ride&&!stolenCar(state,player.ride.agentId)?{vehicleControl:player.ride.manual?"robotaxi-driver" as const:"robotaxi-passenger" as const}:{}),
     waterLitres:combat?.water??(loadout?capacity(loadout):8),capacityLitres:loadout?capacity(loadout):8,salt:combat?.salt??false,
-    ...(mission&&step?{objective:{id:`${mission.id}:${step.id}`,title:mission.title,detail,remainingTicks:progress?.deadlineTick?Math.max(0,progress.deadlineTick-state.tick):undefined}}:{}),
+    ...(mission&&step?{objective:{id:`${mission.id}:${step.id}`,title:mission.title,detail,remainingTicks:updateLands!==undefined?Math.max(0,updateLands-state.tick):progress?.deadlineTick?Math.max(0,progress.deadlineTick-state.tick):undefined}}:{}),
     ...(interaction?{interaction}:{}),...(combat?.scan?{scan:combat.scan}:{}),
     map:{nodes:roads?.nodes??[],edges,blips,waypoint:waypoint??target??runway.target,radius:170,...(geography?{geography}:{})},
     vendorSiteId:vendorSite?.id,
