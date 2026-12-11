@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { ContactShadows } from '../src/render/contact-shadows.ts';
 import { PlayerBodies } from '../src/render/player-body.ts';
 import { CAR, carBox } from '../src/sim/car.ts';
@@ -22,7 +23,30 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
   let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], drawnY = null, lastVault = null;
   const lastPose = new Map(), lastMotion = new Map(), tops = new Map();
-  const contact = new ContactShadows(1);
+  const contact = new ContactShadows(3);
+  // One broad body shadow plus a tight, fading contact beneath each loaded
+  // shoe. Read the final skeleton after the vehicle-to-walker pose handoff.
+  const ankle = new Vector3(), toe = new Vector3();
+  let shoes;
+  function shoeShadows(root, floor) {
+    if (!root) return;
+    shoes ??= ['L','R'].map(side => ({
+      foot: root.getObjectByName('Bip01_' + side + '_Foot'),
+      tip: root.getObjectByName('Bip01_' + side + '_Toe0'),
+    }));
+    for (const {foot, tip} of shoes) {
+      if (!foot || !tip) continue;
+      ankle.setFromMatrixPosition(foot.matrixWorld);
+      toe.setFromMatrixPosition(tip.matrixWorld);
+      const x = (ankle.x + toe.x) / 2, z = (ankle.z + toe.z) / 2;
+      const y = support(x, z, floor) ?? floor;
+      const gap = Math.min(toe.y - .03, ankle.y - .075) - y;
+      if (gap < -.08 || gap >= .13) continue;
+      const weight = 1 - Math.max(0, gap) / .13;
+      const heading = Math.atan2(toe.x - ankle.x, ankle.z - toe.z);
+      contact.add(x, y, z, heading, .24 * weight, .43 * weight);
+    }
+  }
   scene.add(contact.mesh);
   let bodies = null;
   let loading = false;
@@ -37,7 +61,9 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   function loadBody() {
     if (bodies || loading) return;
     loading = true;
-    PlayerBodies.load(bytes, shadows, DRIVER_FILE, { compactCrowd: true }).then(result => {
+    // Only one local hero. Keep the original face and fabric normal maps and
+    // the matte cutout hair material separate at close camera distances.
+    PlayerBodies.load(bytes, shadows, DRIVER_FILE, { driverGait: true }).then(result => {
       bodies = result;
       // Preserve an airborne stride or fall. On a planted stance query the same floor
       // as the simulation at each shoe instead of assuming the body root is a flat plane.
@@ -369,8 +395,12 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
         const pose = poseFor(move, walker);
         bodies.add('taxi-driver', x, y, z, heading, speed, dt, undefined, null, null, pose);
         // Optional: a body set without rootOf (a test stub) skips the pose handoff.
-        handoff.walker(DRIVER_ID, bodies.rootOf?.('taxi-driver'), dt);
-        if(walker.grounded)contact.add(x,y,z,heading,.65,.47);
+        const root = bodies.rootOf?.('taxi-driver');
+        handoff.walker(DRIVER_ID, root, dt);
+        if (walker.grounded) {
+          contact.add(x,y,z,heading,.65,.47);
+          shoeShadows(root, walker.y);
+        }
         else if(move.phase==='air'||move.phase==='tumble'){const g=groundAt(x,z,walker.y);if(walker.y-g<2.5)contact.add(x,g,z,heading,.65*(1-(walker.y-g)/3),.47*(1-(walker.y-g)/3));}
       }
       bodies.end();

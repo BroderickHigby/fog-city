@@ -17,7 +17,7 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
-import { roadIndex, insideAnotherRoad } from './street-life/plan.mjs';
+import { roadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
 const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
 function hash(text) {
@@ -54,7 +54,7 @@ export function createParked(world, roads, route, parking) {
   for (let ei = 0; ei < roads.edges.length; ei++) {
     const edge = roads.edges[ei];
     if (
-      edge.widthM < 9.5 ||
+      edge.widthM < 9.5 || bothKerbsReserved(edge) ||
       !['arterial', 'residential', 'collector'].includes(edge.kind) ||
       (!avenues.has(edge.name) && !edge.points.some(relevant))
     )

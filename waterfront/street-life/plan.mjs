@@ -11,6 +11,7 @@
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+import { NB_EMBARCADERO } from '../street-repairs/sites.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
 
 // ------------------------------------------------------------------ roads
@@ -321,9 +322,15 @@ export function medianEdges(roads) {
   return set;
 }
 
+// Northbound, the right side carries the protected cycle lane and the
+// left faces the transit median. At the Ferry Building the opposite road
+// splits at Don Chee Way, so a reverse-edge lookup misses that median.
+const reserved = new Set(NB_EMBARCADERO);
+export const bothKerbsReserved = edge => reserved.has(edge.id);
+
 /** Which kerb sides of an edge may hold parked cars, and how full they are. */
 export function kerbSides(e, rules) {
-  if (!['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
+  if (bothKerbsReserved(e) || !['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
   const lanes = Math.max(1, e.lanes ?? (e.oneway ? 1 : 2));
   const spare = e.widthM - lanes * 3.15;
   const sides = spare >= 3.6 ? ['R', 'L'] : spare >= 1.9 ? ['R'] : [];

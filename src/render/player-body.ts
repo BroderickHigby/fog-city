@@ -309,6 +309,7 @@ export class PlayerBodies {
   private readonly walkSpeed: number;
   private readonly runSpeed: number;
   private readonly sprintSpeed: number;
+  private readonly driverGait: boolean;
   private readonly gltf: Pick<GLTF, "scene" | "animations">;
   private readonly clips: THREE.AnimationClip[];
   private readonly shadows: boolean;
@@ -318,7 +319,8 @@ export class PlayerBodies {
   private supportHeight: HumanSupportHeight | undefined;
   private activityBank: ActivityBank | null = null;
 
-  private constructor(gltf: GLTF, shadows: boolean, dodge: GLTF | null, mixamoDodge: THREE.AnimationClip[]) {
+  private constructor(gltf: GLTF, shadows: boolean, dodge: GLTF | null, mixamoDodge: THREE.AnimationClip[], driverGait: boolean) {
+    this.driverGait = driverGait;
     // Parser dependency caches retain superseded primitive maps after crowd compaction.
     this.gltf = { scene: gltf.scene, animations: gltf.animations };
     this.clips = [...gltf.animations, ...(dodge?.animations ?? []), ...mixamoDodge];
@@ -367,7 +369,7 @@ export class PlayerBodies {
   }
 
   /** Load a body model: the player's by default, or another Rocketbox-rigged file (the crowd's). */
-  static async load(bytes: (path: string) => Promise<Uint8Array>, shadows: boolean, file: string = PLAYER_BODY_FILE, options: Readonly<{ compactCrowd?: boolean }> = {}): Promise<PlayerBodies> {
+  static async load(bytes: (path: string) => Promise<Uint8Array>, shadows: boolean, file: string = PLAYER_BODY_FILE, options: Readonly<{ compactCrowd?: boolean; driverGait?: boolean }> = {}): Promise<PlayerBodies> {
     const [buffer, motions] = await Promise.all([bytes(file), file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])]);
     const gltf = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
     try {
@@ -388,7 +390,7 @@ export class PlayerBodies {
     } catch {
       dodge = null;
     }
-    return new PlayerBodies(gltf, shadows, dodge, await mixamoDodge(bytes, file));
+    return new PlayerBodies(gltf, shadows, dodge, await mixamoDodge(bytes, file), Boolean(options.driverGait));
   }
 
   private body(id: string, tint?: THREE.Color): Body {
@@ -538,13 +540,21 @@ export class PlayerBodies {
     }
     const action = body.actions[body.current];
     // Locomotion plays at the body's speed over the clip's own (no foot sliding).
-    if (action) action.timeScale = body.current === "walk" ? Math.max(0.6, Math.min(2, velocity / this.walkSpeed))
+    if (action && this.driverGait && !pose && !dodge && (body.current === "walk" || body.current === "run" || body.current === "sprint")) {
+      // The taxi driver's Rocketbox clips are in place. Median toe speed in the
+      // lowest 35 mm of a stance is 1.40 / 3.20 / 5.01 m/s, measured after
+      // retargeting. Reverse the walk cycle as the driver steps backwards.
+      const pace = body.current === "walk" ? 1.40 : body.current === "run" ? 3.20 : 5.01;
+      action.timeScale = Math.sign(speed) * THREE.MathUtils.clamp(velocity / pace, 0.35, 1.65);
+    } else if (action) action.timeScale = body.current === "walk" ? Math.max(0.6, Math.min(2, velocity / this.walkSpeed))
       : body.current === "jog" ? Math.max(0.7, Math.min(2, velocity / MIXAMO_JOG_MPS))
       : body.current === "run" ? Math.max(0.7, Math.min(2, velocity / (body.actions.jog ? MIXAMO_RUN_MPS : this.runSpeed)))
       : body.current === "sprint" ? Math.max(0.7, Math.min(1.5, velocity / this.sprintSpeed)) : 1;
     body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));
     if (pose) applyPose(body, pose);
-    body.feet.update(!pose && Boolean(body.actions.jog) && (wanted === "jog" || wanted === "run"), this.supportHeight);
+    const running = Boolean(body.actions.jog) && (wanted === "jog" || wanted === "run")
+      || this.driverGait && (wanted === "run" || wanted === "sprint");
+    body.feet.update(!pose && running, this.supportHeight);
     this.drawnCount++;
   }
 

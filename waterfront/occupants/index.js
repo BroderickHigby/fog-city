@@ -20,8 +20,8 @@ import * as T from 'three';
 import {createGltfLoader} from '../../src/render/gltf-loader.ts';
 import {DRIVER_FILE, RIDER_FILES} from './roster.mjs';
 export {DRIVER_FILE, RIDER_FILES, DAX_FILE} from './roster.mjs';
-// (the crowd's maps are 512 px; Dax's body (DAX_FILE) has 1024 px colour maps: assets/imports/rocketbox-crowd/dax.py)
-const DAX_MAP_SIDE=1024;
+// (the crowd's maps are 512 px; Dax and the driver have 1024 px colour maps)
+const CLOSE_UP_MAP_SIDE=1024;
 import {characterFor} from '../../src/render/crowd-humans.ts';
 import {compactCrowdAvatar} from '../../src/render/crowd-avatar-compact.ts';
 import {HAIR_ALPHA_CUT} from '../../src/render/player-body.ts';
@@ -77,7 +77,7 @@ function disposeSeated(c){
  * DOM: root -> Promise<the one SkinnedMesh to draw>, default the promenade's compaction).
  */
 export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,bytes=null,cabin=null,
-  compact=root=>compactCrowdAvatar(root,{alphaTest:HAIR_ALPHA_CUT,maxImageSide:DAX_MAP_SIDE})}={}){
+  compact=root=>compactCrowdAvatar(root,{alphaTest:HAIR_ALPHA_CUT,maxImageSide:CLOSE_UP_MAP_SIDE})}={}){
   const load=bytes??(async p=>{const r=await fetch(assetRoot+p);if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());});
   const group=new T.Group();group.name='cab:occupants';
   // seatCharacter() leaves the driver posed at steer 0; update() re-poses the arms whenever

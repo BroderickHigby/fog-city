@@ -93,6 +93,10 @@ const LICENSED = new Map([
     sha256: "ecea52827cb058947ccf6059677261353d26618b3c309d55b0c8180847067acc",
     license: "assets/imports/rocketbox-crowd/LICENSE.md",
   }],
+  ["public/models/crowd/driver.glb", {
+    sha256: "f546c9fd9a308b3877c24bd9f9748efe6e976a9cad37c40f1e387de94f99da9c",
+    license: "assets/imports/rocketbox-crowd/LICENSE.md",
+  }],
   // Race Dax's body: Male_Adult_06 with 1024 px colour maps from the same pinned upstream textures (rocketbox-crowd/dax.py).
   ["public/models/crowd/dax.glb", {
     sha256: "95cc7cb2713f2238d315d2749101900adf8000bb709fea96f3fb775e07d1a52d",

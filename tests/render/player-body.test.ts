@@ -177,6 +177,31 @@ describe("generic online player avatar", () => {
     }
   });
 
+  it("reverses the walking driver's stride and keeps the sprint above the pavement", async () => {
+    const driver = "models/crowd/driver.glb";
+    const model = new Uint8Array(readFileSync(new URL(`../../public/${driver}`, import.meta.url)));
+    const humans = await PlayerBodies.load(async path => path === driver ? model : importedBytes(path), false, driver, { driverGait: true });
+    disposables.push(humans);
+    const step = (speed: number, dt: number) => {
+      humans.begin();
+      humans.add("driver", 0, 0, 0, 0, speed, dt);
+      humans.end();
+      return humans.rootOf("driver")!;
+    };
+    const root = step(1.4, .35);
+    const toe = root.getObjectByName("Bip01_L_Toe0")!;
+    const before = toe.getWorldPosition(new THREE.Vector3());
+    step(1.4, .12);
+    expect(toe.getWorldPosition(new THREE.Vector3()).distanceTo(before)).toBeGreaterThan(.05);
+    step(-1.4, .12);
+    expect(toe.getWorldPosition(new THREE.Vector3()).distanceTo(before)).toBeLessThan(.001);
+    for (let i = 0; i < 32; i++) {
+      step(8, 1/60);
+      expect(root.userData.motion).toBe("sprint");
+      expect(Math.min(...shoeSoles(root))).toBeGreaterThan(-.025);
+    }
+  });
+
   it("shares the imported motion bank, selects jogging and sprinting, and keeps player positions exact", async () => {
     const load = vi.fn(importedBytes);
     const first = await PlayerBodies.load(load, false);
