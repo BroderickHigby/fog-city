@@ -62,6 +62,11 @@ pub fn pin(on: bool) {
     PINNED.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Undo [`pin`]: the typology follows its switch again.
+pub fn unpin() {
+    PINNED.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Sets whether high-detail modular kit geometry is enabled by the active
 /// quality tier (`Low`/`Medium` = `false`, `High`/`Hyper`/`--play` = `true`).
 /// Explicit `EO_KIT_DETAIL` env and `--kit-detail` / `--no-kit-detail` CLI
