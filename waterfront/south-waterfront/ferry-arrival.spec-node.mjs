@@ -31,13 +31,13 @@ test('a Ferry start draws its clock, keeps the doors open and preserves the hall
   await ready;
   assert.equal(retired, entry.id);
   assert.equal(terminal.stage, 'preview');
-  assert.equal(terminal.grade, 3);
   const hall = root.getObjectByName('Ferry market hall');
   const hand = root.getObjectByName('clock_hour_N');
   const before = hand.quaternion.clone();
   terminal.update(480);
   assert.ok(hand.quaternion.angleTo(before) > .1);
   const preview = root.getObjectByName('landmark:ferry-building');
+  assert.equal(preview.position.y, 3);
   preview.position.set(0,0,0); preview.rotation.set(0,0,0);
   root.updateMatrixWorld(true);
   const ray = new Raycaster(new Vector3(0,1.7,-5),new Vector3(0,0,1));

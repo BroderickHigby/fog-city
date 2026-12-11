@@ -120,13 +120,13 @@ function advance(w, people, player, occupied, dt) {
   }
 }
 
-export function createFerryShoppers(world, readGrade) {
-  let grade, shoppers, elapsed = 0;
-  function reset() { shoppers = null; grade = undefined; elapsed = 0; }
+export function createFerryShoppers(world) {
+  // Match the hall's foot collider even if the landmark has not downloaded.
+  const grade = meshGroundHeight(world, ferry.x, ferry.z);
+  let shoppers, elapsed = 0;
+  function reset() { shoppers = null; elapsed = 0; }
   function step(focus, player, occupied, dt, visible) {
     if (Math.hypot(focus.x - ferry.x, focus.z - ferry.z) > 160 || !(dt > 0)) return;
-    grade ??= readGrade();
-    if (!Number.isFinite(grade)) return;
     shoppers ??= visitors();
     elapsed += dt;
     const walker = player && Math.abs(player.y - grade) < 2
@@ -145,7 +145,7 @@ export function createFerryShoppers(world, readGrade) {
       [p.x,p.z] = ferry.toWorld(shopper.x,shopper.z);
       if (shopper.z < -7) p.y = meshGroundHeight(world, p.x, p.z);
       else p.y = grade + (shopper.z < door ? .17 : floor);
-      // Don't appear on top of a player when the hall first loads. Once
+      // Don't appear on top of a player when they first approach. Once
       // visible, the normal foot collider lets people brush past each other.
       p.visible ||= !occupied(p.x,p.z);
       if (p.visible) visible.push(p);

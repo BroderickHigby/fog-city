@@ -10,11 +10,10 @@ import { addFerryHall } from './ferry-hall.js';
 export function ferryArrival(root, loader, near, setShadows) {
   let preview = near && loader.loadAsync(new URL('./ferry-preview.glb', import.meta.url).href)
     .then(gltf => gltf.scene, error => { console.warn('[city] Ferry preview', error); return null; });
-  let layer, hall, grade, closed = false, stage = 'pending';
+  let layer, hall, closed = false, stage = 'pending';
   function furnish(model) {
     const interior = addFerryHall(model, hall);
     if (!hall) interior.add(southDisplays(), southGable());
-    grade = model.position.y;
     return interior;
   }
   function retire() {
@@ -24,7 +23,6 @@ export function ferryArrival(root, loader, near, setShadows) {
     layer = null;
   }
   return {
-    get grade() { return grade; },
     get stage() { return stage; },
     place(entry, ground, fallbacks) {
       if (!preview) return;

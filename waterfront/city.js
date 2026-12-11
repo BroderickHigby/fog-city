@@ -612,7 +612,6 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const nearNow = () => streamer.radius === TILE_RADIUS_M && streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M) && (far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false);
   const marked = { tiles: false, far: false, near: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
-    ferryGrade: () => ferry.grade,
     frontageFootObstacles: angler.footObstacles,
     streetLife: life,
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */

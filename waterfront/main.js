@@ -655,7 +655,7 @@ async function start() {
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
-  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, city.ferryGrade);
+  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world);
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground });

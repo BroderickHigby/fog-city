@@ -142,12 +142,12 @@ function start(route) {
   };
 }
 
-export function createNeighborhoodWalkers(stream, world, ferryGrade) {
-  const shoppers = ferryGrade && createFerryShoppers(world, ferryGrade);
+export function createNeighborhoodWalkers(stream, world) {
+  const shoppers = createFerryShoppers(world);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
   let visible = [];
   function reset() {
-    shoppers?.reset();
+    shoppers.reset();
     for (const district of districts)
       if (district.walks) district.walks = district.walks.map((w) => start(w.route));
     visible = [];
@@ -197,7 +197,7 @@ export function createNeighborhoodWalkers(stream, world, ferryGrade) {
         }
       }
     }
-    shoppers?.step(focus, player, occupied, dt, visible);
+    shoppers.step(focus, player, occupied, dt, visible);
     return visible;
   }
   function nearby(point) {

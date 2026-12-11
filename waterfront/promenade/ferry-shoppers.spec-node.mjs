@@ -21,14 +21,30 @@ function at(u, v) {
 }
 const inside = at(0,27);
 
-test('visitors wait for their building, clear when away and replay after reset', () => {
-  let level;
-  const visitors = createNeighborhoodWalkers(null, world, () => level);
+test('market collision contacts are identical with an immediate, delayed or missing landmark', () => {
+  const approach = at(0,-4);
+  function replay(loadedAt) {
+    let tick = 0;
+    // Exercise the former render callback seam. No shopper may wait for it.
+    const walkers = createNeighborhoodWalkers(null, world, () => tick >= loadedAt ? grade : undefined);
+    const contacts = [];
+    for (; tick < 120; tick++) {
+      walkers.step(approach, car, null, DT);
+      contacts.push(walkers.nearby(approach));
+    }
+    return contacts;
+  }
+  const ready = replay(0);
+  assert.equal(ready[0].length, 5);
+  assert.deepEqual(replay(60), ready);
+  assert.deepEqual(replay(Infinity), ready);
+});
+
+test('visitors use the surveyed floor, clear when away and replay after reset', () => {
+  const visitors = createNeighborhoodWalkers(null, world);
   const step = (focus = inside) => visitors.step(focus, car, null, DT);
-  assert.deepEqual(step(), []);
-  level = grade;
   const first = structuredClone(step());
-  assert.ok(first.some(p => p.role === 'market vendor'));
+  assert.equal(first.find(p => p.role === 'market vendor').y, inside.y);
   assert.ok(first.some(p => p.tote));
   assert.ok(first.some(p => p.chat));
   assert.ok(visitors.nearby(first[0]).some(p => p.id === first[0].id));
@@ -39,7 +55,7 @@ test('visitors wait for their building, clear when away and replay after reset',
 });
 
 test('shoppers clear the door posts, produce counters and each other in both directions', () => {
-  const visitors = createNeighborhoodWalkers(null, world, () => grade);
+  const visitors = createNeighborhoodWalkers(null, world);
   const passed = new Set(), paused = new Set();
   const check = at(0, 1.68);
   const produce = at(-1.94, 6.9);
@@ -65,7 +81,7 @@ test('shoppers clear the door posts, produce counters and each other in both dir
 });
 
 test('a person in the doorway stops an incoming shopper, who resumes after they pass', () => {
-  const visitors = createNeighborhoodWalkers(null, world, () => grade);
+  const visitors = createNeighborhoodWalkers(null, world);
   const player = at(-.91, 1.68);
   const step = walker => visitors.step(inside, car, walker, DT);
   const target = at(-.91, .2);
