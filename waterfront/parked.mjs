@@ -17,6 +17,7 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
+import { keepOutLookup } from './street-life/keep-out.mjs';
 import { roadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
 const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
@@ -102,6 +103,19 @@ export function createParked(world, roads, route, parking) {
       }
     }
   }
+  // The renderer, driving physics and door interactions all skip vehicles taken
+  // out of the parked fleet. Hold only mapped slots, never a player's ride.
+  const mapped = cars.slice(), held = new Set();
+  function keepOut(zones) {
+    for (const v of held) v.taken = false;
+    held.clear();
+    const inside = keepOutLookup(zones);
+    for (const v of mapped) {
+      if (v.taken || !inside(v.state)) continue;
+      v.taken = true;
+      held.add(v);
+    }
+  }
   function nearby(car) {
     const out = [];
     for (const v of cars) {
@@ -143,6 +157,7 @@ export function createParked(world, roads, route, parking) {
   }
   return {
     cars,
+    keepOut,
     nearby,
     update,
     open,

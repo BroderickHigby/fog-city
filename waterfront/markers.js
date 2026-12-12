@@ -1,7 +1,9 @@
 import * as T from 'three';
+import { createFareArrows } from './fare-arrows.mjs';
 export function createMarkers(scene, ground, fallbackRider) {
   const group = new T.Group();
   scene.add(group);
+  const arrows = createFareArrows(group, ground);
   const paint = new T.MeshBasicMaterial({
     color: '#b4ffcf',
     side: T.DoubleSide,
@@ -51,8 +53,9 @@ export function createMarkers(scene, ground, fallbackRider) {
   group.visible = false;
   return function show(fare, target, seconds, car) {
     group.visible = !!target;
-    if (!target) return;
+    if (!target) return arrows(null);
     paint.color.set(fare.phase === 'pickup' ? '#97f0c7' : '#ffd58c');
+    arrows(fare.streetRoute, target, car, paint.color);
     fill.color.copy(paint.color);
     const { x, z, heading } = target,
       y = ground(x, z);

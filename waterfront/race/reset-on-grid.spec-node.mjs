@@ -17,10 +17,11 @@ test('R on the grid or in the countdown is the grid slot; while racing the respa
 });
 
 test('street recovery can face backwards on an eastbound grid on Beach St', async () => {
-  const { world, roads, courses, ground } = await loadRaceCity();
-  // Reproduce the original eastbound start. The new opening sprint runs the other way.
-  const opening = courses.find((c) => c.id === 'opening');
-  const slot = gridSlots(buildCourse(roads, { start: opening.start, stops: [...opening.stops].reverse() }))[3];
+  const { world, roads, ground } = await loadRaceCity();
+  // Keep the original eastbound grid independent of later opening routes.
+  const stops = [['n25479000', 'Beach St at Powell St'], ['n25477000', 'Beach St'],
+    ['n25475000', 'Pier 39'], ['n24550000', 'Ferry Building']];
+  const slot = gridSlots(buildCourse(roads, { start: 60, stops }))[3];
   const height = ground ?? (() => 0);
   const p = recoveryPose(slot, roads, world, height, () => []);
   assert.ok(p, 'a street pose near the grid');

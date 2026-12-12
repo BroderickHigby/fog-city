@@ -8,7 +8,7 @@ import { OPENING_COURSE } from './opening-course.mjs';
 
 // The gameplay ID still selects the opening race. The hosted board and older
 // saves use that ID for Pier 39 → Ferry Building, the opposite direction.
-export const OPENING_RECORD = Object.freeze({ id: 'opening-ferry-pier39-v2', shared: false });
+export const OPENING_RECORD = Object.freeze({ id: 'opening-ferry-marina-v3', shared: false });
 export function courseRecord(id) {
   return id === OPENING_COURSE.id ? OPENING_RECORD : { id, shared: true };
 }

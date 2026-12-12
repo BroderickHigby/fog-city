@@ -1,8 +1,9 @@
 // LC_ALL=C node --test waterfront/sticky/first-race.spec-node.mjs
-// S0, the opening race: the course (2 to 3 km, Ferry Building to Pier 39, one easy
-// drift corner, the sights at the right metres) and the first race's tune (a new player, no
+// S0, the opening race: the course (4.8 km, Ferry Building to Marina Boulevard, six
+// turns, the sights at the right metres) and the first race's tune (a new player, no
 // boost, no drift, a cautious top speed, finishes in the top three).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { runNoviceRace, NOVICE } from './novice-race.mjs';
@@ -12,6 +13,7 @@ import { openingGrid } from './index.js';
 import { pickStart, OPENING_START, startStill } from '../menu-starts/pick.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { planKerb } from '../street-life/plan.mjs';
+import { createParked } from '../parked.mjs';
 import { keepOutLookup } from '../street-life/keep-out.mjs';
 import { courseKeepOut, leavesForRace, COURSE_KEEP_OUT, RACE_TRAFFIC } from '../race/race-traffic.mjs';
 import { gridSlots, gridOrder, orderFor, OPENING_SLOT } from '../race/field.mjs';
@@ -20,27 +22,39 @@ const city = await loadRaceCity();
 const course = city.courses.find((c) => c.id === 'opening');
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-test('the opening sprint follows the north course from the Ferry Building to Pier 39', () => {
+test('the opening sprint follows the north course from the Ferry Building past Pier 39 to Marina Boulevard', () => {
   assert.ok(course, 'courses.mjs registers the opening course');
-  assert.ok(course.length >= 2000 && course.length <= 3000, course.length.toFixed(0));
+  assert.ok(course.length >= 4800 && course.length <= 4820, course.length.toFixed(0));
   const grid = gridSlots(course)[OPENING_SLOT], finish = course.route.at(course.finish);
   const ferry = toLocal(37.7954097, -122.3936604);
   const angle = wrap(Math.atan2(ferry.x - grid.x, grid.z - ferry.z) - grid.heading);
   assert.ok(angle > 0 && angle < .35, 'clock tower in front and to the right at the grid');
   assert.ok(Math.hypot(grid.x - ferry.x, grid.z - ferry.z) < 180);
   // The entrance appears at (-1492, -1427) in sights/views.mjs.
-  assert.ok(Math.hypot(finish.x + 1492, finish.z + 1427) < 55, 'finish beside the Pier 39 entrance');
+  const pier = course.route.at(OPENING_SIGHTS.find((s) => s.id === 'pier39').s);
+  assert.ok(Math.hypot(pier.x + 1492, pier.z + 1427) < 55, 'pass the Pier 39 entrance');
+  const fort = course.route.districts.find((d) => d.name === 'Fort Mason');
+  assert.ok(course.finish > fort.s && course.finish < fort.s + 210, 'finish just past Fort Mason');
+  // The first passenger waits on this same westbound carriageway. No turn in the 140 m pickup window.
+  const street = course.route.street(course.finish);
+  assert.equal(street.id, 'c8702201');
+  assert.equal(street.name, 'Marina Blvd');
+  assert.ok(street.oneway && Math.sin(finish.heading) < 0);
+  for (let d = 0; d <= 140; d += 5) {
+    assert.equal(course.route.street(course.finish + d).id, street.id);
+    assert.ok(Math.abs(wrap(course.route.at(course.finish + d).heading - finish.heading)) < .01);
+  }
   assert.ok(course.route.length - course.finish >= COURSE_KEEP_OUT.after, 'room to stop past the finish');
   // These streets already have the north race's grade. Require the same carriageway
   // and the same direction, including the bend and the run-out after the finish.
   assert.deepEqual(course.route.streets, city.route.streets.slice(0, course.route.streets.length));
-  assert.deepEqual([...new Set(course.route.streets.map((e) => e.name))], ['The Embarcadero', 'Beach St']);
+  assert.deepEqual([...new Set(course.route.streets.map((e) => e.name))], ['The Embarcadero', 'Beach St', 'Mason St', 'Bay St', 'Laguna St', 'Marina Blvd']);
   for (let s = 0; s < course.route.length; s += 10) assert.deepEqual(course.route.at(s), city.route.at(s));
 });
 
-test('one easy drift corner, and no other turn sharper than 30 degrees', () => {
-  const corners = [];
-  for (let s = course.start + 20; s < course.finish - 20; s += 10) {
+test('one easy drift corner and no other sharp turn on the first leg to Pier 39', () => {
+  const corners = [], pier = OPENING_SIGHTS.find((s) => s.id === 'pier39');
+  for (let s = course.start + 20; s < pier.s; s += 10) {
     const turn = Math.abs(wrap(course.route.at(s + 25).heading - course.route.at(s - 25).heading));
     if (turn > .5) corners.push(s);
   }
@@ -54,7 +68,8 @@ test('one easy drift corner, and no other turn sharper than 30 degrees', () => {
 
 test('the sights are named where the course passes them, in order', () => {
   assert.deepEqual(OPENING_SIGHTS.map((s) => s.id), ['ferry-building', 'pier1', 'pier7', 'exploratorium',
-    'levis-plaza', 'coit-tower', 'cruise-terminal', 'alcatraz-landing', 'pier39']);
+    'levis-plaza', 'coit-tower', 'cruise-terminal', 'alcatraz-landing', 'pier39', 'pier41',
+    'fishermans-wharf', 'hyde-beach-turnaround', 'ghirardelli', 'fort-mason']);
   let previous = course.start;
   for (const s of OPENING_SIGHTS) {
     const p = toLocal(s.lat, s.lon), n = course.route.nearest(p.x, p.z);
@@ -97,6 +112,25 @@ test('first-race tune: a new player finishes in the top three, and the field sta
 // course. The opening course hands street-life a keep-out corridor (race-traffic.mjs courseKeepOut); here it is
 // checked against the real city's kerb-car plan.
 const kept = keepOutLookup(courseKeepOut(course));
+test('mapped parking on Bay and Marina clears too, leaving side streets and player rides alone', () => {
+  const parking = JSON.parse(readFileSync(new URL('../../public/tiles/sf/parking.json', import.meta.url)));
+  const fleet = createParked(city.world, city.roads, city.route, parking);
+  const corridor = fleet.cars.filter((v) => kept(v.state));
+  const streets = corridor.map((v) => course.route.street(course.route.nearest(v.state.x, v.state.z).s).name);
+  assert.ok(streets.includes('Bay St') && streets.includes('Marina Blvd'));
+  const [ride, other] = corridor;
+  ride.taken = true;
+  assert.ok(fleet.nearby(other.state).length > 0);
+  // Both the start menu and the grid clear the course.
+  for (let pass = 0; pass < 2; pass++) fleet.keepOut(courseKeepOut(course));
+  for (const v of fleet.cars) assert.equal(Boolean(v.taken), kept(v.state), v.id);
+  assert.deepEqual(fleet.nearby(other.state), []);
+  assert.ok(fleet.open(other.state.x, other.state.z));
+  fleet.keepOut([]);
+  assert.deepEqual(fleet.cars.filter((v) => v.taken), [ride]);
+  assert.ok(fleet.nearby(other.state).length > 0);
+});
+
 const kerbCars = (() => {
   const degree = new Map();
   for (const e of city.roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
@@ -131,8 +165,8 @@ test('the corridor is the course\'s own street: cars parked on the streets besid
   const beside = kerbCars.filter((k) => k.dist > Math.max(K.min, k.width / 2 + K.margin) + K.step);
   assert.ok(beside.length > 1000, 'the plan around the course: ' + beside.length);
   assert.equal(beside.filter((k) => kept(k.c)).length, 0);
-  // (and the corridor is a few hundred circles, not the neighborhood)
-  assert.ok(kept.size > 300 && kept.size < 800, 'zones: ' + kept.size);
+  const from = Math.max(0, course.start - K.back);
+  assert.equal(kept.size, 1 + Math.floor((course.finish + K.after - from) / K.step));
 });
 
 test('all eight grid places, the first corner and the finish line stand inside the corridor', () => {

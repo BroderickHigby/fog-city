@@ -16,6 +16,7 @@ import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wa
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
+import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
@@ -1657,7 +1658,7 @@ async function start() {
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
       rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
-      kerbCars: (zones) => city.streetLife?.keepOut?.(zones) },
+      kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     createView: () => createCab(scene, renderer, true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
@@ -1709,13 +1710,33 @@ async function start() {
       const next=startFare(route,pos.s,p=>canLoad(p)&&kerbFree(route,p,standingKerbCars,box=>settledKerb(box,car)),null,manual,sequence,undefined,true);
       if(next)trip={route,fare:next};
     }
-    if(!trip)return;
+    bookTrip(trip, manual);
+  }
+  // Reserve the rider's space before the Marina kerb streams into view. Route from
+  // the finish, but decide whether a parked car is visible from the actual taxi.
+  let parkTrip = null;
+  function reserveParkRide({ route, finish }) {
+    const origin = route.at(finish, route.lane(finish));
+    parkTrip = makeMarinaFare({ dispatch, car: origin, viewer: car, sequence: meter.read().rides + 1, canLoad: canPlanLoad });
+    if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
+  }
+  function startParkRide() {
+    const trip = parkTrip;
+    parkTrip = null;
+    if (mode !== 'driver' || !canRequestRider() || race.locked() || multiplayer?.racing()) return false;
+    return bookTrip(trip ?? makeMarinaFare({ dispatch, car, sequence: meter.read().rides + 1, canLoad: canPlanLoad }), true);
+  }
+  function holdStops(path, job) {
+    fareKerb.book(path, job);
+    city.streetLife.clearway?.(fareKerb.zone());
+  }
+  function bookTrip(trip, manual) {
+    if (!trip) return false;
     changeLeg(trip.route);
     leg++;
     // (the guided driver stops at every sign on the way: its deadline has the time for them, taximeter.mjs)
     fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(rules, trip.fare.pickup, trip.fare.drop)), streetRoute:navigation, tripId:meter.newTrip() };
-    fareKerb.book(navigation, fare);
-    city.streetLife.clearway?.(fareKerb.zone());
+    holdStops(navigation, fare);
     recentDropStreets.push(navigation.street(fare.drop.s).name);
     if(recentDropStreets.length>4)recentDropStreets.shift();
     lastReceipt=null;
@@ -1724,6 +1745,7 @@ async function start() {
     curbDwell = 0;
     menu(false);
     lastHud = -1;
+    return true;
   }
   /** "Drive me there" on the map: the cab drives itself to `target` { x, z, name }. Returns { ok, message }. */
   function startAutopilot(target, runActive = false) {
@@ -1898,10 +1920,10 @@ async function start() {
     if (mode === 'intro') {
       const start = $('sticky-intro-race');
       if (!start || start.disabled || !start.getClientRects().length || event.repeat || event.defaultPrevented) return;
-      if (![document.body, $('world'), start].includes(event.target) || !['w', ' ', 'enter'].includes(k)) return;
+      if (![document.body, $('world'), start].includes(event.target) || !['w', 'arrowup', ' ', 'enter'].includes(k)) return;
       event.preventDefault();
       start.click();
-      if (k === 'w') keys.add(k);
+      if (k === 'w' || k === 'arrowup') keys.add(k);
       return;
     }
     if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
@@ -2102,7 +2124,7 @@ async function start() {
     }
     // (a stop's kerb is given back to the parked cars once the cab has driven away from it; the cab may be
     // parked while the player is in another car, and a settled fare no longer holds its stops)
-    if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : null)) city.streetLife.clearway?.(fareKerb.zone());
+    if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)) city.streetLife.clearway?.(fareKerb.zone());
     const passenger = autopilot?.stop ?? fareTarget(fare);
     const stopping = rule && (!passenger || rule.s < passenger.s) ? rule : null;
     waitingFor =
@@ -2441,7 +2463,9 @@ async function start() {
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
-    actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
+    const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
+    if (navigating) actPromptView.hide();
+    else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action;
     // On touch the action is a real button, so it needs only the verb and targeted vehicle.
@@ -2456,7 +2480,7 @@ async function start() {
     const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
-    if (!race.locked()) actPromptView.hint();
+    if (!race.locked() && !navigating) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -2934,7 +2958,7 @@ async function start() {
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
   attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
-    act: { chooseMode, requestRider, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
+    act: { chooseMode, requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.

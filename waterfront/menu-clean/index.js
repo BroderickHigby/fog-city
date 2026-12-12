@@ -144,7 +144,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? '2.3 km · 8 cars · $1,000 stake' : 'Drive anywhere. Pick up fares with E.';
+      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -196,6 +196,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   intro.addEventListener('keydown', (e) => {
     const t = e.target;
     if (t instanceof HTMLInputElement && t.type !== 'checkbox') return;
+    if (e.key === 'ArrowUp' && t.id === 'sticky-intro-race' && !intro.classList.contains('grid-options')) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowDown' ? 1 : -1); }
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && t instanceof HTMLSelectElement) { e.preventDefault(); e.stopPropagation(); turnSelect(t, e.key === 'ArrowRight' ? 1 : -1); }
     else if (e.key === 'Escape' && !more.hidden) { e.preventDefault(); e.stopPropagation(); showMore(false); }

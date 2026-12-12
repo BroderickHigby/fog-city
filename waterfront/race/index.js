@@ -245,11 +245,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
-  function pickCourse(id, staged = false) {
+  function pickCourse(id, staged = false, openingRun = false) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     pendingPick = id;
     startAt = { where: staged ? 'here' : 'grid', course: id };
-    const r = startNow(state, null, staged);
+    const r = startNow(state, null, staged, openingRun);
     state = r.state;
     handle(r.events, lastCar);
     return state.phase === (staged ? 'countdown' : 'grid');
@@ -333,7 +333,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           daxOut = false; swap = null; leaveTaxi();
           ensureView();
           resetM3();
-          if (!rematch) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });
+          if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });
           balanceBefore = meter.read().cents;
           // (the course of this race: the one picked from the list, else the Ferry Building to the Marina)
           useCourse(courses.find((c) => c.id === pendingPick) ?? courses[0]);
@@ -385,7 +385,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const lock = forfeit.pending()?.lock;
           // The field's order at the line, and what it pays (settle.mjs: stake, purse by position, no money on a rematch).
           const finalOrder = fieldStandings(fieldCars());
-          const settled = settleFinish({ event: e, order: finalOrder, rematch, moneyId: moneyId(e.raceId) });
+          const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId) });
           const { position, won, purseCents: purse } = settled;
           if (rematch) rematch = settled.rematch;
           if (!settled.stake) forfeit.end(lock);
@@ -393,11 +393,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
           try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }
           catch (error) { console.warn('Race progress', error); }
-          if (settled.purse) Promise.resolve(meter.adjust(settled.purse.id, settled.purse.cents)).catch(() => {});
-          fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name };
+          const award = settled.reward ?? settled.purse;
+          if (award) Promise.resolve(meter.adjust(award.id, award.cents)).catch(() => {});
+          fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name, reward: settled.rewardCents };
           banner = {
             won, how: e.how, seconds: e.seconds,
-            text: ordinal(position) + ' of ' + finalOrder.length + '. ' + (rematch ? (won ? 'You won the rematch.' : 'Rematch lost.')
+            text: state.openingRun ? (settled.rewardCents ? 'You earned $1,000' : 'Race unfinished')
+              : ordinal(position) + ' of ' + finalOrder.length + '. ' + (rematch ? (won ? 'You won the rematch.' : 'Rematch lost.')
               : resultLine({ won, how: e.how, playerInDaxCar: Boolean(stolen), daxInTaxi: inTaxi })) + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : ''),
           };
           count = null;
@@ -660,7 +662,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       const daxNow = dax ? dax.progress.best : course.start;
       const stand = standings(you.best, daxNow, car.speed, daxSpeed());
       input.player = you.best; input.dax = daxOut ? Math.min(daxNow, finish - 1) : daxNow; input.gapM = stand.gapM;
-      const out = dnfAfter !== null && t >= dnfAfter;
+      // A newcomer may trail the field. Keep their finish line and pickup available.
+      const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;
       input.finished = youIn || out ? (daxIn && (!youIn || crossedAt.get('race:dax') < crossedAt.get('player')) ? 'dax' : youIn ? 'player' : (you.best >= daxNow ? 'player' : 'dax')) : null;
       lastStand = stand;
       if (finish - you.best < 400 && stand.gapS < 1) tell('close');
@@ -933,7 +936,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       // (the car ahead and the car behind, in seconds: the field's own gaps)
       const ahead = me > 0 ? rows[me - 1] : null, behind = me >= 0 && me < rows.length - 1 ? rows[me + 1] : null;
       const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + ' s';
-      setText('race-gap', daxOut ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : ' · $1,000 on Dax')
+      setText('race-gap', daxOut ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? ' · $1,000 at the finish' : ' · $1,000 on Dax')
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
       setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km to go');
     }
@@ -1057,7 +1060,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     previewOpening,
     startOpening(car, staged = false) {
       lastCar = car;
-      return pickCourse('opening', staged);
+      return pickCourse('opening', staged, true);
     },
     /** The course list (test hook and HUD): [{ id, name, km, laps, dist }] nearest first, or null when closed. */
     /** A course's street cleared of kerb-parked cars now (sticky: the start menu shows the opening grid). */
@@ -1268,7 +1271,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       field: {
         order: lastOrder, rows: standingRows().map((r) => ({ key: r.key, name: r.name, gapS: r.gapS === null ? null : +r.gapS.toFixed(2), done: r.done })),
         crossed: Object.fromEntries([...crossedAt].map(([k, t]) => [k, +t.toFixed(2)])), playerSlot: order ? order.player + 1 : null,
-        result: fieldResult && { order: fieldResult.order, position: fieldResult.position, purse: fieldResult.purse, course: fieldResult.course },
+        result: fieldResult && { order: fieldResult.order, position: fieldResult.position, purse: fieldResult.purse, course: fieldResult.course, reward: fieldResult.reward },
         cars: others.map((it) => ({ key: it.key, name: it.entry.name, model: it.entry.model, s: +it.d.progress.best.toFixed(1), v: +Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0).toFixed(1),
           x: +it.d.car.x.toFixed(1), z: +it.d.car.z.toFixed(1), heading: +it.d.car.heading.toFixed(3), resets: it.d.resets, watch: it.d.watchResets ?? 0, spins: it.d.spins, hits: it.d.hits, why: it.d.why ?? null })),
         views: fieldViews.info(), parkHeld: parkHold?.held ?? [], menu: menu.isOpen() ? menu.items() : null,

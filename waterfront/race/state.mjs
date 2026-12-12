@@ -5,6 +5,7 @@
 
 export const HZ = 60;
 export const STAKE_CENTS = 100000;
+export const OPENING_REWARD_CENTS = 100000;
 export const TIMING = Object.freeze({
   narrateAfter: Math.round(2.5 * HZ), // after the first driving input
   notice: 45 * HZ, // "Honk to race Dax (H)" window
@@ -84,7 +85,7 @@ export function createRaceState() {
     phase: 'idle', t: 0, tick: 0,
     firstInputAt: null, narrated: false, noticeUntil: -1, daxOffered: false,
     cooldownUntil: 0, fareLineAt: -Infinity, offerCount: 0, declines: 0,
-    raceId: 0, races: 0, wins: 0, losses: 0,
+    raceId: 0, openingRun: false, races: 0, wins: 0, losses: 0,
     startTick: 0, leader: null, pendingLeader: null, pendingSince: 0, leadChanges: 0,
     lineAt: -Infinity, used: [],
     winner: null, raceTicks: 0, gapM: 0, deltaCents: 0, how: null,
@@ -212,15 +213,18 @@ export function stepRace(state, input = {}) {
 }
 
 function accept(s, events, rematch = false) {
-  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
+  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, openingRun: false, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
   events.push({ type: 'accept', rematch, raceId: next.raceId });
   return next;
 }
 function finish(s, events, winner, how) {
-  const deltaCents = winner === 'player' ? STAKE_CENTS : -STAKE_CENTS;
+  // Only the guided start pays for completing the route, regardless of place.
+  const deltaCents = s.openingRun ? (how === 'line' ? OPENING_REWARD_CENTS : 0)
+    : winner === 'player' ? STAKE_CENTS : -STAKE_CENTS;
   const next = { ...to(s, 'banner'), winner, how, deltaCents, raceTicks: s.tick - s.startTick, races: s.races + 1,
     wins: s.wins + (winner === 'player' ? 1 : 0), losses: s.losses + (winner === 'dax' ? 1 : 0) };
   events.push({ type: 'finish', winner, how, deltaCents, raceId: s.raceId, seconds: next.raceTicks / HZ });
+  if (s.openingRun) return next; // no wager or Dax payout line
   const list = how === 'forfeit' ? LINES.forfeit : winner === 'player' ? LINES.youWin : LINES.heWins;
   return raceLine(next, events, list, s.raceId - 1, true);
 }
@@ -244,7 +248,7 @@ export function requestRace(state, blocked = null) {
  * From idle or an open offer straight to the grid; blocked (a fare, on foot) nothing happens but the
  * fare line. The grid then waits for Dax's arrival (stepRace input gridReady) before the countdown.
  */
-export function startNow(state, blocked = null, staged = false) {
+export function startNow(state, blocked = null, staged = false, openingRun = false) {
   const events = [];
   if (state.phase !== 'idle' && state.phase !== 'offered') return { state, events };
   if (blocked) {
@@ -252,6 +256,7 @@ export function startNow(state, blocked = null, staged = false) {
     return { state, events };
   }
   const s = accept({ ...state, offerCount: state.offerCount + 1 }, events);
+  s.openingRun = openingRun;
   events.at(-1).by = 'button';
   // A player already looking at the grid needs no transport, fade or second prompt.
   if (staged) {

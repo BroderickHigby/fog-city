@@ -1,18 +1,17 @@
-// The first 2.3 km of the northbound drive, with its own grid, gates and beginner field.
-// Pier 39 is on the right after the left bend onto Beach St. The route continues to
-// Powell St to give the field room to slow down beyond the line.
-export const OPENING_PACE = 0.66;
+// The first 4.8 km of the northbound drive. Leave the rest of the first Marina
+// Boulevard straight clear beyond the line for the player's first passenger.
+export const OPENING_PACE = 0.645;
 
 export const OPENING_COURSE = Object.freeze({
-  id: 'opening', name: 'Ferry Building to Pier 39', short: 'Ferry Building · The Embarcadero · Pier 39',
-  laps: 1, start: 60, runOut: 158, pace: OPENING_PACE, opening: true,
-  stops: Object.freeze([['n24550000', 'Ferry Building'], ['n25475000', 'Pier 39'], ['n25477000', 'Beach St'], ['n25479000', 'Beach St at Powell St']]),
+  id: 'opening', name: 'Ferry Building to Marina Boulevard', short: 'Ferry Building · Pier 39 · Marina Blvd',
+  laps: 1, start: 60, runOut: 347, pace: OPENING_PACE, opening: true,
+  stops: Object.freeze([['n24550000', 'Ferry Building'], ['n25475000', 'Pier 39'], ['n26759000', 'Fort Mason'], ['n26791000', 'Marina Blvd']]),
 });
 
 /**
  * Metres on the northbound route at each sight's nearest point. Pier 1 uses the
- * landward edge of the surveyed deck in south-waterfront/sites.mjs. The line
- * faces the Pier 39 entrance in sights/views.mjs near Stockton St. Coit Tower
+ * landward edge of the surveyed deck in south-waterfront/sites.mjs. Pier 39, Pier 41, the
+ * crab sign and the Hyde St turnaround use targets in sights/views.mjs. Coit Tower
  * looks over Pier 27, so announce it a few seconds before the terminal.
  */
 export const OPENING_SIGHTS = Object.freeze([
@@ -25,6 +24,11 @@ export const OPENING_SIGHTS = Object.freeze([
   { id: 'cruise-terminal', name: 'Cruise Terminal', line: 'Pier 27 on the right', lat: 37.8054, lon: -122.4023, s: 1541 },
   { id: 'alcatraz-landing', name: 'Alcatraz Landing', line: 'Pier 33 on the right', lat: 37.8066, lon: -122.4040, s: 1740 },
   { id: 'pier39', name: 'Pier 39', line: 'Wharf entrance on the right', lat: 37.808357, lon: -122.41064, s: 2334 },
+  { id: 'pier41', name: 'Pier 41', line: 'Ferry terminal to the right', lat: 37.8090595, lon: -122.4121954, s: 2458 },
+  { id: 'fishermans-wharf', name: "Fisherman's Wharf", line: 'Crab stands to the right', lat: 37.8083297, lon: -122.4157038, s: 2639 },
+  { id: 'hyde-beach-turnaround', name: 'Hyde Street', line: 'Cable car turnaround to the right', lat: 37.8069873, lon: -122.4209266, s: 3458 },
+  { id: 'ghirardelli', name: 'Ghirardelli Square', line: 'Chocolate factory to the right', lat: 37.8059, lon: -122.4229, s: 3652 },
+  { id: 'fort-mason', name: 'Fort Mason', line: 'The old piers to the right', lat: 37.8063, lon: -122.4310, s: 4680 },
 ].map(Object.freeze));
 /** A sight's name shows this many metres before the course passes it, for this many seconds. */
 export const SIGHT_SHOW = Object.freeze({ lead: 90, seconds: 3.2 });

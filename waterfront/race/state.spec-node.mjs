@@ -259,3 +259,18 @@ test('a staged start commits once and shows three immediately, then two, one and
   assert.equal(startNow(idle, 'fare', true).state.phase, 'idle');
   assert.equal(startNow(idle).state.phase, 'grid');
 });
+
+test('the opening drive rewards the finish once, including behind Dax, and leaves other starts alone', () => {
+  const start = startNow(createRaceState(), null, true, true);
+  const driving = run(start.state, GO_TICK).state;
+  assert.equal(driving.phase, 'racing');
+  for (const finished of ['player', 'dax']) {
+    const done = run(driving, 3, { finished });
+    assert.equal(done.state.winner, finished);
+    assert.equal(done.state.deltaCents, 100_000);
+    assert.deepEqual(done.events.filter(e => e.type === 'finish').map(e => e.deltaCents), [100_000]);
+    assert.equal(startNow(stopRace(done.state).state).state.openingRun, false);
+  }
+  assert.equal(stopRace(driving).state.deltaCents, 0);
+  assert.equal(stepRace({ ...driving, tick: driving.startTick + TIMING.limit }).state.deltaCents, 0);
+});
