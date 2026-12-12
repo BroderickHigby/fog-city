@@ -158,11 +158,12 @@ fn settle(f: &mut Fixture, cam: &Camera, mut check: impl FnMut(&mut Fixture)) ->
     frames
 }
 
-/// Per group: what the cull pass drew (box, near rung, mid rung).
+/// Per group: what the cull pass drew (box, near rung, mid rung), by part: a
+/// building's walls, and (`CITY_GLASS`) its opaque glass as an object of its own.
 fn exclusive(f: &Fixture, cam: &Camera) -> (usize, usize) {
     let out = f.renderer.cull_readback(&f.ctx, cam).unwrap();
     let objects = f.renderer.objects_readback(&f.ctx).unwrap();
-    let mut by_group: HashMap<u32, [u32; 3]> = HashMap::new();
+    let mut by_group: HashMap<u32, [[u32; 3]; 2]> = HashMap::new();
     for d in out.draws.iter().filter(|d| d[1] == 1) {
         let o = &objects[d[4] as usize];
         let k = match o.lod_role {
@@ -171,14 +172,16 @@ fn exclusive(f: &Fixture, cam: &Camera) -> (usize, usize) {
             LOD_KIT_MID => 2,
             _ => continue,
         };
-        by_group.entry(o.lod_group).or_default()[k] += 1;
+        by_group.entry(o.lod_group).or_default()[eo_render::kit::is_glass_part(o) as usize][k] += 1;
     }
     let mut kit_groups = 0;
     let mut boxes = 0;
-    for (g, c) in &by_group {
+    for (g, p) in &by_group {
+        let c = [p[0][0] + p[1][0], p[0][1] + p[1][1], p[0][2] + p[1][2]];
         let levels = c.iter().filter(|n| **n > 0).count();
-        assert!(levels <= 1, "group {g}: drawn at {levels} levels at once {c:?}");
-        assert!(c[0] <= 1 && c[1] <= 1 && c[2] <= 1, "group {g}: drawn twice at one level {c:?}");
+        assert!(levels <= 1, "group {g}: drawn at {levels} levels at once {p:?}");
+        assert!(p.iter().flatten().all(|n| *n <= 1), "group {g}: a part drawn twice at one level {p:?}");
+        assert_eq!(p[1][0], 0, "group {g}: a footprint box has no glass part {p:?}");
         kit_groups += (c[1] + c[2] > 0) as usize;
         boxes += (c[0] > 0) as usize;
     }
@@ -307,15 +310,40 @@ fn each_kit_pixel_resolves_a_material_of_its_own_object_and_a_planted_change_is_
     for _ in 0..3 {
         frame(&mut f, &cam);
     }
-    // The packs as uploaded, cooked again (or read from the cache) on the CPU:
-    // object k of a pack's range is the pack's k-th building.
+    // The packs as uploaded, cooked again (or read from the cache) on the CPU. A
+    // pack's objects are its buildings in order, each one object, or (`CITY_GLASS`)
+    // its walls then its opaque glass: an object is found by its index range and
+    // carries its building's palette entries of its own part.
+    let objects = f.renderer.objects_readback(&f.ctx).unwrap();
     let mut expected: HashMap<u32, HashSet<u32>> = HashMap::new();
     for ((tile, rung), (first, count)) in f.kit.resident() {
         let pack = load_pack(&f.cook, tile, rung).pack;
-        assert_eq!(pack.buildings.len() as u32, count);
-        for (k, b) in pack.buildings.iter().enumerate() {
-            let set: HashSet<u32> = b.splits.iter().map(|s| f.set.palette_base + s.2 as u32).collect();
-            expected.insert(first + k as u32, set);
+        let base = objects[first as usize].first_index - pack.buildings[0].index_start;
+        let mut parts = vec![(0u32, false); pack.buildings.len()];
+        let mut of: Vec<usize> = vec![];
+        for o in first..first + count {
+            let ob = &objects[o as usize];
+            let at = ob.first_index - base;
+            let k = pack.buildings.iter().position(|b| at >= b.index_start && at < b.index_start + b.index_count).expect("an object outside its pack's buildings");
+            assert_eq!(ob.lod_group, f.set.building_group[pack.buildings[k].building as usize], "an object's group is its building's");
+            parts[k].0 += 1;
+            parts[k].1 |= eo_render::kit::is_glass_part(ob);
+            of.push(k);
+        }
+        for (k, &(n, glass)) in parts.iter().enumerate() {
+            assert!(n == 1 || (n == 2 && glass), "building {k} of tile {tile}: {n} objects (walls, and only a glass part beside them)");
+        }
+        for (o, &k) in (first..first + count).zip(&of) {
+            let glass_part = eo_render::kit::is_glass_part(&objects[o as usize]);
+            let split = parts[k].0 == 2;
+            let set: HashSet<u32> = pack.buildings[k]
+                .splits
+                .iter()
+                .filter(|s| (!split && !glass_part) || f.set.palette_glass[s.2 as usize] == glass_part)
+                .map(|s| f.set.palette_base + s.2 as u32)
+                .collect();
+            assert!(!set.is_empty(), "object {o}: no palette entry of its part");
+            expected.insert(o, set);
         }
         let _ = rung == RUNG_NEAR;
     }

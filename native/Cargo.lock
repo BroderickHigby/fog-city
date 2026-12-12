@@ -738,6 +738,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "eo-frontage"
+version = "0.1.0"
+dependencies = [
+ "eo-data",
+ "eo-kit",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "eo-hills"
 version = "0.1.0"
 dependencies = [
@@ -761,6 +773,7 @@ version = "0.1.0"
 dependencies = [
  "earcut",
  "eo-data",
+ "eo-farshore",
  "flate2",
  "jpeg-decoder",
  "las",
@@ -822,7 +835,9 @@ dependencies = [
  "eo-data",
  "eo-farshore",
  "eo-hills",
+ "eo-kit",
  "eo-landmarks",
+ "eo-props",
  "eo-street",
  "eo-structures",
  "eo-water",
@@ -985,6 +1000,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eo-data",
+ "eo-hills",
  "eo-landmarks",
  "eo-street",
  "eo-streetscape",

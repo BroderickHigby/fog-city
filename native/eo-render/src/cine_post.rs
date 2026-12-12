@@ -609,6 +609,23 @@ pub const CAM_SUNLIT_SHARE: [f64; 2] = [0.10, 0.30];
 /// comes down. INFERRED from the play look at 12:30 on Hayes Street: held, the sunlit
 /// asphalt's base sits about 0 EV and its leaf shade's about -2.5 EV.
 pub const CAM_SUNLIT_SHADE_EV: [f64; 2] = [-2.5, -0.5];
+/// (`--true-dark`, plan LI0.2) one exposure for the whole frame: the camera's terms that expose
+/// parts of one frame differently, or put light under the frame, go to none. The meter, the
+/// exposure and the display curve stay (a camera is allowed: plan law 1).
+/// - LIGHT-LEDGER(local-exposure): the local exposure's compression of the shadows and the
+///   highlights, its highlight expansion and its detail gain (`cam0.xy`, `cam4.x`, `cam3.z`: 1, none);
+/// - LIGHT-LEDGER(sunlit-hold-giveback): the sunlit meter's hold, whose local exposure gives the
+///   shade back what the hold took (`cam8.z`: 0, so the meter is the whole frame's);
+/// - LIGHT-LEDGER(veiling-floor): the lens's veiling glare as a floor under every pixel (`cam5.x`: 0).
+pub fn true_dark_camera(u: &mut CineUniform) {
+    u.cam0[0] = 1.0;
+    u.cam0[1] = 1.0;
+    u.cam3[2] = 1.0;
+    u.cam4[0] = 1.0;
+    u.cam5[0] = 0.0;
+    u.cam8[2] = 0.0;
+}
+
 /// `--shade-balance` (with `--white-balance`): a second, local balance for the shade's light. The
 /// meter also takes the mean chromaticity of the frame's shaded surfaces (`CAM_SHADE_BAL_EV` at
 /// the hour's exposure) and of its sunlit ones (`CAM_SUNLIT_EV`), each a grey world as the white
@@ -653,6 +670,7 @@ pub const CAM_PHOTO_METER_EV: f64 = 0.5;
 /// (the sun cut to a tenth, measured on the Long Bridge St card: probe 11 against the
 /// physical sun) up to its key; the model's 1.3 EV stopped short and left it dark and flat
 /// (the day keys +0.5 and +1.0 EV drew the same frame). The night's lift is kept.
+/// LIGHT-LEDGER(day-meter-lift) (a whole-frame camera: kept under `--true-dark`, decision B2).
 pub const CAM_PHOTO_METER_LIFT_EV: f64 = 2.5;
 
 /// (`--photo-meter`) the day key, `EO_CAM_METER_EV` when set (a tuning sweep), else `CAM_PHOTO_METER_EV`.
@@ -2120,6 +2138,14 @@ fn later_wgsl() -> String {
         f(CAM_TONE_SHADE_EV[1]),
     );
     o += &format!("const SF_CAM_WB_LUMA: bool = {};\n", bits & CAM_BIT_WB_LUMA != 0);
+    // (`--one-camera`, CA1) one metered camera with a plain response (one_camera.rs).
+    o += &crate::one_camera::wgsl(crate::one_camera::enabled());
+    // (`--sensor-noise`, with `--one-camera`) the sensor's noise in place of the grain (sensor_noise.rs).
+    o += &crate::sensor_noise::wgsl(crate::sensor_noise::enabled());
+    // (`--camera-colour`) the camera's colour rendering after the grade (camera_colour.rs).
+    o += &crate::camera_colour::wgsl(crate::camera_colour::enabled());
+    // (`--camera-curve`) one display tone curve on the lightness, after the colour (camera_curve.rs).
+    o += &crate::camera_curve::wgsl(crate::camera_curve::enabled());
     o += &format!(
         "const SF_CAM_SHADE_BAL: bool = {};\nconst CAM_SHADE_BAL_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_PX_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_DEGREE: f32 = {};\nconst CAM_SHADE_BAL_LIMIT: f32 = {};\n",
         bits & CAM_BIT_SHADE_BAL != 0,
@@ -2786,6 +2812,14 @@ impl CineGpu {
         if camera && station_indoor > 0.0 {
             u.apply_station_indoor(station_indoor);
         }
+        if camera && eo_look::light_truth::light_truth().true_dark {
+            true_dark_camera(&mut u);
+        }
+        // (`--luminance-view`, plan LI0.5) the scene's log2 luminance in place of the picture
+        // (look_cine_camera.wgsl `cine_camera`, `cam2.z` > 1.5: before the meter and the curve).
+        if camera && eo_look::light_truth::light_truth().luminance_view {
+            u.cam2[2] = 2.0;
+        }
         // (`--npc-hero`) the portrait focus in the bloom's spare words (look_cine_camera.wgsl `cam_coc`).
         if camera && crate::look::shader_features().portrait_dof {
             if let Some((focus_m, f_num)) = *self.portrait_dof.lock().unwrap() {
@@ -3183,7 +3217,9 @@ mod tests {
                 assert!(c.entry_points.iter().any(|e| e.name == entry), "{entry}");
             }
             // the resolve leaves the distances in its alpha for the depth of field.
-            let r = format!("{}\n{}", crate::look::look_common_source(), crate::wgsl!("sky_resolve.wgsl"));
+            // (with the escalators' step motion in front, as sky.rs `resolve_source`: the raw
+            // resolve calls `esc_prev_point` inside its `sf:ESCALATORS` blocks)
+            let r = format!("{}\n{}\n{}", crate::look::look_common_source(), crate::escalators::wgsl_motion(), crate::wgsl!("sky_resolve.wgsl"));
             assert!(r.contains("const SF_CAMERA: bool = true;"));
             // (`--camera-resolve`) its resolve follows its bit.
             assert!(r.contains(&format!("const SF_CAM_RESOLVE: bool = {};", bits & CAM_BIT_RESOLVE != 0)));
@@ -3202,6 +3238,23 @@ mod tests {
             let flare = bits & CAM_BIT_FLARE != 0;
             assert_eq!(post.contains("var<storage, read> cam_stars"), flare);
             assert_eq!(camera_compute_source().contains("var<storage, read_write> cam_stars"), flare);
+            // (`--one-camera`, CA1) the pass and the meter validate with it on as well.
+            let off = crate::one_camera::wgsl(false);
+            assert!(post.contains(&off) && camera_compute_source().contains(&off));
+            validate("look_cine.wgsl + camera, --one-camera", &post.replace(&off, &crate::one_camera::wgsl(true)));
+            validate("cine_camera.wgsl, --one-camera", &camera_compute_source().replace(&off, &crate::one_camera::wgsl(true)));
+            // (`--sensor-noise`, with `--one-camera`) and with the sensor's noise on as well.
+            let sn_off = crate::sensor_noise::wgsl(false);
+            assert!(post.contains(&sn_off));
+            validate("look_cine.wgsl + camera, --one-camera --sensor-noise", &post.replace(&off, &crate::one_camera::wgsl(true)).replace(&sn_off, &crate::sensor_noise::wgsl(true)));
+            // (`--camera-colour`) and with the camera's colour rendering on.
+            let cc_off = crate::camera_colour::wgsl(false);
+            assert!(post.contains(&cc_off));
+            validate("look_cine.wgsl + camera, --camera-colour", &post.replace(&cc_off, &crate::camera_colour::wgsl(true)));
+            // (`--camera-curve`) and with the display tone curve on as well.
+            let cu_off = crate::camera_curve::wgsl(false);
+            assert!(post.contains(&cu_off));
+            validate("look_cine.wgsl + camera, --camera-colour --camera-curve", &post.replace(&cc_off, &crate::camera_colour::wgsl(true)).replace(&cu_off, &crate::camera_curve::wgsl(true)));
             let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), bloom_wgsl(true), crate::wgsl!("sky_bloom.wgsl"));
             assert!(src.contains(&format!("const SF_CAM_HALATION: bool = {};", bits & CAM_BIT_HALATION != 0)));
             validate("sky_bloom.wgsl + camera", &src);
@@ -3893,14 +3946,19 @@ mod tests {
 
         // 4. WGSL & Apple Metal MSL validation for both photoreal=false and photoreal=true,
         // and strict bit-identical shader text when photoreal=false.
+        // (wgpu builds naga's Metal writer on Apple targets only.)
         let validate_msl = |name: &str, src: &str| {
             let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(src)));
+            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-            let opts = naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
-            naga::back::msl::write_string(&module, &info, &opts, &naga::back::msl::PipelineOptions::default())
-                .unwrap_or_else(|e| panic!("{name} MSL: {e:?}"));
+            #[cfg(target_os = "macos")]
+            {
+                let opts = naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
+                naga::back::msl::write_string(&module, &info, &opts, &naga::back::msl::PipelineOptions::default())
+                    .unwrap_or_else(|e| panic!("{name} MSL: {e:?}"));
+            }
         };
         for photoreal in [false, true] {
             for camera in [false, true] {

@@ -10,11 +10,15 @@ the two differ, AGENTS.md wins.
   ([native/README.md](native/README.md)). City data is in `public/data/sf/`,
   shipped models and textures in `public/assets/`, asset provenance and the
   asset-store lock in `artifacts/`.
-- **Build and test** from `native/`: `cargo build --release`,
-  `cargo test --release -p <crate>` for every crate you touch, and the
+- **Build and test** from `native/`: `cargo build --release`, and the
   per-path cost from `python3 native/tools/bench_ab.py run` (no idle machine
-  needed) for anything that can cost frame time. Run the matching rows of the verification matrix in
-  [AGENTS.md](AGENTS.md#verification-matrix).
+  needed) for anything that can cost frame time. The Tests check on each
+  pull request runs the GPU-free tests of the crates it changes and their
+  dependents, against `scripts/ci/test-expectations.txt`; a nightly run on
+  main runs all of them. Locally, run only the tests your change affects
+  (`cargo test --release -p <crate> <filter>`, each run under a minute) and
+  the GPU tests CI cannot run. See [AGENTS.md](AGENTS.md#tests-in-ci) and
+  run the matching rows of the verification matrix.
 - **Long runs.** Start tests, benches and captures in the background and
   end the turn: you are woken when they exit. Never poll them (`sleep`,
   `until`, `tail`, `ps`, queue checks); each turn re-reads the whole
@@ -78,6 +82,12 @@ the two differ, AGENTS.md wins.
   [AGENTS.md](AGENTS.md#materials-and-4k-textures).
 - **Kill switches.** Every visual feature has a `--no-<feature>` switch that
   restores the previous output; a new feature adds one.
+- **Real places are in the map.** A park, station, garage or other place
+  that stands in the city is on in the play look once built from its
+  references, keeps its `--no-` switch and states its frame cost; a cost
+  over budget is optimised, never answered by switching the place off. Look
+  changes on it still go through the visual gate. See
+  [AGENTS.md](AGENTS.md#kill-switches).
 - **Paths.** Optional assets live in the git-ignored `external/` folder,
   filled by `python3 scripts/setup-assets.py`; environment variables
   override it. Never hard-code an absolute path.

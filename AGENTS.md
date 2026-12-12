@@ -60,8 +60,8 @@ environment variables.
 
 ```sh
 cargo build --release
-cargo test --release -p <crate>          # the crates you touched
-cargo test --release --workspace         # everything (several tests need a GPU)
+cargo test --release -p <crate> <filter> # the tests your change affects, each run under a minute
+cargo test --release --workspace         # everything: CI runs it (Tests in CI); several tests need a GPU
 ./target/release/eo-app --bench --check-max
 ```
 
@@ -105,12 +105,78 @@ At the repository root (Node.js):
 npm run verify:asset-lock                # nothing binary tracked under artifacts/, nothing drifted
 ```
 
-Eight tests fail today and are recorded as known issues in
-[native/README.md](native/README.md#known-failing-tests): the `eo-street`
-surface tests for fighting surfaces and verge banks, eo-look's two CIE
-clear-sky tests and its virtual-chart hue test, eo-render's bridge
-deck-lamp count, and on Metal eo-app's occlusion check and the frame-budget
-test's worst-frame check. Do not loosen them; a fix makes them pass.
+Tests that fail today are open defects: on the Mac they are listed in
+[native/README.md](native/README.md#known-failing-tests), and on the CI
+runner in `scripts/ci/test-expectations.txt`. Do not loosen them; a fix
+makes them pass.
+
+### Tests in CI
+
+The Tests workflow (`.github/workflows/tests.yml`) runs the tests that need
+no GPU on GitHub's Linux runners (4 cores, 16 GB, no GPU, no `external/`
+folder):
+
+- **On every pull request**: the crates it changes and every workspace
+  crate that depends on them (`python3 scripts/test-changed.py --list`),
+  without the city-scale tests, those that took a minute or more in CI
+  (about 80 of 3,000; together nine tenths of the suite's time). A pull
+  request that changes no crate runs no Rust tests; one that changes
+  `scripts/ci/`, `scripts/test-changed.py` or the workflow tests every
+  crate, still without the city-scale tests.
+- **Nightly on main, and by hand**
+  (`gh workflow run tests.yml --ref <branch>`): every test, each
+  city-scale test alone in its own process, over six jobs. It takes hours,
+  so it does not run for each merge. `-f crates="eo-props eo-app"` runs a
+  pull request's check for those crates instead.
+- **On a push to main that changes `Cargo.lock` or a `Cargo.toml`**: no
+  tests; one job builds the dependencies into the cargo cache that pull
+  requests restore (main's nightly run refreshes it too).
+
+`scripts/ci/run-tests.py` shares the tests out between the jobs by
+`scripts/ci/test-times.tsv` and checks every result against
+`scripts/ci/test-expectations.txt`:
+
+- A test with no line must pass; a new failure fails the run.
+- `fails` records an open defect that fails on main, `needs-gpu` a test
+  that fails for want of a GPU adapter (its message must name the
+  adapter), `flaky` a test that passes when it runs again alone,
+  `timing` a test whose time limit the shared runner misses on some runs
+  (it may pass, or fail with that limit's message, written after the test
+  name; local runs still hold it to the limit), and `gpu-bench` a binary
+  CI does not run (eo-app's `frame_budget` and `occlusion_check`).
+  `threads` sets a binary's test threads.
+- A recorded test that passes fails the run until its line is deleted
+  (`flaky` and `timing` tests excepted); so does a line whose test is gone.
+- A `fails`, `flaky` or `timing` line loosens a test: ask the owner first
+  (Stop and ask). A `needs-gpu` line for a test that needs an adapter does
+  not.
+
+The `Tests` check is the verdict for the whole run. The run's summary page
+lists each job's binaries with their time and peak memory, the slowest tests
+with the memory they used, and every failure; each job's report is kept
+with the run. When the jobs stop ending together, rewrite the times from a
+full run's reports (`python3 scripts/ci/run-tests.py --times <report
+folders>`).
+
+A pull request's check leaves the city-scale tests to the nightly run on
+main: when a change reaches code they cover (streets, structures,
+collision, the city build), run them on the branch before merging
+(`gh workflow run tests.yml --ref <branch>`), or read the next nightly run
+after it, and fix or revert what it finds.
+
+| Where | What runs |
+| --- | --- |
+| CI, every pull request | The unit and integration tests, in release, of the crates it changes and their dependents, city-scale tests excepted; a test of an optional `external/` set skips, saying so |
+| CI, nightly on main and by hand | Every test that needs no GPU |
+| Locally, on a GPU | The `needs-gpu` tests; GPU tests that return early and pass when there is no adapter (native/README.md, Tests in CI); the Metal shader translation checks, built on macOS only; eo-app's `frame_budget` and `occlusion_check`; `eo-app --bench` and captures |
+| Locally, with `external/` | Tests that skip without an optional set |
+
+So the shared Mac does not run whole suites to check a change: run the
+tests the change can affect with name filters
+(`cargo test --release -p <crate> <filter>`), each run under a minute, name
+them in the completion report, and let the pull request's Tests check cover
+the crates. A change to GPU code still runs its GPU tests locally, the
+same way.
 
 ### Proof sizes
 
@@ -139,6 +205,9 @@ the larger size.
   pull request. A medium change is merged only once that comment is there.
   Where no bot runs (a fork, the bot paused), bench the paths the change can
   affect once (`eo-app --bench --segments ...`) before the merge.
+- A change that sits behind a switch the standard runs leave off (`--subway`,
+  an opt-in feature) names it on a `bench-args: --switch` line in the pull
+  request's body, so the bot benches both sides with it.
 - If the bot's table shows a path over the budget, or a cost beyond its
   noise, the change is large from then on, whatever it touches.
 
@@ -146,7 +215,10 @@ the larger size.
 
 Run every row that applies at the change's [proof size](#proof-sizes), plus
 any test for a contract the patch can affect, plus `git diff --check`. A
-command needed by several rows runs once for the same code and inputs.
+command needed by several rows runs once for the same code and inputs. The
+rows' `cargo test` commands are what the pull request's Tests check runs
+([Tests in CI](#tests-in-ci)): locally, run the affected tests of those
+crates by filter, and the GPU tests, benches and captures the rows name.
 
 | Change | Required checks |
 | --- | --- |
@@ -382,6 +454,14 @@ and compared with and without it, and disabled if it misbehaves.
   previous output.
 - A new feature becomes the default only after matched captures and, where
   it changes the look, review under the visual gate.
+- Real places are part of the map, not looks waiting on a review (owner,
+  2026-12-08). A park, a station, a garage or anything else that stands at a
+  surveyed place in the city is on in the play look once it is built from
+  its references. It keeps its `--no-<feature>` switch, and its change
+  states its frame cost per bench path. A cost over the budget is optimised
+  (streamed, culled or simplified by distance); the place is never switched
+  off to make room. A change to how a place looks (shading, grading, a new
+  material treatment) still goes through the visual gate.
 - Timing and visual comparisons are made by toggling the switch on the same
   build.
 

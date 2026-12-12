@@ -1087,3 +1087,23 @@ fn underground_glass_and_brushed_metal_rt_gates_validate_and_render_on_gpu() {
     }
     assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "underground glass-rt frame must draw cleanly on GPU");
 }
+
+/// (`--glass-reproject`) the transparent panes' mirror-image distance write validates in
+/// `draw-blend-rt` (group 3, lib.rs `GlassHit`), and none of it is in the shader without it.
+#[test]
+fn glass_reproject_blend_rt_validates_and_is_absent_when_off() {
+    let base = ShaderFeatures { glass_rt: true, rt_reflect: true, rt_refine: true, unified_reflect: true, ..ShaderFeatures::ALL };
+    look::with_shader_features(ShaderFeatures { glass_reproject: true, ..base }, || {
+        let src = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        assert!(src.contains("@group(3) @binding(0) var lk_glass_hit: texture_storage_2d<r32float, write>;"), "the binding");
+        assert!(src.contains("textureStore(lk_glass_hit,"), "the write");
+        let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("glass_reproject blend-rt: {}", e.emit_to_string(&src)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("glass_reproject blend-rt: {}", e.emit_to_string(&src)));
+    });
+    look::with_shader_features(base, || {
+        let src = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        assert!(!src.contains("lk_glass_hit"), "off: none of its code");
+    });
+}

@@ -17,8 +17,8 @@ fn folsom_parking_and_midblock_crossing_from_the_survey() {
         return;
     }
     let before = StreetCity::load().unwrap();
-    eo_street::options::set_survey_parking(true);
-    eo_street::options::set_midblock(true);
+    let _survey_parking = crate::Switch::on(eo_street::options::survey_parking, eo_street::options::set_survey_parking);
+    let _midblock = crate::Switch::on(eo_street::options::midblock, eo_street::options::set_midblock);
     let sc = StreetCity::load().unwrap();
     let id = |c: &StreetCity, sid: &str| c.segments.iter().position(|s| s.street_id.as_deref() == Some(sid)).unwrap();
     // the narrow piece (OSM way 617990571) and its neighbour (1052634341)

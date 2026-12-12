@@ -155,6 +155,9 @@ mod tests {
             .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
     }
 
+    /// The shader translated to Metal (wgpu builds naga's Metal writer on
+    /// Apple targets only, so the checks that call this run on macOS).
+    #[cfg(target_os = "macos")]
     fn msl(label: &str, src: &str) -> String {
         let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
         let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&m).unwrap_or_else(|e| panic!("{label}: {e:?}"));
@@ -207,6 +210,7 @@ mod tests {
                 let city = look::city_shader_source();
                 // the wet film's part only where the trace is compiled in.
                 assert_eq!(city.contains("lb_wet_film"), f.glass_rt, "{name}");
+                #[cfg(target_os = "macos")]
                 msl(&format!("{name} city on"), &city);
             });
         }
@@ -240,9 +244,12 @@ mod tests {
             assert_eq!(look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(&strip(file))), off);
             assert!(!strip(file).contains("LIGHT_BALANCE"));
         }
-        let f = ShaderFeatures { glass_rt: true, rt_reflect: true, unified_reflect: true, ..ShaderFeatures::ALL };
-        let (a, b) = (look::with_shader_features(f, look::city_shader_source), look::with_shader_features(f, look::city_shader_source));
-        assert_eq!(msl("city", &a), msl("city", &b), "deterministic");
+        #[cfg(target_os = "macos")]
+        {
+            let f = ShaderFeatures { glass_rt: true, rt_reflect: true, unified_reflect: true, ..ShaderFeatures::ALL };
+            let (a, b) = (look::with_shader_features(f, look::city_shader_source), look::with_shader_features(f, look::city_shader_source));
+            assert_eq!(msl("city", &a), msl("city", &b), "deterministic");
+        }
     }
 
     #[test]
@@ -333,6 +340,7 @@ mod tests {
                 ] {
                     let tag = format!("{name} {label}");
                     validate(&tag, &src);
+                    #[cfg(target_os = "macos")]
                     msl(&tag, &src);
                 }
                 for (label, pass) in [("rt_reflect", crate::wgsl!("rt_reflect.wgsl")), ("rt_shadow", crate::wgsl!("rt_shadow.wgsl"))] {

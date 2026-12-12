@@ -13,6 +13,7 @@ Examples:
     python3 scripts/test-changed.py --dry-run        # show what would run
     python3 scripts/test-changed.py --check-listed   # fail on a tests/*.rs no test binary builds
     python3 scripts/test-changed.py --summary        # print the verdict only; full output to a log
+    python3 scripts/test-changed.py --base origin/main --list   # the crates only, one per line (CI)
 
 Before running anything it fails on a file in a crate's tests/ that no test
 target builds: with `autotests = false` a crate builds only its
@@ -218,6 +219,12 @@ def main() -> int:
         help="Only check that a test target builds every tests/*.rs file, then exit.",
     )
     parser.add_argument(
+        "--list",
+        action="store_true",
+        help="Print the crates to test, one per line (`--workspace` for all of them; "
+        "nothing when no crate is affected), then exit.",
+    )
+    parser.add_argument(
         "--summary",
         nargs="?",
         const=str(NATIVE_DIR / "target" / "test-changed.log"),
@@ -237,7 +244,8 @@ def main() -> int:
 
     changed = get_changed_files(args.base)
     if not changed:
-        print("No changed files detected. Nothing to test.")
+        if not args.list:
+            print("No changed files detected. Nothing to test.")
         return 0
 
     meta = load_metadata()
@@ -249,12 +257,17 @@ def main() -> int:
     if all_crates:
         targets = sorted(crate_dirs.keys())
     elif not direct:
-        print("Changed files do not affect any Rust crate. Nothing to test.")
+        if not args.list:
+            print("Changed files do not affect any Rust crate. Nothing to test.")
         return 0
     elif args.direct:
         targets = sorted(direct)
     else:
         targets = sorted(expand_dependents(direct, rev_deps))
+
+    if args.list:
+        print("--workspace" if all_crates else "\n".join(targets))
+        return 0
 
     cmd = ["cargo", "test"]
     if args.release:

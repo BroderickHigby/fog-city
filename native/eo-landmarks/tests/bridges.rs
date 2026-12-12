@@ -10,11 +10,17 @@ use eo_landmarks::suspension::{BridgeFeatures, SWITCHES};
 fn golden_gate_south_abutment_keeps_the_surveyed_crossfall() {
     use eo_landmarks::{bridge_roads, golden_gate, suspension::DeckStandards};
 
+    // The child needs the test's full name (module path included): a bare
+    // name matches nothing, and a child that runs no test passes.
     if !golden_gate::surveyed_surfaces() {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "golden_gate_south_abutment_keeps_the_surveyed_crossfall", "--", "--golden-gate-surfaces"])
-            .status().unwrap();
-        assert!(status.success());
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "bridges::golden_gate_south_abutment_keeps_the_surveyed_crossfall", "--", "--golden-gate-surfaces"])
+            .output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "the child run of this test: {stdout}{}", String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
     let paths = eo_data::DataPaths::discover().unwrap();
@@ -472,13 +478,17 @@ fn every_deck_lamp_has_its_standard() {
     let Ok(layout) = std::env::var(CASE) else {
         for mode in ["off", "on"] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "every_deck_lamp_has_its_standard", "--nocapture"])
+                .args(["--exact", "bridges::every_deck_lamp_has_its_standard", "--nocapture"])
                 .env(CASE, mode)
                 .env("EO_GOLDEN_GATE_SURFACES", mode)
                 .output()
                 .unwrap();
+            // A bare name (no module path) matches nothing, and a child
+            // that runs no test passes: check that this one ran.
             assert!(
-                output.status.success(), "lamp layout {mode}: {}{}",
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed"),
+                "lamp layout {mode}: {}{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr),
             );

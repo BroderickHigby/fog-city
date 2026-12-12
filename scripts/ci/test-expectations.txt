@@ -1,0 +1,258 @@
+# Test results CI expects on its Linux runner, which has no GPU.
+#
+# Read by scripts/ci/run-tests.py; the format and the rules are in its
+# header and in AGENTS.md ("Tests in CI"). One line per test:
+#
+#   <outcome>  <package>  <target>  <test>
+#
+# A test with no line must pass. `fails` records an open defect that fails
+# on main today; adding one needs the owner's approval, like loosening a
+# test. Delete a line as soon as its test passes: CI fails until you do.
+# `timing` lines add the time limit's message after the test name.
+# `threads <package> <target> <n>` sets how many test threads CI gives a
+# binary; it changes no result.
+
+# The real program's GPU benches: they launch `eo-app --bench` on a GPU and
+# run locally (native/README.md, frame_budget and occlusion_check).
+gpu-bench  eo-app  test:integration  *
+
+# Flaky on a loaded machine (native/README.md, Known failing tests): a few
+# millimetres of prediction drift when other network tests run beside it.
+# It passes alone, so CI runs it again alone when it fails.
+flaky      eo-server  test:integration  network::loss_reorder_and_duplicates_lose_no_input_and_keep_prediction_exact
+
+# Time limits the shared runner misses on some runs and meets on others
+# (the owner's choice, 2026-12-09): each may pass, or fail with its limit's
+# message, the text after the test name; any other failure fails the run.
+# Local runs still hold them to the limit. In the pull request runs on
+# 2026-12-09 the Lombard tile took 1015.6-2563 ms against 1000 ms (failed 4
+# of 6), a sea grid 41.8 ms against 40 ms, and a wave plan 3.35 ms against
+# 2 ms; each also passed in other runs.
+timing     eo-street  test:integration  switchback_streets::real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end  ms (>= 1000 ms budget)
+timing     eo-water   test:integration  sea::a_grid_is_cheap_enough_to_build_several_times_a_second  ms a grid
+timing     eo-water   test:integration  waves::plan_build_is_cheap  a plan takes
+
+# Test threads for binaries whose tests together outgrow the runner's
+# memory (16 GB, 14 GiB for the tests) at the default four threads: in the
+# first run eo-app's unit tests reached the limit after 854 s and eo-player's
+# integration tests after 168 s. eo-app's unit tests reached it on two
+# threads too, in three of the first four pull request runs (several take
+# 10-13 GiB each); a rerun of 203 of them on one thread added 20 minutes.
+threads    eo-app     bin:eo-app        1
+threads    eo-player  test:integration  2
+
+# One thread for binaries whose tests flip process-wide switches (kit relief,
+# real doors, stucco rows, street props v2, street options, shader features)
+# with no lock shared between their test files: a test running beside one
+# that flips a switch builds with the switch changed under it. In the first
+# CI runs eo-kit's lettering, clutter and kit-relief tests, eo-street's
+# structure-joins tag test, eo-render's props-switch and far-filter shader
+# tests and eo-props' props-switch test passed in one run and failed in the
+# next. eo-water's timing tests run alone in their binary for the same
+# reason.
+threads    eo-kit     test:integration  1
+threads    eo-props   test:integration  1
+threads    eo-render  lib               1
+threads    eo-render  test:integration  1
+threads    eo-street  test:integration  1
+threads    eo-water   test:integration  1
+
+# One thread for eo-server's network tests: each runs a server and two
+# clients over UDP on the wall clock and gives a message a few seconds to
+# land. Beside other network tests on the runner's four cores, the fast trip
+# in friends_share_names_emotes_the_sky_and_a_fast_trip had not landed
+# after 3 s in one pull request run (bo stood 2,404 m from the arrival
+# point); it passed in the five runs before.
+threads    eo-server  test:integration  1
+
+# Open defects: tests that fail on main on this runner today, from the full
+# run 48258476904 (2026-12-09, branch commit 7fd6f467 with main f8391f14)
+# and the pull request run after it on main e02adefe, whose 833 Mission
+# garage and surf strip changes fixed five of them. Each line's reason says
+# how the test fails. Whether a test also fails on
+# the Mac is checked only where native/README.md lists it. A fix deletes the
+# line; a line whose test passes fails the run until it is deleted.
+fails      eo-app         bin:eo-app        garage_decks::tests::every_storey_ceiling_and_upper_apron_has_soffit  # 833 Mission's ground storey has no ceiling above it
+fails      eo-app         bin:eo-app        play::bridge_road_tests::drawn_bridge_traffic_lanes_support_wheels_from_end_to_end  # needs more than the runner's 14 GiB: killed alone at the limit
+fails      eo-app         bin:eo-app        play::house_tests::fitted_dining_is_walkable_from_the_closed_door_to_the_bed_and_kitchen  # a chair seat has no collision at its authored height
+fails      eo-app         bin:eo-app        play::house_tests::photo_terrace_keeps_the_door_bed_and_stairs_reachable  # the body's shoulders catch the open door
+fails      eo-app         bin:eo-app        play::house_tests::sewn_furniture_keeps_the_door_and_upstairs_route_clear  # the body's shoulders catch the open door
+fails      eo-app         bin:eo-app        play::promenade_tests::coastal_promenades_support_walkers_stair_traversal_and_vehicle_wheels  # ambient walker 13's feet sink 4 mm into the concrete
+fails      eo-app         bin:eo-app        station::tests::the_installed_station_loads_on_its_layout  # the station art was built on another layout
+fails      eo-look        lib               atmosphere::cie_sky_tests::the_sky_gradient_away_from_the_horizon_within_the_cie_clear_skies  # the sky away from the horizon falls outside the CIE clear skies (x1.03 and more)
+fails      eo-look        lib               atmosphere::cie_sky_tests::the_sky_near_the_horizon_within_the_cie_clear_skies  # the sky near the horizon falls outside the CIE clear skies (x1.36 and more)
+fails      eo-look        lib               tone::camera::tests::the_virtual_chart_renders_neutral_greys_and_keeps_hues  # Aces2 keeps 0.799 of the saturated patches' chroma, under 0.85
+fails      eo-player      test:integration  collision::continuous_streets::mapped_bends_keep_the_outside_wheel_track  # no outside wheel track on sf-seg-2280
+fails      eo-player      test:integration  collision::continuous_streets::tires_and_feet_have_paving_on_both_sides_of_continuous_bends  # an open paving edge on sf-street-419755793
+fails      eo-player      test:integration  collision::ground_probes_keep_tile_local_precision_at_distant_road_seams  # the original street surface is missing at a distant road seam
+fails      eo-player      test:integration  mountain_floors::steep_nob_and_russian_hill_buildings_sit_flush_with_sidewalks  # Nob Hill building 32946942 stands 0.054 m off its sidewalk
+fails      eo-player      test:integration  stacked_floors::a_walking_body_crosses_a_continuous_grade_and_a_low_step  # the walking body does not end where the grade and the step put it
+fails      eo-player      test:integration  structures::a_car_driven_up_a_ramp_and_along_a_deck_stays_on_it  # finds no freeway route over the decks
+fails      eo-player      test:integration  structures::a_car_left_on_a_deck_is_left_on_the_deck  # finds no freeway route over the decks
+fails      eo-player      test:integration  structures::the_same_inputs_give_the_same_car_on_a_deck  # finds no freeway route over the decks
+fails      eo-player      test:integration  structures::with_structures_two_worlds_stream_the_same_tiles_into_the_same_handles  # finds no freeway route over the decks
+fails      eo-player      test:integration  tunnels::stacked_and_forked_highway_tunnels_have_room_for_a_vehicle  # solid ground through OSM way 167952621 at station 77.0
+fails      eo-props       lib               streetscape_hook_tests::streetscape_zone_hook_stays_inert_when_off_and_supplies_bands_when_on  # --streetscape places 216 Hero Corridor trees against 212 off, and 275 meters against 285
+fails      eo-props       test:integration  off_fingerprint::the_tile_plans_round_the_cards_match_main  # with --npc-life off the tile plans differ from main's
+fails      eo-props       test:integration  shared_poles::lamps_share_trolley_poles_and_joints_stand_one_station  # a lamp light has no post at its base
+fails      eo-props       test:integration  signal_poles_round4::round4_lowered_level_arms_and_ramp_junctions  # panics on a missing value (Option::unwrap on None)
+fails      eo-props       test:integration  signal_poles_round5::round5_corner_hardware  # panics on a missing value (Option::unwrap on None)
+fails      eo-props       test:integration  street_trees::street_tree_switches  # list tree 14958 is placed in the 5th Street kerb ramp
+fails      eo-props       test:integration  structures::without_structures_every_placed_list_is_as_before  # the placed lists change with structures off
+fails      eo-props       test:integration  surveyed_furniture::the_surveyed_first_walk_invents_no_rare_or_surveyed_kinds  # utility boxes drop from 256 to 185
+fails      eo-render      test:integration  probe_grid::every_street_anchor_stands_on_the_street_outside_every_building  # runs more than an hour alone: killed at 3600 s (7197 s in an earlier run)
+fails      eo-render      test:integration  props::props2_luminaire_sockets_stand_in_their_glass  # LampEmbarcadero's lit glass has 2 parts, not 1
+fails      eo-render      test:integration  signal_poles_round3::mesh_limit_matches_the_cull_shader  # the cull shader's mesh limit is 1280, not PR_VIEWS x PR_MESH_MAX = 7680
+fails      eo-server      test:integration  structures::a_server_with_structures_runs_deck_traffic_on_the_decks_level  # no car runs on the decks
+fails      eo-server      test:integration  structures::server_and_client_cook_the_same_deck_tiles_and_drive_the_same_car_on_them  # the car never strikes the mainline's barrier
+fails      eo-sim         test:integration  npc_dogs::dogs_off_real_sf_morning_matches_main  # with the dogs off the real-SF simulation leaves main's sequence
+fails      eo-sim         test:integration  npc_dogs::dogs_off_synthetic_walk_matches_main  # with the dogs off the synthetic walk leaves main's sequence
+fails      eo-sim         test:integration  npc_life::stress_40_headon_residents_30_bay_market_shoppers_and_12_car_4way_intersection  # 29 of 30 shoppers complete checkout and exit
+fails      eo-sim         test:integration  npc_life::stress_extreme_corridor_60_walkers_enemies_player_and_kerb_car_never_deadlock  # the crowd does not squeeze past a kerb-clipping car within 18 s
+fails      eo-sim         test:integration  off_fingerprint::defaults_at_soma_match_main  # with the life switches off the SoMa simulation leaves main's sequence
+fails      eo-sim         test:integration  off_fingerprint::play_look_population_at_the_cards_matches_main  # with the life switches off the play-look population leaves main's sequence
+fails      eo-street      test:integration  geometry_gate::the_street_geometry_holds_its_scorecard  # the street geometry scorecard regressed
+fails      eo-street      test:integration  geometry_gate_ground_level::the_street_geometry_holds_its_scorecard_with_ground_level  # the street geometry scorecard regressed with ground level on
+fails      eo-street      test:integration  surface::streetscape_surface_is_closed_zero_fights_and_populates_semantics  # 2 fighting probes of 128058 (a junction pad over a gutter, a carriageway over a kerb ramp, 6 mm apart); also 241 holes, 116 footway holes in 27078
+fails      eo-street      test:integration  surface::taraval_shared_mouth_has_one_continuous_carriageway  # panics on a missing value (Option::unwrap on None)
+fails      eo-structures  test:integration  joins::full_city_highways_and_bridge_wheel_tracks_are_continuous  # 6 of 356 structure chains are neither built nor landmarks
+fails      eo-structures  test:integration  joins::the_joins_rescue_what_they_should_lose_nothing_and_leave_the_street_no_worse  # no carriageway at the Saint Charles Avenue probe
+fails      eo-structures  test:integration  real_data::the_city_meshes_clear_their_crossings_stand_off_paving_and_meet_their_streets  # no structure over the Eisenhower Highway crossing of chain 107
+
+# Tests that need a GPU adapter and fail without one; they run on a Mac
+# (AGENTS.md, Tests in CI). Each must fail naming the adapter.
+needs-gpu  eo-render  lib  draw_ranges::tests::every_slot_the_gpu_cull_fills_is_in_a_range
+needs-gpu  eo-render  test:integration  aaa_wave3_combo::all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort
+needs-gpu  eo-render  test:integration  aaa_wave3_combo::play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu
+needs-gpu  eo-render  test:integration  agents::a_car_casts_a_sun_shadow_and_people_draw
+needs-gpu  eo-render  test:integration  agents::a_car_in_a_bore_is_lit_by_the_bore_not_the_sun
+needs-gpu  eo-render  test:integration  agents::a_creature_is_skinned_from_its_own_clips_and_culled_in_its_own_tiers
+needs-gpu  eo-render  test:integration  agents::car_contact_darkens_the_street_at_the_car_alone
+needs-gpu  eo-render  test:integration  agents::car_detail_draws_a_far_body_and_keeps_more_near_cars_whole
+needs-gpu  eo-render  test:integration  agents::car_finish_changes_the_car_alone_and_nothing_while_off
+needs-gpu  eo-render  test:integration  agents::car_materials_change_the_car_alone_and_nothing_while_off
+needs-gpu  eo-render  test:integration  agents::car_signals_pipelines_compile_across_high_hyper_and_play_stacks
+needs-gpu  eo-render  test:integration  agents::gpu_cull_draws_the_frustum_and_caps_the_near_tier
+needs-gpu  eo-render  test:integration  agents::the_camera_draws_agents_on_a_frame_with_no_cascade
+needs-gpu  eo-render  test:integration  ambient::a_canyon_takes_less_sky_light_than_open_ground
+needs-gpu  eo-render  test:integration  ambient::the_sunlit_ground_bounces_onto_a_slabs_underside_not_its_top_nor_at_night
+needs-gpu  eo-render  test:integration  authored::each_pixel_resolves_its_own_objects_material_and_a_planted_swap_is_caught
+needs-gpu  eo-render  test:integration  authored::model_and_footprint_are_exclusive_and_lod_follows_the_js_radii
+needs-gpu  eo-render  test:integration  car_rt::the_cars_traced_pipelines_are_made_only_with_the_switch_and_draw_cleanly
+needs-gpu  eo-render  test:integration  cinematic_post::gpu_cinematic_post_equals_the_cpu_display_by_day_and_at_night
+needs-gpu  eo-render  test:integration  cinematic_post::the_cinematic_post_is_deterministic_and_bakes_its_table_once_for_a_held_hour
+needs-gpu  eo-render  test:integration  cinematic_post::the_look_off_draws_the_default_frame_with_the_look_compiled_in
+needs-gpu  eo-render  test:integration  city_classes::the_special_class_draws_house_structure_and_seabed_bit_for_bit
+needs-gpu  eo-render  test:integration  city_classes::the_split_classes_draw_the_frame_the_one_pipeline_draws
+needs-gpu  eo-render  test:integration  clouds::the_cloud_noise_fills_its_range_tiles_and_has_no_layers
+needs-gpu  eo-render  test:integration  clouds::the_volumetric_cloud_noise_fills_its_range_tiles_and_is_isotropic
+needs-gpu  eo-render  test:integration  count_cuts::a_cut_starts_the_read_back_window_afresh
+needs-gpu  eo-render  test:integration  count_cuts::turning_the_occlusion_off_is_a_cut
+needs-gpu  eo-render  test:integration  count_overflow_window::an_overflow_outside_a_cut_waits_for_no_recovery_cull
+needs-gpu  eo-render  test:integration  count_shadow_recovery::a_recovery_bounds_every_cascade_for_its_next_refresh
+needs-gpu  eo-render  test:integration  count_turns::turning_back_to_a_view_seen_seconds_ago_overflows_no_list
+needs-gpu  eo-render  test:integration  culling::bounded_lists_count_their_guards
+needs-gpu  eo-render  test:integration  culling::cold_start_and_camera_cut_bound_both_opaque_lists
+needs-gpu  eo-render  test:integration  culling::planted_offscreen_objects_are_culled_bounded_path
+needs-gpu  eo-render  test:integration  culling::planted_offscreen_objects_are_culled_compacted_path
+needs-gpu  eo-render  test:integration  culling::planted_offscreen_objects_are_culled_emulated_path
+needs-gpu  eo-render  test:integration  culling::planted_offscreen_objects_are_culled_fallback_path
+needs-gpu  eo-render  test:integration  culling::real_city_gpu_cull_matches_cpu_reference
+needs-gpu  eo-render  test:integration  far_shadow::a_far_box_shadows_the_ground_with_the_far_map_and_not_without
+needs-gpu  eo-render  test:integration  far_shadow::from_the_street_ring_1_ends_softly_and_ring_2_reaches_on
+needs-gpu  eo-render  test:integration  far_shadow::the_cascade_blend_changes_only_the_bands_before_the_splits
+needs-gpu  eo-render  test:integration  far_shadow::the_far_map_is_redrawn_only_when_the_sun_or_the_camera_moved_enough
+needs-gpu  eo-render  test:integration  hlod::the_lod_pass_draws_every_building_at_one_level_or_a_crossfade_pair
+needs-gpu  eo-render  test:integration  kit::box_and_kit_are_exclusive_while_streaming_and_uploads_keep_the_budget
+needs-gpu  eo-render  test:integration  kit::cooked_tiles_are_deterministic_and_a_damaged_cache_file_is_refused
+needs-gpu  eo-render  test:integration  kit::each_kit_pixel_resolves_a_material_of_its_own_object_and_a_planted_change_is_caught
+needs-gpu  eo-render  test:integration  kit::view_detail_loads_near_packs_only_in_view_and_the_mid_rung_stands_in_while_turning
+needs-gpu  eo-render  test:integration  landmarks::near_and_far_switch_on_the_gpu
+needs-gpu  eo-render  test:integration  light_shadow::a_box_between_a_lamp_and_the_ground_darkens_the_ground_only_with_the_feature_on
+needs-gpu  eo-render  test:integration  light_shadow::a_lamp_behind_a_wall_lights_no_fog_in_front_of_it_and_the_slots_are_timed
+needs-gpu  eo-render  test:integration  light_shadow::off_the_passes_never_run_and_nothing_is_made
+needs-gpu  eo-render  test:integration  light_shadow::the_selection_is_stable_and_no_frame_draws_more_than_its_budget_of_new_maps
+needs-gpu  eo-render  test:integration  lighting::every_lighting_slot_is_written_and_the_set_resolves
+needs-gpu  eo-render  test:integration  lighting::lighting_options_and_resources_leave_the_frame_unchanged
+needs-gpu  eo-render  test:integration  liquid::gpu_600_substep_stress_deep_seawall_storm_and_impulses
+needs-gpu  eo-render  test:integration  liquid::gpu_impulse_propagation_wake_reflection_and_no_solid_blob
+needs-gpu  eo-render  test:integration  liquid::gpu_lake_at_rest_sloped_beach_seawall_and_obstacle
+needs-gpu  eo-render  test:integration  liquid::gpu_liquid_sim_timestamps_resolve_and_stay_fast
+needs-gpu  eo-render  test:integration  liquid::gpu_phase_memory_saturation_advection_drainage_and_retreat_strandline
+needs-gpu  eo-render  test:integration  liquid::gpu_sliding_window_shift_continuity_and_toroidal_bandwidth
+needs-gpu  eo-render  test:integration  lit_fog::a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it
+needs-gpu  eo-render  test:integration  lit_fog::a_moving_camera_keeps_the_glow_where_it_stands
+needs-gpu  eo-render  test:integration  lit_fog::a_moving_headlamp_leaves_no_trail
+needs-gpu  eo-render  test:integration  lit_fog::by_day_the_lamps_are_off_and_nothing_changes
+needs-gpu  eo-render  test:integration  lit_fog::daytime_god_rays_occlude_behind_tower_and_respect_kill_switch
+needs-gpu  eo-render  test:integration  lit_fog::marine_fog_switch_and_marine_preset_concentrate_fog_at_golden_gate
+needs-gpu  eo-render  test:integration  lit_fog::saturated_red_emitters_respect_peak_channel_shoulder_without_neon_blowout
+needs-gpu  eo-render  test:integration  lit_fog::storefront_and_neon_mist_halos_project_outward_without_back_wall_bleed
+needs-gpu  eo-render  test:integration  lit_fog::the_lit_fog_slot_is_timed_and_empty_when_off
+needs-gpu  eo-render  test:integration  lit_fog::traffic_signal_injects_directional_mist_halo_with_signal_spill
+needs-gpu  eo-render  test:integration  lit_fog::two_renders_of_the_same_frames_are_bit_equal
+needs-gpu  eo-render  test:integration  look::a_box_casts_a_sun_shadow
+needs-gpu  eo-render  test:integration  look::gpu_camera_post_equals_cpu_display_camera
+needs-gpu  eo-render  test:integration  look::gpu_post_equals_cpu_display_transform
+needs-gpu  eo-render  test:integration  look::gpu_sky_equals_cpu_sky
+needs-gpu  eo-render  test:integration  look::measured_camera_matches_independent_blender_chart_colors
+needs-gpu  eo-render  test:integration  occlusion::a_slow_turn_keeps_the_late_list_tight_and_draws_every_box
+needs-gpu  eo-render  test:integration  occlusion::hidden_boxes_are_culled_and_visible_ones_drawn
+needs-gpu  eo-render  test:integration  occlusion::hidden_boxes_are_culled_with_msaa
+needs-gpu  eo-render  test:integration  people_hero::gpu_morph_and_live_skinning_outputs_morphed_positions_and_orthonormal_tangents
+needs-gpu  eo-render  test:integration  people_hero::metal_compiles_people_hero_alongside_heavy_agents_draw_without_abort
+needs-gpu  eo-render  test:integration  people_hero::phase1_gpu_strands_probe_and_portrait_dof_run_cleanly_on_metal
+needs-gpu  eo-render  test:integration  people_hero::phase2_16_heroes_decoupled_hd_layers_and_38_grooms_on_metal
+needs-gpu  eo-render  test:integration  people_hero::zero_cost_bypass_when_hero_features_off
+needs-gpu  eo-render  test:integration  photo_finish::the_photo_pass_is_the_cpu_camera_and_off_is_the_old_pass
+needs-gpu  eo-render  test:integration  probe_counts::a_capture_s_crowded_first_face_is_drawn_to_its_own_count
+needs-gpu  eo-render  test:integration  probe_grid::a_recapture_fades_in_with_no_step_between_frames
+needs-gpu  eo-render  test:integration  probe_grid::the_grid_captures_one_face_a_frame_in_the_single_probes_place_settles_and_holds
+needs-gpu  eo-render  test:integration  props::high_mesh_ids_draw_visible_lenses_and_preserve_cull_results
+needs-gpu  eo-render  test:integration  props::props2_boats_drawn_in_their_pose_only_with_their_switch
+needs-gpu  eo-render  test:integration  props::props2_kinds_fade_wires_lights
+needs-gpu  eo-render  test:integration  props::props2_kinds_fade_wires_lights_with_stand_ins
+needs-gpu  eo-render  test:integration  props::props_cull_lod_occlusion_shadow_and_lamps
+needs-gpu  eo-render  test:integration  rt_gi::traced_light_runs_and_sees_the_canopy
+needs-gpu  eo-render  test:integration  shader_features::a_feature_compiled_in_alone_draws_as_with_every_feature_in
+needs-gpu  eo-render  test:integration  shader_features::compiling_the_features_out_leaves_the_default_frame_unchanged
+needs-gpu  eo-render  test:integration  shader_features::glass_rt_compiles_and_renders_with_fragment_ray_query_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::hybrid_rooms_and_glass_rt_compile_and_render_cleanly_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::phase3_station_uv0_maps_and_world_decals_compile_cleanly_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::pillar_4b_high_hyper_night_wet_tunnels_and_glass_rt_compile_and_render_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::pillar_4c_high_hyper_god_rays_marine_fog_and_weather_marine_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::pillar_5_camera_post_taau_dof_motion_blur_compile_and_render_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::rt_shadows_and_high_altitude_glass_rt_render_cleanly_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::underground_glass_and_brushed_metal_rt_gates_validate_and_render_on_gpu
+needs-gpu  eo-render  test:integration  shader_features::unified_reflect_and_window_sunlight_compile_and_render_cleanly_on_gpu
+needs-gpu  eo-render  test:integration  shop_lights_gpu::a_crowded_cluster_keeps_its_street_lamps_and_drops_shops
+needs-gpu  eo-render  test:integration  shop_lights_gpu::an_open_shop_lights_the_sidewalk_in_front_of_its_window
+needs-gpu  eo-render  test:integration  shop_lights_gpu::open_shops_are_gathered_and_closed_ones_by_their_security_light
+needs-gpu  eo-render  test:integration  shop_rooms::every_trade_draws_a_lit_room_with_things_in_it
+needs-gpu  eo-render  test:integration  shop_rooms::shop_patrons_by_day_keep_the_people_by_the_hours_alone
+needs-gpu  eo-render  test:integration  shop_rooms::shop_patrons_follow_the_hours_and_leave_the_room_as_before_at_rest
+needs-gpu  eo-render  test:integration  shop_rooms::the_rooms_find_the_same_front_as_the_placement
+needs-gpu  eo-render  test:integration  sky::a_street_lamp_lights_the_ground_at_night_only
+needs-gpu  eo-render  test:integration  sky::a_waterside_lamp_glitters_on_the_sea_and_an_inland_one_does_not
+needs-gpu  eo-render  test:integration  sky::an_overcast_deck_greys_the_sky_and_clear_air_keeps_it_blue
+needs-gpu  eo-render  test:integration  sky::the_temporal_resolve_converges_on_a_still_scene
+needs-gpu  eo-render  test:integration  smooth_time::a_turn_moves_the_smooth_exposure_a_little_each_frame
+needs-gpu  eo-render  test:integration  smooth_time::the_soft_path_moves_the_hour_without_refitting_every_frame
+needs-gpu  eo-render  test:integration  split_finish::arm_drops_a_frame_left_behind
+needs-gpu  eo-render  test:integration  split_finish::parts_run_in_their_order
+needs-gpu  eo-render  test:integration  structures::real_city_structures_draw_each_tile_at_one_level_while_streaming
+needs-gpu  eo-render  test:integration  structures::the_concrete_casts_at_the_level_its_group_shows
+needs-gpu  eo-render  test:integration  upload::cc0_bc_mips_go_in_block_row_bands_within_the_budget
+needs-gpu  eo-render  test:integration  upload::empty_mesh_ranges_cannot_block_later_jobs_or_their_finish_writes
+needs-gpu  eo-render  test:integration  upload::staged_uploads_equal_direct_writes_and_cancellation_never_lands
+needs-gpu  eo-render  test:integration  upload::texture_mips_go_in_row_bands_within_the_budget
+needs-gpu  eo-render  test:integration  veg_seams::the_props_pipelines_are_created_with_the_seams_and_every_leaf_diag_mode
+needs-gpu  eo-render  test:integration  volume_classes::the_classes_split_by_the_volumes_draw_the_frame_one_pipeline_a_class_draws
+needs-gpu  eo-render  test:integration  water::a_hull_keeps_the_sea_out
+needs-gpu  eo-render  test:integration  water::a_new_sea_plan_eases_in
+needs-gpu  eo-render  test:integration  water::cove_bed_daylight_keeps_the_measured_vertical_loss_across_the_waterline
+needs-gpu  eo-render  test:integration  water::fft_matches_the_cpu_sum
+needs-gpu  eo-render  test:integration  water::submerged_camera_obeys_depth_critical_angle_and_shore
+needs-gpu  eo-render  test:integration  water::the_physics_height_is_the_drawn_surface
+needs-gpu  eo-render  test:integration  water::water_draws_where_the_field_says_water
+needs-gpu  eo-render  test:integration  water::whitecaps_form_on_the_gpu

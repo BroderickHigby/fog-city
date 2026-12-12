@@ -49,6 +49,11 @@ pub struct DriverCabin {
     pub max: [f32; 3],
 }
 
+/// The name of the selfie's phone slab (`rig::phone_body`), cooked after the
+/// people. `install_handheld_props` points `Meta::phone_model` at the detailed
+/// phone and leaves the slab a model of its own.
+pub const PHONE_SLAB_NAME: &str = "phone";
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Meta {
@@ -1436,7 +1441,7 @@ pub fn cook_opts(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions
         let r = (0..3).map(|k| (pb.max[k] - pb.min[k]).powi(2)).sum::<f32>().sqrt() / 2.0;
         let m = b.lib.models.len() as u32;
         b.lib.models.push(GpuModel { meshes: [mesh; LODS], wheel: [[0.0; 4]; 4], center: c, radius: r, class: CLASS_VEHICLE, skeleton: 0, joints: 0, wheel_radius: 0.0, driver_door: [0.0; 4], pad: [0; 4] });
-        b.lib.meta.model_names.push("phone".into());
+        b.lib.meta.model_names.push(PHONE_SLAB_NAME.into());
         b.lib.meta.phone_model = Some(m);
     }
     b.sync_hero_extra_len();

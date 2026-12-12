@@ -21,7 +21,17 @@ use std::sync::RwLock;
 
 /// Guards tests that switch `LookProfile::Cinematic` (which updates process-global tone state in
 /// `eo_look::tone::camera::set_camera_look`) from racing with default-look parallel tests.
+/// Take it with `look_tone_read`/`look_tone_write`: a test that panics while holding it poisons it,
+/// and the lock guards no data, so the next test reports its own result instead of the poison.
 static LOOK_TONE_LOCK: RwLock<()> = RwLock::new(());
+
+fn look_tone_read() -> std::sync::RwLockReadGuard<'static, ()> {
+    LOOK_TONE_LOCK.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn look_tone_write() -> std::sync::RwLockWriteGuard<'static, ()> {
+    LOOK_TONE_LOCK.write().unwrap_or_else(|e| e.into_inner())
+}
 
 fn ctx() -> GpuContext {
     let opts = GpuOptions::default();
@@ -171,7 +181,7 @@ fn the_lamp_views(ctx: &GpuContext, r: &Renderer) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it() {
-    let _g = LOOK_TONE_LOCK.read().unwrap();
+    let _g = look_tone_read();
     let ctx = ctx();
     let off = renderer(&ctx, 0, 21.0, eo_sky::Kind::Fog);
     let on = renderer(&ctx, 1, 21.0, eo_sky::Kind::Fog);
@@ -215,7 +225,7 @@ fn a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it
 
 #[test]
 fn by_day_the_lamps_are_off_and_nothing_changes() {
-    let _g = LOOK_TONE_LOCK.read().unwrap();
+    let _g = look_tone_read();
     let ctx = ctx();
     // a clear noon: no lamp of any kind is lit, the passes do not run and the resolve adds nothing:
     // the frames are the frames without the feature (within the renderer's own run-to-run level).
@@ -241,7 +251,7 @@ fn by_day_the_lamps_are_off_and_nothing_changes() {
 
 #[test]
 fn two_renders_of_the_same_frames_are_bit_equal() {
-    let _g = LOOK_TONE_LOCK.read().unwrap();
+    let _g = look_tone_read();
     // the lit fog's volume after the same frames on two renderers: bit for bit (its jitter is the frame
     // index's, its history the last frame's, no atomics). (The rest of the frame may differ by a level
     // in a few pixels between two renderers on its own: the run-to-run noise the occlusion check
@@ -261,7 +271,7 @@ fn two_renders_of_the_same_frames_are_bit_equal() {
 
 #[test]
 fn a_moving_headlamp_leaves_no_trail() {
-    let _g = LOOK_TONE_LOCK.read().unwrap();
+    let _g = look_tone_read();
     // a headlamp 0.8 m up, 14 m ahead of the eye, moving across the view (+x) 0.25 m a frame
     // (15 m/s) for 40 frames, aimed ahead and partly toward the eye (its glow straight on), against
     // the same lamp standing at its last place for 40 frames: light the moving lamp's last frame has
@@ -541,7 +551,7 @@ fn storefront_and_neon_mist_halos_project_outward_without_back_wall_bleed() {
 
 #[test]
 fn traffic_signal_injects_directional_mist_halo_with_signal_spill() {
-    let _g = LOOK_TONE_LOCK.write().unwrap();
+    let _g = look_tone_write();
     let ctx = ctx();
     let feats = ShaderFeatures { cinematic: true, signal_spill: true, ..ShaderFeatures::ALL };
     with_shader_features(feats, || {

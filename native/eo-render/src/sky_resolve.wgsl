@@ -40,6 +40,71 @@ const CAM_RESOLVE_GAMMA: f32 = 2.0;
 // the eye to each froxel slice's far face, and [0] the frame it was integrated in.
 @group(0) @binding(10) var rs_lit_fog_vol: texture_3d<f32>;
 @group(0) @binding(11) var<storage, read> rs_lit_fog_state: array<u32>;
+// sf:GLASS_REPROJECT+
+// (`--glass-reproject`, opt-in, acts with `--glass-rt`) the RT G-buffer's normal (alpha 1 on architectural
+// glass, rt_composite.wgsl) and the glass's traced mirror reflection (rt_reflect.wgsl
+// `rr_trace_glass`: alpha the hit's distance from the pane, negative where nothing was traced),
+// both at the scene's resolution; 1 x 1 stand-ins (alpha 0) without the trace this frame.
+@group(0) @binding(12) var rs_gb_n: texture_2d<f32>;
+@group(0) @binding(13) var rs_glass_refl: texture_2d<f32>;
+// the transparent panes' own (`draw-blend-rt`, look.rs `BLEND_GLASS_RT_HOOK`): how far down the
+// pixel's ray the reflection's mirror image lies, 0 where no pane traced this frame (a 1 x 1 stand-in without)
+@group(0) @binding(14) var rs_glass_hit: texture_2d<f32>;
+
+/// (`--glass-reproject`) Where a glass pixel's reflection was last frame (uv; -1 when the
+/// pixel is not traced glass). A pane mirrors the point it reflects to an image on the eye's
+/// ray, the hit's distance past the pane, and the reflection moves across the screen as that
+/// image does, not as the pane (nor the room or wall behind a transparent one, whose depth the
+/// pixel holds): reprojected by the depth alone the history of a street, a tree or a facade in
+/// the window trailed behind the walk for the history's dozen frames. `rel` is the depth's
+/// point from the eye (only its direction is used); the jitter is compensated as for the
+/// camera's history.
+fn rs_glass_prev_uv(p: vec2<i32>, uv: vec2<f32>, rel: vec3<f32>) -> vec2<f32> {
+    let r = length(rel);
+    if (r < 1e-3) {
+        return vec2<f32>(-1.0);
+    }
+    // a transparent pane (drawn over the opaque city, so the one seen), else the opaque glass's trace
+    var dist = 0.0;
+    if (all(vec2<u32>(p) < textureDimensions(rs_glass_hit))) {
+        dist = textureLoad(rs_glass_hit, p, 0).r;
+    }
+    if (!(dist > 0.0) && textureLoad(rs_gb_n, p, 0).a >= 0.85) {
+        let t = textureLoad(rs_glass_refl, p, 0).a;
+        if (t >= 0.0) {
+            dist = r + t;
+        }
+    }
+    if (!(dist > 0.0)) {
+        return vec2<f32>(-1.0);
+    }
+    let img = skyu.eye.xyz + rel * (min(dist, 20000.0) / r);
+    let pc = skyu.prev_vp * vec4<f32>(img, 1.0);
+    let cc = skyu.vp * vec4<f32>(img, 1.0);
+    if (pc.w <= 1e-4 || cc.w <= 1e-4) {
+        return vec2<f32>(-1.0);
+    }
+    let puv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
+    let cuv = vec2<f32>(cc.x / cc.w * 0.5 + 0.5, 0.5 - cc.y / cc.w * 0.5);
+    return uv + (puv - cuv);
+}
+
+/// (`--glass-reproject`) A glass pixel's history (YCoCg, range-compressed): the pane's own
+/// (`h`, read at `prev_uv`) and its reflection's (read at `g_uv`), each weighted by the
+/// inverse square of its distance from this frame's sample `cur`, so whichever of the room
+/// behind the pane and the street in it carries the pixel leads the history. The pane's
+/// alone where the two are the same point (a still camera: the frame as before) or the
+/// reflection's left the screen.
+fn rs_glass_history(h: vec3<f32>, cur: vec3<f32>, prev_uv: vec2<f32>, g_uv: vec2<f32>, hist_dims: vec2<f32>) -> vec3<f32> {
+    if (any(g_uv < vec2<f32>(0.0)) || any(g_uv > vec2<f32>(1.0)) || length((g_uv - prev_uv) * hist_dims) < 0.01) {
+        return h;
+    }
+    let hv = rs_ycocg(rs_tm(rs_history(g_uv)));
+    let ws = 1.0 / (dot(h - cur, h - cur) + 1e-6);
+    let wv = 1.0 / (dot(hv - cur, hv - cur) + 1e-6);
+    return (h * ws + hv * wv) / (ws + wv);
+}
+// sf:end
 
 @vertex
 fn resolve_vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -168,7 +233,9 @@ fn rs_fallback_fog(dist: f32, ray: vec3<f32>) -> vec4<f32> {
         let dh = ray.y * dist;
         let dens = sky_path_density(dh);
         let ray_e = AT_RAY * 0.001 * exp(-max(eye.y + 0.5 * dh, 0.0) / 8000.0);
-        var tau = (ray_e + vec3<f32>(skyu.atmo3.y * dens)) * dist;
+        // (`--spectral-air`) the aerosol by its Angstrom law in each channel, as the volume's
+        let spec_air = rs_spectral_air_on();
+        var tau = (ray_e + select(vec3<f32>(skyu.atmo3.y * dens), skyu.atmo3.y * dens * skyu.atmo_s.rgb, spec_air)) * dist;
 // sf:AIR_LENS+
         // (`--air-lens`) the city's aerosol layer the volume carries (`RS_AIR_URBAN_*`), so a
         // pole or a cable whose texels all missed it takes the haze its neighbours took
@@ -181,7 +248,12 @@ fn rs_fallback_fog(dist: f32, ray: vec3<f32>) -> vec4<f32> {
         let dh_dir = normalize(vec3<f32>(ray.x, max(abs(ray.y), 0.03), ray.z));
         let dome = lk_sky_dome(dh_dir);
         let has_veil = skyu.atmo3.x > 0.0;
-        var ap_rgb = dome * (1.0 - tl);
+        // (`--spectral-air`) the in-scatter per channel, 1 - T(lambda) (sky_volume.wgsl `vol_aerial`)
+        var ins_w = vec3<f32>(1.0 - tl);
+        if (spec_air) {
+            ins_w = rs_spectral_air_ins(exp(-tau), tl);
+        }
+        var ap_rgb = dome * ins_w;
         var ap_a = tl;
         if (has_veil) {
             let ptop = skyu.cloud0.y;
@@ -195,7 +267,9 @@ fn rs_fallback_fog(dist: f32, ray: vec3<f32>) -> vec4<f32> {
             let cl = lk_luma(dome);
             let colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
             let colc = mix(dome, colw, skyu.atmo3.x);
-            ap_rgb = colc * (1.0 - tl) * (1.0 - wv) + colw * wv;
+            // (`--spectral-air`) under a veiling deck its grey light takes the clear air's share as before
+            ins_w = mix(ins_w, vec3<f32>(1.0 - tl), clamp(skyu.atmo3.x, 0.0, 1.0));
+            ap_rgb = colc * ins_w * (1.0 - wv) + colw * wv;
             ap_a = tl * (1.0 - wv);
         }
         L = ap_rgb + ap_a * L;
@@ -538,6 +612,78 @@ fn rs_photo_overcast_sky_w() -> f32 {
     return day_w * ov_w * low_beam * dry_w;
 }
 
+/// (`--overcast-measured`, `atmo_g.w` bit 4, sky.rs) a dry overcast sky stays at the luminance the
+/// deck and the meter give it: no display lift of its pixels below. Measured: with the lift the
+/// sky at 20 deg over the carriageway (albedo 0.10, cc0.rs `ASPHALT_ALBEDO`) was 11.2 x it,
+/// against 7.2 x for the CIE standard overcast sky (CIE S 011/E:2003 type 1) over a horizontal
+/// Lambertian surface of that albedo (rounds/r2/sky).
+fn rs_overcast_measured() -> bool {
+    return (u32(skyu.atmo_g.w + 0.5) & 4u) != 0u;
+}
+
+/// (`--spectral-air`, `atmo_g.w` bit 16, sky.rs) the clear air's aerial perspective per colour
+/// channel (sky_volume.wgsl `vol_spectral_air_on`): here the colour of what the air lets through.
+fn rs_spectral_air_on() -> bool {
+    return (u32(skyu.atmo_g.w + 0.5) & 16u) != 0u;
+}
+
+/// (`--spectral-air`) the three-channel model's chroma correction (sky_volume.wgsl
+/// `VOL_AIR_RGB_CHROMA`, eo-look `atmosphere::RGB_CHROMA`): the per-channel law's colour taken
+/// that share of the way from its luminance.
+const RS_AIR_RGB_CHROMA: f32 = 0.8;
+
+/// (`--spectral-air`) the in-scatter's weight per channel with the chroma correction
+/// (sky_volume.wgsl `vol_spectral_air_ins`).
+fn rs_spectral_air_ins(t: vec3<f32>, tl: f32) -> vec3<f32> {
+    return vec3<f32>(1.0 - tl) + (vec3<f32>(tl) - t) * RS_AIR_RGB_CHROMA;
+}
+
+/// (`--spectral-air`) the cinematic haze's height law and its low-sun gain, as the volume's
+/// (sky_volume.wgsl `VOL_CINE_HAZE_DEAD_M`, `VOL_CINE_HAZE_H_M`, `VOL_CINE_GOLDEN_GAIN`; a test
+/// in sky.rs holds the copies equal).
+const RS_AIR_HAZE_DEAD_M: f32 = 20.0;
+const RS_AIR_HAZE_H_M: f32 = 600.0;
+const RS_AIR_GOLDEN_GAIN: f32 = 0.4;
+
+/// (`--spectral-air`) the clear air's optical depth per channel over a view distance `dist` (m)
+/// along `ray`: the tables' Rayleigh (`AT_RAY`) and the aerosol (`atmo3.y` at 550 nm x its
+/// Angstrom law `atmo_s`) by the same height law as the volume's aerial (sky_volume.wgsl
+/// `vol_aerial`: the cinematic haze's under the cinematic look, else the path density).
+fn rs_spectral_air_tau(dist: f32, ray: vec3<f32>) -> vec3<f32> {
+    let eye_y = skyu.eye.y;
+    let dh = ray.y * dist;
+    let rayl = AT_RAY * 0.001 * exp(-max(eye_y + 0.5 * dh, 0.0) / 8000.0);
+    var dens = sky_path_density(dh);
+    var aer = skyu.atmo3.y;
+    if (SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+        let hs = select(RS_AIR_HAZE_H_M, skyu.atmo_o.w, skyu.atmo_o.w > 0.0);
+        let a = max(min(eye_y, eye_y + dh) - RS_AIR_HAZE_DEAD_M, 0.0) / hs;
+        let b = max(max(eye_y, eye_y + dh) - RS_AIR_HAZE_DEAD_M, 0.0) / hs;
+        dens = select((exp(-a) - exp(-b)) / max(b - a, 1e-6), exp(-0.5 * (a + b)), b - a < 1e-3);
+        let alt = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
+        aer = skyu.atmo3.y * (1.0 + RS_AIR_GOLDEN_GAIN * smoothstep(25.0, 8.0, alt) * smoothstep(-4.0, 0.0, alt));
+    }
+    return (rayl + aer * dens * skyu.atmo_s.rgb) * dist;
+}
+
+/// (`--spectral-air`) the clear air's transmittance colour, T(lambda) / T_lum, for a pixel whose
+/// volume let `va` through: the air's own path when the volume holds no more than it (a cloud or
+/// a fog bank in front takes no colour), and as much of it as the volume kept where the skyline's
+/// haze was pulled back toward the sun (`rs_aaa_vol`).
+fn rs_spectral_air_chroma(dist: f32, ray: vec3<f32>, va: f32) -> vec3<f32> {
+    let tau = rs_spectral_air_tau(dist, ray);
+    let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let tl0 = dot(exp(-tau), lum);
+    var k = 1.0;
+    if (tl0 < 0.9999) {
+        k = clamp(log(clamp(va, 1e-6, 1.0)) / log(tl0), 0.0, 1.0);
+    }
+    let t = exp(-tau * k);
+    let tlk = max(dot(t, lum), 1e-6);
+    // the chroma correction about the luminance (`RS_AIR_RGB_CHROMA`)
+    return (vec3<f32>(tlk) + (t - vec3<f32>(tlk)) * RS_AIR_RGB_CHROMA) / tlk;
+}
+
 // (`--photo-tonemap`) Clean pale-blue far skyline horizon aerial scatter with a subtle warm
 // sunward horizon touch (`dist > 320 m`), leaving foreground park turf, trees, and non-golden
 // scenes 100% untouched.
@@ -566,7 +712,7 @@ fn rs_photo_sky(rgb: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
     }
     var c = rgb;
     let ov_sky = rs_photo_overcast_sky_w();
-    if (ov_sky > 0.001) {
+    if (ov_sky > 0.001 && !rs_overcast_measured()) {
         let cl = lk_luma(c);
         let elev = smoothstep(0.02, 0.45, clamp(ray.y, 0.0, 1.0));
         let crisp_wg = mix(c, vec3<f32>(cl) * vec3<f32>(0.996, 1.000, 1.010), 0.36 * ov_sky);
@@ -728,6 +874,13 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var c = rs_scene(p, dims, vol);
     if (SF_PHOTO_TONEMAP && d <= 0.0 && sea_t >= 1e8) {
         c = rs_photo_sky(c, ray);
+    }
+    // (`--spectral-air`) the clear air's transmittance colour on what it lets through (the blue
+    // scattered out first); `--air-lens` carries its own (`rs_air_chroma`, below)
+    if (skyu.flags.w == 1u && rs_spectral_air_on() && dist > 0.0 && dist < 1e8 && skyu.atmo2.x > 0.5
+        && !(SF_AIR_LENS && SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC))) {
+        let sc = max(textureLoad(rs_hdr, p, 0).rgb, vec3<f32>(0.0)) * vol.a;
+        c = c + sc * (rs_spectral_air_chroma(dist, ray, vol.a) - vec3<f32>(1.0));
     }
 // sf:AIR_LENS+
     // (`--air-lens`) the transmittance's colour (`rs_air_chroma`) on what the air lets through
@@ -976,7 +1129,12 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 }
             }
             // Always jitter-compensated camera reprojection so static high/hyper frames never blur.
-            let pc = skyu.prev_vp * vec4<f32>(skyu.eye.xyz + re_rel, 1.0);
+            var prev_world = skyu.eye.xyz + re_rel;
+// sf:TAA_POLISH&ESCALATORS+
+            // (`--subway`) a running escalator's step was a frame's run back along its belt
+            prev_world = esc_prev_point(prev_world, skyu.wet.w, skyu.taa.w);
+// sf:TAA_POLISH+
+            let pc = skyu.prev_vp * vec4<f32>(prev_world, 1.0);
             let puv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
             let cc = skyu.vp * vec4<f32>(skyu.eye.xyz + re_rel, 1.0);
             let cur_uv = vec2<f32>(cc.x / cc.w * 0.5 + 0.5, 0.5 - cc.y / cc.w * 0.5);
@@ -1026,6 +1184,13 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let hi = mu + gamma * sigma;
 
         var h = rs_ycocg(rs_tm(rs_history(prev_uv)));
+// sf:end
+// sf:TAA_POLISH&GLASS_REPROJECT+
+        if (moving < 0.5) {
+            h = rs_glass_history(h, rs_ycocg(rs_tm(c)), prev_uv, rs_glass_prev_uv(p, uv, rel), hist_dims);
+        }
+// sf:end
+// sf:TAA_POLISH+
         let ctr = 0.5 * (lo + hi);
         let ext = max(0.5 * (hi - lo), vec3<f32>(1e-5));
         let off = h - ctr;
@@ -1055,7 +1220,12 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var prev_uv: vec2<f32>;
     var moving = 0.0;
     if (v.x > 1000.0) {
-        let pc = skyu.prev_vp * vec4<f32>(skyu.eye.xyz + rel, 1.0);
+        var prev_world = skyu.eye.xyz + rel;
+// sf:ESCALATORS+
+        // (`--subway`) a running escalator's step was a frame's run back along its belt
+        prev_world = esc_prev_point(prev_world, skyu.wet.w, skyu.taa.w);
+// sf:end
+        let pc = skyu.prev_vp * vec4<f32>(prev_world, 1.0);
         prev_uv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
         if (SF_CAM_RESOLVE) {
             // (`--camera-resolve`) the camera's motion of the point alone, without this frame's
@@ -1118,6 +1288,11 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let lo = m1 - gamma * sigma;
     let hi = m1 + gamma * sigma;
     var h = rs_ycocg(rs_tm(rs_history(prev_uv)));
+// sf:GLASS_REPROJECT+
+    if (moving < 0.5) {
+        h = rs_glass_history(h, rs_ycocg(rs_tm(c)), prev_uv, rs_glass_prev_uv(p, uv, rel), vec2<f32>(textureDimensions(rs_hist)));
+    }
+// sf:end
     // Clip toward the neighbourhood mean (variance clipping, Salvi 2016).
     let ctr = 0.5 * (lo + hi);
     let ext = max(0.5 * (hi - lo), vec3<f32>(1e-5));

@@ -267,6 +267,30 @@ pub struct StationLights {
 }
 
 impl StationLights {
+    /// The lights as exported (on the deck at the street's old datum) moved down by `drop`
+    /// metres with the station (`--one-ground`, `Station::load`); 0: as exported.
+    fn moved_down(mut self, drop: f64) -> Self {
+        if drop == 0.0 {
+            return self;
+        }
+        let d = drop as f32;
+        for v in &mut self.volumes {
+            v.floor_y -= drop;
+            v.ceil_y -= drop;
+            v.probe_box_min[1] -= d;
+            v.probe_box_max[1] -= d;
+        }
+        for p in &mut self.probes {
+            p.pos[1] -= d;
+            p.box_min[1] -= d;
+            p.box_max[1] -= d;
+        }
+        for l in &mut self.lights {
+            l.pos[1] -= d;
+        }
+        self
+    }
+
     /// Convert the 3 station level descriptors (Concourse `-1`, Muni `-2`, BART `-3`) into GPU `InteriorVolume`s.
     pub fn interior_volumes(&self) -> Vec<eo_render::interior_volumes::InteriorVolume> {
         use eo_render::interior_volumes::{
@@ -770,7 +794,16 @@ impl Station {
         let p: Provenance = serde_json::from_slice(&std::fs::read(&side).with_context(|| format!("reading {}", side.display()))?)
             .with_context(|| format!("parsing {}", side.display()))?;
         ensure!(p.bake.encoding.starts_with("E = sqrt(L / (1 + L))"), "station bake encoding '{}' is not the shader's", p.bake.encoding);
-        let (layout, datum_y, station_layout, opening_bounds) = build_layout(height_at)?;
+        // (`--one-ground`, eo-data `one_ground`) the art is baked on the deck laid out at the
+        // street's old datum: the layout is checked there, then the whole station (its art, its
+        // levels and its zone) moved down with the street by the fill it no longer stands on,
+        // where the deck's walkable floors (eo-landmarks `subway_deck`) are built. Off: 0.
+        let drop = eo_data::one_ground::street_drop();
+        let (layout, mut datum_y, mut station_layout, opening_bounds) = build_layout(&|x, z| height_at(x, z) + drop)?;
+        datum_y -= drop;
+        for y in station_layout.level_y.iter_mut().chain(station_layout.ceil_y.iter_mut()).chain(station_layout.trackbed_y.iter_mut()) {
+            *y -= drop as f32;
+        }
         let axis = station_layout.axis;
         let concourse_y = station_layout.level_y[0];
         eo_render::station::set_layout(station_layout);
@@ -782,7 +815,10 @@ impl Station {
         );
         let asset = AssetRef { url: p.url.clone(), sha256: p.sha256.clone(), bytes: p.bytes, storey: None };
         let bytes = eo_assets::glb::read_verified(&asset.path(root), &asset)?;
-        let (model, mut light) = eo_assets::glb::cook_glb_with_colors(&bytes)?;
+        let (mut model, mut light) = eo_assets::glb::cook_glb_with_colors(&bytes)?;
+        for p in &mut model.positions {
+            p[1] -= drop as f32;
+        }
         ensure!(light.len() == model.positions.len(), "station: {} lights for {} vertices", light.len(), model.positions.len());
         weld_floor_light_seams(&model, &mut light);
         let esc_part_materials: BTreeSet<u32> = model
@@ -896,7 +932,7 @@ impl Station {
                 lights_path.display(),
                 ls.layout_sha256
             );
-            Some(ls)
+            Some(ls.moved_down(drop))
         } else {
             None
         };
@@ -1178,7 +1214,13 @@ mod tests {
         assert!(wgsl.contains("const ST_CEIL_Y: vec3<f32> ="), "dynamic ceiling heights emitted");
         assert!(wgsl.contains("const ST_TRACKBED_Y: vec2<f32> ="), "dynamic trackbed heights emitted");
         assert!(!wgsl.contains("-4.809") && !wgsl.contains("-11.413") && !wgsl.contains("-17.986"), "stale 1.25x heights must not appear");
-        let (_, _, lay, openings) = build_layout(&|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("build_layout");
+        let (_, datum_y, lay, openings) = build_layout(&|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("build_layout");
+        // every cell between the BART trackbed and a storey over the street: a part built at
+        // kilometres off (2026-12-09: escalator soffit joints at y -1704 m) stretches the far
+        // shadow map's height range over the whole city
+        let (lo, hi) = (lay.level_y[2] - 3.0, datum_y as f32 + 12.0);
+        let outside: Vec<_> = objects[a..b].iter().filter(|o| o.min[1] < lo || o.max[1] > hi).map(|o| (o.min[1], o.max[1])).collect();
+        assert!(outside.is_empty(), "station cells outside y {lo}..{hi}: {outside:?}");
         assert!(lay.level_y[0] > -3.8 && lay.level_y[0] < -2.6, "concourse floor 1:1 y: {}", lay.level_y[0]);
         assert!(lay.level_y[1] > -9.1 && lay.level_y[1] < -7.9, "muni floor 1:1 y: {}", lay.level_y[1]);
         assert!(lay.level_y[2] > -14.4 && lay.level_y[2] < -13.1, "bart floor 1:1 y: {}", lay.level_y[2]);

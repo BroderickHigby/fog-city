@@ -625,7 +625,8 @@ fn lk_ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -
     let gl = nv * sqrt(a2 + (1.0 - a2) * nl * nl);
     let vis = 0.5 / max(gv + gl, 1e-6);
     let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
-    return f * (vis * d);
+    // (`--ms-ggx`, brdf.rs) the energy the microfacets pass between them (1 when off)
+    return f * (vis * d) * lk_ms_comp(f0, nv, rough);
 }
 
 // Analytic split-sum DFG (three's `DFGApprox`).
@@ -715,6 +716,8 @@ var<private> aaa_bldg_top_y: f32 = 0.0;
 // (`--window-sunlight`) Dielectric double-pane F0 override set by draw.wgsl on pure-dielectric windows.
 var<private> lk_win_f0: f32 = 0.0;
 // sf:end
+// (`--pane-reflectance`) set by draw.wgsl on a clear kit pane whose reflectance is the clear unit's.
+var<private> lk_pane_clear: bool = false;
 
 // sf:AAA_BUILDINGS|UNIFIED_REFLECT+
 /// Seamless hemi-octahedral encode matching `sky_clouds.wgsl::vc_hemi_oct_decode`.
@@ -758,8 +761,9 @@ fn aaa_sky_with_clouds(dir: vec3<f32>, rough: f32) -> vec3<f32> {
     }
     // At night, replace muddy grey-brown sky dome reflections with deep midnight indigo-navy sky
     // (`06a_night_skyline`, `06b_night_street`) so dark glass & upper stone reflect cool blue night air.
+    // LIGHT-LEDGER(night-indigo-reflection): a constant navy put in place of the night sky's reflection.
     let night_s = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y));
-    if (night_s > 0.001) {
+    if (night_s > 0.001 && !SF_TRUE_DARK) {
         let nl_s = max(lk_luma(sky), 0.0018);
         let indigo = mix(vec3<f32>(0.36, 0.54, 1.25), vec3<f32>(0.18, 0.42, 1.55), smoothstep(0.04, 0.45, sky_up.y));
         sky = mix(sky, indigo * (nl_s * 1.15), night_s * 0.85);
@@ -1339,6 +1343,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let rl = look.rim_dir.xyz;
     let rnl = max(dot(n, rl), 0.0);
     var rim = look.rim.xyz * rnl * lm_rim_vis; // (a bridge's night: landmarks_surface.wgsl)
+    // LIGHT-LEDGER(rim-fill): the old table's rim light, added with no shadow test and no source.
+    if (SF_TRUE_DARK) {
+        rim = vec3<f32>(0.0);
+    }
     if (SF_GAME_CINEMATIC) {
         // (`--game-cinematic`) Zero unshadowed world rim fill on environment geometry so overcast,
         // rain, twilight, and night shadows hold authentic contrast ratios without fake back-glare
@@ -1401,7 +1409,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // Skip outdoor SH, probe grid, and ambient-volume lookups inside completely sky-sealed
     // interior volumes where `iv` replaces both `irr` and `rad_e`.
     let iv_sky_open = iv.seal_sky < 0.999;
-    let iv_has_floor = !iv_sky_open && iv.ambient_floor.w > 0.0;
+    let iv_has_floor = !iv_sky_open && iv_ambient_floor_of(iv, world.y).w > 0.0;
     var env_e = vec3<f32>(0.0);
     let pg = iv_sky_open && pg_live() && frame.copy_step.z < 0.5;
     var pgs = PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
@@ -1486,7 +1494,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     // the playable house (`--house-*`, SF_HOUSE): inside, the room's daylight transfer
     // or its measured irradiance; outside, the measured site irradiance.
-    let indoor_field = (0.30 + 0.70 * sqrt(room_daylight)) * vec3<f32>(1.0, 0.92, 0.80);
+    // LIGHT-LEDGER(house-room-floor): a room never under 30 % of the outdoor light.
+    let hr_floor = select(0.30, 0.0, SF_TRUE_DARK);
+    let indoor_field = (hr_floor + (1.0 - hr_floor) * sqrt(room_daylight)) * vec3<f32>(1.0, 0.92, 0.80);
     if (SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0)) {
         irr = select(irr * mix(vec3<f32>(1.0), indoor_field, room_enclosure), room_diffuse * LK_PI, measured_room);
         irr = mix(irr, front_ambient, measured_front);
@@ -1508,8 +1518,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // Multi-volume sky-IBL seal + low-frequency station indirect bounce (attenuated by GTAO `ao_d`).
     var iv_base = 0.0;
     if (iv.seal_sky > 0.0) {
-        iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv.ambient_floor.w, iv.ambient_floor.w > 0.0);
-        var iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+        iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv_ambient_floor_of(iv, world.y).w, iv_ambient_floor_of(iv, world.y).w > 0.0);
+        var iv_floor_col = mix(iv_ambient_floor_of(iv, world.y).rgb * 0.90, iv_ambient_floor_of(iv, world.y).rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
         if (SF_STATION_PATINA && world.y < 1.8) {
             // Strip flat room-filling ambient wash: warm-neutral stone shadow bounce on concourse
             // (`world.y >= -3.8`, preserving rich Carnelian granite shadow warmth per `corridor.jpg`)
@@ -1528,7 +1538,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 // Cool SF skylight pouring down from the street throat vs restrained warm concourse
                 // floor-spill near the open mouth (no flat 10.5x ambient flood washing out stair shadows).
                 let iv_portal_sky = irr * iv_deck_sky * vec3<f32>(0.84, 0.95, 1.14);
-                let iv_conc_spill = mix(iv.ambient_floor.rgb * 0.85, iv.ambient_floor.rgb * 1.05, n.y * 0.5 + 0.5) * iv_base * vec3<f32>(1.10, 0.98, 0.84) * (3.6 * iv_conc_w);
+                let iv_conc_spill = mix(iv_ambient_floor_of(iv, world.y).rgb * 0.85, iv_ambient_floor_of(iv, world.y).rgb * 1.05, n.y * 0.5 + 0.5) * iv_base * vec3<f32>(1.10, 0.98, 0.84) * (3.6 * iv_conc_w);
                 iv_floor_col = iv_portal_sky + iv_conc_spill;
             } else {
                 let iv_portal_sky = irr * iv_deck_sky;
@@ -1541,7 +1551,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     let nv = max(dot(n, v), 1e-4);
     let dfg = lk_dfg(nv, rough);
-    let fss = f0 * dfg.x + vec3<f32>(dfg.y);
+    // (`--ms-ggx`, brdf.rs) the environment's share of the multiple-scattering term (1 when off)
+    let fss = (f0 * dfg.x + vec3<f32>(dfg.y)) * lk_ms_comp(f0, nv, rough);
     // the scene-scale occlusion and bounce (previous frame).
     var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 // sf:INTERIOR_VOLUMES+
@@ -1582,11 +1593,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let fl_ease = smoothstep(0.5, 0.85, iv.seal_sky) * smoothstep(0.72, 0.85, n.y);
             let ao_s = pow(clamp(ao_vis, 0.0, 1.0), 1.15);
             ao = s.ao * mix(ao_vis, mix(1.0, ao_s, 0.58), fl_ease);
-        } else if (iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u) {
+        } else if (iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_MICRO_AO) != 0u) {
             let micro_p = mix(1.0, 1.42, clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0));
             ao = s.ao * pow(clamp(ao_vis, 0.0, 1.0), micro_p);
         }
-    } else if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
+    } else if (SF_STATION_PATINA && iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_MICRO_AO) != 0u && world.y < 1.8) {
         // Deepen ambient occlusion inside recessed stair crevices, wall-floor coves, and damp ground pockets
         // while keeping smooth specular reflections alive below (`spec_occ`). On upward-facing honed
         // station floors (`n.y > 0.72`), ease broad 9.5 m horizon occlusion so open granite/marble floors
@@ -1621,11 +1632,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 let fl_ease = smoothstep(0.5, 0.85, iv.seal_sky) * smoothstep(0.72, 0.85, n.y);
                 let ao_mb = ao_multi_bounce_albedo(ao4.a, diffuse);
                 ao_d = s.ao * mix(ao_mb, mix(vec3<f32>(1.0), ao_mb, 0.58), fl_ease);
-            } else if (iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u) {
+            } else if (iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_MICRO_AO) != 0u) {
                 let micro_w = 0.40 * clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0);
                 ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.24)), micro_w);
             }
-        } else if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
+        } else if (SF_STATION_PATINA && iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_MICRO_AO) != 0u && world.y < 1.8) {
             // Preserve Jimenez chromatic multi-bounce saturation in warm granite, bright marble,
             // and golden tactile corners while keeping tight crevice occlusion crisp.
             if (iv.seal_sky > 0.5 && n.y > 0.72) {
@@ -1672,7 +1683,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         day_cool = day_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--shade-fill`, `SF_AAA_SHADE_FILL`; look.rs `AAA_SHADE_FILL`)
-        if (!SF_PHOTOREAL && SF_AAA_SHADE_FILL && day_cool > 0.001) {
+        // LIGHT-LEDGER(shade-fill): a sky-coloured lift on shaded surfaces ("shadow-crush rescue").
+        if (!SF_PHOTOREAL && SF_AAA_SHADE_FILL && !SF_TRUE_DARK && day_cool > 0.001) {
             let sun_hit = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(look.key.xyz), 1e-4));
             let in_shade = 1.0 - sun_hit;
             let up_sky = 0.42 + 0.58 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
@@ -1701,7 +1713,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         night_cool = night_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
-        if (SF_AAA_NIGHT_INDIGO && !SF_GAME_CINEMATIC && night_cool > 0.001) {
+        // LIGHT-LEDGER(night-indigo-ambient): a constant colour divided by exposure, added at night.
+        if (SF_AAA_NIGHT_INDIGO && !SF_GAME_CINEMATIC && !SF_TRUE_DARK && night_cool > 0.001) {
             if (SF_PHOTOREAL) {
                 // (`--photoreal`) Keep unlit night facades deep neutral charcoal (per SF night photo);
                 // only upward open roofs take a faint midnight sky-visibility trace.
@@ -1972,7 +1985,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
 // sf:UNIFIED_REFLECT+
-    if (ur_outdoor && ur_cls == REFL_MIRROR && (!(SF_GAME_CINEMATIC || SF_PHOTOREAL) || glass)) {
+    // LIGHT-LEDGER(mirror-spec-occlusion-floor): a mirror-class surface's reflection is never
+    // occluded under 45 %, whatever blocks it (a fin under an arcade reflects the open sky).
+    if (ur_outdoor && ur_cls == REFL_MIRROR && (!(SF_GAME_CINEMATIC || SF_PHOTOREAL) || glass) && !SF_TRUE_DARK) {
         spec_occ = mix(0.45, 1.0, spec_occ);
     }
 // sf:end
@@ -2076,16 +2091,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
 // sf:end
 // sf:INTERIOR_VOLUMES+
-        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
-            let iv_fb_rad = iv_env_fallback(r, iv.ambient_floor.rgb, max(iv_base, 0.08));
+        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_PARALLAX_PROBE) != 0u)) {
+            let iv_fb_rad = iv_env_fallback(r, iv_ambient_floor_of(iv, world.y).rgb, max(iv_base, 0.08));
             var iv_env_rad = iv_fb_rad;
-            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u && (glass || s.metal > 0.15 || rough <= 0.72)) {
+            if (frame.copy_step.z < 0.5 && (iv_flags_of(iv, world.y) & IV_PARALLAX_PROBE) != 0u && (glass || s.metal > 0.15 || rough <= 0.72)) {
                 // Single-probe parallax lookup on stacked thin transparent glass (`slot_hint < -1.5`).
-                let iv_slot_h = select(iv.probe_box_min.w, -2.0, iv_thin_glass_ssr && iv.probe_box_min.w < 0.0);
-                let pg_iv = pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv_slot_h);
+                let iv_slot_h = select(iv_probe_min_of(iv, world.y).w, -2.0, iv_thin_glass_ssr && iv_probe_min_of(iv, world.y).w < 0.0);
+                let pg_iv = pg_sample_interior(world, r, rough, iv_probe_min_of(iv, world.y).xyz, iv_probe_max_of(iv, world.y).xyz, iv_slot_h);
                 iv_env_rad = mix(iv_fb_rad, pg_iv.rgb, pg_iv.w);
             }
-            let iv_spec_w = select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv.flags & IV_PARALLAX_PROBE) != 0u);
+            let iv_spec_w = select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv_flags_of(iv, world.y) & IV_PARALLAX_PROBE) != 0u);
             if (iv_well_open > 0.001 && !iv_sky_open) {
                 rad_e = (lk_sh(r) / LK_PI) * env_s;
             }
@@ -2846,8 +2861,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // diffuse wash divided by `alpha` on booth, elevator shaft/cab/door, and balustrade panes).
         loc_diff = vec3<f32>(0.0);
     }
-    iv_tube_on = iv.weight > 0.05 && (iv.flags & IV_TUBE_SPEC) != 0u;
-    iv_tube_inv_basis = iv.inv_basis;
+    iv_tube_on = iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_TUBE_SPEC) != 0u;
+    iv_tube_inv_basis = iv_inv_basis_of(iv, world.y);
     var local_lit = sky_local_lights_ao(world, n, v, loc_diff, f0, rough_loc, ao);
     iv_tube_on = false;
 // sf:INTERIOR_VOLUMES-
@@ -3018,11 +3033,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
         rad_c = sky_sr_glass_mix(rad_c, ssr, env_i); // (`--screen-reflect`) the trace over the probes
 // sf:INTERIOR_VOLUMES+
-        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
-            let iv_fb_c = iv_env_fallback(rc, iv.ambient_floor.rgb, max(iv_base, 0.08));
+        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv_flags_of(iv, world.y) & IV_PARALLAX_PROBE) != 0u)) {
+            let iv_fb_c = iv_env_fallback(rc, iv_ambient_floor_of(iv, world.y).rgb, max(iv_base, 0.08));
             var iv_c_rad = iv_fb_c;
-            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u) {
-                let pg_c = pg_sample_interior(world, rc, ccr, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
+            if (frame.copy_step.z < 0.5 && (iv_flags_of(iv, world.y) & IV_PARALLAX_PROBE) != 0u) {
+                let pg_c = pg_sample_interior(world, rc, ccr, iv_probe_min_of(iv, world.y).xyz, iv_probe_max_of(iv, world.y).xyz, iv_probe_min_of(iv, world.y).w);
                 iv_c_rad = mix(iv_fb_c, pg_c.rgb, pg_c.w);
             }
             rad_c = mix(rad_c, iv_c_rad / max(env_i, 1e-3), clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0));
@@ -3234,10 +3249,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     lit = mix(lit, look.fog_color.xyz, fog);
 // sf:INTERIOR_VOLUMES+
     // Subterranean vault / humid conservatory distance haze (`IV_DEPTH_HAZE`).
-    if ((iv.flags & IV_DEPTH_HAZE) != 0u && iv.haze_params.w > 0.0 && iv.weight > 0.01) {
+    if ((iv_flags_of(iv, world.y) & IV_DEPTH_HAZE) != 0u && iv_haze_of(iv, world.y).w > 0.0 && iv.weight > 0.01) {
         let iv_dist = length(world - look.cam_pos.xyz);
-        let iv_h = (1.0 - exp(-iv_dist * iv.haze_params.w)) * iv.weight;
-        lit = mix(lit, iv.haze_params.rgb, clamp(iv_h, 0.0, 0.72));
+        let iv_h = (1.0 - exp(-iv_dist * iv_haze_of(iv, world.y).w)) * iv.weight;
+        lit = mix(lit, iv_haze_of(iv, world.y).rgb, clamp(iv_h, 0.0, 0.72));
     }
     iv_baked_irr = vec3<f32>(0.0);
     iv_deck_sky = -1.0;
@@ -3253,6 +3268,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
 // sf:WINDOW_SUNLIGHT+
     lk_win_f0 = 0.0;
+    lk_pane_clear = false;
 // sf:end
 // sf:RT_SHADOWS+
     var lk_rt_k = vec4<f32>(lk_sun_u * (1.0 - fog), lk_sun_vis);

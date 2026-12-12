@@ -232,6 +232,27 @@ pub fn traced_windows_in(args: &[String]) -> bool {
     args.iter().rev().find(|a| *a == "--traced-windows" || *a == "--no-traced-windows").is_some_and(|a| a == "--traced-windows")
 }
 
+/// `--glass-reproject` (opt-in, acts only with `--glass-rt`; `--no-glass-reproject` restores the play
+/// look): the temporal anti-aliasing reads a glass pixel's history where its traced
+/// reflection was last frame (the reflected point's mirror image, `t` past the pane on the
+/// eye ray), not only where the pane was; without it a walk or a turn dragged the reflection
+/// behind the glass for the history's dozen frames (sky_resolve.wgsl `rs_glass_prev_uv`,
+/// `// sf:GLASS_REPROJECT`). Off, the resolve's shader text is as before. Opt-in (2026-12-08
+/// A/B: +0.17-0.84 ms GPU per 1080p path for about 7 % less window smear). Read once from the
+/// command line; the last of the two wins.
+pub fn glass_reproject_from_args() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        glass_reproject_in(&args)
+    })
+}
+
+/// Whether `--glass-reproject` is the last of it and `--no-glass-reproject` in `args` (neither: off).
+pub fn glass_reproject_in(args: &[String]) -> bool {
+    args.iter().rev().find(|a| *a == "--glass-reproject" || *a == "--no-glass-reproject").is_some_and(|a| a == "--glass-reproject")
+}
+
 pub fn shader_source() -> String {
     crate::rt_scene::module_source(crate::wgsl!("rt_reflect.wgsl"))
 }
@@ -686,6 +707,20 @@ mod tests {
         assert!(!traced_windows_in(&a(&["--traced-windows", "--no-traced-windows"])));
         assert!(traced_windows_in(&a(&["--no-traced-windows", "--traced-windows", "--bench"])));
         assert!(!traced_windows_in(&a(&["--traced-windowss"])), "exact names only");
+    }
+
+    /// (`--glass-reproject`) off unless `--glass-reproject` is the last of the two.
+    #[test]
+    fn glass_reproject_is_opt_in_and_the_last_switch_wins() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // off by default: 2026-12-08 A/B, +0.17-0.84 ms GPU per 1080p path for about 7 % less smear
+        assert!(!glass_reproject_in(&a(&[])), "off by default");
+        assert!(!glass_reproject_in(&a(&["--play", "--glass-rt"])), "not in the play look");
+        assert!(glass_reproject_in(&a(&["--play", "--glass-reproject"])));
+        assert!(!glass_reproject_in(&a(&["--play", "--no-glass-reproject"])));
+        assert!(glass_reproject_in(&a(&["--no-glass-reproject", "--glass-reproject"])));
+        assert!(!glass_reproject_in(&a(&["--glass-reproject", "--no-glass-reproject", "--bench"])));
+        assert!(!glass_reproject_in(&a(&["--glass-reprojects"])), "exact names only");
     }
 
     /// (`--traced-windows`) the glass trace's window hits (`wg_window_hit`) validate with each
