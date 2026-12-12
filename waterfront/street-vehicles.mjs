@@ -35,6 +35,10 @@ export const streetVehicles = [...specs,...equippedModels].map(withBody);
 export const electricVehicles = [...EV_BASES].map(([id, base]) => ({
   ...streetVehicles.find(model => model.id === base), id, url: 'models/waterfront-fleet/' + id + '.glb',
 }));
+// A remote driver can be in any family, including variants outside the traffic cycle.
+export function streetModel(id) {
+  return streetVehicles.find(model => model.id === id) ?? electricVehicles.find(model => model.id === id);
+}
 const electricByBase = new Map(electricVehicles.map(model => [EV_BASES.get(model.id), model]));
 export function streetVariant(model, cycle) {
   return cycle % 3 === 0 ? electricByBase.get(model.id) ?? model : model;

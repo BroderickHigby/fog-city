@@ -207,7 +207,7 @@ import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
-import { electricVehicles, sportsVehicles, streetVehicles, streetVariant, vehicleCircles } from './street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
 import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
@@ -1691,9 +1691,15 @@ async function start() {
   const raceBlocked = () => (multiplayer?.racing() ? 'busy' : streetBlocked());
   // Live multiplayer (waterfront/multiplayer): other drivers' cars and races against them, on a page that names a room server.
   startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
-    createView: (m) => (m === 'taxi' || m === 'taxi-sedan' || SPORTS_RIDES[m] ? createCab(scene, renderer, m !== 'taxi-sedan' && (m !== 'taxi' || openTop), SPORTS_RIDES[m] ? m : null)
-      : streetVehicles.find((v) => v.id === m) ? createFamilyRideView(scene, streetVehicles.find((v) => v.id === m)) : createCab(scene, renderer, openTop)).then(view => {
-      view.setReflection?.(env); view.setWeather?.(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
+    async createView(id) {
+      const model = streetModel(id);
+      const sport = Object.hasOwn(SPORTS_RIDES, id) ? id : null;
+      const view = model ? await createFamilyRideView(scene, model)
+        : await createCab(scene, renderer, id !== 'taxi-sedan' && (openTop || Boolean(sport)), sport);
+      view.setReflection?.(env);
+      view.setWeather?.(WEATHER_CHOICES[weather].lamps, weather, { instant: true });
+      return view;
+    },
     place(p, course) { if (navigation !== course) changeLeg(course); return recoverCab(p) !== false; },
     release() { if (navigation !== northRoute) changeLeg(northRoute); },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? 'taxi' : 'taxi-sedan'),

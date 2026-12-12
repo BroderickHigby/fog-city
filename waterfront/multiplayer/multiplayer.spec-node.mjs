@@ -3,12 +3,25 @@
 // player's part in a race.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MP, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
+import { MP, cleanCar, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
+import { streetModel, streetVehicles } from '../street-vehicles.mjs';
 import { multiplayerSetup } from './setup.mjs';
 import { SMOOTH, createTrack } from './smooth.mjs';
 import { createLink } from './link.mjs';
 import { createIdentity } from './identity.mjs';
 import { HZ, LIVE, createLiveRace, liveStandings } from './live-race.mjs';
+
+test('peer joins and car changes preserve EVs outside the ordinary traffic cycle', () => {
+  for (const id of ['bay-fastback', 'bay-crossover']) {
+    assert.ok(!streetVehicles.some(model => model.id === id));
+    for (const t of ['hello', 'me']) {
+      const message = decode(encode({ t, car: id }));
+      assert.equal(streetModel(cleanCar(message.car))?.id, id);
+    }
+  }
+  for (const model of streetVehicles) assert.equal(streetModel(model.id), model);
+  for (const id of ['taxi', 'taxi-sedan', 'riptide-spider', 'unknown']) assert.equal(streetModel(id), undefined);
+});
 
 test('a pose survives the wire to the centimetre, and nonsense is not a pose', () => {
   const car = { x: 123.4567, y: 2.345, z: -987.654, heading: 1.23456, speed: 12.345, lateral: -0.51, pitch: 0.0123, roll: -0.2 };
