@@ -213,6 +213,7 @@ sets its own (`it(name, fn, 60_000)`).
 
 | Spec | Proves | Prerequisites (skips without) |
 |---|---|---|
+| `waterfront-floor.spec.ts` | Renders an unobstructed plane through Waterfront’s half-resolution ambient occlusion pass. To catch horizontal shadow bands, the darkest of 100 sampled rows must average above 245 out of 255 in the occlusion mask. | Chromium |
 | `waterfront-touch-layout.spec.ts` | Checks the shipped Waterfront HUD at phone sizes in both orientations, including simulated display cutouts. Verifies that menus, steering, pedals and vehicle actions are reachable, and checks touch target sizes, spacing and map clearance. | Chromium |
 | `waterfront-touch-fare.spec.ts` | Leaves and re-enters the taxi in the Marina. Checks that the first fare button appears after the driver door closes and that a single tap starts the fare. | Chromium |
 | `waterfront-junctions.spec.ts` | Places the Waterfront cab beside five junctions across the city and runs the game for about a minute at each. Fails if a kerb or parked car sits within 6 m of a junction node or more than 2 m inside another road's carriageway, or if a traffic car stands on a junction for 10 s without a signal, stop sign, person or the player holding it. | Chromium |
