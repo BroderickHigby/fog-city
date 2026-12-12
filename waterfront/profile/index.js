@@ -27,11 +27,12 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
   const watch = createRaceWatch();
   const runs = new Map(); // raceId -> Promise of the start call
 
-  async function finish({ raceId, ms }, { id: courseId, shared }, courseName) {
+  async function finish({ raceId, ms }, { id: courseId, shared }, info) {
     const local = recordLocal(storage, courseId, ms);
-    const base = { courseName, timeMs: ms, bestMs: local.best, improved: local.improved };
+    const base = { courseName: info.course?.name, timeMs: ms, bestMs: local.best, improved: local.improved };
     if (!shared) {
-      card.show({ ...base, note: 'Local time only. No online ranking.' });
+      // The guided finish already shows the local best and pickup instructions.
+      if (!info.openingRun) card.show({ ...base, note: 'Local time only. No online ranking.' });
       return;
     }
     const started = await (runs.get(raceId) ?? Promise.resolve({ offline: true }));
@@ -59,7 +60,7 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
       const record = courseRecord(e.courseId);
       if (e.type === 'start') {
         if (record.shared) runs.set(e.raceId, client.ensurePlayer().then(() => client.startRun(record.id)));
-      } else finish(e, record, info.course?.name).catch((error) => console.warn('leaderboard:', error));
+      } else finish(e, record, info).catch((error) => console.warn('leaderboard:', error));
     }
   }, pollMs);
 

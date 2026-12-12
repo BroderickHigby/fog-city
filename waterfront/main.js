@@ -2028,13 +2028,13 @@ async function start() {
     }
     const keyTurn = Number(foot('d', 'arrowright')) - Number(foot('a', 'arrowleft'));
     keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT);
-    const reverse = foot('s') && (parkedTapAt === null || performance.now()-parkedTapAt >= tapWindow);
-    const pedalTarget=reverse ? -1 : Number(foot('w','arrowup','shift','arrowdown'));
+    const reverse = foot('arrowdown') || (foot('s') && (parkedTapAt === null || performance.now()-parkedTapAt >= tapWindow));
+    const pedalTarget=reverse ? -1 : Number(foot('w','arrowup','shift'));
     if(keyPedal*pedalTarget<0 || pedalTarget===0)keyPedal=0;
     keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*5.5);
     const easedSteer=keySteer*(.62+.38*Math.abs(keySteer));
     return {
-      kickdown: foot('shift','arrowdown') || !!pad?.buttons[11]?.pressed,
+      kickdown: foot('shift') || !!pad?.buttons[11]?.pressed,
       throttle: pedalTarget ? keyPedal : (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0),
       steer: wheel || easedSteer,
       brake: foot(' ') ? 1 : (pad?.buttons[5]?.value ?? 0),

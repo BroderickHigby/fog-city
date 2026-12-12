@@ -30,6 +30,7 @@ type RaceInfo = {
 type Stop = { x: number; z: number; label: string };
 type Info = {
   mode: string; weather: string; car: { x: number; z: number; heading: number; speed: number }; race: RaceInfo;
+  controls: { throttle: number; kickdown: boolean }; braking: boolean;
   phase?: string; booking: { pickup: string; drop: string; pickupPoint: Stop; dropPoint: Stop } | null;
   earnings: { cents: number; rides: number; recent: Record<string, number> };
 };
@@ -242,5 +243,18 @@ test("a new player races the first race from the menu to the finish with the key
   expect(ahead).toBeGreaterThan(90);
   expect(Math.hypot(dx, dz)).toBeLessThan(145);
   expect(Math.hypot(dropPoint.x + 7640, dropPoint.z - 3220)).toBeLessThan(60);
+  // Down must keep braking when the racing controls hand off to the moving taxi.
+  await page.keyboard.down("ArrowDown");
+  const slowed = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+    w.advance(18);
+    const { car, controls, braking } = w.info();
+    return { speed: car.speed, controls, braking };
+  });
+  await page.keyboard.up("ArrowDown");
+  expect(slowed.controls.throttle).toBeLessThan(0);
+  expect(slowed.controls.kickdown).toBe(false);
+  expect(slowed.braking).toBe(true);
+  expect(slowed.speed).toBeLessThan(car.speed);
   expect(errors).toEqual([]);
 });

@@ -38,7 +38,6 @@ export const FINISH_NOTE_MS = 7000;
 const CSS = `
 #sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
 #sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
-@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:70px;width:34px;height:34px;margin-left:-17px}#sticky-arrow span{top:36px}}
 @keyframes sticky-note-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translateX(-50%)}}
 #sticky-layer{position:fixed;inset:0;pointer-events:none;z-index:30;font:500 14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #sticky-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:10px 18px}
@@ -55,6 +54,7 @@ const CSS = `
 #sticky-arrow{position:absolute;left:50%;top:78px;width:48px;height:48px;margin-left:-24px;transition:opacity .3s}
 #sticky-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
 #sticky-arrow span{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:70px;width:34px;height:34px;margin-left:-17px}#sticky-arrow span{top:36px}}
 #sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .4s;opacity:0}
 #sticky-pay small{display:block;font:500 15px/1.4 system-ui;color:#f7c774}#sticky-pay i{display:block;font:italic 500 15px/1.4 system-ui;color:#e9dcc0}
 .sticky-card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:rgba(15,26,29,.95);border-radius:18px;padding:22px 22px 18px;text-align:center;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto}
@@ -380,12 +380,13 @@ export function attachSticky(ctx) {
       const sight = sightAt(info.best);
       if (sight && sight !== lastSight) { lastSight = sight; showToast(sight.name, sight.line); }
     } else if (!onOpening) lastSight = null;
-    // Switch back to the cab at the line so the pickup is visible while there is still room to brake.
-    const result = raceInfo.field?.result;
-    if (onOpening && result && (info.phase === 'result' || (info.phase === 'banner' && result.reward)) && opening.finishShown !== info.raceId) {
+    // Only the guided opener hands back the cab at the banner. A wager on the
+    // same route keeps its regular race result, including any stake owed.
+    const result = raceInfo?.field?.result;
+    if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {
       opening.finishShown = info.raceId;
       toastUntil = 0;
-      if (raceInfo.how === 'line' && raceInfo.field.crossed.player != null) showFinish(raceInfo);
+      if (raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
       else { leaveRace(); showFinishNote('Race unfinished', 'No finish reward', 'T · Race again'); }
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)

@@ -940,7 +940,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
       setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km to go');
     }
-    const offered = state.phase === 'offered', result = state.phase === 'result';
+    const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;
     show('race-card', offered || result);
     if (offered) {
       setText('race-card-title', 'RACE DAX');
@@ -1254,7 +1254,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     info: () => ({
       rematch: rematch && { ...rematch },
-      phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, races: state.races, wins: state.wins, losses: state.losses,
+      phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,
       winner: state.winner, how: state.how, deltaCents: state.deltaCents, leader: state.leader, leadChanges: state.leadChanges,
       raceSeconds: state.phase === 'racing' ? (state.tick - state.startTick) / HZ : state.raceTicks / HZ,
       worldHold: { waiting: worldWait, heldTicks: worldHeldTicks }, locked: locked(state), brakesHeld: brakesHeld(state), noticeOpen: noticeOpen(state), narrated: state.narrated,

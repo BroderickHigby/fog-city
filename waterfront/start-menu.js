@@ -65,7 +65,7 @@ export function fillControlGuide(container, raceTune) {
   const sections = {
     Driving: [
       ['Accelerate','W / ↑'], ['Steer left','A / ←'], ['Steer right','D / →'],
-      ['Brake, then reverse',raceTune ? 'S / ↓' : 'Hold S'], ['Boost',raceTune ? 'Shift' : 'Shift / ↓'],
+      ['Brake, then reverse',raceTune ? 'S / ↓' : 'Hold S / ↓'], ['Boost','Shift'],
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
