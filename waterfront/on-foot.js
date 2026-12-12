@@ -244,12 +244,14 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     pavement.prepare(car.x, car.z);
     const terrain = surfaceHeight(world, x, z, car.y), deck = supportHeight?.(x, z, car.y);
     const height = deck != null && deck <= car.y + ROOF_STEP_M ? Math.max(terrain, deck) : terrain;
-    if (Math.abs(car.y - height) > (car.y === vehicle.y ? FOOT.height * .65 : ROOF_STEP_M)) return null;
+    const raised = car.y !== vehicle.y;
+    if (Math.abs(car.y - height) > (raised ? ROOF_STEP_M : FOOT.height * .65)) return null;
     const band = { bottom: height + ROOF_STEP_M, top: height + FOOT.height };
     if (circleBlockedBand(world, x, z, r, band.bottom, band.top)) return null;
     if (segmentBlocked(world, car.x, car.z, x, z, band)) return null;
     if (segmentCrossesWall(world.walls, car.x, car.z, x, z)) return null;
-    const { boxes, circles } = obstacles({ x, z }, car);
+    // Limit the door sweep to the boarding level on a pier, clear of traffic below.
+    const { boxes, circles } = obstacles(raised ? { x, y: height, z } : { x, z }, car);
     if (resolveCircleAll(world, x, z, r, ownCar ? boxes : boxes.slice(1), circles, x, z, band).hit) return null;
     return height;
   }
@@ -372,9 +374,9 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     },
     leave(car) {
       if (!car.grounded || Math.hypot(car.speed, car.lateral) > 0.4) return false;
-      const { boxes, circles } = obstacles(car, car);
-      pavement.prepare(car.x,car.z);
       const pose = boardingPose(car);
+      const { boxes, circles } = obstacles(pose, pose);
+      pavement.prepare(car.x,car.z);
       // A door beside a drop must not put the player on the street under the pier.
       const avoid = pose.y === car.y ? null : (x, z) => groundAt(x, z, pose.y) < pose.y - ROOF_STEP_M;
       walker = exitSpot(world, pose, boxes, circles, avoid, supportHeight);

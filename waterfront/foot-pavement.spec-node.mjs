@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {createFootPavement} from './foot-pavement.js';
 import {createOnFoot} from './on-foot.js';
+import {createParked} from './parked.mjs';
+import {streetVehicles} from './street-vehicles.mjs';
 import {PlayerBodies} from '../src/render/player-body.ts';
 import {buildWorld,meshGroundHeight} from '../src/sim/world.ts';
 import {makeCar} from '../src/sim/car.ts';
@@ -100,6 +102,24 @@ test('fallback exit and walking stay on the deck, with no boarding from below', 
   assert.equal(walking.canEnter(car), true);
   walking.begin(makeFoot(1.75, 0, 0, 0));
   assert.equal(walking.canEnter(car), false);
+});
+
+test('both exit paths see parked cars on the pier but not the street underneath', t => {
+  t.mock.method(PlayerBodies, 'load', async () => ({ group: new T.Group(), setSupportHeight() {} }));
+  const deck = 3.46, car = makeCar(0, 0, 0, 0), world = buildWorld([]);
+  const parked = createParked(world, { edges: [] }, { length: 0, at: () => car }, { rules: [] });
+  const model = streetVehicles.find(v => v.id === 'sedan');
+  parked.cars.push(
+    { id: 'left-on-deck', model, state: makeCar(-2.2, 0, 0, deck) },
+    { id: 'right-below', model, state: makeCar(2.2, 0, 0, 0) },
+  );
+  const walking = createOnFoot(new T.Scene(), world, false, parked.nearby, { prepare() {} },
+    () => deck, null, c => ({ ...c, y: deck }));
+  assert.ok(walking.leave(car));
+  assert.ok(walking.player.x > 0, 'fallback chooses the clear passenger side');
+  assert.equal(walking.player.y, deck);
+  assert.equal(walking.standAt(car, -1.75, 0, 0), null);
+  assert.equal(walking.clearAt(car, 1.75, 0, .2), true, 'car below does not block the door');
 });
 
 test('fallback exit skips a drop beside the passenger door and tries the rear', t => {
