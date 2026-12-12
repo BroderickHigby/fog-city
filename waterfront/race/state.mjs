@@ -1,4 +1,4 @@
-// Race Dax, milestone M1 "honk and race": the challenge, the three-honk start, the race and its
+// Race Dax, milestone M1 "honk and race": the challenge, the three-chime start, the race and its
 // result, as a pure reducer. Time counts sim ticks (60 Hz), never wall time. The game
 // (waterfront/race/index.js) feeds one input per tick and acts on the events that come back.
 // No Math.random: line choice comes from the race count, so a replay is exact.
@@ -13,16 +13,16 @@ export const TIMING = Object.freeze({
   cooldown: 20 * HZ, // after a decline, before the next offer
   fareLine: 30 * HZ, // the fare-on-board line repeats no sooner
   fade: Math.round(0.4 * HZ), // out, then in
-  countIn: 60, // the countdown line plays, then the first honk
-  honkGap: 60, // one second between Dax's honks
-  honks: Object.freeze([0.3, 0.3, 0.6]), // seconds each; the third is long
+  countIn: 60, // the countdown line plays, then the first chime
+  honkGap: 60, // one second between chimes
+  honks: Object.freeze([0.3, 0.3, 0.6]), // legacy event timings in seconds
   banner: 3 * HZ,
   result: 10 * HZ, // (owner, 2026-12-03: the result asks nothing and goes by itself; was 20 s)
   leadHold: 2 * HZ, // a lead must last this long to count as a change
   lineGap: 8 * HZ, // at least this long between two race lines
   limit: 12 * 60 * HZ, // a race that runs this long ends as a loss
 });
-/** Go: the third honk ends (honk 3 starts 2 s after honk 1, lasts 0.6 s). */
+/** The distinct Go cue follows the third chime by 0.6 s. */
 export const GO_TICK = TIMING.countIn + 2 * TIMING.honkGap + Math.round(TIMING.honks[2] * HZ);
 
 export const STAKE_CARD = 'Race Dax: Ferry Building to the Marina. Win $1,000. Lose $1,000. Dax today: Stock. Honk again to accept.';
@@ -41,10 +41,10 @@ export const LINES = Object.freeze({
   fare: ['Drop your customer first. I don\'t race with witnesses.', 'Finish your fare. I can wait. I\'m between ventures.'],
   decline: ['Thought so.', 'Smart. Protect your downside.', 'No? Fine. I\'ll go disrupt someone else.'],
   countdown: [
-    'Three honks. Then you learn about acceleration.',
-    'On the third honk. Try to keep up with the pitch.',
-    'Three honks. The last one is long. Like my runway, I hope.',
-    'Eyes up, cabbie. Go on my third honk.',
+    'Three chimes, then Go. Try to keep up.',
+    'Wait for Go, cabbie. Three chimes first.',
+    'Three chimes. We launch on Go.',
+    'Eyes up, cabbie. Three chimes, then Go.',
   ],
   heLeads: [
     'This view of you in my mirror? Ten out of ten.',
