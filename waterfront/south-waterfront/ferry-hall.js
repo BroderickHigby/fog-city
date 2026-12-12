@@ -3,6 +3,7 @@
 // Coordinates are metres in the authored, tower-centred glTF frame.
 import * as T from 'three';
 import { addNave, marketLight } from './ferry-hall-nave.js';
+import { crossAisle, frontLobby, near } from './ferry-hall-plan.mjs';
 import { passage } from './ferry-passage.js';
 import { Builder } from './models.js';
 
@@ -55,17 +56,51 @@ function officeGlass(mesh) {
   mesh.material = material;
 }
 
+// A small plan of the playable concourse. The directory faces the aisle;
+// the northern end is to the left when entering from the Embarcadero.
+function directory(ctx) {
+  ctx.save();
+  ctx.translate(0,512);
+  ctx.fillStyle='#efe2c7'; ctx.fillRect(0,0,1024,512);
+  ctx.strokeStyle='#a87a41'; ctx.lineWidth=3; ctx.strokeRect(18,18,988,476);
+  ctx.textAlign='center'; ctx.fillStyle='#213c39';
+  ctx.font='bold 43px Georgia,serif';ctx.fillText('FERRY BUILDING',512,83);
+  ctx.font='bold 20px sans-serif';ctx.fillText('M A R K E T P L A C E',512,120);
+  ctx.fillText('B A C K   P L A Z A',512,173);
+  ctx.fillText('NORTH',104,274);ctx.fillText('SOUTH',920,274);
+  // One block per shop bay with the tower passage open in the middle.
+  for(let j=-12;j<=12;j++) {
+    if(!j) continue;
+    for(const y of [195,288]) {
+      ctx.fillStyle=['#456460','#708a7c','#996140'][Math.abs(j)%3];
+      ctx.fillRect(499+27*j,y,24,49);
+    }
+  }
+  ctx.fillStyle='#ae4925';ctx.beginPath();ctx.arc(512,327,10,0,2*Math.PI);ctx.fill();
+  ctx.font='bold 16px sans-serif';ctx.fillText('YOU ARE HERE',512,368);
+  ctx.fillStyle='#213c39';ctx.font='25px Georgia,serif';
+  ctx.fillText('THE EMBARCADERO',512,437);
+  ctx.restore();
+}
+
 export function marketHall() {
   const b = new Builder();
   passage(b);
   b.box(0,3.24,1.4,4.1,1.08,.12,0,[.38,.244,.092]);
+  const panels=[-1,1].map(side=>({
+    side, z:frontLobby+(side===1?1.5:2.5)*(near-frontLobby)/4,
+  }));
+  for(const {side,z} of panels) {
+    b.box(side*(crossAisle-.055),1.19,z,.096,1.12,2.16,0,[.075,.053,.035]);
+    b.box(side*(crossAisle-.109),1.214,z,.025,1.072,2.11,0,[.43,.266,.109]);
+  }
   const hall = new T.Mesh(b.geometry(),new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
   hall.name='Ferry market hall';
   hall.material.defines = { FC_TOWER_PASSAGE: 1 };
   hall.material.onBeforeCompile = marketLight;
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas');
-    canvas.width=1024; canvas.height=512;
+    canvas.width=1024; canvas.height=1024;
     const ctx=canvas.getContext('2d');
     ctx.fillStyle='#123733'; ctx.fillRect(0,0,1024,512);
     ctx.fillStyle='#f5dfae'; ctx.textAlign='center';
@@ -74,17 +109,28 @@ export function marketHall() {
     ctx.fillStyle='#fff3d4';
     ctx.font='bold 114px sans-serif'; ctx.fillText('EXIT',512,376);
     ctx.font='bold 65px Georgia, serif'; ctx.fillText('THE EMBARCADERO',512,464);
+    directory(ctx);
     const map=new T.CanvasTexture(canvas);
+    map.anisotropy=4;
     map.colorSpace=T.SRGBColorSpace;
     const material=new T.MeshBasicMaterial({map});
     // Inside, the transom stiles frame the central three metres of the board.
     for (const outside of [false,true]) {
       const geometry = new T.PlaneGeometry(outside ? 4 : 2.98,1);
       const uv = geometry.attributes.uv;
-      for (let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*.5+(outside ? .5 : 0));
+      for (let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*.25+(outside ? .75 : .5));
       const sign = new T.Mesh(geometry,material);
       sign.position.set(0,3.78,outside ? 1.33 : 1.69);
       if (outside) sign.rotation.y=Math.PI;
+      hall.add(sign);
+    }
+    for(const {side,z} of panels) {
+      const geometry=new T.PlaneGeometry(2.04,1.02);
+      const uv=geometry.attributes.uv;
+      for(let i=0;i<uv.count;i++) uv.setY(i,.5*uv.getY(i));
+      const sign=new T.Mesh(geometry,material);
+      sign.position.set(side*(crossAisle-.126),1.75,z);
+      sign.rotation.y=-side*Math.PI/2;
       hall.add(sign);
     }
   }

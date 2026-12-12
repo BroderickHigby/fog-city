@@ -36,11 +36,17 @@ test('the shipped Ferry Building has a clear tower gallery, open market crossing
     assert.equal(first(scene), undefined, 'clear to the Embarcadero');
   }
   for (const side of [-1,1]) {
-    for (const [z,width] of [[6,4.55],[15,2.65],[35,2.65],[44,4.55]]) {
+    for (const [z,width] of [[6,4.55],[11.25,2.65],[35,2.65],[44,4.55]]) {
       for (const y of [.96,1.16,1.65]) {
         ray.set(new Vector3(0,y,z),new Vector3(side,0,0));
         assert.ok(Math.abs(first(scene).distance - width) < .06, 'clear gallery at z=' + z);
       }
+    }
+    // The two wall-mounted directories project 12 cm, above the base course.
+    const panel = side === 1 ? 14.625 : 17.975;
+    for (const [y,width] of [[.98,2.65],[1.65,2.53]]) {
+      ray.set(new Vector3(0,y,panel),new Vector3(side,0,0));
+      assert.ok(Math.abs(first(scene).distance - width) < .01, 'flush directory and open floor');
     }
     for (const direction of [-1,1]) {
       ray.set(new Vector3(3.08*side,1.65,27),new Vector3(0,0,direction));

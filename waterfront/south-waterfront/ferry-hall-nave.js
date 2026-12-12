@@ -40,7 +40,9 @@ export function marketLight(shader) {
     vec3 p=nave;
     float daylight=1.-fcNight;
     float side=abs(p.z-27.), bay=abs(mod(p.x+4.,8.)-4.);
-    float grain=jitter(floor(p.xz*620.+p.y*429.));
+    // Sample grain in the face plane, including on a vertical return.
+    vec2 faceUV=faceDir.y>.7?p.xz:vec2(faceDir.z>faceDir.x?p.x:p.z,p.y);
+    float grain=jitter(floor(faceUV*620.));
     vec3 rgb=diffuseColor.rgb;
     // The same terrazzo and soft pools of light run across slab boundaries.
     // A broad skylight illuminates the tiles without a moving mirror streak.
@@ -52,12 +54,19 @@ export function marketLight(shader) {
     if(abs(p.y-${floor})<.001 && faceDir.y>.9999) {
       vec2 uv=p.xz/vec2(.8,1.);
       float contact=min(max(4.-side,width-aisle),99.6-aisle);
-      float tile=.95+.05*jitter(floor(uv))-.25*joints(uv,.004);
+      float stoneSeed=jitter(floor(uv));
+      float tile=.93+.07*stoneSeed-.3*joints(uv,.004);
+      // The scattering aggregate in terrazzo resolves only beside the camera.
+      float nearChip=1.-smoothstep(.003,.018,length(fwidth(p.xz)));
+      tile+=nearChip*(jitter(floor(p.xz*165.))-.5)*.16;
       // Edge inlay turns the corner at each passage instead of cutting across it.
       float band=abs(max(2.88-side,2.1-aisle));
       float aa=max(.003,fwidth(band));
       tile*=1.-.4*(1.-smoothstep(.035-aa,.035+aa,band))*(1.-smoothstep(.06,.26,aa));
-      float lightwell=1.-smoothstep(1.65,4.5,side);
+      float lightwell=1.-smoothstep(1.53,4.4,side);
+      // A diffuse penumbra under each balcony post, fixed in the building.
+      float pier=exp(-1.5*pow(4.-bay,2.))*smoothstep(1.9,4.1,side)*smoothstep(2.,3.45,aisle);
+      tile*=1.-.28*pier;
       float bridge=abs(aisle-36.);
       float spill=exp(-dot(pendant,pendant)*.5)*smoothstep(4.,6.,side);
       vec2 toLamp=vec2(bay-1.5,(side-3.6)*1.9);
@@ -66,7 +75,13 @@ export function marketLight(shader) {
       vec3 illumination=mix(vec3(.42,.32,.24),vec3(.60,.54,.47),daylight)
         +daylight*(.7*lightwell*smoothstep(.9,3.3,bridge)+.62*doorLight)
         +vec3(.53,.35,.20)*pool;
-      rgb=vec3(.207,.193,.183)*tile*illumination*(.46+.54*smoothstep(.0,.82,contact));
+      // A broad, low-contrast sheen at grazing angles along the arcade.
+      // No reflected screen sample or division by the viewing angle.
+      vec3 viewDir=normalize(eyeRay);
+      float polish=pow(1.-abs(viewDir.y),3.)*lightwell*(1.-smoothstep(.02,.2,fwidth(aisle)));
+      float softSky=1.-smoothstep(.12,.81,abs(viewDir.z));
+      illumination+=daylight*vec3(.25,.29,.36)*polish*softSky*(.5+.5*stoneSeed);
+      rgb=vec3(.248,.226,.214)*tile*illumination*(.43+.57*smoothstep(.0,.85,contact));
     } else {
       #ifdef FC_TOWER_PASSAGE
       // Match the lower pendants to the passage mesh, including its returns.
@@ -74,7 +89,17 @@ export function marketLight(shader) {
       vec3 d=vec3(pendant,p.y-3.65);
       float bounce=1./(1.+dot(d,d));
       float base=.64+.36*smoothstep(.18,.66,p.y);
-      rgb*=base*(mix(vec3(.39,.31,.26),vec3(.69,.67,.63),daylight)+vec3(2.36,1.92,1.45)*bounce);
+      // Pale pressed brick, dressed base course, warm light under the cornice.
+      if (abs(rgb.r-.646)<.001 && faceDir.y<.1) {
+        vec2 uv=faceUV*vec2(4.6,12.5);
+        uv.x+=.5*mod(floor(uv.y),2.);
+        rgb*=.83+.2*jitter(floor(uv))+.24*joints(uv,.045);
+        rgb*=1.-.29*smoothstep(4.01,4.78,p.y);
+      }
+      float opening=1.-smoothstep(4.,9.,side);
+      float spill=1.-smoothstep(1.,8.,min(p.z-${door},${backDoor}-p.z));
+      rgb*=base*(mix(vec3(.36,.285,.24),vec3(.52,.52,.51)+.32*(opening+spill),daylight)
+                 +vec3(2.27,1.78,1.32)*bounce);
       #else
       // Only the skylight and end glazing have blue > 1.5. The amber
       // fixtures stay lit and the bounce fades up the walls.
@@ -85,6 +110,14 @@ export function marketLight(shader) {
         float rise=smoothstep(3.1,11.5,p.y);
         vec3 bounce=mix(vec3(1.),vec3(.08,.071,.068),rise);
         rgb*=mix(vec3(1.),bounce,fcNight);
+      }
+      // The gallery lights use narrow diamond glazing bars behind the radial ribs.
+      if (p.y>=9. && abs(side-6.46)<.005 && faceDir.z>.99) {
+        vec2 diamond=vec2(p.x+p.y,p.x-p.y)*2.8;
+        float bar=joints(diamond,.048);
+        float top=smoothstep(9.,12.,p.y);
+        rgb=mix(vec3(.028,.025,.021),mix(vec3(.27,.25,.218),vec3(.81,.87,.905),top),daylight);
+        rgb+=vec3(.46,.415,.31)*bar*(.16+.84*daylight);
       }
       float shadow=.50+.50*smoothstep(.18,.82,p.y);
       if(masonry) {
@@ -117,6 +150,9 @@ export function marketLight(shader) {
           shadow *= .83+.12*jitter(floor(p.xz*93.))+.05*grain;
         }
         if (!masonry && p.y<1.1 && side<4.3) {
+          // Quarter-sawn panels, with a finer pore pattern near the eye.
+          float ring=sin(77.*p.x+2.2*sin(11.*p.x+1.7*p.y));
+          rgb*=.94+.06*ring*(1.-smoothstep(.01,.044,fwidth(p.x)));
           shadow*=.53+.47*smoothstep(.0,.22,1.1-p.y);
           shadow*=.86+.14*jitter(floor(p.xy*vec2(74.,4.)));
         }
@@ -183,9 +219,22 @@ function section() {
       box(x,5.35,z(5.93),1.16,2.36,.15,wood);
       box(x,5.39,z(5.84),.96,2.24,.06,umber);
     }
+    // Recessed transoms, bronze casings and upper stone string course.
+    for (const x of [-2.38,2.38]) {
+      box(x,7.75,z(5.94),1.14,.61,.12,steel);
+      for (const j of [-1,0,1]) box(x+j*.353,7.8,z(5.857),.313,.49,.056,[.25,.241,.217]);
+      for (const j of [-1,1]) box(x+j*.609,5.37,z(5.86),.076,3.03,.16,cream);
+      box(x,8.38,z(5.86),1.42,.098,.3,cream);
+    }
     box(0,8.78,z(6),8,.18,.48,cream);
+    box(0,8.69,z(5.83),8,.063,.23,steel);
     arch(9,3.45,3.25,6,12.95,true);
     box(0,12.75,z(6),8,.24,.65,cream);
+    // Vertical bars in the arched windows, scribed to the fanlight.
+    for(let j=-5;j<=5;j++) {
+      const x=j*.568;
+      box(x,9,z(6.284),.048,3.25*Math.sqrt(1-(x/3.45)**2),.063,cream);
+    }
     // Ribbed steel roof frames with a diffusing central skylight.
     const roof = d => 15.8-d*.45;
     for (const [a,d,col] of [[0,2.1,[2,2.25,2.5]],[2.1,6.5,[.54,.422,.298]]]) {
@@ -200,6 +249,15 @@ function section() {
       if(j<7) b.beam(c,[-4,roof(3+j*.46)-.18,z(3+j*.46)],.055,.063,steel);
     }
     b.beam([-4,12.82,z(6)],[-4,15.58,center],.14,.14,steel);
+    // Upper wind bracing and the second chord of each arched rib.
+    for (let j=0;j<7;j++) {
+      const chord=k=>{ const pt=rib(k*Math.PI/14);pt[1]-=.19;return pt; };
+      b.beam(chord(j),chord(j+1),.094,.093,steel);
+      b.beam(chord(j),rib((j+.5)*Math.PI/14),.04,.05,steel);
+    }
+    for(const sign of [-1,1]) {
+      b.beam([sign*3.94,roof(2.2)-.22,z(2.2)],[-sign*3.94,roof(5.8)-.22,z(5.8)],.037,.049,steel);
+    }
     // Four suspended lights and their stems.
     for(const x of [-1.5,1.5]) {
       b.column(x,z(4.74),2.97,5.09,.016,.016,6,steel);
@@ -409,6 +467,15 @@ export function addNave(hall) {
       if(menu<0) for(let j=-2;j<=2;j++) box(x+j*1.55,1,z(6.08),.059,1.83,.62,finish);
       box(x,2.85,z(6.18),6.27,.045,.34,opal);
       for (let n=-2;n<=2;n++) box(x+n*1.23,2.84,z(5.92),.095,.058,.12,opal);
+      // A bronze-framed transom and warm display lights below the arch.
+      box(x,3.035,z(4.63),6.51,.064,.106,steel);
+      for (const j of [-1,1]) {
+        box(x+j*1.63,3.095,z(4.63),.046,.945,.071,steel);
+        const lampX=x+j*2.21;
+        b.column(lampX,z(5.33),2.32,4.54,.012,.012,6,steel);
+        b.column(lampX,z(5.33),2.3,2.56,.21,.127,14,cream);
+        b.column(lampX,z(5.33),2.273,2.31,.181,.202,14,opal);
+      }
       const w = Math.min(5.45,Math.max(2.55,name.length*.235));
       box(x,3.13,z(4.52),w+.06,w*.18+.06,.085,steel);
       ink?.label(id,name,x,3.16,z(4.465),w,s);
@@ -418,6 +485,10 @@ export function addNave(hall) {
       box(x,floor,z(4.54),6.56,.868,.9,finish);
       box(x,1.048,z(4.51),6.61,.083,1.02,id%3?cream:wood);
       box(x,.22,z(4.08),6.59,.105,.051,steel);
+      box(x,.94,z(4.075),6.56,.048,.069,umber);
+      for(const j of [-3,-2,-1,0,1,2]) {
+        box(x+(j+.5)*.89,.334,z(4.067),.041,.64,.076,tint(finish,1.46));
+      }
       for(let j=-3;j<=3;j++) {
         box(x+j*.89,.41,z(4.068),.81,.48,.067,tint(finish,1.2));
         if (!j || (j+id)%5===0) continue;
