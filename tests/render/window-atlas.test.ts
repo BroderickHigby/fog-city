@@ -44,6 +44,16 @@ describe("window atlas shader edit", () => {
     }
   });
 
+  it("shares one daylight reflection across fallback, low and high rooms, masked by the finished sash", () => {
+    for (const fragment of [source, patchWindowAtlasShader(source, 0, 128)!, patchWindowAtlasShader(source, 6, 256)!]) {
+      const reflection = "totalEmissiveRadiance += fcDayReflection * fcWin;";
+      expect(fragment.split(reflection)).toHaveLength(2);
+      expect(fragment.indexOf(reflection)).toBeGreaterThan(fragment.indexOf("fcWin *= 1.0 - mullion"));
+      expect(fragment).toMatch(/float veil = .*\( 1\.0 - fcNight \)/);
+      expect(fragment).not.toContain("fcVeil");
+    }
+  });
+
   it("returns null and changes nothing when any one anchor line is missing or edited", () => {
     for (const [name, anchor] of Object.entries(WINDOW_ATLAS_ANCHORS)) {
       const removed = source.replace(anchor, "");

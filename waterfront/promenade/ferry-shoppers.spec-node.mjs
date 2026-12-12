@@ -93,3 +93,20 @@ test('a person in the doorway stops an incoming shopper, who resumes after they 
   for (let i=0; i<1/DT; i++) step(null);
   assert.ok(shopper.v > .8);
 });
+
+test('conversations take independent turns and merchants attend to nearby customers', () => {
+  const visitors = createNeighborhoodWalkers(null, world);
+  let served = false, staggered = false;
+  for (let i = 0; i < 7 / DT; i++) {
+    const crowd = visitors.step(inside, car, at(.57, 30), DT);
+    const pairs = crowd.filter(p => p.mode === 'talk');
+    assert.equal(pairs.length, 12);
+    for (let j = 0; j < pairs.length; j += 2) assert.notEqual(pairs[j].chat, pairs[j + 1].chat);
+    if (pairs[0].chat !== pairs[2].chat) staggered = true;
+    const speaking = crowd.filter(p => p.role === 'market vendor' && p.chat);
+    assert.ok(speaking.length <= 1);
+    if (speaking.length) served = true;
+  }
+  assert.ok(staggered && served);
+  assert.ok(!visitors.step(inside, car, null, DT).some(p => p.role === 'market vendor' && p.chat));
+});

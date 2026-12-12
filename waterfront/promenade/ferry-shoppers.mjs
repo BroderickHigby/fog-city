@@ -5,6 +5,7 @@ import { center, floor, door, far, near } from '../south-waterfront/ferry-hall-p
 import { ferryTransform } from '../south-waterfront/plan.mjs';
 
 const ferry = ferryTransform();
+const firstPair = 760565;
 const cos = Math.cos(ferry.rotationY), sin = Math.sin(ferry.rotationY);
 const yaw = (dx, dz) => Math.atan2(dx, -dz) - ferry.rotationY;
 
@@ -59,7 +60,7 @@ function visitors() {
     }
   }
   // Small groups stand off the main flow near shopfronts and under the portico.
-  nextId = 760565;
+  nextId = firstPair;
   for (const [x,z] of [[-8,24.15],[17,29.8],[-32,29.6],[44,24.2],[8,-3],[-5.5,-1]]) {
     for (const side of [-1,1]) add([point(x + side * .66,z,Infinity,-side,.2)], 0, 0);
   }
@@ -141,7 +142,17 @@ export function createFerryShoppers(world) {
       const p = shopper.person;
       // Companions take turns talking and listening. A vendor occasionally
       // looks around rather than gesturing continuously at an empty counter.
-      if (!shopper.pace) p.chat = (elapsed + p.id * 4) % 8 < (p.role === 'market vendor' ? 2 : 4);
+      if (p.role === 'market vendor') {
+        const serving = walker && Math.hypot(walker.x-shopper.x, walker.z-shopper.z) < 3;
+        p.chat = Boolean(serving && (elapsed + p.id * 2.3) % 6 < 2.8);
+      } else if (!shopper.pace) {
+        // Keep the listener facing their companion. Stagger the pairs so the
+        // whole market doesn't switch speakers at exactly the same moment.
+        const pair = Math.floor((p.id - firstPair) / 2);
+        const half = 2.8 + .35 * (pair % 4);
+        p.mode = 'talk';
+        p.chat = Math.floor((elapsed + pair * 1.7) / half) % 2 === p.id % 2;
+      }
       [p.x,p.z] = ferry.toWorld(shopper.x,shopper.z);
       if (shopper.z < -7) p.y = meshGroundHeight(world, p.x, p.z);
       else p.y = grade + (shopper.z < door ? .17 : floor);

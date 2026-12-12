@@ -39,3 +39,15 @@ test('head yaw is world vertical on a tilted rig, bounded and reversible over ma
   glances.apply(root, 0, 1 / 60, false);
   assert.ok(head.quaternion.equals(original));
 });
+
+test('a passer catches the eye briefly, without distracting a conversation or someone upstairs', () => {
+  const car = { x: 0, y: 0, z: 20, speed: 0 };
+  const w = { id: 2, x: 0, z: 0, v: 1, mode: 'walk' };
+  const player = { x: 1, y: 0, z: -1, speed: 1 };
+  const look = (person, passer) => glanceYaw(person, 0, car, Infinity, 0, passer);
+  assert.ok(look(w, player) < 0);
+  assert.equal(look(w, { ...player, z: 1 }), 0);
+  assert.equal(look(w, { ...player, y: 3 }), 0);
+  assert.equal(look({ ...w, mode: 'talk' }, player), 0);
+  assert.equal(look({ ...w, v: 0 }, { ...player, speed: 0 }), 0);
+});

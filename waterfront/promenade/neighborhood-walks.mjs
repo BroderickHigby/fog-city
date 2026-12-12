@@ -173,6 +173,7 @@ export function createNeighborhoodWalkers(stream, world) {
         if (!person.visible && occupied(person.x, person.z)) continue;
         person.visible = true;
         visible.push(person);
+        const speed = person.v;
         person.v = 0;
         if (w.wait > 0) {
           const p = pathPoint(route.path, w.distance);
@@ -182,7 +183,19 @@ export function createNeighborhoodWalkers(stream, world) {
           w.wait -= dt;
           continue;
         }
-        const distance = Math.min(route.path.len, Math.max(0, w.distance + w.direction * w.pace * dt));
+        // Ease to a stop at a person, cab or end of the strip. The final
+        // occupancy check below still handles a sudden step into the path.
+        let room = w.direction > 0 ? route.path.len - w.distance : w.distance;
+        for (let ahead = .12; ahead < Math.min(room, .85); ahead += .12) {
+          const probe = pathPoint(route.path, w.distance + w.direction * ahead);
+          if (occupied(probe.x, probe.z)) {
+            room = ahead - .12;
+            break;
+          }
+        }
+        const target = Math.min(w.pace, Math.sqrt(3 * room));
+        const pace = speed + Math.max(-2.4 * dt, Math.min(1.5 * dt, target - speed));
+        const distance = Math.min(route.path.len, Math.max(0, w.distance + w.direction * pace * dt));
         const p = pathPoint(route.path, distance);
         if (occupied(p.x, p.z)) continue;
         person.v = dt > 0 ? Math.abs(distance - w.distance) / dt : 0;

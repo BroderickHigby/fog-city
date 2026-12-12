@@ -13,6 +13,7 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //    and the farmers market canopies (one merged draw).
 import * as T from 'three';
 import {walkingGait,stepStride} from './gait.mjs';
+import {createWardrobe} from './wardrobe.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
@@ -197,12 +198,12 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const morph=new T.Mesh();morph.morphTargetInfluences=[0];
 
   // ---- per frame
-  const glances=createGlances();
+  const glances=createGlances(),wardrobe=createWardrobe();
   let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
   let lastPeople=[],lastLookSweep=0;
-  function render(car,dt,camera,otherPeople=[]){
+  function render(car,dt,camera,otherPeople=[],player=null){
     glances.begin();
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
@@ -255,7 +256,14 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
-            if(root)glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y),dt,wasNear);
+            if(root){
+              // Solo strip walkers can hail and board a cab. Leave their rider outfit unchanged.
+              if(w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||
+                w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'){
+                wardrobe.dress(root,rigId);
+              }
+              glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);
+            }
           }
           if(w.tote)bags.add(w,humans.rootOf(rigId));
           if(w===pas)passengerHandoff.walker(w.id,humans.rootOf(rigId),dt);
@@ -326,7 +334,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     stats.totes=bags.count;
   }
   function dispose(){
-    humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
+    wardrobe.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
     for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
     stall.geometry.dispose();stall.material.map.dispose();stall.material.dispose();

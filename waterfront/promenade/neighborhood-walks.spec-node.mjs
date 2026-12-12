@@ -116,3 +116,22 @@ test('residents walk, turn, yield to a sidewalk cab and replay with stable IDs a
   assert.deepEqual(visitors.step({ x: 2000, z: 1000 }, car, null, dt), []);
   assert.deepEqual(visitors.nearby(home), []);
 });
+
+test('a resident slows for a pedestrian, stops clear and eases back into stride', () => {
+  const focus = { x: -1440, z: -526 }, car = { x: 0, z: 0, heading: 0 };
+  const walkers = createNeighborhoodWalkers(stream, world);
+  const step = (player = null) => walkers.step(focus, car, player, dt)[0];
+  const p = step();
+  const player = { x: p.x + Math.sin(p.heading) * 2.7, z: p.z - Math.cos(p.heading) * 2.7 };
+  let last = p.v, slowing = false;
+  for (let i = 0; i < 240; i++) {
+    const next = step(player);
+    assert.ok(Math.hypot(next.x - player.x, next.z - player.z) >= .72);
+    if (next.v > 0 && next.v < last - .01) slowing = true;
+    last = next.v;
+  }
+  assert.ok(slowing);
+  assert.equal(last, 0);
+  const resumed = step().v;
+  assert.ok(resumed > 0 && resumed < .04);
+});
