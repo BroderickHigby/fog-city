@@ -3157,6 +3157,21 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     Ok(())
 }
 
+/// The play HUD, DevLogs and game modes share one UI pass. A closing map
+/// needs one last empty overlay so the UI drops the previous frame's target.
+fn gameplay_overlay(
+    modes: &mut [Box<dyn crate::modes::GameMode>],
+    view: &crate::modes::OverlayView,
+    draw_hud: bool,
+    had_overlay: bool,
+) -> Option<eo_ui::overlay::Overlay> {
+    let mut overlay = eo_ui::overlay::Overlay::default();
+    for mode in modes {
+        mode.overlay(&mut overlay, view);
+    }
+    (draw_hud || had_overlay || !overlay.is_empty()).then_some(overlay)
+}
+
 mod window {
     use super::*;
     use winit::application::ApplicationHandler;
@@ -4532,6 +4547,8 @@ mod window {
             let ui_format = if use_plain { plain_format } else { g.config.format };
             let hud_prompt = compute_hud_prompt(&self.player, &self.cw, self.subway_life.as_ref(), photo_on, fly_on);
             let clipper_badge = self.subway_life.as_ref().and_then(|s| s.clipper_badge(pos));
+            let hud_chrome = !fly_on && (self.play_hud || hud_prompt.is_some() || self.subway_life.is_some());
+            let devlogs = eo_render::devlog::enabled();
             let mut ui_event = None;
             let mut clipper_events: [Option<eo_ui::Event>; 2] = [None, None];
             let mut kiosk_still_open = self.clipper_kiosk_open;
@@ -4629,15 +4646,21 @@ mod window {
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
-            } else if !fly_on && (self.play_hud || hud_prompt.is_some() || self.subway_life.is_some()) {
-                // (`--play-hud`) on every frame of play, not only with a prompt
-                // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths, benches)
-                // and underground Clipper balance pill.
-                self.counters.hud_branch_frames += u64::from(g.ui.is_some()); // with or without the switch
-                if let Some(ui) = g.ui.as_mut() {
-                    ui.set_screen(eo_ui::Screen::Hud);
-                    ui.photo = None;
-                    ui.hud_chrome = true;
+            } else if let Some(overlay) = gameplay_overlay(
+                &mut self.modes,
+                &crate::modes::OverlayView { width: g.config.width as f32, height: g.config.height as f32, camera: &cam },
+                hud_chrome || devlogs,
+                g.ui.as_ref().is_some_and(|ui| !ui.hud.overlay.is_empty()),
+            ) {
+                let ui = g.ui.get_or_insert_with(|| {
+                    eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&self.world.paths.repo_root), None, None)
+                });
+                ui.set_screen(eo_ui::Screen::Hud);
+                ui.photo = None;
+                ui.hud_chrome = hud_chrome;
+                ui.hud.overlay = overlay;
+                if hud_chrome {
+                    self.counters.hud_branch_frames += 1;
                     ui.hud.player = [pos.x as f32, pos.z as f32];
                     ui.hud.heading = (std::f64::consts::PI - self.player.yaw) as f32;
                     ui.hud.hour = g.renderer.look.time_of_day().rem_euclid(24.0) as f32;
@@ -4649,64 +4672,23 @@ mod window {
                     };
                     ui.hud.prompt = hud_prompt;
                     ui.hud.clipper_badge = clipper_badge;
-                    ui.set_time(self.process_start.elapsed().as_secs_f64());
-                    if eo_render::devlog::enabled() {
-                        crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
-                    } else {
-                        ui.devlogs.visible = false;
-                    }
-                    let ui_view = if use_plain {
-                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
-                    } else {
-                        surf.texture.create_view(&Default::default())
-                    };
-                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
-                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
-                }
-            } else if eo_render::devlog::enabled() {
-                // Live DevLogs HUD drawer over gameplay (no other HUD chrome).
-                if let Some(ui) = g.ui.as_mut() {
-                    ui.set_screen(eo_ui::Screen::Hud);
-                    ui.photo = None;
-                    ui.hud_chrome = false;
+                } else {
                     ui.hud.prompt = None;
                     ui.hud.clipper_badge = None;
-                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                }
+                ui.set_time(self.process_start.elapsed().as_secs_f64());
+                if devlogs {
                     crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
-                    let ui_view = if use_plain {
-                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
-                    } else {
-                        surf.texture.create_view(&Default::default())
-                    };
-                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
-                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                } else {
+                    ui.devlogs.visible = false;
                 }
-            } else if !self.modes.is_empty() {
-                // the game modes' overlay over the game (modes.rs, eo-ui overlay.rs)
-                let mut ov = eo_ui::overlay::Overlay::default();
-                let ov_view = crate::modes::OverlayView { width: g.config.width as f32, height: g.config.height as f32, camera: &cam };
-                for m in self.modes.iter_mut() {
-                    m.overlay(&mut ov, &ov_view);
-                }
-                if !ov.is_empty() || g.ui.as_ref().is_some_and(|u| !u.hud.overlay.is_empty()) {
-                    let ui = g.ui.get_or_insert_with(|| {
-                        let mut u = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&self.world.paths.repo_root), None, None);
-                        u.set_screen(eo_ui::Screen::Hud);
-                        u
-                    });
-                    ui.set_screen(eo_ui::Screen::Hud);
-                    ui.photo = None;
-                    ui.hud_chrome = false;
-                    ui.hud.overlay = ov;
-                    ui.set_time(self.process_start.elapsed().as_secs_f64());
-                    let ui_view = if use_plain {
-                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
-                    } else {
-                        surf.texture.create_view(&Default::default())
-                    };
-                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
-                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
-                }
+                let ui_view = if use_plain {
+                    surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                } else {
+                    surf.texture.create_view(&Default::default())
+                };
+                let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
+                ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             }
             // (fly mode) the city heard from the flying camera, as in the fly-through.
             let mut audio_in = if fly_on {
@@ -6903,6 +6885,32 @@ mod play_defaults_tests {
         assert!(a.look.ocean_life, "the parts draw with the habitats");
         assert!(play_look_switches().iter().any(|s| s == "--no-pier-piles"), "part of the play look");
         assert!(!play_look_switches().iter().any(|s| s.contains("bed-ripples")), "the other parts are not");
+    }
+
+    #[test]
+    fn fog_city_overlay_refreshes_with_and_without_the_play_hud() {
+        use crate::modes::{GameMode, OverlayView};
+        use eo_ui::overlay::{Overlay, OverlayItem};
+
+        struct Map;
+        impl GameMode for Map {
+            fn name(&self) -> &'static str { "map" }
+            fn overlay(&mut self, out: &mut Overlay, view: &OverlayView) {
+                out.push(OverlayItem::Map {
+                    rect: [0., 0., view.width, view.height], center: [10., 20.], scale: 1., alpha: 1.,
+                });
+            }
+        }
+
+        let camera = Camera::new(Vec3::ZERO, 0., 0., 1.);
+        let view = OverlayView { width: 720., height: 720., camera: &camera };
+        for hud in [true, false] {
+            let frame = gameplay_overlay(&mut [Box::new(Map)], &view, hud, false).unwrap();
+            assert_eq!(frame.map_view(), Some(([0., 0., 720., 720.], [10., 20.], 1.)));
+            assert_eq!(frame.items.len(), 1);
+            assert!(gameplay_overlay(&mut [], &view, hud, true).unwrap().is_empty());
+            assert_eq!(gameplay_overlay(&mut [], &view, hud, false).is_some(), hud);
+        }
     }
 
     #[test]
