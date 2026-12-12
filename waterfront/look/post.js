@@ -24,7 +24,6 @@ vec3 viewPos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) * uTan * -z, z); }
 vec3 viewPosAt(vec2 uv) { return viewPos(uv, viewZAt(uv)); }`;
 
 const AO_FRAG = /* glsl */`
-varying vec2 vUv;
 ${DEPTH}
 uniform vec2 uTexel;      // one depth texel
 uniform vec2 uAoTexel;    // one AO texel
@@ -33,14 +32,18 @@ uniform vec4 uRadius;     // radius, per metre, max, bias
 uniform vec2 uStrength;   // intensity, fade distance
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
-  float d = texture2D(tDepth, vUv).x;
+  // At half resolution the AO sample lies on the corner of four depth
+  // texels. Anchor its neighbourhood to a single texel centre. Rounding
+  // otherwise selects the same depth twice and tilts a flat floor's normal.
+  vec2 centre = (floor(gl_FragCoord.xy * (uAoTexel / uTexel)) + .5) * uTexel;
+  float d = texture2D(tDepth, centre).x;
   if (d >= 0.99999) { gl_FragColor = vec4(1.0); return; }
-  float z = viewZAt(vUv);
-  vec3 P = viewPos(vUv, z);
+  float z = viewZAt(centre);
+  vec3 P = viewPos(centre, z);
   float dist = -z;
   // normal from the nearer neighbour on each axis (keeps silhouettes clean)
-  vec3 px = viewPosAt(vUv + vec2(uTexel.x, 0.0)) - P, nx = P - viewPosAt(vUv - vec2(uTexel.x, 0.0));
-  vec3 py = viewPosAt(vUv + vec2(0.0, uTexel.y)) - P, ny = P - viewPosAt(vUv - vec2(0.0, uTexel.y));
+  vec3 px = viewPosAt(centre + vec2(uTexel.x, 0.0)) - P, nx = P - viewPosAt(centre - vec2(uTexel.x, 0.0));
+  vec3 py = viewPosAt(centre + vec2(0.0, uTexel.y)) - P, ny = P - viewPosAt(centre - vec2(0.0, uTexel.y));
   vec3 dx = abs(px.z) < abs(nx.z) ? px : nx, dy = abs(py.z) < abs(ny.z) ? py : ny;
   vec3 N = normalize(cross(dx, dy));
   float r = min(uRadius.z, uRadius.x + uRadius.y * dist);
@@ -52,7 +55,7 @@ void main() {
     float t = (float(i) + 0.5) / float(AO_SAMPLES);
     float ang = a0 + t * 6.2831853 * 7.0;
     // at least 1.5 AO texels out: a tap on the pixel's own surface only measures depth noise
-    vec2 uv = vUv + vec2(cos(ang), sin(ang)) * mix(1.5, rpx, t) * uAoTexel;
+    vec2 uv = centre + vec2(cos(ang), sin(ang)) * mix(1.5, rpx, t) * uAoTexel;
     vec3 v = viewPosAt(uv) - P;
     float vv = dot(v, v);
     float w = max(1.0 - vv / r2, 0.0) * smoothstep(0.0004, 0.01, vv / r2);

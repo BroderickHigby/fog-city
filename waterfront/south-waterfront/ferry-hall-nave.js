@@ -4,7 +4,7 @@
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from './models.js';
-import { center, floor, near, end, pitch, lastBay } from './ferry-hall-plan.mjs';
+import { center, floor, near, end, pitch, lastBay, door, backDoor, frontLobby, backLobby, crossAisle, lobby } from './ferry-hall-plan.mjs';
 
 const cream = [.84,.707,.52], brick = [.59,.44,.295], steel = [.082,.058,.047];
 const concrete = [.207,.193,.183];
@@ -13,7 +13,7 @@ const tint = (rgb, k) => rgb.map(v => v*k);
 
 // Spatially varying bounce light, mortar, floor joints and reflections. All of
 // the sampled distances are in metres, even on a repeated section of the nave.
-function light(shader) {
+export function marketLight(shader) {
   shader.uniforms.fcNight = fcUniforms.fcNight;
   shader.vertexShader = 'varying vec3 nave, faceDir, eyeRay;\n' + shader.vertexShader.replace(
     '#include <begin_vertex>', `#include <begin_vertex>
@@ -42,28 +42,40 @@ function light(shader) {
     float side=abs(p.z-27.), bay=abs(mod(p.x+4.,8.)-4.);
     float grain=jitter(floor(p.xz*620.+p.y*429.));
     vec3 rgb=diffuseColor.rgb;
-    if(p.y<.19 && faceDir.y>.9) {
+    // The same terrazzo and soft pools of light run across slab boundaries.
+    // A broad skylight illuminates the tiles without a moving mirror streak.
+    float aisle=abs(p.x);
+    float width=${crossAisle}+(${lobby}-${crossAisle})*
+      (1.-smoothstep(${frontLobby}-.7,${frontLobby},p.z)+smoothstep(${backLobby.toFixed(1)},${backLobby.toFixed(1)}+.7,p.z));
+    float lanternZ=clamp(floor((side-5.)*.25),0.,4.)*4.+7.;
+    vec2 pendant=vec2(aisle-1.43,side-lanternZ);
+    if(abs(p.y-${floor})<.001 && faceDir.y>.9999) {
       vec2 uv=p.xz/vec2(.8,1.);
-      float contact=min(4.-side,99.6-abs(p.x));
-      if(p.z<24. && abs(p.x)<2.65) contact=2.65-abs(p.x);
-      float tile=.92+.07*jitter(floor(uv))-.38*joints(uv,.004);
-      float border=abs(side-2.88);
-      if (p.z<23.5) border=abs(abs(p.x)-2.1);
-      tile*=.42+.58*smoothstep(.035,.045,border);
-      float lightwell=(1.-smoothstep(2.2,3.7,side))*smoothstep(21.,24.,p.z);
-      float bridge=abs(abs(p.x)-36.);
-      float pool=exp(-pow(abs(bay-1.5)*.96,2.)-pow(abs(side-3.6)*1.9,2.));
-      if (p.z<23.) pool=.60*exp(-pow(abs(abs(p.x)-1.43),2.)-pow(abs(mod(p.z+.5,3.)-1.5),2.));
-      // Pendant pools and warm spill remain when the sun goes down.
-      vec3 illumination = mix(vec3(.28,.18,.105),vec3(.47,.395,.32),daylight)
-        +.68*daylight*lightwell*smoothstep(.9,3.3,bridge)+vec3(.65,.4,.18)*pool;
-      // Spill from the last lobby pendant crosses the tile joint at 10.18 m.
-      illumination += fcNight * vec3(.46,.50,.53) * (1.-smoothstep(10.18,14.,p.z));
-      vec3 v=normalize(eyeRay);
-      float sky=abs(p.z-27.-v.z*15./max(v.y,.06));
-      rgb *= tile*illumination*(.28+.72*smoothstep(.0,1.1,contact));
-      rgb += daylight*vec3(.18,.201,.235)*(1.-smoothstep(.45,9.,sky+grain*2.5))*(1.-v.y);
+      float contact=min(max(4.-side,width-aisle),99.6-aisle);
+      float tile=.95+.05*jitter(floor(uv))-.25*joints(uv,.004);
+      // Edge inlay turns the corner at each passage instead of cutting across it.
+      float band=abs(max(2.88-side,2.1-aisle));
+      float aa=max(.003,fwidth(band));
+      tile*=1.-.4*(1.-smoothstep(.035-aa,.035+aa,band))*(1.-smoothstep(.06,.26,aa));
+      float lightwell=1.-smoothstep(1.65,4.5,side);
+      float bridge=abs(aisle-36.);
+      float spill=exp(-dot(pendant,pendant)*.5)*smoothstep(4.,6.,side);
+      vec2 toLamp=vec2(bay-1.5,(side-3.6)*1.9);
+      float pool=exp(-dot(toLamp,toLamp))*smoothstep(3.5,5.0,aisle)+.63*spill;
+      float doorLight=1.-smoothstep(.3,9.3,min(p.z-${door},${backDoor}-p.z));
+      vec3 illumination=mix(vec3(.42,.32,.24),vec3(.60,.54,.47),daylight)
+        +daylight*(.7*lightwell*smoothstep(.9,3.3,bridge)+.62*doorLight)
+        +vec3(.53,.35,.20)*pool;
+      rgb=vec3(.207,.193,.183)*tile*illumination*(.46+.54*smoothstep(.0,.82,contact));
     } else {
+      #ifdef FC_TOWER_PASSAGE
+      // Match the lower pendants to the passage mesh, including its returns.
+      // A position cut would also light a strip across the tall gallery above.
+      vec3 d=vec3(pendant,p.y-3.65);
+      float bounce=1./(1.+dot(d,d));
+      float base=.64+.36*smoothstep(.18,.66,p.y);
+      rgb*=base*(mix(vec3(.39,.31,.26),vec3(.69,.67,.63),daylight)+vec3(2.36,1.92,1.45)*bounce);
+      #else
       // Only the skylight and end glazing have blue > 1.5. The amber
       // fixtures stay lit and the bounce fades up the walls.
       bool masonry = faceDir.z>.9 && abs(rgb.r-.59)<.001;
@@ -89,7 +101,7 @@ function light(shader) {
         float soffit=.17+.28*(1.-recess)*smoothstep(.02,.34,rib);
         shadow *= mix(.78,soffit,faceDir.y);
       }
-      if(side>3.7 && p.y<4.3) {
+      if(aisle>=4. && side>3.7 && p.y<4.3) {
         float lamp=exp(-pow(abs(bay-1.5)*.95,2.)-pow(abs(p.y-2.65)*.86,2.));
         rgb*=vec3(.71,.64,.56)+lamp*vec3(1.18,.88,.52);
         // The worktop is shaded beneath each tray. Derive the occupied
@@ -118,13 +130,14 @@ function light(shader) {
         }
       }
       rgb*=shadow*(.84+.16*faceDir.y-.20*faceDir.x);
+      #endif
     }
     diffuseColor.rgb=rgb*(.965+.07*grain);`);
 }
 
 function material() {
   const mat = new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
-  mat.onBeforeCompile = light;
+  mat.onBeforeCompile = marketLight;
   return mat;
 }
 
@@ -199,7 +212,7 @@ function section() {
 
 // Signs and merchant order adapted from https://www.ferrybuildingmarketplace.com/map/.
 // Wider shops also have a second bay identified by its wares.
-const east = ['Fog City Flea Trading Post','Book Passage','Books & Gifts','South Passage','Lunette Cambodia','Nopa Fish','Village Market','Imperial Tea Court','Tea & Dim Sum','Wine Bar','Ferry Plaza Wine Merchant','Delica','Ferry Plaza','A16 La Pala','Pizza al Taglio','Acme Bread Company','Fatted Calf','Epicurean Trader','Blue Bottle Coffee','Parachute','North Passage','Arquet','Oysters','Hog Island Oyster Company','Seafood'];
+const east = ['Fog City Flea Trading Post','Book Passage','Books & Gifts','South Passage','Lunette Cambodia','Nopa Fish','Village Market','Imperial Tea Court','Tea & Dim Sum','Wine Bar','Ferry Plaza Wine Merchant','Delica',null,'A16 La Pala','Pizza al Taglio','Acme Bread Company','Fatted Calf','Epicurean Trader','Blue Bottle Coffee','Parachute','North Passage','Arquet','Oysters','Hog Island Oyster Company','Seafood'];
 const west = ['Benedetta','Bath & Body','Trading Post','South Plaza','Far West Fungi','Mariposa Baking Company','Recchiutti Confections','Stonehouse California Olive Oil','Bernal Cutlery','Nash Bakes','Tickets','Bay Crossings',null,'El Porteño Empanadas','Obour Foods','Tsar Nicoulai Caviar','Dandelion Chocolate','Heath Ceramics','Miette Patisserie','Humphry Slocombe','The Frenchy Gourmet','Ocean Malasada','Gott’s Roadside','Burgers & Fries','Milkshakes'];
 const palette = ['#235554','#652f21','#17516c','#a04828','#26543c','#312c39','#623346'];
 
@@ -372,7 +385,7 @@ export function addNave(hall) {
       const name = (s===1 ? east : west)[i];
       if (!name) continue;
       const id=i+(s===1 ? 25 : 0), z=d=>center+s*d;
-      const market = /Ferry Plaza$|Trader|Village|Fungi|Foods/.test(name);
+      const market = /Trader|Village|Fungi|Foods/.test(name);
       const menu = menus.findIndex(v=>v[0].test(name));
       const stock = market ? 8 : /Wine|Stonehouse/.test(name) ? 0 : 12;
       const finish = [umber,wood,[.055,.115,.116],[.22,.097,.04],[.45,.347,.225]][id%5];
@@ -449,37 +462,13 @@ export function addNave(hall) {
       }
     }
   }
-  // Extend the cross-aisle under the tower. Both sides have timber shelving.
-  const start = 10.18, stop = near - 1.5;
-  box(0,0,(start+stop)/2,5.48,floor,stop-start,concrete);
-  box(0,5.05,16.62,6.88,.21,12.76,cream);
-  for(const s of [-1,1]) {
-    box(s*3.68,.17,9.7,2.06,5,.18,brick);
-    box(s*3.23,.17,16.32,.17,5,13.4,brick);
-    box(s*2.95,.17,16.31,.60,1.01,13.45,wood);
-    box(s*2.96,1.18,16.31,.62,.069,13.45,cream);
-    box(s*2.98,3.1,16.31,.66,1.99,13.45,brick);
-    for(let i=0;i<4;i++) {
-      const z=11.3+i*3.27;
-      for(let row=0;row<4;row++) {
-        const y=1.25+.46*row;
-        box(s*2.98,y,z,.56,.039,3.3,wood);
-        ink?.shelf(4*((i+s+1+(row===2?1:0))%4)+row,s*2.89,y+.04,z,3.26,.42,[0,s]);
-      }
-      box(s*2.97,1.17,z-1.64,.61,2.08,.084,steel);
-      box(s*2.83,2.99,z,.035,.037,3.2,opal);
-    }
+  // The central opening continues all the way through to Back Plaza.
+  for (const [z, title, id] of [[frontLobby,'Marketplace',50],[backLobby,'Back Plaza',52]]) {
+    box(0,4.19,z,3.45,.69,.4,steel);
+    ink?.label(id,title,0,4.22,z-.212,3.37,1);
+    ink?.label(51,'The Embarcadero',0,4.22,z+.212,3.37,-1);
   }
-  // The wayfinding is visible in both directions, above head level.
-  box(0,3.38,18.15,5.3,.91,.16,steel);
-  ink?.label(50,'← NORTH   •   MARKET   •   SOUTH →',0,3.40,18.06,4.8,1);
-  ink?.label(51,'The Embarcadero',0,3.4,18.24,4.8,-1);
-  ink?.label(52,'Marketplace',0,3.25,23.59,3.65,-1);
-  box(0,3.20,23.52,3.77,.76,.11,steel);
-  ink?.label(52,'Marketplace',0,3.25,23.45,3.65,1);
-  // The full market sits inside an opaque shell. Retain the produce lobby
-  // through the doorway at street distance, but drop the hidden aisle beyond
-  // the farthest corner of the walkable rooms. One LOD, no per-bay updates.
+  // Hide the detailed wings only beyond the walkable market.
   const aisle = new T.Group(), lod = new T.LOD();
   aisle.add(span,new T.Mesh(b.geometry(),material()));
   if (ink) aisle.add(ink.finish());

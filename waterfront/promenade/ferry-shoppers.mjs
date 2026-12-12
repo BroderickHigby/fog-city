@@ -1,7 +1,7 @@
 // All paths use the hall's authored metre grid. Shoppers use the promenade's
 // existing people, gestures, bags and shadows.
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { center, floor, door, far, near } from '../south-waterfront/ferry-hall-plan.mjs';
+import { center, floor, door, far, near, backDoor, rampEnd } from '../south-waterfront/ferry-hall-plan.mjs';
 import { ferryTransform } from '../south-waterfront/plan.mjs';
 
 const ferry = ferryTransform();
@@ -29,16 +29,17 @@ function visitors() {
     });
   }
 
-  // Walking in from the plaza, stop to browse, then head back out the
-  // opposite side of the doorway. Even passing visitors leave the centre free.
+  // Cross the market on the right, pause at the bay overlook, then take
+  // the opposite lane back. Keep the centre of both doorways free.
   const entry = [
-    point(-3.6, -11.2, 3, -1, 0), point(-1.3,-8.4), point(-.91, .2), point(-.91, 2.8),
-    point(-1.94, 6.9, 7, -1, 0), point(-1.15, 11), point(-1.12, 19.6), point(-.6, 21.4),
-    point(1.06, 21.4, 2, 1, 1), point(1.12, 14), point(1.95, 5.2, 4, 1, 0),
-    point(.9, 2.7), point(.9, .3), point(1.3, -8.7), point(3.8, -11.6, 5, 1, 0),
-    point(3.8, -13), point(1.3, -13.8), point(-2.5,-13.5), point(-3.6,-12.6),
+    point(-3.6,-11.2,3,-1,0), point(-1.3,-8.4), point(-.91,.2), point(-.91,2.8),
+    point(-1.57,6.9), point(-1.12,19.6), point(-1.12,35), point(-.91,48.5),
+    point(-.91,53), point(-1.7,55.8,6,-.25,1), point(0,56.8), point(.9,55.8), point(.91,53),
+    point(.91,48.5), point(1.12,35), point(1.12,14), point(1.5,6.2),
+    point(.9,2.7), point(.9,.3), point(1.3,-8.7), point(3.8,-11.6,5,1,0),
+    point(3.8,-13), point(1.3,-13.8), point(-2.5,-13.5), point(-3.6,-12.6),
   ];
-  for (const start of [0, 2, 4, 6, 9, 10, 13]) add(entry, start, 1.1 + start % 4 * .08);
+  for (const start of [0,2,4,5,6,9,13,15,16,19]) add(entry, start, 1.1 + start % 4 * .08);
 
   // Foot traffic in both directions along the nave, with space at its
   // near and far edges for visitors pausing at the individual shopfronts.
@@ -50,7 +51,7 @@ function visitors() {
   for (let i=0; i<aisle.length; i++) add(aisle, i, 1.05 + (i*7 % 6) * .085);
   nextId = 760545;
   for (const side of [-1, 1]) {
-    for (const [i, x] of [-72,-48,-23,9,32,56,72].entries()) {
+    for (const [i, x] of [-72,-48,-23,15,32,56,72].entries()) {
       const z = center + side * 2.8, to = x + (i % 2 ? -8 : 8);
       const path = [
         point(x, z, 4 + i, 0, side), point(x + .6, z - side*.55),
@@ -66,7 +67,7 @@ function visitors() {
   }
   // Merchants behind the display cases face into the aisle.
   nextId = 760595;
-  for (const x of [-16, -8, 0, 8, 16]) {
+  for (const x of [-16, -8, 24, 8, 16]) {
     const behind = x !== 16;
     add([point(x + .57, behind ? far + 1.39 : near - 1.39, Infinity, -.3, behind ? -1 : 1)], 0, 0, 'market vendor');
   }
@@ -100,8 +101,16 @@ function advance(w, people, player, occupied, dt) {
     }
   }
   if (player) yieldTo(player.x - w.x, player.z - w.z, .83);
+  // Wait just outside both streams of nave traffic for a long enough gap
+  // to cross. Stopping halfway can strand two walkers in each other's path.
+  const crossing = (center - w.z) * uz - 2.4;
+  const approach = Math.abs(w.x) < 2 && Math.abs(uz) > .99 && crossing > -.01 && crossing < 2;
   for (const other of people) {
-    if (other === w || Math.abs(w.x-other.x) > 2 || Math.abs(w.z-other.z) > 2) continue;
+    if (other === w) continue;
+    if (approach && other.path !== w.path && Math.abs(other.z-center) < 1.4 && Math.abs(other.x-w.x) < 5) {
+      room = Math.min(room, Math.max(0, crossing));
+    }
+    if (Math.abs(w.x-other.x) > 2 || Math.abs(w.z-other.z) > 2) continue;
     yieldTo(other.x - w.x, other.z - w.z, .82);
   }
   const target = Math.min(w.pace * Math.max(0, Math.cos(turn)), Math.sqrt(3 * room));
@@ -155,7 +164,10 @@ export function createFerryShoppers(world) {
       }
       [p.x,p.z] = ferry.toWorld(shopper.x,shopper.z);
       if (shopper.z < -7) p.y = meshGroundHeight(world, p.x, p.z);
-      else p.y = grade + (shopper.z < door ? .17 : floor);
+      else if (shopper.z > backDoor) {
+        const rise = Math.max(0, (rampEnd - shopper.z) / (rampEnd - backDoor));
+        p.y = grade + floor * rise;
+      } else p.y = grade + (shopper.z < door ? .17 : floor);
       // Don't appear on top of a player when they first approach. Once
       // visible, the normal foot collider lets people brush past each other.
       p.visible ||= !occupied(p.x,p.z);

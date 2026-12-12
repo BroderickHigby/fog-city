@@ -5,7 +5,7 @@ import { PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addFerryHall } from './ferry-hall.js';
 
-test('the shipped Ferry Building has a clear central aisle and two visible market counters', async t => {
+test('the shipped Ferry Building has a clear tower gallery, open market crossing and back-plaza doors', async t => {
   // Decode the real positions, indices and material names. Node only needs a
   // placeholder for embedded bitmaps to trace rays through the opaque meshes.
   const previous = {self: globalThis.self, createImageBitmap: globalThis.createImageBitmap};
@@ -31,12 +31,25 @@ test('the shipped Ferry Building has a clear central aisle and two visible marke
   assert.ok(first(building).point.z < 1.68, 'shared prototype still has its centre stile');
   for (const x of [-1,0,1]) for (const y of [.5,1.1,1.8,2.2]) {
     ray.set(new Vector3(x,y,-7), new Vector3(0,0,1));
-    const stop = first(scene).point.z;
-    assert.ok(stop >= 30.99 && stop < 34, 'sight line into the arcade z=' + stop);
+    assert.equal(first(scene), undefined, 'clear to Back Plaza');
+    ray.set(new Vector3(x,y,58), new Vector3(0,0,-1));
+    assert.equal(first(scene), undefined, 'clear to the Embarcadero');
   }
   for (const side of [-1,1]) {
-    ray.set(new Vector3(0,1.16,6.5),new Vector3(side,0,0));
-    assert.ok(Math.abs(first(scene).distance - 2.65) < .001);
+    for (const [z,width] of [[6,4.55],[15,2.65],[35,2.65],[44,4.55]]) {
+      for (const y of [.96,1.16,1.65]) {
+        ray.set(new Vector3(0,y,z),new Vector3(side,0,0));
+        assert.ok(Math.abs(first(scene).distance - width) < .06, 'clear gallery at z=' + z);
+      }
+    }
+    for (const direction of [-1,1]) {
+      ray.set(new Vector3(3.08*side,1.65,27),new Vector3(0,0,direction));
+      assert.ok(Math.abs(first(scene).distance - 4) < .35, 'wall meets the central arch');
+    }
+    for (const x of [2,3.7,4.8,5.82]) {
+      ray.set(new Vector3(side*x,1.65,57),new Vector3(0,0,-1));
+      assert.ok(Math.abs(first(scene).point.z - 50.81) < .4,'intact bays beside rear doorway');
+    }
     for (const z of [24,27,30]) {
       ray.set(new Vector3(0,1.65,z),new Vector3(side,0,0));
       assert.ok(Math.abs(first(scene).distance - 99.56) < .15,'uninterrupted view down both wings');
