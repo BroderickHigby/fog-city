@@ -13,8 +13,8 @@
 //
 // Sources, and nothing else:
 //   * FHWA Standard Highway Signs 2024 (MUTCD 11th Edition) vector layouts,
-//     https://mutcd.fhwa.dot.gov/kno-shs_2024-release-status/index.htm. Each
-//     release is one large ZIP; this reads the ZIP's directory and the wanted
+//     https://mutcd.fhwa.dot.gov/kno-shs_2024-release-status/index.htm. This
+//     reads each release archive's directory and the wanted
 //     SVG entries with HTTP Range requests instead of downloading it whole.
 //     Public domain (a work of the U.S. Government, 17 U.S.C. 105).
 //   * Caltrans California sign specification sheets (PDF),
@@ -55,9 +55,10 @@ const PD_CA = 'Public domain per the Caltrans Conditions of Use ("information pr
 const OFL = 'SIL Open Font License 1.1 (Overpass is offered under OFL-1.1 or LGPL-2.1; used under OFL-1.1)';
 const R2 = '2024_SHS_Release_2-New_Regulatory_TTC_School_Signs_Vector_Graphics.zip';
 const R3A = '2024_SHS_Release_3-Regulatory_Warning_TTC_School_Signs_Vector_Graphics_1-of-2.zip';
+const R3B = '2024_SHS_Release_3-Regulatory_Warning_TTC_School_Signs_Vector_Graphics_2-of-2.zip';
 const R4 = '2024_SHS_Release_4-Regulatory_Warning_TTC_School_Signs_Vector_Graphics.zip';
 const R6 = '2024_SHS_Release_6-Signs_Vector_Graphics.zip';
-const REL = { [R2]: 'Release 2', [R3A]: 'Release 3 (file 1 of 2)', [R4]: 'Release 4', [R6]: 'Release 6' };
+const REL = { [R2]: 'Release 2', [R3A]: 'Release 3 (file 1 of 2)', [R3B]: 'Release 3 (file 2 of 2)', [R4]: 'Release 4', [R6]: 'Release 6' };
 
 // [id, release zip, entry name (exact), size in inches]
 const SVGS = [
@@ -74,12 +75,12 @@ const SVGS = [
   ['R7-8', R3A, 'R07-08 Reserved Parking - Accessible/R07-08 Reserved Parking - Accessible 12x18.svg', [12, 18]],
   ['R7-20', R3A, 'R07-20 Parking Fee Station, Multispace Meter/R07-20 Parking Fee Station, Multispace Meter 24x18.svg', [24, 18]],
   ['R8-3', R3A, 'R08-03 No Parking (symbol)/R08-03 No Parking (symbol) 24x24.svg', [24, 24]],
-  ['S1-1', R3A, 'S01-01 School/S01-01 School 30x30.svg', [30, 30]],
-  ['W8-1', R3A, 'W08-01 Bump/W08-01 Bump 30x30.svg', [30, 30]],
-  ['W11-2', R3A, 'W11-02 Pedestrian/W11-02 Pedestrian 30x30.svg', [30, 30]],
-  ['W16-7PL', R3A, 'W16-07P Downward Diagonal Arrow (plaque)/W16-07PL Downward Diagonal Arrow (plaque) 12x6.svg', [12, 6]],
-  ['W16-9P', R3A, 'W16-09P Ahead (plaque)/W16-09P Ahead (plaque) 24x12.svg', [24, 12]],
-  ['W17-1', R3A, 'W17-01 Speed Hump/W17-01 Speed Hump 30x30.svg', [30, 30]],
+  ['S1-1', R3B, 'S01-01 School/S01-01 School 30x30.svg', [30, 30]],
+  ['W8-1', R3B, 'W08-01 Bump/W08-01 Bump 30x30.svg', [30, 30]],
+  ['W11-2', R3B, 'W11-02 Pedestrian/W11-02 Pedestrian 30x30.svg', [30, 30]],
+  ['W16-7PL', R3B, 'W16-07P Downward Diagonal Arrow (plaque)/W16-07PL Downward Diagonal Arrow (plaque) 12x6.svg', [12, 6]],
+  ['W16-9P', R3B, 'W16-09P Ahead (plaque)/W16-09P Ahead (plaque) 24x12.svg', [24, 12]],
+  ['W17-1', R3B, 'W17-01 Speed Hump/W17-01 Speed Hump 30x30.svg', [30, 30]],
   ['W20-1', R4, 'W20-01 Road (Street) Work (with distance)/W20-01 Road Work (with distance) Ahead 30x30.svg', [30, 30]],
   ['D3-1a', R6, 'SHS Release 6/D03-01a Street Name with Route Sign (1 line)/D03-01a Street Name with Route Sign (1 line) VARx8.svg', null],
   ['D11-1', R6, 'SHS Release 6/D11-01 Bike Route/D11-01 Bike Route 24x18.svg', [24, 18]],
@@ -234,7 +235,7 @@ async function main() {
   }
   if (flag('--dry-run')) { console.log('dry run: nothing written'); return; }
   const manifest = { ...old, schema: 'eo-sign-art-manifest-v1', generatedBy: 'native/tools/fetch-sign-art.mjs', rootEnv: 'EO_SIGN_ART_ROOT', downloadedBytes: files.filter((f) => !f.archiveEntry).reduce((s, f) => s + f.bytes, 0), files };
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 1).replace(/\n/g, '\r\n') + '\r\n');
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 1) + '\n');
   console.log(`wrote ${manifestPath}: ${files.length} files`);
 }
 
