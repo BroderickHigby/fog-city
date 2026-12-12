@@ -50,16 +50,6 @@ if (release) {
 await build({
   configFile: false, root, publicDir: false, base: './',
   plugins: [{
-    name: 'release-radio',
-    enforce: 'pre',
-    resolveId(id, importer) {
-      if (release && id === './local-radio.js' && importer === path.join(root, 'radio.js'))
-        return '\0empty-local-radio';
-    },
-    load(id) {
-      if (id === '\0empty-local-radio') return 'export default {}';
-    },
-  }, {
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',

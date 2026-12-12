@@ -1,31 +1,43 @@
-import localFiles from './local-radio.js';
-import foolishGame from "./assets/radio/foolish-game.mp3?url";
-import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 
-const local = name => localFiles['./assets/radio/fog-city-music/' + name];
-// Vocal tracks only. The public edits start on the drum pickup and just before the first sung line.
+import dreamKiller from './assets/radio/suno/dream-killer.mp3?url';
+import dancingAllNight from './assets/radio/suno/dancing-all-night.mp3?url';
+import realFriends from './assets/radio/suno/real-friends.mp3?url';
+import feelTheBoom from './assets/radio/suno/feel-the-boom.mp3?url';
+import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
+import justNotTheSame from './assets/radio/suno/just-not-the-same.mp3?url';
+import meVsSuno from './assets/radio/suno/me-vs-suno.mp3?url';
+import lostInTheMusic from './assets/radio/suno/lost-in-the-music.mp3?url';
+import ficus from './assets/radio/suno/ficus.mp3?url';
+import comeOnNow from './assets/radio/suno/come-on-now.mp3?url';
+import foolishGame from './assets/radio/foolish-game.mp3?url';
+import showMe from './assets/radio/suno/show-me.mp3?url';
+import bornALongTimeAgo from './assets/radio/suno/born-a-long-time-ago.mp3?url';
+import thinkinOfU from './assets/radio/suno/thinkin-of-u.mp3?url';
+import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
+
+// Keep the release playlist explicit. Only the current song is assigned to the player.
 const broadcasts = [
+  ['Dream Killer · ATNY', dreamKiller],
+  ['Dancing All Night · ATNY', dancingAllNight],
+  ['Real Friends · ATNY', realFriends],
+  ['Feel The Boom · ATNY', feelTheBoom],
   ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk],
+  ['Just Not The Same · ATNY', justNotTheSame],
+  ['Me vs Suno · BEXMAXX', meVsSuno],
+  ['Lost in the Music · ATNY', lostInTheMusic],
+  ['Ficus · Claho', ficus],
+  ['Come On Now · ATNY', comeOnNow],
   ['Foolish Game · Attic Ella feat. snowflake', foolishGame],
-  ["Feel The Boom · ATNY", local('feel-the-boom.mp3')],
-  ["Dancing All Night · ATNY", local('dancing-all-night.mp3')],
-  ["Me vs Suno · BEXMAXX", local('me-vs-suno.mp3')],
-  ["Come On Now · ATNY", local('come-on-now.mp3')],
-  ["Ficus · Claho", local('ficus.mp3')],
-  ["SHOW ME · ATNY", local('show-me.mp3')],
-  ["Real Friends · ATNY", local('real-friends.mp3')],
-  ["Lost in the Music · ATNY", local('lost-in-the-music.mp3')],
-  ["Thinkin of U · ATNY", local('thinkin-of-u.mp3')],
-  ["Dream Killer · ATNY", local('dream-killer.mp3')],
-  ["Just Not The Same · ATNY", local('just-not-the-same.mp3')],
-  ["Born a Long Time Ago · AI Daily Song", local('born-a-long-time-ago.mp3')],
-  ["Never Be the Same · ATNY", local('never-be-the-same.mp3')],
-].filter(([, url]) => url);
+  ['SHOW ME · ATNY', showMe],
+  ['Born a Long Time Ago · AI Daily Song', bornALongTimeAgo],
+  ['Thinkin of U · ATNY', thinkinOfU],
+  ['Never Be the Same · ATNY', neverBeTheSame],
+];
 
 // Recorded lines, one folder per host: assets/radio/guide/<host>/<line id>.mp3. The folder may be
 // empty (scripts/audio/generate-bayfm-guide.mjs fills it): a line with no file runs as a caption

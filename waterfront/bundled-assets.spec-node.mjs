@@ -75,7 +75,17 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     let checked = 0;
     const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
       e.isDirectory() ? (e.name === 'city-assets' ? [] : walk(path.join(dir, e.name))) : [path.join(dir, e.name)]);
-    for (const file of walk(out).filter(f => f.endsWith('.js'))) {
+    const files = walk(out);
+    const songs = new Set(files.filter(f => f.endsWith('.mp3')).map(f => path.basename(f).replace(/-[\w-]{8}\.mp3$/, '.mp3')));
+    const radio = path.join(here, 'assets/radio');
+    const suno = fs.readdirSync(path.join(radio, 'suno')).filter(f => f.endsWith('.mp3'));
+    assert.equal(suno.length, 13);
+    const vocals = new Set([...suno, 'love-is-the-funk.mp3', 'foolish-game.mp3']);
+    for (const song of vocals) assert.ok(songs.has(song), 'missing vocal track ' + song);
+    for (const song of fs.readdirSync(radio)) {
+      if (song.endsWith('.mp3') && !vocals.has(song)) assert.ok(!songs.has(song), 'unexpected track ' + song);
+    }
+    for (const file of files.filter(f => f.endsWith('.js'))) {
       const code = fs.readFileSync(file, 'utf8');
       for (const call of assetUrlArguments(code)) {
         if (isPreloadHelper(call) || isGlobTable(call)) continue;
