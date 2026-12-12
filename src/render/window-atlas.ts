@@ -85,7 +85,7 @@ vec2 fcAtlasUv( vec2 cell, vec2 pane, float lod ) {
 `;
 
 // Runs inside the window block of BUILDING_FRAGMENT, where id, f, win, fw, far, shop, shift, eye, wallNormal, frame,
-// on, h, fcSeed and fcFamily are in scope. It replaces the flat glass colour before the reveal shade and the sash
+// litLevel, fcSeed and fcFamily are in scope. It replaces the flat glass colour before the reveal shade and the sash
 // bars are drawn over it.
 const DAY = /* glsl */ `
     if ( !shop && far < 0.985 ) {
@@ -97,7 +97,7 @@ const DAY = /* glsl */ `
       fcAtlasOn = 1.0 - smoothstep( 0.9, 0.985, far );
       fcAtlasMix = 1.0 - smoothstep( 0.45, 0.985, far );
       fcAtlasNight = fcMeanNight;
-      fcAtlasSpill = fcMeanNight * 0.15 * on * mix( 0.4, 1.0, fract( h * 13.7 ) ) * frame;
+      fcAtlasSpill = fcMeanNight * 0.15 * litLevel * frame;
       if ( fcAtlasMix > 0.004 ) {
         // Keep the room's proportions. The row says which opening it was baked for. A different opening shows
         // more or less of the cell: from 80 % of it (room scale 1.25) to 114 % (into the guard band, which holds
@@ -138,23 +138,16 @@ const DAY = /* glsl */ `
         vec2 fcGx = fcPaneDx * ( 1.0 - 2.0 * FC_ATLAS_GUARD ) / FC_ATLAS_CELLS, fcGy = fcPaneDy * ( 1.0 - 2.0 * FC_ATLAS_GUARD ) / FC_ATLAS_CELLS;
         vec3 fcRoom = textureGrad( fcWindowDay, fcUvA, fcGx, fcGy ).rgb;
         fcAtlasNight = mix( fcMeanNight, textureGrad( fcWindowNight, fcUvA, fcGx, fcGy ).rgb, fcAtlasMix );
-        // Day: the room seen through the glass plus a veil of sky on the pane, stronger at a glancing angle.
-        // The veil follows the fog colour (the game's horizon sky) and goes with the night.
-        float fcNv = clamp( abs( dot( eye, wallNormal ) ), 0.0, 1.0 );
-        float fcFresnel = pow( 1.0 - fcNv, 3.0 );
-        vec3 fcSkyCol = vec3( 0.50, 0.63, 0.82 );
-        #ifdef USE_FOG
-        fcSkyCol = mix( fcSkyCol, fogColor, 0.5 );
-        #endif
-        float fcVeil = ( 0.06 + 0.35 * fcFresnel ) * ( 1.0 - fcNight );
-        glass = mix( glass, fcRoom * FC_ATLAS_TRANSMISSION * ( 1.0 - 0.5 * fcVeil ) + fcSkyCol * fcVeil, fcAtlasMix );
+        // The shared building shader adds the same daylight reflection to atlas and fallback rooms.
+        glass = mix( glass, fcRoom * FC_ATLAS_TRANSMISSION, fcAtlasMix );
       }
     }
 `;
 
-/** The exact lines of BUILDING_FRAGMENT / BUILDING_EMISSIVE (materials.ts) this module edits. All four must be present. */
+/** The exact lines of BUILDING_FRAGMENT / BUILDING_EMISSIVE (materials.ts) this module edits. All anchors must be present. */
 export const WINDOW_ATLAS_ANCHORS = {
   main: "void main() {",
+  light: "    float litLevel = ",
   blind: "    glass = mix( glass, blindColor * blindLines, blind * ( 1.0 - far ) * 0.72 );",
   reveal: "    vec2 paneEdge = min( roomUv, 1.0 - roomUv );",
   emissive: "  totalEmissiveRadiance += fcLightCol * fcLit * fcNight * 1.1;",
@@ -206,7 +199,7 @@ function install(material: THREE.MeshStandardMaterial, atlas: Atlas, steps: numb
     });
     shader.fragmentShader = patched;
   };
-  const key = () => `${cache.call(material)}|fc:window-atlas:v5:${useSteps}:${cellPx}`;
+  const key = () => `${cache.call(material)}|fc:window-atlas:v6:${useSteps}:${cellPx}`;
   material.onBeforeCompile = compile;
   material.customProgramCacheKey = key;
   material.needsUpdate = true;

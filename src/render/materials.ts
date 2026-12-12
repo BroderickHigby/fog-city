@@ -196,6 +196,7 @@ vec4 fcGrid( float storeyM, float g, out vec4 win ) {
 /** Metre-scaled wall relief and window reveals, filtered before they become subpixel. */
 const BUILDING_FRAGMENT = /* glsl */ `
   float fcWin = 0.0;
+  vec3 fcDayReflection = vec3( 0.0 );
   float fcLit = 0.0;
   float fcRelief = 0.0;
   float fcGlassVariation = 0.5;
@@ -270,11 +271,15 @@ const BUILDING_FRAGMENT = /* glsl */ `
     w *= floorMask;
     fcWin = w;
     float h = fcHash( id + vec2( floor( fcGlaze * 31.0 ) * 17.0 + fcSeed * 79.0, fcSeed * 137.0 ) );
-    float cluster = fcHash( floor( id / vec2( 5.0, 3.0 ) ) + 7.3 + fcSeed * 43.0 );
-    // Night offices: lit floors cluster, most rooms dark, and lit rooms differ in brightness.
+    // Open-plan offices share one lighting circuit along a run of bays. Keep
+    // storefronts and residential rooms independent, with fewer lamps after dark.
+    bool office = !shop && ( fcModern + fcDeco ) > 0.5 && vFcBuilding.z > 22.0;
+    vec2 suite = office ? vec2( 4.0 + floor( fcSeed * 4.0 ), 1.0 ) : vec2( 5.0, 3.0 );
+    float cluster = fcHash( floor( id / suite ) + 7.3 + fcSeed * 43.0 );
     float litFrac = shop ? 0.75 : grid.z * ( 0.2 + 0.9 * cluster );
-    float on = step( 1.0 - litFrac, h );
-    fcLit = mix( on * mix( 0.4, 1.0, fract( h * 13.7 ) ), ( shop ? 0.6 : grid.z ) * 0.14, far ) * w;
+    if ( office ) litFrac = mix( 0.03, 0.82, step( 1.0 - grid.z * 0.7, cluster ) );
+    float litLevel = step( 1.0 - litFrac, h ) * mix( 0.4, 1.0, fract( h * 13.7 ) ) * ( office ? 0.47 : 1.0 );
+    fcLit = mix( litLevel, ( shop ? 0.6 : grid.z ) * 0.14, far ) * w;
     float tone = fcHash( id * 1.7 + 3.1 + fcSeed * 29.0 );
     fcGlassVariation = tone;
     fcLightCol = tone > 0.82 ? vec3( 0.75, 0.86, 1.0 ) : ( tone > 0.55 ? vec3( 1.0, 0.85, 0.6 ) : vec3( 1.0, 0.7, 0.4 ) );
@@ -348,10 +353,30 @@ const BUILDING_FRAGMENT = /* glsl */ `
       }
     }
 #endif
-    // Inner top/side reveals stay dark; the central pane receives sky reflections through PBR.
+    // Inner top/side reveals stay dark behind the pane.
     vec2 paneEdge = min( roomUv, 1.0 - roomUv );
     float revealShade = 1.0 - smoothstep( 0.0, 0.08, min( paneEdge.x, paneEdge.y ) );
     glass *= 1.0 - revealShade * ( 1.0 - far ) * 0.24;
+    // The street blocks most of the sky near the ground. Above the roof line a
+    // continuous reflection crosses many rooms. The existing PBR environment is
+    // shared with vehicles (a sunset HDR), so use the live horizon for daylight.
+    vec3 reflected = reflect( -eye, wallNormal );
+    float skyline = smoothstep( 0.02, 0.42, reflected.y + ( vFcBuildingWorld.y - vFcBuilding.y ) * 0.002 );
+    vec3 horizon = vec3( 0.58, 0.70, 0.85 );
+#ifdef USE_FOG
+    horizon = mix( horizon, fogColor, 0.55 );
+#endif
+    vec3 sky = mix( horizon, vec3( 0.25, 0.46, 0.75 ), smoothstep( 0.15, 0.78, reflected.y ) );
+    float oblique = 1.0 - clamp( abs( dot( eye, wallNormal ) ), 0.0, 1.0 );
+    float coating = fcModern * ( shop ? 0.35 : 1.0 );
+    float veil = ( 0.053 + 0.16 * coating + 0.24 * oblique * oblique * oblique ) * ( 1.0 - fcNight );
+    vec3 stockTint = mix( vec3( 1.0 ), glassTint * 10.0, 0.48 * coating );
+    // Broad patches of sky stay coherent across floors. Small variations between
+    // panes fade with the grid before they can sparkle at a distance.
+    float skyLight = 0.72 + 0.49 * fcNoise( reflected.xz * 8.0 + reflected.y * 3.0 );
+    float transmission = 1.0 + ( tone - 0.5 ) * ( 1.0 - far ) * 0.16;
+    fcDayReflection = sky * stockTint * mix( 0.22, skyLight, skyline ) * transmission * veil;
+    glass *= 1.0 - min( 0.82, veil * 2.35 );
     // Steel warehouse lights, painted double-hung sash, slender deco transoms and
     // contemporary curtain-wall divisions share the same source column/floor rhythm.
     vec2 pane = ( f - win.xz ) / max( win.yw - win.xz, vec2( 0.05 ) );
@@ -485,6 +510,7 @@ const BUILDING_KIT_NORMAL = /* glsl */ `
 `;
 
 const BUILDING_EMISSIVE = /* glsl */ `
+  totalEmissiveRadiance += fcDayReflection * fcWin;
   totalEmissiveRadiance += fcLightCol * fcLit * fcNight * 1.1;
 `;
 
@@ -667,11 +693,11 @@ export function createSharedMaterials(): SharedMaterials {
   const building = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, name: "fc:building" });
   Object.assign(building, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   building.onBeforeCompile = patchBuildingShader;
-  building.customProgramCacheKey = () => "fc:building:v7";
+  building.customProgramCacheKey = () => "fc:building:v8";
   const buildingFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, flatShading: true, name: "fc:building-flat" });
   Object.assign(buildingFlat, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   buildingFlat.onBeforeCompile = patchBuildingShader;
-  buildingFlat.customProgramCacheKey = () => "fc:building:v7";
+  buildingFlat.customProgramCacheKey = () => "fc:building:v8";
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);

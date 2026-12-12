@@ -40,16 +40,17 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
   const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,lively});
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus});
-  let carry=0,disposed=false;
+  let carry=0,disposed=false,walker=null;
   return {
     group:view.group,
     step(car,fare,doorFraction,boardPoint,otherPeople,player){
+      walker=player;
       stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);
     },
-    draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople);},
+    draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople,walker);},
     streetHail(car,canStop){return streetHail(state,car,canStop);},
     clearHail(){clearHail(state);},
-    resetRide(){carry=0;resetPassenger(state);},
+    resetRide(){carry=0;walker=null;resetPassenger(state);},
     /** Advance the crowd to the cab's latest state and draw it. `target` is fareTarget(fare). */
     update(car,dt,fare=null,target=null,camera=null,doorFraction=1,boardPoint,otherPeople){
       if(disposed||!car)return;

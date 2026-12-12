@@ -1,5 +1,7 @@
 // A page of signs shares one texture and one draw while a street cell is resident.
 import * as THREE from "three";
+import { isGpuMaterialsEnabled } from "./node-materials.ts";
+import { patchStorefront } from "./storefront-room.ts";
 import {hashString} from "./hash.ts";
 import type { StorefrontRecord } from "./storefront-signs.ts";
 
@@ -11,16 +13,23 @@ const palette = [
 // The recessed entrance and display panes sit behind the projecting name board.
 // All window displays share one texture across streamed street cells.
 const bayW = 256, bayH = 192;
-let displayMaterial: THREE.MeshStandardMaterial | undefined;
+const displayMaterials = new Map<boolean, THREE.MeshStandardMaterial>();
 
 // Display contents are tied to the mapped business, independently of the painted frame.
 function displayInterior(ctx: CanvasRenderingContext2D, x: number, kind: number, style: number): void {
   if (kind === 1) { // Café seating and shaded pendant lights
     for (const at of [28, 84, 135]) {
-      ctx.fillStyle = "#323330"; ctx.fillRect(x+at, 15, 2, 35);
+      ctx.fillStyle = "#323330"; ctx.fillRect(x+at, 0, 1, 50);
       ctx.fillStyle = "#bb9570"; ctx.beginPath(); ctx.ellipse(x+at+1,51,9,5,0,Math.PI,2*Math.PI); ctx.fill();
-      ctx.fillStyle = "#886d54"; ctx.fillRect(x+at-15,112,30,3); ctx.fillRect(x+at-1,114,3,28);
-      ctx.fillStyle = "#574d42"; ctx.fillRect(x+at-19,122,9,3); ctx.fillRect(x+at+13,122,9,3);
+      glow(ctx, x+at+1,53,18);
+      ctx.fillStyle = "#ffeeaf"; ctx.fillRect(x+at-6,51,14,2);
+      ctx.fillStyle = "#c69569"; ctx.fillRect(x+at-15,112,30,3); ctx.fillRect(x+at-1,114,3,67);
+      ctx.fillStyle = "#574d42"; for (const offset of [-22, 11]) {
+        const chair = x+at+offset;
+        ctx.fillRect(chair,129,13,4);
+        ctx.fillRect(chair,131,2,48); ctx.fillRect(chair+11,131,2,48);
+        ctx.fillRect(chair+(offset<0 ? 0 : 11),106,2,24);
+      }
     }
     return;
   }
@@ -53,48 +62,131 @@ const displayKinds: Readonly<Record<string,number>> = {
 };
 
 
+function glow(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+  const gradient = ctx.createRadialGradient(x,y,0,x,y,size);
+  gradient.addColorStop(0,"#fff1c6");
+  gradient.addColorStop(.25,"#ffc7756b");
+  gradient.addColorStop(1,"#eb924100");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(x-size,y-size,size*2,size*2);
+}
+
+function backWall(ctx: CanvasRenderingContext2D, style: number): void {
+  ctx.fillStyle = ["#64523f","#714736","#4a4b4a","#836752","#555846","#6a5740"][style]!;
+  ctx.fillRect(0,0,bayW,bayH);
+  if (style < 3) {
+    // Chalkboards, a service counter with wood slats and espresso equipment.
+    for (const x of [18,95,172]) {
+      ctx.fillStyle = "#b8956b"; ctx.fillRect(x,36,66,48);
+      ctx.fillStyle = "#242b26"; ctx.fillRect(x+2,38,62,44);
+      ctx.fillStyle = "#c7bda7"; ctx.fillRect(x+20,44,26,2);
+      for (let i=0; i<6; i++) {
+        ctx.fillRect(x+7,52+i*5,26+(i*7+x)%16,1);
+        ctx.fillRect(x+54,52+i*5,6,1);
+      }
+      glow(ctx,x+33,29,32);
+    }
+    ctx.fillStyle="#aa9b8e"; ctx.fillRect(46,98,51,28);
+    ctx.fillStyle="#2b2623"; ctx.fillRect(50,108,43,16);
+    ctx.fillStyle="#dad8c4"; ctx.fillRect(54,114,9,8); ctx.fillRect(76,114,9,8);
+    ctx.fillStyle="#3e3027"; ctx.fillRect(0,126,256,66);
+    ctx.fillStyle="#906045";
+    for(let x=0;x<256;x+=5) ctx.fillRect(x,131,4,55);
+    ctx.fillStyle="#ecbe8e"; ctx.fillRect(0,126,256,4);
+    return;
+  }
+  for (let col=0; col<4; col++) {
+    const x = 7 + col*62;
+    ctx.fillStyle = "#332922";
+    ctx.fillRect(x,46,56,112);
+    for (let shelf=0; shelf<4; shelf++) {
+      const y = 73 + shelf*27;
+      ctx.fillStyle = "#b99770";
+      ctx.fillRect(x,y,56,2);
+      for (let i=0;i<8;i++) {
+        const seed = i*5 + style*3 + shelf*7 + col;
+        const height = 8 + seed%13;
+        ctx.fillStyle = ["#d4bba2","#8a7756","#663530","#b19c84","#456057","#b97849"][seed%6]!;
+        ctx.fillRect(x+i*7+1,y-height,5,height);
+        ctx.fillStyle = "#efe3b580";
+        ctx.fillRect(x+i*7+1,y-height+4,5,2);
+      }
+    }
+    glow(ctx,x+28,39,40);
+  }
+  ctx.fillStyle = "#241b16";
+  ctx.fillRect(0,142,bayW,50);
+  ctx.fillStyle = "#c49e76";
+  ctx.fillRect(0,142,bayW,4);
+}
+
+function paintFrame(ctx: CanvasRenderingContext2D, style: number): void {
+  const [frame, trim] = palette[style]!;
+  ctx.fillStyle = frame;
+  ctx.fillRect(0,0,bayW,bayH);
+  const doorX = style % 2 ? 7 : 178;
+  const windowX = style % 2 ? 83 : 7;
+  const split = style % 3 === 1 ? 52 : 85;
+  // Alpha is the glass mask. Bevel highlights catch the edges of the transoms.
+  function pane(x:number,y:number,w:number,h:number): void {
+    ctx.fillStyle = "#ffffff40";
+    ctx.fillRect(x-1,y-1,w+2,h+3);
+    ctx.fillStyle = "#000000b0";
+    ctx.fillRect(x-1,y-2,w+2,h+2);
+    ctx.clearRect(x,y,w,h);
+  }
+  for (const [y,h] of [[12,20],[37,122]] as const) {
+    pane(windowX,y,split,h);
+    pane(windowX+split+4,y,158-split,h);
+  }
+  pane(doorX,13,69,20);
+  pane(doorX,38,69,101);
+  pane(doorX,144,69,29);
+  const pull = doorX + (style % 2 ? 57 : 8);
+  ctx.fillStyle = "#231b12";
+  ctx.fillRect(pull-1,95,4,26);
+  ctx.fillStyle = trim;
+  ctx.fillRect(pull,95,2,24);
+  ctx.fillStyle = "#797671";
+  ctx.fillRect(4,185,248,5);
+}
+
 function shopWindowMaterial(): THREE.MeshStandardMaterial {
-  if (displayMaterial) return displayMaterial;
+  const flat = isGpuMaterialsEnabled();
+  const cached = displayMaterials.get(flat);
+  if (cached) return cached;
   const canvas = document.createElement("canvas");
   canvas.width = 3 * bayW;
-  canvas.height = 8 * bayH;
+  canvas.height = 12 * bayH;
   const ctx = canvas.getContext("2d")!;
-  for (let row = 0; row < 24; row++) {
+  // Bottom-up in shader coordinates: six frames, six back walls, 24 displays.
+  for (let row = 0; row < 36; row++) {
     const style = row % 6;
     ctx.save();
     ctx.translate((style % 3) * bayW, Math.floor(row / 3) * bayH);
-    const [frame, trim] = palette[style]!;
-    ctx.fillStyle = frame;
-    ctx.fillRect(0, 0, bayW, bayH);
-    const doorX = style % 2 ? 7 : 178;
-    const windowX = style % 2 ? 83 : 7;
-    const glass = ctx.createLinearGradient(0, 24, 85, 178);
-    glass.addColorStop(0, "#829397");
-    glass.addColorStop(.29, "#57727b");
-    glass.addColorStop(.49, "#424b49");
-    glass.addColorStop(1, "#28332e");
-    ctx.fillStyle = glass;
-    ctx.fillRect(windowX, 12, 162, 147);
-    ctx.fillRect(doorX, 13, 69, 165);
-    // Warm interior fixtures remain visible through the desaturated reflected sky.
-    ctx.fillStyle = "#ddc399";
-    for (let lamp = 0; lamp < 3; lamp++) ctx.fillRect(windowX + 16 + 52*lamp, 39 + 2*(lamp % 2), 22, 2);
-    displayInterior(ctx, windowX, Math.floor(row / 6), style);
-    ctx.fillStyle = frame;
-    ctx.fillRect(windowX, 33, 162, 4);
-    ctx.fillRect(windowX + (style % 3 === 1 ? 52 : 85), 11, 4, 149);
-    ctx.fillRect(doorX, 34, 69, 4);
-    ctx.fillRect(doorX, 139, 69, 4);
-    ctx.fillStyle = trim;
-    ctx.fillRect(doorX + (style % 2 ? 57 : 8), 99, 2, 24);
-    ctx.fillStyle = "#706b61";
-    ctx.fillRect(4, 185, 248, 5);
+    ctx.beginPath(); ctx.rect(0,0,bayW,bayH); ctx.clip();
+    if (row < 24) displayInterior(ctx, style % 2 ? 83 : 7, Math.floor(row / 6), style);
+    else if (row < 30) backWall(ctx, style);
+    else paintFrame(ctx, style);
     ctx.restore();
+  }
+  // Node renderers skip onBeforeCompile. Bake the back wall behind the goods and
+  // the frame over them once, using the same rows and UVs as the WebGL shader.
+  if (flat) {
+    for (let row = 0; row < 8; row++) {
+      const wall = row === 2 || row === 3 ? 8 : 9;
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.drawImage(canvas, 0, wall * bayH, canvas.width, bayH, 0, row * bayH, canvas.width, bayH);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(canvas, 0, (10 + row % 2) * bayH, canvas.width, bayH, 0, row * bayH, canvas.width, bayH);
+    }
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  displayMaterial = new THREE.MeshStandardMaterial({map, roughness: .52, metalness: .07});
+  const displayMaterial = new THREE.MeshStandardMaterial({map, roughness: .62, name: "fc:storefront-room"});
+  if (!flat) displayMaterial.onBeforeCompile = patchStorefront;
+  displayMaterials.set(flat, displayMaterial);
   return displayMaterial;
 }
 
@@ -112,7 +204,7 @@ export function shopWindows(shops: readonly StorefrontRecord[], ground: (x: numb
       positions.push(shop.x + nz*across, y+height, shop.z - nx*across);
     }
     const u0 = (style % 3 + .005)/3, u1 = (style % 3 + .995)/3;
-    const v1 = 1-(Math.floor(row/3)+.005)/8, v0 = 1-(Math.floor(row/3)+.995)/8;
+    const v1 = 1-(Math.floor(row/3)+.005)/12, v0 = 1-(Math.floor(row/3)+.995)/12;
     uvs.push(u0,v0,u1,v0,u1,v1,u0,v1);
     indices.push(at,at+1,at+2,at,at+2,at+3);
   }
