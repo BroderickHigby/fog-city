@@ -9,7 +9,8 @@ import { FLEET_EMISSIVE, fleetTargets, stopTail } from '../taxi-lighting/conditi
 import { relens } from '../taxi-lighting/lens.js';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
-import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
+import { placeVehicle } from '../vehicle-ground.mjs';
+import { vehicleFamilyTiers } from '../family-models.js';
 import { familyDrive, familyName } from './rules.mjs';
 
 export * from './rules.mjs';
@@ -28,7 +29,7 @@ const coldWarm = Object.freeze({ done: true, lightsDue: false, before() {}, afte
  * cabin and no seated driver (the model has none). Same calls as vehicle.js createCab uses in
  * main.js's riding block.
  */
-export async function createFamilyRideView(scene, model) {
+export async function createFamilyRideView(scene, model, vehicleSurface) {
   const { near } = await vehicleFamilyTiers(model.id);
   const electric = EV_BASES.has(model.id);
   if (electric) refineFamily(near, model, scene.environment);
@@ -88,10 +89,7 @@ export async function createFamilyRideView(scene, model) {
           if (light.role === 'tail' && light.lens) light.lens.uCore.value = brake;
         }
       }
-      chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
-      chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
-      body.position.y = susp?.offset ?? 0;
-      body.rotation.set(susp?.pitch ?? 0, 0, susp?.roll ?? 0);
+      placeVehicle(chassis, body, c, susp, vehicleSurface);
     },
     dispose() { scene.remove(chassis); },
   };

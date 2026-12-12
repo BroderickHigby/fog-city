@@ -123,7 +123,7 @@ function finishGate(route, s, ground) {
  * nearbyObjects), feel(car, suspension) (the road under each wheel), tireHeight(x, z) }.
  */
 export function createRace({ scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
-  roads = null, rivalView = null, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
+  roads = null, rivalView = null, vehicleSurface, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
   // (waterfront/progress, optional: the taxi upgrades for the race tune, the rival stories at the line and
   // the result card's extra rows; with none every race runs as before)
   progress = () => globalThis.__fogCityProgress ?? null }) {
@@ -160,7 +160,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let startAt = null, arrival = null, buttonAt = -1, buttonWhere = null;
   let you = createProgress();
   let view = null, loading = null;
-  const gridBody = createGridBody(scene, 'riptide-spider', DAX_PAINT);
+  const gridBody = createGridBody(scene, 'riptide-spider', DAX_PAINT, undefined, vehicleSurface);
   const tag = nameTag();
   scene.add(tag);
   let gate = finishGate(route, finish, ground);
@@ -229,7 +229,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   // The field (field.mjs): the six rivals besides Dax, their drawn cars, the standings and the course list.
   let others = [], order = null, crossedAt = new Map(), parkHold = null, dnfAfter = null;
-  const fieldViews = createFieldViews({ scene, rivalView, takeover, springs });
+  const fieldViews = createFieldViews({ scene, rivalView, takeover, springs, vehicleSurface });
   const standingsHud = createStandingsHud();
   const menu = createCourseMenu({ onPick: (id) => pickCourse(id) });
   let pendingPick = null, lastCar = null;

@@ -1,3 +1,4 @@
+import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
 import { addBatteryRestaurant } from './embarcadero/battery-restaurant-site.mjs';
@@ -134,7 +135,7 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
-  const world=canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates))));
+  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates)))));
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });

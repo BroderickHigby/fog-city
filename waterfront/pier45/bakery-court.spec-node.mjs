@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {meshGroundHeight,circleBlockedBand} from '../../src/sim/world.ts';
+import {makeCar,sampleGround} from '../../src/sim/car.ts';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {createFamilyRideView} from '../any-car/index.js';
+import {placeCabShadow} from '../cab-shadow.mjs';
+import {restingSuspension} from '../suspension.mjs';
+import {placeVehicle} from '../vehicle-ground.mjs';
 import {prepareWorld} from '../world.mjs';
 import {pointInRing} from '../marina-landmarks/geometry.js';
 import {createParked} from '../parked.mjs';
 import {vehicleCircles} from '../street-vehicles.mjs';
-import {addBakeryCourt} from './bakery-court.js';
+import {addBakeryCourt,bakeryDrawLift} from './bakery-court.js';
 import {apron,patio,umbrellas,accessibleStalls,accessAisle} from './bakery-court-site.mjs';
 
 const read=name=>readFileSync(new URL('../../public/tiles/sf/'+name,import.meta.url));
@@ -37,6 +43,45 @@ test('18 measured occupied stalls are collision-free against the building, exist
   for(const v of court.parkedCars){
     assert.ok(parked.nearby(v.state).some(c=>c.body.key===v.id));
   }
+});
+
+test('the parked fleet stands on the measured apron and loses the lot lift outside it',()=>{
+  const surface={deckAt:()=>null,drawLift:bakeryDrawLift,plane:c=>sampleGround(world,c.x,c.z,c.heading,c.y)};
+  const lot=court.group.getObjectByName('Boudin north parking asphalt');
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0)), pose=new T.Group();
+  for (const {id,state,model} of court.parkedCars) {
+    placeVehicle(pose,null,state,null,surface);
+    pose.updateMatrixWorld();
+    for (const {hub,radiusM} of Object.values(model.wheels)) {
+      const p=new T.Vector3(...hub).applyMatrix4(pose.matrixWorld);
+      ray.ray.origin.set(p.x,50,p.z);
+      const hit=ray.intersectObject(lot)[0];
+      assert.ok(hit && Math.abs(p.y-radiusM-hit.point.y)<.015,id);
+    }
+  }
+  assert.equal(bakeryDrawLift(-1880,-1488),undefined,'outside the polygon in the street');
+  assert.equal(bakeryDrawLift(0,0),undefined);
+});
+
+test('taking or leaving a bakery car keeps the same tires, driver and taxi shadow on the lot',async t=>{
+  t.mock.method(GLTFLoader.prototype,'loadAsync',async()=>({scene:new T.Group()}));
+  const {state,model}=court.parkedCars[0], {x,z,heading}=state;
+  const surface={deckAt:()=>null,drawLift:bakeryDrawLift,plane:c=>sampleGround(world,c.x,c.z,c.heading,c.y)};
+  const scene=new T.Scene(), view=await createFamilyRideView(scene,model,surface);
+  const c=makeCar(x,z,heading,meshGroundHeight(world,x,z)), springs=restingSuspension();
+  const expected=surface.plane(c).h+.043;
+  view.update(c,springs);
+  assert.equal(view.body.parent.position.y,expected,'driven family');
+  view.update(c,null);
+  assert.equal(view.body.parent.position.y,expected,'abandoned traffic car');
+  const holder=new T.Group(), shadow=new T.Mesh();
+  placeVehicle(holder,null,state,null,surface);
+  assert.equal(holder.position.y,expected,'seated driver');
+  placeVehicle(holder,null,c,springs,surface,.205);
+  assert.equal(holder.position.y,expected,'taxi or sports car');
+  placeCabShadow(shadow,holder,c,0,null,surface.deckAt,surface.drawLift);
+  assert.equal(shadow.position.y,expected+.015);
+  view.dispose();
 });
 
 test('all 20 roofs, tables and paired chairs fit the patio and leave the camera, aisle and accessible markings clear',()=>{

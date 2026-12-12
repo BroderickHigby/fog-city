@@ -1,6 +1,6 @@
 // Displacements are measured from the cab's static ride height on the local
 // road plane. Axle coordinates are in body space, with +z toward the rear.
-import { CAR } from '../src/sim/car.ts';
+import { CAR, makeCar } from '../src/sim/car.ts';
 import { ROOF_STEP_M } from '../src/sim/world.ts';
 import { CURB_BASE_LIFT } from './curbs.mjs';
 import { KERB, FLOOR, tyreSupport, edgeLoss, floorGround, floorForce, floorSlide } from './kerb-physics.mjs';
@@ -87,22 +87,43 @@ export function wheelSupports(car, contact) {
   return raw.map((h) => Math.min(h, top));
 }
 
+// Only a shared, level deck can replace the terrain plane. For cars on
+// springs use the same tyre-disc samples and support span as the driving step.
+// Unsprung traffic needs only the four deck checks, not a terrain query.
+export function deckSupports(car, top, deckAt, ground, apron) {
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  for (let i = 0; i < wheelOffsets.length; ++i) {
+    const [x, z] = wheelPosition(car, i, sin, cos);
+    if (deckAt(x, z) !== top || (ground && ground(x, z) > top)) return null;
+  }
+  if (!ground) return roadTires;
+  return wheelSupports(car, (x, z) => {
+    if (deckAt(x, z) !== top) return 0;
+    const lift = top - ground(x, z) - CURB_BASE_LIFT;
+    // The Ferry forecourt's signed taper carries some tyres below the road
+    // plane at the shallow end of the basin. Preserve it in the static fit.
+    return lift > 0 ? lift : Math.min(0, apron?.(x, z) ?? 0);
+  });
+}
+
 // A parked car's sim y follows the terrain, even when the springs carry it on a
 // raised pier. Use the wheel plane for boarding only on a shared, flat deck.
 export function boardingPose(car, springs, ground, deckAt) {
   if (!car.grounded || springs.tumble) return car;
   const top = deckAt(car.x, car.z);
   if (top == null || top <= car.y + ROOF_STEP_M) return car;
-  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
-  for (let i = 0; i < wheelOffsets.length; ++i) {
-    const [x, z] = wheelPosition(car, i, sin, cos);
-    // The tyre disc samples a little beyond its centre on a slope. A deck
-    // overhead or beside the car cannot lift the driver to another level.
-    const contact = ground(x, z) + CURB_BASE_LIFT + springs.supports[i];
-    if (deckAt(x, z) !== top || Math.abs(contact - top) > .03) return car;
-  }
+  const heights = deckSupports(car, top, deckAt, ground);
+  if (!heights || !heights.every((h, i) => Math.abs(springs.supports[i] - h) <= .03)) return car;
   return { ...car, y: top };
 }
+
+// A parked or abandoned ride loses its springs. Save their verified deck
+// height first, otherwise keep the ordinary terrain spawn.
+export function parkedCarState(car, springs, ground, deckAt) {
+  const floor = boardingPose(car, springs, ground, deckAt);
+  return makeCar(car.x, car.z, car.heading, floor === car ? ground(car.x, car.z) : floor.y);
+}
+
 // A small tip never leaves a car on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch
 // the springs are set back to rest on the wheels' supports and the body's extra tilt (`tip`) dies away at
 // RIGHTING.rate per second: from 90 degrees back under 34 in 0.25 s and upright within 1 s, with no

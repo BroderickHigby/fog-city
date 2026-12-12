@@ -1,0 +1,79 @@
+import * as T from 'three';
+import { Figures, lookFor } from '../park-life/figures.js';
+import { bodyDims, solvePose } from '../park-life/rig.mjs';
+import { sitBench, stand } from '../park-life/moves.mjs';
+import { POOLS } from './site.mjs';
+
+// Out and back in the plunge tanks, longer lengths in the western bath.
+// Round the turn over a body length instead of flipping the swimmer.
+export function lane(i,seconds,position) {
+  const long=i<12;
+  const tank=POOLS[long ? 0 : i-11];
+  const len=long ? 30 : 6.8;
+  const t=seconds*(.88+i%4*.092)+i*13.36+3;
+  const q=t%(len*4), run=len-Math.abs(q-len*2);
+  const turn=Math.min(1,Math.abs(q-2*len)/1.2,Math.min(q,4*len-q)/1.2);
+  const heading=(long ? Math.PI : Math.PI/2) + (q>2*len?Math.PI:0)
+    + Math.sign(q-2*len)*(1-turn)*(run>0?-1:1)*Math.PI/2;
+  if(long) position.set(-32.5+i*1.51,-.34,10+run);
+  else position.set(.5+run,-.34,tank[1]+(i===12?3:9.8));
+  return heading;
+}
+
+export function crawl(t) {
+  const roll=.33*Math.sin(t), kick=.11*Math.sin(3*t);
+  // A bent elbow clears the water on recovery. The opposite hand pulls
+  // beneath the surface while the face rolls toward the recovering arm.
+  const p={hipY:-.085,pBend:1.40,cTurn:roll,hNod:-.44,hTurn:.76*Math.max(0,Math.sin(t)),
+    footL:[-.12,-.18+kick,.84],footR:[.12,-.18-kick,.84],
+    kneeL:[0,-1,.4],kneeR:[0,-1,.4]};
+  for(const s of [-1,1]) {
+    const side=s<0?'L':'R', reach=s*Math.cos(t),lift=s*Math.sin(t);
+    p['hand'+side]=[s*(.23+.11*Math.max(0,lift)),-.11+.30*lift,-.55-.56*reach];
+    p['elbow'+side]=[s*.45,.15+lift,.16];
+  }
+  return p;
+}
+
+export function bathers(root,low) {
+  const gallery=new Figures(54);
+  gallery.begin();
+  for(let i=0;i<(low?24:54);i++) {
+    const d=bodyDims({height:1.61+.055*(i%5),build:Math.sin(6*i)});
+    const look=lookFor({kind:'adult',seed:8179*i+666});
+    look.shortSleeve=look.shorts=false;
+    const tier=i%3===1, row=i%5;
+    const z=-50+((7*i+3)%11)*10+(i%5-2)*.96;
+    const pose=tier?sitBench(d,{seat:.49}):stand(d,{hTurn:Math.sin(i)*.47,hNod:.25});
+    gallery.person(tier?[25+row,8.42+.44*row,z]:[22.68,i%3?8.2:4.1,z],-Math.PI/2,solvePose(d,pose),d,look);
+  }
+  gallery.end();
+  const people=new Figures(30);
+  root.add(people.group,gallery.group);
+  const swimmers=Array.from({length:18},()=>new T.Vector3());
+  const bodies=swimmers.map((_,i)=>{
+    const look=lookFor({kind:'adult',seed:309+i*1107});
+    look.skirt=false;look.shorts=look.shortSleeve=true;
+    look.torso=look.pants=look.sleeve=i%4?[.022,.033,.066]:[.14,.021,.014];
+    look.style=0;
+    look.hair=i%3?look.hair:[.9,.86,.72];
+    return {d:bodyDims({height:1.60+.045*(i%6),build:Math.sin(i)}),look};
+  });
+  return seconds=>{
+    people.begin();
+    for(const [i,p] of swimmers.entries()) {
+      const {d,look}=bodies[i], heading=lane(i,seconds,p);
+      people.person(p.toArray(),heading,solvePose(d,crawl(seconds*(3.02+.21*(i%4))+i*2.3)),d,look);
+    }
+    // Resting bathers face the hall from the water side of the handrail.
+    for(let i=0;i<12;i++) {
+      const {d,look}=bodies[i];
+      const z=POOLS[1+i%6][3]-.38;
+      const p=stand(d,{cBend:.13,hTurn:.47*Math.sin(seconds*.8+i),hNod:-.1,
+        handL:[-.35,1.54,-.33],handR:[.35,1.54,-.33]});
+      people.person([i<6?-6:5,-1.57+.035*Math.sin(2*seconds+i),z],Math.PI,solvePose(d,p),d,look);
+    }
+    people.end();
+    return swimmers;
+  };
+}

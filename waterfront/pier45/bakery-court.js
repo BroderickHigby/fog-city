@@ -2,7 +2,7 @@
 // occupancy are in bakery-court-site.mjs. Original outdoor furniture is an
 // approximation beneath the photographed canopies. https://boudinbakery.com/location/boudin-bakery-bakers-hall/
 import * as T from 'three';
-import {Builder,rgb} from '../marina-landmarks/geometry.js';
+import {Builder,pointInRing,rgb} from '../marina-landmarks/geometry.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {streetVehicles} from '../street-vehicles.mjs';
 import {makeCar} from '../../src/sim/car.ts';
@@ -31,9 +31,16 @@ function aggregateTexture(){
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;
   return t;
 }
+const APRON_LIFT = .043;
+// Apply the asphalt height by position, including when a parked car changes
+// drivers or a passing car comes into the lot. Skip the polygon test elsewhere.
+export function bakeryDrawLift(x,z) {
+  if (x < -1922 || x > -1800 || z < -1489 || z > -1447) return undefined;
+  return pointInRing(x,z,apron) ? APRON_LIFT : undefined;
+}
 function surface(ground){
   const b=new Builder();
-  b.drape(apron,ground,.043,rgb('#ffffff'),3.8);
+  b.drape(apron,ground,APRON_LIFT,rgb('#ffffff'),3.8);
   const g=b.geometry(),v=g.getAttribute('position'),uv=[];
   for(let i=0;i<v.count;i++)uv.push((v.getX(i)+1870)*.32,(v.getZ(i)+1460)*.32);
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));

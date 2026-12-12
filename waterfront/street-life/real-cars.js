@@ -8,6 +8,7 @@
 //   lamps  - head and tail lamps and other untextured parts (colours baked, not lit when parked);
 //   glass  - dark tinted glass that mirrors the sky (scene.environment).
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
@@ -31,7 +32,6 @@ export const REAL_CAR_SOURCE = { near: false };
 const optical = new Set(['fleet_glass', 'light_headlight', 'light_taillight']);
 // (kit body type -> fleet model id: kerb-cars.mjs, shared with the cars the player takes)
 export { REAL_CAR_MODELS };
-const SKIP = new Set(['lamp_cover', '']);
 
 function part() { return { pos: [], nrm: [], uv: [], col: [] }; }
 function bake(mesh, toCar, colour, out) {
@@ -83,7 +83,9 @@ export function mergeFleetModel(root, detail = root) {
   root.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return;
     const mat = o.material, name = mat?.name ?? '';
-    if (SKIP.has(name) || upgrades.has(name)) return;
+    // The surf wagon's bars and both boards use unnamed solid colours.
+    if (!name && o.parent?.name !== 'surf-wagon_roof_equipment') return;
+    if (name === 'lamp_cover' || upgrades.has(name)) return;
     if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }
     if (name === 'fleet_glass' || mat.transparent) { bake(o, toCar, white, sets.glass); return; }
     if (mat.map && o.geometry.attributes.uv) { partsSrc ??= mat; bake(o, toCar, mat.color ?? white, sets.parts); return; }
@@ -165,7 +167,8 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
   function compose(c, rec) {
     const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
     e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');
-    m4.compose(v.set(c.x, c.y + 0.01, c.z), q.setFromEuler(e), s.set(k, k, k));
+    // Fit the parking space in plan only. The pedestrian roof stays at the authored height.
+    m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(k, 1, k));
   }
   return {
     group,

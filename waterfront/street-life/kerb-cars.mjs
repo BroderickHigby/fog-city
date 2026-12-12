@@ -20,6 +20,7 @@
 import { makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
 import { SIM_VERSION } from '../../src/sim/contract.ts';
 import { propsNear } from '../../src/sim/props.ts';
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import { streetVehicles, kickRock, stepRock, keepClearOf } from '../street-vehicles.mjs';
 
 /** Kit body type -> fleet model id (the model real-cars.js draws and the one the player drives). */
@@ -60,7 +61,9 @@ export function kerbCar(c) {
   if (!u) return u;
   if (u.x !== c.x || u.z !== c.z || u.y !== c.y || u.angle !== c.angle) {
     const heading = kerbHeading(c.angle);
-    u.x = u.state.x = u.body.x = c.x; u.y = u.state.y = u.body.y = c.y; u.z = u.state.z = u.body.z = c.z;
+    u.x = u.state.x = u.body.x = c.x; u.y = u.state.y = c.y; u.z = u.state.z = u.body.z = c.z;
+    // Feet and grips share the drawn base. Keep the driving and impact states on terrain.
+    u.body.y = c.y + fleetDrawLift(c.x, c.z);
     u.angle = c.angle; u.heading = u.state.heading = heading;
     u.body.box = { heading, hl: c.half, hw: u.model.dimensions.halfWidth };
   }
@@ -134,6 +137,7 @@ export function createKerbCars() {
       c.pitch = -s.pitch; c.roll = s.roll;
       struck.push(...contacts);
       c.rock = stepRock(c.rock, dt);
+      if (c.use) kerbCar(c); // a walker may still hold this body
       moved.push(c);
       if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && !c.rock) awake.delete(c);
     }

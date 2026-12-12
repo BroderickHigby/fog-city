@@ -1,13 +1,8 @@
-import { crossingBlend } from './soma-streets/crossing.mjs';
+export { fleetDrawLift, FLEET_DRAW_LIFT_M } from './vehicle-ground.mjs';
 import {createTileLoader} from '../src/render/gltf-loader.ts';
 import {CITY_ASSET_ROOT} from './asset-root.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from './fleet-tiers.mjs';
 
-// Keep the tyre contact halfway through the raised ribbon at the prepared pavement joints.
-export const FLEET_DRAW_LIFT_M = .10;
-export function fleetDrawLift(x,z) {
-  return FLEET_DRAW_LIFT_M-.075*crossingBlend(x,z);
-}
 const models = new Map();
 const loader = createTileLoader();
 // The grid can draw a car as soon as any tier is decoded. Keep the best result

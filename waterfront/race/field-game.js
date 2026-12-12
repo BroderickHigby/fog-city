@@ -6,19 +6,13 @@ import * as T from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
-import { fleetDrawLift, loadedFamily, vehicleFamilyTiers } from '../family-models.js';
-
-function placeBody(chassis, body, c, susp) {
-  chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
-  chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
-  body.position.y = susp?.offset ?? 0;
-  body.rotation.set(susp?.pitch ?? 0, 0, susp?.roll ?? 0);
-}
+import { placeVehicle } from '../vehicle-ground.mjs';
+import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
 
 // The race is live as soon as the player presses start. Draw the street fleet's already
 // decoded body while the remaining tiers stream. The closed taxi uses the sedan
 // silhouette. This body never owns a driver, a collider, or a takeover view.
-export function createGridBody(scene, model, paint, lookup = loadedFamily) {
+export function createGridBody(scene, model, paint, lookup = loadedFamily, vehicleSurface) {
   let chassis, body, current;
   const paints = [];
   return {
@@ -45,7 +39,7 @@ export function createGridBody(scene, model, paint, lookup = loadedFamily) {
         scene.add(chassis);
       }
       chassis.visible = true;
-      placeBody(chassis, body, pose, susp);
+      placeVehicle(chassis, body, pose, susp, vehicleSurface);
       return true;
     },
     hide() { if (chassis) chassis.visible = false; },
@@ -64,7 +58,7 @@ export function createGridBody(scene, model, paint, lookup = loadedFamily) {
  * far), its paint on every tier: the best tier within FIELD_VIEW.nearTier m of the camera, the mid one
  * to FIELD_VIEW.midTier m, the far one beyond (the race's cost: eight cars on a grid). The calls of a ride view.
  */
-export async function createTieredView(scene, id) {
+export async function createTieredView(scene, id, vehicleSurface) {
   const tiers = await vehicleFamilyTiers(id);
   const chassis = new T.Group(), body = new T.Group();
   chassis.name = 'race-rival:' + id;
@@ -98,7 +92,7 @@ export async function createTieredView(scene, id) {
     tier: () => tier,
     setReflection() {}, setWeather() {},
     update(c, susp) {
-      placeBody(chassis, body, c, susp);
+      placeVehicle(chassis, body, c, susp, vehicleSurface);
     },
   };
 }
@@ -155,18 +149,18 @@ function nameTag(text, colour) {
   return s;
 }
 
-export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null }) {
+export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface }) {
   const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
   function ensure(key, entry) {
     let c = cars.get(key);
     if (!c) {
-      c = { entry, view: null, loading: null, grid: createGridBody(scene, entry.model, entry.paint), tag: nameTag(entry.name, entry.paint), seated: false,
+      c = { entry, view: null, loading: null, grid: createGridBody(scene, entry.model, entry.paint, loadedFamily, vehicleSurface), tag: nameTag(entry.name, entry.paint), seated: false,
         record: { id: key, occupied: true, seed: 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0), state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true } };
       scene.add(c.tag);
       cars.set(key, c);
     }
     if (!c.view && !c.loading && (rivalView || TIERED.has(entry.model))) {
-      c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model) : rivalView(viewModel(entry.model))).then((v) => {
+      c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model, vehicleSurface) : rivalView(viewModel(entry.model))).then((v) => {
         c.grid.release();
         c.view = v; c.loading = null;
         v.setPaint?.(entry.paint);

@@ -1,3 +1,4 @@
+import { placeVehicle } from './vehicle-ground.mjs';
 import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
 import { createOccupants } from './occupants/index.js';
@@ -89,7 +90,7 @@ function contactShadow(anisotropy) {
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
-export async function createCab(scene, renderer, convertible = true, rideId = null, deckAt = null) {
+export async function createCab(scene, renderer, convertible = true, rideId = null, vehicleSurface = null) {
   const ride = SPORTS_RIDES[rideId] ?? null;
   if (ride) convertible = true;
   const chassis = new T.Group(),
@@ -280,15 +281,11 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
         setReflectionStrength(Math.abs(next-targetReflectionStrength) < .001 ? targetReflectionStrength : next);
       }
       const crossingDrop=.172*crossingBlend(c.x,c.z);
-      chassis.position.set(c.x, c.y + 0.205 - crossingDrop, c.z);
-      chassis.rotation.order = 'YXZ';
-      chassis.rotation.set(c.pitch, -c.heading, -c.roll, 'YXZ');
-      body.position.y = susp.offset;
-      body.rotation.set(susp.pitch, 0, susp.roll);
+      const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);
       body.updateMatrix();
       wheels.forEach(({ wheel, pivot, radius, rest }, i) => {
         const archHeight = anchor.copy(rest).applyMatrix4(body.matrix).y;
-        pivot.position.y = rest.y + wheelTravel(rest.y + susp.wheels[i], archHeight, body.matrix.elements[5]);
+        pivot.position.y = rest.y + wheelTravel(rest.y + pose.wheels[i], archHeight, body.matrix.elements[5]);
         const angle = wheelSteer(c.steer, i);
         pivot.rotation.y = -angle;
         wheel.rotation.x -= (wheelRollSpeed(c, i, angle) * dt) / radius;
@@ -299,7 +296,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
-      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, deckAt);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
     },
   };
 }
