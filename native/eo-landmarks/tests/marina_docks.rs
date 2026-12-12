@@ -8,6 +8,25 @@ use eo_landmarks::waterfront as wf;
 
 #[test]
 fn the_marina_harbour_keeps_its_mapped_walks_and_berths() {
+    // Ground scale is fixed for the process. Keep this 1.25 trial separate
+    // from the 1:1 JS comparisons in the same integration binary.
+    const CHILD: &str = "EO_TEST_MARINA_DOCKS";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "marina_docks::the_marina_harbour_keeps_its_mapped_walks_and_berths", "--nocapture"])
+            .env(CHILD, "1")
+            .output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // A filter matching zero tests also exits successfully.
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "Marina dock trial: {stdout}{}", String::from_utf8_lossy(&output.stderr)
+        );
+        if let Some(counts) = stdout.lines().find(|line| line.starts_with("Marina berths:")) {
+            println!("{counts}");
+        }
+        return;
+    }
     eo_data::groundscale::pin(1.25);
     let paths = eo_data::DataPaths::discover().unwrap();
     let elevation = eo_data::ElevationGrid::load(&paths).unwrap();

@@ -530,6 +530,11 @@ fn a_skewed_junction_lane_ends_the_sidewalk_before_its_motor_lanes() {
         let crossing = [[120.0, 100.0], [80.0, 130.0]];
         let clearance = eo_sim::geom::dist_to_polyline(&crossing, endpoint[0], endpoint[1]);
         assert!(clearance >= half / 2.0 + eo_sim::consts::PERSON_CAPSULE_R_M);
+        // Losing the crossing must not put the waiting point back in the road.
+        let cum = eo_sim::geom::cumulative(&north.points);
+        let stop = cum.last().unwrap() - north.ends[1].kerb_trim;
+        let (x, z, ..) = eo_sim::geom::at_arc(&north.points, &cum, stop);
+        assert!(eo_sim::geom::dist_to_polyline(&crossing, x, z) + 1e-6 >= half);
 
         let above = source.with_levels([("skew".into(), 1)].into()).build(&tile);
         assert_eq!(above.footways.len(), 2);
