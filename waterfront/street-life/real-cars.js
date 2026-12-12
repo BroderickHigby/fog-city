@@ -9,6 +9,7 @@
 //   glass  - dark tinted glass that mirrors the sky (scene.environment).
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
 import * as THREE from 'three';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
@@ -37,6 +38,7 @@ function bake(mesh, toCar, colour, out) {
   const g = mesh.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
   const m = new THREE.Matrix4().multiplyMatrices(toCar, mesh.matrixWorld), nm = new THREE.Matrix3().getNormalMatrix(m);
   const v = new THREE.Vector3(), w = new THREE.Vector3();
+  const tint = g.attributes.color;
   const index = g.index, count = index ? index.count : p.count;
   for (let i = 0; i < count; i++) {
     const k = index ? index.getX(i) : i;
@@ -44,7 +46,8 @@ function bake(mesh, toCar, colour, out) {
     out.pos.push(v.x, v.y, v.z);
     if (n) { w.set(n.getX(k), n.getY(k), n.getZ(k)).applyMatrix3(nm).normalize(); out.nrm.push(w.x, w.y, w.z); } else out.nrm.push(0, 1, 0);
     out.uv.push(uv ? uv.getX(k) : 0, uv ? uv.getY(k) : 0);
-    out.col.push(colour.r, colour.g, colour.b);
+    if (tint) out.col.push(colour.r * tint.getX(k), colour.g * tint.getY(k), colour.b * tint.getZ(k));
+    else out.col.push(colour.r, colour.g, colour.b);
   }
 }
 function geometryOf(a) {
@@ -92,12 +95,10 @@ export function mergeFleetModel(root, detail = root) {
   for (const g of Object.values(geo)) if (g) { g.computeBoundingBox(); box.union(g.boundingBox); }
   for (const g of Object.values(geo)) if (g) { g.translate(0, -box.min.y, 0); g.computeBoundingSphere(); }
 
-  const paint = new THREE.MeshPhysicalMaterial({
-    name: 'street-life:real-paint', color: 0xffffff, roughness: 0.34, metalness: 0.45,
-    map: paintSrc?.map ?? null, normalMap: paintSrc?.normalMap ?? null,
-    clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.0,
-  });
-  if (paintSrc?.normalMap) paint.normalScale.copy(paintSrc.normalScale);
+  const paint = paintSrc ? fleetPaint(paintSrc) : new THREE.MeshStandardMaterial();
+  paint.name = 'street-life:real-paint';
+  paint.vertexColors = true;
+  paint.color.setScalar(1);
   const parts = partsSrc
     ? Object.assign(partsSrc.clone(), { name: 'street-life:real-parts', vertexColors: true })
     : new THREE.MeshStandardMaterial({ name: 'street-life:real-parts', vertexColors: true, roughness: 0.6, metalness: 0.2 });

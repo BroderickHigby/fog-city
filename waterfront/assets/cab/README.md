@@ -1,5 +1,11 @@
 # Waterfront hero cab (`cab.glb`)
 
+The current [closed sedan](cab.glb) is built by [generate_executive.py](generate_executive.py) in Blender. It keeps the original rig and uses reshaped rear pillars, new lamps, a sculpted bumper and alloy wheels. Run the commands at the top of that script, followed by `node --test waterfront/assets/cab/executive.spec-node.mjs`. The updated model has 38,486 triangles and occupies 1,130,464 bytes. The playable electric convertible has a separate generator below.
+
+## Original closed sedan and rig
+
+The following sedan description, measurements and export instructions document the [original model](https://github.com/BroderickHigby/fog-city/tree/c39fc2ba1ef0e5f5932f218b4c66f411f478c95b/waterfront/assets/cab) used as the basis for the executive car.
+
 An original four-door taxi sedan for the waterfront prototype. It has a three-box body with a
 retro American influence: a long flat deck, a formal six-light greenhouse, a shoulder crease,
 brightwork drip rails and belt mouldings, and graphite rubber bumpers. It has no make, badge,
@@ -14,7 +20,7 @@ seat contract for the occupants' pose (see [Cabin contract](#cabin-contract-extr
 
 The yellow Fog City taxi has teal and vermilion bridge artwork and [original lettering](fog-city-lettering.svg) on both sides. The Blender generator uses its transparent [print texture](fog-city-lettering.png). The playable convertible uses [cab-cross-open.glb](cab-cross-open.glb). Its four doors and wheels have independent pivots. The curbside rear door serves the fare. The central scanner is recessed into the front windshield header. The two smaller fender pods and grille camera stay on the body. The model uses metres, glTF +Y up and −Z forward. It measures 4.88 m long, 2.14 m across the pods and 1.54 m to the header.
 
-Run [generate_crossover.py](generate_crossover.py) with Blender to regenerate it. Set `CAB_OUT_DIR` for the GLB directory and `CAB_BLEND` to a full .blend filename to save the editable scene. Both include the seat metadata. The following sedan measurements apply to [cab.glb](cab.glb).
+Run [generate_crossover.py](generate_crossover.py) with Blender to regenerate it. Set `CAB_OUT_DIR` for the GLB directory and `CAB_BLEND` to a full .blend filename to save the editable scene. Both include the seat metadata. The following sedan measurements predate the executive restyle.
 
 ## Rebuild and check
 

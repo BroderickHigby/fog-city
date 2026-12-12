@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { streetVehicles, sportsVehicles } from './street-vehicles.mjs';
+import { electricVehicles, streetVariant, streetVehicles, sportsVehicles } from './street-vehicles.mjs';
 import { bodyDistance, parkedModel, parkedTint, placeShowCars, rideRecord, sportsNear } from './sports-cars.mjs';
 
 const car = (x, z, heading, model = streetVehicles[1], extra = {}) =>
@@ -54,4 +54,22 @@ test('a walker within 2.5 m of a free sports car body can take it', () => {
   const record = rideRecord(sportsVehicles[1], { x: 1, z: 2, heading: 0, y: 0 });
   assert.equal(record.taken, true);
   assert.equal(record.home, record.state);
+});
+
+test('EVs replace only matching sedan and SUV slots without displacing selected cars', () => {
+  const ids = { sedan: 'bay-fastback', 'utility-suv': 'bay-crossover' };
+  for (const base of [...streetVehicles, ...sportsVehicles]) {
+    const variant = streetVariant(base, 0);
+    assert.equal(variant.id, ids[base.id] ?? base.id);
+    assert.equal(variant.dimensions, base.dimensions);
+    assert.equal(variant.mass, base.mass);
+    assert.equal(streetVariant(base, 1), base);
+    assert.equal(streetVariant(base, 2), base);
+  }
+  for (const model of electricVehicles) {
+    const selected = rideRecord(model, { x: 0, z: -8, heading: 0 });
+    const placed = placeShowCars([selected, car(0, -30, 0), car(0, -45, 0)], [{ x: 0, z: 0, heading: 0 }], sportsVehicles);
+    assert.equal(selected.model, model);
+    assert.equal(placed.length, 2);
+  }
 });

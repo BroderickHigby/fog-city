@@ -429,6 +429,8 @@ models/vehicles/short-pickup.glb
 models/vehicles/utility-suv.glb
 models/vendor-cart.glb
 models/water-blaster.glb
+models/waterfront-fleet/bay-crossover.glb
+models/waterfront-fleet/bay-fastback.glb
 models/waterfront-fleet/cargo-van-rack.glb
 models/waterfront-fleet/cargo-van-rack.lod0.glb
 models/waterfront-fleet/cargo-van-rack.lod2.glb

@@ -207,7 +207,7 @@ import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
-import { sportsVehicles, streetVehicles, vehicleCircles } from './street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
 import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
@@ -451,8 +451,8 @@ async function start() {
   const localStart=shoreStart ?? (openingStart ? makeCar(openingStart.x,openingStart.z,openingStart.heading,ground(openingStart.x,openingStart.z)) : null) ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
   let car = localStart ?? spawnCab(world, approach || route, initial),
     pos = route.nearest(car.x, car.z);
-  // ?cab=<sports id> starts in that sports car; the taxi waits 8 m behind it.
-  const startModel = sportsVehicles.find(model => model.id === params.get('cab'));
+  // ?cab=<id> starts in the selected sports car or EV. The taxi waits 8 m behind it.
+  const startModel = [...sportsVehicles, ...electricVehicles].find(model => model.id === params.get('cab'));
   const startRide = startModel && rideRecord(startModel, makeCar(car.x, car.z, car.heading, ground(car.x, car.z)));
   if (startRide) {
     parked.cars.push(startRide);
@@ -586,6 +586,9 @@ async function start() {
   // Sports cars: one of each parks near the Marina Boulevard start. The Embarcadero has no street
   // parking near the Ferry Building start; that pair takes the Pier 3 lot ahead on the right.
   placeShowCars(parked.cars, [{...spawnCab(world, northRoute, startPositions.ferry), reach: 520}, spawnCab(world, northRoute, startPositions.marina)], sportsVehicles);
+  // Include the district lots as well as street parking. The original seed
+  // still selects the paint, space, show cars and occupants.
+  for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);
   // Some parked sports cars have their driver in them (waterfront/driver-takeover): the farther
   // show car of each pair, and about one in three of the others, by the car's seed.
   const occupiedCars = markOccupied(parked.cars);
@@ -1688,9 +1691,15 @@ async function start() {
   const raceBlocked = () => (multiplayer?.racing() ? 'busy' : streetBlocked());
   // Live multiplayer (waterfront/multiplayer): other drivers' cars and races against them, on a page that names a room server.
   startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
-    createView: (m) => (m === 'taxi' || m === 'taxi-sedan' || SPORTS_RIDES[m] ? createCab(scene, renderer, m !== 'taxi-sedan' && (m !== 'taxi' || openTop), SPORTS_RIDES[m] ? m : null)
-      : streetVehicles.find((v) => v.id === m) ? createFamilyRideView(scene, streetVehicles.find((v) => v.id === m)) : createCab(scene, renderer, openTop)).then(view => {
-      view.setReflection?.(env); view.setWeather?.(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
+    async createView(id) {
+      const model = streetModel(id);
+      const sport = Object.hasOwn(SPORTS_RIDES, id) ? id : null;
+      const view = model ? await createFamilyRideView(scene, model)
+        : await createCab(scene, renderer, id !== 'taxi-sedan' && (openTop || Boolean(sport)), sport);
+      view.setReflection?.(env);
+      view.setWeather?.(WEATHER_CHOICES[weather].lamps, weather, { instant: true });
+      return view;
+    },
     place(p, course) { if (navigation !== course) changeLeg(course); return recoverCab(p) !== false; },
     release() { if (navigation !== northRoute) changeLeg(northRoute); },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? 'taxi' : 'taxi-sedan'),
