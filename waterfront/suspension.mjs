@@ -87,20 +87,33 @@ export function wheelSupports(car, contact) {
   return raw.map((h) => Math.min(h, top));
 }
 
+// Only a shared, level deck can replace the terrain plane. For cars on
+// springs use the same tyre-disc samples and support span as the driving step.
+// Unsprung traffic needs only the four deck checks, not a terrain query.
+export function deckSupports(car, top, deckAt, ground, apron) {
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  for (let i = 0; i < wheelOffsets.length; ++i) {
+    const [x, z] = wheelPosition(car, i, sin, cos);
+    if (deckAt(x, z) !== top || (ground && ground(x, z) > top)) return null;
+  }
+  if (!ground) return roadTires;
+  return wheelSupports(car, (x, z) => {
+    if (deckAt(x, z) !== top) return 0;
+    const lift = top - ground(x, z) - CURB_BASE_LIFT;
+    // The Ferry forecourt's signed taper carries some tyres below the road
+    // plane at the shallow end of the basin. Preserve it in the static fit.
+    return lift > 0 ? lift : Math.min(0, apron?.(x, z) ?? 0);
+  });
+}
+
 // A parked car's sim y follows the terrain, even when the springs carry it on a
 // raised pier. Use the wheel plane for boarding only on a shared, flat deck.
 export function boardingPose(car, springs, ground, deckAt) {
   if (!car.grounded || springs.tumble) return car;
   const top = deckAt(car.x, car.z);
   if (top == null || top <= car.y + ROOF_STEP_M) return car;
-  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
-  for (let i = 0; i < wheelOffsets.length; ++i) {
-    const [x, z] = wheelPosition(car, i, sin, cos);
-    // The tyre disc samples a little beyond its centre on a slope. A deck
-    // overhead or beside the car cannot lift the driver to another level.
-    const contact = ground(x, z) + CURB_BASE_LIFT + springs.supports[i];
-    if (deckAt(x, z) !== top || Math.abs(contact - top) > .03) return car;
-  }
+  const heights = deckSupports(car, top, deckAt, ground);
+  if (!heights || !heights.every((h, i) => Math.abs(springs.supports[i] - h) <= .03)) return car;
   return { ...car, y: top };
 }
 // A small tip never leaves a car on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch

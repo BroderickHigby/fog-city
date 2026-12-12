@@ -1,7 +1,6 @@
 import { CAR } from '../src/sim/car.ts';
-import { CURB_BASE_LIFT } from './curbs.mjs';
 import { crossingBlend } from './soma-streets/crossing.mjs';
-import { restingSuspension, wheelOffsets } from './suspension.mjs';
+import { deckSupports, restingSuspension } from './suspension.mjs';
 
 // The median road ribbon at the parked fleet is 15 cm above terrain. The
 // surveyed Third Street crossing cuts that ribbon down to the junction plane.
@@ -17,18 +16,10 @@ function deckPose(c, springs, surface, top) {
   // Traffic has no springs to confirm contact. A deck with enough clearance
   // for the car to pass underneath cannot be its floor.
   if (top < c.y - .02 || (!springs && top >= c.y + CAR.bodyHeight)) return null;
-  const cos = Math.cos(c.heading), sin = Math.sin(c.heading), heights = [];
-  for (const [right, rear] of wheelOffsets) {
-    const x = c.x + cos * right - sin * rear, z = c.z + sin * right + cos * rear;
-    if (surface.deckAt(x, z) !== top) return null; // edge or ramp
-    if (!springs) continue;
-    const ground = surface.ground(x, z);
-    const support = Math.max(0, top - ground - CURB_BASE_LIFT);
-    const wheel = springs.wheels?.[heights.length];
-    if (ground > top || !Number.isFinite(wheel) || Math.abs(wheel - support) > .06) return null;
-    heights.push(support);
-  }
+  const heights = deckSupports(c, top, surface.deckAt, springs && surface.ground, surface.apron);
+  if (!heights) return null;
   if (!springs) return { y: top, pitch: 0, roll: 0 };
+  if (!heights.every((h, i) => Number.isFinite(springs.wheels?.[i]) && Math.abs(springs.wheels[i] - h) <= .06)) return null;
   const rest = restingSuspension(heights);
   return { y: top, pitch: 0, roll: 0, springs: {
     ...springs, offset: springs.offset - rest.offset,

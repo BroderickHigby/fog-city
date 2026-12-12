@@ -380,6 +380,8 @@ function prismX(G, prof, x0, x1, faceCol, sideCol, paintSides, paintFaces, glass
   }
 }
 
+const axleOffset = t => t.L / 2 - Math.max(0.8, t.L * 0.17);
+
 /** A near car (about 150 triangles): body, glasshouse, wheels, lights. Paint = body. */
 export function carPiece(t) {
   const G = new Geo();
@@ -431,7 +433,7 @@ export function carPiece(t) {
     G.quad([s > 0 ? hw - 0.42 : -hw + 0.08, belt - 0.32, hl + 0.003], [s > 0 ? hw - 0.08 : -hw + 0.42, belt - 0.32, hl + 0.003], [s > 0 ? hw - 0.08 : -hw + 0.42, belt - 0.2, hl + 0.003], [s > 0 ? hw - 0.42 : -hw + 0.08, belt - 0.2, hl + 0.003], HEAD);
     G.quad([s > 0 ? hw - 0.08 : -hw + 0.38, belt - 0.3, -hl - 0.003], [s > 0 ? hw - 0.38 : -hw + 0.08, belt - 0.3, -hl - 0.003], [s > 0 ? hw - 0.38 : -hw + 0.08, belt - 0.16, -hl - 0.003], [s > 0 ? hw - 0.08 : -hw + 0.38, belt - 0.16, -hl - 0.003], TAIL);
   }
-  const r = 0.34, wz = hl - Math.max(0.8, L * 0.17);
+  const r = 0.34, wz = axleOffset(t);
   for (const sz of [-1, 1]) for (const sx of [-1, 1]) wheel(G, sx * (hw - 0.08), sz * wz, r, 0.2, sx);
   // A soft dark patch on the road under the car.
   G.quad([-hw, 0.015, hl], [hw, 0.015, hl], [hw, 0.015, -hl], [-hw, 0.015, -hl], scale(TYRE, 0.9));
@@ -446,11 +448,15 @@ export function carPatchPiece(t) {
   return G;
 }
 
-/** A far car (about 20 triangles): body and glasshouse prisms and a dark wheel band. */
+/** A far car: two wheel bands at the near model’s axles, with the same road datum. */
 export function carFarPiece(t) {
   const G = new Geo();
   const hl = t.L / 2, hw = t.W / 2, z = (s) => -hl + s * t.L;
-  G.box(-hw, 0.14, -hl, hw, 0.36, hl, TYRE, 0, 't');
+  for (const side of [-1, 1]) {
+    const axle = side * axleOffset(t);
+    G.box(-hw, 0, axle - .31, hw, .36, axle + .31, TYRE, 0, side > 0 ? 'tbk' : 'tbf');
+  }
+  G.quad([-hw, .015, hl], [hw, .015, hl], [hw, .015, -hl], [-hw, .015, -hl], scale(TYRE, .9));
   prismX(G, [[-hl, 0.36], [hl, 0.36], [hl - t.nose * t.L, t.belt], [-hl, t.belt]], -hw, hw, WHITE, WHITE, 1, 1);
   const cab = [[z(t.cab[0]), t.belt], [z(t.cab[3]), t.belt], [z(t.cab[2]), t.roof], [z(t.cab[1]), t.roof]];
   prismX(G, cab, -hw + 0.1, hw - 0.1, WHITE, CAR_GLASS, 0, 1, [1, 3]);

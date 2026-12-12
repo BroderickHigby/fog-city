@@ -35,6 +35,19 @@ test('every kit piece is a closed set of finite triangles with all attributes', 
   assert.ok(kit['bayfar-a2'].triangles < 60);
 });
 
+test('every kerb-car tier meets the same road at both axles without shifting the roof', () => {
+  const kit = buildKit();
+  for (const t of CAR_TYPES) for (const prefix of ['car-', 'carfar-']) {
+    const name = prefix + t.id, { pos } = kit[name];
+    const y = pos.filter((_, i) => i % 3 === 1);
+    assert.equal(Math.max(...y), t.roof, name);
+    for (const side of [-1, 1]) for (const end of [-1, 1]) {
+      const wheel = y.filter((_, i) => pos[3*i] * side > .6 && pos[3*i+2] * end > 1);
+      assert.equal(Math.min(...wheel), 0, name);
+    }
+  }
+});
+
 test('styles follow the year and the district', () => {
   const b = (year, use = 'Single Family Residential') => ({ meta: { year, use } });
   assert.equal(styleOf(b(1890), 'Marina'), 'victorian');

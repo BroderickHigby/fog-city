@@ -2,7 +2,7 @@
 // occupancy are in bakery-court-site.mjs. Original outdoor furniture is an
 // approximation beneath the photographed canopies. https://boudinbakery.com/location/boudin-bakery-bakers-hall/
 import * as T from 'three';
-import {Builder,rgb} from '../marina-landmarks/geometry.js';
+import {Builder,pointInRing,rgb} from '../marina-landmarks/geometry.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {streetVehicles} from '../street-vehicles.mjs';
 import {makeCar} from '../../src/sim/car.ts';
@@ -31,9 +31,11 @@ function aggregateTexture(){
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;
   return t;
 }
+const APRON_LIFT = .043;
+const drawLift = (x,z) => pointInRing(x,z,apron) ? APRON_LIFT : undefined;
 function surface(ground){
   const b=new Builder();
-  b.drape(apron,ground,.043,rgb('#ffffff'),3.8);
+  b.drape(apron,ground,APRON_LIFT,rgb('#ffffff'),3.8);
   const g=b.geometry(),v=g.getAttribute('position'),uv=[];
   for(let i=0;i<v.count;i++)uv.push((v.getX(i)+1870)*.32,(v.getZ(i)+1460)*.32);
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
@@ -135,7 +137,7 @@ export function addBakeryCourt(scene,world){
   const parkedCars=cars.map(([x,z,heading,modelId,colour],i)=>{
     const model=getModel.get(modelId),state=makeCar(x,z,heading,ground(x,z)+.046);
     return {id:'pier45:boudin-parked-'+i,model,mass:model.mass,state,home:state,
-      seed:colour*4096+i,drawRange:320,awake:false};
+      seed:colour*4096+i,drawRange:320,drawLift,awake:false};
   });
   function nearby(p){
     if(p.x < -1892 || p.x > -1852 || p.z < -1474 || p.z > -1449)return [];

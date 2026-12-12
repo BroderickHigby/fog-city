@@ -10,11 +10,11 @@ import { advanceCab, DT } from './journey.mjs';
 import { streetXZ } from './soma-streets/grade.mjs';
 import { pointInPolygon } from './south-waterfront/plan.mjs';
 import { FERRY } from './south-waterfront/sites.mjs';
-import { restingSuspension, stepCurb, wheelSupports } from './suspension.mjs';
+import { boardingPose, restingSuspension, stepCurb, SUPPORT_SPAN, wheelSupports } from './suspension.mjs';
 import { fleetDrawLift, placeVehicle, vehiclePose } from './vehicle-ground.mjs';
 import { prepareWorld } from './world.mjs';
 
-test('Ferry south plaza: the taxi and fleet stand on the concrete before and after the first tick', () => {
+function ferrySurface() {
   const read = f => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url));
   const { world } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
   const basin = FERRY.decks.find(d => d.id === 'ferry-south-basin');
@@ -22,6 +22,26 @@ test('Ferry south plaza: the taxi and fleet stand on the concrete before and aft
   const ground = (x, z) => roadGround(world, x, z);
   const surface = { deckAt, ground, plane: c => sampleGround(world, c.x, c.z, c.heading, c.y) };
   const contact = (x, z) => Math.max(0, deckAt(x, z) - ground(x, z) - CURB_BASE_LIFT);
+  return { world, surface, contact };
+}
+
+test('the south plaza supports a level car and boarding even across the wheel support limit', () => {
+  const { surface, contact } = ferrySurface();
+  const x = 87.5, z = 116.5, car = makeCar(x, z, Math.PI / 2, surface.ground(x, z));
+  const s = restingSuspension(wheelSupports(car, contact));
+  assert.ok(Math.abs(Math.max(...s.wheels) - Math.min(...s.wheels) - SUPPORT_SPAN) < 1e-8);
+  const frame = drivingPose(car, car, s, s, 1, surface);
+  const pose = vehiclePose(frame.car, frame.suspension, surface, .205);
+  assert.equal(pose.y, 3.28);
+  assert.deepEqual(pose.springs.wheels, [0, 0, 0, 0]);
+  assert.equal(boardingPose(car, s, surface.ground, surface.deckAt).y, 3.28);
+  s.wheels[0] += .02;
+  assert.ok(Math.abs(vehiclePose(car, s, surface).springs.wheels[0] - .02) < 1e-8);
+});
+
+test('Ferry south plaza: the taxi and fleet stand on the concrete before and after the first tick', () => {
+  const { world, surface, contact } = ferrySurface();
+  const { ground } = surface;
   const x = 73.96707752394687, z = 111.33158455268058;
   let c = makeCar(x, z, .95, ground(x, z)), s = restingSuspension(wheelSupports(c, contact));
   assert.ok(c.y < 2.6 && s.offset > .5);
@@ -72,6 +92,22 @@ test('a parked car already on a pier stays at its height, a sprung car keeps its
   assert.equal(pose.springs.roll, .08);
   assert.equal(pose.springs.pitch, -.02);
   assert.equal(s.wheels[0], 1 - CURB_BASE_LIFT);
+});
+
+test('the flat plaza cancels signed forecourt travel under the deck only', () => {
+  const c = { ...makeCar(0, 0, 0, 3.16), pitch: .004 };
+  const apron = (x, z) => z < 0 ? -.205 : null;
+  const surface = { deckAt: () => 3.28, ground: () => 3.16, apron };
+  const s = restingSuspension(wheelSupports(c, (x, z) => apron(x, z) ?? 0));
+  assert.deepEqual(s.wheels, [-.205, -.205, 0, 0]);
+  const pose = vehiclePose(c, s, surface);
+  assert.equal(pose.y, 3.28);
+  assert.deepEqual(pose.springs.wheels, [0, 0, 0, 0]);
+  assert.equal(pose.springs.pitch, 0);
+  for (const deckAt of [() => null, x => x < 0 ? null : 3.28, x => 3.28 + .02 * x]) {
+    const crossing = vehiclePose(c, s, { ...surface, deckAt });
+    assert.equal(crossing.springs, s);
+  }
 });
 
 test('a partial deck, ramp or overhead does not reset the suspension, airborne and tumbling cars skip probes', () => {

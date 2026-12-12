@@ -358,6 +358,8 @@ async function start() {
   // Cab models load alongside the city. They only sample its decks at render time.
   const vehicleSurface = {
     deckAt: wheelDeck,
+    // Only the signed runout past the physical apron can lie under a level deck.
+    apron: (x, z) => forecourt.height(x, z) == null ? forecourt.tireHeight(x, z) : null,
     ground: (x, z) => ground(x, z),
     plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),
   };

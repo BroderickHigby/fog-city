@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {meshGroundHeight,circleBlockedBand} from '../../src/sim/world.ts';
+import {sampleGround} from '../../src/sim/car.ts';
+import {placeVehicle} from '../vehicle-ground.mjs';
 import {prepareWorld} from '../world.mjs';
 import {pointInRing} from '../marina-landmarks/geometry.js';
 import {createParked} from '../parked.mjs';
@@ -36,6 +38,23 @@ test('18 measured occupied stalls are collision-free against the building, exist
   parked.cars.push(...court.parkedCars);
   for(const v of court.parkedCars){
     assert.ok(parked.nearby(v.state).some(c=>c.body.key===v.id));
+  }
+});
+
+test('the parked fleet stands on the measured apron and loses the lot lift outside it',()=>{
+  const surface={deckAt:()=>null,plane:c=>sampleGround(world,c.x,c.z,c.heading,c.y)};
+  const lot=court.group.getObjectByName('Boudin north parking asphalt');
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0)), pose=new T.Group();
+  for (const {id,state,model,drawLift} of court.parkedCars) {
+    placeVehicle(pose,null,state,null,surface,drawLift?.(state.x,state.z));
+    pose.updateMatrixWorld();
+    for (const {hub,radiusM} of Object.values(model.wheels)) {
+      const p=new T.Vector3(...hub).applyMatrix4(pose.matrixWorld);
+      ray.ray.origin.set(p.x,50,p.z);
+      const hit=ray.intersectObject(lot)[0];
+      assert.ok(hit && Math.abs(p.y-radiusM-hit.point.y)<.015,id);
+    }
+    assert.equal(drawLift(0,0),undefined);
   }
 });
 
