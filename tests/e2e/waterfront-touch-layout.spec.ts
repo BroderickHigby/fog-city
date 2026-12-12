@@ -165,6 +165,62 @@ test("phone menus and driving controls fit the screen and accept touch in both o
   }
 });
 
+test("race landmarks leave the standings, map and touch navigation clear", async ({ page }) => {
+  // Drive the real race widgets from course progress without booting the 3D city.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachSticky } from '/waterfront/sticky/index.js';
+      import { createStandingsHud } from '/waterfront/race/field-game.js';
+      import { FIELD } from '/waterfront/race/field.mjs';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = $('hail').hidden = true;
+      $('hud').hidden = $('race-status').hidden = false;
+      $('menu').insertAdjacentHTML('beforebegin',
+        '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
+      const best = Number(new URLSearchParams(location.search).get('best'));
+      attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
+        get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
+      createStandingsHud().update([...FIELD, { name: 'You', player: true }].map((r, i) =>
+        ({ ...r, key: r.name, colour: r.paint, gapS: i ? i / 10 : null })));
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, top, best, name] of [
+    [390, 844, 44, 209, "Ferry Building"], [320, 568, 0, 209, "Ferry Building"],
+    [568, 320, 0, 209, "Ferry Building"], [320, 568, 0, 3652, "Ghirardelli Square"],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top } });
+    await page.goto(`/waterfront/?best=${best}`);
+    await page.addStyleTag({ url: "/waterfront/album/album.css" });
+    const toast = page.locator("#sticky-toast");
+    await expect(toast.locator("b")).toBeVisible();
+    await expect(toast.locator("b")).toHaveText(name);
+    await expect(toast).toHaveCSS("opacity", "1");
+    expect(await toast.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), name).toBe(true);
+    const safe = { left: 0, right: width, top, bottom: height };
+    await expectInsideSafeArea(toast, safe);
+    await expect(page.locator("#race-standings")).toBeVisible();
+    await expectInsideSafeArea(page.locator("#race-standings"), safe);
+    for (const selector of ["#album-photo-btn", "#mp-open", "#menu"]) {
+      const button = page.locator(selector);
+      await expectInsideSafeArea(button, safe);
+      const box = (await button.boundingBox())!;
+      expect(Math.min(box.width, box.height), selector).toBeGreaterThanOrEqual(44);
+    }
+    const overlaps = await toast.evaluate(el => {
+      const a = el.getBoundingClientRect();
+      return [...document.querySelectorAll("#race-standings, #hud nav, #navcard, #meter, #touch")].filter(other => {
+        const b = other.getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      }).map(other => other.id || other.tagName);
+    });
+    expect(overlaps, `${width} × ${height}: ${name}`).toEqual([]);
+  }
+});
+
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 
