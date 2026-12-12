@@ -139,13 +139,13 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * already there (the player's taxi after a swap): `car` (its state), `tune` (its race tune) and
  * `progress` (his counted progress so far); `units` his boost meter.
  */
-export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null }) {
+export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null, avoidRailMedian = true }) {
   const p = car ? null : route.at(s, offset);
   const c = car ? { ...car } : makeCar(p.x, p.z, p.heading, ground(p.x, p.z));
   const at = car ? route.nearest(c.x, c.z, progress?.s).s : s;
   const first = seeded(seed)();
   return {
-    car: c, prev: c, susp: restingSuspension(wheelSupports(c, tireHeight)), tune, style,
+    car: c, prev: c, susp: restingSuspension(wheelSupports(c, tireHeight)), tune, style, avoidRailMedian,
     rc: createRaceCar(units), progress: progress ? { ...progress, s: at } : createProgress(s), offset,
     // driver memory
     next: DAX_BOOST.at.findIndex((m) => m > at + 1) < 0 ? DAX_BOOST.at.length : DAX_BOOST.at.findIndex((m) => m > at + 1),
@@ -358,7 +358,7 @@ function chooseLine(d, near, v, ctx) {
   if (room0(want) === Infinity) { d.commit = null; return { lane: want, why, block: null, boxed: null, slip }; }
   // At the Ferry Building the left kerb leads onto the F line. Keep the usual clearance
   // there even when looking for a way around a blocked lane.
-  const railMedian = st.id === STREETCAR.edge;
+  const railMedian = d.avoidRailMedian && st.id === STREETCAR.edge;
   // (a way round once taken is kept a moment, unless it meets something: no dithering beside a car)
   if (d.commit && (!railMedian || d.commit.lane >= -room) && d.clock < d.commit.until && c.sinceContact !== 0) {
     const r = room0(d.commit.lane);
