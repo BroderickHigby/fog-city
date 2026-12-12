@@ -25,7 +25,7 @@ import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
-import { createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
+import { createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { sportsVehicles } from '../street-vehicles.mjs';
@@ -160,6 +160,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let startAt = null, arrival = null, buttonAt = -1, buttonWhere = null;
   let you = createProgress();
   let view = null, loading = null;
+  const gridBody = createGridBody(scene, 'riptide-spider', DAX_PAINT);
   const tag = nameTag();
   scene.add(tag);
   let gate = finishGate(route, finish, ground);
@@ -283,6 +284,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   function ensureView() {
     if (view || loading) return loading;
     loading = createView().then((v) => {
+      gridBody.release();
       view = v;
       record.ownView = v;
       v.setPaint(DAX_PAINT);
@@ -801,6 +803,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'racing') forfeit.beat();
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
+    if (!view) {
+      const waiting = staged ? staged.leader.car : pose;
+      if (waiting && !inTaxi && !daxGone) gridBody.draw(waiting, staged?.leader?.susp ?? pinned?.susp ?? dax?.susp ?? springs(waiting));
+      else gridBody.hide();
+    }
     if (daxGone && view) { view.setVisible(false); tag.visible = false; }
     pickupsView.update(dt, raceVisible && !trailerQuiet, (id) => pickups.ready[id] <= state.tick);
     waypoints.update(dt, { racing: !trailerQuiet && (state.phase === 'racing' || state.phase === 'countdown'), s: you.best, best: you.best, car: rendered,
@@ -1281,7 +1288,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       },
       steal: { stolen: stolen && { at: stolen.at, phase: stolen.phase }, record: record.id, view: record.viewKey, takeable: Boolean(dax && !stolen && daxSpeed() < TAKE_SPEED),
         ready: { driving: daxDriving(), view: Boolean(view), own: Boolean(record.ownView), body: Boolean(takeover?.ready?.(record)), slow: daxSpeed() < TAKE_SPEED, taken: Boolean(record.taken), occupied: Boolean(record.occupied) } },
-      finish, honks, hiddenTraffic: hidden.size, daxView: Boolean(view), paceBase, autopilot: auto, finishGate: gate.visible,
+      finish, honks, hiddenTraffic: hidden.size, daxView: Boolean(view), daxGridBody: gridBody.visible, paceBase, autopilot: auto, finishGate: gate.visible,
       driver: takeover?.seated().find((f) => f.id === record.id) ?? null,
       caption: caption && state.tick < caption.until ? caption.who + ': ' + caption.text : null,
       count: count && state.tick < count.until ? count.text : null, banner: banner?.text ?? null,

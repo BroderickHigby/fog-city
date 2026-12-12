@@ -10,9 +10,24 @@ export function fleetDrawLift(x,z) {
 }
 const models = new Map();
 const loader = createTileLoader();
+// The grid can draw a car as soon as any tier is decoded. Keep the best result
+// independent of completion order. Looking it up must never start another fetch.
+const ready = new Map();
+function decoded(id, file, gltf) {
+  const root = gltf.scene.getObjectByName(id) ?? gltf.scene;
+  const tier = FLEET_TIER_FILES.indexOf(file);
+  if (!ready.has(id) || tier < ready.get(id).tier) ready.set(id, { tier, root });
+  return root;
+}
+export function loadedFamily(id) {
+  return ready.get(id)?.root;
+}
+
 export function vehicleFamily(id) {
   if (!models.has(id)) {
-    const pending = loader.loadAsync(CITY_ASSET_ROOT+'models/waterfront-fleet/'+id+'.glb').then(file=>file.scene.getObjectByName(id) ?? file.scene);
+    const file = FLEET_TIER_FILES[1];
+    const pending = loader.loadAsync(CITY_ASSET_ROOT + 'models/waterfront-fleet/' + id + file)
+      .then(gltf => decoded(id, file, gltf));
     models.set(id,pending);
     pending.catch(()=>models.delete(id));
   }
@@ -31,7 +46,7 @@ function optionalFamily(id, file) {
   const url = CITY_ASSET_ROOT+'models/waterfront-fleet/'+id+file;
   if (!optional.has(url)) {
     const pending = loader.loadAsync(url)
-      .then(gltf => gltf.scene.getObjectByName(id) ?? gltf.scene)
+      .then(gltf => decoded(id, file, gltf))
       .catch(() => null);
     optional.set(url, pending);
   }

@@ -6,7 +6,58 @@ import * as T from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
-import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
+import { fleetDrawLift, loadedFamily, vehicleFamilyTiers } from '../family-models.js';
+
+function placeBody(chassis, body, c, susp) {
+  chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
+  chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
+  body.position.y = susp?.offset ?? 0;
+  body.rotation.set(susp?.pitch ?? 0, 0, susp?.roll ?? 0);
+}
+
+// The race is live as soon as the player presses start. Draw the street fleet's already
+// decoded body while the remaining tiers stream. The closed taxi uses the sedan
+// silhouette. This body never owns a driver, a collider, or a takeover view.
+export function createGridBody(scene, model, paint, lookup = loadedFamily) {
+  let chassis, body, current;
+  const paints = [];
+  return {
+    draw(pose, susp) {
+      const source = lookup(model === 'taxi-sedan' ? 'sedan' : model);
+      if (!source) return false;
+      if (source !== current) {
+        if (body) this.release();
+        current = source;
+        body = source.clone(true);
+        body.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = !o.material.transparent;
+          o.receiveShadow = true;
+          if (o.material.name === 'paint') {
+            o.material = fleetPaint(o.material);
+            o.material.color.set(paint);
+            paints.push(o.material);
+          }
+        });
+        chassis = new T.Group();
+        chassis.name = 'race-grid:' + model;
+        chassis.add(body);
+        scene.add(chassis);
+      }
+      chassis.visible = true;
+      placeBody(chassis, body, pose, susp);
+      return true;
+    },
+    hide() { if (chassis) chassis.visible = false; },
+    get visible() { return Boolean(chassis?.visible); },
+    release() {
+      chassis?.removeFromParent();
+      for (const m of paints) m.dispose();
+      paints.length = 0;
+      chassis = body = current = null;
+    },
+  };
+}
 
 /**
  * A rival's car drawn from the fleet's three tiers (family-models.js: lod0 near, the mid model, lod2
@@ -47,10 +98,7 @@ export async function createTieredView(scene, id) {
     tier: () => tier,
     setReflection() {}, setWeather() {},
     update(c, susp) {
-      chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
-      chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
-      body.position.y = susp?.offset ?? 0;
-      body.rotation.set(susp?.pitch ?? 0, 0, susp?.roll ?? 0);
+      placeBody(chassis, body, c, susp);
     },
   };
 }
@@ -112,13 +160,14 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
   function ensure(key, entry) {
     let c = cars.get(key);
     if (!c) {
-      c = { entry, view: null, loading: null, tag: nameTag(entry.name, entry.paint), seated: false,
+      c = { entry, view: null, loading: null, grid: createGridBody(scene, entry.model, entry.paint), tag: nameTag(entry.name, entry.paint), seated: false,
         record: { id: key, occupied: true, seed: 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0), state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true } };
       scene.add(c.tag);
       cars.set(key, c);
     }
     if (!c.view && !c.loading && (rivalView || TIERED.has(entry.model))) {
       c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model) : rivalView(viewModel(entry.model))).then((v) => {
+        c.grid.release();
         c.view = v; c.loading = null;
         v.setPaint?.(entry.paint);
         v.setVisible(false);
@@ -140,8 +189,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
         shown.add(it.key);
         const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;
         c.record.state = p;
+        const on = d < FIELD_VIEW.hide;
         if (c.view) {
-          const on = d < FIELD_VIEW.hide;
           c.view.setVisible(on);
           c.view.setTier?.(d);
           if (on) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
@@ -152,8 +201,9 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
             // (the seated body loads in the background: once it is there, it casts no shadow)
             if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
           }
-        }
-        c.tag.visible = !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
+        } else if (on) c.grid.draw(p, it.susp ?? springs?.(p));
+        else c.grid.hide();
+        c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
       }
       for (const [key, c] of cars) if (!shown.has(key)) this.hide(key);
@@ -161,11 +211,11 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     hide(key) {
       const c = cars.get(key);
       if (!c) return;
-      c.view?.setVisible(false); c.tag.visible = false;
+      c.view?.setVisible(false); c.grid.hide(); c.tag.visible = false;
       if (c.seated) { takeover?.unstage(c.record); takeover?.unseat(c.record); c.seated = false; }
     },
     hideAll() { for (const key of cars.keys()) this.hide(key); },
-    info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
+    info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), gridBody: c.grid.visible, seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
   };
 }
 
