@@ -568,6 +568,13 @@ pub const SWITCHES: &[Switch] = &[
         .calls(&["city_planting("]),
     row("", "--no-tunnel-plant-clearance", C::CommandLine, L::Leaves, true, true, "eo-app props/vegetation.rs portal_ground", "no plant where a tunnel portal or open approach replaces soil")
         .calls(&["portal_ground("]),
+    // ---- Landmark planting (eo-landmarks grove.rs, marina_green.rs) ----
+    row("", "--no-grove-models", C::Global, L::Leaves, true, true, "eo-landmarks grove.rs (features::grove_models)", "Pioneer Park's coastal tree models around Coit Tower in place of the grove's lumped crowns")
+        .calls(&["set_grove_models(", "grove_models("]),
+    row("", "--no-redwood-park", C::Global, L::Leaves, true, true, "eo-landmarks grove.rs (features::redwood_park)", "the coast redwoods beside the Transamerica Pyramid when its detail and tower are enabled")
+        .calls(&["set_redwood_park(", "redwood_park("]),
+    row("", "--no-marina-green", C::CommandLine, L::Leaves, true, true, "eo-landmarks marina_green::enabled", "the open lawn, grass strips, paths and waterfront fixtures at Marina Green")
+        .calls(&["marina_green::enabled(", "add_marina_green("]),
     // ---- Golden Gate Park (eo-app park.rs, props.rs, models.rs; `Args::park_layers_mut`) ----
     row("--park-trees", "--no-park-trees", C::Args, L::Query, false, true, "eo-app props.rs (the park's woodland trees)", "Monterey cypress, pine and blue gum in stands within the wooded park")
         .group(PARK_ALL)
@@ -724,13 +731,13 @@ pub const UI_REFUSES: &[&str] = &[
     "--no-bank-casters", "--no-bare-ground", "--no-blade-shading", "--no-bloom-date", "--no-bluff-scrub", "--no-canopy-light", "--no-city-canopy-trees",
     "--no-city-grass", "--no-city-planting", "--no-cliff-rock-cover", "--no-coastal-trees", "--no-crown-light", "--no-far-palms", "--no-far-species",
     "--no-far-tree-density", "--no-far-tree-light", "--no-fern-pinnae", "--no-flora", "--no-flora-flowers", "--no-gg2-far", "--no-gg2-vegetation", "--no-gg3",
-    "--no-gg3-vegetation", "--no-golden-gate-park-all", "--no-grass-color-variety", "--no-grove-trees", "--no-grass-ramp", "--no-grass2", "--no-grass3", "--no-ground-cover",
+    "--no-gg3-vegetation", "--no-golden-gate-park-all", "--no-grass-color-variety", "--no-grove-models", "--no-grove-trees", "--no-grass-ramp", "--no-grass2", "--no-grass3", "--no-ground-cover",
     "--no-hill-cover", "--no-hlod-trees", "--no-house-street-garden", "--no-ivy-albedo", "--no-lawn-albedo", "--no-lawn-keep", "--no-lawn-mask-threads",
     "--no-lawn-pattern", "--no-lawn-tone", "--no-leaf-shade", "--no-leaf-venation", "--no-lidar-trees", "--no-mat-free-meadow", "--no-meadow-breakup", "--no-meadow-cover",
     "--no-meadow-types", "--no-mown-grass", "--no-naip-planting", "--no-natural-ground", "--no-palm-detail", "--no-palm-leaflets", "--no-palm-variety",
     "--no-park-aaa-assets", "--no-park-aerial-ground", "--no-park-bank-flowers", "--no-park-bed-edges", "--no-park-canopy", "--no-park-conservatory",
     "--no-park-crown-views", "--no-park-cycle-verge", "--no-park-flower-detail", "--no-park-ground-cover", "--no-park-habitat", "--no-park-margins",
-    "--no-park-materials", "--no-park-polo-hedge", "--no-park-trees", "--no-park-turf-fibres", "--no-park-verge-life", "--no-plant-cast-rule", "--no-plant-detail", "--no-scrub-bloom",
+    "--no-park-materials", "--no-park-polo-hedge", "--no-park-trees", "--no-park-turf-fibres", "--no-park-verge-life", "--no-plant-cast-rule", "--no-plant-detail", "--no-redwood-park", "--no-scrub-bloom",
     "--no-scrub-mounds", "--no-scrub-species", "--no-sward-park-map", "--no-temporal-lod-fade", "--no-tunnel-plant-clearance", "--no-turf", "--no-turf-sward",
     "--no-veg-scans", "--no-verge-bark", "--no-wet-foliage", "--palm-detail", "--palm-leaflets", "--palm-variety", "--park-aaa-assets", "--park-aerial-ground",
     "--park-bank-flowers", "--park-bed-edges", "--park-canopy", "--park-conservatory", "--park-crown-views", "--park-cycle-verge", "--park-flower-detail",
@@ -771,7 +778,9 @@ pub const PLAY_REFUSES: &[&str] = &[
     "--no-gg2-far",
     "--no-far-tree-density",
     "--no-hlod-trees",
-    // main.rs's own arm
+    // main.rs's own arms
+    "--no-grove-models",
+    "--no-redwood-park",
     "--lawn-mask-threads",
     "--no-lawn-mask-threads",
 ];
@@ -846,10 +855,12 @@ mod tests {
     /// `parse_args_from` sets from every line (main.rs:1652-1682: the RT scene, the shade fix,
     /// the hybrid rooms, the light balance, the lawn and foliage switches, the tree impostors,
     /// the NPC fade and the people's contact shadows) and from registered forms (palm detail
-    /// with `--foliage-light`, main.rs:1104-1111; `--lawn-mask-threads`, main.rs:750). The
+    /// with `--foliage-light`, the Pioneer and Redwood Park switches and `--lawn-mask-threads`). The
     /// parsers set no other global from a line these tests give them.
     struct Globals {
         palm_detail: bool,
+        grove_models: bool,
+        redwood_park: bool,
         lawn_mask_threads: bool,
         lawn: [bool; 3],
         foliage_photoreal: bool,
@@ -864,6 +875,8 @@ mod tests {
             use eo_render::{agents as ag, tree_impostors as ti};
             Globals {
                 palm_detail: eo_landmarks::features::palm_detail(),
+                grove_models: eo_landmarks::features::grove_models(),
+                redwood_park: eo_landmarks::features::redwood_park(),
                 lawn_mask_threads: eo_render::lawn_blades::lawn_mask_threads(),
                 lawn: [sw::lawn_mix_enabled(), sw::lawn_kinds_enabled(), sw::lawn_photoreal_enabled()],
                 foliage_photoreal: eo_render::props_lib2::foliage_photoreal_enabled(),
@@ -879,6 +892,8 @@ mod tests {
             use eo_render::lawn_blades::sward as sw;
             use eo_render::{agents as ag, tree_impostors as ti};
             eo_landmarks::features::set_palm_detail(self.palm_detail);
+            eo_landmarks::features::set_grove_models(self.grove_models);
+            eo_landmarks::features::set_redwood_park(self.redwood_park);
             eo_render::lawn_blades::set_lawn_mask_threads(self.lawn_mask_threads);
             sw::set_lawn_mix(self.lawn[0]);
             sw::set_lawn_kinds(self.lawn[1]);
