@@ -54,6 +54,17 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
   return limits;
 }
 
+// Blend out the cab's extra steering lock between 54 and 86 km/h.
+// At speed, keep 68% of the response near centre and 36% at full lock
+// for about 0.7 g on dry pavement. Leave assisted driving and slides alone.
+function roadInput(car, input, limits) {
+  if (!limits?.arcadeCab || limits.race || !limits.serviceBrake || car.speed <= 15 || !input.steer) return input;
+  const t = Math.min(1, (car.speed - 15) / 9);
+  const blend = t * t * (3 - 2 * t);
+  const steer = input.steer * (1 - .32 * blend * (1 + Math.abs(input.steer)));
+  return { ...input, steer };
+}
+
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
  * drag and the suspension. Returns { car, suspension, advanced } (`advanced`: the sim's car
@@ -67,7 +78,8 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   // a car"); the rivals keep the closing speed and the put-back on the course line.)
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
-  const advanced = advanceCab(world, car, suspension.tumble ? IDLE : input, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
+  const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
+  const advanced = advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
