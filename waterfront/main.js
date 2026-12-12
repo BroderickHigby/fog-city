@@ -810,6 +810,7 @@ async function start() {
     flightPanel.hidden = true;
     $('intro').hidden = mode !== 'intro';
     $('hud').hidden = mode === 'intro';
+    if (mode === 'intro' && $('sticky-intro-race')) race.previewOpening();
     document.body.classList.toggle('playing', mode !== 'intro');
     camera.fov = returnFov; camera.updateProjectionMatrix();
     if (walking.player) footChase(walking.player, 0, true);

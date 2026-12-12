@@ -96,7 +96,7 @@ test("a new player races the first race from the menu to the finish with the key
   await expect(page.locator("#intro-location")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#intro-location")).toBeHidden();
-  await race.focus();
+  await expect(race).toBeFocused();
   await page.keyboard.press("Enter");
   // From here the race runs only when the test steps it (the drawn frames add no time of their own), so
   // the driver's reactions are the same on a fast machine and a slow one.

@@ -125,7 +125,8 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     options.setAttribute('aria-expanded', String(open));
     options.textContent = open ? 'Back to grid' : 'Options';
     intro.scrollTop = 0;
-    (open ? $('intro-location') : options)?.focus({ preventScroll: true });
+    if (open) $('intro-location')?.focus({ preventScroll: true });
+    else focusPrimary();
   }
   options.onclick = () => openOptions(!intro.classList.contains('grid-options'));
   panel.prepend(front);
