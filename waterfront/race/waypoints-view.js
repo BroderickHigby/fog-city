@@ -112,7 +112,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
   const doc = globalThis.document;
   // (review 2026-11-30: the turn line sits high, under the standings, so it never covers the boards at 40 m)
   const turnEl = doc ? hudElement(doc, 'race-turn', '') : null;
-  const backEl = doc ? hudElement(doc, 'race-back', 'position:fixed;left:50%;top:104px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(40,12,12,.85);color:#ffd0c8;font:700 16px/1.1 system-ui,sans-serif;border-bottom:2px solid #ff5b5b;pointer-events:none') : null;
+  const backEl = doc ? hudElement(doc, 'race-recovery', 'position:fixed;left:50%;top:104px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(40,12,12,.85);color:#ffd0c8;font:700 16px/1.1 system-ui,sans-serif;border-bottom:2px solid #ff5b5b;pointer-events:none') : null;
   let next = -1, shown = false, lastTurn = '', lastBack = '', placeAge = 0, warning = null;
   // (repair 2026-11-30: the turn line goes under Dax's caption when one shows and, on a phone, under the
   // position line at the right; "Back to the course" sits 46 px under the turn line)

@@ -154,6 +154,35 @@ test('off the course an arrow points back to it; on the course there is none', (
   assert.ok(b && b.bearing < -0.3 && b.bearing > -Math.PI / 2 - 0.3, JSON.stringify(b));
 });
 
+test('course kits share the recovery cue without hiding or relabeling the results button', async (t) => {
+  const { Scene } = await import('three');
+  const { createWaypoints } = await import('./waypoints-view.js');
+  const button = { id: 'race-back', innerHTML: 'Back to the shift', hidden: false, style: {} };
+  const hud = [];
+  const previous = globalThis.document;
+  t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  globalThis.document = {
+    body: { append: (el) => hud.push(el) },
+    getElementById: (id) => id === button.id ? button : hud.find((el) => el.id === id),
+    createElement: (tag) => tag === 'canvas' ? null : { style: {}, setAttribute() {} },
+  };
+  const s = 1200, off = route.at(s, 30), car = makeCar(off.x, off.z, off.heading, 0);
+  const kit = () => createWaypoints({ scene: new Scene(), route, ground, from: s - 20, to: s + 20 });
+  const first = kit(), second = kit();
+  for (const wp of [first, second, first]) {
+    wp.update(1 / 60, { racing: true, s, car });
+    assert.equal(button.innerHTML, 'Back to the shift');
+    assert.deepEqual(hud.map((el) => el.id).sort(), ['race-recovery', 'race-turn']);
+    const cue = document.getElementById('race-recovery');
+    assert.equal(cue.hidden, false);
+    assert.match(cue.innerHTML, /Back to the course · \d+ m/);
+    wp.update(0, { racing: false });
+    assert.equal(cue.hidden, true);
+    assert.equal(button.hidden, false);
+    assert.equal(button.innerHTML, 'Back to the shift');
+  }
+});
+
 test('a board the camera comes near shrinks away, so a board never fills the chase view in a turn', async () => {
   const T = await import('three');
   const { createWaypoints } = await import('./waypoints-view.js');
