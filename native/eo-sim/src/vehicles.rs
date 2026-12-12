@@ -4351,6 +4351,14 @@ impl Fleet {
         let kcb_blocks_junction = kcb_hold_arc.is_some_and(|ha| lane.length - ha <= approach_hold + 2.5);
         let meter_blocks_junction = meter_hold_arc.is_some_and(|ha| lane.length - ha <= approach_hold + 2.5);
         let crossbike_blocked = self.crossbike_turn_conflict(net, i);
+        // The lane's static hold excludes its own turns. While a cyclist has
+        // priority, keep the front bumper a gap short of the start of the turn,
+        // even on an approach with no other motor traffic or a claim already held.
+        if link.is_some() && crossbike_blocked {
+            let yield_at = line_stop_at.max(entry_setback + nose + MIN_BUMPER_GAP);
+            let room = (remaining - yield_at).max(0.0);
+            target = target.min((2.0 * APPROACH_COMFORT_DECEL * room).sqrt());
+        }
         if let (Some(link), Some(m)) = (link, movement) && !mapped_hold {
             if remaining < approach_hold + TURN_APPROACH_M && !owned {
                 let frontmost = !(self.leader_gap[i].is_finite() && self.leader_gap[i] < remaining);
