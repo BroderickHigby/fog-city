@@ -3124,7 +3124,6 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
 
 mod window {
     use super::*;
-    use std::collections::HashSet;
     use winit::application::ApplicationHandler;
     use winit::dpi::PhysicalSize;
     use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
@@ -3499,17 +3498,23 @@ mod window {
             g.ui = Some(u);
         }
 
-        fn open_pause(&mut self) {
-            self.paused = true;
-            self.set_looking(false);
+        // Clear both the latest frame and taps waiting for a physics step.
+        fn clear_play_input(&mut self) {
             self.raw.direction_pressed = false;
             self.raw.held.clear();
+            self.raw.down_since.clear();
+            self.raw.mouse_dx = 0.0;
+            self.raw.mouse_dy = 0.0;
             self.interact_requested = false;
             self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
-            self.raw.down_since.clear();
-            self.player.clear_vehicle_toggle();
-            self.player.clear_latched_taps();
+            self.player.clear_pending_taps();
+        }
+
+        fn open_pause(&mut self) {
+            self.paused = true;
+            self.set_looking(false);
+            self.clear_play_input();
             self.ui_input = eo_ui::Input::default();
             self.ui_mouse_down = false;
             self.ensure_ui();
@@ -3523,14 +3528,7 @@ mod window {
         fn open_clipper_kiosk(&mut self) {
             self.clipper_kiosk_open = true;
             self.set_looking(false);
-            self.raw.direction_pressed = false;
-            self.raw.held.clear();
-            self.interact_requested = false;
-            self.lift_floor_requested = 0;
-            self.vehicle_toggle_requested = false;
-            self.raw.down_since.clear();
-            self.player.clear_vehicle_toggle();
-            self.player.clear_latched_taps();
+            self.clear_play_input();
             self.ui_input = eo_ui::Input::default();
             self.ui_mouse_down = false;
             let (balance, has_card) = self
@@ -4792,13 +4790,7 @@ mod window {
                 let cam = to_camera(&view, aspect as f32, self.args.far);
                 ph.game_hour = g.renderer.look.time_of_day();
                 ph.enter(&cam, crate::photo::anchor_of(self.player.position(&self.cw)));
-                self.raw.direction_pressed = false;
-                self.raw.held.clear();
-                self.interact_requested = false;
-                self.lift_floor_requested = 0;
-                self.vehicle_toggle_requested = false;
-                self.raw.down_since.clear();
-                self.player.clear_latched_taps();
+                self.clear_play_input();
             }
         }
 
@@ -4816,17 +4808,7 @@ mod window {
                 fl.enter(&to_camera(&view, aspect as f32, self.args.far));
             }
             // nothing held carries across: the flight's keys never move the player, nor the player's the camera.
-            self.raw.direction_pressed = false;
-            self.raw.held.clear();
-            self.raw.mouse_dx = 0.0;
-            self.raw.mouse_dy = 0.0;
-            self.interact_requested = false;
-            self.lift_floor_requested = 0;
-            self.vehicle_toggle_requested = false;
-            // (`--latch-taps`) nor a tap: one latched on the frame before would otherwise be
-            // taken by the body's first step under the flight (`advance` runs on in fly mode)
-            self.raw.down_since.clear();
-            self.player.clear_latched_taps();
+            self.clear_play_input();
         }
 
         /// T in fly mode: stand the player on the spot below the camera (fly.rs `landing`),
@@ -4948,12 +4930,7 @@ mod window {
                     }
                 }
                 WindowEvent::Focused(false) => {
-                    self.raw.direction_pressed = false;
-                    self.raw.held = HashSet::new();
-                    self.interact_requested = false;
-                    self.lift_floor_requested = 0;
-                    self.vehicle_toggle_requested = false;
-                    self.player.clear_vehicle_toggle();
+                    self.clear_play_input();
                     self.set_looking(false);
                 }
                 WindowEvent::CursorMoved { position, .. } if self.paused || self.clipper_kiosk_open => {
