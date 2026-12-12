@@ -592,30 +592,37 @@ impl DividedPavement {
 }
 
 /// Keep the original junction connection wherever the sidewalk still reaches
-/// its kerb or the eligible crossing band beside it.
-fn sidewalk_parts(footway: FootwayBuild, runs: Vec<WalkRun>) -> Vec<(FootwayBuild, [bool; 2])> {
+/// its kerb or the eligible crossing band beside it. A safety setback at
+/// a skew junction moves the waiting point, not the original connection.
+fn sidewalk_parts(
+    footway: FootwayBuild,
+    runs: Vec<WalkRun>,
+    original_ends: Option<[FootEndBuild; 2]>,
+) -> Vec<(FootwayBuild, [bool; 2])> {
     let length = geom::cumulative(&footway.points).last().copied().unwrap_or_default();
     let trim = footway.ends[0].kerb_trim + footway.ends[1].kerb_trim;
     if runs.len() == 1 && runs[0].start == 0.0 && runs[0].end == length {
         return if length > trim { vec![(footway, [true; 2])] } else { Vec::new() };
     }
+    let junction_ends = original_ends.as_ref().unwrap_or(&footway.ends);
     runs.into_iter().enumerate().filter_map(|(i, run)| {
         let mut part = FootwayBuild { points: run.points, original_arc_start: Some(run.start), ..footway.clone() };
         let removed = [run.start, length - run.end];
         let retain = std::array::from_fn(|e| {
-            let end = &part.ends[e];
+            let end = &junction_ends[e];
             let band = if e == 0 { end.crossing_arc } else { length - end.crossing_arc };
             removed[e] <= end.kerb_trim || (!end.no_crossing && (run.start..=run.end).contains(&band))
         });
         for e in 0..2 {
             let end = &mut part.ends[e];
+            // Even a disconnected end must stop short of the adjoining carriageway.
+            end.kerb_trim = (end.kerb_trim - removed[e]).max(0.0);
             if retain[e] {
-                end.kerb_trim = (end.kerb_trim - removed[e]).max(0.0);
                 end.crossing_arc = (end.crossing_arc - removed[e]).max(0.0);
             } else {
                 // An interior cut is a dead end. Its key cannot join a
                 // neighboring sidewalk or a coincident crossing node.
-                *end = FootEndBuild { kerb_trim: 0.0, crossing_arc: 0.0, no_crossing: true, zebra_only: false };
+                *end = FootEndBuild { kerb_trim: end.kerb_trim, crossing_arc: 0.0, no_crossing: true, zebra_only: false };
                 part.node_keys.as_mut().unwrap()[e] = format!("{}:walk:{}:{i}:{e}", part.segment, part.road_side);
             }
         }
@@ -2109,6 +2116,7 @@ impl NativeSource {
                         stop_offset_m: stop_offset,
                         bar_depth_m: bar_depth,
                         drawn: drawn.is_some(),
+                        turn_on_red: false,
                     };
                     crossing = crossing.max(2.0 * half_of(l));
                     ms.push(MemberInput {
@@ -2244,7 +2252,6 @@ impl NativeSource {
                 let dl = geom::hypot(d[0], d[1]).max(1e-9);
                 // Same normal convention as the lane offsets: +offset moves along (dz, -dx).
                 let normal = [d[1] / dl, -d[0] / dl];
-                let trim = |h: f64, junction: bool| if junction || h > 0.0 { h } else { 0.0 };
                 // (`--crowd`) whether a crosswalk is mapped across this street at
                 // an end's crossing band (its centreline there: `arc` from the
                 // node `p` toward `toward`), within two crosswalk widths.
@@ -2302,8 +2309,7 @@ impl NativeSource {
                     }
                     from
                 };
-                let end = |h: f64, junction: bool, p: P2, toward: P2, e: usize| {
-                    let kerb = if junction || h > 0.0 { kerb_clear(e, trim(h, junction)) } else { trim(h, junction) };
+                let end = |kerb: f64, p: P2, toward: P2| {
                     let arc = kerb + self.dims.crosswalk_m / 2.0;
                     match zebra(p, toward, arc) {
                         Some(Some(at)) => FootEndBuild { kerb_trim: kerb, crossing_arc: at.max(kerb), no_crossing: false, zebra_only: true },
@@ -2311,7 +2317,14 @@ impl NativeSource {
                         None => FootEndBuild { kerb_trim: kerb, crossing_arc: arc, no_crossing: !mapped(p, toward, arc), zebra_only: false },
                     }
                 };
-                let ends = [end(ha, ja, a, centreline[1], 0), end(hb, jb, b, centreline[centreline.len() - 2], 1)];
+                let safe_kerbs = [
+                    if ja || ha > 0.0 { kerb_clear(0, ha) } else { ha },
+                    if jb || hb > 0.0 { kerb_clear(1, hb) } else { hb },
+                ];
+                let ends_at = |[start, finish]: [f64; 2]| [
+                    end(start, a, centreline[1]),
+                    end(finish, b, centreline[centreline.len() - 2]),
+                ];
                 let footway = FootwayBuild {
                     points,
                     highway: road.highway.clone(),
@@ -2321,7 +2334,7 @@ impl NativeSource {
                     normal,
                     cross_index: [None; 2],
                     original_arc_start: None,
-                    ends,
+                    ends: ends_at(safe_kerbs),
                     tile: Some(seg_tile),
                 };
                 let at_grade = |r: usize| self.level_of(&self.roads[r]) == 0;
@@ -2363,7 +2376,8 @@ impl NativeSource {
                         blocked_by_gap || divided.is_some_and(|pavement| pavement.covers_sidewalk(road, &self.levels, p, heading))
                             || lane_clearance.is_some_and(|lanes| lanes.blocks(p, heading, s.road as usize, at_grade, &overlap_margin))
                     });
-                    for (part, retain) in sidewalk_parts(footway, runs) {
+                    let original_ends = (safe_kerbs != [ha, hb]).then(|| ends_at([ha, hb]));
+                    for (part, retain) in sidewalk_parts(footway, runs, original_ends) {
                         for (e, kept) in retain.into_iter().enumerate() {
                             if kept {
                                 crossing_ends[k][e] = Some(build.footways.len() as u32);
@@ -2544,6 +2558,7 @@ pub fn stream(world: &mut crate::World, source: &NativeSource, radius: f64) -> (
                         let mut b = source.build(&[t]);
                         b.lanes.clear();
                         b.passing.clear();
+                        b.passing_right.clear();
                         b.vehicle_envelopes.clear();
                         b.lane_surfaces.clear();
                         b.lane_carriageway_spans.clear();

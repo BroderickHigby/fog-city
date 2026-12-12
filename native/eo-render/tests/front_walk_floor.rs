@@ -67,6 +67,16 @@ fn front_walk_floor_lifts_the_sunk_houses_and_off_restores_them() {
 
     // (`--front-yards`, on by default, runs the paving on to set-back facades: this test
     // holds `--front-walk-floor` alone, as PR #54 drew it)
+    // Both switches are process-wide: put them back as they were when the test ends,
+    // panics included, or a later test in the process (front_yards) finds them off.
+    struct Restore { yards: bool, walk: bool }
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            eo_street::grounding::set_front_yards(self.yards);
+            eo_street::grounding::set_front_walk_floor(self.walk);
+        }
+    }
+    let _restore = Restore { yards: eo_street::grounding::front_yards(), walk: eo_street::grounding::front_walk_floor() };
     eo_street::grounding::set_front_yards(false);
     eo_street::grounding::set_front_walk_floor(false);
     assert_eq!(eo_street::grounding::cache_tag(), "");

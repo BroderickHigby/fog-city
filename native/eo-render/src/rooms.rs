@@ -66,6 +66,46 @@ pub fn pane_transmittance(name: &str) -> Option<f32> {
 
 /// The clear insulating unit's Tv (`pane_transmittance`): a pane at it reads as before.
 pub const PANE_TV_REFERENCE: f32 = 0.79;
+
+/// (`--pane-reflectance`) The refractive index of soda-lime float glass in the visible (about
+/// 1.52, the value the kit's shop glass gives, `kit-material-specs.json` `glass-shop` `ior`).
+pub const PANE_GLASS_N: f64 = 1.52;
+/// (`--pane-reflectance`) One 6 mm clear float lite's visible transmittance, 0.89 (Viracon,
+/// 1/4 in monolithic clear, as in `pane_transmittance`).
+pub const PANE_LITE_TV: f64 = 0.89;
+/// (`--pane-reflectance`) The lowest stored Tv a pane may have and still count as clear glass
+/// (`glass-clear` 0.79; the low-e and tinted glasses, 0.64 and below, keep their own reflectance).
+pub const PANE_CLEAR_TV: f32 = 0.7;
+
+/// One glass surface's reflectance at normal incidence, ((n - 1) / (n + 1))^2 (Fresnel).
+pub fn pane_surface_f0() -> f64 {
+    ((PANE_GLASS_N - 1.0) / (PANE_GLASS_N + 1.0)).powi(2)
+}
+
+/// The lite's internal transmittance squared (one pass through the glass and back): from
+/// `PANE_LITE_TV` = (1 - R)^2 t / (1 - R^2 t^2), solved for t.
+pub fn pane_lite_tau2() -> f64 {
+    let r = pane_surface_f0();
+    let tv = PANE_LITE_TV;
+    // (1 - R)^2 t = Tv (1 - R^2 t^2): R^2 Tv t^2 + (1 - R)^2 t - Tv = 0
+    let (a, b, c) = (r * r * tv, (1.0 - r) * (1.0 - r), -tv);
+    let t = (-b + (b * b - 4.0 * a * c).sqrt()) / (2.0 * a);
+    t * t
+}
+
+/// A clear insulating unit's reflectance seen from outside at `cos_v` (the cosine to the pane's
+/// normal): each surface by Schlick's Fresnel on `pane_surface_f0`, each lite's two surfaces with
+/// the light that goes back and forth inside it, then the two lites with the light between them
+/// (rooms.wgsl `rm_pane_igu` is the same sum).
+pub fn pane_igu_reflectance(cos_v: f64) -> f64 {
+    let f0 = pane_surface_f0();
+    let r = f0 + (1.0 - f0) * (1.0 - cos_v.clamp(0.0, 1.0)).powi(5);
+    let t2 = pane_lite_tau2();
+    let den = (1.0 - r * r * t2).max(1e-4);
+    let rl = r + r * (1.0 - r) * (1.0 - r) * t2 / den;
+    let tl = (1.0 - r) * (1.0 - r) * t2.sqrt() / den;
+    rl + tl * tl * rl / (1.0 - rl * rl).max(1e-4)
+}
 /// The material flag bits a glass's Tv is stored in (4 bits, Tv x 15; 0 none).
 pub const PANE_TV_SHIFT: u32 = 20;
 
@@ -327,8 +367,12 @@ pub fn wgsl_constants() -> String {
     s.push_str(&crate::sky::interiors_wgsl());
     // the switches of the room fixes (see `RoomFixes`).
     let f = RoomFixes::from_args();
+    if f.window_daylight {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| eprintln!("window daylight: the rooms compiled with RM_WIN_DAYLIGHT on (--window-daylight): homes' coverings lit through the glass's Tv, no 0.55 day cut, near panes draw their covering"));
+    }
     s.push_str(&format!(
-        "const RM_FRAMES: bool = {};\nconst RM_DAY_DEPTH: f32 = {:?};\nconst RM_DAY_THROUGH: f32 = {:?};\nconst RM_BLIND_RUNS: bool = {};\nconst RM_PANE_TV: bool = {};\nconst RM_PANE_TV_SHIFT: u32 = {}u;\nconst RM_PANE_TV_REFERENCE: f32 = {:?};\nconst RM_LIT_RUNS: bool = {};\nconst RM_RUN_LIT: f32 = {:?};\nconst RM_LIT_IN_RUN: f32 = {:?};\nconst RM_ATLAS: bool = {};\nconst RM_ATLAS_FORCE: bool = {};\nconst RM_ATLAS_ROOMS: u32 = {}u;\n",
+        "const RM_FRAMES: bool = {};\nconst RM_DAY_DEPTH: f32 = {:?};\nconst RM_DAY_THROUGH: f32 = {:?};\nconst RM_BLIND_RUNS: bool = {};\nconst RM_PANE_TV: bool = {};\nconst RM_PANE_TV_SHIFT: u32 = {}u;\nconst RM_PANE_TV_REFERENCE: f32 = {:?};\nconst RM_LIT_RUNS: bool = {};\nconst RM_RUN_LIT: f32 = {:?};\nconst RM_LIT_IN_RUN: f32 = {:?};\nconst RM_ATLAS: bool = {};\nconst RM_ATLAS_FORCE: bool = {};\nconst RM_ATLAS_ROOMS: u32 = {}u;\nconst RM_PANE_PHYS: bool = {};\nconst RM_PANE_F0: f32 = {:?};\nconst RM_PANE_TAU2: f32 = {:?};\nconst RM_PANE_IGU_F0: f32 = {:?};\nconst RM_PANE_CLEAR_TV: f32 = {:?};\nconst RM_WIN_DAYLIGHT: bool = {};\n",
         f.frames,
         if f.dim { DAY_DEPTH } else { 1.0 },
         if f.dim { DAY_THROUGH } else { 1.0 },
@@ -341,7 +385,13 @@ pub fn wgsl_constants() -> String {
         LIT_IN_RUN,
         f.atlas,
         f.atlas_force,
-        ATLAS_ROOMS
+        ATLAS_ROOMS,
+        f.pane_reflectance,
+        pane_surface_f0() as f32,
+        pane_lite_tau2() as f32,
+        pane_igu_reflectance(1.0) as f32,
+        PANE_CLEAR_TV,
+        f.window_daylight
     ));
     s
 }
@@ -375,6 +425,30 @@ pub struct RoomFixes {
     pub lit_runs: bool,
     pub atlas: bool,
     pub atlas_force: bool,
+    /// (`--pane-reflectance`, on; `--no-pane-reflectance`) a clear kit pane reflects as a clear
+    /// insulating unit of real glass (`pane_igu_reflectance`), not by the ray-traced windows'
+    /// own F0 (0.098-0.108 per surface, about 0.195 head-on for the unit).
+    pub pane_reflectance: bool,
+    /// (`--window-daylight`, off by default and in the play look; `--no-window-daylight`) a home's
+    /// pane by day (BU6): its curtain, blind or sheer takes the facade's sun and sky through the
+    /// glass's Tv, not 0.55 of the sky; the home's room and covering are not dimmed again in the
+    /// glass (draw.wgsl `ws_day_gain` 0.55, INFERRED with no source); and a near pane (Tier A, a
+    /// real room behind clear glass) shows the covering its Tier B window has, over the room.
+    /// Measured on open photographs of SF homes (median linear luminance against the wall
+    /// beside): a covered pane 0.57 of a sunlit stucco wall (Marina, CC BY 2.0) and 2.0 of a
+    /// shaded painted wall (Scott St, CC BY-SA 4.0), a bare pane 0.12-0.30 of a sunlit wall; the
+    /// play look's panes were 0.05-0.20 of their walls.
+    pub window_daylight: bool,
+}
+
+/// Whether `args` leave `--pane-reflectance` on (neither switch: on; the last of the two wins).
+pub fn pane_reflectance_in(args: &[String]) -> bool {
+    args.iter().rev().find(|a| *a == "--pane-reflectance" || *a == "--no-pane-reflectance").is_none_or(|a| a == "--pane-reflectance")
+}
+
+/// Whether `args` turn `--window-daylight` on (neither switch: off; the last of the two wins).
+pub fn window_daylight_in(args: &[String]) -> bool {
+    args.iter().rev().find(|a| *a == "--window-daylight" || *a == "--no-window-daylight").is_some_and(|a| a == "--window-daylight")
 }
 
 pub const DAY_DEPTH: f32 = 0.5;
@@ -395,6 +469,8 @@ impl RoomFixes {
             lit_runs: !args.iter().any(|a| a == "--no-room-lit-runs"),
             atlas: !no_atlas,
             atlas_force: force_atlas && !no_atlas,
+            pane_reflectance: pane_reflectance_in(&args),
+            window_daylight: window_daylight_in(&args),
         }
     }
 
@@ -2364,6 +2440,53 @@ pub mod atlas {
 
 #[cfg(test)]
 mod tests {
+    /// (`--pane-reflectance`) The clear unit's reflectance from n 1.52 and the lite's Tv 0.89 lands
+    /// in the manufacturers' published clear/clear range (Cardinal Glass Industries, technical
+    /// bulletin CG09 12-2024: double-pane clear/clear, visible reflectance outside 15 % with 3 mm
+    /// lites, 14 % with 6 mm), well under the traced windows' old 0.195 for a shop; it rises
+    /// toward a mirror at grazing angles; one lite at the solved internal transmittance gives
+    /// back its own Tv.
+    #[test]
+    fn a_clear_pane_reflects_as_a_published_clear_insulating_unit() {
+        let f0 = super::pane_surface_f0();
+        assert!((f0 - 0.0426).abs() < 5e-4, "one surface {f0}");
+        let head_on = super::pane_igu_reflectance(1.0);
+        assert!((0.135..=0.155).contains(&head_on), "head-on {head_on}");
+        let old_shop = { let r = 0.108_f64; 2.0 * r / (1.0 + r) };
+        assert!(head_on < 0.8 * old_shop, "{head_on} vs the old {old_shop}");
+        let mut last = head_on;
+        for k in 1..=20 {
+            let r = super::pane_igu_reflectance(1.0 - k as f64 / 20.0);
+            assert!(r >= last - 1e-9, "not rising at cos {}", 1.0 - k as f64 / 20.0);
+            last = r;
+        }
+        assert!(last > 0.99, "grazing {last}");
+        let (r, t) = (f0, super::pane_lite_tau2().sqrt());
+        let tv = (1.0 - r) * (1.0 - r) * t / (1.0 - r * r * t * t);
+        assert!((tv - super::PANE_LITE_TV).abs() < 1e-9, "lite Tv {tv}");
+        let s = super::wgsl_constants();
+        assert!(s.contains("const RM_PANE_PHYS: bool = true;") || s.contains("const RM_PANE_PHYS: bool = false;"));
+        assert!(s.contains("const RM_PANE_IGU_F0: f32 = 0.14"), "the shader's head-on value");
+        let line = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(super::pane_reflectance_in(&line(&["--play", "--play-look"])), "on by default");
+        assert!(!super::pane_reflectance_in(&line(&["--play", "--no-pane-reflectance"])));
+        assert!(super::pane_reflectance_in(&line(&["--no-pane-reflectance", "--pane-reflectance"])));
+    }
+
+    /// (`--window-daylight`) opt-in: off with neither switch and in the play look, on with it, the
+    /// last of the two wins; the shader constant follows the switch.
+    #[test]
+    fn the_window_daylight_switch_is_opt_in() {
+        let line = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!super::window_daylight_in(&line(&["--play", "--play-look"])), "off by default");
+        assert!(super::window_daylight_in(&line(&["--play-look", "--window-daylight"])));
+        assert!(!super::window_daylight_in(&line(&["--window-daylight", "--no-window-daylight"])));
+        assert!(super::window_daylight_in(&line(&["--no-window-daylight", "--window-daylight"])));
+        let s = super::wgsl_constants();
+        let on = super::RoomFixes::from_args().window_daylight;
+        assert!(s.contains(&format!("const RM_WIN_DAYLIGHT: bool = {on};")), "the constant follows the switch");
+    }
+
     use super::*;
 
     #[test]

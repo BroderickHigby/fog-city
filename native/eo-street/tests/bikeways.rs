@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 #[test]
 fn folsom_bikeways_follow_the_network() {
-    eo_street::options::set_bikeways(true);
+    let _bikeways = crate::Switch::on(eo_street::options::bikeways, eo_street::options::set_bikeways);
     let paths = DataPaths::discover().unwrap();
     if !paths.sf(eo_data::bikeways::FILE).is_file() {
         return;

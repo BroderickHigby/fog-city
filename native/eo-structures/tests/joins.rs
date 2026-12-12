@@ -508,12 +508,18 @@ fn check_golden_gate_abutment_pavement(world: &StructureWorld, streets: &StreetW
 /// the actual height step across each lane at the joined lower island portal.
 #[test]
 fn the_eastbound_island_road_meets_its_street_in_every_lane() {
-    const NAME: &str = "the_eastbound_island_road_meets_its_street_in_every_lane";
+    // The child needs the test's full name (module path included): a bare
+    // name matches nothing, and a child that runs no test passes.
+    const NAME: &str = "joins::the_eastbound_island_road_meets_its_street_in_every_lane";
     if !std::env::args().any(|s| s == "--yerba-buena-section") {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", NAME, "--", "--yerba-buena-section"])
-            .status().unwrap();
-        assert!(status.success());
+            .output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "the child run of this test: {stdout}{}", String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
     let paths = eo_data::DataPaths::discover().unwrap();

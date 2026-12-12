@@ -1,0 +1,9 @@
+Bay FM station schedule
+
+Fog City contributors created the station order, timing and track selection
+in 691bf7df2 for eo-radio, under the workspace licence (Apache-2.0).
+The optional tracks are by Kainotomic under CC0-1.0. The recording credits,
+source URLs and file hashes are in native/assets/radio-manifest.json.
+The schedule contains no audio.
+
+Output SHA-256: 40998d8fcdc080ba19f968c291be81e9842eb8c907c30ffeb7eadd1c64718463

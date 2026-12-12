@@ -1,0 +1,9 @@
+Fog City survey baseline
+
+The Fog City contributors recorded engine defects in this project at
+7ccdf62b3. Each record names its location in the game, the search radius
+and why the finding is recorded. The survey in native/eo-app/src/city_survey.rs
+reads these records when native/scripts/city-evals.sh runs.
+This eo-app test data follows the workspace licence (Apache-2.0).
+
+Output SHA-256: fc8e067f6f2a05d4f7dc7ed1edc57bcf825868e6704e5396c7b0461e4ec56421

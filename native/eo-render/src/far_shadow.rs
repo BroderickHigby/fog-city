@@ -178,16 +178,31 @@ pub struct FarShadowGpu {
     state: Mutex<State>,
 }
 
-/// The lowest and highest point of a scene's objects (every one drawn: the
-/// rings' receivers reach from the one to the other, and a caster's reach
-/// toward the sun is the difference over the sun's altitude).
+/// The rings' height range: the lowest ground to the highest point of anything
+/// drawn (the rings' receivers reach from the one to the other, and a caster's
+/// reach toward the sun is the difference over the sun's altitude). The
+/// terrain's lowest point is the floor (the sea floor included; every object's
+/// when there is no terrain): what lies under the ground (a station's halls, a
+/// tunnel, or a part a model put kilometres down by mistake) has no sun to
+/// shadow, while the floor sets ring 0's radius by the eye's height over it.
+/// On 2026-12-09 a station model's escalator joints at y -1704 m made every
+/// view from the air take the far plane's ring, and the city's far shadows
+/// faded; the city's own floor is the bay's, about -116 m.
 pub fn scene_heights(objects: &[crate::scene::GpuObject]) -> (f32, f32) {
-    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    let terrain = crate::scene::ObjectKind::Terrain as u32;
+    let (mut lo, mut hi, mut ground) = (f32::MAX, f32::MIN, f32::MAX);
     for o in objects.iter().filter(|o| o.index_count > 0) {
         lo = lo.min(o.min[1]);
         hi = hi.max(o.max[1]);
+        if o.object_kind() == terrain {
+            ground = ground.min(o.min[1]);
+        }
     }
-    if lo > hi { (0.0, 1.0) } else { (lo, hi) }
+    if lo > hi {
+        return (0.0, 1.0);
+    }
+    let lo = if ground <= hi { ground } else { lo };
+    (lo, hi)
 }
 
 impl FarShadowGpu {
@@ -628,5 +643,38 @@ impl FarShadowGpu {
                 ring.back = Some((f, tile + 1, layer));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scene_heights;
+    use crate::scene::{GpuObject, ObjectKind};
+
+    fn object(kind: ObjectKind, y0: f32, y1: f32) -> GpuObject {
+        GpuObject::new(kind, [0.0, y0, 0.0], [1.0, y1, 1.0], 0, 3, 0)
+    }
+
+    #[test]
+    fn the_floor_is_the_terrains_and_the_top_is_anythings() {
+        let city = [
+            object(ObjectKind::Terrain, -116.0, 395.0),
+            object(ObjectKind::Building, -10.0, 306.0),
+            object(ObjectKind::Landmark, -13.9, 551.4),
+            // a station's halls under the street, and a part built kilometres down
+            object(ObjectKind::Model, -15.0, 1.3),
+            object(ObjectKind::Model, -1704.4, -1581.4),
+        ];
+        assert_eq!(scene_heights(&city), (-116.0, 551.4));
+        assert_eq!(scene_heights(&city[..4]), scene_heights(&city), "the deep part changes nothing");
+    }
+
+    #[test]
+    fn without_terrain_every_object_sets_the_floor() {
+        let stage = [object(ObjectKind::Road, -0.5, 0.0), object(ObjectKind::Building, 0.0, 40.0)];
+        assert_eq!(scene_heights(&stage), (-0.5, 40.0));
+        assert_eq!(scene_heights(&[]), (0.0, 1.0));
+        let empty = GpuObject::new(ObjectKind::Terrain, [0.0, -900.0, 0.0], [1.0, 0.0, 1.0], 0, 0, 0);
+        assert_eq!(scene_heights(&[empty, stage[0], stage[1]]), (-0.5, 40.0), "an object with nothing to draw counts for nothing");
     }
 }

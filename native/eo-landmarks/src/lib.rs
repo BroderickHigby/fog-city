@@ -60,6 +60,7 @@ pub mod promenade;
 pub mod rocks; // the shore's boulders and the seawall's armour stone
 pub mod set;
 pub mod shore;
+pub mod shopfront; // (`--shop-depth`) the room behind an authored storefront
 pub mod skyline; // the named skyline towers
 pub mod subway; // the underground stations: plan (OSM indoor mapping) and cited dimensions
 pub mod subway_deck; // their walkable blockout (stage 2)
@@ -72,6 +73,8 @@ pub mod transamerica5; // Transamerica Pyramid as built (`--no-transamerica-deta
 pub mod redwood_park; // its Redwood Park grove (`--no-redwood-park`)
 pub mod towers3; // their third pass (projector floodlights, the base truss, the fluted shaft, the lattice) and fourth (`towers4_on`)
 pub mod tram;
+pub mod transit_schedule; // where a line's vehicles are at the clock's instant, from the timetable feed (VH6 truth step)
+pub mod transit_stops; // the street rail stops' boarding islands (`--transit-stops`)
 pub mod vegetation; // the coastal tree stands, ground vegetation and hill rock (empty for now)
 pub mod waterfront;
 

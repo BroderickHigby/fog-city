@@ -30,6 +30,8 @@ pub mod interior_meter;
 pub mod interior_volumes;
 pub mod clouds; // the cloud noise, blue noise and cloud-shadow map
 pub mod counted; // the count-driven draws where MULTI_DRAW_INDIRECT_COUNT is missing (Metal)
+pub mod brdf; // (`--ms-ggx`) the surface model's multiple-scattering term (SU1)
+pub mod surface_ranges; // (SU1) the surface validator: drawn pavement albedos against measured classes
 pub mod cc0; // the CC0 scanned sets
 pub mod cc0_decals; // street wear decals
 pub mod devlog; // unified runtime DevLogs mode (`--devlogs` / `EO_DEVLOGS` / F9 / UI toggle)
@@ -75,7 +77,9 @@ pub mod motion_blur; // per-pixel camera & object motion blur (`--motion-blur`, 
 pub mod props; // props
 pub mod props_lib; // props
 pub mod props_lib2;
+pub mod props_leaf_vein; // (`--leaf-venation`, opt-in) the leaves' venation programs by their rows' leaf types
 pub mod props_yards; // the rear-yard fence's model (`--yard-detail`)
+pub mod veg_family; // the vegetation families: every props render model's family, or not a plant (VEGETATION-PLAN V0)
 pub mod yards; // the rear yards' ground classes in the terrain's shader (`--yard-detail`)
 pub mod probe; // facade
 pub mod probe_grid; // the reflection probes on the streets round the camera (lighting)
@@ -84,6 +88,11 @@ pub mod front_yard; // (`--front-yards`) the houses' front yards dressed: drivew
 pub mod ground_level; // (`--ground-level`) houses that meet their street: the planned fronts the yards are drawn from
 pub mod window_optics; // the playable house's traced window optics (`--house-window-optics`)
 pub mod rooms;
+pub mod scene_light; // (`--scene-light-capture`, CA0) the scene's linear light beside each capture
+pub mod one_camera; // (`--one-camera`, CA1) one metered camera with a plain response
+pub mod sensor_noise; // (`--sensor-noise`, CA1/CA2) the one camera's sensor noise in place of the display grain
+pub mod camera_colour; // (`--camera-colour`, CA1/CA7) the camera's colour rendering, fitted to the colour match
+pub mod camera_curve; // (`--camera-curve`, CA7) one display tone curve on the lightness, fitted to the colour match
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
 pub mod light_env; // (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`) global lighting, bounce & surface env controls
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
@@ -113,6 +122,7 @@ pub mod skyline_field; // citywide 2.5D skyline heightfield + horizon sky-vis / 
 mod sky_reflect; // (`--screen-reflect`) the histories' mip chain (the reflect track)
 pub mod smooth_time; // the drawn hour following the clock (`--smooth-time`)
 pub mod street;
+pub mod street_render; // the street render fixes' kill switches (`--no-rt-near-streets`, `--no-street-asphalt-4k`, ...)
 pub mod structures; // grade-separated roads (`--structures`)
 pub mod scene;
 pub mod surfaces;
@@ -177,21 +187,43 @@ pub const Q_LIQUID_SIM: u32 = 40;
 /// objects found occluded, grade-separated road triangles, then the bounded
 /// draws' guards (bounds.rs, `--bounded-draws` only): opaque and transparent
 /// objects in the widened frustum, then within the ring.
-pub const COUNTER_WORDS: usize = 28; // was 26 (+ the city classes' eight lists, `CityClasses`: street, landmark, special, glass)
+pub const COUNTER_WORDS: usize = 32; // was 26 (+ the city classes' eight lists, `CityClasses`: street, landmark, special, glass; + the general and street classes' near lists, `VolumeClasses`)
 /// The first count word of the city's class lists (`CityClasses`): the
 /// street's early and late draws, then the landmarks', special, and opaque glass (cull.wgsl `class_word`).
 pub const CLASS_WORD: u32 = 20;
+/// The first count word of the general and street classes' objects an interior volume can
+/// reach (`VolumeClasses`, cull.wgsl classes 5 and 6): general early, late, street early, late.
+pub const NEAR_WORD: u32 = CLASS_WORD + 8;
+/// How far past an object's bounds a vertex shader may move it (cull.wgsl `near_volume`).
+const VOLUME_MARGIN_M: f32 = 2.0;
 
 /// Whether opaque glass splits into its own `CITY_GLASS` pipeline so `CITY_GENERAL`
 /// walls, roofs and terrain compile out 5,000+ lines of interior room raymarching and
-/// glass optics. Active only when `CityClasses` is on, `--facade-test` is off, and at
-/// least one glass/room shading feature is compiled in (false on default `--quality medium`).
+/// glass optics. Active only when `CityClasses` is on, `CityGlass` is not switched off,
+/// `--facade-test` is off, and at least one glass/room shading feature is compiled in
+/// (false on default `--quality medium`).
 pub fn city_glass_active() -> bool {
-    if !CityClasses::wanted() || kit::FACADE_TEST.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+    if !CityClasses::wanted() || !CityGlass::wanted() || kit::FACADE_TEST.load(std::sync::atomic::Ordering::Relaxed) != 0 {
         return false;
     }
     let f = look::shader_features();
     f.room_depth || f.office_floors || f.lit_rooms || f.shop_light || f.window_sunlight || f.facade_glass
+}
+
+/// (`--no-city-glass`) The opaque glass class (`CITY_GLASS`): off, opaque glass
+/// draws in `CITY_GENERAL` as before the class, and every kit building is one
+/// object per rung again (no `kit::GLASS_PART_MARK` parts).
+pub struct CityGlass;
+
+impl CityGlass {
+    /// The switch that keeps opaque glass in the general class (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-city-glass";
+
+    /// Whether opaque glass may take its own class (unless `--no-city-glass`).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH))
+    }
 }
 
 /// The city's opaque pass split by class. One fragment shader for every
@@ -241,14 +273,59 @@ impl CityClasses {
     fn cull_wgsl() -> String {
         let house_mask = authored::F_FRONT_DAYLIGHT | authored::F_JOINERY_LIGHT | authored::F_STOOP_LIGHT | authored::F_HOUSE_SPECIAL;
         format!(
-            "\n// generated by lib.rs CityClasses\nconst CC_F_STREET: u32 = {}u;\nconst CC_F_GLASS: u32 = {}u;\nconst CC_LM_SURFACE_SHIFT: u32 = {}u;\nconst CC_LM_SURFACE_HIGH_SHIFT: u32 = {}u;\nconst CC_F_HOUSE_MASK: u32 = {house_mask}u;\nconst CC_CLASS_WORD: u32 = {CLASS_WORD}u;\n",
+            "\n// generated by lib.rs CityClasses\nconst CC_COUNTER_WORDS: u32 = {COUNTER_WORDS}u;\nconst CC_KIT_GLASS_PART: u32 = {}u;\nconst CC_F_STREET: u32 = {}u;\nconst CC_F_GLASS: u32 = {}u;\nconst CC_LM_SURFACE_SHIFT: u32 = {}u;\nconst CC_LM_SURFACE_HIGH_SHIFT: u32 = {}u;\nconst CC_F_HOUSE_MASK: u32 = {house_mask}u;\nconst CC_CLASS_WORD: u32 = {CLASS_WORD}u;\nconst CC_LOOK_VEC4S: u32 = {}u;\nconst CC_LOOK_LX20: u32 = {}u;\nconst CC_VOLUME_MARGIN: f32 = {VOLUME_MARGIN_M:?};\n",
+            kit::GLASS_PART_MARK,
             authored::F_STREET,
             authored::F_GLASS,
             landmarks::SURFACE_SHIFT,
-            landmarks::SURFACE_HIGH_SHIFT
+            landmarks::SURFACE_HIGH_SHIFT,
+            look::LOOK_UNIFORM_BYTES / 16,
+            look::LOOK_LX_OFFSET / 16 + 20
         )
     }
 }
+/// The general and street classes split by the interior volumes (`--interior-volumes`: the
+/// stations' levels, the landmarks' covered rooms and decks). Every class shader evaluates the
+/// active volumes for each pixel it shades, and Apple's GPU pays for that code on every wall,
+/// roof and street in the city, which no volume reaches: compiled out of the city's shaders,
+/// the draw pass took 4.38 ms to 3.53 on the street walk (`--play-look --quality hyper`, the
+/// volumes off at run time). The cull tests each opaque general or street object's bounds
+/// against the volumes the shader reads this frame (cull.wgsl `near_volume`) and puts the
+/// objects a volume can reach in lists of their own, drawn with the class's pipeline as it
+/// was; the rest of the class is drawn with a twin compiled without the volumes' code (look.rs
+/// `volume_free`), which gives the light the volumes' code gives outside every volume: the
+/// same pixels. `--no-volume-classes` keeps one pipeline a class.
+pub struct VolumeClasses;
+
+thread_local! {
+    static VOLUME_CLASSES_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl VolumeClasses {
+    /// The switch that keeps one pipeline a class (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-volume-classes";
+
+    /// Whether a renderer made now splits the classes (unless `--no-volume-classes`, or a
+    /// `with` scope on this thread says otherwise).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        VOLUME_CLASSES_SCOPE.with(|s| s.get()).unwrap_or_else(|| *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH)))
+    }
+
+    /// Runs `body` with renderers made meanwhile on this thread splitting the classes or not.
+    pub fn with<R>(on: bool, body: impl FnOnce() -> R) -> R {
+        let old = VOLUME_CLASSES_SCOPE.with(|s| s.replace(Some(on)));
+        struct Restore(Option<bool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                VOLUME_CLASSES_SCOPE.with(|s| s.set(self.0));
+            }
+        }
+        let _restore = Restore(old);
+        body()
+    }
+}
+
 /// The count emulation's cut: a camera that moved this far, or turned past
 /// this cosine (90 degrees), needs fresh conservative draw counts until the
 /// asynchronous read-backs describe the new view.
@@ -503,7 +580,8 @@ struct CullParams {
     hlod_enter: f32,
     hlod_exit: f32,
     blend_first: u32,
-    _pad: u32,
+    /// (`VolumeClasses`) 1: the general and street objects a volume can reach in their own lists.
+    volume_classes: u32,
     /// Kit LOD radii: near enter, near exit, mid enter, mid exit (metres to the bounds).
     kit: [f32; 4],
     /// Street LOD radii: near enter, near exit, mid enter, mid exit (metres to the bounds).
@@ -634,7 +712,7 @@ pub struct CullReadback {
 
 impl CullReadback {
     pub fn draw_count(&self) -> u32 {
-        self.counters[0] + self.counters[1] + self.counters[10] + self.counters[CLASS_WORD as usize..CLASS_WORD as usize + 8].iter().sum::<u32>() // + late opaque, + the city's classes
+        self.counters[0] + self.counters[1] + self.counters[10] + self.counters[CLASS_WORD as usize..NEAR_WORD as usize + 4].iter().sum::<u32>() // + late opaque, + the city's classes (+ their near lists)
     }
     pub fn triangles(&self) -> u32 {
         self.counters[2]
@@ -717,6 +795,10 @@ struct ClassPipelines {
     special: Option<wgpu::RenderPipeline>,
     /// Optional 5th class (`CITY_GLASS`) compiled when glass/rooms features are active so `CITY_GENERAL` strips rooms.wgsl.
     glass: Option<wgpu::RenderPipeline>,
+    /// (`VolumeClasses`) the general and street classes' pipelines with the volumes' code, for
+    /// their objects a volume can reach (`general` and `street` are then the volume-free twins).
+    general_near: Option<wgpu::RenderPipeline>,
+    street_near: Option<wgpu::RenderPipeline>,
 }
 
 pub struct Renderer {
@@ -781,6 +863,8 @@ pub struct Renderer {
     blend_rt_pipeline: Option<wgpu::RenderPipeline>,
     /// (`CityClasses`) the opaque pipelines of the general, street, landmark, and optional special
     /// classes, with the classes split (their lists after the late opaque one).
+    /// (`VolumeClasses`) the general and street objects a volume can reach in lists of their own.
+    volume_classes: bool,
     class_pipelines: Option<ClassPipelines>,
     /// (`CityClasses` + `--rt-gi`/`--rt-reflect`/`--glass-rt`/`--rt-shadows`) matching class
     /// pipelines writing the traced passes' G-buffer, avoiding monolithic uber-shader draws when RT is active.
@@ -795,6 +879,11 @@ pub struct Renderer {
     /// 3-group pipeline layout stays within Apple Metal's 29 fragment buffer limit.
     blend_rt_draw_bg: Option<std::sync::Mutex<[wgpu::BindGroup; 2]>>,
     blend_rt_draw_bgl: Option<wgpu::BindGroupLayout>,
+    /// (`--glass-reproject`, with `--glass-rt`) group 3 of `blend_rt_pipeline`: the transparent
+    /// panes write how far down each pixel's ray their reflection's mirror image lies, and the
+    /// resolve reprojects the glass's history by it (`GlassHit`; made at the scene's size).
+    glass_hit_bgl: Option<wgpu::BindGroupLayout>,
+    glass_hit: std::sync::Mutex<Option<GlassHit>>,
     /// group 0 of the probe face pass (the probe frame uniform). hitch2: per front cube.
     probe_draw_bg: std::sync::Mutex<[wgpu::BindGroup; 2]>,
     /// the scene probe.
@@ -981,6 +1070,19 @@ fn texture_array(ctx: &GpuContext, label: &str, format: wgpu::TextureFormat, res
 
 fn array_view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+}
+
+/// (`--glass-reproject`) the transparent panes' mirror-image distances (metres down the pixel's ray; 0: no pane).
+const GLASS_HIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+
+/// (`--glass-reproject`) The panes' mirror-image distances at the scene's size and the group 3
+/// bind group `draw-blend-rt` writes them through (made again when the scene's size changes).
+#[derive(Clone)]
+struct GlassHit {
+    size: (u32, u32),
+    depth: wgpu::Texture,
+    view: wgpu::TextureView,
+    bg: wgpu::BindGroup,
 }
 
 /// Group 0 of the city pipelines.
@@ -1288,6 +1390,9 @@ impl Renderer {
                 || rt_features.station);
         // (`CITY_GLASS`) the opaque glass's own class lists
         let glass_active = classes && !init.debug_ids && city_glass_active();
+        // (`VolumeClasses`) the general and street objects a volume can reach in lists of their
+        // own (the real city only: the stress copies' bounds are not where their offset draws them)
+        let volume_classes = classes && n == 1 && VolumeClasses::wanted() && rt_features.interior_volumes_active();
         let mut objects: Vec<GpuObject> =
             if n > 1 { scene::multiply_objects(init.objects, n) } else { init.objects.to_vec() };
         if special_active && rt_features.park_aaa {
@@ -1359,7 +1464,9 @@ impl Renderer {
         // [4n, 5n), the landmarks' at [5n, 6n) and [6n, 7n), optional
         // special (structures/tunnels/seabed/house/park_aaa cutouts/station) at [7n, 8n) and [8n, 9n),
         // and optional opaque glass (`CITY_GLASS`) at [9n, 10n) and [10n, 11n).
-        let lists = if glass_active { 11 } else if special_active { 9 } else if classes { 7 } else if ctx.compaction() { 3 } else { 2 };
+        // (`VolumeClasses`) then the general class's near early and late lists at [11n, 12n) and
+        // [12n, 13n), the street's at [13n, 14n) and [14n, 15n).
+        let lists = if volume_classes { 15 } else if glass_active { 11 } else if special_active { 9 } else if classes { 7 } else if ctx.compaction() { 3 } else { 2 };
         let draw_bytes = (object_count.max(1) as u64) * lists * DRAW_ARGS_BYTES;
         let draw_buf = buffer("indirect-draws", draw_bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST); // COPY_DST: the count emulation and the bounded lists zero it
         let counter_buf = buffer(
@@ -1380,11 +1487,15 @@ impl Renderer {
             if classes {
                 // the street's and the landmarks' early and late lists (each late one floored as the general one)
                 l.extend([list(CLASS_WORD, 3, None), list(CLASS_WORD + 1, 4, Some(3)), list(CLASS_WORD + 2, 5, None), list(CLASS_WORD + 3, 6, Some(5))]);
-                if special_active || glass_active {
+                if special_active || glass_active || volume_classes {
                     l.extend([list(CLASS_WORD + 4, 7, None), list(CLASS_WORD + 5, 8, Some(7))]);
                 }
-                if glass_active {
+                if glass_active || volume_classes {
                     l.extend([list(CLASS_WORD + 6, 9, None), list(CLASS_WORD + 7, 10, Some(9))]);
+                }
+                if volume_classes {
+                    // (each list's index is 3 + its word - CLASS_WORD, as the draws find it)
+                    l.extend([list(NEAR_WORD, 11, None), list(NEAR_WORD + 1, 12, Some(11)), list(NEAR_WORD + 2, 13, None), list(NEAR_WORD + 3, 14, Some(13))]);
                 }
             }
             c.register("city", &counter_buf, l)
@@ -1454,22 +1565,8 @@ impl Renderer {
                 buf_entry(7, cs, storage(false)), // per group the far layer's state
                 buf_entry(8, cs, storage(true)),  // per cell its residency
                 buf_entry(9, cs, storage(true)),  // the materials (the city's classes)
-            ],
-        });
-        let cull_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cull-bg"),
-            layout: &cull_bgl,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: cull_params_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: object_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: draw_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: counter_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: group_buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: occlusion_gpu.vis_buf.as_entire_binding() }, // occlusion
-                wgpu::BindGroupEntry { binding: 6, resource: hlod_map_buf.as_entire_binding() },          // hlod
-                wgpu::BindGroupEntry { binding: 7, resource: hlod_state_buf.as_entire_binding() },        // hlod
-                wgpu::BindGroupEntry { binding: 8, resource: hlod_flags_buf.as_entire_binding() },        // hlod
-                wgpu::BindGroupEntry { binding: 9, resource: material_buf.as_entire_binding() },          // the city's classes
+                buf_entry(10, cs, wgpu::BufferBindingType::Uniform), // the look (`VolumeClasses`: the active volumes' count)
+                buf_entry(11, cs, storage(true)), // the active interior volumes (`VolumeClasses`)
             ],
         });
         let cull_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1635,7 +1732,8 @@ impl Renderer {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
+            // (`--no-street-sharp`: 8, as the JS port's) 16, as the CC0 sets'
+            anisotropy_clamp: street_render::street_anisotropy(),
             ..Default::default()
         });
         let (street_albedo, _) = texture_array(ctx, "street-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, 1, 2);
@@ -1659,6 +1757,24 @@ impl Renderer {
                 vertex_stride: std::mem::size_of::<Vertex>() as u64,
             },
         );
+        let cull_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cull-bg"),
+            layout: &cull_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: cull_params_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: object_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: draw_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: counter_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: group_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: occlusion_gpu.vis_buf.as_entire_binding() }, // occlusion
+                wgpu::BindGroupEntry { binding: 6, resource: hlod_map_buf.as_entire_binding() },          // hlod
+                wgpu::BindGroupEntry { binding: 7, resource: hlod_state_buf.as_entire_binding() },        // hlod
+                wgpu::BindGroupEntry { binding: 8, resource: hlod_flags_buf.as_entire_binding() },        // hlod
+                wgpu::BindGroupEntry { binding: 9, resource: material_buf.as_entire_binding() },          // the city's classes
+                wgpu::BindGroupEntry { binding: 10, resource: look_gpu.look_buffer().as_entire_binding() }, // `VolumeClasses`
+                wgpu::BindGroupEntry { binding: 11, resource: look_gpu.interior_volumes_buffer().as_entire_binding() }, // `VolumeClasses`
+            ],
+        });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("draw-layout"),
             bind_group_layouts: &[Some(&draw_bgl), Some(look_gpu.main_bind_group_layout())],
@@ -1735,9 +1851,15 @@ impl Renderer {
         // (and when `rt_live`, matching G-buffer `fs_rtg` pipelines from the same modules).
         let (class_pipelines, class_rt_pipelines) = if classes {
             let strip_frag_ssr_rt = rt_live && rt_refl_on && !crate::light_balance::enabled();
-            let build_class = |class: u32, label: &str, rt_label: &str| {
+            let build_class = |class: u32, label: &str, rt_label: &str, free: bool| {
                 let ct0 = std::time::Instant::now();
                 let raw_csrc = look::city_shader_source_class_split(class, glass_active);
+                if class == look::CITY_LANDMARK && look::landmark_trim_on() {
+                    let on = raw_csrc.contains("const SF_LANDMARK_TRIM: bool = true;");
+                    eprintln!("landmark trim: {label} compiled with SF_LANDMARK_TRIM {} (--landmark-trim)", if on { "on" } else { "off (the look has no AAA detail)" });
+                }
+                // (`VolumeClasses`) the twin for the class's objects no volume reaches
+                let raw_csrc = if free { look::volume_free(raw_csrc) } else { raw_csrc };
                 let csrc = if rt_live {
                     rt_composite::ensure_rt_gbuf_wgsl(raw_csrc, rt_features.rt_gi, rt_refl_on, rt_shad_on)
                 } else {
@@ -1778,28 +1900,39 @@ impl Renderer {
                 });
                 (pipe, rt_pipe)
             };
-            let (general, rt_general) = build_class(look::CITY_GENERAL, "draw-opaque-general", "draw-opaque-rt-general");
-            let (street, rt_street) = build_class(look::CITY_STREET, "draw-opaque-street", "draw-opaque-rt-street");
-            let (landmark, rt_landmark) = build_class(look::CITY_LANDMARK, "draw-opaque-landmark", "draw-opaque-rt-landmark");
+            let (general, rt_general) = build_class(look::CITY_GENERAL, "draw-opaque-general", "draw-opaque-rt-general", false);
+            let (street, rt_street) = build_class(look::CITY_STREET, "draw-opaque-street", "draw-opaque-rt-street", false);
+            // (`VolumeClasses`) those two as they are for the objects a volume can reach, and
+            // their volume-free twins for the rest of each class
+            let (general, rt_general, general_near, rt_general_near, street, rt_street, street_near, rt_street_near) = if volume_classes {
+                let (gf, rgf) = build_class(look::CITY_GENERAL, "draw-opaque-general-free", "draw-opaque-rt-general-free", true);
+                let (sf, rsf) = build_class(look::CITY_STREET, "draw-opaque-street-free", "draw-opaque-rt-street-free", true);
+                (gf, rgf, Some(general), rt_general, sf, rsf, Some(street), rt_street)
+            } else {
+                (general, rt_general, None, None, street, rt_street, None, None)
+            };
+            let (landmark, rt_landmark) = build_class(look::CITY_LANDMARK, "draw-opaque-landmark", "draw-opaque-rt-landmark", false);
             let (special, rt_special) = if special_active {
-                let (s, rs) = build_class(look::CITY_SPECIAL, "draw-opaque-special", "draw-opaque-rt-special");
+                let (s, rs) = build_class(look::CITY_SPECIAL, "draw-opaque-special", "draw-opaque-rt-special", false);
                 (Some(s), rs)
             } else {
                 (None, None)
             };
             let (glass, rt_glass) = if glass_active {
-                let (g, rg) = build_class(look::CITY_GLASS, "draw-opaque-glass", "draw-opaque-rt-glass");
+                let (g, rg) = build_class(look::CITY_GLASS, "draw-opaque-glass", "draw-opaque-rt-glass", false);
                 (Some(g), rg)
             } else {
                 (None, None)
             };
-            let std_cp = ClassPipelines { general, street, landmark, special, glass };
+            let std_cp = ClassPipelines { general, street, landmark, special, glass, general_near, street_near };
             let rt_cp = rt_live.then(|| ClassPipelines {
                 general: rt_general.expect("rt general"),
                 street: rt_street.expect("rt street"),
                 landmark: rt_landmark.expect("rt landmark"),
                 special: rt_special,
                 glass: rt_glass,
+                general_near: rt_general_near,
+                street_near: rt_street_near,
             });
             (Some(std_cp), rt_cp)
         } else {
@@ -1921,8 +2054,10 @@ impl Renderer {
             s.bind_local_lights(look_gpu.sky.lights_buffer(), look_gpu.sky.light_count_buffer(), look_gpu.options.rt_local_lights);
             s.bind_interior_volumes(look_gpu.interior_volumes_buffer());
             let rt_objs = rt_static_objects(init.objects, init.materials);
-            let cells = rt_scene::static_cells(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models());
-            eprintln!("rt: scene on ({} static cells, {} triangles; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), s.config);
+            // (`--rt-near-streets`) each street tile's far strips their own source, hidden where its near pack is traced
+            let near_streets = street_render::rt_near_streets();
+            let cells = rt_scene::static_cells_split(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models(), near_streets);
+            eprintln!("rt: scene on ({} static cells, {} triangles; near streets {}; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), if near_streets { "traced" } else { "not traced (--no-rt-near-streets)" }, s.config);
             for (k, g, mn, mx) in cells {
                 s.add(k, g, mn, mx);
             }
@@ -1988,12 +2123,33 @@ impl Renderer {
                 )
             }))
         });
+        // (`--glass-reproject`) group 3 of `draw-blend-rt`: the panes' mirror-image distances
+        let glass_hit_bgl = (rt_scene.is_some() && rt_features.glass_rt && rt_features.glass_reproject).then(|| {
+            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("glass-hit-bgl"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: GLASS_HIT_FORMAT, view_dimension: wgpu::TextureViewDimension::D2 },
+                        count: None,
+                    },
+                    // the scene's depth (read-only in the glass's pass): a pane behind it writes nothing
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                        count: None,
+                    },
+                ],
+            })
+        });
         let blend_rt_pipeline = rt_scene.as_ref().filter(|_| rt_features.glass_rt).map(|scene| {
             let rt_t0 = std::time::Instant::now();
             let group0_bgl = blend_rt_draw_bgl.as_ref().unwrap_or(&draw_bgl);
             let blend_rt_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("draw-blend-rt-layout"),
-                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.city_blend_bind_group_layout())],
+                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.city_blend_bind_group_layout()), glass_hit_bgl.as_ref()],
                 immediate_size: 0,
             });
             let raw_blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::city_blend_trace_wgsl(2));
@@ -2136,10 +2292,13 @@ impl Renderer {
             blend_pipeline,
             blend_rt_pipeline,
             class_pipelines,
+            volume_classes,
             class_rt_pipelines,
             draw_bg: std::sync::Mutex::new(draw_bg),
             blend_rt_draw_bg,
             blend_rt_draw_bgl,
+            glass_hit_bgl,
+            glass_hit: std::sync::Mutex::new(None),
             probe_draw_bg: std::sync::Mutex::new(probe_bg),
             probe: probe_gpu,
             hero_probe,
@@ -3078,6 +3237,49 @@ impl Renderer {
         detail.levels.iter().map(|l| l.len() as u64).sum()
     }
 
+    /// (`--glass-reproject`) The panes' mirror-image distances at `size` (made on the first
+    /// frame and again on a resize), cleared to 0 in `enc` before the transparent glass draws.
+    fn glass_hit_target(&self, bgl: &wgpu::BindGroupLayout, size: (u32, u32), depth: &wgpu::TextureView, enc: &mut wgpu::CommandEncoder) -> GlassHit {
+        let mut slot = self.glass_hit.lock().unwrap();
+        if slot.as_ref().is_none_or(|g| g.size != size || &g.depth != depth.texture()) {
+            let view = self
+                .look
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("glass-hit"),
+                    size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: GLASS_HIT_FORMAT,
+                    usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default());
+            let bg = self.look.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("glass-hit-bg"),
+                layout: bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(depth) },
+                ],
+            });
+            *slot = Some(GlassHit { size, depth: depth.texture().clone(), view, bg });
+        }
+        let g = slot.as_ref().unwrap().clone();
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("glass-hit clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &g.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        g
+    }
+
     /// rebuild group 0 of the city pass and of the probe face pass
     /// (street sets or the detail sheet arrived). hitch2: both probe front cubes'
     /// variants, so a finished capture only switches the index (no bind group mid-play).
@@ -3314,7 +3516,7 @@ impl Renderer {
             blend_first: self.blend_first,
             hlod_enter: self.hlod_enter_m,
             hlod_exit: self.hlod_exit_m,
-            _pad: 0,
+            volume_classes: u32::from(self.volume_classes),
             kit: self.kit_radii,
             street: self.street_radii,
             view_proj: vp.to_cols_array_2d(),                           // occlusion
@@ -3433,6 +3635,9 @@ impl Renderer {
         if look::shader_features().portrait_dof {
             self.look.set_portrait_dof_auto(self.agents.get().and_then(|a| a.nearest_hero_eye_dist(cam.eye)).map(people_hero::portrait_dof_params));
         }
+        // (`--real-tide`, WA2) the still water's level from the tide station's harmonics at the
+        // clock's instant, before anything this frame reads the sea's level (liquid, sea, surf)
+        eo_water::tide::set_clock(eo_look::sun::day_of_year(), self.look.time_of_day());
         // Unified camera-local 2D liquid SWE solver & phase memory: update before `look.update`
         // so `Look.lx[24..26]` carries this frame's window origin and active flags.
         {
@@ -3946,6 +4151,12 @@ impl Renderer {
         // `scene.update()` ran for this view, and `scene.live()` is true); fall back to `blend_pipeline`
         // otherwise so high-altitude or frame-0 glass never traces an unbuilt or stale TLAS.
         let use_blend_rt = rt.is_some() && self.blend_rt_pipeline.is_some();
+        // (`--glass-reproject`) the panes' mirror-image distances at the scene's size, cleared to
+        // 0 (no pane) before the transparent glass writes them
+        let glass_hit = match (&self.glass_hit_bgl, use_blend_rt) {
+            (Some(bgl), true) => Some(self.glass_hit_target(bgl, render_size, active_depth, enc)),
+            _ => None,
+        };
         // (`--car-rt`) the traced scene's group for the cars' traced pipelines, when it was built for this view.
         let car_rt_bg = rt.as_ref().map(|(s, _, _)| s.bind_group());
         if let (Some(a), Some(bg)) = (self.agents.get(), car_rt_bg) {
@@ -4080,7 +4291,14 @@ impl Renderer {
                         let later = (counter == 40) as u64; // the late opaque list: each class's late list
                         let region = n * DRAW_ARGS_BYTES;
                         lists.push((&cp.general, offset, counter));
+                        if let Some(near) = &cp.general_near {
+                            // (`VolumeClasses`) the general objects a volume can reach
+                            lists.push((near, (11 + later) * region, 4 * (NEAR_WORD as u64 + later)));
+                        }
                         lists.push((&cp.street, (3 + later) * region, 4 * (CLASS_WORD as u64 + later)));
+                        if let Some(near) = &cp.street_near {
+                            lists.push((near, (13 + later) * region, 4 * (NEAR_WORD as u64 + 2 + later)));
+                        }
                         lists.push((&cp.landmark, (5 + later) * region, 4 * (CLASS_WORD as u64 + 2 + later)));
                         if let Some(special) = &cp.special {
                             lists.push((special, (7 + later) * region, 4 * (CLASS_WORD as u64 + 4 + later)));
@@ -4267,6 +4485,8 @@ impl Renderer {
                 }
             }
         }
+        // (`--glass-reproject`) the RT G-buffer's normal and the glass's traced reflection for the resolve
+        let mut glass_reproject: Option<(wgpu::TextureView, wgpu::TextureView)> = None;
         if let Some((scene, comp, _)) = &rt {
             // (`--radiance-cache`) update the 3-cascade toroidal DDGI radiance cache before
             // `rt_gi`, `rt_reflect`, and `rt_composite` sample it this frame.
@@ -4314,6 +4534,9 @@ impl Renderer {
             let refl_in = self.rt_reflect.as_ref().zip(refl.as_ref()).map(|(p, (r, z))| p.composite_input(r, z));
             let shad_in = self.rt_shadow.as_ref().zip(shad.as_ref()).map(|(sh, (r, z))| sh.composite_input(r, z));
             let glass_view = self.rt_reflect.as_ref().and_then(|r| r.glass_view());
+            if crate::look::shader_features().glass_reproject {
+                glass_reproject = gb(rt_composite::GSlot::N).zip(glass_view.clone());
+            }
             match (&self.rt_path_trace, pt) {
                 (Some(p), Some(pt)) => {
                     let pt_in = pt.as_ref().map(|(r, z)| p.composite_input(r, z));
@@ -4352,6 +4575,9 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                 pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_pipeline(active_blend);
+                if let Some(g) = &glass_hit {
+                    pass.set_bind_group(3, &g.bg, &[]); // (`--glass-reproject`) the panes' mirror-image distances
+                }
                 if self.compact {
                     draw_compacted(pass, fb.map(|m| m.city[2]), self.main_lists.as_ref(), 1, &self.draw_buf, self.object_count as u64 * DRAW_ARGS_BYTES, &self.counter_buf, 4, self.object_count);
                 } else if let Some(fr) = &frame_ranges {
@@ -4410,6 +4636,9 @@ impl Renderer {
         //   sky_resolve -> [taau depth upsample] -> [post-resolve non-history wire overlay]
         //   -> DoF -> Motion Blur -> cine_camera adapt -> sky_bloom (with cam_state sync)
         //   -> [legacy bridge wire overlay when !taa_polish] -> photo_mode -> tone_map + RCAS
+        if crate::look::shader_features().glass_reproject {
+            self.look.sky.set_glass_reproject(glass_reproject.as_ref().map(|(n, g)| (n, g)), glass_hit.as_ref().map(|g| &g.view));
+        }
         let parity = self.look.encode_sky_resolve_with(enc, active_depth, &hdr, self.agents.get(), ts, &mut |enc, chain| self.lit_fog.encode(enc, &self.look, active_depth, chain, lts));
         if let Some(sd) = &scaled_depth {
             self.look.encode_taau_depth_upsample(enc, sd, depth);
@@ -4519,6 +4748,11 @@ impl Renderer {
                 });
             }
         }
+        // (`--scene-light-capture`, CA0; nothing when off) the frame the display pass reads, for the capture's scene-light record.
+        if scene_light::enabled() {
+            let src = cur_hdr.clone().or_else(|| self.look.resolved_view()).unwrap_or_else(|| hdr.clone());
+            scene_light::note_source(src.texture());
+        }
         // photo mode (nothing without a photo set): depth of field and its finish over the frame post reads, read by post in its place.
         self.look.set_post_hdr_override(cur_hdr.clone());
         let photo_mode = self.photo_mode.encode(enc, &self.look, depth, &hdr, out_size);
@@ -4600,6 +4834,11 @@ impl Renderer {
             if cp.glass.is_some() {
                 draws.extend(parse(9 * n, counters[CLASS_WORD as usize + 6] as usize));
             }
+            if self.volume_classes {
+                // (`VolumeClasses`) the general and street objects a volume can reach
+                draws.extend(parse(11 * n, counters[NEAR_WORD as usize] as usize));
+                draws.extend(parse(13 * n, counters[NEAR_WORD as usize + 2] as usize));
+            }
         }
         Ok(CullReadback { counters, draws, blend_draws: parse(n, blend_slots) })
     }
@@ -4640,11 +4879,18 @@ impl Renderer {
             lists.extend([(3 * n, counters[c] as usize), (4 * n, late_of(c + 1)), (5 * n, counters[c + 2] as usize), (6 * n, late_of(c + 3))]);
             if cp.special.is_some() {
                 lists.extend([(7 * n, counters[c + 4] as usize), (8 * n, late_of(c + 5))]);
-            } else if cp.glass.is_some() {
+            } else if cp.glass.is_some() || self.volume_classes {
                 lists.extend([(7 * n, 0), (8 * n, 0)]);
             }
             if cp.glass.is_some() {
                 lists.extend([(9 * n, counters[c + 6] as usize), (10 * n, late_of(c + 7))]);
+            } else if self.volume_classes {
+                lists.extend([(9 * n, 0), (10 * n, 0)]);
+            }
+            if self.volume_classes {
+                // (`VolumeClasses`) the general and street near lists, early and late
+                let w = NEAR_WORD as usize;
+                lists.extend([(11 * n, counters[w] as usize), (12 * n, late_of(w + 1)), (13 * n, counters[w + 2] as usize), (14 * n, late_of(w + 3))]);
             }
         }
         for (list, (from, count)) in lists.into_iter().enumerate() {
@@ -4991,6 +5237,21 @@ mod rt_park_compat_tests {
         assert_eq!(filtered[2].copy, 0, "cast:true Conservatory ribs must stay in RT shadows");
         assert_eq!(filtered[3].copy, 0, "opaque LandmarkNoShadow lily water must stay in RT reflections");
         assert_eq!(filtered[4].copy, 0, "hollow city building shells must stay opaque in RT shadows");
+    }
+
+    /// The cull's count words hold every class list: the opaque glass's late word (the
+    /// last, cull.wgsl `class_word(4, true)`) is inside the array the cull declares, which
+    /// is COUNTER_WORDS long (a shorter one had Metal clamp the opaque glass's words into
+    /// the special class's late word).
+    #[test]
+    fn the_cull_counts_every_class_list_in_its_own_word() {
+        let last = CLASS_WORD as usize + 2 * 3 + 1;
+        assert!(last < COUNTER_WORDS, "the opaque glass's late word {last} is a counter word");
+        // (`VolumeClasses`) the general and street classes' near lists after the classes' lists
+        assert_eq!(NEAR_WORD as usize, last + 1);
+        assert!(NEAR_WORD as usize + 3 < COUNTER_WORDS, "the street's late near word is a counter word");
+        assert!(CityClasses::cull_wgsl().contains(&format!("const CC_COUNTER_WORDS: u32 = {COUNTER_WORDS}u;")));
+        assert!(crate::wgsl!("cull.wgsl").contains("var<storage, read_write> counters: array<atomic<u32>, CC_COUNTER_WORDS>;"));
     }
 
     #[test]

@@ -1,0 +1,285 @@
+# The workspace's tests that need no GPU. The runners have no GPU; AGENTS.md,
+# "Tests in CI", says what runs where.
+#
+# A pull request tests the crates it changes and every workspace crate that
+# depends on them (scripts/test-changed.py works out the set), without the
+# city-scale tests: those that take a minute or more each in CI. A pull
+# request that changes no crate runs no Rust tests; one that changes this
+# workflow or scripts/ci tests every crate, still without the city-scale
+# tests.
+#
+# The full suite, the city-scale tests included (each alone in its own
+# process), runs nightly on main and on manual dispatch, over six jobs: it
+# takes hours, too long to run for every merge.
+#
+# A push to main that changes the dependencies only rebuilds the cargo cache
+# that the pull requests' jobs restore.
+#
+# scripts/ci/run-tests.py shares the tests out between the jobs by the times
+# in scripts/ci/test-times.tsv and checks every result against
+# scripts/ci/test-expectations.txt: a test must pass unless that list records
+# it as an open defect or as needing a GPU, and a recorded test that starts
+# passing fails the run until its line is deleted. The `Tests` job gives the
+# one verdict; the run's summary page lists every job's binaries, times,
+# memory and failures, and each job's report is kept as an artifact.
+name: Tests
+
+on:
+  pull_request: # into any branch: the diff to its base decides what runs
+  push: # the cargo cache only: what its key hashes
+    branches: [main]
+    paths:
+      - "native/Cargo.lock"
+      - "native/**/Cargo.toml"
+      - ".github/workflows/tests.yml"
+  schedule:
+    - cron: "17 9 * * *" # nightly, 01:17 Pacific standard time
+  # The full suite on any branch: gh workflow run tests.yml --ref <branch>
+  # A pull request's run for given crates: add -f crates="eo-props eo-app".
+  workflow_dispatch:
+    inputs:
+      crates:
+        description: Test only these crates (space-separated), as a pull request does; empty runs the full suite
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push replaces a pull request's run or a cache build; the nightly
+  # and dispatched runs queue and never hold either up.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+env:
+  # Every job that builds sets the same CARGO_* variables: the cargo cache's
+  # key hashes them, and a pull request restores main's cache only when the
+  # keys match.
+  CARGO_TERM_COLOR: never
+  # Panic messages carry their file and line without debug info; leaving it
+  # out makes the test binaries smaller and quicker to link.
+  CARGO_PROFILE_RELEASE_DEBUG: "false"
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      run: ${{ steps.plan.outputs.run }}
+      scope: ${{ steps.plan.outputs.scope }}
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A pull request's merge commit and its first parent, main.
+          fetch-depth: 2
+
+      - name: Every test file is in a test binary
+        # With `autotests = false` a file in a crate's tests/ runs only once
+        # its tests/integration.rs lists it; CI would never run it either.
+        run: python3 scripts/test-changed.py --check-listed
+
+      - name: The tables generated from code are current
+        # The switch registry (EN12), the pass-timer census (PF2), the step
+        # ledger (QA10) and the layer manifest (DA1) are generated files; each
+        # check rebuilds its table and fails when the tracked one differs. The
+        # layer manifest also fails on a provenance gap not listed by name, and
+        # on a pull request whose list of known gaps grows. The parsers'
+        # verdicts in the registry are checked by eo-app's test
+        # switch_census_registry_matches_the_parsers. Python standard library
+        # only; seconds.
+        run: |
+          # on a pull request, the inert-switch, untimed-pass and provenance-gap lists may only
+          # shrink against the base (HEAD^1 of the merge commit CI checks out)
+          base=()
+          if [ "${{ github.event_name }}" = pull_request ]; then base=(--base HEAD^1); fi
+          python3 native/tools/switch_registry.py check "${base[@]}"
+          python3 native/tools/pass_timer_census.py --check "${base[@]}"
+          python3 native/tools/step_ledger.py check
+          python3 scripts/world-data/layer_manifest.py check "${base[@]}"
+          python3 -I -m unittest discover -s native/tools/tests -p 'test_proof_tools.py'
+          python3 -I -m unittest discover -s native/tools/critic/tests -p 'test_capture_check.py'
+
+      - name: What to test
+        id: plan
+        env:
+          CRATES: ${{ inputs.crates }}
+        run: |
+          if [ -n "$CRATES" ]; then
+            python3 scripts/ci/run-tests.py --plan pr -- $(printf -- '-p %s ' $CRATES) >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" != pull_request ]; then
+            python3 scripts/ci/run-tests.py --plan full -- --workspace >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(scripts/ci/|scripts/test-changed\.py$|\.github/workflows/tests\.yml$)'; then
+            echo "This pull request changes how CI tests: every crate's tests run (the city-scale ones run nightly)."
+            python3 scripts/ci/run-tests.py --plan pr -- --workspace >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only HEAD^1 HEAD
+            crates=$(python3 scripts/test-changed.py --base HEAD^1 --list)
+            if [ "$crates" = --workspace ]; then
+              args=--workspace
+            elif [ -z "$crates" ]; then
+              # No crate is affected. printf would still print one bare "-p"
+              # and every shard would fail on it.
+              args=
+            else
+              args=$(printf -- '-p %s ' $crates)
+            fi
+            python3 scripts/ci/run-tests.py --plan pr -- $args >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  test:
+    name: Tests ${{ matrix.shard }}/${{ needs.plan.outputs.count }} (${{ needs.plan.outputs.mode }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Linux build packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native
+          shared-key: tests
+          # Only main saves: every pull request can restore main's cache, and
+          # the repository's cache space is nearly full. A failed nightly run
+          # keeps its build too.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+
+      - name: Memory limit for the build and tests
+        # A test that takes all of the runner's memory takes the runner down
+        # with it, and the job then leaves no log or report. The build and
+        # the tests run in a cgroup 2 GiB under the runner's RAM with no swap,
+        # so the kernel kills the test process instead and the report names it.
+        run: |
+          total_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          limit=$(( (total_kib - 2 * 1024 * 1024) * 1024 ))
+          sudo mkdir /sys/fs/cgroup/ci-tests
+          echo "$limit" | sudo tee /sys/fs/cgroup/ci-tests/memory.max
+          echo 0 | sudo tee /sys/fs/cgroup/ci-tests/memory.swap.max
+          nproc
+          free -m
+
+      - name: Test
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs > /dev/null
+          # The OOM killer leaves this shell and the runner script alone; the
+          # script makes the build and the tests killable again.
+          echo -1000 | sudo tee /proc/$$/oom_score_adj > /dev/null
+          python3 scripts/ci/run-tests.py --mode ${{ needs.plan.outputs.mode }} \
+            --shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }} \
+            --report test-report --timeout 7200 -- ${{ needs.plan.outputs.scope }}
+
+      - name: Memory used
+        if: always()
+        run: |
+          cg=/sys/fs/cgroup/ci-tests
+          echo "peak $(( $(cat $cg/memory.peak) >> 20 )) MiB of $(( $(cat $cg/memory.max) >> 20 )) MiB"
+          cat $cg/memory.events
+          grep -E '^(anon|file|kernel|shmem|file_dirty|file_writeback|slab|sock) ' $cg/memory.stat
+          df -h /
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ matrix.shard }}
+          path: test-report
+          retention-days: 30
+          if-no-files-found: ignore
+
+  verdict:
+    # The one check to require: it passes when no crate is affected, and
+    # fails when any job fails or leaves no report.
+    name: Tests
+    needs: [plan, test]
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.run == 'true'
+        with:
+          pattern: test-report-*
+          path: reports
+
+      - name: Verdict
+        run: |
+          if [ "${{ needs.plan.result }}" != success ]; then
+            echo "The plan job did not finish: ${{ needs.plan.result }}"; exit 1
+          fi
+          if [ "${{ needs.plan.outputs.run }}" != true ]; then
+            echo "No crate is affected: no Rust tests ran." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          python3 scripts/ci/run-tests.py --merge reports/* --jobs ${{ needs.plan.outputs.count }}
+          [ "${{ needs.test.result }}" = success ]
+
+  cache:
+    # After a merge that changes the dependencies, build them once on main so
+    # the next pull requests restore them instead of building them cold. The
+    # nightly run saves the same cache every day.
+    name: Cargo cache for pull requests
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Cargo cache
+        id: cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native
+          shared-key: tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Linux build packages
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+
+      - name: Build the test binaries
+        # The same build the test jobs run; the cache keeps the dependencies.
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: native
+        run: cargo test --release --locked --no-run --workspace
