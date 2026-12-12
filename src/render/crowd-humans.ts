@@ -55,7 +55,7 @@ export class CrowdHumans {
   readonly group = new THREE.Group();
   private readonly characterIndex: (id: number) => number;
   private readonly kinds: (PlayerBodies | null)[];
-  private readonly requestKind: (index: number) => void;
+  private readonly requestKind: (index: number) => Promise<void> | undefined;
   private readonly seen = new Map<number, number>();
   private time = 0;
   private lastSweep = 0;
@@ -80,12 +80,13 @@ export class CrowdHumans {
         for (const k of this.kinds) k?.useActivities(bank);
       });
     }
-    const requested = new Set<number>();
+    const requested = new Map<number, Promise<void>>();
     this.requestKind = (i: number) => {
       const file = files[i];
-      if (!file || this.disposed || requested.has(i)) return;
-      requested.add(i);
-      void PlayerBodies.load(bytes, shadows, file, { compactCrowd: true }).then((bodies) => {
+      if (!file || this.disposed) return;
+      const existing = requested.get(i);
+      if (existing) return existing;
+      const pending = PlayerBodies.load(bytes, shadows, file, { compactCrowd: true }).then((bodies) => {
         if (this.disposed) { bodies.dispose(); return; }
         if (this.supportHeight) bodies.setSupportHeight(this.supportHeight);
         if (this.activityBank) bodies.useActivities(this.activityBank);
@@ -95,13 +96,15 @@ export class CrowdHumans {
       }).catch((error: unknown) => {
         console.warn(`[fog-city] crowd model ${file}: ${error instanceof Error ? error.message : String(error)}`);
       });
+      requested.set(i, pending);
+      return pending;
     };
     if (!options.stream) files.forEach((_, i) => this.requestKind(i));
   }
 
   /** Warm this person’s assigned body before crossing from the instanced tier to the skinned tier. */
-  preload(id: number): void {
-    this.requestKind(this.characterIndex(id));
+  preload(id: number): Promise<void> | undefined {
+    return this.requestKind(this.characterIndex(id));
   }
 
   /** Apply actual road/ground support to current characters and ones still loading. */
