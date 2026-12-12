@@ -1,5 +1,6 @@
 // A page of signs shares one texture and one draw while a street cell is resident.
 import * as THREE from "three";
+import { isGpuMaterialsEnabled } from "./node-materials.ts";
 import { patchStorefront } from "./storefront-room.ts";
 import {hashString} from "./hash.ts";
 import type { StorefrontRecord } from "./storefront-signs.ts";
@@ -12,7 +13,7 @@ const palette = [
 // The recessed entrance and display panes sit behind the projecting name board.
 // All window displays share one texture across streamed street cells.
 const bayW = 256, bayH = 192;
-let displayMaterial: THREE.MeshStandardMaterial | undefined;
+const displayMaterials = new Map<boolean, THREE.MeshStandardMaterial>();
 
 // Display contents are tied to the mapped business, independently of the painted frame.
 function displayInterior(ctx: CanvasRenderingContext2D, x: number, kind: number, style: number): void {
@@ -151,7 +152,9 @@ function paintFrame(ctx: CanvasRenderingContext2D, style: number): void {
 }
 
 function shopWindowMaterial(): THREE.MeshStandardMaterial {
-  if (displayMaterial) return displayMaterial;
+  const flat = isGpuMaterialsEnabled();
+  const cached = displayMaterials.get(flat);
+  if (cached) return cached;
   const canvas = document.createElement("canvas");
   canvas.width = 3 * bayW;
   canvas.height = 12 * bayH;
@@ -167,11 +170,23 @@ function shopWindowMaterial(): THREE.MeshStandardMaterial {
     else paintFrame(ctx, style);
     ctx.restore();
   }
+  // Node renderers skip onBeforeCompile. Bake the back wall behind the goods and
+  // the frame over them once, using the same rows and UVs as the WebGL shader.
+  if (flat) {
+    for (let row = 0; row < 8; row++) {
+      const wall = row === 2 || row === 3 ? 8 : 9;
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.drawImage(canvas, 0, wall * bayH, canvas.width, bayH, 0, row * bayH, canvas.width, bayH);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(canvas, 0, (10 + row % 2) * bayH, canvas.width, bayH, 0, row * bayH, canvas.width, bayH);
+    }
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  displayMaterial = new THREE.MeshStandardMaterial({map, roughness: .62, name: "fc:storefront-room"});
-  displayMaterial.onBeforeCompile = patchStorefront;
+  const displayMaterial = new THREE.MeshStandardMaterial({map, roughness: .62, name: "fc:storefront-room"});
+  if (!flat) displayMaterial.onBeforeCompile = patchStorefront;
+  displayMaterials.set(flat, displayMaterial);
   return displayMaterial;
 }
 

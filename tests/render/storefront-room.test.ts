@@ -1,12 +1,18 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { fcUniforms } from "../../src/render/materials.ts";
+import { setGpuMaterialsEnabled } from "../../src/render/node-materials.ts";
 import { shopWindows } from "../../src/render/storefront-lettering.ts";
 
 describe("shop window interiors", () => {
   it("packs each display type in the same shared draw, leaving the wall and frame rows free", () => {
     const noop = () => {};
+    const layers: [number, number, string][] = [];
     const ctx = {
+      globalCompositeOperation: "source-over",
+      drawImage(_source: unknown, _x: number, y: number, _w: number, h: number, _dx: number, dy: number) {
+        layers.push([y/h, dy/h, this.globalCompositeOperation]);
+      },
       save: noop, restore: noop, translate: noop, clip: noop, rect: noop, beginPath: noop, ellipse: noop,
       moveTo: noop, lineTo: noop, closePath: noop, fill: noop, fillRect: noop, clearRect: noop,
       createRadialGradient: () => ({addColorStop: noop}),
@@ -36,9 +42,26 @@ describe("shop window interiors", () => {
       expect(shader.vertexShader).toContain("vShopEye =");
       expect(shader.fragmentShader).toContain("vec4 shopLayer(");
       expect(shader.fragmentShader).toContain("totalEmissiveRadiance += pane");
+      expect(layers).toEqual([]);
+
+      // The node renderer sees only the map. Every display needs a complete
+      // backing, including when switching backends after a failed GPU prewarm.
+      setGpuMaterialsEnabled(true);
+      const flat = shopWindows(shops, () => 0)!;
+      expect(flat.material).not.toBe(material);
+      expect((flat.material as THREE.Material).onBeforeCompile).toBe(THREE.Material.prototype.onBeforeCompile);
+      expect(layers).toEqual([9,9,8,8,9,9,9,9].flatMap((wall, row) => [
+        [wall, row, "destination-over"], [10 + row%2, row, "source-over"],
+      ]));
+      setGpuMaterialsEnabled(false);
+      const restored = shopWindows(shops, () => 0)!;
+      expect(restored.material).toBe(material);
+      restored.geometry.dispose();
+      flat.geometry.dispose();
       mesh.geometry.dispose();
       next.geometry.dispose();
     } finally {
+      setGpuMaterialsEnabled(false);
       vi.unstubAllGlobals();
     }
   });
