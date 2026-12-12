@@ -154,6 +154,27 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       (next) => junctionGap(dir, next) <= 18 && canContinue(next, remaining - next.street.path.len, visited)
     );
   }
+  // Regular and destination-specific fares need the same standing room and approach.
+  function loadingAt(route, car, canStop, manual) {
+    return (p) => {
+      if (onOdoulDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
+      if (kerb && !kerbFree(route, p, kerb.standing, kerb.settled ? (box) => kerb.settled(box, car) : null)) return false;
+      // Reserve a short length of unobstructed curb for the turn in and pull-out.
+      const sin = Math.sin(p.heading),
+        cos = Math.cos(p.heading);
+      if (![-7, -3, 0, 3, 7].every(d => cabFits({ ...p, x: p.x + sin * d, z: p.z - cos * d }, true))) return false;
+      if (!parked || manual) return true;
+      // A free boarding position can still have a parked car in the diagonal approach.
+      const curb = route.nearest(p.x, p.z);
+      for (let along = -34; along <= 16; along += 2) {
+        const at = curb.s + along;
+        const lane = route.lane(at);
+        const blend = along < 0 ? 1 + along / 34 : 1 - along / 16;
+        if (!cabFits(route.at(at, lane + (curb.d - lane) * blend), true)) return false;
+      }
+      return true;
+    };
+  }
   function booking(car, sequence, canStop, hail, manual, previousNames = []) {
     const origin = locate(car);
     if (!origin) return null;
@@ -216,24 +237,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         }
       }
       if (!clear) continue;
-      const loading = (p) => {
-        if (onOdoulDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
-        if (kerb && !kerbFree(route, p, kerb.standing, kerb.settled ? (box) => kerb.settled(box, car) : null)) return false;
-        // Reserve a short length of unobstructed curb for the turn in and pull-out.
-        const sin = Math.sin(p.heading),
-          cos = Math.cos(p.heading);
-        if (![-7, -3, 0, 3, 7].every(d => cabFits({ ...p, x: p.x + sin * d, z: p.z - cos * d }, true))) return false;
-        if (!parked || manual) return true;
-        // A free boarding position can still have a parked car in the diagonal approach.
-        const curb = route.nearest(p.x, p.z);
-        for (let along = -34; along <= 16; along += 2) {
-          const at = curb.s + along;
-          const lane = route.lane(at);
-          const blend = along < 0 ? 1 + along / 34 : 1 - along / 16;
-          if (!cabFits(route.at(at, lane + (curb.d - lane) * blend), true)) return false;
-        }
-        return true;
-      };
+      const loading = loadingAt(route, car, canStop, manual);
       let rider = null;
       if (hail) {
         const p = route.nearest(hail.stop.x, hail.stop.z);
@@ -264,7 +268,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
    * the map could make the car drive itself there"): the shortest legal way over the same street graph the fares use,
    * from the block the cab is on, one-way streets the right way, no U-turn at a junction. Returns { route, stop, metres }
    * (`stop`: the point in the travel lane where the cab stops, with its route metre `s`), or { error } when there is none. */
-  function routeTo(car, target) {
+  function routeTo(car, target, avoid = null) {
     const located = locate(car);
     if (!located) return { error: 'off-street' };
     const origin = { ...located, car };
@@ -285,7 +289,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
     // would not fit along (a kiosk, a closed-off stretch) is left out and the way found again.
     const banned = new Set();
     for (let attempt = 0; attempt < 8; attempt++) {
-      const way = search(origin, goals, stopAt, banned);
+      const way = search(origin, goals, stopAt, banned, avoid);
       if (!way) return { error: 'no-way' };
       const blocked = firstBlocked(way.route, way.start, way.stop.s);
       if (blocked === null) return way;
@@ -295,7 +299,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
     }
     return { error: 'no-way' };
   }
-  function search(origin, goals, stopAt, banned) {
+  function search(origin, goals, stopAt, banned, avoid) {
     const car = origin.car;
     let found = null;
     const own = goals.get(origin.dir);
@@ -322,7 +326,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       if (cur.cost > (best.get(cur.dir) ?? Infinity)) continue;
       for (const dir of exits.get(cur.dir.end) ?? []) {
         const gap = junctionGap(cur.dir, dir);
-        if (gap > 18 || banned.has(dir)) continue;
+        if (gap > 18 || banned.has(dir) || avoid?.(dir.street.edge)) continue;
         const length = dir.street.path.len, cost = cur.cost + gap + length + 14 * angle(cur.dir.leave, dir.enter);
         if (cost >= (best.get(dir) ?? Infinity)) continue;
         best.set(dir, cost);
@@ -355,5 +359,5 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       if (!cabFits(route.at(at, route.lane(at)))) return { dir: route.dirs[route.streets.indexOf(route.street(at))] };
     return null;
   }
-  return { booking, routeTo };
+  return { booking, routeTo, loadingAt };
 }

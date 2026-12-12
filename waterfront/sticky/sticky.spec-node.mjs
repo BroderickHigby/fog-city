@@ -3,8 +3,8 @@
 // one-thumb steering help (thumb-help.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStore } from './store.mjs';
-import { autoName, cleanName, createLocalBoard, pickBoard } from './board.mjs';
+import { createStore, STORE_KEY } from './store.mjs';
+import { autoName, cleanName, createLocalBoard, pickBoard, OPENING_RECORD } from './board.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
@@ -23,6 +23,23 @@ test('the shift record is stored locally: the best and the last 20', () => {
   // (no storage, or a broken one: a fresh record, no throw)
   assert.equal(createStore(null).shift(5, 1).best, 5);
   assert.equal(createStore({ getItem: () => '{bad', setItem: () => { throw Error('full'); } }).shift(7, 1).best, 7);
+});
+
+test('the northbound opening keeps the old race, shifts and name intact across reloads', async () => {
+  const storage = memory(), board = createLocalBoard(storage);
+  const legacy = { runs: 8, best: 63, bestPlace: 1 };
+  storage.setItem(STORE_KEY, JSON.stringify({ opening: legacy, bestShift: 1200, rides: 4, name: 'Golden Gull' }));
+  await board.submit({ course: 'opening', name: 'Golden Gull', seconds: 63, place: 1 });
+  const current = createStore(storage);
+  assert.equal(current.read().opening.best, null);
+  current.opening(92, 3);
+  await board.submit({ course: OPENING_RECORD.id, name: 'Golden Gull', seconds: 92, place: 3 });
+  const reloaded = createStore(storage).read();
+  assert.deepEqual(reloaded.opening, { runs: 1, best: 92, bestPlace: 3 });
+  assert.deepEqual([reloaded.name, reloaded.rides, reloaded.bestShift], ['Golden Gull', 4, 1200]);
+  assert.deepEqual(JSON.parse(storage.getItem(STORE_KEY)).opening, legacy);
+  assert.deepEqual((await board.top('opening')).map(r => r.seconds), [63]);
+  assert.deepEqual((await board.top(OPENING_RECORD.id)).map(r => r.seconds), [92]);
 });
 
 test('an automatic two-word name, and names a player types', () => {

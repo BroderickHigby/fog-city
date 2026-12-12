@@ -43,3 +43,19 @@ test('a rematch moves no money: no stake, no purse; it is won by finishing ahead
   const forfeit = settleFinish({ event: { how: 'forfeit', winner: 'player', deltaCents: 0 }, order: ['player', 'race:dax'], rematch: { rival: 'dax' }, moneyId: id });
   assert.equal(forfeit.won, false, 'a forfeited rematch is lost even from the front');
 });
+
+test('a guided finish credits just one transaction per race, never a stake or place purse', () => {
+  for (const place of [1, 2, 5]) {
+    const args = { order: field(place), moneyId: id, openingRun: true };
+    const paid = settleFinish({ ...args, event: { winner: place === 1 ? 'player' : 'dax', how: 'line', deltaCents: 100_000 } });
+    assert.equal(paid.stake, null);
+    assert.equal(paid.purse, null);
+    assert.deepEqual(paid.reward, { id: 'race:s1:7:finish', cents: 100_000 });
+    for (const how of ['forfeit', 'time']) {
+      const none = settleFinish({ ...args, event: { how, deltaCents: 0 } });
+      assert.equal(none.reward, null);
+      assert.equal(none.purse, null);
+      assert.equal(none.stake, null);
+    }
+  }
+});

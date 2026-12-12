@@ -26,6 +26,9 @@ export { motionFor };
 const FADE_S = 0.25;
 const DODGE_FADE_S = 0.12;
 const JOG_FADE_S = 0.1;
+// A shopper accelerating through several gaits can leave a 0.4 s gesture
+// blend before it finishes. Keep the leg blend shorter than a step.
+const STEP_FADE_S = 0.18;
 /** The Mixamo locomotion's own speeds (mixamo-motion.json: jog, and run as the Shift sprint), m/s. */
 const MIXAMO_JOG_MPS = 3;
 const MIXAMO_RUN_MPS = 7;
@@ -46,6 +49,26 @@ export const MIXAMO_MOTION_FILE = "models/mixamo-motion.json";
 export const MIXAMO_DODGE_FILE = "models/anim/mixamo-dodge.json";
 type ByteLoader = (path: string) => Promise<Uint8Array>;
 const motionBanks = new WeakMap<ByteLoader, Map<string, Promise<THREE.AnimationClip[]>>>();
+
+// The left toe reaches furthest forward at ~21% of walk, Slow and Casual,
+// but at ~70% of Stroll and Fast on every shipped Rocketbox character.
+// Match the supporting leg across clips with different stride lengths.
+function stepOffset(name: string): number | undefined {
+  switch (name) {
+    case "walk": case "activity:walkSlow": case "activity:walkCasual": return 0;
+    case "activity:walkStroll": case "activity:walkFast": return 0.5;
+  }
+}
+
+function blendActivity(from: THREE.AnimationAction, to: THREE.AnimationAction, fade: number): void {
+  const a = from.getClip(), b = to.getClip();
+  const start = stepOffset(a.name), end = stepOffset(b.name);
+  if (start !== undefined && end !== undefined) {
+    to.time = (from.time / a.duration + Math.abs(start - end)) % 1 * b.duration;
+    fade = STEP_FADE_S;
+  }
+  to.crossFadeFrom(from, fade, false);
+}
 
 /** A Mixamo motion bank (assets/imports/mixamo/build.ts) holding at least `needs`: shared per loader; [] when missing or unsupported. */
 function mixamoBank(bytes: ByteLoader, file: string, needs: readonly string[]): Promise<THREE.AnimationClip[]> {
@@ -502,7 +525,7 @@ export class PlayerBodies {
         chosen.time = pick.time;
         chosen.play();
         // A body just shown starts in the pose its phase gives; one already drawn blends.
-        if (from && !fresh) chosen.crossFadeFrom(from, ACTIVITY_FADE_S, false);
+        if (from && !fresh) blendActivity(from, chosen, ACTIVITY_FADE_S);
         else if (from) from.stop();
         body.activity = pick.clip;
       }
@@ -515,14 +538,14 @@ export class PlayerBodies {
       return;
     }
     if (body.activity) {
-      // Back to the plain motion: whatever it is now, it starts again under the activity's fade.
+      // Carry the step into the plain walk if the new pace is outside the activity bank.
       const from = body.extra?.get(body.activity) ?? null;
       body.activity = null;
       body.root.userData.activity = null;
       const to = body.actions[wanted];
       if (to) {
         to.reset().play();
-        if (from && !fresh) to.crossFadeFrom(from, dodge ? DODGE_FADE_S : wanted === "jog" ? JOG_FADE_S : ACTIVITY_FADE_S, false);
+        if (from && !fresh) blendActivity(from, to, dodge ? DODGE_FADE_S : wanted === "jog" ? JOG_FADE_S : ACTIVITY_FADE_S);
         else from?.stop();
         body.current = wanted;
       } else from?.stop();
@@ -546,6 +569,9 @@ export class PlayerBodies {
       // retargeting. Reverse the walk cycle as the driver steps backwards.
       const pace = body.current === "walk" ? 1.40 : body.current === "run" ? 3.20 : 5.01;
       action.timeScale = Math.sign(speed) * THREE.MathUtils.clamp(velocity / pace, 0.35, 1.65);
+    } else if (action && this.activityBank && body.current === "walk" && !dodge) {
+      // Once below the slowest gait, queueing pedestrians still advance at their actual pace.
+      action.timeScale = Math.min(2, velocity / this.walkSpeed);
     } else if (action) action.timeScale = body.current === "walk" ? Math.max(0.6, Math.min(2, velocity / this.walkSpeed))
       : body.current === "jog" ? Math.max(0.7, Math.min(2, velocity / MIXAMO_JOG_MPS))
       : body.current === "run" ? Math.max(0.7, Math.min(2, velocity / (body.actions.jog ? MIXAMO_RUN_MPS : this.runSpeed)))

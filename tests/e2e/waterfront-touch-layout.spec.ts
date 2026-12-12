@@ -2,6 +2,18 @@ import { expect, test, type Locator } from "@playwright/test";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 
+// Keep the real grid, Options and More handlers. Stand in for the 3D bootstrap's
+// ready state and the race button it inserts once the street graph is ready.
+const readyMenu = `
+  import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+  attachMenuClean();
+  const drive = document.getElementById('drive');
+  drive.before(Object.assign(document.createElement('button'), { id: 'sticky-intro-race', textContent: 'Start race' }));
+  for (const id of ['drive', 'tour', 'fly-start']) document.getElementById(id).disabled = false;
+  document.getElementById('load-status').textContent = '';
+  document.body.classList.add('city-ready');
+`;
+
 type SafeBounds = { left: number; right: number; top: number; bottom: number };
 
 async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
@@ -16,7 +28,7 @@ async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
 test("phone menus and driving controls fit the screen and accept touch in both orientations", async ({ page }) => {
   // Use the shipping page and its styles. Only the 3D bootstrap is replaced for this geometry check.
   await page.route("**/waterfront/main.js*", route =>
-    route.fulfill({ contentType: "text/javascript", body: "" }));
+    route.fulfill({ contentType: "text/javascript", body: readyMenu }));
   const cdp = await page.context().newCDPSession(page);
   for (const [width, height, top, right, bottom, left] of [
     [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
@@ -28,17 +40,29 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
       await page.goto("/waterfront/");
       const safe = { left, right: width - right, top, bottom: height - bottom };
-      await expectInsideSafeArea(page.locator("#intro"), safe);
       expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-      // The shipping bootstrap enables these controls after loading finishes.
-      const fields = page.locator("#intro select, #intro .entry button");
-      await fields.evaluateAll(elements => elements.forEach(el => el.removeAttribute("disabled")));
-      for (const field of await fields.all()) {
-        await field.scrollIntoViewIfNeeded();
-        await expect(field).toBeInViewport({ ratio: 1 });
-        await expectInsideSafeArea(field, safe);
-        await field.tap({ trial: true });
+      // The grid fills the screen. Its buttons and the scrollable Options panel must fit the safe area.
+      async function checkTargets(...selectors: string[]) {
+        for (const selector of selectors) {
+          const field = page.locator(selector);
+          await expect(field).toBeVisible();
+          // Center scrollable controls so fractional scroll rounding can't clip a panel edge.
+          await field.evaluate(el => el.scrollIntoView({ block: "center" }));
+          await expect(field).toBeInViewport({ ratio: 1 });
+          await expectInsideSafeArea(field, safe);
+          await field.tap({ trial: true });
+        }
       }
+      await checkTargets("#sticky-intro-race", "#drive", "#start-options");
+      await page.locator("#start-options").tap();
+      await expectInsideSafeArea(page.locator("#intro"), safe);
+      await checkTargets("#intro-location", ".mc-more-btn");
+      await page.locator(".mc-more-btn").tap();
+      await checkTargets("#tour", "#fly-start", ".mc-more-head button");
+      await page.locator(".mc-more-head button").tap();
+      await page.getByRole("button", { name: "Back to grid" }).tap();
+      await expect(page.locator("#intro-location")).toBeHidden();
+      await expect(page.locator("#sticky-intro-race")).toBeVisible();
 
       await page.evaluate(() => {
         document.getElementById("intro")!.hidden = true;
@@ -175,15 +199,34 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
     // in the exact format race.info() emits. All requests go to a real, isolated local board.
     await page.route("**/waterfront/main.js*", route => route.fulfill({
       contentType: "text/javascript",
-      body: `import { attachProfile } from '/waterfront/profile/index.js';
+      body: `${readyMenu}
+        import { attachProfile } from '/waterfront/profile/index.js';
         window.raceState = { phase: 'idle' };
         attachProfile({ race: { info: () => window.raceState }, pollMs: 50 });`,
     }));
-    let creates = 0;
+    let creates = 0, runPosts = 0;
     page.on("request", request => {
       if (request.url() === board.base + "/players" && request.method() === "POST") creates++;
+      if (request.url().startsWith(board.base + "/runs") && request.method() === "POST") runPosts++;
     });
     await page.goto(`/waterfront/?board=1&boardUrl=${encodeURIComponent(board.base)}`);
+    const result = page.getByRole("status", { name: "Race result" });
+    // The Marina opener keeps its own best without joining or writing to the shared board.
+    await page.evaluate(() => {
+      Object.assign(window, { raceState: { phase: "racing", raceId: 1, course: { id: "opening", name: "Ferry Building to Marina Boulevard" },
+        field: { crossed: { player: 152.25 } } } });
+    });
+    await expect(result).toContainText("Local time only. No online ranking.");
+    await expect(result).toContainText("2:32.25");
+    await page.reload();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("fogcity.board.local.v1")!).bests))
+      .toEqual({ "opening-ferry-marina-v3": 152250 });
+    expect(runPosts).toBe(0);
+    async function showBoard() {
+      await page.getByRole("button", { name: "Options", exact: true }).tap();
+      await page.locator(".mc-more-btn").tap();
+    }
+    await showBoard();
     const panel = page.locator(".board-panel");
     await expect(panel.locator("summary")).toHaveText("Leaderboard · fastest times");
     expect(creates).toBe(0);
@@ -197,6 +240,7 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
     await panel.getByRole("button", { name: "Rename" }).tap();
     await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog-Test-Driver");
     const course = panel.getByRole("combobox", { name: "Race course" });
+    await expect(course.locator('option[value^="opening"]')).toHaveCount(0);
     await course.selectOption("hills");
     await expect(panel.getByRole("list")).toHaveText("No times yet. Be the first.");
     const started = page.waitForResponse(r => r.url() === board.base + "/runs" && r.request().method() === "POST");
@@ -211,16 +255,17 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
         field: { crossed: { player: 61.25 } } } });
     });
     expect((await finished).status()).toBe(200);
-    const result = page.getByRole("status", { name: "Race result" });
     await expect(result).toContainText("#1 of 1");
     await expect(result).toContainText("1:01.25");
     await expect(panel.getByRole("list")).toContainText("Fog-Test-Driver");
     await page.reload();
+    await showBoard();
     await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog-Test-Driver");
     await panel.locator("summary").tap();
     await course.selectOption("hills");
     await expect(panel.getByRole("list")).toContainText("1:01.25");
     expect(creates).toBe(1);
+    expect(runPosts).toBe(2);
   } finally {
     await board.close();
   }

@@ -1,55 +1,30 @@
 import localFiles from './local-radio.js';
 import foolishGame from "./assets/radio/foolish-game.mp3?url";
-import thisBeat from './assets/radio/this-beat.mp3?url';
 import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
-import nightLife from './assets/radio/night-life.mp3?url';
-import dayDreams from './assets/radio/day-dreams.mp3?url';
-import eightiesSynthWave from './assets/radio/80s-synth-wave.mp3?url';
-import weUsedToDance from './assets/radio/we-used-to-dance.mp3?url';
-import funkorama from './assets/radio/funkorama.mp3?url';
-import machinesWithFeelings from './assets/radio/machines-with-feelings.mp3?url';
-import firesUptown from './assets/radio/fires-uptown.mp3?url';
-import lostInTheJungle from './assets/radio/lost-in-the-jungle.mp3?url';
-import mutantClub from './assets/radio/mutant-club.mp3?url';
-import origami from './assets/radio/origami.mp3?url';
-import fiftyOver from './assets/radio/50-over-the-speed-limit.mp3?url';
-import dearMrSuperComputer from './assets/radio/dear-mr-super-computer.mp3?url';
 
 const local = name => localFiles['./assets/radio/fog-city-music/' + name];
+// Vocal tracks only. The public edits start on the drum pickup and just before the first sung line.
 const broadcasts = [
+  ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk],
+  ['Foolish Game · Attic Ella feat. snowflake', foolishGame],
   ["Feel The Boom · ATNY", local('feel-the-boom.mp3')],
-  ["This Beat · Alex feat. Donnie Ozone", thisBeat],
   ["Dancing All Night · ATNY", local('dancing-all-night.mp3')],
-  ["Night Life", nightLife],
   ["Me vs Suno · BEXMAXX", local('me-vs-suno.mp3')],
-  ["We Used to Dance", weUsedToDance],
-  ["Foolish Game · Attic Ella feat. snowflake", foolishGame],
-  ["Love is the Funk · reiswerk feat. Duco", loveIsTheFunk],
-  ["Day Dreams", dayDreams],
   ["Come On Now · ATNY", local('come-on-now.mp3')],
-  ["80's Synth Wave", eightiesSynthWave],
   ["Ficus · Claho", local('ficus.mp3')],
-  ["Mutant Club", mutantClub],
   ["SHOW ME · ATNY", local('show-me.mp3')],
   ["Real Friends · ATNY", local('real-friends.mp3')],
-  ["Fires Uptown", firesUptown],
   ["Lost in the Music · ATNY", local('lost-in-the-music.mp3')],
-  ["Machines With Feelings", machinesWithFeelings],
   ["Thinkin of U · ATNY", local('thinkin-of-u.mp3')],
-  ["Funkorama", funkorama],
   ["Dream Killer · ATNY", local('dream-killer.mp3')],
-  ["50 Over The Speed Limit", fiftyOver],
   ["Just Not The Same · ATNY", local('just-not-the-same.mp3')],
-  ["Lost In The Jungle", lostInTheJungle],
   ["Born a Long Time Ago · AI Daily Song", local('born-a-long-time-ago.mp3')],
-  ["Origami", origami],
   ["Never Be the Same · ATNY", local('never-be-the-same.mp3')],
-  ["Dear Mr Super Computer", dearMrSuperComputer],
 ].filter(([, url]) => url);
 
 // Recorded lines, one folder per host: assets/radio/guide/<host>/<line id>.mp3. The folder may be
@@ -127,19 +102,19 @@ const remember = (key, value) => {
 };
 
 // The music continues underneath the city guide: one fact about the place the cab drives through.
-// Bay FM music is off until the player turns it on (menu or B). Off, the station plays on: turning it back on
+// The opening race starts Bay FM on the player's first gesture unless they opted out. Off, the station plays on: turning it back on
 // joins the song in progress (bay-fm/live.mjs). The host's city facts are on
 // while the player drives, with or without the music, and never on foot (owner, 2026-11-28).
 // Both choices are remembered: bayFmOn (music) and bayFmVoice (host voice). bayFmHost names the
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
-export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined) {
+export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined, musicByDefault = false) {
   const player = new Audio();
   const gain = context.createGain();
   gain.gain.value = .55;
   context.createMediaElementSource(player).connect(gain);
   gain.connect(bus);
   player.preload = 'none';
-  let index = 0, enabled = remembered('bayFmOn', false), hostOn = remembered('bayFmVoice', true), blocked = false;
+  let index = 0, enabled = remembered('bayFmOn', musicByDefault), hostOn = remembered('bayFmVoice', true), blocked = false;
   try {
     const saved=Number(globalThis.localStorage.getItem('bayFmNextSong'));
     if(Number.isInteger(saved) && saved>=0 && saved<broadcasts.length)index=saved;

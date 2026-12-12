@@ -128,7 +128,11 @@ test('every turn of every course has its row of turn boards, and every cell stan
   for (const c of courses) {
     const to = c.closed ? c.start + c.lapLength : c.finish;
     const corners = courseCorners(c.route, c.start, to);
-    assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
+    if (c.opening) {
+      // Beach, Mason, Bay, Laguna, Marina and the bend onto the westbound carriageway.
+      assert.deepEqual(corners.map((k) => k.side), [-1, -1, 1, 1, -1, 1]);
+      assert.deepEqual(corners.map((k) => k.sharp), [false, true, true, true, true, true]);
+    } else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
     corners.forEach((k, i) => {
       const boards = cornerBoards(c.route, k, { inside, seen, ground, prev: i ? corners[i - 1].s : c.start });
       // (a row of at least two: a board that would stand in a building is left out)

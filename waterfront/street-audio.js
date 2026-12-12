@@ -1,3 +1,4 @@
+import { startChime } from './race/start-chime.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createImpactTracker } from './contact-effects/impacts.mjs';
 import { createImpactVoices } from './contact-effects/voices.js';
@@ -98,30 +99,16 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
       voice.start();
     }
   }
-  /**
-   * Another car's horn (waterfront/race: Dax's two-tone air horn): the horn sample at two
-   * pitches together for `seconds`, one step higher when `high`. It never cuts the player's horn.
-   */
-  function otherHorn(seconds, high = false, gain = 0.24) {
-    if (!audible() || ctx.state !== 'running' || !sounds.has('horn')) return false;
-    const t = ctx.currentTime, level = ctx.createGain();
-    level.gain.setValueAtTime(0, t);
-    level.gain.linearRampToValueAtTime(gain, t + 0.02);
-    level.gain.setValueAtTime(gain, t + Math.max(0.03, seconds - 0.04));
-    level.gain.linearRampToValueAtTime(0, t + seconds);
-    level.connect(bus);
-    const voices = (high ? [1.26, 1.59] : [1.12, 1.41]).map((rate) => {
-      const voice = ctx.createBufferSource();
-      voice.buffer = sounds.get('horn');
-      voice.loop = true;
-      voice.playbackRate.value = rate;
-      voice.connect(level);
-      voice.start(t);
-      voice.stop(t + seconds + 0.02);
-      return voice;
-    });
-    voices[0].onended = () => { for (const voice of voices) voice.disconnect(); level.disconnect(); };
-    return true;
+  // Each note follows a simulation event. Pausing can't trigger the next light early.
+  function raceChime(cue) {
+    if (!audible() || document.hidden || ctx.state === 'closed') return;
+    const samples = startChime(cue, ctx.sampleRate);
+    const voice = ctx.createBufferSource();
+    voice.buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    voice.buffer.copyToChannel(samples, 0);
+    voice.connect(bus);
+    voice.onended = () => voice.disconnect();
+    voice.start();
   }
   let inCar = false;
   // Collisions, scrapes, kerb strikes and landings, from the physics each tick.
@@ -169,7 +156,7 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     impacts: () => ({ ...impacts.info(), voices: voices.info() }),
     horn,
     setHorn,
-    otherHorn,
+    raceChime,
     passenger(event='shut') {
       if(event==='unlatch') play('door-close', .075, 2.45, 3600, .4);
       else play('door-close', 0.26, 0.96, 1800, 0.4);

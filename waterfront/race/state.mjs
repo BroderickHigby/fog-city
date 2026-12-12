@@ -1,10 +1,11 @@
-// Race Dax, milestone M1 "honk and race": the challenge, the three-honk start, the race and its
+// Race Dax, milestone M1 "honk and race": the challenge, the three-chime start, the race and its
 // result, as a pure reducer. Time counts sim ticks (60 Hz), never wall time. The game
 // (waterfront/race/index.js) feeds one input per tick and acts on the events that come back.
 // No Math.random: line choice comes from the race count, so a replay is exact.
 
 export const HZ = 60;
 export const STAKE_CENTS = 100000;
+export const OPENING_REWARD_CENTS = 100000;
 export const TIMING = Object.freeze({
   narrateAfter: Math.round(2.5 * HZ), // after the first driving input
   notice: 45 * HZ, // "Honk to race Dax (H)" window
@@ -12,16 +13,16 @@ export const TIMING = Object.freeze({
   cooldown: 20 * HZ, // after a decline, before the next offer
   fareLine: 30 * HZ, // the fare-on-board line repeats no sooner
   fade: Math.round(0.4 * HZ), // out, then in
-  countIn: 60, // the countdown line plays, then the first honk
-  honkGap: 60, // one second between Dax's honks
-  honks: Object.freeze([0.3, 0.3, 0.6]), // seconds each; the third is long
+  countIn: 60, // the countdown line plays, then the first chime
+  honkGap: 60, // one second between chimes
+  honks: Object.freeze([0.3, 0.3, 0.6]), // legacy event timings in seconds
   banner: 3 * HZ,
   result: 10 * HZ, // (owner, 2026-12-03: the result asks nothing and goes by itself; was 20 s)
   leadHold: 2 * HZ, // a lead must last this long to count as a change
   lineGap: 8 * HZ, // at least this long between two race lines
   limit: 12 * 60 * HZ, // a race that runs this long ends as a loss
 });
-/** Go: the third honk ends (honk 3 starts 2 s after honk 1, lasts 0.6 s). */
+/** The distinct Go cue follows the third chime by 0.6 s. */
 export const GO_TICK = TIMING.countIn + 2 * TIMING.honkGap + Math.round(TIMING.honks[2] * HZ);
 
 export const STAKE_CARD = 'Race Dax: Ferry Building to the Marina. Win $1,000. Lose $1,000. Dax today: Stock. Honk again to accept.';
@@ -40,10 +41,10 @@ export const LINES = Object.freeze({
   fare: ['Drop your customer first. I don\'t race with witnesses.', 'Finish your fare. I can wait. I\'m between ventures.'],
   decline: ['Thought so.', 'Smart. Protect your downside.', 'No? Fine. I\'ll go disrupt someone else.'],
   countdown: [
-    'Three honks. Then you learn about acceleration.',
-    'On the third honk. Try to keep up with the pitch.',
-    'Three honks. The last one is long. Like my runway, I hope.',
-    'Eyes up, cabbie. Go on my third honk.',
+    'Three chimes, then Go. Try to keep up.',
+    'Wait for Go, cabbie. Three chimes first.',
+    'Three chimes. We launch on Go.',
+    'Eyes up, cabbie. Three chimes, then Go.',
   ],
   heLeads: [
     'This view of you in my mirror? Ten out of ten.',
@@ -84,7 +85,7 @@ export function createRaceState() {
     phase: 'idle', t: 0, tick: 0,
     firstInputAt: null, narrated: false, noticeUntil: -1, daxOffered: false,
     cooldownUntil: 0, fareLineAt: -Infinity, offerCount: 0, declines: 0,
-    raceId: 0, races: 0, wins: 0, losses: 0,
+    raceId: 0, openingRun: false, races: 0, wins: 0, losses: 0,
     startTick: 0, leader: null, pendingLeader: null, pendingSince: 0, leadChanges: 0,
     lineAt: -Infinity, used: [],
     winner: null, raceTicks: 0, gapM: 0, deltaCents: 0, how: null,
@@ -212,15 +213,18 @@ export function stepRace(state, input = {}) {
 }
 
 function accept(s, events, rematch = false) {
-  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
+  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, openingRun: false, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
   events.push({ type: 'accept', rematch, raceId: next.raceId });
   return next;
 }
 function finish(s, events, winner, how) {
-  const deltaCents = winner === 'player' ? STAKE_CENTS : -STAKE_CENTS;
+  // Only the guided start pays for completing the route, regardless of place.
+  const deltaCents = s.openingRun ? (how === 'line' ? OPENING_REWARD_CENTS : 0)
+    : winner === 'player' ? STAKE_CENTS : -STAKE_CENTS;
   const next = { ...to(s, 'banner'), winner, how, deltaCents, raceTicks: s.tick - s.startTick, races: s.races + 1,
     wins: s.wins + (winner === 'player' ? 1 : 0), losses: s.losses + (winner === 'dax' ? 1 : 0) };
   events.push({ type: 'finish', winner, how, deltaCents, raceId: s.raceId, seconds: next.raceTicks / HZ });
+  if (s.openingRun) return next; // no wager or Dax payout line
   const list = how === 'forfeit' ? LINES.forfeit : winner === 'player' ? LINES.youWin : LINES.heWins;
   return raceLine(next, events, list, s.raceId - 1, true);
 }
@@ -244,7 +248,7 @@ export function requestRace(state, blocked = null) {
  * From idle or an open offer straight to the grid; blocked (a fare, on foot) nothing happens but the
  * fare line. The grid then waits for Dax's arrival (stepRace input gridReady) before the countdown.
  */
-export function startNow(state, blocked = null) {
+export function startNow(state, blocked = null, staged = false, openingRun = false) {
   const events = [];
   if (state.phase !== 'idle' && state.phase !== 'offered') return { state, events };
   if (blocked) {
@@ -252,7 +256,13 @@ export function startNow(state, blocked = null) {
     return { state, events };
   }
   const s = accept({ ...state, offerCount: state.offerCount + 1 }, events);
+  s.openingRun = openingRun;
   events.at(-1).by = 'button';
+  // A player already looking at the grid needs no transport, fade or second prompt.
+  if (staged) {
+    events.push({ type: 'grid' }, { type: 'honk', n: 1, seconds: TIMING.honks[0] });
+    return { state: { ...to(s, 'countdown'), t: TIMING.countIn }, events };
+  }
   return { state: s, events };
 }
 

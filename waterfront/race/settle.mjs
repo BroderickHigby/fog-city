@@ -4,19 +4,22 @@
 // forfeit earns no purse.
 import { purseFor } from './field.mjs';
 
-export function settleFinish({ event, order, rematch = null, moneyId }) {
+export function settleFinish({ event, order, rematch = null, moneyId, openingRun = false }) {
   const position = order.indexOf('player') + 1;
   const nextRematch = rematch
     ? { ...rematch, won: event.how !== 'forfeit' && position < order.indexOf('race:' + rematch.rival) + 1 }
     : null;
   const won = nextRematch ? nextRematch.won : event.winner === 'player';
-  const purseCents = event.how === 'forfeit' || rematch ? 0 : purseFor(position);
+  const rewardCents = openingRun && !rematch && event.how === 'line' ? event.deltaCents : 0;
+  const purseCents = openingRun || event.how === 'forfeit' || rematch ? 0 : purseFor(position);
   return {
     position,
     won,
     rematch: nextRematch,
     purseCents,
-    stake: rematch ? null : { id: moneyId, cents: event.deltaCents },
+    rewardCents,
+    stake: rematch || openingRun ? null : { id: moneyId, cents: event.deltaCents },
+    reward: rewardCents ? { id: moneyId.replace(/:leg1$/, ':finish'), cents: rewardCents } : null,
     purse: purseCents ? { id: moneyId.replace(/:leg1$/, ':purse'), cents: purseCents } : null,
   };
 }

@@ -10,7 +10,7 @@ export const STEP_MS = 3600; // a new card every 3.6 s
 const PILE = 3;              // cards kept on the pile
 
 const params = new URLSearchParams(globalThis.location?.search ?? "");
-const review = ['perf', 'postcard', 'reviewCamera', 'sight', 'photo', 'buildingId'].some(k => params.has(k));
+const review = globalThis.document?.getElementById('intro')?.classList.contains('grid-start') || ['perf', 'postcard', 'reviewCamera', 'sight', 'photo', 'buildingId'].some(k => params.has(k));
 const cards = postcards.views.filter(v => v.still);
 // The stills by file name. A URL built from a variable is invisible to the build, which then leaves the
 // pictures out of the release (they 404ed on fogcity.fun), so the build is shown every still here.

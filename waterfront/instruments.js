@@ -1,3 +1,4 @@
+import { fareDirection } from './fare-arrows.mjs';
 import { dollars } from './taximeter.mjs';
 import { createStreetMap } from './street-map.js';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -67,13 +68,14 @@ export function createInstruments(outbound, geography) {
     ctx.strokeStyle = '#16272b';
     ctx.stroke();
   }
-  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait) {
+  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false) {
     const next = turns.find((e) => e.s > pos.s + 3),
       s = pos.s,
       street = route.street(s);
     const detached = pos.dist > Math.max(25, street.width * 0.5 + 10);
     const districtMetres=route===outbound ? s : outbound.nearest(car.x,car.z).s;
-    const destination=route.districts.at(-1).name;
+    // The road runs on past the finish to let the field slow down.
+    const destination = openingRace ? 'Marina Blvd' : route.districts.at(-1).name;
     const place = detached || route!==outbound
       ? map.placeAt(car)
       : southern
@@ -93,7 +95,7 @@ export function createInstruments(outbound, geography) {
                   : districtMetres < outbound.length - 250
                     ? 'Presidio'
                     : 'Crissy Field';
-    el('place').textContent = place;
+    el('place').textContent = openingRace && !detached && s < 470 ? 'Ferry Building' : place;
     el('speed').textContent = Math.round(Math.hypot(car.speed, car.lateral) * 2.23694);
     el('trans').textContent = car.speed < -0.2 ? 'R' : 'D' + (gear + 1);
     el('rev').style.width = clamp((rpm / 4900) * 100, 0, 100) + '%';
@@ -119,17 +121,15 @@ export function createInstruments(outbound, geography) {
     }
     let note = '';
     if (target) {
-      const distance = Math.hypot(car.x - target.x, car.z - target.z);
+      const { metres: distance, bearing: turn } = fareDirection(route, target, car, pos);
       const pickup = fare.phase === 'pickup';
       const boarding = pickup && ['approaching','boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
-        : close ? 'Stop beside the rider' : 'Pick up the waiting rider')
+        : close ? 'Stop beside the rider' : fare.parkRide ? 'Pick up on Marina Boulevard' : 'Pick up the waiting rider')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
       dir = boarding ? 'PASSENGER BOARDING' : close ? 'HOLD THE BRAKE'
         : (pickup ? 'PICKUP' : 'DROPOFF') + ' · ' + formatDistance(distance);
-      const bearing=Math.atan2(target.x-car.x,car.z-target.z)-car.heading;
-      const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing));
       arrow = close ? '●' : Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰';
       if (!close && !boarding && !detached && next && next.s < target.s && next.s - s < 175) {
         const delta = route.at(next.s + 8).heading - route.at(next.s - 8).heading;
@@ -140,7 +140,7 @@ export function createInstruments(outbound, geography) {
           name = streetNames[next.name] ?? next.name;
         }
       }
-      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
+      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? 'Drop off in Golden Gate Park' : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
     } else if (receipt) note = receipt.depleted ? 'Passenger bailed · $0.00' : 'Fare paid · ' + dollars(receipt.amount) + ' of ' + dollars(receipt.quote);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';
     else if (riderState==='exiting' || riderState==='alighting') note = 'Passenger getting out';

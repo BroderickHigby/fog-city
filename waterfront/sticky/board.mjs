@@ -4,6 +4,15 @@
 //   globalThis.__fogProfile = { name(): string, board: { submit(entry): Promise, top(course, n): Promise<rows> } }
 // before the finish. Until then the board lists this browser's own runs, stored locally.
 // A row: { name, seconds, place, you (true for this player's runs), at (ms) }.
+import { OPENING_COURSE } from './opening-course.mjs';
+
+// The gameplay ID still selects the opening race. The hosted board and older
+// saves use that ID for Pier 39 → Ferry Building, the opposite direction.
+export const OPENING_RECORD = Object.freeze({ id: 'opening-ferry-marina-v3', shared: false });
+export function courseRecord(id) {
+  return id === OPENING_COURSE.id ? OPENING_RECORD : { id, shared: true };
+}
+
 const ADJECTIVES = ['Foggy', 'Salty', 'Golden', 'Breezy', 'Misty', 'Sunny', 'Hilly', 'Speedy', 'Mellow', 'Rolling', 'Bright', 'Windy'];
 const ANIMALS = ['Otter', 'Sea Lion', 'Pelican', 'Parrot', 'Gull', 'Crab', 'Heron', 'Seal', 'Coyote', 'Raccoon', 'Hawk', 'Whale'];
 

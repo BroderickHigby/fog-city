@@ -242,3 +242,35 @@ test('Dax\'s race lines: at least 8 s apart, none twice in one race, one per lea
   for (let i = 1; i < lines.length; i++) assert.ok(lines[i].at - lines[i - 1].at >= TIMING.lineGap, 'too soon: ' + lines[i].text);
   assert.equal(new Set(lines.map((l) => l.text)).size, lines.length, 'no line twice');
 });
+
+test('a staged start commits once and shows three immediately, then two, one and Go', () => {
+  const idle = createRaceState();
+  const first = startNow(idle, null, true);
+  assert.deepEqual(types(first.events), ['accept', 'grid', 'honk']);
+  assert.equal(first.state.phase, 'countdown');
+  assert.equal(first.events.at(-1).n, 1);
+  assert.equal(brakesHeld(first.state), true);
+  assert.deepEqual(startNow(first.state, null, true).events, []);
+  const race = run(first.state, GO_TICK - TIMING.countIn);
+  assert.deepEqual(types(race.events), ['honk', 'honk', 'go']);
+  assert.deepEqual(race.events.slice(0, 2).map(e => e.n), [2, 3]);
+  assert.equal(race.state.phase, 'racing');
+  assert.equal(brakesHeld(race.state), false);
+  assert.equal(startNow(idle, 'fare', true).state.phase, 'idle');
+  assert.equal(startNow(idle).state.phase, 'grid');
+});
+
+test('the opening drive rewards the finish once, including behind Dax, and leaves other starts alone', () => {
+  const start = startNow(createRaceState(), null, true, true);
+  const driving = run(start.state, GO_TICK).state;
+  assert.equal(driving.phase, 'racing');
+  for (const finished of ['player', 'dax']) {
+    const done = run(driving, 3, { finished });
+    assert.equal(done.state.winner, finished);
+    assert.equal(done.state.deltaCents, 100_000);
+    assert.deepEqual(done.events.filter(e => e.type === 'finish').map(e => e.deltaCents), [100_000]);
+    assert.equal(startNow(stopRace(done.state).state).state.openingRun, false);
+  }
+  assert.equal(stopRace(driving).state.deltaCents, 0);
+  assert.equal(stepRace({ ...driving, tick: driving.startTick + TIMING.limit }).state.deltaCents, 0);
+});

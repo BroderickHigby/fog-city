@@ -102,6 +102,27 @@ test('shoppers cross both doors, clear each other and stop to look out over the 
   assert.ok(paused.size >= 6);
 });
 
+test('shoppers steer through bends without sliding sideways or braking at route markers', () => {
+  const visitors = createNeighborhoodWalkers(null, world);
+  const previous = new Map();
+  let movingTurns = 0;
+  for (let i = 0; i < 40 / DT; i++) {
+    for (const { id, x, z, v, heading } of visitors.step(inside, car, null, DT)) {
+      const last = previous.get(id);
+      if (last) {
+        const turn = Math.abs(heading - last.heading);
+        assert.ok(turn <= 3.2 * DT + 1e-9, 'abrupt pivot by ' + id);
+        assert.ok(Math.abs(v - last.v) <= 3 * DT + 1e-9, 'abrupt speed change by ' + id);
+        assert.ok(Math.abs(x - last.x - v * DT * Math.sin(heading)) < 1e-8, 'lateral slip by ' + id);
+        assert.ok(Math.abs(z - last.z + v * DT * Math.cos(heading)) < 1e-8, 'longitudinal slip by ' + id);
+        if (v > .5 && turn > .01) movingTurns++;
+      }
+      previous.set(id, { x, z, v, heading });
+    }
+  }
+  assert.ok(movingTurns > 0, 'exercise turns taken at walking speed');
+});
+
 test('a person in the doorway stops an incoming shopper, who resumes after they pass', () => {
   const visitors = createNeighborhoodWalkers(null, world);
   const player = at(-.91, 1.68);
