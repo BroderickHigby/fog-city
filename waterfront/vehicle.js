@@ -7,6 +7,7 @@ import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
+import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { patchLens } from './taxi-lighting/lens.js';
@@ -75,7 +76,7 @@ function contactShadow(anisotropy) {
   const alphaMap = new T.TextureLoader().load(contactShadowUrl);
   alphaMap.anisotropy = anisotropy;
   const mesh = new T.Mesh(
-    new T.PlaneGeometry(3.1, 5.9),
+    new T.PlaneGeometry(SHADOW_WIDTH, SHADOW_LENGTH),
     new T.MeshBasicMaterial({
       color: 0x000000,
       alphaMap,
@@ -88,7 +89,7 @@ function contactShadow(anisotropy) {
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
-export async function createCab(scene, renderer, convertible = true, rideId = null) {
+export async function createCab(scene, renderer, convertible = true, rideId = null, deckAt = null) {
   const ride = SPORTS_RIDES[rideId] ?? null;
   if (ride) convertible = true;
   const chassis = new T.Group(),
@@ -298,15 +299,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
-      const gap = landingPlane ? Math.max(0,c.y-landingPlane.h) : 0;
-      shadow.visible = c.grounded !== false || Boolean(landingPlane);
-      shadow.material.opacity = 1 / (1 + .55 * gap);
-      shadow.scale.setScalar(1 + Math.min(4,gap) * .09);
-      shadow.position.set(c.x, (landingPlane?.h ?? c.y) + .262 - crossingDrop, c.z);
-      if (landingPlane) {
-        shadow.rotation.set(Math.atan(landingPlane.slopeF), -c.heading, Math.atan(landingPlane.slopeR), 'YXZ');
-      } else shadow.quaternion.copy(chassis.quaternion);
-      shadow.rotateX(-Math.PI / 2);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, deckAt);
     },
   };
 }
