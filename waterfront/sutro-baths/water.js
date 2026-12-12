@@ -177,7 +177,7 @@ ${FINISH}`;
 export function addWater(group, pools, low) {
   let root = group;
   while (root.parent) root = root.parent;
-  const bay = root.getObjectByName('atmosphere-water')?.material.uniforms;
+  const bay = root.getObjectByName(low ? 'low-sky-water' : 'atmosphere-water')?.material.uniforms;
   const uniforms = {
     ...T.UniformsUtils.clone(T.UniformsLib.fog),
     seconds: {value: 0},

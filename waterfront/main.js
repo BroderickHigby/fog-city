@@ -1,4 +1,4 @@
-import { bathhouse } from './sutro-baths/entry.js';
+import { bathhouse, touringBaths } from './sutro-baths/entry.js';
 import { sutroWorld, sutroFloor, SUTRO_VIEW, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
 import { makeFoot } from '../src/sim/foot.ts';
 import {pier19ArchFloor,pier19ArchFootWorld} from './embarcadero/pier-nineteen-gate-site.mjs';
@@ -412,7 +412,7 @@ async function start() {
   const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'ferry' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
   const startId=viewName;
-  const baths = bathhouse(scene, low);
+  const baths = bathhouse(scene, low, error => failGame(error, 'Sutro Baths could not load. Reload to try again.'));
   const atBaths = viewName === 'sutro-baths' && !photoView;
   if (atBaths) await baths.load();
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
@@ -2488,7 +2488,7 @@ async function start() {
   }
   let guideCar = null;
   function walkingPlace(player) {
-    return sutroFloor(player.x,player.z) != null ? 'Sutro Baths · 1896' : ferryMarketAt(player);
+    return touringBaths(player) ? 'Sutro Baths · 1896' : ferryMarketAt(player);
   }
   function updatePrompt() {
     const busy = doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading;
@@ -2530,12 +2530,13 @@ async function start() {
     const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
-    if (!race.locked() && !navigating && !(atBaths && walking.player)) actPromptView.hint();
+    if (!race.locked() && !navigating && !touringBaths(walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
   let filmClock = null, filmCam = null;
   function nextFrame(ms) {
+    if (needsReload) return;
     if (graphicsPaused) {
       previous = ms;
     } else {
@@ -3011,7 +3012,7 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: !!walking.player && sutroFloor(walking.player.x,walking.player.z)!=null, hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.

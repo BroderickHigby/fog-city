@@ -8,6 +8,9 @@ import { buildWorld } from '../../src/sim/world.ts';
 import { DT } from '../../src/sim/contract.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
+import { findGrip, holdPlace, topHeightAt, vehicleTop } from '../foot-moves/moves.mjs';
+import { streetXZ } from '../soma-streets/grade.mjs';
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import { createKerbCars, KERB_MASS } from './kerb-cars.mjs';
 
 const flat = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
@@ -93,6 +96,25 @@ test('a shoved kerb car stops short of a person on the sidewalk and never touche
   assert.ok(person.closest > 0.3, 'kept clear by ' + person.closest.toFixed(2) + ' m');
 });
 
+test('the walker stands and grips at the drawn roof as a kerb car crosses Third Street', async () => {
+  const { kerbCar: usable } = await import('./kerb-cars.mjs');
+  const c = { ...kerbCar(0, 0, Math.PI), slot: { kitRoof: 1.44 } };
+  const body = usable(c).body;
+  for (const [x, z] of [[0, 0], streetXZ(32, 0), streetXZ(0, 0)]) {
+    c.x = x; c.z = z;
+    const { state, heading } = usable(c);
+    const top = vehicleTop(body.kind, body.box.hl, body.box.hw, body.height);
+    const pose = { x, y: body.y, z, heading }, roof = c.y + fleetDrawLift(x, z) + 1.44;
+    const hold = findGrip([{ key: body.key, pose, top }], x + top.hw + .3, z, c.y);
+    assert.equal(topHeightAt(top, pose, x, z), roof);
+    assert.equal(holdPlace(hold, pose).grip.y, roof);
+    assert.equal(state.y, c.y);
+  }
+  // The detailed model can finish loading while the parked car stands still.
+  c.slot = {};
+  assert.equal(usable(c).body.height, usable(c).model.dimensions.bodyHeight);
+});
+
 test('the car the walker uses follows a shoved kerb car: its pose, its body and its speed', async () => {
   const { kerbCar: usable, kerbHeading } = await import('./kerb-cars.mjs');
   const c = { ...kerbCar(0, 0, Math.PI / 2), id: 'e1/L/0', color: [1, 1, 1] };
@@ -107,7 +129,10 @@ test('the car the walker uses follows a shoved kerb car: its pose, its body and 
       limits: carLimits(car, s, ROAD.wheels, 0, { manual: true }), roadFeel: ROAD, tireHeight: () => 0, dt: DT });
     car = n.car; s = n.suspension;
     kerb.hit(contacts); kerb.step(flat, DT, () => [c], () => []);
+    assert.equal(body.y, c.y + fleetDrawLift(c.x, c.z));
+    assert.equal(kerb.body(c).y, c.y);
     const now = usable(c);
+    assert.equal(now.state.y, c.y);
     assert.equal(now, k);
     assert.deepEqual([now.x, now.z, now.state.x, now.state.z, now.body.x, now.body.z], [c.x, c.z, c.x, c.z, c.x, c.z]);
     assert.equal(now.heading, kerbHeading(c.angle));

@@ -19,7 +19,7 @@
 // slid without a full refresh (its draw slots are moved in place).
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
-import { buildKit } from './kit.mjs';
+import { buildKit, CAR_TYPES } from './kit.mjs';
 import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
@@ -36,6 +36,7 @@ import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard r
 // (carNear 80 -> 170, first-race polish 2026-12-03: past 80 m a kerb car was the 20-triangle far form, a plain dark
 // box in the open lots along The Embarcadero; the 150-triangle car with wheels, glass and lamps now holds to 170 m)
 export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 170, carFar: 380, realNear: REAL_CAR_RANGE_M });
+const kitRoofs = new Map(CAR_TYPES.map(t => [t.id, t.roof]));
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
 const REFRESH_M = 10;
@@ -247,7 +248,8 @@ export function createStreetLife(parent, options = {}) {
     if (gid === undefined) return;
     const i = set.used++;
     if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
-    if (p.half) p.slot = { set, i, gen: drawGen }; // (a kerb car: moved in place when struck, moveDrawn)
+    // A patch is only the contact shadow of a detailed fleet model.
+    if (p.half) p.slot = { set, i, gen: drawGen, kitRoof: piece === p.patch ? null : kitRoofs.get(p.type) };
     carEuler(p);
     m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
