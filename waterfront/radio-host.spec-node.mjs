@@ -85,3 +85,18 @@ test('a built-in voice that never speaks leaves the caption up, and one that nev
   g.context.currentTime=60;g.host.update({...at,driving:false});await flush();
   assert.equal(g.spoken[0].cancelled,true);assert.equal(g.host.status().speaking,null);assert.equal(g.levels.at(-1),.55);
 });
+
+test('the guide leaves the opening bars clear even when the song duration is unknown', async t => {
+  const f = fixture(t);
+  f.player.duration = Infinity;
+  for (const [time, ready] of [[0, 0], [.4, 4], [2, 2]]) {
+    Object.assign(f.player, { currentTime: time, readyState: ready });
+    f.context.currentTime++;
+    f.host.update(at); await flush();
+    assert.equal(f.sources.length, 0);
+  }
+  f.player.readyState = 4;
+  f.context.currentTime++;
+  f.host.update(at); await flush();
+  assert.equal(f.sources.length, 1);
+});

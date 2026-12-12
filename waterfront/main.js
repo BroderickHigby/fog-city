@@ -1439,8 +1439,6 @@ async function start() {
       carSound = createCarSound(audioContext, bus);
       voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
       voiceBudget.setOnFoot(Boolean(walking.player));
-      streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
-      cableAudio = createCableAudio(audioContext, bus);
       radio = createCabRadio(audioContext, bus, showRadio, line => {
         // The line on air, as a caption: the place first, then what the host says.
         const caption = $('bayfm-line');
@@ -1448,6 +1446,8 @@ async function start() {
         $('caption-toggle').hidden = !line;
         if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
       }, () => muted, voiceBudget, Boolean(openingStart) && params.get('mute') !== '1');
+      streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
+      cableAudio = createCableAudio(audioContext, bus);
       startAudioContext(audioContext);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
@@ -1458,7 +1458,8 @@ async function start() {
     const on = state.enabled && !state.blocked;
     $('radio').textContent = state.blocked ? 'Play Bay FM · B' : state.enabled ? 'Bay FM on · B' : 'Bay FM off · B';
     $('radio').setAttribute('aria-pressed', String(state.enabled));
-    $('radio-track').textContent = state.blocked ? 'Tap to start the music' : on ? 'Now playing: ' + state.title : 'Radio is off';
+    $('radio-track').textContent = state.blocked ? 'Tap to start the music' : !on ? 'Radio is off'
+      : (state.playing ? 'Now playing: ' : 'Loading… ') + state.title;
     $('next-track').disabled = !on;
     // The host's city facts play while driving even with the music off (owner, 2026-11-28).
     $('host-voice').disabled = false;
