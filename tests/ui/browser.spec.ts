@@ -129,3 +129,35 @@ test("an active mission dialog can be reopened after dismissal",async({page})=>{
   await page.keyboard.press("Escape");await page.getByRole("button",{name:"Open phone"}).click();
   await page.getByRole("dialog").getByRole("button",{name:"Continue",exact:true}).click();await expect(page.getByRole("textbox")).toBeVisible();
 });
+
+test("a private Join stays clickable while public rooms and scores refresh", async ({ page }) => {
+  await page.clock.install();
+  let online = 1;
+  await page.route("**/rooms?world=sf", route => route.fulfill({ json: { online, rooms: [] } }));
+  await page.route("**/leaderboard?*", route => route.fulfill({ json: { entries: [] } }));
+  await page.route("**/me", route => route.fulfill({ json: { stats: null } }));
+  await page.evaluate(async () => {
+    const path = "/src/ui/multiplayer.ts", { mountMultiplayer } = await import(path);
+    mountMultiplayer({
+      host: document.body, worldName: "sf", relayUrl: "ws://" + location.host + "/relay",
+      files: { manifest: { tiles: [], spawn: { x: 0, z: 0, heading: 0 } } },
+      search: "?room=DEFG2345", world: {}, city: {},
+    });
+  });
+  const lobby = page.getByRole("group", { name: "Multiplayer lobby" });
+  const code = lobby.getByRole("textbox", { name: "Room code" });
+  await expect(code).toHaveValue("DEFG2345");
+  const join = await lobby.getByRole("button", { name: "Join", exact: true }).elementHandle();
+  if (!join) throw new Error("Missing invitation button");
+  await join.focus();
+  await page.clock.fastForward(31_000);
+  await expect(lobby).toContainText("1 online");
+  await expect(lobby).toContainText("No matches yet.");
+  online = 2;
+  await page.clock.fastForward(5_000);
+  await expect(lobby).toContainText("2 online");
+  expect(await join.evaluate(el => el === document.activeElement)).toBe(true);
+  await code.fill("BAD");
+  await join.click();
+  await expect(lobby.locator("output")).toHaveText("Room codes are 8 letters and digits.");
+});

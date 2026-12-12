@@ -621,6 +621,7 @@ async function start() {
       traffic: traffic.vehicles,
       curbTop,
       apronHeight: forecourt.height,
+      deckHeight: southWaterfront.deckHeight,
       convertible: cab.vaultEntry,
       vaultExit: cab.vaultExit,
       riderReady: cab.boarding.ready,

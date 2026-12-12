@@ -14,10 +14,14 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 import * as T from 'three';
 import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
 import {createWardrobe,createWalkingLooks} from './wardrobe.mjs';
+import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
+import {createPortraits} from './portraits.mjs';
+import {warmPeople} from './warm-people.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 import {CrowdHumans} from '../../src/render/crowd-humans.ts';
+import {PLAYER_DODGE_FILE} from '../../src/render/player-body.ts';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {leapDrawOffset} from '../../src/render/human-motion.ts';
 import {ContactShadows} from '../../src/render/contact-shadows.ts';
@@ -90,10 +94,15 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
   const url=(p)=>assetRoot+p;
-  const bytes=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
+  const load=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
+  // Every character parses its own copy of the same optional motion file.
+  let dodgeBytes;
+  const bytes=p=>p===PLAYER_DODGE_FILE
+    ? dodgeBytes??=load(p).catch(error=>{dodgeBytes=null;throw error;})
+    : load(p);
   const loader=createTileLoader();
   const [meta,bin0,bin1,crowdGlb,dogGlb,pigeonGlb]=await Promise.all([
-    fetch(url('models/humanoid-vat.json')).then(r=>r.json()),
+    fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes),
     fetch(url('models/humanoid-vat-adult-lod0.bin')).then(r=>r.arrayBuffer()),
     fetch(url('models/humanoid-vat-adult-lod1.bin')).then(r=>r.arrayBuffer()),
     loader.loadAsync(url('models/humanoid-crowd.glb')),
@@ -105,6 +114,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const humans=initialFocus
     ? new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})
     : new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
+  if(initialFocus)warmPeople(state,initialFocus,humans,nearM);
   humans.group.name='promenade:humans';group.add(humans.group);
   // The fare's skinned pose across the walker/rider switch at the cab (waterfront/boarding).
   const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;
@@ -113,7 +123,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   // Joggers: their own skinned bodies in running clothes (runners/index.js), same support and budget.
   const runners=createRunnerBodies(bytes,!low,state.people);group.add(runners.group);
   runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));
-  const warmRange=low?76:93; // Keep the existing preload radius and draw budget.
+  const warmRange=low?76:93; // Normal chase range. Only zoomed-in views extend this.
   const warmBody=w=>(w.jog?runners:humans).preload(w.id);
   if(initialFocus)for(const w of state.people){
     if(Math.hypot(w.x-initialFocus.x,w.z-initialFocus.z)<warmRange)warmBody(w);
@@ -193,7 +203,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const morph=new T.Mesh();morph.morphTargetInfluences=[0];
 
   // ---- per frame
-  const glances=createGlances(),wardrobe=createWardrobe();
+  const glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0};
@@ -203,6 +213,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
     const cx=camera?camera.position.x:car.x,cz=camera?camera.position.z:car.z;
+    const zoom=portraitScale(camera);
     if(camera){camera.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);}
     const list=[];
     const people=state.people,pas=state.passenger;
@@ -214,6 +225,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(camera){sphere.center.set(w.x,y+.9,w.z);inView=frustum.intersectsSphere(sphere);}
       else inView=(dx*Math.sin(car.heading)-dz*Math.cos(car.heading))>-8;
       if(!inView&&d>6)return;
+      if(d>=warmRange&&d<warmRange*zoom)warmBody(w);
       list.push({w,d,y});
     };
     for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M)consider(w);
@@ -240,7 +252,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       // sequence starts a run even at walking speed and holds it while braking.
       const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
       const wasNear=seen.has(w.id);
-      if(nearNow.size<nearCap&&(d<nearM||wasNear&&d<nearKeep||w===pas&&d<nearKeep+10)){
+      if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
         const step=wasNear?dt:dt+lookOf(w).phase*.3;
@@ -252,6 +264,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
             if(root){
+              portraits.fit(root,rigId);
               // Solo strip walkers can hail and board a cab. Leave their rider outfit unchanged.
               if(w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||
                 w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'){
@@ -329,7 +342,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     stats.totes=bags.count;
   }
   function dispose(){
-    wardrobe.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
+    wardrobe.dispose();portraits.dispose();humans.dispose();runners.dispose();shadows.dispose();bags.dispose();
     for(const v of vats){v.vat.dispose();v.mesh.dispose();}
     for(const m of [dogs,pigeons])if(m){m.geometry.dispose();m.dispose();}
     stall.geometry.dispose();stall.material.map.dispose();stall.material.dispose();

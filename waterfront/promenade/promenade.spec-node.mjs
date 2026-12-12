@@ -6,7 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {prepareWorld} from '../world.mjs';
-import {makeCurbs} from '../curbs.mjs';
+import {CURB_BASE_LIFT,makeCurbs} from '../curbs.mjs';
+import {pointInPolygon} from '../south-waterfront/plan.mjs';
+import {FERRY} from '../south-waterfront/sites.mjs';
 import {spawnCab,advanceCab,tourInput,startFare,updateFare,DT} from '../journey.mjs';
 import {propsFromStreetDetail,propsNear} from '../../src/sim/props.ts';
 import {boxDistance} from '../../src/sim/dodge.ts';
@@ -15,7 +17,7 @@ import {meshGroundHeight} from '../../src/sim/world.ts';
 import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,PROFILE} from './crowd.mjs';
 import {BOARD,ALIGHT,VAULT_OUT} from '../boarding/script.mjs';
 import {curbsideDoorPoint} from '../passenger-door.mjs';
-import {framePoint,solidAt,STRIP_BAND} from './places.mjs';
+import {framePoint,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
 const json=f=>JSON.parse(read(f));
@@ -35,6 +37,32 @@ function onSurface(state,w){
 function inProp(w){
   return propsNear(world,w.x,w.z,1.2).some(p=>Math.hypot(p.x-w.x,p.z-w.z)<p.r+.12);
 }
+
+test('Ferry walkers follow the south basin paving across the zero wheel-contact threshold',()=>{
+  const basin=FERRY.decks.find(d=>d.id==='ferry-south-basin');
+  const deckHeight=(x,z)=>pointInPolygon(x,z,basin.polygon)?3.28:null;
+  const contact=(x,z)=>Math.max(curbs.contact(x,z),(deckHeight(x,z)??0)-meshGroundHeight(world,x,z)-CURB_BASE_LIFT);
+  const {surface}=createCrowd(route,world,{...curbs,contact},{deckHeight});
+  // Two walkers on the shallow edge, then the same slab above much lower ground.
+  for(const [x,z,raised] of [[70.195,114.603,false],[71.06,105.507,false],[78.389,113.301,true]]){
+    assert.equal(deckHeight(x,z),3.28);
+    assert.equal(contact(x,z)>0,raised);
+    assert.ok(Math.abs(surface(x,z)-3.28)<1e-6);
+  }
+});
+
+test('low decks only fill the gap above bare ground, leaving other pedestrian supports intact',()=>{
+  const x=70.195,z=114.603,g=meshGroundHeight(world,x,z);
+  const floor=(deck,base=0,contact=0,stone=null,apron=null)=>
+    makeSurface(world,{contact:()=>contact},()=>stone,()=>apron,()=>deck)(x,z,base);
+  assert.equal(floor(null),g);
+  assert.equal(floor(g-.1),g);
+  assert.equal(floor(g+.1,.2),g+.2);
+  assert.equal(floor(g+CURB_BASE_LIFT),g+CURB_BASE_LIFT);
+  assert.equal(floor(g+3),g);
+  assert.equal(floor(g+.1,0,.16,g+.4),g+.4);
+  assert.equal(floor(g+.1,0,0,null,g+.12),g+.12);
+});
 
 test('people start on the raised strip or the Ferry plaza, clear of street props',()=>{
   const state=createCrowd(route,world,curbs);

@@ -32,6 +32,7 @@ import { unshuffleBytes } from '../../src/io/assets.ts';
 import { applyQuality, installQualityMenu } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
+import { openingRigFiles } from './opening-rigs.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -86,10 +87,10 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 const held = []; // { url, kind, place, release }
 let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, early: 0 };
-/** A policy "early" file near the camera (only once the camera is known: trackLoads). */
+/** A foreground rig from the opening pose or a policy "early" file near the camera. */
 function early(url) {
   const v = viewer?.(), key = assetKey(url);
-  return Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
+  return openingRigFiles.has(key) || Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
 }
 
 /** The menu is playable: held files start, and later objects warm their shaders against the lit scene. */
