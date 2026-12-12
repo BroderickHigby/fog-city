@@ -1,15 +1,46 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {Group, Raycaster, Vector3} from 'three';
+import {Group, Raycaster, ShaderLib, Vector3} from 'three';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
+import {fcUniforms} from '../../src/render/materials.ts';
 import {ferryArrival} from './ferry-arrival.js';
 import doc from '../../content/landmarks.json' with {type:'json'};
 
 const entry = doc.landmarks.find(l => l.id === 'ferry-building');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('a Ferry start draws its clock, keeps the doors open and preserves the hall through the material upgrade', async t => {
+// Keep references to the shared GLB materials before the instance is furnished.
+function materialsBefore(scene) {
+  const materials = new Map();
+  scene.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const source = mesh.material;
+    materials.set(source.name, {mesh, source, hook:source.onBeforeCompile});
+  });
+  return materials;
+}
+
+function assertTowerDaylight(materials) {
+  for (const name of ['tower_sandstone_shade', 'sandstone', 'sandstone_trim', 'light_clock_face']) {
+    const {mesh, source, hook} = materials.get(name);
+    assert.equal(mesh.material, source, name);
+    assert.equal(source.onBeforeCompile, hook, name);
+  }
+  for (const name of ['tower_sandstone', 'tower_sandstone_trim', 'clock-surround', 'tower-arcade-band']) {
+    const {mesh, source, hook} = materials.get(name);
+    assert.equal(source.onBeforeCompile, hook, name);
+    assert.notEqual(mesh.material, source, name);
+    assert.equal(mesh.material.map, source.map, name);
+    assert.notEqual(mesh.material.customProgramCacheKey(), source.customProgramCacheKey(), name);
+    const shader = {...ShaderLib.standard, uniforms:{}};
+    mesh.material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.fcNight, fcUniforms.fcNight, name);
+    assert.match(shader.fragmentShader, /void main.*\bfcNight\b/s, name);
+  }
+}
+
+test('a Ferry start preserves clock movement, daylight, open doors and the hall through the material upgrade', async t => {
   const previous = {self:globalThis.self, createImageBitmap:globalThis.createImageBitmap};
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({width:1,height:1});
@@ -21,16 +52,21 @@ test('a Ferry start draws its clock, keeps the doors open and preserves the hall
   });
   const root = new Group();
   const loader = createTileLoader();
+  const parse = bytes => loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+  let previewMaterials;
   const terminal = ferryArrival(root,{loadAsync: async url => {
     const bytes = await readFile(new URL(url));
     assert.ok(bytes.length < 2500000);
-    return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+    const gltf = await parse(bytes);
+    previewMaterials = materialsBefore(gltf.scene);
+    return gltf;
   }},true,()=>{});
   let retired;
   const ready = new Promise(resolve => terminal.place(entry,()=>3,{retire(id){retired=id;resolve();}}));
   await ready;
   assert.equal(retired, entry.id);
   assert.equal(terminal.stage, 'preview');
+  assertTowerDaylight(previewMaterials);
   const hall = root.getObjectByName('Ferry market hall');
   const hand = root.getObjectByName('clock_hour_N');
   const before = hand.quaternion.clone();
@@ -56,9 +92,12 @@ test('a Ferry start draws its clock, keeps the doors open and preserves the hall
     ray.set(new Vector3(-112,y,27),new Vector3(1,0,0));
     assert.equal(ray.intersectObject(root)[0]?.object.name, 'Ferry Building · south fanlight');
   }
-  const full = new Group();
+  const detail = await readFile(new URL('../../public/models/ferry-building.glb',import.meta.url));
+  const {scene:full} = await parse(detail);
+  const fullMaterials = materialsBefore(full);
   terminal.detail(full);
   assert.equal(terminal.stage,'detail');
+  assertTowerDaylight(fullMaterials);
   assert.equal(root.children.length,0);
   assert.ok(hall && full.getObjectByName('Ferry market hall') === hall);
 });
