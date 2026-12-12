@@ -112,6 +112,7 @@ import { ModelRegistry } from '../src/render/model-registry.ts';
 import { createTileLoader } from '../src/render/gltf-loader.ts';
 import { loadPalmModels } from '../src/render/palm-models.ts';
 import { createNightMaterials } from '../src/render/props.ts';
+import { waitForSurfaceMaps } from './air-perf/texture-gate.js';
 import { loadSurfaceTextures } from '../src/render/surface-textures.ts';
 import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
@@ -197,7 +198,7 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true } = 
   // Install these patches before the scans and atlas wrap the same shared shaders.
   installNearCover(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
-  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, onAsphaltAlbedo: crosswalkFinish.setScan });
+  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';

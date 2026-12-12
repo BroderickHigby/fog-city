@@ -166,6 +166,16 @@ function cachedBlob(url) {
   });
 }
 
+// The gate is installed once per page. Surface scans replace an already visible
+// material, so hiding the first draw is not an option. Keep that material intact
+// until its colour, normal and roughness maps can all be sampled on the same draw.
+const surfaceSets = new Set(), surfaceMaps = new WeakSet();
+export function waitForSurfaceMaps(maps) {
+  if (!T.Texture.prototype.__fcTextureGate || maps.every(t => t.version > 0)) return true;
+  for (const map of maps) surfaceMaps.add(map);
+  return new Promise(resolve => surfaceSets.add({ maps, resolve }));
+}
+
 export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M } = {}) {
   const stats = { on: false, halve, evict, far: Boolean(far && evict), shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
@@ -607,7 +617,10 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const old = phase.settling ? Infinity : t0 - LAZY_AFTER_MS;
       for (let n = 0; ready.length && (phase.settling || n < LAZY_PER_FRAME * (phase.stretch ?? 1));) {
         if (spent || performance.now() - t0 > budget) break;
-        const i = ready.findIndex((r) => r.at < old && !wanted.has(r.texture) && !unplaced(r, t0));
+        // Surface scans have no slots on the mesh until the entire set is ready.
+        // Spend spare budget on them without competing with visible cars and buildings.
+        const i = ready.findIndex(r => !wanted.has(r.texture) &&
+          (surfaceMaps.has(r.texture) || (r.at < old && !unplaced(r, t0))));
         if (i < 0) break;
         const [r] = ready.splice(i, 1), texture = r.texture;
         if (!usable(texture)) continue;
@@ -615,6 +628,13 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         release(texture); n++;
         if (renderer) { try { renderer.initTexture(texture); } catch { /* uploaded by its first draw */ } stats.uploaded++; }
       }
+    }
+    for (const batch of surfaceSets) {
+      if (batch.maps.some(t => waiting.has(t))) continue;
+      surfaceSets.delete(batch);
+      for (const map of batch.maps) surfaceMaps.delete(map);
+      // A closed image can leave the queue without ever being released.
+      batch.resolve(batch.maps.every(t => t.version > 0));
     }
     for (const t of wanted) if (!waiting.has(t)) wanted.delete(t);
     if (evict && kept.size) evictOld(t0);
