@@ -128,7 +128,11 @@ test('every turn of every course has its row of turn boards, and every cell stan
   for (const c of courses) {
     const to = c.closed ? c.start + c.lapLength : c.finish;
     const corners = courseCorners(c.route, c.start, to);
-    assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
+    if (c.opening) {
+      assert.equal(corners.length, 1, 'the only signed turn is onto Beach at Pier 39');
+      assert.equal(corners[0].side, -1);
+      assert.equal(corners[0].sharp, false);
+    } else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
     corners.forEach((k, i) => {
       const boards = cornerBoards(c.route, k, { inside, seen, ground, prev: i ? corners[i - 1].s : c.start });
       // (a row of at least two: a board that would stand in a building is left out)

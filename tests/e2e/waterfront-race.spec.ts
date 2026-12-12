@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Two whole races in the shipped game, from the Start race button to the money in the wallet.
-//  1. Pier 39 to the Ferry Building, driven by the race's own test driver (race/autopilot.mjs) from the
+//  1. Ferry Building to Pier 39, driven by the race's own test driver (race/autopilot.mjs) from the
 //     grid over every checkpoint to the line: the player wins the $1,000 stake from Dax and a purse.
 //  2. The Fisherman's Wharf sprint with the taxi left standing on the grid: the field finishes, the race
 //     ends 45 s after the first car in, the player is last and owes Dax the $1,000 stake, with no purse.
@@ -81,9 +81,9 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(before.wallet).toMatchObject({ cents: 0, rides: 0, recent: {} });
   expect(before.race).toMatchObject({ phase: "idle", races: 0 });
 
-  // ---- Race 1: Pier 39 to the Ferry Building, driven by the race's test driver.
+  // ---- Race 1: Ferry Building to Pier 39, driven by the race's test driver.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true } }));
-  const grid = await startRace(page, "Pier 39 to the Ferry Building");
+  const grid = await startRace(page, "Ferry Building to Pier 39");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
   expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
 

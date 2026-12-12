@@ -1,11 +1,12 @@
 // R on the grid or in the countdown puts the car back on its grid slot, facing the course (owner,
 // 2026-12-03: "i started facing the wrong way in a race"). Before, it took the street recovery pose,
-// which heads along the street's drawn direction: on the opening course's grid that is backwards.
+// which heads along the street's drawn direction: on the old Beach St grid that is backwards.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resetKind } from './state.mjs';
 import { loadRaceCity } from './field-table.mjs';
 import { gridSlots } from './field.mjs';
+import { buildCourse } from './courses.mjs';
 import { recoveryPose } from '../recovery.mjs';
 
 test('R on the grid or in the countdown is the grid slot; while racing the respawn; else the street', () => {
@@ -15,9 +16,11 @@ test('R on the grid or in the countdown is the grid slot; while racing the respa
   assert.equal(resetKind({ phase: 'idle' }), 'street');
 });
 
-test('why: the street pose at the opening grid faces against the course', async () => {
+test('street recovery can face backwards on an eastbound grid on Beach St', async () => {
   const { world, roads, courses, ground } = await loadRaceCity();
-  const slot = gridSlots(courses.find((c) => c.id === 'opening'))[3];
+  // Reproduce the original eastbound start. The new opening sprint runs the other way.
+  const opening = courses.find((c) => c.id === 'opening');
+  const slot = gridSlots(buildCourse(roads, { start: opening.start, stops: [...opening.stops].reverse() }))[3];
   const height = ground ?? (() => 0);
   const p = recoveryPose(slot, roads, world, height, () => []);
   assert.ok(p, 'a street pose near the grid');

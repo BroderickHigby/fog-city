@@ -30,7 +30,8 @@ import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXE
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
 import { gradeCourse } from './city-surfaces/course-grade.mjs';
-import { buildCourses } from './race/courses.mjs';
+import { COURSES, buildCourse } from './race/courses.mjs';
+import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
 import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
@@ -143,18 +144,15 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
   const route = makeRoute(extendItinerary(buildItinerary(roads), roads));
   // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
   Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
-  // The other race courses (race/courses.mjs) graded the same way, after it: a street they share keeps its grade.
-  const courseGrades = buildCourses(roads, route).filter((c) => !c.north).map((c) => {
+  // The opening sprint follows the north course exactly, so grade only its return
+  // carriageway and the independent courses. Shared streets keep their first grade.
+  const courseGrades = [gradeOpeningReturn(world, roads, route)];
+  for (const def of COURSES) {
+    if (def.north || def.opening) continue;
+    const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
-    // (the lattice holds a grade change only at its samples, 10 m apart: a wider smoothing spreads a dip's
-    // change of grade over several of them, so no single one is a crease that throws a car; a course's own
-    // `grade` (race/hills.mjs: the crests the hill course keeps as jumps) is added to it)
-    // (a course with its own grade step, the opening course's (sticky/opening-grade.mjs: a function), keeps the north
-    // course's ground; an object `grade` (race/hills.mjs) only adds options)
-    const fn = typeof c.grade === 'function' ? c.grade : null;
-    const options = { from: c.gradeFrom ?? 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...(fn ? {} : c.grade) };
-    return fn ? fn(world, lap, route, options) : gradeCourse(world, lap, options);
-  });
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));
+  }
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
   // The Hyde St crest at Chestnut St, the cable car jump (cablecar-jump/crest.mjs), after the courses: a sample they graded keeps theirs.
   Object.defineProperty(world, 'hydeCrest', { value: gradeHydeCrest(world, roads), configurable: true, enumerable: false, writable: true });
