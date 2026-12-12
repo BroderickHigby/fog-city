@@ -1,0 +1,10 @@
+Bay FM city guide
+
+The Fog City contributors adapted the browser game's
+waterfront/bay-fm/guide-lines.json for eo-radio at 691bf7df2. The 88 place
+records match the browser script at cd74a2db0. Each record cites the
+source of its fact. The script also includes the hosts' names, general
+lines and their playback conditions. It contains no voice recordings.
+The eo-radio table follows the workspace licence (Apache-2.0).
+
+Output SHA-256: 13e0d1e80a36f5f739a118f459405642322a19562616f8c792c6b940eea51b06

@@ -1032,7 +1032,7 @@
   ]
  },
  "crate_table_counts": {
-  "tables": 92,
+  "tables": 96,
   "no_notice": 37,
   "no_licence": 5,
   "no_reader": 6,
@@ -1529,7 +1529,9 @@
    "builder": null,
    "builder_in_repo": null,
    "readers": [
-    "eo-audio"
+    "eo-app",
+    "eo-audio",
+    "eo-radio"
    ],
    "tier": null,
    "coverage": null,
@@ -1693,6 +1695,49 @@
    "builder_in_repo": null,
    "readers": [
     "eo-agents"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-agents/data/fog-taxi.json",
+   "files": 1,
+   "bytes": 666,
+   "sha256": "8312f5affa86041ac6d3789a2b81f1762b7376c419c4887826bc5b1df8e06da9",
+   "notice": "native/eo-agents/data/fog-taxi.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": "8312f5affa86041ac6d3789a2b81f1762b7376c419c4887826bc5b1df8e06da9",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": "scripts/assets/fog-taxi/build_fog_taxi.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-agents",
+    "eo-app"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-app/data/city-survey-baseline.json",
+   "files": 1,
+   "bytes": 4138,
+   "sha256": "fc8e067f6f2a05d4f7dc7ed1edc57bcf825868e6704e5396c7b0461e4ec56421",
+   "notice": "native/eo-app/data/city-survey-baseline.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": "fc8e067f6f2a05d4f7dc7ed1edc57bcf825868e6704e5396c7b0461e4ec56421",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app"
    ],
    "tier": null,
    "coverage": null,
@@ -1910,8 +1955,8 @@
   {
    "layer": "native/eo-landmarks/data/ferry-building.json",
    "files": 1,
-   "bytes": 10704,
-   "sha256": "f87b8b0ed94d77eaf2b6562733e9e3a69d57457052b2d6333aa5c9782c77413c",
+   "bytes": 12592,
+   "sha256": "7d35c52f378a0c5496f44a47522f33e6be9af86613258450e7e02fb7f565b8a4",
    "notice": null,
    "licences": null,
    "recorded_output_sha256": null,
@@ -2127,8 +2172,8 @@
   {
    "layer": "native/eo-landmarks/data/skyline-buildings.json",
    "files": 1,
-   "bytes": 229540,
-   "sha256": "58ddc2eac6b2d00e27ed0baf301c78753998ca30dd419b5f3bc67f378bda78d9",
+   "bytes": 231414,
+   "sha256": "520400438e68cb010eea759fdf9a835f587e064db8ef212b2c2c500ffc63417a",
    "notice": "native/eo-landmarks/data/skyline-buildings.NOTICE.txt",
    "licences": [
     "ODbL-1.0"
@@ -2487,7 +2532,7 @@
    "layer": "native/eo-props/data/sign-art-manifest.json",
    "files": 1,
    "bytes": 42145,
-   "sha256": "accd79e3b8021b77da575efe186d9c795f2dcbe0aef050c4866a96504e93c1a4",
+   "sha256": "43c558e32950f6aeb748db2c42170a1a741e0cb15be186355839d390eed2f611",
    "notice": "self",
    "licences": [
     "public-domain"
@@ -2578,6 +2623,49 @@
    "builder_in_repo": null,
    "readers": [
     "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-radio/data/bay-fm.json",
+   "files": 1,
+   "bytes": 1606,
+   "sha256": "40998d8fcdc080ba19f968c291be81e9842eb8c907c30ffeb7eadd1c64718463",
+   "notice": "native/eo-radio/data/bay-fm.NOTICE.txt",
+   "licences": [
+    "CC0-1.0",
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": "40998d8fcdc080ba19f968c291be81e9842eb8c907c30ffeb7eadd1c64718463",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-radio"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-radio/data/guide-lines.json",
+   "files": 1,
+   "bytes": 48298,
+   "sha256": "13e0d1e80a36f5f739a118f459405642322a19562616f8c792c6b940eea51b06",
+   "notice": "native/eo-radio/data/guide-lines.NOTICE.txt",
+   "licences": [
+    "Apache-2.0"
+   ],
+   "recorded_output_sha256": "13e0d1e80a36f5f739a118f459405642322a19562616f8c792c6b940eea51b06",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-radio"
    ],
    "tier": null,
    "coverage": null,
