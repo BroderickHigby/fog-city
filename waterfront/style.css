@@ -723,7 +723,6 @@ body.playing #perf { top: 109px; }
 /* Phones in a race (test-health, 2026-11-30): the place name, shift total and map make way for the
    race lines, which each get their own band; nothing in the race HUD covers another part of it. */
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
-  body:has(#race-status:not([hidden])) #hud > header,
   body:has(#race-status:not([hidden])) #navcard { display: none; }
   body #race-standings { top: 14px !important; }
   #race-status { top: 14px; left: 220px; right: 204px; transform: none; max-width: none; flex-wrap: wrap; white-space: normal; gap: 1px 8px; padding: 5px 9px; }
@@ -733,15 +732,53 @@ body.playing #perf { top: 109px; }
   #race-count.digit, #race-count.go { font-size: 72px; }
 }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
-  body:has(#race-status:not([hidden])) #hud > header { display: none; }
+  /* Keep a 44px camera target and its accessible label alongside the landmark. */
+  #hud:has(#race-status:not([hidden])) nav button { padding-inline: 5px; }
+  #hud:has(#race-status:not([hidden])) nav #album-photo-btn { justify-content: center; }
+  #hud:has(#race-status:not([hidden])) nav #album-photo-btn span { position: absolute; clip-path: inset(50%); }
   #race-status { top: 62px; left: 14px; right: 14px; max-width: none; }
   #race-caption { top: 132px; left: 14px; transform: none; max-width: calc(100vw - 28px); padding: 6px 10px; font-size: 12px; }
-  body #race-standings { top: 198px !important; }
   #race-count { top: 72%; }
   #race-count.digit, #race-count.go { font-size: 64px; } /* clear of the map card and the speedometer */
   body #race-pay { bottom: 296px; } /* right side, above the race notice: clear of the speedometer and the countdown */
   body #notice { bottom: 288px; left: 50%; max-width: calc(100vw - 32px); }
   body:has(#race-status:not([hidden])) #notice { bottom: 244px; } /* under the standings in a race */
+}
+/* Dock the passing landmark below the standings so the next set of arrows stays visible. */
+body:has(#race-status:not([hidden])) #sticky-toast {
+  left: 16px; top: 274px; transform: none; width: 186px; text-align: left;
+  background: var(--panel); padding: 8px 10px; border-radius: 6px; border-left-width: 3px;
+  font-size: 12px; line-height: 1.2;
+}
+body:has(#race-status:not([hidden])) #sticky-toast b { font-size: 16px; letter-spacing: 0; }
+body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
+@media (pointer: fine) and (max-height: 540px) {
+  body:has(#race-status:not([hidden])) #race-standings { line-height: 1.1 !important; }
+  /* In a shallow window the map already occupies the lower left. */
+  body:has(#race-status:not([hidden])) #sticky-toast { left: auto; right: 18px; top: 144px; }
+}
+@media (pointer: coarse) {
+  body:has(#race-status:not([hidden])) #hud > header { display: none; }
+  body:has(#race-status:not([hidden])) #sticky-toast small { display: none; }
+}
+@media (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (min-height: 481px) {
+  /* Use the place-name slot above the map, leaving room for the three menu buttons. */
+  body:has(#race-status:not([hidden])) #sticky-toast {
+    left: var(--pad-left); top: var(--pad-top); width: clamp(100px, 100vw - 224px, 194px);
+    min-height: 44px; display: grid; align-content: center; padding: 0 clamp(4px, 5vw - 12px, 10px);
+    font-size: clamp(10px, 3vw, 12px); line-height: 1.06;
+  }
+  body:has(#race-status:not([hidden])) #sticky-toast b { font-size: clamp(12px, 3.5vw, 15px); }
+  body:has(#race-status:not([hidden])) #race-standings { top: max(calc(var(--pad-top) + 186px), 28dvh) !important; line-height: 1.25 !important; }
+}
+@media (pointer: coarse) and (max-width: 560px) {
+  #hud:has(#race-status:not([hidden])) nav #mp-open { max-width: 80px; padding: 1px 5px; line-height: 1.1; overflow-wrap: anywhere; }
+}
+@media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
+  body:has(#race-status:not([hidden])) #sticky-toast {
+    left: max(var(--pad-left), 16px); top: 174px; padding: 4px 8px; font-size: 11px;
+  }
+  body:has(#race-status:not([hidden])) #sticky-toast b { font-size: 14px; }
 }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
 #loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% center; }
