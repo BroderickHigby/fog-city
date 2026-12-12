@@ -372,3 +372,73 @@ test('a kerb car keeps its detailed form to 150 m and more; the far form is the 
     assert.ok(near <= 400, `${t.id}: ${near} triangles`);
   }
 });
+
+test('a walker stays on a wagon roof while its detailed model loads', async t => {
+  const T = await import('three');
+  const { createStreetLife } = await import('./index.js');
+  const { createOnFoot } = await import('../on-foot.js');
+  const { PlayerBodies } = await import('../../src/render/player-body.ts');
+  const { makeFoot } = await import('../../src/sim/foot.ts');
+  const { buildWorld } = await import('../../src/sim/world.ts');
+  const { makeCar } = await import('../../src/sim/car.ts');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { REAL_CAR_MODELS, kerbCar } = await import('./kerb-cars.mjs');
+  const { vehicleFamilyTiers } = await import('../family-models.js');
+  t.mock.method(PlayerBodies, 'load', async () => ({ group: new T.Group(), setSupportHeight() {} }));
+  // Load the actual fleet geometry from disk, stubbing only the browser's image decoder.
+  for (const name of ['self', 'createImageBitmap']) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => { if (before) Object.defineProperty(globalThis, name, before); else delete globalThis[name]; });
+  }
+  globalThis.self ??= globalThis;
+  globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', function (path) {
+    const bytes = readFileSync(new URL('../../public/models/waterfront-fleet/' + path.split('/').pop(), import.meta.url));
+    return this.parseAsync(new Uint8Array(bytes).buffer, '');
+  });
+  const scene = new T.Scene(), life = createStreetLife(scene, { roads, ground: () => 0 });
+  t.after(() => life.dispose());
+  await life.loaded;
+  const geometry = new T.BufferGeometry();
+  geometry.userData.fcBuildings = [];
+  life.prepare('t-8_4', geometry, new T.Matrix4(), scene, new Map());
+  const camera = { position: new T.Vector3(-3750, 90, 2250) };
+  life.update(camera);
+  const cars = life.standingCars([-4000, 2000, -3500, 2500]).filter(c => c.slot);
+  const wagon = cars.find(c => c.type === 'wagon');
+  camera.position.set(wagon.x, 4, wagon.z);
+  life.update(camera);
+  const nearby = p => life.nearby(p, { onFoot: true });
+  const walking = createOnFoot(scene, buildWorld([]), false, nearby, { prepare() {} }, () => .16);
+  const away = makeCar(45, 45, 0, 0);
+  const tick = () => walking.step({ throttle: 0, steer: 0, brake: 0, actions: 0 }, away);
+  const roof = wagon.y + .155 + CAR_TYPES.find(t => t.id === 'wagon').roof;
+  walking.begin(makeFoot(wagon.x, roof, wagon.z, 0));
+  tick();
+  assert.equal(walking.move.mount, 'kerb:' + wagon.id);
+  assert.equal(wagon.realSlot, undefined);
+  await Promise.all(Object.values(REAL_CAR_MODELS).map(vehicleFamilyTiers));
+  life.update(camera);
+  assert.ok(wagon.realSlot);
+  tick();
+  assert.equal(walking.move.mount, 'kerb:' + wagon.id);
+  assert.deepEqual([walking.player.x, walking.player.y, walking.player.z], [wagon.x, roof, wagon.z]);
+
+  // Longer parking slots must not stretch the vertical axis of the detailed mesh.
+  for (const t of CAR_TYPES) {
+    const c = cars.find(c => c.type === t.id);
+    camera.position.set(c.x, 4, c.z);
+    life.update(camera);
+    await Promise.resolve();
+    life.update(camera);
+    const { rec, i } = c.realSlot;
+    const bounds = new T.Box3(), matrix = new T.Matrix4();
+    for (const mesh of rec.meshes) {
+      mesh.getMatrixAt(i, matrix);
+      bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(matrix));
+    }
+    const { body } = kerbCar(c);
+    assert.equal(body.height, t.roof, t.id);
+    assert.ok(Math.abs(bounds.max.y - body.y - body.height) < .002, t.id);
+  }
+});

@@ -98,21 +98,18 @@ test('a shoved kerb car stops short of a person on the sidewalk and never touche
 
 test('the walker stands and grips at the drawn roof as a kerb car crosses Third Street', async () => {
   const { kerbCar: usable } = await import('./kerb-cars.mjs');
-  const c = { ...kerbCar(0, 0, Math.PI), slot: { kitRoof: 1.44 } };
+  const c = kerbCar(0, 0, Math.PI);
   const body = usable(c).body;
   for (const [x, z] of [[0, 0], streetXZ(32, 0), streetXZ(0, 0)]) {
     c.x = x; c.z = z;
     const { state, heading } = usable(c);
     const top = vehicleTop(body.kind, body.box.hl, body.box.hw, body.height);
-    const pose = { x, y: body.y, z, heading }, roof = c.y + fleetDrawLift(x, z) + 1.44;
+    const pose = { x, y: body.y, z, heading }, roof = c.y + fleetDrawLift(x, z) + 1.48;
     const hold = findGrip([{ key: body.key, pose, top }], x + top.hw + .3, z, c.y);
     assert.equal(topHeightAt(top, pose, x, z), roof);
     assert.equal(holdPlace(hold, pose).grip.y, roof);
     assert.equal(state.y, c.y);
   }
-  // The detailed model can finish loading while the parked car stands still.
-  c.slot = {};
-  assert.equal(usable(c).body.height, usable(c).model.dimensions.bodyHeight);
 });
 
 test('the car the walker uses follows a shoved kerb car: its pose, its body and its speed', async () => {

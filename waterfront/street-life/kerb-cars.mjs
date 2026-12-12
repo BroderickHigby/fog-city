@@ -67,7 +67,6 @@ export function kerbCar(c) {
     u.angle = c.angle; u.heading = u.state.heading = heading;
     u.body.box = { heading, hl: c.half, hw: u.model.dimensions.halfWidth };
   }
-  u.body.height = c.slot?.kitRoof ?? u.model.dimensions.bodyHeight;
   u.speed = c.sim ? Math.hypot(c.sim.speed, c.sim.lateral) : 0;
   return u;
 }
