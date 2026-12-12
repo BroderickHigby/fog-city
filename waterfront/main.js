@@ -351,12 +351,14 @@ async function start() {
   if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
+  // Cab models load alongside the city. They only sample its decks at render time.
+  const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, wheelDeck);
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
       loadWorld().then(r => (markLoad('got-world'), r)),
-      createCab(scene, renderer, openTop).then(r => (markLoad('got-cab'), r)),
+      loadCab(openTop).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance(),
     ]);
@@ -505,11 +507,14 @@ async function start() {
     markings,
     forecourt.strips,
   );
+  function wheelDeck(x, z) {
+    return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);
+  }
   const curbs = harborGrade.wrapCurbs({
     ...pavement,
     contact(x, z) {
       const curb = presidio.contact(x, z) || pavement.contact(x, z);
-      const deck = southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);
+      const deck = wheelDeck(x, z);
       return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
     },
   });
@@ -911,7 +916,7 @@ async function start() {
   // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic)
   function rideView(id, model = null) {
     if (!rideViews.has(id)) {
-      const make = SPORTS_RIDES[id] || !model ? createCab(scene, renderer, true, id) : createFamilyRideView(scene, model);
+      const make = SPORTS_RIDES[id] || !model ? loadCab(true, id) : createFamilyRideView(scene, model);
       const pending = make.then(view => {
         view.setVisible(false);
         view.setReflection(env);
@@ -1670,10 +1675,10 @@ async function start() {
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
       kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
-    createView: () => createCab(scene, renderer, true, 'riptide-spider').then(view => {
+    createView: () => loadCab(true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
     // (the field and the courses, race/field-game.js: the rivals' cars, the road graph, back to the north route after)
-    roads, rivalView: (m) => (typeof m === 'string' ? createCab(scene, renderer, m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m) : createFamilyRideView(scene, m)).then(view => {
+    roads, rivalView: (m) => (typeof m === 'string' ? loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m) : createFamilyRideView(scene, m)).then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
     onEnd() { if (navigation !== northRoute) changeLeg(northRoute); },
     onGrid(p, course = northRoute) {
@@ -1695,7 +1700,7 @@ async function start() {
       const model = streetModel(id);
       const sport = Object.hasOwn(SPORTS_RIDES, id) ? id : null;
       const view = model ? await createFamilyRideView(scene, model)
-        : await createCab(scene, renderer, id !== 'taxi-sedan' && (openTop || Boolean(sport)), sport);
+        : await loadCab(id !== 'taxi-sedan' && (openTop || Boolean(sport)), sport);
       view.setReflection?.(env);
       view.setWeather?.(WEATHER_CHOICES[weather].lamps, weather, { instant: true });
       return view;
@@ -2982,8 +2987,8 @@ async function start() {
     act: { chooseMode, place: (p) => { if (!recoverCab({ ...p, y: ground(p.x, p.z) })) return false; if (p.speed) { car = { ...car, speed: p.speed }; previousCar = car; } return true; } } });
   // The daily shift (waterfront/daily): the same 3 fares and race for every player today, the streak.
   cablecarJump = attachCablecarJump({ params, scene, camera, ground, cablecars, roads, traffic, parked, streetLife: city.streetLife, taxiView: () => cab, obstacles: (p) => nearbyObjects(p), get: () => ({ car: rendered?.car ?? car, lift: cab.occupants.driverLift }), place: (p) => recoverCab(p),
-    createDaxView: () => createCab(scene, renderer, true, 'riptide-spider').then(v => { v.setReflection(env); v.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return v; }),
-    createCarView: (m) => createCab(scene, renderer, m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m).then(v => { v.setReflection(env); v.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return v; }) });
+    createDaxView: () => loadCab(true, 'riptide-spider').then(v => { v.setReflection(env); v.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return v; }),
+    createCarView: (m) => loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m).then(v => { v.setReflection(env); v.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return v; }) });
   attachDaily({ $, scene, race, meter, roads, ground, params, get: () => ({ mode, car, walking: walking.player, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }), act: { chooseMode, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   if (startRide) await enterRide(startRide, true);
   applyWeather(true);
