@@ -65,6 +65,13 @@ test('the standings: cars in at the line first by their time, the rest by their 
   assert.equal(purseFor(1), 50000); assert.equal(purseFor(4), 5000); assert.equal(purseFor(8), 0); assert.equal(purseFor(9), 0);
 });
 
+test('the opening field protects the F line while the standard north race keeps its passing rules', () => {
+  for (const id of ['opening', 'north']) {
+    const field = createField(city.courses.find((c) => c.id === id));
+    for (const { d } of field) assert.equal(d.avoidRailMedian, id === 'opening', id);
+  }
+});
+
 test('10 seeded races against the race test driver: he averages 2nd to 6th, wins 1 to 4, and every rival beats him at least once', async () => {
   const rows = await runTable({ count: 10, from: 1, course: 'north', workers: 5 });
   const b = balance(rows);

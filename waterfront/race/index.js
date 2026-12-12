@@ -591,7 +591,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (r.boarded && taxi) {
         takeover?.cancel?.();
         const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
-        dax = createDax(route, { car: { ...taxi, speed: 0, lateral: 0, yawRate: 0 }, tune, progress: dax.progress, seed: dax.seed, ground, tireHeight: body?.tireHeight });
+        dax = createDax(route, { car: { ...taxi, speed: 0, lateral: 0, yawRate: 0 }, tune, progress: dax.progress, seed: dax.seed, avoidRailMedian: dax.avoidRailMedian, ground, tireHeight: body?.tireHeight });
         daxOut = false;
         enterTaxi(dax.car);
         say('Dax', CONTACT_LINES.swapped[(state.raceId + stats.steals) % CONTACT_LINES.swapped.length]);

@@ -159,6 +159,15 @@ function standing(s, d, turn = 0) {
 }
 const speedOf = (d) => Math.hypot(d.car.speed, d.car.lateral ?? 0);
 
+test('a blocked rival at the Ferry Building keeps the passing line clear of the F line median', () => {
+  const s = 95, d = createDax(route, { s, offset: -5, seed: 3, ground, avoidRailMedian: true });
+  d.car.speed = d.prev.speed = 22;
+  const { player, circles } = standing(s + 13, -4);
+  const { dax } = stepDax(d, { ...base, player, obstacles: circles });
+  const leftEdge = -route.street(s).width / 2 + DAX_DRIVE.edge;
+  assert.ok(dax.lane >= leftEdge, 'passing line ' + dax.lane + ' m, limit ' + leftEdge + ' m');
+});
+
 test('the player\'s car stopped in his lane: he goes round it at speed and never waits behind it', () => {
   const s0 = 1200, { player, circles } = standing(s0, targetOffset(s0));
   let d = rolling(s0 - 120, 30), slowest = Infinity, contact = 0, passedAt = null;

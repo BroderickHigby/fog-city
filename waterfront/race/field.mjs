@@ -84,6 +84,8 @@ export function createField(course, { seed = 1, order = gridOrder(seed), ground 
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,
+      // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
+      avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });
     return { key: 'race:' + entry.id, entry, slot: slot.i, d };
   });

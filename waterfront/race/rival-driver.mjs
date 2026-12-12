@@ -18,6 +18,7 @@
 //  - seeded small mistakes, and care for people on foot (he never drives at a person).
 // Pure: plain data in and out, no three.js, no DOM, no clock, no Math.random (the mistakes come from
 // a seed). The game (index.js), the specs and the race harness (duel.mjs) step it the same way.
+import { LAYOUT as STREETCAR } from '../streetcar/layout.mjs';
 import { raceAutopilot } from './autopilot.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
@@ -138,13 +139,13 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * already there (the player's taxi after a swap): `car` (its state), `tune` (its race tune) and
  * `progress` (his counted progress so far); `units` his boost meter.
  */
-export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null }) {
+export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null, avoidRailMedian = false }) {
   const p = car ? null : route.at(s, offset);
   const c = car ? { ...car } : makeCar(p.x, p.z, p.heading, ground(p.x, p.z));
   const at = car ? route.nearest(c.x, c.z, progress?.s).s : s;
   const first = seeded(seed)();
   return {
-    car: c, prev: c, susp: restingSuspension(wheelSupports(c, tireHeight)), tune, style,
+    car: c, prev: c, susp: restingSuspension(wheelSupports(c, tireHeight)), tune, style, avoidRailMedian,
     rc: createRaceCar(units), progress: progress ? { ...progress, s: at } : createProgress(s), offset,
     // driver memory
     next: DAX_BOOST.at.findIndex((m) => m > at + 1) < 0 ? DAX_BOOST.at.length : DAX_BOOST.at.findIndex((m) => m > at + 1),
@@ -355,15 +356,20 @@ function chooseLine(d, near, v, ctx) {
   const slope = Math.tan(clamp(wrap(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
   const room0 = (o) => pathRoom(ctx, near, v, o, length, shape, margin, slope);
   if (room0(want) === Infinity) { d.commit = null; return { lane: want, why, block: null, boxed: null, slip }; }
+  // At the Ferry Building the left kerb leads onto the F line. Keep the usual clearance
+  // there even when looking for a way around a blocked lane.
+  const railMedian = d.avoidRailMedian && st.id === STREETCAR.edge;
   // (a way round once taken is kept a moment, unless it meets something: no dithering beside a car)
-  if (d.commit && d.clock < d.commit.until && c.sinceContact !== 0) {
+  if (d.commit && (!railMedian || d.commit.lane >= -room) && d.clock < d.commit.until && c.sinceContact !== 0) {
     const r = room0(d.commit.lane);
     if (r === Infinity || (v < 6 && r > W.lookClose)) return { lane: d.commit.lane, why: 'round', block: null, boxed: null, slip };
     if (v > W.slowTry && !(P && (P.speed ?? 0) > 3) && pathRoom(ctx, near, W.slowTry, d.commit.lane, W.ahead + W.extra, shape, margin, slope) === Infinity)
       return { lane: d.commit.lane, why: 'round', block: { s: near.s + Math.max(0, r), d: want, speed: W.slowTry }, boxed: null, slip };
   }
   const reach = half + W.offRoad, options = [];
-  for (let o = -reach; o <= reach + 1e-9; o += W.stepAcross) options.push(o);
+  for (let o = -reach; o <= reach + 1e-9; o += W.stepAcross) {
+    if (!railMedian || o >= -room) options.push(o);
+  }
   const cost = (o) => Math.abs(o - want) + W.offCost * Math.max(0, Math.abs(o) - room) + .3 * Math.abs(o - near.d);
   options.sort((a, b) => cost(a) - cost(b));
   let best = null, bestRoom = -1;
