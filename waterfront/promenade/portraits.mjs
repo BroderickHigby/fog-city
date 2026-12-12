@@ -30,16 +30,16 @@ function brush(p, n, center, radius, move, gradient) {
   p.addScaledVector(move, w * w);
 }
 
-export function sculptFace(source, index) {
+export function sculptFace(source, index, sourcePrimitives) {
   const [width,lift,jaw,chin,brow,nose,smile] = profiles[index];
   const {position,uv2} = source.attributes;
-  // The compact GLB has one roughness texel per part. The middle one
-  // identifies the head. Anchor to the nose on the actual mesh, since
-  // the two rigs have different origins and a range of adult heights.
+  // The face is the second roughness texel, whether or not the rig has
+  // separate hair. Anchor to each mesh's nose to account for its height.
+  const faceU = 1.5 / sourcePrimitives;
   const face = [];
   let tip = -1;
   for (let i=0; i<position.count; i++) {
-    if (uv2.getX(i)!==.5 || position.getY(i)<1.45) continue;
+    if (uv2.getX(i)!==faceU || position.getY(i)<1.45) continue;
     face.push(i);
     if (Math.abs(position.getX(i))<.01 && (tip<0 || position.getZ(i)<position.getZ(tip))) tip=i;
   }
@@ -88,7 +88,7 @@ export function createPortraits() {
         const source=mesh.geometry;
         if(!shapes.has(source))shapes.set(source,[]);
         const set=shapes.get(source);
-        if(!(index in set))set[index]=sculptFace(source,index);
+        if(!(index in set))set[index]=sculptFace(source,index,mesh.userData.sourcePrimitives);
         if(set[index])mesh.geometry=set[index];
       });
     },
