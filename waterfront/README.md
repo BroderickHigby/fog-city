@@ -13,7 +13,7 @@ pnpm build:waterfront ./dist-waterfront
 python3 -m http.server 8080 --bind 127.0.0.1 --directory ./dist-waterfront
 ```
 
-Open the [standalone waterfront](http://localhost:8080/). Its public assets are regular files, and the output can also be mounted at a nested URL. The [checked public asset inventory](./public-assets.txt) names the files that may be copied from the shared public directory. Add a file there when it becomes a shipped game dependency. For local photo-study archives and additional locally supplied music, `node waterfront/build.mjs ./dist-waterfront-local` builds the optional local preview and links the checkout’s public directory.
+Open the [standalone waterfront](http://localhost:8080/). Its public assets are regular files, and the output can also be mounted at a nested URL. The [checked public asset inventory](./public-assets.txt) names the files that may be copied from the shared public directory. Add a file there when it becomes a shipped game dependency. For local photo-study archives, `node waterfront/build.mjs ./dist-waterfront-local` builds the optional local preview and links the checkout’s public directory.
 
 | Control | Action |
 | --- | --- |
@@ -55,7 +55,7 @@ Two articulated N Judah trains share the [surface alignment](./metro/route.mjs) 
 
 The two stunt lots have parked trucks with driveable rear decks. Enter from the low end under power to launch. Use `?view=stunt-lot` for Old Mason Street or `?view=stunt-beach` for Crissy Field East Beach.
 
-The countdown plays three rising chimes and a short flourish on Go. Bay FM plays vocal tracks during the race, manual driving and Ride Along. The city guide lowers the music while speaking. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
+The countdown plays three rising chimes and a short flourish on Go. Bay FM opens with Dream Killer by ATNY and rotates 15 vocal tracks during the race, manual driving and Ride Along. The city guide lowers the music while speaking. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
 
 Crossings, traffic control locations, street names, buildings, ground and trees come from the SF snapshot. Traffic-light timings, taxi fares, ambient traffic, weather and sound are simulated locally. Asphalt, glass and cab paint use [Poly Haven’s CC0 Venice Sunset HDR](https://polyhaven.com/a/venice_sunset). On wet roads, puddles reflect nearby buildings and lamps. The reflection reduces its resolution and draw distance when frames run long. High and low quality settings share the same street and vehicle physics.
 

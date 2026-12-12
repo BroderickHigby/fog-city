@@ -1,6 +1,6 @@
 # Bay FM
 
-The public rotation opens with Love is the Funk. The radio edit trims 1.27 seconds of silence. Foolish Game has the first 28.37 seconds of the instrumental introduction trimmed. Both songs are loudness-matched and encoded as stereo MP3. The city guide plays on a separate channel.
+Bay FM opens with Dream Killer by ATNY. The radio edit of Love is the Funk trims 1.27 seconds of silence. Foolish Game has the first 28.37 seconds of the instrumental introduction trimmed. Both songs are loudness-matched and encoded as stereo MP3. The city guide plays on a separate channel.
 
 ## Guest music
 
@@ -17,7 +17,7 @@ Two hosts can be picked in the menu. Host A (Ray) is Adam – Radio Announcer, a
 
 The earlier station breaks and artwork cues (`host/`) are no longer played.
 
-## Optional local Fog City Music recordings
+## Fog City Music
 
 - **Feel The Boom** · ATNY
 - **Dancing All Night** · ATNY
@@ -33,4 +33,4 @@ The earlier station breaks and artwork cues (`host/`) are no longer played.
 - **Born a Long Time Ago** · AI Daily Song
 - **Never Be the Same** · ATNY
 
-The project owner supplied these songs for local listening. Place the matching MP3 files in the adjacent ignored `fog-city-music/` directory for local previews. Public builds exclude that directory. Artist names come from the source files.
+These 13 Suno recordings are distributed in the game and repository with the project owner’s permission. Artist names come from the source files. The stereo MP3s in [suno](./suno/) are level-matched for in-game playback. The radio edits of SHOW ME and Me vs Suno shorten explicit passages.
