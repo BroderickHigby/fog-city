@@ -67,13 +67,14 @@ export function createInstruments(outbound, geography) {
     ctx.strokeStyle = '#16272b';
     ctx.stroke();
   }
-  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait) {
+  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false) {
     const next = turns.find((e) => e.s > pos.s + 3),
       s = pos.s,
       street = route.street(s);
     const detached = pos.dist > Math.max(25, street.width * 0.5 + 10);
     const districtMetres=route===outbound ? s : outbound.nearest(car.x,car.z).s;
-    const destination=route.districts.at(-1).name;
+    // The road runs on past the finish to let the field slow down.
+    const destination = openingRace ? 'Pier 39' : route.districts.at(-1).name;
     const place = detached || route!==outbound
       ? map.placeAt(car)
       : southern
@@ -93,7 +94,7 @@ export function createInstruments(outbound, geography) {
                   : districtMetres < outbound.length - 250
                     ? 'Presidio'
                     : 'Crissy Field';
-    el('place').textContent = place;
+    el('place').textContent = openingRace && !detached && s < 470 ? 'Ferry Building' : place;
     el('speed').textContent = Math.round(Math.hypot(car.speed, car.lateral) * 2.23694);
     el('trans').textContent = car.speed < -0.2 ? 'R' : 'D' + (gear + 1);
     el('rev').style.width = clamp((rpm / 4900) * 100, 0, 100) + '%';

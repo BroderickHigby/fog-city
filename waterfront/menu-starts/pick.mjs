@@ -1,14 +1,9 @@
-// Where the game starts, known before anything loads (owner, 2026-12-04: "we're loading the game in like the
-// marina, and then we're actually reloading it again in like the Embarcadero ... make sure that wherever they show
-// up on the map is where the game starts ... the game doesn't need to start in a random part of the city ... we can
-// have them start in the marina"). The loading screen was one picture of Marina Boulevard for every start, and the
-// start itself was drawn later, somewhere else in the city. Now a page with no chosen start begins at Marina Green:
-// the loading picture is that very spot (./stills/marina-<day|night>.webp, made from the game by
-// scripts/qa/waterfront/start-stills.mjs), the menu names it at once, and the game loads and starts there. A start
-// the player chose in the menu has no picture: the menu shows its name over its own dark ground, never another place.
-// Pure: no DOM, no clock. The page side is ./index.js.
+// Pick the street before the game loads so the loading picture, menu and first playable
+// frame agree. The default race starts at the Ferry Building. Without the opening race,
+// use Marina Green. A chosen street without a matching still uses the menu background.
+// See ./index.js for the page binding and scripts/qa/waterfront/start-stills.mjs for captures.
 
-import { openingWanted } from '../sticky/opening-course.mjs';
+import { openingWanted, OPENING_COURSE } from '../sticky/opening-course.mjs';
 
 /** The waterfront starts of the menu: id -> name (start-menu.js lists them from here). */
 export const WATERFRONT_STARTS = Object.freeze({
@@ -35,7 +30,7 @@ export const NEIGHBORHOOD_STARTS = Object.freeze({
 export const DEFAULT_START = 'marina';
 
 /**
- * The first race's grid, Beach St by Pier 39 (sticky/opening-course.mjs): where a page with no chosen start
+ * The first race's grid, The Embarcadero by the Ferry Building (sticky/opening-course.mjs): where a page with no chosen start
  * begins while the opening race is offered (first-race polish 2026-12-03: the loading picture, the menu and the
  * race's start line are one place). Not a `?view=` id: main.js starts on the grid itself.
  */
@@ -45,7 +40,7 @@ export const OPENING_START = 'race-grid';
 export const STILL_STARTS = Object.freeze([DEFAULT_START, OPENING_START]);
 
 /** The start's name for the menu, or null when this file does not know it. */
-export const startName = (id) => (id === OPENING_START ? 'Pier 39 · The Embarcadero · Ferry Building' : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
+export const startName = (id) => (id === OPENING_START ? OPENING_COURSE.short : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
 
 /** URL parameters that set their own start or camera: with any of them the page picks nothing. */
 export const OWN_START = Object.freeze(['sight', 'photo', 'tune', 'reviewCamera']);

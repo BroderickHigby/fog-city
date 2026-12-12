@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The first race a new player meets (waterfront/sticky: Race on the start menu, Beach St by Pier 39
-// to the Ferry Building). It is driven here the way a person drives it: real key presses (W, A, D, S)
+// The first race a new player meets (waterfront/sticky: Race on the start menu, Ferry Building
+// to Pier 39). It is driven here the way a person drives it: real key presses (W, A, D, S)
 // from a crude driver that looks down the road, holds the gas, lifts for the corner and steers with
 // taps, and goes round (or backs off from) a slower rival in front, as a person would. No autopilot, no test input. The sim is advanced in steps on the test's own clock, so the
 // result does not depend on the frame rate of the software renderer.
@@ -89,11 +89,20 @@ test("a new player races the first race from the menu to the finish with the key
   });
   expect(menu.kerb, "kerb cars within 12 m of the taxi on the menu").toBe(0);
 
-  await race.evaluate((b: HTMLButtonElement) => b.click());
+  await expect(page.locator(".grid-keys kbd")).toHaveText(["W", "A", "S", "D"]);
+  await expect(page.locator("#intro-location")).toHaveValue("ferry");
+  await expect(page.locator("#intro-location")).toBeHidden();
+  await page.locator("#start-options").click();
+  await expect(page.locator("#intro-location")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#intro-location")).toBeHidden();
+  await race.focus();
+  await page.keyboard.press("Enter");
   // From here the race runs only when the test steps it (the drawn frames add no time of their own), so
   // the driver's reactions are the same on a fast machine and a slow one.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.film({ clock: true }));
 
+  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().race.phase)).toBe("countdown");
   // The race starts from where the menu showed the taxi: its grid place, with no jump across the city.
   const grid = await page.evaluate(() => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();

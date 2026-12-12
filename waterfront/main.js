@@ -387,13 +387,13 @@ async function start() {
   const surveyViewer = reviewCamera !== sight || sight?.streamFromEye ? { x: reviewCamera.eye[0], z: reviewCamera.eye[2], speed: 0 } : null;
   // ?tune=today|race|hot (Race Dax feel switch): starts before the Beach St, Mason St and Bay St corners.
   const tuneSwitch = tuneParam(params);
-  // (first-race polish 2026-12-03: a page that names no start opens on the first race's grid, Beach St by
-  // Pier 39. The city loads there once and the menu and the loading picture show that street (menu-starts/);
+  // (first-race polish 2026-12-03: a page that names no start opens on the first race's grid, The Embarcadero by
+  // the Ferry Building. The city loads there once and the menu and the loading picture show that street (menu-starts/);
   // before, it loaded another street and then moved the taxi to the grid.)
   const pickedView = params.get('view');
   const openingStart = !sight && !sightId && !pickedView && !tuneSwitch && openingWanted(params) ? openingGrid(roads) : null;
   // (the start was picked as the page opened, so the loading picture and the menu already show it: menu-starts/)
-  const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'wharf' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
+  const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'ferry' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
   const startId=viewName;
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
@@ -1439,7 +1439,7 @@ async function start() {
         caption.hidden = !line;
         $('caption-toggle').hidden = !line;
         if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
-      }, () => muted, voiceBudget);
+      }, () => muted, voiceBudget, Boolean(openingStart) && params.get('mute') !== '1');
       startAudioContext(audioContext);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
@@ -1532,7 +1532,7 @@ async function start() {
   }
   function chooseMode(next, startNow = false) {
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
-    if (mode === 'intro') showStartHold(null);
+    if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
     if (next === 'tour' && race.locked()) { race.refuse(); menu(false); return; }
     tourStall.reset();
     const entering = mode === 'intro';
@@ -1893,7 +1893,16 @@ async function start() {
   addEventListener('keydown', (event) => {
     const k = event.key.toLowerCase();
     if (event.key === 'Meta' || event.metaKey) { releaseDrivingKeys(); return; }
-    if (mode === 'intro' || recovery.open || event.altKey || event.ctrlKey) return;
+    if (recovery.open || event.altKey || event.ctrlKey) return;
+    if (mode === 'intro') {
+      const start = $('sticky-intro-race');
+      if (!start || start.disabled || !start.getClientRects().length || event.repeat || event.defaultPrevented) return;
+      if (![document.body, $('world'), start].includes(event.target) || !['w', ' ', 'enter'].includes(k)) return;
+      event.preventDefault();
+      start.click();
+      if (k === 'w') keys.add(k);
+      return;
+    }
     if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
     if (mode === 'flight') {
       if (k === 'escape' && !event.repeat) { event.preventDefault(); leaveFlight(); }
@@ -2320,7 +2329,7 @@ async function start() {
         const angle = player.heading+look.yaw;
         camera.lookAt(player.x+Math.sin(angle),camera.position.y+Math.tan(look.pitch),player.z-Math.cos(angle));
       }
-    } else if(mode==='intro' && !reviewCamera && menuPan.aim(camera, dt, car)){ // the menu pans round the postcard views (menu-postcards/)
+    } else if(mode==='intro' && (!openingStart || params.get('menuPan') === '1') && !reviewCamera && menuPan.aim(camera, dt, car)){ // the menu pans round the postcard views (menu-postcards/)
     } else if(mode==='intro' && reviewCamera){
       camera.position.fromArray(reviewCamera.eye);
       camera.lookAt(...reviewCamera.target);
@@ -2446,7 +2455,7 @@ async function start() {
     const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
-    actPromptView.hint();
+    if (!race.locked()) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -2494,7 +2503,7 @@ async function start() {
     (riding ? riding.view : cab).setVisible(crash.visible);
     drawWaterCrash(crash);
     walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight');
-    race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body);
+    race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
     try { multiplayer?.frame(dt, camera.position); } catch (error) { reportError('multiplayer', error); }
@@ -2513,7 +2522,8 @@ async function start() {
       if (onFootNow) { radio?.cancelBreak(true); streetAudio?.silenceSpeech(); }
     }
     // In the fly-around view no line starts, and a line on air still ends on time.
-    if (mode !== 'intro') radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
+    // Let the music and countdown lead. The guide can speak once the field is moving.
+    if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
     streetcars.view(car);
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
@@ -2655,7 +2665,7 @@ async function start() {
         fare,
         fareTarget(fare),
         finished,
-        rider?.state, lastReceipt, signalWait,
+        rider?.state, lastReceipt, signalWait, race.openingActive(),
       );
       const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
@@ -2687,6 +2697,7 @@ async function start() {
           : 'Start taxi fare';
       lastHud = seconds;
     }
+    $('hud').classList.toggle('launching', race.launching());
     if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceBlocked() });
     else $('race-start').hidden = true;
     const warming = warmViews[0], warmLights = Boolean(walking.player);

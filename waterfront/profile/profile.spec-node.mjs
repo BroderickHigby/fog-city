@@ -9,6 +9,7 @@ import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
 import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
 import { COURSES as RACE_COURSES } from '../race/courses.mjs';
+import { courseRecord } from '../sticky/board.mjs';
 
 function memoryStorage() {
   const m = new Map();
@@ -54,8 +55,20 @@ test('which pages use the board: a hosted page that names it, a local page only 
   assert.equal(boardSetup('?board=1&boardUrl=http://127.0.0.1:9999', meta, '127.0.0.1').base, 'http://127.0.0.1:9999');
 });
 
-test('all game courses are accepted by the board', () => {
+test('all gameplay IDs remain registered on the board', () => {
   assert.deepEqual(Object.keys(COURSES).sort(), RACE_COURSES.map(({ id }) => id).sort());
+});
+
+test('the northbound opening keeps a separate device best while other routes stay shared', () => {
+  const shared = RACE_COURSES.map(({ id }) => courseRecord(id)).filter(r => r.shared);
+  assert.deepEqual(Object.keys(COURSES).filter(id => id !== 'opening').sort(), shared.map(r => r.id).sort());
+  const current = courseRecord('opening');
+  assert.equal(current.shared, false);
+  assert.notEqual(current.id, 'opening');
+  const storage = memoryStorage();
+  recordLocal(storage, 'opening', 65_000);
+  assert.deepEqual(recordLocal(storage, current.id, 92_000), { best: 92_000, improved: true });
+  assert.deepEqual(recordLocal(storage, 'opening', 72_000), { best: 65_000, improved: false });
 });
 
 test('opening the board and starting a race create only one player', async (t) => {

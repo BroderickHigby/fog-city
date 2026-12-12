@@ -127,19 +127,19 @@ const remember = (key, value) => {
 };
 
 // The music continues underneath the city guide: one fact about the place the cab drives through.
-// Bay FM music is off until the player turns it on (menu or B). Off, the station plays on: turning it back on
+// The opening race starts Bay FM on the player's first gesture unless they opted out. Off, the station plays on: turning it back on
 // joins the song in progress (bay-fm/live.mjs). The host's city facts are on
 // while the player drives, with or without the music, and never on foot (owner, 2026-11-28).
 // Both choices are remembered: bayFmOn (music) and bayFmVoice (host voice). bayFmHost names the
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
-export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined) {
+export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined, musicByDefault = false) {
   const player = new Audio();
   const gain = context.createGain();
   gain.gain.value = .55;
   context.createMediaElementSource(player).connect(gain);
   gain.connect(bus);
   player.preload = 'none';
-  let index = 0, enabled = remembered('bayFmOn', false), hostOn = remembered('bayFmVoice', true), blocked = false;
+  let index = 0, enabled = remembered('bayFmOn', musicByDefault), hostOn = remembered('bayFmVoice', true), blocked = false;
   try {
     const saved=Number(globalThis.localStorage.getItem('bayFmNextSong'));
     if(Number.isInteger(saved) && saved>=0 && saved<broadcasts.length)index=saved;

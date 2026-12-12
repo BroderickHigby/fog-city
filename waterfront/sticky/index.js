@@ -5,7 +5,7 @@
 //   ctx = { $, race, meter, roads, params, touch, storage,
 //           get(): { mode, car, fare, target, receipt, rider, walking, road, vehicles, hail, menuOpen },
 //           act: { chooseMode(mode), requestRider(), place(pose) } }
-// S0: the game starts on the grid on Beach St by Pier 39 (opening-course.mjs); one button, Race; the
+// S0: the game starts on the grid on The Embarcadero by the Ferry Building (opening-course.mjs); one button, Race; the
 //     sights are named as they pass; at the finish the place, the board and three choices.
 // S1: the fare run (fare-run.mjs, combo.mjs): a shift of 5 fares or 5 minutes, the fare clock and an
 //     arrow to the drop-off, tips for speed and style, the combo, the moods, "Shift total $412".
@@ -18,7 +18,7 @@ import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, nee
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText } from './fare-run.mjs';
 import { createStore } from './store.mjs';
-import { autoName, pickBoard, cleanName } from './board.mjs';
+import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
@@ -84,7 +84,7 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** The player's place on the opening race's grid (Beach St by Pier 39): { x, z, heading }, or null without the course. */
+/** The player's place on the opening race's grid (The Embarcadero by the Ferry Building): { x, z, heading }, or null without the course. */
 export function openingGrid(roads) {
   try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT] : null; } catch { return null; }
 }
@@ -94,7 +94,7 @@ export function attachSticky(ctx) {
   let storage = ctx.storage;
   if (storage === undefined) { try { storage = globalThis.localStorage; } catch { storage = null; } }
   const store = createStore(storage);
-  const board = pickBoard(storage);
+  const board = OPENING_RECORD.shared ? pickBoard(storage) : createLocalBoard(storage);
   // (the player's name: the profile client's when it is there, else the stored one, else a new invented one)
   let name = nameKeeper().get() ?? store.read().name;
   if (!cleanName(name)) { name = autoName((Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0); store.setName(name); }
@@ -120,33 +120,42 @@ export function attachSticky(ctx) {
   try {
     if (roads) {
       opening.course = buildCourse(roads, OPENING_COURSE);
-      opening.grid = gridSlots(opening.course)[3];
+      opening.grid = gridSlots(opening.course)[OPENING_SLOT];
     }
   } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
+  // If the road graph lacks this course, keep the regular drive menu accessible.
+  if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
   let introRace = null;
-  if (opening.wanted) {
+  if (opening.wanted && opening.grid) {
     const drive = $('drive');
-    introRace = el('button', { id: 'sticky-intro-race', disabled: true, textContent: 'Race' });
-    introRace.title = 'Race the field from Pier 39 to the Ferry Building';
+    introRace = el('button', { id: 'sticky-intro-race', disabled: true, textContent: 'Start race' });
+    introRace.title = OPENING_COURSE.name;
+    introRace.setAttribute('aria-keyshortcuts', 'Enter Space W');
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
-    introRace.onclick = () => { act.chooseMode('driver'); startOpening(); };
-    // the game opens on the grid: the taxi stands on Beach St by Pier 39
+    // The grid is already on screen. Use the same input for audio and the first countdown tone.
+    introRace.onclick = () => {
+      if (get().mode !== 'intro') return;
+      act.chooseMode('driver', true);
+      startOpening(true);
+    };
+    race.previewOpening();
+    // the game opens on the grid: the taxi stands on The Embarcadero by the Ferry Building
     // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
     // has no kerb-parked cars from now: the menu's picture is the clear road the race runs on.)
     // (opening-course.mjs needsGridPlace: a taxi waiting 8 m behind a ?cab= sports car stays there)
     if (needsGridPlace(get().car, opening.grid)) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
     race.clearKerbs?.('opening');
     const itin = document.querySelector('#intro .itinerary');
-    if (itin) itin.textContent = 'Pier 39 · The Embarcadero · Ferry Building';
+    if (itin) itin.textContent = OPENING_COURSE.short;
   }
-  function startOpening() {
+  function startOpening(staged = false) {
     clearCard();
     opening.explore = false;
     const ph = race.info().phase;
     if (ph === 'result' || ph === 'banner') race.stop(get().car);
-    const ok = race.test({ course: 'opening' });
+    const ok = race.startOpening(get().car, staged);
     if (ok) { opening.raced = true; raceBtn.hidden = true; }
     return ok;
   }
@@ -171,19 +180,22 @@ export function attachSticky(ctx) {
     const line = time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const note = showFinishNote(ordinal(place) + ' of ' + of, line);
     let rows = [];
-    try { rows = await board.submit({ course: 'opening', name, seconds, place }); rows = (await board.top('opening', 5)) ?? rows; } catch { rows = []; }
+    try {
+      rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
+      rows = (await board.top(OPENING_RECORD.id, 5)) ?? rows;
+    } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
     // (no rows, no claim: a board that did not answer says nothing about a best run)
     if (rows.length && note.isConnected) {
       // (the player's own stored best counts too: a faster run the board never received is still their best)
       const best = rows.reduce((m, row) => Math.min(m, row.seconds), own ?? Infinity);
-      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run');
+      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run') + (board.shared ? '' : ' on this device');
     }
   }
   let finishNote = null, finishNoteTimer = 0;
   function showFinishNote(title, line) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
-    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: 'Pier 39 to the Ferry Building' }), el('b', { textContent: title }), el('span', { textContent: line }),
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: 'Keep driving · E finds a fare' }));
     layer.append(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
@@ -322,7 +334,7 @@ export function attachSticky(ctx) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
-    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Pier 39', key: 'Race', race: true };
+    if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Ferry Building', key: 'Race', race: true };
     return { label: 'Find a fare', key: g.walking ? 'taxi, then E' : 'E' };
   }
   function drawMarker(g, thing) {

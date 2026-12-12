@@ -5,6 +5,7 @@
 // A player is made on the server only when someone opens the panel or starts a race.
 import { boardSetup, createBoardClient, recordLocal } from './api.mjs';
 import { COURSES } from '../race/courses.mjs';
+import { courseRecord } from '../sticky/board.mjs';
 import { createProfilePanel } from './panel.js';
 import { createResultsCard } from './results.js';
 import { createRaceWatch } from './watch.mjs';
@@ -16,17 +17,25 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
   const setup = boardSetup(location.search, tag && { url: tag.getAttribute('content'), email: tag.dataset.email }, location.hostname);
   if (!setup.on) return null;
   const client = createBoardClient({ base: setup.base, storage });
-  const panel = createProfilePanel({ client, email: setup.email, courses: COURSES.map(({ id, name }) => ({ id, name })) });
+  const courses = COURSES.flatMap(({ id, name }) => {
+    const record = courseRecord(id);
+    return record.shared ? [{ id: record.id, name }] : [];
+  });
+  const panel = createProfilePanel({ client, email: setup.email, courses });
   ghosts?.useBoard(client, panel?.element ?? null);
   const card = createResultsCard();
   const watch = createRaceWatch();
   const runs = new Map(); // raceId -> Promise of the start call
 
-  async function finish({ raceId, courseId, ms }, courseName) {
+  async function finish({ raceId, ms }, { id: courseId, shared }, courseName) {
     const local = recordLocal(storage, courseId, ms);
+    const base = { courseName, timeMs: ms, bestMs: local.best, improved: local.improved };
+    if (!shared) {
+      card.show({ ...base, note: 'Local time only. No online ranking.' });
+      return;
+    }
     const started = await (runs.get(raceId) ?? Promise.resolve({ offline: true }));
     runs.delete(raceId);
-    const base = { courseName, timeMs: ms, bestMs: local.best, improved: local.improved };
     if (!started.ok) {
       card.show({ ...base, note: client.off ? 'Saved on this device.' : 'Board offline. Saved on this device.' });
       return;
@@ -47,8 +56,10 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
     if (info.phase === 'idle') runs.clear();
     for (const e of watch.update(info)) {
       // (the first race on this device makes the player; "Delete my data" keeps it off until they join again)
-      if (e.type === 'start') runs.set(e.raceId, client.ensurePlayer().then(() => client.startRun(e.courseId)));
-      else finish(e, info.course?.name).catch((error) => console.warn('leaderboard:', error));
+      const record = courseRecord(e.courseId);
+      if (e.type === 'start') {
+        if (record.shared) runs.set(e.raceId, client.ensurePlayer().then(() => client.startRun(record.id)));
+      } else finish(e, record, info.course?.name).catch((error) => console.warn('leaderboard:', error));
     }
   }, pollMs);
 

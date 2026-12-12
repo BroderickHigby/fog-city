@@ -31,7 +31,12 @@
       <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
       <h1 id="title">Fog City<span>.</span></h1>
       <p class="itinerary">City fares</p>
-      <div class="start-panel">
+      <button id="start-options" type="button" aria-expanded="false" aria-controls="start-panel">Options</button>
+      <div class="grid-controls" aria-label="Driving controls">
+        <div class="grid-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+        <span><b>W</b> Accelerate<br><b>A / D</b> Steer<br><b>S</b> Brake</span>
+      </div>
+      <div class="start-panel" id="start-panel">
         <div class="start-fields">
           <label class="start-location">Starting area<select id="intro-location"></select></label>
         </div>

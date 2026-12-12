@@ -118,6 +118,16 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   const more = el('section', { className: 'mc-more', hidden: true, ariaLabel: 'More' },
     el('div', { className: 'mc-more-head' }, back, el('h2', { textContent: 'More' })), moreModes, moreFields, moreOther);
   const status = $('load-status');
+  const options = $('start-options');
+  function openOptions(open) {
+    if (!more.hidden) showMore(false);
+    intro.classList.toggle('grid-options', open);
+    options.setAttribute('aria-expanded', String(open));
+    options.textContent = open ? 'Back to grid' : 'Options';
+    intro.scrollTop = 0;
+    (open ? $('intro-location') : options)?.focus({ preventScroll: true });
+  }
+  options.onclick = () => openOptions(!intro.classList.contains('grid-options'));
   panel.prepend(front);
   (status ?? panel.lastChild).before(more);
 
@@ -127,12 +137,13 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     observer?.disconnect();
     const items = collect(panel);
     const plan = arrangeMenu([...items.keys()]);
+    if (plan.primary === 'sticky-intro-race') intro.classList.add('grid-start');
     for (const b of [...items.values()]) b.classList?.remove('mc-go', 'mc-alt');
     if (plan.primary) {
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? 'Pier 39 to the Ferry Building against the field. Your time goes on the board.' : 'Drive anywhere. Pick up fares with E.';
+      hint.textContent = plan.primary === 'sticky-intro-race' ? '2.3 km · 8 cars · $1,000 stake' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -187,6 +198,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowDown' ? 1 : -1); }
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && t instanceof HTMLSelectElement) { e.preventDefault(); e.stopPropagation(); turnSelect(t, e.key === 'ArrowRight' ? 1 : -1); }
     else if (e.key === 'Escape' && !more.hidden) { e.preventDefault(); e.stopPropagation(); showMore(false); }
+    else if (e.key === 'Escape' && intro.classList.contains('grid-options')) { e.preventDefault(); openOptions(false); }
   });
   const held = {};
   function padLoop() {
@@ -209,6 +221,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     if ((e.left || e.right) && active instanceof HTMLSelectElement) turnSelect(active, e.right ? 1 : -1);
     if (e.a && intro.contains(active)) active.click();
     if (e.b && !more.hidden) showMore(false);
+    else if (e.b && intro.classList.contains('grid-options')) openOptions(false);
   }
   requestAnimationFrame(padLoop);
 
