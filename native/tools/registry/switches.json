@@ -13529,7 +13529,8 @@
     "eo-app"
    ],
    "files": [
-    "native/eo-app/src/main.rs"
+    "native/eo-app/src/main.rs",
+    "native/eo-app/src/switches.rs"
    ],
    "read": true,
    "read_by": "direct",
@@ -19446,6 +19447,7 @@
     "native/eo-app/src/main.rs",
     "native/eo-app/src/net.rs",
     "native/eo-app/src/play.rs",
+    "native/eo-app/src/switches.rs",
     "native/eo-app/src/ui.rs",
     "native/eo-landmarks/src/marina_green.rs"
    ],
@@ -26504,7 +26506,8 @@
     "eo-app"
    ],
    "files": [
-    "native/eo-app/src/main.rs"
+    "native/eo-app/src/main.rs",
+    "native/eo-app/src/switches.rs"
    ],
    "read": true,
    "read_by": "direct",
