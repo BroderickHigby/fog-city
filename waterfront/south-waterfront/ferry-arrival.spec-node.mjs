@@ -40,8 +40,17 @@ test('a Ferry start draws its clock, keeps the doors open and preserves the hall
   assert.equal(preview.position.y, 3);
   preview.position.set(0,0,0); preview.rotation.set(0,0,0);
   root.updateMatrixWorld(true);
-  const ray = new Raycaster(new Vector3(0,1.7,-5),new Vector3(0,0,1));
-  assert.ok(ray.intersectObject(root)[0].point.z > 22);
+  const ray = new Raycaster();
+  // Both entrances should see through the crossing, with a solid bay on each side.
+  for (const [z, direction, door] of [[-5,1,1.68],[57,-1,50.81]]) {
+    ray.set(new Vector3(0,1.7,z),new Vector3(0,0,direction));
+    assert.equal(ray.intersectObject(root).length, 0, 'clear passage from z=' + z);
+    for (const x of [-2,2]) {
+      ray.set(new Vector3(x,1.7,z),new Vector3(0,0,direction));
+      const hit = ray.intersectObject(root)[0];
+      assert.ok(hit && Math.abs(hit.point.z - door) < .4, 'intact door flank at x=' + x + ', z=' + door);
+    }
+  }
   // The southern gable must cover the old belt course and rise above the parapet.
   for (const y of [2, 6.94, 11, 13.4, 16.7]) {
     ray.set(new Vector3(-112,y,27),new Vector3(1,0,0));
