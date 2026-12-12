@@ -52,10 +52,11 @@ function visitors() {
   nextId = 760545;
   for (const side of [-1, 1]) {
     for (const [i, x] of [-72,-48,-23,15,32,56,72].entries()) {
-      const z = center + side * 2.8, to = x + (i % 2 ? -8 : 8);
+      const direction = i % 2 ? -1 : 1;
+      const z = center + side * 2.8, to = x + direction * 8;
       const path = [
-        point(x, z, 4 + i, 0, side), point(x + .6, z - side*.55),
-        point(to, z, 9 - i, .3, side), point(to - .45, z - side*.6),
+        point(x, z, 4 + i, 0, side), point(x + direction * .8, z - side*.55),
+        point(to, z, 9 - i, .3, side), point(to - direction * .8, z - side*.6),
       ];
       add(path, (i + (side > 0 ? 1 : 0)) % 4, .86 + i * .043);
     }
@@ -76,10 +77,16 @@ function visitors() {
 
 function advance(w, people, player, occupied, dt) {
   const p = w.person;
-  const goal = w.path[w.next];
+  // Aim through bends 0.4 s ahead so passing a route marker never
+  // clips a step short. Only destinations require an exact landing.
+  let goal = w.path[w.next];
+  if (!goal.pause && Math.hypot(goal.x - w.x, goal.z - w.z) < .4 * w.pace) {
+    w.next = (w.next + 1) % w.path.length;
+    goal = w.path[w.next];
+  }
   const dx = goal.x - w.x, dz = goal.z - w.z;
-  const d = Math.hypot(dx, dz);
-  const heading = w.wait > 0 ? w.facing : yaw(dx, dz);
+  // Start facing the next destination just before stepping away.
+  const heading = w.wait > .55 ? w.facing : yaw(dx, dz);
   const turn = Math.atan2(Math.sin(heading - p.heading), Math.cos(heading - p.heading));
   p.heading += Math.sign(turn) * Math.min(Math.abs(turn), 3.2 * dt);
   if (w.wait > 0) {
@@ -89,10 +96,10 @@ function advance(w, people, player, occupied, dt) {
     return;
   }
 
-  // Ease off before a counter, the back of a queue, or a player blocking the
-  // path. A person to one side or walking away should not jam the passage.
-  const ux = dx / d, uz = dz / d;
-  let room = goal.pause ? d : Infinity;
+  // Sweep and move along the same heading, including mid-turn.
+  const ux = Math.sin(p.heading + ferry.rotationY), uz = -Math.cos(p.heading + ferry.rotationY);
+  const stopDistance = goal.pause ? Math.hypot(dx, dz) : Infinity;
+  let room = stopDistance;
   function yieldTo(x, z, margin) {
     const along = x * ux + z * uz;
     const across = z * ux - x * uz;
@@ -107,15 +114,17 @@ function advance(w, people, player, occupied, dt) {
   const approach = Math.abs(w.x) < 2 && Math.abs(uz) > .99 && crossing > -.01 && crossing < 2;
   for (const other of people) {
     if (other === w) continue;
-    if (approach && other.path !== w.path && Math.abs(other.z-center) < 1.4 && Math.abs(other.x-w.x) < 5) {
-      room = Math.min(room, Math.max(0, crossing));
+    if (approach && other.path !== w.path && Math.abs(other.z-center) < 1.4) {
+      // Look upstream early enough to brake and let departing walkers go.
+      const ahead = Math.sin(other.person.heading + ferry.rotationY) > 0 ? w.x - other.x : other.x - w.x;
+      if (ahead > -.9 && ahead < 5 + crossing * 1.5) room = Math.min(room, Math.max(0, crossing));
     }
     if (Math.abs(w.x-other.x) > 2 || Math.abs(w.z-other.z) > 2) continue;
     yieldTo(other.x - w.x, other.z - w.z, .82);
   }
-  const target = Math.min(w.pace * Math.max(0, Math.cos(turn)), Math.sqrt(3 * room));
+  const target = Math.min(w.pace, Math.sqrt(3 * room));
   const v = p.v + Math.max(-2.4 * dt, Math.min(1.4 * dt, target - p.v));
-  let move = Math.min(v * dt, room, d);
+  let move = Math.min(v * dt, room);
   // The street survey keeps vehicles outside the doors. On the plaza stop
   // before a parked cab rather than walking through it.
   if (w.z < 0 && occupied(...ferry.toWorld(w.x + ux * move, w.z + uz * move))) move = 0;
@@ -123,7 +132,7 @@ function advance(w, people, player, occupied, dt) {
   p.mode = move > 0 ? 'walk' : 'wait';
   w.x += ux * move;
   w.z += uz * move;
-  if (move === d) {
+  if (move === stopDistance) {
     w.next = (w.next+1) % w.path.length;
     w.wait = goal.pause;
     w.facing = goal.facing;

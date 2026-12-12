@@ -246,6 +246,33 @@ describe("activities on the eight waterfront characters", () => {
     if (OUT) { mkdirSync(OUT, { recursive: true }); writeFileSync(`${OUT}/measurements.json`, JSON.stringify(report, null, 1)); }
   }, 60_000);
 
+  it.each(NEAR)("%s: the planted foot stays put through changes of pace and a slow queue", (file) => {
+    const { bodies } = rigs.find(r => r.file === file)!;
+    const id = "changing-pace";
+    let z = 0, previous: { side: number; toe: THREE.Vector3 } | undefined;
+    const drift: number[] = [];
+    for (let frame = 0; frame <= 180; frame++) {
+      const t = frame * DT;
+      // Accelerate from rest, then slow to a shuffle below the activity bank's minimum rate.
+      const speed = Math.min(1.4 * t, 1.78, Math.max(0.32, 2.4 * (4 - t)));
+      const activity: CrowdActivity = speed < 0.2 ? "wait" : speed < 0.85 ? "stroll" : speed < 1.13 ? "slow" : speed < 1.35 ? "casual" : "brisk";
+      z -= speed * DT;
+      bodies.begin();
+      bodies.add(id, 0, 0, z, 0, speed, DT, undefined, null, { request: { activity }, clock: t, phase: 0.38 });
+      bodies.end();
+      const root = bodies.rootOf(id)!;
+      const l = world(root, "Bip01_L_Toe0"), r = world(root, "Bip01_R_Toe0");
+      const side = l.y < r.y ? 0 : 1, toe = side === 0 ? l : r;
+      // Count only consecutive contacts of the same foot. Absolute distances
+      // keep opposite slips from cancelling across a clip change.
+      if (previous?.side === side && speed > 0.2) drift.push(Math.hypot(toe.x - previous.toe.x, toe.z - previous.toe.z));
+      previous = { side, toe };
+    }
+    expect(drift.length).toBeGreaterThan(150);
+    expect(Math.max(...drift)).toBeLessThan(0.08);
+    expect(drift.reduce((sum, d) => sum + d, 0) / drift.length).toBeLessThan(0.012);
+  });
+
   it("a hail waves with the hand above the head in bursts with rests, never a nonstop 0.5 s flap", () => {
     const rig = rigs[0]!;
     const samples = run(rig, "hailer", "hail", 0, HAIL_WAVE_S + HAIL_REST_S + 1);
