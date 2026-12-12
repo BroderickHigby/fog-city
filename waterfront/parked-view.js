@@ -102,7 +102,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
         const tier = fleetTier(Math.sqrt(d2), tierOf.get(v));
         tierOf.set(v, tier);
         const set = tiers[tier];
-        placeVehicle(pose, null, c, null, vehicleSurface, v.drawLift?.(c.x, c.z), v.rock);
+        placeVehicle(pose, null, c, null, vehicleSurface, undefined, v.rock);
         pose.updateMatrix();
         if (d2 < 65 ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);
         color.set(parkedTint(v, colors));

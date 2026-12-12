@@ -1,6 +1,6 @@
 // Displacements are measured from the cab's static ride height on the local
 // road plane. Axle coordinates are in body space, with +z toward the rear.
-import { CAR } from '../src/sim/car.ts';
+import { CAR, makeCar } from '../src/sim/car.ts';
 import { ROOF_STEP_M } from '../src/sim/world.ts';
 import { CURB_BASE_LIFT } from './curbs.mjs';
 import { KERB, FLOOR, tyreSupport, edgeLoss, floorGround, floorForce, floorSlide } from './kerb-physics.mjs';
@@ -116,6 +116,14 @@ export function boardingPose(car, springs, ground, deckAt) {
   if (!heights || !heights.every((h, i) => Math.abs(springs.supports[i] - h) <= .03)) return car;
   return { ...car, y: top };
 }
+
+// A parked or abandoned ride loses its springs. Save their verified deck
+// height first, otherwise keep the ordinary terrain spawn.
+export function parkedCarState(car, springs, ground, deckAt) {
+  const floor = boardingPose(car, springs, ground, deckAt);
+  return makeCar(car.x, car.z, car.heading, floor === car ? ground(car.x, car.z) : floor.y);
+}
+
 // A small tip never leaves a car on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch
 // the springs are set back to rest on the wheels' supports and the body's extra tilt (`tip`) dies away at
 // RIGHTING.rate per second: from 90 degrees back under 34 in 0.25 s and upright within 1 s, with no

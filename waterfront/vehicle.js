@@ -296,7 +296,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
-      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
     },
   };
 }

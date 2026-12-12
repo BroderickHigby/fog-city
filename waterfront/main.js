@@ -48,7 +48,7 @@ import {
 import { trimJunctionCurbs } from './embarcadero/curbs.mjs';
 import { clipStripes } from './embarcadero/markings.js';
 import { CURB_BASE_LIFT, makeCurbs } from './curbs.mjs';
-import { boardingPose, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
+import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
@@ -142,7 +142,7 @@ import {addHydePier} from './hyde-pier/pier.js';
 import {addHaslettWarehouse} from './hyde-pier/visitor.js';
 import {addHydeClubs} from './hyde-pier/clubs.js';
 import {addWharfWest} from './wharf-west/index.js';
-import {addBakeryCourt} from './pier45/bakery-court.js';
+import {addBakeryCourt,bakeryDrawLift} from './pier45/bakery-court.js';
 import { addSkyStarBoarding } from './pier45/skystar-boarding.js';
 import { addWharfWheels } from './pier45/wharf-wheels.js';
 import { addPier41Vessels } from './pier41/vessels.js';
@@ -358,6 +358,7 @@ async function start() {
   // Cab models load alongside the city. They only sample its decks at render time.
   const vehicleSurface = {
     deckAt: wheelDeck,
+    drawLift: bakeryDrawLift,
     // Only the signed runout past the physical apron can lie under a level deck.
     apron: (x, z) => forecourt.height(x, z) == null ? forecourt.tireHeight(x, z) : null,
     ground: (x, z) => ground(x, z),
@@ -1080,7 +1081,7 @@ async function start() {
   function parkRide() {
     const v = riding.record;
     if (!riding.tram) {
-      v.state = v.home = makeCar(car.x, car.z, car.heading, ground(car.x, car.z));
+      v.state = v.home = parkedCarState(car, suspension, ground, wheelDeck);
       v.taken = false;
       v.awake = false;
       v.body = null;

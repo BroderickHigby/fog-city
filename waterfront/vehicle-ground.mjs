@@ -45,6 +45,7 @@ export function vehiclePose(c, springs, surface, lift = fleetDrawLift(c.x, c.z))
       if (flat) return flat;
     }
     c = gradeAtRest(c, surface);
+    lift = surface.drawLift?.(c.x, c.z) ?? lift;
   }
   return { y: c.y + lift, pitch: c.pitch ?? 0, roll: c.roll ?? 0, springs };
 }

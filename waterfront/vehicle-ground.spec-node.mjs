@@ -10,7 +10,7 @@ import { advanceCab, DT } from './journey.mjs';
 import { streetXZ } from './soma-streets/grade.mjs';
 import { pointInPolygon } from './south-waterfront/plan.mjs';
 import { FERRY } from './south-waterfront/sites.mjs';
-import { boardingPose, restingSuspension, stepCurb, SUPPORT_SPAN, wheelSupports } from './suspension.mjs';
+import { boardingPose, parkedCarState, restingSuspension, stepCurb, SUPPORT_SPAN, wheelSupports } from './suspension.mjs';
 import { fleetDrawLift, placeVehicle, vehiclePose } from './vehicle-ground.mjs';
 import { prepareWorld } from './world.mjs';
 
@@ -92,6 +92,17 @@ test('a parked car already on a pier stays at its height, a sprung car keeps its
   assert.equal(pose.springs.roll, .08);
   assert.equal(pose.springs.pitch, -.02);
   assert.equal(s.wheels[0], 1 - CURB_BASE_LIFT);
+});
+
+test('leaving a car on Pier 3 keeps a confirmed high deck and rejects the same deck overhead', () => {
+  const car = makeCar(-129.43375, -273.70677, .94, 0), top = 3.46;
+  const surface = { deckAt: () => top, ground: () => 0, plane: () => ({ h: 0, slopeF: 0, slopeR: 0 }) };
+  const springs = restingSuspension(wheelSupports(car, () => top - CURB_BASE_LIFT));
+  const left = parkedCarState(car, springs, surface.ground, surface.deckAt);
+  assert.equal(left.y, top);
+  assert.equal(vehiclePose(left, null, surface).y, top);
+  assert.equal(parkedCarState(car, restingSuspension(), surface.ground, surface.deckAt).y, 0);
+  assert.equal(parkedCarState(car, springs, surface.ground, x => x < car.x ? top : null).y, 0);
 });
 
 test('the flat plaza cancels signed forecourt travel under the deck only', () => {

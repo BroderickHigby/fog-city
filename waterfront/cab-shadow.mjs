@@ -12,12 +12,13 @@ function raisedDeck({ x, z, heading }, streetY, deckAt) {
   return onTop(w, l) && onTop(-w, l) && onTop(w, -l) && onTop(-w, -l) ? top : null;
 }
 
-export function placeCabShadow(shadow, chassis, car, crossingDrop, landingPlane, deckAt) {
+export function placeCabShadow(shadow, chassis, car, crossingDrop, landingPlane, deckAt, drawLift) {
   const gap = landingPlane ? Math.max(0, car.y - landingPlane.h) : 0;
   shadow.visible = car.grounded !== false || Boolean(landingPlane);
   shadow.material.opacity = 1 / (1 + .55 * gap);
   shadow.scale.setScalar(1 + Math.min(4, gap) * .09);
-  const y = (landingPlane?.h ?? car.y) + .262 - crossingDrop;
+  const onLot = !landingPlane && shadow.visible && drawLift?.(car.x, car.z) != null;
+  const y = onLot ? chassis.position.y + .015 : (landingPlane?.h ?? car.y) + .262 - crossingDrop;
   const deck = !landingPlane && shadow.visible && deckAt ? raisedDeck(car, y, deckAt) : null;
   shadow.position.set(car.x, deck == null ? y : deck + .015, car.z);
   if (landingPlane) {

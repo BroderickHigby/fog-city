@@ -32,7 +32,12 @@ function aggregateTexture(){
   return t;
 }
 const APRON_LIFT = .043;
-const drawLift = (x,z) => pointInRing(x,z,apron) ? APRON_LIFT : undefined;
+// Apply the asphalt height by position, including when a parked car changes
+// drivers or a passing car comes into the lot. Skip the polygon test elsewhere.
+export function bakeryDrawLift(x,z) {
+  if (x < -1922 || x > -1800 || z < -1489 || z > -1447) return undefined;
+  return pointInRing(x,z,apron) ? APRON_LIFT : undefined;
+}
 function surface(ground){
   const b=new Builder();
   b.drape(apron,ground,APRON_LIFT,rgb('#ffffff'),3.8);
@@ -137,7 +142,7 @@ export function addBakeryCourt(scene,world){
   const parkedCars=cars.map(([x,z,heading,modelId,colour],i)=>{
     const model=getModel.get(modelId),state=makeCar(x,z,heading,ground(x,z)+.046);
     return {id:'pier45:boudin-parked-'+i,model,mass:model.mass,state,home:state,
-      seed:colour*4096+i,drawRange:320,drawLift,awake:false};
+      seed:colour*4096+i,drawRange:320,awake:false};
   });
   function nearby(p){
     if(p.x < -1892 || p.x > -1852 || p.z < -1474 || p.z > -1449)return [];
