@@ -511,7 +511,9 @@ mod tests {
         let mut flooded = Vec::new();
         write_player_state(&state, &mut flooded);
         assert_eq!(read_player_state(&flooded).unwrap(), state);
-        for invalid in [[4, 0, 0, 0, 0], [3, 0, 0, 255, 255]] {
+        let taxi = VehicleConfig { model: VehicleModel::Taxi, ..Default::default() };
+        assert_eq!(get_vehicle_config(&mut ByteReader::new(&[4, 0, 0, 0, 0])).unwrap(), taxi);
+        for invalid in [[u8::MAX, 0, 0, 0, 0], [3, 0, 0, 255, 255]] {
             assert!(get_vehicle_config(&mut ByteReader::new(&invalid)).is_err());
         }
     }
