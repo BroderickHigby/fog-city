@@ -51,3 +51,43 @@ test('portrait and Low select their own visible people and leave unseen rigs que
   assert.deepEqual(picks(low, 43, portrait), []);
   assert.equal(openingRigFiles.size, 0);
 });
+
+test('the two opening motion requests start together, are shared and can retry a missed clip', async () => {
+  const { promenadeBytes } = await import('./warm-people.mjs');
+  const { MIXAMO_DODGE_FILE } = await import('../../src/render/player-body.ts');
+  const requested = [];
+  const bytes = promenadeBytes(async path => {
+    requested.push(path);
+    if (path === MIXAMO_DODGE_FILE && requested.length === 2) throw new Error('offline');
+    return new Uint8Array([9]);
+  });
+  const first = bytes(PLAYER_DODGE_FILE);
+  const failed = bytes(MIXAMO_DODGE_FILE);
+  assert.deepEqual(requested, [PLAYER_DODGE_FILE, MIXAMO_DODGE_FILE]);
+  assert.equal(bytes(PLAYER_DODGE_FILE), first);
+  assert.equal(bytes(MIXAMO_DODGE_FILE), failed);
+  await assert.rejects(failed, /offline/);
+  assert.equal((await bytes(MIXAMO_DODGE_FILE))[0], 9);
+  assert.equal(requested.length, 3);
+  assert.notEqual(bytes('other.glb'), bytes('other.glb'));
+});
+
+test('only the two on-screen bodies are given time before the first draw, with a hard fallback', async () => {
+  const { firstPeople } = await import('./warm-people.mjs');
+  const state = createCrowd(route, world, curbs);
+  const pending = [];
+  const humans = {preload: () => new Promise(resolve => pending.push(resolve))};
+  const { ids, ready } = warmPeople(state, car, humans, 64, desktop);
+  assert.deepEqual(ids, [61,60]);
+  assert.equal(pending.length, 2);
+  let shown = false;
+  const showing = firstPeople(ready, 1000).then(() => { shown = true; });
+  pending[1]();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(shown, false);
+  pending[0]();
+  await showing;
+  assert.equal(shown, true);
+  await firstPeople(new Promise(() => {}), 1);
+  await firstPeople(undefined);
+});

@@ -194,6 +194,7 @@ import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
+import { firstPeople } from './promenade/warm-people.mjs';
 import { createPromenade } from './promenade/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
@@ -3020,6 +3021,7 @@ async function start() {
       },
     },
   });
+  await firstPeople(promenade?.openingPeople);
   markLoad('built');
   startDone = true;
   startQueue.started();

@@ -16,12 +16,13 @@ import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
 import {createWardrobe,createWalkingLooks} from './wardrobe.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
-import {warmPeople} from './warm-people.mjs';
+import {createStandbyLooks} from './standby.mjs';
+import {warmPeople,promenadeBytes} from './warm-people.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
 import {CrowdHumans} from '../../src/render/crowd-humans.ts';
-import {PLAYER_DODGE_FILE} from '../../src/render/player-body.ts';
+import {PLAYER_DODGE_FILE,MIXAMO_DODGE_FILE} from '../../src/render/player-body.ts';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {leapDrawOffset} from '../../src/render/human-motion.ts';
 import {ContactShadows} from '../../src/render/contact-shadows.ts';
@@ -95,11 +96,17 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const bags=createMarketBags(group,nearCap);
   const url=(p)=>assetRoot+p;
   const load=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
-  // Every character parses its own copy of the same optional motion file.
-  let dodgeBytes;
-  const bytes=p=>p===PLAYER_DODGE_FILE
-    ? dodgeBytes??=load(p).catch(error=>{dodgeBytes=null;throw error;})
-    : load(p);
+  const bytes=promenadeBytes(load);
+  // ---- skinned near tier (loads in the background; VAT stands in until a body is ready)
+  // Focused starts warm nearby bodies below. With no focus, preload the full rider roster.
+  const humans=initialFocus
+    ? new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})
+    : new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
+  const opening=initialFocus && warmPeople(state,initialFocus,humans,nearM);
+  if(opening){
+    bytes(PLAYER_DODGE_FILE);
+    bytes(MIXAMO_DODGE_FILE);
+  }
   const loader=createTileLoader();
   const [meta,bin0,bin1,crowdGlb,dogGlb,pigeonGlb]=await Promise.all([
     fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes),
@@ -108,13 +115,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     loader.loadAsync(url('models/humanoid-crowd.glb')),
     loader.loadAsync(walkingDogUrl).catch(()=>null),
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
-  ]);
-  // ---- skinned near tier (loads in the background; VAT stands in until a body is ready)
-  // Focused starts warm nearby bodies below. With no focus, preload the full rider roster.
-  const humans=initialFocus
-    ? new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})
-    : new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
-  if(initialFocus)warmPeople(state,initialFocus,humans,nearM);
+  ]).catch(error=>{humans.dispose();throw error;});
   humans.group.name='promenade:humans';group.add(humans.group);
   // The fare's skinned pose across the walker/rider switch at the cab (waterfront/boarding).
   const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;
@@ -134,6 +135,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
 
   // ---- VAT mid/far tiers
   addRunnerOutfits(meta);
+  const standby=createStandbyLooks(meta,opening?.ids);
   const vats=['0','1'].map((lod,i)=>{
     const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
     const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;
@@ -157,6 +159,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     const [h0,h1]=variant.heightScale??[.96,1.04];
     l={variant:variant.i,palette:vat.palette.rowOf(outfit,hair,skin),height:h0+(h1-h0)*unit(seed,5),phase:crowdPhase(w.id,unit(seed,6))};
     if(w.jog)Object.assign(l,runnerVatLook(vat,w));
+    else Object.assign(l,standby(vat,w.id));
     looks.set(w.id,l);return l;
   }
 
@@ -357,5 +360,5 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};
   }
-  return {group,render,stats,dispose,visiblePeople,horn(){if(time-hornAt>4.5)hornAt=time;}};
+  return {group,render,stats,dispose,visiblePeople,openingPeople:opening?.ready,horn(){if(time-hornAt>4.5)hornAt=time;}};
 }

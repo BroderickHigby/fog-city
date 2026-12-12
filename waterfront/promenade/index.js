@@ -42,7 +42,7 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus});
   let carry=0,disposed=false,walker=null;
   return {
-    group:view.group,
+    group:view.group, openingPeople:view.openingPeople,
     step(car,fare,doorFraction,boardPoint,otherPeople,player){
       walker=player;
       stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);

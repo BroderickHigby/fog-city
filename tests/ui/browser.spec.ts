@@ -131,7 +131,10 @@ test("an active mission dialog can be reopened after dismissal",async({page})=>{
 });
 
 test("a private Join stays clickable while public rooms and scores refresh", async ({ page }) => {
-  await page.clock.install();
+  // Mount with both polls due, then advance every one-second interval explicitly.
+  const start = Date.UTC(2026, 0, 1);
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 31_000);
   let online = 1;
   await page.route("**/rooms?world=sf", route => route.fulfill({ json: { online, rooms: [] } }));
   await page.route("**/leaderboard?*", route => route.fulfill({ json: { entries: [] } }));
@@ -150,11 +153,11 @@ test("a private Join stays clickable while public rooms and scores refresh", asy
   const join = await lobby.getByRole("button", { name: "Join", exact: true }).elementHandle();
   if (!join) throw new Error("Missing invitation button");
   await join.focus();
-  await page.clock.fastForward(31_000);
+  await page.clock.runFor(1_000);
   await expect(lobby).toContainText("1 online");
   await expect(lobby).toContainText("No matches yet.");
   online = 2;
-  await page.clock.fastForward(5_000);
+  await page.clock.runFor(6_000);
   await expect(lobby).toContainText("2 online");
   expect(await join.evaluate(el => el === document.activeElement)).toBe(true);
   await code.fill("BAD");
