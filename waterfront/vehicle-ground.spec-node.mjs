@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { Group, Vector3 } from 'three';
+import { makeCar, sampleGround } from '../src/sim/car.ts';
+import { roadGround } from './crossings/streets.mjs';
+import { CURB_BASE_LIFT } from './curbs.mjs';
+import { createBodyFilter, drivingPose, wheelTravel } from './driving-pose.mjs';
+import { advanceCab, DT } from './journey.mjs';
+import { streetXZ } from './soma-streets/grade.mjs';
+import { pointInPolygon } from './south-waterfront/plan.mjs';
+import { FERRY } from './south-waterfront/sites.mjs';
+import { restingSuspension, stepCurb, wheelSupports } from './suspension.mjs';
+import { fleetDrawLift, placeVehicle, vehiclePose } from './vehicle-ground.mjs';
+import { prepareWorld } from './world.mjs';
+
+test('Ferry south plaza: the taxi and fleet stand on the concrete before and after the first tick', () => {
+  const read = f => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url));
+  const { world } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+  const basin = FERRY.decks.find(d => d.id === 'ferry-south-basin');
+  const deckAt = (x, z) => pointInPolygon(x, z, basin.polygon) ? 3.28 : null;
+  const ground = (x, z) => roadGround(world, x, z);
+  const surface = { deckAt, ground, plane: c => sampleGround(world, c.x, c.z, c.heading, c.y) };
+  const contact = (x, z) => Math.max(0, deckAt(x, z) - ground(x, z) - CURB_BASE_LIFT);
+  const x = 73.96707752394687, z = 111.33158455268058;
+  let c = makeCar(x, z, .95, ground(x, z)), s = restingSuspension(wheelSupports(c, contact));
+  assert.ok(c.y < 2.6 && s.offset > .5);
+  assert.equal(vehiclePose(c, null, surface).y, 3.28, 'unsprung street car');
+  const filter = createBodyFilter(), chassis = new Group(), body = new Group();
+  chassis.add(body);
+  for (let tick = 0; tick <= 120; ++tick) {
+    const frame = drivingPose(c, c, s, s, 1, surface);
+    const filtered = filter.apply(frame.car, frame.suspension, DT);
+    for (const lift of [.205, fleetDrawLift(c.x, c.z)]) {
+      const pose = placeVehicle(chassis, body, frame.car, filtered, surface, lift);
+      chassis.updateMatrixWorld();
+      // Wheel hubs in cab-cross-open.glb and the same travel limits as vehicle.js.
+      for (let i = 0; i < 4; ++i) {
+        const hub = new Vector3(i % 2 ? .8 : -.8, .34, i < 2 ? -1.35 : 1.35);
+        const arch = hub.clone().applyMatrix4(body.matrix).y;
+        hub.y += wheelTravel(hub.y + pose.wheels[i], arch, body.matrix.elements[5]);
+        hub.applyMatrix4(body.matrixWorld);
+        assert.ok(Math.abs(hub.y - .34 - 3.28) < .01, 'tire ' + i + ' at tick ' + tick);
+      }
+    }
+    const before = c;
+    c = advanceCab(world, c, { throttle: 0, brake: .78, steer: 0, actions: 0 });
+    ({ car: c, suspension: s } = stepCurb(c, s, contact, DT, before));
+  }
+});
+
+test('street vehicles use the local grade immediately and the lowered Third Street crossing', () => {
+  const c = makeCar(10, 10, 0, 2);
+  const surface = { deckAt: () => null, plane: () => ({ h: 2, slopeF: .12, slopeR: -.05 }) };
+  const root = new Group();
+  placeVehicle(root, null, c, null, surface);
+  assert.equal(root.position.y, 2.155);
+  assert.equal(root.rotation.x, Math.atan(.12));
+  assert.equal(root.rotation.z, Math.atan(-.05));
+  assert.ok(Math.abs(fleetDrawLift(...streetXZ(0, 0)) - .025) < 1e-8);
+  assert.equal(c.pitch, 0, 'simulation state stays untouched');
+});
+
+test('a parked car already on a pier stays at its height, a sprung car keeps its live motion', () => {
+  const top = 3, surface = { deckAt: () => top, ground: () => 2 };
+  assert.equal(vehiclePose(makeCar(2, 3, .5, top), null, surface).y, top);
+  const s = restingSuspension(Array(4).fill(1 - CURB_BASE_LIFT));
+  s.roll = .08; s.pitch = -.02; s.offset += .03;
+  const pose = vehiclePose(makeCar(2, 3, .5, 2), s, surface);
+  assert.equal(pose.y, top);
+  assert.ok(Math.abs(pose.springs.offset - .03) < 1e-8);
+  assert.equal(pose.springs.roll, .08);
+  assert.equal(pose.springs.pitch, -.02);
+  assert.equal(s.wheels[0], 1 - CURB_BASE_LIFT);
+});
+
+test('a partial deck, ramp or overhead does not reset the suspension, airborne and tumbling cars skip probes', () => {
+  const c = { ...makeCar(0, 0, 0, 2), pitch: .04, roll: .02 }, s = restingSuspension();
+  const base = vehiclePose(c, s);
+  for (const deckAt of [(x) => x > .5 ? null : 2.2, x => 2.2 + x * .05, () => 6])
+    assert.deepEqual(vehiclePose(c, s, { deckAt, ground: () => 2 }), base);
+  assert.equal(vehiclePose(c, null, { deckAt: () => 6 }).y, base.y, 'traffic beneath an overpass');
+  const absent = { deckAt: () => assert.fail('unexpected deck probe') };
+  assert.deepEqual(vehiclePose({ ...c, grounded: false }, s, absent), base);
+  assert.equal(vehiclePose(c, { ...s, tumble: true }, absent).y, base.y);
+});

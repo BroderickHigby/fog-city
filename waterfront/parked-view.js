@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { parkedFinish, parkingShade } from './parked-detail.mjs';
-import { fleetDrawLift, vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
+import { placeVehicle } from './vehicle-ground.mjs';
+import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
@@ -8,7 +9,7 @@ import { warm } from './load-time/warm.js';
 
 export const PARKED_COLORS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852'];
 const colors = PARKED_COLORS;
-export async function createParkedView(scene, parked) {
+export async function createParkedView(scene, parked, vehicleSurface) {
   const shade = parkingShade(scene, parked.cars.length);
   const models = new Map(),
     pose = new T.Object3D(),
@@ -101,8 +102,7 @@ export async function createParkedView(scene, parked) {
         const tier = fleetTier(Math.sqrt(d2), tierOf.get(v));
         tierOf.set(v, tier);
         const set = tiers[tier];
-        pose.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
-        pose.rotation.set(c.pitch + (v.rock?.pitch ?? 0), -c.heading, -c.roll + (v.rock?.roll ?? 0), 'YXZ'); // (v.rock: a struck car rocks, street-vehicles.mjs)
+        placeVehicle(pose, null, c, null, vehicleSurface, undefined, v.rock);
         pose.updateMatrix();
         if (d2 < 65 ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);
         color.set(parkedTint(v, colors));

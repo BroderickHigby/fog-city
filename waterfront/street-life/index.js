@@ -17,6 +17,7 @@
 // The batched meshes cull per piece against the view and the sun's light box.
 // Parked cars are bodies the player can shove (nearby, step: kerb-cars.mjs); a struck car is drawn where it
 // slid without a full refresh (its draw slots are moved in place).
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
 import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
@@ -248,7 +249,7 @@ export function createStreetLife(parent, options = {}) {
     if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
     if (p.half) p.slot = { set, i, gen: drawGen }; // (a kerb car: moved in place when struck, moveDrawn)
     carEuler(p);
-    m4.compose(v.set(p.x, p.y, p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
+    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
     set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
     set.mesh.setVisibleAt(i, true);
@@ -259,7 +260,7 @@ export function createStreetLife(parent, options = {}) {
   function moveDrawn(c) {
     if (c.slot?.gen === drawGen) {
       carEuler(c);
-      m4.compose(v.set(c.x, c.y, c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
+      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
       c.slot.set.mesh.setMatrixAt(c.slot.i, m4);
     }
     real.place(c);

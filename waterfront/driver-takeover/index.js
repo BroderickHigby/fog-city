@@ -16,7 +16,7 @@ import * as T from 'three';
 import { createOccupants } from '../occupants/index.js';
 import { DRIVER_FILE, RIDER_FILES } from '../occupants/roster.mjs';
 import { boneList, rocketboxBones } from '../boarding/pose.mjs';
-import { fleetDrawLift } from '../family-models.js';
+import { placeVehicle } from '../vehicle-ground.mjs';
 import { worldXZ, localXZ } from '../driver-door/script.mjs';
 import { TAKE, PATH, pullPath, bodyAt, holding, reachWeight, controlAt, runPath, runStep, advance, smooth01 } from './script.mjs';
 import { gaitRate, clipGroundSpeed, followGround } from './gait.mjs';
@@ -97,7 +97,7 @@ function measureGait(root, clip) {
  * a walker's shoes rest on at a world point (main.js footSupportHeight), or null; curbAt(x, z):
  * the curb stone's top at a world point, or null (it tells which side of a parked car the sidewalk is).
  */
-export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', groundAt = () => null, curbAt = () => null } = {}) {
+export function createDriverTakeover({ scene, vehicleSurface, renderer = null, assetRoot = '/', groundAt = () => null, curbAt = () => null } = {}) {
   const figures = new Map();
   let run = null, lastInfo = null;
   // (a soft shadow under the figure on the ground: it reads as standing on the pavement, not over it)
@@ -109,8 +109,7 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
   function figureOf(v) { return figures.get(v) ?? null; }
   function place(fig) {
     const c = fig.v.state;
-    fig.holder.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
-    fig.holder.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
+    placeVehicle(fig.holder, null, c, null, vehicleSurface);
   }
   function dispose(fig) {
     fig.mixer?.stopAllAction();

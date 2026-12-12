@@ -1,4 +1,5 @@
-import { fleetDrawLift, vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
+import { placeVehicle } from './vehicle-ground.mjs';
+import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehicles.mjs';
@@ -8,7 +9,7 @@ import { warm } from './load-time/warm.js';
 // The start waits only for each family's far tier file (about 130 KB): every moving car is drawn with it
 // at first. The near and middle files (about 15 MB for the fleet) come after the menu is playable; each
 // car then swaps to its three tiers (the look of before). The swap happens out of view or in a frame.
-export async function createTrafficView(scene, traffic) {
+export async function createTrafficView(scene, traffic, vehicleSurface) {
   const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
@@ -112,8 +113,7 @@ export async function createTrafficView(scene, traffic) {
         }
       }
       lamps.update(v.braking, c.speed, dt);
-      root.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
-      root.rotation.set(c.pitch + (v.rock?.pitch ?? 0), -c.heading, -c.roll + (v.rock?.roll ?? 0), 'YXZ'); // (v.rock: a struck car rocks, street-vehicles.mjs)
+      placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);
       wheels.forEach((w, k) => {
         if (w) {
           w.rotation.order = 'YXZ';

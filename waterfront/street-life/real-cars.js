@@ -8,6 +8,7 @@
 //   lamps  - head and tail lamps and other untextured parts (colours baked, not lit when parked);
 //   glass  - dark tinted glass that mirrors the sky (scene.environment).
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
+import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
@@ -165,7 +166,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
   function compose(c, rec) {
     const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
     e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');
-    m4.compose(v.set(c.x, c.y + 0.01, c.z), q.setFromEuler(e), s.set(k, k, k));
+    m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(k, k, k));
   }
   return {
     group,

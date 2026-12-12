@@ -1,3 +1,6 @@
+import { bathhouse } from './sutro-baths/entry.js';
+import { sutroWorld, sutroFloor, SUTRO_VIEW, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
+import { makeFoot } from '../src/sim/foot.ts';
 import {pier19ArchFloor,pier19ArchFootWorld} from './embarcadero/pier-nineteen-gate-site.mjs';
 import {pier19Floor,pier19FootWorld,pier19Racks} from './embarcadero/pier-nineteen-south-site.mjs';
 import {gableFloor,gableFootWorld} from './embarcadero/pier-seventeen-gable-site.mjs';
@@ -26,7 +29,7 @@ import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {createCabRadio, BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { ROOF_STEP_M, circleBlocked, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
-import { carCircles, makeCar, CAR } from '../src/sim/car.ts';
+import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor } from './recovery.mjs';
@@ -353,7 +356,12 @@ async function start() {
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
-  const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, wheelDeck);
+  const vehicleSurface = {
+    deckAt: wheelDeck,
+    ground: (x, z) => ground(x, z),
+    plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),
+  };
+  const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, vehicleSurface);
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
@@ -401,11 +409,14 @@ async function start() {
   const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'ferry' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
   const startId=viewName;
+  const baths = bathhouse(scene, low);
+  const atBaths = viewName === 'sutro-baths' && !photoView;
+  if (atBaths) await baths.load();
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
     'ocean-beach-shore':{xz:[-10520,3420],streetEdge:'c6435201',station:650}};
   const bank=Object.hasOwn(shorelineStarts,viewName) && shorelineStarts[viewName];
   const streetCrossing = crossingStart(roads,startId);
-  const cityStart=artStreetStart(roads,sight ?? bank) ?? streetCrossing ?? neighborhoodStart(roads,startId);
+  const cityStart=artStreetStart(roads,sight ?? (atBaths ? SUTRO_VIEW : bank)) ?? streetCrossing ?? neighborhoodStart(roads,startId);
   const south=(!cityStart && randomEntry && Math.random() < .28) || ['embarcadero-south','rincon','south-beach','ballpark'].includes(viewName);
   const route=south ? makeBallparkRoute(roads) : northRoute;
   const door = createPassengerDoor();
@@ -582,7 +593,7 @@ async function start() {
   let suspension = restingSuspension(wheelSupports(car, tireHeight));
   let previousCar = car, previousSprings = suspension;
   const bodyFilter = createBodyFilter();
-  let rendered = drivingPose(car, car, suspension, suspension, 1);
+  let rendered = drivingPose(car, car, suspension, suspension, 1, vehicleSurface);
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0;
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads));
@@ -611,8 +622,8 @@ async function start() {
   }
   const startupFocus = flightStart ?? surveyViewer ?? car;
   const transportViews = Promise.all([
-    createTrafficView(scene, traffic),
-    createParkedView(scene, parked),
+    createTrafficView(scene, traffic, vehicleSurface),
+    createParkedView(scene, parked, vehicleSurface),
     createPromenade(scene, {
       route,
       world,
@@ -749,7 +760,7 @@ async function start() {
     pierFiveNorthFootWorld, davisEastFootWorld, pierWingFootWorld, pierEntryFootWorld,
     pierNineSouthFootWorld, pierNineNorthFootWorld, pierFifteenFootWorld,
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
-    pier19FootWorld, pier19ArchFootWorld,
+    pier19FootWorld, pier19ArchFootWorld, sutroWorld,
   ].reduce((grid, addSite) => addSite(grid), world);
   let eyeLevel = false;
   const footChase = createChase(camera, footWorld);
@@ -882,6 +893,8 @@ async function start() {
     return out;
   }
   function footSupportHeight(x,z,feetY) {
+    const bathsDeck=sutroFloor(x,z);
+    if (bathsDeck!=null) return bathsDeck;
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;
     const raised=northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? skyStarBoarding.footHeight(x,z) ?? shoreSurface(x,z)?.y ?? clubFootHeight(x,z)
@@ -920,7 +933,7 @@ async function start() {
   // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic)
   function rideView(id, model = null) {
     if (!rideViews.has(id)) {
-      const make = SPORTS_RIDES[id] || !model ? loadCab(true, id) : createFamilyRideView(scene, model);
+      const make = SPORTS_RIDES[id] || !model ? loadCab(true, id) : createFamilyRideView(scene, model, vehicleSurface);
       const pending = make.then(view => {
         view.setVisible(false);
         view.setReflection(env);
@@ -940,7 +953,7 @@ async function start() {
   }
   // The driver seated in an occupied parked sports car, and that driver pulled out when the
   // player takes the car (waterfront/driver-takeover).
-  const takeover = createDriverTakeover({ scene, renderer, assetRoot: CITY_ASSET_ROOT,
+  const takeover = createDriverTakeover({ scene, vehicleSurface, renderer, assetRoot: CITY_ASSET_ROOT,
     curbAt: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z) ?? null,
     // (the height a walker stands on there, as waterfront/on-foot.js: the terrain or a reachable deck, curb or sidewalk)
     groundAt: (x, z, y) => {
@@ -1575,6 +1588,11 @@ async function start() {
     $('ride').textContent = mode === 'tour' ? 'Take the wheel' : 'Ride along';
     if (entering) {
       chase(car, 0, true);
+      if (atBaths && next === 'driver' && !riding) {
+        walking.begin(makeFoot(bathsX-11.5,bathsY,bathsZ+51,0));
+        eyeLevel=true;
+        syncWalkingControls(false);
+      }
       sound();
       track('game_start', { mode: next === 'tour' ? 'ride_along' : 'drive', area: startId ?? 'default', picked: Boolean(pickedView ?? sight?.start) });
     }
@@ -1670,7 +1688,7 @@ async function start() {
   try { store=localStorage; } catch { store=null; }
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
-  race = createRace({ scene, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
+  race = createRace({ scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
@@ -1682,7 +1700,7 @@ async function start() {
     createView: () => loadCab(true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
     // (the field and the courses, race/field-game.js: the rivals' cars, the road graph, back to the north route after)
-    roads, rivalView: (m) => (typeof m === 'string' ? loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m) : createFamilyRideView(scene, m)).then(view => {
+    roads, rivalView: (m) => (typeof m === 'string' ? loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m) : createFamilyRideView(scene, m, vehicleSurface)).then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
     onEnd() { if (navigation !== northRoute) changeLeg(northRoute); },
     onGrid(p, course = northRoute) {
@@ -1703,7 +1721,7 @@ async function start() {
     async createView(id) {
       const model = streetModel(id);
       const sport = Object.hasOwn(SPORTS_RIDES, id) ? id : null;
-      const view = model ? await createFamilyRideView(scene, model)
+      const view = model ? await createFamilyRideView(scene, model, vehicleSurface)
         : await loadCab(id !== 'taxi-sedan' && (openTop || Boolean(sport)), sport);
       view.setReflection?.(env);
       view.setWeather?.(WEATHER_CHOICES[weather].lamps, weather, { instant: true });
@@ -1855,7 +1873,7 @@ async function start() {
     const next=new URL(location.href);
     for(const param of ['sight','reviewCamera','buildingId','photo'])next.searchParams.delete(param);
     const scenic=locations.selectedOptions[0]?.dataset.sight;
-    if(scenic){next.searchParams.delete('view');next.searchParams.set('sight',scenic);}
+    if(scenic && scenic!=='sutro-baths'){next.searchParams.delete('view');next.searchParams.set('sight',scenic);}
     else next.searchParams.set('view',locations.value);
     next.searchParams.set('weather',weather);
     location.assign(next);
@@ -1867,6 +1885,7 @@ async function start() {
   $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
   $('flight-return').onclick = leaveFlight;
+  if (atBaths && !startRide) $('drive').textContent = 'Walk inside';
   $('drive').onclick = () => introMenu.enter('driver', startSelectedMode);
   $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
@@ -2465,6 +2484,9 @@ async function start() {
     return pickTarget(list, GUIDE_RANGE);
   }
   let guideCar = null;
+  function walkingPlace(player) {
+    return sutroFloor(player.x,player.z) != null ? 'Sutro Baths · 1896' : ferryMarketAt(player);
+  }
   function updatePrompt() {
     const busy = doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading;
     actTarget = walking.player ? interactTarget() : null;
@@ -2474,7 +2496,7 @@ async function start() {
     let guide = '';
     if (walking.player && !actTarget && !busy) {
       const racing = race.racing(), onFare = Boolean(fareTarget(fare));
-      const market = !racing && !onFare && ferryMarketAt(walking.player);
+      const market = !racing && !onFare && walkingPlace(walking.player);
       if (market === 'Ferry Building') guide = 'Ferry Building Marketplace · Walk through the middle doors';
       else if (market) {
         if (!eyeLevel && !touchScreen.matches) guide = 'C · First-person view';
@@ -2505,7 +2527,7 @@ async function start() {
     const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
-    if (!race.locked() && !navigating) actPromptView.hint();
+    if (!race.locked() && !navigating && !(atBaths && walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -2539,7 +2561,7 @@ async function start() {
         accumulator -= DT;
       }
     }
-    rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT);
+    rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);
     rendered.suspension = race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt);
     cab.driverDoor.setAlpha(accumulator / DT);
     riding?.view.driverDoor.setAlpha(accumulator / DT);
@@ -2626,6 +2648,7 @@ async function start() {
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
     city.update(sceneryViewer, dt, camera, simTick);
+    baths.update(seconds,camera);
     updateBusinesses(sceneryViewer);
     updateNeighborhoodPaint(sceneryViewer);
     harbor?.update(sceneryViewer, seconds);
@@ -2701,7 +2724,7 @@ async function start() {
         else if (v.awake) takeover.place(v);
       }
       if (walking.player) {
-        instruments.walking(walking.player, car, walking.canEnter(car), ferryMarketAt(walking.player));
+        instruments.walking(walking.player, car, walking.canEnter(car), walkingPlace(walking.player));
         if (nearRide && rideRefused?.id === nearRide.id && performance.now() < rideRefused.until) $('notice').textContent = 'No room to pull the driver out';
         else if (actTarget) $('notice').hidden = true;
         // (on the walk to a sports car's door no notice applies: not the taxi's distance either)
@@ -2759,7 +2782,11 @@ async function start() {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
     }
-    if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
+    if (!introMenu.ready) {
+      const walkIn=atBaths && !reviewCamera && !params.has('enter');
+      introMenu.firstFrame(startSelectedMode);
+      if (walkIn && mode==='intro') chooseMode('driver',true);
+    }
     // A player can leave the menu before distant districts have had a frame.
     // Finish those jobs while parked, keeping moving frames for nearby streets.
     const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
@@ -2981,7 +3008,7 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: !!walking.player && sutroFloor(walking.player.x,walking.player.z)!=null, hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.

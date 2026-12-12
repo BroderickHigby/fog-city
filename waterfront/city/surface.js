@@ -14,6 +14,7 @@ import { trimWharfTerrain } from '../fishermans-wharf/shore.js';
 import { installRinconPaving } from './rincon-paving.js';
 import { installPlazaPaving } from '../embarcadero/plaza-paving.js';
 import { installPierHalfPaving } from './pier-half-paving.js';
+import { installAsphaltWear } from './asphalt-wear.mjs';
 
 /** The road shader's paint mix factors (materials.ts ROAD_UV_FRAGMENT): dashes, kerb strip. Tests lock this text. */
 export const ROAD_PAINT = Object.freeze(['line * dash * ( 1.0 - far )', 'kerb * 0.85']);
@@ -62,6 +63,7 @@ export function createCityMaterials({ heightFog = false } = {}) {
     THREE.Material.prototype.onBeforeCompile = proto;
   }
   const probes = [withoutRoadPaint(shared.roadUv), withoutRoadPaint(shared.freewayUv)];
+  for (const road of [shared.road, shared.roadUv, shared.freewayUv]) installAsphaltWear(road);
   return {
     shared,
     /** null until a UV road compiles; then whether every compiled variant lost its paint. */

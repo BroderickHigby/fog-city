@@ -329,6 +329,7 @@ export function attachSticky(ctx) {
   // ------------------------------------------------------------ the map's one marker
   const mapCanvas = $('map');
   function nextThing(g, info) {
+    if (g.touringBaths && !g.target) return null;
     if (info.phase !== 'idle' || g.mode === 'intro' || g.mode === 'flight' || card) return null;
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
