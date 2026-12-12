@@ -36,9 +36,9 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,initialFocus,areas=AREAS,lively=true}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,initialFocus,areas=AREAS,lively=true}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
-  const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,lively});
+  const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,apronHeight,lively});
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus});
   let carry=0,disposed=false,walker=null;
   return {

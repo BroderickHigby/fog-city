@@ -85,6 +85,7 @@ import { coffeeFloor,coffeeFootWorld } from './city-facades/mira/entry.mjs';
 import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-entry.mjs';
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
+import { createForecourt } from './street-fixes/forecourt.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
 import { tireFeedback } from './tire-feedback.mjs';
 import { createTireTrails } from './tire-trails.js';
@@ -493,6 +494,8 @@ async function start() {
   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });
   const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });
   const chinaBasin = createChinaBasin(scene, ground, sky.waterY);
+  const curbTop = stoneTop(routeCurbs.segments);
+  const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
   const pavement = createCurbView(
     scene,
     route,
@@ -500,6 +503,7 @@ async function start() {
     world,
     curbRoads(roads),
     markings,
+    forecourt.strips,
   );
   const curbs = harborGrade.wrapCurbs({
     ...pavement,
@@ -546,12 +550,13 @@ async function start() {
     northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??
     pierFifteenFloor(x,z) ?? northFloor(x,z);
   const tireHeight = (x, z) => {
+    const apron = forecourt.tireHeight(x, z);
+    if (apron != null) return apron;
     const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);
     if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;
     const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
     return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
   };
-  const curbTop = stoneTop(routeCurbs.segments);
   const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));
   const trailCurbTop = south ? stoneTop(makeCurbs(northRoute, roads, world).segments) : curbTop;
   const marinaSeed=params.has('perf')&&params.has('marinaSeed')?Number(params.get('marinaSeed')):undefined;
@@ -607,6 +612,7 @@ async function start() {
       roadside: street,
       traffic: traffic.vehicles,
       curbTop,
+      apronHeight: forecourt.height,
       convertible: cab.vaultEntry,
       vaultExit: cab.vaultExit,
       riderReady: cab.boarding.ready,
@@ -633,7 +639,7 @@ async function start() {
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
   const footPavement=createFootPavement();
-  addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces });
+  addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces, forecourt });
   addStreetRepairs(scene, { world, roads, routeCurbs });
   // The WebGL renderer's name picks the far-skyline budget by the game's rule (whole skyline on a GPU).
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
@@ -656,7 +662,7 @@ async function start() {
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
-  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world);
+  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, { apronHeight: forecourt.height });
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground });
@@ -872,7 +878,7 @@ async function start() {
       ?? museumFootHeight(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
       ?? pier39.shopFloor(x,z) ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z);
     const floor=footPavement.height(x,z,feetY);
-    const stone=curbTop(x,z) ?? curbs.stream.stoneTop(x,z);
+    const stone=curbTop(x,z) ?? forecourt.height(x,z) ?? curbs.stream.stoneTop(x,z);
     const island=streetcars.contact(x,z) || presidio.contact(x,z);
     const harbor=harborGrade.model.deckAt(x,z) || harborGrade.model.lotAt(x,z);
     // A reachable curb stays available beneath an overhead deck.

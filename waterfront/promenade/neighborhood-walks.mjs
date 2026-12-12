@@ -142,8 +142,8 @@ function start(route) {
   };
 }
 
-export function createNeighborhoodWalkers(stream, world) {
-  const shoppers = createFerryShoppers(world);
+export function createNeighborhoodWalkers(stream, world, { apronHeight } = {}) {
+  const shoppers = createFerryShoppers(world, apronHeight);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
   let visible = [];
   function reset() {

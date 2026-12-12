@@ -36,9 +36,11 @@ body. People are not obstacles to the cab and never score.
 
 ## Drawing and cost
 
-`view.js`: the nearest (at most 9) as Rocketbox skinned bodies through the game's `CrowdHumans`,
-with foot contact from `HumanFeet`; the rest as the instanced humanoid VAT crowd (one draw per LOD);
-one instanced contact-shadow draw. Dogs, pigeons and stalls are one instanced draw each.
+`view.js` draws the nearest 14 people within 64 m (7 within 43 m on Low) as Rocketbox
+skinned bodies through `CrowdHumans`, with foot contact from `HumanFeet`. They stay skinned
+for an extra 6 m to avoid flicker. Other walkers share the baked adult walk in
+`assets/blender/lib/humanoid_clips.py`, one instanced draw per LOD. The contact shadows,
+dogs, pigeons and stalls each take one instanced draw.
 
 ## Assets and licences
 

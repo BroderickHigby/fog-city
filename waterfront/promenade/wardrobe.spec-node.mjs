@@ -4,7 +4,20 @@ import test from 'node:test';
 import { Mesh, MeshStandardMaterial, Texture } from 'three';
 import { characterFor } from '../../src/render/crowd-humans.ts';
 import { RIDER_FILES } from '../occupants/roster.mjs';
-import { createWardrobe, dyeSlot } from './wardrobe.mjs';
+import { createWalkingLooks, createWardrobe, dyeSlot } from './wardrobe.mjs';
+
+test('distant walkers avoid consecutive matching outfits even when bodies share a hoodie', () => {
+  const { variants } = JSON.parse(readFileSync(new URL('../../public/models/humanoid-vat.json', import.meta.url)));
+  const walk = createWalkingLooks(variants);
+  const seen = new Map();
+  for (let id = 0; id < 100; id++) {
+    const { outfit, variant } = walk(id, (id % 3) / 3);
+    assert.ok(!variant.child && variant.id !== 'runner' && variant.outfits.includes(outfit));
+    assert.ok(id - (seen.get(outfit) ?? -100) >= 8);
+    seen.set(outfit, id);
+  }
+  assert.equal(seen.size, 11);
+});
 
 test('every compacted rider starts with a body primitive, separate from the face and hair', () => {
   for (const file of RIDER_FILES) {

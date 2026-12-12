@@ -139,7 +139,7 @@ function advance(w, people, player, occupied, dt) {
   }
 }
 
-export function createFerryShoppers(world) {
+export function createFerryShoppers(world, apronHeight) {
   // Match the hall's foot collider even if the landmark has not downloaded.
   const grade = meshGroundHeight(world, ferry.x, ferry.z);
   let shoppers, elapsed = 0;
@@ -172,7 +172,7 @@ export function createFerryShoppers(world) {
         p.chat = Math.floor((elapsed + pair * 1.7) / half) % 2 === p.id % 2;
       }
       [p.x,p.z] = ferry.toWorld(shopper.x,shopper.z);
-      if (shopper.z < -7) p.y = meshGroundHeight(world, p.x, p.z);
+      if (shopper.z < -7) p.y = apronHeight?.(p.x, p.z) ?? meshGroundHeight(world, p.x, p.z);
       else if (shopper.z > backDoor) {
         const rise = Math.max(0, (rampEnd - shopper.z) / (rampEnd - backDoor));
         p.y = grade + floor * rise;

@@ -10,14 +10,27 @@
 // FORECOURT.run metres wide that starts at the strip's top on its back edge and meets the drawn
 // ground (plus FORECOURT.lift) at its far edge, 0.375 m over 4 m (9.4 %), split every 0.25 m across so
 // it follows the ground. At each end of the forecourt a short taper runs the apron down to the
-// ground along the kerb, so the apron itself has no ledge. The strips, the route records, the
-// tyre contact and the Ferry Building model and its arcade floors are not changed: the apron ends
-// 4 m from the kerb, more than 7 m short of every arcade face.
+// ground along the kerb, so the apron itself has no ledge. The apron ends 4 m from the kerb,
+// more than 7 m short of every arcade face.
 //
-// One record list drives the drawn paving (forecourtGeometry) and the walking surface (the same
-// triangles, registered as a foot surface by index.js).
-import { CURB_HEIGHT } from '../curbs.mjs';
+// One set of triangles drives the paving, the player's shoes, the market crowd and tyre contact.
+import { CURB_BASE_LIFT, CURB_BEVEL, CURB_HEIGHT } from '../curbs.mjs';
 import { ferryTransform } from '../south-waterfront/plan.mjs';
+
+// Keep the scan and joint layout continuous from the sidewalk onto the apron (harbor-grade/concrete.js).
+export const FERRY_PAVING = -5;
+
+/** One endpoint in curbGeometry's six-vertex layout. Only the two bottom vertices move.
+ * The road ribbon stops short of the curb here, so extend the vertical faces to the ground.
+ * Unfold their UVs down the face too: sampling a single row turns the grain into stripes. */
+export function finishFerryCurb(positions, slab, part, start) {
+  const drop = CURB_BASE_LIFT + 0.01;
+  for (const i of [start, start + 5]) {
+    positions[i * 3 + 1] -= drop;
+    slab[i * 2 + 1] += (i === start ? -1 : 1) * (CURB_HEIGHT + drop);
+  }
+  part[start + 2] = part[start + 3] = FERRY_PAVING;
+}
 
 export const FORECOURT = Object.freeze({
   /** The route edge whose east (plaza-side) strips front the building. */
@@ -126,14 +139,14 @@ export function forecourtApron(strips, ground) {
 
 /**
  * Vertex arrays for the apron patches: position, slab (metres along the kerb, across from it: the
- * curb view's concrete pattern carries on from the strip) and part (0: an ordinary walk). Upload with
+ * curb view's concrete pattern carries on from the strip) and part (the same finish as the front sidewalk). Upload with
  * BufferGeometry position/slab/part/index, then computeVertexNormals.
  */
 export function forecourtGeometry(patches) {
   const positions = [], slab = [], part = [], indices = [];
   for (const { cols } of patches) {
     const n = cols[0].length, start = positions.length / 3;
-    for (const col of cols) for (const p of col) { positions.push(p.x, p.y, p.z); slab.push(p.along, p.across); part.push(0); }
+    for (const col of cols) for (const p of col) { positions.push(p.x, p.y, p.z); slab.push(p.along, p.across); part.push(FERRY_PAVING); }
     for (let c = 0; c + 1 < cols.length; c++) for (let r = 0; r + 1 < n; r++) {
       const i = start + c * n + r, j = i + n;
       // Wound so each face points up (+y) whichever way the kerb runs.
@@ -171,4 +184,45 @@ export function apronHeight(geometry, cell = 4) {
     }
     return best;
   };
+}
+
+/** Prepare once before the first suspension and market poses, then draw this same geometry. */
+export function createForecourt(curbs, ground, curbTop) {
+  const ferry = ferryTransform();
+  const strips = forecourtStrips(curbs.segments, ground, ferry);
+  const patches = forecourtApron(strips, ground);
+  const geometry = forecourtGeometry(patches);
+  if (!strips.length) return { strips, geometry, height: () => null, tireHeight: () => null };
+
+  // A tight grid keeps the many wheel-disc probes on a small set of triangles.
+  const sample = apronHeight(geometry, 1);
+  const nx = Math.sin(ferry.rotationY), nz = Math.cos(ferry.rotationY);
+  const nearby = (x, z) => Math.abs(x - ferry.x) < 120 && Math.abs(z - ferry.z) < 120;
+  const height = (x, z) => nearby(x, z) ? sample(x, z) : null;
+
+  // The cab wheels at rest touch the road plane at terrain + .205 (vehicle.js). The
+  // apron runs from above that plane to below it. Keep the signed offset through the
+  // flat plaza too, fading back to ordinary contact outside the ends and at the facade.
+  const roadLift = .205;
+  const columns = patches.filter(p => !p.taper).flatMap(p => p.cols);
+  const local = p => ferryLocal(p.x, p.z, ferry);
+  const first = local(columns[0][1])[0], last = local(columns.at(-1)[1])[0];
+  const nearDepth = Math.min(...strips.map(s => Math.min(local(s.a)[1], local(s.b)[1])));
+  const farDepth = Math.min(...columns.map(c => local(c.at(-1))[1]));
+  function tireHeight(x, z) {
+    if (!nearby(x, z)) return null;
+    const depth = (x - ferry.x) * nx + (z - ferry.z) * nz - FORECOURT.face;
+    if (depth < nearDepth || depth >= FORECOURT.taper) return null;
+    const along = (x - ferry.x) * nz - (z - ferry.z) * nx;
+    const weight = Math.min(1, 1 + Math.min(along - first, last - along, -depth) / FORECOURT.taper);
+    if (weight <= 0) return null;
+    // Keep the curb's road-facing bevel. Its back now joins the apron flush.
+    const stone = curbTop(x, z);
+    if (stone != null && curbTop(x - nx * CURB_BEVEL, z - nz * CURB_BEVEL) == null) return null;
+    const y = stone ?? sample(x, z);
+    if (y == null && depth < farDepth) return null;
+    const offset = (y == null ? 0 : y - ground(x, z)) - roadLift;
+    return weight === 1 ? offset : weight * offset + (1 - weight) * curbs.contact(x, z);
+  }
+  return { strips, geometry, height, tireHeight };
 }
