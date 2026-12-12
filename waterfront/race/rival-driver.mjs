@@ -139,7 +139,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * already there (the player's taxi after a swap): `car` (its state), `tune` (its race tune) and
  * `progress` (his counted progress so far); `units` his boost meter.
  */
-export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null, avoidRailMedian = true }) {
+export function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null, avoidRailMedian = false }) {
   const p = car ? null : route.at(s, offset);
   const c = car ? { ...car } : makeCar(p.x, p.z, p.heading, ground(p.x, p.z));
   const at = car ? route.nearest(c.x, c.z, progress?.s).s : s;

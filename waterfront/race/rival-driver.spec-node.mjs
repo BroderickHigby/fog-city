@@ -160,7 +160,7 @@ function standing(s, d, turn = 0) {
 const speedOf = (d) => Math.hypot(d.car.speed, d.car.lateral ?? 0);
 
 test('a blocked rival at the Ferry Building keeps the passing line clear of the F line median', () => {
-  const s = 95, d = createDax(route, { s, offset: -5, seed: 3, ground });
+  const s = 95, d = createDax(route, { s, offset: -5, seed: 3, ground, avoidRailMedian: true });
   d.car.speed = d.prev.speed = 22;
   const { player, circles } = standing(s + 13, -4);
   const { dax } = stepDax(d, { ...base, player, obstacles: circles });
