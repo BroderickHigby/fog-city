@@ -55,7 +55,7 @@ Two articulated N Judah trains share the [surface alignment](./metro/route.mjs) 
 
 The two stunt lots have parked trucks with driveable rear decks. Enter from the low end under power to launch. Use `?view=stunt-lot` for Old Mason Street or `?view=stunt-beach` for Crissy Field East Beach.
 
-Bay FM plays eighteen licensed or original tracks during manual driving and Ride Along. Short DJ segments can identify nearby artwork, then the music returns to full volume. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
+The countdown plays three rising chimes and a short flourish on Go. Bay FM plays vocal tracks during the race, manual driving and Ride Along. The city guide lowers the music while speaking. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
 
 Crossings, traffic control locations, street names, buildings, ground and trees come from the SF snapshot. Traffic-light timings, taxi fares, ambient traffic, weather and sound are simulated locally. Asphalt, glass and cab paint use [Poly Haven’s CC0 Venice Sunset HDR](https://polyhaven.com/a/venice_sunset). On wet roads, puddles reflect nearby buildings and lamps. The reflection reduces its resolution and draw distance when frames run long. High and low quality settings share the same street and vehicle physics.
 

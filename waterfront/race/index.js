@@ -376,9 +376,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'honk':
           honks++;
           count = { text: String(4 - e.n), until: state.tick + TIMING.honkGap };
-          audio()?.otherHorn?.(e.seconds, e.n === 3);
+          audio()?.raceChime?.(4 - e.n);
           break;
-        case 'go': count = { text: 'Go', until: state.tick + HZ }; forfeit.stage('leg1');
+        case 'go':
+          count = { text: 'Go', until: state.tick + HZ };
+          audio()?.raceChime?.('go');
+          forfeit.stage('leg1');
           track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {

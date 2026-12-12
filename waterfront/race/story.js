@@ -151,7 +151,7 @@ export function createStory(deps) {
     const hunt = chase.role === 'hunt';
     for (const e of st.events) {
       chaseLog.push({ type: e.type, tick: tk, how: e.how, gap: Math.round(chase.gapM), t: +chase.t.toFixed(2) });
-      if (e.type === 'go') deps.audio?.()?.otherHorn?.(0.5, true);
+      if (e.type === 'go') deps.audio?.()?.raceChime?.('go');
       if (e.type === 'close') { const t = line(hunt ? 'chaseCloseHunt' : 'chaseCloseRun', tk); if (t) out.push(t); }
       if (e.type === 'gap') { const t = line(hunt ? 'chaseGapHunt' : 'chaseGapRun', tk); if (t) out.push(t); }
       if (e.type === 'halfway') { const t = line('chaseHalfway', tk); if (t) out.push(t); }
