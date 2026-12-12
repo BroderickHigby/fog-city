@@ -6906,6 +6906,21 @@ mod play_defaults_tests {
     }
 
     #[test]
+    fn fog_city_modes_share_the_play_input_and_clock_parser() {
+        let (a, o, _) = parse_full(&raw(&[
+            "--play", "--fog-city", "--race-course", "north", "--latch-taps", "--no-fog-save",
+        ])).unwrap();
+        assert!(matches!(o.vehicle.model, VehicleModel::Taxi));
+        assert!(a.game.latch_taps && o.real_time_clock);
+
+        let (a, o, _) = parse_full(&raw(&[
+            "--play", "--no-real-time-clock", "--fog-city", "--no-taxi", "--no-latch-taps",
+        ])).unwrap();
+        assert!(matches!(o.vehicle.model, VehicleModel::Sedan));
+        assert!(!a.game.latch_taps && !o.real_time_clock);
+    }
+
+    #[test]
     fn interactive_play_enables_full_metal_safe_aaa_stack() {
         let (a, o, g) = parse_full(&raw(&["--play"])).unwrap();
         assert_eq!(a.quality, crate::quality::Quality::High);
