@@ -115,7 +115,7 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   // The recorded kerb and crash clips (contact-effects/kerb-sounds.mjs, crash-sounds.mjs): loaded once; until then the synthesised sounds play.
   const kerbSamples = new Map();
   for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])
-    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
+    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3', { priority: 'low' })
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
       .then((data) => ctx.decodeAudioData(data))
       .then((buffer) => kerbSamples.set(id, buffer))

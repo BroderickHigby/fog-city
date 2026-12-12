@@ -1,6 +1,7 @@
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
+import { startFirstTrack } from './bay-fm/first-track.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 
@@ -150,11 +151,27 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     host.setHost(id);
     report();
   }
-  const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:!player.paused, elapsed:player.currentTime, ...host.status() });
+  let cancelStream = null, playing = false;
+  const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
   function play() {
     if (!enabled || document.hidden) return;
-    if (!player.src) player.src = broadcasts[index][1];
+    if (!player.src) {
+      const url = broadcasts[index][1];
+      if (musicByDefault && !isMuted()) {
+        cancelStream = startFirstTrack(player, url, position => {
+          cancelStream = null;
+          playing = false;
+          player.src = url;
+          if (position > 0) {
+            try { player.currentTime = position; } catch { /* Non-seekable stream. */ }
+          }
+          report();
+          play();
+        });
+      }
+      if (!cancelStream) player.src = url;
+    }
     const src = player.src;
     player.play().then(() => { blocked = false; report(); }).catch(error => {
       if (error.name !== 'AbortError' && src === player.src && enabled) {
@@ -165,6 +182,9 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   }
   function next() {
     host.cancel();
+    cancelStream?.();
+    cancelStream = null;
+    playing = false;
     index = (index + 1) % broadcasts.length;
     player.src = broadcasts[index][1];
     blocked = false;
@@ -179,7 +199,8 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     remember('bayFmOn', enabled);
     if (enabled) {
       if (offAt !== null && player.src) {
-        const join = joinInProgress(player.currentTime, player.duration, (performance.now() - offAt) / 1000);
+        const join = joinInProgress(player.currentTime, player.duration, (performance.now() - offAt) / 1000,
+          cancelStream ? player.buffered : null);
         offAt = null;
         if (join.next) { report(); next(); return; }
         try { player.currentTime = join.at; } catch { /* A stream that cannot seek picks up where it was. */ }
@@ -195,7 +216,14 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     if (!hostOn) host.cancel(true);
     report();
   }
+  for (const event of ['waiting','pause']) player.addEventListener(event, () => {
+    playing = false;
+    report();
+  });
   player.addEventListener('playing',()=>{
+    playing = true;
+    blocked = false;
+    report();
     try { globalThis.localStorage.setItem('bayFmNextSong',String((index+1)%broadcasts.length)); } catch { /* Storage is optional. */ }
   });
   player.addEventListener('ended', next);
