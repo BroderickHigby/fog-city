@@ -207,7 +207,7 @@ import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
-import { sportsVehicles, streetVehicles, vehicleCircles } from './street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetVehicles, streetVariant, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
 import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
@@ -451,8 +451,8 @@ async function start() {
   const localStart=shoreStart ?? (openingStart ? makeCar(openingStart.x,openingStart.z,openingStart.heading,ground(openingStart.x,openingStart.z)) : null) ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
   let car = localStart ?? spawnCab(world, approach || route, initial),
     pos = route.nearest(car.x, car.z);
-  // ?cab=<sports id> starts in that sports car; the taxi waits 8 m behind it.
-  const startModel = sportsVehicles.find(model => model.id === params.get('cab'));
+  // ?cab=<id> starts in the selected sports car or EV. The taxi waits 8 m behind it.
+  const startModel = [...sportsVehicles, ...electricVehicles].find(model => model.id === params.get('cab'));
   const startRide = startModel && rideRecord(startModel, makeCar(car.x, car.z, car.heading, ground(car.x, car.z)));
   if (startRide) {
     parked.cars.push(startRide);
@@ -586,6 +586,9 @@ async function start() {
   // Sports cars: one of each parks near the Marina Boulevard start. The Embarcadero has no street
   // parking near the Ferry Building start; that pair takes the Pier 3 lot ahead on the right.
   placeShowCars(parked.cars, [{...spawnCab(world, northRoute, startPositions.ferry), reach: 520}, spawnCab(world, northRoute, startPositions.marina)], sportsVehicles);
+  // Include the district lots as well as street parking. The original seed
+  // still selects the paint, space, show cars and occupants.
+  for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);
   // Some parked sports cars have their driver in them (waterfront/driver-takeover): the farther
   // show car of each pair, and about one in three of the others, by the car's seed.
   const occupiedCars = markOccupied(parked.cars);

@@ -1,14 +1,15 @@
 import { fleetDrawLift, vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
-import { sportsVehicles, streetVehicles } from './street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehicles.mjs';
 import * as T from 'three';
+import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { warm } from './load-time/warm.js';
 // The start waits only for each family's far tier file (about 130 KB): every moving car is drawn with it
 // at first. The near and middle files (about 15 MB for the fleet) come after the menu is playable; each
 // car then swaps to its three tiers (the look of before). The swap happens out of view or in a frame.
 export async function createTrafficView(scene, traffic) {
-  const specs = new Map([...streetVehicles, ...sportsVehicles].map((spec) => [spec.id, spec]));
+  const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
   scene.add(group);
@@ -53,10 +54,9 @@ export async function createTrafficView(scene, traffic) {
       }
       if (o.material.name !== 'paint') return;
       if (!paint.has(o.material)) {
-        const m = o.material.clone();
+        const m = fleetPaint(o.material);
         m.color.set(palette[i % palette.length]);
         v.paint = palette[i % palette.length];
-        m.roughness = 0.31;
         paint.set(o.material, m);
       }
       o.material = paint.get(o.material);
@@ -79,6 +79,8 @@ export async function createTrafficView(scene, traffic) {
   traffic.vehicles.forEach((v, i) => {
     void Promise.all([vehicleFamilyTiers(v.model.id), allTiers]).then(([set]) => {
       if (set.near === farRoots[i] && set.mid === farRoots[i]) return; // a family with one file: nothing to add
+      // EV mids load independently so the rest of the fleet never waits for them.
+      if (!set.mid.userData.fcLamps) refineFamily(set.mid, v.model, env());
       const next = buildCar(v, i, set);
       return warm(next.root).then(() => swap(i, next));
     }).catch((error) => console.warn('[traffic] fleet tiers', v.model.id, error));

@@ -3,6 +3,12 @@
 // door F would use, the prompt at the bottom centre, the one-time hint, the streetcar's bell and
 // the driver of a taken traffic car walking off. Rules are in rules.mjs.
 import * as T from 'three';
+import { EV_BASES } from '../fleet-tiers.mjs';
+import { refineFamily } from '../taxi-lighting/fleet.js';
+import { FLEET_EMISSIVE, fleetTargets, stopTail } from '../taxi-lighting/conditions.mjs';
+import { relens } from '../taxi-lighting/lens.js';
+import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
 import { familyDrive, familyName } from './rules.mjs';
 
@@ -24,6 +30,8 @@ const coldWarm = Object.freeze({ done: true, lightsDue: false, before() {}, afte
  */
 export async function createFamilyRideView(scene, model) {
   const { near } = await vehicleFamilyTiers(model.id);
+  const electric = EV_BASES.has(model.id);
+  if (electric) refineFamily(near, model, scene.environment);
   const chassis = new T.Group(), body = new T.Group();
   chassis.name = 'any-car:' + model.id;
   chassis.add(body);
@@ -31,14 +39,20 @@ export async function createFamilyRideView(scene, model) {
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   body.add(root);
-  const paints = [];
+  const paints = [], lights = [];
+  const wheels = electric ? ['FL', 'FR', 'RL', 'RR'].map(k => root.getObjectByName('wheel_' + k)) : [];
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = !o.material.transparent;
     o.receiveShadow = true;
+    const role = o.material.userData.fcRole;
+    if (electric && (role === 'head' || role === 'tail')) {
+      // A player's brakes must not light every parked copy of the EV.
+      const mat = o.material = o.material.clone();
+      lights.push({ role, mat, lens: relens(mat) });
+    }
     if (o.material.name === 'paint') {
-      o.material = o.material.clone();
-      o.material.roughness = 0.36;
+      o.material = fleetPaint(o.material);
       paints.push(o.material);
     }
   });
@@ -59,7 +73,21 @@ export async function createFamilyRideView(scene, model) {
     setVisible(visible) { chassis.visible = visible; },
     setReflection() {},
     setWeather() {},
-    update(c, susp) {
+    update(c, susp, dt = 0, braking = false) {
+      if (electric) {
+        wheels.forEach((wheel, i) => {
+          const steer = wheelSteer(c.steer, i);
+          wheel.rotation.order = 'YXZ';
+          wheel.rotation.y = -steer;
+          wheel.rotation.x -= wheelRollSpeed(c, i, steer) * dt / model.wheelRadiusM;
+        });
+        const { head, tail, brake } = fleetTargets({ speed: c.speed, braking });
+        for (const light of lights) {
+          light.mat.emissiveIntensity = light.role === 'head' ? head * FLEET_EMISSIVE.head
+            : stopTail(tail, brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
+          if (light.role === 'tail' && light.lens) light.lens.uCore.value = brake;
+        }
+      }
       chassis.position.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z);
       chassis.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ');
       body.position.y = susp?.offset ?? 0;

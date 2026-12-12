@@ -4,6 +4,15 @@
 // Pure three.js, no DOM: fleet.spec-node.mjs runs it in Node.
 import * as T from 'three';
 
+// All views of a street car should reflect the same light when the driver gets in.
+// The roughness map scales the base finish. The clear coat adds a sharper reflection.
+export function fleetPaint(source) {
+  const paint = source.clone();
+  paint.roughness = .28;
+  if (paint.isMeshPhysicalMaterial) paint.clearcoatRoughness = .08;
+  return paint;
+}
+
 const done = new WeakSet();
 export const isRefined = (mat) => done.has(mat);
 const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;

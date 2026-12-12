@@ -4,6 +4,26 @@ import * as T from 'three';
 import { footprint, parkedFinish, parkingShade } from './parked-detail.mjs';
 import { createRealCars, mergeFleetModel } from './street-life/real-cars.js';
 
+test('the merged kerb and parked views keep the same mapped paint without changing the source', () => {
+  const texture = new T.Texture();
+  const source = new T.MeshPhysicalMaterial({
+    name: 'paint', roughness: .36, clearcoat: 1, clearcoatRoughness: .12,
+    roughnessMap: texture, metalnessMap: texture, aoMap: texture, clearcoatMap: texture,
+  });
+  const car = new T.Mesh(new T.BoxGeometry(2, 1, 4), source);
+  const merged = mergeFleetModel(car).parts.find(p => p.key === 'paint').material;
+  assert.equal(merged.vertexColors, true);
+  for (const material of [merged, parkedFinish(source)]) {
+    assert.notEqual(material, source);
+    for (const key of ['roughnessMap', 'metalnessMap', 'aoMap', 'clearcoatMap']) assert.equal(material[key], texture);
+    assert.equal(material.roughness, .28);
+    assert.equal(material.clearcoatRoughness, .08);
+  }
+  assert.equal(source.vertexColors, false);
+  assert.equal(source.roughness, .36);
+  assert.equal(source.clearcoatRoughness, .12);
+});
+
 test('parked cabins stay visible without retinting the driven family', () => {
   const glass = new T.MeshPhysicalMaterial({name:'fleet_glass', opacity:.66, transparent:true});
   const pane = parkedFinish(glass);

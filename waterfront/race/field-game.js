@@ -3,6 +3,7 @@
 // (position of 8, the gaps to the cars ahead and behind, a small list), the course list the Start race
 // button opens, and the park groups held off a course while a race runs. index.js drives it.
 import * as T from 'three';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
@@ -25,7 +26,7 @@ export async function createTieredView(scene, id) {
     r.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = k !== 'far' && !o.material.transparent; o.receiveShadow = k === 'near';
-      if (o.material.name === 'paint') { o.material = o.material.clone(); o.material.roughness = 0.36; paints.push(o.material); }
+      if (o.material.name === 'paint') { o.material = fleetPaint(o.material); paints.push(o.material); }
       // (no seated driver: the glass goes dark)
       if (!cabin && /glass/.test(o.material.name)) { dark ??= Object.assign(o.material.clone(), { transparent: true, opacity: DARK_GLASS.opacity }); dark.color.set(DARK_GLASS.color); o.material = dark; }
     });

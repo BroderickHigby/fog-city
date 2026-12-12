@@ -115,3 +115,14 @@ test('the saved menu choice beats the GPU class and the frame-rate watch; the ad
     assert.equal(qualityLevel('', 'NVIDIA GeForce RTX 4070'), 'high');
   } finally { delete globalThis.window; delete globalThis.localStorage; }
 });
+
+test('EV mids wait for playability except the vehicle selected by a cab link', () => {
+  for (const id of ['bay-fastback', 'bay-crossover']) {
+    const path = 'models/waterfront-fleet/' + id + '.glb';
+    assert.equal(classify(city(path)), 'ready');
+    const direct = makeClassifier(policy, { base: city('?cab=' + id) });
+    assert.equal(direct.classify(city(path)), 'start');
+    assert.equal(direct.classify('/' + path), 'start');
+    assert.equal(direct.classify(city('models/waterfront-fleet/sedan.glb')), 'ready');
+  }
+});

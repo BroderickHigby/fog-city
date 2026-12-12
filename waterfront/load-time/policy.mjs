@@ -10,6 +10,8 @@
 //             playable, with priority low, and nothing waits for it (index.js EARLY_M)
 //   soon      pattern -> metres: files with no one place (the street fleet's near and middle tiers) that
 //             are fetched as if they stood this far from the viewer
+import { EV_BASES } from '../fleet-tiers.mjs';
+
 /** Files the gate may hold: models, buffers and images. JSON, scripts and audio always go at once. */
 export const HEAVY = /\.(glb|gltf|bin|webp|png|jpe?g|ktx2|hdr|exr|avif)(\?|#|$)/i;
 
@@ -37,6 +39,9 @@ export function assetKey(url, base = 'http://127.0.0.1/') {
 
 /** classify(url) -> 'start' | 'ready' | 'near', and placesFor(key), for one policy. */
 export function makeClassifier(policy, { base, holdOnly = null } = {}) {
+  // Only an explicitly selected EV has to exist before enterRide can finish.
+  const cab = base && new URL(base, 'http://127.0.0.1/').searchParams.get('cab');
+  const startRide = EV_BASES.has(cab) ? 'models/waterfront-fleet/' + cab + '.glb' : null;
   const start = (policy.start ?? []).map((s) => new RegExp(s));
   const places = new Map(Object.entries(policy.places ?? {}));
   for (const [key, p] of Object.entries(policy.seen ?? {})) if (!places.has(key)) places.set(key, { r: 0, p });
@@ -55,7 +60,7 @@ export function makeClassifier(policy, { base, holdOnly = null } = {}) {
   const classify = (url) => {
     if (!HEAVY.test(url) || /^(blob|data):/.test(url)) return 'start';
     const key = assetKey(url, base);
-    if (key === null) return 'start';
+    if (key === null || key === startRide) return 'start';
     if (start.some((r) => r.test(key)) || (holdOnly && !holdOnly.test(key))) return 'start';
     return placesFor(key)?.r && !KITS.test(key) ? 'near' : 'ready';
   };

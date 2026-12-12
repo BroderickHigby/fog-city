@@ -1,12 +1,19 @@
-# Waterfront civilian vehicles
+# Waterfront street fleet
 
-The five waterfront vehicles use original procedural geometry. The dimensions, wheel centres and motion conventions come from the existing civilian family metadata. The original imported models remain available to the main city renderer. [Family dimensions and import provenance](../../../assets/imports/vehicle-families/README.md)
+The browser uses the textured Fog City bodies from [the original release](https://github.com/BroderickHigby/fog-city/commit/c39fc2ba1ef0e5f5932f218b4c66f411f478c95b). The [offline styling pass](restyle.mjs) reshapes the panels and glazing, refits the intake and lamp assemblies, and installs the [alloy wheels](wheels.mjs). The new designs are original. The source textures and their UVs stay on the cars. The [collision dimensions and wheel positions](../../../src/render/vehicle-models.json) stay fixed.
 
-The silhouettes share a rounded lower-body construction with cut-out wheel arches. Each body has its own hood, cabin and deck or bed proportions. The windows reveal a simple cabin with a dash, seats and steering wheel. The cargo van has a paneled rear with a cabin partition, and the pickup has an open bed. Body paint, glass, lamp lenses and wheel faces are separate material groups. Parked cars share instanced geometry and unlit lenses. Moving cars share geometry and clone only the materials that need individual paint or lighting. The ground offset accounts for the raised road ribbon at staged street height.
+## Rebuild the shipped models
 
-Generate the five texture-free, indexed GLBs and check lamps and pivots from the repo root.
+Use the repository Node environment with dependencies installed, Git history containing the source release above, and ImageMagick 7 with WebP for the EVs and two roof variants. From the repository root run
 
 ```sh
-node waterfront/assets/fleet/export.mjs
-node --test waterfront/assets/fleet/fleet.spec-node.mjs waterfront/taxi-lighting/taxi-lighting.spec-node.mjs
+node waterfront/assets/fleet/restyle.mjs
+node assets/imports/vehicle-families/build-waterfront-variants.mjs
+node --test waterfront/assets/fleet/*.spec-node.mjs waterfront/taxi-lighting/*.spec-node.mjs
 ```
+
+The first command writes near, middle and distant meshes for the sedan, compact, utility SUV, pickup, van and rack van. It also builds two middle-distance models for the [Bay Fastback](../../../public/models/waterfront-fleet/bay-fastback.glb) and [Bay Crossover](../../../public/models/waterfront-fleet/bay-crossover.glb). The EVs use the sedan and utility underpinnings, with a smooth nose, a contrasting panoramic roof panel and aero wheels. Both appear in traffic and parking and are selectable using `?cab=bay-fastback` or `?cab=bay-crossover`.
+
+The second command builds the surf wagon and service van from the refitted middle meshes, attaches the roof gear and resizes their maps for startup. The [older procedural exporter](export.mjs) is a separate texture-free prototype that overwrites five middle meshes. It is excluded from this build.
+
+The [closed executive taxi](../cab/generate_executive.py) uses the separate Blender rig. Its passenger door, steering and lamp tests live alongside the generator. The playable open taxi and two sports models use their own bodies.

@@ -1,12 +1,12 @@
 import * as T from 'three';
+import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 
 // Preserve the fleet's baked normal, metal and roughness maps. Never change a
 // cached family material: traffic and the vehicle the player takes share it.
 export function parkedFinish(source) {
   if (source.name === 'paint') {
-    const paint = source.clone();
+    const paint = fleetPaint(source);
     paint.color.setScalar(1);
-    paint.roughness = .36;
     return paint;
   }
   if (source.name === 'fleet_glass') {
