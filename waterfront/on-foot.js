@@ -17,7 +17,7 @@ import { DRIVER_FILE } from './occupants/index.js';
 
 // `vehiclesAt(point)` (optional): every vehicle body near a plan point whatever its height, so a
 // walker standing on a roof or jumping over one still meets it (waterfront/foot-moves).
-export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null) {
+export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null, boardingPose = car => car) {
   let walker = null;
   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
@@ -239,16 +239,19 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   // radius r at a world point beside `car`: the ground there is at the car's level, no building
   // or wall is in the way from the car to it, and no vehicle, prop or person overlaps it.
   // `ownCar`: the car's own body counts too. Returns the ground's height, or null when blocked.
-  function freeAt(car, x, z, r, ownCar) {
+  function freeAt(vehicle, x, z, r, ownCar) {
+    const car = boardingPose(vehicle);
     pavement.prepare(car.x, car.z);
     const terrain = surfaceHeight(world, x, z, car.y), deck = supportHeight?.(x, z, car.y);
     const height = deck != null && deck <= car.y + ROOF_STEP_M ? Math.max(terrain, deck) : terrain;
-    if (Math.abs(car.y - height) > FOOT.height * .65) return null;
+    const raised = car.y !== vehicle.y;
+    if (Math.abs(car.y - height) > (raised ? ROOF_STEP_M : FOOT.height * .65)) return null;
     const band = { bottom: height + ROOF_STEP_M, top: height + FOOT.height };
     if (circleBlockedBand(world, x, z, r, band.bottom, band.top)) return null;
     if (segmentBlocked(world, car.x, car.z, x, z, band)) return null;
     if (segmentCrossesWall(world.walls, car.x, car.z, x, z)) return null;
-    const { boxes, circles } = obstacles({ x, z }, car);
+    // Limit the door sweep to the boarding level on a pier, clear of traffic below.
+    const { boxes, circles } = obstacles(raised ? { x, y: height, z } : { x, z }, car);
     if (resolveCircleAll(world, x, z, r, ownCar ? boxes : boxes.slice(1), circles, x, z, band).hit) return null;
     return height;
   }
@@ -350,7 +353,12 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
     begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; drawnY = null; loadBody(); },
     get visible() { return Boolean(walker && bodies); },
-    canEnter(car) { return walker && !hold && move.phase !== 'climb' && move.phase !== 'vault' && move.phase !== 'tumble' && canEnterCar(world, car, walker.x, walker.z, walker.y); },
+    canEnter(car) {
+      if (!walker || hold || move.phase === 'climb' || move.phase === 'vault' || move.phase === 'tumble') return false;
+      const pose = boardingPose(car);
+      if (pose.y !== car.y && walker.y < pose.y - ROOF_STEP_M) return false;
+      return canEnterCar(world, pose, walker.x, walker.z, walker.y);
+    },
     /** The walker stands on a vehicle or holds on to one (traffic leaves it out of its pedestrians). */
     /** In the air, holding on, climbing or tumbling: F (get in, take, board) waits until the walker stands. */
     get busy() { return Boolean(walker) && ['crouch', 'air', 'hold', 'climb', 'vault', 'tumble'].includes(move.phase); },
@@ -366,9 +374,12 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     },
     leave(car) {
       if (!car.grounded || Math.hypot(car.speed, car.lateral) > 0.4) return false;
-      const { boxes, circles } = obstacles(car, car);
+      const pose = boardingPose(car);
+      const { boxes, circles } = obstacles(pose, pose);
       pavement.prepare(car.x,car.z);
-      walker = exitSpot(world, car, boxes, circles, null, supportHeight);
+      // A door beside a drop must not put the player on the street under the pier.
+      const avoid = pose.y === car.y ? null : (x, z) => groundAt(x, z, pose.y) < pose.y - ROOF_STEP_M;
+      walker = exitSpot(world, pose, boxes, circles, avoid, supportHeight);
       if (walker) loadBody();
       return Boolean(walker);
     },
@@ -379,7 +390,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     grab() { if (walker) wantGrab = true; },
     step(input, car, pace) {
       pavement.prepare(walker.x,walker.z);
-      near = vehiclesNear(walker.x, walker.z, car);
+      near = vehiclesNear(walker.x, walker.z, car && boardingPose(car));
       try { stepMove(input, car, pace); } finally { remember(near); }
     },
     draw(dt, hideBody = false) {

@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {createFootPavement} from './foot-pavement.js';
 import {createOnFoot} from './on-foot.js';
+import {createParked} from './parked.mjs';
+import {streetVehicles} from './street-vehicles.mjs';
 import {PlayerBodies} from '../src/render/player-body.ts';
 import {buildWorld,meshGroundHeight} from '../src/sim/world.ts';
 import {makeCar} from '../src/sim/car.ts';
@@ -14,6 +16,10 @@ import {addLagoonWalk} from './fishermans-wharf/lagoon-walk.js';
 import {beachCarBarrier,beachRescuePose,beachWalkingGround} from './aquatic-park/beach-access.mjs';
 import {shoreAt} from './aquatic-park/site.mjs';
 import {segmentCrossesWall} from '../src/sim/boundary.ts';
+import {boardingPose, restingSuspension, wheelSupports} from './suspension.mjs';
+import {CURB_BASE_LIFT} from './curbs.mjs';
+import {pointInPolygon} from './south-waterfront/plan.mjs';
+import {FERRY} from './south-waterfront/sites.mjs';
 
 function floor(y) {
   const tile=new T.Group();tile.name='tile:t0_0';
@@ -50,6 +56,86 @@ const json=f=>JSON.parse(get(f));
 const {world,roads}=prepareWorld(get('world.colliders.bin'),json('roads.json'),json('boundary.json'));
 const drive={steer:0,brake:0,throttle:1,actions:0};
 const ground=(x,z)=>meshGroundHeight(world,x,z);
+
+test('at the Ferry south basin each tyre has a different offset but all four share the paving', () => {
+  const car = Object.freeze(makeCar(78.389, 113.301, -.706, 2.089));
+  const basin = FERRY.decks.find(d => d.id === 'ferry-south-basin');
+  const deck = (x, z) => pointInPolygon(x, z, basin.polygon) ? 3.28 : null;
+  const springs = restingSuspension(wheelSupports(car, (x, z) => deck(x, z) - ground(x, z) - CURB_BASE_LIFT));
+  assert.ok(Math.max(...springs.supports) - Math.min(...springs.supports) > .4);
+  assert.deepEqual(boardingPose(car, springs, ground, deck), { ...car, y: 3.28 });
+  assert.equal(boardingPose(car, restingSuspension(), ground, deck), car, 'beneath a deck');
+  assert.equal(boardingPose(car, springs, ground, (x, z) => z <= car.z ? 3.28 : null), car, 'edge');
+  assert.equal(boardingPose(car, springs, ground, (x, z) => 3.28 + .01 * (z - car.z)), car, 'ramp');
+  assert.equal(boardingPose(car, springs, ground, () => car.y + .16), car, 'curb');
+  const air = { ...car, grounded: false };
+  assert.equal(boardingPose(air, springs, ground, deck), air);
+});
+
+// The wheels rest on a raised plaza, but the simulated chassis still references the terrain below.
+function plazaTaxi(t, edge = 2) {
+  t.mock.method(PlayerBodies, 'load', async () => ({ group: new T.Group(), setSupportHeight() {} }));
+  const deck = 1, car = Object.freeze(makeCar(0, 0, 0, 0));
+  const floorAt = (x, z, feet) => x <= edge && feet >= deck - .5 ? deck : 0;
+  const walking = createOnFoot(new T.Scene(), buildWorld([]), false,
+    () => [{ x: -1.75, z: 0, r: .4 }], { prepare() {} }, floorAt, null, c => ({ ...c, y: deck }));
+  return { walking, car, deck };
+}
+
+test('door checks use the wheel deck while respecting obstacles and the plaza edge', t => {
+  const { walking, car, deck } = plazaTaxi(t);
+  assert.equal(walking.standAt(car, 1.75, 0, 0)?.y, deck);
+  assert.equal(walking.clearAt(car, 1.75, 0, .2), true);
+  assert.equal(walking.clearAt(car, 2.5, 0, .2), false, 'only the lower street is here');
+  assert.equal(walking.standAt(car, -1.75, 0, 0), null, 'blocked driver side');
+  assert.equal(walking.standAt(car, 0, 0, 0), null, 'inside the cab');
+});
+
+test('fallback exit and walking stay on the deck, with no boarding from below', t => {
+  const { walking, car, deck } = plazaTaxi(t);
+  assert.equal(walking.leave(car), true);
+  assert.ok(walking.player.x > 0, 'exit on the clear side');
+  assert.equal(walking.player.y, deck);
+  walking.step(drive, car);
+  assert.ok(walking.player.z < 0 && walking.player.grounded);
+  assert.equal(walking.player.y, deck);
+  assert.equal(walking.canEnter(car), true);
+  walking.begin(makeFoot(1.75, 0, 0, 0));
+  assert.equal(walking.canEnter(car), false);
+});
+
+test('both exit paths see parked cars on the pier but not the street underneath', t => {
+  t.mock.method(PlayerBodies, 'load', async () => ({ group: new T.Group(), setSupportHeight() {} }));
+  const deck = 3.46, car = makeCar(0, 0, 0, 0), world = buildWorld([]);
+  const parked = createParked(world, { edges: [] }, { length: 0, at: () => car }, { rules: [] });
+  const model = streetVehicles.find(v => v.id === 'sedan');
+  parked.cars.push(
+    { id: 'left-on-deck', model, state: makeCar(-2.2, 0, 0, deck) },
+    { id: 'right-below', model, state: makeCar(2.2, 0, 0, 0) },
+  );
+  const walking = createOnFoot(new T.Scene(), world, false, parked.nearby, { prepare() {} },
+    () => deck, null, c => ({ ...c, y: deck }));
+  assert.ok(walking.leave(car));
+  assert.ok(walking.player.x > 0, 'fallback chooses the clear passenger side');
+  assert.equal(walking.player.y, deck);
+  assert.equal(walking.standAt(car, -1.75, 0, 0), null);
+  assert.equal(walking.clearAt(car, 1.75, 0, .2), true, 'car below does not block the door');
+});
+
+test('fallback exit skips a drop beside the passenger door and tries the rear', t => {
+  const { walking, car, deck } = plazaTaxi(t, 1);
+  assert.ok(walking.leave(car));
+  assert.ok(walking.player.z > 0);
+  assert.equal(walking.player.y, deck);
+});
+
+test('a walker on the taxi stands on its raised top', t => {
+  const { walking, car, deck } = plazaTaxi(t);
+  walking.begin(makeFoot(0, deck + 1.02, 0, 0));
+  walking.step({ ...drive, throttle: 0 }, car);
+  assert.equal(walking.move.mount, 'taxi');
+  assert.equal(walking.player.y, deck + 1.02);
+});
 
 test('the actual Aquatic Park sand is walkable down to the water, the cab stops above the stairs and a stranded cab has a street exit',()=>{
   const walkWorld={...world,walkableGround:beachWalkingGround},x=-2750,s=shoreAt(x);

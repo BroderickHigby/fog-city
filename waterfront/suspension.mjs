@@ -1,6 +1,8 @@
 // Displacements are measured from the cab's static ride height on the local
 // road plane. Axle coordinates are in body space, with +z toward the rear.
 import { CAR } from '../src/sim/car.ts';
+import { ROOF_STEP_M } from '../src/sim/world.ts';
+import { CURB_BASE_LIFT } from './curbs.mjs';
 import { KERB, FLOOR, tyreSupport, edgeLoss, floorGround, floorForce, floorSlide } from './kerb-physics.mjs';
 
 export const wheelOffsets = [
@@ -83,6 +85,23 @@ export function wheelSupports(car, contact) {
   const raw = wheelOffsets.map((_, i) => tyreSupport(contact, ...wheelPosition(car, i, sin, cos), sin, -cos));
   const top = Math.min(...raw) + SUPPORT_SPAN;
   return raw.map((h) => Math.min(h, top));
+}
+
+// A parked car's sim y follows the terrain, even when the springs carry it on a
+// raised pier. Use the wheel plane for boarding only on a shared, flat deck.
+export function boardingPose(car, springs, ground, deckAt) {
+  if (!car.grounded || springs.tumble) return car;
+  const top = deckAt(car.x, car.z);
+  if (top == null || top <= car.y + ROOF_STEP_M) return car;
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  for (let i = 0; i < wheelOffsets.length; ++i) {
+    const [x, z] = wheelPosition(car, i, sin, cos);
+    // The tyre disc samples a little beyond its centre on a slope. A deck
+    // overhead or beside the car cannot lift the driver to another level.
+    const contact = ground(x, z) + CURB_BASE_LIFT + springs.supports[i];
+    if (deckAt(x, z) !== top || Math.abs(contact - top) > .03) return car;
+  }
+  return { ...car, y: top };
 }
 // A small tip never leaves a car on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch
 // the springs are set back to rest on the wheels' supports and the body's extra tilt (`tip`) dies away at

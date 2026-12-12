@@ -45,7 +45,7 @@ import {
 import { trimJunctionCurbs } from './embarcadero/curbs.mjs';
 import { clipStripes } from './embarcadero/markings.js';
 import { CURB_BASE_LIFT, makeCurbs } from './curbs.mjs';
-import { stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
+import { boardingPose, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
@@ -902,7 +902,9 @@ async function start() {
     ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
-  point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; });
+  point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; },
+  // A parked car being approached has its own pose. Our springs only describe the active car.
+  candidate => candidate === car ? boardingPose(car, suspension, ground, wheelDeck) : candidate);
   let parkedTapAt = null, walkPadHeld = false;
   const tapWindow = 220;
   // Driving a parked sports car: it becomes `car` until the player parks it again. The taxi stays
