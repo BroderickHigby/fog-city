@@ -12,8 +12,8 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
 //    and the farmers market canopies (one merged draw).
 import * as T from 'three';
-import {walkingGait,stepStride} from './gait.mjs';
-import {createWardrobe} from './wardrobe.mjs';
+import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
+import {createWardrobe,createWalkingLooks} from './wardrobe.mjs';
 import {createGlances,glanceYaw} from './glances.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDER_FILES} from '../occupants/roster.mjs';
@@ -31,11 +31,9 @@ import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runn
 /** Skinned bodies at once (draw calls), the passenger included. */
 export const NEAR_CAP=14;
 /** Near tier from this camera distance; kept until NEAR_KEEP_M (no flicker at the edge). */
-export const NEAR_M=46,NEAR_KEEP_M=53;
+export const NEAR_M=64,NEAR_KEEP_M=70;
 export const LOD0_M=70,FAR_M=175;
 const LOD0_CAP=56,LOD1_CAP=170;
-const ADULT_SKIP=new Set(['kid_yellow','kid_blue']);
-const VAT_WEIGHTS={local:3,attendee:2,engineer:2,founder:1.4,student:1.6,elder:1.1,partner:.7};
 
 function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}
 const unit=(n,salt)=>hash(n^salt)/4294967296;
@@ -89,7 +87,7 @@ function flatten(root,targetCount=1,opts={}){
 
 export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
-  const nearCap=low?7:NEAR_CAP,nearM=low?30:NEAR_M,nearKeep=low?36:NEAR_KEEP_M;
+  const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
   const url=(p)=>assetRoot+p;
   const bytes=async(p)=>{const r=await fetch(url(p));if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());};
@@ -115,7 +113,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   // Joggers: their own skinned bodies in running clothes (runners/index.js), same support and budget.
   const runners=createRunnerBodies(bytes,!low,state.people);group.add(runners.group);
   runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));
-  const warmRange=nearKeep+40;
+  const warmRange=low?76:93; // Keep the existing preload radius and draw budget.
   const warmBody=w=>(w.jog?runners:humans).preload(w.id);
   if(initialFocus)for(const w of state.people){
     if(Math.hypot(w.x-initialFocus.x,w.z-initialFocus.z)<warmRange)warmBody(w);
@@ -135,22 +133,19 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     return {vat,mesh,lod};
   });
   const vat=vats[0].vat,walk=vat.clipIndex('walk'),idle=vat.clipIndex('idle'),talk=vat.clipIndex('talk');
-  const walkMps=vat.clips[walk].speedMps??1.341,walkDuration=vat.clips[walk].durationS??1;
+  const walkMps=vat.clips[walk].speedMps??1.287,walkDuration=vat.clips[walk].durationS??1;
   const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);
-  const hairs=Object.keys(meta.palette.hair),outfits=Object.keys(meta.palette.outfits).filter(o=>!ADULT_SKIP.has(o)&&!o.startsWith("runner_"));
+  const hairs=Object.keys(meta.palette.hair),walkingLook=createWalkingLooks(variants);
+  const runner=variants.find(v=>v.id==='runner');
   const looks=new Map();
   function lookOf(w){
     let l=looks.get(w.id);if(l)return l;
     const seed=w.look??hash(w.id);
-    let variant;
-    if(w.jog)variant=variants.find(v=>v.id==='runner')??variants[0];
-    else{const pool=variants.filter(v=>VAT_WEIGHTS[v.id]);const total=pool.reduce((n,v)=>n+VAT_WEIGHTS[v.id],0);
-      let r=unit(seed,1)*total;variant=pool.find(v=>(r-=VAT_WEIGHTS[v.id])<=0)??pool[0];}
-    const vo=(variant.outfits??[]).filter(o=>!ADULT_SKIP.has(o)&&!o.startsWith("runner_")),outfit=(vo.length?vo:outfits)[Math.floor(unit(seed,2)*(vo.length||outfits.length))];
+    const {variant,outfit}=w.jog&&runner?{variant:runner,outfit:runner.outfits[0]}:walkingLook(w.id,unit(seed,1));
     const vh=variant.hair??hairs,hair=vh[Math.floor(unit(seed,3)*vh.length)];
     const skin=Math.floor(unit(seed,4)*meta.palette.skinTones.length);
     const [h0,h1]=variant.heightScale??[.96,1.04];
-    l={variant:variant.i,palette:vat.palette.rowOf(outfit,hair,skin),height:h0+(h1-h0)*unit(seed,5),phase:unit(seed,6)*4};
+    l={variant:variant.i,palette:vat.palette.rowOf(outfit,hair,skin),height:h0+(h1-h0)*unit(seed,5),phase:crowdPhase(w.id,unit(seed,6))};
     if(w.jog)Object.assign(l,runnerVatLook(vat,w));
     looks.set(w.id,l);return l;
   }

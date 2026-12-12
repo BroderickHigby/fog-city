@@ -141,7 +141,7 @@ export function bikeLaneStripes(strips) {
  * main.js: addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces }).
  * Returns { group, info() }.
  */
-export function addStreetFixes(scene, { world, roads, routeCurbs, stream, footSurfaces }) {
+export function addStreetFixes(scene, { world, roads, routeCurbs, stream, footSurfaces, forecourt }) {
   const group = new T.Group();
   group.name = 'Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)';
   scene.add(group);
@@ -149,10 +149,10 @@ export function addStreetFixes(scene, { world, roads, routeCurbs, stream, footSu
   const road = (x, z) => roadGround(world, x, z);
   const concrete = sidewalkMaterial(scene);
   // 1. The Ferry Building forecourt apron.
-  const strips = forecourtStrips(routeCurbs.segments, drawn);
-  const apron = concreteMesh(forecourtGeometry(forecourtApron(strips, drawn)), concrete, 'Ferry Building forecourt grade');
+  const strips = forecourt?.strips ?? forecourtStrips(routeCurbs.segments, drawn);
+  const apron = concreteMesh(forecourt?.geometry ?? forecourtGeometry(forecourtApron(strips, drawn)), concrete, 'Ferry Building forecourt grade');
   group.add(apron);
-  footSurfaces?.add('street-fixes:forecourt', [walkProxy(apron)]);
+  if (!forecourt?.height) footSurfaces?.add('street-fixes:forecourt', [walkProxy(apron)]);
   // 2. 1800 Montgomery: the fill behind the new land-side strips and the bike lane.
   const kerb = hillstoneStrips(stream, roads);
   const fill = concreteMesh(fillGeometry(sidewalkFill(kerb, [hillstoneWalls]), drawn), concrete, 'The Embarcadero sidewalk at 1800 Montgomery');

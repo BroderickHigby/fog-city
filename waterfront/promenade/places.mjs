@@ -98,9 +98,11 @@ export function frameProject(f,x,z,hint,window=6){
   return {s:bs,u:(x-p.x)*p.nx+(z-p.z)*p.nz};
 }
 
-/** Height a person stands at: the strip top where the strip is, else the given base above the ground. */
-export function makeSurface(world,curbs,curbTop){
+/** The apron behind the Ferry curb slopes back to the plaza even where the curb contact is zero. */
+export function makeSurface(world,curbs,curbTop,apronHeight){
   return function surface(x,z,base=PLAZA_TOP){
+    const apron=apronHeight?.(x,z);
+    if(apron!=null)return curbTop?.(x,z)??apron;
     const g=meshGroundHeight(world,x,z),c=curbs.contact(x,z);
     return c>0?(curbTop?.(x,z)??g+STRIP_TOP+c):g+base;
   };

@@ -14,6 +14,24 @@ const dyes = [
   new Vector3(.87, .34, .41),  // claret
 ];
 
+// Several distant body types share the same grey hoodie. Deal each outfit
+// once per block of neighbours, then choose a compatible body from the bake.
+export function createWalkingLooks(variants) {
+  const choices = new Map();
+  for (const variant of variants) {
+    if (variant.child || variant.id === 'runner') continue;
+    for (const outfit of variant.outfits) {
+      if (!choices.has(outfit)) choices.set(outfit, []);
+      choices.get(outfit).push(variant);
+    }
+  }
+  const deck = [...choices];
+  return (id, roll) => {
+    const [outfit, bodies] = deck[characterFor(id, deck.length)];
+    return { outfit, variant: bodies[Math.floor(roll * bodies.length)] };
+  };
+}
+
 // characterFor deals each body once per roster. Rotate its clothes on each
 // deal, shifting by model so a cluster of consecutive IDs wears different hues.
 export function dyeSlot(id) {

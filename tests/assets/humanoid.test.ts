@@ -240,6 +240,33 @@ describe.each(["adult", "child"].flatMap((m) => ["0", "1"].map((l) => [m, l] as 
 });
 
 describe("humanoid clips, decoded", () => {
+  it.each(["0", "1"])("keeps adult LOD%s soles planted in stance and close to the ground in swing", async (lod) => {
+    const walk = clip("adult", "walk");
+    const v = vat("adult", lod);
+    const m = await crowdMesh(v.lod.mesh);
+    for (const side of [-1, 1]) {
+      const sole = m.rest.flatMap((p, i) => m.slot[i] === SLOT.sole && p[0] * side > 0 ? [i] : []);
+      const stance: V3[] = [];
+      let clearance = 0;
+      for (let f = 0; f < walk.frameCount; f++) {
+        const points = sole.map((i) => v.position(i, walk.startFrame + f));
+        const height = Math.min(...points.map((p) => p[1]));
+        clearance = Math.max(clearance, height);
+        const phase = f / walk.frameCount - (side > 0 ? 0.5 : 0);
+        if (phase < 0.15 || phase > 0.4) continue;
+        expect(Math.abs(height)).toBeLessThan(0.005);
+        // World position while the body travels along -Z at the baked speed.
+        const [x, y, z] = mean(points);
+        stance.push([x, y, z - (f / walk.fps) * walk.speedMps!]);
+      }
+      const { min, max } = box(stance);
+      expect(stance.length).toBeGreaterThan(3);
+      expect(Math.hypot(max[0] - min[0], max[2] - min[2])).toBeLessThan(0.01);
+      expect(clearance).toBeGreaterThan(0.035);
+      expect(clearance).toBeLessThan(0.10);
+    }
+  });
+
   it("sit puts the seat at the clip's seat height and the feet on the ground", async () => {
     for (const model of ["adult", "child"]) {
       const v = vat(model, "0");

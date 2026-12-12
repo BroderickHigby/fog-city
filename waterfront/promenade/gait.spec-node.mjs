@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { walkingGait, stepStride } from './gait.mjs';
+import { crowdPhase, walkingGait, stepStride } from './gait.mjs';
 import { characterFor } from '../../src/render/crowd-humans.ts';
 
 test('each group uses the full cast, without consecutive twins at the boundaries', () => {
@@ -13,6 +13,15 @@ test('each group uses the full cast, without consecutive twins at the boundaries
       previous.set(slot, i);
       if (i % count === count - 1) assert.equal([...previous.values()].filter(j => i - j < count).length, count);
     }
+  }
+});
+
+test('companions at the same height and speed start on separate parts of the walk cycle', () => {
+  for (const roll of [0, .249, .5, .78, .999]) {
+    const a = crowdPhase(8, roll), b = crowdPhase(9, 1 - roll - .0001);
+    assert.ok(a >= 0 && a < 4 && b >= 0 && b < 4);
+    const gap = Math.abs(a % 1 - b % 1);
+    assert.ok(gap > .11 && gap < .89);
   }
 });
 

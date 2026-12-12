@@ -207,7 +207,7 @@ export function createCrowd(route,world,curbs,options={}){
       const w=spawn(track,{mode:'stand'},s,range(g,1.55,1.9),1);w.face=null;w.lookOut=true;
     }
   }
-  const surface=makeSurface(world,curbs,options.curbTop);
+  const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight);
   const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,convertible:!!options.convertible,vaultExit:options.vaultExit ?? !!options.convertible,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.

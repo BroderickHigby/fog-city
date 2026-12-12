@@ -12,6 +12,7 @@ import { bodyAfter } from '../src/sim/car.ts';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry } from './curbs.mjs';
+import { finishFerryCurb } from './street-fixes/forecourt.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -19,7 +20,8 @@ import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
 
-export function createCurbView(scene, route, routeCurbs, world, roads, markings) {
+export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = []) {
+  const ferry = new Set(forecourtStrips);
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);
   brick.wrapS=brick.wrapT=T.RepeatWrapping;brick.colorSpace=T.SRGBColorSpace;brick.anisotropy=8;
@@ -45,6 +47,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings)
           slab[vertex*2+1] = face >= 3 ? segment.width : 0;
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
+        if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));

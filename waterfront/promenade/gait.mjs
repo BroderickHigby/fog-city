@@ -1,3 +1,10 @@
+// Companions spawn with consecutive IDs and walk at the same speed. Give
+// them separate parts of the cycle with some jitter, even at identical heights.
+// Whole seconds vary the longer idle clips and the preferred walking gait.
+export function crowdPhase(id, roll) {
+  return Math.floor(roll * 4) + (id & 1) * .5 + .06 + (roll * 4 % 1) * .38;
+}
+
 // Hysteresis keeps a walker from restarting a different clip on every little
 // speed change. Stay inside the gait bank's supported playback rates.
 export function walkingGait(look, speed) {

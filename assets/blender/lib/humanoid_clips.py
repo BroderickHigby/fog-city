@@ -56,6 +56,48 @@ def _leg(pose, side, hip, knee, foot_world, roll=0.0):
 # ---------------------------------------------------------------------------------- walk
 
 
+def crowd_walk(F, t):
+    """Adult VAT walk. Solve at bake time, so both crowd tiers use the same planted stride."""
+    hip_joint, knee_joint, ankle = (F["J"][b] for b in ("thigh_L", "shin_L", "foot_L"))
+    upper = knee_joint[1] - hip_joint[1], hip_joint[2] - knee_joint[2]
+    lower = knee_joint[1] - ankle[1], knee_joint[2] - ankle[2]
+    u, v = math.hypot(*upper), math.hypot(*lower)
+    rest = math.atan2(*upper)
+    ph = t % 1.0
+    a = TAU * ph
+    p = neutral()
+    # Lowest in double support, rising as the body passes over one foot.
+    hip_z = 0.867 + 0.039 * math.sin(a) ** 2
+    sway = 0.014 * math.sin(a)
+    p["hips_t"] = (-sway, 0.0, 0.0)
+    for side, off in (("L", 0.0), ("R", 0.5)):
+        s = (ph + off) % 1.0
+        # Pivot on the heel on contact, then roll off the toe. Add one stride
+        # during swing, with zero extra velocity at contact and lift-off.
+        swing = max(0.0, (s - 0.55) / 0.45)
+        foot = 10.0 * (1 - _ease(s / 0.11)) - 28.0 * _ease((s - 0.40) / 0.15) + 38.0 * _ease((s - 0.60) / 0.36)
+        r = math.radians(foot)
+        pivot = F["shoe"]["heel" if foot > 0 else "toe"]
+        y = 0.297 - 1.28 * (s - swing * swing * (3 - 2 * swing))
+        y += pivot * (1 - math.cos(r)) - ankle[2] * math.sin(r)
+        z = ankle[2] * math.cos(r) - pivot * math.sin(r) + 0.065 * math.sin(math.pi * swing) ** 2
+        # Two-link ankle target in the sagittal plane, including the small
+        # forward and backward offsets in the rig's resting knee and ankle.
+        bend = math.acos(min(1.0, (y * y + (hip_z - z)**2 - u * u - v * v) / (2 * u * v)))
+        thigh = math.atan2(y, hip_z - z) + math.atan2(v * math.sin(bend), u + v * math.cos(bend))
+        hip = math.degrees(thigh - rest)
+        knee = math.degrees(bend - rest - math.atan2(*lower))
+        _leg(p, side, hip, knee, foot, -math.degrees(math.atan2(sway, hip_z - z)))
+        # Relax the elbows on the backswing and curl them as the hand passes the hip.
+        arc = -math.cos(TAU * (s - 0.035))
+        _add(p, f"upper_arm_{side}", -12.0 + 17.0 * arc)
+        _add(p, f"forearm_{side}", 12.0 + 8.0 * arc)
+    _add(p, "spine", -2.0, 1.2 * math.sin(a), -2.0 * math.cos(a))
+    _add(p, "chest", -0.8, 0.0, -2.0 * math.cos(a))
+    _add(p, "head", 2.2, -0.7 * math.sin(a), 3.0 * math.cos(a))
+    return p
+
+
 def walk(t: float, T: float = 1.0, amp: float = 1.0) -> dict:
     ph = (t / T) % 1.0
     p = neutral()
@@ -341,7 +383,10 @@ def sample_clip(F, geo, name, times, child=False):
     foot_ids = np.flatnonzero(geo["S"] == H.SLOT["sole"])
     out = []
     for t in times:
-        pose, mode, value = pose_at(name, t, child)
+        if name == "walk" and not child and not F.get("player"):
+            pose, mode, value = crowd_walk(F, t), "feet", 0.0
+        else:
+            pose, mode, value = pose_at(name, t, child)
         if mode == "seat":
             out.append(sit_pose(F, t, value))
         else:
