@@ -45,9 +45,12 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** One look at the road: the car, the race, and the course's centre line `near` and `far` m ahead. */
 async function look(page: Page, ticks: number) {
-  return page.evaluate((n) => {
+  return page.evaluate(async (n) => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
     if (n > 0) w.advance(n);
+    // advance() steps physics, but the on-screen instruction updates on the next draw.
+    const sign = document.querySelector<HTMLElement>("#race-turn");
+    if (sign && !sign.hidden) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     const i = w.info(), s = i.race.player.best, v = Math.abs(i.car.speed);
     const at = (d: number) => { const p = w.raceTest({ routeAt: [s + d, 0] }); return { x: p.x, z: p.z, heading: p.heading }; };
     // The road ahead, as the game meets it: parked cars, kerb cars and street traffic whose centre is within 6.5 m
@@ -62,6 +65,7 @@ async function look(page: Page, ticks: number) {
     }
     return {
       inRoad,
+      brakeCue: Boolean(sign && !sign.hidden && sign.innerText.includes("Brake")),
       phase: i.race.phase, t: i.race.raceSeconds, s, finish: i.race.course.finish,
       car: { x: i.car.x, z: i.car.z, heading: i.car.heading, speed: i.car.speed },
       near: at(18 + v * 0.7), far: at(70 + v * 1.2),
@@ -155,7 +159,7 @@ test("a new player races the first race from the menu to the finish with the key
   let slowest = Infinity, stuckLooks = 0, looks = 0;
   const inRoad = new Set<string>(seen.inRoad);
   const trace: string[] = [];
-  let backing = 0, slowLooks = 0;
+  let backing = 0, slowLooks = 0, brakingForTurn = false, sawBrakeCue = false;
   for (let k = 0; k < 1200 && seen.phase === "racing"; k++) {
     const { car, near, far } = seen;
     // A racing car in front (a rival who spun or braked hard into the corner): a person lifts and goes round it
@@ -171,7 +175,11 @@ test("a new player races the first race from the menu to the finish with the key
     const tx = near.x + rx * shift, tz = near.z + rz * shift;
     const steer = wrap(Math.atan2(tx - car.x, -(tz - car.z)) - car.heading);
     const bend = Math.abs(wrap(far.heading - car.heading));
-    let want = bend > 0.3 ? CORNER : TOP;
+    // Follow the same brake sign a visitor sees. Hold the lower speed through
+    // the turn instead of accelerating back into the rival at the far curb.
+    if (seen.brakeCue) { sawBrakeCue = true; brakingForTurn = true; }
+    if (bend <= 0.3) brakingForTurn = false;
+    let want = brakingForTurn ? 13 : bend > 0.3 ? CORNER : TOP;
     if (block && block.ahead < 4 + Math.abs(car.speed) * 0.5) want = Math.min(want, block.v + 3);
     // Pressed against something and not moving: back off a car length, steering the other way, then go again.
     slowLooks = seen.t > 3 && Math.abs(car.speed) < 1.5 && held.has("w") ? slowLooks + 1 : 0;
@@ -186,7 +194,7 @@ test("a new player races the first race from the menu to the finish with the key
       await set("d", steer > 0.035);
       await set("a", steer < -0.035);
       await set("w", car.speed < want);
-      await set("s", car.speed > want + 5);
+      await set("s", car.speed > want + (brakingForTurn ? 1 : 5));
     }
     seen = await look(page, 12);
     looks++;
@@ -209,6 +217,7 @@ test("a new player races the first race from the menu to the finish with the key
   expect(seen.phase, `the race did not finish (${trace.join(" | ")})`).not.toBe("racing");
   expect(seen.s).toBeGreaterThanOrEqual(seen.finish);
   expect(seen.respawns).toBe(0);
+  expect(sawBrakeCue, "a brake cue appeared when approaching a sharp turn at speed").toBe(true);
   // A clear path: at every look (five a second, the whole course) nothing stood in the road ahead.
   expect(looks).toBeGreaterThan(700);
   expect([...inRoad], "cars standing in the course's road").toEqual([]);

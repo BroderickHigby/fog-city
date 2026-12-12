@@ -662,6 +662,16 @@ body.playing #perf { top: 109px; }
    position line, the stake and result card, Dax's caption and the meter below zero. */
 #race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30;
   display: flex; align-items: center; justify-content: center; color: var(--gold, #d8b26a); font: 13px/1.4 Menlo, monospace; letter-spacing: .08em; }
+#race-turn {
+  position: fixed; left: 50%; top: 58px; transform: translateX(-50%); z-index: 20; pointer-events: none;
+  display: flex; width: max-content; align-items: center; gap: 8px; padding: 6px 14px 6px 10px;
+  border-radius: 6px; border-bottom: 2px solid #ffb020; background: rgba(16,20,26,.88);
+  color: #ffd23a; font: 700 18px/1.1 system-ui, sans-serif;
+}
+#race-turn.braking { background: #9c2617; border-color: #ffb695; color: white; }
+@media (max-width: 640px) {
+  #race-turn { gap: 5px; font-size: 16px; padding: 3px 10px 3px 7px; }
+}
 #race-status {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: baseline; gap: 12px; padding: 6px 14px;

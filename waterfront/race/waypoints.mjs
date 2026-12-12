@@ -27,6 +27,9 @@ export const WAYPOINTS = Object.freeze({
   gateEvery: 200, gateMin: 150, gateClear: 45, gate: Object.freeze({ w: 8, h: 2, y: 7.4 }), // (lower edge 6.4 m up)
   /** The turn warning shows this many seconds of travel before the apex, and from at least `warnMin` m. */
   warnSeconds: 4, warnMin: 150,
+  // Aim for 13 m/s (29 mph) with 20 m left to steer. Reserve reaction time
+  // and plan on 8 m/s², about half the race taxi's peak braking on dry asphalt.
+  braking: Object.freeze({ entry: 13, turnIn: 20, reaction: .4, decel: 8 }),
   /** Off the course: the arrow shows past this distance from the route (m), and points at the course this far ahead (m). */
   offDist: 12, backAhead: 20,
   /** A board the camera comes nearer than near[1] m shrinks away, gone at near[0] m (it never fills the view). */
@@ -57,7 +60,22 @@ export function courseCorners(route, from, to, W = WAYPOINTS) {
   return out.map((g) => {
     let angle = netAt(g.s);
     for (let s = g.from - 10; s <= g.to + 10; s += step) if (Math.abs(netAt(s)) > Math.abs(angle)) angle = netAt(s);
-    return { s: g.s, angle, side: angle >= 0 ? 1 : -1, sharp: Math.abs(angle) >= W.sharp };
+    // A square junction has the same peak for the whole 40 m window. Its first
+    // sample would put the arrows in the approach lane and dismiss the warning
+    // before the cross street. Locate the halfway heading of the turn instead.
+    const sharp = Math.abs(angle) >= W.sharp;
+    let s = g.s;
+    if (sharp) {
+      let lo = s - h, hi = s + h;
+      const entry = route.at(lo).heading, delta = turnAt(s);
+      while (hi - lo > .25) {
+        const mid = (lo + hi) / 2;
+        if (wrap(route.at(mid).heading - entry) / delta < .5) lo = mid;
+        else hi = mid;
+      }
+      s = (lo + hi) / 2;
+    }
+    return { s, angle, side: angle >= 0 ? 1 : -1, sharp };
   }).filter((c) => Math.abs(c.angle) >= W.net);
 }
 
@@ -141,14 +159,21 @@ export function nextCorner(corners, s) {
   return c ? { corner: c, dist: Math.max(0, c.s - s) } : null;
 }
 
-/** The turn warning for a car at metre s doing `speed` m/s: { text, side, angle, dist } or null. */
-export function turnWarning(corners, s, speed, W = WAYPOINTS) {
+/** The turn warning for a car at metre s doing `speed` m/s. Advisory only. */
+export function turnWarning(corners, s, speed, W = WAYPOINTS, previous = null) {
   const n = nextCorner(corners, s);
   if (!n || n.dist > Math.max(W.warnMin, Math.abs(speed) * W.warnSeconds)) return null;
   const { corner, dist } = n;
   const word = corner.side > 0 ? 'Right' : 'Left';
-  return { text: (corner.sharp && Math.abs(corner.angle) > 2 ? 'Hard ' + word.toLowerCase() : word) + ' · ' + Math.max(10, Math.round(dist / 10) * 10) + ' m',
-    side: corner.side, angle: corner.angle, dist };
+  const { entry, turnIn, reaction, decel } = W.braking;
+  // Braking immediately shortens the predicted stopping distance. Keep the cue
+  // steady through that deceleration, until the car reaches entry speed.
+  const continuing = previous?.brake && previous.corner === corner && dist <= previous.dist;
+  const brakeAt = turnIn + reaction * speed + (speed * speed - entry * entry) / (2 * decel);
+  const brake = corner.sharp && dist > 0 && (continuing ? speed > entry : speed > entry + 2 && dist <= brakeAt);
+  const distance = Math.max(10, Math.round(dist / 10) * 10) + ' m';
+  const direction = corner.sharp && Math.abs(corner.angle) > 2 ? 'Hard ' + word.toLowerCase() : word;
+  return { text: direction + ' · ' + distance, distance, brake, corner, side: corner.side, angle: corner.angle, dist };
 }
 
 /**

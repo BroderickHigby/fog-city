@@ -7,13 +7,15 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre } from './course.mjs';
+import { buildCourse } from './courses.mjs';
+import { OPENING_COURSE } from '../sticky/opening-course.mjs';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
 import { roadGround } from '../crossings/streets.mjs';
 import { makeCar } from '../../src/sim/car.ts';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
-const { world, route } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+const { world, route, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
 const finish = finishMetre(route);
 const ground = (x, z) => roadGround(world, x, z);
 const inside = (x, z, r) => circleBlocked(world, x, z, r);
@@ -29,11 +31,40 @@ test('every turn of the course over 26 degrees has a waypoint row: the four city
   for (let s = COURSE.start + 30; s < finish - 30; s += 5) {
     if (turn(s, 20) >= WAYPOINTS.turn && turn(s, 30) >= WAYPOINTS.net) assert.ok(corners.some((c) => Math.abs(c.s - s) <= WAYPOINTS.merge), 'a turn at ' + s + ' has no waypoints');
   }
-  // the course's own corners (race plan 2.2, metres after the median joins): Beach to Mason, Mason to Bay, Bay to Laguna, Laguna to Marina Blvd
-  for (const m of [2615, 2825, 4437, 4655]) assert.ok(corners.some((c) => Math.abs(c.s - m) < 25 && c.sharp), 'corner at ' + m);
   assert.ok(corners.length >= 6 && corners.length <= 40, corners.length + ' turns');
   boards.forEach((b, i) => assert.ok(b.length >= 3, `turn at ${corners[i].s}: ${b.length} boards`));
 });
+
+// A row can face the right way but hang over the approach lane. Measure from the mapped
+// junction and the outgoing street's centreline, independently of the detected turn.
+const opening = buildCourse(roads, OPENING_COURSE);
+const turns = courseCorners(opening.route, opening.start, opening.finish);
+for (const [from, to, side] of [
+  ['Beach St', 'Mason St', -1], ['Mason St', 'Bay St', 1],
+  ['Bay St', 'Laguna St', 1], ['Laguna St', 'Marina Blvd', -1],
+]) {
+  test(`opening race: the warning and boards line up with the junction from ${from} to ${to}`, () => {
+    const r = opening.route;
+    const exit = r.streets.find((e) => e.name === to && r.street(e.s - 1).name === from);
+    assert.ok(exit, 'mapped junction');
+    const i = turns.findIndex((c) => c.sharp && Math.abs(c.s - exit.s) <= 2);
+    assert.ok(i >= 0, `sharp turn within 2 m of the junction at ${exit.s.toFixed(1)} m`);
+    const half = exit.width / 2;
+    const warning = turnWarning(turns, exit.s - half, 15);
+    assert.equal(warning?.side, side, 'still pointing into the turn at the near kerb');
+    assert.ok(Math.abs(warning.dist - half) <= 2, 'distance to the centre of the junction');
+
+    const origin = r.at(exit.s), end = r.at(exit.s + 30);
+    const heading = Math.atan2(end.x - origin.x, origin.z - end.z);
+    const row = cornerBoards(r, turns[i], { inside, seen, ground, prev: turns[i - 1]?.s ?? opening.start });
+    assert.ok(row.length >= 3, 'visible row across the junction');
+    for (const b of row) {
+      assert.equal(b.side, side);
+      const across = (b.x - origin.x) * Math.cos(heading) + (b.z - origin.z) * Math.sin(heading);
+      assert.ok(-side * across > half - 0.7, `board at the far kerb of ${to}, measured ${(-side * across).toFixed(1)} m`);
+    }
+  });
+}
 
 test('every board stands outside the turn, out of every building, facing the approach and pointing the way', () => {
   corners.forEach((c, i) => {
@@ -94,6 +125,24 @@ test('the turn warning shows at least 2.5 s before each turn at race speed, with
     }
   }
   assert.equal(turnWarning(corners, corners[0].s - 400, 20), null, 'not from far away');
+});
+
+test('a faster approach needs an earlier brake cue, only until the corner or turn-in speed', () => {
+  const corner = [{ s: 200, side: 1, angle: Math.PI / 2, sharp: true }];
+  const cue = (distance, speed) => turnWarning(corner, 200 - distance, speed)?.brake;
+  assert.equal(cue(100, 30), false);
+  assert.equal(cue(70, 30), true);
+  assert.equal(cue(70, 20), false);
+  assert.equal(cue(40, 20), true);
+  const first = turnWarning(corner, 130, 30);
+  const slowing = turnWarning(corner, 140, 20, WAYPOINTS, first);
+  assert.equal(slowing.brake, true, 'no flashing off as the car starts to slow');
+  assert.equal(turnWarning(corner, 160, 13, WAYPOINTS, slowing).brake, false);
+  assert.equal(turnWarning(corner, 170, 14).brake, false, 'room to hold the entry speed');
+  assert.equal(cue(10, 13), false);
+  assert.equal(cue(10, -20), false);
+  assert.equal(cue(0, 20), false);
+  assert.equal(turnWarning([{ ...corner[0], sharp: false, angle: .5 }], 170, 30).brake, false);
 });
 
 test('off the course an arrow points back to it; on the course there is none', () => {
