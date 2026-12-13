@@ -857,15 +857,18 @@ async function start() {
   const steering = $('steering');
   const driveStick = $('drive-stick');
   let touchDriving = false,
+    launchOnly = false,
     keySteer = 0,
     keyPedal = 0,
     gamepadDriving = false,
     nextPulse = 0;
-  const touch = bindTouchDriving(steering, driveStick, document.querySelectorAll('#touch [data-key]'), () => {
+  function engageTouch(fromStart = false) {
     if (mode === 'tour') chooseMode('driver');
     touchDriving = true;
+    launchOnly = fromStart;
     gamepadDriving = false;
-  });
+  }
+  const touch = bindTouchDriving(steering, driveStick, document.querySelectorAll('#touch [data-key]'), engageTouch);
   function requestJump() {
     if (mode === 'driver' && walking.player && $('options').hidden) walking.jump();
   }
@@ -2072,6 +2075,11 @@ async function start() {
       gamepadDriving = true;
       if(touchDriving){touch.clear();touchDriving=false;}
     }
+    // A Start race tap alone must not enable one-thumb cruising after the finish.
+    if (touchDriving && launchOnly && !race.brakesHeld() && !race.racing()) {
+      touch.clear();
+      touchDriving = false;
+    }
     if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked(), Boolean(tuneNow())), actions:0 };
     if (tuneNow()) {
       const r = raceKeys(raceKeyState, { left: foot('a','arrowleft'), right: foot('d','arrowright'), gas: foot('w','arrowup','shift'),
@@ -3021,9 +3029,9 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
-    act: { chooseMode, requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
+    act: { chooseMode, launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.
