@@ -233,15 +233,17 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   }
   requestAnimationFrame(padLoop);
 
-  // first focus: the big button, as soon as the city is ready
-  const focusPrimary = () => { const p = primaryBox.querySelector('button'); if (p && !p.disabled && !intro.hidden && more.hidden) p.focus({ preventScroll: true }); };
-  // (the race button turns on a moment after the city; wait for it, and never take focus the player moved)
-  let tries = 0;
+  // Back to grid can happen on either side of the first frame.
+  const focusPrimary = () => {
+    if (intro.hidden || !more.hidden || intro.classList.contains('grid-options')) return;
+    const button = $('early-race') ?? primaryBox.querySelector('button');
+    button?.focus({ preventScroll: true });
+  };
+  // Do not steal focus if the player already moved to another control.
   const firstFocus = () => {
-    const a = document.activeElement, p = primaryBox.querySelector('button');
+    const a = document.activeElement;
     if (a && a !== document.body && a.id !== 'world' && a.id !== 'fly-start') return;
-    if (p && !p.disabled) { focusPrimary(); return; }
-    if (tries++ < 40) setTimeout(firstFocus, 250);
+    focusPrimary();
   };
   const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });

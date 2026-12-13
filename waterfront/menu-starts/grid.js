@@ -42,7 +42,7 @@ function openRadio(opening) {
     caption.hidden = !line;
     $('caption-toggle').hidden = !line;
     if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
-  }, () => isMuted(), voiceBudget, opening && params.get('mute') !== '1');
+  }, () => isMuted(), voiceBudget, { musicByDefault: opening, startMuted: params.get('mute') === '1' });
   startAudioContext(audioContext);
   return { audioContext, bus, voiceBudget, radio };
 }

@@ -122,14 +122,17 @@ const remember = (key, value) => {
 // while the player drives, with or without the music, and never on foot (owner, 2026-11-28).
 // Both choices are remembered: bayFmOn (music) and bayFmVoice (host voice). bayFmHost names the
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
-export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined, musicByDefault = false) {
+export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined,
+  { musicByDefault = false, startMuted = false } = {}) {
   const player = new Audio();
   const gain = context.createGain();
   gain.gain.value = .55;
   context.createMediaElementSource(player).connect(gain);
   gain.connect(bus);
   player.preload = 'none';
-  let index = 0, enabled = remembered('bayFmOn', musicByDefault), hostOn = remembered('bayFmVoice', true), blocked = false;
+  // A muted link overrides the saved station for this launch only.
+  let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
+  let index = 0, hostOn = remembered('bayFmVoice', true), blocked = false;
   // Every new game starts with the opener. Next and ended still advance the live session.
   // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
   const robot = robotVoiceOn();

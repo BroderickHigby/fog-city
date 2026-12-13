@@ -381,7 +381,6 @@ export function attachSticky(ctx) {
       info = { phase: raceInfo.phase, course: raceInfo.course?.id, best: raceInfo.player?.best ?? 0, raceId: raceInfo.raceId };
     }
     const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
-    if (introRace && introRace.disabled && !$('drive')?.disabled) introRace.disabled = false;
     // S0: the Race button on the grid, the sights, the finish
     const onOpening = info.course === 'opening';
     raceBtn.hidden = !(opening.wanted && !opening.raced && g.mode === 'driver' && !g.walking && info.phase === 'idle' && !card && !shift.on);
