@@ -217,4 +217,8 @@ test('the browser reaches the game\'s own host and this machine only', async () 
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /function planAround\(/);
   assert.doesNotMatch(script, /^export /m);
+  // a scenario's own page file: one closure that runs once, after the bot
+  const { addonScript } = await import('./session.mjs');
+  const addon = addonScript(new URL('./report.mjs', import.meta.url));
+  assert.match(addon, /^\(\(\) => \{\nconst pt = window\.__pt;\nif \(!pt \|\| \(pt\.addons \?\?= new Set\(\)\)\.has\("report\.mjs"\)\) return;/);
 });

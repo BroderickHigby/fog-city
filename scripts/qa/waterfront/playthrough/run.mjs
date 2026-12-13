@@ -74,7 +74,8 @@ async function playOne(job, o, url, log) {
   const started = Date.now();
   try {
     browser = await launchBrowser({ gpu: o.gpu, headless: !o.headed, url });
-    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, draw: o.draw, gpu: o.gpu, log });
+    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, draw: o.draw, gpu: o.gpu, log,
+      ...(job.scenario.viewport ? { viewport: job.scenario.viewport } : {}), context: job.scenario.context, pageFiles: job.scenario.page });
     const minutes = o.minutes ?? job.scenario.minutes ?? 30;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`The run took more than ${minutes} minutes of real time`)), minutes * 60000); });
     await Promise.race([job.scenario.run(session, { seed: job.seed, skill: job.skill }), timeout]);

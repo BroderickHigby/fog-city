@@ -27,6 +27,12 @@ const RealDate = Date;
 const game = () => window.__waterfront ?? null;
 
 const pt = (window.__pt = { version: 1, findings: [], trace: [], notes: [] });
+// A scenario's own page file (scenario.page) adds to these: goals[kind](info, game, bot) gives the bot's input
+// for a goal of that kind ({ throttle, brake, steer, ... } as the driver's, or { pad: { axes, buttons } } for
+// the pad as it is, or { pad: null } when the add-on plays by keys or touches of its own); views[name]() adds
+// view.extra[name] to what the scenario reads.
+pt.goals = {};
+pt.views = {};
 
 // ------------------------------------------------------------------ the draw gate
 let drawing = !PT_OPTIONS.noDraw;
@@ -218,7 +224,9 @@ const bot = (pt.bot = {
 });
 /** Put an input on the pad (with any taps still held). */
 function show(input, i) {
-  const shape = input ? toPad(input, Boolean(i?.race?.raceTune), Math.abs(i?.car?.speed ?? 0)) : { axes: [0, 0, 0, 0], buttons: {} };
+  const shape = !input || input.pad === null ? { axes: [0, 0, 0, 0], buttons: {} }
+    : input.pad ? { axes: [...(input.pad.axes ?? [0, 0, 0, 0])], buttons: { ...(input.pad.buttons ?? {}) } }
+      : toPad(input, Boolean(i?.race?.raceTune), Math.abs(i?.car?.speed ?? 0));
   for (const [button, until] of bot.taps) {
     if (padState.polls > until) bot.taps.delete(button);
     else shape.buttons[button] = 1;
@@ -289,6 +297,7 @@ function think(i, w) {
   const g = bot.goal, c = i.car, skill = bot.skill, tick = i.simTick, dt = skill.react * DT;
   if (g.kind === 'brake') return { throttle: 0, brake: 1, steer: 0, hold: true };
   if (g.kind === 'walk') return walkInput(i, g);
+  if (pt.goals[g.kind]) return pt.goals[g.kind](i, w, bot) ?? { pad: null };
   const path = pathFor(i, w);
   if (!path) { bot.error = 'no path for goal ' + g.kind; return { throttle: 0, brake: 1, steer: 0 }; }
   const racing = g.kind === 'race';
@@ -487,5 +496,6 @@ pt.view = () => {
     memory: { geometries: i.memory?.geometries ?? null, textures: i.memory?.textures ?? null, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
       heapLimitMB: performance.memory ? Math.round(performance.memory.jsHeapSizeLimit / 1048576) : null, tiles: i.cityLoad.drawn.length },
     bot: pt.status(), clock: pt.clock(),
+    extra: Object.fromEntries(Object.entries(pt.views).map(([name, read]) => { try { return [name, read(i, w)]; } catch (error) { return [name, { error: String(error?.message ?? error) }]; } })),
   };
 };

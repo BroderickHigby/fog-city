@@ -14,6 +14,12 @@ export function pageScript(options = {}) {
   return `(() => {\nif (window.__pt) return;\nconst PT_OPTIONS = ${JSON.stringify(options)};\n${core}\n${page}\n})();`;
 }
 
+/** A scenario's own page file as a script for the page: runs once, after the bot, with `pt` (window.__pt) in reach. */
+export function addonScript(file) {
+  const where = file instanceof URL ? fileURLToPath(file) : String(file), name = path.basename(where);
+  return `(() => {\nconst pt = window.__pt;\nif (!pt || (pt.addons ??= new Set()).has(${JSON.stringify(name)})) return;\npt.addons.add(${JSON.stringify(name)});\n${readFileSync(where, 'utf8')}\n})();`;
+}
+
 /** The browser: Playwright's Chromium, or the one this machine has (the cloud containers keep theirs in /opt/pw-browsers). */
 /**
  * The browser for a run. `url`: the game's address. A bot never writes to a hosted service (the leaderboard,
@@ -81,7 +87,7 @@ export class Session {
 
   /** Open the game (a first visit: an empty profile) and wait for its start menu. `query`: the address's parameters. */
   async boot(query = {}, { storage = null, timeout = 420000 } = {}) {
-    this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1 });
+    this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1, ...(this.o.context ?? {}) });
     this.page = await this.context.newPage();
     const page = this.page, origin = new URL(this.o.url).origin, host = new URL(this.o.url).hostname;
     // (the hosts the game asked for that are not its own: launchBrowser's guard lets none of them be found)
@@ -89,6 +95,8 @@ export class Session {
     page.on('request', (r) => other(r.url()));
     page.on('websocket', (ws) => other(ws.url()));
     await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed }));
+    // (a scenario's own page files, after the bot: each is one closure with `pt` in it)
+    for (const file of [this.o.pageFiles ?? []].flat()) await page.addInitScript(addonScript(file));
     if (storage) await page.addInitScript((items) => { try { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); } catch { /* no storage */ } }, storage);
     // (a page that died, most often for lack of memory: every wait ends at once with that reason)
     this.gone = new Promise((_, no) => {

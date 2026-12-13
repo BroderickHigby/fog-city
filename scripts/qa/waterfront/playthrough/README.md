@@ -97,6 +97,16 @@ export const scenario = {
 - `s.until(what, done, { sim, wall })`: wait in game time (and at most `wall` real seconds).
 - `s.click(selector)`, `s.key('r')`, `s.tap(button)`: a menu button, a key, a pad button.
 
+A scenario can bring its own browser and page parts, so a new kind of play needs no change to `page.js`:
+
+- `viewport: { width, height }` and `context: { hasTouch: true, isMobile: true, userAgent }` (Playwright's
+  context options) for a phone or a tablet.
+- `page: new URL('./touch.page.js', import.meta.url)` (a file, or a list): run in the page after the bot,
+  with `pt` (`window.__pt`) in reach. It adds `pt.goals.<kind> = (info, game, bot) => input` for a goal of
+  its own (`{ throttle, brake, steer }` as the driver's, `{ pad: { axes, buttons } }` for the pad as it is,
+  `{ pad: null }` when it plays by keys or touches of its own) and `pt.views.<name> = (info, game) => ...`
+  for `view.extra.<name>`.
+
 Now there are:
 
 | Scenario | What it plays |
