@@ -159,6 +159,7 @@ export function createInstruments(outbound, geography) {
     el('direction').textContent = dir;
     // Only the generic pickup reminder repeats the award or arrow. Keep brake and boarding prompts.
     el('notice').classList.toggle('marina-pickup', note === marinaPickup);
+    el('notice').classList.toggle('fare-receipt', Boolean(receipt && !target));
     el('notice').hidden = !note;
     el('notice').textContent = note;
     drawMap(car, pos, target);
@@ -169,7 +170,7 @@ export function createInstruments(outbound, geography) {
     el('direction').textContent = 'ON FOOT';
     el('street').textContent = map.streetAt(player) ?? el('place').textContent;
     el('turn').textContent = '●';
-    el('notice').classList.remove('marina-pickup');
+    el('notice').classList.remove('marina-pickup', 'fare-receipt');
     el('notice').hidden = false;
     el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Parked taxi · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab);
