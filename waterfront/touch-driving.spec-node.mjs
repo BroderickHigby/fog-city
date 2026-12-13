@@ -12,7 +12,7 @@ const drive = (car, input, limits = grip) => ({...car, ...stepReferenceDriving(c
 test('only an accepted touch start engages race gas, after grid placement', () => {
   const button = new EventTarget(), calls = [];
   let accepted = true;
-  bindRaceStart(button, () => { calls.push('grid'); return accepted; }, () => calls.push('gas'));
+  bindRaceStart(button, () => { calls.push('grid'); return accepted; }, () => calls.push('gas'), { matches: true });
   const send = (type, pointerType, detail = 0) =>
     button.dispatchEvent(Object.assign(new Event(type), { pointerType, detail }));
 
@@ -35,6 +35,19 @@ test('only an accepted touch start engages race gas, after grid placement', () =
   accepted = false;
   send('click', 'touch', 1);
   assert.deepEqual(calls, ['grid', 'grid', 'grid', 'grid']);
+});
+
+test('a touch on a fine-pointer device starts the countdown without gas while the sticks are hidden', () => {
+  const button = new EventTarget(), touchScreen = { matches: false };
+  let starts = 0, launches = 0;
+  bindRaceStart(button, () => ++starts, () => ++launches, touchScreen);
+  const tap = () => button.dispatchEvent(Object.assign(new Event('click'), { pointerType: 'touch', detail: 1 }));
+  tap();
+  assert.deepEqual([starts, launches], [1, 0]);
+  // A convertible can switch its primary pointer after binding the button.
+  touchScreen.matches = true;
+  tap();
+  assert.deepEqual([starts, launches], [2, 1]);
 });
 
 test('touch gas cruises at city speed, eases into corners, and reserves high acceleration for Boost', () => {

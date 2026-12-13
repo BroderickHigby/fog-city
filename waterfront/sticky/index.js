@@ -2,7 +2,7 @@
 // main.js makes one call, attachSticky(ctx), at the end of its start-up. This module runs its own
 // frame callback (after main.js's frame, which it reads), keeps its own HUD and stores its record
 // locally. It drives the game only through what ctx hands it:
-//   ctx = { $, race, meter, roads, params, touch, storage,
+//   ctx = { $, race, meter, roads, params, touch, touchScreen, storage,
 //           get(): { mode, car, fare, target, receipt, rider, walking, road, vehicles, hail, menuOpen },
 //           act: { chooseMode(mode), requestRider(), place(pose) } }
 // S0: the game starts on the grid on The Embarcadero by the Ferry Building (opening-course.mjs); one button, Race; the
@@ -139,7 +139,7 @@ export function attachSticky(ctx) {
       if (get().mode !== 'intro') return false;
       act.chooseMode('driver', true);
       return startOpening(true);
-    }, act.launchByTouch);
+    }, act.launchByTouch, ctx.touchScreen);
     const guide = document.querySelector('#intro .touch-guide');
     if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
     race.previewOpening();
