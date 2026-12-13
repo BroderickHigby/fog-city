@@ -706,7 +706,7 @@ async function start() {
   });
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
-  attachNightLights(scene, { roads, ground });
+  attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, () => createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
@@ -2655,7 +2655,7 @@ async function start() {
     runClub.update(dt,camera.position);
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
-    city.update(sceneryViewer, dt, camera, simTick);
+    city.update(sceneryViewer, dt, camera, simTick, walking.player);
     baths.update(seconds,camera);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);

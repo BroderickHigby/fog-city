@@ -14,6 +14,7 @@
 // One storefront lettering texture. Every site is a few merged meshes (one per material),
 // plus instanced parked cars. See README.md for the options, budget and integration notes.
 import * as T from 'three';
+import { STREET_COLORS } from '../fleet-colors.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { Builder, Kit, createMaterials } from './geometry.js';
 import { buildFortMason } from './fort-mason.js';
@@ -77,7 +78,6 @@ export const REPLACED_BUILDINGS = Object.freeze([
 ]);
 
 const WINDOW_GLOW = { dusk: 0.42, fog: 0.16, clear: 0 };
-const CAR_COLOURS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852', '#6b2a2e', '#2b4a6f'];
 const CAR_MODELS = ['sedan', 'compact-hatch', 'utility-suv', 'sedan', 'compact-hatch', 'short-pickup', 'utility-suv', 'cargo-van'];
 
 /** Deterministic 0..1 hash of a string. */
@@ -93,7 +93,7 @@ export function parkedCars(stalls, occupancy) {
   return stalls.flatMap((s, i) => {
     const key = `${s.row}:${i}`;
     if (hash01(key) >= occupancy) return [];
-    return [{ ...s, model: CAR_MODELS[Math.floor(hash01(key + 'm') * CAR_MODELS.length)], colour: CAR_COLOURS[Math.floor(hash01(key + 'c') * CAR_COLOURS.length)], nudge: (hash01(key + 'n') - 0.5) * 0.3 }];
+    return [{ ...s, model: CAR_MODELS[Math.floor(hash01(key + 'm') * CAR_MODELS.length)], colour: STREET_COLORS[Math.floor(hash01(key + 'c') * STREET_COLORS.length)], nudge: (hash01(key + 'n') - 0.5) * 0.3 }];
   });
 }
 

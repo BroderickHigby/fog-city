@@ -8,6 +8,7 @@ import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PAINTS, HORNS, UPGRADES, CARS, TAXI, itemOf, priceText } from './catalog.mjs';
 import { applyPaint } from './apply-loadout.js';
+import { fitHeadlight } from '../taxi-lighting/lens.js';
 import { hornPicture, hornSamples } from './horns.mjs';
 import { renderClosed, actionFor, nextLine, shopClosed } from './shop-view.js';
 import { renderRivals, carSilhouette } from './story-view.js';
@@ -238,8 +239,10 @@ async function loadCarModel(id, renderer) {
     const url = id === 'taxi' ? (openTop ? open.default : closed.default) : id === 'taxi-sedan' ? closed.default : vehicle.SPORTS_RIDES[id].url;
     const gltf = await loader.loadAsync(url);
     const root = gltf.scene;
+    const bulbs = root.getObjectByName('cab')?.userData.lampPoints?.headBulbs;
     root.traverse((o) => {
       if (!o.isMesh) return;
+      if (bulbs && o.material?.name === 'light_headlight') fitHeadlight(o.material, bulbs, true);
       if (o.material?.name === 'glass') { o.material.transparent = true; o.material.opacity = .3; o.material.depthWrite = false; }
       if (o.material?.name === 'paint' && 'clearcoat' in o.material) { o.material.clearcoat = .87; o.material.clearcoatRoughness = .12; o.material.roughness = .29; o.material.metalness = .16; }
     });
