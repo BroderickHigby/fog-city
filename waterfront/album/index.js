@@ -50,12 +50,6 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
   let storage = null;
   try { storage = localStorage; } catch { storage = null; }
   const store = createAlbumStore({ storage, blobs: indexedBlobs() });
-  // Old saves already received bonuses for full pages. Newly complete street
-  // pages can now claim theirs even if only the aerial frames were missing.
-  const foundOnLoad = store.found();
-  for (const old of progress(albumPages(ALL_VIEWS), foundOnLoad).pages) {
-    if (old.done) store.claimPage(old.id);
-  }
   function payPages(pages) {
     let cents = 0;
     for (const p of pages) if (p.done && store.claimPage(p.id)) {
@@ -64,7 +58,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     }
     return cents;
   }
-  payPages(progress(PAGES, foundOnLoad).pages);
+  payPages(progress(PAGES, store.found()).pages);
   const link = el('link', { rel: 'stylesheet', href: new URL('./album.css', import.meta.url).href });
   document.head.append(link);
 
@@ -373,7 +367,8 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       photos.forEach((r, n) => cards.append(photoCard(r, r.postcards?.length ? ALL_VIEWS.find(v => v.id === r.postcards[0])?.name ?? 'Photo' : 'Photo', n)));
     } else p.views.forEach((v, n) => cards.append(found[v.id] ? photoCard(found[v.id], v.name, n, v) : emptyCard(v, n, from)));
     const foot = el('div', { className: 'foot' });
-    if (!roll) foot.append(pp.done ? el('span', { className: 'done', textContent: 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' })
+    if (!roll) foot.append(pp.done ? el('span', { className: 'done',
+      textContent: store.hasPageBonus(p.id) ? 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' : 'Page complete' })
       : el('span', { textContent: 'Drive to a sight, press P and snap it: that is its postcard. +$' + REWARD.postcard / 100 + ' each, +$' + REWARD.page / 100 + ' for the page (' + pp.found + ' of ' + pp.total + ').' }));
     const reset = el('button', { type: 'button', className: 'reset', textContent: 'Start the album over' });
     reset.onclick = async () => { if (confirm('Remove every photo and start the album over? Money already booked stays.')) { await store.clear(); render(); refreshButtons(); } };

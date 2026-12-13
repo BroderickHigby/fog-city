@@ -1,9 +1,12 @@
 // The postcard album's local store: which postcards the player has collected (a small record in
 // localStorage) and the photos themselves (blobs in IndexedDB, or in memory when IndexedDB is not there).
 // No server. Tested by album.spec-node.mjs with a fake storage and a memory blob store.
+import postcards from '../menu-postcards/postcards.json' with { type: 'json' };
+import { albumPages, progress } from './rules.mjs';
 
 export const STORE_KEY = 'fogcity.album.v1';
 export const ROLL_MAX = 12; // photos kept on the "My photos" page (postcard photos are always kept)
+const legacyPages = albumPages(postcards.views);
 
 function empty() { return { v: 1, found: {}, roll: [] }; }
 
@@ -15,8 +18,13 @@ export function parseRecord(text) {
     const found = {};
     for (const [id, e] of Object.entries(r.found)) if (e && typeof e.at === 'string') found[id] = e;
     const roll = Array.isArray(r.roll) ? r.roll.filter(p => p && typeof p.key === 'string').slice(-ROLL_MAX) : [];
-    const bonuses = Array.isArray(r.bonuses) ? r.bonuses.filter(id => typeof id === 'string') : [];
-    return { v: 1, found, roll, bonuses };
+    const bonuses = new Set(Array.isArray(r.bonuses) ? r.bonuses.filter(id => typeof id === 'string') : []);
+    // Old versions paid every full page, including its aerial frames. A new
+    // photo record can be complete before the separate bonus write succeeds.
+    if (r.separateClaims !== true) {
+      for (const page of progress(legacyPages, found).pages) if (page.done) bonuses.add(page.id);
+    }
+    return { v: 1, found, roll, bonuses: [...bonuses], separateClaims: true };
   } catch { return empty(); }
 }
 
@@ -64,10 +72,23 @@ export function createAlbumStore({ storage = null, blobs = memoryBlobs(), now = 
   // Keep legacy v1 claims. A failed photo save later in the session must not
   // turn a restored album into one eligible for in-memory bonuses.
   const claimStorage = persistent ? storage : null;
-  const seenPages = new Set(record.bonuses);
+  const legacy = new Set(record.bonuses);
+  const claimed = new Set();
+  const bonusKey = id => STORE_KEY + '.bonus.' + id;
+  function bonusStatus(id) {
+    if (legacy.has(id) || claimed.has(id)) return true;
+    try { return claimStorage?.getItem(bonusKey(id)) === '1'; }
+    catch { return null; } // Unknown. Neither pay again nor report a successful booking.
+  }
   function save() {
     if (!persistent) return;
-    try { storage.setItem(STORE_KEY, JSON.stringify(record)); } catch { persistent = false; }
+    try {
+      // Carry forward legacy credits even if this tab predates their migration.
+      // No separate write is required to retain them across a photo reset.
+      const current = parseRecord(storage.getItem(STORE_KEY));
+      for (const id of current.bonuses ?? []) legacy.add(id);
+      storage.setItem(STORE_KEY, JSON.stringify({ ...record, bonuses: [...legacy], separateClaims: true }));
+    } catch { persistent = false; }
   }
   let seq = 0;
   /**
@@ -108,27 +129,29 @@ export function createAlbumStore({ storage = null, blobs = memoryBlobs(), now = 
     roll: () => record.roll.slice(),
     persistent: () => persistent,
     blobKind: () => blobStore.kind,
+    hasPageBonus: id => bonusStatus(id) === true,
     // One permanent key per page. A stale photo roll, reset or different page
     // in another tab can never overwrite it when the wallet forgets old IDs.
     claimPage(id) {
-      if (seenPages.has(id)) return false;
-      seenPages.add(id);
-      if (!claimStorage) return true;
-      const key = STORE_KEY + '.bonus.' + id;
-      try {
-        if (claimStorage.getItem(key) === '1') return false;
-        claimStorage.setItem(key, '1');
-        return claimStorage.getItem(key) === '1';
-      } catch {
-        // Withhold payment this visit. A fresh load can retry a missing claim.
-        return false;
+      if (bonusStatus(id) !== false) return false;
+      if (claimStorage) {
+        const key = bonusKey(id);
+        try {
+          claimStorage.setItem(key, '1');
+          if (claimStorage.getItem(key) !== '1') return false;
+        } catch {
+          // A later photo or reload can retry without announcing a payout.
+          return false;
+        }
       }
+      claimed.add(id);
+      return true;
     },
     /** Remove the photos, keeping bonuses already paid. */
     async clear() {
       await ready;
       for (const k of await blobStore.keys().catch(() => [])) await blobStore.del(k).catch(() => {});
-      record = { ...empty(), bonuses: record.bonuses };
+      record = empty();
       save();
     },
   };
