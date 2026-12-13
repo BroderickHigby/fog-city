@@ -72,10 +72,6 @@ body.sticky-shift #trip-meter{display:none!important}
 body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!important}
 #intro button#sticky-intro-race{background:#f7c774;color:#16272b;font-weight:700}
 @media (max-width:640px){#sticky-fare{top:auto;bottom:150px;right:8px}}
-/* Phones (test-health): the Next line moves to the right, under the Playground button, clear of the place name,
-   shift total and map; in a race it waits. */
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#sticky-next{left:auto;right:24px;top:108px;bottom:auto;max-width:calc(100vw - 260px)}}
-@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#sticky-next{left:auto;right:14px;top:100px;bottom:auto;max-width:calc(100vw - 190px);white-space:normal}}
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #sticky-next{display:none}}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){body:has(#race-caption:not([hidden])) #sticky-next,body:has(#act-hint:not(.gone)) #sticky-next{display:none}}
 `;
@@ -426,7 +422,8 @@ export function attachSticky(ctx) {
     hud(g, now);
     const thing = nextThing(g, info);
     drawMarker(g, thing);
-    next.hidden = !thing || (thing.race && !raceBtn.hidden);
+    // Touch players already have a race action in the HUD. Keep the map pin on foot too.
+    next.hidden = !thing || (thing.race && (ctx.touchScreen?.matches || !raceBtn.hidden));
     if (!next.hidden) next.replaceChildren('Next: ', el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';

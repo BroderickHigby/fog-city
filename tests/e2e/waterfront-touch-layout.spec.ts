@@ -235,7 +235,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       const $ = id => document.getElementById(id);
       document.body.classList.add('city-ready', 'playing');
       const scenario = new URLSearchParams(location.search).get('scenario');
-      const booked = scenario === 'pickup', paid = scenario === 'paid', free = scenario === 'free';
+      const booked = scenario === 'pickup', paid = scenario === 'paid', free = scenario === 'free' || scenario === 'direct';
       $('intro').hidden = true;
       $('hud').hidden = false;
       $('hail').hidden = booked || paid;
@@ -255,7 +255,8 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       $('notice').classList.add(paid ? 'fare-receipt' : 'marina-pickup');
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
       const car = free ? { ...openingGrid(roads), speed: 0 } : { x: 0, z: 0, heading: 0, speed: 25 };
-      const get = () => ({ mode: 'driver', car,
+      if (scenario === 'direct') car.z += 50;
+      const get = () => ({ mode: 'driver', car, walking: $('touch-interact').hidden ? null : car,
         fare: booked ? { parkRide: true, phase: 'pickup' } : null, target: booked ? { x: 0, z: 40 } : null });
       attachPlayground({ get, roads, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
       const sticky = attachSticky({ $, get, roads: free ? roads : null, touchScreen: matchMedia('(pointer: coarse)'),
@@ -285,7 +286,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       }
       const overlaps = await page.evaluate(() => {
         const controls = [...document.querySelectorAll(
-          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note",
+          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note",
         )].filter(control => control.getBoundingClientRect().width);
         const errors: string[] = [];
         for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #hud nav button")) {
@@ -334,6 +335,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await checkLayout(note, hail);
   await page.clock.fastForward(7000);
   await expect(page.locator("#sticky-next")).toBeVisible();
+  await checkLayout(page.locator("#sticky-next"), hail);
 
   await load("paid");
   await expect(page.locator("#notice")).toContainText("Fare paid");
@@ -358,8 +360,22 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   });
   await expect(page.locator("#sticky-next")).toBeVisible();
 
-  await load("free");
   const shortcut = page.locator("#sticky-race");
+  // Direct starts have a real Ferry marker but no opening shortcut to suppress its label.
+  await load("direct");
+  expect(await page.locator("#map").evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    return canvas.getContext("2d")!.getImageData(0, 0, width, height).data.some(value => value !== 0);
+  })).toBe(true);
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(hail, page.locator("#race-start"));
+  const interact = page.locator("#touch-interact");
+  await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
+  await page.clock.runFor(32);
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(hail, interact);
+
+  await load("free");
   await expect(shortcut).toBeHidden();
   await expect(page.locator("#sticky-next")).toBeHidden();
   await checkLayout(page.locator("#hail"), page.locator("#race-start"));
