@@ -9,7 +9,7 @@ test('street light follows road surfaces and stays still across cell and camera 
   t.after(city.dispose);
   const { roadLight, shared } = city;
   let uniforms;
-  for (const m of [shared.road, shared.roadUv, shared.freewayUv]) {
+  for (const m of [shared.road, shared.roadUv]) {
     const shader = { ...ShaderLib.standard, uniforms: {} };
     m.onBeforeCompile(shader);
     assert.match(shader.fragmentShader, /streetLampMap, \(vFcWorld.xz - streetOrigin\)/);
@@ -39,4 +39,20 @@ test('street light follows road surfaces and stays still across cell and camera 
   assert.deepEqual(values.map((_, i) => sample(-401 + i, -16)), values);
   roadLight.update({ x: 652, z: -900 }, 1);
   assert.ok(data.every(value => value === 0), 'no old illumination after a jump');
+});
+
+test('freeway decks retain the ambient wash without sampling lights from streets below', t => {
+  const city = createCityMaterials();
+  t.after(city.dispose);
+  const { roadLight, shared } = city;
+  const deck = { ...ShaderLib.standard, uniforms: {} };
+  shared.freewayUv.onBeforeCompile(deck);
+  assert.doesNotMatch(deck.fragmentShader, /streetLampMap|streetOrigin/);
+  assert.equal(deck.uniforms.streetLampMap, undefined);
+  assert.match(deck.fragmentShader, /float pool = 0\.;/);
+  assert.match(deck.fragmentShader, /streetLevel \* closeUp \* \(\.20 \+ pool\)/);
+  roadLight.setLamps(new Map());
+  roadLight.update({ x: 0, z: 0 }, .8);
+  assert.equal(deck.uniforms.streetLevel.value, .8);
+  assert.notEqual(shared.freewayUv.customProgramCacheKey(), shared.roadUv.customProgramCacheKey());
 });

@@ -7,12 +7,13 @@ import { disposeObject } from '../../src/render/tile-streamer.ts';
 import { southGable } from './ferry-gable.js';
 import { southDisplays } from './ferry-displays.js';
 import { addFerryHall, marketHall } from './ferry-hall.js';
-import { addNave } from './ferry-hall-nave.js';
+import { addNave, naveSteps } from './ferry-hall-nave.js';
 import { door, backDoor, inMarket, lobby } from './ferry-hall-plan.mjs';
 import { ferryTransform } from './plan.mjs';
 
 const site = ferryTransform();
 const cos = Math.cos(site.rotationY), sin = Math.sin(site.rotationY);
+const approach = 42, sliceMs = 2;
 
 // The two entrances line up beneath the clock. A restored player or a
 // camera inside either wing can also arrive without crossing a doorway.
@@ -54,7 +55,7 @@ export function loadFerryPreview(loader) {
 
 export function ferryArrival(root, loader, near, setShadows, preloaded) {
   let preview = near && (preloaded ?? loadFerryPreview(loader));
-  let layer, hall, nave, showNave = false, closed = false, stage = 'pending';
+  let layer, hall, nave, pendingNave, showNave = false, closed = false, stage = 'pending';
   function furnish(model) {
     towerDaylight(model);
     if (!hall) {
@@ -102,20 +103,30 @@ export function ferryArrival(root, loader, near, setShadows, preloaded) {
       stage = 'detail';
       retire();
     },
-    // Build the shops and their atlas once, ahead of a walker. Keep a wider
-    // margin on exit so backing away from the doors never flashes the shops.
+    // Only a pedestrian approaching either door starts speculative work.
+    // A restored player or camera already at the entrance needs it this frame.
     updateMarket(walker, eye) {
       if (closed) return;
-      const visible = nearMarket(walker, showNave ? 20 : 12) || nearMarket(eye, showNave ? 8 : 2);
-      if (showNave === visible) return;
-      showNave = visible;
-      if (visible && hall && !nave) {
-        nave = addNave(hall);
+      showNave = nearMarket(walker, showNave ? 20 : 12) || nearMarket(eye, showNave ? 8 : 2);
+      if (hall && !nave && (showNave || nearMarket(walker, approach))) {
+        pendingNave ??= naveSteps(hall);
+        const end = showNave ? Infinity : performance.now() + sliceMs;
+        let step;
+        do { step = pendingNave.next(); } while (!step.done && performance.now() < end);
+        if (!step.done) return;
+        nave = step.value;
+        pendingNave = null;
         setShadows(nave);
       }
-      if (nave) nave.visible = visible;
+      if (nave) nave.visible = showNave;
     },
     update(minute) { layer?.update(minute); },
-    dispose() { closed = true; retire(); hall = nave = null; },
+    dispose() {
+      closed = true;
+      pendingNave?.return();
+      pendingNave = null;
+      retire();
+      hall = nave = null;
+    },
   };
 }

@@ -67,7 +67,7 @@ export function createCityMaterials({ heightFog = false } = {}) {
   const roadLight = createRoadLight();
   for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {
     installAsphaltWear(road);
-    roadLight.bind(road);
+    roadLight.bind(road, { elevated: road === shared.freewayUv });
   }
   return {
     roadLight,

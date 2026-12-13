@@ -53,28 +53,31 @@ export function createRoadLight() {
       }
       map.needsUpdate = true;
     },
-    bind(material) {
+    bind(material, { elevated = false } = {}) {
       const before = material.onBeforeCompile, key = material.customProgramCacheKey;
+      // The lamp plan is for surface streets. A deck above one gets the
+      // ambient wash but must not pick up its pools at the same x/z.
+      const pool = elevated ? '0.' : `texture2D(streetLampMap, (vFcWorld.xz - streetOrigin) / ${size}.).r`;
       material.onBeforeCompile = function (shader, renderer) {
         before.call(this, shader, renderer);
-        Object.assign(shader.uniforms, {
-          streetOrigin: { value: origin }, streetLampMap: { value: map }, streetLevel: strength,
+        shader.uniforms.streetLevel = strength;
+        if (!elevated) Object.assign(shader.uniforms, {
+          streetOrigin: { value: origin }, streetLampMap: { value: map },
         });
         // Light the actual surface. Keep asphalt grain, wet spots and the
         // separate headlight highlights. There is no extra plane to clip.
-        shader.fragmentShader = `uniform sampler2D streetLampMap;
-          uniform vec2 streetOrigin;
+        shader.fragmentShader = `${elevated ? '' : 'uniform sampler2D streetLampMap; uniform vec2 streetOrigin;'}
           uniform float streetLevel;
         ` + shader.fragmentShader.replace('#include <lights_fragment_end>', `
           #include <lights_fragment_end>
           if (streetLevel > 0.) {
             float closeUp = 1. - smoothstep(62., 106., distance(vFcWorld, cameraPosition));
-            float pool = texture2D(streetLampMap, (vFcWorld.xz - streetOrigin) / ${size}.).r;
+            float pool = ${pool};
             reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.95, 1.30, .79)
               * streetLevel * closeUp * (.20 + pool);
           }`);
       };
-      material.customProgramCacheKey = () => key.call(material) + '|road-light';
+      material.customProgramCacheKey = () => key.call(material) + (elevated ? '|road-light-deck' : '|road-light');
     },
     dispose() { map.dispose(); cells = null; },
   };

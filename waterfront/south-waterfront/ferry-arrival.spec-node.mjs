@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {Group, Raycaster, ShaderLib, Vector3} from 'three';
+import {BufferGeometry, Group, Raycaster, ShaderLib, Vector3} from 'three';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {fcUniforms} from '../../src/render/materials.ts';
 import {ferryArrival} from './ferry-arrival.js';
@@ -124,6 +124,75 @@ test('a Ferry start preserves clock movement, daylight, open doors and the hall 
   assert.ok(!nave.visible);
   terminal.updateMarket(at(0, 60));
   assert.ok(nave.visible, 'reuse the same shops on approach from Back Plaza');
+});
+
+// Give each yield a whole frame, independent of the speed of the test host.
+function marketFrames(t) {
+  let clock = 0;
+  t.mock.method(performance, 'now', () => (clock += 5));
+  const previous = globalThis.document, sheets = [];
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  globalThis.document = {createElement() {
+    const ctx = new Proxy({}, { get: (_, key) => key === 'createLinearGradient'
+      ? () => ({addColorStop() {}}) : () => {} });
+    const sheet = {getContext: () => ctx};
+    sheets.push(sheet);
+    return sheet;
+  }};
+  return sheets;
+}
+
+test('only a walker prewarms the shops across frames and a shell upgrade keeps the same job', async t => {
+  const root = new Group(), full = new Group();
+  const terminal = ferryArrival(root, null, true, () => {}, Promise.resolve(new Group()));
+  await new Promise(resolve => terminal.place(entry, () => 3, {retire: resolve}));
+  const hall = root.getObjectByName('Ferry market hall');
+  const sheets = marketFrames(t);
+  terminal.updateMarket(null, at(0, -25)); // starting grid
+  terminal.updateMarket(null, at(0, -8)); // driving
+  terminal.updateMarket(at(0, -80));
+  assert.equal(sheets.length, 0);
+  for (let i=0;i<30;i++) terminal.updateMarket(at(0, -28));
+  assert.equal(sheets.length, 1);
+  assert.equal(hall.getObjectByName('Market arcade'), undefined, 'no partial stalls');
+  terminal.detail(full);
+  for (let i=0;i<100;i++) terminal.updateMarket(at(0, -23));
+  const nave = full.getObjectByName('Market arcade');
+  assert.equal(nave.parent, hall);
+  assert.equal(nave.visible, false);
+  assert.equal(sheets.length, 1);
+  assert.equal(nave.children[0].children[2].material.map.image, sheets[0]);
+  terminal.updateMarket(at(0, -8));
+  assert.ok(nave.visible);
+  assert.equal(full.getObjectsByProperty('name', 'Market arcade').length, 1);
+});
+
+test('a jump from Back Plaza completes a partial build and disposal frees an unfinished one', t => {
+  const models = [new Group(), new Group()];
+  const terminals = models.map(model => {
+    const terminal = ferryArrival(new Group(), null, false, () => {});
+    terminal.detail(model);
+    return terminal;
+  });
+  const sheets = marketFrames(t);
+  const disposed = t.mock.method(BufferGeometry.prototype, 'dispose');
+  for (const terminal of terminals) {
+    for (let i=0;i<32;i++) terminal.updateMarket(at(0, 76));
+  }
+  assert.equal(sheets.length, 2);
+  assert.equal(disposed.mock.callCount(), 0);
+  terminals[0].dispose();
+  assert.ok(disposed.mock.callCount() > 0, 'detached geometry disposed');
+  assert.equal(sheets[0].width, 0);
+  terminals[0].updateMarket(at(0, 58));
+  assert.equal(models[0].getObjectByName('Market arcade'), undefined);
+  terminals[1].updateMarket(at(0, 58));
+  assert.ok(models[1].getObjectByName('Market arcade').visible);
+  assert.equal(sheets[1].width, 2048);
+  assert.equal(sheets.length, 2, 'finish the existing atlas');
 });
 
 test('a direct arrival in either market wing works before or after the detailed model loads', () => {
