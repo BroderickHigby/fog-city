@@ -13,8 +13,10 @@ const walks=[
   [[-10.36,45],[-10.36,6]], [[-12.06,-39],[-12.06,-2]],
   [[-28,47],[4,47]], [[16,49],[-8,49]],
   [[15,40],[15,-13]], [[18.7,-43],[18.7,20]],
-  [[18.7,60],[18.7,111]], [[21.33,121],[21.33,56]],
-  [[18.8,128],[21,108]], [[-29,-52.5],[4,-52.5]],
+  // Both feet share one support plane. Leave the flights and the shallow
+  // terraces to the player and turn before either end of the upper landing.
+  [[19.1,102],[19.1,118]], [[21.33,118],[21.33,102]],
+  [[-8,52.25],[16,52.25]], [[-29,-52.5],[4,-52.5]],
   [[18.5,133],[11,151]], [[10,149],[17,133]],
   [[11.9,154],[11.9,176]], [[9.64,177],[9.64,156]],
   [terrace(15.25,-20),terrace(15.25,-5)],
@@ -26,7 +28,7 @@ const walks=[
 const watchers=[
   [[-14.8,45.24],0], [[-15.73,45.28],.65],
   [[13.95,8],-1.49], [[14.11,9.1],-2.15],
-  [[19.1,119],-1.38], [[20.05,120],-1.79],
+  [[17.97,114.6],-1.38], [[17.97,115.8],-1.79],
   [terrace(-15.98,-12),-Math.PI/2-CLIFF.yaw],
   [terrace(-15.99,6),-Math.PI/2-CLIFF.yaw],
   [terrace(1,-24.34),-CLIFF.yaw],
@@ -34,7 +36,8 @@ const watchers=[
   [terrace(15.88,9),Math.PI/2-CLIFF.yaw],
   [terrace(15.87,-11),Math.PI/2-CLIFF.yaw],
 ];
-export const visitorCount=walks.length+watchers.length;
+export const visitorPaths=[...walks,...watchers];
+export const visitorCount=visitorPaths.length;
 
 // One second for each acceleration ramp. The area under the speed curve
 // gives both the position and the gait phase. Ease the turn during the stop.
@@ -48,7 +51,7 @@ export function stroll(t,length,speed,pause) {
 }
 
 export function visitors(root,ground,low) {
-  const cast=[...walks,...watchers].map(([a,b],i)=>{
+  const cast=visitorPaths.map(([a,b],i)=>{
     const d=bodyDims({height:1.56+((i*11)%14)*.023,build:Math.sin(i*4.15)});
     const m={kind:'adult',seed:2388+i*1379};
     const look=lookFor(m,parkPrint(m));
