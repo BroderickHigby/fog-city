@@ -13,6 +13,7 @@ export function padEdge(was, pressed) {
 
 export function createStartHintView({ doc = globalThis.document, storage = null, env = globalThis } = {}) {
   let hint = createStartHint(readStartHint(storage));
+  const touchLayout = env.matchMedia?.('(pointer: coarse)');
   let device = hintDevice(env), lookedAt = 0, last = null, shown = false, padWas = false, padPresses = 0;
   let pop = null;
   function popUp() {
@@ -54,7 +55,9 @@ export function createStartHintView({ doc = globalThis.document, storage = null,
       padWas = e.pressed;
       let pressed = false;
       if (e.edge && !menuOpen && button?.shown && button.enabled && onPadStart) { padPresses++; onPadStart(); pressed = true; }
-      const ready = Boolean(button?.shown && button.enabled) && !menuOpen && !listOpen;
+      // The touch HUD already has a Race button. A tutorial would cover the map.
+      const ready = !touchLayout?.matches && device !== 'touch'
+        && Boolean(button?.shown && button.enabled) && !menuOpen && !listOpen;
       const r = stepStartHint(hint, { ready, raced, dt });
       hint = r.hint;
       if (r.save) writeStartHint(storage, r.save);
@@ -62,8 +65,8 @@ export function createStartHintView({ doc = globalThis.document, storage = null,
         shown = r.show;
         const p = popUp();
         if (p) {
-          // (right under the button, its right edges in line; the fixed place above is the fallback)
-          const r = doc.getElementById('race-start')?.getBoundingClientRect?.(), w = env.innerWidth;
+          // Keyboard layouts hide the race button, so anchor to the visible nav.
+          const r = doc.getElementById('race-start')?.closest('nav')?.getBoundingClientRect(), w = env.innerWidth;
           if (shown && r && r.width && w) { p.style.top = Math.round(r.bottom + 8) + 'px'; p.style.right = Math.max(8, Math.round(w - r.right)) + 'px'; }
           p.textContent = startHintText(device);
           p.hidden = !shown;
