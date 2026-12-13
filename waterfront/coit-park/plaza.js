@@ -9,6 +9,7 @@
 // the tower (tower-detail.js). The statue figure is its own mesh: options.statue (default true,
 // or ?coitStatue=0) hides it and leaves the empty plinth, as the hill has been since June 2020.
 import * as T from 'three';
+import { STREET_COLORS } from '../fleet-colors.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {parkCars} from '../marina-landmarks/cars.js';
 import {personParts, CLOTHES, SKIN} from '../cable-car/model.js';
@@ -120,12 +121,11 @@ function hash01(s) {
 }
 
 const CAR_MODELS = ['sedan', 'compact-hatch', 'utility-suv', 'sedan', 'compact-hatch', 'utility-suv', 'short-pickup'];
-const CAR_COLOURS = ['#d1cdc2', '#31383b', '#415965', '#82483c', '#7d827d', '#b1a499', '#f0e7d8', '#3c4852', '#6b2a2e', '#2b4a6f'];
 /** Two of every three stalls hold a car (seeded, the same every run). */
 export function parkedInStalls(list = stalls(), occupancy = .7) {
   return list.filter((s) => hash01('coit:' + s.index) < occupancy).map((s) => ({...s,
     model: CAR_MODELS[Math.floor(hash01('coit-m' + s.index) * CAR_MODELS.length)],
-    colour: CAR_COLOURS[Math.floor(hash01('coit-c' + s.index) * CAR_COLOURS.length)],
+    colour: STREET_COLORS[Math.floor(hash01('coit-c' + s.index) * STREET_COLORS.length)],
     nudge: (hash01('coit-n' + s.index) - .5) * .3}));
 }
 

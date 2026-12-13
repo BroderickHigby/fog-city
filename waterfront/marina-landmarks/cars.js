@@ -7,6 +7,7 @@
 // traffic car at that distance is: one more instanced mesh per model, the lot's cars split between
 // the two by setViewer(x, z).
 import * as T from 'three';
+import { PLAIN_FINISH } from '../taxi-lighting/fleet-materials.js';
 import { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../fleet-tiers.mjs';
 
 /** Float32 world-space copy of a mesh's triangles: positions, normals, one colour. */
@@ -82,7 +83,7 @@ export async function parkCars(parent, cars, { load, loadFar = null, ground, sha
   const byModel = new Map();
   for (const c of cars) { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); }
   const out = { meshes: [], count: 0, error: null };
-  const paintMat = new T.MeshStandardMaterial({ roughness: 0.36, metalness: 0.2, envMapIntensity: 0.9 });
+  const paintMat = new T.MeshStandardMaterial({ ...PLAIN_FINISH, envMapIntensity: 0.9 });
   paintMat.name = 'marina:car-paint';
   const restMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, envMapIntensity: 0.8 });
   restMat.name = 'marina:car-parts';

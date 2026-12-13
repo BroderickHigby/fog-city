@@ -4,6 +4,7 @@ import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehicles.mjs';
 import * as T from 'three';
+import { STREET_COLORS } from './fleet-colors.mjs';
 import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { warm } from './load-time/warm.js';
 // Each moving car starts with its shared grid body or distant mesh.
@@ -30,7 +31,6 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       if (set) for (const r of [set.near, set.far]) if (r !== set.mid) refineFamily(r, spec, env());
     }),
   ]);
-  const palette = ['#657983', '#864b41', '#788175', '#b8aea2', '#475560', '#dce2e4', '#344e6b', '#943d31', '#b4af95'];
   const buildCar = (v, i, { near, mid, far }) => {
     // One clone per distinct tier file; with no tier files this is the single clone of before.
     const { unique, slot } = tierSlots([near, mid, far]);
@@ -55,8 +55,8 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       if (o.material.name !== 'paint') return;
       if (!paint.has(o.material)) {
         const m = fleetPaint(o.material);
-        m.color.set(palette[i % palette.length]);
-        v.paint = palette[i % palette.length];
+        v.paint ??= STREET_COLORS[i % STREET_COLORS.length];
+        m.color.set(v.paint);
         paint.set(o.material, m);
       }
       o.material = paint.get(o.material);
