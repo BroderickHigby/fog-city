@@ -1,0 +1,81 @@
+import XCTest
+
+@testable import FogCityGame
+
+/// The rules the Mac app and the iPhone and iPad app share (`macos/Sources`), and this app's own rule.
+final class GameSiteTests: XCTestCase {
+  func testBundledGameStartsWithOnlineServicesOff() {
+    XCTAssertEqual(
+      gameAddress(bundled: true).absoluteString, "fogcity-game://local/?mp=0&board=0&analytics=off")
+  }
+
+  func testOnlineGameKeepsItsServices() {
+    XCTAssertEqual(gameAddress(bundled: false).absoluteString, "https://fogcity.fun/")
+    XCTAssertEqual(
+      gameAddress(bundled: false, lightPicture: true).absoluteString,
+      "https://fogcity.fun/?quality=low")
+  }
+
+  func testCheckAddressHasTheTestHooksLast() {
+    XCTAssertEqual(
+      gameAddress(bundled: true, lightPicture: true, qa: true).absoluteString,
+      "fogcity-game://local/?mp=0&board=0&analytics=off&quality=low&perf=1&view=ferry")
+  }
+
+  func testOnlyTheGameCountsAsTheGame() throws {
+    for address in [
+      "https://fogcity.fun/", "https://FOGCITY.FUN/north-beach/credits.html",
+      "https://fogcity.fun:443/?view=marina", "fogcity-game://local/credits/",
+    ] {
+      let url = try XCTUnwrap(URL(string: address))
+      XCTAssertTrue(isGameSite(url), address)
+    }
+    for address in [
+      "http://fogcity.fun/", "https://fogcity.fun.example.com/", "https://example.com/fogcity.fun",
+      "https://user@fogcity.fun/", "https://fogcity.fun:8443/", "fogcity-game://other/",
+      "fogcity-game://local:80/", "file:///index.html",
+    ] {
+      let url = try XCTUnwrap(URL(string: address))
+      XCTAssertFalse(isGameSite(url), address)
+    }
+  }
+
+  func testOfflineRulesAreValidAndBlockHTTPAndWebSockets() throws {
+    let rules = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(offlineContentRules.utf8)) as? [[String: Any]])
+    let filters = rules.compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
+    XCTAssertEqual(filters, ["^https?://", "^wss?://"])
+    for rule in rules {
+      XCTAssertEqual((rule["action"] as? [String: Any])?["type"] as? String, "block")
+    }
+  }
+
+  @MainActor func testDevicesWithLittleMemoryStartOnTheLighterPicture() {
+    XCTAssertTrue(GameController.startsLight(memory: 4 << 30))
+    XCTAssertTrue(GameController.startsLight(memory: 5_918_638_080))  // an iPhone sold with 6 GB
+    XCTAssertFalse(GameController.startsLight(memory: 8 << 30))
+    XCTAssertFalse(GameController.startsLight(memory: 16 << 30))
+  }
+
+  func testPageMessagesBecomeRecordLines() {
+    XCTAssertEqual(
+      PageBridge.line(from: ["kind": "error", "detail": "x is not defined (main.js:12)"]),
+      "Page error: x is not defined (main.js:12)")
+    XCTAssertEqual(
+      PageBridge.line(from: ["kind": "rejection", "detail": "No road data"]),
+      "Page promise failed: No road data")
+    XCTAssertNil(PageBridge.line(from: ["kind": "error", "detail": ""]))
+    XCTAssertNil(PageBridge.line(from: ["kind": "other", "detail": "x"]))
+    XCTAssertNil(PageBridge.line(from: "text"))
+  }
+
+  func testPageScriptNamesTheApp() {
+    XCTAssertTrue(PageBridge.script(shell: "ios").contains("root.dataset.fogCityShell = 'ios';"))
+    let answer: [String: Any] = ["mode": "tour", "pad": 12.5, "hidden": false]
+    let state = PageBridge.Activity(answer)
+    XCTAssertEqual(state.mode, "tour")
+    XCTAssertEqual(state.pad, 12.5)
+    XCTAssertFalse(state.hidden)
+    XCTAssertTrue(PageBridge.Activity(nil).hidden)
+  }
+}

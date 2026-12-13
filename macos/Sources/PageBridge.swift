@@ -43,6 +43,19 @@ enum PageBridge {
         """
     }
 
+    /// For iPhone and iPad, on the game page only (credits pages keep the normal page behavior):
+    /// no pinch zoom of the game view, no long-press menu on its pictures, no tap highlight.
+    static let touchScript = """
+        addEventListener('DOMContentLoaded', () => {
+          if (!document.getElementById('world')) return;
+          const style = document.createElement('style');
+          style.textContent = 'html { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }';
+          document.head.append(style);
+          const view = document.querySelector('meta[name="viewport"]');
+          if (view && !/user-scalable/.test(view.content)) view.content += ',maximum-scale=1,user-scalable=no';
+        });
+        """
+
     /// A line for the launch record, or nil when the message did not come from the script above.
     static func line(from body: Any) -> String? {
         guard let fields = body as? [String: Any], let kind = fields["kind"] as? String,

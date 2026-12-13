@@ -1,10 +1,56 @@
-# Fog City Marina for iPhone, iPad and Mac
+# Fog City for iPhone and iPad
 
-Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline. The deployment target is iOS 18.
+[FogCity.xcodeproj](FogCity.xcodeproj) holds two apps. The deployment target of both is iOS 18.
+
+| App | Scheme | What it is |
+|---|---|---|
+| **Fog City** | FogCityGame | The full game from [fogcity.fun](https://fogcity.fun/) in a full-screen WebKit view. |
+| **Fog City Marina** | FogCity | A native RealityKit slice: about 0.9 km of Marina Boulevard, offline. It also runs on Mac. |
+
+## Fog City: the full game
+
+The app shows the same game page as the website. The page already has touch sticks, a portrait and a landscape layout and padding for the notch. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
+
+- The game uses the whole screen. The status bar is hidden, and one swipe from a screen edge does not leave the game.
+- The game view does not pinch-zoom, and a long press shows no picture menu.
+- Credits and source pages open in a sheet with a **Done** button, and the game keeps running under it. Links to other websites open in Safari.
+- A device with less than 7 GiB of memory starts on the game's lighter picture (`?quality=low`). If WebKit stops while the game is on screen, the app starts the game again once on the lighter picture and keeps that choice for this build of the app. A second stop shows a **Try Again** screen with **Copy Diagnostics**.
+- If iOS takes the memory back while the app is in the background, the game starts again when the player comes back.
+- The display stays awake while a controller drives or a Ride along plays.
+
+The app shares three files with the Mac app: [GameSite.swift](../macos/Sources/GameSite.swift) (which addresses belong to the game, and the address the app opens), [BundledSite.swift](../macos/Sources/BundledSite.swift) (reads the game files from the app) and [PageBridge.swift](../macos/Sources/PageBridge.swift) (what the app adds to a game page).
+
+### Online or bundled
+
+Without `FOG_CITY_SITE_DIR` the app opens fogcity.fun. It needs a connection, always has the current game, and multiplayer and the shared leaderboard work as on the website.
+
+With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app makes no network connection: WebKit content rules block HTTP and web sockets, and the game starts with multiplayer, the shared leaderboard and visit counts off. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say.
+
+### Build and check
+
+Select the FogCityGame scheme and an iPhone or iPad simulator in Xcode and run. The simulator build does not require a development team. A run on a real iPhone or iPad needs a development team in Xcode's Signing settings.
+
+From the repository root, [verify.sh](verify.sh) builds the app for a simulator, starts it there with `--smoke-test` and reads the receipt. No Simulator window is needed.
+
+```sh
+ios/verify.sh "$evidence"                                  # the online game, first iPhone of the newest iOS
+FOG_CITY_SITE_DIR="$game_site" ios/verify.sh "$evidence"   # the bundled game
+ios/verify.sh "$evidence" 'iPad Pro 13-inch (M4)'          # a named simulator
+```
+
+The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and sends the page the W key event. It passes when the car moved more than 5 m on the ground. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
+
+[Unit tests](FogCityGameTests/GameSiteTests.swift) cover the address rules, the offline content rules and the memory rule. They run from the FogCityGame scheme.
+
+`--light-picture` and `--full-picture` choose the picture for one launch. [make-app-icon.swift](Tools/make-app-icon.swift) draws the app icon from the game's loading logo.
+
+## Fog City Marina: the native slice
+
+Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline.
 
 Slide the left thumbstick sideways to steer. Slide the right thumbstick upward for gas and downward to brake. Keep holding down through a stop to reverse. Both sticks are analog and spring back when released. Stop near the gold pickup marker to collect a fare, then stop at the drop-off marker. The restart button returns the cab to its lane.
 
-## Play on Mac
+### Play on Mac
 
 In Xcode, select the FogCity scheme and **My Mac (Mac Catalyst)**. Run to open the offline Marina game in a resizable desktop window. W or Up accelerates, S or Down brakes through a stop into reverse, and A/D or Left/Right steer. The Mac window displays the keyboard controls. iPhone and iPad use the two on-screen thumbsticks.
 
@@ -19,11 +65,11 @@ open "$output/Build/Products/Release-maccatalyst/Fog City Marina.app"
 
 Set `output` to a local build directory first. This produces an ad-hoc-signed app for local use with a macOS 15 (Sequoia) minimum. The Mac app uses bundled USDZ and sky assets and has no network client or server entitlement.
 
-## Included in this slice
+### Included in this slice
 
 The playable road follows about 0.9 km of the game's Marina Boulevard street centerline. The native scene contains 66 Marina facades, terrain elevations, street trees, the Golden Gate Bridge, the Marin Headlands, the game's clear afternoon sky and the yellow convertible. Driving is confined to the Marina corridor. Citywide free roam, pedestrians, traffic, Bay FM, engine audio and web-game progression are future native work.
 
-## Assets and verification
+### Assets and verification
 
 - [Native scene and HUD](FogCity/MarinaController.swift), [drive and fares](FogCity/MarinaDrive.swift), and [thumbsticks](FogCity/Thumbstick.swift).
 - [Marina house exporter](Tools/marina-homes.mjs) calls the game's existing Marina frontage builder and compacts the surveyed [Marin Headlands](../waterfront/art/marin-elevation.md). [Scene baker](Tools/marina-scene.py) adds streets, terrain and trees from the city's [game tile data](../public/tiles/sf).

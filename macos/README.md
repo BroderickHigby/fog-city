@@ -23,7 +23,7 @@ The verifier extracts the archive, checks its signature, entitlements and minimu
 
 ## What the app adds to the game
 
-The app runs the same game files as the website and changes no rule of the game. [PageBridge.swift](./Sources/PageBridge.swift) holds what the app adds to a game page.
+The app runs the same game files as the website and changes no rule of the game. [PageBridge.swift](./Sources/PageBridge.swift) holds what the app adds to a game page, and [GameSite.swift](./Sources/GameSite.swift) holds the address rules. The [iPhone and iPad app](../ios/README.md) uses both files.
 
 - A key that the game does not use (Q, M, or any key on the start menu) plays no alert sound.
 - Credits and source pages open in their own window, and the game keeps running behind them. Links to other websites open in the default browser.

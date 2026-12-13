@@ -1,16 +1,6 @@
 import AppKit
 import WebKit
 
-let gameSite = URL(string: "https://fogcity.fun/")!
-
-func isGameSite(_ url: URL) -> Bool {
-    if url.scheme == "fogcity-game" {
-        return url.host == "local" && url.port == nil && url.user == nil && url.password == nil
-    }
-    return url.scheme == "https" && url.host?.lowercased() == "fogcity.fun"
-        && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
-}
-
 /// WebKit gives the page each key first and sends back the keys the page did not use. A key that then
 /// falls off the end of the responder chain plays the system alert sound. The game leaves many keys
 /// unused (Q, M, V, C, and every key while the start menu shows), so for a key that started in the
@@ -145,9 +135,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if smoke { web.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
         if entryURL == BundledSite.origin {
             // Block network resources in the full local edition, including during its offline smoke check.
-            // (WebKit's filter has no "or", so web sockets get their own rule.)
-            let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
-            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "FogCityOfflineNetwork", encodedContentRuleList: rules) { [weak self] rules, _ in
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "FogCityOfflineNetwork", encodedContentRuleList: offlineContentRules) { [weak self] rules, _ in
                 guard let self, let rules else { self?.showError("The offline game could not start its local content policy. Quit and reopen Fog City.", retryable: false); return }
                 self.web.configuration.userContentController.add(rules)
                 self.canOpenGame = true
@@ -295,16 +283,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         guard canOpenGame else { return }
         errorPane?.removeFromSuperview()
         errorPane = nil
-        var options: [URLQueryItem] = []
-        if entryURL == BundledSite.origin {
-            // The bundled game makes no network connection. Tell the page, so it shows no lobby, shared
-            // leaderboard or visit count that could never connect. Local best times stay.
-            options += [URLQueryItem(name: "mp", value: "0"), URLQueryItem(name: "board", value: "0"),
-                        URLQueryItem(name: "analytics", value: "off")]
-        }
-        if smoke { options += [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")] }
-        record("Opening " + (entryURL == BundledSite.origin ? "bundled game" : "online game"))
-        web.load(URLRequest(url: options.isEmpty ? entryURL : entryURL.appending(queryItems: options)))
+        let bundled = entryURL == BundledSite.origin
+        record("Opening " + (bundled ? "bundled game" : "online game"))
+        web.load(URLRequest(url: gameAddress(bundled: bundled, qa: smoke)))
     }
 
     // MARK: Keeping the display awake
