@@ -186,8 +186,9 @@ export function attachSticky(ctx) {
     const booked = r.reward && act.startParkRide();
     const line = r.reward ? placeText + ' · ' + time(seconds)
       : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+    const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Slow down for pickup on Marina Blvd' : 'Keep driving · E finds a fare');
+      booked ? 'Brake · Marina Blvd pickup' : freeDrive);
     let rows = [];
     try {
       rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });

@@ -223,6 +223,8 @@ test("race landmarks leave the standings, map and touch navigation clear", async
 
 test("the Marina reward and pickup directions stay clear of the phone HUD", async ({ page }) => {
   await page.clock.install();
+  // Freeze the finish timer across viewport changes, even on a loaded CI worker.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
   // Use the real finish event handler, timer and Playground button without rendering the city.
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
@@ -236,6 +238,8 @@ test("the Marina reward and pickup directions stay clear of the phone HUD", asyn
       $('intro').hidden = true;
       $('hud').hidden = false;
       $('hail').hidden = booked || paid;
+      $('race-start').hidden = booked;
+      $('race-start').textContent = 'Race · $1,000';
       $('trip-meter').hidden = !booked;
       $('notice').hidden = !booked && !paid;
       $('menu').insertAdjacentHTML('beforebegin',
@@ -252,7 +256,7 @@ test("the Marina reward and pickup directions stay clear of the phone HUD", asyn
         fare: booked ? { parkRide: true, phase: 'pickup' } : null, target: booked ? { x: 0, z: 40 } : null });
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
       attachPlayground({ get, roads, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
-      const sticky = attachSticky({ $, get, race: { info: () => ({ phase: 'idle' }) }, act: { startParkRide: () => booked } });
+      const sticky = attachSticky({ $, get, touchScreen: matchMedia('(pointer: coarse)'), race: { info: () => ({ phase: 'idle' }) }, act: { startParkRide: () => booked } });
       if (!paid) sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
     `,
   }));
@@ -261,10 +265,11 @@ test("the Marina reward and pickup directions stay clear of the phone HUD", asyn
     await page.goto("/waterfront/?opening=0&scenario=" + scenario);
     await page.addStyleTag({ url: "/waterfront/album/album.css" });
     await expect(page.locator("#pg-open")).toBeVisible();
+    await page.clock.runFor(32);
   }
   const sizes = [
     [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
-    [568, 320, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47],
+    [480, 840, 24, 0, 20, 0], [568, 320, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47],
   ] as const;
   async function checkLayout(message: Locator, extra: Locator) {
     for (const [width, height, top, right, bottom, left] of sizes) {
@@ -274,20 +279,22 @@ test("the Marina reward and pickup directions stay clear of the phone HUD", asyn
       for (const control of [message, page.locator("#pg-open"), extra, page.locator("#navcard")]) {
         await expectInsideSafeArea(control, safe);
       }
-      const overlaps = await message.evaluate(el => {
-        const controls = [el, ...document.querySelectorAll("#pg-open, #navcard, #hail, #trip-meter, #hud nav, #meter, #touch, #sticky-next")];
+      const overlaps = await page.evaluate(() => {
+        const controls = [...document.querySelectorAll(
+          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #sticky-next, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note",
+        )].filter(control => control.getBoundingClientRect().width);
         const errors: string[] = [];
-        for (const button of document.querySelectorAll("#pg-open, #hail:not([hidden])")) {
+        for (const button of document.querySelectorAll("#pg-open, #hail, #caption-toggle, #hud nav button")) {
           const b = button.getBoundingClientRect();
-          if (b.height < 44 || !button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)))
+          if (!b.width) continue;
+          if (Math.min(b.width, b.height) < 44 || !button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)))
             errors.push(button.id + " is too small or covered");
         }
-        // The speedometer sits inside the touch grid. Check the message and
-        // Playground against everything, including each other.
-        for (const item of [el, document.getElementById("pg-open")!]) {
+        for (const [i, item] of controls.entries()) {
           const a = item.getBoundingClientRect();
-          for (const other of controls) {
-            if (item === other) continue;
+          for (const other of controls.slice(i + 1)) {
+            // The speedometer sits in the empty center of the touch grid.
+            if (item.id === "meter" && other.id === "touch") continue;
             const b = other.getBoundingClientRect();
             if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
               errors.push(item.id + " overlaps " + (other.id || other.tagName));
@@ -305,16 +312,20 @@ test("the Marina reward and pickup directions stay clear of the phone HUD", asyn
   await expect(note).toContainText("Marina Blvd", { useInnerText: true });
   await expect(arrow).toBeHidden();
   await expect(page.locator("#notice")).toBeHidden();
-  await checkLayout(note, page.locator("#trip-meter"));
+  await expect(page.locator("#trip-meter")).toBeHidden();
+  await expect(page.locator(".shift-meter")).toBeHidden();
+  await checkLayout(note, page.locator("#mp-open"));
   await page.clock.fastForward(7000);
   await expect(note).toBeHidden();
   await expect(arrow).toBeVisible();
   await expect(arrow).toContainText("Marina Blvd pickup");
   await expect(page.locator("#notice")).toBeHidden();
+  await expect(page.locator("#trip-meter")).toBeVisible();
+  await expect(page.locator(".shift-meter")).toBeVisible();
   await checkLayout(arrow, page.locator("#trip-meter"));
 
   await load("no-fare");
-  await expect(note).toContainText("finds a fare");
+  await expect(note.locator("i")).toHaveText("Keep driving");
   const hail = page.getByRole("button", { name: "Find a fare", exact: true });
   await checkLayout(note, hail);
   await page.clock.fastForward(7000);
@@ -324,6 +335,24 @@ test("the Marina reward and pickup directions stay clear of the phone HUD", asyn
   await expect(page.locator("#notice")).toContainText("Fare paid");
   await expect(page.locator("#sticky-next")).toBeVisible();
   await checkLayout(page.locator("#notice"), page.locator("#sticky-next"));
+
+  // A live radio line can arrive independently while the receipt is on screen.
+  const toggle = page.getByRole("button", { name: "Bay FM captions" });
+  await page.evaluate(() => {
+    document.getElementById("caption-toggle")!.hidden = false;
+    const line = document.getElementById("bayfm-line")!;
+    line.hidden = false;
+    line.textContent = "Bay FM. Next stop, the Ferry Building.";
+  });
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(toggle, page.locator("#notice"));
+  await toggle.evaluate(el => el.setAttribute("aria-expanded", "true"));
+  await checkLayout(page.locator("#bayfm-line"), toggle);
+  await page.evaluate(() => {
+    document.getElementById("caption-toggle")!.hidden = true;
+    document.getElementById("bayfm-line")!.hidden = true;
+  });
+  await expect(page.locator("#sticky-next")).toBeVisible();
 });
 
 test.describe("keyboard and mouse", () => {

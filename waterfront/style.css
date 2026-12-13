@@ -496,7 +496,7 @@ button:active {
     --pad-right: max(12px, env(safe-area-inset-right));
     --pad-bottom: max(12px, env(safe-area-inset-bottom));
   }
-  #hud nav { gap: 8px; }
+  #hud nav { gap: 6px; }
   #hud nav button, #hail { min-height: 44px; min-width: 44px; }
   #hud header { left: var(--pad-left); top: var(--pad-top); }
   #hud nav { right: var(--pad-right); top: var(--pad-top); }
@@ -744,10 +744,6 @@ body.playing #perf { top: 109px; }
   #race-count.digit, #race-count.go { font-size: 72px; }
 }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
-  /* Keep a 44px camera target and its accessible label alongside the landmark. */
-  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav button { padding-inline: 5px; }
-  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav #album-photo-btn { justify-content: center; }
-  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav #album-photo-btn span { position: absolute; clip-path: inset(50%); }
   #race-status { top: 62px; left: 14px; right: 14px; max-width: none; }
   #race-caption { top: 132px; left: 14px; transform: none; max-width: calc(100vw - 28px); padding: 6px 10px; font-size: 12px; }
   #race-count { top: 72%; }
@@ -782,9 +778,6 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
   }
   body:has(#race-status:not([hidden])) #sticky-toast b { font-size: clamp(12px, 3.5vw, 15px); }
   body:has(#race-status:not([hidden])) #race-standings { top: max(calc(var(--pad-top) + 186px), 28dvh) !important; line-height: 1.25 !important; }
-}
-@media (pointer: coarse) and (max-width: 560px) {
-  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav #mp-open { max-width: 80px; padding: 1px 5px; line-height: 1.1; overflow-wrap: anywhere; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #sticky-toast {
@@ -996,9 +989,13 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   .thumbstick:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
   #hud header { width: min(45%, 225px); }
   #hud header > small, #hud .shift-label { display: none; }
-  #hud header > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; }
+  #hud header > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+  #hud #earnings { font-size: 13px; }
   .shift-meter { margin-top: 2px; padding: 2px 6px; }
-  #hud nav button { min-height: 44px; padding: 5px 10px; font-size: 12px; line-height: 1.2; }
+  #hud nav button { padding: 5px 6px; font-size: 11px; line-height: 1.2; }
+  /* Keep the accessible Photo label while using just the camera on touch screens. */
+  #hud nav #album-photo-btn { justify-content: center; }
+  #hud nav #album-photo-btn span { position: absolute; clip-path: inset(50%); }
   #hud #race-start { max-width: 103px; }
   #hud #race-start:disabled { display: none; }
   #hud #navcard {
@@ -1025,7 +1022,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     max-width: calc(100% - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px);
   }
   #hud #trip-meter { gap: 9px; padding: 6px 8px; }
-  #trip-meter small { font-size: 10px; } #trip-meter strong { font-size: 16px; }
+  #trip-meter small { font-size: 10px; } #trip-meter strong { font-size: 14px; }
   #hud #touch-interact {
     position: absolute; display: block; right: var(--pad-right);
     bottom: calc(var(--pad-bottom) + var(--pad-height) + 10px);
@@ -1048,6 +1045,17 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #caption-toggle[aria-expanded="false"] + #bayfm-line { display: none; }
   #hud:has(#options:not([hidden])) :is(#touch,#touch-interact,#hud-messages) { visibility: hidden; }
   body.playing #perf { top: auto; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 8px; pointer-events: none; }
+}
+@media (pointer: coarse) and (max-width: 560px) {
+  #hud nav #race-start { max-width: 50px; padding-inline: 2px; }
+  #hud nav #mp-open { max-width: 72px; padding-inline: 3px; overflow-wrap: anywhere; }
+  /* On narrow screens, leave the right side clear for Race, Photo, Multiplayer and Menu. */
+  #hud header { width: var(--map-width); }
+  #hud #ride-count { display: none; }
+  #hud:has(#race-start:enabled:not([hidden])):has(#mp-open) header {
+    max-width: calc(100% - var(--pad-left) - var(--pad-right) - 234px);
+  }
+  #hud:has(#race-start:enabled:not([hidden])):has(#mp-open) #earnings { font-size: 11px; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
   #hud {
@@ -1172,24 +1180,31 @@ body:has(#hud.launching) #race-standings { display: none !important; }
 @media (pointer: coarse) {
   #hud-messages #sticky-finish-note {
     position: static; transform: none; animation: none;
-    width: min(100%, 280px); max-width: 100%; flex: none; padding: 7px 10px;
+    width: fit-content; max-width: 100%; flex: none; padding: 6px 9px;
     background: var(--panel); border-radius: 10px; text-wrap: balance;
   }
   #hud-messages #sticky-finish-note :is(small, span) { display: none; }
-  #hud-messages #sticky-finish-note b { font-size: clamp(16px, 4.8vw, 20px); color: var(--gold); }
-  #hud-messages #sticky-finish-note i { color: var(--ink); }
+  #hud-messages #sticky-finish-note b { font-size: 14px; color: var(--gold); }
+  #hud-messages #sticky-finish-note i { margin-top: 2px; color: var(--ink); }
+  /* The static quote and wallet return with the route arrow. The timer starts on boarding. */
+  #hud:has(#sticky-finish-note) :is(.shift-meter, #trip-meter) { display: none; }
+  #hud:has(#trip-meter:not([hidden])):has(#sticky-finish-note) header { display: none; }
+  #hud:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #navcard { top: var(--pad-top); }
+  #hud:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #hud-messages {
+    top: calc(var(--pad-top) + 53px);
+  }
   #hud-messages #sticky-arrow {
     position: static; display: flex; align-items: center; flex: none; gap: 6px;
     width: fit-content; max-width: 100%; height: auto; margin: 0;
     padding: 4px 8px; background: var(--panel); border-radius: 8px;
   }
-  #hud-messages #sticky-arrow svg { flex: none; width: 24px; height: 24px; }
-  #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; background: none; padding: 0; }
+  #hud-messages #sticky-arrow svg { flex: none; width: 20px; height: 20px; }
+  #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; text-wrap: balance; background: none; padding: 0; font-size: 12px; }
   #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
 
   /* Give the fare meter the right corner. Keep Playground under the map, above the sticks. */
   body:has(#trip-meter:not([hidden]), #sticky-finish-note, #notice.fare-receipt) #pg-open {
-    bottom: auto; min-height: 44px; width: var(--map-width);
+    bottom: auto; min-height: 44px; width: var(--map-width); font-size: 11px !important;
     right: var(--pad-right); left: auto; top: calc(var(--pad-top) + 53px);
   }
   body:has(#trip-meter:not([hidden]), #sticky-finish-note, #notice.fare-receipt) #pg-open kbd { display: none; }
@@ -1197,9 +1212,13 @@ body:has(#hud.launching) #race-standings { display: none !important; }
     left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
   }
 
+  body:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #pg-open {
+    top: calc(var(--pad-top) + var(--map-height) + 59px);
+  }
+
   /* Without a booking, Find a fare can fill the map's bottom row. Playground
-     takes the empty meter slot instead. Let the next suggestion wait for the award. */
-  body:has(#sticky-finish-note) #sticky-next { display: none; }
+     takes the empty meter slot. Defer suggestions while the reward or Bay FM is up. */
+  body:has(#sticky-finish-note, #caption-toggle:not([hidden])) #sticky-next { display: none; }
   #hud:has(#trip-meter[hidden]):has(#sticky-finish-note, #notice.fare-receipt) #hud-messages {
     top: calc(var(--pad-top) + var(--fare-message-offset, 103px));
   }
