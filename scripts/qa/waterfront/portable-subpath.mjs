@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
+import { STREET_TABLES } from '../../../waterfront/load-time/street-tables.mjs';
 
 if (!process.argv[2]) throw Error('Pass the standalone waterfront build directory.');
 const directory = path.resolve(process.argv[2]);
@@ -44,6 +45,12 @@ try {
   const packs = [...locations].filter(path => path === base + 'city-assets/tiles/sf/world.colliders.bin' ||
     (path.startsWith(base + 'assets/') && /\/streets-[a-f0-9]{16}\.bin$/.test(path)));
   assert.equal(packs.length, 1, 'exactly one city collision pack');
+  for (const name of ['street-tables', 'walk-0', 'walk-1'])
+    assert([...locations].some(url => url.startsWith(base + 'assets/' + name + '-')), name);
+  for (const file of STREET_TABLES)
+    assert(!locations.has(base + 'city-assets/tiles/sf/' + file), 'unexpected fallback to ' + file);
+  for (const i of [0, 1])
+    assert(!locations.has(base + 'city-assets/models/humanoid-vat-adult-lod' + i + '.bin'), 'unexpected animation fallback');
   assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
   const credits = await page.request.get(origin + base + 'north-beach/credits.html');
   assert.equal(credits.status(), 200);

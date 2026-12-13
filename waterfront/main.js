@@ -364,18 +364,21 @@ async function start() {
   };
   const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, vehicleSurface);
   const openingPack = window.__fcOpeningPack;
+  // Give the small grid and game modules first use of the connection.
+  const extras = window.__fcOpeningExtras?.();
+  delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
-      loadWorld(fetch, openingPack).then(r => (markLoad('got-world'), r)),
+      loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
       loadCab(openTop).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance({ ferryStart: startPick?.opening }),
     ]);
   const streetFirst = prioritizeStreet();
-  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT);
+  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, extras?.walks);
   // A deep link can await its own interior first. Observe early rejection now;
   // createPromenade below still handles the failure and cleans up its people.
   walkingModels.catch(() => {});
