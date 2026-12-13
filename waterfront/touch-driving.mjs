@@ -46,7 +46,7 @@ export function bindRaceStart(button, start, launch, touchScreen) {
   button.addEventListener('pointerdown', event => { finger = event.pointerType === 'touch'; });
   button.addEventListener('pointercancel', () => { finger = false; });
   button.addEventListener('click', event => {
-    const tapped = event.pointerType === 'touch' || (!event.pointerType && event.detail > 0 && finger);
+    const tapped = event.pointerType === 'touch' || (finger && event.detail > 0);
     finger = false;
     // Placing the cab on the grid resets input, so engage only after a successful start.
     // A touchscreen laptop can accept a tap while the fine-pointer layout hides both sticks.

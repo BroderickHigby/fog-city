@@ -20,6 +20,11 @@ test('only an accepted touch start engages race gas, after grid placement', () =
   assert.deepEqual(calls, []);
   send('click', 'touch', 1);
   assert.deepEqual(calls.splice(0), ['grid', 'gas']);
+  // WebKit reports a mouse click after the touch pointer events.
+  send('pointerdown', 'touch');
+  send('pointerup', 'touch');
+  send('click', 'mouse', 1);
+  assert.deepEqual(calls.splice(0), ['grid', 'gas']);
   // Older click events lack pointerType.
   send('pointerdown', 'touch');
   send('click', undefined, 1);
@@ -30,7 +35,8 @@ test('only an accepted touch start engages race gas, after grid placement', () =
   send('click', undefined, 1);
   send('pointerdown', 'touch');
   send('click', ''); // keyboard shortcut calls button.click()
-  send('pointerdown', 'mouse');
+  send('pointerdown', 'touch');
+  send('pointerdown', 'mouse'); // a real mouse press replaces any stale finger
   send('click', 'mouse', 1);
   accepted = false;
   send('click', 'touch', 1);
