@@ -19,35 +19,8 @@ const MEDAL = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const coast = [...coastSites, ...fortMason];
 const MAIN = new Set(['arterial', 'collector']), FREE = new Set(['freeway', 'ramp']), WALK = new Set(['stairs', 'path']);
 
-/** The icon of each kind, drawn in a box from -1 to 1 (the pin, the legend and the list all use it). */
+/** Icons drawn in a box from -1 to 1. Each kind brings its own (kinds/<kind>.mjs `icon`): the pin, the legend and the list all use it. */
 export const ICONS = {
-  jump(g) { // a ramp and the arc off it
-    g.beginPath(); g.moveTo(-0.62, 0.5); g.lineTo(0.3, 0.5); g.lineTo(0.3, -0.05); g.closePath(); g.fill();
-    g.beginPath(); g.moveTo(-0.1, -0.3); g.quadraticCurveTo(0.3, -0.75, 0.62, -0.3); g.stroke();
-    g.beginPath(); g.moveTo(0.66, -0.62); g.lineTo(0.64, -0.24); g.lineTo(0.3, -0.38); g.closePath(); g.fill();
-  },
-  trial(g) { // a stopwatch
-    g.beginPath(); g.arc(0, 0.12, 0.46, 0, Math.PI * 2); g.stroke();
-    g.fillRect(-0.12, -0.66, 0.24, 0.2);
-    g.beginPath(); g.moveTo(0, 0.12); g.lineTo(0.2, -0.14); g.stroke();
-  },
-  delivery(g) { // a parcel
-    g.beginPath(); g.rect(-0.5, -0.42, 1, 0.88); g.stroke();
-    g.beginPath(); g.moveTo(-0.5, -0.1); g.lineTo(0.5, -0.1); g.moveTo(0, -0.42); g.lineTo(0, -0.1); g.stroke();
-  },
-  drift(g) { // two tyre marks round a bend
-    for (const r of [0.34, 0.66]) { g.beginPath(); g.arc(-0.42, 0.46, r + 0.26, -Math.PI / 2, 0); g.stroke(); }
-  },
-  trap(g) { // a speed dial
-    g.beginPath(); g.arc(0, 0.2, 0.56, Math.PI, 0); g.stroke();
-    g.beginPath(); g.moveTo(0, 0.2); g.lineTo(0.3, -0.2); g.stroke();
-    g.beginPath(); g.arc(0, 0.2, 0.1, 0, Math.PI * 2); g.fill();
-  },
-  photo(g) { // a camera
-    g.beginPath(); g.roundRect(-0.6, -0.3, 1.2, 0.8, 0.12); g.stroke();
-    g.fillRect(-0.22, -0.5, 0.44, 0.2);
-    g.beginPath(); g.arc(0, 0.1, 0.2, 0, Math.PI * 2); g.stroke();
-  },
   landmark(g) { // a four-point star
     g.beginPath();
     for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, r = i % 2 ? 0.26 : 0.7; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
@@ -71,12 +44,12 @@ function pin(g, x, y, r, colour, icon, { ring = null, dim = false, lift = false 
   g.restore();
 }
 
-/** A small canvas with a kind's pin on it, for the legend and the list. */
-export function pinCanvas(kind, colour, px = 22) {
+/** A small canvas with a kind's pin on it, for the legend and the list. `kind`: { colour, icon }. */
+export function pinCanvas(kind, px = 22) {
   const c = document.createElement('canvas'), dpr = Math.min(2, globalThis.devicePixelRatio || 1);
   c.width = c.height = px * dpr; c.style.width = c.style.height = px + 'px'; c.className = 'pin';
   const g = c.getContext('2d'); g.scale(dpr, dpr);
-  pin(g, px / 2, px / 2, px / 2 - 1.5, colour, ICONS[kind]);
+  pin(g, px / 2, px / 2, px / 2 - 1.5, kind.colour, kind.icon);
   return c;
 }
 
@@ -365,7 +338,7 @@ export function createCityMap(opts) {
       const [px, py] = toScreen(c.start.x, c.start.z);
       if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
       const on = filter.has(c.kind), best = bests.get(c.id), hot = hover === c || selected === c.id;
-      pin(ink, px, py, hot ? r + 2.5 : r, kinds[c.kind].colour, ICONS[c.kind], { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
+      pin(ink, px, py, hot ? r + 2.5 : r, kinds[c.kind].colour, kinds[c.kind].icon, { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
       if (on) hits.push({ c, px, py, r: r + 5 });
     }
     // (names beside the pins once there is room)
@@ -515,8 +488,8 @@ export function createCityMap(opts) {
     selBox = el('div', { className: 'sel', hidden: true });
     const legend = el('div', { className: 'legend' });
     for (const [kind, kd] of Object.entries(kinds)) {
-      const b = el('button', { title: 'Show or hide ' + kd.label.toLowerCase() + 's' }); b.dataset.kind = kind;
-      b.append(pinCanvas(kind, kd.colour), kd.label, el('b', { textContent: String(list.filter((c) => c.kind === kind).length) }));
+      const b = el('button', { title: 'Show or hide ' + (kd.plural ?? kd.label.toLowerCase() + 's') }); b.dataset.kind = kind;
+      b.append(pinCanvas(kd), kd.label, el('b', { textContent: String(list.filter((c) => c.kind === kind).length) }));
       b.onclick = () => { if (filter.has(kind)) filter.delete(kind); else filter.add(kind); refreshSide(); };
       legend.append(b);
     }
@@ -537,7 +510,7 @@ export function createCityMap(opts) {
         const score = el('span', { className: 's' });
         if (b?.medal) score.append(el('span', { className: 'pg-dot', style: 'background:' + MEDAL[b.medal] }));
         score.append(b ? String(b.score) : '–');
-        row.append(pinCanvas(c.kind, kinds[c.kind].colour, 20), el('span', { textContent: c.name }), score);
+        row.append(pinCanvas(kinds[c.kind], 20), el('span', { textContent: c.name }), score);
         row.onclick = () => { choose(c, true); };
         side.append(row);
       }
