@@ -15,3 +15,11 @@ The 74 × 110 m pavilion, seven stair flights, regularized tank shapes, colors, 
 [Site coordinates and support heights](site.mjs) drive both [rendering](view.js) and the collision worlds. The cab stops outside. Walkers meet the stairs, walls, columns and pool rails. The [entry point](entry.js) loads the detailed hall only on a visit or within 1.1 km. [Water](water.js) projects the roof and gallery into ripples and shares one wake batch for swimmers. It approximates reflections without another scene render.
 
 Run `node --test waterfront/sutro-baths/*.spec-node.mjs` from the repository root. For a visual check use the direct link above, walk north past the clock end of the central aisle, turn east, follow the arcade south, go up to the street, and return. Check the west windows, stairs, water, full route and mobile movement.
+
+## Point Lobos and the second Cliff House
+
+[Start on foot facing the Cliff House](https://fogcity.fun/?view=cliff-house&weather=dusk). Go down the street side of the bluff, take the front steps and walk around the veranda for a view back to the Baths. The hotel doors are closed. The [site frame](site.mjs) sets the step heights, terrace rails and footprint for the renderer and the simulation. Cars stay on the ground outside. The [visitors](visitors.js) follow paths across the decks, stair and street approach and turn at the ends. The figures are scenic and can pass the player.
+
+The [National Park Service history](https://www.nps.gov/goga/learn/historyculture/cliff-house.htm) and [Cliff House Project plans](https://cliffhouseproject.com/Blueprints/Blueprints.htm) informed the eight levels, central observatory, turrets and sea-facing galleries of the 1896 building. Its scale, detailing, colors and position on the current hillside are an interpretation. The map keeps present-day traffic and visitors. All new geometry, sashes and joinery are drawn in code.
+
+Across Point Lobos Avenue, the [Sutro Heights landscape](https://www.nps.gov/goga/learn/historyculture/upload/Sutro-Historic-District-CLR-1993.pdf#page=86) inspired the evergreen grove, scrub and exposed stone. The surface mask follows the inside of the road bend, leaving the curb and sidewalk intact. Planting and outcrops are scenic, with no change to terrain heights or suspension.

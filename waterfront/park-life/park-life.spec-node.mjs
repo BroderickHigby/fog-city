@@ -68,6 +68,18 @@ test('frames are deterministic and finite for every activity', () => {
   }
 });
 
+test('both shoes point forward with the pelvis through turns and bends', () => {
+  const d = bodyDims({ height: 1.75 });
+  for (const pTurn of [0, .3, -.42, Math.PI / 2, Math.PI]) {
+    const j = solvePose(d, { pTurn, pBend: .23 });
+    for (const [ankle, toe, side] of [[j.anL, j.toL, -1], [j.anR, j.toR, 1]]) {
+      const dx = toe[0] - ankle[0], dz = toe[2] - ankle[2];
+      assert.ok(dx * Math.sin(pTurn) - dz * Math.cos(pTurn) > .95 * d.footLen);
+      assert.ok(side * (dx * Math.cos(pTurn) + dz * Math.sin(pTurn)) > 0);
+    }
+  }
+});
+
 test('standing people keep a foot on the ground, and nobody floats or sinks', () => {
   for (const g of groups) sample(g, (fr, t, ms) => fr.members.forEach((st, i) => {
     if (st.creature) return;

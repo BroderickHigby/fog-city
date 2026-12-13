@@ -3,6 +3,7 @@
 import { Vector3 } from 'three';
 import { characterFor } from '../../src/render/crowd-humans.ts';
 import { RIDER_FILES } from '../occupants/roster.mjs';
+import { discoLook, discoWardrobe } from './disco.mjs';
 
 const dyes = [
   null,
@@ -60,22 +61,30 @@ function dyed(original, slot) {
   return material;
 }
 
+export function streetPrint(id) {
+  return discoLook(id, RIDER_FILES[characterFor(id, RIDER_FILES.length)]);
+}
+
 export function createWardrobe() {
-  const dressed = new WeakSet(), styles = new Map();
+  const dressed = new WeakSet(), styles = new Map(), retro = discoWardrobe();
   return {
     dress(root, id) {
       if (dressed.has(root)) return;
       dressed.add(root);
       const slot = dyeSlot(id);
-      if (!slot) return;
+      const file = RIDER_FILES[characterFor(id, RIDER_FILES.length)];
+      const print = discoLook(id, file);
+      if (!slot && !print) return;
       root.traverse(mesh => {
         if (!mesh.userData.crowdCompact || !mesh.material.roughnessMap) return;
+        if (print) return retro.fit(mesh, print, file);
         const key = mesh.material.id * dyes.length + slot;
         if (!styles.has(key)) styles.set(key, dyed(mesh.material, slot));
         mesh.material = styles.get(key);
       });
     },
     dispose() {
+      retro.dispose();
       for (const material of styles.values()) material.dispose();
       styles.clear();
     },

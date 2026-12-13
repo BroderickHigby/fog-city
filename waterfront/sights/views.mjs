@@ -1,4 +1,4 @@
-import { SUTRO_VIEW } from '../sutro-baths/site.mjs';
+import { SUTRO_VIEW, CLIFF_VIEW } from '../sutro-baths/site.mjs';
 import { BUSINESS_VIEWS } from '../businesses/views.mjs';
 import facadeCatalog from '../city-facades/catalog.json' with { type: 'json' };
 import { PHOTO_FRONTAGE_VIEWS } from '../photo-frontages/views.mjs';
@@ -12,6 +12,7 @@ export const WATERFRONT_VIEWS = Object.freeze({
   ...BUSINESS_VIEWS,
   ...LOOP_VIEWS,
   'sutro-baths': SUTRO_VIEW,
+  'cliff-house': CLIFF_VIEW,
   'washington-high-field':{name:'George Washington High School athletic field',place:'Balboa Street at 31st Avenue · Outer Richmond',start:'marina',streamFromEye:true,eye:[-8619,126,2191],target:[-8556,77.8,2078],fov:57},
   'scott-street-pier':{name:'Scott Street pier',place:'West Harbor · Marina',start:'marina',streamFromEye:true,eye:[-4297,6.8,-1172],target:[-4380,2,-1235],fov:58},
   'marina-run-club':{name:'Marina Run Club',place:'Marina Green · Scott Street',start:'marina',streetEdge:'c8705201',station:185,streamFromEye:true,

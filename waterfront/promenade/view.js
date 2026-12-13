@@ -13,7 +13,8 @@ import walkingDogUrl from '../assets/walking-dog.glb?url';
 //    and the farmers market canopies (one merged draw).
 import * as T from 'three';
 import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
-import {createWardrobe,createWalkingLooks} from './wardrobe.mjs';
+import {createWardrobe,createWalkingLooks,streetPrint} from './wardrobe.mjs';
+import {registerPrints} from './disco.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
@@ -135,6 +136,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
 
   // ---- VAT mid/far tiers
   addRunnerOutfits(meta);
+  registerPrints(meta);
   const standby=createStandbyLooks(meta,opening?.ids);
   const vats=['0','1'].map((lod,i)=>{
     const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
@@ -149,6 +151,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);
   const hairs=Object.keys(meta.palette.hair),walkingLook=createWalkingLooks(variants);
   const runner=variants.find(v=>v.id==='runner');
+  // Solo strip walkers can hail and board a cab. Keep their rider outfits.
+  const canDress=w=>w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||
+    w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'||w.role==='crosswalk';
   const looks=new Map();
   function lookOf(w){
     let l=looks.get(w.id);if(l)return l;
@@ -159,7 +164,13 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     const [h0,h1]=variant.heightScale??[.96,1.04];
     l={variant:variant.i,palette:vat.palette.rowOf(outfit,hair,skin),height:h0+(h1-h0)*unit(seed,5),phase:crowdPhase(w.id,unit(seed,6))};
     if(w.jog)Object.assign(l,runnerVatLook(vat,w));
-    else Object.assign(l,standby(vat,w.id));
+    else {
+      const print=canDress(w)&&streetPrint(w.id);
+      if(print){
+        l.palette=vat.palette.rowOf(print.name,'dark_brown',skin);
+        l.variant=vat.variantIndex('local');
+      }else Object.assign(l,standby(vat,w.id));
+    }
     looks.set(w.id,l);return l;
   }
 
@@ -268,11 +279,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
             const root=humans.rootOf(rigId);
             if(root){
               portraits.fit(root,rigId);
-              // Solo strip walkers can hail and board a cab. Leave their rider outfit unchanged.
-              if(w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||
-                w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'){
-                wardrobe.dress(root,rigId);
-              }
+              if(canDress(w))wardrobe.dress(root,rigId);
               glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);
             }
           }
@@ -357,6 +364,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     return {...stats,activitiesReady:humans.activitiesReady,closest:lastPeople.slice(0,24).map(({w,d,y,activity})=>({
       id:w.id,role:w.role??(w===state.passenger?'fare':w.dog?'dog walker':w.jog?'jogger':'walker'),
       activity:w.activity??w.phase??w.state??w.mode,x:w.x,y,z:w.z,heading:w.heading,speed:w.groundSpeed??w.v,
+      print:!w.jog&&w!==state.passenger&&canDress(w)?streetPrint(w.id)?.name:undefined,
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};
   }

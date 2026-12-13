@@ -167,7 +167,6 @@ export const NEAR_M = 65;
 /** The street trees in front of the row (6 figs on Steiner, 3 willows at the Hayes corner) stay full out to the
  * postcard eye on the lawn (86 to 135 m away): 9 trees only. */
 export const NEAR_STREET_M = 220;
-const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : NEAR_M);
 const FAR_M = 2600;
 
 /**
@@ -177,7 +176,8 @@ const FAR_M = 2600;
  * full crown size, a trunk, about 300 triangles), which holds the canopy from 800 m. update(eye) moves trees
  * between the tiers.
  */
-export function createConifers(trees, { shadows = true, textures = {}, passCull = null } = {}) {
+export function createConifers(trees, { shadows = true, textures = {}, passCull = null, nearRange = NEAR_M } = {}) {
+  const nearFor = (kind) => (kind === 'ficus' || kind === 'willow' ? NEAR_STREET_M : nearRange);
   const group = new T.Group(); group.name = 'Alamo Square trees';
   const wood = new T.MeshStandardMaterial({ name: 'alamo:conifer-wood', color: 0x7a6552, roughness: 0.95, metalness: 0, map: textures.bark ?? null });
   const figWood = new T.MeshStandardMaterial({ name: 'alamo:fig-wood', color: 0xd9d2c2, roughness: 0.88, metalness: 0, map: textures.bark ?? null });

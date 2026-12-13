@@ -47,6 +47,7 @@ function floorboards(root) {
   const floor = new T.Mesh(geometry,new T.MeshStandardMaterial({map:boards,vertexColors:true,roughness:.44}));
   floor.receiveShadow=true;
   root.add(floor);
+  return boards;
 }
 
 function rim(k,x0,z0,x1,z1) {
@@ -96,7 +97,7 @@ function slide(root,k,x,z,dir) {
 }
 
 export function buildDeck(root,k) {
-  floorboards(root);
+  const boards=floorboards(root);
   for(const [i,[a,b,c,d]] of POOLS.entries()) {
     rim(k,a,b,c,b);rim(k,c,b,c,d);rim(k,c,d,a,d);rim(k,a,d,a,b);
     for(const offset of [-.4,.4]) {
@@ -112,4 +113,5 @@ export function buildDeck(root,k) {
   }
   slide(root,k,7,34,-1);slide(root,k,-30,-31,1);
   slide(root,k,7,-44,-1);
+  return boards;
 }
