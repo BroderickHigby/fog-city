@@ -19,8 +19,14 @@ try {
   browser = await chromium.launch({...launch, args: ['--enable-unsafe-swiftshader']});
   const page = await browser.newPage({viewport: {width: 480, height: 320}, isMobile: true, hasTouch: true, deviceScaleFactor: 1});
   const locations = new Set();
+  const requests = new Set();
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
+  // An attempted fallback can fail before the server sends a response.
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === origin && url.protocol === 'http:') requests.add(url.pathname);
+  });
   page.on('response', response => {
     const url = new URL(response.url());
     if (url.protocol !== 'http:' || url.origin !== origin) return;
@@ -48,9 +54,9 @@ try {
   for (const name of ['street-tables', 'walk-0', 'walk-1'])
     assert([...locations].some(url => url.startsWith(base + 'assets/' + name + '-')), name);
   for (const file of STREET_TABLES)
-    assert(!locations.has(base + 'city-assets/tiles/sf/' + file), 'unexpected fallback to ' + file);
+    assert(!requests.has(base + 'city-assets/tiles/sf/' + file), 'unexpected fallback to ' + file);
   for (const i of [0, 1])
-    assert(!locations.has(base + 'city-assets/models/humanoid-vat-adult-lod' + i + '.bin'), 'unexpected animation fallback');
+    assert(!requests.has(base + 'city-assets/models/humanoid-vat-adult-lod' + i + '.bin'), 'unexpected animation fallback');
   assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
   const credits = await page.request.get(origin + base + 'north-beach/credits.html');
   assert.equal(credits.status(), 200);
