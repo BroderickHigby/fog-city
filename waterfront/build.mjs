@@ -1,6 +1,9 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
+import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { shuffleBytes } from '../src/io/assets.ts';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -47,6 +50,14 @@ if (release) {
   const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
   await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
 }
+// Group the bytes of like significance so the heights and footprint deltas
+// compress together. Keep the raw pack available for old pages and retries.
+const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
+const packed = gzipSync(shuffleBytes(colliders, 4), { level: 9 });
+const packName = 'streets-' + createHash('sha256').update(packed).digest('hex').slice(0, 16) + '.bin';
+await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
+await fs.writeFile(path.join(outDir, 'assets', packName), packed);
+
 await build({
   configFile: false, root, publicDir: false, base: './',
   plugins: [{
@@ -55,10 +66,15 @@ await build({
       order: 'post',
       handler(_html, ctx) {
         if (ctx.filename !== entries.game) return;
-        // The full simulation always reads this pack. The browser can fetch it
-        // while parsing the entry module, regardless of the chosen district.
-        return [{tag: 'link', attrs: {rel: 'preload', as: 'fetch', crossorigin: 'anonymous',
-          href: './city-assets/tiles/sf/world.colliders.bin'}, injectTo: 'head'}];
+        // WebKit can download a cross-origin fetch preload twice even here on
+        // the same origin. Share the actual request and consume its body once.
+        return [{ tag: 'script', injectTo: 'head', children:
+          `if (typeof DecompressionStream !== 'undefined') {
+            window.__fcOpeningPack = fetch('./assets/${packName}').then(r => {
+              if (!r.ok || !r.body) return null;
+              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+            }).then(bytes => bytes?.byteLength === ${colliders.length} ? bytes : null).catch(() => null);
+          }` }];
       },
     },
   }, {

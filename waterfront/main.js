@@ -15,7 +15,7 @@ import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
-import { trackLoads } from './load-time/index.js';
+import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
@@ -198,7 +198,7 @@ import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
 import { firstPeople } from './promenade/warm-people.mjs';
-import { createPromenade } from './promenade/index.js';
+import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
@@ -365,15 +365,22 @@ async function start() {
     plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),
   };
   const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, vehicleSurface);
+  const openingPack = window.__fcOpeningPack;
+  delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
-      loadWorld().then(r => (markLoad('got-world'), r)),
+      loadWorld(fetch, openingPack).then(r => (markLoad('got-world'), r)),
       loadCab(openTop).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance(),
     ]);
+  const streetFirst = prioritizeStreet();
+  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT);
+  // A deep link can await its own interior first. Observe early rejection now;
+  // createPromenade below still handles the failure and cleans up its people.
+  walkingModels.catch(() => {});
   const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
@@ -630,6 +637,7 @@ async function start() {
     createTrafficView(scene, traffic, vehicleSurface),
     createParkedView(scene, parked, vehicleSurface),
     createPromenade(scene, {
+      assets: walkingModels,
       route,
       world,
       curbs,
@@ -667,7 +675,7 @@ async function start() {
   const footPavement=createFootPavement();
   addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces, forecourt });
   addStreetRepairs(scene, { world, roads, routeCurbs });
-  // The WebGL renderer's name picks the far-skyline budget by the game's rule (whole skyline on a GPU).
+  // Select the skyline budget independently from street-level detail.
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   markLoad('streets');
@@ -688,7 +696,10 @@ async function start() {
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
-  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, { apronHeight: forecourt.height });
+  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
+    apronHeight: forecourt.height,
+    fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
+  });
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground });
@@ -794,6 +805,8 @@ async function start() {
     bus,
     carSound,
     streetAudio,
+    overheard,
+    requestedVoices = false,
     cableAudio,
     radio,
     voiceBudget,
@@ -850,7 +863,7 @@ async function start() {
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
     if (bus) bus.gain.setTargetAtTime(muted ? 0 : .48, audioContext.currentTime, .05);
-    (mode === 'intro' ? $('fly-start') : $('world')).focus({ preventScroll:true });
+    (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
   const touchScreen = matchMedia('(pointer: coarse)');
@@ -2606,7 +2619,7 @@ async function start() {
     trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
     showParked(sceneryViewer, parkedDirty);
     parkedDirty = false;
-    // No spoken lines on foot: a line that is playing fades out when the player leaves the car.
+    // The host and cab reactions fade out when the player leaves the car.
     const onFootNow = Boolean(walking.player);
     if (voiceBudget && voiceBudget.onFoot !== onFootNow) {
       voiceBudget.setOnFoot(onFootNow);
@@ -2692,6 +2705,16 @@ async function start() {
     scene.environmentIntensity = T.MathUtils.damp(scene.environmentIntensity, reflectionIntensity, 2.4, dt);
     markers(fare, fareTarget(fare), seconds, car);
     promenade?.draw(rendered.car,dt,camera,guests);
+    // Street conversations belong to the walk. Never load clips for the grid or the race.
+    const listen = onFootNow && mode === 'driver' && !muted && !document.hidden && $('options').hidden
+      && audioContext?.state === 'running' && promenade && !race.locked() && !multiplayer?.racing() && !doorBusy();
+    if (listen && !requestedVoices) {
+      requestedVoices = true;
+      import('./street-voices/entry.js').then(({ streetVoices }) => {
+        overheard = streetVoices(audioContext, bus, promenade);
+      }).catch(() => { /* Street ambience is optional offline. */ });
+    }
+    overheard?.frame(listen ? walking.player : null, streetViewer);
     const rider = promenade?.passenger();
     cab.boarding.update(dt, {
       id:rider?.id, mode:rider?.state==='boarding'?rider.entryMode:rider?.state==='exiting'?rider.exitMode:null,
@@ -2845,6 +2868,7 @@ async function start() {
     }
   }
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden) overheard?.stop();
     parkedTapAt = null;
 
     keys.clear();
@@ -3069,7 +3093,7 @@ async function start() {
       },
     },
   });
-  await firstPeople(promenade?.openingPeople);
+  await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   startDone = true;
   startQueue.started();

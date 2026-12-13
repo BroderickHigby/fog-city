@@ -58,7 +58,8 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await expectInsideSafeArea(page.locator("#intro"), safe);
       await checkTargets("#intro-location", ".mc-more-btn");
       await page.locator(".mc-more-btn").tap();
-      await checkTargets("#tour", "#fly-start", ".mc-more-head button");
+      await checkTargets("#tour", ".mc-more-head button");
+      await expect(page.locator("#fly-start")).toBeHidden();
       await page.locator(".mc-more-head button").tap();
       await page.getByRole("button", { name: "Back to grid" }).tap();
       await expect(page.locator("#intro-location")).toBeHidden();

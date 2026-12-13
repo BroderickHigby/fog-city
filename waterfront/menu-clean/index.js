@@ -101,6 +101,12 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   const intro = $('intro'), panel = intro?.querySelector('.start-panel');
   if (!panel || intro.dataset.menuClean) return null;
   intro.dataset.menuClean = '1';
+  const query = new URLSearchParams(location.search);
+  const showFlight = query.get('fly') === '1' || query.get('enter') === 'flight' || query.has('qa');
+  for (const id of ['fly-start', 'fly-drive']) {
+    const button = $(id);
+    if (button) button.hidden = !showFlight;
+  }
   document.head.append(el('style', { id: 'menu-clean-css', textContent: CSS }));
 
   // ------------------------------------------------------------ the skeleton

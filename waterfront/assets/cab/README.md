@@ -18,6 +18,8 @@ seat contract for the occupants' pose (see [Cabin contract](#cabin-contract-extr
 
 ## Electric crossover convertible
 
+The web player and garage use [the compressed crossover](./cab-cross-open-web.glb). The [source crossover](./cab-cross-open.glb) stays uncompressed for authoring and the iOS conversion. After exporting the source, run `node scripts/assets/compress-glb.mjs waterfront/assets/cab/cab-cross-open.glb waterfront/assets/cab/cab-cross-open-web.glb` from the repository root with cwebp available. The compressor checks vertex and index data after decoding. It preserves the map dimensions and encodes the eight textures as WebP.
+
 The yellow Fog City taxi has teal and vermilion bridge artwork and [original lettering](fog-city-lettering.svg) on both sides. The Blender generator uses its transparent [print texture](fog-city-lettering.png). The playable convertible uses [cab-cross-open.glb](cab-cross-open.glb). Its four doors and wheels have independent pivots. The curbside rear door serves the fare. The central scanner is recessed into the front windshield header. The two smaller fender pods and grille camera stay on the body. The model uses metres, glTF +Y up and −Z forward. It measures 4.88 m long, 2.14 m across the pods and 1.54 m to the header.
 
 Run [generate_crossover.py](generate_crossover.py) with Blender to regenerate it. Set `CAB_OUT_DIR` for the GLB directory and `CAB_BLEND` to a full .blend filename to save the editable scene. Both include the seat metadata. The following sedan measurements predate the executive restyle.

@@ -20,7 +20,7 @@
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
-import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
+import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -105,7 +105,7 @@ export function createStreetLife(parent, options = {}) {
   let drawGen = 0; // (each refresh: a car's draw slot from an older refresh is stale)
 
   const roads = options.roads ?? { edges: [], nodes: [] };
-  const index = roadIndex(roads);
+  const index = sharedRoadIndex(roads);
   const degree = new Map();
   for (const e of roads.edges ?? []) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const ground = options.ground ?? (() => 0);

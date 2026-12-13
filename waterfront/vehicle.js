@@ -13,7 +13,7 @@ import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { patchLens } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
-import openCabUrl from './assets/cab/cab-cross-open.glb?url';
+import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';

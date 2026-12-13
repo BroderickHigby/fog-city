@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { unshuffleBytes } from '../src/io/assets.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,10 +78,23 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
       e.isDirectory() ? (e.name === 'city-assets' ? [] : walk(path.join(dir, e.name))) : [path.join(dir, e.name)]);
     const files = walk(out);
+    const entry = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-[a-f0-9]{16}\.bin)'\)/);
+    assert.ok(earlyPack, 'start fetching the compressed pack while the game module loads');
+    assert.ok(!entry.includes('world.colliders.bin'), 'do not preload the raw copy as well');
+    const inflated = gunzipSync(fs.readFileSync(path.join(out, earlyPack[1])));
+    const source = fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'));
+    assert.equal(Buffer.compare(unshuffleBytes(inflated, 4), source), 0, 'preserve every collision record');
+    assert.ok(files.some(f => /cab-cross-open-web-[\w-]+\.glb$/.test(f)));
+    assert.ok(!files.some(f => /cab-cross-open-[\w-]{8}\.glb$/.test(f)));
+    const mac = fs.readFileSync(path.join(out, 'mac/index.html'), 'utf8');
+    assert.match(mac, /macos-desktop\/Fog-City-macOS\.dmg/);
+    assert.doesNotMatch(mac, /unzip|\.zip/i);
     const songs = new Set(files.filter(f => f.endsWith('.mp3')).map(f => path.basename(f).replace(/-[\w-]{8}\.mp3$/, '.mp3')));
     const radio = path.join(here, 'assets/radio');
     const suno = fs.readdirSync(path.join(radio, 'suno')).filter(f => f.endsWith('.mp3'));
-    assert.equal(suno.length, 13);
+    assert.equal(suno.length, 14);
+    assert.ok(songs.has('all-i-want-is-tonight.mp3'));
     const vocals = new Set([...suno, 'love-is-the-funk.mp3', 'foolish-game.mp3']);
     for (const song of vocals) assert.ok(songs.has(song), 'missing vocal track ' + song);
     for (const song of fs.readdirSync(radio)) {

@@ -60,6 +60,7 @@ import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
+import { unshuffleBytes } from '../src/io/assets.ts';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
@@ -173,7 +174,7 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
   return { routeCurbs, northSegments };
 }
 
-export async function loadWorld(fetchAsset = fetch) {
+export async function loadWorld(fetchAsset = fetch, openingPack = null) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
@@ -198,7 +199,10 @@ export async function loadWorld(fetchAsset = fetch) {
     rawLawns,
     districts,
   ] = await Promise.all([
-    read('world.colliders.bin', 'arrayBuffer'),
+    // A failed early fetch, dev build or old HTML shell uses the normal load path.
+    Promise.resolve(openingPack).then(bytes => bytes
+      ? unshuffleBytes(new Uint8Array(bytes), 4).buffer
+      : read('world.colliders.bin', 'arrayBuffer')),
     streetJson('roads.json'),
     streetJson('boundary.json'),
     streetJson('signals.json'),

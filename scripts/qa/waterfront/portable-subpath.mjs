@@ -41,7 +41,9 @@ try {
         && Math.abs(window.visualViewport.scale - 1) < .01;
     }, viewport, {timeout: 30000});
   }
-  assert(locations.has(base + 'city-assets/tiles/sf/world.colliders.bin'));
+  const packs = [...locations].filter(path => path === base + 'city-assets/tiles/sf/world.colliders.bin' ||
+    (path.startsWith(base + 'assets/') && /\/streets-[a-f0-9]{16}\.bin$/.test(path)));
+  assert.equal(packs.length, 1, 'exactly one city collision pack');
   assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
   const credits = await page.request.get(origin + base + 'north-beach/credits.html');
   assert.equal(credits.status(), 200);
