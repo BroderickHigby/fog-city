@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { stream } from '../park-life/rig.mjs';
+import { slateRoofs } from './cliff-roofs.js';
 import { workshop, sign } from './craft.js';
 import { windowRows, entryDoors } from './cliff-windows.js';
 import { CLIFF, PORCH, X, Y, Z } from './site.mjs';
@@ -9,13 +11,13 @@ const turns=[-1,1], quarter=Math.PI/2;
 
 // 1896 second Cliff House. Storeys are measured from the street veranda.
 // Three lower floors open towards Seal Rocks, under the wraparound balcony.
-export function buildCliffHouse(root,boards) {
+export function buildCliffHouse(root,boards,low) {
   const house=new T.Group();
   house.name='Cliff House · 1896';
   house.position.set(CLIFF.x-X,CLIFF.y-Y,CLIFF.z-Z);
   house.rotation.y=CLIFF.yaw;
   root.add(house);
-  const kit=workshop(house), panes=windowRows(house);
+  const kit=workshop(house), panes=windowRows(house,low), roofs=slateRoofs();
   const {box,beam,rod,globe,taper}=kit;
   const w=CLIFF.halfWidth, l=CLIFF.halfLength;
   function course(x,z,a,b,y,h,c) {
@@ -39,11 +41,13 @@ export function buildCliffHouse(root,boards) {
   function spire(x,z,base,width,height) {
     taper(wood,x,base+.3,z,width*.97,.6,width*.97,8,1);
     taper(trim,x,base+.58,z,width+.12,.16,width+.12,8,1);
-    taper(slate,x,base+height*.5+.59,z,width+.35,height,width+.35,8,.027);
+    taper(iron,x,base+.65,z,width+.39,.15,width+.39,8,1);
+    roofs.hip(x,base+.725,z,width+.35,height-.135,width+.35,8,.027);
+    taper(bronze,x,base+height+.58,z,(width+.35)*.048,.13,(width+.35)*.048,8,.85);
     const r=(width+.35)*.5/Math.cos(Math.PI/8);
     for(let i=0;i<8;i++){
       const a=Math.PI*(i+.5)/4;
-      beam(ridge,[x+r*Math.sin(a),base+.61,z+r*Math.cos(a)],[x,base+height+.6,z],.074);
+      beam(ridge,[x+r*Math.sin(a),base+.725,z+r*Math.cos(a)],[x+r*.027*Math.sin(a),base+height+.59,z+r*.027*Math.cos(a)],.086);
     }
     finial(x,base+height+.59,z,1.72);
   }
@@ -75,15 +79,25 @@ export function buildCliffHouse(root,boards) {
       // The first beam spans the depth of the dormer. The outer two
       // courses make the white verge board and a fine copper drip edge.
       const ox=v*face*depth*.5, oz=u*face*depth*.5;
-      beam(slate,[edge[0]-ox,edge[1],edge[2]-oz],[x,peak[1],z],
+      beam(slate,[edge[0]-ox,edge[1]-.17,edge[2]-oz],[x,peak[1]-.17,z],
         along?.23:depth+.3,along?depth+.3:.23);
-      beam(trim,edge,peak,.21);
-      beam(ridge,[edge[0],edge[1]+.14,edge[2]],[fx,peak[1]+.14,fz],.09);
+      const tile=(p,overhang)=>[p[0]+v*face*overhang,p[1]+.119,p[2]+u*face*overhang];
+      roofs.slope(tile(edge,.134),tile(edge,-depth-.12),tile(peak,-depth-.12),tile(peak,.134));
+      beam(trim,tile(edge,.153),tile(peak,.153),.17);
+      beam(ridge,tile(edge,.24),tile(peak,.24),.07);
     }
     // Stepped timber tympanum, recessed behind the verge.
     for(let j=0;j<8;j++) {
       const span=a*(1-j/8);
       box(j%2?wood:trim,x,y+h*(.8+j*.061),z,along?span:depth,.065*h,along?depth:span);
+    }
+    if(a>4) {
+      // Recessed attic louvres framed in painted timber.
+      const px=fx+v*face*.064,pz=fz+u*face*.064;
+      const faceBox=(color,y,w,d,height)=>box(color,px,y,pz,along?w:d,height,along?d:w);
+      faceBox(trim,y+h,.99,.22,1.08);
+      faceBox(iron,y+h,.8,.25,.92);
+      for(let i=-3;i<=3;i++) faceBox(wood,y+h+i*.111,.8,.29,.049);
     }
     finial(fx,y+h*1.32,fz,a*.32);
   }
@@ -95,27 +109,53 @@ export function buildCliffHouse(root,boards) {
   course(0,0,w+.16,l+.16,-.26,.32,shadow);
   course(0,0,w+.06,l+.25,-.11,.22,trim);
   // Share the bathhouse plank texture at the same physical scale.
-  const deck=new T.PlaneGeometry(w*2,l*2).rotateX(-Math.PI/2);
+  const deck=new T.PlaneGeometry(w*2,l*2,64,96).rotateX(-Math.PI/2);
   const {position,uv}=deck.attributes;
-  for(let i=0;i<position.count;i++) uv.setXY(i,position.getX(i)/4,position.getZ(i)/4);
-  const surface=new T.Mesh(deck,new T.MeshStandardMaterial({map:boards,roughness:.72}));
+  // Bake the wall contact and warm lamp spill into the existing decking.
+  const light=[];
+  for(let i=0;i<position.count;i++) {
+    const x=position.getX(i),z=position.getZ(i);
+    uv.setXY(i,x/4,z/4);
+    const u=Math.abs(x),v=Math.abs(z);
+    const wall=Math.min(Math.max(u-12,v-21),Math.max(u-14,v-3.65),Math.hypot(u-11,v-19.58)-2.65);
+    const sky=.38+.62*T.MathUtils.smoothstep(Math.min(wall,w-u+.2,l-v+.2),0,1.62);
+    const glow=Math.exp(-.49*(u-16)**2)*(Math.exp(-.44*(v-3.1)**2)
+      +Math.exp(-.5*(Math.min(Math.abs(v-7.5),Math.abs(v-15),Math.abs(v-25)))**2));
+    light.push(sky+glow*.88,sky+glow*.49,sky+glow*.17);
+  }
+  deck.setAttribute('color',new T.Float32BufferAttribute(light,3));
+  const surface=new T.Mesh(deck,new T.MeshStandardMaterial({map:boards,vertexColors:true,roughness:.72}));
   surface.position.y=.008;
   surface.receiveShadow=true;
   house.add(surface);
   // The street meets a stone foundation, while the galleries below the
   // veranda look out to sea. Hide only the inland ends in the masonry.
+  const blocks=[0x958773,0x948672,0x9c907d,0x9e927e,0x988e7b];
+  const weather=stream(1896), block=()=>blocks[Math.floor(weather()*blocks.length)];
   for(let i=0;i<25;i++) {
-    const tint=[0x958773,0x8f836f,0xa19785,0x9e968a][i%4];
     const y=-.47-i*.44;
-    box(tint,w+.19,y,0,.25,.424,l*2+.38);
-    for(const side of turns) {
-      const span=.36+((w-.08)*2/17)*(i<7?4:i<15?7:10);
-      box(tint,w+.29-span/2,y,side*(l+.2),span,.425,.27);
+    const span=.36+((w-.08)*2/17)*(i<7?4:i<15?7:10);
+    // Dark mortar shows in narrow joints. Alternating half-blocks turn
+    // the bond around the corners and down the three seaward terraces.
+    const reach=l+.19;
+    box(stone,w+.16,y,0,.2,.442,reach*2);
+    for(const side of turns) box(stone,w+.29-span/2,y,side*(l+.16),span,.442,.24);
+    const step=low?3.6:1.38;
+    const start=i%2?0:-step*.5;
+    for(let j=0;start+j*step<reach*2;j++) {
+      const a=Math.max(0,start+j*step),b=Math.min(reach*2,start+(j+1)*step);
+      box(block(),w+.28,y,(a+b)/2-reach,.076,.424,b-a-.018);
+    }
+    for(let j=0;start+j*step<span;j++) {
+      const a=Math.max(0,start+j*step),b=Math.min(span,start+(j+1)*step);
+      for(const side of turns)
+        box(block(),w+.31-(a+b)/2,y,side*(l+.3),b-a-.018,.424,.093);
     }
   }
+  course(0,0,w+.36,l+.38,-.21,.13,wood);
   for(let i=0;i<PORCH.count;i++) {
     const x=w+(i+.5)*PORCH.tread,y=-(i+1)*PORCH.rise;
-    box(stone,x,y-.97,0,PORCH.tread,1.94,PORCH.half*2);
+    box(stone,x,y-1.01,0,PORCH.tread,1.94,PORCH.half*2-.01);
     box(wood,x,y-.037,0,PORCH.tread+.018,.074,PORCH.half*2);
     if(i%3===0) for(const s of turns) rod(iron,x,y+.46,s*PORCH.half,.06,.95);
   }
@@ -142,7 +182,8 @@ export function buildCliffHouse(root,boards) {
     box(shadow,s*12.24,7.71,j*2+.97,.42,.54,.22);
   }
   course(0,0,12.58,21.58,8,.27,trim);
-  taper(slate,0,11.48,0,25.4,6.8,43.4,4,.54);
+  course(0,0,12.72,21.72,8.155,.105,iron);
+  roofs.hip(0,8.2,0,25.4,6.68,43.4,4,.54);
   course(0,0,6.99,11.94,14.93,.24,ridge);
   for(const s of turns){
     for(const t of turns) turret(s*10.99,t*19.58);
@@ -156,7 +197,12 @@ export function buildCliffHouse(root,boards) {
     box(ridge,s*14.26,3.44,0,4.5,.27,9.02);
     box(iron,s*16.46,3.61,0,.26,1.16,8.62);
     sign(house,'C L I F F   H O U S E',s*16.61,3.61,0,8.38,1,s*quarter);
+    for(const y of [3.08,4.14]) box(bronze,s*16.46,y,0,.36,.054,8.78);
     for(const z of [-4,4]){
+      rod(bronze,s*16.5,.36,z,.176,.1);
+      rod(iron,s*16.5,.18,z,.201,.32);
+      rod(bronze,s*16.5,2.93,z,.178,.094);
+      rod(iron,s*15.8,3.18,z*.79,.028,.4);
       rod(iron,s*16.5,1.74,z,.13,3.48);
       beam(iron,[s*16.5,2.27,z],[s*16.5,3.4,z-Math.sign(z)*1.12],.14);
       globe(null,s*15.8,2.84,z*.79,.22);
@@ -166,7 +212,8 @@ export function buildCliffHouse(root,boards) {
   floor(0,0,4.98,5.35,12.25,4.13,5,5);
   floor(0,0,4.86,5.2,16.38,4.11,5,5);
   course(0,0,5.41,5.69,20.52,.25,trim);
-  taper(slate,0,24.19,0,10.9,7.21,11.49,4,.24);
+  course(0,0,5.47,5.76,20.66,.095,iron);
+  roofs.hip(0,20.7,0,10.9,7.095,11.49,4,.24);
   course(0,0,1.42,1.5,27.86,.21,ridge);
   for(const s of turns) for(const t of turns) {
     const x=s*4.86,z=t*5.15;
@@ -179,7 +226,9 @@ export function buildCliffHouse(root,boards) {
   for(const s of turns){
     for(const z of [-24.95,-15,-7.5,7.5,15,24.95]){
       const u=s*(w-.02);
+      rod(iron,u,.225,z,.122,.44);
       rod(iron,u,1.69,z,.061,3.38);
+      rod(bronze,u,1.25,z,.083,.088);
       rod(bronze,u,3.24,z,.129,.19);
       globe(null,u,3.52,z,.223,.255);
       globe(iron,u,3.8,z,.11,.06);
@@ -187,6 +236,7 @@ export function buildCliffHouse(root,boards) {
   }
   entryDoors(house,kit);
   panes.finish();
+  roofs.finish(house,low);
   kit.finish();
   // Swallowtail pennant streamed east by the prevailing ocean breeze.
   const cloth=new T.PlaneGeometry(3.9,1.65,18,2);

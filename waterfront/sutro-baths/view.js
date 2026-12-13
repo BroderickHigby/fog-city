@@ -1,3 +1,4 @@
+import { addApproach } from './approach.js';
 import { buildCliffHouse } from './cliff-house.js';
 import { addHeights } from './heights.js';
 import * as T from 'three';
@@ -10,7 +11,7 @@ import { decorate } from './ornament.js';
 import { bathers, WATER_RANGE } from './life.js';
 import { addWater } from './water.js';
 
-export function createBaths(scene, low, ground) {
+export function createBaths(scene, low, ground, startEye) {
   const root=new T.Group();
   root.name='Sutro Baths · 1896';
   root.position.set(X,Y,Z);
@@ -20,10 +21,11 @@ export function createBaths(scene, low, ground) {
   decorate(root,kit);
   const shore=buildShore(root,kit);
   kit.finish();
-  const pennant=buildCliffHouse(root,boards);
+  const pennant=buildCliffHouse(root,boards,low);
   const heights=addHeights(root, ground, low, scene);
+  addApproach(root, ground, low);
   scene.add(root);
-  const updatePeople=bathers(root,low,ground);
+  const updatePeople=bathers(root,low,ground, startEye);
   const water=addWater(root,POOLS,low);
   return (seconds,camera)=>{
     const distance=Math.hypot(camera.position.x-X,camera.position.z-Z);
