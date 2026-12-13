@@ -490,6 +490,8 @@ button:active {
 @media (pointer: coarse) {
   body {
     --pad-top: max(10px, env(safe-area-inset-top));
+    --map-width: clamp(110px, 30vw, 148px);
+    --map-height: clamp(44px, 8dvh, 74px);
     --pad-left: max(12px, env(safe-area-inset-left));
     --pad-right: max(12px, env(safe-area-inset-right));
     --pad-bottom: max(12px, env(safe-area-inset-bottom));
@@ -743,9 +745,9 @@ body.playing #perf { top: 109px; }
 }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
   /* Keep a 44px camera target and its accessible label alongside the landmark. */
-  #hud:has(#race-status:not([hidden])) nav button { padding-inline: 5px; }
-  #hud:has(#race-status:not([hidden])) nav #album-photo-btn { justify-content: center; }
-  #hud:has(#race-status:not([hidden])) nav #album-photo-btn span { position: absolute; clip-path: inset(50%); }
+  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav button { padding-inline: 5px; }
+  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav #album-photo-btn { justify-content: center; }
+  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav #album-photo-btn span { position: absolute; clip-path: inset(50%); }
   #race-status { top: 62px; left: 14px; right: 14px; max-width: none; }
   #race-caption { top: 132px; left: 14px; transform: none; max-width: calc(100vw - 28px); padding: 6px 10px; font-size: 12px; }
   #race-count { top: 72%; }
@@ -782,7 +784,7 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
   body:has(#race-status:not([hidden])) #race-standings { top: max(calc(var(--pad-top) + 186px), 28dvh) !important; line-height: 1.25 !important; }
 }
 @media (pointer: coarse) and (max-width: 560px) {
-  #hud:has(#race-status:not([hidden])) nav #mp-open { max-width: 80px; padding: 1px 5px; line-height: 1.1; overflow-wrap: anywhere; }
+  #hud:has(#race-status:not([hidden]), #trip-meter:not([hidden])) nav #mp-open { max-width: 80px; padding: 1px 5px; line-height: 1.1; overflow-wrap: anywhere; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #sticky-toast {
@@ -921,7 +923,6 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     --side-width: max(var(--utility-size), calc((var(--primary-height) - var(--pad-gap)) / 2));
     --pad-gap: 8px;
     --pad-height: calc(var(--primary-height) + var(--utility-size) + var(--pad-gap));
-    --map-width: clamp(110px, 30vw, 148px);
     --glass: rgb(14 26 29 / .84);
     --rim: rgb(233 226 205 / .45);
   }
@@ -1005,7 +1006,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     top: calc(var(--pad-top) + 53px); bottom: auto;
     border-radius: 12px; background: var(--glass);
   }
-  #navcard #map { height: clamp(44px, 8dvh, 74px); }
+  #navcard #map { height: var(--map-height); }
   #navcard .navtext { grid-row: 2; gap: 4px; padding: 4px 6px; }
   #navcard .navtext > div { min-width: 0; }
   #navcard .navtext strong { display: block; font-size: 11px; line-height: 1.16; overflow-wrap: anywhere; }
@@ -1159,4 +1160,45 @@ body:has(#hud.launching) #race-standings { display: none !important; }
 @media (pointer: coarse) {
   #hud.launching #race-count { top: 39%; }
   #hud.launching #race-caption { top: 20%; }
+}
+
+
+/* The Marina handoff shares the available column with fare and radio messages.
+   Its contents change from the award to the direction and distance to the rider. */
+#hud-messages :is(#sticky-finish-note, #sticky-arrow) {
+  font: 500 14px/1.3 system-ui, sans-serif;
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  #hud-messages #sticky-finish-note {
+    position: static; transform: none; animation: none;
+    width: min(100%, 280px); max-width: 100%; flex: none; padding: 7px 10px;
+    background: var(--panel); border-radius: 10px; text-wrap: balance;
+  }
+  #hud-messages #sticky-finish-note :is(small, span) { display: none; }
+  #hud-messages #sticky-finish-note b { font-size: clamp(16px, 4.8vw, 20px); color: var(--gold); }
+  #hud-messages #sticky-finish-note i { color: var(--ink); }
+  #hud-messages #sticky-arrow {
+    position: static; display: flex; align-items: center; flex: none; gap: 6px;
+    width: fit-content; max-width: 100%; height: auto; margin: 0;
+    padding: 4px 8px; background: var(--panel); border-radius: 8px;
+  }
+  #hud-messages #sticky-arrow svg { flex: none; width: 24px; height: 24px; }
+  #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; background: none; padding: 0; }
+  #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
+
+  /* Give the fare meter the right corner. Keep Playground under the map, above the sticks. */
+  body:has(#sticky-finish-note, #trip-meter:not([hidden])) #pg-open {
+    left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
+    bottom: auto; min-height: 44px; width: var(--map-width);
+  }
+  body:has(#sticky-finish-note, #trip-meter:not([hidden])) #pg-open kbd { display: none; }
+}
+@media (pointer: fine) {
+  #hud:has(#trip-meter:not([hidden])) #sticky-arrow { top: 94px; }
+}
+@media (pointer: fine) and (max-width: 800px) {
+  #hud #sticky-finish-note, #hud:has(#trip-meter:not([hidden])) #sticky-arrow { top: 124px; }
+  #hud #trip-meter { gap: 10px; padding: 6px 8px; }
+  #hud #trip-meter strong { font-size: 18px; }
 }

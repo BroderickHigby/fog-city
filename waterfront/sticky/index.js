@@ -113,7 +113,10 @@ export function attachSticky(ctx) {
   const next = el('div', { id: 'sticky-next', hidden: true });
   const takeBtn = el('button', { id: 'sticky-take', hidden: true, textContent: 'Tap to take the wheel' });
   let card = null;
-  layer.append(raceBtn, toast, farePanel, arrow, payBox, next, takeBtn);
+  layer.append(raceBtn, toast, farePanel, payBox, next, takeBtn);
+  // Keep the reward and the pickup arrow in the same safe area as live driving instructions.
+  const messages = $('hud-messages') ?? layer;
+  messages.prepend(arrow);
 
   // ------------------------------------------------------------ S0 the opening race
   const opening = { wanted: openingWanted(params), course: null, grid: null, raced: false, finishShown: -1, explore: false, result: null };
@@ -184,7 +187,7 @@ export function attachSticky(ctx) {
     const line = r.reward ? placeText + ' · ' + time(seconds)
       : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Slow down · Pick up on Marina Blvd ahead' : 'Keep driving · E finds a fare');
+      booked ? 'Slow down for pickup on Marina Blvd' : 'Keep driving · E finds a fare');
     let rows = [];
     try {
       rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
@@ -203,7 +206,7 @@ export function attachSticky(ctx) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
     finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: instruction }));
-    layer.append(finishNote);
+    messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
     return finishNote;
   }

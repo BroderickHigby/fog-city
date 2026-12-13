@@ -221,6 +221,84 @@ test("race landmarks leave the standings, map and touch navigation clear", async
   }
 });
 
+test("the Marina reward and pickup directions stay clear of the phone HUD", async ({ page }) => {
+  await page.clock.install();
+  // Use the real finish event handler, timer and Playground button without rendering the city.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachSticky } from '/waterfront/sticky/index.js';
+      import { attachPlayground } from '/waterfront/playground/index.js';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = $('hail').hidden = true;
+      $('hud').hidden = $('trip-meter').hidden = $('notice').hidden = false;
+      $('menu').insertAdjacentHTML('beforebegin',
+        '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
+      $('place').textContent = 'Marina';
+      $('earnings').textContent = '$1,000.00';
+      $('direction').textContent = 'Pickup · 40 m';
+      $('street').textContent = 'Marina Boulevard';
+      $('trip-price').textContent = '$118.85';
+      $('trip-time').textContent = '17:44';
+      $('notice').textContent = 'Pick up on Marina Boulevard';
+      $('notice').classList.add('marina-pickup');
+      const get = () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 25 },
+        fare: { parkRide: true, phase: 'pickup' }, target: { x: 0, z: 40 } });
+      const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
+      attachPlayground({ get, roads, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
+      const sticky = attachSticky({ $, get, race: { info: () => ({ phase: 'idle' }) }, act: { startParkRide: () => true } });
+      sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  await page.goto("/waterfront/?opening=0");
+  await page.addStyleTag({ url: "/waterfront/album/album.css" });
+  const sizes = [
+    [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
+    [568, 320, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47],
+  ] as const;
+  async function checkLayout(message: Locator) {
+    for (const [width, height, top, right, bottom, left] of sizes) {
+      await page.setViewportSize({ width, height });
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+      await expect(page.locator("#notice")).toBeHidden();
+      const safe = { left, right: width - right, top, bottom: height - bottom };
+      for (const control of [message, page.locator("#pg-open"), page.locator("#trip-meter"), page.locator("#navcard")]) {
+        await expectInsideSafeArea(control, safe);
+      }
+      const overlaps = await message.evaluate(el => {
+        const controls = [el, ...document.querySelectorAll("#pg-open, #navcard, #trip-meter, #hud nav, #meter, #touch")];
+        const errors: string[] = [];
+        // The speedometer sits inside the touch grid. Check the message and
+        // Playground against everything, including each other.
+        for (const item of [el, document.getElementById("pg-open")!]) {
+          const a = item.getBoundingClientRect();
+          for (const other of controls) {
+            if (item === other) continue;
+            const b = other.getBoundingClientRect();
+            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+              errors.push(item.id + " overlaps " + (other.id || other.tagName));
+          }
+        }
+        return errors;
+      });
+      expect(overlaps, `${message} at ${width} × ${height}`).toEqual([]);
+    }
+  }
+  const note = page.locator("#sticky-finish-note"), arrow = page.locator("#sticky-arrow");
+  await expect(note).toHaveRole("status");
+  await expect(note).toContainText("You earned $1,000", { useInnerText: true });
+  await expect(note).toContainText("Marina Blvd", { useInnerText: true });
+  await expect(arrow).toBeHidden();
+  await checkLayout(note);
+  await page.clock.fastForward(7000);
+  await expect(note).toBeHidden();
+  await expect(arrow).toBeVisible();
+  await expect(arrow).toContainText("Marina Blvd pickup");
+  await checkLayout(arrow);
+});
+
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 
