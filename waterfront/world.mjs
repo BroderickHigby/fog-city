@@ -60,6 +60,7 @@ import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
+import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
 import { decodeStreetPack } from './load-time/street-pack.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
@@ -174,13 +175,20 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
   return { routeCurbs, northSegments };
 }
 
-export async function loadWorld(fetchAsset = fetch, openingPack = null) {
+export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
     return response[format]();
   }
   const cache = new Map();
+  if (openingTables) {
+    const tables = Promise.resolve(openingTables)
+      .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes))))
+      .catch(() => null);
+    for (const file of STREET_TABLES)
+      cache.set(file, tables.then(data => data?.[file] ?? read(file, 'json')));
+  }
   function streetJson(path) {
     const file = path.split('/').at(-1);
     if (!cache.has(file)) cache.set(file, read(file, 'json'));

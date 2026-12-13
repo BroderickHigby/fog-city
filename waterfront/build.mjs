@@ -3,6 +3,8 @@
 import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
+import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -50,13 +52,30 @@ if (release) {
   const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
   await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
 }
-// Compress differences in height and adjacent building edges. Keep the
-// raw pack available for old pages and retries.
-const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const packed = gzipSync(encodeStreetPack(colliders), { level: 9 });
-const packName = 'streets-' + createHash('sha256').update(packed).digest('hex').slice(0, 16) + '.bin';
+// Gzip the reversible filters at build time. Leave the original files in
+// city-assets for old pages, unsupported browsers and independent retries.
 await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
-await fs.writeFile(path.join(outDir, 'assets', packName), packed);
+async function writePack(name, bytes) {
+  const packed = gzipSync(bytes, { level: 9 });
+  const hash = createHash('sha256').update(packed).digest('hex').slice(0, 16);
+  const file = name + '-' + hash + '.bin';
+  await fs.writeFile(path.join(outDir, 'assets', file), packed);
+  return file;
+}
+const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
+const packName = await writePack('streets', encodeStreetPack(colliders));
+const tables = await Promise.all(STREET_TABLES.map(file =>
+  fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
+const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
+const encoded = encodeTables(text);
+if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
+const tableName = await writePack('street-tables', encoded);
+const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
+const walks = await Promise.all([0, 1].map(async i => {
+  const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
+  const file = await writePack('walk-' + i, encodeCrowdPack(bytes, lods[i]));
+  return { file, size: bytes.length };
+}));
 
 await build({
   configFile: false, root, publicDir: false, base: './',
@@ -75,10 +94,19 @@ await build({
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
           `if (typeof DecompressionStream !== 'undefined') {
-            window.__fcOpeningPack = fetch('./assets/${packName}').then(r => {
+            const inflate = (request, size) => request.then(r => {
               if (!r.ok || !r.body) return null;
               return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-            }).then(bytes => bytes?.byteLength === ${colliders.length} ? bytes : null).catch(() => null);
+            }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
+            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length});
+            // Keep the same direct fetch as the collision pack. The game's
+            // district loader defers unrecognised binaries until after play.
+            const get = window.fetch.bind(window);
+            window.__fcOpeningExtras = () => ({
+              tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
+              walks: ${JSON.stringify(walks)}.map(({file, size}) =>
+                inflate(get('./assets/' + file, {priority: 'low'}), size))
+            });
           }` }];
       },
     },
