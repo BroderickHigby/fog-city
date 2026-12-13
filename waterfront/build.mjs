@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
+import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -79,6 +80,7 @@ const walks = await Promise.all([0, 1].map(async i => {
 
 await build({
   configFile: false, root, publicDir: false, base: './',
+  define: { __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))) },
   plugins: [{
     name: 'preload-driving-world',
     transformIndexHtml: {

@@ -9,6 +9,14 @@ const policy = JSON.parse(readFileSync(new URL('./policy.json', import.meta.url)
 const { classify, placesFor } = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
 const city = (p) => `http://127.0.0.1:4173/city-assets/${p}`;
 
+test('cab geometry loads at startup and full detail gets the first turn once playable', () => {
+  const root = 'http://127.0.0.1:4173/releases/waterfront/assets/';
+  assert.equal(classify(root + 'cab-grid-6855b889.glb'), 'start');
+  const url = root + 'taxi-whl_color-bc0408b7.webp';
+  assert.equal(classify(url), 'ready');
+  assert.equal(distanceTo(placesFor(assetKey(url)), null), 0);
+});
+
 test('keys: the built copy, the dev server and vite build assets', () => {
   assert.equal(assetKey(city('models/ferry-building.glb')), 'models/ferry-building.glb');
   assert.equal(assetKey('http://127.0.0.1:5173/models/ferry-building.glb'), 'models/ferry-building.glb');

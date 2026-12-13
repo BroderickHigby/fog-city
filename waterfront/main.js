@@ -362,7 +362,8 @@ async function start() {
     ground: (x, z) => ground(x, z),
     plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),
   };
-  const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, vehicleSurface);
+  const loadCab = (convertible, rideId, pack) => createCab(scene, renderer, convertible, rideId, vehicleSurface, pack);
+  const openingCab = startPick?.opening && openTop && typeof __OPENING_CAB__ !== 'undefined' ? __OPENING_CAB__ : null;
   const openingPack = window.__fcOpeningPack;
   // Give the small grid and game modules first use of the connection.
   const extras = window.__fcOpeningExtras?.();
@@ -373,7 +374,7 @@ async function start() {
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
       loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
-      loadCab(openTop).then(r => (markLoad('got-cab'), r)),
+      loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance({ ferryStart: startPick?.opening }),
     ]);
