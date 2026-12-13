@@ -719,6 +719,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     heightAt(x, z) {
       return terrain.height(x, z);
     },
+    startupSurfaceReady(x, z) {
+      return streamer.startupSurfaceReady(x, z);
+    },
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
     settled() {
       const tiles = streamer.settled(), skyline = far?.settled() ?? false;

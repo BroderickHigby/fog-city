@@ -1044,6 +1044,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #caption-toggle[aria-expanded="true"]::after { content: " ⌃"; }
   #caption-toggle[aria-expanded="false"] + #bayfm-line { display: none; }
   #hud:has(#options:not([hidden])) :is(#touch,#touch-interact,#hud-messages) { visibility: hidden; }
+  body:has(#options:not([hidden])) :is(#pg-open, #sticky-next) { display: none; }
   body.playing #perf { top: auto; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 8px; pointer-events: none; }
 }
 @media (pointer: coarse) and (max-width: 560px) {
@@ -1208,12 +1209,13 @@ body:has(#hud.launching) #race-standings { display: none !important; }
   #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; text-wrap: balance; background: none; padding: 0; font-size: 12px; }
   #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
 
-  /* Give the fare meter the right corner. Keep Playground under the map, above the sticks. */
-  body:has(#trip-meter:not([hidden]), #sticky-finish-note, #notice.fare-receipt) #pg-open {
+  /* In free drive Playground takes the empty fare slot. Once booked,
+     it moves under the map, above the sticks. */
+  body #pg-open {
     bottom: auto; min-height: 44px; width: var(--map-width); font-size: 11px !important;
     right: var(--pad-right); left: auto; top: calc(var(--pad-top) + 53px);
   }
-  body:has(#trip-meter:not([hidden]), #sticky-finish-note, #notice.fare-receipt) #pg-open kbd { display: none; }
+  body #pg-open kbd { display: none; }
   body:has(#trip-meter:not([hidden])) #pg-open {
     left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
   }
@@ -1225,7 +1227,7 @@ body:has(#hud.launching) #race-standings { display: none !important; }
   /* Without a booking, Find a fare can fill the map's bottom row. Playground
      takes the empty meter slot. Defer suggestions while the reward or Bay FM is up. */
   body:has(#sticky-finish-note, #caption-toggle:not([hidden])) #sticky-next { display: none; }
-  #hud:has(#trip-meter[hidden]):has(#sticky-finish-note, #notice.fare-receipt) #hud-messages {
+  #hud:has(#trip-meter[hidden]):has(#race-status[hidden]) #hud-messages {
     top: calc(var(--pad-top) + var(--fare-message-offset, 103px));
   }
   body:has(#notice.fare-receipt) #sticky-next {
