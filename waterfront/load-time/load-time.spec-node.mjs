@@ -12,6 +12,7 @@ const city = (p) => `http://127.0.0.1:4173/city-assets/${p}`;
 test('cab geometry loads at startup and full detail gets the first turn once playable', () => {
   const root = 'http://127.0.0.1:4173/releases/waterfront/assets/';
   assert.equal(classify(root + 'cab-grid-6855b889.glb'), 'start');
+  assert.equal(classify(root + 'grid-fleet-2152bbb3.glb'), 'start');
   const url = root + 'taxi-whl_color-bc0408b7.webp';
   assert.equal(classify(url), 'ready');
   assert.equal(distanceTo(placesFor(assetKey(url)), null), 0);

@@ -18,6 +18,22 @@ export function loadedFamily(id) {
   return ready.get(id)?.root;
 }
 
+// Replace the six distant starters on the opening grid with one shared
+// download. Never displace a full mid or near body that won the race.
+const grid = new Map();
+export function loadGridFleet({ file, families }) {
+  const url = new URL(/* @vite-ignore */ './' + file, import.meta.url);
+  const fleet = loader.loadAsync(url.href).catch(() => null);
+  for (const id of families) {
+    grid.set(id, fleet.then(gltf => {
+      const root = gltf?.scene.getObjectByName(id);
+      if (!root) return null;
+      if (!ready.has(id) || ready.get(id).tier === 2) ready.set(id, { tier: 2, root });
+      return root;
+    }));
+  }
+}
+
 export function vehicleFamily(id) {
   if (!models.has(id)) {
     const file = FLEET_TIER_FILES[1];
@@ -48,19 +64,24 @@ function optionalFamily(id, file) {
   return optional.get(url);
 }
 /**
- * The family's far tier alone (its .lod2 file, about 130 KB), or the middle root when it has no tier
- * files: what the street fleet draws until vehicleFamilyTiers(id) has the near and middle files.
- * The start (the menu) waits only for these; the near and middle tiers follow.
+ * The starter for street traffic and parked cars until the full tiers arrive.
+ * A missing grid file or family uses the usual distant mesh, then the middle.
  */
 export function vehicleFamilyFar(id) {
   id = EV_BASES.get(id) ?? id;
-  return optionalFamily(id, FLEET_TIER_FILES[2]).then((far) => far ?? vehicleFamily(id));
+  const fallback = () => optionalFamily(id, FLEET_TIER_FILES[2]).then(far => far ?? vehicleFamily(id));
+  return grid.has(id) ? grid.get(id).then(root => root ?? fallback()) : fallback();
 }
 const tiers = new Map();
 /** {near, mid, far} family roots. A tier without its own file is the middle root. */
 export function vehicleFamilyTiers(id) {
   if (!tiers.has(id)) {
-    const pending = Promise.all([optionalFamily(id, FLEET_TIER_FILES[0]), vehicleFamily(id), optionalFamily(EV_BASES.get(id) ?? id, FLEET_TIER_FILES[2])])
+    // When the starter is available, leave the distance-only download
+    // until the normal fleet is streaming. The final tiers are unchanged.
+    const base = EV_BASES.get(id) ?? id;
+    const midRoot = vehicleFamily(id);
+    const distant = () => optionalFamily(base, FLEET_TIER_FILES[2]);
+    const pending = Promise.all([optionalFamily(id, FLEET_TIER_FILES[0]), midRoot, grid.has(base) ? midRoot.then(distant) : distant()])
       .then(([near, mid, far]) => ({ near: near ?? mid, mid, far: far ?? mid }));
     tiers.set(id, pending);
     pending.catch(() => tiers.delete(id));
