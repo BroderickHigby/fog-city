@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PAGES, AIR, playableViews, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
+import { PAGES, AIR, galleryPhotos, playableViews, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
 import { createAlbumStore, memoryBlobs, parseRecord, STORE_KEY, ROLL_MAX } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, applyFilter, FILTERS, fileName, caption } from './photo.mjs';
 
@@ -129,6 +129,18 @@ test('store: a photo collects postcards once, survives a reload, keeps the first
   assert.equal(await b.photo(b.found()['ferry-front'].key), 'blob-1');
   assert.equal(b.roll().length, 2);
   assert.ok(storage.m.has(STORE_KEY));
+});
+
+test('My photos counts each saved picture once, including aerial shots outside the recent roll', () => {
+  const roll = Array.from({ length: ROLL_MAX }, (_, i) => ({ key: 'recent-' + i }));
+  const old = { key: 'outside' };
+  const found = { [AIR[0]]: old, [AIR[1]]: old, [AIR[2]]: roll[1] };
+  const gallery = galleryPhotos(roll, found, new Set());
+  assert.equal(gallery.length, ROLL_MAX + 1);
+  assert.equal(gallery[0].key, 'recent-' + (ROLL_MAX - 1));
+  assert.equal(gallery.at(-1).key, 'outside');
+  assert.equal(galleryPhotos(roll, found, new Set(AIR)).length, ROLL_MAX);
+  assert.equal(roll[0].key, 'recent-0');
 });
 
 test('old aerial photos survive the street view and page bonuses survive mode changes and photo resets', async () => {

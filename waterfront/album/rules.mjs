@@ -29,6 +29,22 @@ export function playableViews(views, params) {
   return views.filter(v => v.eye && v.target && (flight || !AIR.includes(v.id)));
 }
 
+/** The badge and My photos show the same list. Keep captured aerial photos
+ * accessible after they leave the recent roll, even in a street-only album. */
+export function galleryPhotos(roll, found, available) {
+  const photos = new Map();
+  for (const photo of roll.slice().reverse()) {
+    if (!photos.has(photo.key)) photos.set(photo.key, photo);
+  }
+  for (const id of AIR) {
+    const photo = found[id];
+    if (!available.has(id) && typeof photo?.key === 'string' && !photos.has(photo.key)) {
+      photos.set(photo.key, { ...photo, postcards: [id] });
+    }
+  }
+  return [...photos.values()];
+}
+
 /** Rewards, in cents, booked once each on the taxi meter (meter.adjust is idempotent by id). */
 export const REWARD = Object.freeze({ postcard: 2500, page: 10000 });
 export const rewardId = (id) => 'album:' + id;

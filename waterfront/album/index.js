@@ -16,7 +16,7 @@
 // Others call globalThis.__album.open() (the sticky loop's "Explore" choice) and __album.photo().
 import * as T from 'three';
 import postcards from '../menu-postcards/postcards.json' with { type: 'json' };
-import { playableViews, albumPages, progress, matchShot, framable, judge, hint, REWARD, rewardId, pageRewardId, AIR } from './rules.mjs';
+import { galleryPhotos, playableViews, albumPages, progress, matchShot, framable, judge, hint, REWARD, rewardId, pageRewardId, AIR } from './rules.mjs';
 import { createAlbumStore, indexedBlobs } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, RANGE, FILTERS, applyFilter, caption, fileName } from './photo.mjs';
 
@@ -362,22 +362,15 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       b.onclick = () => { page = i; render(); };
       tabs.append(b);
     });
-    const rb = el('button', { type: 'button', role: 'tab', 'aria-selected': String(roll) }, 'My photos', el('span', { className: 'n', textContent: String(store.roll().length) }));
+    const photos = galleryPhotos(store.roll(), found, BY_ID);
+    const rb = el('button', { type: 'button', role: 'tab', 'aria-selected': String(roll) }, 'My photos', el('span', { className: 'n', textContent: String(photos.length) }));
     rb.onclick = () => { page = PAGES.length; render(); };
     tabs.append(rb);
     const cards = el('div', { className: 'cards' });
     const from = player()?.at ?? null;
     if (roll) {
-      const list = store.roll().reverse();
-      // Keep old air photos accessible after they leave the recent roll.
-      for (const id of AIR) {
-        const photo = found[id];
-        if (photo && !BY_ID.has(id) && !list.some(item => item.key === photo.key)) {
-          list.push({ ...photo, postcards: [id] });
-        }
-      }
-      if (!list.length) cards.append(el('p', { className: 'empty-roll', textContent: 'No photos yet. Press P while you play to take one.' }));
-      list.forEach((r, n) => cards.append(photoCard(r, r.postcards?.length ? ALL_VIEWS.find(v => v.id === r.postcards[0])?.name ?? 'Photo' : 'Photo', n)));
+      if (!photos.length) cards.append(el('p', { className: 'empty-roll', textContent: 'No photos yet. Press P while you play to take one.' }));
+      photos.forEach((r, n) => cards.append(photoCard(r, r.postcards?.length ? ALL_VIEWS.find(v => v.id === r.postcards[0])?.name ?? 'Photo' : 'Photo', n)));
     } else p.views.forEach((v, n) => cards.append(found[v.id] ? photoCard(found[v.id], v.name, n, v) : emptyCard(v, n, from)));
     const foot = el('div', { className: 'foot' });
     if (!roll) foot.append(pp.done ? el('span', { className: 'done', textContent: 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' })
