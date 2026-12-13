@@ -204,7 +204,7 @@ export function attachPlayground(ctx) {
       if (rec.isNew && rec.previous) card.append(el('div', { className: 'newbest', textContent: 'NEW BEST' }));
       card.append(el('div', { className: 'detail', textContent: out.result.detail }),
         el('div', { className: 'best', textContent: rec.isNew ? (rec.previous ? `Last best ${rec.previous.score}` : 'Your first run here') : `Your best ${rec.best.score}` }));
-      emit({ type: 'result', id: c.id, kind: c.kind, score: out.result.score, medal: out.result.medal, isNew: rec.isNew });
+      emit({ type: 'result', id: c.id, kind: c.kind, district: c.district, score: out.result.score, medal: out.result.medal, previousMedal: rec.previous?.medal ?? null, medalUp: rec.medalUp, isNew: rec.isNew });
     } else {
       lastResult = { id: c.id, failed: out.reason };
       card.append(el('h2', { textContent: 'No score' }), el('div', { className: 'detail', textContent: out.reason }));
