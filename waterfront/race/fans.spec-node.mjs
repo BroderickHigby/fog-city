@@ -2,11 +2,40 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { stoneTopIn } from '../curbs.mjs';
+import { makeBallparkRoute } from '../route.mjs';
+import { FURNITURE_KINDS, planFurniture } from '../street-furniture-plan.mjs';
+import { waterfrontCurbs } from '../world.mjs';
 import { fanCity } from './fans-city.mjs';
-import { fanPose, planFans, SIGNS } from './fans.mjs';
+import { fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 
-const { course, segments, blocked } = await fanCity();
+const { course, segments, blocked, route: north, roads, world } = await fanCity();
 const fans = planFans(course, segments, blocked);
+
+test('starting in Ballpark keeps its own curbs and the complete northern opening crowd', () => {
+  const south = makeBallparkRoute(roads);
+  const { routeCurbs, northSegments } = waterfrontCurbs(north, roads, world, south);
+  assert.ok(routeCurbs.segments.some(s => s.edge === south.streets.at(-1).id));
+  assert.deepEqual(planFans(course, northSegments, blocked), fans);
+});
+
+test('streamed furniture hides occupied spots without changing the shared cast', () => {
+  const streets = new Map(roads.edges.map(e => [e.id, e]));
+  const { items } = planFurniture(segments, { street: id => streets.get(id) });
+  const occupied = furnitureBlocksFans(items);
+  const visible = fans.filter(f => !occupied(f.x, f.z));
+  assert.ok(visible.length > 1500 && visible.length < fans.length);
+  for (const item of items) {
+    const [width, , depth] = FURNITURE_KINDS[item.kind].size;
+    const c = Math.cos(item.yaw), s = Math.sin(item.yaw);
+    for (const f of visible) {
+      const x = f.x - item.x, z = f.z - item.z;
+      assert.ok(Math.abs(x * c - z * s) > width / 2 || Math.abs(z * c + x * s) > depth / 2,
+        item.kind + ' overlaps fan at ' + f.s);
+    }
+  }
+  const clear = furnitureBlocksFans([]);
+  assert.ok(fans.every(f => !clear(f.x, f.z)));
+});
 
 test('the same curbside crowd and local signs line the opening race from the grid through the finish', () => {
   assert.deepEqual(planFans(course, segments, blocked), fans);

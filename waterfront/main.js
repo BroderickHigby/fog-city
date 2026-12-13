@@ -35,7 +35,7 @@ import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel 
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor } from './recovery.mjs';
 import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
-import { loadWorld } from './world.mjs';
+import { loadWorld, waterfrontCurbs } from './world.mjs';
 import {
   advanceCab,
   spawnCab, randomStart,
@@ -46,9 +46,8 @@ import {
   tourInput,
   DT,
 } from './journey.mjs';
-import { trimJunctionCurbs } from './embarcadero/curbs.mjs';
 import { clipStripes } from './embarcadero/markings.js';
-import { CURB_BASE_LIFT, makeCurbs } from './curbs.mjs';
+import { CURB_BASE_LIFT } from './curbs.mjs';
 import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
@@ -480,7 +479,7 @@ async function start() {
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
   const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
-  const routeCurbs = trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
+  const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);
   const markings = await streetJson('street-markings.json');
   const presidio = createPresidioSite({ world, roads, routeCurbs });
   const quality = low ? 'low' : 'high';
@@ -581,7 +580,7 @@ async function start() {
     return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;
   };
   const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));
-  const trailCurbTop = south ? stoneTop(makeCurbs(northRoute, roads, world).segments) : curbTop;
+  const trailCurbTop = south ? stoneTop(northSegments) : curbTop;
   const marinaSeed=params.has('perf')&&params.has('marinaSeed')?Number(params.get('marinaSeed')):undefined;
   const runClub = createRunClub(scene,ground,marinaSeed);
   const streetFurniture = createStreetFurniture(scene,{knocks,ground,surface:(x,z)=>curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? southWaterfront.deckHeight(x,z),segments:routeCurbs.segments,sites:[...benchSites(southWaterfront.plan.benches),...pier17BenchSites,...pier19Racks],junctions:markings.junctions,shadows:!low,leave:furniture?LAYER_KINDS:[]});
@@ -1698,7 +1697,7 @@ async function start() {
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
   race = createRace({ scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
-    spectators: { segments: routeCurbs.segments, floor: footSupportHeight, low },
+    spectators: { segments: northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
@@ -2640,6 +2639,7 @@ async function start() {
     coitPlaza.update(camera.position);
     cityHall(scene, camera.position);
     furniture?.update(camera.position);
+    race.drawFans(dt, walking.player ?? rendered.car, furniture?.items());
     bikeShare?.update(camera.position);
     patio?.update(camera.position);
     pier35.update(camera.position);

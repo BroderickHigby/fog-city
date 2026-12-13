@@ -3,7 +3,8 @@
 import { circleBlockedBand } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { curbRuns } from '../street-furniture-kit/placements.mjs';
-import { stoneTopIn } from '../curbs.mjs';
+import { FURNITURE_KINDS } from '../street-furniture-plan.mjs';
+import { curbCellKey, insertCurbCell, stoneTopIn } from '../curbs.mjs';
 import { crosswalksNear, crosswalkDistance } from './pickups.mjs';
 import { hash32, rand, smooth, clamp } from '../park-life/rig.mjs';
 import { dance, side, stand, wave } from '../park-life/moves.mjs';
@@ -13,6 +14,18 @@ export function fanObstacles(course, world, junctions) {
   return (x, z, y) => circleBlockedBand(world, x, z, .48, y + .12, y + 2.45)
     || propsNear(world, x, z, 2).some(p => Math.hypot(x - p.x, z - p.z) < p.r + .58)
     || crossings.some(c => Math.abs(c.x - x) < 28 && Math.abs(c.z - z) < 28 && crosswalkDistance(c, x, z) < 2);
+}
+
+// Browser-only exclusion. Furniture streams in and out, so keep the shared cast,
+// sign assignments and slots stable and skip occupied spots at draw time.
+export function furnitureBlocksFans(items) {
+  const grid = new Map();
+  for (const { kind, x, z } of items) {
+    const [width, , depth] = FURNITURE_KINDS[kind].size;
+    const r = Math.hypot(width, depth) / 2 + .48;
+    insertCurbCell(grid, [x - r, z - r, x + r, z + r], { x, z, r });
+  }
+  return (x, z) => grid.get(curbCellKey(x, z))?.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < p.r ** 2) ?? false;
 }
 
 // Two short lines on a piece of card. Start with the bakery queues, finish with the hills.

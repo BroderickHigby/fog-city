@@ -781,6 +781,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     return out;
   }
+  // Draw after the camera and the streamed furniture have updated for this frame.
+  function drawFans(dt, viewer, furniture) {
+    // The sticky fare settles the race straight back to idle at the line.
+    // Keep cheering through the hand-off, until the last group is out of view.
+    const atFinish = fieldResult?.reward && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < 172;
+    const cheering = Boolean(preview || atFinish || (course.opening && ACTIVE.includes(state.phase)));
+    if (cheering && !fans && spectators && camera && opening) {
+      fans = createFans(scene, camera, opening, world, crosswalks, spectators);
+    }
+    fans?.frame(dt, viewer, cheering, furniture);
+  }
   function frame(dt, alpha, viewer, rendered = null, wet = 0, body = null, onGridScreen = false) {
     lastDrawn = rendered;
     raceCost.setActive(!costOffForTest && ['grid', 'countdown', 'racing', 'banner', 'result'].includes(state.phase));
@@ -789,14 +800,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     fx.setCar(rendered ? body : null);
     // The field's other cars between ticks, drawn by their own views (field-game.js).
     const staged = onGridScreen && preview;
-    // The sticky fare settles the race straight back to idle at the line.
-    // Keep cheering through the hand-off, until the last group is out of view.
-    const atFinish = fieldResult?.reward && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < 172;
-    const cheering = Boolean(staged || atFinish || (course.opening && ACTIVE.includes(state.phase)));
-    if (cheering && !fans && spectators && camera && opening) {
-      fans = createFans(scene, camera, opening, world, crosswalks, spectators);
-    }
-    fans?.frame(dt, rendered ?? viewer, cheering);
     if (staged) {
       fieldViews.setQuiet(true);
       if (view) {
@@ -1031,7 +1034,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
 
   const clockOut = { phase: 'idle', raceId: 0, courseId: null, ticks: 0, crossed: null };
   return {
-    tick, frame, hud, notice,
+    tick, frame, drawFans, hud, notice,
     /** True while a race start waits, screen dark, for the streets round the grid (air-perf/ready.js). */
     worldHold: () => worldWait,
     locked: () => locked(state),

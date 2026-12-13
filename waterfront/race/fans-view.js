@@ -4,7 +4,7 @@ import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { Figures, lookFor } from '../park-life/figures.js';
 import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
-import { fanObstacles, fanPose, planFans, SIGNS } from './fans.mjs';
+import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 
 const PAPER = ['#ffe065', '#fc9882', '#80e2d1', '#fff1d7'];
 
@@ -68,7 +68,8 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const stats = { total: fans.length, budget, drawn: 0, skinned: 0, signs: 0 };
   let time = 0;
 
-  function frame(dt, viewer, active) {
+  let lastFurniture, occupied;
+  function frame(dt, viewer, active, furniture) {
     root.visible = active;
     stats.drawn = stats.skinned = stats.signs = 0;
     if (!active) {
@@ -77,13 +78,19 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       return;
     }
     time += dt;
+    // The layer replaces its items array only when it replans the live strips.
+    if (furniture !== lastFurniture) {
+      lastFurniture = furniture;
+      occupied = furniture && furnitureBlocksFans(furniture);
+    }
     const eye = camera.position, visible = [];
+    camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const f of fans) {
       if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;
       sphere.center.set(f.x, f.y + 1.25, f.z);
       const distance = sphere.center.distanceTo(eye);
-      if (distance > reach || !frustum.intersectsSphere(sphere)) continue;
+      if (distance > reach || !frustum.intersectsSphere(sphere) || occupied?.(f.x, f.z)) continue;
       f.distance = distance;
       visible.push(f);
     }

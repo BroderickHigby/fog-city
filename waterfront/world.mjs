@@ -68,6 +68,8 @@ import { buildWorld, groundWater, heightOnField } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
+import { makeCurbs } from './curbs.mjs';
+import { trimJunctionCurbs } from './embarcadero/curbs.mjs';
 import { correctLombardRoads, addLombardWalls, correctLombardMarkings } from './lombard/site.mjs';
 
 import {addFieldBuilding} from './landscape/washington-buildings.mjs';
@@ -161,6 +163,16 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
   Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
   return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
 }
+
+// The Marina trail and the opening race always use the corrected north pavement,
+// even when the player starts on the separate Ballpark route.
+export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
+  const build = leg => trimJunctionCurbs(makeCurbs(leg, roads, world), { roads, world });
+  const routeCurbs = build(route);
+  const northSegments = route === northRoute ? routeCurbs.segments : build(northRoute).segments;
+  return { routeCurbs, northSegments };
+}
+
 export async function loadWorld(fetchAsset = fetch) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
