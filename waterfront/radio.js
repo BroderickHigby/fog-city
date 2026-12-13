@@ -5,6 +5,7 @@ import { startFirstTrack } from './bay-fm/first-track.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 
+import tonight from './assets/radio/suno/all-i-want-is-tonight.mp3?url';
 import dreamKiller from './assets/radio/suno/dream-killer.mp3?url';
 import dancingAllNight from './assets/radio/suno/dancing-all-night.mp3?url';
 import realFriends from './assets/radio/suno/real-friends.mp3?url';
@@ -23,6 +24,7 @@ import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
 
 // Keep the release playlist explicit. Only the current song is assigned to the player.
 const broadcasts = [
+  ['All I Want Is Tonight · Broderick Higby', tonight],
   ['Dream Killer · ATNY', dreamKiller],
   ['Dancing All Night · ATNY', dancingAllNight],
   ['Real Friends · ATNY', realFriends],
@@ -128,10 +130,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   gain.connect(bus);
   player.preload = 'none';
   let index = 0, enabled = remembered('bayFmOn', musicByDefault), hostOn = remembered('bayFmVoice', true), blocked = false;
-  try {
-    const saved=Number(globalThis.localStorage.getItem('bayFmNextSong'));
-    if(Number.isInteger(saved) && saved>=0 && saved<broadcasts.length)index=saved;
-  } catch { /* Storage is optional. */ }
+  // Every new game starts with the opener. Next and ended still advance the live session.
   // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
   const robot = robotVoiceOn();
   if (robot) try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
@@ -224,7 +223,6 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     playing = true;
     blocked = false;
     report();
-    try { globalThis.localStorage.setItem('bayFmNextSong',String((index+1)%broadcasts.length)); } catch { /* Storage is optional. */ }
   });
   player.addEventListener('ended', next);
   document.addEventListener('visibilitychange', () => {
