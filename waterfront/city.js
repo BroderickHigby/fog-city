@@ -635,6 +635,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const marked = { tiles: false, far: false, near: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
     frontageFootObstacles: angler.footObstacles,
+    roadLight: materials.roadLight,
     streetLife: life,
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0, walker = null) {
