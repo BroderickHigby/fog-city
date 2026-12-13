@@ -61,6 +61,10 @@ export function createAlbumStore({ storage = null, blobs = memoryBlobs(), now = 
   let blobStore = memoryBlobs();
   const ready = Promise.resolve(blobs).then(b => { if (b) blobStore = b; }).catch(() => {});
   if (persistent) { try { record = parseRecord(storage.getItem(STORE_KEY)); } catch { persistent = false; } }
+  // Keep legacy v1 claims. A failed photo save later in the session must not
+  // turn a restored album into one eligible for in-memory bonuses.
+  const claimStorage = persistent ? storage : null;
+  const seenPages = new Set(record.bonuses);
   function save() {
     if (!persistent) return;
     try { storage.setItem(STORE_KEY, JSON.stringify(record)); } catch { persistent = false; }
@@ -104,14 +108,21 @@ export function createAlbumStore({ storage = null, blobs = memoryBlobs(), now = 
     roll: () => record.roll.slice(),
     persistent: () => persistent,
     blobKind: () => blobStore.kind,
-    // The street and flight editions share one page bonus even after the
-    // taximeter's recent transaction window rolls over.
+    // One permanent key per page. A stale photo roll, reset or different page
+    // in another tab can never overwrite it when the wallet forgets old IDs.
     claimPage(id) {
-      record.bonuses ??= [];
-      if (record.bonuses.includes(id)) return false;
-      record.bonuses.push(id);
-      save();
-      return true;
+      if (seenPages.has(id)) return false;
+      seenPages.add(id);
+      if (!claimStorage) return true;
+      const key = STORE_KEY + '.bonus.' + id;
+      try {
+        if (claimStorage.getItem(key) === '1') return false;
+        claimStorage.setItem(key, '1');
+        return claimStorage.getItem(key) === '1';
+      } catch {
+        // Withhold payment this visit. A fresh load can retry a missing claim.
+        return false;
+      }
     },
     /** Remove the photos, keeping bonuses already paid. */
     async clear() {

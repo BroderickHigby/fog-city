@@ -159,6 +159,35 @@ test('old aerial photos survive the street view and page bonuses survive mode ch
   assert.equal(createAlbumStore({ storage, blobs }).claimPage('marina'), false);
 });
 
+test('an older flight tab cannot repay or erase a street bonus by taking or clearing photos', async () => {
+  const storage = fakeStorage(), blobs = memoryBlobs();
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found: {}, roll: [], bonuses: ['legacy'] }));
+  const flight = createAlbumStore({ storage, blobs });
+  const street = createAlbumStore({ storage, blobs });
+  assert.equal(street.claimPage('marina'), true);
+  await flight.addPhoto('new', {}, ['city-hall']);
+  assert.equal(createAlbumStore({ storage }).claimPage('marina'), false);
+  assert.equal(flight.claimPage('marina'), false);
+  assert.equal(flight.claimPage('downtown'), true);
+  await street.clear();
+  const reopened = createAlbumStore({ storage, blobs });
+  for (const id of ['legacy', 'marina', 'downtown']) assert.equal(reopened.claimPage(id), false, id);
+});
+
+test('failed writes cannot authorize a bonus for a restored album, even after a photo save fails', async () => {
+  const storage = fakeStorage();
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found: { pier: { at: '2026' } }, roll: [] }));
+  const full = { ...storage, setItem() { throw new Error('quota'); } };
+  const restored = createAlbumStore({ storage: full });
+  assert.equal(restored.claimPage('marina'), false);
+  await restored.addPhoto('new', {}, []);
+  assert.equal(restored.claimPage('downtown'), false);
+  assert.equal(createAlbumStore({ storage }).claimPage('marina'), true, 'retry when storage recovers');
+  const session = createAlbumStore();
+  assert.equal(session.claimPage('marina'), true);
+  assert.equal(session.claimPage('marina'), false);
+});
+
 test('store: the roll keeps the last photos, and a postcard photo keeps its blob', async () => {
   const blobs = memoryBlobs();
   const a = createAlbumStore({ storage: fakeStorage(), blobs });
