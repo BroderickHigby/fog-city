@@ -63,7 +63,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
     const sets = unique.map((root) => instance(root, cars.length));
     return { cars, sets, tiers: slot.map((k) => sets[k]), tierOf: new Map() };
   };
-  // The start waits only for each family's far tier file: every parked car is drawn with it at first.
+  // Parked cars share the same starter meshes as traffic and the race grid.
   // The near and middle files come after the menu is playable; the family's sets are then rebuilt
   // with all three tiers (the look of before) and drawn from the next render.
   const firstRoots = await Promise.all([...models.values()].map((cars) => vehicleFamilyFar(cars[0].model.id)));

@@ -6,9 +6,8 @@ import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehic
 import * as T from 'three';
 import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { warm } from './load-time/warm.js';
-// The start waits only for each family's far tier file (about 130 KB): every moving car is drawn with it
-// at first. The near and middle files (about 15 MB for the fleet) come after the menu is playable; each
-// car then swaps to its three tiers (the look of before). The swap happens out of view or in a frame.
+// Each moving car starts with its shared grid body or distant mesh.
+// After the menu is playable it swaps to the normal three distance tiers.
 export async function createTrafficView(scene, traffic, vehicleSurface) {
   const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
@@ -17,7 +16,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
   // Refines the shared family materials (parked cars too) and owns the moving cars' lamps.
   const fleet = await createFleetLighting(scene, group, traffic.vehicles.length, { wait: false });
   const env = () => scene.environment ?? null;
-  // The far files share materials with nobody: refine them as the near and far files were refined before.
+  // Refine the starter materials before cloning them for traffic.
   await Promise.all(streetVehicles.map(async (spec) => {
     const root = await vehicleFamilyFar(spec.id).catch(() => null);
     if (root) refineFamily(root, spec, env());
