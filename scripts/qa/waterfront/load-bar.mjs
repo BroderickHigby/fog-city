@@ -32,6 +32,8 @@
 //   --chrome          use installed Google Chrome and its real GPU (default: Playwright's Chromium with
 //                     software WebGL, where the first frame alone takes about ten seconds; CHROMIUM_PATH
 //                     names another binary)
+//   --webkit          use Playwright's WebKit, the engine of Safari (no --mbps and no --cpu there, and
+//                     the second visit reads from the browser's cache)
 //   --json <file>     also write the samples
 // Exit code 1: no bar, a bar that went back or was not removed after the first frame, a page error,
 // or --max-gap.
@@ -44,7 +46,7 @@ const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
 const flag = (n) => args.includes('--' + n);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
-const { chromium } = createRequire(path.join(ROOT, 'package.json'))('@playwright/test');
+const { chromium, webkit } = createRequire(path.join(ROOT, 'package.json'))('@playwright/test');
 
 let server = null, base = opt('url');
 if (opt('dist')) {
@@ -57,7 +59,9 @@ const query = opt('query', '');
 const mbps = Number(opt('mbps', 0)), cpu = Number(opt('cpu', 0)), visits = Number(opt('visits', 2));
 const maxGap = opt('max-gap') === undefined ? null : Number(opt('max-gap'));
 
-const browser = await chromium.launch(flag('chrome')
+const safari = flag('webkit');
+if (safari && (mbps > 0 || cpu > 1)) { console.error('--webkit has no --mbps and no --cpu'); process.exit(2); }
+const browser = safari ? await webkit.launch() : await chromium.launch(flag('chrome')
   ? { channel: 'chrome', headless: true, args: ['--mute-audio'] }
   : { executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const context = await browser.newContext(flag('phone')
@@ -93,11 +97,13 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(300_000);
     page.on('pageerror', (e) => errors.push(`visit ${visit}: ${String(e).slice(0, 300)}`));
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Network.enable');
-    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
-    if (mbps > 0) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: mbps * 125_000, uploadThroughput: 800_000 });
-    if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
+    if (!safari) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Network.enable');
+      await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+      if (mbps > 0) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: mbps * 125_000, uploadThroughput: 800_000 });
+      if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
+    }
     await page.goto(base + (query ? (base.includes('?') ? '&' : '?') + query : ''), { waitUntil: 'commit' });
     await page.waitForFunction(() => document.body?.classList.contains('city-ready'));
     await page.waitForTimeout(2000);
