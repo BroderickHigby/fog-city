@@ -7,7 +7,6 @@ import { Builder } from './models.js';
 import { center, floor, near, end, pitch, lastBay, door, backDoor, frontLobby, backLobby, crossAisle, lobby } from './ferry-hall-plan.mjs';
 
 const cream = [.84,.707,.52], brick = [.59,.44,.295], steel = [.082,.058,.047];
-const concrete = [.207,.193,.183];
 const wood = [.236,.09,.033], umber = [.11,.043,.021], opal = [3.25,2.2,1.1];
 const tint = (rgb, k) => rgb.map(v => v*k);
 
@@ -423,8 +422,7 @@ export function addNave(hall) {
   const span = new T.InstancedMesh(section(),material(),lastBay*2+1);
   const b = new Builder(), ink = typeof document !== 'undefined' ? lettering() : null;
   const box = (x,y,z,w,h,d,c) => b.box(x,y,z,w,h,d,0,c);
-  // Slab and clerestory windows across the ends of the nave.
-  box(0,0,center,200,floor,11,concrete);
+  // Clerestory windows across the ends of the nave.
   for (const s of [-1,1]) {
     box(s*(end+.09),.15,center,.18,15.9,13,brick);
     box(s*(end-.01),.3,center,.06,11.65,7.2,[1.42,1.56,1.75]);
@@ -547,4 +545,5 @@ export function addNave(hall) {
   lod.addLevel(aisle,0);
   lod.addLevel(new T.Group(),126);
   hall.add(lod);
+  return lod;
 }

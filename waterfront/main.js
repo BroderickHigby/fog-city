@@ -2655,7 +2655,7 @@ async function start() {
     runClub.update(dt,camera.position);
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
-    city.update(sceneryViewer, dt, camera, simTick);
+    city.update(sceneryViewer, dt, camera, simTick, walking.player);
     baths.update(seconds,camera);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);

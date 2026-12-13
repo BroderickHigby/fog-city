@@ -637,8 +637,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     frontageFootObstacles: angler.footObstacles,
     streetLife: life,
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
-    update(position, dt, camera, tick=0) {
+    update(position, dt, camera, tick=0, walker = null) {
       if (disposed || !position) return;
+      ferry.updateMarket(walker, camera?.position);
       const x = finite(position.x, focus.x), z = finite(position.z, focus.z);
       if (startupFrames < 2) {
         startupFrames++;

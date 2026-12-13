@@ -297,7 +297,7 @@ export function addEntranceBuildings(scene,world) {
   const detailed=new T.Group();detailed.name='Entrance architecture at street level';
   const kit=new Builder(),roofs=texturedGeometry(),signs=texturedGeometry(),finishes=texturedGeometry();
   const fascia=texturedGeometry();
-  let silhouette,setShopDoor=()=>{};
+  let silhouette,shop;
   if(records.has(SHOP)) {
     const floor=3.45;
     for(const ring of shapes.sheds){woodFront(kit,ring,floor,10.38,'shed',finishes);roof(roofs,ring,10.38);}
@@ -310,7 +310,7 @@ export function addEntranceBuildings(scene,world) {
     eachFace(shapes.connector,f=>panel(kit,f,0,f.len,7.31,9.08,0,C.siding));
     roof(roofs,shapes.connector,9.08);
     giftFront(kit,roofs,signs,finishes,fascia);
-    setShopDoor=addGiftShopRoom(detailed);
+    shop=addGiftShopRoom(detailed);
     pavilion(kit,signs,finishes);guitarEntry(kit,signs,finishes,floor);
   }
   if(records.has(AQUARIUM))aquarium(kit,roofs,signs,finishes);
@@ -334,7 +334,8 @@ export function addEntranceBuildings(scene,world) {
     const distance=(cameraPosition.x+1427)**2+(cameraPosition.y-10)**2+(cameraPosition.z+1507)**2;
     if(detailed.visible && distance>480**2){detailed.visible=false;silhouette.visible=true;}
     else if(silhouette.visible && distance<420**2){detailed.visible=true;silhouette.visible=false;}
+    shop?.update(cameraPosition);
   }
   scene.add(group);
-  return {group,update,setShopDoor,replacedBuildings:[...records.values()]};
+  return {group,update,setShopDoor:shop?.setDoor ?? (()=>{}),replacedBuildings:[...records.values()]};
 }
