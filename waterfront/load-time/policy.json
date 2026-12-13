@@ -18,6 +18,7 @@
   "tiles/sf/world.colliders.bin"
  ],
  "soon": {
+  "^asset:taxi-": 0,
   "^models/waterfront-fleet/": 250
  },
  "seen": {

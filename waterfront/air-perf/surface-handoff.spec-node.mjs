@@ -4,6 +4,7 @@ import { Group, Mesh, MeshStandardMaterial, Scene, Texture, TextureLoader } from
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { useDeckMaps } from '../deck-surfaces/index.js';
+import { upgradeCabMaps } from '../load-time/cab-detail.js';
 import { vehicleFamilyFar } from '../family-models.js';
 import { createFieldViews } from '../race/field-game.js';
 import { installTextureGate, PLAY_FRAME_MS, waitForSurfaceMaps } from './texture-gate.js';
@@ -154,4 +155,25 @@ test('the racing sedan keeps a drawable body alongside its wheels through both u
   }
   assert.equal(stats.uploaded, 6);
   assert.ok(field.info()[0].loaded && !field.info()[0].gridBody);
+});
+
+test('the opening cab keeps its wheel map until the real upload queue releases its replacement', async t => {
+  const { stats, draw, frame } = openCity(t);
+  await frame();
+  const mip = new Texture();
+  mip.name = 'whl_orm';
+  const wheel = new MeshStandardMaterial({ metalnessMap: mip, roughnessMap: mip, aoMap: mip });
+  const loading = upgradeCabMaps(new Mesh(undefined, wheel), { whl_orm: 'wheel.webp' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stats.held, 1);
+  assert.equal(wheel.roughnessMap, mip);
+  draw(wheel);
+  await frame();
+  await loading;
+  assert.equal(stats.uploaded, 1);
+  assert.ok(wheel.roughnessMap !== mip && wheel.roughnessMap.version > 0);
+  assert.equal(wheel.roughnessMap, wheel.metalnessMap);
+  assert.equal(wheel.roughnessMap, wheel.aoMap);
+  draw(wheel);
+  assert.equal(stats.skippedDraws, 0);
 });

@@ -54,8 +54,8 @@ export function makeClassifier(policy, { base, holdOnly = null } = {}) {
   const placesFor = (key) => {
     if (!key) return null;
     // A vite build names an imported file <name>-<hash>.<ext>: find it by its name when only one file has it.
-    if (key.startsWith('asset:')) return byBasename.get(key.slice(6)) ?? null;
-    return places.get(key) ?? soon.find(([r]) => r.test(key))?.[1] ?? null;
+    const place = key.startsWith('asset:') ? byBasename.get(key.slice(6)) : places.get(key);
+    return place ?? soon.find(([r]) => r.test(key))?.[1] ?? null;
   };
   const classify = (url) => {
     if (!HEAVY.test(url) || /^(blob|data):/.test(url)) return 'start';

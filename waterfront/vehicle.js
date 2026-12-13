@@ -13,6 +13,7 @@ import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { patchLens } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
+import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
 import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
@@ -91,14 +92,15 @@ function contactShadow(anisotropy) {
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
-export async function createCab(scene, renderer, convertible = true, rideId = null, vehicleSurface = null) {
+export async function createCab(scene, renderer, convertible = true, rideId = null, vehicleSurface = null, openingPack = null) {
   const ride = SPORTS_RIDES[rideId] ?? null;
   if (ride) convertible = true;
   const chassis = new T.Group(),
     body = new T.Group();
   scene.add(chassis);
   chassis.add(body);
-  const model = (await createGltfLoader(renderer).loadAsync(ride?.url ?? (convertible ? openCabUrl : cabUrl))).scene;
+  const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
+  const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
   const cabNode = model.getObjectByName('cab');
   const cabin = cabNode.userData.cabin;
@@ -233,6 +235,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       chassis.updateMatrixWorld(true);
     },
   };
+  if (maps) upgradeCabMaps(body, maps).catch(error => console.warn('Cab detail unavailable', error));
   return {
     occupants,
     warm,
