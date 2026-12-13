@@ -3,11 +3,39 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
-import { bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
+import { bindRaceStart, bindTouchDriving, thumbTravel, touchDrivingInput } from './touch-driving.mjs';
 
 const dt = 1/60;
 const grip = { arcadeCab:true, serviceBrake:true, capacity:[2.28,2.28,2.28,2.28], halfTrack:.77, yawK2:1.6 };
 const drive = (car, input, limits = grip) => ({...car, ...stepReferenceDriving(car, {...input,actions:0}, 1, 0, 0, 25, limits)});
+
+test('only an accepted touch start engages race gas, after grid placement', () => {
+  const button = new EventTarget(), calls = [];
+  let accepted = true;
+  bindRaceStart(button, () => { calls.push('grid'); return accepted; }, () => calls.push('gas'));
+  const send = (type, pointerType, detail = 0) =>
+    button.dispatchEvent(Object.assign(new Event(type), { pointerType, detail }));
+
+  send('pointerdown', 'touch');
+  assert.deepEqual(calls, []);
+  send('click', 'touch', 1);
+  assert.deepEqual(calls.splice(0), ['grid', 'gas']);
+  // Older click events lack pointerType.
+  send('pointerdown', 'touch');
+  send('click', undefined, 1);
+  assert.deepEqual(calls.splice(0), ['grid', 'gas']);
+
+  send('pointerdown', 'touch');
+  send('pointercancel', 'touch');
+  send('click', undefined, 1);
+  send('pointerdown', 'touch');
+  send('click', ''); // keyboard shortcut calls button.click()
+  send('pointerdown', 'mouse');
+  send('click', 'mouse', 1);
+  accepted = false;
+  send('click', 'touch', 1);
+  assert.deepEqual(calls, ['grid', 'grid', 'grid', 'grid']);
+});
 
 test('touch gas cruises at city speed, eases into corners, and reserves high acceleration for Boost', () => {
   function simulate(steer, pedal) {

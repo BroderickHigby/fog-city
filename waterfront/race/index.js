@@ -562,9 +562,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * One sim tick. ctx: { car, horn (rising edge), blocked, driving, throttle (the player's own), touch,
    * dt, walker (the player on foot, or null) }.
    */
-  let touchKeys = false;
+  let touchKeys = false, autoGas = false;
   function tick({ car, horn = false, blocked = null, driving = false, throttle = 0, touch = false, dt = 1 / HZ, walker = null, worldReady = undefined }) {
     // A phone shows the touch buttons in the countdown line (the pad, or a coarse pointer before the first touch).
+    autoGas = touch;
     touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
     const input = { horn: horn || pendingHorn, blocked, driving };
     pendingHorn = false;
@@ -1024,7 +1025,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return 'Race Dax for ' + START.stake + ' · here he comes';
-    if (state.phase === 'countdown' && course.opening && !rematch) return touchKeys ? 'Push the right stick up to accelerate' : 'Hold W to accelerate  ·  A / D to steer';
+    if (state.phase === 'countdown' && course.opening && !rematch) {
+      if (autoGas) return 'Auto gas · Pull right stick down to brake';
+      return touchKeys ? 'Push the right stick up to accelerate' : 'Hold W to accelerate  ·  A / D to steer';
+    }
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (H) · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
     if (state.phase === 'result') return 'Honk for a rematch (H)';

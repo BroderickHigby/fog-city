@@ -21,6 +21,7 @@ import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents,
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 
@@ -134,11 +135,13 @@ export function attachSticky(ctx) {
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
     // The grid is already on screen. Use the same input for audio and the first countdown tone.
-    introRace.onclick = () => {
-      if (get().mode !== 'intro') return;
+    bindRaceStart(introRace, () => {
+      if (get().mode !== 'intro') return false;
       act.chooseMode('driver', true);
-      startOpening(true);
-    };
+      return startOpening(true);
+    }, act.launchByTouch);
+    const guide = document.querySelector('#intro .touch-guide');
+    if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
     race.previewOpening();
     // the game opens on the grid: the taxi stands on The Embarcadero by the Ferry Building
     // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street

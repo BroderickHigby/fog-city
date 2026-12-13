@@ -39,6 +39,20 @@ export function touchDrivingInput(previous, target, pedals, speed, dt, race = fa
   return { steer, throttle, brake, kickdown: boost && !race, handbrake };
 }
 
+// Some browsers deliver a MouseEvent for a tap. Remember its pointer source, but
+// never arm the throttle on pointerdown, a keyboard click or a scripted .click().
+export function bindRaceStart(button, start, launch) {
+  let finger = false;
+  button.addEventListener('pointerdown', event => { finger = event.pointerType === 'touch'; });
+  button.addEventListener('pointercancel', () => { finger = false; });
+  button.addEventListener('click', event => {
+    const tapped = event.pointerType === 'touch' || (!event.pointerType && event.detail > 0 && finger);
+    finger = false;
+    // Placing the cab on the grid resets input, so engage only after a successful start.
+    if (start() && tapped) launch();
+  });
+}
+
 // Each stick captures its own finger. A second contact never steals an axis.
 function bindStick(slider, vertical, engage) {
   const pad = slider.parentElement;
