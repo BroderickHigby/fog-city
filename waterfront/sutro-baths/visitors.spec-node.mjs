@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Group } from 'three';
+import { bathers } from './life.js';
 import { buildWorld, circleBlocked } from '../../src/sim/world.ts';
-import { X, Z, sutroWorld } from './site.mjs';
+import { X, Z, sutroWorld, cliffPoint } from './site.mjs';
 import { stroll, visitorPaths } from './visitors.js';
 
 test('walks coast to a stop, turn while planted, and resume without resetting the stride',()=>{
@@ -40,4 +42,44 @@ test('visitor lanes and stops keep a full stride clear of the risers, rails and 
       }
     }
   }
+});
+
+test('veranda visitors keep moving past the water cutoff and leave no frozen bodies or shadows',()=>{
+  const root=new Group();
+  // Supply just the canvas used to paint the contact shadow.
+  const previous=globalThis.document;
+  globalThis.document={createElement:()=>({getContext:()=>({
+    createRadialGradient:()=>({addColorStop(){}}),fillRect(){},
+  })})};
+  let update;
+  try { update=bathers(root,false,()=>27); }
+  finally {
+    if(previous===undefined) delete globalThis.document;
+    else globalThis.document=previous;
+  }
+  const moving=root.getObjectByName('Sutro visitors and swimmers');
+  const heads=moving.getObjectByName('park-life heads');
+  const shadows=moving.children.find(child=>child.isInstancedMesh);
+  assert.ok(moving.getObjectByName('park-life near bodies'));
+  const [x,z]=cliffPoint(-10,23.6);
+  function sample(t,radius) {
+    const k=radius/Math.hypot(x-X,z-Z);
+    return update(t,{x:X+k*(x-X),y:30,z:Z+k*(z-Z)},radius);
+  }
+  assert.equal(sample(5,349.9).length,18);
+  const start=shadows.instanceMatrix.array[12];
+  sample(5.5,350.5);
+  assert.ok(moving.visible && shadows.count>0);
+  assert.notEqual(shadows.instanceMatrix.array[12],start);
+  const version=heads.instanceMatrix.version;
+  for(const radius of [352,1000,1200]){
+    sample(8,radius);
+    assert.equal(moving.visible,false);
+    assert.equal(heads.instanceMatrix.version,version);
+  }
+  // The walker has moved on by the time the camera returns.
+  sample(13,350.5);
+  assert.ok(moving.visible && heads.instanceMatrix.version>version);
+  assert.equal(shadows.count,0);
+  assert.equal(heads.count,30);
 });

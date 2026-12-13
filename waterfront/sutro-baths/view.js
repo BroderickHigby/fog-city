@@ -7,7 +7,7 @@ import { buildHall } from './hall.js';
 import { buildDeck } from './deck.js';
 import { buildShore } from './shore.js';
 import { decorate } from './ornament.js';
-import { bathers } from './life.js';
+import { bathers, WATER_RANGE } from './life.js';
 import { addWater } from './water.js';
 
 export function createBaths(scene, low, ground) {
@@ -23,14 +23,15 @@ export function createBaths(scene, low, ground) {
   const pennant=buildCliffHouse(root,boards);
   const heights=addHeights(root, ground, low, scene);
   scene.add(root);
-  const swimmers=bathers(root,low,ground);
+  const updatePeople=bathers(root,low,ground);
   const water=addWater(root,POOLS,low);
   return (seconds,camera)=>{
     const distance=Math.hypot(camera.position.x-X,camera.position.z-Z);
     root.visible=distance<1100;
     if (root.visible) { heights(camera); pennant(seconds); }
-    if (distance<350) {
-      water(seconds,camera,swimmers(seconds,camera.position));
+    const swimmers=updatePeople(seconds,camera.position,distance);
+    if (distance<WATER_RANGE) {
+      water(seconds,camera,swimmers);
       shore(seconds);
     }
   };

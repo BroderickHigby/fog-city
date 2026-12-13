@@ -38,6 +38,10 @@ const watchers=[
 ];
 export const visitorPaths=[...walks,...watchers];
 export const visitorCount=visitorPaths.length;
+// On straight paths, the farthest point from the Baths is an endpoint.
+const extent=Math.max(...visitorPaths.flat().filter(Array.isArray).map(([x,z])=>Math.hypot(x,z)));
+const sightRange=low=>low?85:145;
+export const visitorReach=low=>extent+sightRange(low);
 
 // One second for each acceleration ramp. The area under the speed curve
 // gives both the position and the gait phase. Ease the turn during the stop.
@@ -51,6 +55,7 @@ export function stroll(t,length,speed,pause) {
 }
 
 export function visitors(root,ground,low) {
+  const rangeSquared=sightRange(low)**2;
   const cast=visitorPaths.map(([a,b],i)=>{
     const d=bodyDims({height:1.56+((i*11)%14)*.023,build:Math.sin(i*4.15)});
     const m={kind:'adult',seed:2388+i*1379};
@@ -92,7 +97,7 @@ export function visitors(root,ground,low) {
           handR:side(1,.09,-.46+.29*wave,-.15-.23*wave)});
       }
       const wx=X+x,wz=Z+z;
-      if((wx-eye.x)**2+(wz-eye.z)**2>(low?85:145)**2) continue;
+      if((wx-eye.x)**2+(wz-eye.z)**2>rangeSquared) continue;
       const y=(cliffFloor(wx,wz)??sutroFloor(wx,wz)??ground(wx,wz))-Y;
       pose.hTurn=.38*Math.sin(time*.81);
       visible.push({m:p,pose,wx:x,wy:y,wz:z,wh:heading,
