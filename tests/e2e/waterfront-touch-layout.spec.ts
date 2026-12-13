@@ -397,6 +397,62 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#options")).toBeHidden();
 });
 
+test("Drive free restores the menu race once the last passenger has left", async ({ page }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
+      import { fareTarget } from '/waterfront/journey.mjs';
+      const $ = id => document.getElementById(id);
+      const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
+      const car = { ...openingGrid(roads), speed: 0 };
+      const state = { mode: 'driver', car };
+      $('intro').hidden = true;
+      $('hud').hidden = false;
+      addEventListener('trip', ({ detail: { tripId, phase, rider } }) => {
+        state.rider = rider;
+        if (!phase) return; // Completed fares stay on the meter as the passenger walks away.
+        state.fare = { tripId, phase, pickup: { ...car, s: 0 }, drop: { ...car, s: 800 } };
+        if (phase === 'complete') state.receipt = { amount: 1500 };
+      });
+      attachSticky({ $, roads, get: () => ({ ...state, target: fareTarget(state.fare) }),
+        race: { info: () => ({ phase: 'idle' }), previewOpening() {} },
+        meter: { adjust() {} }, act: { requestRider() {} } });
+    `,
+  }));
+  await page.goto("/waterfront/?opening=1");
+  const shortcut = page.locator("#sticky-race");
+  await expect(shortcut).toBeAttached();
+  async function step(tripId: number, rider: string, phase?: string) {
+    await page.evaluate(detail => window.dispatchEvent(new CustomEvent("trip", { detail })), { tripId, phase, rider });
+    await page.clock.runFor(32);
+  }
+  for (let id = 1; id <= 5; id++) {
+    await step(id, "waiting", "pickup");
+    await expect(shortcut).toHaveJSProperty("hidden", true);
+    await step(id, "boarded", "drop");
+    await expect(shortcut).toHaveJSProperty("hidden", true);
+    await step(id, "boarded", "complete");
+  }
+  await page.getByRole("button", { name: "Drive free" }).tap();
+  await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
+  for (const rider of ["boarded", "exiting", "alighting"]) {
+    await step(5, rider);
+    await expect(shortcut).toBeHidden();
+  }
+  await step(5, "walking-off");
+  await expect(shortcut).toBeVisible();
+  // A fare without a metered trip ID has a target but starts no shift.
+  for (const phase of ["pickup", "drop"]) {
+    await step(0, "gone", phase);
+    await expect(shortcut).toBeHidden();
+  }
+  await step(0, "gone", "expired");
+  await expect(shortcut).toBeVisible();
+});
+
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 

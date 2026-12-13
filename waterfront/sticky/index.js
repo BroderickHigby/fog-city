@@ -84,6 +84,10 @@ export function openingGrid(roads) {
   try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT] : null; } catch { return null; }
 }
 
+// A completed fare stays on the meter. Keep the cab reserved only until the
+// passenger clears the door and starts walking away.
+const riderUsingCab = new Set(['approaching', 'boarding', 'boarded', 'exiting', 'alighting']);
+
 export function attachSticky(ctx) {
   const { $, race, meter, roads, params = new URLSearchParams(location.search), touch = null, get, act } = ctx;
   let storage = ctx.storage;
@@ -382,7 +386,7 @@ export function attachSticky(ctx) {
     // S0: the free race in the drive menu, the sights, the finish
     const onOpening = info.course === 'opening';
     raceBtn.hidden = !(opening.wanted && opening.grid && !opening.raced && g.mode === 'driver'
-      && !g.walking && !g.fare && info.phase === 'idle' && !card && !shift.on);
+      && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on);
     if (onOpening && info.phase === 'racing') {
       const sight = sightAt(info.best);
       if (sight && sight !== lastSight) { lastSight = sight; showToast(sight.name, sight.line); }
