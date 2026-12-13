@@ -2903,6 +2903,13 @@ async function start() {
       },
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
       placeCar(x, z, heading, speed = 0) { if (!recoverCab({ x, z, heading, y: ground(x, z) })) return false; car = { ...car, speed }; previousCar = car; return true; },
+      // The route the cab follows now (a booked fare's, a waypoint's, or the start's own): its pose `s` metres along,
+      // in its lane or `offset` m right of its middle, with the street's numbers there. For a test driver that
+      // follows the arrows (scripts/qa/waterfront/playthrough).
+      routeAt(s, offset) {
+        const lane = navigation.lane(s), e = navigation.street(s);
+        return { ...navigation.at(s, offset ?? lane), lane, width: e.width, lanes: e.lanes ?? null, oneway: Boolean(e.oneway), name: e.name };
+      },
       // Frame-by-frame film (waterfront/foot-moves): film({ clock: true }) holds the sim until
       // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there; with takeover: true it films the pulled-out driver (heights over his ground).
       film(options = null) {

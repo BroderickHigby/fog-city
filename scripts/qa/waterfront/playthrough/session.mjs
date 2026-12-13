@@ -1,0 +1,312 @@
+// One player: a browser on the game with the bot in it (page.js), and what a scenario does with it:
+// start the game, set the bot a goal, wait for something in game time, and write down what went wrong.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const HZ = 60;
+
+/** The script put in every page: bot-core.mjs (its exports taken off) and page.js, in one closure. */
+export function pageScript(options = {}) {
+  const core = readFileSync(path.join(here, 'bot-core.mjs'), 'utf8').replace(/^export /gm, '');
+  const page = readFileSync(path.join(here, 'page.js'), 'utf8');
+  return `(() => {\nif (window.__pt) return;\nconst PT_OPTIONS = ${JSON.stringify(options)};\n${core}\n${page}\n})();`;
+}
+
+/** The browser: Playwright's Chromium, or the one this machine has (the cloud containers keep theirs in /opt/pw-browsers). */
+/**
+ * The browser for a run. `url`: the game's address. A bot never writes to a hosted service (the leaderboard,
+ * the multiplayer rooms, analytics): the browser reaches no host but the game's own and this machine, whatever
+ * page it plays (hostGuard).
+ */
+export async function launchBrowser({ gpu = false, headless = true, url = null } = {}) {
+  const { chromium } = await import('@playwright/test');
+  const local = process.env.PLAYTHROUGH_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  return chromium.launch({
+    headless,
+    executablePath: local,
+    channel: local ? undefined : process.env.PLAYTHROUGH_CHANNEL || undefined,
+    args: ['--mute-audio', '--no-sandbox', ...hostGuard(url), ...(gpu ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])],
+  });
+}
+/**
+ * Chromium's flags that keep the browser on the game's own host and this machine. Every other address goes
+ * to a proxy that does not exist (this machine's port 9, where nothing listens), so the request fails at
+ * once; and no other host name is found. Two rules, because a machine that sends its traffic through a proxy
+ * of its own never looks a name up.
+ */
+export function hostGuard(url) {
+  const hosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+  try { if (url) hosts.add(new URL(url).hostname); } catch { /* no address: this machine only */ }
+  return [
+    '--proxy-server=http://127.0.0.1:9',
+    '--proxy-bypass-list=' + [...hosts].join(';'),
+    '--host-resolver-rules=' + ['MAP * ~NOTFOUND', ...[...hosts].map((h) => 'EXCLUDE ' + h)].join(', '),
+  ];
+}
+
+/** The findings a picture is taken of when they happen. */
+const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
+
+export class StepFailed extends Error {
+  constructor(message, detail = {}) { super(message); this.name = 'StepFailed'; this.detail = detail; }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class Session {
+  /**
+   * options: { url (the game's address), out (a directory for this run's files), name, seed, skill ('novice' |
+   * 'average' | 'expert'), slice (game seconds a drawn frame, .1), draw (draw every frame: slow), gpu, viewport, log }
+   */
+  constructor(browser, options) {
+    this.browser = browser;
+    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: { width: 480, height: 300 }, findingPictures: 6, log: () => {}, ...options };
+    this.steps = [];
+    this.findings = [];
+    this.trace = [];
+    this.errors = [];
+    this.pictures = [];
+    this.started = Date.now();
+    this.memory = [];
+    this.blocked = new Set(); // (other hosts the game asked for: the browser's guard finds none of them)
+    this.memoryAt = 0;
+    this.crashed = false;
+    this.findingShots = 0;
+    this.last = null;
+  }
+
+  log(...words) { this.o.log(`[${this.o.name}]`, ...words); }
+
+  /** Open the game (a first visit: an empty profile) and wait for its start menu. `query`: the address's parameters. */
+  async boot(query = {}, { storage = null, timeout = 420000 } = {}) {
+    this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1 });
+    this.page = await this.context.newPage();
+    const page = this.page, origin = new URL(this.o.url).origin, host = new URL(this.o.url).hostname;
+    // (the hosts the game asked for that are not its own: launchBrowser's guard lets none of them be found)
+    const other = (address) => { try { const u = new URL(address); if (u.hostname && u.hostname !== host && !/^(data|blob|about):$/.test(u.protocol)) this.blocked.add(u.host); } catch { /* not an address */ } };
+    page.on('request', (r) => other(r.url()));
+    page.on('websocket', (ws) => other(ws.url()));
+    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed }));
+    if (storage) await page.addInitScript((items) => { try { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); } catch { /* no storage */ } }, storage);
+    // (a page that died, most often for lack of memory: every wait ends at once with that reason)
+    this.gone = new Promise((_, no) => {
+      page.on('crash', () => { this.crashed = true; no(new StepFailed('The browser tab crashed (out of memory is the usual cause)', { crash: true, memory: this.memory.at(-1) ?? null })); });
+      page.on('close', () => no(new StepFailed('The browser tab closed', { crash: true })));
+    });
+    this.gone.catch(() => {});
+    page.on('pageerror', (e) => this.errors.push({ kind: 'page-error', text: String(e.message).slice(0, 600), at: this.last?.t ?? null }));
+    page.on('console', (m) => {
+      if (m.type() !== 'error') return;
+      const text = m.text();
+      if (/GL Driver Message|KHR_parallel_shader_compile|Failed to load resource: net::ERR_(ABORTED|FAILED)/.test(text)) return;
+      this.errors.push({ kind: 'console-error', text: text.slice(0, 600), at: this.last?.t ?? null });
+    });
+    page.on('requestfailed', (r) => {
+      const why = r.failure()?.errorText ?? 'failed';
+      if (new URL(r.url()).origin === origin && !/ERR_ABORTED|cancelled/i.test(why)) this.errors.push({ kind: 'request-failed', text: why + ' ' + r.url().slice(0, 300), at: this.last?.t ?? null });
+    });
+    page.on('response', (r) => {
+      const a = new URL(r.url());
+      if (a.origin === origin && r.status() >= 400) this.errors.push({ kind: 'http-' + r.status(), text: a.pathname.slice(0, 300), at: this.last?.t ?? null });
+    });
+    const url = new URL(this.o.url);
+    // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off)
+    for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', ...query })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
+    this.address = url.href;
+    const t0 = Date.now();
+    await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const v = await this.view();
+      if (v.dialog || v.failure) throw new StepFailed('The game showed its failure dialog while starting: ' + (v.dialog ?? v.failure?.message), { failure: v.failure });
+      if (v.ready && v.mode === 'intro' && await page.evaluate(() => { const b = document.getElementById('drive'), r = document.getElementById('sticky-intro-race'); return Boolean(b && !b.disabled && (!r || !r.disabled)); })) break;
+      if (v.ready && v.mode !== 'intro') break; // (a start that walks straight in: the Sutro Baths)
+      if (Date.now() > deadline) throw new StepFailed(`The start menu did not come within ${Math.round(timeout / 1000)} s`, { view: v });
+      await sleep(500);
+    }
+    this.bootSeconds = +((Date.now() - t0) / 1000).toFixed(1);
+    this.revision = await page.evaluate(() => document.querySelector('meta[name="fogcity-revision"]')?.content ?? null);
+    await page.evaluate(([skill, seed, step]) => { window.__pt.setSkill(skill, seed); window.__pt.padOn(true); window.__pt.stepName = step; }, [this.o.skill, this.o.seed, this.stepName ?? null]);
+    await this.warp(true);
+    return this.view();
+  }
+
+  /** The warp: each drawn frame is `slice` seconds of game time. Off: the real clock. */
+  async warp(on) { return this.page.evaluate(([on, slice]) => window.__pt.setWarp(on, slice), [on, this.o.slice]); }
+
+  /** The game now (page.js pt.view), with the bot's new findings and trace taken into this session. */
+  async view() {
+    const got = await this.call(() => {
+      const pt = window.__pt;
+      return { view: pt.view(), findings: pt.takeFindings(), trace: pt.takeTrace() };
+    });
+    this.trace.push(...got.trace);
+    this.last = got.view;
+    // (memory, twice a minute: a game that grows without end is a finding of its own)
+    if (got.view.ready && got.view.memory && Date.now() - this.memoryAt > 30000) {
+      this.memoryAt = Date.now();
+      this.memory.push({ t: got.view.t, ...got.view.memory });
+    }
+    for (const f of got.findings) {
+      this.findings.push(f);
+      this.log('finding', f.type, `at ${f.x}, ${f.z}`, f.street ?? '', f.step ? `(${f.step})` : '');
+      // A picture of the worst ones (a few a run: a picture takes seconds on the software renderer).
+      if (PICTURED.has(f.type) && this.findingShots < this.o.findingPictures) {
+        this.findingShots++;
+        f.picture = await this.picture(`finding-${this.findings.length}-${f.type}`).catch(() => null);
+      }
+    }
+    return got.view;
+  }
+
+  /** Run `fn(arg)` in the page. Ends with the reason when the tab has crashed, and after a minute without an answer. */
+  async call(fn, arg) {
+    let timer = null;
+    const slow = new Promise((_, no) => { timer = setTimeout(() => no(new StepFailed('The page did not answer for 60 s (it hangs, or it is out of memory)', { hang: true })), 60000); });
+    try { return await Promise.race([this.page.evaluate(fn, arg), this.gone, slow]); }
+    finally { clearTimeout(timer); }
+  }
+
+  /** What the bot does now: { kind: 'idle' | 'brake' | 'race' | 'route' | 'points' | 'walk', ... } (page.js). */
+  async goal(goal) { return this.call((g) => window.__pt.setGoal(g), goal); }
+
+  /** A click on a control, made in the page (a pointer click can wait many seconds on a software-drawn frame). */
+  async click(selector, { must = true } = {}) {
+    const done = await this.call((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return 'missing';
+      if (el.disabled) return 'disabled';
+      const box = el.getBoundingClientRect();
+      if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') return 'hidden';
+      el.click();
+      return 'ok';
+    }, selector);
+    if (done !== 'ok' && must) throw new StepFailed(`Could not press ${selector}: it is ${done}`);
+    return done === 'ok';
+  }
+
+  /** A key that acts once (f, e, r, t, l, Escape), pressed as a player presses it. */
+  async key(key) { return this.call((k) => window.__pt.key(k), key); }
+  async tap(button, polls = 8) { return this.call(([b, n]) => window.__pt.tap(b, n), [button, polls]); }
+  async quiet(type, seconds = 3) { return this.call(([t, s]) => window.__pt.quiet(t, s), [type, seconds]); }
+  async eval(fn, arg) { return this.call(fn, arg); }
+
+  /**
+   * Wait for `done(view)` to be true. `sim`: the game seconds it may take (counted on the simulation's own
+   * clock); `wall`: the real seconds (for a wait where the simulation does not run: the menu, a load).
+   * Fails at once on the game's failure dialog or a `fail(view)` that returns a reason.
+   */
+  async until(what, done, { sim = 60, wall = null, fail = null, every = 400 } = {}) {
+    const v0 = await this.view();
+    const simEnd = v0.ready ? v0.t + sim : null, wallEnd = Date.now() + (wall ?? Math.max(120, sim * 4)) * 1000;
+    let told = Date.now();
+    for (;;) {
+      const v = await this.view();
+      if (Date.now() - told > 30000 && v.ready) {
+        told = Date.now();
+        this.log(`... ${what}: game ${v.t.toFixed(0)} s, at ${v.car.x.toFixed(0)}, ${v.car.z.toFixed(0)}, ${(v.car.speed * 2.237).toFixed(0)} mph, race ${v.race.phase} ${Math.round(v.race.s)} m, fare ${v.fare.phase ?? 'none'} ${Math.round(v.route.s)} of ${Math.round(v.route.length)} m${v.bot.plan?.why ? ', ' + v.bot.plan.why : ''}${v.memory?.heapMB ? `, heap ${v.memory.heapMB} MB` : ''}`);
+      }
+      if (v.dialog || v.failure) throw new StepFailed(`The game showed its failure dialog while waiting for: ${what}`, { dialog: v.dialog, failure: v.failure });
+      if (v.bot?.error) throw new StepFailed(`The bot stopped (${v.bot.error.split('\n')[0]}) while waiting for: ${what}`, { bot: v.bot });
+      if (done(v)) return v;
+      const why = fail?.(v);
+      if (why) throw new StepFailed(`${what}: ${why}`, { view: brief(v) });
+      if (simEnd !== null && v.ready && v.t > simEnd) throw new StepFailed(`${what}: not within ${sim} s of game time`, { view: brief(v), timeout: 'sim' });
+      if (Date.now() > wallEnd) throw new StepFailed(`${what}: not within ${Math.round((wall ?? Math.max(120, sim * 4)))} s of real time (game time ${v.ready ? (v.t - (v0.t ?? 0)).toFixed(0) : '?'} s)`, { view: brief(v), timeout: 'wall' });
+      await sleep(every);
+    }
+  }
+
+  /**
+   * Drive: set the bot `goal` and wait for `done(view)`. `progress(view)` is a number that must keep growing
+   * (metres along the route or the course); when it has not grown by 15 in `stall` game seconds that the car
+   * was free to move in (not held at a signal, not boarding), the drive fails. The bot is left on its goal.
+   */
+  async drive(what, goal, done, { sim = 600, progress = null, stall = 90, fail = null } = {}) {
+    await this.goal(goal);
+    let best = -Infinity, since = null;
+    return this.until(what, done, { sim, fail: (v) => {
+      const why = fail?.(v);
+      if (why) return why;
+      if (!progress) return null;
+      const p = progress(v);
+      if (since === null || p > best + 15 || p < best - 200 || v.waitingFor || v.race.brakesHeld) { best = p; since = v.t; return null; }
+      return v.t - since > stall ? `the car made no progress for ${stall} s of game time (it is ${Math.round(p)} m along)` : null;
+    } });
+  }
+
+  /** Let `seconds` of game time pass. */
+  async pass(seconds) { const v0 = await this.view(); return this.until(`${seconds} s to pass`, (v) => v.t >= v0.t + seconds, { sim: seconds + 30 }); }
+
+  /** One named step of a scenario. A step that throws is a failed step with a picture; the scenario decides whether to go on. */
+  async step(name, fn) {
+    const entry = { name, ok: false, simStart: this.last?.t ?? 0, wallStart: Date.now() };
+    this.steps.push(entry);
+    this.stepName = name;
+    await this.page?.evaluate((n) => { window.__pt.stepName = n; }, name).catch(() => {});
+    this.log('step', name);
+    try {
+      const result = await fn();
+      entry.ok = true;
+      if (result !== undefined) entry.result = result;
+    } catch (error) {
+      entry.error = String(error.message ?? error).split('\n')[0];
+      if (error instanceof StepFailed) entry.detail = error.detail;
+      else entry.stack = String(error.stack ?? '').split('\n').slice(0, 4).join(' | ');
+      entry.picture = await this.picture(`${this.steps.length}-${slug(name)}`).catch(() => null);
+      this.log('FAILED', name, '·', entry.error);
+    }
+    entry.simSeconds = +((this.last?.t ?? 0) - entry.simStart).toFixed(1);
+    entry.wallSeconds = +((Date.now() - entry.wallStart) / 1000).toFixed(1);
+    delete entry.wallStart;
+    return entry;
+  }
+
+  /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. */
+  async picture(name) {
+    if (!this.o.out || !this.page || this.crashed) return null;
+    mkdirSync(this.o.out, { recursive: true });
+    const file = path.join(this.o.out, `${this.o.name}-${name}.jpg`);
+    await this.page.evaluate(async () => { const pt = window.__pt; pt.hold(true); pt.wasDrawing = pt.drawing(); pt.draw(true); await pt.frames(3); });
+    try { await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }); }
+    finally { await this.page.evaluate(() => { const pt = window.__pt; pt.draw(pt.wasDrawing); pt.hold(false); }).catch(() => {}); }
+    this.pictures.push(path.basename(file));
+    return path.basename(file);
+  }
+
+  /** The run's record. */
+  report(extra = {}) {
+    const failed = this.steps.filter((s) => !s.ok);
+    return {
+      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, address: this.address ?? null, revision: this.revision ?? null,
+      result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name),
+      bootSeconds: this.bootSeconds ?? null, simSeconds: +(this.last?.t ?? 0).toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
+      steps: this.steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,
+      earnings: this.last?.earnings ?? null, memory: this.memory, crashed: this.crashed, blockedHosts: [...this.blocked].sort(), trace: this.trace, ...extra,
+    };
+  }
+
+  async close() {
+    try { if (this.page) await this.view(); } catch { /* the page is gone */ }
+    await this.context?.close().catch(() => {});
+  }
+}
+
+function dedupe(errors) {
+  const seen = new Map();
+  for (const e of errors) { const k = e.kind + ' ' + e.text; if (seen.has(k)) seen.get(k).count++; else seen.set(k, { ...e, count: 1 }); }
+  return [...seen.values()];
+}
+const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+/** The part of a view worth keeping in a failed step. */
+export function brief(v) {
+  if (!v?.ready) return v;
+  return { t: v.t, mode: v.mode, car: { x: +v.car.x.toFixed(1), z: +v.car.z.toFixed(1), speed: +v.car.speed.toFixed(1) }, onFoot: v.onFoot && { x: +v.onFoot.x.toFixed(1), z: +v.onFoot.z.toFixed(1) },
+    route: v.route && { s: Math.round(v.route.s), length: Math.round(v.route.length), cross: +(v.route.cross ?? 0).toFixed(1) }, waitingFor: v.waitingFor,
+    fare: { phase: v.fare.phase, left: v.fare.left, passenger: v.fare.passenger, target: v.fare.target && { x: +v.fare.target.x.toFixed(1), z: +v.fare.target.z.toFixed(1), s: Math.round(v.fare.target.s ?? 0) } },
+    race: { phase: v.race.phase, course: v.race.course, s: Math.round(v.race.s), finish: Math.round(v.race.finish), seconds: +v.race.seconds.toFixed(1), notice: v.race.notice },
+    cents: v.earnings?.cents, bot: v.bot?.input && { throttle: +(v.bot.input.throttle ?? 0).toFixed(2), brake: +(v.bot.input.brake ?? 0).toFixed(2), steer: +(v.bot.input.steer ?? 0).toFixed(2), limit: v.bot.input.limit }, menuOpen: v.menuOpen };
+}
+export { HZ, sleep, writeFileSync };
