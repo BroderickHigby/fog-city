@@ -21,6 +21,20 @@ The package embeds the public static build inside the signed app. An internal We
 
 The verifier extracts the archive, checks its signature, entitlements and minimum system version for both CPU slices, and starts a separate muted QA window behind the active app. It opens the real game, selects driving and sends W only to that window. Its receipt includes actual driving distance, keyboard event provenance, local/online source and HTTP resource count. WebKit suppresses display-frame callbacks for an occluded window on some systems. In QA mode the verifier records whether it had to deliver pending presentation callbacks while hidden. Ordinary play uses WebKit’s own frame clock. Release verification requires native frames, the embedded site with a valid revision, and zero HTTP resources. Set `FOG_CITY_COMPOSITOR_PROBE=1` to require the same native clock for local QA. The probe uses an eight-pixel-square, non-key, click-through window in the reserved menu-bar area, with a normal-size WebKit rendering surface behind it. This mode requires native frames and skips synthetic presentation entirely.
 
+## What the app adds to the game
+
+The app runs the same game files as the website and changes no rule of the game. [PageBridge.swift](./Sources/PageBridge.swift) holds what the app adds to a game page.
+
+- A key that the game does not use (Q, M, or any key on the start menu) plays no alert sound.
+- Credits and source pages open in their own window, and the game keeps running behind them. Links to other websites open in the default browser.
+- The display stays awake while a controller drives or a Ride along plays. Keyboard and pointer play keep it awake without help.
+- The game comes back in full screen when the player left it in full screen.
+- The bundled game starts with multiplayer, the shared leaderboard and visit counts off (`?mp=0&board=0&analytics=off`), because it makes no network connection. Local best times stay. The **Play on Mac** link is hidden.
+- **Fog City → About Fog City** shows the app version, the build number of the package and the game build. Launch diagnostics also keep the first uncaught errors of the game page.
+- The sandbox lets WebKit read USB and wireless game controllers.
+
+`package.sh` gives each package a build number from the UTC date and time; set `FOG_CITY_BUILD` to choose one. The verifier checks that the running app reports the version in its `Info.plist`, that the page got the app's additions, and it prints each error the game page reported. Set `FOG_CITY_FRONT=1` for a local run that also proves the alert sound fix: the QA window then takes the keyboard for about one minute, so do not type during that run.
+
 ## Produce a trusted public archive
 
 Set `DEVELOPER_ID_APPLICATION` to an installed Developer ID Application identity with its private key, `NOTARY_KEYCHAIN_PROFILE` to an authorized, configured notarytool keychain profile and `FOG_CITY_SITE_DIR` to the built full game. Run the following commands.

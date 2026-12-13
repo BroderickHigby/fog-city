@@ -6,7 +6,13 @@ import WebKit
 final class GameSmoke {
     private let web: WKWebView
     private let window: NSWindow
-    init(web: WKWebView, window: NSWindow) { self.web = web; self.window = window }
+    /// With `--front` the QA window is the key window. Then a key the page does not use comes back
+    /// to the window, as it does for a player, and the receipt counts it (`unusedKeys`).
+    private let pressUnusedKey: Bool
+    private let facts: @MainActor () -> [String: Any]
+    init(web: WKWebView, window: NSWindow, pressUnusedKey: Bool = false, facts: @escaping @MainActor () -> [String: Any] = { [:] }) {
+        self.web = web; self.window = window; self.pressUnusedKey = pressUnusedKey; self.facts = facts
+    }
 
     // WebKit may suppress rAF in a fully occluded window, even with its CPU scheduling enabled.
     // Keep the game's existing frame callback and simulation intact. Only the QA driver supplies
@@ -87,7 +93,7 @@ final class GameSmoke {
                 guard let x = initial["x"] as? Double, let z = initial["z"] as? Double else { throw failure("No initial car position") }
                 stage = "driving"
                 note("Driver entered at "+String(describing: initial))
-                try postW(.keyDown)
+                try post("w", 13, .keyDown)
                 let driving = try await waitFor("""
                     (() => {
                       const g=window.__waterfront.info();
@@ -96,11 +102,19 @@ final class GameSmoke {
                         mode:g.mode, metres:d, speed:g.car.speed, grounded:g.car.grounded, draws:g.draws,
                         triangles:g.triangles, keys:window.__macSmokeKeys, presentation:window.__macPresentationProbe(), landmarks:g.cityLoad?.landmarks, missing:g.cityLoad?.landmarksMissing,
                         httpResources:performance.getEntriesByType('resource').filter(r => /^https?:/.test(r.name)).length,
-                        soundOff:document.getElementById('mute').getAttribute('aria-pressed') === 'false'
+                        soundOff:document.getElementById('mute').getAttribute('aria-pressed') === 'false',
+                        shell:document.documentElement.dataset.fogCityShell || '', secureContext:isSecureContext,
+                        macLink:(a => a ? getComputedStyle(a).display : 'absent')(document.querySelector('.mac-link'))
                       } : null;
                     })()
                     """, timeout: 50)
-                try postW(.keyUp)
+                try post("w", 13, .keyUp)
+                if pressUnusedKey {
+                    // Q (look back) is a key the game reads but does not claim, so WebKit sends it back.
+                    try post("q", 12, .keyDown)
+                    try post("q", 12, .keyUp)
+                    try await Task.sleep(nanoseconds: 700_000_000)
+                }
                 var result: [String: Any] = ["pass": true, "menu": ready, "driving": driving,
                         "menuSeconds": readySeconds, "elapsedSeconds": Date().timeIntervalSince(launch),
                         "source": web.url?.scheme == "fogcity-game" ? "bundled" : "online",
@@ -118,7 +132,7 @@ final class GameSmoke {
                 }
                 finish(result)
             } catch {
-                if stage == "driving" { try? postW(.keyUp) }
+                if stage == "driving" { try? post("w", 13, .keyUp) }
                 let snapshot = try? await web.evaluateJavaScript("""
                     (() => { const g=window.__waterfront?.info(); return { title:document.title,
                       status:document.getElementById('load-status')?.textContent || '',
@@ -146,12 +160,12 @@ final class GameSmoke {
         throw failure("Timed out waiting for the live game or a grounded drive")
     }
 
-    private func postW(_ type: NSEvent.EventType) throws {
+    private func post(_ key: String, _ keyCode: UInt16, _ type: NSEvent.EventType) throws {
         guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
                                            timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil,
-                                           characters: "w", charactersIgnoringModifiers: "w",
-                                           isARepeat: false, keyCode: 13) else { throw failure("Couldn't create keyboard input") }
+                                           characters: key, charactersIgnoringModifiers: key,
+                                           isARepeat: false, keyCode: keyCode) else { throw failure("Couldn't create keyboard input") }
         window.sendEvent(event)
     }
 
@@ -159,7 +173,8 @@ final class GameSmoke {
         NSError(domain: "FogCitySmoke", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
     }
 
-    private func finish(_ value: [String: Any]) {
+    private func finish(_ result: [String: Any]) {
+        let value = result.merging(facts()) { receipt, _ in receipt }
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(data)
             FileHandle.standardOutput.write(Data([10]))
