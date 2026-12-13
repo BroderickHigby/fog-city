@@ -22,8 +22,7 @@ export function loadedFamily(id) {
 // download. Never displace a full mid or near body that won the race.
 const grid = new Map();
 export function loadGridFleet({ file, families }) {
-  const url = new URL(/* @vite-ignore */ './' + file, import.meta.url);
-  const fleet = loader.loadAsync(url.href).catch(() => null);
+  const fleet = loader.loadAsync('./assets/' + file).catch(() => null);
   for (const id of families) {
     grid.set(id, fleet.then(gltf => {
       const root = gltf?.scene.getObjectByName(id);
