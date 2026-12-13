@@ -231,7 +231,7 @@ async function loadCarModel(id, renderer) {
   if (['taxi', 'taxi-sedan', 'riptide-spider', 'longshore-roadster'].includes(id)) {
     const [{ createGltfLoader }, vehicle, open, closed] = await Promise.all([
       import('../../src/render/gltf-loader.ts'), import('../vehicle.js'),
-      import('../assets/cab/cab-cross-open.glb?url'), import('../assets/cab/cab.glb?url')]);
+      import('../assets/cab/cab-cross-open-web.glb?url'), import('../assets/cab/cab.glb?url')]);
     loaderPromise ??= Promise.resolve(createGltfLoader(renderer));
     const loader = await loaderPromise;
     const openTop = new URLSearchParams(globalThis.location?.search ?? '').get('cab') !== 'sedan';

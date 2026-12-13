@@ -359,8 +359,9 @@ export function kerbSides(e, rules) {
 // carriageway: about a parking lane's width, so a car at a corner may reach the cross street's
 // parking strip and no further.
 export const KERB_INTRUDE_M = 2;
+// Parking, street fronts and kerb planning read the same corrected graph.
 const indexCache = new WeakMap();
-function kerbRoadIndex(roads) {
+export function sharedRoadIndex(roads) {
   let index = indexCache.get(roads);
   if (!index) indexCache.set(roads, (index = roadIndex(roads)));
   return index;
@@ -485,7 +486,7 @@ export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
-  const index = kerbRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
   const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
   for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
     const e = ctx.roads.edges[ei];

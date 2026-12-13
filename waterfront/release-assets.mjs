@@ -74,7 +74,11 @@ export async function copyReleaseAssets(root, source, target, maxFileBytes = Inf
   for (const file of inventory.trim().split(/\r?\n/)) {
     if (!file || path.posix.normalize(file) !== file || path.isAbsolute(file) || file.startsWith('..') || file.includes('\\'))
       throw Error('Invalid public asset path: ' + file);
-    const input = path.join(source, file);
+    // The driver and walking avatar share one cached URL. Ship the Meshopt/WebP
+    // version there while leaving the original GLB intact for native builds.
+    const input = file === 'models/crowd/driver.glb'
+      ? path.join(root, 'assets/driver-web.glb')
+      : path.join(source, file);
     if (await fs.realpath(input) !== input || !(await fs.lstat(input)).isFile())
       throw Error('Linked or invalid release input: ' + file);
     const dest = path.join(target, file);

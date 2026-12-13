@@ -1,0 +1,81 @@
+// Keep the first real gesture while the street is being built. Only carry gas
+// across the handoff if the key is still physically down, or the player tapped.
+import { bindRaceClick } from '../touch-driving.mjs';
+
+export function earlyRace({ $, play, pause }) {
+  const intro = $('intro');
+  const button = document.createElement('button');
+  button.id = 'early-race';
+  button.className = 'mc-go';
+  button.type = 'button';
+  button.setAttribute('aria-keyshortcuts', 'Enter Space W ArrowUp');
+  const guide = intro.querySelector('.touch-guide');
+  if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
+  const hint = document.createElement('p');
+  hint.className = 'mc-hint';
+  hint.setAttribute('role', 'status');
+  const box = document.createElement('div');
+  box.className = 'grid-early';
+  box.append(hint, button);
+  intro.querySelector('.mc-front').prepend(box);
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  const held = new Set();
+  let pending = null;
+  function active() {
+    return !document.hidden && !intro.hidden && !intro.classList.contains('grid-options')
+      && intro.classList.contains('grid-start') && !$('game-recovery').open;
+  }
+  function show() {
+    hint.textContent = pending ? 'Countdown starts when the street is ready' : '4.8 km · 8 cars · Earn $1,000';
+    button.textContent = pending ? 'Cancel start' : 'Start race';
+    button.classList.toggle('waiting', Boolean(pending));
+  }
+  function cancel() {
+    if (!pending) return;
+    pause();
+    pending = null;
+    held.clear();
+    show();
+  }
+  function arm(tapped) {
+    if (!active() || pending) return;
+    pending = { tapped };
+    show();
+    play();
+  }
+
+  bindRaceClick(button, tapped => pending ? cancel() : arm(tapped));
+  window.addEventListener('keydown', e => {
+    if (e.metaKey || e.key === 'Meta') held.clear();
+    if (!active() || e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey || e.isComposing) return;
+    const key = e.key.toLowerCase();
+    if (pending && key === 'escape') { cancel(); return; }
+    if (![document.body, $('world'), button].includes(e.target)) return;
+    const gas = key === 'w' || key === 'arrowup';
+    if (!gas && key !== ' ' && key !== 'enter') return;
+    e.preventDefault();
+    e.stopPropagation(); // ArrowUp normally moves focus through the intro menu.
+    if (e.repeat) return;
+    if (gas) held.add(key);
+    if (!gas && pending && e.target === button) cancel();
+    else arm(false);
+  }, { capture: true, signal });
+  window.addEventListener('keyup', e => held.delete(e.key.toLowerCase()), { capture: true, signal });
+  window.addEventListener('blur', () => held.clear(), { signal });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); }, { signal });
+  $('start-options').addEventListener('click', cancel, { signal });
+  show();
+  if (document.activeElement === document.body) button.focus({ preventScroll: true });
+  return {
+    cancel,
+    finish(start) {
+      controller.abort();
+      box.remove();
+      if (pending && (!active() || !start(pending.tapped, held))) cancel();
+      pending = null;
+      held.clear();
+    },
+  };
+}

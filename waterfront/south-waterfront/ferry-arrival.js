@@ -32,9 +32,13 @@ function towerDaylight(model) {
   });
 }
 
-export function ferryArrival(root, loader, near, setShadows) {
-  let preview = near && loader.loadAsync(new URL('./ferry-preview.glb', import.meta.url).href)
+export function loadFerryPreview(loader) {
+  return loader.loadAsync(new URL('./ferry-preview.glb', import.meta.url).href)
     .then(gltf => gltf.scene, error => { console.warn('[city] Ferry preview', error); return null; });
+}
+
+export function ferryArrival(root, loader, near, setShadows, preloaded) {
+  let preview = near && (preloaded ?? loadFerryPreview(loader));
   let layer, hall, closed = false, stage = 'pending';
   function furnish(model) {
     towerDaylight(model);

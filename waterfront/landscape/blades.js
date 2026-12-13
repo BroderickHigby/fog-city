@@ -10,6 +10,7 @@
 // shimmers), and lie down under the cab's body. Colours are the photographed ground colour
 // under each tuft, darker at the root.
 import * as T from 'three';
+import { TURF_COLOR } from './coastal-shader.mjs';
 import { CHUNK_M, TUFT_STRIDE, chunkTufts, chunkDistance, keepAt, keptCount, boxWithin } from './turf.mjs';
 
 export const BLADE_QUALITY = Object.freeze({
@@ -96,9 +97,9 @@ vec2 across = vec2( - ahead.y, ahead.x );
 float under = ( 1.0 - smoothstep( 2.1, 2.6, abs( dot( rel, ahead ) ) ) ) * ( 1.0 - smoothstep( 0.8, 1.1, abs( dot( rel, across ) ) ) );
 float bladeH = tuftB.x * blade.w * alive * ( 1.0 - 0.75 * under );
 float dCam = distance( cameraPosition, root );
-float bladeW = tuftB.y * max( 1.0, dCam / 6.0 ) * step( 0.002, bladeH );
+float bladeW = tuftB.y * max( 0.55, dCam / 9.0 ) * step( 0.002, bladeH );
 // Clumps of taller grass spread wider.
-float spread = clamp( 0.55 + tuftB.x * 2.2, 0.6, 1.5 ) * min( 1.0, bladeH * 8.0 );
+float spread = clamp( 0.85 + tuftB.x * 2.2, 0.9, 1.5 ) * min( 1.0, alive * 3.0 );
 float t = position.y;
 float cy = cos( grassYaw ), sy = sin( grassYaw );
 float lean = bladeLean * ( 0.6 + tuftB.x * 2.0 ) + tuftB.w * 0.5 + under * 1.4;
@@ -117,6 +118,7 @@ vGrassT = t;
 vGrassVar = fract( tuftB.z * 37.0 + blade.z * 0.61 );
 `;
 const FRAGMENT_PARS = /* glsl */ `
+${TURF_COLOR}
 uniform float grassWet;
 varying vec3 vGrass;
 varying float vGrassT;
@@ -125,10 +127,9 @@ varying float vGrassVar;
 // The photographed ground colour under a tuft averages blades, soil and shade. A blade is
 // lighter: green-grey and shaded at the root, sunlit toward the tip. Each blade varies.
 const FRAGMENT_COLOR = /* glsl */ `
-vec3 grassRoot = vGrass * vec3( 0.66, 0.8, 0.6 );
-// Dry, tan turf (the summer airfield) has straw tips; green turf (a watered lawn) stays green.
-float grassDry = smoothstep( -0.015, 0.03, vGrass.r - vGrass.g );
-vec3 grassTip = vGrass * mix( vec3( 1.12, 1.3, 0.98 ), mix( vec3( 1.22, 1.32, 1.0 ), vec3( 1.5, 1.36, 1.02 ), vGrassVar ), grassDry );
+vec3 leafColor = turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+vec3 grassRoot = leafColor * vec3( 0.72, 0.79, 0.71 );
+vec3 grassTip = leafColor * mix( vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );
 diffuseColor.rgb = mix( grassRoot, grassTip, smoothstep( 0.0, 0.85, vGrassT ) ) * ( 0.86 + 0.28 * vGrassVar ) * ( 1.0 - 0.14 * grassWet );
 `;
 // Grass is a diffuse surface. With mostly upward normals seen from the side, the sky's Fresnel

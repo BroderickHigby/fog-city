@@ -113,7 +113,10 @@ export function attachSticky(ctx) {
   const next = el('div', { id: 'sticky-next', hidden: true });
   const takeBtn = el('button', { id: 'sticky-take', hidden: true, textContent: 'Tap to take the wheel' });
   let card = null;
-  layer.append(raceBtn, toast, farePanel, arrow, payBox, next, takeBtn);
+  layer.append(raceBtn, toast, farePanel, payBox, next, takeBtn);
+  // Keep the reward and the pickup arrow in the same safe area as live driving instructions.
+  const messages = $('hud-messages') ?? layer;
+  messages.prepend(arrow);
 
   // ------------------------------------------------------------ S0 the opening race
   const opening = { wanted: openingWanted(params), course: null, grid: null, raced: false, finishShown: -1, explore: false, result: null };
@@ -126,6 +129,11 @@ export function attachSticky(ctx) {
   // If the road graph lacks this course, keep the regular drive menu accessible.
   if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
+  function startGrid() {
+    if (!introRace || get().mode !== 'intro') return false;
+    act.chooseMode('driver', true);
+    return startOpening(true);
+  }
   let introRace = null;
   if (opening.wanted && opening.grid) {
     const drive = $('drive');
@@ -135,11 +143,7 @@ export function attachSticky(ctx) {
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
     // The grid is already on screen. Use the same input for audio and the first countdown tone.
-    bindRaceStart(introRace, () => {
-      if (get().mode !== 'intro') return false;
-      act.chooseMode('driver', true);
-      return startOpening(true);
-    }, act.launchByTouch, ctx.touchScreen);
+    bindRaceStart(introRace, startGrid, act.launchByTouch, ctx.touchScreen);
     const guide = document.querySelector('#intro .touch-guide');
     if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
     race.previewOpening();
@@ -183,8 +187,9 @@ export function attachSticky(ctx) {
     const booked = r.reward && act.startParkRide();
     const line = r.reward ? placeText + ' · ' + time(seconds)
       : time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+    const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Slow down · Pick up on Marina Blvd ahead' : 'Keep driving · E finds a fare');
+      booked ? 'Brake · Marina Blvd pickup' : freeDrive);
     let rows = [];
     try {
       rows = await board.submit({ course: OPENING_RECORD.id, name, seconds, place });
@@ -203,7 +208,7 @@ export function attachSticky(ctx) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
     finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: instruction }));
-    layer.append(finishNote);
+    messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
     return finishNote;
   }
@@ -376,7 +381,6 @@ export function attachSticky(ctx) {
       info = { phase: raceInfo.phase, course: raceInfo.course?.id, best: raceInfo.player?.best ?? 0, raceId: raceInfo.raceId };
     }
     const paused = g.mode === 'intro' || g.menuOpen || document.hidden;
-    if (introRace && introRace.disabled && !$('drive')?.disabled) introRace.disabled = false;
     // S0: the Race button on the grid, the sights, the finish
     const onOpening = info.course === 'opening';
     raceBtn.hidden = !(opening.wanted && !opening.raced && g.mode === 'driver' && !g.walking && info.phase === 'idle' && !card && !shift.on);
@@ -461,6 +465,7 @@ export function attachSticky(ctx) {
   setTimeout(() => requestAnimationFrame(frame), 0);
 
   const api = {
+    startGrid,
     info: () => ({ opening: { wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
       course: opening.course && { start: opening.course.start, finish: opening.course.finish, km: +(opening.course.length / 1000).toFixed(2) } },
     shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
