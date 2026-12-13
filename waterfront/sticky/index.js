@@ -129,6 +129,11 @@ export function attachSticky(ctx) {
   // If the road graph lacks this course, keep the regular drive menu accessible.
   if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
+  function startGrid() {
+    if (!introRace || get().mode !== 'intro') return false;
+    act.chooseMode('driver', true);
+    return startOpening(true);
+  }
   let introRace = null;
   if (opening.wanted && opening.grid) {
     const drive = $('drive');
@@ -138,11 +143,7 @@ export function attachSticky(ctx) {
     drive?.parentElement?.insertBefore(introRace, drive);
     drive?.classList.add('quiet'); // (Race is the one first choice)
     // The grid is already on screen. Use the same input for audio and the first countdown tone.
-    bindRaceStart(introRace, () => {
-      if (get().mode !== 'intro') return false;
-      act.chooseMode('driver', true);
-      return startOpening(true);
-    }, act.launchByTouch, ctx.touchScreen);
+    bindRaceStart(introRace, startGrid, act.launchByTouch, ctx.touchScreen);
     const guide = document.querySelector('#intro .touch-guide');
     if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
     race.previewOpening();
@@ -465,6 +466,7 @@ export function attachSticky(ctx) {
   setTimeout(() => requestAnimationFrame(frame), 0);
 
   const api = {
+    startGrid,
     info: () => ({ opening: { wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
       course: opening.course && { start: opening.course.start, finish: opening.course.finish, km: +(opening.course.length / 1000).toFixed(2) } },
     shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },

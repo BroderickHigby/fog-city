@@ -17,9 +17,8 @@ import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
+import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
-import { startAudioContext } from './audio-start.mjs';
-import { attachMenuClean } from './menu-clean/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -27,7 +26,7 @@ import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
-import {createCabRadio, BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
+import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { ROOF_STEP_M, circleBlocked, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
@@ -227,7 +226,6 @@ import { createTrafficView } from './traffic-view.js';
 import { createStreetFurnitureLayer } from './street-furniture-layer.js';
 import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
-import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
@@ -260,6 +258,7 @@ const retryGame = $('retry-game');
 retryGame.onclick = () => location.reload();
 recovery.addEventListener('cancel', event => event.preventDefault());
 function showRecovery(message) {
+  earlyGrid?.cancel();
   $('recovery-message').textContent = message;
   if (!recovery.open) recovery.showModal();
 }
@@ -308,7 +307,6 @@ addEventListener('unhandledrejection', (event) => {
   errorsReported++;
   try { track('js_error', failureReport('unhandled_rejection', event.reason, { stage: lastLoadMark() })); } catch { /* never throws */ }
 });
-attachMenuClean({ $ }); // waterfront/menu-clean: the short start menu, More, the driver name
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   const low = params.get('quality') === 'low';
@@ -374,7 +372,7 @@ async function start() {
       loadWorld(fetch, openingPack).then(r => (markLoad('got-world'), r)),
       loadCab(openTop).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
-      loadCityAppearance(),
+      loadCityAppearance({ ferryStart: startPick?.opening }),
     ]);
   const streetFirst = prioritizeStreet();
   const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT);
@@ -800,18 +798,14 @@ async function start() {
     finished = false;
   // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
   wharfWest.street.crowd.clock = () => seconds;
+  let audioContext, bus, radio, voiceBudget, muted = false;
   let cameraMode = 'chase',
-    audioContext,
-    bus,
     carSound,
     streetAudio,
     overheard,
     requestedVoices = false,
     cableAudio,
-    radio,
-    voiceBudget,
     engine,
-    muted = false,
     lastInput = {},
     braking = false, hornHeld = false;
   let lastStat = 0,
@@ -1473,44 +1467,16 @@ async function start() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
   function sound() {
-    if (audioContext) {
-      audioContext.resume().catch(() => {});
-      return;
-    }
     try {
-      audioContext = new AudioContext();
-      bus = audioContext.createGain();
-      bus.gain.value = muted ? 0 : 0.48;
-      bus.connect(audioContext.destination);
-      carSound = createCarSound(audioContext, bus);
-      voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
+      ({ audioContext, bus, radio, voiceBudget } = gridAudio(Boolean(openingStart), () => muted));
+      if (carSound) return;
       voiceBudget.setOnFoot(Boolean(walking.player));
-      radio = createCabRadio(audioContext, bus, showRadio, line => {
-        // The line on air, as a caption: the place first, then what the host says.
-        const caption = $('bayfm-line');
-        caption.hidden = !line;
-        $('caption-toggle').hidden = !line;
-        if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
-      }, () => muted, voiceBudget, Boolean(openingStart) && params.get('mute') !== '1');
+      carSound = createCarSound(audioContext, bus);
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
       cableAudio = createCableAudio(audioContext, bus);
-      startAudioContext(audioContext);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
     }
-  }
-  /** Menu Radio group: one on/off button, the track line, next track and the host voice. */
-  function showRadio(state) {
-    const on = state.enabled && !state.blocked;
-    $('radio').textContent = state.blocked ? 'Play Bay FM · B' : state.enabled ? 'Bay FM on · B' : 'Bay FM off · B';
-    $('radio').setAttribute('aria-pressed', String(state.enabled));
-    $('radio-track').textContent = state.blocked ? 'Tap to start the music' : !on ? 'Radio is off'
-      : (state.playing ? 'Now playing: ' : 'Loading… ') + state.title;
-    $('next-track').disabled = !on;
-    // The host's city facts play while driving even with the music off (owner, 2026-11-28).
-    $('host-voice').disabled = false;
-    $('host-voice').textContent = state.hostOn ? 'Host voice on' : 'Host voice off';
-    $('host-voice').setAttribute('aria-pressed', String(state.hostOn));
   }
   function changeMute() {
     muted = !muted;
@@ -2829,6 +2795,12 @@ async function start() {
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
       introMenu.firstFrame(startSelectedMode);
+      earlyGrid?.finish((tapped, held) => {
+        if (!sticky.startGrid()) return false;
+        if (tapped && touchScreen.matches) engageTouch(true);
+        for (const key of held) keys.add(key);
+        return true;
+      });
       if (walkIn && mode==='intro') chooseMode('driver',true);
     }
     // A player can leave the menu before distant districts have had a frame.
@@ -3053,7 +3025,7 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  const sticky = attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.

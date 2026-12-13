@@ -18,11 +18,12 @@ import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import reflectionUrl from './assets/urban_street_01_1k.hdr?url';
+import reflectionUrl from './assets/urban_street_01_512.hdr?url';
 import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 
-// The reflection map (equirectangular HDR) behind the cab's paint, glass and chrome. To drop in a sharper
-// one, change the import above, for example to './assets/venice_sunset_2k.hdr?url' (Poly Haven, CC0).
+// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome.
+// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI:
+// magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
 export const REFLECTION_HDR_URL = reflectionUrl;
 
 export async function addReflection(renderer, url = REFLECTION_HDR_URL) {

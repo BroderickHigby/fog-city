@@ -153,8 +153,17 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   let cancelStream = null, playing = false;
   const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
+  // Cancelling a queued start must silence the preview without changing the
+  // saved station preference or restarting the song when the car takes over.
+  let held = false;
+  function hold(value) {
+    if (held === value) return;
+    held = value;
+    if (held) player.pause();
+    else play();
+  }
   function play() {
-    if (!enabled || document.hidden) return;
+    if (held || !enabled || document.hidden) return;
     if (!player.src) {
       const url = broadcasts[index][1];
       if (musicByDefault && !isMuted()) {
@@ -167,7 +176,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
           }
           report();
           play();
-        });
+        }, !document.body.classList.contains('city-ready'));
       }
       if (!cancelStream) player.src = url;
     }
@@ -230,5 +239,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  return { next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
 }

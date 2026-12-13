@@ -3,7 +3,7 @@
 import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { shuffleBytes } from '../src/io/assets.ts';
+import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -33,7 +33,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -50,10 +50,10 @@ if (release) {
   const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
   await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
 }
-// Group the bytes of like significance so the heights and footprint deltas
-// compress together. Keep the raw pack available for old pages and retries.
+// Compress differences in height and adjacent building edges. Keep the
+// raw pack available for old pages and retries.
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const packed = gzipSync(shuffleBytes(colliders, 4), { level: 9 });
+const packed = gzipSync(encodeStreetPack(colliders), { level: 9 });
 const packName = 'streets-' + createHash('sha256').update(packed).digest('hex').slice(0, 16) + '.bin';
 await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
 await fs.writeFile(path.join(outDir, 'assets', packName), packed);
@@ -66,9 +66,14 @@ await build({
       order: 'post',
       handler(_html, ctx) {
         if (ctx.filename !== entries.game) return;
+        // Start the menu without waiting for the full simulation module. Both
+        // entries import the same grid and radio, evaluated once by the browser.
+        const grid = Object.values(ctx.bundle).find(file => file.type === 'chunk' && file.facadeModuleId === entries.grid);
+        if (!grid) throw Error('Missing starting grid module');
         // WebKit can download a cross-origin fetch preload twice even here on
         // the same origin. Share the actual request and consume its body once.
-        return [{ tag: 'script', injectTo: 'head', children:
+        return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
+          { tag: 'script', injectTo: 'head', children:
           `if (typeof DecompressionStream !== 'undefined') {
             window.__fcOpeningPack = fetch('./assets/${packName}').then(r => {
               if (!r.ok || !r.body) return null;

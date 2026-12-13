@@ -141,7 +141,7 @@ import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
-import { ferryArrival } from './south-waterfront/ferry-arrival.js';
+import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -188,7 +188,7 @@ function setShadows(root) {
 }
 
 /** Start the shared street materials and files while the simulation is loading its road network. */
-export function loadCityAppearance({ heightFog = false, streetDetail = true } = {}) {
+export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false } = {}) {
   setGpuMaterialsEnabled(false);
   const assets = looseAssets(CITY_ASSET_ROOT);
   // Overlap the tile directory with the world download and the city build.
@@ -208,7 +208,8 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true } = 
   const loader = createTileLoader();
   const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
   const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
-  return { assets, tileIndex, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
+  const preview = ferryStart ? loadFerryPreview(loader) : null;
+  return { assets, tileIndex, preview, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
 }
 
 /**
@@ -230,7 +231,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const manifest = (await tileIndex) ?? await assets.json(`${TILE_DIR}manifest.json`);
   const spawn = { x: finite(initialPosition?.x), z: finite(initialPosition?.z) };
   const { spawn: spawnLandmarks, rest: laterLandmarks } = splitLandmarks(landmarksDoc, spawn);
-  const ferry = ferryArrival(root, loader, spawnLandmarks.some(l => l.entry.id === 'ferry-building'), setShadows);
+  const ferry = ferryArrival(root, loader, spawnLandmarks.some(l => l.entry.id === 'ferry-building'), setShadows, options.appearance?.preview);
+  if (options.appearance?.preview) options.appearance.preview = null;
   const focus = { x: spawn.x, z: spawn.z, dirX: 0, dirZ: -1, lastX: spawn.x, lastZ: spawn.z };
   // Each collider gets the world's own record replacements (replaceLandmarkWorld, as the game
   // and the route's sim world do): authored landmark parts, and footprint records cut where
