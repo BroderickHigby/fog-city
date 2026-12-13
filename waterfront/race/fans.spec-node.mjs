@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { bodyDims, solvePose } from '../park-life/rig.mjs';
+import { stoneTopIn } from '../curbs.mjs';
+import { fanCity } from './fans-city.mjs';
+import { fanPose, planFans, SIGNS } from './fans.mjs';
+
+const { course, segments, blocked } = await fanCity();
+const fans = planFans(course, segments, blocked);
+
+test('the same curbside crowd and local signs line the opening race from the grid through the finish', () => {
+  assert.deepEqual(planFans(course, segments, blocked), fans);
+  assert.ok(fans.length > 1500 && fans.length < 2500);
+  assert.equal(new Set(fans.map(f => f.seed)).size, fans.length);
+  assert.deepEqual(new Set(fans.map(f => f.sign).filter(Boolean)), new Set(SIGNS));
+  for (const s of [course.start, course.finish]) {
+    assert.ok(fans.filter(f => Math.abs(f.s - s) < 15).length >= 8);
+  }
+  for (let i = 1; i < fans.length; i++) {
+    assert.ok(fans[i].s - fans[i - 1].s <= 65, 'an empty block near ' + fans[i].s);
+  }
+});
+
+test('every fan stands on drawn stone, clear of lanes, crossings, poles and other fans', () => {
+  const { route } = course;
+  for (const [i, f] of fans.entries()) {
+    const { s, d } = route.nearest(f.x, f.z);
+    assert.equal(Math.sign(d), f.side);
+    const inset = Math.abs(d) - route.street(s).width / 2;
+    assert.ok(inset > .40, 'too close to the lane at ' + s);
+    // The stone carries through several street-width changes on the Embarcadero.
+    // Check the actual back of the walk for room behind the line of fans.
+    const back = route.at(s, d + 1.1 * f.side);
+    assert.ok(stoneTopIn(segments, back.x, back.z) != null, 'no path behind the fan at ' + s);
+    assert.equal(stoneTopIn(segments, f.x, f.z), f.y);
+    assert.equal(blocked(f.x, f.z, f.y), false);
+    for (let n = i - 1; n >= 0 && f.s - fans[n].s < 20; n--) {
+      assert.ok(Math.hypot(f.x - fans[n].x, f.z - fans[n].z) > 1.1);
+    }
+  }
+});
+
+test('planted feet, raised signs and reactions as the taxi approaches from either side', () => {
+  const d = bodyDims({});
+  const actions = new Set();
+  for (const f of fans) {
+    if (actions.has(f.action)) continue;
+    actions.add(f.action);
+    const car = course.route.at(f.s - 5);
+    let previous;
+    for (let t = 0; t < 3; t += .07) {
+      const pose = fanPose(f, d, t, car);
+      const j = solvePose(d, pose);
+      assert.ok(Math.abs(j.anL[1] - d.ankleY) < .003 && Math.abs(j.anR[1] - d.ankleY) < .003);
+      if (f.sign) assert.ok(Math.min(j.wrL[1], j.wrR[1]) > j.head[1] + d.headR);
+      if (previous) assert.notDeepEqual(j, previous);
+      previous = j;
+    }
+    const passed = course.route.at(f.s + 5);
+    assert.notEqual(fanPose(f, d, 0, car).hTurn, fanPose(f, d, 0, passed).hTurn);
+  }
+  assert.equal(actions.size, 7);
+});

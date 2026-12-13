@@ -161,9 +161,9 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
   Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
   return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
 }
-export async function loadWorld() {
+export async function loadWorld(fetchAsset = fetch) {
   async function read(file, format) {
-    const response = await fetch(CITY_ASSET_ROOT + 'tiles/sf/' + file);
+    const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
     return response[format]();
   }

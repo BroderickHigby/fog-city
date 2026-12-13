@@ -38,6 +38,7 @@ import { layoutPickups, crosswalksNear, createPickups, stepPickups } from './pic
 import { raceAutopilot } from './autopilot.mjs';
 import { createPickupsView } from './pickups-view.js';
 import { createRaceFx } from './fx.js';
+import { createFans } from './fans-view.js';
 import { createRaceCost } from './grid-cost.js';
 import { createBoostHud } from './hud-boost.js';
 import { createNosHint } from './nos-hint-view.js';
@@ -123,7 +124,7 @@ function finishGate(route, s, ground) {
  * nearbyObjects), feel(car, suspension) (the road under each wheel), tireHeight(x, z) }.
  */
 export function createRace({ scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
-  roads = null, rivalView = null, vehicleSurface, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
+  roads = null, spectators = null, rivalView = null, vehicleSurface, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
   // (waterfront/progress, optional: the taxi upgrades for the race tune, the rival stories at the line and
   // the result card's extra rows; with none every race runs as before)
   progress = () => globalThis.__fogCityProgress ?? null }) {
@@ -134,6 +135,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // Courses (courses.mjs): the north route is the first; the race runs on `route` (the chosen course's).
   const north = route;
   const courses = buildCourses(roads, north);
+  const opening = courses.find(c => c.opening);
+  const marina = opening?.route.at(opening.finish);
+  let fans = null;
   let course = courses[0];
   let finish = course.finish;
   // M4: Dax's car and driver (rival-driver.mjs), or null off the grid; `stolen` once the player has taken it.
@@ -785,6 +789,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     fx.setCar(rendered ? body : null);
     // The field's other cars between ticks, drawn by their own views (field-game.js).
     const staged = onGridScreen && preview;
+    // The sticky fare settles the race straight back to idle at the line.
+    // Keep cheering through the hand-off, until the last group is out of view.
+    const atFinish = fieldResult?.reward && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < 172;
+    const cheering = Boolean(staged || atFinish || (course.opening && ACTIVE.includes(state.phase)));
+    if (cheering && !fans && spectators && camera && opening) {
+      fans = createFans(scene, camera, opening, world, crosswalks, spectators);
+    }
+    fans?.frame(dt, rendered ?? viewer, cheering);
     if (staged) {
       fieldViews.setQuiet(true);
       if (view) {
@@ -1275,7 +1287,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         drift: { phase: dax.rc.drift.phase, count: dax.rc.drift.count, total: dax.rc.drift.total }, taken: Boolean(record.taken), stolen: Boolean(stolen), out: daxOut, pinned: Boolean(daxPin), gone: daxGone },
       start: { at: startAt && { ...startAt }, button: lastButton && { ...lastButton }, arrival: arrival && { side: arrival.side, t: arrival.t, done: arrival.done,
         target: arrival.plan && { ...arrival.plan.target }, from: arrival.plan && { ...arrival.plan.from } } },
-      waypoints: waypoints.info(),
+      waypoints: waypoints.info(), fans: fans?.info() ?? null,
       swap: swap && { phase: swap.phase, t: +swap.t.toFixed(2), door: swap.door, runner: swap.runner, eta: swap.eta }, inTaxi,
       course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, finish: course.finish, start: course.start, lapLength: course.lapLength },
       field: {

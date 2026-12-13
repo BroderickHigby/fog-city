@@ -134,3 +134,13 @@ test('createLook scales the sun, sky light and haze on top of the atmosphere', a
   assert.equal(scene.environmentIntensity, 0.4, 'the reflection scale is put back after the render');
   assert.equal(T.Texture.DEFAULT_ANISOTROPY, Math.min(16, look.settings.anisotropy));
 });
+
+test('daylight keeps street shade readable without flattening the sunlit side', () => {
+  for (const level of LOOK_LEVELS) {
+    for (const weather of ['clear', 'morning']) {
+      const { sun, hemi, env } = weatherLook(lookSettings(level), weather);
+      assert.ok(hemi / sun >= 0.75 && hemi < sun, weather);
+      assert.ok(env >= 0.8 && env <= 1, weather);
+    }
+  }
+});
