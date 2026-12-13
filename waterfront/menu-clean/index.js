@@ -8,6 +8,7 @@
 // arrow-key and gamepad focus in the start menu.
 import { arrangeMenu, LABELS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
+import { flightAvailable } from '../flight-access.mjs';
 
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
@@ -101,8 +102,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   const intro = $('intro'), panel = intro?.querySelector('.start-panel');
   if (!panel || intro.dataset.menuClean) return null;
   intro.dataset.menuClean = '1';
-  const query = new URLSearchParams(location.search);
-  const showFlight = query.get('fly') === '1' || query.get('enter') === 'flight' || query.has('qa');
+  const showFlight = flightAvailable(new URLSearchParams(location.search));
   for (const id of ['fly-start', 'fly-drive']) {
     const button = $(id);
     if (button) button.hidden = !showFlight;

@@ -1,5 +1,6 @@
 // Drive with a moving skyline. Cinematic and aerial captures can still opt
 // into the full horizon. The separate full-resolution street ring is unchanged.
+import { flightAvailable } from '../flight-access.mjs';
 import { softwareFarBudget } from '../../src/render/far-selection.ts';
 
 /** Far cells on a software renderer: nearest first, at most this many, dropped past the retain radius. */
@@ -8,8 +9,8 @@ export const SOFTWARE_FAR_BUDGET = Object.freeze({ radius: 9000, retainRadius: 1
 export const STREET_SKYLINE = Object.freeze({ radius: 3800, retainRadius: 4900, maxCells: 18 });
 
 export function streetView(params) {
-  return params.get('fly') !== '1' && params.get('enter') !== 'flight' && params.get('quality') !== 'cinema'
-    && params.get('readyAll') !== '1' && !['qa','trailer','sight','reviewCamera','photo','buildingId','postcard'].some(k => params.has(k));
+  return !flightAvailable(params) && params.get('quality') !== 'cinema'
+    && params.get('readyAll') !== '1' && !['trailer','sight','reviewCamera','photo','buildingId','postcard'].some(k => params.has(k));
 }
 
 /** Full horizon for non-street views unless the renderer is software or unidentified. */

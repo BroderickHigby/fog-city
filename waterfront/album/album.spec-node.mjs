@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PAGES, AIR, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
+import { PAGES, AIR, playableViews, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
 import { createAlbumStore, memoryBlobs, parseRecord, STORE_KEY, ROLL_MAX } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, applyFilter, FILTERS, fileName, caption } from './photo.mjs';
 
@@ -20,6 +20,20 @@ test('every postcard view is on exactly one page of six, and the pages cover the
   assert.equal(ids.length, VIEWS.length);
   for (const p of PAGES) assert.equal(p.views.length, 6, p.id);
   for (const id of AIR) assert.ok(view(id), id + ' is a postcard');
+});
+
+test('street albums can finish without flight, including the pages that used to require it', () => {
+  for (const query of ['', '?quality=high', '?fly=0', '?enter=driver', '?perf=1']) {
+    const street = playableViews(VIEWS, new URLSearchParams(query));
+    assert.equal(street.length, VIEWS.length - AIR.length);
+    assert.ok(street.every(v => !AIR.includes(v.id) && !hint(v).includes('Fly around')));
+    const pages = albumPages(street);
+    assert.ok(progress(pages, new Set(street.map(v => v.id))).pages.every(p => p.done));
+    assert.equal(pages.find(p => p.id === 'marina').views.length, 5);
+  }
+  for (const query of ['?fly=1', '?enter=flight', '?qa=ride']) {
+    assert.deepEqual(playableViews(VIEWS, new URLSearchParams(query)), VIEWS);
+  }
 });
 
 test('a photo from the postcard camera, subject in frame, collects it', () => {
@@ -115,6 +129,22 @@ test('store: a photo collects postcards once, survives a reload, keeps the first
   assert.equal(await b.photo(b.found()['ferry-front'].key), 'blob-1');
   assert.equal(b.roll().length, 2);
   assert.ok(storage.m.has(STORE_KEY));
+});
+
+test('old aerial photos survive the street view and page bonuses survive mode changes and photo resets', async () => {
+  const storage = fakeStorage(), blobs = memoryBlobs();
+  const sky = 'yacht-harbor-air';
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found: { [sky]: { at: '2026', key: 'saved' } }, roll: [] }));
+  await blobs.put('saved', 'aerial photo');
+  const street = createAlbumStore({ storage, blobs });
+  assert.ok(street.claimPage('marina'));
+  assert.equal(street.claimPage('marina'), false);
+  const flight = createAlbumStore({ storage, blobs });
+  assert.equal(await flight.photo(flight.found()[sky].key), 'aerial photo');
+  assert.equal(flight.claimPage('marina'), false);
+  await flight.clear();
+  assert.equal(flight.has(sky), false);
+  assert.equal(createAlbumStore({ storage, blobs }).claimPage('marina'), false);
 });
 
 test('store: the roll keeps the last photos, and a postcard photo keeps its blob', async () => {

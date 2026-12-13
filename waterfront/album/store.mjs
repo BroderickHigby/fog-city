@@ -15,7 +15,8 @@ export function parseRecord(text) {
     const found = {};
     for (const [id, e] of Object.entries(r.found)) if (e && typeof e.at === 'string') found[id] = e;
     const roll = Array.isArray(r.roll) ? r.roll.filter(p => p && typeof p.key === 'string').slice(-ROLL_MAX) : [];
-    return { v: 1, found, roll };
+    const bonuses = Array.isArray(r.bonuses) ? r.bonuses.filter(id => typeof id === 'string') : [];
+    return { v: 1, found, roll, bonuses };
   } catch { return empty(); }
 }
 
@@ -103,11 +104,20 @@ export function createAlbumStore({ storage = null, blobs = memoryBlobs(), now = 
     roll: () => record.roll.slice(),
     persistent: () => persistent,
     blobKind: () => blobStore.kind,
-    /** Forget everything (the album's "Start over" link). */
+    // The street and flight editions share one page bonus even after the
+    // taximeter's recent transaction window rolls over.
+    claimPage(id) {
+      record.bonuses ??= [];
+      if (record.bonuses.includes(id)) return false;
+      record.bonuses.push(id);
+      save();
+      return true;
+    },
+    /** Remove the photos, keeping bonuses already paid. */
     async clear() {
       await ready;
       for (const k of await blobStore.keys().catch(() => [])) await blobStore.del(k).catch(() => {});
-      record = empty();
+      record = { ...empty(), bonuses: record.bonuses };
       save();
     },
   };
