@@ -1,3 +1,4 @@
+import { visitors, visitorCount } from './visitors.js';
 import * as T from 'three';
 import { Figures, lookFor } from '../park-life/figures.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
@@ -35,7 +36,8 @@ export function crawl(t) {
   return p;
 }
 
-export function bathers(root,low) {
+export function bathers(root,low,ground) {
+  const visit=visitors(root,ground,low);
   const gallery=new Figures(54);
   gallery.begin();
   for(let i=0;i<(low?24:54);i++) {
@@ -48,7 +50,7 @@ export function bathers(root,low) {
     gallery.person(tier?[25+row,8.42+.44*row,z]:[22.68,i%3?8.2:4.1,z],-Math.PI/2,solvePose(d,pose),d,look);
   }
   gallery.end();
-  const people=new Figures(30);
+  const people=new Figures(30+visitorCount);
   root.add(people.group,gallery.group);
   const swimmers=Array.from({length:18},()=>new T.Vector3());
   const bodies=swimmers.map((_,i)=>{
@@ -59,7 +61,7 @@ export function bathers(root,low) {
     look.hair=i%3?look.hair:[.9,.86,.72];
     return {d:bodyDims({height:1.60+.045*(i%6),build:Math.sin(i)}),look};
   });
-  return seconds=>{
+  return (seconds,eye)=>{
     people.begin();
     for(const [i,p] of swimmers.entries()) {
       const {d,look}=bodies[i], heading=lane(i,seconds,p);
@@ -73,6 +75,7 @@ export function bathers(root,low) {
         handL:[-.35,1.54,-.33],handR:[.35,1.54,-.33]});
       people.person([i<6?-6:5,-1.57+.035*Math.sin(2*seconds+i),z],Math.PI,solvePose(d,p),d,look);
     }
+    visit(people,seconds,eye);
     people.end();
     return swimmers;
   };

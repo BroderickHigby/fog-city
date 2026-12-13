@@ -1,7 +1,7 @@
 // West of the glass wall, in the hall's local metres. Everything here is
 // seaward of the accessible floor. The entrance stairs are on the south end.
 import * as T from 'three';
-import { Y } from './site.mjs';
+import { CLIFF, cliffPoint, X, Y, Z } from './site.mjs';
 
 const sea = -Y;
 
@@ -105,6 +105,48 @@ function outcrops(root,map,random) {
     for (let i=0;i<7;i++)
       rock(x+random()*6-3,z+random()*8-4,h*(.64+random()*.53),2.6+random()*2,2+random()*2,.4);
   }
+  // Two spurs support the ocean corners of the Cliff House. Let the grass
+  // ridge between them run down to sand. Rock peaks reach at most 1.05 h,
+  // so keep even the tallest below the bottom gallery's sill.
+  const west=-CLIFF.halfWidth, end=CLIFF.halfLength, cap=(CLIFF.y-10.2)/1.05;
+  for (const [u,v,h,w,d] of [
+    [west,-end,cap,5,6], [west,-16,cap,4.8,7], [-11,-28,cap,5.4,4.4],
+    [-21,-26,13,5,6], [-23,-16,12,4.3,6], [-25,-32,8,5,5],
+    [-29,-23,6,5,7], [-35,-27,3.7,4.5,4], [-32,-38,3.2,3.2,4],
+    [-18,-35,9,4,6], [-23,-41,4.3,3,5], [-34,-15,3.3,4,4],
+    [-44,-24,1.9,2.4,2], [-38,-32,2.2,2,2.6], [-34,-44,1.7,2,2],
+    [-22,-48,2.2,2.9,2], [-17,-44,2.7,2,3], [-41,-16,2,1.7,2.1],
+    [west,end,cap,5,5], [-12,28,cap,5,5], [-20,29,14,5,5],
+    [-24,32,9,4,5], [-27,37,5,4,4], [-22,41,3.7,4,4],
+  ]) {
+    for(let i=0;i<5;i++) {
+      const a=i*2.4, r=i*.25;
+      const [x,z]=cliffPoint(u+w*r*Math.cos(a),v+d*r*Math.sin(a));
+      const scale=1-r*(.28+random()*.37);
+      rock(x-X,z-Z,h*scale,w*scale,d*scale,-CLIFF.yaw+random()*.65-.45);
+    }
+  }
+  // Seal Rocks. Follow the existing offshore shoals, breaking up their
+  // 10 m grid edges with low shelves and the taller fractured stacks.
+  for(const [x,z,h,w,d] of [
+    [-10751,1929,15,12,14], [-10737,1919,9,10,14], [-10754,1937,4,10,6],
+    [-10769,1875,10,13,16], [-10765,1859,5,9,10], [-10757,1866,4,10,7],
+    [-10792,1920,5,11,6], [-10816,1918,7,16,12], [-10807,1891,12,16,15],
+    [-10828,1891,5,16,10], [-10796,1884,6,10,17], [-10800,1902,4,9,9],
+  ]) {
+    for(let i=0;i<7;i++) {
+      const a=i*2.4, r=i/6, scale=1-.53*r;
+      rock(x-X+w*r*Math.cos(a),z-Z+d*r*Math.sin(a),
+        h*scale*(1-.4*r),w*scale,d*scale,.26+random()*.6);
+    }
+  }
+  for(const [x,z,r] of [[-10737,1909,8],[-10731,1910,6],[-10732,1905,2.6],
+    [-10790,1912,5],[-10783,1911,3],[-10766,1852,4],[-10745,1914,4]]) {
+    rock(x-X,z-Z,r*.61,r,r*.83,random());
+    rock(x-X+3,z-Z+2,r*.43,r*.72,r*.38,random());
+  }
+  for (const [x,z,r] of [[-10713,1912,9],[-10718,1899,7],[-10710,1920,7],[-10702,1929,6]])
+    rock(x-X,z-Z,r*.54,r,r*1.4,.1);
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(points,3));
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3));

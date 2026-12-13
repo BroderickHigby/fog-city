@@ -18,7 +18,7 @@ test('a failed approach offers recovery once while a direct visit reports its ow
   const error = new Error('missing hall');
   const errors = [];
   let requests = 0;
-  const stream = () => bathhouse({}, false, e => errors.push(e), async () => { requests++; throw error; });
+  const stream = () => bathhouse({}, false, () => 0, e => errors.push(e), async () => { requests++; throw error; });
   const near = { position: { x: X, z: Z } };
   const baths = stream();
   baths.update(0, { position: { x: X + 1500, z: Z } });

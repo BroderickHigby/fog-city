@@ -30,6 +30,16 @@ export function workshop(root) {
     const len = v.length();
     part(boxGeo,paint,color,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,width,len,depth,v.normalize());
   }
+  const profiles = new Map();
+  // Regular polygon measured across the flats, e.g. a hip roof or octagon.
+  function taper(color,x,y,z,w,h,d,sides,ratio) {
+    const key = sides + '/' + ratio;
+    if (!profiles.has(key)) {
+      const angle=Math.PI/sides, radius=.5/Math.cos(angle);
+      profiles.set(key,new T.CylinderGeometry(radius*ratio,radius,1,sides,1,false,angle));
+    }
+    part(profiles.get(key),paint,color,x,y,z,w,h,d);
+  }
   function finish() {
     for (const [mat, geometries] of batches) for (const [geo, parts] of geometries) {
       const mesh = new T.InstancedMesh(geo,mat,parts.length);
@@ -40,7 +50,7 @@ export function workshop(root) {
     }
     batches.clear();
   }
-  return {box,rod,globe,beam,finish};
+  return {box,rod,globe,beam,taper,finish};
 }
 
 export function painted(width,height,draw) {

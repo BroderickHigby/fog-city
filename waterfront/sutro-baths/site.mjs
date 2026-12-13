@@ -8,6 +8,51 @@ export const SUTRO_VIEW = {
   streetEdge: 'c10544000', station: 203, streamFromEye: true,
   eye: [X-11.5, Y+3.4, Z+51], target: [X-8, Y+3, Z-10], fov: 64,
 };
+// The hotel and its collision footprint share one survey frame. Local +x
+// faces the street, +z follows the bend south towards Ocean Beach.
+export const CLIFF = { x:-10597, y:27.4, z:1887, yaw:.427, halfWidth:16.6, halfLength:25 };
+export const CLIFF_VIEW = {
+  ...SUTRO_VIEW, start:'cliff-house', name:'Cliff House', place:'Point Lobos · 1896',
+  eye:[X+20,30.45,Z+131.7], target:[CLIFF.x,37,CLIFF.z], fov:61,
+};
+export function cliffPoint(u,v) {
+  const c=Math.cos(CLIFF.yaw), s=Math.sin(CLIFF.yaw);
+  return [CLIFF.x+u*c+v*s, CLIFF.z+v*c-u*s];
+}
+const { halfWidth: front, halfLength: end }=CLIFF;
+export const PORCH={ half:2.5, count:10, tread:.38, rise:.163 };
+function hotelBox(name,a,b,c,d,topY=CLIFF.y+2.2) {
+  return { id:'cliff-house-'+name,baseY:0,topY,
+    footprint:[cliffPoint(a,b),cliffPoint(c,b),cliffPoint(c,d),cliffPoint(a,d)] };
+}
+const hotel=hotelBox('1896',-front,-end,front,end,CLIFF.y+29);
+const toe=front+PORCH.count*PORCH.tread;
+const entry=hotelBox('stairs',front,-PORCH.half,toe,PORCH.half);
+const veranda=[
+  hotelBox('rooms',-13.6,-22.24,13.6,22.24,hotel.topY),
+  hotelBox('west',-front-.08,-end,-front+.08,end),
+];
+for(const side of [-1,1]){
+  const z=side*PORCH.half;
+  veranda.push(
+    hotelBox('doors'+side,side*14-.16,-4.1,side*14+.16,4.1,hotel.topY),
+    hotelBox('veranda'+side,-front,side*end-.08,front,side*end+.08),
+    hotelBox('rail'+side,front-.08,Math.min(z,side*end),front+.08,Math.max(z,side*end)),
+    hotelBox('steps'+side,front,z-.08,toe,z+.08),
+  );
+}
+
+export function cliffFloor(x,z) {
+  const dx=x-CLIFF.x,dz=z-CLIFF.z;
+  if(Math.abs(dx)>34 || Math.abs(dz)>34) return null;
+  const c=Math.cos(CLIFF.yaw),s=Math.sin(CLIFF.yaw);
+  const u=dx*c-dz*s, v=Math.abs(dx*s+dz*c);
+  if(Math.abs(u)<=front && v<=end) return CLIFF.y;
+  if(u<front || u>toe || v>PORCH.half) return null;
+  const step=(u-front)/PORCH.tread;
+  // Blend across risers, staying level in the middle of each tread.
+  return CLIFF.y-PORCH.rise*Math.min(PORCH.count,Math.floor(step)+Math.min(1,2*(step%1)));
+}
 export const POOLS = [
   [-34,-51,-14,44],
   ...Array.from({length:6}, (_,i) => [-9,-51+i*16,10,-38+i*16]),
@@ -54,7 +99,7 @@ const gate = [16.35,23.65].map(x => box('gate-'+x,x-.82,109.18,x+.82,110.82,35.5
 // No original building footprint exists on the surveyed basin shelf.
 export function sutroExterior(world) {
   if (nearbyBuildings(world,X,Z,1).includes(hall)) return world;
-  return replaceFootBuilding(world, hall, [hall,stairs,...gate]);
+  return replaceFootBuilding(world, hall, [hall,stairs,...gate,hotel,entry]);
 }
 
 export function sutroWorld(world) {
@@ -85,6 +130,7 @@ export function sutroWorld(world) {
     }
     parts.push(box('landing-'+u, u-.075,101,u+.075,132,31));
   }
-  const walking = replaceFootBuilding(replaceFootBuilding(exterior,stairs,[]),hall,parts);
-  return { ...walking, walkableGround: (x,z) => sutroFloor(x,z) ?? world.walkableGround?.(x,z) };
+  const promenade = replaceFootBuilding(replaceFootBuilding(exterior,entry,[]),hotel,veranda);
+  const walking = replaceFootBuilding(replaceFootBuilding(promenade,stairs,[]),hall,parts);
+  return { ...walking, walkableGround: (x,z) => sutroFloor(x,z) ?? cliffFloor(x,z) ?? world.walkableGround?.(x,z) };
 }

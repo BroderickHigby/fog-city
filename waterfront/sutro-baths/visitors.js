@@ -1,0 +1,109 @@
+import * as T from 'three';
+import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
+import { lookFor } from '../park-life/figures.js';
+import { bodyDims, solvePose } from '../park-life/rig.mjs';
+import { walk, stand, side } from '../park-life/moves.mjs';
+import { X,Y,Z,CLIFF,cliffPoint,cliffFloor,sutroFloor } from './site.mjs';
+import { painted } from './craft.js';
+
+// Pairs of endpoints in local metres. Separate passing lanes stay off the
+// ironwork, the lips of the plunge tanks and the player's starting line.
+const terrace=(u,v)=>{const [x,z]=cliffPoint(u,v);return [x-X,z-Z];};
+const walks=[
+  [[-10.36,45],[-10.36,6]], [[-12.06,-39],[-12.06,-2]],
+  [[-28,47],[4,47]], [[16,49],[-8,49]],
+  [[15,40],[15,-13]], [[18.7,-43],[18.7,20]],
+  [[18.7,60],[18.7,111]], [[21.33,121],[21.33,56]],
+  [[18.8,128],[21,108]], [[-29,-52.5],[4,-52.5]],
+  [[18.5,133],[11,151]], [[10,149],[17,133]],
+  [[11.9,154],[11.9,176]], [[9.64,177],[9.64,156]],
+  [terrace(15.25,-20),terrace(15.25,-5)],
+  [terrace(15.25,20),terrace(15.25,5)],
+  [terrace(-11,-23.64),terrace(11,-23.64)],
+  [terrace(-15,20),terrace(-15,-18)],
+  [terrace(-10,23.6),terrace(9,23.6)],
+];
+const watchers=[
+  [[-14.8,45.24],0], [[-15.73,45.28],.65],
+  [[13.95,8],-1.49], [[14.11,9.1],-2.15],
+  [[19.1,119],-1.38], [[20.05,120],-1.79],
+  [terrace(-15.98,-12),-Math.PI/2-CLIFF.yaw],
+  [terrace(-15.99,6),-Math.PI/2-CLIFF.yaw],
+  [terrace(1,-24.34),-CLIFF.yaw],
+  [terrace(2,-24.34),-CLIFF.yaw-.85],
+  [terrace(15.88,9),Math.PI/2-CLIFF.yaw],
+  [terrace(15.87,-11),Math.PI/2-CLIFF.yaw],
+];
+export const visitorCount=walks.length+watchers.length;
+
+// One second for each acceleration ramp. The area under the speed curve
+// gives both the position and the gait phase. Ease the turn during the stop.
+export function stroll(t,length,speed,pause) {
+  const travel=length/speed+1, leg=travel+pause, n=Math.floor(t/leg);
+  const q=t-n*leg, r=Math.max(0,travel-q);
+  const k=Math.min(1,q,r);
+  const d=q<1 ? .5*q*q*speed : r<1 ? length-.5*r*r*speed : (q-.5)*speed;
+  const f=Math.max(0,Math.min(1,(q-travel)/pause));
+  return {distance:n%2?length-d:d, metres:n*length+d, k, turn:(n%2+f*f*(3-2*f))*Math.PI};
+}
+
+export function visitors(root,ground,low) {
+  const cast=[...walks,...watchers].map(([a,b],i)=>{
+    const d=bodyDims({height:1.56+((i*11)%14)*.023,build:Math.sin(i*4.15)});
+    const m={kind:'adult',seed:2388+i*1379};
+    const look=lookFor(m,parkPrint(m));
+    look.shortSleeve=look.shorts=false;
+    if(typeof b==='number') return {...m,a,heading:b,d,look};
+    const dx=b[0]-a[0],dz=b[1]-a[1];
+    return {...m,a,d,look,dx,dz,length:Math.hypot(dx,dz),heading:Math.atan2(dx,-dz)};
+  });
+  const shadow=painted(64,64,c=>{
+    const fill=c.createRadialGradient(32,32,2,32,32,32);
+    fill.addColorStop(0,'#1b130eba');fill.addColorStop(1,'#1b130e00');
+    c.fillStyle=fill;c.fillRect(0,0,64,64);
+  });
+  const shade=new T.InstancedMesh(new T.PlaneGeometry(.91,.64).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false}),cast.length);
+  shade.frustumCulled=false;
+  root.add(shade);
+  const m=new T.Matrix4();
+  const near=createNearBodies(root,low?3:7,{ shoeContact:true });
+  let last=0;
+  return (people,t,eye)=>{
+    shade.count=0;
+    near.begin();
+    const visible=[];
+    for(const [i,p] of cast.entries()){
+      if(low && i%3===2) continue;
+      let [x,z]=p.a, heading=p.heading, pose;
+      const time=t+i*23.7, d=p.d;
+      if(p.length){
+        const {distance,k,metres,turn}=stroll(time,p.length,.91+(i%5)*.107,2.3+(i%4)*.55);
+        x+=p.dx*distance/p.length;z+=p.dz*distance/p.length;
+        heading+=turn;
+        const stride=.62*d.H/1.72;
+        pose=walk(d,metres/(stride*2),{stride:stride*k,lift:.09*k,lean:.04*k});
+      }else{
+        const wave=.5+.5*Math.sin(time*.79);
+        pose=stand(d,{cTurn:Math.sin(time*.83)*.15,cBend:.04,hNod:.09*Math.sin(time*2),
+          handR:side(1,.09,-.46+.29*wave,-.15-.23*wave)});
+      }
+      const wx=X+x,wz=Z+z;
+      if((wx-eye.x)**2+(wz-eye.z)**2>(low?85:145)**2) continue;
+      const y=(cliffFloor(wx,wz)??sutroFloor(wx,wz)??ground(wx,wz))-Y;
+      pose.hTurn=.38*Math.sin(time*.81);
+      visible.push({m:p,pose,wx:x,wy:y,wz:z,wh:heading,
+        dist:Math.hypot(wx-eye.x,y+Y-eye.y,wz-eye.z)});
+      shade.setMatrixAt(shade.count++,m.makeTranslation(x,y+.022,z));
+    }
+    const chosen=near.choose(visible.filter(e=>e.dist<26).sort((a,b)=>a.dist-b.dist));
+    for (const e of visible) {
+      const j=solvePose(e.m.d,e.pose);
+      if(chosen.has(e)) near.draw(e,j);
+      else people.person([e.wx,e.wy,e.wz],e.wh,j,e.m.d,e.m.look);
+    }
+    near.end(Math.max(0,t-last));
+    last=t;
+    shade.instanceMatrix.needsUpdate=true;
+  };
+}

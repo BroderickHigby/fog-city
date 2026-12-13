@@ -6,11 +6,11 @@ export function touringBaths(player) {
 
 // Keep the detail code, materials and batches out of the opening race. A
 // direct visit waits for the hall before putting the walker on the deck.
-export function bathhouse(scene, low, onFailure, loadView = () => import('./view.js')) {
+export function bathhouse(scene, low, ground, onFailure, loadView = () => import('./view.js')) {
   let draw, pending;
   function load() {
     return pending ??= loadView().then(({createBaths}) => {
-      draw=createBaths(scene,low);
+      draw=createBaths(scene, low, ground);
     });
   }
   function update(seconds,camera) {

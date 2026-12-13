@@ -1,5 +1,6 @@
+import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
-import { sutroWorld, sutroFloor, SUTRO_VIEW, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
+import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
 import { makeFoot } from '../src/sim/foot.ts';
 import {pier19ArchFloor,pier19ArchFootWorld} from './embarcadero/pier-nineteen-gate-site.mjs';
 import {pier19Floor,pier19FootWorld,pier19Racks} from './embarcadero/pier-nineteen-south-site.mjs';
@@ -379,7 +380,8 @@ async function start() {
     surveyedIsland: true, environment: false, shadows: !low,
     everyFrameReflections: () => cinemaFrames,
   });
-  sceneLook.attach(scene, sky, { ground: (x, z) => meshGroundHeight(world, x, z) });
+  const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+  sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
   introMenu.status('Preparing streets and traffic…');
   const sightId=params.get('sight');
@@ -412,8 +414,10 @@ async function start() {
   const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'ferry' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
   const startId=viewName;
-  const baths = bathhouse(scene, low, error => failGame(error, 'Sutro Baths could not load. Reload to try again.'));
-  const atBaths = viewName === 'sutro-baths' && !photoView;
+  const airTaxis = createAirTaxis(scene, low);
+  const baths = bathhouse(scene, low, terrainGround, error => failGame(error, 'Sutro Baths could not load. Reload to try again.'));
+  const cliffVisit = viewName === CLIFF_VIEW.start;
+  const atBaths = (cliffVisit || viewName === SUTRO_VIEW.start) && !photoView;
   if (atBaths) await baths.load();
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
     'ocean-beach-shore':{xz:[-10520,3420],streetEdge:'c6435201',station:650}};
@@ -427,7 +431,6 @@ async function start() {
   if (env) {
     scene.environment = env.texture;
   }
-  const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   const ground = (x, z) => roadGround(world, x, z);
   drawBridgeGates(scene,gates);
   drawPlaza(scene,ground);
@@ -896,7 +899,7 @@ async function start() {
     return out;
   }
   function footSupportHeight(x,z,feetY) {
-    const bathsDeck=sutroFloor(x,z);
+    const bathsDeck=sutroFloor(x,z) ?? cliffFloor(x,z);
     if (bathsDeck!=null) return bathsDeck;
     const diningFloor=restaurantFloor(x,z);
     if (diningFloor!==null && Math.abs(feetY-diningFloor)<1.5) return diningFloor;
@@ -1592,7 +1595,10 @@ async function start() {
     if (entering) {
       chase(car, 0, true);
       if (atBaths && next === 'driver' && !riding) {
-        walking.begin(makeFoot(bathsX-11.5,bathsY,bathsZ+51,0));
+        if (cliffVisit) {
+          const [x,,z]=CLIFF_VIEW.eye;
+          walking.begin(makeFoot(x,sutroFloor(x,z),z,Math.atan2(CLIFF.x-x,z-CLIFF.z)));
+        } else walking.begin(makeFoot(bathsX-11.5,bathsY,bathsZ+51,0));
         eyeLevel=true;
         syncWalkingControls(false);
       }
@@ -1876,7 +1882,7 @@ async function start() {
     const next=new URL(location.href);
     for(const param of ['sight','reviewCamera','buildingId','photo'])next.searchParams.delete(param);
     const scenic=locations.selectedOptions[0]?.dataset.sight;
-    if(scenic && scenic!=='sutro-baths'){next.searchParams.delete('view');next.searchParams.set('sight',scenic);}
+    if(scenic && scenic!==SUTRO_VIEW.start && scenic!==CLIFF_VIEW.start){next.searchParams.delete('view');next.searchParams.set('sight',scenic);}
     else next.searchParams.set('view',locations.value);
     next.searchParams.set('weather',weather);
     location.assign(next);
@@ -1888,7 +1894,7 @@ async function start() {
   $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
   $('flight-return').onclick = leaveFlight;
-  if (atBaths && !startRide) $('drive').textContent = 'Walk inside';
+  if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
   $('drive').onclick = () => introMenu.enter('driver', startSelectedMode);
   $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
@@ -2488,6 +2494,7 @@ async function start() {
   }
   let guideCar = null;
   function walkingPlace(player) {
+    if (player && player.z>1837 && Math.hypot(player.x-CLIFF.x,player.z-CLIFF.z)<60) return 'Cliff House · 1896';
     return touringBaths(player) ? 'Sutro Baths · 1896' : ferryMarketAt(player);
   }
   function updatePrompt() {
@@ -2653,6 +2660,7 @@ async function start() {
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
     city.update(sceneryViewer, dt, camera, simTick);
     baths.update(seconds,camera);
+    airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);
     updateNeighborhoodPaint(sceneryViewer);
     harbor?.update(sceneryViewer, seconds);

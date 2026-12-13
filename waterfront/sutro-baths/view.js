@@ -1,3 +1,5 @@
+import { buildCliffHouse } from './cliff-house.js';
+import { addHeights } from './heights.js';
 import * as T from 'three';
 import { X,Y,Z,POOLS } from './site.mjs';
 import { workshop } from './craft.js';
@@ -8,24 +10,27 @@ import { decorate } from './ornament.js';
 import { bathers } from './life.js';
 import { addWater } from './water.js';
 
-export function createBaths(scene,low) {
+export function createBaths(scene, low, ground) {
   const root=new T.Group();
   root.name='Sutro Baths · 1896';
   root.position.set(X,Y,Z);
   const kit=workshop(root);
   buildHall(root,kit);
-  buildDeck(root,kit);
+  const boards=buildDeck(root,kit);
   decorate(root,kit);
   const shore=buildShore(root,kit);
   kit.finish();
+  const pennant=buildCliffHouse(root,boards);
+  const heights=addHeights(root, ground, low, scene);
   scene.add(root);
-  const swimmers=bathers(root,low);
+  const swimmers=bathers(root,low,ground);
   const water=addWater(root,POOLS,low);
   return (seconds,camera)=>{
     const distance=Math.hypot(camera.position.x-X,camera.position.z-Z);
     root.visible=distance<1100;
+    if (root.visible) { heights(camera); pennant(seconds); }
     if (distance<350) {
-      water(seconds,camera,swimmers(seconds));
+      water(seconds,camera,swimmers(seconds,camera.position));
       shore(seconds);
     }
   };

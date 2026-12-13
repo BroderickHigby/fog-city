@@ -11,6 +11,7 @@
 // LIVE_M), each person is a handful of instanced parts (figures.js) and the nearest adults are
 // skinned bodies (near-bodies.js). window.__parkLife.info() reports the state for tests.
 import * as T from 'three';
+import { CONCOURSE_LIFT } from '../ggp-concourse/surface.js';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { passCullFor } from '../../src/render/pass-cull.ts';
 import { solvePose, clamp, rand } from './rig.mjs';
@@ -19,7 +20,7 @@ import { placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { reactTo, reactionPose } from './react.mjs';
 import { Figures, lookFor } from './figures.js';
 import { Props } from './props.js';
-import { createNearBodies } from './near-bodies.js';
+import { createNearBodies, parkPrint } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
 export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;
@@ -51,12 +52,15 @@ export function createParkLife(scene, ground) {
   const low = params.get('quality') === 'low', caps = liveCaps(low);
 
 
+  const support = (g, x, z) => g.stage ? g.stageY
+    : ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);
+
   function wake() {
     figures = new Figures(460); props = new Props(); shadows = new ContactShadows(480);
     // The figures are culled per instance at each screen render (src/render/pass-cull.ts).
     if (scene.isScene) figures.usePassCull(passCullFor(scene));
     root.add(figures.group, props.group, shadows.mesh);
-    near = createNearBodies(root, caps.near);
+    near = createNearBodies(root, caps.near, { shoeContact: true });
     awake = true;
   }
 
@@ -82,7 +86,7 @@ export function createParkLife(scene, ground) {
       g.live = true;
       // the stage floor of the bandshell model stands STAGE.top over the ground at the model's origin
       if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
-      if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookFor(m), react: 0, wave: 0 }));
+      if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookFor(m, parkPrint(m)), react: 0, wave: 0 }));
       const spec = ACTIVITIES[g.activity];
       // reactions: the player close on foot, or a sports car rolling by
       const rx = player ? player.x - g.x : 1e9, rz = player ? player.z - g.z : 1e9, pd = Math.hypot(rx, rz);
@@ -108,9 +112,9 @@ export function createParkLife(scene, ground) {
           const cx = wx - state.car.x, cz = wz - state.car.z, cd = Math.hypot(cx, cz);
           if (cd < 2.8 && cd > 1e-3) { wx += (cx / cd) * (2.8 - cd); wz += (cz / cd) * (2.8 - cd); }
         }
-        const wy = (g.stage ? g.stageY : ground(wx, wz) + LIFT) + (st.lift ?? 0);
+        const gy = support(g, wx, wz), wy = gy + (st.lift ?? 0);
         const wh = g.heading + heading;
-        drawList.push({ g, m, st, pose, wx, wy, wz, wh, i, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
+        drawList.push({ g, m, st, pose, wx, wy, wz, wh, gy, i, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });
       });
       g.frameProps = fr.props;
     }
@@ -122,18 +126,17 @@ export function createParkLife(scene, ground) {
       if (st.creature) {
         if (m.kind === 'dog') figures.dog([wx, wy, wz], wh, st.creature, m.look, m.scale ?? 1);
         else figures.duck([wx, wy, wz], wh, st.creature, m.look);
-        shadows.add(wx, ground(wx, wz) + LIFT, wz, wh, m.kind === 'dog' ? 0.4 : 0.22, m.kind === 'dog' ? 0.8 : 0.32);
+        shadows.add(wx, e.gy, wz, wh, m.kind === 'dog' ? 0.4 : 0.22, m.kind === 'dog' ? 0.8 : 0.32);
         creatures++;
         continue;
       }
       const j = solvePose(m.d, e.pose);
       const isNear = nearSet.has(e);
       joints.set(e.m, { j, e, near: isNear });
-      if (isNear) near.draw(e, j);
+      if (isNear) e.wy += near.draw(e, j);
       else figures.person([wx, wy, wz], wh, j, m.d, m.look);
       const flat = e.pose.ground;
-      const gy = e.g.stage ? e.g.stageY : ground(wx, wz) + LIFT;
-      shadows.add(wx, gy, wz, wh, flat ? 0.7 * m.d.H / 1.72 : 0.55 * m.d.H / 1.72, flat ? 1.5 * m.d.H / 1.72 : 0.5 * m.d.H / 1.72);
+      shadows.add(wx, e.gy, wz, wh, flat ? 0.7 * m.d.H / 1.72 : 0.55 * m.d.H / 1.72, flat ? 1.5 * m.d.H / 1.72 : 0.5 * m.d.H / 1.72);
       people++;
     }
     // props
@@ -149,11 +152,11 @@ export function createParkLife(scene, ground) {
           const a = jointWorld(g.members[p.from.m], joints, p.from.joint);
           if (!a) continue;
           const bx = g.x + p.to[0] * c - p.to[2] * s, bz = g.z + p.to[0] * s + p.to[2] * c;
-          props.line(a, [bx, ground(bx, bz) + LIFT + p.to[1], bz]);
+          props.line(a, [bx, support(g, bx, bz) + p.to[1], bz]);
           continue;
         }
         const wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;
-        props.add(p.type, wx, (g.stage ? g.stageY : ground(wx, wz) + LIFT) + (p.y ?? 0) + (p.type === 'blanket' ? 0.015 : 0), wz, g.heading + (p.yaw ?? 0), p.pitch ?? 0, p.roll ?? 0, p.s ?? 1, p.color ?? (p.kid ?? g.seed % 7));
+        props.add(p.type, wx, support(g, wx, wz) + (p.y ?? 0) + (p.type === 'blanket' ? 0.015 : 0), wz, g.heading + (p.yaw ?? 0), p.pitch ?? 0, p.roll ?? 0, p.s ?? 1, p.color ?? (p.kid ?? g.seed % 7));
       }
     }
     figures.end(); props.end(); shadows.end(); near.end(dt);
@@ -181,7 +184,8 @@ export function createParkLife(scene, ground) {
     const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];
     if (p.attach.joint === 'head') {
       const R = j.Rh, col = (k) => [R[k] * c - R[6 + k] * s, R[3 + k], R[k] * s + R[6 + k] * c];
-      const X = col(0), Y = col(1), Z = col(2), r = m.d.headR / 0.1;
+      const X = col(0), Y = col(1), Z = col(2);
+      const r = m.d.headR / 0.1 * (m.look.print && p.type === 'headphones' ? 1.28 : 1);
       const dy = o[1] - (rec.near ? 0.07 : 0.02);
       basis.set(X[0] * r, Y[0] * r, Z[0] * r, at[0] + Y[0] * dy, X[1] * r, Y[1] * r, Z[1] * r, at[1] + Y[1] * dy, X[2] * r, Y[2] * r, Z[2] * r, at[2] + Y[2] * dy, 0, 0, 0, 1);
       props.addMatrix(p.type, basis, p.color ?? 0);

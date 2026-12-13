@@ -5,6 +5,8 @@
 import * as T from 'three';
 import {BOWL, CENTRE, CROSS_U, FOUNTAINS, AXIS, ACROSS, toWorld} from './layout.mjs';
 
+export const CONCOURSE_LIFT = .12;
+
 export function createConcourseFloor(ground) {
   const du = 2, dv = 2;
   const nu = Math.ceil((BOWL.u1 - BOWL.u0) / du), nv = Math.ceil((2 * BOWL.half_width) / dv);
@@ -12,7 +14,7 @@ export function createConcourseFloor(ground) {
   for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
     const u = BOWL.u0 + i * du, v = -BOWL.half_width + j * dv;
     const [x, z] = toWorld(u, v);
-    pos.set([x, ground(x, z) + 0.12, z], (i * (nv + 1) + j) * 3);
+    pos.set([x, ground(x, z) + CONCOURSE_LIFT, z], (i * (nv + 1) + j) * 3);
   }
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
     const a = i * (nv + 1) + j, b = a + nv + 1;
