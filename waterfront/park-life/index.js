@@ -20,6 +20,7 @@ import { placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { reactTo, reactionPose } from './react.mjs';
 import { Figures, lookFor } from './figures.js';
 import { Props } from './props.js';
+import { figureHeadphones } from './headphones.js';
 import { createNearBodies, parkPrint } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
@@ -181,11 +182,19 @@ export function createParkLife(scene, ground) {
     const m = g.members[p.attach.m], rec = joints.get(m);
     if (!rec) return;
     const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);
+    if (p.type === 'headphones' && rec.near) {
+      const height = near.headphones(m, basis);
+      if (height != null) return props.headphones(basis, height, p.color);
+    }
     const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];
     if (p.attach.joint === 'head') {
       const R = j.Rh, col = (k) => [R[k] * c - R[6 + k] * s, R[3 + k], R[k] * s + R[6 + k] * c];
       const X = col(0), Y = col(1), Z = col(2);
-      const r = m.d.headR / 0.1 * (m.look.print && p.type === 'headphones' ? 1.28 : 1);
+      if (p.type === 'headphones') {
+        const height = figureHeadphones(basis, m, at, X, Y, Z);
+        return props.headphones(basis, height, p.color);
+      }
+      const r = m.d.headR / 0.1;
       const dy = o[1] - (rec.near ? 0.07 : 0.02);
       basis.set(X[0] * r, Y[0] * r, Z[0] * r, at[0] + Y[0] * dy, X[1] * r, Y[1] * r, Z[1] * r, at[1] + Y[1] * dy, X[2] * r, Y[2] * r, Z[2] * r, at[2] + Y[2] * dy, 0, 0, 0, 1);
       props.addMatrix(p.type, basis, p.color ?? 0);

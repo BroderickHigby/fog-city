@@ -8,9 +8,9 @@ export function touringBaths(player) {
 // direct visit waits for the hall before putting the walker on the deck.
 export function bathhouse(scene, low, ground, onFailure, loadView = () => import('./view.js')) {
   let draw, pending;
-  function load() {
+  function load(startEye) {
     return pending ??= loadView().then(({createBaths}) => {
-      draw=createBaths(scene, low, ground);
+      draw=createBaths(scene, low, ground, startEye);
     });
   }
   function update(seconds,camera) {

@@ -1,81 +1,97 @@
 import * as T from 'three';
+import { injectUniforms } from '../../src/render/materials.ts';
 import { painted } from './craft.js';
+import { casing, rooms } from './sash-paint.js';
 
-// A row of recessed, round-headed sashes. The six panes of the atlas vary
-// curtains and light independently so a whole floor doesn't light up at once.
-function sashes() {
-  return painted(1536,512,c=>{
-    for(let i=0;i<6;i++) {
-      c.save();
-      c.translate(i*256,0);
-      const rect=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
-      rect('#eadfc7',0,0,256,512);
-      for(let j=12;j<512;j+=15) {
-        rect('#c8baa4',0,j,256,2);rect('#fff8e3',0,j+2,256,2);
-      }
-      function arch(r,color) {
-        c.fillStyle=color;c.beginPath();c.arc(128,155,r,Math.PI,2*Math.PI);
-        c.lineTo(128+r,425);c.lineTo(128-r,425);c.closePath();c.fill();
-      }
-      arch(105,'#96826a');arch(101,'#fff8df');arch(87,'#9f8c75');arch(82,'#443b37');
-      const glass=c.createLinearGradient(0,80,0,415);
-      const warm=i===0||i===2||i===5;
-      glass.addColorStop(0,warm?'#7e5543':'#5d7384');
-      glass.addColorStop(.36,warm?'#ffcf84':'#779098');
-      glass.addColorStop(1,warm?'#8b4833':'#172532');
-      arch(74,glass);
-      c.save();c.clip();
-      rect('#0b152d53',50,155,17,280);
-      for(let j=0;j<3;j++) rect('#fef2cd22',70+j*46,155,9,272);
-      if (warm) {
-        rect('#382e22',126,160,4,75+i*7);
-        c.fillStyle='#fff1b3';c.beginPath();c.arc(128,235+i*7,15,0,2*Math.PI);c.fill();
-      }
-      for(const side of [-1,1]) {
-        c.save();c.translate(128,0);c.scale(side,1);
-        c.beginPath();c.moveTo(80,155);c.lineTo(24+i*6,155);
-        c.quadraticCurveTo(14,220,63,325);c.lineTo(41,426);c.lineTo(84,426);
-        c.fillStyle=warm?'#7e342d':'#bfafa385';c.fill();c.restore();
-      }
-      c.restore();
-      c.strokeStyle='#e2cfaa';c.lineWidth=5;
-      for(let j=1;j<6;j++) {
-        c.beginPath();c.moveTo(128,155);c.lineTo(128+74*Math.cos(j*Math.PI/6),155-74*Math.sin(j*Math.PI/6));c.stroke();
-      }
-      for(const y of [151,285]) rect('#f9eac8',47,y,162,8);
-      rect('#f3e3c7',125,155,6,270);
-      rect('#988571',17,429,222,14);rect('#fff6e4',15,418,226,12);
-      rect('#ac977d',27,463,202,33);rect('#f7eddb',30,465,196,28);
-      rect('#cfbea4',40,471,176,18);
-      c.restore();
-    }
+// The room is behind the muntins, never lit by direct sunlight. Use the
+// game's weather sky on the glass, preserving matte wood and exterior shade
+// on the surround. Opaque throughout, including from the turned bays.
+function windowFinish(low) {
+  const material=new T.MeshStandardMaterial({
+    map:casing(low),emissiveMap:rooms(low),emissive:0xffffff,roughness:.78,
   });
+  material.customProgramCacheKey=()=> 'cliff-house-sash';
+  material.onBeforeCompile=shader=>{
+    injectUniforms(shader);
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 room; varying vec3 vRoom;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoom=room;');
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRoom; uniform float fcNight;')
+      .replace('#include <metalnessmap_fragment>', `
+        #include <metalnessmap_fragment>
+        float pane=1.-diffuseColor.a;
+        roughnessFactor=mix(roughnessFactor,.135,pane);
+        metalnessFactor=.38*pane;
+        diffuseColor.rgb+=pane*mix(vec3(.24,.33,.41),vec3(.075,.12,.17),fcNight);
+        diffuseColor.a=1.;`)
+      .replace('#include <emissivemap_fragment>', `
+        vec3 up=mat3(viewMatrix)[1];
+        vec3 eye=normalize(vViewPosition);
+        float facing=max(dot(eye,normal),.0);
+        vec2 slope=vec2(dot(eye,cross(up,normal)),dot(eye,up))/max(.48,facing);
+        vec2 interior=clamp(vMapUv-slope*vec2(.094,.047),.025,.975);
+        vec3 roomLight=texture2D(emissiveMap,vRoom.xy+.25*interior).rgb;
+        // Sky glints in the upper lights. In daylight the rooms are
+        // much dimmer than the reflected sky, then brighten with the city.
+        float interiorLight=mix(.12,1.21,smoothstep(.08,.9,fcNight));
+        totalEmissiveRadiance=roomLight*pane*vRoom.z*interiorLight*smoothstep(.0,.68,facing);`)
+      .replace('#include <opaque_fragment>', `
+        float upper=smoothstep(.26,.86,vMapUv.y);
+        outgoingLight+=pane*(.92+3.5*upper)*reflectedLight.indirectSpecular;
+        #include <opaque_fragment>`);
+  };
+  return material;
 }
 
-// Accumulate every sash into a single local mesh, including the turned bays.
-export function windowRows(root) {
-  const positions=[],uv=[],indices=[];
-  let seq=0;
+// All floors share one mesh. Sills project out from the cladding, with a
+// flat profile for low detail. Coordinates on the sash run top to bottom.
+export function windowRows(root,low=false) {
+  const positions=[],uv=[],indices=[],interiors=[];
+  let seq=0,last=-1;
   function row(x,y,z,angle,w,h,count) {
-    const dx=Math.cos(angle)*w, dz=-Math.sin(angle)*w;
+    const dx=Math.cos(angle),dz=-Math.sin(angle);
     for(let i=0;i<count;i++){
-      const j=positions.length/3,a=i/count-.5,b=(i+1)/count-.5;
-      const k=(seq+Math.floor((seq+1)/7))%6;
-      seq++;
-      positions.push(x+a*dx,y,z+a*dz, x+b*dx,y,z+b*dz, x+b*dx,y+h,z+b*dz, x+a*dx,y+h,z+a*dz);
-      const l=(k+.01)/6,r=(k+.99)/6;
-      uv.push(l,0,r,0,r,1,l,1);
-      indices.push(j,j+1,j+2,j,j+2,j+3);
+      // Hash stable window indices rather than repeating the same room every
+      // few bays. Keep the brighter rooms mostly at street level.
+      const id=Math.imul(++seq,0x9e3779b1);
+      const seed=Math.imul(id^(id>>>16),0x85ebca6b)>>>0;
+      const lit=((seed>>>16)&255)<(y<0 ? 61 : y<8 ? 159 : 130);
+      let k=(seed&7)+(lit?0:8);
+      if(k===last) k^=3;
+      last=k;
+      const exposure=(lit ? .58 : .13)+(seed>>>24)/255*(lit ? .61 : .11);
+      function vertex(u,v,d) {
+        const along=((i+u/256)/count-.5)*w;
+        positions.push(x+dx*along-dz*d,y+(1-v/512)*h,z+dz*along+dx*d);
+        uv.push(u/256,1-v/512);
+        interiors.push((k%4)*.25,.75-Math.floor(k/4)*.25,exposure);
+      }
+      function quad(a,b,c,d) {
+        const j=positions.length/3;
+        vertex(...a);vertex(...b);vertex(...c);vertex(...d);
+        indices.push(j,j+1,j+2,j,j+2,j+3);
+      }
+      function panel(l,r,top,bottom,d0=0,d1=d0){
+        quad([l,bottom,d1],[r,bottom,d1],[r,top,d0],[l,top,d0]);
+      }
+      panel(0,256,0,512);
+      if(!low&&y>=0&&y<8) {
+        panel(14,242,418,421,0,.142);
+        panel(14,242,421,433,.142,.142);
+        panel(14,242,433,435,.142,0);
+        quad([14,435,0],[14,433,.142],[14,421,.142],[14,418,0]);
+        quad([242,433,.142],[242,435,0],[242,418,0],[242,421,.142]);
+      }
     }
   }
   function finish() {
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geo.setAttribute('room',new T.Float32BufferAttribute(interiors,3));
     geo.setIndex(indices);geo.computeVertexNormals();
-    const map=sashes();
-    const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({map,roughness:.5,
-      emissive:0xffc79c,emissiveMap:map,emissiveIntensity:.17}));
+    const mesh=new T.Mesh(geo,windowFinish(low));
     mesh.receiveShadow=true;
     root.add(mesh);
   }

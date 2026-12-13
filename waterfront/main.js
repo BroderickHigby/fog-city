@@ -418,7 +418,7 @@ async function start() {
   const baths = bathhouse(scene, low, terrainGround, error => failGame(error, 'Sutro Baths could not load. Reload to try again.'));
   const cliffVisit = viewName === CLIFF_VIEW.start;
   const atBaths = (cliffVisit || viewName === SUTRO_VIEW.start) && !photoView;
-  if (atBaths) await baths.load();
+  if (atBaths) await baths.load(cliffVisit ? CLIFF_VIEW.eye : SUTRO_VIEW.eye);
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
     'ocean-beach-shore':{xz:[-10520,3420],streetEdge:'c6435201',station:650}};
   const bank=Object.hasOwn(shorelineStarts,viewName) && shorelineStarts[viewName];

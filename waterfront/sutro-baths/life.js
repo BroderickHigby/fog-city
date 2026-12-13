@@ -38,14 +38,14 @@ export function crawl(t) {
 
 export const WATER_RANGE=350;
 
-export function bathers(root,low,ground) {
+export function bathers(root,low,ground, startEye) {
   // The seaward veranda can still be seen just beyond the water update
   // radius. Keep the entire moving batch, skinned bodies and shadows together.
   const reach=Math.max(WATER_RANGE,visitorReach(low));
   const moving=new T.Group();
   moving.name='Sutro visitors and swimmers';
   moving.visible=false;
-  const visit=visitors(moving,ground,low);
+  const visit=visitors(moving,ground,low, startEye);
   const gallery=new Figures(54);
   gallery.begin();
   for(let i=0;i<(low?24:54);i++) {

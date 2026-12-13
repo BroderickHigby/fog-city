@@ -214,13 +214,15 @@
   "waterfront/hyde-pier/cobblestones-normal.webp": {
    "r": 1400,
    "p": [
-    [-2400,-1250]
+    [-2400,-1250],
+    [-10578,1875]
    ]
   },
   "waterfront/hyde-pier/cobblestones.webp": {
    "r": 1400,
    "p": [
-    [-2400,-1250]
+    [-2400,-1250],
+    [-10578,1875]
    ]
   },
   "waterfront/hyde-pier/contact.webp": {

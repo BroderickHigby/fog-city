@@ -3,6 +3,7 @@
 // more. One instanced draw per prop type, all procedural geometry with vertex colours; nothing is
 // branded. Props are placed in a group's frame or attached to a person's hand or head.
 import * as T from 'three';
+import { BAND_HEIGHT, SHELL_EDGE } from './headphones.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const col = (hex) => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
@@ -63,10 +64,36 @@ function laptop() {
   const screen = paint(new T.BoxGeometry(0.33, 0.22, 0.012).translate(0, 0.11, 0).rotateX(-0.35).translate(0, 0.012, 0.11), (x, y, z) => (z < 0.1 + 0.11 * 0 && y > 0.03 ? col(0x9fc7ff) : col(0xb9bcc2)));
   return merge([box(0.33, 0.018, 0.23, 0, 0.009, 0, 0xb9bcc2), screen]);
 }
+// The cushioned shells and crown take light from the scene. Only the
+// channel rings and level bars glow, using one tint per dancer.
+function headphoneShells() {
+  const parts = [];
+  for (const side of [-1, 1]) {
+    const lathe = (profile, colour) => {
+      const points = profile.map(([x, r]) => new T.Vector2(r, x));
+      const shape = new T.LatheGeometry(points, 20).rotateZ(-side * Math.PI / 2).scale(1, 1.12, 1);
+      parts.push(paint(shape, col(colour)));
+    };
+    lathe([[.056,.021], [.063,.037], [.079,.044], [.093,.044], [.101,.04]], 0x19191c);
+    lathe([[.099,.038], [.101,.043], [.106,.043], [.108,.042]], 0x686972);
+    lathe([[.107,.042], [.117,.041], [.124,.037], [SHELL_EDGE,.031], [SHELL_EDGE,0]], 0x25252c);
+    parts.push(box(.016, .037, .022, .11 * side, .045, 0, 0x363740));
+  }
+  return merge(parts);
+}
+function headphoneBand() {
+  const arc = new T.TorusGeometry(1, .068, 8, 24, Math.PI)
+    .scale(.11, BAND_HEIGHT - .028, .205).translate(0, .028, 0);
+  return paint(arc, col(0x22232a));
+}
 function headphones() {
-  const band = paint(new T.TorusGeometry(0.105, 0.012, 6, 14, Math.PI).translate(0, 0.03, 0), WHITE);
-  const cup = (x) => paint(new T.CylinderGeometry(0.045, 0.045, 0.035, 12).rotateZ(Math.PI / 2).translate(x, 0.0, 0), WHITE);
-  return merge([band, cup(-0.11), cup(0.11)]);
+  const parts = [];
+  for (const side of [-1, 1]) {
+    const x = SHELL_EDGE * side;
+    parts.push(paint(new T.TorusGeometry(.033, .004, 6, 24).rotateY(Math.PI / 2).scale(1, 1.12, 1).translate(x, 0, 0), WHITE));
+    for (const slot of [-1, 0, 1]) parts.push(box(.002, slot ? .015 : .028, .004, x * 1.01, 0, slot * .009, 0xffffff));
+  }
+  return merge(parts);
 }
 function headset() { return merge([box(0.19, 0.1, 0.11, 0, 0.0, -0.09, 0xf0f0f0), box(0.17, 0.07, 0.01, 0, 0.0, -0.148, 0x151515), box(0.02, 0.03, 0.22, -0.1, 0.01, 0.0, 0x333333), box(0.02, 0.03, 0.22, 0.1, 0.01, 0.0, 0x333333)]); }
 function kite() {
@@ -178,7 +205,7 @@ const SHAPES = {
   ball: () => merge([paint(new T.IcosahedronGeometry(0.036, 1), WHITE)]),
   tennis: () => merge([paint(new T.IcosahedronGeometry(0.034, 1), col(0xcde23a))]),
   hoop: () => merge([paint(new T.TorusGeometry(0.48, 0.013, 6, 36).rotateX(Math.PI / 2), WHITE)]),
-  headphones, headset, kite, 'kite-tail': kiteTail, wand,
+  headphones, headphoneShells, headphoneBand, headset, kite, 'kite-tail': kiteTail, wand,
   phone: () => merge([box(0.072, 0.145, 0.009, 0, 0, 0, 0x151515)]),
   // park-polish: a soft-serve cone from the ice cream truck (held by the rim, point down)
   cone: () => merge([cyl(0.032, 0.004, 0.11, 0, -0.02, 0, 0xd6a058), cyl(0.034, 0.036, 0.03, 0, 0.05, 0, 0xfaf2dc), cyl(0.026, 0.006, 0.05, 0, 0.09, 0, 0xf7ecd8)]),
@@ -256,6 +283,12 @@ export class Props {
       const b = new T.Matrix4().makeTranslation(0, 1.2, -0.014).premultiply(new T.Matrix4().makeRotationX(-0.1));
       this.board.setMatrixAt(this.nboard++, this.m.clone().multiply(b));
     }
+  }
+  headphones(matrix, height, tint) {
+    this.addMatrix('headphones', matrix, tint);
+    this.addMatrix('headphoneShells', matrix);
+    this.m.copy(matrix).scale(this.s.set(1, height, 1));
+    this.addMatrix('headphoneBand', this.m);
   }
   /** Place a prop by a world matrix (attached props). */
   addMatrix(type, matrix, tint = 0) {

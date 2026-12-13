@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
+import { openingRigFiles } from '../load-time/opening-rigs.mjs';
+import { createNearBodies, outfitOf, parkPrint } from '../park-life/near-bodies.js';
 import { lookFor } from '../park-life/figures.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { walk, stand, side } from '../park-life/moves.mjs';
@@ -54,11 +55,11 @@ export function stroll(t,length,speed,pause) {
   return {distance:n%2?length-d:d, metres:n*length+d, k, turn:(n%2+f*f*(3-2*f))*Math.PI};
 }
 
-export function visitors(root,ground,low) {
+export function visitors(root,ground,low, startEye) {
   const rangeSquared=sightRange(low)**2;
   const cast=visitorPaths.map(([a,b],i)=>{
     const d=bodyDims({height:1.56+((i*11)%14)*.023,build:Math.sin(i*4.15)});
-    const m={kind:'adult',seed:2388+i*1379};
+    const m={kind:'adult',role:'visitor',seed:2388+i*1379};
     const look=lookFor(m,parkPrint(m));
     look.shortSleeve=look.shorts=false;
     if(typeof b==='number') return {...m,a,heading:b,d,look};
@@ -76,6 +77,16 @@ export function visitors(root,ground,low) {
   root.add(shade);
   const m=new T.Matrix4();
   const near=createNearBodies(root,low?3:7,{ shoeContact:true });
+  // On direct visits begin decoding the two foreground walkers while the
+  // scene is still being assembled. Never wait for a model to start play.
+  if(startEye) {
+    const [x,,z]=startEye;
+    const ahead=walks.map(([a,b],i)=>({
+      m:cast[i], dist:Math.hypot(X+(a[0]+b[0])/2-x,Z+(a[1]+b[1])/2-z),
+    })).filter((e,i)=>e.dist<20 && !(low && i%3===2)).sort((a,b)=>a.dist-b.dist).slice(0,2);
+    for(const e of ahead) openingRigFiles.add(outfitOf(e.m));
+    near.choose(ahead);
+  }
   let last=0;
   return (people,t,eye)=>{
     shade.count=0;
@@ -98,13 +109,21 @@ export function visitors(root,ground,low) {
       }
       const wx=X+x,wz=Z+z;
       if((wx-eye.x)**2+(wz-eye.z)**2>rangeSquared) continue;
-      const y=(cliffFloor(wx,wz)??sutroFloor(wx,wz)??ground(wx,wz))-Y;
+      const deck=cliffFloor(wx,wz)??sutroFloor(wx,wz);
+      const y=(deck??ground(wx,wz))-Y;
       pose.hTurn=.38*Math.sin(time*.81);
       visible.push({m:p,pose,wx:x,wy:y,wz:z,wh:heading,
         dist:Math.hypot(wx-eye.x,y+Y-eye.y,wz-eye.z)});
-      shade.setMatrixAt(shade.count++,m.makeTranslation(x,y+.022,z));
+      // The promenade slopes toward the hotel. Fit both axes of the
+      // contact patch to it so the uphill half doesn't disappear.
+      m.makeTranslation(x,y+.024,z);
+      if (deck==null) {
+        m.elements[1]=ground(wx+.5,wz)-ground(wx-.5,wz);
+        m.elements[9]=ground(wx,wz+.5)-ground(wx,wz-.5);
+      }
+      shade.setMatrixAt(shade.count++,m);
     }
-    const chosen=near.choose(visible.filter(e=>e.dist<26).sort((a,b)=>a.dist-b.dist));
+    const chosen=near.choose(visible.filter(e=>e.dist<(low?26:40)).sort((a,b)=>a.dist-b.dist));
     for (const e of visible) {
       const j=solvePose(e.m.d,e.pose);
       if(chosen.has(e)) near.draw(e,j);
