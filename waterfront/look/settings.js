@@ -39,11 +39,11 @@
 export const LOOK_LEVELS = Object.freeze(['low', 'medium', 'high', 'ultra', 'cinema']);
 export const DEFAULT_LOOK_LEVEL = 'high';
 
-// Shared by all levels: the light balance of each weather. Read from the clear-day postcards against
-// photographs: deeper shade (less sky fill), a stronger sun, and air that thickens with distance.
+// Shared by all levels: the light balance of each weather. A street in shadow still sees the sky and the light
+// off the opposite buildings. Keep the direct key and evening presets separate from that fill.
 const WEATHER = {
-  clear: { sun: 1.1, hemi: 0.6, env: 0.6, haze: 1.2 },
-  morning: { sun: 1.1, hemi: 0.68, env: 0.65, haze: 1.8 },
+  clear: { sun: 1.03, hemi: 0.93, env: 0.94, haze: 1.2 },
+  morning: { sun: 1.06, hemi: 0.83, env: 0.81, haze: 1.8 },
   dusk: { sun: 1.05, hemi: 0.8, env: 0.8, haze: 1.6 },
   'blue-hour': { sun: 1.0, hemi: 0.9, env: 0.9, haze: 1.4 },
   night: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.2, shadowReach: 0.5 },
