@@ -4,6 +4,7 @@ import { build } from 'vite';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
+import { sizeOpeningPlan } from './load-time/opening-plan.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -64,20 +65,40 @@ await build({
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
-      handler(_html, ctx) {
+      async handler(_html, ctx) {
         if (ctx.filename !== entries.game) return;
         // Start the menu without waiting for the full simulation module. Both
         // entries import the same grid and radio, evaluated once by the browser.
-        const grid = Object.values(ctx.bundle).find(file => file.type === 'chunk' && file.facadeModuleId === entries.grid);
+        const files = Object.values(ctx.bundle);
+        const grid = files.find(file => file.type === 'chunk' && file.facadeModuleId === entries.grid);
         if (!grid) throw Error('Missing starting grid module');
+        // The loading bar (load-time/bar.js) needs what the start downloads: the page's own
+        // scripts and styles, the street pack and the listed files, each with its size.
+        const scripts = new Set();
+        const collect = name => {
+          const chunk = ctx.bundle[name];
+          if (!chunk || scripts.has(name)) return;
+          scripts.add(name);
+          for (const css of chunk.viteMetadata?.importedCss ?? []) scripts.add(css);
+          for (const dep of chunk.imports ?? []) collect(dep);
+        };
+        for (const file of files) if (file.type === 'chunk' && file.isEntry && [entries.game, entries.grid].includes(file.facadeModuleId)) collect(file.fileName);
+        const { plan, missing } = await sizeOpeningPlan({
+          bundle: files.map(file => ({ fileName: file.fileName, get bytes() { return Buffer.from(file.type === 'chunk' ? file.code : file.source); } })),
+          scripts: [...scripts], cityRoots: [target, source], pack: { name: 'assets/' + packName, bytes: packed.length },
+        });
+        if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
         // WebKit can download a cross-origin fetch preload twice even here on
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `if (typeof DecompressionStream !== 'undefined') {
+          `window.__fcOpeningPlan = ${JSON.stringify(plan)};
+          if (typeof DecompressionStream !== 'undefined') {
             window.__fcOpeningPack = fetch('./assets/${packName}').then(r => {
               if (!r.ok || !r.body) return null;
-              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+              const plan = window.__fcOpeningPlan;
+              const counted = r.body.pipeThrough(new TransformStream({ transform(part, to) { plan.got += part.byteLength; to.enqueue(part); } }));
+              return new Response(counted.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === ${colliders.length} ? bytes : null).catch(() => null);
           }` }];
       },

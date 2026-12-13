@@ -33,6 +33,7 @@ import { applyQuality, installQualityMenu } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
+import { countBody } from './signals.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -160,6 +161,7 @@ if (ON || LEARN) {
         }).catch(() => fetch0(input, init)), turn?.near === true);
       }
       const p = track(fetch0(input, init), turn?.near === true);
+      if (!playable) p.then((r) => countBody(url, r), () => {}); // (the loading bar counts the start's large files as they arrive)
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
       return p;
     };

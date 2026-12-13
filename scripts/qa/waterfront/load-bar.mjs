@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+// Check the loading bar (waterfront/load-time/bar.js) on a real load. The bar is right when it shows
+// the share of the wait for the first frame that is over: a straight line in time. This loads the
+// game cold, films nothing, and reads the fill's real position on screen every 100 ms.
+//
+// It prints, for each visit:
+//   first frame      seconds from navigation to body.city-ready
+//   stage times      seconds to the 'world' mark and for each stage after it. On the reference Mac,
+//                    on a fast connection, these are REFERENCE in waterfront/load-time/progress.mjs:
+//                    measure them again after a change to the start.
+//   worst gap        the largest distance between the bar and the straight line, in points of 100
+//   went back        times the fill was further left than before (must be 0)
+//   longest stop     the longest time the fill did not move between two readings, in seconds
+//   at the frame     where the bar was when the first frame came, before it ran to the end
+// and once, the plan against the load: the files of waterfront/load-time/opening-plan.mjs that the
+// start did not fetch, and the files it fetched that the plan does not list. Keep that list in
+// step with the start (a throttled run shows best which files each part waits for).
+//
+// Usage (from the checkout root):
+//   pnpm build:waterfront /tmp/fog-city-site
+//   node scripts/qa/waterfront/load-bar.mjs --dist /tmp/fog-city-site --mbps 12
+// Options:
+//   --dist <dir>      serve a built copy (compressed like the public host) | --url <url>  a running server
+//   --port <n>        port for --dist (default 5131)
+//   --mbps <n>        limit the download speed, with 40 ms latency (default: no limit)
+//   --cpu <n>         slow the main thread n times (Chrome's CPU throttle)
+//   --visits <n>      loads in the same browser profile (default 2: the second one uses the stage
+//                     times the first one stored; the network cache is off for both)
+//   --phone           390 x 844 with touch
+//   --query <q>       extra URL parameters
+//   --max-gap <n>     fail when the worst gap of the last visit is more than n points
+//   --chrome          use installed Google Chrome and its real GPU (default: Playwright's Chromium with
+//                     software WebGL, where the first frame alone takes about ten seconds; CHROMIUM_PATH
+//                     names another binary)
+//   --json <file>     also write the samples
+// Exit code 1: no bar, a bar that went back or was not removed after the first frame, a page error,
+// or --max-gap.
+import { serveDir } from '../../serve-waterfront.mjs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { writeFileSync } from 'node:fs';
+
+const args = process.argv.slice(2);
+const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
+const flag = (n) => args.includes('--' + n);
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..');
+const { chromium } = createRequire(path.join(ROOT, 'package.json'))('@playwright/test');
+
+let server = null, base = opt('url');
+if (opt('dist')) {
+  const port = Number(opt('port', 5131));
+  server = await serveDir(path.resolve(opt('dist')), port, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ });
+  base = `http://127.0.0.1:${port}/`;
+}
+if (!base) { console.error('need --dist <dir> or --url <url>'); process.exit(2); }
+const query = opt('query', '');
+const mbps = Number(opt('mbps', 0)), cpu = Number(opt('cpu', 0)), visits = Number(opt('visits', 2));
+const maxGap = opt('max-gap') === undefined ? null : Number(opt('max-gap'));
+
+const browser = await chromium.launch(flag('chrome')
+  ? { channel: 'chrome', headless: true, args: ['--mute-audio'] }
+  : { executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const context = await browser.newContext(flag('phone')
+  ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+  : { viewport: { width: 1280, height: 720 } });
+await context.addInitScript(() => {
+  performance.setResourceTimingBufferSize(12000);
+  const samples = (window.__barSamples = []); // [ms, share on screen, share by the model, seconds the model expects]
+  // (the page notes the first frame itself: a busy page answers a timer late)
+  const stamp = () => {
+    if (window.__barReadyAt || !document.body?.classList.contains('city-ready')) return;
+    window.__barReadyAt = performance.now();
+    window.__barAtFrame = window.__fcLoadBar?.info().shown ?? null; // (this runs before the bar hears of the frame)
+  };
+  new MutationObserver(stamp).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  const sample = () => {
+    const fill = document.querySelector('#load-bar > i');
+    const ready = Boolean(window.__barReadyAt);
+    if (fill) {
+      const moved = new DOMMatrixReadOnly(getComputedStyle(fill).transform).m41;
+      const info = window.__fcLoadBar?.info();
+      samples.push([Math.round(performance.now()), +(1 + moved / (fill.offsetWidth || 1)).toFixed(4), info ? +info.shown.toFixed(4) : null, info ? +info.eta.toFixed(2) : null]);
+    }
+    if (!ready || performance.now() - window.__barReadyAt < 1500) setTimeout(sample, 100);
+  };
+  addEventListener('DOMContentLoaded', sample);
+});
+
+const errors = [], runs = [];
+let planReport = null;
+try {
+  for (let visit = 1; visit <= visits; visit++) {
+    const page = await context.newPage();
+    page.setDefaultTimeout(300_000);
+    page.on('pageerror', (e) => errors.push(`visit ${visit}: ${String(e).slice(0, 300)}`));
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+    if (mbps > 0) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: mbps * 125_000, uploadThroughput: 800_000 });
+    if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
+    await page.goto(base + (query ? (base.includes('?') ? '&' : '?') + query : ''), { waitUntil: 'commit' });
+    await page.waitForFunction(() => document.body?.classList.contains('city-ready'));
+    await page.waitForTimeout(2000);
+    const got = await page.evaluate(() => ({
+      samples: window.__barSamples, readyAt: window.__barReadyAt, atFrame: window.__barAtFrame,
+      marks: window.__fcLoad?.info().detail.marks ?? [], bar: window.__fcLoadBar?.info() ?? null,
+      barLeft: Boolean(document.querySelector('#load-bar')), percentLeft: document.querySelector('#load-status')?.dataset.percent ?? null,
+      stored: localStorage.getItem('fogCityLoadBar'), plan: window.__fcOpeningPlan ?? null,
+      base: new URL('.', document.baseURI).href,
+      fetched: performance.getEntriesByType('resource').map((r) => [r.name, Math.round(r.responseEnd), r.transferSize || r.encodedBodySize]),
+    }));
+    await page.close();
+
+    const frame = got.readyAt;
+    const marks = Object.fromEntries(got.marks);
+    const before = got.samples.filter(([ms]) => ms <= frame);
+    let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[0] ?? 0;
+    for (const [ms, seen] of before) {
+      if (seen < top - 0.003) wentBack++;
+      if (seen > top + 0.0005) movedAt = ms;
+      stop = Math.max(stop, ms - movedAt);
+      top = Math.max(top, seen);
+      const gap = seen - ms / frame;
+      if (Math.abs(gap) > Math.abs(worst)) { worst = gap; worstAt = ms; }
+    }
+    const s = (ms) => (ms === undefined ? null : +(ms / 1000).toFixed(2));
+    const run = {
+      visit, firstFrameS: s(frame), samples: before.length,
+      stageTimesS: { first: s(marks.world), streets: s(marks.streets - marks.world), city: s(marks.city - marks.streets), built: s(marks.built - marks.city), playable: s(frame - marks.built) },
+      device: got.bar ? { cpu: got.bar.cpu, bytesPerSecond: got.bar.best, learned: got.bar.learned } : null,
+      worstGapPoints: +(worst * 100).toFixed(1), worstAtS: s(worstAt), wentBack, longestStopS: s(stop), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
+      removedAfter: !got.barLeft && got.percentLeft === null, stored: got.stored,
+    };
+    runs.push({ ...run, raw: got.samples });
+    console.log(`visit ${visit}: first frame ${run.firstFrameS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; at ${run.atFirstFrame}% when the frame came`);
+    console.log(`  stage times (s): ${JSON.stringify(run.stageTimesS)}; device ${JSON.stringify(run.device)}`);
+    console.log(`  stored for the next visit: ${got.stored}`);
+    if (!before.length) errors.push(`visit ${visit}: no loading bar on the page`);
+    if (wentBack) errors.push(`visit ${visit}: the bar went back ${wentBack} times`);
+    if (!run.removedAfter) errors.push(`visit ${visit}: the bar was still there 2 s after the first frame`);
+
+    if (!planReport && got.plan) {
+      const planned = new Map();
+      for (const [table, when] of [[got.plan.first, 'first'], [got.plan.late, 'late']]) for (const file of Object.keys(table ?? {})) planned.set(file, when);
+      if (got.plan.pack) planned.set(got.plan.pack[0], 'first');
+      // What the start waited for: in before the 'world' mark (first), or between it and 'city' (late).
+      const inTime = new Map(); // file -> [part, bytes]
+      for (const [name, end, bytes] of got.fetched) {
+        if (!name.startsWith(got.base) || !(end > 0) || end > marks.built) continue;
+        inTime.set(name.slice(got.base.length).split('?')[0], [end <= marks.world ? 'first' : end <= marks.city ? 'late' : 'after', bytes]);
+      }
+      planReport = {
+        listedNotFetched: [...planned.keys()].filter((file) => !inTime.has(file)),
+        otherPart: [...planned].filter(([file, when]) => inTime.has(file) && inTime.get(file)[0] !== when).map(([file, when]) => `${file} (listed ${when}, came ${inTime.get(file)[0]})`),
+        fetchedNotListed: [...inTime].filter(([file, [when, bytes]]) => !planned.has(file) && when !== 'after' && bytes >= 64e3).sort((a, b) => b[1][1] - a[1][1]).map(([file, [when, bytes]]) => `${file} (${when}, ${Math.round(bytes / 1000)} kB)`),
+      };
+    }
+  }
+} finally {
+  await browser.close();
+  server?.close();
+  server?.closeAllConnections?.();
+}
+
+if (planReport) {
+  console.log('plan against the load (waterfront/load-time/opening-plan.mjs):');
+  console.log("  listed, not in before the 'built' mark (the sky module is not loaded at low quality): " + (planReport.listedNotFetched.join(', ') || 'none'));
+  console.log("  in the other part (first: before the 'world' mark, late: up to 'city', after: later): " + (planReport.otherPart.join(', ') || 'none'));
+  console.log("  in before the 'city' mark, not listed (64 kB and more): " + (planReport.fetchedNotListed.join(', ') || 'none'));
+} else {
+  console.log('the page carries no opening plan (a dev server): the bar goes by the stages alone');
+}
+const last = runs.at(-1);
+if (maxGap !== null && last && Math.abs(last.worstGapPoints) > maxGap) errors.push(`worst gap ${last.worstGapPoints} points is more than ${maxGap}`);
+if (opt('json')) writeFileSync(opt('json'), JSON.stringify({ base, mbps, cpu, runs, planReport, errors }, null, 1));
+for (const error of errors) console.error('FAIL ' + error);
+process.exit(errors.length ? 1 : 0);
