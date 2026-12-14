@@ -3,52 +3,95 @@
 // (position of 8, the gaps to the cars ahead and behind, a small list), the course list the Start race
 // button opens, and the park groups held off a course while a race runs. index.js drives it.
 import * as T from 'three';
+import { SLOTS, waitForSurfaceMaps } from '../air-perf/texture-gate.js';
+import { canWarm, warm } from '../load-time/warm.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
 
-// The race is live as soon as the player presses start. Draw the street fleet's already
-// decoded body while the remaining tiers stream. The closed taxi uses the sedan
-// silhouette. This body never owns a driver, a collider, or a takeover view.
+// A decoded model isn't necessarily drawable. The upload and shader queues
+// can admit the wheels several frames before the painted shell. Stage the
+// entire replacement off screen, including the tiers the chase camera can
+// switch to, while the old model continues to follow the suspension.
+export function prepareRaceBody(body) {
+  if (!body) return null;
+  const maps = new Set();
+  body.traverse(o => {
+    if (!o.isMesh) return;
+    for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+      for (const slot of SLOTS) if (material[slot]?.isTexture) maps.add(material[slot]);
+    }
+  });
+  const textures = waitForSurfaceMaps([...maps]);
+  if (textures === true && !canWarm()) return null;
+  // Once the queue settles no part is withheld. Even a failed image should
+  // use the renderer's normal fallback rather than strand the driver view.
+  return Promise.all([textures, warm(body)]);
+}
+
+// The grid borrows the fleet's geometry and textures. Only the paint belongs
+// to this car. An upgrade can be superseded by another tier or the final view.
+function gridShell(source, model, paint) {
+  const body = source.clone(true), paints = [];
+  body.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = !o.material.transparent;
+    o.receiveShadow = true;
+    if (o.material.name === 'paint') {
+      o.material = fleetPaint(o.material);
+      o.material.color.set(paint);
+      paints.push(o.material);
+    }
+  });
+  const chassis = new T.Group();
+  chassis.name = 'race-grid:' + model;
+  chassis.add(body);
+  return { source, chassis, body, dispose() {
+    chassis.removeFromParent();
+    for (const material of paints) material.dispose();
+  } };
+}
+
 export function createGridBody(scene, model, paint, lookup = loadedFamily, vehicleSurface) {
-  let chassis, body, current;
-  const paints = [];
+  let current, pending;
+  function discardPending() {
+    // Still compiling? Its completion callback disposes it after the warm-up.
+    if (pending?.ready) pending.dispose();
+    pending = null;
+  }
   return {
     draw(pose, susp) {
       const source = lookup(model === 'taxi-sedan' ? 'sedan' : model);
-      if (!source) return false;
-      if (source !== current) {
-        if (body) this.release();
-        current = source;
-        body = source.clone(true);
-        body.traverse((o) => {
-          if (!o.isMesh) return;
-          o.castShadow = !o.material.transparent;
-          o.receiveShadow = true;
-          if (o.material.name === 'paint') {
-            o.material = fleetPaint(o.material);
-            o.material.color.set(paint);
-            paints.push(o.material);
-          }
+      if (source && source !== current?.source && source !== pending?.source) {
+        discardPending();
+        const next = gridShell(source, model, paint);
+        pending = next;
+        const wait = prepareRaceBody(next.body);
+        if (!wait) next.ready = true;
+        else wait.then(() => {
+          if (pending !== next) next.dispose();
+          else next.ready = true;
         });
-        chassis = new T.Group();
-        chassis.name = 'race-grid:' + model;
-        chassis.add(body);
-        scene.add(chassis);
       }
-      chassis.visible = true;
-      placeVehicle(chassis, body, pose, susp, vehicleSurface);
+      if (pending?.ready) {
+        current?.dispose();
+        current = pending;
+        pending = null;
+        scene.add(current.chassis);
+      }
+      if (!current) return false;
+      current.chassis.visible = true;
+      placeVehicle(current.chassis, current.body, pose, susp, vehicleSurface);
       return true;
     },
-    hide() { if (chassis) chassis.visible = false; },
-    get visible() { return Boolean(chassis?.visible); },
+    hide() { if (current) current.chassis.visible = false; },
+    get visible() { return Boolean(current?.chassis.visible); },
     release() {
-      chassis?.removeFromParent();
-      for (const m of paints) m.dispose();
-      paints.length = 0;
-      chassis = body = current = null;
+      current?.dispose();
+      discardPending();
+      current = null;
     },
   };
 }
@@ -160,11 +203,13 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
       cars.set(key, c);
     }
     if (!c.view && !c.loading && (rivalView || TIERED.has(entry.model))) {
-      c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model, vehicleSurface) : rivalView(viewModel(entry.model))).then((v) => {
+      c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model, vehicleSurface) : rivalView(viewModel(entry.model))).then(async (v) => {
+        v.setVisible(false);
+        v.setPaint?.(entry.paint);
+        const wait = prepareRaceBody(v.body);
+        if (wait) await wait;
         c.grid.release();
         c.view = v; c.loading = null;
-        v.setPaint?.(entry.paint);
-        v.setVisible(false);
       }).catch((error) => { console.warn('Rival car unavailable', entry.model, error); c.loading = null; });
     }
     return c;

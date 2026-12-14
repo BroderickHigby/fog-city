@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PAGES, AIR, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
+import { PAGES, AIR, galleryPhotos, playableViews, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
 import { createAlbumStore, memoryBlobs, parseRecord, STORE_KEY, ROLL_MAX } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, applyFilter, FILTERS, fileName, caption } from './photo.mjs';
 
@@ -20,6 +20,20 @@ test('every postcard view is on exactly one page of six, and the pages cover the
   assert.equal(ids.length, VIEWS.length);
   for (const p of PAGES) assert.equal(p.views.length, 6, p.id);
   for (const id of AIR) assert.ok(view(id), id + ' is a postcard');
+});
+
+test('street albums can finish without flight, including the pages that used to require it', () => {
+  for (const query of ['', '?quality=high', '?fly=0', '?enter=driver', '?perf=1']) {
+    const street = playableViews(VIEWS, new URLSearchParams(query));
+    assert.equal(street.length, VIEWS.length - AIR.length);
+    assert.ok(street.every(v => !AIR.includes(v.id) && !hint(v).includes('Fly around')));
+    const pages = albumPages(street);
+    assert.ok(progress(pages, new Set(street.map(v => v.id))).pages.every(p => p.done));
+    assert.equal(pages.find(p => p.id === 'marina').views.length, 5);
+  }
+  for (const query of ['?fly=1', '?enter=flight', '?qa=ride']) {
+    assert.deepEqual(playableViews(VIEWS, new URLSearchParams(query)), VIEWS);
+  }
 });
 
 test('a photo from the postcard camera, subject in frame, collects it', () => {
@@ -115,6 +129,107 @@ test('store: a photo collects postcards once, survives a reload, keeps the first
   assert.equal(await b.photo(b.found()['ferry-front'].key), 'blob-1');
   assert.equal(b.roll().length, 2);
   assert.ok(storage.m.has(STORE_KEY));
+});
+
+test('My photos counts each saved picture once, including aerial shots outside the recent roll', () => {
+  const roll = Array.from({ length: ROLL_MAX }, (_, i) => ({ key: 'recent-' + i }));
+  const old = { key: 'outside' };
+  const found = { [AIR[0]]: old, [AIR[1]]: old, [AIR[2]]: roll[1] };
+  const gallery = galleryPhotos(roll, found, new Set());
+  assert.equal(gallery.length, ROLL_MAX + 1);
+  assert.equal(gallery[0].key, 'recent-' + (ROLL_MAX - 1));
+  assert.equal(gallery.at(-1).key, 'outside');
+  assert.equal(galleryPhotos(roll, found, new Set(AIR)).length, ROLL_MAX);
+  assert.equal(roll[0].key, 'recent-0');
+});
+
+test('old aerial photos survive the street view and page bonuses survive mode changes and photo resets', async () => {
+  const storage = fakeStorage(), blobs = memoryBlobs();
+  const sky = 'yacht-harbor-air';
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found: { [sky]: { at: '2026', key: 'saved' } }, roll: [] }));
+  await blobs.put('saved', 'aerial photo');
+  const street = createAlbumStore({ storage, blobs });
+  assert.ok(street.claimPage('marina'));
+  assert.equal(street.claimPage('marina'), false);
+  const flight = createAlbumStore({ storage, blobs });
+  assert.equal(await flight.photo(flight.found()[sky].key), 'aerial photo');
+  assert.equal(flight.claimPage('marina'), false);
+  await flight.clear();
+  assert.equal(flight.has(sky), false);
+  assert.equal(createAlbumStore({ storage, blobs }).claimPage('marina'), false);
+});
+
+test('an older flight tab cannot repay or erase a street bonus by taking or clearing photos', async () => {
+  const storage = fakeStorage(), blobs = memoryBlobs();
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found: {}, roll: [], bonuses: ['legacy'] }));
+  const flight = createAlbumStore({ storage, blobs });
+  const street = createAlbumStore({ storage, blobs });
+  assert.equal(street.claimPage('marina'), true);
+  await flight.addPhoto('new', {}, ['city-hall']);
+  assert.equal(createAlbumStore({ storage }).claimPage('marina'), false);
+  assert.equal(flight.claimPage('marina'), false);
+  assert.equal(flight.claimPage('downtown'), true);
+  await street.clear();
+  const reopened = createAlbumStore({ storage, blobs });
+  for (const id of ['legacy', 'marina', 'downtown']) assert.equal(reopened.claimPage(id), false, id);
+});
+
+test('failed writes cannot authorize a bonus for a restored album, even after a photo save fails', async () => {
+  const storage = fakeStorage();
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found: { pier: { at: '2026' } }, roll: [] }));
+  const full = { ...storage, setItem() { throw new Error('quota'); } };
+  const restored = createAlbumStore({ storage: full });
+  assert.equal(restored.claimPage('marina'), false);
+  await restored.addPhoto('new', {}, []);
+  assert.equal(restored.claimPage('downtown'), false);
+  assert.equal(createAlbumStore({ storage }).claimPage('marina'), true, 'retry when storage recovers');
+  const session = createAlbumStore();
+  assert.equal(session.claimPage('marina'), true);
+  assert.equal(session.claimPage('marina'), false);
+});
+
+function photosOnly(storage) {
+  return {
+    getItem: storage.getItem,
+    setItem(key, data) {
+      if (key !== STORE_KEY) throw new Error('claim denied');
+      storage.setItem(key, data);
+    },
+  };
+}
+
+test('a newly saved full page retries a failed bonus on reload and pays once across a stale reset', async () => {
+  const storage = fakeStorage(), page = PAGES[0];
+  const stale = createAlbumStore({ storage });
+  const denied = createAlbumStore({ storage: photosOnly(storage) });
+  await denied.addPhoto('full', {}, page.views);
+  assert.equal(denied.claimPage(page.id), false);
+  assert.equal(denied.hasPageBonus(page.id), false);
+  const restored = createAlbumStore({ storage });
+  assert.equal(progress(albumPages(VIEWS), restored.found()).pages[0].done, true);
+  assert.equal(restored.claimPage(page.id), true);
+  assert.equal(restored.hasPageBonus(page.id), true);
+  assert.equal(stale.hasPageBonus(page.id), true);
+  assert.equal(createAlbumStore({ storage }).claimPage(page.id), false);
+  await stale.clear();
+  assert.equal(createAlbumStore({ storage }).claimPage(page.id), false);
+});
+
+test('legacy full pages and explicit v1 bonuses survive new saves and stale clears without separate writes', async () => {
+  const storage = fakeStorage(), page = PAGES[0];
+  const stale = createAlbumStore({ storage });
+  const found = Object.fromEntries(page.views.map(id => [id, { at: '2026', key: id }]));
+  storage.setItem(STORE_KEY, JSON.stringify({ v: 1, found, roll: [], bonuses: ['marina'] }));
+  const legacy = createAlbumStore({ storage: photosOnly(storage) });
+  assert.equal(legacy.claimPage(page.id), false);
+  await legacy.addPhoto('unrelated', {}, []);
+  const saved = createAlbumStore({ storage });
+  assert.equal(saved.has(page.views[0]), true);
+  assert.equal(saved.claimPage(page.id), false);
+  await stale.clear();
+  const reopened = createAlbumStore({ storage });
+  assert.equal(reopened.claimPage(page.id), false);
+  assert.equal(reopened.claimPage('marina'), false);
 });
 
 test('store: the roll keeps the last photos, and a postcard photo keeps its blob', async () => {
