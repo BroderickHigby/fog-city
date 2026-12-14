@@ -240,9 +240,9 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       el("race-count").className = "digit";
       el("race-count").textContent = "3";
     });
-    const phases = ["countdown", "challenge", "rival", "turn", "recovery", "radio", "exit"] as const;
+    const phases = ["countdown", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
     for (const withGhost of [false, true]) for (const phase of phases) {
-      const countdown = phase === "countdown" || phase === "challenge";
+      const countdown = phase === "countdown" || phase === "challenge" || phase === "parting";
       const turn = phase === "turn" || phase === "recovery" || phase === "radio";
       const offCourse = phase === "recovery" || phase === "radio";
       await page.evaluate(({ phase, countdown, turn, offCourse, withGhost }) => {
@@ -255,15 +255,21 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
         el("race-ghost").textContent = countdown ? driver + " 12:34.56" : phase === "rival" ? driver : "Ghost −12.3 s";
         el("bayfm-line").hidden = true;
         el("caption-toggle").setAttribute("aria-expanded", "false");
+        // Race is available once the rider walks away, before the parting line expires.
+        el("lively-caption").replaceChildren();
+        if (phase === "parting") {
+          el("lively-caption").append(Object.assign(document.createElement("b"), { textContent: "Founder on a call" }),
+            Object.assign(document.createElement("span"), { textContent: "“Round closed. Smooth ride, smooth raise.”" }));
+        }
         // The cab has stopped near Dax. The radio keeps playing until the player exits.
         el("touch-interact").hidden = phase !== "exit";
         el("touch-interact").textContent = "Get out";
-        el("notice").textContent = phase === "challenge"
+        el("notice").textContent = phase === "challenge" || phase === "parting"
           ? "$1,000 on it · Gas · Brake · drag to steer · Drift · Boost"
           : "Auto gas · Pull right stick down to brake";
         el("notice").hidden = el("race-count").hidden = !countdown;
         el("race-caption").replaceChildren(Object.assign(document.createElement("small"), { textContent: "DAX · PINK SPIDER" }),
-          phase === "challenge" ? "Three chimes, then Go. Try to keep up." : "Fine. I'm letting you lead. It's called servant leadership.");
+          countdown ? "Three chimes, then Go. Try to keep up." : "Fine. I'm letting you lead. It's called servant leadership.");
         el("race-caption").hidden = phase === "countdown" || phase === "recovery";
         el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown;
         window.dispatchEvent(new CustomEvent("test-route", { detail: { turn, offCourse } }));
@@ -273,7 +279,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       const issues = await page.evaluate(() => {
         const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
           "#race-turn", "#race-recovery", "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
-          "#touch-interact", "#touch button", "#touch .thumbstick"];
+          "#lively-caption:not(:empty)", "#touch-interact", "#touch button", "#touch .thumbstick"];
         const items = [...document.querySelectorAll(selectors.join(","))].map(el => ({
           id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
         })).filter(item => item.rect.width && item.rect.height);
@@ -295,6 +301,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       });
       expect(issues, label).toEqual([]);
       await expect(page.locator("#race-status")).toBeVisible();
+      if (phase === "parting") await expect(page.locator("#lively-caption")).toBeVisible();
       if (countdown) {
         await expect(page.locator("#notice")).toBeVisible();
         await expect(page.locator("#race-count")).toBeVisible();
