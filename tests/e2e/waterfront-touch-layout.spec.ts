@@ -221,8 +221,8 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
   // The clock and a long rival name wrap at different widths. Include a notched
   // landscape phone and a tablet, where the desktop race panel used to overflow.
   for (const [width, height, top, side, bottom] of [
-    [320, 540, 0, 0, 0], [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [568, 320, 0, 0, 0],
-    [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [740, 490, 0, 0, 0], [768, 1024, 24, 0, 20],
+    [320, 540, 0, 0, 0], [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [510, 320, 0, 0, 0],
+    [568, 320, 0, 0, 0], [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [740, 490, 0, 0, 0], [768, 1024, 24, 0, 20],
   ] as const) {
     await page.setViewportSize({ width, height });
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, left: side, right: side, bottom } });
@@ -238,13 +238,16 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       el("race-count").className = "digit";
       el("race-count").textContent = "3";
     });
-    for (const phase of ["countdown", "challenge", "rival", "turn", "recovery", "radio"] as const) {
+    for (const phase of ["countdown", "challenge", "rival", "turn", "recovery", "radio", "exit"] as const) {
       const countdown = phase === "countdown" || phase === "challenge";
       const turn = phase === "turn" || phase === "recovery" || phase === "radio";
       const offCourse = phase === "recovery" || phase === "radio";
       await page.evaluate(({ phase, countdown, turn, offCourse }) => {
         const el = (id: string) => document.getElementById(id)!;
         el("hud").classList.toggle("launching", phase === "countdown");
+        // The cab has stopped near Dax. The radio keeps playing until the player exits.
+        el("touch-interact").hidden = phase !== "exit";
+        el("touch-interact").textContent = "Get out";
         el("notice").textContent = phase === "challenge"
           ? "$1,000 on it · Gas · Brake · drag to steer · Drift · Boost"
           : "Auto gas · Pull right stick down to brake";
@@ -255,12 +258,12 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
         el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown;
         window.dispatchEvent(new CustomEvent("test-route", { detail: { turn, offCourse } }));
       }, { phase, countdown, turn, offCourse });
-      if (phase === "radio") await showMarinaRadio(page);
+      if (phase === "radio" || phase === "exit") await showMarinaRadio(page);
       const label = width + " × " + height + " " + phase;
       const issues = await page.evaluate(() => {
         const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
           "#race-turn", "#race-recovery", "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
-          "#touch button", "#touch .thumbstick"];
+          "#touch-interact", "#touch button", "#touch .thumbstick"];
         const items = [...document.querySelectorAll(selectors.join(","))].map(el => ({
           id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
         })).filter(item => item.rect.width && item.rect.height);
@@ -283,11 +286,17 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       if (phase !== "countdown" && phase !== "recovery") await expect(page.locator("#race-caption")).toBeVisible();
       if (turn) await expect(page.locator("#race-turn")).toBeVisible();
       if (offCourse) await expect(page.locator("#race-recovery")).toBeVisible();
+      if (phase === "exit") {
+        await expect(page.locator("#jump")).toBeHidden();
+        await page.locator("#touch-interact").tap({ trial: true });
+      }
+      if (phase === "radio" || phase === "exit") {
+        await page.locator("#caption-toggle").tap({ trial: true });
+        const transcript = page.locator("#bayfm-line");
+        await expect(transcript).toBeVisible();
+        expect((await transcript.boundingBox())!.height).toBeGreaterThan(28);
+      }
     }
-    await page.locator("#caption-toggle").tap({ trial: true });
-    const transcript = page.locator("#bayfm-line");
-    await expect(transcript).toBeVisible();
-    expect((await transcript.boundingBox())!.height).toBeGreaterThan(28);
   }
 });
 

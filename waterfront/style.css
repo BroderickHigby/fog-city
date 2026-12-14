@@ -1133,7 +1133,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
       pointer-events: auto; touch-action: pan-y;
     }
     & #race-pay { grid-row: 5; align-self: end; font-size: 11px; }
-    @media (max-width: 509px) {
+    @media (max-width: 509px), (max-width: 559px) and (max-height: 480px) {
       & #race-boost {
         display: grid; grid-template-columns: auto auto; justify-content: center; gap: 3px 5px;
       }
@@ -1158,6 +1158,11 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
       max-width: min(390px, 100vw - var(--pad-right) - var(--pad-left) - 194px);
     }
     &.launching #hud-messages { max-width: min(100%, 390px); }
+    /* The stationary cab can offer Get out beside Horn, clear of the boost tip. */
+    &:has(#jump[hidden]) #touch-interact {
+      left: calc(var(--pad-left) + var(--side-width) + var(--pad-gap)); right: auto;
+      bottom: calc(var(--pad-bottom) + var(--primary-height) + var(--pad-gap));
+    }
     & #race-count.digit { top: 63%; font-size: 64px; }
     &.launching #race-count.digit { top: max(39%, var(--pad-top) + 240px); }
     @media (max-height: 599px) {
@@ -1184,6 +1189,11 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     & #race-route { grid-area: 3 / 2 / 5; justify-self: center; align-items: center; }
     & #race-count.digit { top: 45%; font-size: 64px; }
     & #hud-messages { grid-area: 4 / 4; margin-bottom: 0; }
+    /* Keep Get out next to Bay FM so its transcript can scroll below both buttons. */
+    &:has(#jump[hidden]) #touch-interact {
+      position: static; grid-area: 4 / 4; place-self: start;
+      max-width: calc(50% - 4px); padding-inline: 6px;
+    }
     & #race-pay {
       position: absolute; grid-area: auto; inset: 194px auto auto max(16px, var(--pad-left));
       max-width: 186px;
