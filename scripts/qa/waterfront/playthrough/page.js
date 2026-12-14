@@ -430,8 +430,12 @@ function watch(i) {
   // (further than its speed can take it in the time between the looks, with room for a hard launch)
   if (seen.tick >= 0 && dt > 0 && dt < 3 && seen.mode === i.mode && seen.onFoot === onFoot && seen.raceId === (i.race?.raceId ?? null) && seen.vehicle === i.vehicle
       && moved > 3 + Math.max(Math.abs(c.speed), seen.speed) * dt * 1.6 + 8 * dt * dt) {
-    finding('moved', i, { from: { x: +seen.x.toFixed(1), z: +seen.z.toFixed(1) }, metres: +moved.toFixed(1), why: crash !== 'driving' || seen.crash !== 'driving' ? 'water' : respawns > seen.respawns ? 'race-respawn' : null });
+    // (the last thing the car touched before the jump: what held it, when the game rescued a stuck car)
+    // (a rescue clears the game's lastContact, so the one seen at the look before is used)
+    const last = seen.contact, contact = last && tick - last.tick < 8 * HZ ? { key: last.key, x: +last.x.toFixed(1), z: +last.z.toFixed(1) } : null;
+    finding('moved', i, { from: { x: +seen.x.toFixed(1), z: +seen.z.toFixed(1) }, metres: +moved.toFixed(1), contact, waitingFor: seen.waitKind ?? null, why: crash !== 'driving' || seen.crash !== 'driving' ? 'water' : respawns > seen.respawns ? 'race-respawn' : null });
   }
+  if (i.lastContact) seen.contact = i.lastContact;
   // Water.
   if (crash !== 'driving' && seen.crash === 'driving') finding('water', i, {});
   seen.crash = crash;
