@@ -177,13 +177,14 @@ test("phone menus and driving controls fit the screen and accept touch in both o
   }
 });
 
-test("race landmarks leave the standings, map and touch navigation clear", async ({ page }) => {
+async function mountRaceHud(page: Page) {
   // Drive the real race widgets from course progress without booting the 3D city.
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
     body: `
       import { attachSticky } from '/waterfront/sticky/index.js';
       import { createStandingsHud } from '/waterfront/race/field-game.js';
+      import { createBoostHud } from '/waterfront/race/hud-boost.js';
       import { FIELD } from '/waterfront/race/field.mjs';
       const $ = id => document.getElementById(id);
       document.body.classList.add('city-ready', 'playing');
@@ -191,6 +192,12 @@ test("race landmarks leave the standings, map and touch navigation clear", async
       $('hud').hidden = $('race-status').hidden = false;
       $('menu').insertAdjacentHTML('beforebegin',
         '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
+      if (new URLSearchParams(location.search).has('boost')) {
+        const boost = createBoostHud($);
+        boost.pay('slip', 'Slipstream · +5 a second');
+        boost.hint('Grab the NOS · tap Boost');
+        boost.update(0, { on: true, units: 0, cells: 0, golds: 0, level: 0 });
+      }
       const best = Number(new URLSearchParams(location.search).get('best'));
       attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
         get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
@@ -198,6 +205,77 @@ test("race landmarks leave the standings, map and touch navigation clear", async
         ({ ...r, key: r.name, colour: r.paint, gapS: i ? i / 10 : null })));
     `,
   }));
+}
+
+test("the race clock, rival, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
+  await mountRaceHud(page);
+  const cdp = await page.context().newCDPSession(page);
+  // The clock and a long rival name wrap at different widths. Include a notched
+  // landscape phone and a tablet, where the desktop race panel used to overflow.
+  for (const [width, height, top, side, bottom] of [
+    [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [568, 320, 0, 0, 0],
+    [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [768, 1024, 24, 0, 20],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, left: side, right: side, bottom } });
+    await page.goto("/waterfront/?best=209&boost");
+    await page.addStyleTag({ url: "/waterfront/album/album.css" });
+    await page.addStyleTag({ content: "* { animation: none !important; transition: none !important; }" });
+    await page.evaluate(() => {
+      const el = (id: string) => document.getElementById(id)!;
+      el("race-place").textContent = "3rd of 8";
+      el("race-gap").textContent = "▲ Wes Pemberton 0.2 s · ▼ Juno Reyes 0.1 s";
+      el("race-clock").textContent = "0:08.2 · 4.6 km to go";
+      el("direction").textContent = "TO MARINA BLVD";
+      el("race-count").className = "digit";
+      el("race-count").textContent = "3";
+      el("notice").textContent = "Auto gas · Pull right stick down to brake";
+      el("race-caption").replaceChildren(Object.assign(document.createElement("small"), { textContent: "DAX · PINK SPIDER" }),
+        "Fine. I'm letting you lead. It's called servant leadership.");
+    });
+    for (const phase of ["countdown", "rival", "radio"] as const) {
+      await page.evaluate(phase => {
+        const el = (id: string) => document.getElementById(id)!;
+        el("hud").classList.toggle("launching", phase === "countdown");
+        el("notice").hidden = el("race-count").hidden = phase !== "countdown";
+        el("race-caption").hidden = el("race-pay").hidden = el("race-nos-hint").hidden = phase === "countdown";
+      }, phase);
+      if (phase === "radio") await showMarinaRadio(page);
+      const label = width + " × " + height + " " + phase;
+      const issues = await page.evaluate(() => {
+        const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
+          "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
+          "#touch button", "#touch .thumbstick"];
+        const items = [...document.querySelectorAll(selectors.join(","))].map(el => ({
+          id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
+        })).filter(item => item.rect.width && item.rect.height);
+        const issues = [];
+        for (const [i, { id, rect: a, el }] of items.entries()) {
+          if (el.scrollWidth > el.clientWidth + 1 || a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight)
+            issues.push([id, "clipped"]);
+          for (const { id: other, rect: b } of items.slice(i + 1))
+            if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) issues.push([id, other]);
+        }
+        return issues;
+      });
+      expect(issues, label).toEqual([]);
+      await expect(page.locator("#race-status")).toBeVisible();
+      if (phase === "countdown") await expect(page.locator("#notice")).toBeVisible();
+      else {
+        await expect(page.locator("#race-caption")).toBeVisible();
+        await expect(page.locator("#race-nos-hint")).toBeVisible();
+        await expect(page.locator("#race-standings")).toBeVisible();
+      }
+    }
+    await page.locator("#caption-toggle").tap({ trial: true });
+    const transcript = page.locator("#bayfm-line");
+    await expect(transcript).toBeVisible();
+    expect((await transcript.boundingBox())!.height).toBeGreaterThan(28);
+  }
+});
+
+test("race landmarks leave the standings, map and touch navigation clear", async ({ page }) => {
+  await mountRaceHud(page);
   const cdp = await page.context().newCDPSession(page);
   for (const [width, height, top, best, name] of [
     [390, 844, 44, 209, "Ferry Building"], [320, 568, 0, 209, "Ferry Building"],

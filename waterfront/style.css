@@ -736,19 +736,13 @@ body.playing #perf { top: 109px; }
    race lines, which each get their own band; nothing in the race HUD covers another part of it. */
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #navcard { display: none; }
-  body #race-standings { top: 14px !important; }
-  #race-status { top: 14px; left: 220px; right: 204px; transform: none; max-width: none; flex-wrap: wrap; white-space: normal; gap: 1px 8px; padding: 5px 9px; }
-  #race-place { font-size: 20px; }
-  #race-caption { top: 96px; left: 220px; transform: none; max-width: calc(100vw - 312px); padding: 6px 10px; font-size: 12px; }
+  body #race-standings { top: 14px !important; left: max(16px, var(--pad-left)) !important; line-height: 1.2 !important; }
   #race-count { top: 56%; }
   #race-count.digit, #race-count.go { font-size: 72px; }
 }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
-  #race-status { top: 62px; left: 14px; right: 14px; max-width: none; }
-  #race-caption { top: 132px; left: 14px; transform: none; max-width: calc(100vw - 28px); padding: 6px 10px; font-size: 12px; }
   #race-count { top: 72%; }
   #race-count.digit, #race-count.go { font-size: 64px; } /* clear of the map card and the speedometer */
-  body #race-pay { bottom: 296px; } /* right side, above the race notice: clear of the speedometer and the countdown */
   body #notice { bottom: 288px; left: 50%; max-width: calc(100vw - 32px); }
   body:has(#race-status:not([hidden])) #notice { bottom: 244px; } /* under the standings in a race */
 }
@@ -781,7 +775,7 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   body:has(#race-status:not([hidden])) #sticky-toast {
-    left: max(var(--pad-left), 16px); top: 174px; padding: 4px 8px; font-size: 11px;
+    left: max(var(--pad-left), 16px); top: 149px; padding: 4px 8px; font-size: 11px;
   }
   body:has(#race-status:not([hidden])) #sticky-toast b { font-size: 14px; }
 }
@@ -910,12 +904,14 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 }
 
 @media (pointer: coarse) {
-  #hud {
+  body {
     --primary-height: clamp(90px, 15vh, 122px);
     --utility-size: clamp(44px, 11.5vw, 54px);
     --side-width: max(var(--utility-size), calc((var(--primary-height) - var(--pad-gap)) / 2));
     --pad-gap: 8px;
     --pad-height: calc(var(--primary-height) + var(--utility-size) + var(--pad-gap));
+  }
+  #hud {
     --glass: rgb(14 26 29 / .84);
     --rim: rgb(233 226 205 / .45);
   }
@@ -1017,7 +1013,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   }
   #meter .speed-line { flex-direction: column; align-items: center; gap: 2px; }
   #meter #speed { font-size: 25px; } #meter small { font-size: 9px; } #meter .gear-line { display: none; }
-  #hud #trip-meter, #hud #race-status {
+  #hud #trip-meter {
     left: auto; right: var(--pad-right); top: calc(var(--pad-top) + 53px); transform: none;
     max-width: calc(100% - var(--pad-left) - var(--pad-right) - var(--map-width) - 10px);
   }
@@ -1033,7 +1029,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     position: absolute; top: calc(var(--pad-top) + 53px); left: calc(var(--pad-left) + var(--map-width) + 8px);
     right: var(--pad-right); display: grid; gap: 4px; justify-items: end; pointer-events: none;
   }
-  #hud:has(:is(#trip-meter,#race-status):not([hidden])) #hud-messages { top: calc(var(--pad-top) + var(--fare-message-offset, 124px)); }
+  #hud:has(#trip-meter:not([hidden])) #hud-messages { top: calc(var(--pad-top) + var(--fare-message-offset, 124px)); }
   #hud-messages :is(#act-prompt,#act-hint,#move-prompt) { display: none; }
   #hud-messages :is(#notice,#bayfm-line) {
     position: static; transform: none; width: fit-content; max-width: min(100%, 300px); margin: 0;
@@ -1059,8 +1055,10 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   #hud:has(#race-start:enabled:not([hidden])):has(#mp-open) #earnings { font-size: 11px; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
-  #hud {
+  body {
     --primary-height: clamp(72px, 21vh, 88px); --pad-height: var(--primary-height); --utility-size: 44px;
+  }
+  #hud {
     --status-width: clamp(144px, 28vw, 212px);
     --fare-message-offset: 53px;
   }
@@ -1071,8 +1069,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   }
   #touch button { height: 44px; }
   #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
-  #hud :is(#trip-meter, #race-status, #touch-interact) { max-width: var(--status-width); }
-  #hud #race-status { flex-wrap: wrap; white-space: normal; }
+  #hud :is(#trip-meter, #touch-interact) { max-width: var(--status-width); }
   #hud-messages {
     right: calc(var(--pad-right) + var(--status-width) + var(--pad-gap));
     bottom: calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap));
@@ -1083,6 +1080,112 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     pointer-events: auto; touch-action: pan-y;
   }
+}
+
+/* Stack position, dialogue and radio beside the map. A rival’s name can
+   wrap, so size the rows from their contents. Reserve the controls below. */
+@media (pointer: coarse) {
+  #hud:has(#race-status:not([hidden])) {
+    display: grid;
+    grid-template-columns: calc(var(--pad-left) + var(--map-width) + 8px) minmax(0, 1fr) var(--pad-right);
+    grid-template-rows: calc(var(--pad-top) + 53px) auto auto minmax(0, 1fr) auto calc(var(--pad-bottom) + var(--pad-height) + 48px);
+    justify-items: end;
+    & :is(#race-status, #race-caption, #hud-messages, #race-pay) {
+      position: static; transform: none; grid-column: 2; margin: 0 0 5px;
+      min-width: 0; max-width: min(100%, 390px);
+    }
+    & #race-status {
+      grid-row: 2; flex-wrap: wrap; gap: 2px 8px; align-items: center;
+      padding: 5px 8px; white-space: normal; line-height: 1.2;
+    }
+    & #race-place { font-size: 17px; }
+    & #race-clock { font-size: 11px; flex-basis: auto; }
+    & #race-gap { order: 1; flex-basis: 100%; font-size: 12px; text-wrap: balance; }
+    & #race-caption {
+      grid-row: 3; padding: 5px 8px; font-size: 12px; line-height: 1.25;
+      border-radius: 4px;
+    }
+    & #race-caption small { display: inline; margin-right: 6px; }
+    & #hud-messages {
+      grid-row: 4; align-self: stretch; display: flex; flex-direction: column;
+      align-items: flex-end; min-height: 0;
+    }
+    & :is(#notice,#caption-toggle) { flex: none; }
+    & #bayfm-line {
+      min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      pointer-events: auto; touch-action: pan-y;
+    }
+    & #race-pay { grid-row: 5; align-self: end; font-size: 11px; }
+    @media (max-width: 509px) {
+      & #race-boost {
+        display: grid; grid-template-columns: auto auto; justify-content: center; gap: 3px 5px;
+      }
+      & #race-boost .pips { grid-area: 1 / 1 / 2 / 3; justify-content: center; }
+    }
+  }
+  body #race-nos-hint { bottom: calc(var(--pad-bottom) + var(--pad-height) + 7px); font-size: 13px; padding: 4px 9px; gap: 6px; }
+  body #race-nos-hint .can { height: 21px; width: 12px; }
+}
+@media (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (min-height: 481px) {
+  /* Leave the roster clear while the radio transcript is open. */
+  #hud:has(#race-status:not([hidden])) #bayfm-line {
+    max-width: min(100%, 300px, 100vw - var(--pad-right) - 210px);
+  }
+  @media (max-height: 559px) {
+    body:has(#race-status:not([hidden])) #race-standings {
+      top: calc(var(--pad-top) + 157px) !important; line-height: 1.1 !important;
+    }
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
+  /* Between the standings and the controls, keep the countdown and road in view. */
+  #hud:has(#race-status:not([hidden])) {
+    --edge: max(184px, var(--status-width, 0px));
+    grid-template-columns: calc(194px + max(16px, var(--pad-left))) minmax(0, 1fr) 8px var(--edge) var(--pad-right);
+    grid-template-rows: var(--pad-top) 53px auto minmax(0, 1fr) calc(var(--pad-bottom) + 88px);
+    & #race-status { grid-area: 3 / 4; padding: 4px 6px; }
+    & #race-caption { grid-area: 2 / 2 / 4; align-self: start; justify-self: center; }
+    & #hud-messages { grid-area: 4 / 4; margin-bottom: 0; }
+    & #race-pay {
+      position: absolute; grid-area: auto; inset: 194px auto auto max(16px, var(--pad-left));
+      max-width: 186px;
+    }
+    &:has(#race-count.digit:not([hidden])) #hud-messages { grid-area: 2 / 2 / 4; justify-self: center; }
+  }
+  /* The touch hint belongs directly above Drift and Boost. Leave the cab
+     and road visible, and keep the keyboard/gamepad keycap layout intact. */
+  body #race-nos-hint:has(em) {
+    display: grid; grid-template-columns: auto auto; gap: 0 5px;
+    left: calc(100% - var(--pad-right) - var(--primary-height) - 56px);
+    bottom: calc(var(--pad-bottom) + 51px); padding: 4px 6px; font-size: 11px;
+  }
+  body #race-nos-hint:has(em) .can { grid-row: span 2; }
+  body #race-nos-hint:has(em) span:nth-child(3) { display: none; } /* separator between the two lines */
+  /* At 480px the free-drive controls still use two rows. Give only the
+     race a single row here, so the roster stays above the steering stick. */
+  @media (min-width: 480px) and (max-width: 509px) {
+    body:has(#race-status:not([hidden])) {
+      --primary-height: 72px; --pad-height: var(--primary-height);
+      & #touch {
+        grid-template-columns: 72px 44px 1fr 44px 44px 72px;
+        grid-template-rows: 72px;
+        grid-template-areas: "steer horn . drift boost drive";
+      }
+      & #touch button { height: 44px; }
+    }
+  }
+  @media (max-width: 559px) {
+    #hud:has(#race-status:not([hidden])) {
+      grid-template-columns: 176px minmax(0, 1fr) 6px 170px var(--pad-right);
+      & #race-caption { padding-inline: 4px; }
+      &.launching #race-count { top: 47%; }
+    }
+    body #race-standings { left: var(--pad-left) !important; min-width: 0 !important; width: 157px; font-size: 10px !important; }
+    body:has(#race-status:not([hidden])) #sticky-toast { width: 157px; top: 143px; }
+  }
+}
+@media (pointer: fine) and (min-width: 641px) {
+  #hud #race-pay { bottom: 154px; }
 }
 
 /* The start line is the driving camera. Keep the road clear between the four corners. */
@@ -1148,7 +1251,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 }
 .grid-keys kbd:first-child { grid-column: 2; color: #14262c; background: var(--gold); border-color: #ffd892; text-shadow: none; }
 .grid-keys kbd:nth-child(2) { grid-column: 1; }
-#hud.launching :is(.shift-meter,#act-hint,#bayfm-line,#caption-toggle) { display: none; }
+#hud.launching :is(.shift-meter,#hail,#act-hint,#bayfm-line,#caption-toggle) { display: none; }
 @media (pointer: coarse) {
   #intro.grid-start:not(.grid-options) .grid-controls,
   #intro.grid-start:not(.grid-options) :is(#sticky-intro-race,#early-race:not(.waiting))::after { display: none; }
@@ -1174,7 +1277,6 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 body:has(#hud.launching) #race-standings { display: none !important; }
 @media (pointer: coarse) {
   #hud.launching #race-count { top: 39%; }
-  #hud.launching #race-caption { top: 20%; }
 }
 
 

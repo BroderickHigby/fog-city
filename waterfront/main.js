@@ -2766,7 +2766,7 @@ async function start() {
         finished,
         rider?.state, lastReceipt, signalWait, race.openingActive(),
       );
-      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
+      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
