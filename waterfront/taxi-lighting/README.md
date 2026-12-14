@@ -8,6 +8,15 @@ works on the existing geometry. No vertex, node transform, dimension, door, seat
 
 **Convertible**
 
+The open taxi uses the four projector positions in the model. Two thin running lights follow
+each front wing. They stay on in daylight. At dusk and in fog the projector cores brighten
+and cast cool white light. Four forward-facing points share the rear lamps’ glow draw.
+The [lens shader](lens.js) also runs on the garage turntable.
+
+The [stock paint](../progress/apply-loadout.js) uses the yellow livery as a mask for a gold,
+copper and rose finish. The shift depends on the viewing angle. The printed checks and
+fleet markings retain their own colors. Selecting another garage paint removes the effect.
+
 The moulded cover follows the rear quarter over a ruby reflector, curved running guide and six stop-light chambers on each side. The deck-lid strip and the two banks switch on with the brake. A short rear-facing light adds spill behind the bumper in low light. The clear reversing lenses have their own circuit.
 
 **Sedan (`index.js`)**
@@ -37,6 +46,9 @@ The moulded cover follows the rear quarter over a ruby reflector, curved running
 
 **Street fleet (`fleet.js`, `fleet-materials.js`)**
 
+- [Street and rival palettes](../fleet-colors.mjs) keep colors consistent across the grid,
+  garage, traffic and parking. The starter uses a single layer with a highlight width chosen
+  to match the textured car. Finished cars retain their individual metal and roughness maps.
 - The five CC0 family GLBs name materials by palette colour, not by part. `fleet-materials.js`
   gives each one a role from its position and colour. The roles are glass, rim, tyre, trim, tail
   lens, headlamp lens and paint.

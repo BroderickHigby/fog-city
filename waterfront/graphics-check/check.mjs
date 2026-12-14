@@ -7,6 +7,8 @@
 // say exactly how to turn acceleration on in the browser the visitor is using.
 // Pure: the canvas factory and the user agent are passed in.
 
+import { shadowCompareFails } from './shadow-compare.mjs';
+
 /** Renderer settings to try, best first. Each is also what three.js's WebGLRenderer is then given. */
 export const CONTEXT_LADDER = Object.freeze([
   Object.freeze({ antialias: true, powerPreference: 'high-performance', stencil: true, failIfMajorPerformanceCaveat: false }),
@@ -15,17 +17,18 @@ export const CONTEXT_LADDER = Object.freeze([
 ]);
 
 /**
- * The first settings that give a WebGL 2 context: { ok: true, attributes, step } (step 0 is the usual), or
+ * The first settings that give a WebGL 2 context: { ok: true, attributes, step, manualShadows } (step 0 is the usual), or
  * { ok: false, reason: 'webgl1-only' | 'no-webgl' }. `makeCanvas()` returns a fresh canvas each call.
  * Each context made here is released at once (WEBGL_lose_context), so the renderer can make its own.
  */
-export function findContext(makeCanvas, ladder = CONTEXT_LADDER) {
+export function findContext(makeCanvas, ladder = CONTEXT_LADDER, { shadows = true } = {}) {
   for (let step = 0; step < ladder.length; step++) {
     let gl = null;
     try { gl = makeCanvas().getContext('webgl2', ladder[step]); } catch { gl = null; }
     if (gl) {
+      const manualShadows = shadows && shadowCompareFails(gl);
       try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* released when collected */ }
-      return { ok: true, attributes: ladder[step], step };
+      return { ok: true, attributes: ladder[step], step, manualShadows };
     }
   }
   let v1 = null;

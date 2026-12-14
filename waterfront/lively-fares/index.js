@@ -12,16 +12,6 @@ import { MOODS, moodFor } from '../sticky/fare-run.mjs';
 
 const CSS = `
 #lively-layer{position:fixed;inset:0;pointer-events:none;z-index:31;font:600 15px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff8e8}
-#lively-caption{position:absolute;left:50%;bottom:calc(22% + env(safe-area-inset-bottom));transform:translate(-50%,24px);max-width:min(720px,calc(100vw - 40px));text-align:center;
-  background:rgba(8,12,14,.78);padding:10px 22px 12px;border-radius:12px;opacity:0;transition:opacity .25s,transform .35s cubic-bezier(.2,1.6,.4,1)}
-#lively-caption.on{opacity:1;transform:translate(-50%,0)}
-#lively-caption b{display:block;color:#f7c774;font:800 12px/1.4 system-ui;letter-spacing:.16em;text-transform:uppercase}
-#lively-caption span{font:600 21px/1.3 system-ui;text-shadow:0 2px 6px rgba(0,0,0,.5)}
-#lively-flag{position:absolute;right:24px;top:96px;display:flex;align-items:center;gap:10px;background:#f7c774;color:#16272b;padding:8px 16px 8px 10px;border-radius:999px;
-  font:900 16px/1 system-ui;letter-spacing:.08em;box-shadow:0 8px 24px rgba(0,0,0,.45);opacity:0;transform:translateX(40px) scale(.8);transition:opacity .2s,transform .45s cubic-bezier(.2,1.8,.4,1)}
-#lively-flag.on{opacity:1;transform:none}
-#lively-flag svg{width:30px;height:30px;transform-origin:6px 26px;transform:rotate(-80deg);transition:transform .5s cubic-bezier(.3,1.9,.5,1) .15s}
-#lively-flag.on svg{transform:rotate(0)}
 .lively-glow{animation:lively-glow 1.2s ease-out 1}
 @keyframes lively-glow{0%{box-shadow:0 0 0 0 rgba(247,199,116,.95)}60%{box-shadow:0 0 0 18px rgba(247,199,116,0)}100%{box-shadow:none}}
 #lively-tip{position:absolute;left:50%;top:34%;transform:translate(-50%,0) scale(.4);text-align:center;opacity:0;font:900 54px/1 system-ui;color:#ffd769;
@@ -42,8 +32,8 @@ const CSS = `
 #sticky-arrow.lively-pulse svg{animation:lively-arrow .45s ease-in-out 6 alternate}
 @keyframes lively-arrow{from{filter:drop-shadow(0 0 0 #f7c774)}to{filter:drop-shadow(0 0 14px #f7c774) brightness(1.25)}}
 body.lively-fares #sticky-pay{display:none!important}
-@media (max-width:640px){#lively-caption span{font-size:17px}#lively-tip{font-size:40px}#lively-rating{font-size:22px}#lively-flag{top:auto;bottom:220px}}
-@media (prefers-reduced-motion:reduce){#lively-layer *{transition:none!important;animation:none!important}}
+@media (max-width:640px){#lively-tip{font-size:40px}#lively-rating{font-size:22px}}
+@media (prefers-reduced-motion:reduce){#lively-layer *,.lively-glow{transition:none!important;animation:none!important}}
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -55,13 +45,11 @@ export function attachLivelyFares(ctx) {
   document.head.append(el('style', { id: 'lively-css', textContent: CSS }));
   document.body.classList.add('lively-fares');
   const layer = el('div', { id: 'lively-layer', 'aria-live': 'polite' });
-  const caption = el('div', { id: 'lively-caption' });
-  const flag = el('div', { id: 'lively-flag' });
-  flag.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="3" height="24" rx="1.5" fill="#16272b"/><path d="M7 5h18l-4 6 4 6H7z" fill="#d23b2a" stroke="#16272b" stroke-width="1.5"/></svg><span>FLAG DOWN · METER ON</span>';
+  const caption = document.getElementById('lively-caption');
   const tip = el('div', { id: 'lively-tip' });
   const rating = el('div', { id: 'lively-rating' });
   const nextTag = el('div', { id: 'lively-next', textContent: 'Next fare' });
-  layer.append(caption, flag, tip, rating, nextTag);
+  layer.append(tip, rating, nextTag);
   document.body.append(layer);
 
   let show = createShow(), mood = null, pay = null, last = performance.now(), stickyAt = 0;
@@ -71,7 +59,11 @@ export function attachLivelyFares(ctx) {
     node.classList.remove('on'); void node.offsetWidth; node.classList.add('on');
     clearTimeout(timers.get(key)); timers.set(key, setTimeout(() => node.classList.remove('on'), seconds * 1000));
   };
-  const say = (who, text, seconds) => { caption.replaceChildren(el('b', { textContent: who }), el('span', { textContent: '“' + text + '”' })); flash(caption, seconds); };
+  function say(who, text, seconds) {
+    caption.replaceChildren(el('b', { textContent: who }), el('span', { textContent: '“' + text + '”' }));
+    clearTimeout(timers.get(caption.id));
+    timers.set(caption.id, setTimeout(() => caption.replaceChildren(), seconds * 1000));
+  }
   function bills(n) {
     for (let i = 0; i < n; i++) {
       const b = el('div', { className: 'lively-bill' });
@@ -89,7 +81,7 @@ export function attachLivelyFares(ctx) {
     switch (c.type) {
       case 'caption': say(c.who, c.text, c.seconds); break;
       case 'flourish':
-        flash(flag, 1.6);
+        // Highlight the meter itself so a second banner never covers the rider’s line.
         for (const id of ['sticky-fare', 'trip-meter']) { const n = document.getElementById(id); if (n) { n.classList.remove('lively-glow'); void n.offsetWidth; n.classList.add('lively-glow'); } }
         break;
       case 'tip':

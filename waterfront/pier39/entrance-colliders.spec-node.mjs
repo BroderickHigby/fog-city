@@ -7,6 +7,7 @@ import {decodeColliderPack} from '../../src/sim/pack.ts';
 import {buildWorld,circleBlockedBand,meshGroundHeight} from '../../src/sim/world.ts';
 import {makeFoot,stepFoot} from '../../src/sim/foot.ts';
 import {DT} from '../../src/sim/contract.ts';
+import {WATERFRONT_VIEWS} from '../sights/views.mjs';
 import {createShopDoors,frontage,shopFloor,shopLocal,shopPoint} from './shop-entrance.mjs';
 import {addEntranceBuildings} from './entrance-buildings.js';
 import {AQUARIUM,SHOP,giftColumns,replacePier39EntranceTile} from './entrance-colliders.mjs';
@@ -19,6 +20,35 @@ const body=(world,x,z)=>{
   const feet=Math.max(meshGroundHeight(world,x,z),3.45);
   return circleBlockedBand(world,x,z,.33,feet+.2,feet+1.9);
 };
+
+test('the Pier 39 sight sees stock immediately, and leaving frees it without resetting doors',()=>{
+  const view=addEntranceBuildings(new THREE.Scene(),updated);
+  const stock=()=>view.group.getObjectByName('Pier 39 souvenir displays');
+  const hinge=view.group.getObjectByName('Hinged glazed door');
+  assert.ok(hinge);
+  assert.equal(stock(),undefined);
+  view.update(new THREE.Vector3(...WATERFRONT_VIEWS['pier39-gift-shop'].eye));
+  const display=stock();
+  assert.ok(display);
+  const freed=[];
+  for(const mesh of display.children) for(const part of [mesh.geometry,mesh.material])
+    part.addEventListener('dispose',()=>freed.push(part));
+  function viewFrom(depth) {
+    const [x,z]=shopPoint(frontage.width/2,depth);
+    view.update(new THREE.Vector3(x,frontage.floor+1.6,z));
+  }
+  view.setShopDoor(0,.7);
+  viewFrom(2);
+  viewFrom(-40);
+  assert.equal(stock(),display,'avoid rebuilding on a U-turn');
+  viewFrom(-90);
+  assert.equal(stock(),undefined);
+  assert.equal(new Set(freed).size,4);
+  viewFrom(-25);
+  assert.ok(stock() && stock()!==display,'the shelves are back before reaching the sidewalk');
+  assert.equal(view.group.getObjectByName('Hinged glazed door'),hinge);
+  assert.equal(hinge.rotation.y,.7);
+});
 
 test('both glazed shop doors open for a walker, admit a return trip and close behind them',()=>{
   for(const [bank,centre] of frontage.centres.entries()) {

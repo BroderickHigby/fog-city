@@ -21,6 +21,7 @@ import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from
 import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
+import { filterDepthComparisons } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
 import { cinemaLights } from './cinema-lights.js';
@@ -30,23 +31,25 @@ import { fcUniforms } from '../../src/render/materials.ts';
 let chunksPatched = false;
 /** Shader chunk changes, made once before any program compiles: a soft fade at the shadow map's
  * border (no hard line where the fitted shadow ends) and a texture LOD bias for the colour map. */
-function patchChunks(mipBias, edge = 0.06) {
+function patchChunks(mipBias, edge = 0.06, manualShadows = false) {
   if (chunksPatched) return;
   chunksPatched = true;
   const pcf = T.ShaderChunk.shadowmap_pars_fragment;
   const anchor = 'return mix( 1.0, shadow, shadowIntensity );';
   if (pcf.includes(anchor)) {
-    T.ShaderChunk.shadowmap_pars_fragment = pcf.replace(anchor,
-      'float lookEdge = min( min( shadowCoord.x, 1.0 - shadowCoord.x ), min( shadowCoord.y, 1.0 - shadowCoord.y ) );\n' +
-      '\t\t\tshadow = mix( 1.0, shadow, smoothstep( 0.0, LOOK_SHADOW_EDGE, lookEdge ) );\n\t\t\t' + anchor);
-    T.ShaderChunk.shadowmap_pars_fragment = `#ifndef LOOK_SHADOW_EDGE\n#define LOOK_SHADOW_EDGE ${Math.max(0.001, Number(edge) || 0.06).toFixed(3)}\n#endif\n` + T.ShaderChunk.shadowmap_pars_fragment;
+    const fade = `
+      float lookEdge = min( min( shadowCoord.x, 1.0 - shadowCoord.x ), min( shadowCoord.y, 1.0 - shadowCoord.y ) );
+      shadow = mix( 1.0, shadow, smoothstep( 0.0, LOOK_SHADOW_EDGE, lookEdge ) );
+    `;
+    const filtered = manualShadows ? filterDepthComparisons(pcf, fade) : pcf.replace(anchor, fade + anchor);
+    T.ShaderChunk.shadowmap_pars_fragment = `#ifndef LOOK_SHADOW_EDGE\n#define LOOK_SHADOW_EDGE ${Math.max(0.001, Number(edge) || 0.06).toFixed(3)}\n#endif\n` + filtered;
   }
   if (mipBias) {
     T.ShaderChunk.map_fragment = T.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', `texture2D( map, vMapUv, ${Number(mipBias).toFixed(3)} )`);
   }
 }
 
-export function createLook(renderer, { level, settings: given } = {}) {
+export function createLook(renderer, { level, settings: given, manualShadows = false } = {}) {
   let s = given ? structuredClone(given) : lookSettings(level);
   const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
   if (query) s.debug = query.get('lookDebug');
@@ -65,8 +68,8 @@ export function createLook(renderer, { level, settings: given } = {}) {
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
   T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
   installSoftShadow(s.shadowTaps);
-  patchChunks(s.mipBias, s.shadow.edge);
-  if (renderer.shadowMap) renderer.shadowMap.type = T.PCFShadowMap;
+  patchChunks(s.mipBias, s.shadow.edge, manualShadows);
+  if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
   const post = createPost(renderer, () => s);
   // the trailer finish (level `cinema`): made only when asked for, so other levels pay nothing

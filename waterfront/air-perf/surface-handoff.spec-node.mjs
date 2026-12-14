@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MeshStandardMaterial, Texture, TextureLoader } from 'three';
+import { Group, Mesh, MeshStandardMaterial, Scene, Texture, TextureLoader } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { useDeckMaps } from '../deck-surfaces/index.js';
+import { upgradeCabMaps } from '../load-time/cab-detail.js';
+import { vehicleFamilyFar } from '../family-models.js';
+import { createFieldViews } from '../race/field-game.js';
 import { installTextureGate, PLAY_FRAME_MS, waitForSurfaceMaps } from './texture-gate.js';
 
 // Exercise the real upload queue with decoded 1K pictures, without a network or GPU.
@@ -19,7 +23,7 @@ function openCity(t) {
   t.mock.method(performance, 'now', () => clock);
   Object.assign(globalThis, {
     window: globalThis,
-    document: { body: { classList: { contains: key => key === 'city-ready' } }, createElementNS() {} },
+    document: { body: { classList: { contains: key => key === 'city-ready' } }, createElementNS() {}, createElement() {} },
     ImageBitmap: class { width = 1024; height = 1024; close() { this.width = this.height = 0; } },
     createImageBitmap: async () => new ImageBitmap(),
     requestAnimationFrame: callback => frames.push(callback),
@@ -101,4 +105,75 @@ test('a picture closed while queued fails the handoff instead of enabling a blan
   await frame();
   assert.equal(await ready, false);
   assert.equal(map.version, 0);
+});
+
+test('the racing sedan keeps a drawable body alongside its wheels through both upgrades', async t => {
+  const { stats, draw, frame } = openCity(t);
+  await frame();
+  function car(tier) {
+    const scene = new Group(), paint = new MeshStandardMaterial({ name: 'paint' });
+    if (tier !== 'far') for (const slot of ['map', 'normalMap', 'roughnessMap']) {
+      paint[slot] = new Texture(new ImageBitmap());
+      paint[slot].needsUpdate = true;
+    }
+    const shell = new Mesh(undefined, paint);
+    shell.name = tier;
+    scene.add(shell, new Mesh(undefined, new MeshStandardMaterial({ name: 'alloy' })));
+    return { scene };
+  }
+  const mid = Promise.withResolvers(), near = Promise.withResolvers();
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async url =>
+    url.endsWith('.lod2.glb') ? car('far') : url.endsWith('.lod0.glb') ? near.promise : mid.promise);
+  await vehicleFamilyFar('sedan');
+  const scene = new Scene(), field = createFieldViews({ scene });
+  const entry = { name: 'Lark', model: 'sedan', paint: '#ef8a23' };
+  const pose = { x: 0, y: 0, z: 14, heading: 0 };
+  function check(expected) {
+    pose.x++;
+    field.frame(1 / 60, [{ key: 'race:lark', entry, pose }], { x: 0, z: 0 });
+    const shown = scene.children.filter(o => o.visible && !o.isSprite);
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].position.x, pose.x);
+    const parts = [];
+    shown[0].traverseVisible(o => {
+      if (!o.isMesh) return;
+      draw(o.material);
+      parts.push(o.material.name === 'paint' ? o.name : o.material.name);
+    });
+    assert.equal(stats.skippedDraws, 0, 'the texture gate must never skip the paint');
+    assert.deepEqual(parts, [expected, 'alloy']);
+  }
+  check('far');
+  for (const [pending, before, after] of [[mid, 'far', 'mid'], [near, 'mid', 'near']]) {
+    pending.resolve(car(after));
+    await new Promise(resolve => setImmediate(resolve));
+    check(before);
+    for (let i = 1; i <= 3; i++) {
+      await frame();
+      check(i < 3 ? before : after);
+    }
+  }
+  assert.equal(stats.uploaded, 6);
+  assert.ok(field.info()[0].loaded && !field.info()[0].gridBody);
+});
+
+test('the opening cab keeps its wheel map until the real upload queue releases its replacement', async t => {
+  const { stats, draw, frame } = openCity(t);
+  await frame();
+  const mip = new Texture();
+  mip.name = 'whl_orm';
+  const wheel = new MeshStandardMaterial({ metalnessMap: mip, roughnessMap: mip, aoMap: mip });
+  const loading = upgradeCabMaps(new Mesh(undefined, wheel), { whl_orm: 'wheel.webp' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stats.held, 1);
+  assert.equal(wheel.roughnessMap, mip);
+  draw(wheel);
+  await frame();
+  await loading;
+  assert.equal(stats.uploaded, 1);
+  assert.ok(wheel.roughnessMap !== mip && wheel.roughnessMap.version > 0);
+  assert.equal(wheel.roughnessMap, wheel.metalnessMap);
+  assert.equal(wheel.roughnessMap, wheel.aoMap);
+  draw(wheel);
+  assert.equal(stats.skippedDraws, 0);
 });

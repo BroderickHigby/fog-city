@@ -68,12 +68,15 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
   }
   const blur = (a, sigma) => {
     const out = new Float64Array(n), r = Math.ceil(3 * sigma);
+    // Every metre uses the same symmetric kernel, including truncated end windows.
+    const weights = new Float64Array(r + 1);
+    for (let k = 0; k <= r; k++) weights[k] = Math.exp(-(k * k) / (2 * sigma * sigma));
     for (let i = 0; i < n; i++) {
       let w = 0, v = 0;
       for (let k = -r; k <= r; k++) {
         const j = i + k;
         if (j < 0 || j >= n) continue;
-        const g = Math.exp(-(k * k) / (2 * sigma * sigma));
+        const g = weights[Math.abs(k)];
         w += g; v += g * a[j];
       }
       out[i] = v / w;
