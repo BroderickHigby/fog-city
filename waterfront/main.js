@@ -376,10 +376,11 @@ async function start() {
   // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
   const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && openingWanted(params) &&
     deferStartAllowed(params) && params.get('startArea') !== '0';
-  let restPack = null; // (asked for once: at the 'built' mark on the staged start, at once otherwise; again after a failure)
+  let restPack = null; // (asked for once: at the 'city' mark on the staged start, at once otherwise; again after a failure)
   const askRest = () => {
     const asked = Promise.resolve(extras.rest());
-    asked.then(bytes => { if (!bytes && restPack === asked) restPack = null; }, () => { if (restPack === asked) restPack = null; });
+    asked.then(bytes => { markLoad(bytes ? 'rest-in' : 'rest-failed'); if (!bytes && restPack === asked) restPack = null; },
+      () => { if (restPack === asked) restPack = null; });
     return asked;
   };
   const startArea = extras?.rest ? { rest: () => restPack ??= askRest(), now: !stagedStart, pause: nextTask } : null;
@@ -721,6 +722,11 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
+  // The first frame's files are in, and the line is idle while the rest of the start is built and the first
+  // frame is drawn (2 to 3 s): the rest of the street tiles take the line now (load-time/start-area.mjs).
+  // A request that begins at the first frame waits behind every file the game then asks for: at 12 Mbit/s
+  // the full world then came 38 s after the first frame, and 9 s after it with the request made here.
+  if (world.startArea) startArea.rest();
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
@@ -3132,8 +3138,6 @@ async function start() {
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea), tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
-  // The first frame's files are in: the rest of the street tiles take the line now (built at the first frame).
-  if (world.startArea) startArea.rest();
   startDone = true;
   startQueue.started();
   previous = performance.now();

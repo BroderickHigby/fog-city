@@ -115,24 +115,36 @@ await build({
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
               tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
-              // The other street tiles: asked for after the first frame, or at once by starts away from the Ferry Building.
-              // (in a worker: a main thread busy with the first frame must not hold the stream and the line;
-              // a page without workers reads it here)
-              rest: () => new Promise(resolve => {
+              // The other street tiles: asked for when the first frame's files are in, or at once by starts away
+              // from the Ferry Building. (in a worker: a main thread busy with the first frame must not hold the
+              // stream and the line; a page without workers reads it here)
+              rest: (() => {
                 const url = new URL('./assets/${restName}', location.href).href, size = ${restColliders.length};
-                const here = () => resolve(inflate(get(url, {priority: 'high'}), size));
-                try {
-                  const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
-                    'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();' +
-                    'postMessage(b,[b])}catch{postMessage(null)}}';
+                const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
+                  'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();' +
+                  'postMessage(b,[b])}catch{postMessage(null)}}';
+                const spawn = () => {
                   const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
                   const worker = new Worker(source);
                   URL.revokeObjectURL(source);
-                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
-                  worker.onerror = () => { worker.terminate(); here(); };
-                  worker.postMessage(url);
-                } catch { here(); }
-              }),
+                  return worker;
+                };
+                // Start the worker now, while the page waits for its files. A worker made at the busy end of the
+                // start runs only when the main thread is free again, and its request would begin that late.
+                // (a worker that fails before it is used is dropped: the request then makes a new one)
+                let waiting = null;
+                try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
+                return () => new Promise(resolve => {
+                  const here = () => resolve(inflate(get(url, {priority: 'high'}), size));
+                  try {
+                    const worker = waiting ?? spawn();
+                    waiting = null;
+                    worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                    worker.onerror = () => { worker.terminate(); here(); };
+                    worker.postMessage(url);
+                  } catch { here(); }
+                });
+              })(),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file, {priority: 'low'}), size))
             });
