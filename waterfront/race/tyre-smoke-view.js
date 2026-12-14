@@ -196,8 +196,8 @@ function patchSmoke(m, shared) {
 export function createSmokeView(scene, camera, { roads = null, night = null } = {}) {
   const map = shapesTexture();
   const shared = { fcSunView: { value: new T.Vector3(0, 1, 0) }, fcSunLight: { value: new T.Color(0, 0, 0) }, fcBackPower: { value: SMOKE_VIEW.backlit.power }, fcCore: { value: SMOKE_VIEW.shade.core } };
-  const grid = lampGrid(roads), lampColour = new T.Color(SMOKE_VIEW.lamps.colour);
-  let lampShare = 0;
+  const lampColour = new T.Color(SMOKE_VIEW.lamps.colour);
+  let grid = null, lampShare = 0;
   const material = (own) => {
     const m = new T.MeshStandardMaterial({ color: '#ffffff', map, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, emissive: '#000000', side: T.DoubleSide, forceSinglePass: true });
     m.name = own ? 'race:tyre-smoke-own' : 'race:tyre-smoke';
@@ -336,6 +336,9 @@ export function createSmokeView(scene, camera, { roads = null, night = null } = 
       // (the street lamps are lit by the game's own night level when it is given (night-lights/plan.mjs nightLevel), else by the dark)
       const lit = night ? night() : dark;
       lampShare = lit > SMOKE_VIEW.lamps.from ? SMOKE_VIEW.lamps.strength * lit : 0;
+      // Clear daylight needs no lamp search. Build once at dusk, before a
+      // drift can put smoke into a pool of light, and reuse it across nights.
+      if (lampShare > 0) grid ??= lampGrid(roads);
       if (L.sun && camera) {
         sunWay.copy(L.sun.position).sub(L.sun.target?.position ?? zeroV).normalize();
         shared.fcSunView.value.copy(sunWay).transformDirection(viewInv.copy(camera.matrixWorld).invert());
@@ -351,6 +354,6 @@ export function createSmokeView(scene, camera, { roads = null, night = null } = 
       if (hideOwn) own.geometry.setDrawRange(0, 0); else write(own, mine, car, true);
       stats.rest = write(rest, others, null, false);
     },
-    info: () => ({ ...stats, lamps: grid.size, lampShare: +lampShare.toFixed(3), meanAlpha: stats.shown ? +(stats.alpha / stats.shown).toFixed(3) : 0, masked: Boolean(masked) }),
+    info: () => ({ ...stats, lamps: grid?.size ?? 0, lampShare: +lampShare.toFixed(3), meanAlpha: stats.shown ? +(stats.alpha / stats.shown).toFixed(3) : 0, masked: Boolean(masked) }),
   };
 }

@@ -2,12 +2,12 @@
 // https://bcvarch.com/projects/commercial-community/marketplaces/the-ferry-building-marketplace/
 // The bay rhythm and stall depths are approximations, not survey measurements.
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from './models.js';
 import { center, floor, near, end, pitch, lastBay, door, backDoor, frontLobby, backLobby, crossAisle, lobby } from './ferry-hall-plan.mjs';
 
 const cream = [.84,.707,.52], brick = [.59,.44,.295], steel = [.082,.058,.047];
-const concrete = [.207,.193,.183];
 const wood = [.236,.09,.033], umber = [.11,.043,.021], opal = [3.25,2.2,1.1];
 const tint = (rgb, k) => rgb.map(v => v*k);
 
@@ -179,7 +179,7 @@ function material() {
 
 // One module for both sides of the avenue, repeated under the monitor.
 // Segmental brick arches at street level, round fanlights high in the gallery.
-function section() {
+function* section() {
   const b = new Builder();
   const box = (x,y,z,w,h,d,c) => b.box(x,y,z,w,h,d,0,c);
   for (const s of [-1,1]) {
@@ -203,6 +203,7 @@ function section() {
       }
     };
     arch(3.18,3.42,1.07,4.08,5.05,false);
+    yield;
     // Mezzanine apron, balustrade and wall behind it.
     box(0,5.04,z(4.79),8,.33,3.0,[.49,.37,.25]);
     box(0,5.04,z(3.30),8,.079,.104,steel);
@@ -229,6 +230,7 @@ function section() {
     box(0,8.78,z(6),8,.18,.48,cream);
     box(0,8.69,z(5.83),8,.063,.23,steel);
     arch(9,3.45,3.25,6,12.95,true);
+    yield;
     box(0,12.75,z(6),8,.24,.65,cream);
     // Vertical bars in the arched windows, scribed to the fanlight.
     for(let j=-5;j<=5;j++) {
@@ -264,6 +266,7 @@ function section() {
       b.column(x,z(4.74),2.91,3.18,.22,.09,12,wood);
       b.column(x,z(4.74),2.81,2.92,.14,.21,10,opal);
     }
+    yield;
   }
   return b.geometry();
 }
@@ -291,10 +294,10 @@ const menus = [
 
 // A single atlas contains the shop names and merchandise behind the counters.
 // No additional image downloads, lights or draw calls per stall.
-function lettering() {
-  const sheet = document.createElement('canvas');
+function* lettering(sheet) {
   sheet.width=2048; sheet.height=2048;
   const ctx=sheet.getContext('2d'), vertices=[], uv=[];
+  yield;
   function plane(id, x,y,z,w,h,axis) {
     for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
       const d=w*(u-.5);
@@ -393,6 +396,7 @@ function lettering() {
     ctx.fillStyle=shading;ctx.fillRect(0,0,512,96);
     ctx.fillStyle='#835131';ctx.fillRect(0,84,512,7);
     ctx.restore();
+    yield;
   }
   function menu(x,z,s,items) {
     const id=53+items;
@@ -419,12 +423,20 @@ function lettering() {
   return {label,shelf,menu,finish};
 }
 
-export function addNave(hall) {
-  const span = new T.InstancedMesh(section(),material(),lastBay*2+1);
-  const b = new Builder(), ink = typeof document !== 'undefined' ? lettering() : null;
+// Pack and bound each stall separately so the final merge only copies
+// typed arrays, without scanning the entire mesh for its bounds.
+function* stalls(ink, parts) {
+  let b = new Builder();
+  const bounds = new T.Box3();
+  function pack() {
+    const part = b.geometry();
+    part.computeBoundingBox();
+    bounds.union(part.boundingBox);
+    parts.push(part);
+    b = new Builder();
+  }
   const box = (x,y,z,w,h,d,c) => b.box(x,y,z,w,h,d,0,c);
-  // Slab and clerestory windows across the ends of the nave.
-  box(0,0,center,200,floor,11,concrete);
+  // Clerestory windows across the ends of the nave.
   for (const s of [-1,1]) {
     box(s*(end+.09),.15,center,.18,15.9,13,brick);
     box(s*(end-.01),.3,center,.06,11.65,7.2,[1.42,1.56,1.75]);
@@ -436,9 +448,10 @@ export function addNave(hall) {
       for(let z=-3;z<=3;z+=.5) box(x+s*1.23,5.3,center+z,.05,1,.045,steel);
     }
   }
+  pack();
+  yield;
   for(let i=0;i<2*lastBay+1;i++) {
     const x=(i-lastBay)*pitch;
-    span.setMatrixAt(i,new T.Matrix4().makeTranslation(x,0,0));
     for (const s of [-1,1]) {
       const name = (s===1 ? east : west)[i];
       if (!name) continue;
@@ -531,6 +544,8 @@ export function addNave(hall) {
           ink?.shelf(stock+(j+4)%4,u,1.186,z(4.30),.79,.27,[-s,0]);
         }
       }
+      pack();
+      yield;
     }
   }
   // The central opening continues all the way through to Back Plaza.
@@ -539,12 +554,48 @@ export function addNave(hall) {
     ink?.label(id,title,0,4.22,z-.212,3.37,1);
     ink?.label(51,'The Embarcadero',0,4.22,z+.212,3.37,-1);
   }
-  // Hide the detailed wings only beyond the walkable market.
-  const aisle = new T.Group(), lod = new T.LOD();
-  aisle.add(span,new T.Mesh(b.geometry(),material()));
-  if (ink) aisle.add(ink.finish());
-  lod.name='Market arcade';
-  lod.addLevel(aisle,0);
-  lod.addLevel(new T.Group(),126);
-  hall.add(lod);
+  pack();
+  yield;
+  const merged = mergeGeometries(parts);
+  merged.boundingBox = bounds;
+  merged.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
+  return merged;
+}
+
+// Nothing joins the scene until both wings and their shared atlas are ready.
+// Returning early releases the detached buffers and the canvas backing store.
+export function* naveSteps(hall) {
+  const sheet = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  const parts = [];
+  let structure, attached = false;
+  try {
+    const ink = sheet ? yield* lettering(sheet) : null;
+    structure = yield* section();
+    yield;
+    const fixtures = yield* stalls(ink, parts);
+    const span = new T.InstancedMesh(structure,material(),lastBay*2+1);
+    for (let i=0;i<span.count;i++) span.setMatrixAt(i,new T.Matrix4().makeTranslation((i-lastBay)*pitch,0,0));
+    const aisle = new T.Group(), lod = new T.LOD();
+    aisle.add(span,new T.Mesh(fixtures,material()));
+    if (ink) aisle.add(ink.finish());
+    lod.name='Market arcade';
+    lod.addLevel(aisle,0);
+    lod.addLevel(new T.Group(),126);
+    hall.add(lod);
+    attached = true;
+    return lod;
+  } finally {
+    for (const part of parts) part.dispose();
+    if (!attached) {
+      structure?.dispose();
+      if (sheet) sheet.width = sheet.height = 0;
+    }
+  }
+}
+
+export function addNave(hall) {
+  const steps = naveSteps(hall);
+  let next;
+  do { next = steps.next(); } while (!next.done);
+  return next.value;
 }

@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 
@@ -15,6 +15,17 @@ const readyMenu = `
 `;
 
 type SafeBounds = { left: number; right: number; top: number; bottom: number };
+
+async function showMarinaRadio(page: Page) {
+  await page.evaluate(async () => {
+    const guide = await fetch("/waterfront/bay-fm/guide-lines.json").then(r => r.json());
+    const line = guide.places.find((item: { id: string }) => item.id === "marina-landfill");
+    const toggle = document.getElementById("caption-toggle")!, radio = document.getElementById("bayfm-line")!;
+    toggle.hidden = radio.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    radio.replaceChildren(Object.assign(document.createElement("small"), { textContent: "BAY FM · " + line.place.toUpperCase() }), line.text);
+  });
+}
 
 async function expectInsideSafeArea(locator: Locator, bounds: SafeBounds) {
   const box = await locator.boundingBox();
@@ -58,7 +69,8 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await expectInsideSafeArea(page.locator("#intro"), safe);
       await checkTargets("#intro-location", ".mc-more-btn");
       await page.locator(".mc-more-btn").tap();
-      await checkTargets("#tour", "#fly-start", ".mc-more-head button");
+      await checkTargets("#tour", ".mc-more-head button");
+      await expect(page.locator("#fly-start")).toBeHidden();
       await page.locator(".mc-more-head button").tap();
       await page.getByRole("button", { name: "Back to grid" }).tap();
       await expect(page.locator("#intro-location")).toBeHidden();
@@ -221,8 +233,330 @@ test("race landmarks leave the standings, map and touch navigation clear", async
   }
 });
 
+test("free drive, the Marina reward and pickup directions stay clear of the phone HUD", async ({ page }) => {
+  await page.clock.install();
+  // Freeze the finish timer across viewport changes, even on a loaded CI worker.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  // Use the real finish event handler, timer and Playground button without rendering the city.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachLivelyFares } from '/waterfront/lively-fares/index.js';
+      import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
+      import { attachPlayground } from '/waterfront/playground/index.js';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      const scenario = new URLSearchParams(location.search).get('scenario');
+      const riding = scenario === 'riding';
+      const booked = riding || scenario === 'pickup', paid = scenario === 'paid', free = scenario === 'free' || scenario === 'direct';
+      $('intro').hidden = true;
+      $('hud').hidden = false;
+      $('hail').hidden = booked || paid;
+      $('race-start').hidden = booked;
+      $('race-start').textContent = 'Race · $1,000';
+      $('trip-meter').hidden = !booked;
+      $('notice').hidden = !booked && !paid;
+      $('menu').insertAdjacentHTML('beforebegin',
+        '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
+      $('place').textContent = 'Marina';
+      $('earnings').textContent = '$1,000.00';
+      $('direction').textContent = paid ? 'To Martin Luther King Jr Dr' : 'Pickup · 40 m';
+      $('street').textContent = paid ? 'Martin Luther King Jr Dr' : 'Marina Boulevard';
+      $('trip-price').textContent = '$118.85';
+      $('trip-time').textContent = '17:44';
+      $('notice').textContent = paid ? 'Fare paid · $118.85 of $118.85' : 'Pick up on Marina Boulevard';
+      $('notice').classList.add(paid ? 'fare-receipt' : 'marina-pickup');
+      const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
+      const car = free ? { ...openingGrid(roads), speed: 0 } : { x: -3654.8, z: -1165.7, heading: 0, speed: 25 };
+      if (scenario === 'direct') car.z += 50;
+      // This trip ID selects the tourist's full, two-sentence pickup line.
+      const fare = booked ? { parkRide: true, phase: 'pickup', tripId: 'marina-6' } : null;
+      let mode = riding ? 'tour' : 'driver', rider = riding ? 'boarding' : null;
+      const get = () => ({ mode, car, walking: $('touch-interact').hidden ? null : car,
+        fare, rider, target: booked ? { x: car.x, z: car.z + (fare.phase === 'drop' ? 8500 : 40) } : null });
+      attachPlayground({ get, roads, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
+      const sticky = attachSticky({ $, get, roads: free ? roads : null, touchScreen: matchMedia('(pointer: coarse)'),
+        race: { info: () => ({ phase: 'idle' }), previewOpening() {}, startOpening: () => true },
+        act: { chooseMode: next => { mode = next; }, startParkRide: () => booked, reserveParkRide() {}, closeMenu() { $('options').hidden = true; } } });
+      if (riding) {
+        attachLivelyFares({ get });
+        setTimeout(() => {
+          rider = 'boarded';
+          fare.phase = 'drop';
+          $('notice').textContent = 'Drop off in Golden Gate Park';
+          $('notice').className = 'park-drop';
+          $('direction').textContent = 'DROPOFF · 8.5 km';
+        }, 150);
+      } else if (!paid && !free) sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  async function load(scenario: string) {
+    await page.goto("/waterfront/?opening=" + (scenario === "free" ? 1 : 0) + "&scenario=" + scenario);
+    await page.addStyleTag({ url: "/waterfront/album/album.css" });
+    await expect(page.locator("#pg-open")).toBeVisible();
+    await page.clock.runFor(32);
+  }
+  const sizes = [
+    [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
+    [480, 840, 24, 0, 20, 0], [568, 320, 0, 0, 0, 0],
+    [812, 375, 0, 44, 21, 44], [844, 390, 0, 47, 21, 47],
+  ] as const;
+  async function checkLayout(message: Locator, extra: Locator) {
+    for (const [width, height, top, right, bottom, left] of sizes) {
+      await page.setViewportSize({ width, height });
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+      const safe = { left, right: width - right, top, bottom: height - bottom };
+      for (const control of [message, page.locator("#pg-open"), extra, page.locator("#navcard")]) {
+        await expectInsideSafeArea(control, safe);
+      }
+      const overlaps = await page.evaluate(() => {
+        const controls = [...document.querySelectorAll(
+          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
+        )].filter(control => control.getBoundingClientRect().width);
+        const errors: string[] = [];
+        for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #sticky-take, #touch-interact, #hud nav button")) {
+          const b = button.getBoundingClientRect();
+          if (!b.width) continue;
+          if (Math.min(b.width, b.height) < 44 || !button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)))
+            errors.push(button.id + " is too small or covered");
+        }
+        const radio = document.getElementById("bayfm-line")!;
+        if (!radio.hidden && document.getElementById("lively-caption")!.textContent) {
+          if (radio.clientHeight < 24) errors.push("No readable line of Bay FM");
+          if (radio.scrollHeight > radio.clientHeight) {
+            radio.scrollTop = radio.scrollHeight;
+            if (!radio.scrollTop || getComputedStyle(radio).touchAction !== "pan-y") errors.push("Bay FM cannot scroll");
+          }
+        }
+        for (const [i, item] of controls.entries()) {
+          const a = item.getBoundingClientRect();
+          for (const other of controls.slice(i + 1)) {
+            // The speedometer sits in the empty center of the touch grid.
+            if (item.id === "meter" && other.id === "touch") continue;
+            const b = other.getBoundingClientRect();
+            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+              errors.push(item.id + " overlaps " + (other.id || other.tagName));
+          }
+        }
+        return errors;
+      });
+      expect(overlaps, `${message} at ${width} × ${height}`).toEqual([]);
+    }
+  }
+  const note = page.locator("#sticky-finish-note"), arrow = page.locator("#sticky-arrow");
+  await load("pickup");
+  await expect(note).toHaveRole("status");
+  await expect(note).toContainText("You earned $1,000", { useInnerText: true });
+  await expect(note).toContainText("Marina Blvd", { useInnerText: true });
+  await expect(arrow).toBeHidden();
+  await expect(page.locator("#notice")).toBeHidden();
+  await expect(page.locator("#trip-meter")).toBeHidden();
+  await expect(page.locator(".shift-meter")).toBeHidden();
+  await checkLayout(note, page.locator("#mp-open"));
+  await page.clock.fastForward(7000);
+  await expect(note).toBeHidden();
+  await expect(arrow).toBeVisible();
+  await expect(arrow).toContainText("Marina Blvd pickup");
+  await expect(page.locator("#notice")).toBeHidden();
+  await expect(page.locator("#trip-meter")).toBeVisible();
+  await expect(page.locator(".shift-meter")).toBeVisible();
+  await checkLayout(arrow, page.locator("#trip-meter"));
+
+  // During the meter flourish the rider used to be covered by two other overlays.
+  await load("riding");
+  await page.clock.runFor(1200);
+  const line = page.locator("#lively-caption");
+  const take = page.getByRole("button", { name: "Take the wheel" });
+  await expect(line).toHaveRole("status");
+  await expect(line).toContainText("First time in San Francisco! The scenic way, please. Slowly.");
+  await expect(arrow).toContainText("Golden Gate Park");
+  await expect(page.locator("#notice")).toBeHidden();
+  await expect(page.locator("#trip-meter")).toHaveClass(/lively-glow/);
+  await checkLayout(line, take);
+  await showMarinaRadio(page);
+  await expect(page.locator("#bayfm-line")).toBeVisible();
+  await checkLayout(line, take);
+  // A stopped cab also needs the signal countdown and the Get out control.
+  await page.evaluate(() => {
+    const notice = document.getElementById("notice")!;
+    notice.className = "";
+    notice.textContent = "Drop off in Golden Gate Park · Green in 11 s";
+    const action = document.getElementById("touch-interact")!;
+    action.textContent = "Get out";
+    action.hidden = false;
+  });
+  await expect(page.locator("#notice")).toBeVisible();
+  await checkLayout(line, take);
+  await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
+  await expect(take).toBeHidden();
+  await page.locator("#options").evaluate(el => el.setAttribute("hidden", ""));
+  await take.tap();
+  await page.clock.runFor(50);
+  await expect(take).toBeHidden();
+  await expect(line).toBeVisible();
+  await page.clock.fastForward(5000);
+  await expect(line).toBeEmpty();
+
+  await load("no-fare");
+  await expect(note.locator("i")).toHaveText("Keep driving");
+  const hail = page.getByRole("button", { name: "Find a fare", exact: true });
+  await checkLayout(note, hail);
+  await page.clock.fastForward(7000);
+  await expect(page.locator("#sticky-next")).toBeVisible();
+  await checkLayout(page.locator("#sticky-next"), hail);
+
+  await load("paid");
+  await expect(page.locator("#notice")).toContainText("Fare paid");
+  await expect(page.locator("#sticky-next")).toBeVisible();
+  await checkLayout(page.locator("#notice"), page.locator("#sticky-next"));
+
+  // A live radio line can arrive independently while the receipt is on screen.
+  const toggle = page.getByRole("button", { name: "Bay FM captions" });
+  await page.evaluate(() => {
+    document.getElementById("caption-toggle")!.hidden = false;
+    const line = document.getElementById("bayfm-line")!;
+    line.hidden = false;
+    line.textContent = "Bay FM. Next stop, the Ferry Building.";
+  });
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(toggle, page.locator("#notice"));
+  await toggle.evaluate(el => el.setAttribute("aria-expanded", "true"));
+  await checkLayout(page.locator("#bayfm-line"), toggle);
+  await page.evaluate(() => {
+    document.getElementById("caption-toggle")!.hidden = true;
+    document.getElementById("bayfm-line")!.hidden = true;
+  });
+  await expect(page.locator("#sticky-next")).toBeVisible();
+
+  const shortcut = page.locator("#sticky-race");
+  // Direct starts have a real Ferry marker but no opening shortcut to suppress its label.
+  await load("direct");
+  expect(await page.locator("#map").evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    return canvas.getContext("2d")!.getImageData(0, 0, width, height).data.some(value => value !== 0);
+  })).toBe(true);
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(hail, page.locator("#race-start"));
+  const interact = page.locator("#touch-interact");
+  await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
+  await page.clock.runFor(32);
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(hail, interact);
+
+  await load("free");
+  await expect(shortcut).toBeHidden();
+  await expect(page.locator("#sticky-next")).toBeHidden();
+  await checkLayout(page.locator("#hail"), page.locator("#race-start"));
+  await page.evaluate(() => {
+    document.getElementById("caption-toggle")!.hidden = false;
+    const line = document.getElementById("bayfm-line")!;
+    line.hidden = false;
+    line.textContent = "Bay FM. Next stop, the Ferry Building.";
+  });
+  await page.clock.runFor(32);
+  await expect(shortcut).toBeHidden();
+  await checkLayout(toggle, page.locator("#race-start"));
+  await toggle.evaluate(el => el.setAttribute("aria-expanded", "true"));
+  await checkLayout(page.locator("#bayfm-line"), toggle);
+  await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
+  await expect(shortcut).toBeVisible();
+  await expect(page.locator("#pg-open")).toBeHidden();
+  await shortcut.tap();
+  await expect(page.locator("#options")).toBeHidden();
+});
+
+test("Drive free restores the menu race once the last passenger has left", async ({ page }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
+      import { fareTarget } from '/waterfront/journey.mjs';
+      const $ = id => document.getElementById(id);
+      const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
+      const car = { ...openingGrid(roads), speed: 0 };
+      const state = { mode: 'driver', car };
+      $('intro').hidden = true;
+      $('hud').hidden = false;
+      addEventListener('trip', ({ detail: { tripId, phase, rider } }) => {
+        state.rider = rider;
+        if (!phase) return; // Completed fares stay on the meter as the passenger walks away.
+        state.fare = { tripId, phase, pickup: { ...car, s: 0 }, drop: { ...car, s: 800 } };
+        if (phase === 'complete') state.receipt = { amount: 1500 };
+      });
+      attachSticky({ $, roads, get: () => ({ ...state, target: fareTarget(state.fare) }),
+        race: { info: () => ({ phase: 'idle' }), previewOpening() {} },
+        meter: { adjust() {} }, act: { requestRider() {} } });
+    `,
+  }));
+  await page.goto("/waterfront/?opening=1");
+  const shortcut = page.locator("#sticky-race");
+  await expect(shortcut).toBeAttached();
+  async function step(tripId: number, rider: string, phase?: string) {
+    await page.evaluate(detail => window.dispatchEvent(new CustomEvent("trip", { detail })), { tripId, phase, rider });
+    await page.clock.runFor(32);
+  }
+  for (let id = 1; id <= 5; id++) {
+    await step(id, "waiting", "pickup");
+    await expect(shortcut).toHaveJSProperty("hidden", true);
+    await step(id, "boarded", "drop");
+    await expect(shortcut).toHaveJSProperty("hidden", true);
+    await step(id, "boarded", "complete");
+  }
+  await page.getByRole("button", { name: "Drive free" }).tap();
+  await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
+  for (const rider of ["boarded", "exiting", "alighting"]) {
+    await step(5, rider);
+    await expect(shortcut).toBeHidden();
+  }
+  await step(5, "walking-off");
+  await expect(shortcut).toBeVisible();
+  // A fare without a metered trip ID has a target but starts no shift.
+  for (const phase of ["pickup", "drop"]) {
+    await step(0, "gone", phase);
+    await expect(shortcut).toBeHidden();
+  }
+  await step(0, "gone", "expired");
+  await expect(shortcut).toBeVisible();
+});
+
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
+
+  test("Ride Along leaves the F prompt, first hint and Bay FM clear", async ({ page }) => {
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    await page.route("**/waterfront/main.js*", route => route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        import { createPrompt } from '/waterfront/any-car/index.js';
+        const $ = id => document.getElementById(id);
+        $('intro').hidden = true;
+        $('hud').hidden = $('notice').hidden = $('sticky-take').hidden = false;
+        $('notice').textContent = 'Riding along · steer to take over';
+        const prompt = createPrompt($('hud-messages'));
+        prompt.set('F · Get out', true);
+        prompt.hint();
+      `,
+    }));
+    await page.goto("/waterfront/");
+    for (const radio of [false, true]) {
+      if (radio) await showMarinaRadio(page);
+      for (const [width, height] of [[1280, 720], [640, 480]] as const) {
+        await page.setViewportSize({ width, height });
+        const messages = page.locator(":is(#sticky-take, #act-prompt, #act-hint, #bayfm-line, #notice):visible");
+        await expect(messages).toHaveCount(radio ? 5 : 4);
+        const boxes = await messages.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()).sort((a, b) => a.y - b.y));
+        for (const [i, box] of boxes.entries()) {
+          expect(box.y).toBeGreaterThanOrEqual(boxes[i - 1]?.bottom ?? 0);
+          expect(box.bottom).toBeLessThanOrEqual(height);
+        }
+        await page.locator("#sticky-take").click({ trial: true });
+      }
+    }
+  });
 
   test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {
     await page.route("**/waterfront/main.js*", route =>
