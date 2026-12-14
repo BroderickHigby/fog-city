@@ -34,8 +34,10 @@ export const cityPay = (step) => CITY_PAY[step] ?? 0;
 
 /** A street with every block driven is news on the HUD only from this size: a one-block alley is not. */
 export const STREET_NEWS = Object.freeze({ blocks: 3, metres: 300 });
-/** "Close to done" on the panel page: a street already begun with at most this many blocks left. */
+/** "Close to done" on the panel page: a street already begun with at most this many blocks left... */
 export const CLOSE_LEFT = 2;
+/** ... within this distance of the player, m (a couple of minutes' drive); when none is, the nearest two anywhere. */
+export const CLOSE_WITHIN_M = 3000;
 
 /** The steps of `steps` passed between `was` (the last one told) and `percent`, lowest first. */
 export function stepsPassed(steps, was, percent) {

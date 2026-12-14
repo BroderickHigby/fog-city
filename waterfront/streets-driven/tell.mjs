@@ -29,7 +29,7 @@ export function tellBlock(news, stats, { money = dollars, count = groups } = {})
     notes.push({
       kind: 'street', key: first ? 'street-first' : 'street', tone: 'blue', glyph: '+', priority: first ? 1 : 0, ...(first ? { ms: 5200 } : {}),
       title: 'New street · ' + news.name,
-      line: first ? 'Every new block counts for its district and the city' : where,
+      line: first ? 'Every new block counts toward ' + (district ? district.name : 'its district') + ' and the city' : where,
     });
   }
   if (news.street?.news) {

@@ -13,7 +13,7 @@
 //       districtSteps: [{ step, cents }], citySteps: [{ step, cents }] }   the milestones passed now
 // A milestone is told once: the highest step told is part of the record (d by district id, c for the city).
 import { idNumber } from './blocks.mjs';
-import { CITY_STEPS, CLOSE_LEFT, DISTRICT_STEPS, STREET_NEWS, cityPay, districtPay, stepsPassed } from './rules.mjs';
+import { CITY_STEPS, CLOSE_LEFT, CLOSE_WITHIN_M, DISTRICT_STEPS, STREET_NEWS, cityPay, districtPay, stepsPassed } from './rules.mjs';
 
 const percentOf = (part, whole, n, of) => (of > 0 && n >= of ? 100 : whole > 0 ? Math.min(99.99, (part / whole) * 100) : 0);
 
@@ -127,9 +127,10 @@ export function createTally(blocks) {
 
   /**
    * Streets already begun with one or two blocks left, nearest first (by the middle of the nearest block left):
-   * [{ name, left, blocks, id, x, z, away (m) }].
+   * [{ name, left, blocks, id, x, z, away (m) }]. Those within `within` m of (x, z), at most `max`; when none is that
+   * near, the `fallback` nearest of all, so the page has a street to aim for whenever one is close to done.
    */
-  function closeToDone(x, z, max = 4) {
+  function closeToDone(x, z, { max = 4, within = CLOSE_WITHIN_M, fallback = 2 } = {}) {
     const out = [];
     for (let k = 0; k < names.length; k++) {
       const s = names[k], left = s.blocks.length - nameDriven[k];
@@ -142,7 +143,9 @@ export function createTally(blocks) {
       }
       if (best >= 0) out.push({ name: s.name, left, blocks: s.blocks.length, id: blocks.idOf(best), x: blocks.gx[best], z: blocks.gz[best], away });
     }
-    return out.sort((a, b) => a.away - b.away || (a.name < b.name ? -1 : 1)).slice(0, max);
+    out.sort((a, b) => a.away - b.away || (a.name < b.name ? -1 : 1));
+    const near = out.filter((s) => s.away <= within).slice(0, max);
+    return near.length ? near : out.slice(0, Math.min(fallback, max));
   }
 
   return {

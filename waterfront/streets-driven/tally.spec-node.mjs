@@ -189,5 +189,10 @@ test('close to done: streets begun with one or two blocks left, nearest first', 
   assert.equal(close[0].id, 'c1003');
   assert.deepEqual([Math.round(close[0].x), Math.round(close[0].z)], [350, 0], 'the middle of the block left');
   assert.ok(close[0].away < close[1].away);
-  assert.equal(t.closeToDone(0, 0, 1).length, 1);
+  assert.equal(t.closeToDone(0, 0, { max: 1 }).length, 1);
+  // Far away (5 km): only the streets within 3 km show, and when none is, the two nearest anywhere.
+  assert.deepEqual(t.closeToDone(5_000, 0).map((c) => c.name), ['NS 4', 'EW 0']);
+  assert.deepEqual(t.closeToDone(390, 10, { within: 150 }).map((c) => c.name), ['EW 0', 'NS 4'], 'within 150 m: the two that are');
+  assert.deepEqual(t.closeToDone(390, 10, { within: 50 }).map((c) => c.name), ['EW 0']);
+  assert.deepEqual(createTally(blocks).closeToDone(0, 0), [], 'nothing begun, nothing close');
 });
