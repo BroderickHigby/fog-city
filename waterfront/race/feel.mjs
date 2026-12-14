@@ -20,7 +20,7 @@ import { crashReset } from './crash-view.js';
 import { raceKeys, createRaceKeysState } from './input.mjs';
 import { respawnPose, respawnSpeed, RESPAWN, createProgress } from './course.mjs';
 import { createRaceCar, stepRaceCar } from './race-car.mjs';
-import { gainBoost } from './boost.mjs';
+import { BOOST, gainBoost } from './boost.mjs';
 
 const HZ = 60;
 const ROAD = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: ['pavement', 'pavement', 'pavement', 'pavement'] });
@@ -323,7 +323,7 @@ function handbrakeSlide(tune, v0 = 20) {
 // ------------------------------------------------------------------ M3: drift and boost
 
 /** One race car on a rig: race-car.mjs composes each tick's tune from the drift and the boost meter. */
-function raceRig(tune, car, units = 0, world = flatWorld, strip = false) {
+export function raceRig(tune, car, units = 0, world = flatWorld, strip = false) {
   const rig = createRig({ tune, world, car });
   let rc = createRaceCar(units);
   const events = [];
@@ -599,15 +599,15 @@ function stability(tune) {
 /** M3 commands on the people-reach grid: a drift held in, centred and out, on its exit, a boost punch and a kick. */
 const M3_REACH = Object.freeze([
   (st) => ({ drift: { side: Math.sign(st) || 1, slip: .7, line: 1.3, age: .05, exit: false } }),
-  (st) => ({ drift: { side: Math.sign(st) || 1, slip: .49, line: 1, age: 1, exit: false }, thrust: 12, boostCeiling: 48 }),
+  (st) => ({ drift: { side: Math.sign(st) || 1, slip: .49, line: 1, age: 1, exit: false }, thrust: BOOST.punch, drive: BOOST.punch }),
   (st) => ({ drift: { side: Math.sign(st) || 1, slip: .31, line: .7, age: 1, exit: false } }),
   (st) => ({ drift: { side: Math.sign(st) || 1, slip: 0, line: 1, age: 1, exit: true }, kick: 9 }),
-  () => ({ thrust: 12, kick: 9, boostCeiling: 48, lateralScale: .92 }),
+  () => ({ thrust: BOOST.punch, drive: BOOST.punch, kick: 9, lateralScale: BOOST.lateralScale }),
 ]);
 /** Test 28: the one-tick escape reach of dodge.ts holds the car's body (the grid of tests/sim/brake-drift.test.ts:151). */
 function peopleReach(tune) {
   let checked = 0, outside = 0, worst = -Infinity;
-  for (const speed of [-10, 0, 5, 9.5, 25, 45, 54]) for (const lateral of [-4, 4]) for (const yawRate of [-2, 0, 2]) for (const grip of [1, .5])
+  for (const speed of [-10, 0, 5, 9.5, 25, 45, 54, CAR.speedCap]) for (const lateral of [-4, 4]) for (const yawRate of [-2, 0, 2]) for (const grip of [1, .5])
     for (const steer of [-1, 1]) for (const throttle of [-1, 0, 1]) for (const brake of [0, .45, 1]) for (const handbrake of [false, true]) {
       for (const extra of tune ? [null, ...M3_REACH] : [null]) {
       const c = { ...makeCar(0, 0, 0), speed, lateral, yawRate, grip };

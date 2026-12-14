@@ -9,6 +9,8 @@ export const COURSES = Object.freeze({
   // A 2.81 km loop on the current road graph (40 s at 70 m/s).
   hills: Object.freeze({ name: 'Russian Hill', floorMs: 35_000 }),
   alamo: Object.freeze({ name: 'Alamo Square and the Panhandle', floorMs: 25_000 }),
+  ocean: Object.freeze({ name: 'Ocean Beach circuit', floorMs: 30_000 }),
+  'south-beach': Object.freeze({ name: 'South Beach sprint', floorMs: 35_000 }),
   // (2.22 km, 31.7 s at 70 m/s. The game's course of this id is not on GitHub yet: the length is the owner's figure)
   opening: Object.freeze({ name: 'Opening race', floorMs: 30_000 }),
 });

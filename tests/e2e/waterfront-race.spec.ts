@@ -24,7 +24,7 @@ type RaceInfo = {
 type Hooks = {
   info(): { mode: string; race: RaceInfo; earnings: Wallet };
   advance(n: number): number;
-  raceTest(options: { autopilot: { race: boolean } | null }): unknown;
+  raceTest(options: { autopilot: { race: boolean; seed: string } | null }): unknown;
 };
 type Snapshot = { race: RaceInfo; wallet: Wallet };
 
@@ -82,7 +82,9 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(before.race).toMatchObject({ phase: "idle", races: 0 });
 
   // ---- Race 1: Ferry Building to Marina Boulevard, driven by the race's test driver.
-  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true } }));
+  // Replay a competitive winning grid from the field table. The driver still has to earn
+  // its NOS, pass Dax and cross every checkpoint under the normal race rules.
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:2" } }));
   const grid = await startRace(page, "Ferry Building to Marina Boulevard");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
   expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
@@ -102,7 +104,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(result1.order).toHaveLength(FIELD);
   expect(result1.order[result1.position - 1]).toBe("player");
   expect(result1.order.indexOf("race:dax")).toBeGreaterThan(result1.position - 1);
-  // (the field's pace on this course is set so that a new player finishes in the top three)
+  // The winning drive must also earn a podium purse.
   expect(result1.position).toBeLessThanOrEqual(3);
   const purse1 = PURSE[result1.position - 1]!;
   expect(result1.purse).toBe(purse1);

@@ -2,7 +2,7 @@
 // stands on the grid and when the light goes green; this puts the player's car on its grid slot,
 // holds it until the green light, counts its metres along the course, and tells the room when it
 // is over the line. Pure: the course, the room's clock and the game's hooks are handed in.
-import { advanceProgress, createProgress, crossed, respawnPose, respawnSpeed } from '../race/course.mjs';
+import { advanceProgress, createProgress, crossed, respawnPose, rejoinProgress, respawnSpeed } from '../race/course.mjs';
 import { gridSlots } from '../race/field.mjs';
 
 /** Sim ticks a second (src/sim/contract.ts DT). */
@@ -89,6 +89,7 @@ export function createLiveRace({ courseOf, send, serverNow, place, release, read
       if (!m || m.finishedMs !== null) return undefined;
       if (!m.started) return { ...m.pose };
       const p = respawnPose(m.course.route, m.progress);
+      m.progress = rejoinProgress(m.progress, p);
       return { ...p, y: ground(p.x, p.z), speed: respawnSpeed(m.speeds[(m.ticks + 1) % HZ]) };
     },
     /** Leave the race (the room places this car last). */

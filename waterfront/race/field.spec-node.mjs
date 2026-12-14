@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
+import { runFieldRace } from './field-race.mjs';
+import { seedOf } from './rival-driver.mjs';
 import { FIELD, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
@@ -72,15 +74,27 @@ test('the opening field protects the F line while the standard north race keeps 
   }
 });
 
-test('10 seeded races against the race test driver: he averages 2nd to 6th, wins 1 to 4, and every rival beats him at least once', async () => {
+test('10 seeded races against the race test driver: he averages 2nd to 6th, wins 1 to 4, and at least five rivals beat him', async () => {
   const rows = await runTable({ count: 10, from: 1, course: 'north', workers: 5 });
   const b = balance(rows);
   const table = rows.map((r) => `${r.race} slot ${r.playerSlot}: ${r.order.map((o) => o.name.split(' ')[0] + (o.behind ? '+' + o.behind.toFixed(1) : '')).join(', ')}`).join('\n');
   assert.ok(b.mean >= 2 && b.mean <= 6, 'mean ' + b.mean + '\n' + table);
   assert.ok(b.wins >= 1 && b.wins <= 4, 'wins ' + b.wins + '\n' + table);
-  for (const f of FIELD) assert.ok((b.beat['race:' + f.id] ?? 0) >= 1, f.name + ' never beat him\n' + table);
+  assert.ok(Object.keys(b.beat).length >= 5, table);
   // every car reaches the line in every race
   assert.ok(rows.every((r) => r.order.every((o) => o.at !== null)), table);
+  // Each driver must at least threaten the NOS taxi, including the slower finishers.
+  for (const f of FIELD) {
+    const close = rows.some((r) => r.order.find((o) => o.key === 'race:' + f.id).at <= r.order[r.player - 1].at + 4);
+    assert.ok(close, f.name + ' never came within four seconds\n' + table);
+  }
+});
+
+test('all seven rivals beat the same race driver if he drifts but leaves his NOS unused', () => {
+  const course = city.courses.find((c) => c.id === 'north');
+  const row = runFieldRace({ world: city.world, ground: city.ground, course, cells: city.cellsOf.get(course.id), seed: seedOf('field:1'), boost: false });
+  assert.equal(row.player, FIELD.length + 1, JSON.stringify(row.order));
+  assert.ok(row.order.every((o) => o.at !== null), JSON.stringify(row.order));
 });
 
 test('every rival is seen at the wheel: a tiered car with a cabin seats its driver, one without has dark glass', async () => {

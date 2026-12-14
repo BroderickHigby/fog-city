@@ -39,7 +39,7 @@ export function infillTrees(list) {
  * The planted trees: [{ id, x, z, species, height, crown (radius m), seed }]. `clear(x, z)` (optional)
  * returns false where a trunk may not stand (a drive and its sidewalks).
  */
-export function plantPark(samples, clear = null, infill = []) {
+export function plantPark(samples, clear = null, infill = [], clearTreeSite = null) {
   const out = [];
   for (const [id, x, z, type, h] of samples) {
     if (type === 2 || inBowl(x, z)) continue;
@@ -48,7 +48,10 @@ export function plantPark(samples, clear = null, infill = []) {
     const height = Math.min(hi, Math.max(lo, h * k * (0.9 + 0.2 * hash(id, 2))));
     out.push({ id, x, z, species: sp, height: Math.round(height * 10) / 10, crown: Math.round(CROWN[sp] * height * 10) / 10, seed: Math.floor(hash(id, 3) * 1e6) });
   }
-  return infill.length ? out.concat(infillTrees(infill)) : out;
+  // The baked park drives omit bordering streets such as Lincoln Way. Check
+  // both samples and companions against the city's streets at their final size.
+  const trees = infill.length ? out.concat(infillTrees(infill)) : out;
+  return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height)) : trees;
 }
 
 /**

@@ -19,7 +19,7 @@ import cues from './start-cues.json' with { type: 'json' };
 import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
-import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
+import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
 import { bandPace, DAX_BOOST } from './rival-rail.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain, seedOf, readyCells, DAX_DRIVE } from './rival-driver.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
@@ -355,7 +355,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'grid': {
           // The field on the grid (field.mjs): 2 by 4 behind the course's start line, the player's slot
           // drawn from the middle rows, Dax and the six others in the rest; the player is put on it.
-          const seed = seedOf(session + ':' + state.raceId);
+          // A test drive can replay a particular grid and rival decisions from the field table.
+          const seed = seedOf(auto?.seed ?? (session + ':' + state.raceId));
           // (a rematch: the rival alone beside the player on the front row; without Dax his car stays away)
           const solo = Boolean(rematch && rematch.rival !== 'dax');
           order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed);
@@ -1124,6 +1125,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      */
     respawn() {
       const p = respawnPose(route, you);
+      you = rejoinProgress(you, p);
       const speed = respawnSpeed(speeds[(state.tick + 1) % HZ]);
       graceUntil = state.tick + RESPAWN.graceTicks;
       respawns++;

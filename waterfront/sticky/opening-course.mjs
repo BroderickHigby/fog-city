@@ -1,6 +1,6 @@
 // The first 4.8 km of the northbound drive. Leave the rest of the first Marina
 // Boulevard straight clear beyond the line for the player's first passenger.
-export const OPENING_PACE = 0.645;
+export const OPENING_PACE = 1;
 
 export const OPENING_COURSE = Object.freeze({
   id: 'opening', name: 'Ferry Building to Marina Boulevard', short: 'Ferry Building · Pier 39 · Marina Blvd',

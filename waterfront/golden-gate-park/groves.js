@@ -43,12 +43,12 @@ export function parkDrives() {
   });
 }
 
-export function createGroves(scene, groundFn) {
+export function createGroves(scene, groundFn, clearTreeSite) {
   const passCull = scene?.isScene ? passCullFor(scene) : null;
   const cull = (m) => { if (passCull) cullInstances(m, passCull); return m; };
   const root = new T.Group(); root.name = 'Golden Gate Park trees';
   scene.add(root);
-  const trees = plantPark(samples, treeClear(parkDrives()), infill);
+  const trees = plantPark(samples, treeClear(parkDrives()), infill, clearTreeSite);
   const tiles = new Map();
   for (const t of trees) {
     const k = Math.floor(t.x / TILE) + ',' + Math.floor(t.z / TILE);
