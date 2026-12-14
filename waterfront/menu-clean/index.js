@@ -150,7 +150,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000' : 'Drive anywhere. Pick up fares with E.';
+      // (a touch screen has no E key: its "Find a fare" button, main.js, finds the fare)
+      const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
+      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000'
+        : touchHint ? 'Drive anywhere. Tap Find a fare to pick up riders.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }

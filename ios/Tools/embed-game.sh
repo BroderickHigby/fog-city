@@ -25,5 +25,11 @@ if [ -n "$(find -H "$FOG_CITY_SITE_DIR" -type l -print -quit)" ]; then
   echo "error: The embedded game must contain no symlinks." >&2
   exit 1
 fi
+if [ ! -d "$game" ]; then
+  # On APFS the first copy is a clone: the app's 700 MB game shares the built game's disk blocks.
+  # (rsync below then finds every file current and copies nothing.)
+  mkdir -p "$(dirname "$game")"
+  cp -cRp "$FOG_CITY_SITE_DIR/" "$game/" 2>/dev/null || rm -rf "$game"
+fi
 mkdir -p "$game"
 rsync -a --delete "$FOG_CITY_SITE_DIR/" "$game/"

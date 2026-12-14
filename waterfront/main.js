@@ -332,7 +332,10 @@ async function start() {
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = T.PCFShadowMap;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
+  // (?perf&pixelRatio=device: the screen's own resolution, for the App Store screenshots that the Mac,
+  // iPhone and iPad apps take with --store-shots: macos/Sources/StoreShots.swift)
+  const shotRatio = params.has('perf') && params.get('pixelRatio') === 'device' ? devicePixelRatio : null;
+  renderer.setPixelRatio(shotRatio ?? Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params) });
   const airPerf = installAirPerf({ renderer, look: sceneLook });

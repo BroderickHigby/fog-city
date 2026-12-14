@@ -37,6 +37,17 @@ The app runs the same game files as the website and changes no rule of the game.
 
 The app carries a [privacy manifest](./PrivacyInfo.xcprivacy): the bundled edition collects no data. `package.sh` gives each package a build number from the UTC date and time; set `FOG_CITY_BUILD` to choose one. For the Mac App Store, the FogCityMac target in [the shared Xcode project](../ios/README.md) builds the same sources with Xcode, which App Store Connect requires. The verifier checks that the running app reports the version in its `Info.plist`, that the page got the app's additions, and it prints each error the game page reported. Set `FOG_CITY_FRONT=1` for a local run that also proves the alert sound fix: the QA window then takes the keyboard for about one minute, so do not type during that run.
 
+## App Store screenshots
+
+[StoreShots.swift](./Sources/StoreShots.swift) takes the five App Store screenshots from the game inside the app: the race against Dax from the Ferry Building, Marine Drive at dusk with the Golden Gate Bridge, Greenwich Street in North Beach with Coit Tower up the hill, Fisherman's Wharf at night, and the start menu at the Ferry Building at dusk. The [iPhone and iPad app](../ios/README.md#app-store-screenshots) uses the same file. Each scene opens the game at its own start and weather, plays to its moment, holds the game still, waits until the city round the camera has loaded, hides the test overlay and saves a PNG with no alpha channel. In these runs the game draws at the screen's own resolution (`?perf&pixelRatio=device`) and hides its challenge columns (`?perf&storeShot=`); players get the usual picture.
+
+```sh
+FOG_CITY_SITE_DIR="$game_site" macos/store-shots.sh "$shots"         # all five, 2880 x 1800
+FOG_CITY_SITE_DIR="$game_site" macos/store-shots.sh "$shots" race    # one scene
+```
+
+The script builds the app for this Mac and puts the built game from `FOG_CITY_SITE_DIR` inside it. On APFS that copy of the game is a clone, so it takes no extra disk space. The window (1440 x 900 points, 2880 x 1800 pixels on a Retina display) opens in front of the other windows for a few minutes; the keyboard stays with the app in use. The script checks each picture against the sizes App Store Connect accepts for a Mac app. `store-shots.json` notes the weather, speed, place and frame counts of each picture.
+
 ## Produce a trusted public archive
 
 Set `DEVELOPER_ID_APPLICATION` to an installed Developer ID Application identity with its private key, `NOTARY_KEYCHAIN_PROFILE` to an authorized, configured notarytool keychain profile and `FOG_CITY_SITE_DIR` to the built full game. Run the following commands.

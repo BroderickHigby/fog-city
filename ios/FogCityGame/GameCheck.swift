@@ -93,7 +93,7 @@ final class GameCheck {
               touch: matchMedia('(pointer: coarse)').matches, quality: new URLSearchParams(location.search).get('quality') || 'high',
               viewport: [innerWidth, innerHeight, devicePixelRatio],
               scalable: document.querySelector('meta[name="viewport"]')?.content || '',
-              seen: window.__checkSeen || {}
+              seen: window.__checkSeen || {}, frames: window.__fogCityShotFrames?.() ?? null
             } : null;
           })()
           """, timeout: 60)
@@ -125,7 +125,7 @@ final class GameCheck {
             failure: window.__waterfrontFailure?.message || '',
             recovery: document.getElementById('game-recovery')?.open ? document.getElementById('recovery-message')?.textContent || 'open' : '',
             menuOpen: document.getElementById('options')?.hidden === false, onFoot: Boolean(g?.onFoot),
-            inputs: g?.controls || {}, seen: window.__checkSeen || {},
+            inputs: g?.controls || {}, seen: window.__checkSeen || {}, frames: window.__fogCityShotFrames?.() ?? null,
             focus: document.hasFocus(), visibility: document.visibilityState,
             touch: matchMedia('(pointer: coarse)').matches, viewport: [innerWidth, innerHeight],
             active: document.activeElement?.id || document.activeElement?.tagName || '',
@@ -158,6 +158,8 @@ final class GameCheck {
   private func waitFor(_ javascript: String, timeout: Double = 150) async throws -> [String: Any] {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
+      // (the frame keeper of an automated run: StoreShot.frameKeeper)
+      _ = try? await web.evaluateJavaScript("window.__fogCityShotFrames?.(); true")
       if let url = web.url, isGameSite(url),
         let value = try? await web.evaluateJavaScript(javascript),
         let fields = value as? [String: Any]

@@ -16,13 +16,19 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private static let eventsKey = "fogCityLaunchEvents"
   private static let lightKey = "fogCityLightPicture"
 
-  private let qa = CommandLine.arguments.contains("--smoke-test")
+  /// `--smoke-test`: the automated check (GameCheck.swift).
+  private let smoke = CommandLine.arguments.contains("--smoke-test")
+  /// `--store-shots`: the App Store screenshots (StoreShots.swift), in landscape, then the app ends.
+  private let storeShots = CommandLine.arguments.contains("--store-shots")
+  /// An automated run: nothing saved, no launch record kept, no restart on the lighter picture.
+  private var qa: Bool { smoke || storeShots }
   private var web: WKWebView!
   private var bundled = false
   private var lightPicture = false
   private var canOpenGame = false
   private var recovery: UIView?
   private var check: GameCheck?
+  private var shots: StoreShotRunner?
   private var events: [String] = []
   private var pageErrors: [String] = []
   private var previousLaunch = ""
@@ -37,8 +43,13 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private let clock = ISO8601DateFormatter()
 
   override var prefersStatusBarHidden: Bool { true }
+  /// The App Store screenshots are landscape. A player turns the device as they like.
+  override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+    storeShots ? .landscape : super.supportedInterfaceOrientations
+  }
   /// The home indicator stays, dimmed: iOS defers the edge gestures below only while it shows.
-  override var prefersHomeIndicatorAutoHidden: Bool { false }
+  /// (The screenshot run lets it hide: nobody touches the screen then.)
+  override var prefersHomeIndicatorAutoHidden: Bool { storeShots }
   /// The sticks are near the screen edges: the first swipe from an edge only wakes the indicator,
   /// the second one leaves the game.
   override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
@@ -61,7 +72,12 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     settings.websiteDataStore = qa ? .nonPersistent() : .default()
     settings.allowsInlineMediaPlayback = true
     settings.mediaTypesRequiringUserActionForPlayback = .all
-    for source in [PageBridge.script(shell: "ios"), PageBridge.touchScript] {
+    // (An automated run in a simulator with no window: WebKit can stop handing the page its frames.
+    // The frame keeper hands them over after 1.5 s without one, and the receipts count both kinds.)
+    if qa { settings.preferences.inactiveSchedulingPolicy = .none }
+    for source in [PageBridge.script(shell: "ios"), PageBridge.touchScript]
+      + (qa ? [StoreShot.frameKeeper] : [])
+    {
       settings.userContentController.addUserScript(
         WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
@@ -134,7 +150,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       openGame()
     }
 
-    if qa {
+    if smoke {
       let runner = GameCheck(web: web) { [weak self] in
         [
           "pageErrors": self?.pageErrors ?? [], "appVersion": self?.appVersion ?? "",
@@ -144,9 +160,19 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       }
       check = runner
       runner.start()
-    } else {
+    } else if !storeShots {
       activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.checkActivity() }
+      }
+    }
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    if storeShots, let scene = view.window?.windowScene {
+      setNeedsUpdateOfSupportedInterfaceOrientations()
+      scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
+        print("FogCityShots: could not turn to landscape: " + error.localizedDescription)
       }
     }
   }
@@ -166,8 +192,21 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     guard canOpenGame else { return }
     recovery?.removeFromSuperview()
     recovery = nil
+    if storeShots {
+      // The screenshot run opens each scene itself, then ends the app as the check does.
+      guard shots == nil,
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      else { return }
+      record("Taking the App Store screenshots of the " + (bundled ? "bundled game" : "online game"))
+      shots = StoreShotRunner(
+        web: web, base: bundled ? bundledGameSite : gameSite,
+        folder: documents.appendingPathComponent("store-shots", isDirectory: true)
+      ) { _ in exit(0) }
+      shots?.start()
+      return
+    }
     record("Opening " + (bundled ? "bundled game" : "online game"))
-    web.load(URLRequest(url: gameAddress(bundled: bundled, lightPicture: lightPicture, qa: qa)))
+    web.load(URLRequest(url: gameAddress(bundled: bundled, lightPicture: lightPicture, qa: smoke)))
   }
 
   // MARK: The launch record

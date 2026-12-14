@@ -71,6 +71,7 @@ targets:
       - path: ../macos/Sources/BundledSite.swift
       - path: ../macos/Sources/GameSite.swift
       - path: ../macos/Sources/PageBridge.swift
+      - path: ../macos/Sources/StoreShots.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.player

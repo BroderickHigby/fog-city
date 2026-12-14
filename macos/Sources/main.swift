@@ -36,6 +36,10 @@ final class PageWindow: NSWindow {
 @MainActor
 final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation {
     private let smoke = CommandLine.arguments.contains("--smoke-test")
+    /// `--store-shots`: the App Store screenshots (StoreShots.swift), then quit.
+    private let storeShots = CommandLine.arguments.contains("--store-shots")
+    /// An automated run (the check or the screenshots): nothing saved, no sound, no launch record kept.
+    private var qa: Bool { smoke || storeShots }
     private let compositorProbe = CommandLine.arguments.contains("--system-frames")
     /// QA only: run the smoke test in the key window, so that keys the page does not use reach the window.
     private let front = CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--front")
@@ -45,6 +49,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var canOpenGame = false
     private var errorPane: NSView?
     private var smokeRunner: GameSmoke?
+    private var shotRunner: StoreShotRunner?
     private var launchEvents: [String] = []
     private var pageErrors: [String] = []
     private var previousLaunch = ""
@@ -59,13 +64,18 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var reloadWhenSeen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if !smoke { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
+        if !qa { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
         let settings = WKWebViewConfiguration()
-        settings.websiteDataStore = smoke ? .nonPersistent() : .default()
+        settings.websiteDataStore = qa ? .nonPersistent() : .default()
         if smoke {
             settings.preferences.inactiveSchedulingPolicy = .none
             let probe = GameSmoke.frameProbe(allowBackgroundTicks: !compositorProbe && !front)
             settings.userContentController.addUserScript(WKUserScript(source: probe,
+                                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        if storeShots {
+            settings.preferences.inactiveSchedulingPolicy = .none
+            settings.userContentController.addUserScript(WKUserScript(source: StoreShot.frameKeeper,
                                                         injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         settings.userContentController.addUserScript(WKUserScript(source: PageBridge.script(shell: "mac"),
@@ -109,7 +119,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             panel.setFrame(space, display: false)
             window = panel
         } else {
-            let game = GameWindow(contentRect: NSRect(x: 0, y: 0, width: 1152, height: 720),
+            // (App Store screenshots: 1440 x 900 points, 2880 x 1800 pixels on a Retina display)
+            let size = storeShots ? NSSize(width: 1440, height: 900) : NSSize(width: 1152, height: 720)
+            let game = GameWindow(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
             game.isReleasedWhenClosed = false
@@ -121,10 +133,13 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             game.center()
             window = game
         }
-        window.title = smoke ? "Fog City — Automated QA" : "Fog City"
-        if !smoke { window.setFrameAutosaveName("Fog City Game") }
+        window.title = smoke ? "Fog City — Automated QA" : storeShots ? "Fog City — App Store screenshots" : "Fog City"
+        if !qa { window.setFrameAutosaveName("Fog City Game") }
         makeMenus()
-        if smoke, !front {
+        if storeShots {
+            // In front, so that WebKit draws every frame, but the keyboard stays with the user's app.
+            window.orderFrontRegardless()
+        } else if smoke, !front {
             // Leave the user's active application and keyboard focus alone.
             if compositorProbe { window.orderFrontRegardless() } else { window.orderBack(nil) }
         } else {
@@ -134,7 +149,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             if !smoke, UserDefaults.standard.bool(forKey: Self.fullScreenKey) { window.toggleFullScreen(nil) }
         }
         window.makeFirstResponder(web)
-        if smoke { web.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
+        if qa { web.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
         if entryURL == BundledSite.origin {
             // Block network resources in the full local edition, including during its offline smoke check.
             WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "FogCityOfflineNetwork", encodedContentRuleList: offlineContentRules) { [weak self] rules, _ in
@@ -153,7 +168,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                  "appVersion": self?.appVersion ?? ""]
             }
             smokeRunner?.start()
-        } else {
+        } else if !storeShots {
             activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkActivity() }
             }
@@ -167,17 +182,17 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     private static let fullScreenKey = "fogCityFullScreen"
     func windowDidEnterFullScreen(_ notification: Notification) {
-        if !smoke { UserDefaults.standard.set(true, forKey: Self.fullScreenKey) }
+        if !qa { UserDefaults.standard.set(true, forKey: Self.fullScreenKey) }
     }
     func windowDidExitFullScreen(_ notification: Notification) {
-        if !smoke { UserDefaults.standard.set(false, forKey: Self.fullScreenKey) }
+        if !qa { UserDefaults.standard.set(false, forKey: Self.fullScreenKey) }
     }
     func applicationWillResignActive(_ notification: Notification) {
         web?.setAllMediaPlaybackSuspended(true, completionHandler: nil)
         stayAwake(false)
     }
     func applicationDidBecomeActive(_ notification: Notification) {
-        if !smoke { web?.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
+        if !qa { web?.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
         reloadIfSeen()
     }
     func windowDidChangeOcclusionState(_ notification: Notification) {
@@ -263,7 +278,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private func record(_ event: String) {
         launchEvents.append(clock.string(from: Date()) + "  " + event)
         launchEvents = Array(launchEvents.suffix(24))
-        if !smoke { UserDefaults.standard.set(launchEvents.joined(separator: "\n"), forKey: "fogCityLaunchEvents") }
+        if !qa { UserDefaults.standard.set(launchEvents.joined(separator: "\n"), forKey: "fogCityLaunchEvents") }
     }
 
     /// Uncaught errors of the game page (PageBridge). The first few go into the launch record, once each.
@@ -314,6 +329,17 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         errorPane?.removeFromSuperview()
         errorPane = nil
         let bundled = entryURL == BundledSite.origin
+        if storeShots {
+            // The screenshot run opens each scene itself and quits when it is done.
+            guard shotRunner == nil else { return }
+            record("Taking the App Store screenshots of the " + (bundled ? "bundled game" : "online game"))
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FogCityStoreShots", isDirectory: true)
+            shotRunner = StoreShotRunner(web: web, base: bundled ? bundledGameSite : gameSite, folder: folder) { _ in
+                NSApp.terminate(nil)
+            }
+            shotRunner?.start()
+            return
+        }
         record("Opening " + (bundled ? "bundled game" : "online game"))
         web.load(URLRequest(url: gameAddress(bundled: bundled, qa: smoke)))
     }
@@ -415,7 +441,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === web else { webView.window?.close(); return }
         smokeRunner?.note("WebKit content process terminated")
-        if !smoke, !gameIsSeen {
+        if !qa, !gameIsSeen {
             // WebKit allows a page that nobody sees much less memory (4 GB) than a page on screen, and
             // stops it above that. The city needs more, so a game left behind other windows can stop.
             // Start it again as soon as the player looks at it, instead of showing an error.
@@ -463,7 +489,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let player = Player()
-    let quiet = CommandLine.arguments.contains("--smoke-test") && !CommandLine.arguments.contains("--front")
+    let arguments = CommandLine.arguments
+    // (an automated run leaves the Dock and the user's active app alone)
+    let quiet = (arguments.contains("--smoke-test") && !arguments.contains("--front")) || arguments.contains("--store-shots")
     app.setActivationPolicy(quiet ? .accessory : .regular)
     app.delegate = player
     withExtendedLifetime(player) { app.run() }

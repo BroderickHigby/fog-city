@@ -44,13 +44,26 @@ FOG_CITY_SITE_DIR="$game_site" ios/verify.sh "$evidence"   # the bundled game
 ios/verify.sh "$evidence" 'iPad Pro 13-inch (M4)'          # a named simulator
 ```
 
-The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and holds the W key: it sends the page the key event, then a repeat four times a second, as a held key does. It passes when the car moved more than 5 m on the ground. The receipt counts the frames the page drew, the keys it got and the times it lost focus or visibility (the game lets go of held keys then). When the check fails, the receipt also gives the game's last input, an open menu or graphics message, and whether the page had focus and was visible; `failure.jpg` shows the screen. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
+The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and holds the W key: it sends the page the key event, then a repeat four times a second, as a held key does. It passes when the car moved more than 5 m on the ground. The receipt counts the frames the page drew, the keys it got and the times it lost focus or visibility (the game lets go of held keys then). In a simulator with no window WebKit can stop handing the page its frames: an automated run then hands them over itself after 1.5 s without one, as the Mac check does for a hidden window, and `frames` in the receipt counts both kinds (`nativeFrames`, `handedFrames`). When the check fails, the receipt also gives the game's last input, an open menu or graphics message, and whether the page had focus and was visible; `failure.jpg` shows the screen. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
 
 The check never joins a real lobby, writes to the shared leaderboard or counts as a visit: its address always carries `mp=0&board=0&analytics=off`.
 
 [Unit tests](FogCityGameTests/GameSiteTests.swift) cover the address rules, the offline content rules and the memory rule. They run from the FogCityGame scheme. The app opens no game page while it hosts the tests.
 
 `--light-picture` and `--full-picture` choose the picture for one launch. [make-app-icon.swift](Tools/make-app-icon.swift) draws the app icon from the game's loading logo; [make-icon.swift](../macos/make-icon.swift) draws the Mac icon set (`macos/Assets.xcassets/AppIcon.appiconset`).
+
+### App Store screenshots
+
+[store-shots.sh](store-shots.sh) builds the bundled app for a named simulator and starts it with `--store-shots`: the five scenes of the Mac app ([StoreShots.swift](../macos/Sources/StoreShots.swift)), in landscape, at the simulator's own resolution. App Store Connect needs the iPhone with Dynamic Island (large and medium displays) and the 13-inch iPad. Run the script once for each:
+
+```sh
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-large" 'iPhone 17 Pro Max'       # 2868 x 1320
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/iphone-medium" 'iPhone 17 Pro'          # 2622 x 1206
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/ipad" 'iPad Pro 13-inch (M5)'           # 2752 x 2064
+FOG_CITY_SITE_DIR="$game_site" ios/store-shots.sh "$shots/race" 'iPhone 17 Pro' race              # one scene
+```
+
+The app saves each picture from WebKit. The script also keeps the simulator's own screenshot of each moment in `simulator/` (in the display's portrait orientation), in case a WebKit picture lacks the 3D view. It checks each picture against the landscape sizes App Store Connect accepts. In a Debug build on APFS the copy of the game inside the app is a clone, so it takes no extra disk space.
 
 ## Fog City Marina: the native slice
 

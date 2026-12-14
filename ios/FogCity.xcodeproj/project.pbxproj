@@ -35,6 +35,8 @@
 		DB807A0F1E3868ACEE8CC3CD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C5C6E438214743C7415CCAE1 /* PrivacyInfo.xcprivacy */; };
 		DCCAD71D93A704C941B3BE0F /* BundledSite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7540913081C218E32925F7 /* BundledSite.swift */; };
 		E51ADBADDEE612F4EFC642D6 /* GameSmoke.swift in Sources */ = {isa = PBXBuildFile; fileRef = B647491211734E2AAAB74759 /* GameSmoke.swift */; };
+		02EA4D74E16A0A313C93EBA2 /* StoreShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */; };
+		3584E96866C2A96D47A88026 /* StoreShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */; };
 		FD0D81674F95C4F0E17F69E5 /* MarinaSky.png in Resources */ = {isa = PBXBuildFile; fileRef = 77955BBE7C5D7B89456D00AC /* MarinaSky.png */; };
 /* End PBXBuildFile section */
 
@@ -91,6 +93,7 @@
 		A41E349813CB81285A067794 /* GameApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameApp.swift; sourceTree = "<group>"; };
 		AEF1B68561D6C968E5ECA802 /* Cab.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = Cab.usdz; sourceTree = "<group>"; };
 		B647491211734E2AAAB74759 /* GameSmoke.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSmoke.swift; sourceTree = "<group>"; };
+		802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreShots.swift; sourceTree = "<group>"; };
 		BBBE9B024E539EA854518E34 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BC46E73787E9456F0BAD6DF3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C5C6E438214743C7415CCAE1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -120,6 +123,7 @@
 				B647491211734E2AAAB74759 /* GameSmoke.swift */,
 				727759E59E5EFEF4076840B0 /* main.swift */,
 				6205DCF655E4C4F55F7B9C23 /* PageBridge.swift */,
+				802DCA4C0C05A71D54B7CF6D /* StoreShots.swift */,
 			);
 			name = Sources;
 			path = ../macos/Sources;
@@ -466,6 +470,7 @@
 				E51ADBADDEE612F4EFC642D6 /* GameSmoke.swift in Sources */,
 				9CADD96CB5EA0394B24E0625 /* PageBridge.swift in Sources */,
 				C2D59F54B464C4FA5F707F5F /* main.swift in Sources */,
+				02EA4D74E16A0A313C93EBA2 /* StoreShots.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -498,6 +503,7 @@
 				38F0E4577EF0F25A7AEA580A /* GameController.swift in Sources */,
 				6AF6B8CE6D49F1B53EFCA9C3 /* GameSite.swift in Sources */,
 				8B2B4F70ABDD5A166EC66140 /* PageBridge.swift in Sources */,
+				3584E96866C2A96D47A88026 /* StoreShots.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
