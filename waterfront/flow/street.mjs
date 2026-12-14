@@ -18,9 +18,12 @@ export const STREET = Object.freeze({
   width: 10,
 });
 
-/** `roads`: { edges: [{ kind, widthM, points: [[x, z], ...] }] } (ctx.roads). Walk-only edges are left out. */
+/** Walk-only ways: the city's stairways and pedestrian streets (`pedestrian: true` in roads.json), paths. */
+const walkOnly = (e) => e.pedestrian === true || e.kind === 'path' || e.kind === 'stairs';
+
+/** `roads`: { edges: [{ kind, widthM, pedestrian?, points: [[x, z], ...] }] } (ctx.roads). Walk-only ways are left out. */
 export function createStreetIndex(roads) {
-  const edges = (roads?.edges ?? []).filter((e) => e?.points?.length > 1 && e.kind !== 'path' && e.kind !== 'stairs');
+  const edges = (roads?.edges ?? []).filter((e) => e?.points?.length > 1 && !walkOnly(e));
   let total = 0;
   for (const e of edges) total += e.points.length - 1;
   // (each segment: ax, az, bx, bz, the reach from its centerline that is still street)

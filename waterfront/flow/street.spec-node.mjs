@@ -10,8 +10,9 @@ const ROADS = Object.freeze({
     // an east-west street 12 m wide, and a north-south one 8 m wide crossing it at (0, 0)
     { kind: 'arterial', widthM: 12, points: [[-200, 0], [0, 0], [200, 0]] },
     { kind: 'residential', widthM: 8, points: [[0, -150], [0, 150]] },
-    // a walk-only path: never street
+    // a walk-only path, and a city stairway (roads.json marks it pedestrian): never street
     { kind: 'path', widthM: 4, points: [[100, 50], [100, 120]] },
+    { kind: 'other', pedestrian: true, widthM: 6.5, points: [[-150, -60], [-150, -120]] },
     // a street with no width in the data
     { kind: 'other', points: [[-100, 80], [-40, 80]] },
   ],
@@ -28,6 +29,7 @@ test('on the roadway and its slack it is street; the sidewalk beyond, a path and
   assert.equal(index.on(0, 120), true);
   assert.equal(index.on(4 + STREET.slack + 0.3, 120), false);
   assert.equal(index.on(100, 80), false);           // the path
+  assert.equal(index.on(-150, -90), false);         // the stairway
   assert.equal(index.on(-70, 80 + STREET.width / 2 + STREET.slack - 0.2), true);
   assert.equal(index.on(500, 500), false);
 });
@@ -48,5 +50,5 @@ test('the real city: the Marina loop is street, Marina Green, the Ferry Building
   while (!index.add(2000)) { /* */ }
   // Marina Blvd by Marina Green, in its lanes, and Chestnut St at Fillmore
   for (const [x, z] of [[-3853.75, -1212.76], [-4142.55, -1173.48], [-4037.75, -540.84], [-3799.31, -901.76]]) assert.equal(index.on(x, z), true, x + ',' + z);
-  for (const [name, x, z] of [['Marina Green lawn', -3941, -1290], ['Ferry Building plaza', 30, 10], ['Golden Gate Park lawn', -6500, 2300]]) assert.equal(index.on(x, z), false, name);
+  for (const [name, x, z] of [['Marina Green lawn', -3941, -1290], ['Ferry Building plaza', 30, 10], ['Golden Gate Park lawn', -6500, 2300], ['the Pemberton Pl stairway', -4686, 4127.4]]) assert.equal(index.on(x, z), false, name);
 });
