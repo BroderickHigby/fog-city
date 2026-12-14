@@ -104,7 +104,10 @@ test('start queue (load-time T2): a part near the start loads its code at once, 
   assert.equal(far, null);
   q.started();
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(loaded, ['near', 'far'], 'the queued part fetches its code when the start ends');
+  assert.deepEqual(loaded, ['near'], 'nothing more before the first frame');
+  q.pump({ x: 0, z: 0 }, false); // (the first frame is drawn; the camera is far from the part)
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(loaded, ['near', 'far'], 'the queued part fetches its code after the first frame');
   for (let i = 0; i < 2000 && !far; i++) { q.pump({ x: 0, z: 0 }); await new Promise((r) => setTimeout(r, 1)); }
   assert.equal(far, 'far');
   assert.deepEqual(built, ['near', 'far']);

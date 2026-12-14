@@ -18,7 +18,7 @@
 // The code of a far part can stay out of the start's script (load-time T2, 2026-12-14): name its
 // module in `code` before `later`, and `build` gets the loaded module. A part built at the start
 // loads its code at once (await the promise before `later`); a queued part loads it after the
-// first frame (all queued parts' code is fetched when the start ends), then builds in a later task.
+// first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
 //   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
 // Off (everything built at once, as before) with ?deferStart=0, ?trailer=, ?quality=cinema, a review
@@ -52,7 +52,7 @@ export const DRIVE_NEAR_M = 2200;
 export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
   const queue = [];
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [] };
-  let starting = true, gap = 0, busy = false;
+  let starting = true, gap = 0, busy = false, fetched = false;
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
   /** name -> { load, promise, mod } for parts whose code loads on demand. */
   const codes = new Map();
@@ -111,12 +111,10 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       stats.deferred++;
       queue.push(job);
     },
-    started() {
-      starting = false;
-      // (fetch the queued parts' code now, so a part does not wait for it when its turn comes)
-      for (const code of codes.values()) fetchCode(code).catch(() => {});
-    },
+    started() { starting = false; },
     pump(position, wide = true) {
+      // (after the first frame: fetch the queued parts' code, so a part does not wait for it at its turn)
+      if (!starting && !fetched) { fetched = true; for (const code of codes.values()) fetchCode(code).catch(() => {}); }
       if (!queue.length || busy || starting) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
       if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
