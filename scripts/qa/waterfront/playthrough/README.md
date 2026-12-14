@@ -18,6 +18,14 @@ a scenario failed, 2 when the runner itself failed.
 The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
 scenario on GitHub's runners, one run per machine in parallel, and puts the report in the run's summary.
 
+**Before you merge a game change**, play the first visit and two fare shifts on your own machine. With a GPU
+the game can play at the runner's top speed (4 times real time), so this takes 10 to 15 minutes:
+
+```sh
+node scripts/qa/waterfront/playthrough/run.mjs --url http://127.0.0.1:5173/waterfront/ --gpu \
+  --scenario golden-path,fares-marina,fares-north-beach,ride-ferry,shift-last-fare --seed 1 --out /tmp/pt-$(date +%s)
+```
+
 ## How a bot plays
 
 The bot is a player with a gamepad. The game does not know it is there.
