@@ -26,10 +26,14 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
         found.append((int(version[1]), int(version[2]), device))
 if not found: sys.exit("No such simulator: " + (want or "any iPhone"))
 device = max(found, key=lambda entry: entry[:2])[2]
-print(device["udid"], device["state"], device["name"])
+print(device["udid"], device["state"].replace(" ", "-"), device["name"])
 ' "${2:-}")
 echo "Simulator: $name ($udid)"
 
+if ! grep -q 'FogCityGame' "$root/ios/FogCity.xcodeproj/project.pbxproj"; then
+  echo "ios/FogCity.xcodeproj has no FogCityGame target yet. Run: xcodegen generate --spec ios/project.yml" >&2
+  exit 1
+fi
 settings=()
 if [[ -n "${FOG_CITY_SITE_DIR:-}" ]]; then
   settings+=("FOG_CITY_SITE_DIR=$(cd "$FOG_CITY_SITE_DIR" && pwd)")
@@ -45,7 +49,10 @@ app="$out/build/Build/Products/Debug-iphonesimulator/FogCityGame.app"
 [[ -d "$app" ]] || { echo "No app at $app" >&2; exit 1; }
 plutil -convert json -o "$out/info.json" "$app/Info.plist"
 
-xcrun simctl bootstatus "$udid" -b > "$out/boot.log" 2>&1
+if ! xcrun simctl bootstatus "$udid" -b > "$out/boot.log" 2>&1; then
+  echo "The simulator did not boot; see $out/boot.log" >&2
+  exit 1
+fi
 stop_simulator() { if [[ "$state" != Booted ]]; then xcrun simctl shutdown "$udid" > /dev/null 2>&1 || true; fi; }
 trap stop_simulator EXIT
 xcrun simctl terminate "$udid" "$bundle" > /dev/null 2>&1 || true
@@ -87,12 +94,12 @@ if result.get("appVersion") != version:
     raise SystemExit("The app reports version %s; its Info.plist says %s" % (result.get("appVersion"), version))
 if drive.get("shell") != "ios" or drive.get("macLink") not in ("none", "absent") or "user-scalable=no" not in drive.get("scalable", ""):
     raise SystemExit("The game page did not get the app's additions; see "+str(out/"smoke.json"))
+address = result["menu"]["url"]
+if not all(switch in address for switch in ("mp=0", "board=0", "analytics=off")):
+    raise SystemExit("Expected the check to start with the online services off: "+address)
 if bundled:
-    address = result["menu"]["url"]
     if result["source"] != "bundled" or drive["httpResources"] != 0:
         raise SystemExit("Expected the embedded city with no HTTP resources")
-    if not all(switch in address for switch in ("mp=0", "board=0", "analytics=off")):
-        raise SystemExit("Expected the embedded city to start with its online services off: "+address)
 elif result["source"] != "online":
     raise SystemExit("Expected the online game")
 for line in result.get("pageErrors", []):

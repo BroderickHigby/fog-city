@@ -14,7 +14,7 @@ for required in index.html release.json city-assets/tiles/sf/roads.json; do
     exit 1
   fi
 done
-if [ -n "$(find "$FOG_CITY_SITE_DIR" -type l -print -quit)" ]; then
+if [ -n "$(find -H "$FOG_CITY_SITE_DIR" -type l -print -quit)" ]; then
   echo "error: The embedded game must contain no symlinks." >&2
   exit 1
 fi

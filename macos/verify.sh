@@ -12,8 +12,8 @@ out=$(cd "$3" && pwd)
 if [[ -n "$(ls -A "$out")" ]]; then echo "Evidence directory must be empty." >&2; exit 2; fi
 ditto -x -k "$archive" "$out"
 app="$out/Fog City.app"
-exe="$app/Contents/MacOS/FogCity"
 info="$app/Contents/Info.plist"
+exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
 site="$app/Contents/Resources/Game"
 if [[ "$mode" == release || -e "$site" ]]; then
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
@@ -75,12 +75,12 @@ if image:
 (out/"smoke.json").write_text(json.dumps(result, indent=2)+"\n")
 if not (result.get("pass") and result["driving"]["soundOff"] and result["driving"]["metres"] >= 1 and result["driving"]["grounded"]):
     raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
+address = result["menu"]["url"]
+if not all(switch in address for switch in ("mp=0", "board=0", "analytics=off")):
+    raise SystemExit("Expected the check to start with the online services off: "+address)
 if mode == "release" or (Path(exe).parents[1]/"Resources"/"Game").is_dir():
     if result["source"] != "bundled" or result["driving"]["httpResources"] != 0:
         raise SystemExit("Expected the embedded city with no HTTP resources")
-    address = result["menu"]["url"]
-    if not all(switch in address for switch in ("mp=0", "board=0", "analytics=off")):
-        raise SystemExit("Expected the embedded city to start with its online services off: "+address)
 if result.get("appVersion") != version:
     raise SystemExit("The app reports version %s; its Info.plist says %s" % (result.get("appVersion"), version))
 if result["driving"].get("shell") != "mac" or result["driving"].get("macLink") not in ("none", "absent"):

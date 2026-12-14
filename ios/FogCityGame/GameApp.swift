@@ -21,7 +21,9 @@ final class GameScene: UIResponder, UIWindowSceneDelegate {
     guard let scene = scene as? UIWindowScene else { return }
     let window = UIWindow(windowScene: scene)
     window.backgroundColor = UIColor(named: "LaunchBackground") ?? .black
-    window.rootViewController = GameController()
+    // Unit tests run inside this app. They need no game page, and tests use no network.
+    let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    window.rootViewController = hostsTests ? UIViewController() : GameController()
     self.window = window
     window.makeKeyAndVisible()
   }

@@ -28,12 +28,13 @@ The app runs the same game files as the website and changes no rule of the game.
 - A key that the game does not use (Q, M, or any key on the start menu) plays no alert sound.
 - Credits and source pages open in their own window, and the game keeps running behind them. Links to other websites open in the default browser.
 - The display stays awake while a controller drives or a Ride along plays. Keyboard and pointer play keep it awake without help.
+- WebKit allows a page that nobody sees 4 GB of memory, less than the city needs. If macOS stops the game while its window is hidden, the game starts again when the window shows, with no error screen.
 - The game comes back in full screen when the player left it in full screen.
 - The bundled game starts with multiplayer, the shared leaderboard and visit counts off (`?mp=0&board=0&analytics=off`), because it makes no network connection. Local best times stay. The **Play on Mac** link is hidden.
 - **Fog City → About Fog City** shows the app version, the build number of the package and the game build. Launch diagnostics also keep the first uncaught errors of the game page.
 - The sandbox lets WebKit read USB and wireless game controllers.
 
-`package.sh` gives each package a build number from the UTC date and time; set `FOG_CITY_BUILD` to choose one. The verifier checks that the running app reports the version in its `Info.plist`, that the page got the app's additions, and it prints each error the game page reported. Set `FOG_CITY_FRONT=1` for a local run that also proves the alert sound fix: the QA window then takes the keyboard for about one minute, so do not type during that run.
+The app carries a [privacy manifest](./PrivacyInfo.xcprivacy): the bundled edition collects no data. `package.sh` gives each package a build number from the UTC date and time; set `FOG_CITY_BUILD` to choose one. For the Mac App Store, the FogCityMac target in [the shared Xcode project](../ios/README.md) builds the same sources with Xcode, which App Store Connect requires. The verifier checks that the running app reports the version in its `Info.plist`, that the page got the app's additions, and it prints each error the game page reported. Set `FOG_CITY_FRONT=1` for a local run that also proves the alert sound fix: the QA window then takes the keyboard for about one minute, so do not type during that run.
 
 ## Produce a trusted public archive
 

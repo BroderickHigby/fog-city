@@ -110,7 +110,8 @@ final class GameCheck {
           """)
         finish([
           "pass": false, "stage": stage, "error": error.localizedDescription,
-          "snapshot": snapshot ?? [:], "history": history, "url": web.url?.absoluteString ?? "",
+          "snapshot": snapshot ?? [String: Any](), "history": history,
+          "url": web.url?.absoluteString ?? "",
         ])
       }
     }
@@ -149,7 +150,14 @@ final class GameCheck {
   }
 
   private func finish(_ result: [String: Any]) {
-    let value = result.merging(facts()) { receipt, _ in receipt }
+    var value = result.merging(facts()) { receipt, _ in receipt }
+    // JSONSerialization raises an exception (try? does not catch it) for NaN or infinity.
+    if !JSONSerialization.isValidJSONObject(value) {
+      value = [
+        "pass": false, "stage": stage, "error": "The receipt held a value JSON cannot write",
+        "detail": String(describing: value),
+      ]
+    }
     let data = (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data()
     let saved = write(data, to: "smoke.json")
     print("FogCityCheck: finished pass=\(value["pass"] as? Bool == true) receipt=\(saved)")

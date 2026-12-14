@@ -1,21 +1,25 @@
 # Fog City for iPhone and iPad
 
-[FogCity.xcodeproj](FogCity.xcodeproj) holds two apps. The deployment target of both is iOS 18.
+[FogCity.xcodeproj](FogCity.xcodeproj) holds three apps. Generate it from [project.yml](project.yml) with `xcodegen generate --spec ios/project.yml` after a change to that file.
 
 | App | Scheme | What it is |
 |---|---|---|
-| **Fog City** | FogCityGame | The full game from [fogcity.fun](https://fogcity.fun/) in a full-screen WebKit view. |
+| **Fog City** for iPhone and iPad | FogCityGame | The full game from [fogcity.fun](https://fogcity.fun/) in a full-screen WebKit view. iOS 18 or later. |
+| **Fog City** for Mac | FogCityMac | The [Mac app](../macos/README.md) as an Xcode target, for App Store archives. macOS 15 or later. |
 | **Fog City Marina** | FogCity | A native RealityKit slice: about 0.9 km of Marina Boulevard, offline. It also runs on Mac. |
+
+The two **Fog City** apps share the bundle ID `fun.fogcity.player`, so one App Store record can sell both (Universal Purchase).
 
 ## Fog City: the full game
 
 The app shows the same game page as the website. The page already has touch sticks, a portrait and a landscape layout and padding for the notch. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
 
-- The game uses the whole screen. The status bar is hidden, and one swipe from a screen edge does not leave the game.
+- The game uses the whole screen. The status bar is hidden. The home indicator stays, dimmed: the first swipe from a screen edge only wakes it, so a stick near the edge does not leave the game.
+- The app has one window, also on iPad: a second window would run a second copy of the city.
 - The game view does not pinch-zoom, and a long press shows no picture menu.
 - Credits and source pages open in a sheet with a **Done** button, and the game keeps running under it. Links to other websites open in Safari.
 - A device with less than 7 GiB of memory starts on the game's lighter picture (`?quality=low`). If WebKit stops while the game is on screen, the app starts the game again once on the lighter picture and keeps that choice for this build of the app. A second stop shows a **Try Again** screen with **Copy Diagnostics**.
-- If iOS takes the memory back while the app is in the background, the game starts again when the player comes back.
+- If iOS takes the memory back while the app is in the background, the game starts again when the player comes back, on the same picture.
 - The display stays awake while a controller drives or a Ride along plays.
 
 The app shares three files with the Mac app: [GameSite.swift](../macos/Sources/GameSite.swift) (which addresses belong to the game, and the address the app opens), [BundledSite.swift](../macos/Sources/BundledSite.swift) (reads the game files from the app) and [PageBridge.swift](../macos/Sources/PageBridge.swift) (what the app adds to a game page).
@@ -24,7 +28,7 @@ The app shares three files with the Mac app: [GameSite.swift](../macos/Sources/G
 
 Without `FOG_CITY_SITE_DIR` the app opens fogcity.fun. It needs a connection, always has the current game, and multiplayer and the shared leaderboard work as on the website.
 
-With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app makes no network connection: WebKit content rules block HTTP and web sockets, and the game starts with multiplayer, the shared leaderboard and visit counts off. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say.
+With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app makes no network connection: WebKit content rules block HTTP and web sockets, and the game starts with multiplayer, the shared leaderboard and visit counts off. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say. The App Store edition is this bundled app: its [privacy manifest](FogCityGame/PrivacyInfo.xcprivacy) says that it collects no data. An edition that opens fogcity.fun sends the website's visit counts, so it needs a different manifest and App Store privacy answers.
 
 ### Build and check
 
@@ -40,9 +44,11 @@ ios/verify.sh "$evidence" 'iPad Pro 13-inch (M4)'          # a named simulator
 
 The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and sends the page the W key event. It passes when the car moved more than 5 m on the ground. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
 
-[Unit tests](FogCityGameTests/GameSiteTests.swift) cover the address rules, the offline content rules and the memory rule. They run from the FogCityGame scheme.
+The check never joins a real lobby, writes to the shared leaderboard or counts as a visit: its address always carries `mp=0&board=0&analytics=off`.
 
-`--light-picture` and `--full-picture` choose the picture for one launch. [make-app-icon.swift](Tools/make-app-icon.swift) draws the app icon from the game's loading logo.
+[Unit tests](FogCityGameTests/GameSiteTests.swift) cover the address rules, the offline content rules and the memory rule. They run from the FogCityGame scheme. The app opens no game page while it hosts the tests.
+
+`--light-picture` and `--full-picture` choose the picture for one launch. [make-app-icon.swift](Tools/make-app-icon.swift) draws the app icon from the game's loading logo; [make-icon.swift](../macos/make-icon.swift) draws the Mac icon set (`macos/Assets.xcassets/AppIcon.appiconset`).
 
 ## Fog City Marina: the native slice
 

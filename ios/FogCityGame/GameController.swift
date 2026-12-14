@@ -30,13 +30,17 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private var stops = 0
   /// A stop of the WebKit process before this time happened while the app was in the background.
   private var awayUntil = Date.distantPast
+  /// The game stopped while the app was away: open it again when the player is back.
+  private var reloadWhenActive = false
   private var lastPadInput = 0.0
   private var activityTimer: Timer?
   private let clock = ISO8601DateFormatter()
 
   override var prefersStatusBarHidden: Bool { true }
-  override var prefersHomeIndicatorAutoHidden: Bool { true }
-  /// The sticks are near the screen edges: one swipe from an edge must not leave the game.
+  /// The home indicator stays, dimmed: iOS defers the edge gestures below only while it shows.
+  override var prefersHomeIndicatorAutoHidden: Bool { false }
+  /// The sticks are near the screen edges: the first swipe from an edge only wakes the indicator,
+  /// the second one leaves the game.
   override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
 
   private var appVersion: String {
@@ -61,7 +65,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       settings.userContentController.addUserScript(
         WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
-    settings.userContentController.add(self, name: PageBridge.channel)
+    settings.userContentController.add(WeakMessageHandler(self), name: PageBridge.channel)
     if let root = Bundle.main.url(forResource: "Game", withExtension: nil),
       FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path)
     {
@@ -77,8 +81,8 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
     let device = UIDevice.current
     record(
-      "Started " + device.systemName + " " + device.systemVersion + " · app " + appVersion
-        + " · game " + revision + (lightPicture ? " · lighter picture" : ""))
+      "Started \(device.systemName) \(device.systemVersion) · app \(appVersion) · game \(revision)"
+        + (lightPicture ? " · lighter picture" : ""))
 
     web = WKWebView(frame: view.bounds, configuration: settings)
     web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -142,7 +146,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       runner.start()
     } else {
       activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-        Task { @MainActor in self?.checkActivity() }
+        MainActor.assumeIsolated { self?.checkActivity() }
       }
     }
   }
@@ -201,6 +205,10 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   @objc private func becameActive() {
     awayUntil = Date().addingTimeInterval(3)
     if !qa { web.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
+    if reloadWhenActive {
+      reloadWhenActive = false
+      openGame()
+    }
   }
 
   @objc private func resignedActive() {
@@ -312,9 +320,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
     check?.note("WebKit content process terminated")
     if Date() < awayUntil {
-      // iOS took the memory back while the app was in the background. Start the city again.
+      // iOS took the memory back while the app was away. Start the city again once the player is back.
       record("WebKit content process ended in the background")
-      openGame()
+      if UIApplication.shared.applicationState == .active { openGame() } else { reloadWhenActive = true }
       return
     }
     stops += 1
@@ -408,5 +416,18 @@ final class PageController: UIViewController {
         if let title = web.title, !title.isEmpty { self?.title = title }
       }
     }
+  }
+}
+
+/// WKUserContentController keeps its message handlers alive. This one holds the controller weakly,
+/// so a closed window does not keep its game running.
+@MainActor
+private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+  weak var target: (any WKScriptMessageHandler)?
+  init(_ target: any WKScriptMessageHandler) { self.target = target }
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    target?.userContentController(controller, didReceive: message)
   }
 }

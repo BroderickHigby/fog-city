@@ -22,10 +22,11 @@ func isGameSite(_ url: URL) -> Bool {
 ///   told, so it shows no lobby, shared leaderboard or visit count that could never connect. Local best
 ///   times stay.
 /// - lightPicture: the game's lighter picture (`?quality=low`), for a device with little memory.
-/// - qa: the test hooks and the fixed start of the automated check.
+/// - qa: the test hooks and the fixed start of the automated check. A check never joins a real lobby,
+///   writes to the shared leaderboard or counts as a visit, also when it opens the live website.
 func gameAddress(bundled: Bool, lightPicture: Bool = false, qa: Bool = false) -> URL {
     var options: [URLQueryItem] = []
-    if bundled {
+    if bundled || qa {
         options += [URLQueryItem(name: "mp", value: "0"), URLQueryItem(name: "board", value: "0"),
                     URLQueryItem(name: "analytics", value: "off")]
     }

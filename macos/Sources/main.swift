@@ -55,6 +55,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var awake: NSObjectProtocol?
     private var lastPadInput = 0.0
     private var activityTimer: Timer?
+    /// macOS stopped the game while its window was hidden: open it again when the window shows.
+    private var reloadWhenSeen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if !smoke { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
@@ -153,7 +155,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             smokeRunner?.start()
         } else {
             activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.checkActivity() }
+                MainActor.assumeIsolated { self?.checkActivity() }
             }
         }
     }
@@ -176,6 +178,26 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         if !smoke { web?.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
+        reloadIfSeen()
+    }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if notification.object as? NSWindow === window { reloadIfSeen() }
+    }
+    func windowDidDeminiaturize(_ notification: Notification) {
+        if notification.object as? NSWindow === window { reloadIfSeen() }
+    }
+
+    /// Whether the player can see the game window now.
+    private var gameIsSeen: Bool {
+        guard let window else { return false }
+        return !NSApp.isHidden && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
+    private func reloadIfSeen() {
+        guard reloadWhenSeen, gameIsSeen else { return }
+        reloadWhenSeen = false
+        record("Window shown again: restarting the game")
+        reloadGame()
     }
     func applicationWillTerminate(_ notification: Notification) {
         stayAwake(false)
@@ -384,9 +406,18 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === web else { webView.window?.close(); return }
+        smokeRunner?.note("WebKit content process terminated")
+        if !smoke, !gameIsSeen {
+            // WebKit allows a page that nobody sees much less memory (4 GB) than a page on screen, and
+            // stops it above that. The city needs more, so a game left behind other windows can stop.
+            // Start it again as soon as the player looks at it, instead of showing an error.
+            record("WebKit content process stopped while the window was hidden")
+            NSLog("Fog City WebKit content process stopped while hidden; restarting when the window shows.")
+            reloadWhenSeen = true
+            return
+        }
         record("WebKit content process terminated")
         NSLog("Fog City WebKit content process terminated; awaiting manual retry.")
-        smokeRunner?.note("WebKit content process terminated")
         showError("The game’s WebKit process stopped. Choose Try Again to restart the city.")
     }
 

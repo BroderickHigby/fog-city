@@ -174,7 +174,12 @@ final class GameSmoke {
     }
 
     private func finish(_ result: [String: Any]) {
-        let value = result.merging(facts()) { receipt, _ in receipt }
+        var value = result.merging(facts()) { receipt, _ in receipt }
+        // JSONSerialization raises an exception (try? does not catch it) for NaN or infinity.
+        if !JSONSerialization.isValidJSONObject(value) {
+            value = ["pass": false, "stage": stage, "error": "The receipt held a value JSON cannot write",
+                     "detail": String(describing: value)]
+        }
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(data)
             FileHandle.standardOutput.write(Data([10]))
