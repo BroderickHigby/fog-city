@@ -2,7 +2,7 @@
 // rules both ends check them by. Pure: no three.js, no DOM, no clock. The server imports this file too.
 //
 // One WebSocket per player to one room. Every message is a small JSON object with a type `t`.
-//   game -> room   hello { v, session?, name?, car? }      the first message
+//   game -> room   hello { v, session?, car? }             the first message (no session: a visitor under a friendly name)
 //                  p { c, s, f, m? }                       this player's car: c = the sender's clock (ms),
 //                                                          s = packed pose (packPose), f = flags, m = race metre
 //                  ping { c }   honk {}   me { car }

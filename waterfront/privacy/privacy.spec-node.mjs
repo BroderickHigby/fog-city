@@ -147,7 +147,12 @@ test('support: player safety says how to report, hide and delete, and how fast w
   const html = pages.support, text = words(html);
   assert.match(html, /<h2 id="safety">Player safety<\/h2>/);
   assert.match(html, /<strong>Report<\/strong>/);
-  assert.match(text, /driver list of the Multiplayer panel and on the fastest-times lists/);
+  assert.match(text, /The names are in the Multiplayer panel and on the fastest-times lists/);
+  assert.match(html, /<strong>Drivers online<\/strong>/);
+  // the rules that a report is measured against, where the policy links them
+  assert.match(html, /<h3 id="rules">What are the rules for online play\?<\/h3>/);
+  assert.match(text, /We do not accept offensive names or abuse/);
+  assert.ok(pages.privacy.includes('href="../support/#rules"'));
   assert.match(html, /<strong>Hide<\/strong>/);
   assert.match(html, /<strong>Hidden drivers<\/strong>/);
   assert.match(html, /<strong>Delete my online data<\/strong>/);
