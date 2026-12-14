@@ -1118,6 +1118,19 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     & #race-place { font-size: 17px; }
     & #race-clock { font-size: 11px; flex-basis: auto; }
     & #race-gap { order: 1; flex-basis: 100%; font-size: 12px; text-wrap: balance; }
+    /* The desktop ghost hangs below its positioned parent. Here it needs
+       its own row inside the static status bar, above the radio. */
+    & #race-ghost {
+      position: static; transform: none; order: 2; max-width: 100%;
+      white-space: normal; overflow-wrap: anywhere; padding: 1px 3px; border-radius: 4px;
+    }
+    @media (max-height: 650px), (max-width: 374px) {
+      & #race-status:has(#race-ghost:not([hidden])) {
+        row-gap: 1px; line-height: 1; padding: 2px 4px;
+        & #race-gap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        & #race-ghost { font-size: 10px; padding: 0; border: none; }
+      }
+    }
     & #race-caption {
       grid-row: 3; padding: 5px 8px; font-size: 12px; line-height: 1.25;
       border-radius: 4px;

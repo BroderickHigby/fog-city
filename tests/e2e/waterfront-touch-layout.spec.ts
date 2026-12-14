@@ -186,6 +186,7 @@ async function mountRaceHud(page: Page) {
       import { createStandingsHud } from '/waterfront/race/field-game.js';
       import { createBoostHud } from '/waterfront/race/hud-boost.js';
       import { createWaypoints } from '/waterfront/race/waypoints-view.js';
+      import { attachGhosts } from '/waterfront/ghost/index.js';
       import { makeRoute } from '/waterfront/route.mjs';
       import { FIELD } from '/waterfront/race/field.mjs';
       const $ = id => document.getElementById(id);
@@ -195,6 +196,7 @@ async function mountRaceHud(page: Page) {
       $('menu').insertAdjacentHTML('beforebegin',
         '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
       if (new URLSearchParams(location.search).has('boost')) {
+        attachGhosts({ scene: { add() {} }, race: {} });
         // A right turn 120 m ahead, with an optional detour 45 m off the course.
         const route = makeRoute({ edges: [{ width: 12, points: [[0, 0], [0, -250], [260, -250]] }] });
         const signs = createWaypoints({ scene: { add() {} }, route, ground: () => 0, from: 0, to: route.length });
@@ -238,13 +240,21 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       el("race-count").className = "digit";
       el("race-count").textContent = "3";
     });
-    for (const phase of ["countdown", "challenge", "rival", "turn", "recovery", "radio", "exit"] as const) {
+    const phases = ["countdown", "challenge", "rival", "turn", "recovery", "radio", "exit"] as const;
+    for (const withGhost of [false, true]) for (const phase of phases) {
       const countdown = phase === "countdown" || phase === "challenge";
       const turn = phase === "turn" || phase === "recovery" || phase === "radio";
       const offCourse = phase === "recovery" || phase === "radio";
-      await page.evaluate(({ phase, countdown, turn, offCourse }) => {
+      await page.evaluate(({ phase, countdown, turn, offCourse, withGhost }) => {
         const el = (id: string) => document.getElementById(id)!;
         el("hud").classList.toggle("launching", phase === "countdown");
+        // The ghost shows a 20-character driver name and time on the grid,
+        // then just the name until the first split is available.
+        const driver = "Ghost: " + "W".repeat(20);
+        el("race-ghost").hidden = !withGhost;
+        el("race-ghost").textContent = countdown ? driver + " 12:34.56" : phase === "rival" ? driver : "Ghost −12.3 s";
+        el("bayfm-line").hidden = true;
+        el("caption-toggle").setAttribute("aria-expanded", "false");
         // The cab has stopped near Dax. The radio keeps playing until the player exits.
         el("touch-interact").hidden = phase !== "exit";
         el("touch-interact").textContent = "Get out";
@@ -257,9 +267,9 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
         el("race-caption").hidden = phase === "countdown" || phase === "recovery";
         el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown;
         window.dispatchEvent(new CustomEvent("test-route", { detail: { turn, offCourse } }));
-      }, { phase, countdown, turn, offCourse });
+      }, { phase, countdown, turn, offCourse, withGhost });
       if (phase === "radio" || phase === "exit") await showMarinaRadio(page);
-      const label = width + " × " + height + " " + phase;
+      const label = width + " × " + height + " " + phase + (withGhost ? " with ghost" : "");
       const issues = await page.evaluate(() => {
         const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
           "#race-turn", "#race-recovery", "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
@@ -268,6 +278,13 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
           id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
         })).filter(item => item.rect.width && item.rect.height);
         const issues = [];
+        const ghost = document.getElementById("race-ghost")!;
+        if (!ghost.hidden) {
+          const bar = ghost.parentElement!.getBoundingClientRect(), box = ghost.getBoundingClientRect();
+          if (!box.width || !box.height || box.left < bar.left || box.top < bar.top || box.right > bar.right ||
+              box.bottom > bar.bottom || ghost.scrollWidth > ghost.clientWidth + 1 || ghost.scrollHeight > ghost.clientHeight + 1)
+            issues.push(["race-ghost", "outside the status bar or clipped"]);
+        }
         for (const [i, { id, rect: a, el }] of items.entries()) {
           if (el.scrollWidth > el.clientWidth + 1 || a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight)
             issues.push([id, "clipped"]);
