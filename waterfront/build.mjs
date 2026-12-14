@@ -9,7 +9,8 @@ import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
-import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
+import { planBytes, sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
+import { cutColliderPack, inStartPack } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -79,7 +80,11 @@ async function writePack(name, bytes) {
   return base;
 }
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const streetsPack = await writePack('streets', encodeStreetPack(colliders));
+// The start-area tiles come first; the page fetches the rest after the first
+// frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
+const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
+const startPack = await writePack('streets-start', encodeStreetPack(startColliders));
+const restPack = await writePack('streets-rest', encodeStreetPack(restColliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
 const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
@@ -124,11 +129,23 @@ await build({
         const { plan, missing } = await sizeOpeningPlan({
           bundle: files.map(file => ({ fileName: file.fileName, get bytes() { return Buffer.from(file.type === 'chunk' ? file.code : file.source); } })),
           scripts: [...scripts], cityRoots: [target, source], assetDir: path.join(outDir, 'assets'),
-          pack: { name: 'assets/' + streetsPack + '.bin', bytes: (await fs.stat(path.join(outDir, 'assets', streetsPack + '.bin'))).size },
+          pack: { name: 'assets/' + startPack + '.bin', bytes: (await fs.stat(path.join(outDir, 'assets', startPack + '.bin'))).size },
         });
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
         // The plan names the gzip packs. A browser that takes the Brotli copies puts their names and sizes in.
         const brotliPlan = Object.fromEntries(await Promise.all(brotliSizes));
+        // For the build log: what the default start downloads before its first frame, by this plan.
+        const wire = size => (Array.isArray(size) ? size[0] : size);
+        const withCopies = table => Object.entries(table).reduce((sum, [name, size]) => sum + wire(brotliPlan[name] ?? size), 0);
+        const restFile = 'assets/' + restPack + '.bin';
+        console.log('Start download by the opening plan (bytes on the wire): '
+          + (plan.pack[1] + planBytes(plan.first) + planBytes(plan.late)) + ' with the gzip packs, '
+          + (brotliPlan[plan.pack[0]][1] + withCopies(plan.first) + withCopies(plan.late)) + ' with the Brotli packs '
+          + '(start street pack ' + plan.pack[1] + ' / ' + brotliPlan[plan.pack[0]][1]
+          + ', before the world ' + planBytes(plan.first) + ' / ' + withCopies(plan.first)
+          + ', before the first frame ' + planBytes(plan.late) + ' / ' + withCopies(plan.late) + '). '
+          + 'After the first frame, the rest of the street pack: '
+          + (await fs.stat(path.join(outDir, restFile))).size + ' / ' + brotliPlan[restFile][1] + '.');
         // WebKit can download a cross-origin fetch preload twice even here on
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
@@ -161,12 +178,44 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch('./assets/${streetsPack}' + ext), ${colliders.length}, 'assets/${streetsPack}' + ext);
+            window.__fcOpeningPack = inflate(fetch('./assets/${startPack}' + ext), ${startColliders.length}, 'assets/${startPack}' + ext);
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
               tables: inflate(get('./assets/${tablesPack}' + ext), ${encoded.length}, 'assets/${tablesPack}' + ext),
+              // The other street tiles: asked for when the first frame's files are in, or at once by starts away
+              // from the Ferry Building. (in a worker: a main thread busy with the first frame must not hold the
+              // stream and the line; a page without workers reads it here) The worker takes the page's codec.
+              // The loading bar does not count this pack: the first frame does not wait for it.
+              rest: (() => {
+                const file = 'assets/${restPack}' + ext;
+                const url = new URL('./' + file, location.href).href, size = ${restColliders.length};
+                const job = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:"high"});' +
+                  'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream(e.data[1]))).arrayBuffer();' +
+                  'postMessage(b,[b])}catch{postMessage(null)}}';
+                const spawn = () => {
+                  const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
+                  const worker = new Worker(source);
+                  URL.revokeObjectURL(source);
+                  return worker;
+                };
+                // Start the worker now, while the page waits for its files. A worker made at the busy end of the
+                // start runs only when the main thread is free again, and its request would begin that late.
+                // (a worker that fails before it is used is dropped: the request then makes a new one)
+                let waiting = null;
+                try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
+                return () => new Promise(resolve => {
+                  const here = () => resolve(inflate(get(url, {priority: 'high'}), size, file));
+                  try {
+                    const worker = waiting ?? spawn();
+                    waiting = null;
+                    worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                    worker.onerror = () => { worker.terminate(); here(); };
+                    worker.postMessage([url, codec]);
+                  } catch { here(); }
+                });
+              })(),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file + ext, {priority: 'low'}), size, 'assets/' + file + ext))
             });

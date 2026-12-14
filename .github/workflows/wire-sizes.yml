@@ -10,7 +10,7 @@ on:
         description: Address to measure
         default: https://fogcity.fun/
   push:
-    branches: [claude/start-codecs]
+    branches: [claude/start-codecs, claude/loadtime-combined]
     paths: [.github/workflows/wire-sizes.yml, scripts/qa/waterfront/wire-sizes.mjs]
 
 permissions:

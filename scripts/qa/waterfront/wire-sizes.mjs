@@ -34,7 +34,8 @@ const index = text(site.href);
 const scripts = [...index.matchAll(/src="\.?\/?(assets\/[\w.-]+\.js)"/g)].map(m => m[1]);
 const styles = [...index.matchAll(/href="\.?\/?(assets\/[\w.-]+\.css)"/g)].map(m => m[1]);
 const code = scripts.map(s => text(new URL(s, site).href)).join('\n');
-const packs = [...new Set([...index.matchAll(/(streets|street-tables)-[a-f0-9]{16}/g)].map(m => m[0]))];
+// (the street pack is one file on older pages, a start-area pack and the rest on newer ones)
+const packs = [...new Set([...index.matchAll(/(streets-start|streets-rest|streets|street-tables)-[a-f0-9]{16}/g)].map(m => m[0]))];
 // (pages before the Brotli copies wrote "walk-0-<hash>.bin", newer ones only the base name)
 const walk = index.match(/"file":"(walk-0-[a-f0-9]{16})/)?.[1];
 const brotliCopies = /\.br\.bin/.test(index);

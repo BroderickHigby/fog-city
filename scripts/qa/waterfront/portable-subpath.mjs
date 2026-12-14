@@ -48,9 +48,10 @@ try {
         && Math.abs(window.visualViewport.scale - 1) < .01;
     }, viewport, {timeout: 30000});
   }
-  const packs = [...locations].filter(path => path === base + 'city-assets/tiles/sf/world.colliders.bin' ||
-    (path.startsWith(base + 'assets/') && /\/streets-[a-f0-9]{16}(\.br)?\.bin$/.test(path)));
-  assert.equal(packs.length, 1, 'exactly one city collision pack');
+  // The start-area street pack (its gzip or its Brotli copy), then the rest of the city; never the citywide fallback file.
+  const packs = [...locations].filter(path => path.startsWith(base + 'assets/') && /\/streets-start-[a-f0-9]{16}(\.br)?\.bin$/.test(path));
+  assert.equal(packs.length, 1, 'exactly one start-area collision pack');
+  assert(!requests.has(base + 'city-assets/tiles/sf/world.colliders.bin'), 'unexpected fallback to the citywide collision pack');
   for (const name of ['street-tables', 'walk-0', 'walk-1'])
     assert([...locations].some(url => url.startsWith(base + 'assets/' + name + '-')), name);
   for (const file of STREET_TABLES)

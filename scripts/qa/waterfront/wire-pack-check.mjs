@@ -4,8 +4,8 @@
 // Run 1 (gzip): plain Chromium. Run 2 (brotli): Chromium with a test shim that lets
 // DecompressionStream accept 'brotli' (Chromium has no native Brotli stream yet). The shim
 // hands the compressed bytes to Node's zlib, so the loader's own logic runs: codec choice,
-// the .br.bin file names, the size check. Each run hashes the inflated street pack, street
-// tables and walker packs in the page and compares them with the gzip files from disk.
+// the .br.bin file names, the size check. Each run hashes the inflated street packs (the start-area
+// pack and the rest), street tables and walker packs in the page and compares them with the gzip files from disk.
 // --native <engines>: also run the page's loader in Playwright's WebKit or Firefox with no shim and
 // with the game's own scripts blocked (the loader is inline, so it still runs). The engine picks its
 // codec itself; the hashes and the files asked for must match that codec. An engine that is not
@@ -27,9 +27,11 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Expected: the gzip files, inflated. Their names come from the page's inline loader.
 const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-const bases = [...html.matchAll(/(streets|street-tables)-[a-f0-9]{16}/g)].map(m => m[0]);
+// (the street pack is cut in two: the start-area tiles, and the rest that a worker fetches later)
+const base = name => html.match(new RegExp(name + '-[a-f0-9]{16}'))[0];
+const streets = base('streets-start'), rest = base('streets-rest'), streetTables = base('street-tables');
 const walks = JSON.parse(html.match(/(\[\{"file":"walk-0[^\]]*\])/)[1]).map(w => w.file);
-const names = [...new Set(bases), ...walks];
+const names = [streets, streetTables, ...walks, rest];
 const expected = Object.fromEntries(names.map(n =>
   [n, sha(gunzipSync(fs.readFileSync(path.join(dist, 'assets', n + '.bin'))))]));
 
@@ -64,21 +66,26 @@ const brotliShim = () => {
 const hashes = async () => {
   const hex = async b => b ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))]
     .map(x => x.toString(16).padStart(2, '0')).join('') : null;
-  const { tables, walks } = window.__t3Extras ?? window.__fcOpeningExtras();
+  const { tables, walks, rest } = window.__t3Extras ?? window.__fcOpeningExtras();
   return { codec: window.__fcOpeningCodec, streets: await hex(await (window.__t3Pack ?? window.__fcOpeningPack)),
-    tables: await hex(await tables), walks: await Promise.all(walks.map(async w => hex(await w))) };
+    tables: await hex(await tables), walks: await Promise.all(walks.map(async w => hex(await w))),
+    rest: await hex(await rest()) };
 };
-const want = { streets: expected[names[0]], tables: expected[names[1]], walks: walks.map(w => expected[w]) };
-// The page must take `codec` (null: its own choice), ask for that codec's four files and no raw pack, and get the same bytes.
+const want = { streets: expected[streets], tables: expected[streetTables], walks: walks.map(w => expected[w]), rest: expected[rest] };
+// The page must take `codec` (null: its own choice), ask for that codec's four start files and no raw pack, and get the
+// same bytes. The rest of the street pack comes on request (a worker asks for it, or the page when the worker cannot
+// inflate that codec): it is not one of the four, but it has the same extension and the same bytes.
 function report(label, codec, got, fetched) {
-  const packFiles = fetched.filter(p => /\/assets\/(streets|street-tables|walk-[01])-/.test(p)).map(p => path.basename(p));
+  const asked = fetched.filter(p => /\/assets\/(streets|street-tables|walk-[01])-/.test(p)).map(p => path.basename(p));
+  const packFiles = asked.filter(f => !f.startsWith('streets-rest-'));
   const ext = got.codec === 'brotli' ? '.br.bin' : '.bin';
   const ok = (codec ? got.codec === codec : ['gzip', 'brotli'].includes(got.codec)) &&
     got.streets === want.streets && got.tables === want.tables && got.walks.every((h, i) => h === want.walks[i]) &&
-    packFiles.length === 4 && packFiles.every(f => f.endsWith(ext) && (ext === '.br.bin' || !f.endsWith('.br.bin'))) &&
+    got.rest === want.rest &&
+    packFiles.length === 4 && asked.every(f => f.endsWith(ext) && (ext === '.br.bin' || !f.endsWith('.br.bin'))) &&
     !fetched.some(p => p.endsWith('/world.colliders.bin'));
   console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: codec=${got.codec} files=${packFiles.join(',')}`);
-  console.log(`  streets ${got.streets?.slice(0, 16)} tables ${got.tables?.slice(0, 16)} walks ${got.walks.map(h => h?.slice(0, 16)).join(',')}`);
+  console.log(`  streets ${got.streets?.slice(0, 16)} rest ${got.rest?.slice(0, 16)} tables ${got.tables?.slice(0, 16)} walks ${got.walks.map(h => h?.slice(0, 16)).join(',')}`);
   return ok;
 }
 
