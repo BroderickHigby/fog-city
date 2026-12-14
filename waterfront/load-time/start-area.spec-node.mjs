@@ -11,6 +11,7 @@ import { propsNear } from '../../src/sim/props.ts';
 import { createParked } from '../parked.mjs';
 import { buildingRecords } from '../city/building-records.mjs';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, PIERS } from '../south-waterfront/sites.mjs';
+import { steinerParkedCars } from '../alamo-square/steiner-parked.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const pack = readFileSync(new URL('world.colliders.bin', dir));
@@ -122,6 +123,8 @@ test('the start world answers like the full world inside the start area, and bec
     assert.ok(find(today.world, id).length, id + ' is a building of the city');
     assert.deepEqual(find(world, id), find(today.world, id), id);
   }
+  // The parked cars at Alamo Square are placed at the start, against far buildings: no slot there is blocked by one.
+  assert.deepEqual(steinerParkedCars(world).map(v => v.id), steinerParkedCars(today.world).map(v => v.id));
   // A lookup that misses before the upgrade (a far building) hits after it: the tile list is the same array.
   const far = today.world.tiles.find(t => !inStartPack(t.ix, t.iz) && t.buildings.length).buildings[0].id;
   assert.equal(buildingRecords(tiles, [far]).length, 0);

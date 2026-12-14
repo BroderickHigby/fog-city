@@ -177,30 +177,42 @@ const unkey = key => [Math.floor(key / 2097152) - 1048576, key % 2097152 - 10485
 
 /**
  * Diagnosis (?startAreaAudit=1): record every lookup the start world gets
- * outside the start area before the full world is in, with the calling code.
- * Each record: { what, x, z, stack, count }.
+ * outside the start pack before the full world is in, with the calling code:
+ * through the cells ('buildings', 'boxes') and straight from a far tile's
+ * building list ('tile'). Each record: { what, x, z, stack, count }.
+ * (Build with `minify: false` for readable names in the stacks.)
  */
 export function auditStartWorld(world, area = START_AREA) {
   const misses = new Map();
+  const far = (ix, iz) => !(area === START_AREA ? inStartPack(ix, iz) : inStartArea(ix, iz, area));
+  const note = (name, x, z) => {
+    const stack = (Error().stack ?? '').split('\n').slice(3, 10).map(s => s.trim()).join(' < ');
+    const id = name + ' ' + stack;
+    const seen = misses.get(id);
+    if (seen) seen.count++;
+    else misses.set(id, { what: name, x, z, stack, count: 1 });
+  };
   const watch = (name, map, size) => {
     if (!(map instanceof Map)) return;
     const get = map.get.bind(map);
     map.get = key => {
       if (world.startArea) {
         const [cx, cz] = unkey(key);
-        const ix = Math.floor(cx * size / 500), iz = Math.floor(cz * size / 500);
-        if (!(area === START_AREA ? inStartPack(ix, iz) : inStartArea(ix, iz, area))) {
-          const stack = (Error().stack ?? '').split('\n').slice(2, 9).map(s => s.trim()).join(' < ');
-          const id = name + ' ' + stack;
-          const seen = misses.get(id);
-          if (seen) seen.count++;
-          else misses.set(id, { what: name, x: cx * size, z: cz * size, stack, count: 1 });
-        }
+        if (far(Math.floor(cx * size / 500), Math.floor(cz * size / 500))) note(name, cx * size, cz * size);
       }
       return get(key);
     };
   };
   watch('buildings', world.cells, 50);
   watch('boxes', world.cellBoxes, 50);
+  // Building records read straight from a far tile, not through the cells. The start reads some of
+  // them once and never again (START_EXTRA_TILES): a reader here that looks for a far building needs its tile.
+  for (const tile of world.tiles ?? []) {
+    if (!far(tile.ix, tile.iz)) continue;
+    let list = tile.buildings;
+    Object.defineProperty(tile, 'buildings', { configurable: true, enumerable: true,
+      get() { if (world.startArea) note('tile', tile.ix * 500, tile.iz * 500); return list; },
+      set(value) { list = value; } });
+  }
   return () => [...misses.values()];
 }
