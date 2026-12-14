@@ -171,8 +171,11 @@ export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOf
     const turn = Math.abs(
       angle(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading),
     );
-    if (turn > 0.2) {
-      const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 15);
+    // (a slight bend slows the cab too, on the same curve: before, a bend under 0.2 rad set no limit, the guided cab
+    // took it at its free cruise of 23.8 m/s, ran wide and struck the first parked car past it. 0.2 rad gives 12.4 m/s
+    // as before, 0.1 rad 14.9 m/s, 0.04 rad 17.5 m/s.)
+    if (turn > 0.04) {
+      const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 17.5);
       speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
     }
   }
