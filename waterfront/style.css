@@ -683,9 +683,20 @@ body.playing #perf { top: 109px; }
 #race-status {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: baseline; gap: 12px; padding: 6px 14px;
-  background: var(--panel); border-bottom: 2px solid #d4127a; border-radius: 4px;
-  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+  background: var(--panel); border-radius: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left;
+  border: 0; border-bottom: 2px solid #d4127a;
 }
+/* The position doubles as the standings control. Keep the course and
+   event messages, but leave the two rival gaps for the expanded view. */
+#race-status:disabled { opacity: 1; cursor: default; }
+#race-status:enabled[aria-expanded="false"] #race-gap:not(.event) { display: none; }
+#race-status:enabled #race-place::after {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-3px) rotate(45deg); margin: 0 2px 0 9px;
+}
+#race-status[aria-expanded="true"] #race-place::after { transform: rotate(225deg); }
 #race-place { font: 700 26px/1 'Avenir Next', sans-serif; color: var(--gold); }
 #race-gap { font-size: 14px; color: #fff4d7; }
 #race-clock { font: 600 13px/1 Menlo, monospace; color: #c3d1c2; }
@@ -1115,7 +1126,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     & #race-standings > div span:first-child { width: 10px !important; }
     & #race-standings > div span:nth-child(3) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     & #race-status {
-      grid-row: 2; flex-wrap: wrap; gap: 2px 8px; align-items: center;
+      grid-row: 2; flex-wrap: wrap; gap: 2px 8px; align-items: center; min-height: 44px;
       padding: 5px 8px; white-space: normal; line-height: 1.2;
     }
     & #race-place { font-size: 17px; }
@@ -1173,14 +1184,14 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     & :is(#hud-messages, #race-pay) {
       max-width: min(390px, 100vw - var(--pad-right) - var(--pad-left) - 194px);
     }
-    &.launching #hud-messages { max-width: min(100%, 390px); }
+    &.launching:has(#race-status[aria-expanded="false"]) #hud-messages { max-width: min(100%, 390px); }
     /* The stationary cab can offer Get out beside Horn, clear of the boost tip. */
     &:has(#jump[hidden]) #touch-interact {
       left: calc(var(--pad-left) + var(--side-width) + var(--pad-gap)); right: auto;
       bottom: calc(var(--pad-bottom) + var(--primary-height) + var(--pad-gap));
     }
-    & #race-count.digit { top: 63%; font-size: 64px; }
-    &.launching #race-count.digit { top: max(39%, var(--pad-top) + 240px); }
+    & #race-count:is(.digit, .go) { top: 63%; font-size: 64px; }
+    &.launching:has(#race-status[aria-expanded="false"]) #race-count:is(.digit, .go) { top: max(39%, var(--pad-top) + 240px); }
     @media (max-height: 599px) {
       & #race-standings { font-size: 11px !important; line-height: 1 !important; padding-block: 4px !important; }
       /* Two arrows can wrap to five lines. Keep room for a scrollable radio transcript. */
@@ -1203,8 +1214,10 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     & #race-status { grid-area: 2 / 4 / 4; margin-top: 53px; padding: 4px 6px; }
     & #race-caption { grid-area: 2 / 2; align-self: start; justify-self: center; }
     & #race-route { grid-area: 3 / 2 / 5; justify-self: center; align-items: center; }
-    & #race-count.digit { top: 45%; font-size: 64px; }
+    & #race-count:is(.digit, .go) { top: 45%; font-size: min(64px, 12vw); }
     & #hud-messages { grid-area: 4 / 4; margin-bottom: 0; }
+    /* The left edge is free for landmarks until the driver opens the list. */
+    &:has(#race-status[aria-expanded="false"]) #race-pay { top: calc(var(--pad-top) + 48px); }
     /* Keep Get out next to Bay FM so its transcript can scroll below both buttons. */
     &:has(#jump[hidden]) #touch-interact {
       position: static; grid-area: 4 / 4; place-self: start;
@@ -1216,6 +1229,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     }
     &:has(#race-count.digit:not([hidden])):not(:has(#race-caption:not([hidden]))) #hud-messages { grid-area: 2 / 2 / 4; justify-self: center; }
   }
+  body:has(#race-status:not([hidden])[aria-expanded="false"]) #sticky-toast { top: var(--pad-top); }
   /* The touch hint belongs directly above Drift and Boost. Leave the cab
      and road visible, and keep the keyboard/gamepad keycap layout intact. */
   body #race-nos-hint:has(em) {
@@ -1373,9 +1387,8 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #intro.grid-start:not(.grid-options) kbd { font-size: 14px; line-height: 27px; }
   #intro.grid-start:not(.grid-options) .touch-guide { position: fixed; max-width: 25%; left: var(--left); bottom: var(--bottom); }
 }
-body:has(#hud.launching) #race-standings { display: none !important; }
 @media (pointer: coarse) {
-  #hud.launching #race-count { top: 39%; }
+  #hud.launching:has(#race-status[aria-expanded="false"]) #race-count { top: 39%; }
 }
 
 

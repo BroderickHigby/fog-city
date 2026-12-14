@@ -655,7 +655,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (dn) {
         slipSeconds += dt;
         gain(BOOST.gains.slipPerS * dt, 'slip');
-        if (state.tick - slipNoticeAt > 4 * HZ) { slipNoticeAt = state.tick; pay('slip', 'Slipstream · +5 a second'); }
+        if (state.tick - slipNoticeAt > 4 * HZ) { slipNoticeAt = state.tick; pay('slip', 'Slipstream +5/s'); }
       }
       // Near misses: a vehicle passed with under 0.9 m between the bodies.
       const nm = nearMisses(car, nearBodies(), nearMemory, state.tick);
@@ -975,9 +975,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       // (the car ahead and the car behind, in seconds: the field's own gaps)
       const ahead = me > 0 ? rows[me - 1] : null, behind = me >= 0 && me < rows.length - 1 ? rows[me + 1] : null;
       const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + ' s';
+      el('race-gap')?.classList.toggle('event', Boolean(daxOut));
       setText('race-gap', daxOut ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? ' · $1,000 at the finish' : ' · $1,000 on Dax')
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
-      setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km to go');
+      setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km');
     }
     const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;
     show('race-card', offered || result);
@@ -1025,7 +1026,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX · PINK SPIDER' : 'BAY FM' }), caption.text);
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX' : 'BAY FM' }), caption.text);
       }
     }
     story.hud();

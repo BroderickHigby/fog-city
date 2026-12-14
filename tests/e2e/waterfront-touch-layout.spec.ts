@@ -211,11 +211,45 @@ async function mountRaceHud(page: Page) {
       const best = Number(new URLSearchParams(location.search).get('best'));
       attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
         get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
-      createStandingsHud().update([...FIELD, { name: 'You', player: true }].map((r, i) =>
+      const standings = createStandingsHud();
+      addEventListener("test-reset", () => standings.hide());
+      standings.update([...FIELD, { name: 'You', player: true }].map((r, i) =>
         ({ ...r, key: r.name, colour: r.paint, gapS: i ? i / 10 : null })));
     `,
   }));
 }
+
+test("the position toggles the field without covering the road by default", async ({ page }) => {
+  await mountRaceHud(page);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto("/waterfront/?best=209&boost");
+  const rank = page.locator("#race-status");
+  const board = page.locator("#race-standings");
+  await rank.evaluate(el => {
+    el.querySelector("#race-place")!.textContent = "3rd of 8";
+    el.querySelector("#race-gap")!.textContent = "▲ Wes Pemberton 0.2 s · ▼ Juno Reyes 0.1 s";
+    el.querySelector("#race-clock")!.textContent = "0:08.2 · 4.6 km";
+  });
+  await expect(rank).toHaveAttribute("aria-expanded", "false");
+  await expect(board).toBeHidden();
+  await expect(page.locator("#race-gap")).toBeHidden();
+  await expect(page.locator("#race-clock")).toBeVisible();
+  expect((await rank.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await rank.tap();
+  await expect(rank).not.toBeFocused();
+  await expect(rank).toHaveAttribute("aria-expanded", "true");
+  await expect(board).toBeVisible();
+  await expect(board.locator(":scope > div")).toHaveCount(8);
+  await expect(page.locator("#race-gap")).toBeVisible();
+  await rank.tap();
+  await expect(board).toBeHidden();
+  await expect(page.locator("#race-gap")).toBeHidden();
+  await rank.tap();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-reset")));
+  await expect(rank).toBeDisabled();
+  await expect(rank).toHaveAttribute("aria-expanded", "false");
+  await expect(board).toBeHidden();
+});
 
 test("the race clock, rival, route cues, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
   await mountRaceHud(page);
@@ -237,17 +271,21 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       el("race-gap").textContent = "▲ Wes Pemberton 0.2 s · ▼ Juno Reyes 0.1 s";
       el("race-clock").textContent = "0:08.2 · 4.6 km to go";
       el("direction").textContent = "TO MARINA BLVD";
-      el("race-count").className = "digit";
-      el("race-count").textContent = "3";
     });
-    const phases = ["countdown", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
+    const phases = ["countdown", "expanded", "go", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
     for (const withGhost of [false, true]) for (const phase of phases) {
-      const countdown = phase === "countdown" || phase === "challenge" || phase === "parting";
+      const launching = phase === "countdown" || phase === "expanded" || phase === "go";
+      const countdown = (launching && phase !== "go") || phase === "challenge" || phase === "parting";
       const turn = phase === "turn" || phase === "recovery" || phase === "radio";
       const offCourse = phase === "recovery" || phase === "radio";
-      await page.evaluate(({ phase, countdown, turn, offCourse, withGhost }) => {
+      await page.evaluate(({ phase, launching, countdown, turn, offCourse, withGhost }) => {
         const el = (id: string) => document.getElementById(id)!;
-        el("hud").classList.toggle("launching", phase === "countdown");
+        el("hud").classList.toggle("launching", launching);
+        el("race-count").className = phase === "go" ? "go" : "digit";
+        el("race-count").textContent = phase === "go" ? "Go" : "3";
+        // A driver can open the field during the countdown and leave it open through Go.
+        const status = el("race-status");
+        if ((status.getAttribute("aria-expanded") === "true") !== (phase !== "countdown")) status.click();
         // The ghost shows a 20-character driver name and time on the grid,
         // then just the name until the first split is available.
         const driver = "Ghost: " + "W".repeat(20);
@@ -267,13 +305,14 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
         el("notice").textContent = phase === "challenge" || phase === "parting"
           ? "$1,000 on it · Gas · Brake · drag to steer · Drift · Boost"
           : "Auto gas · Pull right stick down to brake";
-        el("notice").hidden = el("race-count").hidden = !countdown;
+        el("notice").hidden = !countdown;
+        el("race-count").hidden = !countdown && phase !== "go";
         el("race-caption").replaceChildren(Object.assign(document.createElement("small"), { textContent: "DAX · PINK SPIDER" }),
           countdown ? "Three chimes, then Go. Try to keep up." : "Fine. I'm letting you lead. It's called servant leadership.");
-        el("race-caption").hidden = phase === "countdown" || phase === "recovery";
-        el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown;
+        el("race-caption").hidden = launching || phase === "recovery";
+        el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown || phase === "go";
         window.dispatchEvent(new CustomEvent("test-route", { detail: { turn, offCourse } }));
-      }, { phase, countdown, turn, offCourse, withGhost });
+      }, { phase, launching, countdown, turn, offCourse, withGhost });
       if (phase === "radio" || phase === "exit") await showMarinaRadio(page);
       const label = width + " × " + height + " " + phase + (withGhost ? " with ghost" : "");
       const issues = await page.evaluate(() => {
@@ -302,12 +341,11 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
       expect(issues, label).toEqual([]);
       await expect(page.locator("#race-status")).toBeVisible();
       if (phase === "parting") await expect(page.locator("#lively-caption")).toBeVisible();
-      if (countdown) {
-        await expect(page.locator("#notice")).toBeVisible();
-        await expect(page.locator("#race-count")).toBeVisible();
-      } else await expect(page.locator("#race-nos-hint")).toBeVisible();
+      if (countdown) await expect(page.locator("#notice")).toBeVisible();
+      if (countdown || phase === "go") await expect(page.locator("#race-count")).toBeVisible();
+      else await expect(page.locator("#race-nos-hint")).toBeVisible();
       if (phase !== "countdown") await expect(page.locator("#race-standings")).toBeVisible();
-      if (phase !== "countdown" && phase !== "recovery") await expect(page.locator("#race-caption")).toBeVisible();
+      if (!launching && phase !== "recovery") await expect(page.locator("#race-caption")).toBeVisible();
       if (turn) await expect(page.locator("#race-turn")).toBeVisible();
       if (offCourse) await expect(page.locator("#race-recovery")).toBeVisible();
       if (phase === "exit") {
@@ -371,6 +409,7 @@ test("race landmarks leave the standings, map and touch navigation clear", async
     expect(await toast.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), name).toBe(true);
     const safe = { left: 0, right: width, top, bottom: height };
     await expectInsideSafeArea(toast, safe);
+    await page.locator("#race-status").tap();
     await expect(page.locator("#race-standings")).toBeVisible();
     await expectInsideSafeArea(page.locator("#race-standings"), safe);
     for (const selector of ["#album-photo-btn", "#mp-open", "#menu"]) {
@@ -707,6 +746,15 @@ test.describe("keyboard and mouse", () => {
       document.getElementById("race-gap")!.textContent = "▲ Juno Reyes 0.2 s · ▼ Wes Pemberton 0.0 s";
       document.getElementById("race-clock")!.textContent = "0:07.2 · 4.7 km to go";
     });
+    const rank = page.locator("#race-status");
+    await rank.press("Enter");
+    await expect(rank).toBeFocused();
+    await expect(page.locator("#race-standings")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#race-standings")).toBeHidden();
+    await rank.click();
+    await expect(rank).not.toBeFocused();
+    await expect(page.locator("#race-standings")).toBeVisible();
     for (const [width, height] of [[1440, 900], [1152, 720], [1024, 768], [800, 600], [600, 420]] as const) {
       await page.setViewportSize({ width, height });
       const status = page.locator("#race-status");
