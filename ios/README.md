@@ -12,7 +12,7 @@ The two **Fog City** apps share the bundle ID `fun.fogcity.player`, so one App S
 
 ## Fog City: the full game
 
-The app shows the same game page as the website. The page already has touch sticks, a portrait and a landscape layout and padding for the notch. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
+The full game supports either landscape direction on iPhone. iPad keeps all four orientations for multitasking. Both use the website’s touch controls and safe-area padding. [GameController.swift](FogCityGame/GameController.swift) adds what only an app can do.
 
 - The game uses the whole screen. The status bar is hidden. The home indicator stays, dimmed: the first swipe from a screen edge only wakes it, so a stick near the edge does not leave the game.
 - The app has one window, also on iPad: a second window would run a second copy of the city.

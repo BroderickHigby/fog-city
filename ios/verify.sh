@@ -67,6 +67,12 @@ info = json.loads((out/"info.json").read_text())
 version = "%s (%s)" % (info["CFBundleShortVersionString"], info["CFBundleVersion"])
 assert info["CFBundleIdentifier"] == bundle, info["CFBundleIdentifier"]
 assert info["CFBundleDisplayName"] == "Fog City", info["CFBundleDisplayName"]
+key = "UISupportedInterfaceOrientations"
+landscape = {"UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}
+phone = info.get(key+"~iphone", info.get(key, []))
+pad = info.get(key+"~ipad", info.get(key, []))
+assert set(phone) == landscape, ("iPhone must allow both landscape directions only", phone)
+assert set(pad) == landscape | {"UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown"}, ("iPad must allow all orientations", pad)
 bundled = (app/"Game"/"index.html").is_file()
 with (out/"smoke.log").open("w") as log:
     try:
@@ -89,6 +95,10 @@ result = json.loads(receipt.read_text())
 if not result.get("pass"):
     raise SystemExit("Game verification failed at stage %s: %s; see %s" % (result.get("stage"), result.get("error"), out/"smoke.json"))
 drive = result["driving"]
+if result["device"].startswith("iPhone"):
+    menu = result["menu"]
+    if menu["canvasWidth"] <= menu["canvasHeight"] or drive["viewport"][0] <= drive["viewport"][1]:
+        raise SystemExit("Expected landscape at the iPhone menu and while driving. See "+str(out/"smoke.json"))
 if not (drive["soundOff"] and drive["metres"] >= 1 and drive["grounded"]):
     raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
 if result.get("appVersion") != version:

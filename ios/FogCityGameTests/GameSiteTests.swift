@@ -1,3 +1,4 @@
+import UIKit
 import WebKit
 import XCTest
 
@@ -5,6 +6,16 @@ import XCTest
 
 /// The rules the Mac app and the iPhone and iPad app share (`macos/Sources`), and this app's own rule.
 final class GameSiteTests: XCTestCase {
+  @MainActor
+  func testPlayerOrientations() {
+    let supported = GameController().supportedInterfaceOrientations
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      XCTAssertEqual(supported, .landscape)
+    } else {
+      XCTAssertEqual(supported, .all)
+    }
+  }
+
   func testBundledGameKeepsOnlinePlayAndSendsNoCounts() {
     XCTAssertEqual(gameAddress(bundled: true).absoluteString, "fogcity-game://local/?analytics=off")
   }

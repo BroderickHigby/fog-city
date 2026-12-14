@@ -43,9 +43,10 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private let clock = ISO8601DateFormatter()
 
   override var prefersStatusBarHidden: Bool { true }
-  /// The App Store screenshots are landscape. A player turns the device as they like.
+  /// Keep both landscape directions on iPhone and for store screenshots. iPad can multitask.
   override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-    storeShots ? .landscape : super.supportedInterfaceOrientations
+    if storeShots || UIDevice.current.userInterfaceIdiom == .phone { return .landscape }
+    return super.supportedInterfaceOrientations
   }
   /// The home indicator stays, dimmed: iOS defers the edge gestures below only while it shows.
   /// (The screenshot run lets it hide: nobody touches the screen then.)
