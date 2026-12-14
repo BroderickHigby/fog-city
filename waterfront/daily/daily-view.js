@@ -3,6 +3,7 @@
 // streak toast. DOM only: index.js owns the state and calls these with plain data. Keyboard (arrow
 // keys and Enter), gamepad (index.js polls it, menu-nav.mjs moves the focus) and one thumb at 390 px.
 import { stepMenuFocus } from '../menu-nav.mjs';
+import { menuCardKey, focusIndexAfter } from './menu-card.mjs';
 
 const CSS = `
 #daily-layer{position:fixed;inset:0;pointer-events:none;z-index:34;font:500 14px/1.35 'Avenir Next','Trebuchet MS',system-ui,sans-serif;color:#f8f1df}
@@ -190,9 +191,17 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
   function showMenuCard(d, handlers) {
     const host = document.querySelector('#intro .start-panel');
     if (!host) return null;
+    // (each second only the countdown changes: its text, so the keyboard or pad focus stays on the card: menu-card.mjs)
+    const key = menuCardKey(d);
+    if (menuCard?.card.isConnected && menuCard.key === key) { menuCard.until.textContent = d.until; return menuCard; }
     const next = menuCardView(d, handlers);
+    next.key = key;
+    const old = menuCard ? [...menuCard.card.querySelectorAll('button')] : [];
+    const focused = old.indexOf(document.activeElement);
     if (menuCard) menuCard.card.replaceWith(next.card); else host.prepend(next.card);
     menuCard = next;
+    const buttons = [...next.card.querySelectorAll('button')], at = focusIndexAfter(focused, buttons.length);
+    if (at >= 0) buttons[at].focus({ preventScroll: true });
     return next;
   }
 
