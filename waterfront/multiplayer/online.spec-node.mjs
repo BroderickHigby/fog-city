@@ -79,7 +79,7 @@ test('the page says hello, then where it is every few seconds, and says nothing 
     constructor(url) { this.url = url; this.sent = []; this.on = {}; sockets.push(this); }
     addEventListener(type, fn) { this.on[type] = fn; }
     send(text) { this.sent.push(JSON.parse(text)); }
-    close() { this.on.close?.(); }
+    close(code) { this.on.close?.({ code }); }
   }
   const doc = { hidden: false };
   const online = startOnline({ base: 'https://rooms.example', session: () => 'tok', where: () => ({ x: 5, z: 6, heading: 1 }), WebSocketImpl: FakeSocket, now: () => 500, setTimer, clearTimer, doc });
@@ -98,4 +98,13 @@ test('the page says hello, then where it is every few seconds, and says nothing 
   assert.deepEqual(onlineDrivers(500), [], 'a closed connection shows nobody');
   assert.ok(timers.some((t) => t.ms >= 2000), 'and tries again later');
   online.stop();
+  // (an account closed for abuse, or a game too old, does not come back)
+  for (const code of [4005, 4004]) {
+    timers.length = 0;
+    const closed = startOnline({ base: 'https://rooms.example', session: () => 'tok', where: () => null, WebSocketImpl: FakeSocket, now: () => 500, setTimer, clearTimer, doc });
+    sockets.at(-1).on.open();
+    sockets.at(-1).on.close({ code });
+    assert.deepEqual(timers, [], 'no new try after close code ' + code);
+    closed.stop();
+  }
 });

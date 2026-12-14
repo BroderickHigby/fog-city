@@ -418,7 +418,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         ui.status({ place: own?.place ?? rows.length, of: rows.length, seconds: race.clock(), finished: info.finishedMs !== null });
         ui.standings(rows.length > 1 ? rows : null);
       } else { ui.status(null); ui.standings(null); }
-      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: view.rows.map((r) => ({ ...r, name: seenName(room.players, r.i, r.name) })), me: room.me } : null);
+      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: view.rows.map((r) => ({ ...r, name: seenName(room.players, r.i, r.name, r.pid) })), me: room.me } : null);
       if (frames % 20 === 0) refreshRace();
     },
 

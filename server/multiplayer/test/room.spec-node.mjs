@@ -227,7 +227,7 @@ test('reports: the room passes a report on, tells the reporter, and shows a rese
 
 test('no message any driver gets during a race carries an account id: the others only ever get the public id', () => {
   const { join, say, advance } = setup();
-  const a = join('Ana'), b = join('Ben'), c = join('Cy');
+  const a = join('Ana', { pid: 'pid-ana' }), b = join('Ben', { pid: 'pid-ben' }), c = join('Cy');
   say(a, { t: 'race', a: 'propose', course: 'wharf' });
   for (const p of [b, c]) say(p, { t: 'race', a: 'in' });
   for (const p of [a, b, c]) say(p, { t: 'race', a: 'ready' });
@@ -236,6 +236,8 @@ test('no message any driver gets during a race carries an account id: the others
   advance(61_000);
   say(b, { t: 'race', a: 'finish', ms: 61_000 });
   assert.equal(a.last('race').done.length, 1);
+  // (a row names its driver by the public id, so the time stays theirs when the slot goes to the next driver in)
+  assert.equal(a.last('race').done[0].pid, 'pid-ben');
   // (a driver who comes in while the race runs is welcomed with the race as it stands)
   const late = join('Di');
   assert.equal(late.last('welcome').race.done.length, 1);
@@ -243,5 +245,6 @@ test('no message any driver gets during a race carries an account id: the others
   say(a, { t: 'race', a: 'finish', ms: 63_000 });
   say(c, { t: 'race', a: 'quit' });
   assert.equal(a.last('race').phase, 'result');
+  assert.deepEqual(a.last('race').rows.map((r) => r.pid ?? null), ['pid-ben', 'pid-ana', null], 'the result rows too; Cy has no account');
   for (const who of [a, b, c, late]) assert.equal(JSON.stringify(who.c.got).includes('acct-'), false, JSON.stringify(who.c.got.filter((m) => m.t === 'race').at(-2)));
 });

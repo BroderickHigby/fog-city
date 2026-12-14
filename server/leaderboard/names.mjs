@@ -19,7 +19,7 @@ export const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
 // A short base list. The check folds case, separators and common letter swaps first, so
 // "B-a_D_w0rd" matches "badword". Extend the list here; tests cover the folding.
-// (only words that do not sit inside ordinary words or names: "Scunthorpe" is a known cost of "cunt")
+// (a word here also refuses the names that hold it: "Scunthorpe" is a known cost of "cunt"; FINE below lets the common ones through)
 const BLOCKED = ['fuck', 'shit', 'cunt', 'bitch', 'dick', 'cock', 'pussy', 'whore', 'slut', 'nazi',
   'fag', 'nigg', 'retard', 'rape', 'twat', 'wank', 'bastard', 'asshole', 'kike', 'spic', 'chink',
   'tranny', 'porn', 'hitler', 'kkk', 'penis', 'vagina', 'dildo', 'blowjob', 'handjob', 'cumshot', 'jizz',
@@ -32,8 +32,18 @@ const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', 9: 'g', 
 export const fold = (text) => text.toLowerCase().split('').map((c) => SWAPS[c] ?? c).join('').replace(/[^a-z]/g, '');
 const collapse = (text) => text.replace(/(.)\1+/g, '$1');
 
-/** The words of a name: the pieces between - and _, and at camelCase ("BigAss99" -> "Big", "Ass99"). */
-const tokens = (name) => name.replace(/([a-z])(?=[A-Z])/g, '$1 ').split(/[\s_-]+/).filter(Boolean);
+/**
+ * The words of a name: the pieces between - and _, at a camelCase step and at the end of a run of capitals
+ * ("BigAss99" -> "Big", "Ass99"; "xXAssXx" -> "x", "X", "Ass", "Xx"; "SEXMachine" -> "SEX", "Machine"). Digits and
+ * the swap signs stay in their word, so "Pi55Off" is "Pi55", "Off".
+ */
+const tokens = (name) => name.match(/[A-Z]+(?![a-z])\d*|[A-Z]?[a-z0-9@$!]+/g) ?? [];
+
+// Ordinary words and names that hold a blocked word, or its short form ("nig" in "night"). They are taken out of
+// the name before the check for blocked words, so "Night-Rider", "Grape-Soda" and "Spicy-Taco" are fine.
+const FINE = ['night', 'nigel', 'nigeria', 'benign', 'grape', 'drape', 'scrape', 'trapez', 'therape', 'spicy', 'spice',
+  'peacock', 'hancock', 'cockpit', 'cocktail', 'cockatoo', 'dickens', 'dickson', 'dickinson'];
+const clear = (text) => FINE.reduce((left, word) => left.replaceAll(word, ' '), text);
 
 /** Whether a word of a name is a WHOLE word, with letter swaps ("a55") or digits around it ("Ass99"). */
 function wholeWord(token) {
@@ -43,11 +53,10 @@ function wholeWord(token) {
 }
 
 export function isProfane(name) {
-  // (a word with doubled letters is matched in its short form, and the short form "nig" also sits in "night":
-  // that one word is taken out first, so "Night-Rider" and "Midnight-Cab" are fine)
-  const plain = fold(name), short = collapse(plain).replaceAll('night', ' ');
+  // (a word with doubled letters is also matched in its short form: "shiiit" is "shit")
+  const whole = fold(name), plain = clear(whole), short = collapse(plain);
   return BLOCKED.some((word) => plain.includes(word) || (collapse(word).length >= 3 && short.includes(collapse(word))))
-    || WHOLE.has(plain) || tokens(name).some(wholeWord);
+    || WHOLE.has(whole) || tokens(name).some(wholeWord);
 }
 
 /** Why a requested name is refused, or null when it is fine. */

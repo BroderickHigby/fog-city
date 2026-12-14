@@ -336,6 +336,20 @@ test('a driver the player hid has no name once over the line or on the result, s
   assert.deepEqual([[0, 'Ana-Again'], [1, 'Ben'], [3, 'Ana'], [5, 'Cy']].map(([slot, name]) => seenName(players, slot, name)), [HIDDEN_NAME, 'Ben', HIDDEN_NAME, 'Cy']);
 });
 
+test('a time stays with the driver who set it when they leave and the next driver in takes their slot', (t) => {
+  nobodyHidden();
+  t.after(nobodyHidden);
+  // (Zed finished in slot 0 and left; Yolanda came in and got slot 0)
+  const players = new Map([[0, { name: 'Yolanda', pid: 'pid-yol' }], [1, { name: 'Me', pid: 'pid-me' }]]);
+  const done = [{ i: 0, name: 'Zed', ms: 61_000, pid: 'pid-zed' }];
+  assert.deepEqual(liveStandings([{ i: 1, name: 'Me', metre: 800 }], done, players).map((r) => r.name), ['Zed', 'Me']);
+  assert.equal(seenName(players, 0, 'Zed'), 'Zed', 'also from a room server that sends no pid');
+  // (and a hidden driver stays hidden by the row's pid, whoever sits in the slot)
+  hideDriver({ pid: 'pid-zed', name: 'Zed-Before' });
+  assert.deepEqual(liveStandings([{ i: 1, name: 'Me', metre: 800 }], done, players).map((r) => r.name), [HIDDEN_NAME, 'Me']);
+  assert.equal(seenName(players, 0, 'Yolanda'), 'Yolanda');
+});
+
 test('a full lobby\'s welcome is read by the game, though the server still refuses a long message from a player', async () => {
   const { MP: mp, decode: dec, encode: enc } = await import('./protocol.mjs');
   const players = Array.from({ length: mp.lobbyPlayers }, (_, i) => ({ i, name: 'Driver-Name-' + String(i).padStart(4, '0'), car: 'riptide-spider', member: true }));
@@ -345,7 +359,7 @@ test('a full lobby\'s welcome is read by the game, though the server still refus
   assert.equal(dec(text, mp.receiveBytes).players.length, mp.lobbyPlayers);
 });
 
-test('the panel lists the drivers online outside the room who have an account, by name, the first 50, and how many more', () => {
+test('the panel lists the drivers online outside the room who have an account, by name: as many as the maps show, and how many more', () => {
   const ana = { id: 2, name: 'Ana', pid: 'pid-ana' }, bo = { id: 4, name: 'Bo', pid: 'pid-bo' }, cy = { id: 1, name: 'Cy', pid: 'pid-cy' };
   const list = [cy, ana, { id: 3, name: 'Visitor-0042', pid: null }, bo];
   // (Bo is in the room, and so is this player: the room's list has their Hide and Report)
@@ -354,7 +368,8 @@ test('the panel lists the drivers online outside the room who have an account, b
   assert.deepEqual(onlineRows(list, null).rows.map((d) => d.name), ['Ana', 'Bo', 'Cy']);
   assert.deepEqual(onlineRows([], null), { rows: [], more: 0 });
   const many = Array.from({ length: 60 }, (_, k) => ({ id: k, name: 'Driver-' + String(59 - k).padStart(2, '0'), pid: 'pid-' + k }));
-  const cut = onlineRows(many, null);
+  assert.deepEqual([onlineRows(many, null).rows.length, onlineRows(many, null).more], [60, 0], 'every driver the maps can show (ONLINE.max) has a row');
+  const cut = onlineRows(many, null, 50);
   assert.deepEqual([cut.rows.length, cut.more, cut.rows[0].name, cut.rows.at(-1).name], [50, 10, 'Driver-00', 'Driver-49']);
 });
 

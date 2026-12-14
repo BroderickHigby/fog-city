@@ -165,6 +165,15 @@ test('public ids: the same for an account in every room, not its account id, and
   assert.equal(await kv.get('pid:' + who.pid), s.account.id);
   // (another account, another id)
   assert.notEqual((await directory.verify((await directory.session({})).token)).pid, who.pid);
+  // (an account from before public ids, whose page has not started over: a room asks who it is, and a report by pid finds it)
+  const old = await directory.session({});
+  const kept = await kv.get('acct:' + old.account.id);
+  await kv.delete('pid:' + kept.pid);
+  await kv.put('acct:' + old.account.id, { ...kept, pid: undefined });
+  const again = await directory.verify(old.token);
+  assert.equal(again.pid, kept.pid);
+  assert.equal(await kv.get('pid:' + again.pid), old.account.id);
+  assert.equal((await kv.get('acct:' + old.account.id)).pid, again.pid);
   await directory.remove(s.token);
   assert.equal(await kv.get('pid:' + who.pid), undefined);
 });

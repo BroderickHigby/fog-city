@@ -34,8 +34,9 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     else {
       Object.assign(out, { grid: r.grid, entrants: [...r.entrants] });
       if (r.phase === 'grid') Object.assign(out, { until: r.until, ready: [...r.ready] });
-      // (without the account ids: other players only ever get a driver's public id)
-      else Object.assign(out, { goAt: r.goAt, done: r.done.map(({ i, name, ms, member }) => ({ i, name, ms, member })) });
+      // (without the account ids: other players only ever get a driver's public id. The pid says whose time a row is
+      // after the driver left and the slot went to the next one in)
+      else Object.assign(out, { goAt: r.goAt, done: r.done.map(({ i, name, ms, member, pid }) => ({ i, name, ms, member, ...(pid ? { pid } : {}) })) });
       if (r.phase === 'racing') out.endBy = r.endBy;
     }
     return out;
@@ -63,11 +64,11 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     // (first the cars over the line by their times, then the cars still out by their metres, then the cars that left)
     const done = new Set(race.done.map((d) => d.i));
     const rest = [...race.entrants].filter((slot) => !done.has(slot) && players.has(slot)).map((slot) => players.get(slot))
-      .sort((a, b) => b.metre - a.metre).map((p) => ({ i: p.slot, name: p.name, ms: null, account: p.account, member: p.signedIn }));
+      .sort((a, b) => b.metre - a.metre).map((p) => ({ i: p.slot, name: p.name, ms: null, account: p.account, member: p.signedIn, pid: p.pid }));
     const rows = [...race.done, ...rest, ...race.gone ?? []].map((row, k) => ({ ...row, place: k + 1 }));
     const result = { course: race.course, id: race.id, field: rows.length, rows: rows.map((r) => ({ account: r.account ?? null, place: r.place, ms: r.ms })) };
     race = { phase: 'result', id: race.id, course: race.course, by: race.by, byName: race.byName, until: now() + RACE.resultMs,
-      rows: rows.map(({ i, name, ms, place, member }) => ({ i, name, ms, place, member: Boolean(member) })) };
+      rows: rows.map(({ i, name, ms, place, member, pid }) => ({ i, name, ms, place, member: Boolean(member), ...(pid ? { pid } : {}) })) };
     tellRace();
     try { onResult(result); } catch (error) { console.error('multiplayer: result not kept: ' + String(error?.message ?? error)); }
   }
@@ -87,7 +88,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     r.entrants.delete(player.slot);
     delete r.grid[player.slot];
     r.ready?.delete(player.slot);
-    if (r.phase === 'racing' && !r.done.some((d) => d.i === player.slot)) (r.gone ??= []).push({ i: player.slot, name: player.name, ms: null, account: player.account, member: player.signedIn });
+    if (r.phase === 'racing' && !r.done.some((d) => d.i === player.slot)) (r.gone ??= []).push({ i: player.slot, name: player.name, ms: null, account: player.account, member: player.signedIn, pid: player.pid });
     if (!r.entrants.size) {
       // (the last car out of a race that had begun: the cars that finished keep their result)
       if (r.phase === 'racing' && r.done.length) toResult(); else setIdle();
@@ -142,7 +143,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
         // (the player's own clock counts when it agrees with the room's; else the room's does)
         const said = Number(m.ms);
         const ms = Number.isFinite(said) && said >= RACE.floorMs && Math.abs(said - elapsed) <= RACE.slackMs ? Math.round(said) : Math.round(elapsed);
-        r.done.push({ i: slot, name: player.name, ms, account: player.account, member: player.signedIn });
+        r.done.push({ i: slot, name: player.name, ms, account: player.account, member: player.signedIn, pid: player.pid });
         r.done.sort((a, b) => a.ms - b.ms);
         if (r.done.length === 1) r.endBy = Math.min(r.endBy, now() + RACE.dnfMs);
         if (r.done.length >= r.entrants.size) toResult(); else tellRace();

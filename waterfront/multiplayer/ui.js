@@ -2,7 +2,7 @@
 // sign-in, starting a race), opened from the start menu and from a button beside Menu; and, over the
 // drive, the race offer, the countdown, the position line, the standings and the result. Nothing here
 // stops the drive: every card sits to the side and goes away by itself.
-import { MP, capacity, ordinal, raceTime } from './protocol.mjs';
+import { MP, ONLINE, capacity, ordinal, raceTime } from './protocol.mjs';
 import { askInline, askReason } from '../online-safety/ask.js';
 import { hiddenDrivers, isHidden, onHiddenChange, shownName, showDriver } from '../online-safety/hidden.mjs';
 
@@ -93,9 +93,10 @@ const stats = (s) => (s?.races ? s.races + (s.races === 1 ? ' race' : ' races') 
 
 /**
  * The drivers online the panel lists (online-store.mjs driversOnline): those with an account (a pid) who are not
- * in the player's room (`room`: as setRoom has it, or null), the first `max` by name. Returns { rows, more (how many were cut) }.
+ * in the player's room (`room`: as setRoom has it, or null), by name. `max` is the most drivers the maps show, so each
+ * name on a map has its Hide and Report here. Returns { rows, more (how many were cut) }.
  */
-export function onlineRows(list, room, max = 50) {
+export function onlineRows(list, room, max = ONLINE.max) {
   const inRoom = new Set([...(room?.players.values() ?? [])].map((p) => p.pid).filter(Boolean));
   const out = list.filter((d) => d.pid && !inRoom.has(d.pid)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   return { rows: out.slice(0, max), more: Math.max(0, out.length - max) };

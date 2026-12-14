@@ -59,15 +59,10 @@ export const shownName = (d) => (isHidden(d) ? HIDDEN_NAME : String(d?.name ?? '
 export function hideDriver(d) {
   const who = driver(d);
   if (!who.pid && !who.key) return false;
+  // (already hidden, unless only by a name from a fastest-times list and met now with a pid: the pid is then kept
+  // beside the name. It keeps this driver hidden under a new name, and the name still hides every driver who has it)
   const known = load().filter((e) => same(e, who));
-  if (known.length) {
-    // (hidden by name from a fastest-times list, met now with a pid: the pid keeps them hidden under a new name)
-    const named = who.pid && !known.some((e) => e.pid) ? known[0] : null;
-    if (!named) return false;
-    entries = entries.map((e) => (e === named ? { ...e, pid: who.pid } : e));
-    save();
-    return true;
-  }
+  if (known.length && (!who.pid || known.some((e) => e.pid === who.pid))) return false;
   entries = [{ pid: who.pid, name: cut(d.name), key: who.key, at: Date.now() }, ...entries].slice(0, MAX);
   save();
   return true;

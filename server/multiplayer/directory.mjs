@@ -135,10 +135,16 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
 
     /** Who a session token is, for a room: { account, name, signedIn, pid }, { banned: true }, or null. */
     async verify(token) {
-      const account = await accountOf(token);
+      let account = await accountOf(token);
       if (!account) return null;
       if (account.banned) return { banned: true };
-      return { account: account.id, name: account.name, signedIn: account.kind === 'google', pid: account.pid ?? await publicIdOf(account.id) };
+      // (an account from before public ids gets its record here, so a report by pid finds it before its page starts over)
+      if (!account.pid) {
+        account = { ...account, pid: await publicIdOf(account.id) };
+        await kv.put('pid:' + account.pid, account.id);
+        await kv.put('acct:' + account.id, account);
+      }
+      return { account: account.id, name: account.name, signedIn: account.kind === 'google', pid: account.pid };
     },
     async me(token) {
       const account = await accountOf(token);
