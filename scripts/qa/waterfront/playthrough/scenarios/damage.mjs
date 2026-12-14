@@ -12,7 +12,8 @@ function withWatch(base) {
     ...base,
     id: 'damage-' + base.id,
     title: base.title + ', with the damage watch',
-    page,
+    // (the watch goes after the page files of the play itself, if it has any)
+    page: [base.page ?? [], page].flat(),
     async run(s, o) {
       try { await base.run(s, o); }
       finally {

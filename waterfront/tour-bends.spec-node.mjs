@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeRoute } from './route.mjs';
-import { spawnCab, advanceCab, tourInput, DT } from './journey.mjs';
+import { spawnCab, advanceCab, tourInput, besideParkedRow, DT } from './journey.mjs';
 import { planKerb } from './street-life/plan.mjs';
 import { createKerbCars } from './street-life/kerb-cars.mjs';
 import { buildWorld } from '../src/sim/world.ts';
@@ -33,19 +33,19 @@ function drive(route, cars) {
     const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r, body = kerb.body(c);
     return [-along, 0, along].map((a) => ({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body }));
   };
-  let car = { ...spawnCab(flat, route, 20) }, wide = 0;
+  let car = { ...spawnCab(flat, route, 20) }, wide = 0, slowest = Infinity;
   const touched = new Set();
   for (let t = 0; t < 60 * 40; t++) {
     const pos = route.nearest(car.x, car.z);
     if (pos.s > 420) break;
-    if (pos.s > 250) wide = Math.max(wide, pos.d - route.lane(pos.s));
+    if (pos.s > 250) { wide = Math.max(wide, pos.d - route.lane(pos.s)); slowest = Math.min(slowest, car.speed); }
     const input = tourInput(route, car, pos, null, CRUISE, route.lane(pos.s));
     const contacts = [];
     car = advanceCab(flat, car, input, cars.filter((c) => Math.abs(c.z - car.z) < 14 && Math.abs(c.x - car.x) < 14).flatMap(circles), contacts);
     for (const k of contacts) touched.add(k.key);
     kerb.hit(contacts);
   }
-  return { touched: touched.size, wide, speed: car.speed };
+  return { touched: touched.size, wide, speed: car.speed, slowest };
 }
 
 for (const bend of [0.08, 0.12, 0.16, 0.19, 0.3]) {
@@ -57,3 +57,21 @@ for (const bend of [0.08, 0.12, 0.16, 0.19, 0.3]) {
     assert(r.wide < 0.6, `${r.wide.toFixed(2)} m right of its lane`);
   });
 }
+
+test('in the middle lane of an arterial the guided cab keeps its speed through a slight bend', () => {
+  // The slight-bend limit is for a lane beside the parked row. With it on every street, the cab slowed from 23 m/s
+  // to 15.6 m/s for each 0.08 rad bend of the Embarcadero (three lanes one way, 14.7 m: 3.5 m to spare each side),
+  // and suspension-ride.spec-node.mjs "route B ... at 50 mph" failed.
+  const kink = [0, -300], far = [-Math.sin(0.08) * 300, -300 - Math.cos(0.08) * 300];
+  const edge = (id, points) => ({ id, name: 'Test Blvd', width: 14.7, lanes: 3, oneway: true, points });
+  const route = makeRoute({ edges: [edge('a1', [[0, 0], kink]), edge('a2', [kink, far])], districts: [] });
+  assert.equal(besideParkedRow(route, 300, route.lane(300)), false, 'the middle lane has room');
+  assert.equal(besideParkedRow(route, 300, 3.5), true, 'the curb lane is beside the row');
+  const r = drive(route, []);
+  assert(r.slowest > 22, `it slowed to ${r.slowest.toFixed(1)} m/s`);
+  assert(Math.abs(r.wide) < 0.6, `${r.wide.toFixed(2)} m right of its lane`);
+  // The 11 m street of the tests above: the lane is beside the row, and the cab slows.
+  const street = bentStreet(0.08);
+  assert.equal(besideParkedRow(street.route, 300, street.route.lane(300)), true);
+  assert(drive(street.route, street.cars).slowest < 17);
+});
