@@ -189,7 +189,7 @@ export const curb = Object.freeze({
           meter: near && m.angle < 60 ? { label: m.mounted ? 'On the curb' : `Gap ${inches(m.gap)} in`, value: m.mounted ? 1 : Math.min(1, m.gap / 0.6), warn: R.legal / 0.6 } : undefined });
       } else if (st.phase === 'wheels') {
         const way = st.heldSign > 0 ? 'right' : st.heldSign < 0 ? 'left' : 'straight';
-        hud({ clock: Math.max(0, left), lines: [hill, 'Parked. Turn the wheels and hold.'], progress: 1, target: null,
+        hud({ clock: Math.max(0, left), lines: [hill, ch.downhill ? 'Parked. Wheels to the curb, hold.' : 'Parked. Wheels away from curb, hold.'], progress: 1, target: null,
           meter: { label: `Wheels ${way}`, value: clamp01(st.held / R.wheelsHold), warn: 1.01 } });
       } else {
         hud({ clock: Math.max(0, R.seconds - st.result.time), lines: ['Officer Bollard is checking.', 'Keep still.'], progress: 1, target: null,

@@ -108,7 +108,7 @@ test('a run: parked, the wheels held to the curb, Officer Bollard checks, gold',
   const parked = steps.findIndex((s) => s.events.some((e) => e.type === 'parked'));
   assert.ok(parked >= 0 && parked <= 16, 'parked after half a second, at frame ' + parked);
   assert.equal(run.state.phase, 'wheels');
-  assert.deepEqual(steps.at(-1).hud.lines, ['20% downhill · curb on the right', 'Parked. Turn the wheels and hold.']);
+  assert.deepEqual(steps.at(-1).hud.lines, ['20% downhill · curb on the right', 'Parked. Wheels to the curb, hold.']);
   assert.match(steps.at(-1).hud.meter.label, /^Wheels straight$/);
   steer = 0.55;
   const more = play(run, 6, () => car({ steer }), 1);
