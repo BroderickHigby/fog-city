@@ -171,7 +171,9 @@ function setPad(shape) {
 }
 const realGetGamepads = navigator.getGamepads?.bind(navigator);
 try {
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => {
+  // (on the prototype and writable, as a browser has it: a screen that hides the pads with
+  // `navigator.getGamepads = () => []` and gives them back with `delete` (progress/garage-view.js) then works)
+  Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, writable: true, value: () => {
     if (!padState.on) return realGetGamepads ? realGetGamepads() : [];
     padState.polls++;
     try { bot.poll(); } catch (error) { bot.error = String(error?.stack ?? error); padState.on = false; }
