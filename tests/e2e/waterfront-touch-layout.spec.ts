@@ -185,6 +185,8 @@ async function mountRaceHud(page: Page) {
       import { attachSticky } from '/waterfront/sticky/index.js';
       import { createStandingsHud } from '/waterfront/race/field-game.js';
       import { createBoostHud } from '/waterfront/race/hud-boost.js';
+      import { createWaypoints } from '/waterfront/race/waypoints-view.js';
+      import { makeRoute } from '/waterfront/route.mjs';
       import { FIELD } from '/waterfront/race/field.mjs';
       const $ = id => document.getElementById(id);
       document.body.classList.add('city-ready', 'playing');
@@ -193,6 +195,12 @@ async function mountRaceHud(page: Page) {
       $('menu').insertAdjacentHTML('beforebegin',
         '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
       if (new URLSearchParams(location.search).has('boost')) {
+        // A right turn 120 m ahead, with an optional detour 45 m off the course.
+        const route = makeRoute({ edges: [{ width: 12, points: [[0, 0], [0, -250], [260, -250]] }] });
+        const signs = createWaypoints({ scene: { add() {} }, route, ground: () => 0, from: 0, to: route.length });
+        addEventListener('test-route', ({ detail: { turn, offCourse } }) => {
+          signs.update(0.3, { racing: turn, s: 130, speed: 22, car: offCourse ? { x: 45, z: -130, heading: 0 } : null });
+        });
         const boost = createBoostHud($);
         boost.pay('slip', 'Slipstream · +5 a second');
         boost.hint('Grab the NOS · tap Boost');
@@ -207,14 +215,14 @@ async function mountRaceHud(page: Page) {
   }));
 }
 
-test("the race clock, rival, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
+test("the race clock, rival, route cues, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
   await mountRaceHud(page);
   const cdp = await page.context().newCDPSession(page);
   // The clock and a long rival name wrap at different widths. Include a notched
   // landscape phone and a tablet, where the desktop race panel used to overflow.
   for (const [width, height, top, side, bottom] of [
-    [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [568, 320, 0, 0, 0],
-    [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [768, 1024, 24, 0, 20],
+    [320, 540, 0, 0, 0], [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [568, 320, 0, 0, 0],
+    [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [740, 490, 0, 0, 0], [768, 1024, 24, 0, 20],
   ] as const) {
     await page.setViewportSize({ width, height });
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, left: side, right: side, bottom } });
@@ -229,22 +237,29 @@ test("the race clock, rival, radio and boost tips leave one another and the driv
       el("direction").textContent = "TO MARINA BLVD";
       el("race-count").className = "digit";
       el("race-count").textContent = "3";
-      el("notice").textContent = "Auto gas · Pull right stick down to brake";
-      el("race-caption").replaceChildren(Object.assign(document.createElement("small"), { textContent: "DAX · PINK SPIDER" }),
-        "Fine. I'm letting you lead. It's called servant leadership.");
     });
-    for (const phase of ["countdown", "rival", "radio"] as const) {
-      await page.evaluate(phase => {
+    for (const phase of ["countdown", "challenge", "rival", "turn", "recovery", "radio"] as const) {
+      const countdown = phase === "countdown" || phase === "challenge";
+      const turn = phase === "turn" || phase === "recovery" || phase === "radio";
+      const offCourse = phase === "recovery" || phase === "radio";
+      await page.evaluate(({ phase, countdown, turn, offCourse }) => {
         const el = (id: string) => document.getElementById(id)!;
         el("hud").classList.toggle("launching", phase === "countdown");
-        el("notice").hidden = el("race-count").hidden = phase !== "countdown";
-        el("race-caption").hidden = el("race-pay").hidden = el("race-nos-hint").hidden = phase === "countdown";
-      }, phase);
+        el("notice").textContent = phase === "challenge"
+          ? "$1,000 on it · Gas · Brake · drag to steer · Drift · Boost"
+          : "Auto gas · Pull right stick down to brake";
+        el("notice").hidden = el("race-count").hidden = !countdown;
+        el("race-caption").replaceChildren(Object.assign(document.createElement("small"), { textContent: "DAX · PINK SPIDER" }),
+          phase === "challenge" ? "Three chimes, then Go. Try to keep up." : "Fine. I'm letting you lead. It's called servant leadership.");
+        el("race-caption").hidden = phase === "countdown" || phase === "recovery";
+        el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown;
+        window.dispatchEvent(new CustomEvent("test-route", { detail: { turn, offCourse } }));
+      }, { phase, countdown, turn, offCourse });
       if (phase === "radio") await showMarinaRadio(page);
       const label = width + " × " + height + " " + phase;
       const issues = await page.evaluate(() => {
         const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
-          "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
+          "#race-turn", "#race-recovery", "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
           "#touch button", "#touch .thumbstick"];
         const items = [...document.querySelectorAll(selectors.join(","))].map(el => ({
           id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
@@ -260,12 +275,14 @@ test("the race clock, rival, radio and boost tips leave one another and the driv
       });
       expect(issues, label).toEqual([]);
       await expect(page.locator("#race-status")).toBeVisible();
-      if (phase === "countdown") await expect(page.locator("#notice")).toBeVisible();
-      else {
-        await expect(page.locator("#race-caption")).toBeVisible();
-        await expect(page.locator("#race-nos-hint")).toBeVisible();
-        await expect(page.locator("#race-standings")).toBeVisible();
-      }
+      if (countdown) {
+        await expect(page.locator("#notice")).toBeVisible();
+        await expect(page.locator("#race-count")).toBeVisible();
+      } else await expect(page.locator("#race-nos-hint")).toBeVisible();
+      if (phase !== "countdown") await expect(page.locator("#race-standings")).toBeVisible();
+      if (phase !== "countdown" && phase !== "recovery") await expect(page.locator("#race-caption")).toBeVisible();
+      if (turn) await expect(page.locator("#race-turn")).toBeVisible();
+      if (offCourse) await expect(page.locator("#race-recovery")).toBeVisible();
     }
     await page.locator("#caption-toggle").tap({ trial: true });
     const transcript = page.locator("#bayfm-line");

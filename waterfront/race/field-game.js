@@ -274,7 +274,7 @@ export function createStandingsHud() {
   const el = doc.createElement('div');
   el.id = 'race-standings'; el.hidden = true; el.setAttribute('role', 'status');
   el.style.cssText = 'position:fixed;left:16px;top:112px;z-index:20;min-width:186px;padding:6px 8px;border-radius:6px;background:rgba(16,20,26,.78);color:#e8ecf1;font:600 12px/1.45 system-ui,sans-serif;pointer-events:none';
-  doc.body.append(el);
+  (doc.getElementById?.('hud') ?? doc.body).append(el);
   let last = '';
   return {
     update(rows) {
