@@ -182,11 +182,13 @@ test('ground mask: a PNG of the region at 2 m a pixel; the shader reads it befor
   assert.equal(cover.match(/fcGroundCover\( fcSutroGround\(/g).length, 2, 'near and far ground both pass through the hill ground');
 });
 
-test('finishGoldenGateSet leaves other landmarks alone and adds the planting under Sutro Tower once', () => {
+test('finishGoldenGateSet leaves other landmarks alone and adds the planting under Sutro Tower once', async () => {
   const other = new THREE.Group(); other.name = 'landmark:coit-tower';
   assert.equal(finishGoldenGateSet(other), null);
   const sutro = new THREE.Group(); sutro.name = 'landmark:sutro-tower'; sutro.position.set(-5210.21, 255.22, 4468.51);
-  finishGoldenGateSet(sutro); finishGoldenGateSet(sutro);
+  // (the planting's data loads with the landmark: load-time T2)
+  const once = finishGoldenGateSet(sutro), twice = finishGoldenGateSet(sutro);
+  await Promise.all([once.ready, twice.ready]);
   assert.equal(sutro.children.filter((c) => c.name === 'Mount Sutro forest').length, 1);
   sutro.updateMatrixWorld(true);
   const cell = sutro.getObjectByName('Mount Sutro forest').children[0], p = new THREE.Vector3().setFromMatrixPosition(cell.matrixWorld);
