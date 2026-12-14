@@ -75,12 +75,13 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   }
   // A queued part runs in its own task after the frame (a MessageChannel message), not inside it.
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
-  let focus = at;
+  let focus = at, reach = Infinity;
   function next() {
     busy = false;
     // The nearest part whose code is here. A part whose code is still on the way keeps its place and
     // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
     // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
+    // (`reach`: on a drive, only a part near the camera; a far part does not take the turn of a near one that waits for its code)
     let best = -1, bestD = Infinity;
     for (let i = queue.length - 1; i >= 0; i--) {
       const code = codes.get(queue[i].name);
@@ -92,7 +93,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       }
       if (code && !code.mod) { fetchCode(code).catch(() => {}); continue; }
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
-      if (d <= bestD) { bestD = d; best = i; }
+      if (d < reach && d <= bestD) { bestD = d; best = i; }
     }
     if (best < 0) return;
     const [job] = queue.splice(best, 1);
@@ -127,6 +128,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };
+      reach = !wide && position ? DRIVE_NEAR_M : Infinity;
       if (channel) channel.port2.postMessage(0);
       else setTimeout(next, 0);
     },

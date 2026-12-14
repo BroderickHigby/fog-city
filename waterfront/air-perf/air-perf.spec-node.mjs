@@ -142,6 +142,10 @@ test('start queue (load-time T2): a part whose code is late or fails to load doe
     for (let i = 0; i < 2000 && built.length < n; i++) { q.pump({ x: -3000, z: 0 }); await new Promise((r) => setTimeout(r, 1)); }
     await new Promise((r) => setTimeout(r, 10));
   };
+  // (on a drive: the slow part is the only one near the camera, and no far part is built in its place)
+  for (let i = 0; i < 12; i++) { q.pump({ x: -3000, z: 0 }, false); await new Promise((r) => setTimeout(r, 1)); }
+  assert.deepEqual(built, [], 'a drive builds no far part while the near one waits for its code');
+  assert.equal(q.info().failed, 1, 'the part whose code did not load is dropped');
   await pumpTo(2);
   assert.deepEqual(built, ['fine', 'plain'], 'the parts whose code is here are built, nearest first');
   assert.equal(q.info().failed, 1, 'the part whose code did not load is dropped');
