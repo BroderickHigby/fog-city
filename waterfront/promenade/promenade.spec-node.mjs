@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import {prepareWorld} from '../world.mjs';
 import {CURB_BASE_LIFT,makeCurbs} from '../curbs.mjs';
 import {pointInPolygon} from '../south-waterfront/plan.mjs';
+import {riderFileFor} from '../occupants/index.js';
 import {FERRY} from '../south-waterfront/sites.mjs';
 import {spawnCab,advanceCab,tourInput,startFare,updateFare,DT} from '../journey.mjs';
 import {propsFromStreetDetail,propsNear} from '../../src/sim/props.ts';
@@ -377,4 +378,34 @@ test('the four-seat convertible uses the rear door at pickup and a single vault 
   assert.equal(landings,1);
   assert.equal(rider.state,'gone');
   assert.ok(Math.hypot(rider.x-origin.x,rider.z-origin.z)<6);
+});
+
+test('Ferry Plaza sellers work behind their tables and trade gestures with the shopper at each stall', () => {
+  for (const density of [1, .62]) {
+    const state = createCrowd(route, world, curbs, { density });
+    const vendors = state.people.filter(w => w.role === 'market vendor');
+    assert.equal(vendors.length, state.tents.length);
+    const speakers = new Set();
+    const car = still(180);
+    for (let t = 0; t < 540; t++) {
+      stepCrowd(state, car);
+      for (const vendor of vendors) {
+        const buyer = state.people[vendor.customer];
+        assert.ok(!(vendor.chat && buyer.chat));
+        if (vendor.chat) speakers.add(vendor.id);
+        if (buyer.chat) speakers.add(buyer.id);
+      }
+    }
+    for (const vendor of vendors) {
+      const tent = state.tents.find(t => t.customer === vendor.customer);
+      for (const shopper of state.people.filter(w => w.face?.x === tent.x && w.face.z === tent.z)) {
+        assert.notEqual(riderFileFor(shopper.id), riderFileFor(vendor.id));
+      }
+      const buyer = state.people[vendor.customer];
+      assert.ok(Math.hypot(vendor.x-tent.x, vendor.z-tent.z) < .25);
+      assert.ok(buyer.u < tent.u - 1.75 && vendor.u > tent.u);
+      assert.ok(speakers.has(buyer.id) && speakers.has(vendor.id));
+      assert.ok(Math.sin(vendor.heading)*(buyer.x-vendor.x)-Math.cos(vendor.heading)*(buyer.z-vendor.z)>1.7);
+    }
+  }
 });

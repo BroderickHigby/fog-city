@@ -107,6 +107,8 @@ const MEETINGS=[
   ['ferry','plaza',42],['ferry','plaza',196],['wharf','strip',2330],
   ['piers','strip',1172],['north-piers','strip',1974],['bay','strip',3617],
   ['fort','strip',4560],['marina','strip',5268],['crissy','strip',6974],
+  // Stop just before and after the stalls, then join the foot traffic.
+  ['ferry','plaza',116],['ferry','plaza',165],['ferry','plaza',246],['ferry','plaza',297],
 ];
 
 function placeFriends(state,spawn,density){
@@ -196,6 +198,7 @@ export function createCrowd(route,world,curbs,options={}){
           const s=tent.s+(n===1?range(g,-.6,.6):k?.7:-.7),u=tent.u-2.35+range(g,-.15,.15);
           const w=spawn(plaza,{mode:'stand',chat:next(g)<.4},s,u,1);
           w.face={x:tent.x,z:tent.z};
+          if(k===0)tent.customer=w.id;
         }
       }
     }
@@ -217,7 +220,7 @@ export function createCrowd(route,world,curbs,options={}){
         const r=track.runs[w.run],on=w.s+1.3;w.s=r&&on>r[1]-.5?r[0]+.5+(on-r[1])%Math.max(1,r[1]-r[0]-1):on;
       }
     }
-    place(state,w);
+    place(state,w,true);
   }
   placeFriends(state,spawn,density);
   for(const w of people){
@@ -225,12 +228,23 @@ export function createCrowd(route,world,curbs,options={}){
     w.tote=!w.jog&&!w.dog&&(track.kind==='plaza'?w.id%3===0:
       (track.area==='wharf'||track.area==='ferry')&&w.id%13===0);
   }
+  // One seller in the open space between the produce and the rear crates.
+  // Append them after the existing walkers to preserve rider and opening IDs.
+  // Deal the cast half a row out of phase so a shopper doesn't face a twin.
+  if(density>=.2)for(const track of tracks)for(const i of track.tents?.keys()??[]){
+    const n=track.tents.length,tent=track.tents[(i+Math.floor(n/2))%n];
+    const buyer=people[tent.customer];
+    if(!buyer)continue;
+    const vendor=spawn(track,{role:'market vendor',mode:'stand',face:{x:buyer.x,z:buyer.z}},tent.s,tent.u+.17,1);
+    place(state,vendor,true);
+    vendor.customer=buyer.id;
+  }
   return state;
 }
 
 // ------------------------------------------------------------------ geometry helpers
 const tmp={},tmp2={};
-function place(state,w){
+function place(state,w,initial=false){
   const track=state.tracks[w.track],px=w.x,pz=w.z;
   if(w.mode==='cross'&&w.crossing){
     const c=w.crossing,k=c.len>1e-6?Math.min(1,c.t/c.len):1;
@@ -239,6 +253,12 @@ function place(state,w){
     w.x=c.ax+(c.bx-c.ax)*k-uz*keep;w.z=c.az+(c.bz-c.az)*k+ux*keep;w.base=JUNCTION_TOP;
   }else if(!w.dodge){
     framePoint(track.frame,w.s,w.u,tmp);w.x=tmp.x;w.z=tmp.z;w.base=track.base===PLAZA_TOP?PLAZA_TOP:(w.u<0?ROAD_TOP:JUNCTION_TOP);
+  }
+  // The opening frame has no previous position to derive a heading from.
+  // Face the stall, the view, or the tangent of the actual walking lane.
+  if(initial){
+    w.heading=w.mode==='stand'?standingLook(w,track):Math.atan2(tmp.tx*w.dir,-tmp.tz*w.dir);
+    return;
   }
   const dx=w.x-px,dz=w.z-pz;
   // The path speed w.v excludes lateral steps around people and obstacles.
@@ -600,7 +620,18 @@ function stepPerson(state,w,v,car,cells,others,player){
         (w.leader<0||state.people[w.leader].mode!=='depart'))w.mode='walk';
       break;
     }
-    case 'stand':{const h=standingLook(w,track);if(h!==null)turnToward(w,h,2.4);break;}
+    case 'stand':{
+      const h=standingLook(w,track);
+      if(h!==null)turnToward(w,h,2.4);
+      if(w.customer!==undefined){
+        const buyer=state.people[w.customer];
+        const serving=Math.hypot(w.x-buyer.x,w.z-buyer.z)<3.5;
+        const beat=(state.tick+137*w.id)%540;
+        w.chat=serving&&beat<164;
+        buyer.chat=serving&&beat>=190&&beat<328;
+      }
+      break;
+    }
     case 'pause':case 'turn':{
       w.v=0;w.timer-=DT;
       const h=standingLook(w,track);if(h!==null)turnToward(w,h,w.mode==='turn'?3.4:2.2);

@@ -80,6 +80,13 @@ export function readyHoldAllowed(params) {
   return params.get('fly') !== '1';
 }
 
+// A direct "Take the wheel" on the Ferry grid can use the same street as
+// the opening race. A timed-out tile load must still use the normal hold.
+export function canDriveFromGrid(params, city, car) {
+  return params.get('readyHold') !== '1' && params.get('readyAll') !== '1'
+    && !params.has('qa') && city.startupSurfaceReady(car.x, car.z);
+}
+
 export function createReadiness({ busy, quietMs = QUIET_MS, now = () => performance.now() }) {
   let quietSince = null, last = 'start';
   const log = []; // (the reasons the city waited for, with the time each began: info() for runs and tests)

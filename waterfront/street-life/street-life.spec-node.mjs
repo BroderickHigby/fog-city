@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildKit, CAR_TYPES } from './kit.mjs';
-import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
+import { planBuilding, planKerb, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 
@@ -13,6 +13,17 @@ const roads = json('roads.json');
 const index = roadIndex(roads);
 const district = districtLookup(json('districts.json'));
 const flat = () => 50;
+
+test('parking and building fronts reuse the default grid only for the same street graph', () => {
+  const block = {edges: roads.edges.slice(0, 16)};
+  const cached = sharedRoadIndex(block);
+  assert.ok(cached.grid.size > 0);
+  assert.deepEqual(cached, roadIndex(block));
+  assert.equal(sharedRoadIndex(block), cached);
+  assert.notEqual(sharedRoadIndex({...block}), cached);
+  assert.equal(roadIndex(block, 20).cell, 20);
+  assert.equal(sharedRoadIndex(block).cell, 40);
+});
 
 test('every kit piece is a closed set of finite triangles with all attributes', () => {
   const kit = buildKit();

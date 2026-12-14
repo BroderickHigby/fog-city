@@ -56,6 +56,15 @@ const NEAR_FIRST_M = 1500;
  * on a slow line it yields to the start's own files.
  */
 const EARLY_M = 400;
+// Retain the normal warm-up on fast connections. This is elapsed browser time,
+// including module evaluation, the world, and the cab, not a device-quality flag.
+const WARMUP_BUDGET_MS = 5200;
+let slowOpening = false;
+export function prioritizeStreet() {
+  slowOpening = ON && !params.has('trailer') && !params.has('qa') &&
+    (navigator.connection?.saveData || performance.now() > WARMUP_BUDGET_MS);
+  return slowOpening;
+}
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
 /** No request moving for this long before playable: the start waits on a held file. */
 const STALL_MS = 60000;
@@ -89,6 +98,10 @@ let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = nul
 const stalled = [], log = { started: 0, held: 0, released: 0, early: 0 };
 /** A foreground rig from the opening pose or a policy "early" file near the camera. */
 function early(url) {
+  // The full Ferry Building and skinned walkers share bandwidth with the last
+  // street files. On a slow cold start let their existing preview and animated
+  // bodies cover the grid, then upgrade them as soon as the grid is playable.
+  if (slowOpening) return false;
   const v = viewer?.(), key = assetKey(url);
   return openingRigFiles.has(key) || Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
 }
