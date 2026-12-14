@@ -35,9 +35,10 @@ export function attachFlow(ctx) {
   const streets = createStreetIndex(ctx.roads);
   const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(() => fn(null), 60));
   function buildStreets(deadline) {
-    // (a browser that is never idle still gets a small batch each time the callback times out: about 1 ms)
-    if (!deadline || deadline.didTimeout) streets.add(200);
-    while (!streets.done && deadline && deadline.timeRemaining() > 3) streets.add(200);
+    // (about 0.15 ms a slice of 2000; a browser that is never idle still gets one batch, about 0.5 ms, each time
+    // the callback times out: the whole city takes some 13 ms)
+    if (!deadline || deadline.didTimeout) streets.add(4000);
+    while (!streets.done && deadline && deadline.timeRemaining() > 2) streets.add(2000);
     if (!streets.done) idle(buildStreets);
   }
   if (!streets.done) idle(buildStreets);
