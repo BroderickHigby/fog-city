@@ -37,7 +37,7 @@ export function tellBlock(news, stats, { money = dollars, count = groups } = {})
     notes.push({
       kind: 'street', key: 'street-done', tone: 'mint', glyph: '✓', priority: 1,
       title: (s.free ? 'All of ' : 'Every block of ') + s.name,
-      line: count(s.blocks) + ' blocks · ' + kmNumber(s.metres) + ' km · ' + count(stats.streets.done) + ' streets done',
+      line: count(s.blocks) + ' blocks · ' + kmNumber(s.metres) + ' km · ' + (stats.streets.done === 1 ? '1 street' : count(stats.streets.done) + ' streets') + ' done',
     });
   }
   if (news.districtSteps.length && district) {

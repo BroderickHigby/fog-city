@@ -11,9 +11,9 @@
 //   page.js      the "Streets" page of the Career panel
 //
 // The HUD has no permanent element of this module: it speaks through the notes only. Nothing counts while the
-// autopilot drives, on foot, in the air (free flight) or riding along; a race, a fare and a Playground run count
-// like free roam (the player drives). The lookup is built in idle time after attach (about 80 ms of work in
-// slices of 3 ms), and the count starts when it is ready.
+// autopilot drives, on foot, on a streetcar, riding along or in free flight; a race, a fare and a Playground run
+// count like free roam (the player drives). The lookup is built in idle time after attach (about 100 ms of work
+// in slices of 3 ms), and the count starts when it is ready.
 //
 // For the map layer of the next wave (globalThis.__fogLoops.module('streets')):
 //   isDriven(id)   true when the block with this edge id (`c<CNN>`, ctx.roads.edges[].id) is driven
@@ -24,7 +24,8 @@
 //                    metres, driven, blocks, drivenBlocks, done, reached }] } }; metres are street metres
 //   counts(id)     false for an edge that is no block of the count (walk-only, or on the closed list)
 // Before the lookup is ready isDriven() is false, driven() is [] and stats().ready is false. A `street` event
-// ({ id, name, district, metres, newName }) is emitted for every new block, so a layer can also draw as they come.
+// ({ id, name, district, metres, newName }) is emitted for every new block, so a layer can also draw as they come
+// (`name` is '' for a block with no real name: the road file's "Unnamed 42" counts for the percent only).
 import { addStyle, count, el, money } from '../loops/ui.js';
 import { createBlocks } from './blocks.mjs';
 import { CLOSED } from './closed.mjs';
