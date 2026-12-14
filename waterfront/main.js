@@ -314,7 +314,7 @@ async function start() {
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'));
+  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
@@ -331,10 +331,9 @@ async function start() {
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
-  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  const sceneLook = createLook(renderer, { level: lookLevelFromParams(params) });
+  const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
   const viewport = $('world');
   viewport.append(renderer.domElement);
