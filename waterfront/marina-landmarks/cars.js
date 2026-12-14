@@ -10,12 +10,12 @@ import * as T from 'three';
 import { PLAIN_FINISH } from '../taxi-lighting/fleet-materials.js';
 import { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../fleet-tiers.mjs';
 
-/** Float32 world-space copy of a mesh's triangles: positions, normals, one colour. */
+/** Float32 world-space copy of a mesh's triangles: positions, normals and baked colours. */
 function bake(mesh, colour, pos, nor, col) {
   const g = mesh.geometry, p = g.attributes.position, n = g.attributes.normal;
   const m = mesh.matrixWorld, nm = new T.Matrix3().getNormalMatrix(m);
   const v = new T.Vector3(), w = new T.Vector3();
-  const index = g.index;
+  const index = g.index, tint = mesh.material?.vertexColors && g.attributes.color;
   const count = index ? index.count : p.count;
   for (let i = 0; i < count; i++) {
     const k = index ? index.getX(i) : i;
@@ -23,7 +23,8 @@ function bake(mesh, colour, pos, nor, col) {
     pos.push(v.x, v.y, v.z);
     if (n) { w.set(n.getX(k), n.getY(k), n.getZ(k)).applyMatrix3(nm).normalize(); nor.push(w.x, w.y, w.z); }
     else nor.push(0, 1, 0);
-    col.push(colour.r, colour.g, colour.b);
+    if (tint) col.push(colour.r * tint.getX(k), colour.g * tint.getY(k), colour.b * tint.getZ(k));
+    else col.push(colour.r, colour.g, colour.b);
   }
 }
 
@@ -86,6 +87,7 @@ async function loadDistant(id) {
 
 /**
  * Instanced parked cars under `parent`. `cars`: [{ x, z, heading, nudge, model, colour }].
+ * An optional car.pose is the road-level matrix shared by all parts and tiers.
  * `load(id)` resolves a vehicle root; `loadFar(id)` (optional) its far-tier root or null.
  * Returns { meshes, count, error, setViewer(x, z, dy = 0) }.
  */
@@ -101,9 +103,14 @@ export async function parkCars(parent, cars, { load = loadModel, loadFar = load 
   const pose = new T.Object3D(), col = new T.Color();
   const sets = [];
   const place = (mesh, i, c, lift) => {
-    pose.position.set(c.x + Math.sin(c.heading) * c.nudge, ground(c.x, c.z) + lift + 0.06, c.z - Math.cos(c.heading) * c.nudge);
-    pose.rotation.set(0, -c.heading, 0);
-    pose.updateMatrix();
+    if (c.pose) {
+      // Normalize each model's tyre bottoms in its own frame before tilting it.
+      pose.matrix.makeTranslation(0, lift, 0).premultiply(c.pose);
+    } else {
+      pose.position.set(c.x + Math.sin(c.heading) * c.nudge, ground(c.x, c.z) + lift + 0.06, c.z - Math.cos(c.heading) * c.nudge);
+      pose.rotation.set(0, -c.heading, 0);
+      pose.updateMatrix();
+    }
     mesh.setMatrixAt(i, pose.matrix);
     if (mesh.instanceColor || mesh.userData.painted) mesh.setColorAt(i, col.set(c.colour));
   };

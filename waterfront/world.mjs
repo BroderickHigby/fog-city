@@ -8,6 +8,7 @@ import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
 import { replaceMiraSite } from './city-facades/mira/site.mjs';
 import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
+import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -132,7 +133,7 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
     const index = neighborhoodTiles.indexOf(parkTile);
     neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradePotreroTile).map(gradeLincolnTile)));
+  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
   const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{

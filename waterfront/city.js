@@ -9,6 +9,8 @@ import {createPierSeventeen} from './embarcadero/pier-seventeen.js';
 import {pier17Cut,pier17Relief} from './embarcadero/pier-seventeen-site.mjs';
 import { lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
 import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
+import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
+import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
 import { potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
 import { correctSomaCollider } from './soma-streets/grade.mjs';
@@ -258,7 +260,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
     authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
-    transform: replaceRecords,
+    transform: collider => gradeTelegraphTile(replaceRecords(collider)),
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
@@ -320,6 +322,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
+    prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground);
     return gltf;
   };
   const conformed = { tiles: 0, vertices: 0 };
