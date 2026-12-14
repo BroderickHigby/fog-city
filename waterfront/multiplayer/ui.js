@@ -92,9 +92,19 @@ function el(tag, props = {}, ...children) {
 const stats = (s) => (s?.races ? s.races + (s.races === 1 ? ' race' : ' races') + ' · ' + s.wins + (s.wins === 1 ? ' win' : ' wins') : 'No races yet');
 
 /**
+ * The drivers online the panel lists (online-store.mjs driversOnline): those with an account (a pid) who are not
+ * in the player's room (`room`: as setRoom has it, or null), the first `max` by name. Returns { rows, more (how many were cut) }.
+ */
+export function onlineRows(list, room, max = 50) {
+  const inRoom = new Set([...(room?.players.values() ?? [])].map((p) => p.pid).filter(Boolean));
+  const out = list.filter((d) => d.pid && !inRoom.has(d.pid)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return { rows: out.slice(0, max), more: Math.max(0, out.length - max) };
+}
+
+/**
  * courses: [{ id, name, km, laps }]. on: { quick(), create(), join(code), leave(), rename(name), google(credential),
- * signOut(), propose(courseId), answer('in' | 'out'), cancel(), quit(), invite() -> the link } (each may return a
- * promise of { ok, message }).
+ * signOut(), propose(courseId), answer('in' | 'out'), cancel(), quit(), invite() -> the link, report(slot, why), hide(slot),
+ * reportOnline({ pid, name }, why), hideOnline({ pid, name }), deleteAll() } (each may return a promise of { ok, message }).
  */
 export function createUi({ $, courses, on, slotColour, app = false }) {
   document.head.append(el('style', { textContent: STYLE }));
@@ -177,8 +187,41 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     el('h3', { textContent: 'Drivers' }), players, askBox, el('h3', { textContent: 'Race' }), el('div', { className: 'row' }, courseSelect, raceBtn), raceLine, quitBtn);
   room.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
+  // (lobby and room: the drivers online outside the player's room, as on the maps, each with Hide and Report:
+  // App Store Review Guideline 1.2 asks for both beside what other players show)
+  const onlineCount = el('span', {}), onlineItems = el('ul', { ariaLabel: 'Drivers online' });
+  const onlineMore = el('p', { className: 'quiet-text', hidden: true }), onlineAsk = el('div', {});
+  const onlineBox = el('details', { className: 'hidden-list', hidden: true }, el('summary', {}, onlineCount), onlineItems, onlineMore, onlineAsk);
+  let online = [], shownOnline = null;
+  function onlineRow(d) {
+    const hidden = isHidden(d), acts = el('span', { className: 'acts' });
+    const toggle = el('button', { type: 'button', textContent: hidden ? 'Show' : 'Hide', title: hidden ? 'Show this driver\'s name again' : 'Stop seeing this driver\'s name' });
+    toggle.onclick = hidden ? () => showDriver(d) : () => { on.hideOnline(d); say(d.name + ' is hidden. Hidden drivers below shows them again.'); };
+    const flag = el('button', { type: 'button', textContent: 'Report', title: 'Tell us about this driver' });
+    flag.onclick = async () => {
+      const why = await askReason(onlineAsk, { text: 'Report ' + shownName(d) + '. Why?', reasons: REPORT_REASONS });
+      if (!why) return;
+      say('Sending the report…');
+      await run(flag, () => on.reportOnline({ pid: d.pid, name: d.name }, why));
+    };
+    acts.append(toggle, flag);
+    return el('li', { className: hidden ? 'hidden-driver' : '' }, el('span', { textContent: shownName(d) }), acts);
+  }
+  function showOnline() {
+    if (panel.hidden) { shownOnline = null; return; } // (drawn when the panel opens)
+    const { rows, more } = onlineRows(online, lastRoom);
+    const key = rows.map((d) => d.pid + ':' + d.name + ':' + isHidden(d)).join('|') + '|' + more;
+    if (key === shownOnline) return;
+    shownOnline = key;
+    onlineBox.hidden = !rows.length;
+    onlineCount.textContent = 'Drivers online (' + (rows.length + more) + ')';
+    onlineItems.replaceChildren(...rows.map(onlineRow));
+    onlineMore.hidden = !more;
+    onlineMore.textContent = 'and ' + more + ' more';
+  }
+
   const closeBtn = el('button', { type: 'button', className: 'x', ariaLabel: 'Close', textContent: '×' });
-  const panel = el('section', { id: 'mp-panel', hidden: true, ariaLabel: 'Multiplayer' }, el('h2', {}, el('span', { textContent: app ? 'Multiplayer' : 'Multiplayer · test build' }), closeBtn), lobby, room, note, account);
+  const panel = el('section', { id: 'mp-panel', hidden: true, ariaLabel: 'Multiplayer' }, el('h2', {}, el('span', { textContent: app ? 'Multiplayer' : 'Multiplayer · test build' }), closeBtn), lobby, room, onlineBox, note, account);
   document.body.append(panel);
   // (typing a name or a code must not drive the car)
   for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => { if (e.key === 'Escape') { close(); return; } if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) e.stopPropagation(); });
@@ -194,6 +237,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     if (menu?.getAttribute('aria-expanded') === 'true') menu.click();
     panel.hidden = false;
     openBtn.setAttribute('aria-expanded', 'true');
+    showOnline();
   }
   function close() { panel.hidden = true; openBtn.setAttribute('aria-expanded', 'false'); }
   const toggle = () => (panel.hidden ? open() : close());
@@ -220,7 +264,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   let shownCount = null, shownStandings = '', shownStatus = '', shownOffer = '', shownResult = null, lastRoom = null, lastLink = 'open';
   const names = (list, ctx) => list.map((i) => (ctx.nameOf ? ctx.nameOf(i) : ctx.players.get(i)?.name)).filter(Boolean);
   // (the lists follow the hidden drivers, whichever panel hid or showed one)
-  onHiddenChange(() => { showHidden(); if (lastRoom) api.setRoom(lastRoom, lastLink); });
+  onHiddenChange(() => { showHidden(); showOnline(); if (lastRoom) api.setRoom(lastRoom, lastLink); });
 
   /** One driver in the room's list: their colour and name, and for the others Hide (or Show) and Report. */
   function driverRow(r, slot, p) {
@@ -287,6 +331,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       const n = r ? r.players.size : 0;
       openBtn.replaceChildren(...(r ? (r.open ? ['Lobby · ', el('b', { textContent: String(n) })] : ['Room ', el('b', { textContent: r.code }), ' · ' + n]) : ['Multiplayer']));
       introBtn.replaceChildren(...(r ? (r.open ? ['In the lobby · ', el('b', { textContent: String(n) }), n === 1 ? ' driver' : ' drivers'] : ['In room ', el('b', { textContent: r.code }), ' · ' + n + (n === 1 ? ' driver' : ' drivers')]) : ['Play with friends']));
+      showOnline();
       if (!r) return;
       codeLine.textContent = r.code;
       roomKind.textContent = (r.open ? 'the lobby' : 'private room') + ' · ' + n + '/' + capacity(r.code) + (link === 'open' ? '' : ' · reconnecting…');
@@ -303,7 +348,7 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       raceBtn.disabled = !(phase === 'idle' || phase === 'result') || Boolean(ctx.blocked);
       courseSelect.disabled = raceBtn.disabled;
       quitBtn.hidden = !(mine && (phase === 'grid' || phase === 'countdown' || phase === 'racing'));
-      const byName = view.by !== undefined && ctx.nameOf && ctx.players.has(view.by) ? ctx.nameOf(view.by) : view.byName;
+      const byName = view.by !== undefined && ctx.nameOf && ctx.players.has(view.by) ? ctx.nameOf(view.by) : shownName({ name: view.byName });
       raceLine.textContent = phase === 'idle' || phase === 'result' ? (ctx.blocked ?? 'Everyone in the room is asked to join. One driver can race the clock.')
         : phase === 'gather' ? byName + ' is starting ' + name + '.'
           : phase === 'racing' || phase === 'countdown' ? 'Racing ' + name + ': ' + names(view.entrants, ctx).join(', ') + '.' : 'On the grid: ' + name + '.';
@@ -371,6 +416,8 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
       resultList.replaceChildren(...r.rows.map((row) => el('li', { className: row.i === r.me ? 'me' : '' }, el('span', { textContent: ordinal(row.place) }), el('span', { textContent: row.name }),
         el('span', { textContent: row.ms !== null ? raceTime(row.ms) : 'out' }))));
     },
+    /** The drivers online (online-store.mjs driversOnline: [{ id, name, pid }]); the panel lists those outside the room. */
+    setOnline(list) { online = list; showOnline(); },
     toast(text) {
       const item = el('div', { textContent: text });
       toasts.append(item);
@@ -379,7 +426,8 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
     },
     info: () => ({ open: !panel.hidden, note: note.textContent, offer: offer.hidden ? null : offerText.textContent, count: count.hidden ? null : count.textContent, status: status.hidden ? null : status.textContent,
       standings: standings.hidden ? null : [...standings.children].map((li) => li.textContent), result: result.hidden ? null : [...resultList.children].map((li) => li.textContent), button: openBtn.textContent,
-      drivers: [...players.children].map((li) => li.querySelector('span')?.textContent ?? ''), hidden: hiddenDrivers().map((d) => d.name) }),
+      drivers: [...players.children].map((li) => li.querySelector('span')?.textContent ?? ''), hidden: hiddenDrivers().map((d) => d.name),
+      online: onlineBox.hidden ? [] : [...onlineItems.children].map((li) => li.querySelector('span')?.textContent ?? '') }),
   };
   return api;
 }

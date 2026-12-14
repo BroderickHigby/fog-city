@@ -53,6 +53,27 @@ test('a driver hidden by name alone is hidden in multiplayer under that name, wh
   assert.equal(isHidden({ pid: 'pid-1', name: 'Someone-Else' }), false);
 });
 
+test('a driver hidden by name from a fastest-times list, then hidden or reported with a pid, keeps that pid: a new name does not bring them back', (t) => {
+  const storage = freshStorage();
+  let heard = 0;
+  t.after(onHiddenChange(() => heard++));
+  assert.equal(hideDriver({ name: 'Fog_Runner' }), true);
+  assert.equal(hideDriver({ pid: 'pid-fog', name: 'fog-runner' }), true, 'the pid is kept on that entry');
+  assert.equal(heard, 2);
+  assert.deepEqual(hiddenDrivers().map((d) => [d.pid, d.name]), [['pid-fog', 'Fog_Runner']]);
+  assert.deepEqual(JSON.parse(storage.getItem(KEY)).map((e) => e.pid), ['pid-fog'], 'and saved');
+  assert.equal(isHidden({ pid: 'pid-fog', name: 'Renamed-Driver' }), true);
+  assert.equal(isHidden({ name: 'Fog_Runner' }), true, 'the name on the lists stays hidden');
+  // (once the entry has a pid, nothing more changes for that driver)
+  assert.equal(hideDriver({ pid: 'pid-fog', name: 'Renamed-Driver' }), false);
+  assert.equal(heard, 2);
+  // (a driver hidden by pid already is not given a second pid by a name-only entry)
+  hideDriver({ name: 'Ana' });
+  hideDriver({ pid: 'pid-ana', name: 'Bo' });
+  assert.equal(hideDriver({ pid: 'pid-ana', name: 'Ana' }), false);
+  assert.deepEqual(hiddenDrivers().map((d) => [d.pid, d.name]), [['pid-ana', 'Bo'], [null, 'Ana'], ['pid-fog', 'Fog_Runner']]);
+});
+
 test('a hidden driver is shown as HIDDEN_NAME and everyone else by their own name', () => {
   freshStorage();
   hideDriver({ pid: 'pid-ana', name: 'Ana' });

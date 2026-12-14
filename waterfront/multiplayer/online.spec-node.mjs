@@ -1,10 +1,13 @@
 // Who is online, the parts with no DOM: the places on the wire, the answer each player gets, the maps' store
-// and the page's socket.
+// (and the Multiplayer panel's list from it) and the page's socket.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ONLINE, cleanAt, onlineList } from './protocol.mjs';
-import { clearOnline, onlineCount, onlineDrivers, setOnline } from './online-store.mjs';
+import { clearOnline, driversOnline, onOnlineChange, onlineCount, onlineDrivers, setOnline } from './online-store.mjs';
 import { startOnline } from './online.mjs';
+import { hideDriver, useHiddenStorage } from '../online-safety/hidden.mjs';
+
+useHiddenStorage(null); // (the hidden list in this page's memory only)
 
 test('a place is rounded to the metre, its heading kept in one turn, and nonsense is no place', () => {
   assert.deepEqual(cleanAt({ x: 12.6, z: -40.2, h: -Math.PI / 2 }), { x: 13, z: -40, h: 4.71 });
@@ -38,6 +41,31 @@ test('the maps draw a driver gliding from its last place to its new one over one
   assert.deepEqual(onlineDrivers(9000), []);
   clearOnline();
   assert.equal(onlineCount(), 0);
+});
+
+test('the panel\'s list keeps each driver\'s own name and pid, and hears who comes, goes or takes a new name, not who only moves', (t) => {
+  clearOnline();
+  let heard = 0;
+  const stop = onOnlineChange(() => heard++);
+  t.after(() => { stop(); clearOnline(); useHiddenStorage(null); });
+  setOnline({ list: [[1, 'Ana', 0, 0, 0, 'pid-ana'], [2, 'Visitor-0042', 5, 0, 0]], count: 3 }, 1000);
+  assert.equal(heard, 1);
+  assert.deepEqual(driversOnline(), [{ id: 1, name: 'Ana', pid: 'pid-ana' }, { id: 2, name: 'Visitor-0042', pid: null }]);
+  setOnline({ list: [[1, 'Ana', 30, 0, 1, 'pid-ana'], [2, 'Visitor-0042', 9, 2, 0]], count: 3 }, 2000);
+  assert.equal(heard, 1, 'moves alone change nothing for the list');
+  // (a hidden driver keeps their name here: the panel shows them as Hidden driver, with Show)
+  hideDriver({ pid: 'pid-ana', name: 'Ana' });
+  assert.deepEqual([driversOnline()[0].name, onlineDrivers(2000)[0].name], ['Ana', '']);
+  setOnline({ list: [[1, 'Ana-B', 30, 0, 1, 'pid-ana']], count: 2 }, 3000);
+  assert.equal(heard, 2);
+  assert.deepEqual(driversOnline(), [{ id: 1, name: 'Ana-B', pid: 'pid-ana' }]);
+  // (a closed connection, as after "Delete my online data": nobody)
+  clearOnline();
+  assert.equal(heard, 3);
+  assert.deepEqual(driversOnline(), []);
+  stop();
+  setOnline({ list: [[7, 'Bo', 0, 0, 0, 'pid-bo']], count: 2 }, 4000);
+  assert.equal(heard, 3, 'stopped');
 });
 
 test('the page says hello, then where it is every few seconds, and says nothing from a hidden tab', () => {

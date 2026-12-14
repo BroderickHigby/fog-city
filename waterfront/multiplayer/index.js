@@ -14,9 +14,10 @@ import { createCarViews, slotColour } from './cars.js';
 import { createIdentity } from './identity.mjs';
 import { createLink } from './link.mjs';
 import { startOnline } from './online.mjs';
-import { onlineCount } from './online-store.mjs';
-import { HZ, createLiveRace, liveStandings } from './live-race.mjs';
+import { driversOnline, onOnlineChange, onlineCount } from './online-store.mjs';
+import { HZ, createLiveRace, liveStandings, seenName } from './live-race.mjs';
 import { FLAG, MP, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
+import { inviteUrl } from './setup.mjs';
 import { SMOOTH, createTrack } from './smooth.mjs';
 import { createUi } from './ui.js';
 import { deleteOnlineData, deleteSummary, inApp, registerOnlineService } from '../online-safety/accounts.mjs';
@@ -33,6 +34,7 @@ const REACH = 14, GRACE_TICKS = 90;
 const WHY = Object.freeze({ fare: 'Finish your fare first.', foot: 'Get back in a car first.', mode: 'Take the wheel first.', busy: 'Finish what you are doing first.', race: 'Finish your race with Dax first.' });
 /** Set by "Delete my online data": this device makes no new account and joins no lobby until the player joins again. */
 const OFF_KEY = 'fogcity.mp.off.v1';
+const THANKS = 'Thanks. We aim to review every report within one day. You will not see this driver again; Hidden drivers below shows them again.';
 
 /**
  * setup: { base, room } (setup.mjs). scene, $ (getElementById), ground(x, z), springs(car) (a resting
@@ -135,13 +137,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       history.replaceState(history.state, '', url);
     } catch { /* an embedded page without history */ }
   }
-  function inviteLink() {
-    const url = new URL(location.href);
-    url.search = '';
-    if (setup.local) url.searchParams.set('mp', '1');
-    url.searchParams.set('room', room.code);
-    return url.href;
-  }
+  // (inside the apps the page's own address opens nowhere else: the link goes to the game's site)
+  const inviteLink = () => inviteUrl(location.href, room.code, { local: setup.local, app });
 
   function onWelcome(m) {
     views.hideAll();
@@ -217,6 +214,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         views.hideAll();
         room = null; link = null;
         if (detail.code === 4003 && code && isOpenRoom(code) && full.size < 4) { full.add(code); void quick(); return; }
+        if (detail.code === 4005) lobby = false; // (an account closed for abuse: the lobby is not asked for again until the player presses Join)
         if (detail.code !== 1000) ui.say(detail.code === 4004 && app ? 'Update Fog City to play online.' : detail.error?.message ?? (detail.code === 4003 ? 'That room is full.' : detail.code === 4005 ? 'This account can no longer play online.' : 'The room closed the connection.'), true);
         setUrl(null);
       }
@@ -234,7 +232,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       // (joining after "Delete my online data" is the player's choice to play online again)
       if (off) { setOff(false); online ??= startOnline({ base: setup.base, session: () => identity.token, where: () => whereNow }); }
       const s = await identity.start();
-      if (!s.ok) return { ok: false, offline: Boolean(s.offline), message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
+      if (!s.ok) return { ok: false, offline: Boolean(s.offline), banned: s.error === 'banned', message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
       showAccount();
       leave(false);
       wantedCode = code;
@@ -249,7 +247,10 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     const r = await identity.quick([...full]);
     if (auto && (!lobby || room || link || entering || wanted)) return { ok: false, message: '' };
     if (!r.ok) return { ok: false, message: 'The multiplayer server is not answering. Try again in a moment.' };
-    return enter(r.data.code);
+    const e = await enter(r.data.code);
+    // (an account closed for abuse is told once, here when nobody pressed Join; the lobby is not asked for again until they do)
+    if (e.banned) { lobby = false; if (auto) ui.say(e.message, true); }
+    return e;
   }
   function leave(clearUrl = true) {
     race.quit();
@@ -283,7 +284,14 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (!p || slot === room.me) return { ok: false, message: 'That driver has left.' };
     if (!link?.send({ t: 'report', i: slot, why })) return { ok: false, message: 'Not connected to the room. Try again in a moment.' };
     hideDriver(p);
-    return { ok: true, message: 'Thanks. We aim to review every report within one day. You will not see this driver again; Hidden drivers below shows them again.' };
+    return { ok: true, message: THANKS };
+  }
+  /** Report a driver online outside the room (the panel's Drivers online list): the server keeps it; the player stops seeing them. */
+  async function reportOnline({ pid, name }, why) {
+    const r = await identity.report({ pid, name, why });
+    if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering. Try again in a moment.' : r.message };
+    hideDriver({ pid, name });
+    return { ok: true, message: THANKS };
   }
   // (a driver hidden or shown again, here or in another panel: their tag, the lists and the cards follow)
   onHiddenChange(() => { if (!room) return; for (const [slot] of others()) showView(slot); refresh(); });
@@ -310,6 +318,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     async signOut() { identity.signOut(); leave(); await identity.start(); showAccount(); online?.renew(); return { ok: true, message: 'Signed out on this device.' }; },
     report: (slot, why) => report(slot, why),
     hide(slot) { const p = room?.players.get(slot); if (p) hideDriver(p); },
+    reportOnline: (d, why) => reportOnline(d, why),
+    hideOnline(d) { hideDriver({ pid: d.pid, name: d.name }); },
     async deleteAll() { const r = await deleteOnlineData(); return { ok: r.ok, message: deleteSummary(r) }; },
     propose(courseId) {
       const why = blocked();
@@ -322,6 +332,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   } });
   ui.setRoom(null);
   refreshRace();
+  // (the panel's Drivers online list: nobody after "Delete my online data")
+  onOnlineChange(() => ui.setOnline(off ? [] : driversOnline()));
   // (who this device is, and whether Google sign-in is on: asked in the background, the drive does not wait;
   // after "Delete my online data" nothing is asked until the player joins again)
   if (off) { started = true; showAccount(); } else {
@@ -352,7 +364,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       if (wanted && !room && !link && !entering && Date.now() >= wantedAt) {
         // (the room a link named: a server that does not answer at once, as while the city is still loading, is asked again a few times)
         const code = wanted; wanted = null;
-        void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else ui.say(r.message, true); });
+        void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else { if (r.banned) lobby = false; ui.say(r.message, true); } });
       }
       if (lobby && started && !wanted && !room && !link && !entering && Date.now() >= lobbyAt) {
         lobbyAt = Date.now() + LOBBY_RETRY_MS;
@@ -399,14 +411,14 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       } else ui.count(info && info.finishedMs === null && nowMs < goShownUntil ? 'GO' : null);
       if (info?.started && (view.phase === 'racing' || view.phase === 'countdown')) {
         const cars = view.entrants.map((slot) => ({ i: slot, name: nameOf(slot), metre: slot === room.me ? info.best : room.players.get(slot)?.metre }));
-        const rows = liveStandings(cars, view.done ?? []);
+        const rows = liveStandings(cars, view.done ?? [], room.players);
         const lead = rows.find((r) => r.ms === null)?.metre ?? 0;
         for (const r of rows) { r.me = r.i === room.me; r.gapM = r.ms === null ? lead - r.metre : 0; }
         const own = rows.find((r) => r.me);
         ui.status({ place: own?.place ?? rows.length, of: rows.length, seconds: race.clock(), finished: info.finishedMs !== null });
         ui.standings(rows.length > 1 ? rows : null);
       } else { ui.status(null); ui.standings(null); }
-      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: view.rows.map((r) => ({ ...r, name: room.players.has(r.i) ? nameOf(r.i) : r.name })), me: room.me } : null);
+      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: view.rows.map((r) => ({ ...r, name: seenName(room.players, r.i, r.name) })), me: room.me } : null);
       if (frames % 20 === 0) refreshRace();
     },
 

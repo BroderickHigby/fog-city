@@ -398,6 +398,25 @@ test('the empty and offline lists keep their one line and no buttons', async () 
   assert.deepEqual([list.textContent, buttonsIn(list).length], ['No list now.', 0]);
 });
 
+test('a list that comes back after the panel was closed is not drawn; opening the panel again loads it afresh', async () => {
+  // (2026-12-14: a list asked for when the panel opened came back after its test ended and the page was gone)
+  const client = fakeClient();
+  const p = await openPanel(client);
+  const names = () => rows(p.element).map((r) => r.cells[1]);
+  assert.deepEqual(names(), ['Fast-1234', 'Me-0001', 'Slow-9999']);
+  let answer;
+  client.top = (id) => { client.calls.top.push(id); return new Promise((resolve) => { answer = resolve; }); };
+  const pending = p.showTop();
+  p.element.open = false;
+  answer({ ok: true, data: { entries: [] } });
+  await pending;
+  assert.deepEqual(names(), ['Fast-1234', 'Me-0001', 'Slow-9999'], 'the closed panel keeps the list it showed');
+  client.top = async (id) => { client.calls.top.push(id); return { ok: true, data: { entries: [] } }; };
+  p.element.open = true;
+  p.element.dispatchEvent(new Event('toggle'));
+  await until(() => theList(p.element).textContent === 'No times yet. Be the first.', 'the list loaded again');
+});
+
 test('Report asks why right under the list, sends the name, reason and course, then hides the name', async () => {
   const client = fakeClient();
   const { element: panel } = await openPanel(client);

@@ -109,7 +109,8 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
     if (!courses.length) return;
     const id = courseSelect.value;
     const r = await client.top(id);
-    if (id !== courseSelect.value) return; // (the player chose another course while this one loaded)
+    // (the player chose another course while this one loaded, or closed the panel: opening it again loads the list afresh)
+    if (id !== courseSelect.value || !panel.open) return;
     drawn = { id, r };
     drawTop();
   }

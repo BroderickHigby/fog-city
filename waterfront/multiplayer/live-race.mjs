@@ -4,6 +4,7 @@
 // is over the line. Pure: the course, the room's clock and the game's hooks are handed in.
 import { advanceProgress, createProgress, crossed, respawnPose, respawnSpeed } from '../race/course.mjs';
 import { gridSlots } from '../race/field.mjs';
+import { shownName } from '../online-safety/hidden.mjs';
 
 /** Sim ticks a second (src/sim/contract.ts DT). */
 export const HZ = 60;
@@ -102,13 +103,20 @@ export function createLiveRace({ courseOf, send, serverNow, place, release, read
 }
 
 /**
- * The order of the race as this player sees it: the cars over the line by their times, then the
- * rest by their counted metres. cars: [{ i, name, metre }] (every entrant, this player too);
- * done: the room's [{ i, name, ms }]. Returns [{ i, name, ms (null while out), metre, place }].
+ * The name this player sees for the driver in `slot`: the room's player while they are still in it (it
+ * carries the pid), else the name the room sent. A driver the player hid is HIDDEN_NAME (online-safety/hidden.mjs).
  */
-export function liveStandings(cars, done = []) {
+export const seenName = (players, slot, name) => shownName(players?.get(slot) ?? { name });
+
+/**
+ * The order of the race as this player sees it: the cars over the line by their times, then the
+ * rest by their counted metres. cars: [{ i, name, metre }] (every entrant, this player too, named as
+ * shown); done: the room's [{ i, name, ms }], named here by seenName with the room's `players`.
+ * Returns [{ i, name, ms (null while out), metre, place }].
+ */
+export function liveStandings(cars, done = [], players = null) {
   const over = new Set(done.map((d) => d.i));
-  const out = [...done.map((d) => ({ i: d.i, name: d.name, ms: d.ms, metre: Infinity })),
+  const out = [...done.map((d) => ({ i: d.i, name: seenName(players, d.i, d.name), ms: d.ms, metre: Infinity })),
     ...cars.filter((c) => !over.has(c.i)).sort((a, b) => (b.metre ?? 0) - (a.metre ?? 0)).map((c) => ({ i: c.i, name: c.name, ms: null, metre: c.metre ?? 0 }))];
   out.forEach((row, k) => { row.place = k + 1; });
   return out;

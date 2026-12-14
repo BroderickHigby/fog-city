@@ -55,11 +55,20 @@ export function isHidden(d) {
 /** The name to show for `d`: theirs, or HIDDEN_NAME. */
 export const shownName = (d) => (isHidden(d) ? HIDDEN_NAME : String(d?.name ?? ''));
 
-/** Hide a driver ({ pid?, name }). */
+/** Hide a driver ({ pid?, name }). True when the list changed. */
 export function hideDriver(d) {
   const who = driver(d);
-  if ((!who.pid && !who.key) || isHidden(d)) return false;
-  entries = [{ pid: who.pid, name: cut(d.name), key: who.key, at: Date.now() }, ...load()].slice(0, MAX);
+  if (!who.pid && !who.key) return false;
+  const known = load().filter((e) => same(e, who));
+  if (known.length) {
+    // (hidden by name from a fastest-times list, met now with a pid: the pid keeps them hidden under a new name)
+    const named = who.pid && !known.some((e) => e.pid) ? known[0] : null;
+    if (!named) return false;
+    entries = entries.map((e) => (e === named ? { ...e, pid: who.pid } : e));
+    save();
+    return true;
+  }
+  entries = [{ pid: who.pid, name: cut(d.name), key: who.key, at: Date.now() }, ...entries].slice(0, MAX);
   save();
   return true;
 }
