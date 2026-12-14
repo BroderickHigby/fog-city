@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { decodeStreetPack } from './load-time/street-pack.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,12 +83,19 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     assert.match(scripts[0], /assets\/grid-[\w-]+\.js$/);
     assert.match(scripts[1], /assets\/game-[\w-]+\.js$/);
     assert.ok(fs.statSync(path.join(out, scripts[0])).size < 200000, 'keep the first control independent of the renderer');
-    const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-[a-f0-9]{16}\.bin)'\)/);
+    const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-[a-f0-9]{16})' \+ ext\)/);
     assert.ok(earlyPack, 'start fetching the compressed pack while the game module loads');
     assert.ok(!entry.includes('world.colliders.bin'), 'do not preload the raw copy as well');
-    const inflated = gunzipSync(fs.readFileSync(path.join(out, earlyPack[1])));
     const source = fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'));
+    const inflated = gunzipSync(fs.readFileSync(path.join(out, earlyPack[1] + '.bin')));
     assert.equal(Buffer.compare(decodeStreetPack(inflated), source), 0, 'preserve every collision record');
+    // Brotli browsers get a second copy of every pack with the same bytes inside.
+    const gzipPacks = files.filter(f => /\/assets\/(streets|street-tables|walk-[01])-[a-f0-9]{16}\.bin$/.test(f));
+    assert.equal(gzipPacks.length, 4);
+    for (const gz of gzipPacks) {
+      const br = brotliDecompressSync(fs.readFileSync(gz.replace(/\.bin$/, '.br.bin')));
+      assert.equal(Buffer.compare(br, gunzipSync(fs.readFileSync(gz))), 0, 'same bytes in ' + path.basename(gz));
+    }
     assert.ok(files.some(f => /cab-cross-open-web-[\w-]+\.glb$/.test(f)));
     assert.ok(!files.some(f => /cab-cross-open-[\w-]{8}\.glb$/.test(f)));
     const mac = fs.readFileSync(path.join(out, 'mac/index.html'), 'utf8');

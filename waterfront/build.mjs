@@ -1,14 +1,15 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
-import { sizeOpeningPlan } from './load-time/opening-plan.mjs';
+import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -57,22 +58,34 @@ if (release) {
 }
 // Gzip the reversible filters at build time. Leave the original files in
 // city-assets for old pages, unsupported browsers and independent retries.
+// Also write a Brotli copy (about 6% smaller) for browsers whose
+// DecompressionStream accepts 'brotli' (Safari 18.4+, Firefox 147+). Both
+// copies inflate to the same bytes. Brotli quality 11 is slow, so the copies
+// compress on the thread pool while Vite builds.
 await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
+const brotli = promisify(brotliCompress);
+const brotliCopies = [];
+// For the loading bar (load-time/bar.js): ['assets/<gzip file>', size of its Brotli copy as wireSize].
+const brotliSizes = [];
+// Both copies of one pack share the hash of the gzip file: they hold the same bytes.
 async function writePack(name, bytes) {
   const packed = gzipSync(bytes, { level: 9 });
-  const hash = createHash('sha256').update(packed).digest('hex').slice(0, 16);
-  const file = name + '-' + hash + '.bin';
-  await fs.writeFile(path.join(outDir, 'assets', file), packed);
-  return file;
+  const base = name + '-' + createHash('sha256').update(packed).digest('hex').slice(0, 16);
+  await fs.writeFile(path.join(outDir, 'assets', base + '.bin'), packed);
+  const copy = brotli(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+    [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
+  brotliCopies.push(copy.then(br => fs.writeFile(path.join(outDir, 'assets', base + '.br.bin'), br)));
+  brotliSizes.push(copy.then(br => ['assets/' + base + '.bin', wireSize('assets/' + base + '.br.bin', br)]));
+  return base;
 }
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const packName = await writePack('streets', encodeStreetPack(colliders));
+const streetsPack = await writePack('streets', encodeStreetPack(colliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
 const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
 const encoded = encodeTables(text);
 if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
-const tableName = await writePack('street-tables', encoded);
+const tablesPack = await writePack('street-tables', encoded);
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -111,33 +124,51 @@ await build({
         const { plan, missing } = await sizeOpeningPlan({
           bundle: files.map(file => ({ fileName: file.fileName, get bytes() { return Buffer.from(file.type === 'chunk' ? file.code : file.source); } })),
           scripts: [...scripts], cityRoots: [target, source], assetDir: path.join(outDir, 'assets'),
-          pack: { name: 'assets/' + packName, bytes: (await fs.stat(path.join(outDir, 'assets', packName))).size },
+          pack: { name: 'assets/' + streetsPack + '.bin', bytes: (await fs.stat(path.join(outDir, 'assets', streetsPack + '.bin'))).size },
         });
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
+        // The plan names the gzip packs. A browser that takes the Brotli copies puts their names and sizes in.
+        const brotliPlan = Object.fromEntries(await Promise.all(brotliSizes));
         // WebKit can download a cross-origin fetch preload twice even here on
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
           `window.__fcOpeningPlan = ${JSON.stringify(plan)};
           if (typeof DecompressionStream !== 'undefined') {
+            // Prefer the smaller Brotli copy where the browser can inflate it.
+            let codec = 'gzip';
+            try { new DecompressionStream('brotli'); codec = 'brotli'; } catch {}
+            window.__fcOpeningCodec = codec;
+            const ext = codec === 'brotli' ? '.br.bin' : '.bin';
+            const plan = window.__fcOpeningPlan, seen = plan.seen ??= {};
+            if (codec === 'brotli') {
+              // The loading bar goes by the files this browser fetches: the Brotli copies, with their own sizes.
+              const copies = ${JSON.stringify(brotliPlan)};
+              const copy = name => name.slice(0, -4) + ext;
+              if (copies[plan.pack?.[0]]) plan.pack = [copy(plan.pack[0]), copies[plan.pack[0]][1]];
+              for (const table of [plan.first, plan.late]) for (const name of Object.keys(table ?? {})) {
+                if (!copies[name]) continue;
+                table[copy(name)] = copies[name];
+                delete table[name];
+              }
+            }
             // The loading bar reads each body as it arrives: plan.got for the street pack, plan.seen for the others.
             const inflate = (request, size, file) => request.then(r => {
               if (!r.ok || !r.body) return null;
-              const plan = window.__fcOpeningPlan, seen = plan.seen ??= {};
               const body = r.body.pipeThrough(new TransformStream({ transform(part, to) {
                 if (file === plan.pack?.[0]) plan.got += part.byteLength; else seen[file] = (seen[file] ?? 0) + part.byteLength;
                 to.enqueue(part);
               } }));
-              return new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+              return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length}, 'assets/${packName}');
+            window.__fcOpeningPack = inflate(fetch('./assets/${streetsPack}' + ext), ${colliders.length}, 'assets/${streetsPack}' + ext);
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
-              tables: inflate(get('./assets/${tableName}'), ${encoded.length}, 'assets/${tableName}'),
+              tables: inflate(get('./assets/${tablesPack}' + ext), ${encoded.length}, 'assets/${tablesPack}' + ext),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
-                inflate(get('./assets/' + file, {priority: 'low'}), size, 'assets/' + file))
+                inflate(get('./assets/' + file + ext, {priority: 'low'}), size, 'assets/' + file + ext))
             });
           }` }];
       },
@@ -151,6 +182,7 @@ await build({
     rollupOptions: {input: entries},
   },
 });
+await Promise.all(brotliCopies);
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
