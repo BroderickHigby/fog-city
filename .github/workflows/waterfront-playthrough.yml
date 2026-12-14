@@ -8,14 +8,21 @@ name: Waterfront playthrough
 # The bots play a copy of the game built on the machine and reach no other host (no leaderboard, rooms or analytics).
 # Runs every night, by hand, and on a pull request to main that changes the bots. At most 6 machines play at once,
 # so the repository's other checks (the PRs of Codex and of the crews among them) keep the rest of the runners.
+# One seed for each scenario (a seed is one player: seed 1 is an average bot, seed 2 a novice), so a machine
+# plays about 8 runs in about an hour. Two seeds of every scenario do not fit in the limit of a machine's job.
+# A pull request plays seed 1. A night plays seed 1 or seed 2 by the date, so two nights play both. A run by
+# hand plays seed 1, or the seeds its inputs name (for more than one seed, name the scenarios too).
 on:
   schedule:
     - cron: '41 9 * * *'
   workflow_dispatch:
     inputs:
       seeds:
-        description: Seeds for each scenario (a count, or a list such as 3,7,11)
-        default: '2'
+        description: Seeds for each scenario, a count (2 plays seeds 1 and 2) or a list such as 3,7,11 (blank for seed 1)
+        default: ''
+      seed:
+        description: One seed only, such as 2 (it takes the place of the seeds above)
+        default: ''
       scenarios:
         description: Scenario ids, comma separated (blank for all; run.mjs --list names them)
         default: ''
@@ -34,7 +41,8 @@ permissions:
   contents: read
 
 env:
-  SEEDS: ${{ inputs.seeds || '2' }}
+  SEEDS: ${{ inputs.seeds || '' }}
+  SEED: ${{ inputs.seed || '' }}
   SCENARIOS: ${{ inputs.scenarios || '' }}
 
 jobs:
@@ -61,9 +69,16 @@ jobs:
       - name: Play
         # (exit code 1: a step of a scenario failed, which the report says; 2: the runner itself failed)
         run: |
+          # (the seeds: the note at the top of this file. The night run starts at 09:41 UTC, so each of its
+          # machines reads the same date.)
+          if [ -n "$SEED" ]; then seeds=(--seed "$SEED")
+          elif [ -n "$SEEDS" ]; then seeds=(--seeds "$SEEDS")
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then seeds=(--seed "$(( $(date -u +%s) / 86400 % 2 + 1 ))")
+          else seeds=(--seed 1); fi
+          echo "Seeds: ${seeds[*]}"
           code=0
           node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/waterfront" --out "$RUNNER_TEMP/playthrough" \
-            --seeds "$SEEDS" ${SCENARIOS:+--scenario "$SCENARIOS"} --shard ${{ matrix.shard }}/18 --workers 1 || code=$?
+            "${seeds[@]}" ${SCENARIOS:+--scenario "$SCENARIOS"} --shard ${{ matrix.shard }}/18 --workers 1 || code=$?
           if [ "$code" -gt 1 ]; then exit "$code"; fi
       - if: always()
         uses: actions/upload-artifact@v6

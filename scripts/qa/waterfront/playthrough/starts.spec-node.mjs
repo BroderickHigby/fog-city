@@ -8,11 +8,11 @@ import { STARTS_PARTS, STARTS_PART_MINUTES, arrowToward, partOfList, startsParts
 import { WATERFRONT_STARTS } from '../../../../waterfront/menu-starts/pick.mjs';
 import { cityStarts } from '../../../../waterfront/city-dispatch.mjs';
 
-const jobLimit = () => {
-  const workflow = readFileSync(new URL('../../../../.github/workflows/waterfront-playthrough.yml', import.meta.url), 'utf8');
-  // (the first limit of the file is the Play job's)
-  return Number(/timeout-minutes:\s*(\d+)/.exec(workflow)[1]);
-};
+const workflow = () => readFileSync(new URL('../../../../.github/workflows/waterfront-playthrough.yml', import.meta.url), 'utf8');
+// (the first limit of the file is the Play job's)
+const jobLimit = () => Number(/timeout-minutes:\s*(\d+)/.exec(workflow())[1]);
+/** The machines of the workflow's Play job (its matrix). */
+const machines = () => /shard:\s*\[([\d,\s]+)\]/.exec(workflow())[1].split(',').length;
 
 test('the parts of the "Starting area" list play each entry once, in the list\'s order', () => {
   // (the menu's own two groups: start-menu.js)
@@ -48,4 +48,16 @@ test('no scenario of a usual run has a limit within 30 minutes of the limit of t
   assert.ok(limit >= 60, `the job's limit reads as ${limit} minutes`);
   const near = defaultScenarios(await loadScenarios()).filter((s) => (s.minutes ?? 30) > limit - 30).map((s) => `${s.id}: ${s.minutes}`);
   assert.deepEqual(near, [], `the job's limit is ${limit} minutes (setup takes about 10 of them)`);
+});
+
+test('one seed of a usual run fits in the limit of each machine of the workflow', async () => {
+  // The workflow plays one seed for each scenario, and machine K plays every Nth run. A run takes 6.7 minutes
+  // on average and 14 at most (189 runs on GitHub's runners, Dec 13 and 14), and the setup takes 2 to 8.
+  // When this fails, give the workflow more machines: with fewer, a machine reaches its limit and loses its report.
+  const limit = jobLimit(), n = machines();
+  assert.equal(n, 18, 'the matrix of the Play job');
+  const runs = Math.ceil(defaultScenarios(await loadScenarios()).length / n);
+  assert.ok(runs * 10 <= limit - 10, `${runs} runs for each of ${n} machines, at 10 minutes for each run, do not fit in ${limit} minutes`);
+  // (and the workflow asks for one seed: two seeds of every scenario were 16 runs for each machine)
+  assert.ok(!/inputs\.seeds\s*\|\|\s*'[2-9]'/.test(workflow()), 'the workflow plays more than one seed of every scenario by default');
 });
