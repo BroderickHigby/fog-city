@@ -154,7 +154,8 @@ export function deckStrip(profile) {
   if (ny < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
   const mesh = new THREE.Mesh(g, stripMaterial());
   mesh.name = 'gg-air-deck-strip';
-  mesh.receiveShadow = true;
+  // The deck and its traffic load after city.js applies shadows to the bridge model.
+  mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
 
@@ -208,6 +209,7 @@ export function deckTraffic(profile, seed = 11) {
   material.customProgramCacheKey = () => 'gg-air-deck-cars-v1';
   const mesh = new THREE.InstancedMesh(carGeometry(), material, cars.length);
   mesh.name = 'gg-air-deck-traffic';
+  mesh.castShadow = mesh.receiveShadow = true;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const col = new THREE.Color();
   cars.forEach((car, i) => mesh.setColorAt(i, col.setHex(car.colour)));
