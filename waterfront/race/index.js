@@ -15,6 +15,7 @@
 // box; when the player takes his car he runs to the player's taxi, takes it and races on in it
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
+import cues from './start-cues.json' with { type: 'json' };
 import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
@@ -384,12 +385,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         }
         case 'honk':
           honks++;
-          count = { text: String(4 - e.n), until: state.tick + TIMING.honkGap };
-          audio()?.raceChime?.(4 - e.n);
+          signalStart(cues.countdown[e.n - 1], TIMING.honkGap);
           break;
         case 'go':
-          count = { text: 'Go', until: state.tick + HZ };
-          audio()?.raceChime?.('go');
+          signalStart(cues.go, HZ);
           forfeit.stage('leg1');
           track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
@@ -919,6 +918,25 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     return b;
   }
   let lastButton = null;
+  function drawCount() {
+    const digit = countInDigit(pause);
+    const countOn = Boolean(banner) || Boolean(digit) || Boolean(count && state.tick < count.until);
+    show('race-count', countOn);
+    if (countOn) {
+      setText('race-count', banner ? banner.text : digit ?? count.text);
+      const style = banner ? (banner.won ? 'banner won' : 'banner lost') : digit ? 'digit' : count.style;
+      const node = el('race-count');
+      if (node && node.className !== style) node.className = style;
+    }
+  }
+  // A queued start can arrive after this frame's HUD pass. Publish the label in
+  // the same event as its sound, including when audio is muted or unavailable.
+  function signalStart({ cue, label }, duration) {
+    count = { text: label, style: cue === cues.go.cue ? 'go' : 'digit', until: state.tick + duration };
+    if (course.opening) el('hud')?.classList.add('launching');
+    drawCount();
+    audio()?.raceChime?.(cue);
+  }
   /** The race's own HUD: fade, countdown and banner, the position line, the cards and the caption; the Start race button. */
   function hud(ctx = {}) {
     startButtonView(ctx);
@@ -942,13 +960,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       const o = String(Math.max(0, Math.min(1, f)).toFixed(3));
       if (fade.style.opacity !== o) fade.style.opacity = o;
     }
-    const digit = countInDigit(pause);
-    const countOn = Boolean(banner) || Boolean(digit) || Boolean(count && tk < count.until);
-    show('race-count', countOn);
-    if (countOn) {
-      setText('race-count', banner ? banner.text : digit ?? count.text);
-      el('race-count').className = banner ? (banner.won ? 'banner won' : 'banner lost') : digit ? 'digit' : count.text === 'Go' ? 'go' : 'digit';
-    }
+    drawCount();
     const statusOn = state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'banner';
     show('race-status', statusOn);
     if (!statusOn) standingsHud.hide();

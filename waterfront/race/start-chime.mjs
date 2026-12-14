@@ -1,9 +1,11 @@
 // Short, springy bell notes climb G–B♭–D. The green light answers an octave up.
 // Render on demand so the first tap doesn't wait for a sample fetch or decode.
-const tones = { 3: 392, 2: 466.16, 1: 587.33, go: 784 };
+import cues from './start-cues.json' with { type: 'json' };
+
+const tones = Object.fromEntries([...cues.countdown, cues.go].map(({ cue, pitchHz }) => [cue, pitchHz]));
 
 export function startChime(cue, rate) {
-  const go = cue === 'go';
+  const go = cue === cues.go.cue;
   const samples = new Float32Array(Math.ceil((go ? .58 : .26) * rate));
   function bell(hz, delay, duration, level) {
     const start = Math.round(delay * rate);
