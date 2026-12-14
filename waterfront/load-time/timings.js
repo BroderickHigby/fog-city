@@ -13,11 +13,16 @@
 // this machine and in automated browsers), and `window.__fcLoad.info()` has the same numbers for the
 // repo's checks (scripts/qa/waterfront/safari-load.mjs). Off with ?loadTimings=0.
 import { track } from '../analytics.mjs';
+import { signalMark } from './signals.mjs';
 
 export const BEAT_MS = 20;
 const marks = [];
 /** A named moment of the start (main.js: after the world, the city, the last part), ms since the page opened. */
-export function markLoad(name) { if (marks.length < 40 && typeof performance !== 'undefined') marks.push([name, Math.round(performance.now())]); }
+export function markLoad(name) {
+  if (typeof performance === 'undefined') return;
+  if (marks.length < 40) marks.push([name, Math.round(performance.now())]);
+  signalMark(name); // (the loading bar: ./bar.js)
+}
 /** The last start-up moment reached ('start', 'got-world', 'built', ...), or null before the first. */
 export const lastLoadMark = () => marks.at(-1)?.[0] ?? null;
 /** A timer this late was held up by work on the main thread (a late timer in a hidden tab is not counted). */
