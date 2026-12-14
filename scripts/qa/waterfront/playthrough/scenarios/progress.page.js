@@ -43,7 +43,9 @@ pt.views.progress = () => {
     marker: info?.marker ?? null,
     nextId: info?.next ?? null,
     walletSaved: wallet ? { cents: wallet.cents, rides: wallet.rides } : null,
-    parkedWon: (globalThis.__waterfront?.vehiclesNear?.(info ? (globalThis.__waterfront.info().car.x) : 0, info ? globalThis.__waterfront.info().car.z : 0, 40)?.parked ?? []).filter((v) => String(v.id).startsWith('parked:won:')).map((v) => v.id),
+    // (a won car set down by the taxi is a stray: a car that came after the start, drawn by its own view)
+    parkedWon: (() => { const c = info ? globalThis.__waterfront.info().car : { x: 0, z: 0 }, near = globalThis.__waterfront?.vehiclesNear?.(c.x, c.z, 40);
+      return [...(near?.parked ?? []), ...(near?.strays ?? [])].filter((v) => String(v.id).startsWith('parked:won:')).map((v) => ({ id: v.id, model: v.model, d: +v.d.toFixed(1) })); })(),
   };
 };
 

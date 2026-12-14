@@ -446,7 +446,14 @@ export function createGarage(ctx0) {
       if (it.model !== 'taxi-sedan') {
         const go = el('button', { className: 'pg-primary', textContent: 'Park it by your taxi' });
         go.dataset.action = 'park';
-        go.addEventListener('click', async () => { const ok = await ctx.park(it); say(ok ? 'Parked behind your taxi · press E beside it' : 'No room here'); if (ok) close(); });
+        // (ctx.park answers 'behind' or 'ahead', the side of the taxi that had room, or 'driving')
+        go.addEventListener('click', async () => {
+          let where = false;
+          try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
+          if (where === 'driving') { say('You are driving this car'); return; }
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your taxi · press E beside it' : 'No room here');
+          if (where) close();
+        });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);
       } else detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about + ' It stays in the garage: the street has no black sedan to drive yet.' }));
     }
