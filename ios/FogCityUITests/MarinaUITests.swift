@@ -16,9 +16,15 @@ final class MarinaUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Restart cab"].exists)
   }
   #else
-  @MainActor func testDrivingInBothOrientations() throws {
+  @MainActor func testDrivingStaysLandscape() throws {
     let app = XCUIApplication()
-    for orient in [UIDeviceOrientation.portrait, .landscapeLeft] {
+    #if DEBUG
+      app.launchArguments.append("-test-scene-orientation")
+    #endif
+    let original = XCUIDevice.shared.orientation
+    defer { XCUIDevice.shared.orientation = original }
+    for (orient, name) in [(UIDeviceOrientation.portrait, "upright-launch"),
+                           (.landscapeLeft, "landscape-left"), (.landscapeRight, "landscape-right")] {
       XCUIDevice.shared.orientation = orient
       app.launch()
       let readout = app.staticTexts["speedometer"]
@@ -27,12 +33,35 @@ final class MarinaUITests: XCTestCase {
       let steer = app.descendants(matching: .any).matching(identifier: "steer-stick").firstMatch
       XCTAssertTrue(drive.isHittable && steer.isHittable)
       XCTAssertFalse(steer.frame.intersects(drive.frame))
-      let viewport = app.windows.firstMatch.frame
+      let window = app.windows.firstMatch.frame
+      let viewport = app.otherElements["marina-playfield"].firstMatch.frame
+      let capture = XCUIScreen.main.screenshot()
+      let screen = CGRect(origin: .zero, size: capture.image.size)
+      XCTAssertTrue(screen.contains(viewport), name)
+      XCTAssertTrue(window.contains(viewport), name)
+      XCTAssertTrue(viewport.contains(steer.frame) && viewport.contains(drive.frame), name)
+      let restart = app.buttons["Restart cab"]
+      XCTAssertTrue(viewport.contains(restart.frame), name)
+      #if DEBUG
+        if orient.isLandscape {
+          // UIKit names the interface side opposite the physical device side.
+          let expected = orient == .landscapeLeft ? "landscape-right" : "landscape-left"
+          XCTAssertEqual(restart.value as? String, expected, name)
+        }
+      #endif
+      XCTAssertEqual(viewport.width, window.width, accuracy: 1)
+      XCTAssertEqual(viewport.height, min(window.height, window.width * 0.75), accuracy: 1)
+      XCTAssertEqual(viewport.midY, window.midY, accuracy: 1)
+      if UIDevice.current.userInterfaceIdiom == .pad && orient == .portrait {
+        XCTAssertLessThan(window.width, window.height, "Fit the playfield in the upright iPad window")
+      }
       XCTAssertGreaterThan(steer.frame.minX, viewport.minX)
       XCTAssertLessThan(drive.frame.maxX, viewport.maxX)
-      XCTAssertEqual(viewport.width > viewport.height, orient != .portrait)
-      let initial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      initial.name = orient == .portrait ? "portrait" : "landscape"
+      XCTAssertGreaterThan(viewport.width, viewport.height, name)
+      XCTAssertFalse(readout.frame.intersects(drive.frame))
+      XCTAssertFalse(readout.frame.intersects(steer.frame))
+      let initial = XCTAttachment(screenshot: capture)
+      initial.name = name
       initial.lifetime = .keepAlways
       add(initial)
       let center = drive.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
@@ -46,10 +75,10 @@ final class MarinaUITests: XCTestCase {
       XCTAssertTrue((readout.value as? String)?.contains("· R") == true, readout.debugDescription)
       XCTAssertEqual(drive.value as? String, "Centered")
       let moving = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      moving.name = orient == .portrait ? "portrait-reverse" : "landscape-reverse"
+      moving.name = name + "-reverse"
       moving.lifetime = .keepAlways
       add(moving)
-      app.buttons["Restart cab"].tap()
+      restart.tap()
       XCTAssertEqual(readout.value as? String, "0 MPH · N")
       app.terminate()
     }

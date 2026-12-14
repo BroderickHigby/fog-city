@@ -1,4 +1,5 @@
 import {sandShader} from './sand-detail.js';
+import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 // The coastal ground shader: three.js MeshStandardMaterial chunks for the photographed
 // ground (ground.js). A separate module, so the node tests can check that every patch point
 // still exists in the installed three.js.
@@ -7,8 +8,18 @@ import {sandShader} from './sand-detail.js';
 // turf raster, north row first), grassFocus and grassKeep (the blade field's cab and keep rule),
 // grassWet (the city's surface wetness).
 
+// Keep the shadows and thin patches in the photograph, but give the summer
+// grass a live green base. Both the turf and its near blades use linear RGB.
+export const TURF_COLOR = /* glsl */ `
+vec3 turfColor( vec3 photo, float luma ) {
+  float dry = smoothstep( -0.09, 0.055, photo.r - photo.g );
+  vec3 leaf = mix( vec3( 0.32, 0.94, 0.21 ), vec3( 0.42, 0.83, 0.185 ), dry );
+  return mix( leaf * min( luma, 0.28 ), photo, 0.16 );
+}
+`;
 const FRAGMENT_PARS = /* glsl */ `
 ${sandShader}
+${TURF_COLOR}
 varying float beach;
 uniform sampler2D blades;
 uniform sampler2D turfMap;
@@ -18,24 +29,13 @@ uniform float grassWet;
 varying vec2 coastXZ;
 varying vec3 coastWorld;
 varying float meadow;
-float coastHash( vec2 p ) {
-  p = fract( p * vec2( 123.34, 456.21 ) );
-  p += dot( p, p + 45.32 );
-  return fract( p.x * p.y );
-}
-float coastNoise( vec2 p ) {
-  vec2 i = floor( p ), f = fract( p );
-  vec2 u = f * f * ( 3.0 - 2.0 * f );
-  return mix( mix( coastHash( i ), coastHash( i + vec2( 1.0, 0.0 ) ), u.x ),
-              mix( coastHash( i + vec2( 0.0, 1.0 ) ), coastHash( i + 1.0 ), u.x ), u.y );
-}
+${grassNoiseGLSL('coast')}
 `;
 const FRAGMENT_TURF = /* glsl */ `
-  float turf = texture2D( turfMap, vec2( vMapUv.x, 1.0 - vMapUv.y ) ).r;
+  float shore = smoothstep(.28,.80,beach);
+  float turf = texture2D( turfMap, vec2( vMapUv.x, 1.0 - vMapUv.y ) ).r * ( 1.0 - shore );
   vec3 photo = diffuseColor.rgb;
   float luma = dot( photo, vec3( 0.2126, 0.7152, 0.0722 ) );
-  // The aerial photograph is hazy: give the turf back some of its colour.
-  photo = max( mix( vec3( luma ), photo, 1.0 + 0.3 * turf ), 0.0 );
   // Metres of ground per screen pixel. Each layer fades before its texels shimmer. Along the
   // view, the 8x anisotropic filter resolves up to eight texels per pixel.
   float footprintA = length( dFdx( coastXZ ) ), footprintB = length( dFdy( coastXZ ) );
@@ -51,25 +51,22 @@ const FRAGMENT_TURF = /* glsl */ `
   float glare = smoothstep( 0.22, 0.5, luma );
   vec3 bareTone = mix( photo, vec3( luma ) * vec3( 1.0, 0.99, 0.95 ), 0.35 * glare ) * ( 1.0 - 0.2 * glare );
   photo = mix( photo, bareTone * mix( 1.0, grainA, fine * 0.5 ) * mix( 1.0, grainB, broad * 0.55 ), bare );
-  float shore = smoothstep(.28,.80,beach);
   vec3 sand = beachSample(coastXZ);
   float wetSand = 1.-smoothstep(.15,1.05,coastWorld.y);
   vec3 sandBase = mix(vec3(.53,.42,.275),vec3(.28,.215,.15),wetSand);
   photo = mix(photo, mix(sandBase,photo,.28) * beachTone(sand), shore);
-  vec3 bladeA = texture2D( blades, coastXZ * 0.5 ).rgb;
+  // Warp the scan gently between clumps so its grain stays sharp but doesn't line up.
+  vec2 growth = vec2( coastNoise( coastXZ / 1.8 ), coastNoise( coastXZ / 5.3 ) );
   vec3 bladeB = texture2D( blades, mat2( 0.79, -0.61, 0.61, 0.79 ) * coastXZ * 0.137 + 0.37 ).rgb;
-  float tone = mix( 1.0, clamp( bladeA.b * 1.992, 0.42, 1.72 ), fine * 0.78 )
-             * mix( 1.0, clamp( bladeB.b * 1.992, 0.62, 1.45 ), broad * 0.42 );
-  // Patchy growth from 4 m to 40 m: greener hollows and drier rises.
-  float patchy = coastNoise( coastXZ / 4.3 ) * 0.3 + coastNoise( coastXZ / 13.0 ) * 0.42 + coastNoise( coastXZ / 37.0 ) * 0.28;
-  vec3 varied = mix( photo * vec3( 0.86, 1.07, 0.9 ), photo * vec3( 1.13, 1.03, 0.84 ), smoothstep( 0.3, 0.72, patchy ) );
-  photo = mix( photo, varied * ( 0.88 + 0.24 * patchy ), turf );
-  diffuseColor.rgb = photo * mix( 1.0, tone, turf );
+  vec3 bladeA = texture2D( blades, coastXZ * 0.71 + 0.24 * growth ).rgb;
+  float tone = mix( 1.0, clamp( bladeA.b * 1.992, 0.42, 1.72 ), fine )
+             * mix( 1.0, clamp( bladeB.b * 1.992, 0.62, 1.45 ), broad * 0.68 );
+  float patchy = growth.x * 0.28 + growth.y * 0.36 + coastNoise( coastXZ / 23.0 ) * 0.36;
+  vec3 varied = turfColor( photo, luma ) * mix( vec3( 0.76, 0.86, 0.91 ), vec3( 1.28, 1.12, 0.84 ), smoothstep( 0.22, 0.78, patchy ) );
   // At grazing angles a lawn shows the sides of its blades, not soil: lighter and richer.
   vec3 toEye = normalize( cameraPosition - coastWorld );
   float graze = smoothstep( 0.55, 0.97, 1.0 - abs( toEye.y ) );
-  vec3 sides = max( mix( vec3( luma ), diffuseColor.rgb, 1.3 ), 0.0 ) * vec3( 1.08, 1.07, 0.94 );
-  diffuseColor.rgb = mix( diffuseColor.rgb, sides, turf * graze * 0.36 );
+  diffuseColor.rgb = mix( photo, varied * tone * ( 1.0 + graze * 0.035 ), turf );
   // Among the drawn blades, the thatch between them is in their shade.
   float amongBlades = 1.0 - smoothstep( grassKeep.z * 0.35, grassKeep.z, distance( coastXZ, grassFocus.xy ) );
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.7, 0.76, 0.66 ), turf * amongBlades );

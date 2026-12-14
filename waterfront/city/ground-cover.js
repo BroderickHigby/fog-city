@@ -222,18 +222,19 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
     vec3 mean = vec3( ${SCRUB_MEAN.map((v) => v.toFixed(4)).join(', ')} );
     vec3 scan = min( sA, vec3( 0.36, 0.3, 0.12 ) ) * clamp( sB / mean, vec3( 0.6 ), vec3( 1.5 ) );
     vec3 rel = scan / mean;
-    vec3 field = scan * vec3( 0.62, 1.15, 0.85 );
+    // Preserve the scrub's light and shade without transferring its pale stones to grass.
+    vec3 field = dot( scan, vec3( 0.21, 0.72, 0.07 ) ) * vec3( 0.38, 1.06, 0.21 );
     // Dry patches on sunny, steep and exposed ground; darker scrub on north-facing slopes.
     float patches = fcCoverNoise( p * 0.021 ) * 0.65 + fcCoverNoise( p * 0.083 ) * 0.35;
     float dry = clamp( ( patches - 0.5 ) * 0.9 + 0.32 * max( south, 0.0 ) + 1.6 * slope - 0.05, 0.0, 0.55 );
     float brush = clamp( ( 0.3 * max( -south, 0.0 ) + 1.2 * slope ) * smoothstep( 0.45, 0.7, fcCoverNoise( p * 0.047 + 7.3 ) ), 0.0, 0.6 );
     vec3 lush = albedo * mix( vec3( 1.0 ), mix( vec3( dot( rel, vec3( 0.3, 0.6, 0.1 ) ) ), rel, 0.5 ), 0.6 * ( 1.0 - far * 0.4 ) );
-    vec3 grass = mix( lush, field, 0.4 );
+    vec3 grass = mix( lush * vec3( 0.69, 0.93, 0.92 ), field, 0.4 );
     grass = mix( grass, vec3( 0.26, 0.21, 0.09 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.55 );
     grass = mix( grass, vec3( 0.035, 0.06, 0.025 ), brush );
-    // Blades: the turf scan's fine luminance, fading out with distance.
+    // The packed scan is linear. RG are normals and B is luminance (mean 0.503).
     float pixelM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
-    float blades = texture2D( fcCoverBlades, p * ( 1.0 / 1.15 ) ).g / 0.2205 - 1.0;
+    float blades = texture2D( fcCoverBlades, p * ( 1.0 / 1.15 ) ).b * 1.99 - 1.0;
     grass *= 1.0 + blades * 0.55 * ( 1.0 - smoothstep( 0.02, 0.12, pixelM ) );
     if ( bluff > 0.0 ) {
       // Exposed cuts in the coastal scrub. Reuse the two-scale scrub scan for

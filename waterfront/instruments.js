@@ -4,6 +4,8 @@ import { createStreetMap } from './street-map.js';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const formatDistance = (m) =>
   m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(0, Math.round(m / 5) * 5) + ' m';
+const marinaPickup = 'Pick up on Marina Boulevard';
+const parkDrop = 'Drop off in Golden Gate Park';
 const streetNames = {
   'The Embarcadero': 'The Embarcadero',
   'Beach St': 'Beach Street',
@@ -126,7 +128,7 @@ export function createInstruments(outbound, geography) {
       const boarding = pickup && ['approaching','boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
-        : close ? 'Stop beside the rider' : fare.parkRide ? 'Pick up on Marina Boulevard' : 'Pick up the waiting rider')
+        : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : 'Pick up the waiting rider')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
       dir = boarding ? 'PASSENGER BOARDING' : close ? 'HOLD THE BRAKE'
         : (pickup ? 'PICKUP' : 'DROPOFF') + ' · ' + formatDistance(distance);
@@ -140,7 +142,7 @@ export function createInstruments(outbound, geography) {
           name = streetNames[next.name] ?? next.name;
         }
       }
-      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? 'Drop off in Golden Gate Park' : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
+      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop : 'Drop off on ' + (streetNames[route.street(target.s).name] ?? route.street(target.s).name);
     } else if (receipt) note = receipt.depleted ? 'Passenger bailed · $0.00' : 'Fare paid · ' + dollars(receipt.amount) + ' of ' + dollars(receipt.quote);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';
     else if (riderState==='exiting' || riderState==='alighting') note = 'Passenger getting out';
@@ -156,6 +158,10 @@ export function createInstruments(outbound, geography) {
     el('turn').textContent = arrow;
     el('street').textContent = name;
     el('direction').textContent = dir;
+    // Only generic directions repeat the arrow. Keep braking, boarding and traffic signals.
+    el('notice').classList.toggle('marina-pickup', note === marinaPickup);
+    el('notice').classList.toggle('park-drop', note === parkDrop);
+    el('notice').classList.toggle('fare-receipt', Boolean(receipt && !target));
     el('notice').hidden = !note;
     el('notice').textContent = note;
     drawMap(car, pos, target);
@@ -166,6 +172,7 @@ export function createInstruments(outbound, geography) {
     el('direction').textContent = 'ON FOOT';
     el('street').textContent = map.streetAt(player) ?? el('place').textContent;
     el('turn').textContent = '●';
+    el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
     el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Parked taxi · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab);
