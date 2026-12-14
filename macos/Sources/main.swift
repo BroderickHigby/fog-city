@@ -238,8 +238,16 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.miniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.windowsMenu = windows
+        // (Apple asks that the privacy policy can be reached from inside the app; the game menu links it too.)
+        let help = submenu("Help")
+        help.addItem(withTitle: "Fog City Support", action: #selector(openSupport), keyEquivalent: "").target = self
+        help.addItem(withTitle: "Privacy Policy", action: #selector(openPrivacy), keyEquivalent: "").target = self
+        NSApp.helpMenu = help
         NSApp.mainMenu = main
     }
+
+    @objc private func openSupport() { _ = NSWorkspace.shared.open(supportPage) }
+    @objc private func openPrivacy() { _ = NSWorkspace.shared.open(privacyPage) }
 
     /// The standard panel, with the build of the game inside this app. A support request can name it.
     @objc private func showAbout() {
@@ -350,7 +358,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             return
         }
         decisionHandler(.cancel)
-        if action.navigationType == .linkActivated && ["https","http"].contains(url.scheme) {
+        if action.navigationType == .linkActivated && opensOutside(url) {
             NSWorkspace.shared.open(url)
         }
     }
@@ -359,7 +367,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let url = action.request.url else { return nil }
         guard isGameSite(url), url.scheme == entryURL.scheme else {
-            if ["https","http"].contains(url.scheme) { NSWorkspace.shared.open(url) }
+            if opensOutside(url) { NSWorkspace.shared.open(url) }
             return nil
         }
         let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 760, height: 640), configuration: configuration)

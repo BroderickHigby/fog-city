@@ -82,8 +82,9 @@ receipt = data/"Documents"/"smoke.json"
 if not receipt.is_file():
     raise SystemExit("The app wrote no receipt; see "+str(out/"smoke.log"))
 shutil.copy(receipt, out/"smoke.json")
-if (data/"Documents"/"driving.jpg").is_file():
-    shutil.copy(data/"Documents"/"driving.jpg", out/"driving.jpg")
+for picture in ("driving.jpg", "failure.jpg"):
+    if (data/"Documents"/picture).is_file():
+        shutil.copy(data/"Documents"/picture, out/picture)
 result = json.loads(receipt.read_text())
 if not result.get("pass"):
     raise SystemExit("Game verification failed at stage %s: %s; see %s" % (result.get("stage"), result.get("error"), out/"smoke.json"))

@@ -252,7 +252,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     if action.targetFrame?.isMainFrame == false { return .allow }
     // A link of the game that asks for a new window (credits, sources) gets a sheet: see createWebViewWith.
     if isGameSite(url), url.scheme == entryScheme { return .allow }
-    if action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme ?? "") {
+    if action.navigationType == .linkActivated, opensOutside(url) {
       UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
     return .cancel
@@ -264,7 +264,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   ) -> WKWebView? {
     guard let url = action.request.url else { return nil }
     guard isGameSite(url), url.scheme == entryScheme else {
-      if ["https", "http"].contains(url.scheme ?? "") {
+      if opensOutside(url) {
         UIApplication.shared.open(url, options: [:], completionHandler: nil)
       }
       return nil
@@ -286,7 +286,12 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    if webView === web { record("Document loaded") }
+    guard webView === web else { return }
+    record("Document loaded")
+    // A hardware keyboard (an iPad keyboard, or a Mac running the app) reaches the page only through the
+    // first responder: without this, W does nothing until the player first touches the screen.
+    // No text field has focus, so no on-screen keyboard appears.
+    _ = webView.becomeFirstResponder()
   }
 
   func webView(

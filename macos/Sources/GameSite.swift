@@ -9,6 +9,17 @@ let gameSite = URL(string: "https://fogcity.fun/")!
 /// The copy of the game inside the app (`BundledSite` serves it).
 let bundledGameSite = URL(string: "fogcity-game://local/")!
 
+/// The support and privacy pages. App Store Connect names the same addresses, and Apple asks that the
+/// privacy policy can be reached from inside the app.
+let supportPage = URL(string: "https://fogcity.fun/support/")!
+let privacyPage = URL(string: "https://fogcity.fun/privacy/")!
+
+/// A link that leaves the game opens in the system's own app: the browser, or Mail for an email address.
+/// Other schemes (file, javascript, app links) are ignored.
+func opensOutside(_ url: URL) -> Bool {
+    ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "")
+}
+
 func isGameSite(_ url: URL) -> Bool {
     if url.scheme == "fogcity-game" {
         return url.host == "local" && url.port == nil && url.user == nil && url.password == nil

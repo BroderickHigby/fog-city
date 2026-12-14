@@ -28,7 +28,9 @@ The app shares three files with the Mac app: [GameSite.swift](../macos/Sources/G
 
 Without `FOG_CITY_SITE_DIR` the app opens fogcity.fun. It needs a connection, always has the current game, and multiplayer and the shared leaderboard work as on the website.
 
-With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app makes no network connection: WebKit content rules block HTTP and web sockets, and the game starts with multiplayer, the shared leaderboard and visit counts off. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say. The App Store edition is this bundled app: its [privacy manifest](FogCityGame/PrivacyInfo.xcprivacy) says that it collects no data. An edition that opens fogcity.fun sends the website's visit counts, so it needs a different manifest and App Store privacy answers.
+With `FOG_CITY_SITE_DIR` set to a built static game, [the build phase](Tools/embed-game.sh) copies the game into the app. That app makes no network connection: WebKit content rules block HTTP and web sockets, and the game starts with multiplayer, the shared leaderboard and visit counts off. Build the static game as [the Mac instructions](../macos/README.md#build-the-local-game) say. The App Store edition is this bundled app: its [privacy manifest](FogCityGame/PrivacyInfo.xcprivacy) says that it collects no data. An edition that opens fogcity.fun sends the website's visit counts, so it needs a different manifest and App Store privacy answers. For that reason an archive (**Product → Archive**, for both FogCityGame and FogCityMac) stops with an error when `FOG_CITY_SITE_DIR` is not set; `FOG_CITY_ALLOW_ONLINE_ARCHIVE=1` lets a test archive of the online edition through.
+
+The game menu (**Privacy, sources and credits**) links the [privacy policy](../waterfront/privacy/index.html) and [support](../waterfront/support/index.html) pages, which App Store Connect also names (fogcity.fun/privacy/ and fogcity.fun/support/). In the bundled app they open from the app, without a connection. Email links open Mail, other web links open Safari.
 
 ### Build and check
 
@@ -42,7 +44,7 @@ FOG_CITY_SITE_DIR="$game_site" ios/verify.sh "$evidence"   # the bundled game
 ios/verify.sh "$evidence" 'iPad Pro 13-inch (M4)'          # a named simulator
 ```
 
-The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and sends the page the W key event. It passes when the car moved more than 5 m on the ground. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
+The built-in check ([GameCheck.swift](FogCityGame/GameCheck.swift)) waits for the WebGL start menu, mutes the game, takes the wheel and holds the W key: it sends the page the key event, then a repeat four times a second, as a held key does. It passes when the car moved more than 5 m on the ground. When it fails, the receipt also says whether the page had focus and was visible, and `failure.jpg` shows the screen. The receipt (`smoke.json`) holds the time to the menu, the distance, the picture quality, the viewport, the count of HTTP resources and the errors the game page reported. `driving.jpg` is a picture of the drive. A simulator has the memory of the Mac, so the check does not show whether the city fits in the memory of a real iPhone: that needs a run on a device.
 
 The check never joins a real lobby, writes to the shared leaderboard or counts as a visit: its address always carries `mp=0&board=0&analytics=off`.
 

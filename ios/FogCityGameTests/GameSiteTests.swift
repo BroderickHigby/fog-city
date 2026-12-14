@@ -46,6 +46,19 @@ final class GameSiteTests: XCTestCase {
     }
   }
 
+  func testLinksOutsideTheGameOpenInTheSystemApps() throws {
+    for address in ["https://example.com/", "http://example.com/", "mailto:support@fogcity.fun", "HTTPS://example.com/"] {
+      XCTAssertTrue(opensOutside(try XCTUnwrap(URL(string: address))), address)
+    }
+    for address in ["fogcity-game://local/privacy/", "javascript:alert(1)", "file:///etc/hosts", "tel:5551234"] {
+      XCTAssertFalse(opensOutside(try XCTUnwrap(URL(string: address))), address)
+    }
+    XCTAssertEqual(supportPage.absoluteString, "https://fogcity.fun/support/")
+    XCTAssertEqual(privacyPage.absoluteString, "https://fogcity.fun/privacy/")
+    XCTAssertTrue(isGameSite(supportPage))
+    XCTAssertTrue(isGameSite(privacyPage))
+  }
+
   func testOfflineRulesAreValidAndBlockHTTPAndWebSockets() throws {
     let rules = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(offlineContentRules.utf8)) as? [[String: Any]])

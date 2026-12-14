@@ -23,6 +23,12 @@ final class GameCheck {
   }
 
   func start() {
+    // (a receipt or picture of an earlier run must not pass for this one)
+    if let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+      for name in ["smoke.json", "driving.jpg", "failure.jpg"] {
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+      }
+    }
     Task {
       do {
         let ready = try await waitFor(
@@ -59,12 +65,15 @@ final class GameCheck {
         }
         stage = "driving"
         note("Driver entered at " + String(describing: initial))
-        // An app cannot press a hardware key on iPhone or iPad. The page gets the same key event a
-        // keyboard would send, so the drive uses the game's own input and physics.
+        // An app cannot press a hardware key on iPhone or iPad. The page gets the same key events a
+        // keyboard would send, so the drive uses the game's own input and physics. A held key repeats:
+        // each check below sends a repeat, as a keyboard does, so a key list that the game clears
+        // (for example when the page loses focus) fills again.
         try await key("keydown")
         let driving = try await waitFor(
           """
           (() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', repeat: true, bubbles: true, cancelable: true }));
             const g = window.__waterfront.info();
             const d = Math.hypot(g.car.x - \(x), g.car.z - \(z));
             return d > 5 && g.car.grounded && g.mode === 'driver' ? {
@@ -106,12 +115,24 @@ final class GameCheck {
             ready: document.readyState, mode: g?.mode || '', x: g?.car.x || 0, z: g?.car.z || 0,
             speed: g?.car.speed || 0, grounded: g?.car.grounded || false, draws: g?.draws || 0,
             failure: window.__waterfrontFailure?.message || '',
+            focus: document.hasFocus(), visibility: document.visibilityState,
+            touch: matchMedia('(pointer: coarse)').matches, viewport: [innerWidth, innerHeight],
+            active: document.activeElement?.id || document.activeElement?.tagName || '',
             graphics: Boolean(document.createElement('canvas').getContext('webgl2')) }; })()
           """)
+        // (what the screen showed when the check gave up)
+        var picture = ""
+        let config = WKSnapshotConfiguration()
+        config.afterScreenUpdates = false
+        if let image = try? await web.takeSnapshot(configuration: config),
+          let jpeg = image.jpegData(compressionQuality: 0.8)
+        {
+          picture = write(jpeg, to: "failure.jpg")
+        }
         finish([
           "pass": false, "stage": stage, "error": error.localizedDescription,
           "snapshot": snapshot ?? [String: Any](), "history": history,
-          "url": web.url?.absoluteString ?? "",
+          "url": web.url?.absoluteString ?? "", "picture": picture,
         ])
       }
     }
