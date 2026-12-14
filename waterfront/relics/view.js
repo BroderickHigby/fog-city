@@ -19,7 +19,7 @@ const BEAM_H = 80, BEAM_Y0 = 0.58;
 /** The beam's half width (m) near, and how it widens far away so it stays some ten pixels wide (at most WIDEN_MAX x). */
 const BEAM_HALF = 1.5, WIDEN_FROM = 90, WIDEN_MAX = 3.2;
 /** The motes: how many, how high they rise (m), their size (m) and the distance inside which they are drawn. */
-const MOTES = 16, MOTE_H = 9, MOTE_SIZE = 0.3, MOTE_M = 110;
+const MOTES = 16, MOTE_H = 9, MOTE_SIZE = 0.4, MOTE_M = 110;
 /** The object and its base are drawn inside this distance (m); beyond it the beam alone is enough. */
 const SOLID_M = 190;
 /** The find: how long the burst plays (s). */
