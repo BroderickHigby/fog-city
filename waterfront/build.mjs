@@ -1,7 +1,8 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
@@ -56,22 +57,31 @@ if (release) {
 }
 // Gzip the reversible filters at build time. Leave the original files in
 // city-assets for old pages, unsupported browsers and independent retries.
+// Also write a Brotli copy (about 6% smaller) for browsers whose
+// DecompressionStream accepts 'brotli' (Safari 18.4+, Firefox 147+). Both
+// copies inflate to the same bytes. Brotli quality 11 is slow, so the copies
+// compress on the thread pool while Vite builds.
 await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
+const brotli = promisify(brotliCompress);
+const brotliCopies = [];
+// Both copies of one pack share the hash of the gzip file: they hold the same bytes.
 async function writePack(name, bytes) {
   const packed = gzipSync(bytes, { level: 9 });
-  const hash = createHash('sha256').update(packed).digest('hex').slice(0, 16);
-  const file = name + '-' + hash + '.bin';
-  await fs.writeFile(path.join(outDir, 'assets', file), packed);
-  return file;
+  const base = name + '-' + createHash('sha256').update(packed).digest('hex').slice(0, 16);
+  await fs.writeFile(path.join(outDir, 'assets', base + '.bin'), packed);
+  brotliCopies.push(brotli(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+    [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } })
+    .then(br => fs.writeFile(path.join(outDir, 'assets', base + '.br.bin'), br)));
+  return base;
 }
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
-const packName = await writePack('streets', encodeStreetPack(colliders));
+const streetsPack = await writePack('streets', encodeStreetPack(colliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
 const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
 const encoded = encodeTables(text);
 if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
-const tableName = await writePack('street-tables', encoded);
+const tablesPack = await writePack('street-tables', encoded);
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -100,18 +110,23 @@ await build({
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
           `if (typeof DecompressionStream !== 'undefined') {
+            // Prefer the smaller Brotli copy where the browser can inflate it.
+            let codec = 'gzip';
+            try { new DecompressionStream('brotli'); codec = 'brotli'; } catch {}
             const inflate = (request, size) => request.then(r => {
               if (!r.ok || !r.body) return null;
-              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+              return new Response(r.body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length});
+            window.__fcOpeningCodec = codec;
+            const ext = codec === 'brotli' ? '.br.bin' : '.bin';
+            window.__fcOpeningPack = inflate(fetch('./assets/${streetsPack}' + ext), ${colliders.length});
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
-              tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
+              tables: inflate(get('./assets/${tablesPack}' + ext), ${encoded.length}),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
-                inflate(get('./assets/' + file, {priority: 'low'}), size))
+                inflate(get('./assets/' + file + ext, {priority: 'low'}), size))
             });
           }` }];
       },
@@ -125,6 +140,7 @@ await build({
     rollupOptions: {input: entries},
   },
 });
+await Promise.all(brotliCopies);
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');

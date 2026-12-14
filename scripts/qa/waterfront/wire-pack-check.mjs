@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// Prove that both pack paths of the inline loader (waterfront/build.mjs) give the same bytes.
+//   node scripts/qa/waterfront/wire-pack-check.mjs --dist <waterfront build> [--port 4191]
+// Run 1 (gzip): plain Chromium. Run 2 (brotli): Chromium with a test shim that lets
+// DecompressionStream accept 'brotli' (Chromium has no native Brotli stream yet). The shim
+// hands the compressed bytes to Node's zlib, so the loader's own logic runs: codec choice,
+// the .br.bin file names, the size check. Each run hashes the inflated street pack, street
+// tables and walker packs in the page and compares them with the gzip files from disk.
+// Safari 18.4+ and Firefox 147+ take the Brotli path natively: check them on a real machine.
+import { chromium } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { serveDir } from '../../serve-waterfront.mjs';
+
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf('--' + name);
+  return i > 0 ? process.argv[i + 1] : fallback;
+};
+const dist = path.resolve(arg('dist', 'dist-waterfront'));
+const port = Number(arg('port', 4191));
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+// Expected: the gzip files, inflated. Their names come from the page's inline loader.
+const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+const bases = [...html.matchAll(/(streets|street-tables)-[a-f0-9]{16}/g)].map(m => m[0]);
+const walks = JSON.parse(html.match(/(\[\{"file":"walk-0[^\]]*\])/)[1]).map(w => w.file);
+const names = [...new Set(bases), ...walks];
+const expected = Object.fromEntries(names.map(n =>
+  [n, sha(gunzipSync(fs.readFileSync(path.join(dist, 'assets', n + '.bin'))))]));
+
+// Capture the loader's promises before main.js takes them and deletes the globals.
+const capture = () => {
+  let pack, extras;
+  Object.defineProperty(window, '__fcOpeningPack', { configurable: true,
+    get: () => pack, set: v => { pack = v; window.__t3Pack = v; } });
+  Object.defineProperty(window, '__fcOpeningExtras', { configurable: true,
+    get: () => extras, set: f => { extras = () => (window.__t3Extras = f()); } });
+};
+const brotliShim = () => {
+  const Native = window.DecompressionStream;
+  window.DecompressionStream = function (format) {
+    if (format !== 'brotli') return new Native(format);
+    const chunks = [];
+    return new TransformStream({
+      transform: chunk => { chunks.push(chunk); },
+      async flush(controller) {
+        const all = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+        let at = 0;
+        for (const c of chunks) { all.set(c, at); at += c.length; }
+        let bin = '';
+        for (let i = 0; i < all.length; i += 0x8000) bin += String.fromCharCode(...all.subarray(i, i + 0x8000));
+        const out = await window.__t3Brotli(btoa(bin));
+        controller.enqueue(Uint8Array.from(atob(out), c => c.charCodeAt(0)));
+      },
+    });
+  };
+};
+
+const server = await serveDir(dist, port);
+let failed = false;
+try {
+  for (const codec of ['gzip', 'brotli']) {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+    try {
+      const page = await browser.newPage();
+      const fetched = [];
+      page.on('request', r => fetched.push(new URL(r.url()).pathname));
+      if (codec === 'brotli') {
+        await page.exposeFunction('__t3Brotli', b64 => brotliDecompressSync(Buffer.from(b64, 'base64')).toString('base64'));
+        await page.addInitScript(brotliShim);
+      }
+      await page.addInitScript(capture);
+      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.waitForFunction(() => window.__t3Pack && window.__t3Extras, null, { timeout: 120000 });
+      const got = await page.evaluate(async () => {
+        const hex = async b => b ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))]
+          .map(x => x.toString(16).padStart(2, '0')).join('') : null;
+        const { tables, walks } = window.__t3Extras;
+        return { codec: window.__fcOpeningCodec, streets: await hex(await window.__t3Pack),
+          tables: await hex(await tables), walks: await Promise.all(walks.map(async w => hex(await w))) };
+      });
+      const want = { streets: expected[names[0]], tables: expected[names[1]], walks: walks.map(w => expected[w]) };
+      const packFiles = fetched.filter(p => /\/assets\/(streets|street-tables|walk-[01])-/.test(p)).map(p => path.basename(p));
+      const ext = codec === 'brotli' ? '.br.bin' : '.bin';
+      const ok = got.codec === codec && got.streets === want.streets && got.tables === want.tables &&
+        got.walks.every((h, i) => h === want.walks[i]) &&
+        packFiles.length === 4 && packFiles.every(f => f.endsWith(ext) && (ext === '.br.bin' || !f.endsWith('.br.bin'))) &&
+        !fetched.some(p => p.endsWith('/world.colliders.bin'));
+      failed ||= !ok;
+      console.log(`${ok ? 'PASS' : 'FAIL'} ${codec}: codec=${got.codec} files=${packFiles.join(',')}`);
+      console.log(`  streets ${got.streets?.slice(0, 16)} tables ${got.tables?.slice(0, 16)} walks ${got.walks.map(h => h?.slice(0, 16)).join(',')}`);
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  server.close();
+}
+process.exit(failed ? 1 : 0);
