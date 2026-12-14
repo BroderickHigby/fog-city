@@ -15,6 +15,12 @@
 //   queue.started();          // end of the start: what is queued from now on is never built at once
 //   queue.pump(camera.position, wide);   // once per frame, after the frame is drawn (wide: menu, fly mode)
 //   queue.pending(); queue.info();
+// The code of a far part can stay out of the start's script (load-time T2, 2026-12-14): name its
+// module in `code` before `later`, and `build` gets the loaded module. A part built at the start
+// loads its code at once (await the promise before `later`); a queued part loads it after the
+// first frame (all queued parts' code is fetched when the start ends), then builds in a later task.
+//   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
+//   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
 // Off (everything built at once, as before) with ?deferStart=0, ?trailer=, ?quality=cinema, a review
 // camera (?sight, ?photo, ?reviewCamera, ?buildingId) and ?fly=1 (governed by main.js's `enabled`);
 // ?deferStart=1 keeps it on with a review camera (for pictures of what the queue builds).
@@ -48,10 +54,17 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [] };
   let starting = true, gap = 0, busy = false;
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
+  /** name -> { load, promise, mod } for parts whose code loads on demand. */
+  const codes = new Map();
+  function fetchCode(entry) {
+    entry.promise ??= Promise.resolve().then(entry.load).then((mod) => { entry.mod = mod; return mod; });
+    return entry.promise;
+  }
   function run(job, late) {
     const t0 = now();
     let result;
-    try { result = job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    const code = codes.get(job.name);
+    try { result = code ? job.build(code.mod) : job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
     const ms = now() - t0;
     if (late) phase.spend?.(ms);
     stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
@@ -71,17 +84,38 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       if (d < bestD) { bestD = d; best = i; }
     }
     const [job] = queue.splice(best, 1);
-    run(job, true);
+    const code = codes.get(job.name);
+    if (!code || code.mod) { run(job, true); return; }
+    // (its code first: the part builds in the task after the module arrives)
+    busy = true;
+    fetchCode(code).then(() => setTimeout(() => { busy = false; run(job, true); }, 0), (error) => {
+      busy = false; stats.failed++; console.warn(`[start-queue] ${job.name} (code)`, error);
+    });
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
   return {
+    code(table) {
+      const now = [];
+      for (const [name, [site, load]] of Object.entries(table)) {
+        const entry = { load, promise: null, mod: null };
+        codes.set(name, entry);
+        if (!enabled || (starting && near(site))) now.push(fetchCode(entry));
+      }
+      return Promise.all(now);
+    },
     later(name, site, build, assign, afterLate) {
       const job = { name, site, build, assign, afterLate };
-      if (!enabled || (starting && near(site))) { stats.atStart++; run(job, !starting); return; }
+      const code = codes.get(name);
+      // (a part whose code is not here yet waits in the queue, also when it stands near the start)
+      if ((!enabled || (starting && near(site))) && (!code || code.mod)) { stats.atStart++; run(job, !starting); return; }
       stats.deferred++;
       queue.push(job);
     },
-    started() { starting = false; },
+    started() {
+      starting = false;
+      // (fetch the queued parts' code now, so a part does not wait for it when its turn comes)
+      for (const code of codes.values()) fetchCode(code).catch(() => {});
+    },
     pump(position, wide = true) {
       if (!queue.length || busy || starting) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)

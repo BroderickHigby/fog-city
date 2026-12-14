@@ -90,6 +90,33 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   assert.equal(deferStartAllowed(new URLSearchParams('deferStart=0')), false);
 });
 
+test('start queue (load-time T2): a part near the start loads its code at once, a queued part after the first frame', async () => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const loaded = [], built = [];
+  const q = createStartQueue({ at: { x: 0, z: 0 } });
+  const mod = (name) => () => { loaded.push(name); return Promise.resolve({ make: () => (built.push(name), name) }); };
+  await q.code({ near: [[100, 0], mod('near')], far: [[-4000, 0], mod('far')] });
+  assert.deepEqual(loaded, ['near'], 'only the near part loads its code before the start');
+  let near = null, far = null;
+  q.later('near', [100, 0], (m) => m.make(), (r) => { near = r; });
+  q.later('far', [-4000, 0], (m) => m.make(), (r) => { far = r; });
+  assert.equal(near, 'near');
+  assert.equal(far, null);
+  q.started();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(loaded, ['near', 'far'], 'the queued part fetches its code when the start ends');
+  for (let i = 0; i < 2000 && !far; i++) { q.pump({ x: 0, z: 0 }); await new Promise((r) => setTimeout(r, 1)); }
+  assert.equal(far, 'far');
+  assert.deepEqual(built, ['near', 'far']);
+  assert.equal(q.pending(), 0);
+  // (off: every part is built at once, as before, once its code is here)
+  const off = createStartQueue({ at: { x: 0, z: 0 }, enabled: false });
+  const got = [];
+  await off.code({ far: [[-4000, 0], () => Promise.resolve({ make: () => 'far' })] });
+  off.later('far', [-4000, 0], (m) => m.make(), (r) => got.push(r));
+  assert.deepEqual(got, ['far']);
+});
+
 test('texture gate: only maps of 2048 px or more are halved', async () => {
   const { halvedSize } = await import('./texture-gate.js');
   assert.deepEqual(halvedSize(2048, 2048), [1024, 1024]);
