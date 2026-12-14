@@ -175,7 +175,8 @@ try {
     if (!padState.on) return realGetGamepads ? realGetGamepads() : [];
     padState.polls++;
     try { bot.poll(); } catch (error) { bot.error = String(error?.stack ?? error); padState.on = false; }
-    return [pad, null, null, null];
+    // (pt.padHidden: the bot still plays, but the game sees no pad: a touch or keyboard player's page)
+    return pt.padHidden ? [null, null, null, null] : [pad, null, null, null];
   } });
 } catch (error) { pt.notes.push('gamepad: ' + error.message); }
 
@@ -224,6 +225,8 @@ const bot = (pt.bot = {
 });
 /** Put an input on the pad (with any taps still held). */
 function show(input, i) {
+  // (pt.sink(input, info): a scenario's own hands take the bot's input, as touches for example; the pad rests)
+  if (pt.sink) { try { pt.sink(input, i); } catch (error) { bot.error = String(error?.stack ?? error); } input = null; }
   const shape = !input || input.pad === null ? { axes: [0, 0, 0, 0], buttons: {} }
     : input.pad ? { axes: [...(input.pad.axes ?? [0, 0, 0, 0])], buttons: { ...(input.pad.buttons ?? {}) } }
       : toPad(input, Boolean(i?.race?.raceTune), Math.abs(i?.car?.speed ?? 0));
@@ -364,7 +367,7 @@ function think(i, w) {
       bot.recovers.push(tick);
       finding(bot.recovers.length >= 3 ? 'softlock' : 'reset-pressed', i, { resets: bot.recovers.length, goal: g.kind });
       quiet.moved = tick + 2 * HZ; // (the jump that R makes is the bot's own)
-      pt.key('r');
+      if (pt.onReset) pt.onReset(i); else pt.key('r'); // (pt.onReset: a player without an R key resets as that player can)
     } else {
       // (backing with the wheel turned the other way swings the nose to the side the bot wants to go)
       bot.backing = Math.round(1.7 * HZ / skill.react);
