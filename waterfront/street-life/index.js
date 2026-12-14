@@ -265,6 +265,7 @@ export function createStreetLife(parent, options = {}) {
     if (c.lotChanged) {
       c.hidden = kept(c);
       c.lotChanged(c);
+      if (c.use) kerbCar(c); // The lot can lift the tyres onto a kerb after the physics step.
       return;
     }
     if (c.slot?.gen === drawGen) {

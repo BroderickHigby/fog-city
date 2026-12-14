@@ -90,6 +90,7 @@ test('a taxi shoves the Coit sedan, with both tiers, roof and shadow following t
   const stoneTop = (x, z) => (x - bay.x) * dx + (z - bay.z) * dz > 2.5 ? ground(x, z) + .38 : null;
   const {life, state, at} = await lot(t, {stoneTop});
   const k = at(10), {x, y, z, heading} = k;
+  const sedan = life.standingCars([x, z, x, z]).find(c => c.id === k.planId);
   let cab = makeCar(x - dx * 6.25, z - dz * 6.25, heading, y);
   const start = {x, z};
   let struck = false;
@@ -99,6 +100,8 @@ test('a taxi shoves the Coit sedan, with both tiers, roof and shadow following t
       life.nearby(cab), 1, contacts, CAR, SIM_VERSION);
     struck ||= contacts.some(h => h.key.startsWith('kerb-'));
     life.step(contacts, world, DT);
+    // Check the body a walker already holds before another proximity query can refresh it.
+    assert.equal(k.body.y, sedan.y + fleetDrawLift(sedan.x, sedan.z), 'walker height at tick ' + i);
   }
   assert.ok(struck);
   assert.ok(Math.hypot(k.x - start.x, k.z - start.z) > .3, 'struck sedan moved');
