@@ -79,6 +79,12 @@ export function respawnPose(route, progress) {
   if (turnAt(s) > R.turn) s = s0;
   return route.at(s, route.lane(s));
 }
+
+// A corner can move a recovery up to 75 m back, outside the nearest-point window.
+// Search from the actual lane position without losing gates or awarding progress.
+export function rejoinProgress(progress, pose) {
+  return { ...progress, s: pose.s, back: 0, dist: 0 };
+}
 /**
  * M3, the rolling respawn (race plan 2.2): the car comes back at the larger of 12 m/s and 60% of
  * its speed one second before the respawn, and has no car-to-car contact for 1.5 s.
