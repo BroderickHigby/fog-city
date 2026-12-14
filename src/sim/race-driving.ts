@@ -14,7 +14,7 @@
 //    (`yawAccel`), so turn-in is crisp and the yaw does not overshoot.
 //  - The path never turns harder than 1.06 x `lateral` (<= 22 m/s^2 for every tune) or faster than
 //    `maxYaw` (1.2 rad/s): the people-dodge bound (race plan 2.4, "People safety").
-//  - A hard speed clamp `maxSpeed` (54 m/s). No kickdown: power is `power`.
+//  - A hard speed clamp `maxSpeed` per tune. No kickdown: power is `power`.
 //  - The handbrake (Space) slides the tail as today when no race drift is passed (M2 callers).
 //  - M3: boost thrust and the drift exit kick (along the car), a power and lateral scale per tick,
 //    and the held drift (stepRaceDrift): the slip angle and the path are held, the player steers
@@ -59,7 +59,7 @@ export interface RaceTune {
   // from its boost meter and drift state; absent, the race tune drives as in M2.
   /** Boost ceiling, m/s: boost thrust fades over the last 2 m/s under it and stops at it. */
   boostCeiling?: number;
-  /** Boost thrust this tick, m/s^2 along the car (not divided by speed; drive plus thrust stay inside `brake`). */
+  /** Boost thrust this tick, m/s^2 along the car (drive plus thrust stay inside the drive limit). */
   thrust?: number;
   /** Drift exit kick this tick, m/s^2 along the car (paid out at 9 m/s^2 at most). */
   kick?: number;
@@ -301,7 +301,9 @@ export function stepRaceDrift(c: Readonly<CarState>, input: Readonly<SimInput>, 
     if (input.brake > 0) along -= clamp(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
     along += gravityX * cx + gravityZ * cz;
     let v = Math.max(0, v0 + along * H);
-    v = Math.min(race.maxSpeed, pushed(v, 0, driveLimit, race));
+    // As on the grip line, braking overrides both NOS and the drift kick.
+    if (input.brake <= 0 && input.throttle >= 0) v = pushed(v, 0, driveLimit, race);
+    v = Math.min(race.maxSpeed, v);
     // The path: the drift's share of the lateral limit, inside the caps (and the slope's pull).
     const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
     // (2% inside both caps: the half-tick steps and the speed the scrub takes off stay under them)

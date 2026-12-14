@@ -32,7 +32,7 @@ export const FIELD = Object.freeze([
   Object.freeze({ id: 'lark', name: 'Lark Ainsley', style: 'hoards boost', model: 'sedan', paint: RIVAL_COLORS.lark, tune: TAXI,
     drive: Object.freeze({ pace: 1.06, hoard: 700 }) }),
   Object.freeze({ id: 'wes', name: 'Wes Pemberton', style: 'nervous, makes mistakes', model: 'short-pickup', paint: RIVAL_COLORS.wes, tune: TAXI,
-    drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([10, 18]) }) }),
+    drive: Object.freeze({ pace: 1.11, mistakes: Object.freeze([14, 22]) }) }),
 ]);
 
 /** The grid: 2 columns 3.6 m apart, rows 8 m apart, the front row 4 m behind the start line. */
@@ -85,6 +85,8 @@ export function createField(course, { seed = 1, order = gridOrder(seed), ground 
   return entries.map((entry, i) => {
     const slot = slots[order.rivals[i]];
     const d = createDax(course.route, { s: slot.s, offset: slot.offset, seed: (seed + 7919 * (i + 1)) >>> 0, ground, tireHeight, tune: entry.tune, style: entry.drive,
+      // Dax varies his reserve. The rest of the pack takes clear straights as they come.
+      boostBelow: entry.id === 'dax' ? null : 50,
       // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
       avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });

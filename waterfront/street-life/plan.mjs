@@ -11,9 +11,12 @@
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { NB_EMBARCADERO } from '../street-repairs/sites.mjs';
 import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
+import { createTreeClearance } from '../street-canopy/clearance.mjs';
+import { clearStreetTree } from '../street-canopy/trunks.mjs';
 
 // ------------------------------------------------------------------ roads
 /** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
@@ -548,6 +551,7 @@ export function planKerb(box, ctx) {
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
   const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const clearTreeSite = ctx.clearTreeSite ?? createTreeClearance(ctx.roads, ctx.markings, ctx.ground);
   const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
   for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
     const e = ctx.roads.edges[ei];
@@ -638,7 +642,8 @@ export function planKerb(box, ctx) {
         if (ctx.trees?.near(x, z, 6) || ctx.hydrants?.near(x, z, 2.5) || ctx.garages?.near(x, z, 1.2)) continue;
         if (walls && someBuilding(walls, x, z, 1.2, (bd) => inside(bd.pts, x, z) || nearRing(bd.pts, x, z, 1.2))) continue;
         const h = species ? 8 + rand(id, 2) * 4 : 5.5 + rand(id, 2) * 4.5;
-        trees.push([id, x, z, species, h, species ? 4 + rand(id, 3) * 1.5 : 4 + rand(id, 3) * 2.5]);
+        const row = [id, x, z, species, h, species ? 4 + rand(id, 3) * 1.5 : 4 + rand(id, 3) * 2.5];
+        if (clearStreetTree(clearTreeSite, row, AIR_TREE_CLASSES)) trees.push(row);
       }
     }
   }
