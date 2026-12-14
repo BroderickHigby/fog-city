@@ -48,6 +48,8 @@ import { RAINBOW_TREES } from './public-art/pond-site.mjs';
 import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:'json'};
 import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
 import {registerStreetCrowns} from './street-canopy/inventory.mjs';
+import { createTreeClearance } from './street-canopy/clearance.mjs';
+import { clearStreetTree } from './street-canopy/trunks.mjs';
 import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
 import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
 import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
@@ -68,7 +70,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
-import { buildWorld, groundWater, heightOnField } from '../src/sim/world.ts';
+import { buildWorld, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
@@ -322,6 +324,9 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  // Filter after local additions and corrections, before both rendering and collision indexing.
+  const clearTreeSite = createTreeClearance(result.roads, markings, (x, z) => meshGroundHeight(result.world, x, z));
+  trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
   for (const [file, value] of Object.entries({
     'roads.json': result.roads,
     'street-grass.json': lawns,
@@ -337,6 +342,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   return {
     ...result,
     full: fullWorld,
+    clearTreeSite,
     streetJson,
     parking,
     lawns,

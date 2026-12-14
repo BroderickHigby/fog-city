@@ -23,13 +23,14 @@ test('the meter: four pips of 25, gains capped at 100, by source', () => {
   assert.deepEqual(b.gained, { cell: 25, drift: 10, gold: 65 });
 });
 
-test('one fresh press fires one burst: 25 units over 1.0 s, +12 m/s^2 for 0.3 s then +6', () => {
+test('one fresh press fires one burst: 25 units over 1.0 s, with the strongest punch in the first 0.3 s', () => {
   const { b, thrust } = run(createBoost(100), (i) => i === 0, 90);
   assert.equal(b.bursts, 1);
   assert.ok(Math.abs(b.units - 75) < 1e-9, String(b.units));
   assert.equal(thrust[0], BOOST.punch);
   assert.equal(thrust[17], BOOST.punch);
   assert.equal(thrust[18], BOOST.thrust);
+  assert.ok(BOOST.punch > BOOST.thrust);
   assert.equal(thrust[59], BOOST.thrust);
   assert.equal(thrust[60], 0, 'the burst lasts 1.0 s');
   assert.equal(thrust.filter((t) => t > 0).length, 60);
