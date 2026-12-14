@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { GrassLayer, GRASS_BLADE_CAP, GRASS_SURFACE_CAP, grassShapes, subtractGrassMask } from "../../src/render/grass.ts";
+import { createGpuGrassMaterial } from "../../src/render/node-materials.ts";
+import { DERIVATIVE, fragmentShader } from "./node-shader.ts";
 import { heightOnField, pointInPolygon, type TileCollider } from "../../src/sim/world.ts";
 import type { RoadGraph } from "../../src/render/types.ts";
 
@@ -21,6 +23,34 @@ function area(g: THREE.BufferGeometry): number {
 }
 
 describe("DataSF grass", () => {
+  it("keeps the field and blade tips green through drier patches without one flat tint", () => {
+    const layer = flat();
+    layer.setData(doc([[0, 0, 120, 0, 120, 120, 0, 120]]));
+    settle(layer, 60, 60);
+    for (const name of ["grass-surface", "grass-blades"]) {
+      const colors = mesh(layer, name).geometry.getAttribute("color");
+      let low = Infinity, high = 0, leastGreen = Infinity;
+      for (let i = 0; i < colors.count; ++i) {
+        const g = colors.getY(i);
+        low = Math.min(low, g);
+        high = Math.max(high, g);
+        leastGreen = Math.min(leastGreen, g / Math.max(colors.getX(i), colors.getZ(i)));
+      }
+      expect(leastGreen).toBeGreaterThan(1.3);
+      expect(high / low).toBeGreaterThan(1.15);
+    }
+    layer.dispose();
+  });
+
+  it.each(["wgsl", "glsl"] as const)("filters close turf detail by pixel size on the %s backend", lang => {
+    const geometry = new THREE.PlaneGeometry();
+    geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(12).fill(.1), 3));
+    const material = createGpuGrassMaterial(false);
+    expect(fragmentShader(material, geometry, lang)).toMatch(DERIVATIVE);
+    material.dispose();
+    geometry.dispose();
+  });
+
   it("reads finite literal lawn polygons and keeps holes; malformed/unknown kinds stay absent", () => {
     expect(grassShapes(null)).toEqual([]);
     expect(grassShapes({ grass: [{ id: "x", kind: "meadow", rings: [ring] }] })).toEqual([]);

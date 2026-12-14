@@ -8,6 +8,8 @@
 // about $400; the race purse is $500, $250, $100, $50 for 1st to 4th; the stake against Dax is
 // $1,000 either way.
 
+import { RIVAL_COLORS } from '../fleet-colors.mjs';
+
 /** The kinds the store keeps. A kind for a place does not exist, on purpose. */
 export const KINDS = Object.freeze(['paint', 'horn', 'upgrade', 'car']);
 
@@ -59,13 +61,13 @@ export const UPGRADES = Object.freeze([
  * Not for sale (`price: null`). `model` is the game's car model id, `rival` the rival's id.
  */
 export const CARS = Object.freeze([
-  Object.freeze({ kind: 'car', id: 'dax-spider', rival: 'dax', name: 'Dax\'s Riptide Spider', about: 'Pink, loud and very fast. Exactly like Dax.', model: 'riptide-spider', paint: '#d4127a', price: null }),
-  Object.freeze({ kind: 'car', id: 'priya-roadster', rival: 'priya', name: 'Priya\'s Longshore GT', about: 'A clean teal roadster with a perfect racing line.', model: 'longshore-roadster', paint: '#13a6a0', price: null }),
-  Object.freeze({ kind: 'car', id: 'moss-sedan', rival: 'moss', name: 'Moss\'s black sedan', about: 'A black cab that has never braked early.', model: 'taxi-sedan', paint: '#1d2027', price: null }),
-  Object.freeze({ kind: 'car', id: 'juno-hatch', rival: 'juno', name: 'Juno\'s lime hatch', about: 'A small lime hatch that drives mostly sideways.', model: 'compact-hatch', paint: '#94dc2a', price: null }),
-  Object.freeze({ kind: 'car', id: 'tobias-suv', rival: 'tobias', name: 'Tobias\'s slate SUV', about: 'Wide, heavy and always in your way.', model: 'utility-suv', paint: '#4d5d72', price: null }),
-  Object.freeze({ kind: 'car', id: 'lark-sedan', rival: 'lark', name: 'Lark\'s orange sedan', about: 'Saves its nitro for the very last straight.', model: 'sedan', paint: '#ef8a23', price: null }),
-  Object.freeze({ kind: 'car', id: 'wes-pickup', rival: 'wes', name: 'Wes\'s red pickup', about: 'A little dented. Wes says it came like that.', model: 'short-pickup', paint: '#c42f3a', price: null }),
+  Object.freeze({ kind: 'car', id: 'dax-spider', rival: 'dax', name: 'Dax\'s Riptide Spider', about: 'Pink, loud and very fast. Exactly like Dax.', model: 'riptide-spider', paint: RIVAL_COLORS.dax, price: null }),
+  Object.freeze({ kind: 'car', id: 'priya-roadster', rival: 'priya', name: 'Priya\'s Longshore GT', about: 'A clean teal roadster with a perfect racing line.', model: 'longshore-roadster', paint: RIVAL_COLORS.priya, price: null }),
+  Object.freeze({ kind: 'car', id: 'moss-sedan', rival: 'moss', name: 'Moss\'s black sedan', about: 'A black cab that has never braked early.', model: 'taxi-sedan', paint: RIVAL_COLORS.moss, price: null }),
+  Object.freeze({ kind: 'car', id: 'juno-hatch', rival: 'juno', name: 'Juno\'s lime hatch', about: 'A small lime hatch that drives mostly sideways.', model: 'compact-hatch', paint: RIVAL_COLORS.juno, price: null }),
+  Object.freeze({ kind: 'car', id: 'tobias-suv', rival: 'tobias', name: 'Tobias\'s slate SUV', about: 'Wide, heavy and always in your way.', model: 'utility-suv', paint: RIVAL_COLORS.tobias, price: null }),
+  Object.freeze({ kind: 'car', id: 'lark-sedan', rival: 'lark', name: 'Lark\'s orange sedan', about: 'Saves its nitro for the very last straight.', model: 'sedan', paint: RIVAL_COLORS.lark, price: null }),
+  Object.freeze({ kind: 'car', id: 'wes-pickup', rival: 'wes', name: 'Wes\'s red pickup', about: 'A little dented. Wes says it came like that.', model: 'short-pickup', paint: RIVAL_COLORS.wes, price: null }),
 ]);
 /** The car the player starts with: the taxi (owned, not a rival's). */
 export const TAXI = Object.freeze({ kind: 'car', id: 'taxi', name: 'Your taxi', about: 'The cab. Yellow unless you say so.', model: 'taxi', price: null, stock: true });

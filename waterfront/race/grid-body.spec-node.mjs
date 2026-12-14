@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fleetDrawLift, loadedFamily, vehicleFamily, vehicleFamilyFar } from '../family-models.js';
+import { setWarmTarget } from '../load-time/warm.js';
 import { createFieldViews, createGridBody } from './field-game.js';
 
 const pose = { x: 12, y: 3, z: 4, heading: .4, pitch: .05, roll: .03 };
@@ -81,4 +82,49 @@ test('a late far model cannot replace better detail already on the grid', async 
   const mid = await vehicleFamily('compact-hatch');
   await vehicleFamilyFar('compact-hatch');
   assert.equal(loadedFamily('compact-hatch'), mid);
+});
+
+test('a warming grid upgrade cannot displace a moving car or revive a released one', async t => {
+  const scene = new T.Scene(), compiled = [], disposed = [];
+  let donor = mesh(), gate;
+  const shell = createGridBody(scene, 'sedan', '#fc8221', () => donor);
+  shell.draw(pose);
+  const [first] = scene.children;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => setWarmTarget(null));
+  const renderer = {
+    compileAsync(batch) {
+      gate = Promise.withResolvers();
+      batch.traverse(o => {
+        compiled.push(o.material);
+        o.material.addEventListener('dispose', () => disposed.push(o.material));
+      });
+      return gate.promise;
+    },
+  };
+  const finish = async () => {
+    gate.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  setWarmTarget({ renderer, scene });
+  const upgrade = () => {
+    donor = mesh();
+    shell.draw({ ...pose, x: 30 });
+    t.mock.timers.tick(55);
+  };
+  upgrade();
+  assert.deepEqual(scene.children, [first]);
+  assert.equal(first.position.x, 30);
+  shell.hide();
+  await finish();
+  assert.equal(shell.visible, false);
+  upgrade();
+  assert.deepEqual(disposed, [compiled[0]], 'superseded between frames');
+  assert.deepEqual(scene.children, [first]);
+  shell.release();
+  assert.equal(scene.children.length, 0);
+  await finish();
+  assert.equal(scene.children.length, 0);
+  assert.equal(compiled.length, 2);
+  assert.deepEqual(disposed, compiled);
 });

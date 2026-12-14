@@ -15,6 +15,7 @@ import { installRinconPaving } from './rincon-paving.js';
 import { installPlazaPaving } from '../embarcadero/plaza-paving.js';
 import { installPierHalfPaving } from './pier-half-paving.js';
 import { installAsphaltWear } from './asphalt-wear.mjs';
+import { createRoadLight } from '../night-lights/road-light.js';
 
 /** The road shader's paint mix factors (materials.ts ROAD_UV_FRAGMENT): dashes, kerb strip. Tests lock this text. */
 export const ROAD_PAINT = Object.freeze(['line * dash * ( 1.0 - far )', 'kerb * 0.85']);
@@ -63,15 +64,20 @@ export function createCityMaterials({ heightFog = false } = {}) {
     THREE.Material.prototype.onBeforeCompile = proto;
   }
   const probes = [withoutRoadPaint(shared.roadUv), withoutRoadPaint(shared.freewayUv)];
-  for (const road of [shared.road, shared.roadUv, shared.freewayUv]) installAsphaltWear(road);
+  const roadLight = createRoadLight();
+  for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {
+    installAsphaltWear(road);
+    roadLight.bind(road, { elevated: road === shared.freewayUv });
+  }
   return {
+    roadLight,
     shared,
     /** null until a UV road compiles; then whether every compiled variant lost its paint. */
     roadPaintRemoved: () => {
       const seen = probes.map((p) => p()).filter((v) => v !== null);
       return seen.length ? seen.every(Boolean) : null;
     },
-    dispose: () => shared.all.forEach((m) => m.dispose()),
+    dispose() { roadLight.dispose(); shared.all.forEach(m => m.dispose()); },
   };
 }
 

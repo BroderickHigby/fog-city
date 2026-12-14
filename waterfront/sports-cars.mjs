@@ -7,8 +7,9 @@ export function parkedModel(h, specs, sports) {
   return (h >>> 16) % 25 === 0 ? sports[(h >>> 9) % sports.length] : specs[(h >>> 5) % specs.length];
 }
 
-/** The paint of a parked car: its family's bold list for a sports car, else the street palette. */
+/** Keep a car's assigned paint. Otherwise draw from its sports tints or the street palette. */
 export function parkedTint(v, colors) {
+  if (v.paint != null) return v.paint;
   const palette = v.model.tints ?? colors;
   return palette[(v.tint ?? (v.seed >>> 12)) % palette.length];
 }
