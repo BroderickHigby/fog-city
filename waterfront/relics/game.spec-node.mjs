@@ -236,3 +236,12 @@ test('the hunt remembers where the player was last seen, for the page', () => {
   hunt.frame(...atWheel(0, 0, { mode: 'flight' }), 9000, 9000);
   assert.deepEqual(hunt.where(), { x: R.x + 500, z: R.z }, 'not the camera in the sky');
 });
+
+test('the explainer waits while a race has the car, and comes at the next wake in free roam', () => {
+  const { hunt, notes } = rig();
+  for (let d = 320; d >= 200; d -= 10) hunt.frame(...atWheel(R.x + d, R.z, { racing: true }));
+  assert.equal(notes.length, 0, 'nothing said during the race');
+  for (let d = 200; d <= 400; d += 10) hunt.frame(...atWheel(R.x + d, R.z));
+  for (let d = 400; d >= 250; d -= 10) hunt.frame(...atWheel(R.x + d, R.z));
+  assert.equal(notes.filter((n) => n.title === 'Something is out here').length, 1);
+});

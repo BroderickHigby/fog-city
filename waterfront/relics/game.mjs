@@ -106,7 +106,8 @@ export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {
     status.distance = scanner.distance;
     const was = status.band;
     status.band = p ? band(scanner.distance, was) : 0;
-    if (status.band > 0 && was === 0 && !store.met()) {
+    // (the one explainer, the first time the radar wakes while the player is free to follow it: not in a race)
+    if (status.band > 0 && was === 0 && !store.met() && mayFind(state)) {
       store.setMet();
       note({ kind: 'relic', key: 'relic-met', tone: 'violet', glyph: '?', priority: 1, ms: 6000,
         title: 'Something is out here', line: 'A relic of the tech booms is near. Follow the white light: the radar warms as you close in.' });
