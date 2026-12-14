@@ -187,7 +187,7 @@ import { attachNightLights } from './night-lights/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js'; // (Air frame-rate watch, Medium wet mirror)
-import { phase as airPhase, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
+import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { lookLevelFromParams } from './look/settings.js';
@@ -223,6 +223,7 @@ import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
 import { createStreetcarRiders, stoneTop } from './streetcar/riders/index.mjs';
 import { createTrafficView } from './traffic-view.js';
+import { loadGridFleet } from './family-models.js';
 import { createStreetFurnitureLayer } from './street-furniture-layer.js';
 import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
@@ -313,7 +314,7 @@ async function start() {
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'));
+  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
@@ -330,10 +331,9 @@ async function start() {
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
-  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  const sceneLook = createLook(renderer, { level: lookLevelFromParams(params) });
+  const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
   const viewport = $('world');
   viewport.append(renderer.domElement);
@@ -362,20 +362,24 @@ async function start() {
     ground: (x, z) => ground(x, z),
     plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),
   };
-  const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, vehicleSurface);
+  const loadCab = (convertible, rideId, pack) => createCab(scene, renderer, convertible, rideId, vehicleSurface, pack);
+  const openingCab = startPick?.opening && openTop && typeof __OPENING_CAB__ !== 'undefined' ? __OPENING_CAB__ : null;
   const openingPack = window.__fcOpeningPack;
+  // Give the small grid and game modules first use of the connection.
+  const extras = window.__fcOpeningExtras?.();
+  delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
-      loadWorld(fetch, openingPack).then(r => (markLoad('got-world'), r)),
-      loadCab(openTop).then(r => (markLoad('got-cab'), r)),
+      loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
+      loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance({ ferryStart: startPick?.opening }),
     ]);
   const streetFirst = prioritizeStreet();
-  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT);
+  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, extras?.walks);
   // A deep link can await its own interior first. Observe early rejection now;
   // createPromenade below still handles the failure and cleans up its people.
   walkingModels.catch(() => {});
@@ -414,6 +418,7 @@ async function start() {
   // before, it loaded another street and then moved the taxi to the grid.)
   const pickedView = params.get('view');
   const openingStart = !sight && !sightId && !pickedView && !tuneSwitch && openingWanted(params) ? openingGrid(roads) : null;
+  if (openingStart && typeof __GRID_FLEET__ !== 'undefined') loadGridFleet(__GRID_FLEET__);
   // (the start was picked as the page opened, so the loading picture and the menu already show it: menu-starts/)
   const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'ferry' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
@@ -496,7 +501,13 @@ async function start() {
   addPier41Vessels(scene, sky.waterY);
   addPier45Museum(scene, sky.waterY);
   addPier45Plaza(scene, ground);
-  const coitPlaza = addCoitPlaza(scene, ground);
+  const coitPlaza = addCoitPlaza(scene, ground, {
+    stoneTop: (x, z) => curbs.stream.stoneTop(x, z),
+    registerLot: (cars, changed) => city.streetLife.registerLot(cars, changed, {
+      vehicle: car, dimensions: riding?.record.model.dimensions, taxi: taxiPark?.car, walker: walking.player,
+      parked: parked.cars, strays, staged,
+    }),
+  });
   const sheds = addPier45Sheds(scene,world);
   const franciscan = addFranciscan(scene,world);
   const bakery = addWharfBakery(scene,world);
@@ -684,7 +695,9 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables, parkedTaken: (x,z) => !parked.open(x,z,5), replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
+    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables,
+    parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
+    replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
       harborGrade.trimCityGround(root);
       trimBallparkQuay(root);
@@ -700,7 +713,7 @@ async function start() {
   });
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
-  attachNightLights(scene, { roads, ground });
+  attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, () => createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
@@ -1877,7 +1890,10 @@ async function start() {
   $('fly-drive').onclick = () => startFlight();
   $('flight-return').onclick = leaveFlight;
   if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
-  $('drive').onclick = () => introMenu.enter('driver', startSelectedMode);
+  $('drive').onclick = () => introMenu.enter('driver', () => {
+    const gridReady = introMenu.ready && earlyGrid && openingStart && !startRide && canDriveFromGrid(params, city, car);
+    chooseMode('driver', gridReady);
+  });
   $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
   weatherPicker.onchange = () => chooseWeather(weatherPicker.value);
@@ -2646,7 +2662,7 @@ async function start() {
     runClub.update(dt,camera.position);
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
-    city.update(sceneryViewer, dt, camera, simTick);
+    city.update(sceneryViewer, dt, camera, simTick, walking.player);
     baths.update(seconds,camera);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);
@@ -3027,7 +3043,7 @@ async function start() {
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
   const sticky = attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
-    act: { chooseMode, launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
+    act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.

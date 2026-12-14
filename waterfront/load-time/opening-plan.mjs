@@ -66,18 +66,21 @@ export function wireSize(name, bytes) {
   return [gzipSync(bytes, { level: 6 }).length, bytes.length];
 }
 
-const hashed = (pattern) => new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('*', '[A-Za-z0-9_-]{8}') + '$');
+const hashed = (pattern) => new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('*', '[A-Za-z0-9_-]{8,16}') + '$');
 
 /**
  * Size the opening for one build.
  *   bundle      the build's own files: [{ fileName, bytes }] (the hashed assets and script chunks)
  *   scripts     the fileNames of the script and style files the page loads at once
  *   cityRoots   folders to look for a `city-assets/...` file in, first match wins
+ *   assetDir    the build's assets/ folder: files build.mjs writes there itself (the data packs,
+ *               the opening cab, the grid fleet) are not in the bundle
  *   pack        { name, bytes }: the street pack as the page fetches it
  * Returns { pack: [name, bytes], got: 0, first: { file: size }, late: { file: size } }, sizes as wireSize.
  */
-export async function sizeOpeningPlan({ bundle = [], scripts = [], cityRoots = [], pack = null, lists = OPENING } = {}) {
+export async function sizeOpeningPlan({ bundle = [], scripts = [], cityRoots = [], assetDir = null, pack = null, lists = OPENING } = {}) {
   const missing = [];
+  let written = null;
   async function size(pattern) {
     if (pattern.startsWith('city-assets/')) {
       for (const root of cityRoots) {
@@ -88,6 +91,11 @@ export async function sizeOpeningPlan({ bundle = [], scripts = [], cityRoots = [
       const test = hashed(pattern);
       const file = bundle.find((f) => test.test(f.fileName));
       if (file) return [file.fileName, wireSize(file.fileName, file.bytes)];
+      if (assetDir && pattern.startsWith('assets/')) {
+        written ??= await fs.readdir(assetDir).catch(() => []);
+        const name = written.find((n) => test.test('assets/' + n));
+        if (name) return ['assets/' + name, wireSize('assets/' + name, await fs.readFile(path.join(assetDir, name)))];
+      }
     }
     missing.push(pattern);
     return null;

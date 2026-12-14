@@ -15,6 +15,7 @@ import * as T from 'three';
 import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
 import {createWardrobe,createWalkingLooks,streetPrint} from './wardrobe.mjs';
 import {registerPrints} from './disco.mjs';
+import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
@@ -93,13 +94,25 @@ function flatten(root,targetCount=1,opts={}){
 
 // Download the small shared walking models while the main thread builds the streets.
 // Individual skinned bodies still wait for the actual opening camera.
-export function loadPromenadeAssets(assetRoot) {
+export function loadPromenadeAssets(assetRoot, walks) {
   const url = path => assetRoot + path;
   const loader=createTileLoader();
+  const meta = fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes);
+  async function animation(i) {
+    if (walks?.[i]) {
+      const bytes = await walks[i];
+      if (bytes) {
+        const lod = (await meta).models.adult.lods[i];
+        try { return decodeCrowdPack(new Uint8Array(bytes), lod).buffer; }
+        catch { /* A mismatched layout can still load the original texture. */ }
+      }
+    }
+    const response = await fetch(url('models/humanoid-vat-adult-lod' + i + '.bin'));
+    if (!response.ok) throw Error('Walking animation returned ' + response.status);
+    return response.arrayBuffer();
+  }
   return Promise.all([
-    fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes),
-    fetch(url('models/humanoid-vat-adult-lod0.bin')).then(r=>r.arrayBuffer()),
-    fetch(url('models/humanoid-vat-adult-lod1.bin')).then(r=>r.arrayBuffer()),
+    meta, animation(0), animation(1),
     loader.loadAsync(url('models/humanoid-crowd.glb')),
     loader.loadAsync(walkingDogUrl).catch(()=>null),
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),

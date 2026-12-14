@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
+import { STREET_TABLES } from '../../../waterfront/load-time/street-tables.mjs';
 
 if (!process.argv[2]) throw Error('Pass the standalone waterfront build directory.');
 const directory = path.resolve(process.argv[2]);
@@ -18,8 +19,14 @@ try {
   browser = await chromium.launch({...launch, args: ['--enable-unsafe-swiftshader']});
   const page = await browser.newPage({viewport: {width: 480, height: 320}, isMobile: true, hasTouch: true, deviceScaleFactor: 1});
   const locations = new Set();
+  const requests = new Set();
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
+  // An attempted fallback can fail before the server sends a response.
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === origin && url.protocol === 'http:') requests.add(url.pathname);
+  });
   page.on('response', response => {
     const url = new URL(response.url());
     if (url.protocol !== 'http:' || url.origin !== origin) return;
@@ -44,6 +51,12 @@ try {
   const packs = [...locations].filter(path => path === base + 'city-assets/tiles/sf/world.colliders.bin' ||
     (path.startsWith(base + 'assets/') && /\/streets-[a-f0-9]{16}\.bin$/.test(path)));
   assert.equal(packs.length, 1, 'exactly one city collision pack');
+  for (const name of ['street-tables', 'walk-0', 'walk-1'])
+    assert([...locations].some(url => url.startsWith(base + 'assets/' + name + '-')), name);
+  for (const file of STREET_TABLES)
+    assert(!requests.has(base + 'city-assets/tiles/sf/' + file), 'unexpected fallback to ' + file);
+  for (const i of [0, 1])
+    assert(!requests.has(base + 'city-assets/models/humanoid-vat-adult-lod' + i + '.bin'), 'unexpected animation fallback');
   assert([...locations].some(url => url.startsWith(base + 'city-assets/models/') && url.endsWith('.glb')));
   const credits = await page.request.get(origin + base + 'north-beach/credits.html');
   assert.equal(credits.status(), 200);

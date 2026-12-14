@@ -117,6 +117,27 @@ test('residents walk, turn, yield to a sidewalk cab and replay with stable IDs a
   assert.deepEqual(visitors.nearby(home), []);
 });
 
+test('a dock just clipping a route endpoint turns the resident around without hiding them', () => {
+  const block = RESIDENT_BLOCKS[0], focus = { x: block.center[0], z: block.center[1] };
+  const car = { x: 0, z: 0, heading: 0 };
+  const { id, path } = residentRoutes(block, stream, world)[0];
+  const end = pathPoint(path, 0);
+  const reach = 1.1, clearance = reach + .32 + .12;
+  // Only the final millimetre is blocked, beyond the last 12 cm lookahead sample.
+  const dock = { x: end.x - end.tx * (clearance - .001), z: end.z - end.tz * (clearance - .001), reach };
+  const walkers = createNeighborhoodWalkers(stream, world, { fixtures: () => [dock] });
+  let approached = false, returned = false;
+  for (let i = 0; i < 3900 && !returned; i++) {
+    const person = walkers.step(focus, car, null, dt).find(p => p.id === id);
+    assert.ok(person, 'walker stays visible');
+    const gap = Math.hypot(person.x - dock.x, person.z - dock.z) - clearance;
+    assert.ok(gap >= 0, 'walker stays outside the dock');
+    if (gap < .12) approached = true;
+    if (approached && gap > 1) returned = true;
+  }
+  assert.ok(returned, 'walker retraces the route');
+});
+
 test('a resident slows for a pedestrian, stops clear and eases back into stride', () => {
   const focus = { x: -1440, z: -526 }, car = { x: 0, z: 0, heading: 0 };
   const walkers = createNeighborhoodWalkers(stream, world);

@@ -6,7 +6,23 @@ import { fcUniforms } from '../../src/render/materials.ts';
 import { disposeObject } from '../../src/render/tile-streamer.ts';
 import { southGable } from './ferry-gable.js';
 import { southDisplays } from './ferry-displays.js';
-import { addFerryHall } from './ferry-hall.js';
+import { addFerryHall, marketHall } from './ferry-hall.js';
+import { addNave, naveSteps } from './ferry-hall-nave.js';
+import { door, backDoor, inMarket, lobby } from './ferry-hall-plan.mjs';
+import { ferryTransform } from './plan.mjs';
+
+const site = ferryTransform();
+const cos = Math.cos(site.rotationY), sin = Math.sin(site.rotationY);
+const approach = 42, sliceMs = 2;
+
+// The two entrances line up beneath the clock. A restored player or a
+// camera inside either wing can also arrive without crossing a doorway.
+function nearMarket(point, reach) {
+  if (!point || point.y > 18) return false;
+  const dx = point.x - site.x, dz = point.z - site.z;
+  const x = Math.abs(dx * cos - dz * sin), z = dx * sin + dz * cos;
+  return inMarket(x, z) || (x < lobby + reach / 2 && z > door - reach && z < backDoor + reach);
+}
 
 // The west clock surround and arcade are photographic panels set into the
 // stone. Give them the same sky fill so their seams don't show in shade.
@@ -39,12 +55,15 @@ export function loadFerryPreview(loader) {
 
 export function ferryArrival(root, loader, near, setShadows, preloaded) {
   let preview = near && (preloaded ?? loadFerryPreview(loader));
-  let layer, hall, closed = false, stage = 'pending';
+  let layer, hall, nave, pendingNave, showNave = false, closed = false, stage = 'pending';
   function furnish(model) {
     towerDaylight(model);
-    const interior = addFerryHall(model, hall);
-    if (!hall) interior.add(southDisplays(), southGable());
-    return interior;
+    if (!hall) {
+      hall = marketHall({ deferNave: true });
+      hall.add(southDisplays(), southGable());
+      if (showNave) nave = addNave(hall);
+    }
+    addFerryHall(model, hall);
   }
   function retire() {
     if (!layer) return;
@@ -68,7 +87,7 @@ export function ferryArrival(root, loader, near, setShadows, preloaded) {
       }, {});
       const pending = new LandmarkLayer({landmarks:[entry]}, registry, ground, () => {}, model => {
         if (closed || stage === 'detail') { disposeObject(model); return; }
-        hall = furnish(model);
+        furnish(model);
         setShadows(model);
         layer = pending;
         root.add(layer.group);
@@ -77,14 +96,37 @@ export function ferryArrival(root, loader, near, setShadows, preloaded) {
       });
     },
     detail(model) {
+      if (closed) return;
       // Reparent the hall before retiring the temporary shell. A person already
       // walking in the market sees the same interior throughout the handoff.
       furnish(model);
-      hall = null;
       stage = 'detail';
       retire();
     },
+    // Only a pedestrian approaching either door starts speculative work.
+    // A restored player or camera already at the entrance needs it this frame.
+    updateMarket(walker, eye) {
+      if (closed) return;
+      showNave = nearMarket(walker, showNave ? 20 : 12) || nearMarket(eye, showNave ? 8 : 2);
+      if (hall && !nave && (showNave || nearMarket(walker, approach))) {
+        pendingNave ??= naveSteps(hall);
+        const end = showNave ? Infinity : performance.now() + sliceMs;
+        let step;
+        do { step = pendingNave.next(); } while (!step.done && performance.now() < end);
+        if (!step.done) return;
+        nave = step.value;
+        pendingNave = null;
+        setShadows(nave);
+      }
+      if (nave) nave.visible = showNave;
+    },
     update(minute) { layer?.update(minute); },
-    dispose() { closed = true; retire(); },
+    dispose() {
+      closed = true;
+      pendingNave?.return();
+      pendingNave = null;
+      retire();
+      hall = nave = null;
+    },
   };
 }

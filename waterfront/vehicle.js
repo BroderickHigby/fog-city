@@ -11,8 +11,9 @@ import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
 import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
-import { patchLens } from './taxi-lighting/lens.js';
+import { fitHeadlight } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
+import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
 import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
@@ -91,14 +92,15 @@ function contactShadow(anisotropy) {
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
-export async function createCab(scene, renderer, convertible = true, rideId = null, vehicleSurface = null) {
+export async function createCab(scene, renderer, convertible = true, rideId = null, vehicleSurface = null, openingPack = null) {
   const ride = SPORTS_RIDES[rideId] ?? null;
   if (ride) convertible = true;
   const chassis = new T.Group(),
     body = new T.Group();
   scene.add(chassis);
   chassis.add(body);
-  const model = (await createGltfLoader(renderer).loadAsync(ride?.url ?? (convertible ? openCabUrl : cabUrl))).scene;
+  const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
+  const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
   const cabNode = model.getObjectByName('cab');
   const cabin = cabNode.userData.cabin;
@@ -132,7 +134,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const headBulbs = ride ? ride.bulbs.map(([x, y, z]) => [x, y, z, 0.030]) : lampPoints.headBulbs ?? (convertible
     ? [[0.557, 0.716, -2.28, 0.030], [0.653, 0.739, -2.23, 0.030]]
     : [[0.545, 0.694, -2.254, 0.030], [0.695, 0.708, -2.254, 0.030]]);
-  const lampCenters = [-1, 1].flatMap(side => headBulbs.map(([x, y, z, r]) => new T.Vector4(side * x, y, z, r)));
+  const led = Boolean(lampPoints.headBulbs);
   // Sharp textures at the grazing angles the chase camera sees the sides and deck from.
   const anisotropy = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
   model.traverse((o) => {
@@ -144,10 +146,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     if (material.name === 'glass' || material.name === 'rear_lens_cover') o.castShadow = false;
     if (material.name === 'rear_lens_cover') material.depthWrite = false;
     if (material.name === 'light_headlight') {
-      material.color.setRGB(0.46, 0.48, 0.50);
-      material.metalness = 0.48;
-      material.roughness = 0.16;
-      headlights.push({ material, optics: patchLens(material, 'head', { bulbs: lampCenters }) });
+      headlights.push({ material, optics: fitHeadlight(material, headBulbs, led) });
     }
     if (material.name === 'paint') {
       paints.push(material);
@@ -181,7 +180,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
     // square of the distance: a hot patch at the bumper and nothing at 20 m. Now 90 m, wider, aimed further down
     // the road, and falling off slowly (decay 0.9), so the road is lit evenly to where the driver is looking.)
-    const beam = new T.SpotLight(0xffe6c4, 0, 90, 0.42, 0.7, 0.9);
+    const beam = new T.SpotLight(led ? 0xf0f6ff : 0xffe6c4, 0, 90, 0.42, 0.7, 0.9);
     const [x, y, z] = ride?.beam ?? lampPoints.headBeam ?? [0.628, 0.708, -2.26];
     beam.position.set(side * x, y, z);
     beam.target.position.set(side * 1.3, 0.2, -30);
@@ -233,6 +232,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       chassis.updateMatrixWorld(true);
     },
   };
+  if (maps) upgradeCabMaps(body, maps).catch(error => console.warn('Cab detail unavailable', error));
   return {
     occupants,
     warm,

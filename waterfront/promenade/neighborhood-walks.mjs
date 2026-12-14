@@ -196,6 +196,11 @@ function obstructed(w, x, z) {
   return w.fixtures.some(f => (x - f.x) ** 2 + (z - f.z) ** 2 < (f.reach + RADIUS + .12) ** 2);
 }
 
+function turnAround(w) {
+  w.direction *= -1;
+  w.wait = 0.9 + 0.27 * (w.person.id % 5);
+}
+
 export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures } = {}) {
   const shoppers = createFerryShoppers(world, apronHeight);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
@@ -292,6 +297,11 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       const pace = speed + Math.max(-2.4 * dt, Math.min(1.5 * dt, target - speed));
       const distance = Math.min(route.path.len, Math.max(0, w.distance + w.direction * Math.min(room, pace * dt)));
       const p = pathPoint(route.path, distance);
+      // The last step can be shorter than the spacing between lookahead samples.
+      if (obstructed(w, p.x, p.z)) {
+        turnAround(w);
+        continue;
+      }
       if (occupied(p.x, p.z)) continue;
       person.v = dt > 0 ? Math.abs(distance - w.distance) / dt : 0;
       person.x = p.x;
@@ -299,10 +309,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       person.y = stoneTopIn(route.segments, p.x, p.z);
       person.heading = Math.atan2(p.tx * w.direction, -p.tz * w.direction);
       w.distance = distance;
-      if (turnaround || distance === 0 || distance === route.path.len) {
-        w.direction *= -1;
-        w.wait = 0.9 + 0.27 * (person.id % 5);
-      }
+      if (turnaround || distance === 0 || distance === route.path.len) turnAround(w);
     }
     shoppers.step(focus, player, occupied, dt, visible);
     return visible;

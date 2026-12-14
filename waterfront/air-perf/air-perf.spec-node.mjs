@@ -98,6 +98,15 @@ test('texture gate: only maps of 2048 px or more are halved', async () => {
   assert.equal(halvedSize(1416, 1336), null);
 });
 
+test('Take the wheel can skip the scenery wait only on a loaded street without a forced hold', async () => {
+  const { canDriveFromGrid } = await import('./ready.js');
+  const city = { startupSurfaceReady: (x, z) => x === 12 && z === -5 };
+  const canDrive = (query, x = 12) => canDriveFromGrid(new URLSearchParams(query), city, { x, z: -5 });
+  assert.equal(canDrive(''), true);
+  assert.equal(canDrive('', 10), false);
+  for (const query of ['readyHold=1', 'readyAll=1', 'qa=1']) assert.equal(canDrive(query), false);
+});
+
 test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a kept start begins then', async () => {
   const { createReadiness, createStartHold, playBudgetMs } = await Promise.all([import('./ready.js'), import('./texture-gate.js')])
     .then(([r, t]) => ({ ...r, playBudgetMs: t.playBudgetMs }));
