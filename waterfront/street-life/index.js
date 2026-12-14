@@ -27,8 +27,9 @@ import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
-import { createKerbCars, kerbCar, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
+import { createKerbCars, kerbCar, playerInBay, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
+import { overlapsVehicleHeight } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
@@ -153,6 +154,9 @@ export function createStreetLife(parent, options = {}) {
   let clearZone = [], clearBox = null, clearwayLeftOut = 0, clearwayKeptInView = 0;
   // Kerb cars the player drove off (plan ids): never planned, drawn or met again.
   const taken = new Set();
+  // Landmark lots own their own drawing and outlive a street tile. Their
+  // cars share the same local index, impact simulation and door queries.
+  const lotCars = new Map();
   let dirty = true, treesDirty = true, lastX = Infinity, lastY = Infinity, lastZ = Infinity, treeX = Infinity, treeZ = Infinity;
   let treesOff = false, foliage = null, shown = { near: 0, far: 0, cars: 0, trees: 0 }, carIndex = new Map(), planMs = 0;
 
@@ -258,6 +262,11 @@ export function createStreetLife(parent, options = {}) {
   function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, (p.roll ?? 0) - (p.rock?.roll ?? 0), 'YXZ'); }
   /** Redraw a struck kerb car where it now is, in the slots the last refresh gave it. */
   function moveDrawn(c) {
+    if (c.lotChanged) {
+      c.hidden = kept(c);
+      c.lotChanged(c);
+      return;
+    }
     if (c.slot?.gen === drawGen) {
       carEuler(c);
       m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
@@ -395,7 +404,28 @@ export function createStreetLife(parent, options = {}) {
       if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
-    keepOut(zones = []) { kept = keepOutLookup(zones); dirty = true; return kept.size; },
+    keepOut(zones = []) {
+      kept = keepOutLookup(zones);
+      for (const c of lotCars.values()) {
+        if (kept(c) !== c.hidden) moveDrawn(c);
+      }
+      dirty = true;
+      return kept.size;
+    },
+    /** Register a loaded batch once. A player may already occupy a bay
+     * when a slow model arrives. Leave that space clear for this visit. */
+    registerLot(cars, changed, player) {
+      for (const c of cars) {
+        if (taken.has(c.id) || lotCars.has(c.id) || playerInBay(c, player)) {
+          c.hidden = true;
+          continue;
+        }
+        c.hidden = kept(c);
+        c.lotChanged = changed;
+        lotCars.set(c.id, c);
+        indexCar(c);
+      }
+    },
     /** No parked car reaching into these circles ([{ x, z, r }], [] for none) is planned from now on, beyond CLEARWAY_VIEW_M
      *  of the camera: a booked fare's kerb (waterfront/fare-kerb.mjs). The cars already standing stay as they are. */
     clearway(zone = []) { clearZone = zone.map(({ x, z, r }) => ({ x, z, r })); clearBox = clearwayBox(clearZone); return clearZone.length; },
@@ -441,6 +471,16 @@ export function createStreetLife(parent, options = {}) {
     take(key) {
       const id = String(key).replace(/^kerb:/, '');
       if (taken.has(id)) return false;
+      const lotCar = lotCars.get(id);
+      if (lotCar) {
+        unindexCar(lotCar);
+        kerb.drop(lotCar);
+        lotCars.delete(id);
+        taken.add(id);
+        lotCar.hidden = true;
+        lotCar.lotChanged(lotCar);
+        return true;
+      }
       for (const t of tiles.values()) {
         const i = t.cars ? t.cars.findIndex((c) => c.id === id) : -1;
         if (i < 0) continue;
@@ -464,6 +504,7 @@ export function createStreetLife(parent, options = {}) {
       const out = [];
       if (!point) return out;
       for (const c of carsNear(point.x, point.z, 11)) {
+        if (c.lotChanged && !onFoot && !overlapsVehicleHeight(kerbCar(c), point)) continue;
         const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
         const body = onFoot ? kerbCar(c)?.body ?? kerb.body(c) : fixed ? undefined : kerb.body(c);
         for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body });
@@ -494,6 +535,8 @@ export function createStreetLife(parent, options = {}) {
       for (const set of [near, far]) { set.mesh.removeFromParent(); set.mesh.dispose(); }
       real.dispose();
       material.dispose();
+      for (const c of lotCars.values()) kerb.drop(c);
+      lotCars.clear();
       tiles.clear(); byGroup.clear(); carIndex.clear();
     },
   };

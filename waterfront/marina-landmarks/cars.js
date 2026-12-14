@@ -89,12 +89,12 @@ async function loadDistant(id) {
  * Instanced parked cars under `parent`. `cars`: [{ x, z, heading, nudge, model, colour }].
  * An optional car.pose is the road-level matrix shared by all parts and tiers.
  * `load(id)` resolves a vehicle root; `loadFar(id)` (optional) its far-tier root or null.
- * Returns { meshes, count, error, setViewer(x, z, dy = 0) }.
+ * Returns { meshes, count, models, error, refresh(), setViewer(x, z, dy = 0) }.
  */
 export async function parkCars(parent, cars, { load = loadModel, loadFar = load === loadModel ? loadDistant : null, ground, shadows, disposed }) {
   const byModel = new Map();
   for (const c of cars) { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); }
-  const out = { meshes: [], count: 0, error: null };
+  const out = { meshes: [], count: 0, error: null, models: new Set() };
   const paintMat = new T.MeshStandardMaterial({ ...PLAIN_FINISH, envMapIntensity: 0.9 });
   paintMat.name = 'marina:car-paint';
   const restMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, envMapIntensity: 0.8 });
@@ -117,6 +117,7 @@ export async function parkCars(parent, cars, { load = loadModel, loadFar = load 
   const write = (set) => {
     let n = 0, f = 0;
     set.list.forEach((c, k) => {
+      if (c.hidden) return;
       if (set.far && set.isFar[k]) place(set.far, f++, c, set.farLift);
       else { for (const m of set.near) place(m, n, c, set.lift); n++; }
     });
@@ -157,8 +158,12 @@ export async function parkCars(parent, cars, { load = loadModel, loadFar = load 
     write(set);
     for (const m of [...set.near, ...(set.far ? [set.far] : [])]) { parent.add(m); out.meshes.push(m); }
     sets.push(set);
+    out.models.add(id);
     out.count += list.length;
   }
+  // A lot can share these records with the kerb simulation. Compact both
+  // tiers together after a car moves or leaves, even for a stationary viewer.
+  out.refresh = () => sets.forEach(write);
   /** dy is the viewer's height relative to the lot, when known. */
   out.setViewer = (x, z, dy = 0) => {
     for (const set of sets) {

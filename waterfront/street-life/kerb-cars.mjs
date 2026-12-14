@@ -17,7 +17,10 @@
 // (clockwise from north, north is -z), so heading = pi - angle.
 // Two names for one car, on purpose: 'kerb:<plan id>' is the car the player uses (take, the stray it becomes,
 // the walker's body); 'kerb-N' (createKerbCars) is the body the cab's collisions name, for as long as its tile is loaded.
-import { makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
+import { CAR, carBox, makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
+import { FOOT } from '../../src/sim/foot.ts';
+import { boxContact } from '../../src/sim/vehicle-contacts.ts';
+import { circleInBoxes } from '../../src/sim/collide.ts';
 import { SIM_VERSION } from '../../src/sim/contract.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { fleetDrawLift } from '../vehicle-ground.mjs';
@@ -71,6 +74,15 @@ export function kerbCar(c) {
   return u;
 }
 
+// A streamed lot can finish loading after the player reaches the bays.
+// Test the actual angled footprints, including a taxi left behind on foot.
+export function playerInBay(c, { vehicle, dimensions = CAR, taxi, walker } = {}) {
+  const bay = { x: c.x, z: c.z, heading: Math.PI - c.angle, hl: c.half, hw: c.r };
+  if (walker && circleInBoxes(walker.x, walker.z, FOOT.radius, [bay])) return true;
+  if (taxi && boxContact(carBox(taxi), bay)) return true;
+  return !!vehicle && !!boxContact({ ...carBox(vehicle), hl: dimensions.halfLength, hw: dimensions.halfWidth }, bay);
+}
+
 /** The taken set as the plan's filter: the cars still at the kerb. */
 export function withoutTaken(cars, taken) {
   return taken.size ? cars.filter((c) => !taken.has(c.id)) : cars;
@@ -85,14 +97,14 @@ export function createKerbCars() {
   let next = 0;
   const byKey = new Map(), awake = new Set();
   const keyOf = (c) => { if (!c.key) { c.key = 'kerb-' + next++; } byKey.set(c.key, c); return c.key; };
-  const dims = (c) => ({ halfLength: c.half, halfWidth: c.r, bodyHeight: 1.5 });
+  const dims = (c) => ({ halfLength: c.half, halfWidth: c.r, bodyHeight: c.height ?? 1.5 });
   const state = (c) => c.sim ?? { ...makeCar(c.x, c.z, Math.PI - c.angle, c.y), y: c.y };
   /** The body the cab meets (src/sim/car.ts ImpactBody). */
   function body(c) {
     const s = state(c), sin = Math.sin(s.heading), cos = Math.cos(s.heading);
     return { key: keyOf(c), mass: KERB_MASS[c.type] ?? 1480, x: c.x, z: c.z,
       vx: sin * s.speed + cos * s.lateral, vz: -cos * s.speed + sin * s.lateral,
-      box: { heading: s.heading, hl: c.half, hw: c.r }, y: c.y, kind: c.type, height: 1.5 };
+      box: { heading: s.heading, hl: c.half, hw: c.r }, y: c.y, kind: c.type, height: c.height ?? 1.5 };
   }
   /** Take the blows this tick's contacts dealt kerb cars (their keys); returns the cars hit. */
   function hit(contacts) {
