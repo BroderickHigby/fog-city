@@ -99,9 +99,8 @@ if (${within}) {
     vec3 paved=finishColour*tint*(1.-.40*joint);
     float growth=fcN(origin*.089)*.45+fcN(origin*.32)*.35+fcN(origin*.78)*.20;
     float wear=smoothstep(.48,.82,growth);
-    vec3 grass=mix(vec3(.095,.143,.051),vec3(.177,.179,.083),wear);
-    float mow=.5+.5*cos(local.y*2.15+fcN(origin*.06)*.8);
-    grass*=.96+.046*mow+.08*stain+.32*pebbles+.21*fine;
+    vec3 grass=mix(vec3(.056,.148,.033),vec3(.135,.184,.056),wear);
+    grass*=.99+.1*mottling+.1*stain+.32*pebbles+.21*fine;
     vec3 planted=mix(vec3(.104,.099,.052),vec3(.169,.183,.069),growth*1.4)*(.95+.42*pebbles+.45*fine);
     vec3 colour=mix(paved,planted,smoothstep(.01,.47,vegetation));
     colour=mix(colour,grass,smoothstep(.53,.99,vegetation));

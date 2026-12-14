@@ -11,9 +11,12 @@ let batch = null;
 /** load-time/index.js: the renderer, camera and scene to compile against (built copy only). */
 export function setWarmTarget(next) { target = next; }
 
+/** Before the first playable frame the normal scene render compiles the grid. */
+export function canWarm() { return Boolean(target?.renderer?.compileAsync); }
+
 /** Resolves when the object's programs are compiled (at once when there is nothing to do). */
 export function warm(object) {
-  if (!target?.renderer?.compileAsync || !object) return Promise.resolve(object);
+  if (!canWarm() || !object) return Promise.resolve(object);
   if (!batch) {
     const items = [];
     batch = { items, done: new Promise((resolve) => setTimeout(() => {
