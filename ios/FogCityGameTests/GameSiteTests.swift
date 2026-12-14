@@ -1,12 +1,12 @@
+import WebKit
 import XCTest
 
 @testable import FogCityGame
 
 /// The rules the Mac app and the iPhone and iPad app share (`macos/Sources`), and this app's own rule.
 final class GameSiteTests: XCTestCase {
-  func testBundledGameStartsWithOnlineServicesOff() {
-    XCTAssertEqual(
-      gameAddress(bundled: true).absoluteString, "fogcity-game://local/?mp=0&board=0&analytics=off")
+  func testBundledGameKeepsOnlinePlayAndSendsNoCounts() {
+    XCTAssertEqual(gameAddress(bundled: true).absoluteString, "fogcity-game://local/?analytics=off")
   }
 
   func testOnlineGameKeepsItsServices() {
@@ -67,6 +67,40 @@ final class GameSiteTests: XCTestCase {
     for rule in rules {
       XCTAssertEqual((rule["action"] as? [String: Any])?["type"] as? String, "block")
     }
+  }
+
+  func testOnlineRulesLetOnlyTheTwoGameServersThrough() throws {
+    let rules = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(onlineContentRules.utf8)) as? [[String: Any]])
+    let filters = rules.compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
+    XCTAssertEqual(
+      filters,
+      [
+        "^https?://", "^wss?://",
+        #"^https://fog-city-mp\.broderickhigby\.workers\.dev/"#,
+        #"^wss://fog-city-mp\.broderickhigby\.workers\.dev/"#,
+        #"^https://fog-city-board\.broderickhigby\.workers\.dev/"#,
+      ])
+    let actions = rules.compactMap { ($0["action"] as? [String: Any])?["type"] as? String }
+    XCTAssertEqual(
+      actions,
+      ["block", "block", "ignore-previous-rules", "ignore-previous-rules", "ignore-previous-rules"])
+  }
+
+  /// WebKit itself must accept both rule lists (the app shows an error and stays closed if it does not).
+  @MainActor func testWebKitCompilesBothRuleLists() {
+    for (name, rules) in [
+      ("FogCityTestOffline", offlineContentRules), ("FogCityTestOnline", onlineContentRules),
+    ] {
+      let compiled = expectation(description: name)
+      WKContentRuleListStore.default().compileContentRuleList(
+        forIdentifier: name, encodedContentRuleList: rules
+      ) { list, error in
+        XCTAssertNotNil(list, "\(name): \(String(describing: error))")
+        compiled.fulfill()
+      }
+    }
+    waitForExpectations(timeout: 20)
   }
 
   @MainActor func testDevicesWithLittleMemoryStartOnTheLighterPicture() {

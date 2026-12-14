@@ -3,10 +3,11 @@
 // gets { offline: true }; the game never waits on the board. No DOM here, so node tests run it.
 const KEY = 'fogcity.board.v1';
 const LOCAL_KEY = 'fogcity.board.local.v1';
-const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my data": no new player is made until the player joins again
-const GHOST_KEY = 'fogcity.ghost.v1'; // the runs kept for ghost races (waterfront/ghost/run.mjs): "Delete my data" removes them too
+const OFF_KEY = 'fogcity.board.off.v1'; // set by "Delete my online data": no new player is made until the player joins again
+const GHOST_KEY = 'fogcity.ghost.v1'; // the runs kept for ghost races (waterfront/ghost/run.mjs): "Delete my online data" removes them too
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export const DEFAULT_BOARD_URL = 'http://127.0.0.1:8788';
+const JOIN_TO_REPORT = 'Join the leaderboard to send a report.';
 
 /**
  * Where the board is: a <meta name="fog-city-board" content="https://..."> in the page (set when
@@ -150,6 +151,22 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
       const r = identity ? await call('DELETE', '/players/me') : { ok: true, data: { deleted: true } };
       if (r.ok) { identity = null; writeJson(storage, KEY, null); writeJson(storage, LOCAL_KEY, null); writeJson(storage, GHOST_KEY, null); writeJson(storage, OFF_KEY, true); }
       return r;
+    },
+    /**
+     * Report another player's name on a list. why: 'name' | 'cheating' | 'other'; courseId: 'daily' or a
+     * course id (where the name was seen; optional). The board takes reports from players only, so a
+     * device with none makes its player first; after "Delete my online data" nothing is sent until the
+     * player joins again.
+     */
+    async report(name, why, courseId) {
+      if (readJson(storage, OFF_KEY, false)) return { ok: false, message: JOIN_TO_REPORT };
+      if (!identity) {
+        const me = await ensurePlayer();
+        if (me.off) return { ok: false, message: JOIN_TO_REPORT };
+        if (me.offline) return { offline: true };
+        if (!me.ok) return me;
+      }
+      return call('POST', '/reports', { name, why, courseId });
     },
     startRun: (courseId) => (identity ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
     finishRun: (runToken, courseId, timeMs) => call('POST', '/runs/finish', { runToken, courseId, timeMs }),

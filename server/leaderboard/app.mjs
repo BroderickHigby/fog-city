@@ -47,6 +47,8 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export const REPORT_WHY = Object.freeze(['name', 'cheating', 'other']);
 /** A name this many different players report as offensive goes back to a friendly one at once. */
 export const REPORTS_TO_RESET = 3;
+/** Only reports from players at least this old count toward that, so new players made to gang up on a name do nothing. */
+export const REPORTER_AGE_MS = 24 * 60 * 60_000;
 
 class HttpError extends Error {
   constructor(status, code, message, extra = {}) { super(message); this.status = status; this.code = code; this.extra = extra; }
@@ -217,7 +219,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
       const place = courseId === 'daily' ? 'daily' : typeof courseId === 'string' && Object.hasOwn(COURSES, courseId) ? 'course:' + courseId : 'board';
       await store.addReport({ playerId: target.id, name: target.name, reporter: player.id, why: reason, place, at: now() });
       // (a name several players find offensive goes back to a friendly one at once; the owner still sees the reports)
-      if (reason === 'name' && await store.reportersOf(target.id, target.name) >= REPORTS_TO_RESET) await resetName(target);
+      if (reason === 'name' && await store.reportersOf(target.id, target.name, 'name', REPORTER_AGE_MS) >= REPORTS_TO_RESET) await resetName(target);
       return { reported: true };
     }
     if (parts[0] === 'admin') {

@@ -1,10 +1,11 @@
 #!/bin/sh
 # Build phase of the FogCityGame and FogCityMac targets (ios/project.yml).
-# With FOG_CITY_SITE_DIR set to a built static game, the app carries the game and makes no network
-# connection. Without it the app opens fogcity.fun.
+# With FOG_CITY_SITE_DIR set to a built static game, the app carries the game, sends no analytics and
+# reaches only the two Fog City game servers (multiplayer and the shared leaderboard; the content rules
+# in macos/Sources/GameSite.swift). Without it the app opens the fogcity.fun website.
 # An archive (Product > Archive, ACTION=install) is what goes to the App Store, whose privacy answers
-# say the app collects no data: it must carry the game. FOG_CITY_ALLOW_ONLINE_ARCHIVE=1 lets a test
-# archive of the online edition through.
+# describe the bundled game: it must carry the game. FOG_CITY_ALLOW_ONLINE_ARCHIVE=1 lets a test
+# archive of the website edition through.
 set -eu
 game="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Game"
 if [ -z "${FOG_CITY_SITE_DIR:-}" ]; then

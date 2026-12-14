@@ -47,7 +47,8 @@
 //   deleteEmail(playerId) -> boolean
 //   playerByName(nameKey) -> Player | null   names are unique by their key (names.mjs nameKey)
 //   addReport({ playerId, name, reporter, why, place, at })   a player reported this player's name
-//   reportersOf(playerId, name) -> number    the different players who reported that name of that player
+//   reportersOf(playerId, name, why, minAgeMs) -> number   the different players who reported that name of that
+//                                            player for that reason, each at least minAgeMs after it was made
 //   reports(limit) -> [{ playerId, name, reported, why, place, at }]   the latest first (name: the name now)
 //   dismissReports(playerId) -> number       the owner closed the reports about that player
 //   close()

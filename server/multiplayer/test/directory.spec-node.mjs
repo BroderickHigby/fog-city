@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../app.mjs';
 import { toBase64Url, readToken, signToken } from '../auth.mjs';
-import { createDirectory, memoryKv } from '../directory.mjs';
+import { createDirectory, memoryKv, REPORTS } from '../directory.mjs';
 import { MP, capacity } from '../../../waterfront/multiplayer/protocol.mjs';
 
 const CLIENT = 'test-client.apps.googleusercontent.com';
@@ -170,11 +170,23 @@ test('public ids: the same for an account in every room, not its account id, and
 });
 
 test('reports: an offensive name reported by three drivers goes back to a friendly one; three resets keep the name', async () => {
-  const { directory } = await setup();
+  let t = 50_000_000;
+  const directory = createDirectory({ kv: memoryKv(), now: () => t });
   const bad = await directory.session({});
   await directory.rename(bad.token, 'Rude-Name');
   const pid = (await directory.verify(bad.token)).pid;
   const reporters = await Promise.all([1, 2, 3, 4].map(() => directory.session({})));
+  // (only accounts at least a day old count toward a reset: three new ones made to gang up do nothing)
+  const fresh = await Promise.all([1, 2, 3].map(() => directory.session({})));
+  t += REPORTS.reporterAgeMs;
+  await directory.rename(bad.token, 'Ganged-Up');
+  const ganged = await Promise.all([1, 2, 3].map(() => directory.session({})));
+  for (const g of ganged) assert.deepEqual(await directory.flag({ by: g.account.id, target: pid, name: 'Ganged-Up', why: 'name' }), { ok: true, renamed: null });
+  assert.equal((await directory.me(bad.token)).name, 'Ganged-Up');
+  // (and three old accounts that pick another reason rename nobody)
+  for (const f of fresh) assert.deepEqual(await directory.flag({ by: f.account.id, target: pid, name: 'Ganged-Up', why: 'driving' }), { ok: true, renamed: null });
+  assert.equal((await directory.me(bad.token)).name, 'Ganged-Up');
+  await directory.rename(bad.token, 'Rude-Name');
   // (a driver cannot report themselves; an unknown driver is refused)
   assert.equal((await directory.flag({ by: bad.account.id, target: pid, why: 'name' })).ok, false);
   assert.equal((await directory.flag({ by: reporters[0].account.id, target: 'nobody-here', why: 'name' })).ok, false);
@@ -190,10 +202,12 @@ test('reports: an offensive name reported by three drivers goes back to a friend
   const [listed] = await directory.reports();
   assert.equal(listed.id, bad.account.id);
   assert.equal(listed.pid, pid);
-  assert.equal(listed.count, 5);
-  assert.deepEqual(listed.why, { name: 4, driving: 1 });
-  assert.deepEqual(listed.names.find((n) => n.name === 'Rude-Name').reporters, 3);
+  assert.equal(listed.count, 11);
+  assert.deepEqual(listed.why, { name: 7, driving: 4 });
+  assert.equal(listed.names.find((n) => n.name === 'Rude-Name').reporters, 3);
+  assert.equal(listed.names.find((n) => n.name === 'Rude-Name').nameReporters, 3);
   assert.ok(listed.names.find((n) => n.name === 'Rude-Name').reset);
+  assert.deepEqual(listed.names.find((n) => n.name === 'Ganged-Up'), { name: 'Ganged-Up', count: 6, reporters: 6, nameReporters: 0 });
   // (three resets, and the name stays the friendly one)
   for (let round = 2; round <= 3; round++) {
     await directory.rename(bad.token, 'Rude-Again' + round);
@@ -201,6 +215,35 @@ test('reports: an offensive name reported by three drivers goes back to a friend
   }
   assert.equal((await directory.me(bad.token)).nameLocked, true);
   assert.equal((await directory.rename(bad.token, 'Another-Name')).error, 'locked');
+  // (the owner can unlock the name; the reset count starts over)
+  assert.equal((await directory.moderate(pid, 'unlock')).nameLocked, false);
+  assert.equal((await directory.rename(bad.token, 'Another-Name')).account.name, 'Another-Name');
+  assert.equal((await directory.me(bad.token)).nameLocked, undefined);
+});
+
+test('reports: the name a reporter typed is kept as plain text; a record that falls off the review list is deleted', async () => {
+  let t = 70_000_000;
+  const kv = memoryKv();
+  const directory = createDirectory({ kv, now: () => t });
+  const me = await directory.session({});
+  const them = await directory.session({});
+  await directory.flag({ by: me.account.id, target: them.account.id, name: '\u202eEvil\u0007Name\u200b-and-a-very-long-tail', why: 'other' });
+  const [listed] = await directory.reports();
+  assert.deepEqual(listed.names.map((n) => n.name), ['EvilName-and-a-very-long']);
+  // (an empty or blank name stands for the driver's name now)
+  await directory.flag({ by: me.account.id, target: them.account.id, name: ' \u200b ', why: 'other' });
+  assert.ok((await directory.reports())[0].names.some((n) => n.name === them.account.name));
+  // (the list keeps REPORTS.listed accounts; one more drops the oldest, and its record goes too)
+  const list = Array.from({ length: REPORTS.listed }, (_, i) => 'old-' + i);
+  for (const id of list) await kv.put('flag:' + id, { id, count: 1, why: { other: 1 }, names: { x: { count: 1, by: [me.account.id] } }, first: t, last: t });
+  await kv.put('flags', list);
+  t += 61 * 60_000;
+  await directory.flag({ by: me.account.id, target: them.account.id, why: 'other' });
+  const kept = await kv.get('flags');
+  assert.equal(kept.length, REPORTS.listed);
+  assert.equal(kept[0], them.account.id);
+  assert.equal(await kv.get('flag:old-' + (REPORTS.listed - 1)), undefined);
+  assert.ok(await kv.get('flag:old-0'));
 });
 
 test('reports: a driver may send a handful an hour; deleting an account removes the reports about it', async () => {
@@ -259,4 +302,46 @@ test('the HTTP routes: a report by public id, and the owner\'s review only with 
   // (a server with no admin token has no review routes, whatever the request says)
   const closed = createApp({ directory });
   assert.equal((await closed.handle(new Request('https://rooms.example/mp/admin/reports', { headers: { authorization: 'Bearer ' } }))).status, 404);
+});
+
+/** memoryKv, and every key ever written to it (to read the whole store back). */
+function keyedKv() {
+  const kv = memoryKv(), keys = new Set();
+  return { ...kv, keys, put: async (k, v) => { keys.add(k); await kv.put(k, v); } };
+}
+
+test('deleting an account takes its id off the reports it sent: the counts stay, and the drivers it reported keep their data', async () => {
+  const kv = keyedKv();
+  let t = 80_000_000;
+  const directory = createDirectory({ kv, now: () => t });
+  const everything = async () => { const out = []; for (const k of kv.keys) { const v = await kv.get(k); if (v !== undefined) out.push([k, v]); } return JSON.stringify(out); };
+  const a = await directory.session({}), b = await directory.session({}), c = await directory.session({}), d = await directory.session({});
+  const pidB = (await directory.verify(b.token)).pid, firstName = b.account.name;
+  t += REPORTS.reporterAgeMs; // (old enough to count toward a reset, so A is on that list too)
+  await directory.flag({ by: a.account.id, target: pidB, name: firstName, why: 'name' });
+  await directory.flag({ by: d.account.id, target: pidB, name: firstName, why: 'name' });
+  // (B again under a new name: A's id is on both of B's names)
+  await directory.rename(b.token, 'Bay-Breeze');
+  await directory.flag({ by: a.account.id, target: pidB, name: 'Bay-Breeze', why: 'driving' });
+  await directory.flag({ by: a.account.id, target: c.account.id, why: 'driving' });
+  // (A was reported too, so it is on the review list)
+  await directory.flag({ by: b.account.id, target: a.account.id, why: 'other' });
+  assert.deepEqual((await kv.get('flag:' + b.account.id)).names[firstName].by, [a.account.id, d.account.id]);
+  assert.deepEqual((await kv.get('flag:' + b.account.id)).names[firstName].nameBy, [a.account.id, d.account.id]);
+  const bBefore = await kv.get('acct:' + b.account.id);
+  assert.equal(await directory.remove(a.token), true);
+  assert.equal((await everything()).includes(a.account.id), false, 'no record names the deleted account');
+  assert.deepEqual(await kv.get('flags'), [c.account.id, b.account.id]);
+  const aboutB = await kv.get('flag:' + b.account.id), aboutC = await kv.get('flag:' + c.account.id);
+  assert.equal(aboutB.count, 3);
+  assert.deepEqual(aboutB.why, { name: 2, driving: 1 });
+  assert.deepEqual(aboutB.names, { [firstName]: { count: 2, by: [d.account.id], nameBy: [d.account.id] }, 'Bay-Breeze': { count: 1, by: [] } });
+  assert.equal(aboutC.count, 1);
+  assert.deepEqual(aboutC.why, { driving: 1 });
+  assert.deepEqual(aboutC.names, { [c.account.name]: { count: 1, by: [] } });
+  assert.deepEqual((await directory.reports()).map((r) => [r.id, r.count]), [[c.account.id, 1], [b.account.id, 3]]);
+  // (B's own account is as it was, and B still plays)
+  assert.deepEqual(await kv.get('acct:' + b.account.id), bBefore);
+  assert.equal(await kv.get('pid:' + pidB), b.account.id);
+  assert.equal((await directory.verify(b.token)).account, b.account.id);
 });

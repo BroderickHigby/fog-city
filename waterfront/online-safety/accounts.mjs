@@ -14,8 +14,10 @@ export const inApp = () => globalThis.location?.protocol === 'fogcity-game:';
  * Returns the function that takes it off the list.
  */
 export function registerOnlineService(id, { label, remove }) {
-  services.set(id, { label, remove });
-  return () => { if (services.get(id)?.remove === remove) services.delete(id); };
+  const entry = { label, remove };
+  services.set(id, entry);
+  // (only this registration: a later one under the same id stays)
+  return () => { if (services.get(id) === entry) services.delete(id); };
 }
 export const onlineServices = () => [...services].map(([id, s]) => ({ id, label: s.label }));
 

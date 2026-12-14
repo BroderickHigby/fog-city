@@ -283,7 +283,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (!p || slot === room.me) return { ok: false, message: 'That driver has left.' };
     if (!link?.send({ t: 'report', i: slot, why })) return { ok: false, message: 'Not connected to the room. Try again in a moment.' };
     hideDriver(p);
-    return { ok: true, message: 'Thanks. We check every report within a day. You will not see this driver again; Hidden drivers below shows them again.' };
+    return { ok: true, message: 'Thanks. We aim to review every report within one day. You will not see this driver again; Hidden drivers below shows them again.' };
   }
   // (a driver hidden or shown again, here or in another panel: their tag, the lists and the cards follow)
   onHiddenChange(() => { if (!room) return; for (const [slot] of others()) showView(slot); refresh(); });

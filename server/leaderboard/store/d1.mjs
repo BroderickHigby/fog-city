@@ -14,7 +14,7 @@ const SQL = {
   player: 'SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE id = ?',
   playerByName: 'SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE name_key = ?',
   addReport: 'INSERT INTO reports(player_id, name, reporter, why, place, at) VALUES (?, ?, ?, ?, ?, ?)',
-  reporters: 'SELECT COUNT(DISTINCT reporter) AS n FROM reports WHERE player_id = ? AND name = ?',
+  reporters: 'SELECT COUNT(DISTINCT r.reporter) AS n FROM reports r JOIN players p ON p.id = r.reporter WHERE r.player_id = ? AND r.name = ? AND r.why = ? AND r.at - p.created_at >= ?',
   reports: `SELECT r.player_id AS playerId, p.name AS name, r.name AS reported, r.why AS why, r.place AS place, r.at AS at
     FROM reports r LEFT JOIN players p ON p.id = r.player_id ORDER BY r.at DESC, r.id DESC LIMIT ?`,
   dismissReports: 'DELETE FROM reports WHERE player_id = ?',
@@ -89,7 +89,7 @@ export function openD1Store(db) {
     async deletePlayer(id) { await q('deleteReportsBy', id).run(); return changed('deletePlayer', id); },
     playerByName: (key) => first('playerByName', key),
     async addReport(r) { await q('addReport', r.playerId, r.name, r.reporter, r.why, r.place, r.at).run(); },
-    async reportersOf(playerId, name) { return Number((await first('reporters', playerId, name)).n); },
+    async reportersOf(playerId, name, why, minAgeMs) { return Number((await first('reporters', playerId, name, why, minAgeMs)).n); },
     reports: (limit) => all('reports', limit),
     async dismissReports(playerId) { return Number((await q('dismissReports', playerId).run()).meta.changes); },
     async issueRun(r) { await q('insertRun', r.id, r.playerId, r.courseId, r.issuedAt).run(); },

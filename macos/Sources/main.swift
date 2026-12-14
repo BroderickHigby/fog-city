@@ -33,6 +33,27 @@ final class PageWindow: NSWindow {
     }
 }
 
+/// The answer to one dialog of a game page. WebKit waits for exactly one answer: the first `give`
+/// passes it on and a later one does nothing. A dialog that ends with no answer gives `fallback`
+/// when it releases this box, so WebKit always gets its answer.
+private final class DialogReply<Answer> {
+    private var send: ((Answer) -> Void)?
+    private let fallback: Answer
+
+    init(fallback: Answer, send: @escaping (Answer) -> Void) {
+        self.fallback = fallback
+        self.send = send
+    }
+
+    func give(_ answer: Answer) {
+        let pending = send
+        send = nil
+        pending?(answer)
+    }
+
+    deinit { send?(fallback) }
+}
+
 @MainActor
 final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation {
     private let smoke = CommandLine.arguments.contains("--smoke-test")
@@ -151,9 +172,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         window.makeFirstResponder(web)
         if qa { web.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
         if entryURL == BundledSite.origin {
-            // Block network resources in the full local edition, including during its offline smoke check.
-            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "FogCityOfflineNetwork", encodedContentRuleList: offlineContentRules) { [weak self] rules, _ in
-                guard let self, let rules else { self?.showError("The offline game could not start its local content policy. Quit and reopen Fog City.", retryable: false); return }
+            // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
+            // An automated run (the check, the App Store screenshots) reaches no server at all.
+            let (ruleName, ruleList) = qa ? ("FogCityOfflineNetwork", offlineContentRules) : ("FogCityGameNetwork", onlineContentRules)
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: ruleName, encodedContentRuleList: ruleList) { [weak self] rules, _ in
+                guard let self, let rules else { self?.showError("The bundled game could not start its network rules. Quit and reopen Fog City.", retryable: false); return }
                 self.web.configuration.userContentController.add(rules)
                 self.canOpenGame = true
                 self.reloadGame()
@@ -422,6 +445,56 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
 
     func webViewDidClose(_ webView: WKWebView) {
         if webView !== web { webView.window?.close() }
+    }
+
+    // MARK: Page dialogs
+
+    // WebKit draws no dialog for a page: without these methods confirm() answers no, and alert() and
+    // prompt() do nothing. The game asks confirm() before it clears the album or deletes the player's
+    // leaderboard data.
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let reply = DialogReply(fallback: ()) { _ in completionHandler() }
+        ask(Self.pageDialog(message, buttons: ["OK"]), from: webView) { _ in reply.give(()) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let reply = DialogReply(fallback: false, send: completionHandler)
+        ask(Self.pageDialog(message, buttons: ["OK", "Cancel"]), from: webView) { ok in reply.give(ok) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let reply = DialogReply(fallback: nil, send: completionHandler)
+        let alert = Self.pageDialog(prompt, buttons: ["OK", "Cancel"])
+        let field = NSTextField(string: defaultText ?? "")
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        ask(alert, from: webView) { ok in reply.give(ok ? field.stringValue : nil) }
+    }
+
+    /// A dialog with the page's text. The first button is the default (Return); "Cancel" also takes Escape.
+    private static func pageDialog(_ message: String, buttons: [String]) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = message
+        for title in buttons { alert.addButton(withTitle: title) }
+        return alert
+    }
+
+    /// Shows a page dialog and passes on the player's choice once: true for OK (the first button), false
+    /// for Cancel. The dialog is a sheet on the page's window when that window is on screen, else a
+    /// window of its own. An automated run (the check, the App Store screenshots) gets false at once and
+    /// shows no dialog, so it never waits for a click.
+    private func ask(_ alert: NSAlert, from webView: WKWebView, choice: @escaping (Bool) -> Void) {
+        guard !qa else { choice(false); return }
+        if let pageWindow = webView.window, pageWindow.isVisible, pageWindow.attachedSheet == nil {
+            alert.beginSheetModal(for: pageWindow) { response in choice(response == .alertFirstButtonReturn) }
+        } else {
+            choice(alert.runModal() == .alertFirstButtonReturn)
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

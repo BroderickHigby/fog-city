@@ -12,7 +12,7 @@
 //                                the room takes the report (room.mjs)
 // The owner's review, only when the server has an admin token (Authorization: Bearer <that token>):
 //   GET    /mp/admin/reports?limit=100           the reported accounts, the latest first
-//   POST   /mp/admin/moderate { id, action }      id: account id or public id; action: ban, unban, reset-name, dismiss
+//   POST   /mp/admin/moderate { id, action }      id: account id or public id; action: ban, unban, reset-name, unlock, dismiss
 import { createRateLimiter } from '../leaderboard/rate-limit.mjs';
 import { sha256 } from './auth.mjs';
 import { MP } from '../../waterfront/multiplayer/protocol.mjs';

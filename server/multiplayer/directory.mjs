@@ -18,10 +18,14 @@ const emptyStats = () => ({ races: 0, wins: 0, podiums: 0, best: {} });
 
 // Reports (the Report button beside another driver's name). A name that this many different drivers
 // report as offensive goes back to a friendly one at once; after this many such resets the account
-// keeps its friendly name. Every report is kept for the owner to review (GET /mp/admin/reports).
+// keeps its friendly name (the owner can unlock it). Only reporters whose accounts are a day old count
+// toward a reset, so new accounts made to gang up on a name do nothing until the owner looks. Every
+// report is kept for the owner to review (GET /mp/admin/reports).
 export const REPORTS = Object.freeze({
   toReset: 3,
   resetsToLock: 3,
+  /** How old a reporter's account must be to count toward a reset. */
+  reporterAgeMs: 24 * 60 * 60_000,
   /** Reports one driver may send in an hour. */
   perHour: 20,
   /** Accounts the review list keeps, the latest first. */
@@ -29,6 +33,11 @@ export const REPORTS = Object.freeze({
   /** The reasons a player can pick (protocol.mjs). */
   why: REPORT_WHY,
 });
+
+/** The name a reporter says they saw, as plain text: no control or direction characters, at most 24 long. */
+const seenName = (name) => typeof name === 'string'
+  ? name.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, '').trim().slice(0, 24)
+  : '';
 
 /** A Google first name as a driver name ("Zoë" -> "Zo-4821"), or a friendly one. */
 function nameFrom(given) {
@@ -143,7 +152,10 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       await kv.put('acct:' + account.id, next);
       return { account: profile(next) };
     },
-    /** "Delete my data": the account, its results, its link to Google and the reports about it. True when there was one. */
+    /**
+     * "Delete my data": the account, its results, its link to Google, the reports about it, and its id on
+     * the reports it sent (they stay, with their counts, but no longer name it). True when there was one.
+     */
     async remove(token) {
       const account = await accountOf(token);
       if (!account) return false;
@@ -151,6 +163,18 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       if (account.sub) await kv.delete('google:' + account.sub);
       if (account.pid) await kv.delete('pid:' + account.pid);
       await kv.delete('flag:' + account.id);
+      const listed = await kv.get('flags') ?? [];
+      if (listed.includes(account.id)) await kv.put('flags', listed.filter((id) => id !== account.id));
+      for (const id of listed) {
+        const record = await kv.get('flag:' + id);
+        const sentHere = record ? Object.values(record.names).filter((entry) => entry.by.includes(account.id) || entry.nameBy?.includes(account.id)) : [];
+        for (const entry of sentHere) {
+          entry.by = entry.by.filter((by) => by !== account.id);
+          if (entry.nameBy) entry.nameBy = entry.nameBy.filter((by) => by !== account.id);
+        }
+        if (sentHere.length) await kv.put('flag:' + id, record);
+      }
+      sent.delete(account.id); // (its reports this hour, kept in memory for the limit)
       return true;
     },
 
@@ -165,11 +189,16 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       if (!account || account.id === by) return { ok: false, error: 'unknown' };
       if (!mayReport(by)) return { ok: false, error: 'rate' };
       const reason = REPORTS.why.includes(why) ? why : 'other';
-      const shown = typeof name === 'string' && name ? name.slice(0, 24) : account.name;
+      const shown = seenName(name) || account.name;
       const record = await kv.get('flag:' + account.id) ?? { id: account.id, count: 0, why: {}, names: {}, first: now() };
       const entry = record.names[shown] ?? { count: 0, by: [] };
       entry.count++;
       if (!entry.by.includes(by)) entry.by = [...entry.by, by].slice(-20);
+      if (reason === 'name' && !entry.nameBy?.includes(by)) {
+        // (who counts toward a reset: drivers who chose "Offensive name", with accounts at least a day old)
+        const reporter = await kv.get('acct:' + by);
+        if (reporter && now() - (reporter.created ?? 0) >= REPORTS.reporterAgeMs) entry.nameBy = [...(entry.nameBy ?? []), by].slice(-20);
+      }
       record.names[shown] = entry;
       record.count++;
       record.why[reason] = (record.why[reason] ?? 0) + 1;
@@ -177,15 +206,17 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       record.where = String(where).slice(0, 12);
       let renamed = null;
       // (a name several drivers find offensive goes back to a friendly one at once; the owner still sees the report)
-      if (reason === 'name' && shown === account.name && entry.by.length >= REPORTS.toReset) {
+      if (reason === 'name' && shown === account.name && (entry.nameBy?.length ?? 0) >= REPORTS.toReset) {
         renamed = friendlyName();
         const resets = (account.resets ?? 0) + 1;
         await kv.put('acct:' + account.id, { ...account, name: renamed, resets, ...(resets >= REPORTS.resetsToLock ? { nameLocked: true } : {}) });
         entry.reset = now();
       }
       await kv.put('flag:' + account.id, record);
-      const list = await kv.get('flags') ?? [];
-      await kv.put('flags', [account.id, ...list.filter((id) => id !== account.id)].slice(0, REPORTS.listed));
+      const list = [account.id, ...(await kv.get('flags') ?? []).filter((id) => id !== account.id)];
+      await kv.put('flags', list.slice(0, REPORTS.listed));
+      // (a record that falls off the review list is deleted with it, so no report is kept out of sight)
+      for (const dropped of list.slice(REPORTS.listed)) await kv.delete('flag:' + dropped);
       return { ok: true, renamed };
     },
 
@@ -199,11 +230,15 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
         const account = await kv.get('acct:' + id);
         out.push({ id, pid: account?.pid ?? null, name: account?.name ?? null, gone: !account, banned: Boolean(account?.banned), nameLocked: Boolean(account?.nameLocked),
           count: record.count, why: record.why, first: record.first, last: record.last,
-          names: Object.entries(record.names).map(([name, e]) => ({ name, count: e.count, reporters: e.by.length, ...(e.reset ? { reset: e.reset } : {}) })) });
+          names: Object.entries(record.names).map(([name, e]) => ({ name, count: e.count, reporters: e.by.length, nameReporters: e.nameBy?.length ?? 0,
+            ...(e.reset ? { reset: e.reset } : {}) })) });
       }
       return out;
     },
-    /** The owner acts on an account (its id or public id): 'ban', 'unban', 'reset-name' or 'dismiss' (the report is closed). */
+    /**
+     * The owner acts on an account (its id or public id): 'ban', 'unban', 'reset-name', 'unlock' (the driver can
+     * rename again and the reset count starts over) or 'dismiss' (the report is closed).
+     */
     async moderate(idOrPid, action) {
       const account = await findAccount(idOrPid);
       if (!account) return { error: 'unknown', message: 'No such account.' };
@@ -211,12 +246,13 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       if (action === 'ban') next = { ...account, banned: true };
       else if (action === 'unban') { next = { ...account }; delete next.banned; }
       else if (action === 'reset-name') next = { ...account, name: friendlyName() };
+      else if (action === 'unlock') { next = { ...account }; delete next.nameLocked; delete next.resets; }
       else if (action === 'dismiss') {
         await kv.delete('flag:' + account.id);
         await kv.put('flags', (await kv.get('flags') ?? []).filter((id) => id !== account.id));
-      } else return { error: 'action', message: 'Use ban, unban, reset-name or dismiss.' };
+      } else return { error: 'action', message: 'Use ban, unban, reset-name, unlock or dismiss.' };
       if (next !== account) await kv.put('acct:' + account.id, next);
-      return { id: account.id, pid: account.pid ?? null, name: next.name, banned: Boolean(next.banned) };
+      return { id: account.id, pid: account.pid ?? null, name: next.name, banned: Boolean(next.banned), nameLocked: Boolean(next.nameLocked) };
     },
 
     /** A room's finished race: { course, field, rows: [{ account, place, ms }] }. */

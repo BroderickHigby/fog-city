@@ -130,14 +130,19 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       name: UIApplication.didEnterBackgroundNotification, object: nil)
 
     if bundled {
-      // The bundled game makes no network connection, also during its automated check.
+      // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
+      // An automated run (the check, the App Store screenshots) reaches no server at all.
+      let (ruleName, ruleList) =
+        qa
+        ? ("FogCityOfflineNetwork", offlineContentRules)
+        : ("FogCityGameNetwork", onlineContentRules)
       WKContentRuleListStore.default().compileContentRuleList(
-        forIdentifier: "FogCityOfflineNetwork", encodedContentRuleList: offlineContentRules
+        forIdentifier: ruleName, encodedContentRuleList: ruleList
       ) { [weak self] rules, _ in
         guard let self else { return }
         guard let rules else {
           self.showRecovery(
-            "The offline game could not start its local content policy. Close Fog City and open it again.",
+            "The bundled game could not start its network rules. Close Fog City and open it again.",
             retry: false)
           return
         }
@@ -324,6 +329,66 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     if webView !== web { presentedViewController?.dismiss(animated: true) }
   }
 
+  // MARK: Page dialogs
+
+  // WebKit draws no dialog for a page: without these methods confirm() answers no, and alert() and
+  // prompt() do nothing. The game asks confirm() before it clears the album or deletes the player's
+  // leaderboard data.
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo
+  ) async {
+    await ask(message, fallback: ()) { dialog, reply in
+      dialog.addAction(UIAlertAction(title: "OK", style: .default) { _ in reply.give(()) })
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo
+  ) async -> Bool {
+    await ask(message, fallback: false) { dialog, reply in
+      dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in reply.give(false) })
+      dialog.addAction(UIAlertAction(title: "OK", style: .default) { _ in reply.give(true) })
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo
+  ) async -> String? {
+    await ask(prompt, fallback: nil as String?) { dialog, reply in
+      dialog.addTextField { $0.text = defaultText }
+      let field = dialog.textFields?.first
+      dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in reply.give(nil) })
+      dialog.addAction(
+        UIAlertAction(title: "OK", style: .default) { _ in reply.give(field?.text ?? "") })
+    }
+  }
+
+  /// Shows a page dialog and waits for the player. `buttons` adds the buttons, and each button
+  /// gives its answer to the reply. The answer is `fallback` at once in an automated run (the
+  /// check, the App Store screenshots), so a check never waits, and also when the game cannot show
+  /// a dialog now: another view is on screen, or the game is not in a window. A dialog that closes
+  /// with no answer gives `fallback` too.
+  private func ask<Answer: Sendable>(
+    _ message: String, fallback: Answer,
+    buttons: (UIAlertController, DialogReply<Answer>) -> Void
+  ) async -> Answer {
+    guard !qa, view.window != nil, presentedViewController == nil else { return fallback }
+    return await withCheckedContinuation { (continuation: CheckedContinuation<Answer, Never>) in
+      let reply = DialogReply(fallback: fallback) { continuation.resume(returning: $0) }
+      // After this block only UIKit holds the dialog. When the dialog closes, UIKit releases it,
+      // its buttons and the reply.
+      let dialog = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+      buttons(dialog, reply)
+      present(dialog, animated: true)
+      // (UIKit did not show it: answer now.)
+      if presentedViewController !== dialog { reply.give(fallback) }
+    }
+  }
+
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard webView === web else { return }
     record("Document loaded")
@@ -474,4 +539,25 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
   ) {
     target?.userContentController(controller, didReceive: message)
   }
+}
+
+/// The answer to one dialog of a game page. WebKit waits for exactly one answer: the first `give`
+/// passes it on and a later one does nothing. A dialog that closes with no answer gives `fallback`
+/// when it releases this box, so WebKit always gets its answer.
+private final class DialogReply<Answer> {
+  private var send: ((Answer) -> Void)?
+  private let fallback: Answer
+
+  init(fallback: Answer, send: @escaping (Answer) -> Void) {
+    self.fallback = fallback
+    self.send = send
+  }
+
+  func give(_ answer: Answer) {
+    let pending = send
+    send = nil
+    pending?(answer)
+  }
+
+  deinit { send?(fallback) }
 }

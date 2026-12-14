@@ -1,12 +1,18 @@
 // LC_ALL=C node --test waterfront/profile/profile.spec-node.mjs
 // The leaderboard client (waterfront/profile): the board URL rule, the race watch, the client
-// against a real loopback board, and the local fallback when no board answers.
+// against a real loopback board, the local fallback when no board answers, reports, and the panel
+// (Hide, Report, "Delete my online data") in a small fake DOM.
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { boardSetup, boardUrl, createBoardClient, recordLocal, DEFAULT_BOARD_URL } from './api.mjs';
 import { createRaceWatch, formatTime } from './watch.mjs';
 import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
+import { REPORT_REASONS, createProfilePanel } from './panel.js';
+import { attachProfile } from './index.js';
+import { deleteOnlineData, deleteSummary, registerOnlineService } from '../online-safety/accounts.mjs';
+import { hideDriver, isHidden, useHiddenStorage } from '../online-safety/hidden.mjs';
 import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
+import { REPORT_WHY } from '../../server/leaderboard/app.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
 import { COURSES as RACE_COURSES } from '../race/courses.mjs';
 import { courseRecord } from '../sticky/board.mjs';
@@ -192,4 +198,349 @@ test('the client against a real board: join, rename, race, email, delete my data
   client.join();
   assert.equal((await client.ensurePlayer()).ok, true, 'joining again makes a fresh player');
   await b.close();
+});
+
+// ------------------------------------------------------------------------------------- reports
+/** A fetch that answers from a table ('METHOD /path' -> [status, body]) and keeps every request; anything else fails like no network. */
+function fakeFetch(routes) {
+  const sent = [];
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    sent.push({ to: init.method + ' ' + path, auth: init.headers?.authorization ?? null, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    const answer = routes[init.method + ' ' + path];
+    if (!answer) throw new TypeError('fetch failed');
+    const [status, data] = answer;
+    return { status, ok: status >= 200 && status < 300, json: async () => data };
+  };
+  return { fetch, sent };
+}
+const PLAYER = { id: 'p1', name: 'Fog-0001', token: 'p1.' + 's'.repeat(32) };
+
+test('a report from a device with no player makes the player first, then sends the name, reason and place, signed', async () => {
+  const { fetch, sent } = fakeFetch({ 'POST /players': [201, PLAYER], 'POST /reports': [200, { reported: true }] });
+  const client = createBoardClient({ base: 'http://board.test', storage: memoryStorage(), fetch });
+  assert.deepEqual(await client.report('Rude-Name', 'name', 'north'), { ok: true, data: { reported: true } });
+  assert.deepEqual(sent.map((s) => s.to), ['POST /players', 'POST /reports']);
+  assert.equal(sent[0].auth, null, 'making the player is not signed');
+  assert.equal(sent[1].auth, 'Bearer ' + PLAYER.token);
+  assert.deepEqual(sent[1].body, { name: 'Rude-Name', why: 'name', courseId: 'north' });
+  assert.equal(client.name, PLAYER.name);
+  // (the player is kept: later reports go straight out, with or without a place)
+  await client.report('Rude-Name', 'cheating', 'daily');
+  await client.report('Rude-Name', 'other');
+  assert.deepEqual(sent.slice(2).map((s) => [s.to, s.body]), [
+    ['POST /reports', { name: 'Rude-Name', why: 'cheating', courseId: 'daily' }],
+    ['POST /reports', { name: 'Rude-Name', why: 'other' }],
+  ]);
+});
+
+test('after "Delete my online data" a report sends nothing until the player joins again', async () => {
+  const { fetch, sent } = fakeFetch({ 'POST /players': [201, PLAYER], 'DELETE /players/me': [200, { deleted: true }], 'POST /reports': [200, { reported: true }] });
+  const client = createBoardClient({ base: 'http://board.test', storage: memoryStorage(), fetch });
+  await client.ensurePlayer();
+  assert.equal((await client.deleteData()).ok, true);
+  const before = sent.length;
+  assert.deepEqual(await client.report('Rude-Name', 'name', 'north'), { ok: false, message: 'Join the leaderboard to send a report.' });
+  assert.equal(sent.length, before, 'no player is made and nothing is sent');
+  client.join();
+  assert.equal((await client.report('Rude-Name', 'name', 'north')).ok, true);
+  assert.deepEqual(sent.slice(before).map((s) => s.to), ['POST /players', 'POST /reports']);
+});
+
+test('a report with no board answering is offline, with no player yet and with one', async () => {
+  const none = fakeFetch({});
+  assert.deepEqual(await createBoardClient({ storage: memoryStorage(), fetch: none.fetch }).report('Rude-Name', 'name', 'north'), { offline: true });
+  assert.deepEqual(none.sent.map((s) => s.to), ['POST /players'], 'no report without a player');
+  const storage = memoryStorage();
+  storage.setItem('fogcity.board.v1', JSON.stringify(PLAYER));
+  const down = fakeFetch({ 'POST /reports': [503, { error: 'busy' }] });
+  assert.deepEqual(await createBoardClient({ storage, fetch: down.fetch }).report('Rude-Name', 'other'), { offline: true });
+  assert.deepEqual(down.sent.map((s) => [s.to, s.auth]), [['POST /reports', 'Bearer ' + PLAYER.token]]);
+});
+
+test('reports against a real board: another driver\'s name goes in; one\'s own and a name nobody has are refused', async (t) => {
+  const b = await startBoard();
+  t.after(() => b.close());
+  const other = await b.player();
+  const client = createBoardClient({ base: b.base, storage: memoryStorage() });
+  assert.deepEqual(await client.report(other.name, 'name', 'north'), { ok: true, data: { reported: true } });
+  const own = await client.report(client.name, 'name');
+  assert.deepEqual([own.ok, own.status, own.error], [false, 422, 'own_name']);
+  const nobody = await client.report('Nobody-Here', 'other', 'daily');
+  assert.deepEqual([nobody.ok, nobody.status, nobody.error], [false, 404, 'unknown_player']);
+  assert.deepEqual((await b.store.reports(10)).map((r) => [r.reported, r.why, r.place]), [[other.name, 'name', 'course:north']]);
+  // (the panel offers the reasons the board knows)
+  assert.deepEqual(REPORT_REASONS.map((r) => r.why), [...REPORT_WHY]);
+});
+
+// ------------------------------------------------------------------------- the panel, in a fake DOM
+/** Just enough DOM for the panel, its in-panel questions (online-safety/ask.js) and the results card. */
+class FakeNode extends EventTarget {
+  constructor(tag) { super(); Object.assign(this, { tag, children: [], parent: null, text: '', className: '', hidden: false }); }
+  get textContent() { return this.text + this.children.map((c) => c.textContent).join(''); }
+  set textContent(t) { this.replaceChildren(); this.text = String(t); }
+  get value() { return this.picked ?? (this.tag === 'select' ? this.children[0]?.value ?? '' : ''); }
+  set value(v) { this.picked = v; }
+  get firstElementChild() { return this.children.find((c) => c.tag !== '#text') ?? null; }
+  append(...nodes) { for (const n of nodes) this.put(typeof n === 'string' ? Object.assign(new FakeNode('#text'), { text: n }) : n, this.children.length); }
+  put(node, at) { node.remove(); this.children.splice(at, 0, node); node.parent = this; }
+  replaceChildren(...nodes) { for (const c of [...this.children]) c.remove(); this.text = ''; this.append(...nodes); }
+  remove() { if (!this.parent) return; this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  after(node) { this.parent.put(node, this.parent.children.indexOf(this) + 1); }
+  setAttribute(name, value) { if (name === 'role') this.role = String(value); }
+  querySelector(selector) {
+    const cls = /^:scope > \.([\w-]+)$/.exec(selector)?.[1];
+    return cls ? this.children.find((c) => String(c.className).split(' ').includes(cls)) ?? null : null;
+  }
+  focus() {}
+}
+function fakeDocument() {
+  const host = new FakeNode('div');
+  return { head: new FakeNode('head'), body: new FakeNode('body'), host,
+    createElement: (tag) => new FakeNode(tag), querySelector: (selector) => (selector === '#intro .start-panel' ? host : null) };
+}
+after(() => { delete globalThis.document; });
+
+const tree = (n) => [n, ...n.children.flatMap(tree)];
+const visible = (n) => { for (let x = n; x; x = x.parent) if (x.hidden) return false; return true; };
+const buttonsIn = (n) => tree(n).filter((x) => x.tag === 'button' && visible(x));
+/** Presses the one visible button with this label in `root`: returns what its handler returns. */
+function press(root, label) {
+  const found = buttonsIn(root).filter((b) => b.textContent === label);
+  assert.equal(found.length, 1, 'one "' + label + '" button');
+  return found[0].onclick();
+}
+const theList = (panel) => tree(panel).find((x) => x.tag === 'ol');
+const rows = (panel) => theList(panel).children.map((li) => ({ li, cells: li.children.filter((c) => c.className !== 'acts').map((c) => c.textContent), acts: buttonsIn(li).map((b) => b.textContent) }));
+const note = (panel) => tree(panel).find((x) => x.role === 'status').textContent;
+const summaryText = (panel) => tree(panel).find((x) => x.tag === 'summary').textContent;
+const askCard = (box) => box.children.find((c) => String(c.className).startsWith('fc-ask'));
+async function until(ok, what = 'the panel') {
+  for (const end = Date.now() + 3000; !ok();) {
+    if (Date.now() > end) throw new Error('timed out waiting for ' + what);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+const ENTRIES = [{ rank: 1, name: 'Fast-1234', ms: 61_250 }, { rank: 2, name: 'Me-0001', ms: 70_000 }, { rank: 3, name: 'Slow-9999', ms: 80_000 }];
+/** A board client that answers at once: `topAnswer` and `answer` (the report's) can be changed by the test. */
+function fakeClient(entries = ENTRIES) {
+  let off = false;
+  const client = {
+    calls: { top: [], reports: [] }, topAnswer: null, answer: { ok: true, data: { reported: true } },
+    online: true,
+    get name() { return off ? null : 'Me-0001'; },
+    get off() { return off; },
+    turnOff() { off = true; },
+    join() { off = false; },
+    signIn: async () => (off ? { off: true, data: { name: null, email: null } } : { ok: true, data: { name: 'Me-0001', email: null } }),
+    ensurePlayer: () => client.signIn(),
+    async top(id) { client.calls.top.push(id); return client.topAnswer ?? { ok: true, data: { entries } }; },
+    async report(...args) { client.calls.reports.push(args); return client.answer; },
+  };
+  return client;
+}
+/** One list (the times), one summary and one status line in the panel, whatever question is open. */
+function assertRoles(panel) {
+  assert.deepEqual(['ol', 'ul', 'summary'].map((tag) => tree(panel).filter((x) => x.tag === tag).length), [1, 0, 1]);
+  assert.deepEqual(['list', 'status'].map((role) => tree(panel).filter((x) => x.role === role).length), [0, 1]);
+}
+/** The panel in a fresh fake page with an empty hidden list, opened (the toggle loads the profile and the list). */
+async function openPanel(client) {
+  globalThis.document = fakeDocument();
+  useHiddenStorage(memoryStorage());
+  const panel = createProfilePanel({ client, courses: [{ id: 'north', name: 'North' }, { id: 'hills', name: 'Hills' }], host: document.host });
+  panel.element.open = true;
+  panel.element.dispatchEvent(new Event('toggle'));
+  await until(() => theList(panel.element).children.length > 0);
+  return panel;
+}
+
+test('the fastest times: Hide and Report on other drivers\' rows only; a hidden name redraws as Hidden driver with Show', async () => {
+  const client = fakeClient();
+  const { element: panel } = await openPanel(client);
+  assert.equal(summaryText(panel), 'Leaderboard · Me-0001');
+  assert.deepEqual(rows(panel).map((r) => [r.cells, r.acts]), [
+    [['#1', 'Fast-1234', '1:01.25'], ['Hide', 'Report']],
+    [['#2', 'Me-0001', '1:10.00'], []],
+    [['#3', 'Slow-9999', '1:20.00'], ['Hide', 'Report']],
+  ]);
+  assert.equal(rows(panel)[1].li.className, 'me');
+  // (tests/e2e/waterfront-touch-layout.spec.ts finds these by role: still one list, one status line and one summary)
+  assertRoles(panel);
+
+  const asked = client.calls.top.length;
+  press(rows(panel)[0].li, 'Hide');
+  assert.equal(note(panel), 'Fast-1234 is hidden.');
+  assert.deepEqual([rows(panel)[0].cells, rows(panel)[0].acts, rows(panel)[0].li.className], [['#1', 'Hidden driver', '1:01.25'], ['Show'], 'hidden-name']);
+  assert.equal(isHidden({ name: 'fast_1234' }), true, 'case and separators do not count');
+  assert.equal(client.calls.top.length, asked, 'redrawn from the last answer, not asked again');
+  press(rows(panel)[0].li, 'Show');
+  assert.equal(note(panel), 'Fast-1234 is shown again.');
+  assert.deepEqual(rows(panel)[0].acts, ['Hide', 'Report']);
+  // (a driver hidden in another panel, the Multiplayer one with its account id, is hidden here too)
+  hideDriver({ pid: 'mp-account-1', name: 'Slow-9999' });
+  assert.deepEqual(rows(panel)[2].cells, ['#3', 'Hidden driver', '1:20.00']);
+  assert.equal(client.calls.top.length, asked);
+});
+
+test('the empty and offline lists keep their one line and no buttons', async () => {
+  const client = fakeClient([]);
+  const p = await openPanel(client);
+  const list = theList(p.element);
+  assert.equal(list.textContent, 'No times yet. Be the first.');
+  assert.equal(buttonsIn(list).length, 0);
+  client.topAnswer = { offline: true };
+  await p.showTop();
+  assert.deepEqual([list.textContent, buttonsIn(list).length], ['Board offline.', 0]);
+  client.topAnswer = { ok: false, message: 'Unknown course.' };
+  await p.showTop();
+  assert.deepEqual([list.textContent, buttonsIn(list).length], ['No list now.', 0]);
+});
+
+test('Report asks why right under the list, sends the name, reason and course, then hides the name', async () => {
+  const client = fakeClient();
+  const { element: panel } = await openPanel(client);
+  const list = theList(panel);
+  list.after(new FakeNode('div')); // (the ghost choice, waterfront/ghost, hangs its row under the list)
+  const box = () => list.parent.children[list.parent.children.indexOf(list) + 1];
+
+  let pending = press(rows(panel)[2].li, 'Report');
+  const card = askCard(box());
+  assert.ok(card, 'the question sits right under the list');
+  assert.equal(card.children[0].textContent, 'Report Slow-9999. Why?');
+  assert.deepEqual(buttonsIn(card).map((b) => b.textContent), ['Offensive name', 'Cheating', 'Other', 'Cancel']);
+  assertRoles(panel);
+  press(card, 'Cancel');
+  await pending;
+  assert.deepEqual(client.calls.reports, []);
+  assert.equal(askCard(box()), undefined);
+
+  pending = press(rows(panel)[2].li, 'Report');
+  press(askCard(box()), 'Cheating');
+  await pending;
+  assert.deepEqual(client.calls.reports, [['Slow-9999', 'cheating', 'north']]);
+  assert.equal(note(panel), 'Thanks. We aim to review every report within one day. You will not see this name again.');
+  assert.deepEqual(rows(panel)[2].cells, ['#3', 'Hidden driver', '1:20.00']);
+
+  // (a report the board did not take says why and hides nobody)
+  client.answer = { offline: true };
+  pending = press(rows(panel)[0].li, 'Report');
+  press(askCard(box()), 'Offensive name');
+  await pending;
+  assert.equal(note(panel), 'Board offline. Try again later.');
+  client.answer = { ok: false, status: 429, error: 'rate_limited', message: 'Too many requests. Try again soon.' };
+  pending = press(rows(panel)[0].li, 'Report');
+  press(askCard(box()), 'Other');
+  await pending;
+  assert.equal(note(panel), 'Too many requests. Try again soon.');
+  assert.equal(isHidden({ name: 'Fast-1234' }), false);
+  assert.deepEqual(client.calls.reports.slice(1), [['Fast-1234', 'name', 'north'], ['Fast-1234', 'other', 'north']]);
+});
+
+test('"Delete my online data" asks in the panel, deletes every online account and says what went', async (t) => {
+  const client = fakeClient();
+  const { element: panel } = await openPanel(client);
+  const removed = [];
+  let multiplayer = { offline: true };
+  const offs = [
+    registerOnlineService('leaderboard', { label: 'your leaderboard player (name, times, ghosts, email)', remove: async () => { removed.push('leaderboard'); client.turnOff(); return { ok: true }; } }),
+    registerOnlineService('multiplayer', { label: 'your multiplayer account (driver name, races, reports about you)', remove: async () => { removed.push('multiplayer'); return multiplayer; } }),
+  ];
+  t.after(() => { for (const off of offs) off(); });
+  const shown = (label) => buttonsIn(panel).some((b) => b.textContent === label);
+  const noteNode = tree(panel).find((x) => x.role === 'status');
+  const box = noteNode.parent.children[noteNode.parent.children.indexOf(noteNode) - 1]; // (the question goes under the buttons)
+
+  let pending = press(panel, 'Delete my online data');
+  const card = askCard(box);
+  assert.equal(card.children[0].textContent, 'Delete your online data from the game servers: your leaderboard name, times, ghosts and email, and your multiplayer account? This cannot be undone.');
+  assert.deepEqual(buttonsIn(card).map((b) => b.textContent), ['Delete my data', 'Cancel']);
+  assertRoles(panel);
+  press(card, 'Cancel');
+  await pending;
+  assert.deepEqual(removed, []);
+
+  // (the leaderboard goes; the multiplayer server does not answer, so the button stays to try again)
+  pending = press(panel, 'Delete my online data');
+  press(askCard(box), 'Delete my data');
+  await pending;
+  assert.deepEqual(removed, ['leaderboard', 'multiplayer']);
+  assert.equal(note(panel), 'Deleted your leaderboard player (name, times, ghosts, email). Not deleted yet: your multiplayer account (driver name, races, reports about you). The server did not answer. Try again in a moment.');
+  assert.equal(summaryText(panel), 'Leaderboard · not joined');
+  assert.deepEqual([shown('Join the leaderboard'), shown('Delete my online data')], [true, true]);
+
+  multiplayer = { ok: true };
+  pending = press(panel, 'Delete my online data');
+  press(askCard(box), 'Delete my data');
+  await pending;
+  assert.equal(note(panel), 'Deleted your leaderboard player (name, times, ghosts, email) and your multiplayer account (driver name, races, reports about you). To play online again, join the lobby or the leaderboard.');
+  assert.deepEqual([shown('Join the leaderboard'), shown('Delete my online data')], [true, false]);
+});
+
+/** The game page with its leaderboard (index.js attachProfile) against board `b`, its player made by opening the panel. */
+async function boardPage(t, b) {
+  globalThis.document = fakeDocument();
+  Object.assign(globalThis, { localStorage: memoryStorage(), location: { search: '?board=1&boardUrl=' + encodeURIComponent(b.base), hostname: 'localhost' } });
+  useHiddenStorage(memoryStorage());
+  const page = attachProfile({ race: { info: () => ({ phase: 'idle' }) }, pollMs: 60_000 });
+  t.after(async () => {
+    page.stop();
+    registerOnlineService('leaderboard', { label: '', remove: async () => ({ ok: true }) })(); // (takes this page's leaderboard off the list)
+    delete globalThis.localStorage;
+    delete globalThis.location;
+    await b.close();
+  });
+  const panel = page.panel.element;
+  await until(() => summaryText(panel) === 'Leaderboard · fastest times', 'the page to load with no player');
+  panel.open = true;
+  panel.dispatchEvent(new Event('toggle'));
+  await until(() => /-\d{4}$/.test(summaryText(panel)), 'the new player');
+  return { page, panel, me: JSON.parse(localStorage.getItem('fogcity.board.v1')) };
+}
+
+test('the leaderboard on the page: report a name on the list, then "Delete my online data" removes the player from the board', async (t) => {
+  const b = await startBoard();
+  // (another driver with a time on the north course)
+  const other = await b.player();
+  const run = await b.req('POST', '/runs', { token: other.token, body: { courseId: 'north' } });
+  const ms = COURSES.north.floorMs + 7000;
+  b.advance(ms + 5000);
+  assert.equal((await b.req('POST', '/runs/finish', { token: other.token, body: { runToken: run.data.runToken, courseId: 'north', timeMs: ms } })).status, 200);
+
+  const { page, panel, me } = await boardPage(t, b);
+  const course = tree(panel).find((x) => x.tag === 'select' && x.ariaLabel === 'Race course');
+  course.value = 'north';
+  course.dispatchEvent(new Event('change'));
+  await until(() => rows(panel).some((r) => r.cells[1] === other.name), 'the north list');
+
+  const list = theList(panel);
+  const pending = press(rows(panel)[0].li, 'Report');
+  press(askCard(list.parent.children[list.parent.children.indexOf(list) + 1]), 'Offensive name');
+  await pending;
+  assert.equal(note(panel), 'Thanks. We aim to review every report within one day. You will not see this name again.');
+  assert.deepEqual((await b.store.reports(10)).map((r) => [r.reported, r.why, r.place]), [[other.name, 'name', 'course:north']]);
+  assert.deepEqual(rows(panel)[0].cells, ['#1', 'Hidden driver', formatTime(ms)]);
+
+  // (as when the Multiplayer panel's button runs it: this panel is closed and catches up)
+  panel.open = false;
+  const result = await deleteOnlineData();
+  assert.equal(deleteSummary(result), 'Deleted your leaderboard player (name, times, ghosts, email). To play online again, join the lobby or the leaderboard.');
+  assert.equal(await b.store.getPlayer(me.id), null);
+  assert.equal(localStorage.getItem('fogcity.board.v1'), null);
+  assert.equal(page.client.off, true);
+  assert.equal(summaryText(panel), 'Leaderboard · not joined');
+  assert.deepEqual(['Join the leaderboard', 'Delete my online data'].map((label) => buttonsIn(panel).some((x) => x.textContent === label)), [true, false]);
+});
+
+test('"Delete my online data" when the board already forgot the player (deleted in review): this device is cleared too', async (t) => {
+  const b = await startBoard();
+  const { page, panel, me } = await boardPage(t, b);
+  panel.open = false;
+  await b.store.deletePlayer(me.id);
+  const result = await deleteOnlineData();
+  assert.equal(result.ok, true);
+  assert.equal(localStorage.getItem('fogcity.board.v1'), null);
+  assert.equal(page.client.off, true);
+  assert.equal(summaryText(panel), 'Leaderboard · not joined');
 });

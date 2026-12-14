@@ -2,7 +2,7 @@
 // back to, and the owner's review routes (on only with the admin token). A loopback server only.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { REPORTS_TO_RESET } from '../app.mjs';
+import { REPORTER_AGE_MS, REPORTS_TO_RESET } from '../app.mjs';
 import { startBoard } from './helpers.mjs';
 
 const ADMIN = 'admin-token-for-tests-0123456789';
@@ -21,6 +21,10 @@ describe('reports', () => {
     const rude = await named('Rude-Name');
     const reporters = [];
     for (let i = 0; i < REPORTS_TO_RESET; i++) reporters.push(await b.player());
+    // (players made to gang up on a name do nothing: only players a day old when they report count)
+    for (let i = 0; i < REPORTS_TO_RESET; i++) assert.equal((await b.req('POST', '/reports', { token: (await b.player()).token, body: { name: 'Rude-Name', why: 'name' } })).status, 200);
+    assert.equal((await b.req('GET', '/players/me', { token: rude.token })).data.name, 'Rude-Name');
+    b.advance(REPORTER_AGE_MS);
     // (a report needs a player, a name that exists, and not one's own)
     assert.equal((await b.req('POST', '/reports', { body: { name: 'Rude-Name', why: 'name' } })).status, 401);
     assert.equal((await b.req('POST', '/reports', { token: reporters[0].token, body: { name: 'Nobody-Here', why: 'name' } })).status, 404);
@@ -35,8 +39,8 @@ describe('reports', () => {
     assert.notEqual(now, 'Rude-Name');
     assert.match(now, /^[A-Za-z]+-\d{4}$/);
     const rows = await b.store.reports(10);
-    assert.equal(rows.length, 5);
-    assert.deepEqual(rows.map((r) => r.why).sort(), ['cheating', 'name', 'name', 'name', 'name']);
+    assert.equal(rows.length, 8);
+    assert.deepEqual(rows.map((r) => r.why).sort(), ['cheating', 'name', 'name', 'name', 'name', 'name', 'name', 'name']);
     assert.ok(rows.every((r) => r.reported === 'Rude-Name' && r.name === now));
     assert.deepEqual([...new Set(rows.map((r) => r.place))].sort(), ['board', 'course:north', 'daily']);
   });

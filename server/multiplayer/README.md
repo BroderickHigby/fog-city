@@ -66,3 +66,44 @@ Off until the Worker has a client id. In the Google Cloud console make an OAuth 
 "Web application" with the dev site's address as an authorised JavaScript origin, then set
 `GOOGLE_CLIENT_ID` in `cloudflare/wrangler.jsonc` (a client id is public, not a secret). Without it
 players are guests and their results stay with the device.
+
+## Reports and the owner's review
+
+A player can report another driver with Report beside the driver's name, in a room or on the map, and
+say why: the name, the driving, cheating or something else. For each reported account the directory
+keeps the number of reports, the count for each reason, each name that was reported with its count and
+the drivers who reported it (their account ids, up to 20), the time of the first and the last report,
+and where the last one came from (a room, a race or the map). A driver may send 20 reports an hour.
+Deleting an account deletes the reports about it and takes its id off the reports it sent (they stay,
+with their counts). A record that falls off the review list (500 accounts) is deleted.
+
+A name that three different drivers report as offensive goes back to a friendly name at once
+(`REPORTS.toReset` in `directory.mjs`). Only drivers whose accounts were at least a day old when they
+reported count (`REPORTS.reporterAgeMs`), so new accounts made to gang up on a name do nothing. After
+three such resets the account keeps its friendly name (name locked; `unlock` undoes it). Either way the reports stay on the owner's list until he closes them. Apple asks for a
+timely response to reports (App Review Guideline 1.2), so look at the list often.
+
+The review routes (`GET /mp/admin/reports`, `POST /mp/admin/moderate` in `app.mjs`) are on only when the
+Worker has the secret `ADMIN_TOKEN`. The owner sets it himself, once, signed in to Cloudflare
+(`npx wrangler login`):
+
+    npx wrangler secret put ADMIN_TOKEN --config server/multiplayer/cloudflare/wrangler.prod.jsonc
+
+Wrangler asks for the value: a long random string (24 characters or more; `openssl rand -hex 32` makes
+one) that he keeps in his password manager or Doppler. The secret stays set across deploys. Without it,
+or with any other token, the routes answer 404 like an unknown address. The dev site is a separate
+Worker (`--config server/multiplayer/cloudflare/wrangler.jsonc`), and the local server reads
+`MP_ADMIN_TOKEN`.
+
+The review tool is `scripts/moderation/reports.mjs`. It takes the tokens from the environment only
+(`MP_ADMIN_TOKEN` here, `BOARD_ADMIN_TOKEN` for the leaderboard), never prints them, and skips a server
+whose token is not set:
+
+    pnpm moderation                  # open reports on both servers, newest first, in Pacific time
+    pnpm moderation mp ban <pid>     # also: unban, reset-name, unlock, dismiss (dismiss closes the reports)
+
+With Doppler, put `doppler run --` in front: it adds the tokens to the environment. Without it,
+`read -rs MP_ADMIN_TOKEN && export MP_ADMIN_TOKEN` and paste the token: nothing shows, and it stays out
+of the shell history. `--json` prints the raw answers and `--help` the rest. `MP_URL` points the tool at
+another server, such as the local one (`http://127.0.0.1:8790`). Its tests (`scripts/qa/moderation/`,
+part of `pnpm test:waterfront`) run it against both servers on loopback.

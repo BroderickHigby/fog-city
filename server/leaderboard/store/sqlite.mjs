@@ -62,7 +62,7 @@ export function openSqliteStore(file = ':memory:') {
     player: q('SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE id = ?'),
     playerByName: q('SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE name_key = ?'),
     addReport: q('INSERT INTO reports(player_id, name, reporter, why, place, at) VALUES (?, ?, ?, ?, ?, ?)'),
-    reporters: q('SELECT COUNT(DISTINCT reporter) AS n FROM reports WHERE player_id = ? AND name = ?'),
+    reporters: q('SELECT COUNT(DISTINCT r.reporter) AS n FROM reports r JOIN players p ON p.id = r.reporter WHERE r.player_id = ? AND r.name = ? AND r.why = ? AND r.at - p.created_at >= ?'),
     reports: q(`SELECT r.player_id AS playerId, p.name AS name, r.name AS reported, r.why AS why, r.place AS place, r.at AS at
       FROM reports r LEFT JOIN players p ON p.id = r.player_id ORDER BY r.at DESC, r.id DESC LIMIT ?`),
     dismissReports: q('DELETE FROM reports WHERE player_id = ?'),
@@ -125,7 +125,7 @@ export function openSqliteStore(file = ':memory:') {
     async deletePlayer(id) { s.deleteReportsBy.run(id); return s.deletePlayer.run(id).changes > 0; },
     async playerByName(key) { return plain(s.playerByName.get(key)); },
     async addReport(r) { s.addReport.run(r.playerId, r.name, r.reporter, r.why, r.place, r.at); },
-    async reportersOf(playerId, name) { return Number(s.reporters.get(playerId, name).n); },
+    async reportersOf(playerId, name, why, minAgeMs) { return Number(s.reporters.get(playerId, name, why, minAgeMs).n); },
     async reports(limit) { return s.reports.all(limit).map((r) => ({ ...r })); },
     async dismissReports(playerId) { return Number(s.dismissReports.run(playerId).changes); },
     async issueRun(r) { s.insertRun.run(r.id, r.playerId, r.courseId, r.issuedAt); },

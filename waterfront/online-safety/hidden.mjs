@@ -5,6 +5,8 @@
 // learn whom a player hid. No DOM: storage is localStorage when the page has one.
 const KEY = 'fogcity.hidden.v1';
 const MAX = 200;
+/** A name is kept and matched by its first this many characters (the servers allow 24 at most). */
+const NAME_MAX = 40;
 /** What the game shows in place of a hidden driver's name. */
 export const HIDDEN_NAME = 'Hidden driver';
 
@@ -38,7 +40,8 @@ function save() {
  * fastest-times list, where names are unique), the name decides.
  */
 const same = (e, d) => (e.pid && d.pid ? e.pid === d.pid : Boolean(d.key) && e.key === d.key);
-const driver = (d) => ({ pid: typeof d?.pid === 'string' && d.pid ? d.pid : null, key: nameKey(d?.name) });
+const cut = (name) => String(name ?? '').slice(0, NAME_MAX);
+const driver = (d) => ({ pid: typeof d?.pid === 'string' && d.pid ? d.pid : null, key: nameKey(cut(d?.name)) });
 
 /** Tests, and a page that keeps the list elsewhere: where the list is kept (what was read is dropped). */
 export function useHiddenStorage(s) { storage = s; entries = null; }
@@ -56,7 +59,7 @@ export const shownName = (d) => (isHidden(d) ? HIDDEN_NAME : String(d?.name ?? '
 export function hideDriver(d) {
   const who = driver(d);
   if ((!who.pid && !who.key) || isHidden(d)) return false;
-  entries = [{ pid: who.pid, name: String(d.name ?? '').slice(0, 24), key: who.key, at: Date.now() }, ...load()].slice(0, MAX);
+  entries = [{ pid: who.pid, name: cut(d.name), key: who.key, at: Date.now() }, ...load()].slice(0, MAX);
   save();
   return true;
 }
