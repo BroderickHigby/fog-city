@@ -8,6 +8,7 @@ export const MAX_BULBS = 6;
 const FAR = new T.Vector4(1e4, 1e4, 1e4, 1e-3);
 
 const KINDS = {
+  led: {cell:.006, core:[.82,.93,1], peak:[.97,.99,1]},
   guide: {cell:.004, core:[0,0,0], peak:[0,0,0]},
   stop: {cell:.007, core:[0,0,0], peak:[0,0,0]},
   // red stop/tail lens over a reflector
@@ -19,6 +20,16 @@ const KINDS = {
   // ribbed red retro-reflector (no lamp behind it)
   reflector: { cell: 0.0075, low: 0.55, high: 1.3, seamRough: 0.38, core: [0, 0, 0], peak: [0, 0, 0] },
 };
+
+// The crossover's clear cover sits over two projectors and a pair of
+// wraparound guides per side. Their centres travel with the authored cab.
+export function fitHeadlight(material, points, led) {
+  const bulbs = (led ? [1] : [-1, 1]).flatMap(side => points.map(([x, y, z, r]) => new T.Vector4(side * x, y, z, r)));
+  material.color.setRGB(.46, .48, .50);
+  material.metalness = .48;
+  material.roughness = .16;
+  return patchLens(material, led ? 'led' : 'head', { bulbs });
+}
 
 /**
  * Patch a MeshStandardMaterial so it draws a moulded lens. `toModel` maps the mesh's local
@@ -81,6 +92,28 @@ export function relens(material) {
 }
 
 function lensChunk(kind, k) {
+  if (kind === 'led') {
+    // The guide crosses the top of each 38 mm dome, a few millimetres
+    // nearer the nose. Separate it in depth so the light pipe stays lit.
+    return `{
+      vec3 p = vec3(abs(vLensPos.x), vLensPos.yz);
+      vec3 a = p - uBulbs[0].xyz;
+      vec3 b = p - uBulbs[1].xyz;
+      vec3 offset = dot(a,a) < dot(b,b) ? a : b;
+      float radius = length(offset.xy);
+      float aa = max(.0006, .55 * fwidth(radius));
+      float dome = smoothstep(.0002, .002, offset.z) * (1.0 - smoothstep(.020, .022, radius));
+      float beam = 1.0 - smoothstep(.010 - aa, .010 + aa, radius);
+      float rim = 1.0 - smoothstep(.001, .0018 + aa, abs(radius - .016));
+      float line = (p.x - .48 * p.z) / uCell;
+      float ribs = cos(line * 6.2831853) * (1.0 - smoothstep(.18, .55, fwidth(line)));
+      diffuseColor.rgb *= mix(.68 + .18 * ribs, .06 + .4 * rim, dome);
+      roughnessFactor = mix(.14, .075, dome);
+      vec3 guide = uCoreTint * (2.6 + .6 * ribs + .55 * uCore);
+      vec3 projector = uCoreTint * (.45 * rim + .065 * beam) + uPeakTint * beam * 6.0 * uCore;
+      totalEmissiveRadiance = mix(guide, projector, dome);
+    }`;
+  }
   if (kind === 'guide' || kind === 'stop') {
     // Prisms stay continuous across the curved polycarbonate face. Fade the
     // microstructure before it becomes subpixel in a moving chase camera.

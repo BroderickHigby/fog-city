@@ -1,12 +1,19 @@
-// The far-skyline budget for the waterfront city, by the game's own rule (softwareFarBudget, as
-// src/render/scene.ts uses): a GPU keeps every 2.5 km far cell, so the whole city stays drawn to
-// the horizon; a software renderer, or a renderer the page could not name, keeps a small budget.
+// Drive with a moving skyline. Cinematic and aerial captures can still opt
+// into the full horizon. The separate full-resolution street ring is unchanged.
+import { flightAvailable } from '../flight-access.mjs';
 import { softwareFarBudget } from '../../src/render/far-selection.ts';
 
 /** Far cells on a software renderer: nearest first, at most this many, dropped past the retain radius. */
 export const SOFTWARE_FAR_BUDGET = Object.freeze({ radius: 9000, retainRadius: 11000, maxCells: 16 });
 
-/** undefined (no budget: every cell) for a GPU; SOFTWARE_FAR_BUDGET for a software or unknown renderer. */
+export const STREET_SKYLINE = Object.freeze({ radius: 3800, retainRadius: 4900, maxCells: 18 });
+
+export function streetView(params) {
+  return !flightAvailable(params) && params.get('quality') !== 'cinema'
+    && params.get('readyAll') !== '1' && !['trailer','sight','reviewCamera','photo','buildingId','postcard'].some(k => params.has(k));
+}
+
+/** Full horizon for non-street views unless the renderer is software or unidentified. */
 export function farBudgetFor(rendererName) {
   if (typeof rendererName !== 'string' || !rendererName) return SOFTWARE_FAR_BUDGET;
   return softwareFarBudget(rendererName) ? SOFTWARE_FAR_BUDGET : undefined;

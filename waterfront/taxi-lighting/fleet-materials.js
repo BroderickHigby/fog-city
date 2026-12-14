@@ -4,12 +4,20 @@
 // Pure three.js, no DOM: fleet.spec-node.mjs runs it in Node.
 import * as T from 'three';
 
+export const PLAIN_FINISH = Object.freeze({ roughness: .22, metalness: .36 });
+
 // All views of a street car should reflect the same light when the driver gets in.
 // The roughness map scales the base finish. The clear coat adds a sharper reflection.
 export function fleetPaint(source) {
   const paint = source.clone();
-  paint.roughness = .28;
-  if (paint.isMeshPhysicalMaterial) paint.clearcoatRoughness = .08;
+  // The mapped bodies already encode roughness and metal content. The
+  // texture-free starters need a tight highlight in a single layer.
+  paint.roughness = paint.roughnessMap ? .28 : PLAIN_FINISH.roughness;
+  if (!paint.metalnessMap) paint.metalness = PLAIN_FINISH.metalness;
+  if (paint.isMeshPhysicalMaterial) {
+    paint.ior = 1.56;
+    paint.clearcoatRoughness = .08;
+  }
   return paint;
 }
 

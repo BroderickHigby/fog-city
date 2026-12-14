@@ -18,7 +18,7 @@ import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
 import { keepOutLookup } from './street-life/keep-out.mjs';
-import { roadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
+import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
 const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
 function hash(text) {
@@ -51,7 +51,7 @@ export function createParked(world, roads, route, parking) {
     stations.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 ** 2);
   const avenues = new Set(['Geary Blvd', 'Fulton St', 'Park Presidio Blvd', 'Clement St', 'Arguello Blvd', 'Castro St']);
   // (no car where the kerb offset lands in another road's lanes: a junction's mouth, a slip road; street-life/plan.mjs)
-  const lanes = roadIndex(roads);
+  const lanes = sharedRoadIndex(roads);
   for (let ei = 0; ei < roads.edges.length; ei++) {
     const edge = roads.edges[ei];
     if (

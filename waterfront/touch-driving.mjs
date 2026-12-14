@@ -41,13 +41,19 @@ export function touchDrivingInput(previous, target, pedals, speed, dt, race = fa
 
 // Some browsers deliver a MouseEvent for a tap. Remember its pointer source, but
 // never arm the throttle on pointerdown, a keyboard click or a scripted .click().
-export function bindRaceStart(button, start, launch, touchScreen) {
+export function bindRaceClick(button, click) {
   let finger = false;
   button.addEventListener('pointerdown', event => { finger = event.pointerType === 'touch'; });
   button.addEventListener('pointercancel', () => { finger = false; });
   button.addEventListener('click', event => {
     const tapped = event.pointerType === 'touch' || (finger && event.detail > 0);
     finger = false;
+    click(tapped);
+  });
+}
+
+export function bindRaceStart(button, start, launch, touchScreen) {
+  bindRaceClick(button, tapped => {
     // Placing the cab on the grid resets input, so engage only after a successful start.
     // A touchscreen laptop can accept a tap while the fine-pointer layout hides both sticks.
     if (start() && tapped && touchScreen.matches) launch();
