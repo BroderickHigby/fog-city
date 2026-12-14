@@ -38,6 +38,8 @@ test('always three, of three different kinds, the cheapest first', () => {
   }
   // (with nothing known: what is always there)
   assert.deepEqual(kinds(doNext({})), ['fare', 'race']);
+  assert.deepEqual(doNext({}).map((x) => x.line), ['Press E to find a rider · from 60 XP', 'Press T · 150 XP to finish, 500 to win']);
+  assert.deepEqual(doNext({ touch: true }).map((x) => x.line), ['Tap Find a fare · from 60 XP', '150 XP to finish, 500 to win'], 'a touch screen has no keys');
   assert.deepEqual(kinds(doNext({ pages: [{ id: 'streets', module: 'streets', title: 'Streets' }] })), ['fare', 'race', 'street']);
   assert.equal(doNext({ standing: standing(0), challenges }, { most: 1 }).length, 1);
 });
