@@ -13,6 +13,23 @@ export async function holdKey(s, key, seconds) {
   await s.page.keyboard.down(key);
   try { await s.pass(seconds); } finally { await s.page.keyboard.up(key); }
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Stop a race by the keyboard: Esc, the menu's "More" fold, "Restart drive" (before the green light
+ * nothing is paid; after it, a forfeit). The open menu pauses a race, so the waits here are real time.
+ */
+export async function stopRaceByKeys(s) {
+  const open = () => s.eval(() => !document.getElementById('options').hidden);
+  if (!await open()) { await tapKey(s, 'Escape'); await sleep(600); }
+  await s.eval(() => { const d = document.querySelector('#options details.mc-pause-more'); d?.querySelector('summary')?.focus(); });
+  if (await s.eval(() => Boolean(document.querySelector('#options details.mc-pause-more:not([open])')))) { await tapKey(s, 'Enter'); await sleep(300); }
+  await s.eval(() => document.getElementById('restart')?.focus());
+  if (await s.eval(() => document.activeElement?.id) !== 'restart') throw new StepFailed('"Restart drive" could not take the focus');
+  await tapKey(s, 'Enter'); await sleep(600);
+  if (await open()) { await tapKey(s, 'Escape'); await sleep(600); }
+  return s.until('the race to stop', (v) => v.race.phase === 'idle' || v.race.phase === 'banner' || v.race.phase === 'result', { sim: 20 });
+}
+
 /** The parts of the game a key changes, read in the page. */
 const look = (s) => s.eval(() => {
   const w = window.__waterfront, i = w.info(), r = i.race;
@@ -109,14 +126,7 @@ export const scenario = {
     });
 
     const honk = async () => { await holdKey(s, 'h', .3); await s.pass(.8); await holdKey(s, 'h', .3); await s.pass(1.5); return look(s); };
-    const stopRace = async () => {
-      // (the pause menu's "Restart drive" stops a race that has not started yet: nothing is paid)
-      await tapKey(s, 'Escape');
-      await s.eval(() => document.getElementById('restart')?.focus());
-      await tapKey(s, 'Enter');
-      if ((await look(s)).menuOpen) await tapKey(s, 'Escape');
-      return s.until('the race to stop', (v) => v.race.phase === 'idle', { sim: 20 });
-    };
+    const stopRace = () => stopRaceByKeys(s);
 
     await s.step('H twice soon after the first drive: Dax takes the challenge', async () => {
       // (the first driving input opens the "Honk to race Dax" notice 2.5 s later, for 45 s: race/state.mjs)
@@ -133,12 +143,17 @@ export const scenario = {
 
     await s.step('T starts a race', async () => {
       const a = await look(s);
-      await tapKey(s, 't'); await s.pass(1);
+      // (T opens the list of courses, nearest first; T again starts the first: race/index.js startPress)
+      await tapKey(s, 't'); await s.pass(.5);
+      const list = await s.eval(() => window.__waterfront.info().race.field.menu);
+      await tapKey(s, 't');
+      // (the race takes the taxi to its grid first: a fade of a few seconds)
+      await s.until('the race grid', (v) => ['grid', 'countdown'].includes(v.race.phase), { sim: 10 }).catch(() => null);
       const b = await look(s);
-      if (!['grid', 'countdown'].includes(b.race)) throw new StepFailed(`T left the race phase at "${b.race}"`, { a, b });
+      if (!['grid', 'countdown'].includes(b.race)) throw new StepFailed(`T left the race phase at "${b.race}" for 10 s`, { a, b });
       const end = await stopRace();
       if (end.earnings.cents !== a.cents) throw new StepFailed(`Restart before the green light changed the money from ${a.cents} to ${end.earnings.cents} cents`);
-      return { race: b.race, after: end.race.phase, cents: end.earnings.cents };
+      return { list: list && (list.open ?? list), race: b.race, after: end.race.phase, cents: end.earnings.cents };
     });
 
     await s.step('H twice a minute after the first drive: the guide says it challenges Dax', async () => {

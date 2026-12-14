@@ -51,7 +51,7 @@
   const set = (key, on) => (on ? down(key) : up(key));
 
   const keys = (pt.keys = {
-    on: false, style: 'wasd', steer: 0, presses: {}, boostAt: -1e9, last: null,
+    on: false, style: 'wasd', steer: 0, presses: {}, boostAt: -1e9, last: null, gasAt: 0, lost: 0, lostTick: -1, lostFound: -1e9, lastOther: null,
     /** Play by keys: `style` 'wasd' (W A S D) or 'arrows'. */
     start(style = 'wasd') { keys.on = true; keys.style = style; keys.steer = 0; return true; },
     /** Stop playing by keys: every held key goes up. */
@@ -59,12 +59,17 @@
     down, up, held: () => [...held],
     /** One short press, as a player taps a key (the keyup comes `ms` later, real time). */
     press(key, ms = 80) {
+      keys.lastOther = key;
       const e = send('keydown', key);
       keys.presses[key] = (keys.presses[key] ?? 0) + 1;
       setTimeout(() => send('keyup', key), ms);
       return { defaultPrevented: e.defaultPrevented, target: e.target?.id || e.target?.tagName || null };
     },
   });
+
+  // (the bot's own one-press keys, R above all: the last key a player pressed other than the driving keys)
+  const coreKey = pt.key;
+  pt.key = (key, ms) => { keys.lastOther = key; return coreKey(key, ms); };
 
   pt.inputHook = (input, info, polls) => {
     if (!keys.on) return input;
@@ -92,7 +97,16 @@
     const brake = (input.reverse ?? 0) > 0 || ((input.brake ?? 0) > .15 && speed > .4);
     const gas = !brake && (input.throttle ?? 0) >= .25;
     set(k.brake, brake);
-    set(k.gas, gas);
+    // A held key that the game has let go of (its key set cleared: the throttle it reads is 0 with the gas
+    // key down for half a second): a `key-lost` finding, and the player lets go of the key and presses it again.
+    if (gas && held.has(k.gas) && polls - keys.gasAt > 30 && info && info.simTick !== keys.lostTick && (info.controls?.throttle ?? 1) <= 0 && !info.onFoot
+      && !info.hold && !info.race?.brakesHeld && !['grid', 'countdown'].includes(info.race?.phase)) {
+      keys.lostTick = info.simTick;
+      keys.lost++;
+      if (info.simTick - keys.lostFound > 600) { keys.lostFound = info.simTick; pt.finding('key-lost', { key: k.gas, lastKey: keys.lastOther, lost: keys.lost }); }
+      up(k.gas);
+    } else if (gas && !held.has(k.gas)) { set(k.gas, true); keys.gasAt = polls; }
+    else if (!gas) set(k.gas, false);
     if (race) {
       const fire = Boolean(input.boost) && polls - keys.boostAt > 30;
       if (fire) keys.boostAt = polls;
@@ -103,5 +117,5 @@
     return { pad: null, arrived: input.arrived };
   };
 
-  pt.views.keys = () => ({ on: keys.on, held: [...held], last: keys.last, presses: keys.presses, focus: document.activeElement?.id || document.activeElement?.tagName || null });
+  pt.views.keys = () => ({ on: keys.on, held: [...held], last: keys.last, presses: keys.presses, lost: keys.lost, focus: document.activeElement?.id || document.activeElement?.tagName || null });
 }

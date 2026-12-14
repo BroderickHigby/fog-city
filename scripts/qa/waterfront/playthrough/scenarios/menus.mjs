@@ -3,7 +3,7 @@
 // menu (Options, More, Back, the fields). A step fails when a key or button does nothing, when the focus
 // cannot reach an item or cannot leave one, or when a press takes the game off its page.
 import { StepFailed } from '../session.mjs';
-import { tapKey } from './bindings.mjs';
+import { stopRaceByKeys, tapKey } from './bindings.mjs';
 
 const PAGE = new URL('../keys.page.js', import.meta.url);
 
@@ -13,7 +13,7 @@ const look = (s) => s.eval(() => {
   const a = document.activeElement, opt = document.getElementById('options');
   return {
     alive: Boolean(window.__menuMark), url: location.href, t: i ? +(i.simTick / 60).toFixed(2) : null, mode: i?.mode ?? null,
-    menuOpen: opt ? !opt.hidden : null, focus: a?.id || (a?.tagName === 'A' ? 'a:' + (a.textContent || '').trim().slice(0, 24) : a?.tagName) || null, inMenu: Boolean(opt?.contains(a)),
+    menuOpen: opt ? !opt.hidden : null, focus: a ? a.id || `${a.tagName}:${(a.textContent || '').trim().slice(0, 24)}` : null, inMenu: Boolean(opt?.contains(a)),
     fare: i?.phase ?? null, race: i?.race.phase ?? null, onFoot: Boolean(i?.onFoot), weather: i?.weather ?? null, cents: i?.earnings.cents ?? null,
     radio: i?.radio ? { enabled: i.radio.enabled, title: i.radio.title, hostOn: i.radio.hostOn } : null,
     mute: document.getElementById('mute')?.textContent ?? null, host: document.getElementById('radio-host')?.value ?? null,
@@ -53,11 +53,16 @@ async function startDrive(s, query) {
 
 /** Move the focus with the arrows or the d-pad until `id` has it. Returns the presses, or throws. */
 async function focusOn(s, input, id, { max = 40 } = {}) {
+  // (down first; a player whose down press no longer moves the focus turns to up)
+  let dir = 'down', last = null, same = 0;
   for (let n = 0; n <= max; n++) {
     const v = await look(s);
     if (!v.alive) throw new StepFailed(`The page left the game while the focus moved to #${id}: it is now ${v.url}`, { v });
     if (v.focus === id) return n;
-    await input.down(s);
+    same = v.focus === last ? same + 1 : 0;
+    last = v.focus;
+    if (same >= 2 && dir === 'down') { dir = 'up'; same = 0; }
+    await input[dir](s);
     await s.pass(.2);
   }
   throw new StepFailed(`The focus did not come to #${id} in ${max} presses`);
@@ -68,7 +73,11 @@ async function choose(s, input, id, wait = 1) {
   let v = await look(s);
   if (!v.menuOpen) { await input.open(s); await s.pass(.3); v = await look(s); }
   if (!v.menuOpen) throw new StepFailed('The menu did not open');
-  const presses = await focusOn(s, input, id);
+  // (an item in a closed fold: the fold's summary first, opened as a player opens it)
+  const fold = await s.eval((i) => { const e = document.getElementById(i) ?? [...document.querySelectorAll('#options a, #options button')].find((x) => `${x.tagName}:${x.textContent.trim().slice(0, 24)}` === i); const d = e?.closest('details:not([open])'); return d ? `SUMMARY:${d.querySelector('summary').textContent.trim().slice(0, 24)}` : null; }, id);
+  let presses = 0;
+  if (fold) { presses += await focusOn(s, input, fold); await input.choose(s); await s.pass(.3); }
+  presses += await focusOn(s, input, id);
   await input.choose(s);
   await s.pass(wait);
   const after = await look(s);
@@ -99,8 +108,13 @@ function pauseScenario(kind) {
 
       await s.step(`${kind === 'keys' ? 'The down arrow' : 'The d-pad'} goes through every item and round`, async () => {
         await input.open(s); await s.pass(.3);
+        // (the "More" fold opened first, as a player opens it: its items join the list)
+        const fold = await s.eval(() => { const d = document.querySelector('#options details.mc-pause-more'); return d ? `SUMMARY:${d.querySelector('summary').textContent.trim().slice(0, 24)}` : null; });
+        if (fold) { await focusOn(s, input, fold); await input.choose(s); await s.pass(.3); }
         const reach = await s.eval(() => [...document.querySelectorAll('#options button, #options a[href], #options select, #options summary')]
-          .filter((e) => !e.disabled && !e.closest('[hidden]') && e.getClientRects().length).map((e) => e.id || (e.tagName === 'A' ? 'a:' + e.textContent.trim().slice(0, 24) : e.tagName)));
+          .filter((e) => { if (e.disabled || e.closest('[hidden]') || !e.getClientRects().length) return false;
+            for (let p = e.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open && !(e.tagName === 'SUMMARY' && e.parentElement === p)) return false;
+            return true; }).map((e) => e.id || `${e.tagName}:${e.textContent.trim().slice(0, 24)}`));
         const seen = [];
         for (let n = 0; n < reach.length + 3; n++) {
           const v = await look(s);
@@ -111,6 +125,8 @@ function pauseScenario(kind) {
           await input.down(s); await s.pass(.25);
         }
         const missed = reach.filter((id) => !seen.includes(id));
+        const stuck = seen.findIndex((f, n) => n >= 2 && f === seen[n - 1] && f === seen[n - 2]);
+        if (stuck >= 0) throw new StepFailed(`The focus stays on "${seen[stuck]}": ${kind === 'keys' ? 'the down arrow' : 'the d-pad'} does not move it on (${missed.length} items never reached)`, { seen, reach, missed });
         if (missed.length) throw new StepFailed(`The focus never reached: ${missed.join(', ')}`, { seen, reach });
         await input.close(s); await s.pass(.3);
         return { items: reach.length, order: seen };
@@ -197,9 +213,9 @@ function pauseScenario(kind) {
       await s.step('"Open in Street View" and the credit links open a new tab, the game stays', async () => {
         const opened = [];
         s.context.on('page', (p) => opened.push(p));
-        const links = await s.eval(() => [...document.querySelectorAll('#options a[href]')].filter((e) => !e.closest('[hidden]') && e.getClientRects().length).map((e) => ({ id: e.id || null, text: e.textContent.trim().slice(0, 24), target: e.target, host: new URL(e.href, location.href).host })));
+        const links = await s.eval(() => [...document.querySelectorAll('#options a[href]')].filter((e) => !e.closest('[hidden]') && !e.closest('#game-credits')).map((e) => ({ id: e.id || null, text: e.textContent.trim().slice(0, 24), target: e.target, host: new URL(e.href, location.href).host })));
         for (const l of links) {
-          const id = l.id ?? 'a:' + l.text;
+          const id = l.id ?? 'A:' + l.text;
           await choose(s, input, id, .5);
           const v = await look(s);
           if (!v.alive) throw new StepFailed(`The link "${l.text}" took the game's own tab to another page`, { links });
@@ -222,6 +238,35 @@ function pauseScenario(kind) {
         const c = await look(s);
         if (Math.abs(c.car.speed) < 2) throw new StepFailed(`W after "Restart drive" left the taxi at ${c.car.speed} m/s`, { c });
         return { cents: [v0.cents, a.cents], menuAfter: b.menuOpen, moved: Math.hypot(a.car.x - v0.car.x, a.car.z - v0.car.z).toFixed(0), speed: c.car.speed };
+      });
+
+      await s.step(`In a race, ${kind === 'keys' ? 'Esc' : 'Start'} opens the menu and ${kind === 'keys' ? 'Esc' : 'B'} closes it`, async () => {
+        // (the open menu pauses a race: race/pause.mjs)
+        if ((await look(s)).menuOpen) { await input.close(s); await s.pass(.3); }
+        await tapKey(s, 't'); await s.pass(.5); await tapKey(s, 't');
+        await s.until('the race grid', (v) => ['grid', 'countdown', 'racing'].includes(v.race.phase), { sim: 15 });
+        await s.pass(2);
+        await input.open(s);
+        await new Promise((r) => setTimeout(r, 2500));
+        const a = await look(s);
+        await input.down(s); await new Promise((r) => setTimeout(r, 2500));
+        const b = await look(s);
+        await input.close(s);
+        await new Promise((r) => setTimeout(r, 2500));
+        const c = await look(s);
+        const bad = [];
+        if (!a.menuOpen) bad.push('the menu did not open');
+        else if (a.focus === b.focus) bad.push(`${kind === 'keys' ? 'the down arrow' : 'the d-pad'} did not move the focus (it stayed on ${a.focus})`);
+        if (c.menuOpen) bad.push('the menu did not close: the race stays paused');
+        if (bad.length) {
+          // (out by the keyboard, so the run goes on)
+          if (c.menuOpen) await tapKey(s, 'Escape');
+          await new Promise((r) => setTimeout(r, 1500));
+          await stopRaceByKeys(s);
+          throw new StepFailed(`In a race (${a.race}): ${bad.join('; ')}`, { a, b, c });
+        }
+        await stopRaceByKeys(s);
+        return { race: a.race, focus: [a.focus, b.focus] };
       });
 
       await s.step(`The menu closes with ${kind === 'keys' ? 'Esc' : 'B'} from deep in the list`, async () => {
