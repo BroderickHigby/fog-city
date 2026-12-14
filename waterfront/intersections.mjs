@@ -6,7 +6,11 @@ import {decodeJunction} from '../src/render/street-markings.ts';
 // approaches of one street got two phases and a plain crossing got four: a red of up to 96 s.
 //  - n34155000, Channel St / 3rd St (Mission Bay): Channel St jogs 32 degrees and 3rd St bends 27 degrees
 //    here. Ride Along's driver waited 75 s at this light in every run (playthrough hotspot-east, 2026-12-14).
-export const PHASE_BY_STREET=['n34155000'];
+//  - the 8 other junctions with 4 or 5 phases (owner, 2026-12-14: "Fix the 8 worst junctions"): 3rd St / Evans
+//    Ave, 3rd St / Lane St / Wallace Ave, Portola Dr / San Anselmo Ave / 14th Ave / Santa Ana Ave, Brannan St /
+//    Division St / 10th St / Potrero Ave, Broadway / Robert C Levy Tunl / Powell St, Noe St / Market St / 16th St,
+//    Clayton St / Twin Peaks Blvd / Carmel St, Lower Fort Mason St / Beach St / Marina Blvd / Buchanan St.
+export const PHASE_BY_STREET=['n34155000','n20239000','n20485000','n22943000','n24190000','n25111000','n25804000','n26199000','n26758000'];
 /** The control with one phase for each street name at the junction (the order of the first approach of each). */
 export function phaseByStreet(control,edges){
   const names=[],approaches=new Map();

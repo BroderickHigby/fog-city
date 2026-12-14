@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareWorld, prepareStreetDetail } from './world.mjs';
-import { makeIntersections, phaseByStreet } from './intersections.mjs';
+import { makeIntersections, phaseByStreet, PHASE_BY_STREET } from './intersections.mjs';
 import { secondsToGreen, SIGNAL_SLOT_S, SIGNAL_YELLOW_S, SIGNAL_ALL_RED_S } from '../src/sim/traffic-signals.ts';
 import { TICK_HZ } from '../src/sim/contract.ts';
 
@@ -27,6 +27,19 @@ test('Channel St / 3rd St has one phase for each street, and no red longer than 
   let longest = 0;
   for (const id of c.approaches.keys()) for (let t = 0; t < 200 * TICK_HZ; t += TICK_HZ) longest = Math.max(longest, secondsToGreen(controls, c.node, id, t));
   assert(longest <= SIGNAL_SLOT_S + SIGNAL_YELLOW_S + SIGNAL_ALL_RED_S, `the longest red is ${longest} s`);
+});
+
+test('the junctions that had 4 or 5 phases have one phase for each street, and each street one phase', () => {
+  assert.equal(PHASE_BY_STREET.length, 9);
+  for (const node of PHASE_BY_STREET) {
+    const c = controls.get(node);
+    assert(c, node + ' has a signal');
+    const byName = new Map();
+    for (const [id, g] of c.approaches) { const name = edges.get(id).name; if (!byName.has(name)) byName.set(name, new Set()); byName.get(name).add(g); }
+    for (const [name, groups] of byName) assert.equal(groups.size, 1, `${node}: ${name} has ${groups.size} phases`);
+    assert.equal(c.groupCount, byName.size, `${node}: one phase for each of ${[...byName.keys()].join(', ')}`);
+    assert.equal(new Set([...byName.values()].map((g) => [...g][0])).size, byName.size, `${node}: two streets share a phase`);
+  }
 });
 
 test('phaseByStreet keeps the order of the phases and joins only approaches of one street', () => {
