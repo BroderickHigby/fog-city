@@ -100,6 +100,9 @@ import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky, openingGrid } from './sticky/index.js';
 import { openingWanted } from './sticky/opening-course.mjs';
+import { adopt, auditStartWorld, routeInStartArea } from './load-time/start-area.mjs';
+// A task boundary (frames and input run between): the full world after a start-area world is built in steps.
+const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
 import { attachLivelyFares } from './lively-fares/index.js';
 import { attachTrailer } from './trailer/index.js';
 import { attachDaily } from './daily/index.js';
@@ -369,11 +372,17 @@ async function start() {
   const extras = window.__fcOpeningExtras?.();
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
+  // The default Ferry Building start builds its world from the start-area street tiles and gets the rest
+  // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
+  const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && openingWanted(params) &&
+    deferStartAllowed(params) && params.get('startArea') !== '0';
+  let restPack = null; // (asked for once: at the 'built' mark on the staged start, at once otherwise)
+  const startArea = extras?.rest ? { rest: () => restPack ??= extras.rest(), now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
-      loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
+      loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r)),
       loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance({ ferryStart: startPick?.opening }),
@@ -388,6 +397,7 @@ async function start() {
     surveyedIsland: true, environment: false, shadows: !low,
     everyFrameReflections: () => cinemaFrames,
   });
+  const startAreaMisses = world.startArea && params.get('startAreaAudit') === '1' ? auditStartWorld(world) : null;
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
@@ -781,14 +791,15 @@ async function start() {
     waitingFor = null, signalWait = null,
     lastContact = null;
   // Each walkable site refines the last one's collision grid. Preserve that order.
-  const footWorld = [
+  const footSites = [
     museumFootWorld, restaurantFootWorld, coffeeFootWorld, ferryArcadeFootWorld,
     pierHalfPassageFootWorld, pierThreeNorthFootWorld, pierFiveLoadingFootWorld,
     pierFiveNorthFootWorld, davisEastFootWorld, pierWingFootWorld, pierEntryFootWorld,
     pierNineSouthFootWorld, pierNineNorthFootWorld, pierFifteenFootWorld,
     gateFootWorld, northWingFootWorld, pier17FootWorld, gableFootWorld,
     pier19FootWorld, pier19ArchFootWorld, sutroWorld,
-  ].reduce((grid, addSite) => addSite(grid), world);
+  ];
+  const footWorld = footSites.reduce((grid, addSite) => addSite(grid), world);
   let eyeLevel = false;
   const footChase = createChase(camera, footWorld);
   const chase = createChase(camera, world),
@@ -1691,7 +1702,7 @@ async function start() {
   try { store=localStorage; } catch { store=null; }
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
-  race = createRace({ scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
+  race = createRace({ courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
@@ -2811,6 +2822,7 @@ async function start() {
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
       introMenu.firstFrame(startSelectedMode);
+      if (world.startArea) upgradeWorld();
       earlyGrid?.finish((tapped, held) => {
         if (!sticky.startGrid()) return false;
         if (tapped && touchScreen.matches) engageTouch(true);
@@ -2822,7 +2834,8 @@ async function start() {
     // A player can leave the menu before distant districts have had a frame.
     // Finish those jobs while parked, keeping moving frames for nearby streets.
     const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
-    startQueue.pump(camera.position, mode === 'intro' || mode === 'flight' || parkedDriver);
+    // (the far districts read the whole city: they wait for it: load-time/start-area.mjs)
+    if (!world.startArea) startQueue.pump(camera.position, mode === 'intro' || mode === 'flight' || parkedDriver);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
@@ -3081,8 +3094,39 @@ async function start() {
       },
     },
   });
+  // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
+  // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
+  let worldUpgrade = null, upgradeTries = 0;
+  function upgradeWorld() {
+    if (worldUpgrade || !world.startArea) return worldUpgrade;
+    markLoad('rest-asked');
+    worldUpgrade = fullWorld().then(async () => {
+      markLoad('full-world');
+      await afterFullWorld();
+      markLoad('full-world-done');
+    }, error => {
+      console.warn('The rest of the city could not load', error);
+      worldUpgrade = null;
+      if (++upgradeTries < 5) setTimeout(upgradeWorld, 2000 * upgradeTries);
+    });
+    return worldUpgrade;
+  }
+  async function afterFullWorld() {
+    // Far parked slots were checked against the start-area buildings: keep the cars today's start keeps.
+    const parkedNow = new Set(createParked(world, roads, route, parking).cars.map(v => v.id));
+    parked.retire(id => parkedNow.has(id));
+    await nextTask();
+    // The walking grid copies the world's building cells: the same sites again, into the same objects.
+    if (footWorld !== world) adopt(footWorld, footSites.reduce((grid, addSite) => addSite(grid), world));
+    await nextTask();
+    instruments.refreshWorld();
+    race?.worldChanged();
+  }
+  window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea), tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
+  // The first frame's files are in: the rest of the street tiles take the line now (built at the first frame).
+  if (world.startArea) startArea.rest();
   startDone = true;
   startQueue.started();
   previous = performance.now();
