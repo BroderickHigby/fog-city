@@ -266,7 +266,7 @@ function statueFlag(option) {
  * Call state.update(eye) each frame: it swaps the tower's far tier by distance (far.mjs). */
 export function addCoitPlaza(scene, ground, options = {}) {
   const farTier = createCoitFarTier(scene);
-  let lot, distant = true;
+  let towerY, lot, distant = true;
   const state = {mesh: null, figure: null, visitors: null, cars: null, statue: STATUE, showStatue: statueFlag(options.statue),
     far: farTier.state, carsReady: null, update};
 
@@ -276,7 +276,8 @@ export function addCoitPlaza(scene, ground, options = {}) {
     if (!eye || !group) return;
     // The Ferry grid looks straight towards this lot over a kilometre away.
     // Start preparing it at the outer edge of the tower's tier transition.
-    const distance = Math.hypot(eye.x - TOWER[0], eye.z - TOWER[1]);
+    const dy = (eye.y ?? towerY) - towerY;
+    const distance = Math.hypot(eye.x - TOWER[0], dy, eye.z - TOWER[1]);
     distant = wantFar(distant, distance);
     if (!state.carsReady && distance <= FAR_FROM_M) {
       state.carsReady = parkCars(group, parkedInStalls(), {
@@ -287,11 +288,11 @@ export function addCoitPlaza(scene, ground, options = {}) {
     // Use the current camera even when it moved away during a load. Never
     // show the temporary all-near batches as individual families arrive.
     group.visible = !distant && !!lot;
-    if (group.visible) lot.setViewer(eye.x, eye.z);
+    if (group.visible) lot.setViewer(eye.x, eye.z, dy);
   }
-  const ready = () => ground(...TOWER) > 60;
   const attempt = () => {
-    if (!ready()) { if (typeof setTimeout === 'function') setTimeout(attempt, 1000)?.unref?.(); return; }
+    towerY = ground(...TOWER);
+    if (!(towerY > 60)) { if (typeof setTimeout === 'function') setTimeout(attempt, 1000)?.unref?.(); return; }
     const built = buildPlaza(ground);
     state.mesh = built.mesh;
     state.figure = built.figure;

@@ -78,6 +78,11 @@ test('the statue figure is one mesh of its own; the flag hides it and keeps the 
   }
 });
 
+function visibleCars(group, suffix) {
+  return group.children.reduce((n, m) =>
+    n + (m.visible && m.name.endsWith(suffix) ? m.count : 0), 0);
+}
+
 test('Coit parking streams once on approach, uses the current eye and preserves all occupants', async () => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -92,8 +97,7 @@ test('Coit parking streams once on approach, uses the current eye and preserves 
     async loadVehicleFar() { return part('distant'); },
   });
   const at = d => state.update({x: TOWER[0] + d, y: 95, z: TOWER[1]});
-  const count = suffix => state.cars.children.reduce((n, m) =>
-    n + (m.visible && m.name.endsWith(suffix) ? m.count : 0), 0);
+  const count = suffix => visibleCars(state.cars, suffix);
   const stalls = parkedInStalls();
   state.update({x: 84, y: 4, z: 151});
   assert.equal(calls.length, 0);
@@ -123,6 +127,37 @@ test('Coit parking streams once on approach, uses the current eye and preserves 
   assert.equal(count(':paint'), stalls.length);
   assert.equal(count(':rest'), stalls.length);
   assert.deepEqual(calls, [...new Set(stalls.map(c => c.model))]);
+});
+
+test('zooming straight down over Coit streams and tiers cars by height above the hilltop', async () => {
+  const hill = 91.4;
+  const part = name => new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({name}));
+  const state = addCoitPlaza(new T.Scene(), () => hill, {
+    loadVehicle: async () => new T.Group().add(part('paint'), part('glass')),
+    loadVehicleFar: async () => part('distant'),
+  });
+  const above = height => state.update({x: TOWER[0], y: hill + height, z: TOWER[1]});
+  const total = parkedInStalls().length;
+  above(701);
+  assert.equal(state.carsReady, null, 'no loading high overhead');
+  above(680);
+  assert.ok(state.carsReady, 'prewarm relative to the hilltop');
+  above(701);
+  await state.carsReady;
+  above(680);
+  assert.equal(state.cars.visible, false);
+  above(650);
+  assert.equal(state.cars.visible, true);
+  assert.equal(visibleCars(state.cars, ':far'), total);
+  above(701);
+  assert.equal(state.cars.visible, false, 'zooming away hides the lot');
+  above(0);
+  assert.equal(state.cars.visible, true);
+  assert.equal(visibleCars(state.cars, ':paint'), total);
+  above(120);
+  assert.equal(visibleCars(state.cars, ':far'), total);
+  state.update({x: TOWER[0], z: TOWER[1]});
+  assert.equal(visibleCars(state.cars, ':paint'), total, 'a missing eye height preserves horizontal distance');
 });
 
 test('a direct Coit visit still gets full cars without a separate distance model', async () => {
