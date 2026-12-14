@@ -26,16 +26,16 @@ export const CHAIN = Object.freeze({
 /** The moves: their tiers (label and points; a tier's points include the tiers under it) and how to do one. */
 export const MOVES = Object.freeze({
   near: Object.freeze({
-    name: 'Near miss', how: 'Pass a moving car within a meter and do not touch it.',
-    tiers: Object.freeze([{ label: 'Near miss', points: 100 }, { label: 'Close shave', points: 160 }]),
+    name: 'Near miss', how: 'Pass a moving car within a meter without touching it.',
+    tiers: Object.freeze([{ label: 'Near miss', points: 150 }, { label: 'Close shave', points: 250 }]),
   }),
   thread: Object.freeze({
     name: 'Threading', how: 'A near miss on each side at the same moment.',
-    tiers: Object.freeze([{ label: 'Threaded the gap', points: 150 }]),
+    tiers: Object.freeze([{ label: 'Threaded the gap', points: 250 }]),
   }),
   drift: Object.freeze({
-    name: 'Drift', how: 'Handbrake into a corner and hold the slide. Longer pays more.', grows: true,
-    tiers: Object.freeze([{ label: 'Drift', points: 80 }, { label: 'Long drift', points: 160 }, { label: 'Monster drift', points: 300 }]),
+    name: 'Drift', how: 'Slide round a corner on the handbrake (Drift on a phone) and hold it. Longer pays more.', grows: true,
+    tiers: Object.freeze([{ label: 'Drift', points: 100 }, { label: 'Long drift', points: 200 }, { label: 'Monster drift', points: 400 }]),
   }),
   air: Object.freeze({
     name: 'Air', how: 'Take a hill crest at speed. Longer in the air pays more.', grows: true,
@@ -43,11 +43,11 @@ export const MOVES = Object.freeze({
   }),
   landing: Object.freeze({
     name: 'Clean landing', how: 'Come down soft and straight after air.',
-    tiers: Object.freeze([{ label: 'Clean landing', points: 60 }]),
+    tiers: Object.freeze([{ label: 'Clean landing', points: 75 }]),
   }),
   speed: Object.freeze({
     name: 'Speed', how: 'Hold 60 mph, then 80, then 100.', grows: true,
-    tiers: Object.freeze([{ label: '60 mph', points: 100 }, { label: '80 mph', points: 200 }, { label: 'Flat out', points: 400 }]),
+    tiers: Object.freeze([{ label: '60 mph', points: 50 }, { label: '80 mph', points: 150 }, { label: 'Flat out', points: 300 }]),
   }),
 });
 /** The order the moves are listed in (the panel page, the record). */
@@ -121,7 +121,7 @@ export function addMove(c, type, tier = 1) {
   c.window = CHAIN.window[c.multiplier];
   c.left = c.window;
   c.lastType = type; c.lastTier = t; c.last = move.tiers[t - 1].label; c.gain = gain; c.stepped = c.multiplier > before;
-  if (move.tiers[t - 1].points >= c.topPoints) { c.topPoints = move.tiers[t - 1].points; c.top = move.tiers[t - 1].label; }
+  if (move.tiers[t - 1].points > c.topPoints) { c.topPoints = move.tiers[t - 1].points; c.top = move.tiers[t - 1].label; }
   return gain;
 }
 

@@ -23,10 +23,10 @@ test('every move has a name, a line on how to do it and tiers whose points rise'
 test('a move starts a chain and adds its points times the multiplier it brings the chain to', () => {
   const c = createChain();
   assert.equal(c.live, false);
-  assert.equal(addMove(c, 'near'), 100);
-  assert.deepEqual([c.live, c.points, c.moves, c.multiplier, c.left, c.last, c.stepped], [true, 100, 1, 1, CHAIN.window[1], 'Near miss', false]);
-  assert.equal(addMove(c, 'drift'), 160); // 80 at x2
-  assert.deepEqual([c.points, c.moves, c.multiplier, c.last, c.gain, c.stepped], [260, 2, 2, 'Drift', 160, true]);
+  assert.equal(addMove(c, 'near'), 150);
+  assert.deepEqual([c.live, c.points, c.moves, c.multiplier, c.left, c.last, c.stepped], [true, 150, 1, 1, CHAIN.window[1], 'Near miss', false]);
+  assert.equal(addMove(c, 'drift'), 200); // 100 at x2
+  assert.deepEqual([c.points, c.moves, c.multiplier, c.last, c.gain, c.stepped], [350, 2, 2, 'Drift', 200, true]);
   assert.equal(addMove(c, 'air'), 200);
   assert.equal(c.stepped, false);
 });
@@ -34,37 +34,37 @@ test('a move starts a chain and adds its points times the multiplier it brings t
 test('the same move again in one chain is worth less each time, so variety pays', () => {
   const same = createChain(), gains = [];
   for (let i = 0; i < 7; i++) gains.push(addMove(same, 'near'));
-  // 100%, 80%, 65%, 50%, then 40% for ever; times x1, x2, x2, x2, x3, x3, x3
-  assert.deepEqual(gains, [100, 160, 130, 100, 120, 120, 120]);
+  // 150 at 100%, 80%, 65%, 50%, then 40% for ever; times x1, x2, x2, x2, x3, x3, x3
+  assert.deepEqual(gains, [150, 240, 196, 150, 180, 180, 180]);
   const mixed = createChain();
   for (const type of ['near', 'drift', 'air', 'speed', 'landing', 'thread', 'near']) addMove(mixed, type);
   assert.ok(mixed.points > same.points, `${mixed.points} > ${same.points}`);
   // (a new chain starts fresh)
   resetChain(same);
-  assert.equal(addMove(same, 'near'), 100);
+  assert.equal(addMove(same, 'near'), 150);
 });
 
 test('a move that grows pays the difference to its next tier, fills the clock, and is still one move', () => {
   const c = createChain();
-  assert.equal(addMove(c, 'drift', 1), 80);
+  assert.equal(addMove(c, 'drift', 1), 100);
   tickChain(c, 200);
-  assert.equal(addMove(c, 'drift', 2), 80);   // 160 - 80
+  assert.equal(addMove(c, 'drift', 2), 100);  // 200 - 100
   assert.deepEqual([c.moves, c.counts.drift, c.last, c.left, c.multiplier], [1, 1, 'Long drift', CHAIN.window[1], 1]);
-  assert.equal(addMove(c, 'drift', 3), 140);  // 300 - 160
-  assert.equal(c.points, 300);
+  assert.equal(addMove(c, 'drift', 3), 200);  // 400 - 200
+  assert.equal(c.points, 400);
   // the next slide is a second drift: 80% of everything, at x2
-  assert.equal(addMove(c, 'drift', 1), 128);
-  assert.equal(addMove(c, 'drift', 2), 128);
+  assert.equal(addMove(c, 'drift', 1), 160);
+  assert.equal(addMove(c, 'drift', 2), 160);
   assert.deepEqual([c.moves, c.counts.drift], [2, 2]);
 });
 
 test('a tier with nothing under it is a new move at its full points; a near miss never grows', () => {
   const c = createChain();
-  assert.equal(addMove(c, 'speed', 2), 200);
+  assert.equal(addMove(c, 'speed', 2), 150);
   assert.equal(c.moves, 1);
   const n = createChain();
   addMove(n, 'near', 1);
-  assert.equal(addMove(n, 'near', 2), 256);   // a close shave after a near miss: a second move, 160 * 80% at x2
+  assert.equal(addMove(n, 'near', 2), 400);   // a close shave after a near miss: a second move, 250 * 80% at x2
   assert.deepEqual([n.moves, n.counts.near, n.last], [2, 2, 'Close shave']);
 });
 
@@ -103,6 +103,7 @@ test('settle gives the flow event its fields; the best single move is the top', 
   addMove(c, 'near'); addMove(c, 'air', 1); addMove(c, 'air', 2); addMove(c, 'drift'); addMove(c, 'near', 2);
   const r = settle(c);
   assert.deepEqual(Object.keys(r), ['points', 'cents', 'moves', 'chain', 'top', 'counts']);
+  // (Big air and Close shave are both 250: the first to reach it stays the top)
   assert.deepEqual(r, { points: c.points, cents: c.points, moves: 4, chain: 2, top: 'Big air', counts: { near: 2, drift: 1, air: 1 } });
 });
 

@@ -15,7 +15,9 @@
 //   landing  a soft, straight touchdown after air that counted
 //   speed    a held 60, 80 and 100 mph
 // And what ends a chain: crash (a hard hit), bump (a person touched), reset (the car was put somewhere
-// else), stop (the car stands still). People are never a move: nothing here reads where they are.
+// else), stop (the car stands still). People are never a move: nothing here reads where they are, and nothing
+// counts off the street (street.mjs), where they walk: a slide or a flight that leaves the street counts no
+// further, and 'offstreet' says so once.
 
 const MPH = 0.44704;
 
@@ -37,10 +39,10 @@ export const MOVE = Object.freeze({
   speed: Object.freeze([60 * MPH, 80 * MPH, 100 * MPH]), speedHold: Object.freeze([90, 60, 6]), speedRearm: 50 * MPH,
   // A move in progress holds the chain's clock: in the air, in a slide that counted, and at `hold` m/s or more.
   hold: 60 * MPH,
-  // A crash: a counted hit at this closing speed or more (m/s). A hit under it is a scrape and costs nothing.
-  // The sim counts one hit per contact, so a hard stop while touching is a crash too: `hardStop` m/s lost in a
-  // tick more than braking can take (`brake` m/s a tick).
-  crash: 4.5, hardStop: 6, brake: 0.3,
+  // A crash: a counted hit at this closing speed or more (m/s, into what was hit: 6 is about 13 mph). A hit under
+  // it is a scrape and costs nothing but the move in progress. The sim counts one hit per contact, so a hard stop
+  // while touching is a crash too: `hardStop` m/s lost in a frame more than braking can take (`brake` m/s a tick).
+  crash: 6, hardStop: 6, brake: 0.3,
   // The car stands: under this speed (m/s) for this many ticks.
   stopSpeed: 2, stopTicks: 30,
   // The car was put somewhere else: it moved further than it can drive, or it stands where it was fast a tick ago.
@@ -60,7 +62,7 @@ export function createDetector() {
     air: 0, airTier: 0, airDead: false, landing: -1,
     fast: [0, 0, 0], speedTier: 0,
     still: 0,
-    held: false,
+    held: false, street: true,
     near: new Map(), passes: [], lastSide: 0, lastNear: -9999,
     events: [], pool: Array.from({ length: EVENTS }, () => ({ type: '', tier: 0, value: 0 })), used: 0,
   };
@@ -79,7 +81,7 @@ export function resetDetector(d) {
   d.slide = 0; d.slideTier = 0; d.slideDead = false;
   d.air = 0; d.airTier = 0; d.airDead = false; d.landing = -1;
   d.fast[0] = d.fast[1] = d.fast[2] = 0; d.speedTier = 0;
-  d.still = 0; d.held = false; d.quiet = 9999;
+  d.still = 0; d.held = false; d.quiet = 9999; d.street = true;
   d.passes.length = 0; d.lastSide = 0; d.lastNear = -9999;
 }
 
@@ -111,10 +113,10 @@ export function boxGap(ax, az, ah, al, aw, bx, bz, bh, bl, bw) {
 /**
  * One frame: `ticks` sim ticks since the last call (0: nothing moved, nothing is read).
  * car: the sim's car { x, z, heading, speed, lateral, grounded, airTicks, landingSpeed, sinceContact, hits, impactSpeed, personBumps };
- * bodies[0 .. count): the traffic near it, { key, x, z, heading, speed, hl, hw }.
+ * bodies[0 .. count): the traffic near it, { key, x, z, heading, speed, hl, hw }; street: the car is on the street.
  * Returns the events of this frame, { type, tier, value }: the same array and objects every call, so read them now.
  */
-export function detect(d, car, bodies = [], count = bodies.length, ticks = 1) {
+export function detect(d, car, bodies = [], count = bodies.length, ticks = 1, street = true) {
   d.events.length = 0; d.used = 0;
   if (!(ticks > 0)) return d.events;
   d.tick += ticks;
@@ -147,6 +149,13 @@ export function detect(d, car, bodies = [], count = bodies.length, ticks = 1) {
   d.quiet = touched ? since : Math.min(9999, d.quiet + ticks);
   baseline(d, car, v);
   if (touched) { d.passes.length = 0; if (d.slide > 0) d.slideDead = true; if (d.air > 0) d.airDead = true; d.landing = -1; }
+  // Off the street (a sidewalk, a lawn, a plaza): what is in progress counts no further, and nothing new starts.
+  if (!street) {
+    if (d.street && ((d.slideTier > 0 && !d.slideDead) || (d.airTier > 0 && !d.airDead) || d.passes.length)) push(d, 'offstreet');
+    d.passes.length = 0; if (d.slide > 0) d.slideDead = true; if (d.air > 0) d.airDead = true; d.landing = -1;
+    d.fast[0] = d.fast[1] = d.fast[2] = 0;
+  }
+  d.street = street;
 
   // The car stands.
   if (v < MOVE.stopSpeed) { d.still += ticks; if (d.still >= MOVE.stopTicks) push(d, 'stop'); } else d.still = 0;
@@ -157,6 +166,7 @@ export function detect(d, car, bodies = [], count = bodies.length, ticks = 1) {
     const air = car.airTicks ?? d.air + ticks;
     // (a count that fell: the car came down and left the ground again between two frames)
     if (air < d.air) { d.airTier = 0; d.airDead = false; }
+    if (!street) d.airDead = true;
     d.air = air > 0 ? air : 1;
     while (!d.airDead && d.airTier < MOVE.air.length && d.air >= MOVE.air[d.airTier]) push(d, 'air', ++d.airTier, d.air);
   } else {
@@ -173,17 +183,17 @@ export function detect(d, car, bodies = [], count = bodies.length, ticks = 1) {
   // Drift: a slide on the ground. A slide that a touch began or broke counts no further.
   const slip = Math.abs(lateral);
   if (slip >= MOVE.slip && v >= MOVE.slipSpeed) {
-    if (d.slide === 0 && d.quiet < MOVE.drift[0]) d.slideDead = true;
+    if (d.slide === 0 && (d.quiet < MOVE.drift[0] || !street)) d.slideDead = true;
     if (grounded) d.slide += ticks;
     while (!d.slideDead && d.slideTier < MOVE.drift.length && d.slide >= MOVE.drift[d.slideTier]) push(d, 'drift', ++d.slideTier, d.slide);
   } else if (slip < MOVE.slipEnd || v < MOVE.slipSpeed) { d.slide = 0; d.slideTier = 0; d.slideDead = false; }
 
   // Speed: 60, 80, 100 mph held.
-  for (let k = 0; k < 3; k++) d.fast[k] = speed >= MOVE.speed[k] ? d.fast[k] + ticks : 0;
+  for (let k = 0; k < 3; k++) d.fast[k] = street && speed >= MOVE.speed[k] ? d.fast[k] + ticks : 0;
   if (speed < MOVE.speedRearm) d.speedTier = 0;
   while (d.speedTier < 3 && d.fast[d.speedTier] >= MOVE.speedHold[d.speedTier]) push(d, 'speed', ++d.speedTier, speed);
 
-  d.held = !grounded || (d.slideTier > 0 && !d.slideDead) || speed >= MOVE.hold;
+  d.held = street && (!grounded || (d.slideTier > 0 && !d.slideDead) || speed >= MOVE.hold);
 
   // Near misses.
   nearMisses(d, car, v, bodies, count);
@@ -192,7 +202,7 @@ export function detect(d, car, bodies = [], count = bodies.length, ticks = 1) {
 
 function nearMisses(d, car, v, bodies, count) {
   const passes = d.passes;
-  if (d.quiet < MOVE.quiet || (v < MOVE.nearSpeed && !passes.length)) { passes.length = 0; return; }
+  if (!d.street || d.quiet < MOVE.quiet || (v < MOVE.nearSpeed && !passes.length)) { passes.length = 0; return; }
   const h = car.heading, fx = Math.sin(h), fz = -Math.cos(h);
   const vx = fx * car.speed - fz * (car.lateral ?? 0), vz = fz * car.speed + fx * (car.lateral ?? 0);
   for (let i = 0; i < passes.length; i++) passes[i].seen = false;

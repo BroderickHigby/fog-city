@@ -30,7 +30,7 @@ test('a move starts a chain; when the clock runs out it is banked with the flow 
   assert.equal(flow.chain.live, true);
   const rest = play(flow, car, CHAIN.window[1] / 2 + 5);
   assert.deepEqual(kinds(rest), ['bank:clock']);
-  assert.deepEqual(rest[0].result, { points: 80, cents: 80, moves: 1, chain: 1, top: 'Drift', counts: { drift: 1 } });
+  assert.deepEqual(rest[0].result, { points: 100, cents: 100, moves: 1, chain: 1, top: 'Drift', counts: { drift: 1 } });
   assert.equal(flow.chain.live, false);
 });
 
@@ -49,7 +49,7 @@ test('a hard hit loses the chain; a light scrape does not', () => {
   car.hits = 1; car.impactSpeed = MOVE.crash + 1; car.sinceContact = 0;
   const crash = play(lost, car, 1);
   assert.deepEqual(kinds(crash), ['bust:crash']);
-  assert.equal(crash[0].points, 80);
+  assert.equal(crash[0].points, 100);
   assert.equal(lost.chain.live, false);
 
   const kept = createFlow(), c2 = car0();
@@ -125,4 +125,16 @@ test('the same happenings array comes back every frame', () => {
   const a = stepFlow(flow, car, [], 0, 2, true, false);
   const b = stepFlow(flow, car, [], 0, 2, true, false);
   assert.equal(a, b);
+});
+
+test('a move in progress that leaves the street tells the view once; the chain lives on', () => {
+  const flow = createFlow(), car = car0();
+  stepFlow(flow, car, [], 0, 2, true, false, true);
+  const out = [];
+  for (let t = 0; t < 120; t += 2) {
+    car.lateral = 3.4;
+    for (const h of stepFlow(flow, car, [], 0, 2, true, false, t < 40)) out.push(h.kind);
+  }
+  assert.deepEqual(out, ['move', 'street']);
+  assert.equal(flow.chain.live, true);
 });

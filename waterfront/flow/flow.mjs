@@ -6,6 +6,7 @@
 //   - The clock runs out or the car stands: banked. So pulling over is the way to bank by hand.
 //   - A hard hit: the chain is lost. So is a car that was put somewhere else (the reset key, the water).
 //   - A person touched: the chain is lost and flow is off for FLOW.off ticks. People are never a target.
+//   - Off the street (where people walk) nothing counts: the caller says where the car is (street.mjs).
 //   - A pause (the menu) holds everything. A trip taken from the menu banks the chain: it was no crash.
 import { createDetector, detect, resetDetector } from './moves.mjs';
 import { addMove, createChain, resetChain, settle, tickChain } from './chain.mjs';
@@ -44,14 +45,15 @@ function end(flow, kind, why) {
 
 /**
  * One frame. car: the sim's car; bodies[0 .. count): the traffic near it (moves.mjs detect); ticks: sim ticks
- * since the last call; roam: state.roam; paused: a menu holds the game.
+ * since the last call; roam: state.roam; paused: a menu holds the game; street: the car is on the street.
  * Returns this frame's happenings (the same array and objects every call, so read them now):
  *   { kind: 'move', type, tier, label, gain, stepped (the multiplier rose), started (the chain began) }
  *   { kind: 'bank', why: 'clock' | 'stop' | 'roam' | 'travel', result: { points, cents, moves, chain, top, counts } }
  *   { kind: 'bust', why: 'crash' | 'bump' | 'reset', points, moves, multiplier }   (what was lost)
  *   { kind: 'off' }                                                               (a person was touched: flow is off)
+ *   { kind: 'street' }            (a move in progress left the street and counts no further; the chain lives on)
  */
-export function stepFlow(flow, car, bodies, count, ticks, roam, paused = false) {
+export function stepFlow(flow, car, bodies, count, ticks, roam, paused = false, street = true) {
   const out = flow.out;
   out.length = 0; flow.used = 0;
   if (paused) { flow.paused = true; return out; }
@@ -68,7 +70,7 @@ export function stepFlow(flow, car, bodies, count, ticks, roam, paused = false) 
     flow.off = Math.max(0, flow.off - ticks);
     if (flow.off === 0) resetDetector(detector);
   }
-  const events = detect(detector, car, bodies, count, ticks);
+  const events = detect(detector, car, bodies, count, ticks, street);
   let moved = false;
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
@@ -82,6 +84,8 @@ export function stepFlow(flow, car, bodies, count, ticks, roam, paused = false) 
       flow.off = FLOW.off;
     } else if (e.type === 'stop') {
       if (chain.live) end(flow, 'bank', 'stop');
+    } else if (e.type === 'offstreet') {
+      if (chain.live && flow.off <= 0) take(flow, 'street');
     } else if (e.type !== 'scrape' && flow.off <= 0) {
       const started = !chain.live;
       const gain = addMove(chain, e.type, e.tier);

@@ -213,3 +213,33 @@ test('resetDetector forgets what was in progress', () => {
   assert.equal(d.slide, 0);
   assert.equal(d.fresh, true);
 });
+
+test('off the street (where people walk) nothing counts: a slide or a flight that leaves it stops, and it says so once', () => {
+  // a drift that reaches its first tier, then slides onto the sidewalk
+  const d = createDetector(), car = car0({ speed: 14 });
+  detect(d, car, [], 0, 2, true);
+  const out = [];
+  for (let t = 0; t < 120; t += 2) {
+    car.lateral = 3.4;
+    for (const e of detect(d, car, [], 0, 2, t < 40)) out.push(e.type + ':' + e.tier);
+  }
+  assert.deepEqual(out, ['drift:1', 'offstreet:0']);
+  // a slide begun off the street, a flight off it, and speed held off it: nothing
+  const d2 = createDetector(), c2 = car0({ speed: 30 });
+  detect(d2, c2, [], 0, 2, false);
+  const offStreet = [];
+  for (let t = 0; t < 300; t += 2) {
+    c2.lateral = t < 100 ? 3.4 : 0;
+    if (t >= 120 && t < 200) { c2.grounded = false; c2.airTicks = t - 118; } else { c2.grounded = true; c2.airTicks = 0; c2.landingSpeed = 1; }
+    for (const e of detect(d2, c2, [], 0, 2, false)) offStreet.push(e.type);
+  }
+  assert.deepEqual(offStreet, []);
+  // and no near miss is opened off the street
+  const d3 = createDetector(), c3 = car0({ speed: 22, z: 40 });
+  const body = { key: 'k', x: MOVE.halfWidth + 0.95 + 0.5, z: 20, heading: 0, speed: 8, hl: 2.3, hw: 0.95 };
+  detect(d3, c3, [body], 1, 2, false);
+  const near = [];
+  for (let f = 0; f < 80; f++) { c3.z -= 22 * 2 / 60; body.z -= 8 * 2 / 60; for (const e of detect(d3, c3, [body], 1, 2, false)) near.push(e.type); }
+  assert.deepEqual(near, []);
+  assert.equal(d3.held, false);
+});

@@ -4,7 +4,8 @@
 //
 //   moves.mjs    what the car just did (pure)            chain.mjs   what it is worth (pure)
 //   flow.mjs     both under the game's states (pure)     record.mjs  bests, tips, hints, the wallet lines
-//   view.js      the card on the HUD                     panel.js    the page in the Career panel
+//   street.mjs   on the street or not (pure)             view.js     the card on the HUD
+//   panel.js     the page in the Career panel
 //
 // This file joins them to the game: one cheap pass per drawn frame (the traffic near the car into a few
 // reused objects, the rules, the card), and on the rare frame where something happens the wallet, the
@@ -13,6 +14,7 @@ import { count, money } from '../loops/ui.js';
 import { MOVES, tipsFor } from './chain.mjs';
 import { createFlow, stepFlow, FLOW } from './flow.mjs';
 import { createRecord, RECORD } from './record.mjs';
+import { createStreetIndex } from './street.mjs';
 import { createFlowView, VIEW } from './view.js';
 import { renderFlowPage } from './panel.js';
 
@@ -28,9 +30,20 @@ const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');
 export function attachFlow(ctx) {
   const record = createRecord(ctx.storage ?? null);
   const flow = createFlow();
+  // Moves count on the street only (people walk on the sidewalks, lawns and plazas). The index is built in idle
+  // slices; until it is whole every place counts as street.
+  const streets = createStreetIndex(ctx.roads);
+  const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(() => fn(null), 60));
+  function buildStreets(deadline) {
+    // (a browser that is never idle still gets a small batch each time the callback times out: about 1 ms)
+    if (!deadline || deadline.didTimeout) streets.add(200);
+    while (!streets.done && deadline && deadline.timeRemaining() > 3) streets.add(200);
+    if (!streets.done) idle(buildStreets);
+  }
+  if (!streets.done) idle(buildStreets);
   const view = createFlowView(ctx.hud);
   const bodies = Array.from({ length: BODIES }, () => ({ key: null, x: 0, z: 0, heading: 0, speed: 0, hl: 2.3, hw: 0.95 }));
-  let lastTick = null, simTick = 0, near = 0, lastMove = '', ended = null, lostToBump = false;
+  let lastTick = null, simTick = 0, near = 0, lastMove = '', ended = null, lostToBump = false, onStreet = true;
 
   // ------------------------------------------------------------ the wallet
   function send(line) {
@@ -77,6 +90,8 @@ export function attachFlow(ctx) {
       const seconds = Math.round(FLOW.off / 60);
       view.message('off', 'Watch out for people', (lostToBump ? 'Chain lost. ' : '') + 'Flow is off for ' + seconds + ' s', VIEW.off);
       lostToBump = false;
+    } else if (h.kind === 'street' && record.show('street')) {
+      ctx.notes.note({ title: 'Moves count on the street', line: 'Sidewalks, lawns and plazas are for people: nothing scores there.', kind: 'flow', tone: 'gold', glyph: '×', priority: 1, key: 'flow-street', ms: 6500 });
     }
   }
 
@@ -101,7 +116,8 @@ export function attachFlow(ctx) {
     const ticks = lastTick === null ? 0 : Math.max(0, Math.min(600, tick - lastTick));
     lastTick = tick; simTick = tick;
     near = state.roam && !state.menu ? gather(g) : 0;
-    const out = stepFlow(flow, g.car, bodies, near, ticks, state.roam, state.menu);
+    if (state.roam && g.car) onStreet = streets.on(g.car.x, g.car.z);
+    const out = stepFlow(flow, g.car, bodies, near, ticks, state.roam, state.menu, onStreet);
     for (let i = 0; i < out.length; i++) happen(out[i]);
     // (in a shift the fare combo's panel stands where this card is)
     if (state.shift) view.clear();
@@ -117,7 +133,7 @@ export function attachFlow(ctx) {
       const c = flow.chain, d = record.data();
       return {
         live: c.live, points: c.points, multiplier: c.multiplier, moves: c.moves, left: c.left, best: d.best, tips: d.tips, last: lastMove,
-        window: c.window, held: flow.detector.held, off: flow.off, ended,
+        window: c.window, held: flow.detector.held, off: flow.off, ended, street: onStreet, streets: streets.done,
         record: { bestMoves: d.bestMoves, bestMultiplier: d.bestMultiplier, chains: d.chains, lost: d.lost, counts: { ...d.counts }, owed: d.owed, pending: d.pending?.id ?? null, hints: Object.keys(d.hints) },
         view: view.info(),
       };

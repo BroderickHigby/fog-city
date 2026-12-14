@@ -54,6 +54,7 @@ export function renderFlowPage(host, data) {
       el('li', null, 'When the clock runs out, or you pull over, the pot is ', el('b', { text: 'banked as tips' }), ': 100 points are $1, up to ' + money(CHAIN.cap) + ' a chain.'),
       el('li', null, el('b', { text: 'Crash and the chain is lost.' }), ' A light scrape or a curb is fine.'),
       el('li', null, 'The same move again in one chain pays less (' + shares() + '). Mix them.'),
+      el('li', null, 'Moves count on the street. Sidewalks, lawns and plazas are for people: nothing scores there.'),
       el('li', null, 'Keep clear of people. Touch someone and the chain is gone, and flow is off for a while.')),
   );
   host.append(page);
