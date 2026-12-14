@@ -51,6 +51,12 @@ test('short words are refused as a whole word of the name, with letter swaps and
     assert.equal(nameProblem(fine), null, fine);
 });
 
+test('"night" is an ordinary word: the short form of a blocked word inside it refuses no name', () => {
+  for (const fine of ['Night-Rider', 'Midnight-Cab', 'Knight-7', 'Tonight', 'NightOwl-22']) assert.equal(nameProblem(fine), null, fine);
+  // (the blocked word itself, stretched or beside "night", is refused as before)
+  for (const bad of ['Niiigga-1', 'N1ggaNight', 'Night-Shiiit', 'Fuuuck-Night']) assert.ok(nameProblem(bad), bad);
+});
+
 test('run tokens verify only with the right secret and unchanged contents', () => {
   const run = { id: 'run1', playerId: 'p1', courseId: 'north', issuedAt: 1000 };
   const token = signRun('s'.repeat(40), run);

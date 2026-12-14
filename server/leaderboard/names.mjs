@@ -43,7 +43,9 @@ function wholeWord(token) {
 }
 
 export function isProfane(name) {
-  const plain = fold(name), short = collapse(plain);
+  // (a word with doubled letters is matched in its short form, and the short form "nig" also sits in "night":
+  // that one word is taken out first, so "Night-Rider" and "Midnight-Cab" are fine)
+  const plain = fold(name), short = collapse(plain).replaceAll('night', ' ');
   return BLOCKED.some((word) => plain.includes(word) || (collapse(word).length >= 3 && short.includes(collapse(word))))
     || WHOLE.has(plain) || tokens(name).some(wholeWord);
 }
