@@ -11,6 +11,8 @@
 //           the nearest place it is used, a few at a time.
 //   near    held until the viewer comes within its radius of a place it is used (district loading:
 //           a Marina house is fetched when the camera nears the Marina, from the street or the air).
+// On a slow start, a few "start" files that the first frame does not wait for are also kept until
+// the menu is playable, and then go before all the others (./after-frame.mjs).
 // policy.json is made by scripts/qa/waterfront/load-policy.mjs from a run that tags every loaded
 // model and texture with its URL and reads where the scene uses it. A request the policy does not
 // name is "ready". If the start sequence waits on a held file (nothing moves and the page is idle for 60 s before the
@@ -33,7 +35,8 @@ import { applyQuality, installQualityMenu } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
-import { countBody } from './signals.mjs';
+import { countBody, loadSignals } from './signals.mjs';
+import { afterFrame, createLaterHold } from './after-frame.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -60,12 +63,16 @@ const EARLY_M = 400;
 // Retain the normal warm-up on fast connections. This is elapsed browser time,
 // including module evaluation, the world, and the cab, not a device-quality flag.
 const WARMUP_BUDGET_MS = 5200;
-let slowOpening = false;
+let slowOpening = false, slowKnown = false;
+const overBudget = () => ON && !params.has('trailer') && !params.has('qa') &&
+  Boolean(navigator.connection?.saveData || performance.now() > WARMUP_BUDGET_MS);
 export function prioritizeStreet() {
-  slowOpening = ON && !params.has('trailer') && !params.has('qa') &&
-    (navigator.connection?.saveData || performance.now() > WARMUP_BUDGET_MS);
+  slowOpening = overBudget();
+  slowKnown = true;
   return slowOpening;
 }
+/** A slow opening, also before main.js asks: past the budget, prioritizeStreet() can only say yes. */
+const slowStart = () => (slowKnown ? slowOpening : overBudget());
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
 /** No request moving for this long before playable: the start waits on a held file. */
 const STALL_MS = 60000;
@@ -96,7 +103,18 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { url, kind, place, release }
 let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
-const stalled = [], log = { started: 0, held: 0, released: 0, early: 0 };
+const stalled = [], log = { started: 0, held: 0, released: 0, early: 0, later: 0 };
+// On a slow start, what the first frame does not wait for comes after it (./after-frame.mjs).
+// The line is busy while a large file still arrives: the street pack, and the bodies the bar counts.
+let packGot = 0, packAt = 0;
+const later = createLaterHold({
+  busy: () => inflight,
+  idleFor: () => {
+    const now = performance.now(), got = window.__fcOpeningPlan?.got ?? 0;
+    if (got !== packGot) { packGot = got; packAt = now; }
+    return now - Math.max(lastMove, packAt, loadSignals.streamedAt());
+  },
+});
 /** A foreground rig from the opening pose or a policy "early" file near the camera. */
 function early(url) {
   // The full Ferry Building and skinned walkers share bandwidth with the last
@@ -112,11 +130,12 @@ function becomePlayable() {
   if (playable) return;
   playable = true;
   if (tracked) setWarmTarget(tracked);
-  pump();
+  // What a slow start kept back goes first, with the line to itself: the driver's seat is empty until then.
+  later.open(pump);
 }
 
 function pump() {
-  if (!playable) return;
+  if (!playable || later.alone()) return;
   const v = viewer?.();
   const ready = held.filter((h) => h.kind === 'ready' || (h.kind === 'near' && inReach(h.place, v)));
   if (!ready.length) return;
@@ -144,6 +163,11 @@ function track(promise, near = false) {
   return promise;
 }
 
+/** The same response with its body already in hand: the promise ends when the whole file has arrived. */
+const whole = (promise) => promise.then(async (r) => (r.status === 200
+  ? new Response(await r.arrayBuffer(), { status: 200, headers: { 'content-type': r.headers.get('content-type') ?? 'application/octet-stream' } })
+  : r));
+
 const learnUrls = new Map(); // ArrayBuffer -> url (learn mode)
 if (ON || LEARN) {
   const fetch0 = window.fetch.bind(window);
@@ -165,7 +189,13 @@ if (ON || LEARN) {
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
       return p;
     };
-    if (kind === 'start') return go();
+    if (kind === 'start') {
+      if (!playable && afterFrame(assetKey(url)) && slowStart()) {
+        log.later++;
+        return later.wait().then((first) => (first ? whole(go({ near: true })).finally(later.arrived) : go({ near: true })));
+      }
+      return go();
+    }
     if (!playable && kind === 'ready' && early(url)) { log.early++; return go({ near: false }); }
     // Held files, and after the menu is playable any held kind, go through the queue: nearest first.
     return waitTurn(url, kind).then(go);
@@ -330,7 +360,7 @@ if (typeof window !== 'undefined') {
     pending: () => held.length + inflight,
     held: () => held.map((h) => ({ key: assetKey(h.url), kind: h.kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, inflight, inflightNear, playable }),
+    stats: () => ({ ...log, held: held.length, laterHeld: later.held(), inflight, inflightNear, playable }),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

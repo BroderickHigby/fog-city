@@ -7,6 +7,8 @@ const marks = []; // [name, ms since the page opened]
 const streams = new Map(); // file -> bytes of its body read so far (after the browser's own decoding)
 const listeners = new Set();
 let counting = null; // (url) => the name the bar knows the file by, or null for a file it does not count
+let grewAt = 0; // ms since the page opened: when a counted body last grew
+const clock = () => (typeof performance === 'undefined' ? 0 : performance.now());
 
 function tell(kind, name) {
   for (const listener of listeners) {
@@ -15,7 +17,7 @@ function tell(kind, name) {
 }
 
 /** A start-up mark was reached (./timings.js). */
-export function signalMark(name, at = typeof performance === 'undefined' ? 0 : performance.now()) {
+export function signalMark(name, at = clock()) {
   if (marks.length < 64) marks.push([name, at]); // (a start sets about ten)
   tell('mark', name);
 }
@@ -38,6 +40,7 @@ export function countBody(url, response) {
       if (!counting) return reader.cancel();
       seen += value.byteLength;
       streams.set(file, seen);
+      grewAt = clock();
       return read();
     });
     read().catch(() => {});
@@ -47,6 +50,8 @@ export function countBody(url, response) {
 export const loadSignals = Object.freeze({
   marks: () => marks.slice(),
   streamed: (file) => streams.get(file) ?? 0,
+  /** When a counted body last grew, in ms since the page opened (0: never). The gate reads this: a large file still arriving is a busy line. */
+  streamedAt: () => grewAt,
   /** listener(kind, name): kind is 'mark'. Returns the function that stops it. */
   listen(listener) { listeners.add(listener); return () => listeners.delete(listener); },
 });

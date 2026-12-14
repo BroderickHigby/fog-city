@@ -2,12 +2,13 @@
 // much is still to come. waterfront/build.mjs sizes them (sizeOpeningPlan) and writes the result
 // into the page as window.__fcOpeningPlan, next to the street pack's own fetch.
 //
-// The lists are what the default start at the Ferry Building fetches: `first` before the world is
-// built, `late` between that and the first frame. They were read from a recorded load
+// The lists are what the default start at the Ferry Building waits for: `first` before the world
+// is built, `late` between that and the first frame. They were read from a recorded load
 // (scripts/qa/waterfront/load-bar.mjs prints the lists of a build for comparison). The game's
 // script files and the street pack are added by the build itself. A file that is listed but not
 // fetched makes the bar a little slow, one that is fetched but not listed a little fast: neither
-// stops it. `assets/<name>-*.<ext>` is a file the build names with a hash.
+// stops it. Files the start asks for but does not wait for (./after-frame.mjs) are not listed.
+// `assets/<name>-*.<ext>` is a file the build names with a hash.
 import { gzipSync } from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -38,13 +39,7 @@ export const OPENING = Object.freeze({
     'city-assets/models/humanoid-vat-adult-lod0.bin',
     'city-assets/models/humanoid-vat-adult-lod1.bin',
     'city-assets/models/humanoid-crowd.glb',
-    'city-assets/models/crowd/driver.glb',
-    'city-assets/models/anim/mixamo-crowd.json',
-    'city-assets/models/anim/mixamo-dodge.json',
-    'city-assets/tiles/sf/storefronts.json',
-    'city-assets/tiles/sf/storefront-names.json',
     'city-assets/tiles/sf/muni.json',
-    'city-assets/tiles/sf/hydrants.json',
     'city-assets/models/bike-share/stations.json',
     'city-assets/models/waterfront-fleet/surf-wagon.glb',
     'city-assets/models/waterfront-fleet/service-van.glb',

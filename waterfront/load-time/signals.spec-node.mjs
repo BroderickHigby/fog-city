@@ -35,12 +35,15 @@ test('marks reach a listener and stay for a bar that starts later', () => {
 test('the body of a file the bar asked for is counted as it arrives; the game reads its own copy whole', async () => {
   countStreams((url) => (url.endsWith('/cab.glb') ? 'assets/cab.glb' : null));
   const response = inParts([1000, 2000, 3000]);
+  assert.equal(loadSignals.streamedAt(), 0, 'nothing has arrived yet');
   countBody('https://example.test/game/assets/cab.glb', response);
   const game = new Uint8Array(await response.arrayBuffer());
   assert.equal(game.byteLength, 6000);
   await settle();
   assert.equal(loadSignals.streamed('assets/cab.glb'), 6000);
   assert.equal(loadSignals.streamed('assets/other.glb'), 0);
+  const grew = loadSignals.streamedAt();
+  assert.ok(grew > 0 && grew <= performance.now(), 'the gate sees that a large body was still arriving');
 
   // A file the bar did not ask for, a failed response and a response without a body are left alone.
   const plain = inParts([500]);
