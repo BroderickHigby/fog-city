@@ -30,13 +30,26 @@ final class MarinaUITests: XCTestCase {
       let steer = app.descendants(matching: .any).matching(identifier: "steer-stick").firstMatch
       XCTAssertTrue(drive.isHittable && steer.isHittable)
       XCTAssertFalse(steer.frame.intersects(drive.frame))
-      let viewport = app.windows.firstMatch.frame
+      let window = app.windows.firstMatch.frame
+      let viewport = app.otherElements["marina-playfield"].firstMatch.frame
+      let capture = XCUIScreen.main.screenshot()
+      let screen = CGRect(origin: .zero, size: capture.image.size)
+      XCTAssertTrue(screen.contains(viewport), name)
+      XCTAssertTrue(window.contains(viewport), name)
+      XCTAssertTrue(viewport.contains(steer.frame) && viewport.contains(drive.frame), name)
+      XCTAssertTrue(viewport.contains(app.buttons["Restart cab"].frame), name)
+      XCTAssertEqual(viewport.width, window.width, accuracy: 1)
+      XCTAssertEqual(viewport.height, min(window.height, window.width * 0.75), accuracy: 1)
+      XCTAssertEqual(viewport.midY, window.midY, accuracy: 1)
+      if UIDevice.current.userInterfaceIdiom == .pad && orient == .portrait {
+        XCTAssertLessThan(window.width, window.height, "Fit the playfield in the upright iPad window")
+      }
       XCTAssertGreaterThan(steer.frame.minX, viewport.minX)
       XCTAssertLessThan(drive.frame.maxX, viewport.maxX)
       XCTAssertGreaterThan(viewport.width, viewport.height, name)
       XCTAssertFalse(readout.frame.intersects(drive.frame))
       XCTAssertFalse(readout.frame.intersects(steer.frame))
-      let initial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      let initial = XCTAttachment(screenshot: capture)
       initial.name = name
       initial.lifetime = .keepAlways
       add(initial)

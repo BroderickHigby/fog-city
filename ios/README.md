@@ -1,6 +1,6 @@
 # Fog City Marina for iPhone, iPad and Mac
 
-On iPhone and iPad, the game opens in landscape and supports either side up. The Mac window remains resizable.
+On iPhone, play in landscape with either side up. On iPad, the game fills a wide window. In a tall window, it centers a 4:3 landscape view so the accelerator and steering stick stay within reach. The Mac window remains resizable.
 
 Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline. The deployment target is iOS 18.
 
