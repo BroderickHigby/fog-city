@@ -79,7 +79,7 @@ test('wheels and score: the rule, the tickets, the caps, 1000 at best', () => {
   let r = curbScore(down, best, { wheels: 'curbed', time: 12 });
   assert.equal(r.score, 1000);
   assert.equal(r.medal, 'gold');
-  assert.match(r.detail, /^gap 3 in · 1° off · wheels to the curb · 0:12\.0\. Officer Bollard/);
+  assert.match(r.detail, /^Gap 3 in · 1° off · wheels to the curb · 0:12\.0\. Officer Bollard/);
   assert.equal(curbScore(up, best, { wheels: 'curbed', time: 12 }).detail.includes('wheels away from the curb'), true);
   r = curbScore(down, best, { wheels: 'wrong', time: 12 });
   assert.equal(r.medal, null);

@@ -3,9 +3,10 @@
 // browser). A kind without an entry here draws nothing of its own: the marker, the target column and the run
 // box are the Playground's.
 import { createDriftView } from './drift.view.js';
+import { createCurbView } from './curb.view.js';
 
 /** By kind id: create(ctx) -> { update(runState, dt), dispose() }; ctx = { challenge, scene, ground, camera, view, get }. */
-const VIEWS = { drift: createDriftView };
+const VIEWS = { drift: createDriftView, curb: createCurbView };
 
 export function createKindView(challenge, ctx) {
   return VIEWS[challenge.kind]?.({ ...ctx, challenge }) ?? null;

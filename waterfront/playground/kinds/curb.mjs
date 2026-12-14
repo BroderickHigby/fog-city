@@ -110,7 +110,7 @@ export function curbScore(ch, m, { wheels, touched = false, time }) {
   if (medal && (touched || m.mounted)) medal = 'bronze';
   const says = SAYS[ticket ?? (m.mounted ? 'mounted' : touched ? 'bumped' : medal ?? 'none')];
   const wheelsText = WHEELS_TEXT[wheels] ?? (ch.downhill ? 'wheels to the curb' : 'wheels away from the curb');
-  const detail = [m.mounted ? 'a wheel on the curb' : `gap ${inches(m.gap)} in`, `${Math.round(m.angle)}° off`, wheelsText, touched ? 'bumped' : null, clock(time)]
+  const detail = [m.mounted ? 'A wheel on the curb' : `Gap ${inches(m.gap)} in`, `${Math.round(m.angle)}° off`, wheelsText, touched ? 'bumped' : null, clock(time)]
     .filter(Boolean).join(' · ') + '. ' + says;
   return { score, medal, detail, ticket, says, gapIn: inches(m.gap), angle: Math.round(m.angle), wheels, touched, mounted: m.mounted, time: Math.round(time * 10) / 10 };
 }
@@ -204,7 +204,7 @@ export const curb = Object.freeze({
   },
   challenges: [
     { id: 'curb-ripley', kind: 'curb', district: 'bernal-heights', name: 'Ripley Street curb', street: 'Ripley St',
-      line: 'Nose down the steepest block of the five. Into the box, wheels to the curb, touch nothing.',
+      line: 'The steepest space in town. Nose down, into the box, wheels to the curb, touch nothing.',
       kerb: { x: -1371.62, z: 5667.06 }, heading: -1.6468, side: 'right', grade: -31, runUp: 39 },
     { id: 'curb-elizabeth', kind: 'curb', district: 'noe-valley', name: 'Elizabeth Street curb', street: 'Elizabeth St',
       line: 'Uphill, the wheels go away from the curb: if the brake lets go, it rolls back into it.',
