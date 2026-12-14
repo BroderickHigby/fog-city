@@ -3,8 +3,9 @@
 // several kinds (a glyph or an id used twice, a district not listed, a challenge under another kind's name).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { KIND_LIST, KINDS, RULES, KIND_CHALLENGES } from './index.mjs';
+import { KIND_LIST, KINDS, RULES, KIND_CHALLENGES, createRun, resolveChallenge } from './index.mjs';
 import { ALL_CHALLENGES, ALL_DISTRICTS, CHALLENGES, MORE_DISTRICTS } from '../challenges.mjs';
+import { createRun as runsCreateRun } from '../runs.mjs';
 
 // (the Playground's own run rules share RULES with the kinds' rules, which sit under the kind ids)
 const OWN_RULES = ['markerReach', 'markerSpeed', 'rearm', 'countdown'];
@@ -81,6 +82,27 @@ test('the extra districts: each listed once, with a name and a place; kept in id
   // (sorted, so two branches that add districts merge line by line)
   const more = MORE_DISTRICTS.map((d) => d.id);
   assert.deepEqual(more, [...more].sort(), 'MORE_DISTRICTS is in id order');
+});
+
+test('people first, for every kind: the Playground makes its runs through the guard; a touch of a person fails a run', () => {
+  assert.equal(runsCreateRun, createRun, 'runs.mjs (what index.js uses) hands out kinds/index.mjs createRun');
+  const car = (o) => ({ x: 0, z: 0, y: 0, heading: 0, speed: 0, lateral: 0, grounded: true, airTicks: 0, landingSpeed: 0, roll: 0, pitch: 0, personBumps: 0, hits: 0, ...o });
+  const tried = [];
+  for (const k of KIND_LIST) {
+    const resolved = ALL_CHALLENGES.filter((c) => c.kind === k.id).map((c) => { try { return resolveChallenge(c); } catch { return null; } });
+    const ch = resolved.find((c) => c?.start);
+    if (!ch) continue; // (trial and cargo routes need the real streets: the guard is the same one; cargo's spec checks it too)
+    const at = { x: ch.start.x, z: ch.start.z, heading: ch.start.heading ?? ch.heading ?? 0 };
+    const sample = (t, bumps) => ({ t, dt: 0.1, car: car({ ...at, personBumps: bumps }), onFoot: null, view: { x: at.x, z: at.z, fx: 0, fz: -1 } });
+    // (a made-up street east of the start, for a kind that picks places on the streets: deliveries)
+    const street = { edges: [{ id: 'made-up', name: 'Made-up St', kind: 'residential', points: Array.from({ length: 11 }, (_, i) => [at.x + 120 + 40 * i, at.z]) }] };
+    const run = createRun(ch, { roads: street });
+    assert.equal(run.step(sample(0.1, 0)).status, 'running', ch.id);
+    const out = run.step(sample(0.2, 1));
+    assert.deepEqual([out.status, out.reason], ['failed', 'People first: you touched someone. No score.'], ch.id);
+    tried.push(k.id);
+  }
+  assert.ok(tried.length >= 5, tried.join(' '));
 });
 
 test('every kind\'s map icon draws on a canvas', () => {

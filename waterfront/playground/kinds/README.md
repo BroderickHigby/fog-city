@@ -13,7 +13,7 @@ module, its spec, perhaps a view file, and add one line to two or three shared l
 | `<id>.mjs` | One kind. Pure: no DOM, no three.js, no clock, no `Math.random`. Node specs import it. |
 | `<id>.view.js` | Optional: the kind's own three.js objects during a run. Listed in `views.js`. |
 | `<id>.spec-node.mjs` | The kind's own specs. |
-| `kinds.spec-node.mjs` | Checks every registered kind and every challenge against this README (ids, glyphs, colors, districts, icons). Runs in a fraction of a second. |
+| `kinds.spec-node.mjs` | Checks every registered kind and every challenge against this README (ids, glyphs, colors, districts, icons, people first). Runs in a fraction of a second. |
 
 Small examples to copy from: `trap.mjs` (the shortest), `drift.mjs` with `drift.view.js` (a view part),
 `trial.mjs` (a route along the streets), `photo.mjs` (`notify` with toasts, album photos and events).
@@ -129,7 +129,8 @@ The run box (`hud`):
 | `meter` | Optional gauge under the lines: `{ label, value (0..1), tone?, warn? }`, a labeled bar in `tone` (mint when left out), red from `warn` (0.75 when left out). For a cargo's slosh, a pallet's heat, the oranges still rolling. |
 
 People first, for every kind: `createRun` in `index.mjs` checks the sample before your body sees it; when
-`car.personBumps` goes up the run fails ("People first: you touched someone. No score.").
+`car.personBumps` goes up the run fails ("People first: you touched someone. No score."). The registry
+check tries it on every kind whose runs need no real streets; a kind that needs them checks it in its own spec.
 The Playground also ends a run when the player stops it (X or the Stop button), a race starts, or the
 game leaves the driver mode.
 
