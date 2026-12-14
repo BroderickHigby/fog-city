@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startFirstTrack } from './first-track.mjs';
+import { nativeMusic, startFirstTrack } from './first-track.mjs';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -32,7 +32,7 @@ function radio(t, status = 200) {
       controller.close();
     } }) };
   });
-  const start = () => startFirstTrack(player, 'song.mp3', time => fallback.push(time));
+  const start = early => startFirstTrack(player, 'song.mp3', time => fallback.push(time), early);
   return { player, buffer, start, fallback, calls, chunks, revoked,
     open() { stream.dispatchEvent(new Event('sourceopen')); }, ended: () => ended };
 }
@@ -102,4 +102,38 @@ test('unsupported MP3 and denied blob URLs leave playback to the native player',
   assert.equal(f.start(), null);
   assert.equal(f.calls.length, 0);
   assert.equal(f.player.src, '');
+});
+
+test('an early start streams a prefix and continues byte for byte, without blocking the street', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = radio(t);
+  const prefix = 768 * 1024;
+  const ranges = [];
+  const output = [];
+  f.buffer.appendBuffer = chunk => output.push(chunk.length);
+  fetch.mock.mockImplementation(async (_, options) => {
+    const offset = ranges.length ? prefix : 0;
+    ranges.push(options.headers.Range);
+    const size = offset ? 35 : prefix;
+    const range = 'bytes ' + offset + '-' + (offset + size - 1) + '/' + (prefix + 35);
+    return new Response(new Uint8Array(size), { status: 206, headers: { 'Content-Range': range } });
+  });
+  f.start(true); f.open(); await flush();
+  f.buffer.dispatchEvent(new Event('updateend')); await flush();
+  t.mock.timers.tick(14999); await flush();
+  assert.deepEqual(ranges, ['bytes=0-786431']);
+  assert.equal(f.ended(), false);
+  t.mock.timers.tick(1); await flush();
+  f.buffer.dispatchEvent(new Event('updateend')); await flush();
+  assert.deepEqual(ranges, ['bytes=0-786431', 'bytes=786432-']);
+  assert.deepEqual(output, [prefix, 35]);
+  assert.deepEqual(f.fallback, []);
+  assert.equal(f.ended(), true);
+});
+
+test('use native audio on WebKit, including mobile browsers with their own branding', () => {
+  assert.ok(nativeMusic({ vendor: 'Apple Computer, Inc.' }));
+  assert.ok(nativeMusic({ userAgent: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/142.0 Mobile' }));
+  assert.ok(nativeMusic({ userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15' }));
+  assert.equal(nativeMusic({ userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/141.0 Safari/537.36' }), false);
 });

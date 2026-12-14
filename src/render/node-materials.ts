@@ -574,9 +574,9 @@ export function createGpuGrassMaterial(blades: boolean): THREE.Material {
     })();
   } else {
     const p = positionWorld.xz, pixel = max(length(p.dFdx()), length(p.dFdy()));
-    const fine = sin(p.x.mul(19).add(sin(p.y.mul(11)))).mul(sin(p.y.mul(23)));
-    const mow = sin(p.x.add(p.y.mul(.18)).mul(.44)).mul(.5).add(.5);
-    m.colorNode = vec3(float(.94).add(mow.mul(.055)).add(fine.mul(float(1).sub(smoothstep(.025, .12, pixel))).mul(.045)));
+    const fine = noise2(p.mul(24)).sub(.5).mul(float(1).sub(smoothstep(.012, .05, pixel)));
+    const clumps = noise2(p.mul(.53)).sub(.5);
+    m.colorNode = vec3(float(1).add(clumps.mul(.16)).add(fine.mul(.31)));
     m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1;
   }
   m.aoNode = float(1); m.userData.fcGpuKind = "grass";

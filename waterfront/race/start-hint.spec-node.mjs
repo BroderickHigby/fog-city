@@ -86,6 +86,22 @@ test('at most three page loads, and never after a race was started by any way', 
   assert.deepEqual(readStartHint({ getItem: () => '{bad' }), { shown: 0, used: false });
 });
 
+test('touch driving keeps the map clear without spending a keyboard hint', () => {
+  const storage = store();
+  let coarse = true;
+  const v = createStartHintView({ doc: null, storage, env: { matchMedia: () => ({ get matches() { return coarse; } }) } });
+  const button = { shown: true, enabled: true };
+  for (let now = 0; now <= 16000; now += 100) {
+    v.update({ button, now });
+    assert.equal(v.info().shown, false);
+  }
+  assert.deepEqual(readStartHint(storage), { shown: 0, used: false });
+  coarse = false;
+  for (let now = 16100; now <= 25000; now += 100) v.update({ button, now });
+  assert.equal(v.info().shown, true);
+  assert.equal(readStartHint(storage).shown, 1);
+});
+
 test('the pad: View presses Start race on its rising edge only, never with the menu open or the button disabled', () => {
   assert.deepEqual(padEdge(false, true), { pressed: true, edge: true });
   assert.deepEqual(padEdge(true, true), { pressed: true, edge: false });

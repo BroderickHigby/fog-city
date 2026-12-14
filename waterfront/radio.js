@@ -5,6 +5,7 @@ import { startFirstTrack } from './bay-fm/first-track.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 
+import tonight from './assets/radio/suno/all-i-want-is-tonight.mp3?url';
 import dreamKiller from './assets/radio/suno/dream-killer.mp3?url';
 import dancingAllNight from './assets/radio/suno/dancing-all-night.mp3?url';
 import realFriends from './assets/radio/suno/real-friends.mp3?url';
@@ -23,6 +24,7 @@ import neverBeTheSame from './assets/radio/suno/never-be-the-same.mp3?url';
 
 // Keep the release playlist explicit. Only the current song is assigned to the player.
 const broadcasts = [
+  ['All I Want Is Tonight · Broderick Higby', tonight],
   ['Dream Killer · ATNY', dreamKiller],
   ['Dancing All Night · ATNY', dancingAllNight],
   ['Real Friends · ATNY', realFriends],
@@ -120,18 +122,18 @@ const remember = (key, value) => {
 // while the player drives, with or without the music, and never on foot (owner, 2026-11-28).
 // Both choices are remembered: bayFmOn (music) and bayFmVoice (host voice). bayFmHost names the
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
-export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined, musicByDefault = false) {
+export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined,
+  { musicByDefault = false, startMuted = false } = {}) {
   const player = new Audio();
   const gain = context.createGain();
   gain.gain.value = .55;
   context.createMediaElementSource(player).connect(gain);
   gain.connect(bus);
   player.preload = 'none';
-  let index = 0, enabled = remembered('bayFmOn', musicByDefault), hostOn = remembered('bayFmVoice', true), blocked = false;
-  try {
-    const saved=Number(globalThis.localStorage.getItem('bayFmNextSong'));
-    if(Number.isInteger(saved) && saved>=0 && saved<broadcasts.length)index=saved;
-  } catch { /* Storage is optional. */ }
+  // A muted link overrides the saved station for this launch only.
+  let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
+  let index = 0, hostOn = remembered('bayFmVoice', true), blocked = false;
+  // Every new game starts with the opener. Next and ended still advance the live session.
   // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
   const robot = robotVoiceOn();
   if (robot) try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
@@ -154,8 +156,17 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   let cancelStream = null, playing = false;
   const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
+  // Cancelling a queued start must silence the preview without changing the
+  // saved station preference or restarting the song when the car takes over.
+  let held = false;
+  function hold(value) {
+    if (held === value) return;
+    held = value;
+    if (held) player.pause();
+    else play();
+  }
   function play() {
-    if (!enabled || document.hidden) return;
+    if (held || !enabled || document.hidden) return;
     if (!player.src) {
       const url = broadcasts[index][1];
       if (musicByDefault && !isMuted()) {
@@ -168,7 +179,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
           }
           report();
           play();
-        });
+        }, !document.body.classList.contains('city-ready'));
       }
       if (!cancelStream) player.src = url;
     }
@@ -224,7 +235,6 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     playing = true;
     blocked = false;
     report();
-    try { globalThis.localStorage.setItem('bayFmNextSong',String((index+1)%broadcasts.length)); } catch { /* Storage is optional. */ }
   });
   player.addEventListener('ended', next);
   document.addEventListener('visibilitychange', () => {
@@ -232,5 +242,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   });
   report();
   play();
-  return { next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
+  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel };
 }

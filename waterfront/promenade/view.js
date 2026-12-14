@@ -15,6 +15,7 @@ import * as T from 'three';
 import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
 import {createWardrobe,createWalkingLooks,streetPrint} from './wardrobe.mjs';
 import {registerPrints} from './disco.mjs';
+import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
@@ -91,7 +92,34 @@ function flatten(root,targetCount=1,opts={}){
   return merged;
 }
 
-export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus}={}){
+// Download the small shared walking models while the main thread builds the streets.
+// Individual skinned bodies still wait for the actual opening camera.
+export function loadPromenadeAssets(assetRoot, walks) {
+  const url = path => assetRoot + path;
+  const loader=createTileLoader();
+  const meta = fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes);
+  async function animation(i) {
+    if (walks?.[i]) {
+      const bytes = await walks[i];
+      if (bytes) {
+        const lod = (await meta).models.adult.lods[i];
+        try { return decodeCrowdPack(new Uint8Array(bytes), lod).buffer; }
+        catch { /* A mismatched layout can still load the original texture. */ }
+      }
+    }
+    const response = await fetch(url('models/humanoid-vat-adult-lod' + i + '.bin'));
+    if (!response.ok) throw Error('Walking animation returned ' + response.status);
+    return response.arrayBuffer();
+  }
+  return Promise.all([
+    meta, animation(0), animation(1),
+    loader.loadAsync(url('models/humanoid-crowd.glb')),
+    loader.loadAsync(walkingDogUrl).catch(()=>null),
+    loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
+  ]);
+}
+
+export async function createPromenadeView(scene,state,{assetRoot='/',low=false,initialFocus,assets}={}){
   const group=new T.Group();group.name='promenade';scene.add(group);
   const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;
   const bags=createMarketBags(group,nearCap);
@@ -108,15 +136,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     bytes(PLAYER_DODGE_FILE);
     bytes(MIXAMO_DODGE_FILE);
   }
-  const loader=createTileLoader();
-  const [meta,bin0,bin1,crowdGlb,dogGlb,pigeonGlb]=await Promise.all([
-    fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes),
-    fetch(url('models/humanoid-vat-adult-lod0.bin')).then(r=>r.arrayBuffer()),
-    fetch(url('models/humanoid-vat-adult-lod1.bin')).then(r=>r.arrayBuffer()),
-    loader.loadAsync(url('models/humanoid-crowd.glb')),
-    loader.loadAsync(walkingDogUrl).catch(()=>null),
-    loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
-  ]).catch(error=>{humans.dispose();throw error;});
+  const [meta,bin0,bin1,crowdGlb,dogGlb,pigeonGlb]=await (assets ?? loadPromenadeAssets(assetRoot))
+    .catch(error=>{humans.dispose();throw error;});
   humans.group.name='promenade:humans';group.add(humans.group);
   // The fare's skinned pose across the walker/rider switch at the cab (waterfront/boarding).
   const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;
@@ -362,7 +383,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   }
   function visiblePeople(){
     return {...stats,activitiesReady:humans.activitiesReady,closest:lastPeople.slice(0,24).map(({w,d,y,activity})=>({
-      id:w.id,role:w.role??(w===state.passenger?'fare':w.dog?'dog walker':w.jog?'jogger':'walker'),
+      id:w.id,customer:w.customer,role:w.role??(w===state.passenger?'fare':w.dog?'dog walker':w.jog?'jogger':'walker'),
       activity:w.activity??w.phase??w.state??w.mode,x:w.x,y,z:w.z,heading:w.heading,speed:w.groundSpeed??w.v,
       print:!w.jog&&w!==state.passenger&&canDress(w)?streetPrint(w.id)?.name:undefined,
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,

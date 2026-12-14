@@ -9,6 +9,7 @@
 // the areas that keep the aerial) and the game's turf grain. The colours are read from
 // photographs of the park's lawns (SOURCES.md): a mown lawn in sun about sRGB (90, 125, 48).
 import * as T from 'three';
+import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import turfDetail from '../landscape/turf-detail.webp?url';
 import overviewUrl from '../golden-gate-park/overview.webp?url';
 import maskUrl from './mask.png?url';
@@ -40,9 +41,7 @@ export function groundTextures(renderer) {
 export const GROUND_GLSL = /* glsl */ `
 uniform sampler2D ggMask, ggOverview, ggTurf, ggAsphalt;
 uniform vec4 ggFrame;
-float ggHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float ggNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(ggHash(i), ggHash(i + vec2(1, 0)), f.x), mix(ggHash(i + vec2(0, 1)), ggHash(i + vec2(1, 1)), f.x), f.y); }
+${grassNoiseGLSL('gg')}
 float ggFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * ggNoise(p); p = p * 2.07 + 13.7; a *= 0.5; } return s; }
 vec2 ggUV(vec2 xz){ return (xz - ggFrame.xy) / ggFrame.zw; }
 // x: paved path distance (m), y: unpaved path distance, z: litter under trees (0..1), w: 1 to keep the aerial
@@ -63,7 +62,7 @@ float ggVegetation(vec3 a){
 vec3 ggGrade(vec3 a){
   float veg = ggVegetation(a), l = ggLum(a);
   float grass = veg * smoothstep(0.035, 0.09, l);
-  vec3 lawn = vec3(0.088, 0.19, 0.03);
+  vec3 lawn = vec3(0.074, 0.19, 0.035);
   vec3 toward = lawn * clamp(l / ggLum(lawn), 0.55, 1.5);
   vec3 c = mix(a, toward, 0.82 * grass);
   // the dark crowns and the woodland shade: a little more green, a little less grey
@@ -79,22 +78,20 @@ vec3 ggGrade(vec3 a){
 export const LAWN_GLSL = /* glsl */ `
 vec4 ggLawn(vec2 xz, vec3 low, vec4 m, float fine, vec3 aer){
   float n1 = ggFbm(xz * 0.045), n2 = ggFbm(xz * 0.21 + 3.1), n3 = ggNoise(xz * 1.3 + 7.0);
-  float grain = texture2D(ggTurf, xz * 0.87).b, coarse = texture2D(ggTurf, xz * 0.093).b;
-  // mown lawn, two cuts of green, darker clover and moss patches, a faint mowing stripe
-  vec3 mownA = vec3(0.072, 0.158, 0.025), mownB = vec3(0.1, 0.188, 0.032);
+  float grain = texture2D(ggTurf, xz * 0.87).b, coarse = texture2D(ggTurf, mat2(.8,.6,-.6,.8) * xz * 0.093).b;
+  // Sunlit lawn, darker clover and moss patches.
+  vec3 mownA = vec3(0.046, 0.143, 0.03), mownB = vec3(0.086, 0.194, 0.035);
   vec3 lawn = mix(mownA, mownB, smoothstep(0.3, 0.75, n1));
   lawn = mix(lawn, vec3(0.062, 0.15, 0.03), 0.35 * smoothstep(0.62, 0.8, n2));
-  vec2 dir = vec2(0.92, 0.39);
-  float stripe = step(0.5, fract(dot(xz, dir) / 3.2 + 0.07 * n1));
   // rough grass: toward the groves, in the far corners of the lawns, never right by a path
   float pathNear = min(m.x, m.y);
   float rough = smoothstep(0.55, 0.78, n1 + 0.35 * m.z) * smoothstep(3.0, 6.0, pathNear);
   rough = max(rough, smoothstep(0.08, 0.3, m.z) * (1.0 - smoothstep(0.55, 0.9, m.z)) * 0.45 * smoothstep(0.3, 0.7, n2));
   vec3 tall = mix(vec3(0.11, 0.17, 0.04), vec3(0.17, 0.19, 0.06), smoothstep(0.35, 0.8, n2));
-  lawn = mix(lawn * (1.0 + 0.03 * (stripe - 0.5) * fine * (1.0 - rough)), tall, rough);
+  lawn = mix(lawn, tall, rough);
   // the aerial's own patterns, softly: drier, yellower ground where the photograph is pale and warm
   float dry = smoothstep(0.12, 0.26, ggLum(low)) * smoothstep(0.0, 0.05, low.r - low.g * 0.82);
-  lawn = mix(lawn, vec3(0.27, 0.25, 0.085), 0.45 * dry);
+  lawn = mix(lawn, vec3(0.215, 0.235, 0.073), 0.33 * dry);
   lawn *= 0.84 + 0.26 * smoothstep(0.02, 0.16, ggLum(low));
   lawn *= 0.86 + 0.28 * ggFbm(xz * 0.017 + 5.0);
   // summer patches: straw-coloured dry grass and browner bare spots in the open lawn, clumps at 1 to 3 m
@@ -116,7 +113,7 @@ vec4 ggLawn(vec2 xz, vec3 low, vec4 m, float fine, vec3 aer){
   lawn = mix(lawn, floor0, under * smoothstep(0.2, 0.55, n2 * 0.6 + under * 0.7));
   // the grain of the turf close up (the Panhandle's way), then blades and clumps: speckled blades
   // with straw tips at a few centimetres, tufts at 20 cm, fading out with the pixel footprint
-  lawn *= 1.0 + fine * ((grain - 0.52) * mix(0.55, 0.8, rough) + (coarse - 0.5) * 0.2);
+  lawn *= 1.0 + fine * ((grain - 0.5) * mix(0.88, 1.1, rough) + (coarse - 0.5) * 0.34);
   // (the footprint across the view, the shorter axis, as anisotropic filtering does: grass keeps its grain at a low angle)
   float foot = min(length(dFdx(xz)), length(dFdy(xz))) * 1.6;
   float bladeFine = 1.0 - smoothstep(0.004, 0.03, foot), tuftFine = 1.0 - smoothstep(0.02, 0.22, foot), patchFine = 1.0 - smoothstep(0.08, 0.6, foot);
