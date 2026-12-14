@@ -12,6 +12,7 @@
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { NB_EMBARCADERO } from '../street-repairs/sites.mjs';
+import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
 
 // ------------------------------------------------------------------ roads
@@ -277,11 +278,8 @@ export function pointGrid(points, cell = 20) {
   };
 }
 
-// Paint: white, black, greys and silver as most of the city's cars, then blue, red and the rest.
-const CAR_PAINT = [
-  [0xe9e9e6, 23], [0x17191b, 19], [0x6c7073, 16], [0xa9adb0, 14], [0x26395a, 8], [0x8e1c1c, 7], [0x3c4f45, 3],
-  [0x8a7a62, 3], [0x2c6c8f, 2], [0xc9b27a, 2], [0x5a2a3a, 2], [0xd36b2a, 1],
-].map(([c, w]) => [lin(c), w]);
+// Convert once for the linear instance colours shared by the kerb and its far tier.
+const CAR_PAINT = STREET_COLORS.map(hex => lin(parseInt(hex.slice(1), 16)));
 const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
 function weighted(list, w, r) {
   const total = w.reduce((s, v) => s + v, 0);
@@ -359,8 +357,9 @@ export function kerbSides(e, rules) {
 // carriageway: about a parking lane's width, so a car at a corner may reach the cross street's
 // parking strip and no further.
 export const KERB_INTRUDE_M = 2;
+// Parking, street fronts and kerb planning read the same corrected graph.
 const indexCache = new WeakMap();
-function kerbRoadIndex(roads) {
+export function sharedRoadIndex(roads) {
   let index = indexCache.get(roads);
   if (!index) indexCache.set(roads, (index = roadIndex(roads)));
   return index;
@@ -485,7 +484,7 @@ export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
-  const index = kerbRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
   const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
   for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
     const e = ctx.roads.edges[ei];
@@ -544,7 +543,7 @@ export function planKerb(box, ctx) {
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
-        const color = weighted(CAR_PAINT.map((c) => c[0]), CAR_PAINT.map((c) => c[1]), rand(key, 5));
+        const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
       }

@@ -3,6 +3,8 @@
 // (waterfront/race/index.js) feeds one input per tick and acts on the events that come back.
 // No Math.random: line choice comes from the race count, so a replay is exact.
 
+import cues from './start-cues.json' with { type: 'json' };
+
 export const HZ = 60;
 export const STAKE_CENTS = 100000;
 export const OPENING_REWARD_CENTS = 100000;
@@ -14,8 +16,8 @@ export const TIMING = Object.freeze({
   fareLine: 30 * HZ, // the fare-on-board line repeats no sooner
   fade: Math.round(0.4 * HZ), // out, then in
   countIn: 60, // the countdown line plays, then the first chime
-  honkGap: 60, // one second between chimes
-  honks: Object.freeze([0.3, 0.3, 0.6]), // legacy event timings in seconds
+  honkGap: Math.round(cues.intervalMs * HZ / 1000),
+  honks: Object.freeze([0.3, 0.3, cues.goDelayMs / 1000]), // legacy event timings in seconds
   banner: 3 * HZ,
   result: 10 * HZ, // (owner, 2026-12-03: the result asks nothing and goes by itself; was 20 s)
   leadHold: 2 * HZ, // a lead must last this long to count as a change
@@ -23,7 +25,7 @@ export const TIMING = Object.freeze({
   limit: 12 * 60 * HZ, // a race that runs this long ends as a loss
 });
 /** The distinct Go cue follows the third chime by 0.6 s. */
-export const GO_TICK = TIMING.countIn + 2 * TIMING.honkGap + Math.round(TIMING.honks[2] * HZ);
+export const GO_TICK = TIMING.countIn + (cues.countdown.length - 1) * TIMING.honkGap + Math.round(cues.goDelayMs * HZ / 1000);
 
 export const STAKE_CARD = 'Race Dax: Ferry Building to the Marina. Win $1,000. Lose $1,000. Dax today: Stock. Honk again to accept.';
 // Lines from the race plan's script (section 3). M1 shows them as captions only.
@@ -173,7 +175,7 @@ export function stepRace(state, input = {}) {
       break;
     }
     case 'countdown': {
-      for (let n = 0; n < 3; n++) {
+      for (let n = 0; n < cues.countdown.length; n++) {
         if (s.t === TIMING.countIn + n * TIMING.honkGap) events.push({ type: 'honk', n: n + 1, seconds: TIMING.honks[n] });
       }
       if (s.t >= GO_TICK) {

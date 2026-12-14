@@ -17,7 +17,7 @@ function canvases({ accept = () => false, v1 = false } = {}) {
 
 test('the usual settings are used when they work, and the probe context is released', () => {
   const c = canvases({ accept: () => true });
-  assert.deepEqual(findContext(c.make), { ok: true, attributes: CONTEXT_LADDER[0], step: 0 });
+  assert.deepEqual(findContext(c.make), { ok: true, attributes: CONTEXT_LADDER[0], step: 0, manualShadows: false });
   assert.equal(c.lost(), 1);
 });
 
@@ -60,4 +60,45 @@ test('each browser gets its own walk-through, landing as close to the switch as 
   assert.match(graphicsHelp('safari').text, /update macOS/i);
   assert.match(graphicsHelp('other').text, /Chrome, Edge, Firefox or Safari/);
   assert.match(graphicsHelp('chrome', 'webgl1-only').title, /too old/);
+});
+
+test('use manual depth comparison only for a confirmed all-dark shadow sampler', () => {
+  // Emulate the one-pixel result of the throwaway context on each device.
+  const results = [
+    [[0, 255, 128, 255], 0, false], // normal, first texel shaded and second lit
+    [[0, 0, 127, 255], 0, true],    // the iPhone simulator failure
+    [[0, 0, 0, 255], 0, false],     // no draw
+    [[0, 0, 128, 255], 0x0502, false], // WebGL error, inconclusive
+  ];
+  for (const [rgba, error, expected] of results) {
+    let released = false;
+    const noop = () => {};
+    const gl = {
+      NO_ERROR: 0,
+      createTexture: noop, bindTexture: noop, texImage2D: noop, texParameteri: noop,
+      createProgram: noop, createShader: noop, shaderSource: noop, compileShader: noop,
+      attachShader: noop, linkProgram: noop, getProgramParameter: () => true,
+      useProgram: noop, viewport: noop, drawArrays: noop,
+      readPixels: (_x, _y, _w, _h, _format, _type, pixel) => pixel.set(rgba),
+      getError: () => error,
+      getExtension: () => ({ loseContext: () => { released = true; } }),
+    };
+    const result = findContext(() => ({ getContext: () => gl }));
+    assert.equal(result.manualShadows, expected);
+    assert.equal(result.step, 0);
+    assert.ok(released);
+  }
+});
+
+test('no extra draw on the low setting, and a failed test still releases the context', () => {
+  let probes = 0, releases = 0;
+  const canvas = () => ({ getContext: () => ({
+    createTexture() { probes++; throw Error('unavailable'); },
+    getExtension: () => ({ loseContext: () => { releases++; } }),
+  }) });
+  assert.equal(findContext(canvas, undefined, { shadows: false }).manualShadows, false);
+  assert.equal(probes, 0);
+  assert.equal(findContext(canvas).manualShadows, false);
+  assert.equal(probes, 1);
+  assert.equal(releases, 2);
 });

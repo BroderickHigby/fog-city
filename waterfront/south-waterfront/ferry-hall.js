@@ -83,7 +83,7 @@ function directory(ctx) {
   ctx.restore();
 }
 
-export function marketHall() {
+export function marketHall({ deferNave = false } = {}) {
   const b = new Builder();
   passage(b);
   b.box(0,3.24,1.4,4.1,1.08,.12,0,[.38,.244,.092]);
@@ -134,7 +134,7 @@ export function marketHall() {
       hall.add(sign);
     }
   }
-  addNave(hall);
+  if (!deferNave) addNave(hall);
   return hall;
 }
 

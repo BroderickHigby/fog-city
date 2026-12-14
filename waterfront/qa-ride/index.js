@@ -434,7 +434,7 @@ export function attachQaRide(flight, ctx) {
     if (ready()) requestAnimationFrame(go);
     else new MutationObserver((_, ob) => { if (ready()) { ob.disconnect(); requestAnimationFrame(go); } }).observe(fly, { attributes: true, attributeFilter: ['disabled'] });
   }
-  addEntries();
+  if (params.has('qa') || params.has('perf')) addEntries();
 
   // ---- the agent's handle (scripts/qa/waterfront/qa-ride.mjs) ----
   const api = {
