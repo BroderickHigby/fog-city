@@ -121,7 +121,7 @@ const HOW = Object.freeze({
   rematch: 'A rival asked for a rematch. Menu, Garage and shop, Rivals: Race the rematch. No stake.',
   playground: 'The map (L) shows every Playground challenge. Drive to one, then Start (Y).',
   postcard: 'Menu, Postcard album: an empty frame says where to stand. Photo (P) takes the picture.',
-  daily: 'Today\'s shift is on the start screen under More (reload to get there): three fares, then a race.',
+  daily: 'Three fares, then a race. It starts from the start screen, under More (reload the page to get there).',
   flow: 'Near misses, drifts and jumps in free roam build a chain. It banks as tips when it ends clean.',
   tips: 'Tips come from the chains you bank in free roam.',
   blocks: 'Any block you have not driven before counts.',
@@ -177,7 +177,7 @@ export const TEMPLATES = Object.freeze([
 
   // ---------------- today's shift
   T('daily-finish', 'M', 'daily', 22000, 1, () => 'Finish today\'s shift', { on: (o) => Boolean(o.daily), how: HOW.daily }),
-  T('daily-top3', 'L', 'daily', 40000, 1, () => 'Finish top 3 in today\'s shift', { when: top3, on: (o) => Boolean(o.daily), how: 'The shift ends with a race: finish it third or better. Start screen, More (reload to get there).' }),
+  T('daily-top3', 'L', 'daily', 40000, 1, () => 'Finish top 3 in today\'s shift', { when: top3, on: (o) => Boolean(o.daily), how: 'Three fares, then a race: finish it third or better. Start screen, under More (reload the page to get there).' }),
 
   // ---------------- flow: free roam scores
   T('flow-moves-s', 'S', 'flow', 5000, 3, (g) => `Bank a ${g.need}-move chain`, { rule: 'best', field: 'moves', on: flow, how: HOW.flow }),
