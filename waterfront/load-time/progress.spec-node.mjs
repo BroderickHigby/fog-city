@@ -30,7 +30,9 @@ function bytesAt(kb, ms) {
 function replay(rec, { plan = 1, cpu = rec.device.cpu, learned = null, profile = rec.device.webkit ? WEBKIT : null } = {}) {
   const model = createLoadProgress({ first: rec.first * 1000 * plan, late: rec.late * 1000 * plan }, { cpu, profile, learned });
   const events = [];
-  for (let ms = 0; ms < rec.playable; ms += 200) events.push([ms, 'tick']);
+  // (no tick while the task that builds the world runs: bar.js aims on a timer, and the task holds the page)
+  const busy = (ms) => rec.prepare > 0 && ms > rec.marks['got-world'] - rec.prepare && ms < rec.marks['got-world'];
+  for (let ms = 0; ms < rec.playable; ms += 200) if (!busy(ms)) events.push([ms, 'tick']);
   for (const [name, ms] of Object.entries(rec.marks)) events.push([ms, name]);
   events.sort((a, b) => a[0] - b[0]);
   let next = 0, before = 0, wentBack = 0, worst = 0, worstAt = 0, slowestSecond = Infinity;
@@ -63,7 +65,7 @@ test('on the recorded loads the bar stays near the share of the wait that is ove
   for (const rec of LOADS) {
     const run = replay(rec);
     assert.equal(run.wentBack, 0, `${rec.name}: the bar went back`);
-    // (measured 2026-12-13: 8.4 points on the 12 Mbit/s load, where the connection slowed down half way; 7.5 and 4.0 on the fast ones)
+    // (2026-12-14: 8.4 points on the 12 Mbit/s load, where the connection slowed down half way; 7.5 and 7.1 on the fast ones)
     assert.ok(Math.abs(run.worst) <= 0.12, `${rec.name}: ${points(run.worst)} from the line at ${run.worstAt} ms`);
     assert.ok(run.atFrame >= 0.85 && run.atFrame < 1, `${rec.name}: the bar was at ${points(run.atFrame)} when the first frame came`);
     assert.ok(run.slowestSecond > 0.001, `${rec.name}: the bar stood still for a second`);
@@ -109,17 +111,32 @@ test('a first frame that is late keeps the bar short of the end; only the first 
 
 test('aim gives the path from now as [seconds, share] steps that only rise', () => {
   const model = createLoadProgress({ first: 10e6, late: 2e6 }, { rate: 1e6 });
-  const path = model.aim(0);
+  const path = model.aim(0), eta = model.eta(0);
   assert.deepEqual(path[0], [0, 0]);
-  assert.equal(path[1][1], HOLD_AT);
-  assert.ok(path[1][0] > 10, 'ten megabytes at one megabyte a second take more than ten seconds');
+  assert.ok(path.find(([, share]) => share === HOLD_AT)[0] > eta, 'past the world\'s moment the path is slower');
   for (let i = 1; i < path.length; i++) assert.ok(path[i][0] > path[i - 1][0] && path[i][1] > path[i - 1][1]);
+  // The first step ends when the world is due (its files, then its task), on the line to HOLD_AT at eta.
+  const [due, share] = path[1];
+  assert.ok(due > 10 && due < eta, `ten megabytes at one megabyte a second take more than ten seconds (${due} s)`);
+  assert.ok(Math.abs(share - HOLD_AT * due / eta) < 1e-9);
   // Half way, the connection turns out twice as fast: the bar goes on from where it is, sooner to the end.
   model.bytes(0, 0);
   model.bytes(10e6, 5);
   const again = model.aim(5);
   assert.ok(Math.abs(again[0][1] - model.shown(5)) < 1e-12);
-  assert.ok(again[1][0] < path[1][0] - 5);
+  assert.ok(model.eta(5) < eta - 5);
+});
+
+test('a long task on a device slower than taken: past the moment the next mark was due, the bar slows down', () => {
+  // A fast line and a device 9 times slower than the reference, taken as 2.5 times. The world's task
+  // holds the page from 5.8 s to 13 s: nothing aims the bar again meanwhile, and the compositor moves it
+  // along the last path. Without the slower part (LATE_PACE) it was at 86 % at 13 s (in the cloud with
+  // a 4 times slower processor: 86 % at 12 s of a 49 s wait).
+  const model = createLoadProgress({ first: 20e6, late: 6e6 }, { cpu: 2.5 });
+  for (let t = 0; t <= 5.81; t += 0.2) { model.bytes(Math.min(26e6, t * 20e6), t); model.aim(t); }
+  const from = model.shown(5.8), then = model.shown(13);
+  assert.ok(then < 0.7, `at 13 s the bar is at ${points(then)}`);
+  assert.ok(then > from + 0.1, `it still moves (${points(from)} at 5.8 s)`);
 });
 
 test('with no plan in the page the stages alone drive the bar', () => {

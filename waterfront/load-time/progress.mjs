@@ -8,9 +8,10 @@
 //            build writes the start's files and their sizes into the page (./opening-plan.mjs).
 //   stages   what is still to build after the downloads (streets, city, first frame), at the speed
 //            this device has shown. The stage times are those of the reference Mac (REFERENCE).
-// From where it is, the bar then runs straight to HOLD_AT at that moment. A good estimate gives a
-// straight line. An estimate that was too short makes the bar slow down: it never stops and never
-// goes back, and it reaches the end only when the game says the street is on screen.
+// From where it is, the bar then runs straight to HOLD_AT at that moment (past the moment the next
+// mark is due, at LATE_PACE: no long task carries it far ahead). A good estimate gives a straight
+// line. An estimate that was too short makes the bar slow down: it never stops and never goes back,
+// and it reaches the end only when the game says the street is on screen.
 
 /** Start-up marks (./timings.js markLoad) the bar listens for, in order. */
 export const STAGES = ['world', 'streets', 'city', 'built', 'playable'];
@@ -37,6 +38,15 @@ const TAIL_S = 0.7;
 const STAGE_FLOOR = 0.15;
 /** A 'world' mark within this many times the device's own time for it: the downloads did not hold the start up. */
 const FAST_WITHIN = 1.4;
+/**
+ * Past the moment the next mark is due, the path goes on at this share of its speed. While one long
+ * task runs, nothing aims the bar again and the compositor moves it along the last path: on a device
+ * slower than taken, the bar then slows down there instead of running far ahead (measured in the
+ * cloud with a 4 times slower processor: 86 % at 12 s of a 49 s wait without this).
+ */
+export const LATE_PACE = 0.25;
+/** The next mark is taken as due no sooner than this: the bar aims again every 0.2 s (bar.js TICK_MS) while the page is free. */
+const DUE_MIN_S = 0.5;
 /** Bytes a second assumed until the connection has shown its speed (40 Mbit/s). */
 export const DEFAULT_RATE = 5e6;
 /** The connection has shown its speed after this long with this many bytes in. */
@@ -91,6 +101,23 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     const network = reached.has('city') ? 0 : Math.max(0, first + late - got) / r + tail;
     return Math.max(build, network, 0.05);
   }
+  /** Seconds from t to the next mark (STAGES), as eta() takes it. */
+  function due(t) {
+    const r = speed(t);
+    if (!reached.has('world')) {
+      // The world is built in one long task once its files are in (until bar.js has timed that task).
+      const network = Math.max(0, first - got) / r + (timed ? 0 : k * REFERENCE_PREPARE_S);
+      return Math.max(network, takes('first') - t, DUE_MIN_S);
+    }
+    let from = reached.get('world');
+    for (const stage of STAGES.slice(1)) {
+      if (reached.has(stage)) { from = reached.get(stage); continue; }
+      const own = Math.max(from + takes(stage) - t, takes(stage) * STAGE_FLOOR);
+      const files = reached.has('city') ? 0 : Math.max(0, first + late - got) / r;
+      return Math.max(own, files, DUE_MIN_S);
+    }
+    return DUE_MIN_S;
+  }
   /** Where the bar is at t. */
   function shown(t) {
     if (t <= knots[0][0]) return knots[0][1];
@@ -107,7 +134,14 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     const from = shown(t);
     if (done === null && from < HOLD_AT) {
       let at = t + Math.max(0.05, eta(t));
-      knots = [[t, from], [at, HOLD_AT]];
+      knots = [[t, from]];
+      // Straight to HOLD_AT at that moment, but past the moment the next mark is due at LATE_PACE.
+      const next = t + due(t);
+      if (next < at - 0.05) {
+        knots.push([next, from + (HOLD_AT - from) * (next - t) / (at - t)]);
+        at = next + (at - next) / LATE_PACE;
+      }
+      knots.push([at, HOLD_AT]);
       for (const [seconds, share] of OVERTIME) knots.push([(at += seconds), share]);
     }
     return [[0, from], ...knots.filter(([at]) => at > t).map(([at, share]) => [at - t, share])];
