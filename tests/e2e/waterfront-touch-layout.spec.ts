@@ -658,6 +658,37 @@ test("Drive free restores the menu race once the last passenger has left", async
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 
+  test("desktop race position and clock fit between the location and Photo, Multiplayer and Menu", async ({ page }) => {
+    await mountRaceHud(page);
+    await page.goto("/waterfront/?best=209");
+    await page.addStyleTag({ url: "/waterfront/album/album.css" });
+    await page.evaluate(() => {
+      document.getElementById("race-place")!.textContent = "4th of 8";
+      document.getElementById("race-gap")!.textContent = "▲ Juno Reyes 0.2 s · ▼ Wes Pemberton 0.0 s";
+      document.getElementById("race-clock")!.textContent = "0:07.2 · 4.7 km to go";
+    });
+    for (const [width, height] of [[1440, 900], [1152, 720], [1024, 768], [800, 600], [600, 420]] as const) {
+      await page.setViewportSize({ width, height });
+      const status = page.locator("#race-status");
+      await expect(status).toBeVisible();
+      const bounds = await status.evaluate(el => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const bar = el.getBoundingClientRect();
+        return {
+          left: bar.left - box("#hud header").right,
+          right: box("#hud nav").left - bar.right,
+          overflow: el.scrollWidth - el.clientWidth,
+        };
+      });
+      expect(bounds.left, String(width)).toBeGreaterThan(0);
+      expect(bounds.right, String(width)).toBeGreaterThan(0);
+      expect(bounds.overflow, String(width)).toBeLessThanOrEqual(1);
+      for (const id of ["race-place", "race-gap", "race-clock", "album-photo-btn", "mp-open", "menu"]) {
+        await expect(page.locator(`#${id}`)).toBeVisible();
+      }
+    }
+  });
+
   test("Ride Along leaves the F prompt, first hint and Bay FM clear", async ({ page }) => {
     await page.clock.install();
     await page.clock.pauseAt(new Date(Date.now() + 1000));
