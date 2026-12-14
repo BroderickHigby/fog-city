@@ -5,7 +5,8 @@
 // Measured 2026-12-13: each file here was held back in a test load and the first frame came all
 // the same. Together they are 2.2 MB of the 6 MB the start asked for between the 'world' mark and
 // the first frame. A file must leave this list when the start begins to wait for it; should that be
-// missed, the gate lets the held files go as soon as nothing else is on the line (IDLE_RELEASE_MS).
+// missed, the gate lets the held files go as soon as nothing else is on the line (IDLE_RELEASE_MS), or
+// nothing on it has moved for a while (STUCK_MS).
 export const AFTER_FRAME = Object.freeze([
   'models/crowd/driver.glb', // the driver takes the seat a moment after the street shows
   'models/anim/mixamo-crowd.json', // near walkers: their stand-ins walk until the bodies are in
@@ -19,6 +20,11 @@ const KEYS = new Set(AFTER_FRAME);
 export const afterFrame = (key) => KEYS.has(key);
 /** Held files go when no request has moved for this long: the line is free, or the start waits for one of them after all. */
 export const IDLE_RELEASE_MS = 1500;
+/**
+ * Held files also go when nothing on the line has moved for this long while requests are still open:
+ * a request that hangs (a game server that does not answer) must not keep the start waiting on a held file.
+ */
+export const STUCK_MS = 5000;
 /** After the frame the held files have the line to themselves for at most this long; then every other held file joins. */
 export const ALONE_MS = 3000;
 
@@ -33,14 +39,16 @@ export function createLaterHold({
   const waiting = [];
   let timer = null, open = false, alone = 0, next = null;
   const check = () => {
-    if (!open && waiting.length && busy() === 0 && idleFor() > IDLE_RELEASE_MS) release(false);
+    const idle = idleFor();
+    if (!open && waiting.length && idle > IDLE_RELEASE_MS && (busy() === 0 || idle > STUCK_MS)) release(false);
     if ((open || !waiting.length) && timer !== null) { stop(timer); timer = null; }
   };
   function release(first) { for (const go of waiting.splice(0)) go(first); }
   function others() { alone = 0; const go = next; next = null; go?.(); }
   return {
     /**
-     * Resolves when the first frame is on screen, or when the line has been free for IDLE_RELEASE_MS.
+     * Resolves when the first frame is on screen, when the line has been free for IDLE_RELEASE_MS, or
+     * when nothing on it has moved for STUCK_MS.
      * With true, the file goes first after the frame: call arrived() when it is in.
      */
     wait() {

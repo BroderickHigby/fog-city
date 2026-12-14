@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AFTER_FRAME, ALONE_MS, IDLE_RELEASE_MS, afterFrame, createLaterHold } from './after-frame.mjs';
+import { AFTER_FRAME, ALONE_MS, IDLE_RELEASE_MS, STUCK_MS, afterFrame, createLaterHold } from './after-frame.mjs';
 import { OPENING } from './opening-plan.mjs';
 import { HEAVY, makeClassifier } from './policy.mjs';
 
@@ -75,6 +75,20 @@ test('a free line lets the held files go before the frame: the start may wait fo
   tick();
   assert.equal(await settled(next), false);
   assert.equal(state.timers.size, 1);
+});
+
+test('a request that hangs does not keep the held files back: nothing moving for STUCK_MS lets them go', async () => {
+  const { state, hold, tick } = bench();
+  state.inflight = 1; // (it never answers)
+  const file = hold.wait();
+  state.idle = STUCK_MS - 100;
+  tick();
+  assert.equal(await settled(file), false, 'a large file may be arriving in one long piece');
+  state.idle = STUCK_MS + 1;
+  tick();
+  assert.equal(await settled(file), true);
+  assert.equal(await file, false, 'let go before the frame');
+  assert.equal(state.timers.size, 0);
 });
 
 test('after the frame the held files have the line to themselves until they are in', async () => {

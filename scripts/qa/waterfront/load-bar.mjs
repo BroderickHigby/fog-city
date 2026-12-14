@@ -117,7 +117,25 @@ try {
       if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
     }
     await page.goto(base + (query ? (base.includes('?') ? '&' : '?') + query : ''), { waitUntil: 'commit' });
-    await page.waitForFunction(() => document.body?.classList.contains('city-ready'));
+    try {
+      await page.waitForFunction(() => document.body?.classList.contains('city-ready'));
+    } catch (e) {
+      // No first frame: say where the start stopped, so a failed run on a busy machine can be read.
+      const stuck = await page.evaluate(() => {
+        const bar = window.__fcLoadBar?.info() ?? null;
+        return {
+          atS: +(performance.now() / 1000).toFixed(1), marks: window.__fcLoad?.info().detail.marks ?? [],
+          gate: window.__loadGate?.stats() ?? null, bar: bar && { shown: bar.shown, eta: bar.eta, over: bar.over },
+          visible: document.visibilityState, files: performance.getEntriesByType('resource').length,
+          lastIn: performance.getEntriesByType('resource').sort((a, b) => b.responseEnd - a.responseEnd).slice(0, 6)
+            .map((r) => [r.name.split('?')[0].split('/').slice(-2).join('/'), +(r.responseEnd / 1000).toFixed(1)]),
+        };
+      }).catch((err) => ({ unreadable: String(err).slice(0, 200) }));
+      console.log(`visit ${visit}: no first frame. Where the start stopped: ${JSON.stringify(stuck)}`);
+      errors.push(`visit ${visit}: no first frame (${String(e).split('\n')[0]})`);
+      await page.close();
+      break;
+    }
     await page.waitForTimeout(2000);
     // (the files a slow start holds until the frame: give them time to come in)
     await page.waitForFunction((files) => {
@@ -168,7 +186,11 @@ try {
     console.log(`visit ${visit}: first frame ${run.firstFrameS} s; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
     console.log(`  stage times (s): ${JSON.stringify(run.stageTimesS)}; device ${JSON.stringify(run.device)}`);
     console.log(`  stored for the next visit: ${got.stored}`);
-    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, all in ${run.heldInAfterFrameS} s after it` : '  held until the first frame: nothing (not a slow start)');
+    // (a negative time is no fault: the hold lets its files go before the frame when the line is free, IDLE_RELEASE_MS)
+    const heldLine = run.heldInAfterFrameS === null || run.heldInAfterFrameS > 0
+      ? `all in ${run.heldInAfterFrameS} s after it`
+      : `all in ${-run.heldInAfterFrameS} s before it (the line was free, so the hold let them go early)`;
+    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}` : '  held until the first frame: nothing (not a slow start)');
     if (!before.length) errors.push(`visit ${visit}: no loading bar on the page`);
     if (wentBack) errors.push(`visit ${visit}: the bar went back ${wentBack} times`);
     if (!run.removedAfter) errors.push(`visit ${visit}: the bar was still there 2 s after the first frame`);
@@ -202,7 +224,7 @@ if (planReport) {
   console.log("  listed, not in before the 'built' mark (the sky module is not loaded at low quality): " + (planReport.listedNotFetched.join(', ') || 'none'));
   console.log("  in the other part (first: before the 'world' mark, late: up to 'city', after: later): " + (planReport.otherPart.join(', ') || 'none'));
   console.log("  in before the 'city' mark, not listed (64 kB and more): " + (planReport.fetchedNotListed.join(', ') || 'none'));
-} else {
+} else if (runs.length) {
   console.log('the page carries no opening plan (a dev server): the bar goes by the stages alone');
 }
 const last = runs.at(-1);
