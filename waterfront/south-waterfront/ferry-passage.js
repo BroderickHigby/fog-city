@@ -1,7 +1,7 @@
 // The tower's historic gallery, market crossing and doors onto the back plaza.
 // Port of San Francisco ground-floor drawing, https://www.sfport.com/media/9505/download#page=23
 // The trim and fixtures are interpretations. Both entrances share the foot plan.
-import { door, floor, lobby, crossAisle, frontLobby, backLobby, backDoor, doorHalf, rampEnd, near, far } from './ferry-hall-plan.mjs';
+import { door, floor, lobby, crossAisle, frontLobby, backLobby, backDoor, doorHalf, rampEnd, near, far, center } from './ferry-hall-plan.mjs';
 
 const trim = [.82,.713,.551], wall = [.646,.508,.356], bronze = [.067,.061,.049];
 const stone = [.28,.24,.201], brass = [.54,.343,.131], glass = [.102,.163,.185];
@@ -35,7 +35,9 @@ export function passage(b) {
   span(crossAisle,frontLobby,near,4);
   span(crossAisle,far,backLobby,3);
   span(lobby,backLobby,backDoor,3);
-  // The nave floor already extends 1.5 m into each arch. Never stack slabs.
+  // Keep the entire floor under the shoppers even before the shops are built.
+  // The nave slab extends 1.5 m into each arch.
+  box(0,0,center,200,floor,11,slab);
   box(0,0,(door+frontLobby)/2,2*lobby,floor,frontLobby-door,slab);
   box(0,0,(frontLobby+near-1.5)/2,2*crossAisle,floor,near-1.5-frontLobby,slab);
   box(0,0,(far+1.5+backLobby)/2,2*crossAisle,floor,backLobby-far-1.5,slab);

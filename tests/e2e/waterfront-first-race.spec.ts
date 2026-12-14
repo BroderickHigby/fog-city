@@ -81,6 +81,37 @@ async function look(page: Page, ticks: number) {
 // A small view: under the software renderer a frame is drawn between the driver's looks, and its cost is the test's time.
 test.use({ viewport: { width: 480, height: 300 } });
 
+test("the early grid respects a muted link and restores keyboard start after Options", async ({ page }) => {
+  // Keep the real grid and radio up while the 3D bootstrap is pending.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript", body: "import '/waterfront/menu-starts/grid.js';",
+  }));
+  await page.addInitScript(() => localStorage.setItem("bayFmOn", "1"));
+  const songs: string[] = [];
+  page.on("request", request => {
+    // Vite imports the URL as a script. Only a fetch or media request downloads the recording.
+    if (["media", "fetch"].includes(request.resourceType()) && request.url().includes("all-i-want-is-tonight")) {
+      songs.push(request.url());
+    }
+  });
+  await page.goto("/waterfront/?mute=1&analytics=off");
+  const start = page.locator("#early-race");
+  await expect(start).toBeFocused();
+  await page.keyboard.press("w");
+  await expect(start).toHaveText("Cancel start");
+  await expect(page.locator("#radio")).toHaveAttribute("aria-pressed", "false");
+  for (const key of ["w", "ArrowUp"]) {
+    await page.locator("#start-options").click();
+    await page.getByRole("button", { name: "Back to grid" }).click();
+    await expect(start).toBeFocused();
+    await expect(start).toHaveText("Start race");
+    await page.keyboard.press(key);
+    await expect(start).toHaveText("Cancel start");
+  }
+  expect(await page.evaluate(() => localStorage.getItem("bayFmOn"))).toBe("1");
+  expect(songs).toEqual([]);
+});
+
 test("a new player races the first race from the menu to the finish with the keyboard", async ({ page }) => {
   test.setTimeout(25 * 60_000);
   const errors: string[] = [];

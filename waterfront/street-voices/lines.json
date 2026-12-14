@@ -1,0 +1,28 @@
+{
+  "vendor": {
+    "taste": ["Hey, want a taste? These just came in.", "Oh, just one!"],
+    "fog": ["The fog's included. Bags are extra.", "Just the fog, please!"],
+    "favorite": ["Oh, good choice! That's my favorite.", "Make it two!"]
+  },
+  "shopper": {
+    "lunch": "We came for coffee. How is it already lunch?",
+    "sample": "Okay, one more sample, then we catch the ferry.",
+    "bread": "The second loaf is for the walk home."
+  },
+  "street": {
+    "shortcut": "Some shortcut. This is straight uphill!",
+    "sunny": "I swear, it was sunny two blocks ago.",
+    "dog": "My dog has a better raincoat than I do.",
+    "rent": "Look at that fog. Rolls in like it pays rent.",
+    "lease": "She put her sourdough starter on the lease!",
+    "stairs": "Wait, does this street turn into stairs?",
+    "skates": "So, my accountant just went by on roller skates.",
+    "parking": "We found parking. I'm buying a lottery ticket."
+  },
+  "pairs": {
+    "jacket": ["Did you bring a jacket?", "I brought two. One for each block!"],
+    "startup": ["Is your startup still just a group chat?", "Yeah, but now it's invite only."],
+    "toast": ["You paid how much for toast?", "Hey, the view was free!"],
+    "line": ["What are we in line for?", "No idea. Smells amazing, though."]
+  }
+}

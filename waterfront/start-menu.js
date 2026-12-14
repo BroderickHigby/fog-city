@@ -46,6 +46,8 @@ export function bindStartMenu({ cityStarts, params, sights }) {
       document.body.classList.add('city-ready');
       status.hidden = true;
       for (const id of ['drive','tour','fly-start']) document.getElementById(id).disabled = false;
+      // Make the race focusable in the same frame that removes the early button.
+      document.getElementById('sticky-intro-race')?.removeAttribute('disabled');
       startAnalytics();
       const mode = params.get('enter');
       if (['driver', 'tour', 'flight'].includes(mode)) {

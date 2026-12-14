@@ -25,7 +25,7 @@ import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
-import { createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
+import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { sportsVehicles } from '../street-vehicles.mjs';
@@ -287,11 +287,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
 
   function ensureView() {
     if (view || loading) return loading;
-    loading = createView().then((v) => {
+    loading = createView().then(async (v) => {
+      v.setVisible(false);
+      v.setPaint(DAX_PAINT);
+      const wait = prepareRaceBody(v.body);
+      if (wait) await wait;
       gridBody.release();
       view = v;
       record.ownView = v;
-      v.setPaint(DAX_PAINT);
       v.setVisible(ACTIVE.includes(state.phase) && dax !== null);
       if (dax) takeover?.seat(record, v.cabin);
       loading = null;
@@ -1032,7 +1035,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (H) · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
     if (state.phase === 'result') return 'Honk for a rematch (H)';
-    if (noticeOpen(state)) return 'Honk to race Dax (H)';
+    if (!touchKeys && noticeOpen(state)) return 'Honk to race Dax (H)';
     return null;
   }
 
