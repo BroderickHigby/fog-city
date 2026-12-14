@@ -297,7 +297,10 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   };
   // Non-enumerable, so the full world has exactly today's keys once it is in.
   if (startArea) Object.defineProperty(result.world, 'startArea', { value: startArea.area ?? true, configurable: true, writable: true, enumerable: false });
-  const fullWorld = () => full ??= startArea ? upgrade() : Promise.resolve(result.world);
+  // (a failed upgrade is forgotten, so the next call reads the files again)
+  const fullWorld = () => full ??= startArea
+    ? upgrade().catch(error => { full = null; throw error; })
+    : Promise.resolve(result.world);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
   const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMissionPalms(streetTrees)));
   const fanClass = wharfTrees.classes.length;

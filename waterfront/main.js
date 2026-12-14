@@ -376,8 +376,13 @@ async function start() {
   // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
   const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && openingWanted(params) &&
     deferStartAllowed(params) && params.get('startArea') !== '0';
-  let restPack = null; // (asked for once: at the 'built' mark on the staged start, at once otherwise)
-  const startArea = extras?.rest ? { rest: () => restPack ??= extras.rest(), now: !stagedStart, pause: nextTask } : null;
+  let restPack = null; // (asked for once: at the 'built' mark on the staged start, at once otherwise; again after a failure)
+  const askRest = () => {
+    const asked = Promise.resolve(extras.rest());
+    asked.then(bytes => { if (!bytes && restPack === asked) restPack = null; }, () => { if (restPack === asked) restPack = null; });
+    return asked;
+  };
+  const startArea = extras?.rest ? { rest: () => restPack ??= askRest(), now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
     await Promise.all([
@@ -3105,9 +3110,11 @@ async function start() {
       await afterFullWorld();
       markLoad('full-world-done');
     }, error => {
+      // Without the rest there are no buildings to hit outside the start area, and no far districts:
+      // keep trying while the page is open (2 s, 4 s, ... then every 30 s).
       console.warn('The rest of the city could not load', error);
       worldUpgrade = null;
-      if (++upgradeTries < 5) setTimeout(upgradeWorld, 2000 * upgradeTries);
+      setTimeout(upgradeWorld, Math.min(30000, 2000 * ++upgradeTries));
     });
     return worldUpgrade;
   }

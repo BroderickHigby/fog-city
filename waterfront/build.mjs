@@ -8,7 +8,7 @@ import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
-import { cutColliderPack, inStartArea } from './load-time/start-area.mjs';
+import { cutColliderPack, inStartPack } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -68,7 +68,7 @@ async function writePack(name, bytes) {
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
 // The start-area tiles come first; the page fetches the rest after the first
 // frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
-const [startColliders, restColliders] = cutColliderPack(colliders, inStartArea);
+const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
 const packName = await writePack('streets-start', encodeStreetPack(startColliders));
 const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
