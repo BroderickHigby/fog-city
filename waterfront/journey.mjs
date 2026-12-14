@@ -3,7 +3,7 @@ import { makeCar, stepCar } from '../src/sim/car.ts';
 import { roadGround } from './crossings/streets.mjs';
 import { DT, SIM_VERSION } from '../src/sim/contract.ts';
 import { circleBlockedBand, meshGroundHeight, groundWater } from '../src/sim/world.ts';
-import { KERB_SIDE_M, LANE_SIDE_M } from './fare-kerb.mjs';
+import { CLEARWAY_BEFORE_M, KERB_SIDE_M, LANE_SIDE_M } from './fare-kerb.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v));
@@ -72,7 +72,9 @@ export function clearFareStop(world, curbs, parked, place) {
 export function guidedCurb(route, target) {
   const pos = route.nearest(target.x, target.z);
   if (pos.d < .45 || pos.dist > route.street(pos.s).width / 2 + .6) return false;
-  return [-10, 0, 12].every(offset => Math.cos(route.at(pos.s + offset).heading - target.heading) > .88);
+  // (the run-in is the cab's whole slant from its lane, CLEARWAY_BEFORE_M: a stop just past a turn made every
+  // driver cut the corner into the parked row, Taylor St north of Broadway, playthrough bots 2026-12-14)
+  return [-CLEARWAY_BEFORE_M, -10, 0, 12].every(offset => Math.cos(route.at(pos.s + offset).heading - target.heading) > .88);
 }
 
 // A stop is in the parking strip, KERB_SIDE_M from the kerb. With `laneSide` (a caller whose canStop
