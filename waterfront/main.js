@@ -227,7 +227,7 @@ import { loadGridFleet } from './family-models.js';
 import { createStreetFurnitureLayer } from './street-furniture-layer.js';
 import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
-import { menuItems, stepMenuFocus } from './menu-nav.mjs';
+import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
 import { findContext } from './graphics-check/check.mjs';
@@ -1979,7 +1979,7 @@ async function start() {
       if (k === 'w' || k === 'arrowup') keys.add(k);
       return;
     }
-    if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
+    if (event.target instanceof HTMLSelectElement && !arrowMovesMenuFocus(k, $('options').contains(event.target)) && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
     if (mode === 'flight') {
       if (k === 'escape' && !event.repeat) { event.preventDefault(); leaveFlight(); }
       else if (flight.key(k,true)) event.preventDefault();

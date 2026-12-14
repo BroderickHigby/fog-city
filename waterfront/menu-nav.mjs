@@ -31,3 +31,14 @@ export function stepMenuFocus(root, direction) {
   next.focus({ preventScroll: false });
   return next;
 }
+
+/**
+ * In the pause menu the up and down arrows move the focus, on a list (select) too, as the d-pad does and as the
+ * start menu does. A closed list takes the arrows to change itself (Chrome on Windows and Linux): the down arrow
+ * on "Start in another neighborhood" chose the next start and loaded it at once, so a player who went down the
+ * menu by keys left the drive (playthrough menu-pause-keys, 2026-12-14). Left and right still turn a list.
+ * `key`: KeyboardEvent.key in lower case; `inMenu`: the list is in the pause menu.
+ */
+export function arrowMovesMenuFocus(key, inMenu) {
+  return Boolean(inMenu) && (key === 'arrowup' || key === 'arrowdown');
+}

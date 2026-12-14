@@ -36,3 +36,14 @@ test('an open group shows its items and the summary of a closed group in it', ()
   const root = rootOf([node('DETAILS', { open: true }, [sources, link, node('DETAILS', {}, [credits, node('A', { id: 'hidden' })])])]);
   assert.deepEqual(menuItems(root).map((e) => e.id), ['sources', 'link', 'credits']);
 });
+
+test('in the pause menu the up and down arrows move the focus, on a list too; left and right turn the list', async () => {
+  const { arrowMovesMenuFocus } = await import('./menu-nav.mjs');
+  assert.equal(arrowMovesMenuFocus('arrowdown', true), true);
+  assert.equal(arrowMovesMenuFocus('arrowup', true), true);
+  assert.equal(arrowMovesMenuFocus('arrowleft', true), false);
+  assert.equal(arrowMovesMenuFocus('arrowdown', false), false);
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
+  assert.match(main, /event\.target instanceof HTMLSelectElement && !arrowMovesMenuFocus\(k, \$\('options'\)\.contains\(event\.target\)\)/);
+});
