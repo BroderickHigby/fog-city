@@ -1209,6 +1209,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
         grid-template-rows: 72px;
         grid-template-areas: "steer horn . drift boost drive";
       }
+      & #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
       & #touch button { height: 44px; }
     }
   }

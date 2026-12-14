@@ -291,6 +291,35 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
   }
 });
 
+test("walking beside Dax keeps Back and Walk separate on short race screens", async ({ page }) => {
+  await mountRaceHud(page);
+  await page.setViewportSize({ width: 480, height: 320 });
+  await page.goto("/waterfront/?best=209");
+  // The race stays active when the player gets out beside Dax. Match syncWalkingControls.
+  await page.evaluate(() => {
+    const key = (name: string) => document.querySelector<HTMLButtonElement>(`#touch [data-key="${name}"]`)!;
+    document.getElementById("jump")!.hidden = key("w").hidden = key("s").hidden = false;
+    document.getElementById("meter")!.hidden = document.getElementById("drive-stick")!.parentElement!.hidden = true;
+    key("drift").hidden = key("horn").hidden = true;
+    key("shift").textContent = "Run";
+    key("shift").setAttribute("aria-label", "Run");
+  });
+  const controls = page.locator("#touch");
+  for (const width of [480, 509, 510]) {
+    await page.setViewportSize({ width, height: 320 });
+    let right = 0;
+    for (const name of ["Back", "Jump", "Run", "Walk"]) {
+      const button = controls.getByRole("button", { name, exact: true });
+      const box = (await button.boundingBox())!;
+      expect(box.x, name).toBeGreaterThanOrEqual(right + 8);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+      await button.tap({ trial: true, timeout: 3000 });
+      right = box.x + box.width;
+    }
+  }
+});
+
 test("race landmarks leave the standings, map and touch navigation clear", async ({ page }) => {
   await mountRaceHud(page);
   const cdp = await page.context().newCDPSession(page);
