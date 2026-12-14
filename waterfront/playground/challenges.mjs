@@ -36,6 +36,7 @@ export const DISTRICTS = Object.freeze([
  * DISTRICTS only), so a new part of town can start with one thing to do.
  */
 export const MORE_DISTRICTS = Object.freeze([
+  { id: 'noe-valley', name: 'Noe Valley', lat: 37.7491, lon: -122.4344 },
 ].map((d) => Object.freeze({ ...d, ...toLocal(d.lat, d.lon) })));
 export const ALL_DISTRICTS = Object.freeze([...DISTRICTS, ...MORE_DISTRICTS]);
 
