@@ -13,7 +13,7 @@ export const ROUTE_HINT = Object.freeze([
   [100, 169], [-70, -49], [-268, -323], [-573, -755], [-1293, -1380], [-1858, -1109],
   [-3350, -905], [-3882, -1215], [-4576, -1097], [-5600, -1100],
 ]);
-/** Tall enough to read on the skyline from the whole route (kept for callers; no longer a filter). */
+/** Tall enough to read on the skyline from the whole route. */
 export const SKYLINE_LANDMARKS = new Set(['golden-gate-bridge', 'bay-bridge-west', 'sutro-tower', '415-mission', '600-montgomery']);
 /** The old route corridor width (kept for callers; splitLandmarks no longer filters by it). */
 export const ROUTE_LANDMARK_M = 2600;
@@ -49,4 +49,17 @@ export function splitLandmarks(doc, spawn) {
     spawn: picked.filter((l) => l.d <= SPAWN_LANDMARK_M),
     rest: picked.filter((l) => l.d > SPAWN_LANDMARK_M),
   };
+}
+
+/** Remove a batch from the pending list before any async terrain or model work. */
+export function takeNearbyLandmarks(pending, x, z) {
+  const batch = [];
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const site = pending[i];
+    if (SKYLINE_LANDMARKS.has(site.entry.id) || Math.hypot(site.x - x, site.z - z) <= 1700) {
+      batch.push(site);
+      pending.splice(i, 1);
+    }
+  }
+  return batch.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
 }

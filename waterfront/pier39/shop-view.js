@@ -21,6 +21,11 @@ function doorPanel(frames,panes,center,width,handleSide) {
   }
 }
 
+function add(parent,kit,material,cast=true) {
+  const mesh=new T.Mesh(kit.geometry(),material);
+  mesh.receiveShadow=true;mesh.castShadow=cast;parent.add(mesh);
+}
+
 export function addGiftShopRoom(parent) {
   const {width:w,depth,leaf,centres,doorHeight:h}=frontage;
   const room=new T.Group(),[x,z]=shopPoint(0,0);
@@ -29,11 +34,7 @@ export function addGiftShopRoom(parent) {
   const solids=new T.MeshStandardMaterial({vertexColors:true,roughness:.8});
   const glass=new T.MeshStandardMaterial({color:0x99b1b0,roughness:.2,metalness:.1,
     transparent:true,opacity:.17,side:T.DoubleSide,depthWrite:false});
-  const structure=new Builder(),sidelights=new Builder(),lights=new Builder(),displays=new Builder();
-  const add=(parent,kit,material,cast=true)=>{
-    const mesh=new T.Mesh(kit.geometry(),material);
-    mesh.receiveShadow=true;mesh.castShadow=cast;parent.add(mesh);
-  };
+  const structure=new Builder(),sidelights=new Builder();
   // Floor datum follows the measured pavement at the two thresholds.
   box(structure,w/2,-.045,-depth/2,w,.045,depth,oak);
   box(structure,w/2,2.79,-depth/2,w,.15,depth+.2,cream);
@@ -56,6 +57,35 @@ export function addGiftShopRoom(parent) {
     edge=c+2*leaf;
   }
   box(structure,(edge+w)/2,0,0,w-edge,h,.15,oak);
+  add(room,structure,solids);add(room,sidelights,glass,false);
+  // Stock the room before it is visible through the glass. The floor and
+  // hinges stay in place even when the camera leaves during a door swing.
+  const [cx,cz]=shopPoint(w/2,0);
+  let stock;
+  return {
+    setDoor(bank,angle) {
+      for(const leaf of hinges) if(leaf.bank===bank) leaf.pivot.rotation.y=-leaf.side*angle;
+    },
+    update(eye) {
+      const distanceSq=(eye.x-cx)**2+(eye.z-cz)**2;
+      if(!stock && distanceSq<36**2) {
+        stock=shopDisplays(solids);
+        room.add(stock);
+      } else if(stock && distanceSq>54**2) {
+        stock.removeFromParent();
+        for(const mesh of stock.children) {
+          mesh.geometry.dispose();
+          mesh.material.dispose();
+        }
+        stock=undefined;
+      }
+    },
+  };
+}
+
+function shopDisplays(solids) {
+  const stock=new T.Group(),lights=new Builder(),displays=new Builder(),{depth}=frontage;
+  stock.name='Pier 39 souvenir displays';
   // Shallow souvenir shelving gives the glazed bays depth from both sidewalks.
   for(let bay=0;bay<7;bay++) {
     const x=.92+bay*1.55;
@@ -87,14 +117,13 @@ export function addGiftShopRoom(parent) {
     }
     if(bay%2===0) box(lights,x,2.768,-2.15,.86,.025,.11,[1,1,1]);
   }
-  add(room,structure,solids);add(room,sidelights,glass,false);
   // The four practical lights reach the shelves behind the glazing after dark.
   const shelfMaterial=solids.clone();
   shelfMaterial.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.20 * vec3(1.0,0.85,0.65);');
   };
-  add(room,displays,shelfMaterial);
-  add(room,lights,new T.MeshBasicMaterial({color:0xffe1ae}),false);
-  return (bank,angle)=>{for(const leaf of hinges) if(leaf.bank===bank) leaf.pivot.rotation.y=-leaf.side*angle;};
+  add(stock,displays,shelfMaterial);
+  add(stock,lights,new T.MeshBasicMaterial({color:0xffe1ae}),false);
+  return stock;
 }
