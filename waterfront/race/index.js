@@ -26,6 +26,7 @@ import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { nextCourseId } from './next-course.mjs';
 import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -345,8 +346,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           resetM3();
           if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });
           balanceBefore = meter.read().cents;
-          // (the course of this race: the one picked from the list, else the Ferry Building to the Marina)
-          useCourse(courses.find((c) => c.id === pendingPick) ?? courses[0]);
+          // (the course of this race: the one picked from the list; a rematch, the same course again; else the Ferry Building to the Marina)
+          useCourse(courses.find((c) => c.id === nextCourseId({ pick: pendingPick, rematch: e.rematch, current: course?.id, fallback: null })) ?? courses[0]);
           pendingPick = null;
           you = createProgress(course.start);
           banner = null; count = null; lastStand = null;
