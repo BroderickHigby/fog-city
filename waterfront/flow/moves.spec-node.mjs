@@ -150,13 +150,16 @@ test('the car put somewhere else: far away, counters started again, or standing 
   assert.deepEqual(put((c) => { c.z -= 20; }, 60), []);
 });
 
-test('the car stands: under stopSpeed for stopTicks', () => {
+test('the car stands: under stopSpeed for stopTicks, said once a stand', () => {
   const d = createDetector(), car = car0({ speed: 10 });
   detect(d, car, [], 0, 2);
-  const events = run(d, car, 30, 2, (t, c) => { c.speed = t < 10 ? 10 - t : 1; });
-  assert.ok(events.length > 0 && events.every((e) => e.startsWith('stop')));
-  const first = Number(events[0].split('@')[1]);
+  // it slows, stands a while, drives off and stands again
+  const events = run(d, car, 200, 2, (t, c) => { c.speed = t < 10 ? 10 - t : t < 200 ? 1 : t < 260 ? 8 : 0; c.z -= c.speed * 2 / 60; });
+  assert.equal(events.length, 2);
+  assert.ok(events.every((e) => e.startsWith('stop')));
+  const first = Number(events[0].split('@')[1]), second = Number(events[1].split('@')[1]);
   assert.ok(first >= 10 + MOVE.stopTicks - 2 && first <= 10 + MOVE.stopTicks + 4, String(first));
+  assert.ok(second >= 260 + MOVE.stopTicks - 2 && second <= 260 + MOVE.stopTicks + 4, String(second));
 });
 
 /** The car north at `v` past a body on its `side` (-1 left, 1 right) with `gap` m between them, the body north at `bv`. */

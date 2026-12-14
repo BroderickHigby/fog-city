@@ -12,8 +12,12 @@
 export const STREET = Object.freeze({
   /** Grid cell, m. */
   cell: 32,
-  /** Beyond the street's half width (m): the car's own half width and a little more (a parking lane, a wide corner). */
-  slack: 2.5,
+  /**
+   * How far past the kerb the car's centre may be and still count (m). roads.json's widthM runs kerb to kerb, parking
+   * lanes included, so this is only a wheel over the kerb. (The real game, session 2: clean driving in the lanes kept
+   * the centre 1.5 m or more inside the kerb; a car on the sidewalk was 1.2 to 3.3 m past it, where people walk.)
+   */
+  slack: 0.5,
   /** A street with no width in the data is this wide (m). */
   width: 10,
 });

@@ -33,11 +33,12 @@ export function attachFlow(ctx) {
   // Moves count on the street only (people walk on the sidewalks, lawns and plazas). The index is built in idle
   // slices; until it is whole every place counts as street.
   const streets = createStreetIndex(ctx.roads);
-  const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(() => fn(null), 60));
+  const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(() => fn(null), 60));
   function buildStreets(deadline) {
-    // (about 0.15 ms a slice of 2000; a browser that is never idle still gets one batch, about 0.5 ms, each time
-    // the callback times out: the whole city takes some 13 ms)
-    if (!deadline || deadline.didTimeout) streets.add(4000);
+    // (the whole city is some 13 ms of work: about 0.15 ms a slice of 2000. A browser that is never idle still gets
+    // a batch of about 0.6 ms each time the callback times out, so the index is whole within some 10 s; in the full
+    // game on this cloud machine, one frame a second, it took 130 s with the first, smaller batches)
+    if (!deadline || deadline.didTimeout) streets.add(8000);
     while (!streets.done && deadline && deadline.timeRemaining() > 2) streets.add(2000);
     if (!streets.done) idle(buildStreets);
   }

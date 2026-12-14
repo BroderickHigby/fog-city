@@ -51,4 +51,9 @@ test('the real city: the Marina loop is street, Marina Green, the Ferry Building
   // Marina Blvd by Marina Green, in its lanes, and Chestnut St at Fillmore
   for (const [x, z] of [[-3853.75, -1212.76], [-4142.55, -1173.48], [-4037.75, -540.84], [-3799.31, -901.76]]) assert.equal(index.on(x, z), true, x + ',' + z);
   for (const [name, x, z] of [['Marina Green lawn', -3941, -1290], ['Ferry Building plaza', 30, 10], ['Golden Gate Park lawn', -6500, 2300], ['the Pemberton Pl stairway', -4686, 4127.4]]) assert.equal(index.on(x, z), false, name);
+  // Where the car was in the real game (session 2, off Divisadero St): 0.4 m inside the kerb, and up on the sidewalk
+  // 1.3 m past it (a person walked into it there) and 1.8 m past it.
+  assert.equal(index.on(-4374.03, -745.98), true);
+  assert.equal(index.on(-4376.42, -750.16), false);
+  assert.equal(index.on(-4370.81, -712.02), false);
 });

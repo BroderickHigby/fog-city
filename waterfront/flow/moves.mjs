@@ -158,7 +158,8 @@ export function detect(d, car, bodies = [], count = bodies.length, ticks = 1, st
   d.street = street;
 
   // The car stands.
-  if (v < MOVE.stopSpeed) { d.still += ticks; if (d.still >= MOVE.stopTicks) push(d, 'stop'); } else d.still = 0;
+  // (once a stand: when the car has stood stopTicks)
+  if (v < MOVE.stopSpeed) { const was = d.still; d.still = Math.min(9999, was + ticks); if (was < MOVE.stopTicks && d.still >= MOVE.stopTicks) push(d, 'stop'); } else d.still = 0;
 
   // Air, and the landing after it.
   const grounded = car.grounded !== false;
