@@ -630,6 +630,7 @@ test("Drive free restores the menu race once the last passenger has left", async
     contentType: "text/javascript",
     body: `
       import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
+      import { attachLivelyFares } from '/waterfront/lively-fares/index.js';
       import { fareTarget } from '/waterfront/journey.mjs';
       const $ = id => document.getElementById(id);
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
@@ -646,6 +647,7 @@ test("Drive free restores the menu race once the last passenger has left", async
       attachSticky({ $, roads, get: () => ({ ...state, target: fareTarget(state.fare) }),
         race: { info: () => ({ phase: 'idle' }), previewOpening() {} },
         meter: { adjust() {} }, act: { requestRider() {} } });
+      attachLivelyFares({ get: () => state });
     `,
   }));
   await page.goto("/waterfront/?opening=1");
@@ -661,6 +663,20 @@ test("Drive free restores the menu race once the last passenger has left", async
     await step(id, "boarded", "drop");
     await expect(shortcut).toHaveJSProperty("hidden", true);
     await step(id, "boarded", "complete");
+    if (id === 1) {
+      // The shift and payment animations can still be visible as the countdown starts.
+      await step(id, "walking-off");
+      await page.setViewportSize({ width: 480, height: 320 });
+      await page.clock.runFor(900);
+      const overlays = page.locator("#lively-rating.on, #lively-tip.on, #sticky-fare");
+      await expect(overlays).toHaveCount(3);
+      await expect(overlays.filter({ visible: true })).toHaveCount(3);
+      await page.locator("#race-status").evaluate(el => el.removeAttribute("hidden"));
+      await expect(page.locator("#lively-caption")).toBeVisible();
+      await expect(overlays.filter({ visible: true })).toHaveCount(0);
+      await page.locator("#race-status").evaluate(el => el.setAttribute("hidden", ""));
+      await expect(overlays.filter({ visible: true })).toHaveCount(3);
+    }
   }
   await page.getByRole("button", { name: "Drive free" }).tap();
   await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));

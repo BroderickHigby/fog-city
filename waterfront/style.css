@@ -766,6 +766,9 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
   body:has(#race-status:not([hidden])) #sticky-toast { left: auto; right: 18px; top: 144px; }
 }
 @media (pointer: coarse) {
+  /* A race can start before the previous tip and rating fade. The shift
+     is paused during the race, so its fare panel can wait too. */
+  body:has(#race-status:not([hidden])) :is(#lively-layer, #sticky-fare) { visibility: hidden; }
   body:has(#race-status:not([hidden])) #hud > header { display: none; }
   body:has(#race-status:not([hidden])) #sticky-toast small { display: none; }
 }
