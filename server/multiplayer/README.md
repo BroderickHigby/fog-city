@@ -19,7 +19,9 @@ turns it off again. A page on this machine ignores the meta and needs `?mp=1` (b
   gets a guest account the first time it plays. "Sign in with Google" turns the guest into a Google
   account that follows the player to other devices. The server keeps Google's id for the person and
   the driver name: no email address and no picture.
-- `app.mjs`: the HTTP routes under `/mp/`. `seat.mjs`: one WebSocket's life in a room.
+- `app.mjs`: the HTTP routes under `/mp/`. `seat.mjs`: one WebSocket's life in a room. A connection
+  without a valid session sits in as a visitor under a friendly name: a name a player chose shows only
+  with an account behind it, which reports and bans can reach.
 - `main.mjs`: the Node host (`pnpm rooms`, port 8790). `cloudflare/`: the Cloudflare Worker host,
   with a Durable Object per room and one for the directory.
 - `bot.mjs`: a scripted driver for tests. `cloudflare/smoke.mjs`: a check of a running server from outside.
@@ -73,7 +75,10 @@ A player can report another driver with Report beside the driver's name, in a ro
 say why: the name, the driving, cheating or something else. For each reported account the directory
 keeps the number of reports, the count for each reason, each name that was reported with its count and
 the drivers who reported it (their account ids, up to 20), the time of the first and the last report,
-and where the last one came from (a room, a race or the map). A driver may send 20 reports an hour.
+and where the last one came from (a room, a race or the map). A record keeps up to 12 different names
+(`REPORTS.names`); past that, a report with a new name counts under the driver's name now. A driver may
+send 20 reports an hour, and only from a live account: a deleted or banned one cannot report, and a
+banned one cannot rename itself (it can still delete its data).
 Deleting an account deletes the reports about it and takes its id off the reports it sent (they stay,
 with their counts). A record that falls off the review list (500 accounts) is deleted.
 

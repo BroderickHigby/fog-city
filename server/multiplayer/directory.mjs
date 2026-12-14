@@ -30,6 +30,8 @@ export const REPORTS = Object.freeze({
   perHour: 20,
   /** Accounts the review list keeps, the latest first. */
   listed: 500,
+  /** Different names one account's record keeps; past that, a report counts under the driver's name now. */
+  names: 12,
   /** The reasons a player can pick (protocol.mjs). */
   why: REPORT_WHY,
 });
@@ -145,6 +147,7 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     async rename(token, name) {
       const account = await accountOf(token);
       if (!account) return { error: 'auth', message: 'Sign in again.' };
+      if (account.banned) return { error: 'banned', message: 'This account can no longer play online.' };
       if (account.nameLocked) return { error: 'locked', message: 'Other drivers reported your names too often. Your driver name stays as it is.' };
       const problem = nameProblem(name);
       if (problem) return { error: 'name', message: problem };
@@ -181,25 +184,31 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     /**
      * A player reports another driver. by: the reporter's account id; target: the reported account's id
      * or public id; name: the name the reporter saw; why: one of REPORTS.why; where: 'room', 'race', 'map'.
-     * Returns { ok: true, renamed (the driver's new friendly name, or null) } or { ok: false, error }.
+     * Returns { ok: true, renamed (the driver's new friendly name, or null) } or { ok: false, error } (error: 'auth' when
+     * the reporter's account is gone or banned, 'unknown' for no such driver, 'rate' past the hourly limit).
      */
     async flag({ by, target, name = null, why = 'other', where = 'room' }) {
       if (typeof by !== 'string' || !by) return { ok: false, error: 'auth' };
+      // (only a live account reports: a deleted or banned one with a room socket still open does not)
+      const reporter = await kv.get('acct:' + by);
+      if (!reporter || reporter.banned) return { ok: false, error: 'auth' };
       const account = await findAccount(target);
       if (!account || account.id === by) return { ok: false, error: 'unknown' };
       if (!mayReport(by)) return { ok: false, error: 'rate' };
       const reason = REPORTS.why.includes(why) ? why : 'other';
-      const shown = seenName(name) || account.name;
       const record = await kv.get('flag:' + account.id) ?? { id: account.id, count: 0, why: {}, names: {}, first: now() };
-      const entry = record.names[shown] ?? { count: 0, by: [] };
+      // (each name is kept under "n:" and the name, so no name a player sends is an object's own key such as
+      // "__proto__"; past REPORTS.names different names, a new one counts under the driver's name now)
+      let shown = seenName(name) || account.name;
+      if (!record.names['n:' + shown] && Object.keys(record.names).length >= REPORTS.names) shown = account.name;
+      const entry = record.names['n:' + shown] ?? { count: 0, by: [] };
       entry.count++;
       if (!entry.by.includes(by)) entry.by = [...entry.by, by].slice(-20);
-      if (reason === 'name' && !entry.nameBy?.includes(by)) {
-        // (who counts toward a reset: drivers who chose "Offensive name", with accounts at least a day old)
-        const reporter = await kv.get('acct:' + by);
-        if (reporter && now() - (reporter.created ?? 0) >= REPORTS.reporterAgeMs) entry.nameBy = [...(entry.nameBy ?? []), by].slice(-20);
+      // (who counts toward a reset: drivers who chose "Offensive name", with accounts at least a day old)
+      if (reason === 'name' && !entry.nameBy?.includes(by) && now() - (reporter.created ?? 0) >= REPORTS.reporterAgeMs) {
+        entry.nameBy = [...(entry.nameBy ?? []), by].slice(-20);
       }
-      record.names[shown] = entry;
+      record.names['n:' + shown] = entry;
       record.count++;
       record.why[reason] = (record.why[reason] ?? 0) + 1;
       record.last = now();
@@ -230,7 +239,7 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
         const account = await kv.get('acct:' + id);
         out.push({ id, pid: account?.pid ?? null, name: account?.name ?? null, gone: !account, banned: Boolean(account?.banned), nameLocked: Boolean(account?.nameLocked),
           count: record.count, why: record.why, first: record.first, last: record.last,
-          names: Object.entries(record.names).map(([name, e]) => ({ name, count: e.count, reporters: e.by.length, nameReporters: e.nameBy?.length ?? 0,
+          names: Object.entries(record.names).map(([key, e]) => ({ name: key.slice(2), count: e.count, reporters: e.by.length, nameReporters: e.nameBy?.length ?? 0,
             ...(e.reset ? { reset: e.reset } : {}) })) });
       }
       return out;

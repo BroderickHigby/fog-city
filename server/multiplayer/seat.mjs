@@ -1,7 +1,9 @@
 // A new connection's first moments: it says hello, the host learns who it is (the directory checks
 // the session token), and it is given a place in the room. After that every message is the room's.
+// A connection without a valid session sits in as a visitor under a friendly name: a name a player
+// chose shows only with an account behind it, which reports and bans can reach.
 // Shared by the local Node server and the Cloudflare room.
-import { friendlyName, nameProblem } from '../leaderboard/names.mjs';
+import { friendlyName } from '../leaderboard/names.mjs';
 import { MP, decode } from '../../waterfront/multiplayer/protocol.mjs';
 
 /**
@@ -25,8 +27,8 @@ export function seatConnection({ room, conn, verify, setTimer = setTimeout, clea
     if (gone) return;
     // (an account the owner closed for abuse is told so, and not seated)
     if (who?.banned) { try { conn.send(JSON.stringify({ t: 'err', code: 'banned', message: 'This account can no longer play online.' })); } catch { /* closing */ } close(4005, 'banned'); return; }
-    // (no session: a visitor with a name of their own choosing if it passes the rules, else a friendly one)
-    const name = who?.name ?? (typeof m.name === 'string' && !nameProblem(m.name) ? m.name : friendlyName());
+    // (no session: a visitor, always under a friendly name, whatever name the hello asks for)
+    const name = who?.name ?? friendlyName();
     player = room.join(conn, { name, account: who?.account ?? null, pid: who?.pid ?? null, signedIn: who?.signedIn ?? false, car: m.car, tab: typeof m.tab === 'string' ? m.tab.slice(0, 24) : null });
     clearTimer(late);
     if (!player) { gone = true; return; }

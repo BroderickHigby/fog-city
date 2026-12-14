@@ -61,7 +61,8 @@ export function createApp({ directory, origins = [], limiter = createRateLimiter
       const body = await readBody(request);
       if (!body || typeof body.pid !== 'string') return [400, { error: 'body', message: 'Say which driver: { pid }.' }];
       const r = await directory.flag({ by: who.account, target: body.pid, name: typeof body.name === 'string' ? body.name : null, why: body.why, where: typeof body.where === 'string' ? body.where : 'map' });
-      return r.ok ? [200, { reported: true }] : r.error === 'rate' ? [429, { error: 'rate', message: 'You have sent many reports. Try again later.' }] : [404, { error: 'unknown', message: 'No such driver.' }];
+      return r.ok ? [200, { reported: true }] : r.error === 'rate' ? [429, { error: 'rate', message: 'You have sent many reports. Try again later.' }]
+        : r.error === 'auth' ? [401, { error: 'auth', message: 'Sign in again.' }] : [404, { error: 'unknown', message: 'No such driver.' }];
     }
     if (path === '/mp/health' && method === 'GET') return [200, { ok: true }];
     if (path === '/mp/config' && method === 'GET') return [200, { version: MP.version, maxPlayers: MP.maxPlayers, googleClientId: directory.googleClientId || null }];

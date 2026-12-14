@@ -224,3 +224,24 @@ test('reports: the room passes a report on, tells the reporter, and shows a rese
   for (const c of [ca, cb, cc, cd]) assert.deepEqual(c.got.filter((m) => m.t === 'name').at(-1), { t: 'name', i: b.slot, name: 'FogRunner-0042' });
   assert.equal(room.info().players.find((p) => p.slot === b.slot).name, 'FogRunner-0042');
 });
+
+test('no message any driver gets during a race carries an account id: the others only ever get the public id', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana'), b = join('Ben'), c = join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'wharf' });
+  for (const p of [b, c]) say(p, { t: 'race', a: 'in' });
+  for (const p of [a, b, c]) say(p, { t: 'race', a: 'ready' });
+  assert.equal(a.last('race').phase, 'countdown');
+  advance(RACE.countdownMs);
+  advance(61_000);
+  say(b, { t: 'race', a: 'finish', ms: 61_000 });
+  assert.equal(a.last('race').done.length, 1);
+  // (a driver who comes in while the race runs is welcomed with the race as it stands)
+  const late = join('Di');
+  assert.equal(late.last('welcome').race.done.length, 1);
+  advance(2_000);
+  say(a, { t: 'race', a: 'finish', ms: 63_000 });
+  say(c, { t: 'race', a: 'quit' });
+  assert.equal(a.last('race').phase, 'result');
+  for (const who of [a, b, c, late]) assert.equal(JSON.stringify(who.c.got).includes('acct-'), false, JSON.stringify(who.c.got.filter((m) => m.t === 'race').at(-2)));
+});

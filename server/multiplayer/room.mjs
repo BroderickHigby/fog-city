@@ -34,7 +34,8 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     else {
       Object.assign(out, { grid: r.grid, entrants: [...r.entrants] });
       if (r.phase === 'grid') Object.assign(out, { until: r.until, ready: [...r.ready] });
-      else Object.assign(out, { goAt: r.goAt, done: r.done });
+      // (without the account ids: other players only ever get a driver's public id)
+      else Object.assign(out, { goAt: r.goAt, done: r.done.map(({ i, name, ms, member }) => ({ i, name, ms, member })) });
       if (r.phase === 'racing') out.endBy = r.endBy;
     }
     return out;

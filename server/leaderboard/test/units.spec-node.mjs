@@ -36,6 +36,21 @@ test('the profanity filter folds case, separators, letter swaps and doubled lett
   assert.equal(nameKey('Bay-Cruiser'), nameKey('BAY_CRUISER'));
 });
 
+test('the profanity filter refuses common crude words and their spellings, inside a name or as a whole word', () => {
+  for (const bad of ['penis', 'vagina', 'dildo', 'blowjob', 'jizz', 'phuck', 'fck', 'shyt', 'cvnt', 'biatch', 'Big-Pen1s', 'xXdildoXx',
+    'tits', 'cum', 'sex', 'anal', 'ass', 'piss', 'dyke', 'paki', 'kys', 'fuk', 'kunt'])
+    assert.ok(nameProblem(bad), bad);
+});
+
+test('short words are refused as a whole word of the name, with letter swaps and digits around them, but not inside other words', () => {
+  // (a word: between - and _, or at a lower-to-upper camelCase step; the whole name folded counts too, so "s_e_x" is one)
+  for (const bad of ['Big-Ass', 'BigAss99', 'a55', 's3x', 'Sexy_69', 's_e_x', 'Fast_Tits', 'Pi55-Off'])
+    assert.ok(nameProblem(bad), bad);
+  for (const fine of ['Bass-Player', 'Class-Act', 'Sussex-Sam', 'Essex', 'Analyst', 'Cumulus', 'Title-Fight', 'Assist-King',
+    'Document', 'Fukuoka', 'Passenger', 'Cumberland', 'Pakistan', 'Racer-7175', 'Peninsula', 'Happiness'])
+    assert.equal(nameProblem(fine), null, fine);
+});
+
 test('run tokens verify only with the right secret and unchanged contents', () => {
   const run = { id: 'run1', playerId: 'p1', courseId: 'north', issuedAt: 1000 };
   const token = signRun('s'.repeat(40), run);

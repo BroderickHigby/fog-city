@@ -19,17 +19,33 @@ export const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
 // A short base list. The check folds case, separators and common letter swaps first, so
 // "B-a_D_w0rd" matches "badword". Extend the list here; tests cover the folding.
+// (only words that do not sit inside ordinary words or names: "Scunthorpe" is a known cost of "cunt")
 const BLOCKED = ['fuck', 'shit', 'cunt', 'bitch', 'dick', 'cock', 'pussy', 'whore', 'slut', 'nazi',
   'fag', 'nigg', 'retard', 'rape', 'twat', 'wank', 'bastard', 'asshole', 'kike', 'spic', 'chink',
-  'tranny', 'porn', 'hitler', 'kkk'];
+  'tranny', 'porn', 'hitler', 'kkk', 'penis', 'vagina', 'dildo', 'blowjob', 'handjob', 'cumshot', 'jizz',
+  'phuck', 'fck', 'shyt', 'cvnt', 'biatch'];
+// Short words that are only bad as a whole word: "Big-Ass" is refused, "Bass-Player" and "Sussex-Sam" are not.
+const WHOLE = new Set(['ass', 'asses', 'arse', 'sex', 'sexy', 'cum', 'cums', 'tit', 'tits', 'titty', 'titties', 'boob', 'boobs',
+  'anal', 'anus', 'piss', 'pissed', 'dyke', 'paki', 'kys', 'fuk', 'fuq', 'kunt', 'gook']);
 const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', 9: 'g', '@': 'a', $: 's', '!': 'i' };
 
 export const fold = (text) => text.toLowerCase().split('').map((c) => SWAPS[c] ?? c).join('').replace(/[^a-z]/g, '');
 const collapse = (text) => text.replace(/(.)\1+/g, '$1');
 
+/** The words of a name: the pieces between - and _, and at camelCase ("BigAss99" -> "Big", "Ass99"). */
+const tokens = (name) => name.replace(/([a-z])(?=[A-Z])/g, '$1 ').split(/[\s_-]+/).filter(Boolean);
+
+/** Whether a word of a name is a WHOLE word, with letter swaps ("a55") or digits around it ("Ass99"). */
+function wholeWord(token) {
+  // (a word of digits alone, such as the 7175 in "Racer-7175", says nothing)
+  const asIs = /[a-z]/i.test(token) ? fold(token) : '', bare = fold(token.replace(/^\d+|\d+$/g, ''));
+  return WHOLE.has(asIs) || WHOLE.has(bare);
+}
+
 export function isProfane(name) {
   const plain = fold(name), short = collapse(plain);
-  return BLOCKED.some((word) => plain.includes(word) || (collapse(word).length >= 3 && short.includes(collapse(word))));
+  return BLOCKED.some((word) => plain.includes(word) || (collapse(word).length >= 3 && short.includes(collapse(word))))
+    || WHOLE.has(plain) || tokens(name).some(wholeWord);
 }
 
 /** Why a requested name is refused, or null when it is fine. */

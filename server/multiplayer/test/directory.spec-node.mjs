@@ -235,7 +235,7 @@ test('reports: the name a reporter typed is kept as plain text; a record that fa
   assert.ok((await directory.reports())[0].names.some((n) => n.name === them.account.name));
   // (the list keeps REPORTS.listed accounts; one more drops the oldest, and its record goes too)
   const list = Array.from({ length: REPORTS.listed }, (_, i) => 'old-' + i);
-  for (const id of list) await kv.put('flag:' + id, { id, count: 1, why: { other: 1 }, names: { x: { count: 1, by: [me.account.id] } }, first: t, last: t });
+  for (const id of list) await kv.put('flag:' + id, { id, count: 1, why: { other: 1 }, names: { 'n:x': { count: 1, by: [me.account.id] } }, first: t, last: t });
   await kv.put('flags', list);
   t += 61 * 60_000;
   await directory.flag({ by: me.account.id, target: them.account.id, why: 'other' });
@@ -326,8 +326,8 @@ test('deleting an account takes its id off the reports it sent: the counts stay,
   await directory.flag({ by: a.account.id, target: c.account.id, why: 'driving' });
   // (A was reported too, so it is on the review list)
   await directory.flag({ by: b.account.id, target: a.account.id, why: 'other' });
-  assert.deepEqual((await kv.get('flag:' + b.account.id)).names[firstName].by, [a.account.id, d.account.id]);
-  assert.deepEqual((await kv.get('flag:' + b.account.id)).names[firstName].nameBy, [a.account.id, d.account.id]);
+  assert.deepEqual((await kv.get('flag:' + b.account.id)).names['n:' + firstName].by, [a.account.id, d.account.id]);
+  assert.deepEqual((await kv.get('flag:' + b.account.id)).names['n:' + firstName].nameBy, [a.account.id, d.account.id]);
   const bBefore = await kv.get('acct:' + b.account.id);
   assert.equal(await directory.remove(a.token), true);
   assert.equal((await everything()).includes(a.account.id), false, 'no record names the deleted account');
@@ -335,13 +335,94 @@ test('deleting an account takes its id off the reports it sent: the counts stay,
   const aboutB = await kv.get('flag:' + b.account.id), aboutC = await kv.get('flag:' + c.account.id);
   assert.equal(aboutB.count, 3);
   assert.deepEqual(aboutB.why, { name: 2, driving: 1 });
-  assert.deepEqual(aboutB.names, { [firstName]: { count: 2, by: [d.account.id], nameBy: [d.account.id] }, 'Bay-Breeze': { count: 1, by: [] } });
+  assert.deepEqual(aboutB.names, { ['n:' + firstName]: { count: 2, by: [d.account.id], nameBy: [d.account.id] }, 'n:Bay-Breeze': { count: 1, by: [] } });
   assert.equal(aboutC.count, 1);
   assert.deepEqual(aboutC.why, { driving: 1 });
-  assert.deepEqual(aboutC.names, { [c.account.name]: { count: 1, by: [] } });
+  assert.deepEqual(aboutC.names, { ['n:' + c.account.name]: { count: 1, by: [] } });
   assert.deepEqual((await directory.reports()).map((r) => [r.id, r.count]), [[c.account.id, 1], [b.account.id, 3]]);
   // (B's own account is as it was, and B still plays)
   assert.deepEqual(await kv.get('acct:' + b.account.id), bBefore);
   assert.equal(await kv.get('pid:' + pidB), b.account.id);
   assert.equal((await directory.verify(b.token)).account, b.account.id);
+});
+
+test('reports: names such as constructor, toString and __proto__ are kept like any other name, and change no other object', async () => {
+  const directory = createDirectory({ kv: memoryKv() });
+  const me = await directory.session({});
+  const named = [];
+  for (const name of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+    const s = await directory.session({});
+    assert.equal((await directory.rename(s.token, name)).account.name, name);
+    named.push([s.account.id, name]);
+    // (once under the driver's name now, once under the name the reporter says they saw)
+    assert.deepEqual(await directory.flag({ by: me.account.id, target: s.account.id, why: 'name' }), { ok: true, renamed: null });
+    assert.deepEqual(await directory.flag({ by: me.account.id, target: s.account.id, name, why: 'other' }), { ok: true, renamed: null });
+  }
+  const other = await directory.session({});
+  assert.deepEqual(await directory.flag({ by: me.account.id, target: other.account.id, name: '__proto__', why: 'other' }), { ok: true, renamed: null });
+  assert.equal(({}).count, undefined, 'no report landed on every object');
+  assert.equal(({}).by, undefined);
+  const listed = await directory.reports();
+  for (const [id, name] of named) assert.deepEqual(listed.find((r) => r.id === id).names, [{ name, count: 2, reporters: 1, nameReporters: 0 }]);
+  assert.deepEqual(listed.find((r) => r.id === other.account.id).names, [{ name: '__proto__', count: 1, reporters: 1, nameReporters: 0 }]);
+  // (deleting the reporter still finds its id on every one of those records)
+  assert.equal(await directory.remove(me.token), true);
+  assert.ok((await directory.reports()).every((r) => r.names.every((n) => n.reporters === 0)));
+});
+
+test('reports: a record keeps at most twelve different names, and past that a new name counts under the driver\'s name now', async () => {
+  const directory = createDirectory({ kv: memoryKv() });
+  const me = await directory.session({}), them = await directory.session({});
+  assert.equal(REPORTS.names, 12);
+  await directory.flag({ by: me.account.id, target: them.account.id, why: 'other' });
+  for (let n = 1; n <= 14; n++) await directory.flag({ by: me.account.id, target: them.account.id, name: 'Seen-Name-' + n, why: 'other' });
+  // (a name already on the record still counts under itself)
+  await directory.flag({ by: me.account.id, target: them.account.id, name: 'Seen-Name-5', why: 'other' });
+  const [listed] = await directory.reports();
+  assert.equal(listed.count, 16);
+  assert.equal(listed.names.length, REPORTS.names);
+  assert.deepEqual(listed.names.map((n) => n.name), [them.account.name, ...Array.from({ length: 11 }, (_, i) => 'Seen-Name-' + (i + 1))]);
+  assert.equal(listed.names.find((n) => n.name === them.account.name).count, 4);
+  assert.equal(listed.names.find((n) => n.name === 'Seen-Name-5').count, 2);
+});
+
+test('reports: only a live account can report; a deleted or banned one is refused and goes on no record', async () => {
+  const kv = memoryKv();
+  const directory = createDirectory({ kv });
+  const target = await directory.session({}), gone = await directory.session({}), banned = await directory.session({});
+  await directory.remove(gone.token);
+  assert.deepEqual(await directory.flag({ by: gone.account.id, target: target.account.id, why: 'name' }), { ok: false, error: 'auth' });
+  await directory.moderate(banned.account.id, 'ban');
+  assert.deepEqual(await directory.flag({ by: banned.account.id, target: target.account.id, why: 'name' }), { ok: false, error: 'auth' });
+  assert.equal(await kv.get('flag:' + target.account.id), undefined);
+  assert.deepEqual(await directory.reports(), []);
+  // (over HTTP: a session that checked out, but whose account is gone when the report is kept, is told to sign in again)
+  const app = createApp({ directory: { ...directory, verify: async () => ({ account: gone.account.id }) } });
+  const res = await app.handle(new Request('https://rooms.example/mp/report', { method: 'POST', headers: { authorization: 'Bearer any', 'content-type': 'application/json' },
+    body: JSON.stringify({ pid: (await directory.verify(target.token)).pid }) }));
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'auth');
+});
+
+test('a banned account cannot rename itself, and can still delete its data', async () => {
+  const { directory } = await setup();
+  const s = await directory.session({});
+  await directory.moderate(s.account.id, 'ban');
+  assert.deepEqual(await directory.rename(s.token, 'New-Name'), { error: 'banned', message: 'This account can no longer play online.' });
+  assert.equal((await directory.me(s.token)).name, s.account.name);
+  const app = createApp({ directory });
+  const res = await app.handle(new Request('https://rooms.example/mp/me', { method: 'PATCH', headers: { authorization: 'Bearer ' + s.token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'New-Name' }) }));
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'banned');
+  assert.equal(await directory.remove(s.token), true);
+  assert.equal(await directory.me(s.token), null);
+});
+
+test('a Google first name that fails the name rules becomes a friendly name', async () => {
+  const { directory, google } = await setup();
+  for (const [sub, given] of [['501', 'Sh1tHead'], ['502', '李'], ['503', 'Q']]) {
+    const name = (await directory.session({ google: await google.idToken({ sub, given_name: given }) })).account.name;
+    assert.match(name, /^[A-Za-z]+-\d{4}$/, given);
+    assert.doesNotMatch(name, /^(Sh1tHead|Q)-/, given);
+  }
 });
