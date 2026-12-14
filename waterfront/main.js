@@ -371,7 +371,7 @@ async function start() {
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
       loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
@@ -579,7 +579,7 @@ async function start() {
     routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,
   });
   const surface = createDrivingSurface(roads, lawns);
-  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer);
+  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   southWaterfront.registerGrass(groundCover);
   const muni = await streetJson('muni.json');
   const metro = createEmbarcaderoMetro(scene, muni, ground);
@@ -691,7 +691,7 @@ async function start() {
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround }), r => { alamoSquare = r; }, hideLate);
+  startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
@@ -710,7 +710,7 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables,
+    streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
     replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
@@ -2781,7 +2781,7 @@ async function start() {
         finished,
         rider?.state, lastReceipt, signalWait, race.openingActive(),
       );
-      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
+      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
