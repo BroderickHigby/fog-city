@@ -187,3 +187,6 @@ try {
 } finally {
   await save();
 }
+// The result is known here. A browser that would not close keeps this process open: without this exit, a
+// check that passed would wait for TOTAL_MS and then report a failure.
+process.exit();
