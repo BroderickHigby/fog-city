@@ -120,21 +120,24 @@ await build({
           { tag: 'script', injectTo: 'head', children:
           `window.__fcOpeningPlan = ${JSON.stringify(plan)};
           if (typeof DecompressionStream !== 'undefined') {
-            // (counted: the loading bar reads the street pack's bytes as they arrive, in plan.got)
-            const inflate = (request, size, counted) => request.then(r => {
+            // The loading bar reads each body as it arrives: plan.got for the street pack, plan.seen for the others.
+            const inflate = (request, size, file) => request.then(r => {
               if (!r.ok || !r.body) return null;
-              const plan = window.__fcOpeningPlan;
-              const body = counted ? r.body.pipeThrough(new TransformStream({ transform(part, to) { plan.got += part.byteLength; to.enqueue(part); } })) : r.body;
+              const plan = window.__fcOpeningPlan, seen = plan.seen ??= {};
+              const body = r.body.pipeThrough(new TransformStream({ transform(part, to) {
+                if (file === plan.pack?.[0]) plan.got += part.byteLength; else seen[file] = (seen[file] ?? 0) + part.byteLength;
+                to.enqueue(part);
+              } }));
               return new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length}, true);
+            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length}, 'assets/${packName}');
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
-              tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
+              tables: inflate(get('./assets/${tableName}'), ${encoded.length}, 'assets/${tableName}'),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
-                inflate(get('./assets/' + file, {priority: 'low'}), size))
+                inflate(get('./assets/' + file, {priority: 'low'}), size, 'assets/' + file))
             });
           }` }];
       },

@@ -17,39 +17,25 @@ export const OPENING = Object.freeze({
   first: [
     'assets/atmosphere-*.js', // (not at low quality)
     'assets/race-grid-day-*.webp', // (or the night picture, which is as large)
-    'assets/cab-cross-open-web-*.glb',
+    'assets/cab-grid-*.glb', // the race taxi with its detail maps at 512 px (load-time/cab-pack.mjs)
+    'assets/cab-contact-shadow-*.png',
     'assets/urban_street_01_512-*.hdr',
     'assets/ferry-preview-*.glb',
+    'assets/street-tables-*.bin', // the street data, packed (load-time/street-tables.mjs)
+    'assets/walk-0-*.bin', // the walkers' animation, packed (load-time/crowd-pack.mjs)
+    'assets/walk-1-*.bin',
     'city-assets/models/street/signal-kit.glb',
     'city-assets/tiles/sf/manifest.json',
-    'city-assets/tiles/sf/roads.json',
-    'city-assets/tiles/sf/boundary.json',
-    'city-assets/tiles/sf/signals.json',
-    'city-assets/tiles/sf/street-markings.json',
-    'city-assets/tiles/sf/street-furniture.json',
-    'city-assets/tiles/sf/street-trees.json',
-    'city-assets/tiles/sf/street-signs.json',
-    'city-assets/tiles/sf/parking.json',
-    'city-assets/tiles/sf/street-grass.json',
-    'city-assets/tiles/sf/districts.json',
   ],
   late: [
-    'assets/cab-contact-shadow-*.png',
     'assets/walking-dog-*.glb',
-    'city-assets/models/humanoid-vat-adult-lod0.bin',
-    'city-assets/models/humanoid-vat-adult-lod1.bin',
+    'assets/grid-fleet-*.glb', // the far cars of the race grid (load-time/grid-fleet.mjs)
     'city-assets/models/humanoid-crowd.glb',
     'city-assets/tiles/sf/muni.json',
     'city-assets/models/bike-share/stations.json',
     'city-assets/models/waterfront-fleet/surf-wagon.glb',
     'city-assets/models/waterfront-fleet/service-van.glb',
-    'city-assets/models/waterfront-fleet/utility-suv.lod2.glb',
-    'city-assets/models/waterfront-fleet/compact-hatch.lod2.glb',
-    'city-assets/models/waterfront-fleet/short-pickup.lod2.glb',
     'city-assets/models/waterfront-fleet/cargo-van.lod2.glb',
-    'city-assets/models/waterfront-fleet/sedan.lod2.glb',
-    'city-assets/models/waterfront-fleet/riptide-spider.lod2.glb',
-    'city-assets/models/waterfront-fleet/longshore-roadster.lod2.glb',
     'city-assets/tiles/sf/t-1_0.glb',
     'city-assets/tiles/sf/t-1_-1.glb',
     'city-assets/tiles/sf/t0_0.glb',

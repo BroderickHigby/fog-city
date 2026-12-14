@@ -14,6 +14,11 @@ const repo = fileURLToPath(new URL('../..', import.meta.url));
 test('every listed file is one the game has: a renamed or deleted file must leave the list too', () => {
   const tracked = execFileSync('git', ['ls-files', 'waterfront', 'public'], { cwd: repo, encoding: 'utf8', maxBuffer: 64e6 }).split('\n');
   const names = new Set(tracked.map((file) => path.basename(file)));
+  // Files the build writes into assets/ itself (the data packs, the opening cab, the grid fleet).
+  const writers = ['waterfront/build.mjs', 'waterfront/load-time/cab-pack.mjs', 'waterfront/load-time/grid-fleet.mjs']
+    .map((file) => fs.readFileSync(path.join(repo, file), 'utf8')).join('\n');
+  const written = (stem) => writers.includes(`'${stem}-'`) || writers.includes(`writePack('${stem}'`) ||
+    (/^walk-\d$/.test(stem) && writers.includes("writePack('walk-' + i"));
   const all = [...OPENING.first, ...OPENING.late];
   assert.equal(new Set(all).size, all.length, 'a file is listed twice');
   for (const pattern of all) {
@@ -24,7 +29,7 @@ test('every listed file is one the game has: a renamed or deleted file must leav
       // assets/<name>-*.<ext>: the build names the file <name>-<hash>.<ext> after its source.
       const m = /^assets\/([\w.-]+)-\*(\.\w+)$/.exec(pattern);
       assert.ok(m, `${pattern}: not assets/<name>-*.<ext>`);
-      assert.ok(names.has(m[1] + m[2]), `${pattern}: no source file named ${m[1] + m[2]}`);
+      assert.ok(names.has(m[1] + m[2]) || written(m[1]), `${pattern}: no source file named ${m[1] + m[2]}, and the build writes none`);
     }
   }
 });

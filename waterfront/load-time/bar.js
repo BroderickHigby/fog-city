@@ -7,7 +7,8 @@
 //   the street pack       its bytes, counted as they arrive by the page's first script (build.mjs)
 //   the start's files     the build's list with sizes (window.__fcOpeningPlan, ./opening-plan.mjs):
 //                         a finished file from the browser's resource timings, a large one in
-//                         flight from the gate's count of its body (./signals.mjs)
+//                         flight from the gate's count of its body (./signals.mjs), a data pack
+//                         the page fetches itself from the page's own count (plan.seen)
 //   the build stages      the marks main.js sets (./timings.js markLoad)
 //   the device            the length of the task that builds the world, and from the second visit
 //                         on, how long each stage took on this device the last time (localStorage)
@@ -98,12 +99,14 @@ function install() {
     watch.observe({ type: 'resource', buffered: true });
   } catch { /* the bar then goes by the pack and the stages */ }
   countStreams((url) => { const file = fileOf(url); return file && sizes.get(file)[0] >= STREAM_FROM ? file : null; });
+  /** Bytes of a file's body in hand: counted by the gate, or by the page for the packs it fetches itself (build.mjs). */
+  const streamed = (file) => Math.max(loadSignals.streamed(file), plan?.seen?.[file] ?? 0);
   function received() {
     let total = Math.min(plan?.got ?? 0, packBytes), scriptsLeft = 0;
     for (const [file, [bytes, body]] of sizes) {
       if (finished.has(file)) total += bytes;
       else if (scripts.includes(file)) scriptsLeft += bytes;
-      else total += Math.min(0.98 * bytes, loadSignals.streamed(file) / body * bytes);
+      else total += Math.min(0.98 * bytes, streamed(file) / body * bytes);
     }
     // Nothing reports a script that is still arriving. Scripts and the pack share the connection from the
     // first moment, so until a script is in, take it to be as far along as the pack is.
@@ -171,7 +174,7 @@ function install() {
     model.mark(name, at / 1000);
     // The world is built: a file of the first part that has not come was not needed for it (the sky
     // module at low quality). Do not wait for its bytes.
-    if (name === 'world') for (const file of Object.keys(plan?.first ?? {})) if (!loadSignals.streamed(file)) finished.add(file);
+    if (name === 'world') for (const file of Object.keys(plan?.first ?? {})) if (!streamed(file)) finished.add(file);
     if (STAGES.includes(name)) refresh();
   }
   for (const [name, at] of loadSignals.marks()) onMark(name, at);
