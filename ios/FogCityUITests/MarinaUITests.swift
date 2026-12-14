@@ -18,6 +18,9 @@ final class MarinaUITests: XCTestCase {
   #else
   @MainActor func testDrivingStaysLandscape() throws {
     let app = XCUIApplication()
+    #if DEBUG
+      app.launchArguments.append("-test-scene-orientation")
+    #endif
     let original = XCUIDevice.shared.orientation
     defer { XCUIDevice.shared.orientation = original }
     for (orient, name) in [(UIDeviceOrientation.portrait, "upright-launch"),
@@ -37,7 +40,15 @@ final class MarinaUITests: XCTestCase {
       XCTAssertTrue(screen.contains(viewport), name)
       XCTAssertTrue(window.contains(viewport), name)
       XCTAssertTrue(viewport.contains(steer.frame) && viewport.contains(drive.frame), name)
-      XCTAssertTrue(viewport.contains(app.buttons["Restart cab"].frame), name)
+      let restart = app.buttons["Restart cab"]
+      XCTAssertTrue(viewport.contains(restart.frame), name)
+      #if DEBUG
+        if orient.isLandscape {
+          // UIKit names the interface side opposite the physical device side.
+          let expected = orient == .landscapeLeft ? "landscape-right" : "landscape-left"
+          XCTAssertEqual(restart.value as? String, expected, name)
+        }
+      #endif
       XCTAssertEqual(viewport.width, window.width, accuracy: 1)
       XCTAssertEqual(viewport.height, min(window.height, window.width * 0.75), accuracy: 1)
       XCTAssertEqual(viewport.midY, window.midY, accuracy: 1)
@@ -67,7 +78,7 @@ final class MarinaUITests: XCTestCase {
       moving.name = name + "-reverse"
       moving.lifetime = .keepAlways
       add(moving)
-      app.buttons["Restart cab"].tap()
+      restart.tap()
       XCTAssertEqual(readout.value as? String, "0 MPH · N")
       app.terminate()
     }
