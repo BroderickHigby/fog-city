@@ -6,6 +6,7 @@
 //   places.mjs     the districts and Playground names a gig can say
 //   templates.mjs  the 58 gigs: what each counts, what it pays, when the game can offer it
 //   rules.mjs      an event moves a gig, the seeded deal, the swap, the record (localStorage 'fog-city-gigs.v1')
+//   offer.mjs      what the game has on offer, read from its hooks at each deal
 //   tracker.js     the three lines on the driving HUD (left column, order 10)
 //   page.js        the Gigs page of the Career panel
 //
@@ -14,14 +15,14 @@
 // the Playground's list and medals, the album, today's shift, an open rematch, where the cab is).
 // What a module of this wave has (streets left, relics left) is learned from its events, never asked.
 import { money } from '../loops/ui.js';
-import { createGigs, emptyOffer, placeFor } from './rules.mjs';
+import { readOffer, roadTotals } from './offer.mjs';
+import { createGigs, placeFor } from './rules.mjs';
 import { SIZE_NAME, SIZES, TYPES, titleOf } from './templates.mjs';
 import { createTracker } from './tracker.js';
 import { createPage } from './page.js';
 
 /** The record is written this long (s) after a change at the latest, and this often while only the play time moved. */
 const WRITE_S = 2, IDLE_WRITE_S = 30;
-const WALK = new Set(['stairs', 'path']);
 
 // (a new record's seed: the deal is replayed from it, so it is drawn once and kept in the record)
 function newSeed() {
@@ -34,53 +35,15 @@ export function attachGigs(ctx) {
 
   // ---------------------------------------------------------------- what the game has on offer
   // The road graph's totals, counted once when the page is idle (until then the templates use round numbers).
-  const roadTotals = { blocks: 0, names: 0 };
-  (globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 1500)))(() => {
-    try {
-      const names = new Set();
-      let blocks = 0;
-      for (const e of ctx.roads?.edges ?? []) { if (WALK.has(e.kind)) continue; blocks++; if (e.name) names.add(e.name); }
-      roadTotals.blocks = blocks; roadTotals.names = names.size;
-    } catch { /* the round numbers stay */ }
-  });
+  let totals = null;
+  (globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 1500)))(() => { try { totals = roadTotals(ctx.roads); } catch { totals = null; } });
 
-  /** Read the game. Each hook is optional and may be broken: a part that cannot be read is simply not on offer. */
+  /** Read the game from its hooks (offer.mjs): a part that cannot be read is simply not on offer. */
   function offerNow() {
-    const o = emptyOffer();
-    try {
-      const mods = globalThis.__fogLoops?.modules?.() ?? [];
-      o.flow = mods.includes('flow'); o.streets = mods.includes('streets'); o.relics = mods.includes('relics');
-    } catch { /* none of them */ }
-    try {
-      const playground = globalThis.__fogPlayground;
-      if (playground?.list) {
-        const bests = playground.state?.().bests ?? {};
-        for (const c of playground.list()) {
-          if (!c?.id || !c.kind) continue;
-          o.challenges.push({ id: c.id, kind: c.kind, district: c.district ?? null, name: c.name ?? null, x: c.start?.x, z: c.start?.z });
-          if (bests[c.id]?.medal) o.medals[c.id] = bests[c.id].medal;
-        }
-      }
-    } catch { o.challenges = []; o.medals = {}; }
-    try {
-      const album = globalThis.__album?.info?.();
-      if (album && Number.isFinite(album.total)) o.postcardsLeft = Math.max(0, album.total - (Array.isArray(album.found) ? album.found.length : Number(album.found) || 0));
-    } catch { /* no album */ }
-    try {
-      // (today's shift is loaded and not driven yet today: the gig sends the player to it once a day at most)
-      const daily = globalThis.__daily?.info?.();
-      o.daily = Boolean(daily?.shift) && !daily.record?.days?.[daily.day];
-    } catch { /* no daily shift */ }
-    try {
-      const rivals = globalThis.fogCityProgress?.info?.().store?.rivals ?? {};
-      for (const id in rivals) if (rivals[id]?.step === 2 && rivals[id].rematch !== 'won') o.rematch = true;
-    } catch { /* no rivals */ }
-    try {
-      const car = ctx.get?.().car;
-      if (car && Number.isFinite(car.x) && Number.isFinite(car.z)) o.here = { x: car.x, z: car.z };
-    } catch { /* no place to measure from */ }
-    o.blocks = roadTotals.blocks; o.names = roadTotals.names;
-    return o;
+    let car = null;
+    try { car = ctx.get?.().car ?? null; } catch { car = null; }
+    const g = globalThis;
+    return readOffer({ loops: g.__fogLoops, playground: g.__fogPlayground, album: g.__album, daily: g.__daily, progress: g.fogCityProgress, car, totals });
   }
 
   // ---------------------------------------------------------------- the views
@@ -169,6 +132,8 @@ export function attachGigs(ctx) {
     frame,
     /** { slots: [{ id, size, title, have, need, cents, done, tpl, type, arg }], done, paidCents, swapIn (sim ticks), tracker, page }. */
     info: () => ({ ...gigs.info(), tracker: tracker.info(), page: page.isOpen() }),
+    /** What the game has on offer now, as the next deal will see it (tests and pictures). */
+    offer: () => offerNow(),
     summary() {
       const t = gigs.totals();
       const detail = SIZES.filter((s) => t.sizes[s] > 0).map((s) => t.sizes[s] + ' ' + SIZE_NAME[s].toLowerCase()).join(' · ');

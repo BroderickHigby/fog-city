@@ -56,20 +56,24 @@ export function roundNice(v) {
 }
 
 // The flow's `counts` are moves by type ({ near: 3, drift: 2, air: 1 }). The flow names its own moves, so a key
-// is read by what it says, not by its exact spelling.
-const NEAR = /near|miss|close/i, DRIFT = /drift|slide/i, AIR = /air|jump/i;
+// is read by the words it says, not by its exact spelling: 'nearMiss', 'big_air' and 'drift2' count, and a
+// 'hairpin' is not a jump.
+export const NEAR = /\b(near|miss|misses|close)\b/, DRIFT = /\b(drifts?|slides?)\b/, AIR = /\b(air|airtime|airborne|jumps?)\b/;
+/** A move's key in plain words: 'bigAir' and 'big_air' read 'big air'. */
+const words = (k) => String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z]+/g, ' ').toLowerCase();
+const fits = (k, keys) => keys.test(words(k));
 /** The moves in `counts` whose key fits `keys`. */
 export function keySum(counts, keys) {
   let n = 0;
-  if (counts && typeof counts === 'object') for (const k in counts) if (keys.test(k) && Number.isFinite(counts[k]) && counts[k] > 0) n += counts[k];
+  if (counts && typeof counts === 'object') for (const k in counts) if (fits(k, keys) && Number.isFinite(counts[k]) && counts[k] > 0) n += counts[k];
   return n;
 }
-const sawKey = (seen, keys) => (seen?.keys ?? []).some((k) => keys.test(k));
+const sawKey = (seen, keys) => (seen?.keys ?? []).some((k) => fits(k, keys));
 
 // ---------------------------------------------------------------- what is on offer
 const playground = (o) => Boolean(o.challenges?.length);
 /** A challenge within `metres` of the cab (a small gig is two to four minutes: no long drive first). With no place known: yes. */
-const closeBy = (metres) => (o) => playground(o) && (!o.here || o.challenges.some((c) => Math.hypot(c.x - o.here.x, c.z - o.here.z) <= metres));
+const closeBy = (metres) => (o) => playground(o) && (!o.here || o.challenges.some((c) => Number.isFinite(c.x) && Number.isFinite(c.z) && Math.hypot(c.x - o.here.x, c.z - o.here.z) <= metres));
 /** The Playground's kinds and districts that are there now and that a title can name. */
 const kindsOf = (o) => [...new Set((o.challenges ?? []).map((c) => c.kind))].filter(Boolean);
 const districtsOf = (o) => [...new Set((o.challenges ?? []).map((c) => c.district))].filter(Boolean);

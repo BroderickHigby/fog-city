@@ -6,7 +6,7 @@ import { GAME_EVENTS } from '../game-events.mjs';
 import { count as uiCount, money } from '../loops/ui.js';
 import { DISTRICTS, PLAYGROUND_DISTRICTS, PLAYGROUND_KINDS } from './places.mjs';
 import { emptyOffer, variantsOf } from './rules.mjs';
-import { FIRST_SET, PAY, SIZES, TEMPLATE, TEMPLATES, TYPES, TYPE_WEIGHT, count, dollars, howOf, keySum, progressText, progressWords, roundNice, share, titleOf } from './templates.mjs';
+import { AIR, DRIFT, FIRST_SET, NEAR, PAY, SIZES, TEMPLATE, TEMPLATES, TYPES, TYPE_WEIGHT, count, dollars, howOf, keySum, progressText, progressWords, roundNice, share, titleOf } from './templates.mjs';
 
 const rotation = TEMPLATES.filter((t) => t.w > 0);
 const challenges = [
@@ -158,6 +158,16 @@ test('helpers: a round target, and the flow\'s moves read by what their key says
   assert.equal(keySum({ nearMiss: 2, closeCall: 1, bigAir: 4 }, /near|miss|close/i), 3);
   assert.equal(keySum({ near: -3, drift: 'x' }, /near|drift/i), 0);
   assert.equal(keySum(null, /near/), 0);
+  // (the words of a key, whatever its spelling; a word inside another word is not the move)
+  assert.equal(keySum({ near: 1, nearMiss: 2, near_miss: 3, 'close-shave': 4, thread: 9 }, NEAR), 10);
+  assert.equal(keySum({ drift: 1, drift2: 2, longDrift: 3, powerslide: 9 }, DRIFT), 6);
+  assert.equal(keySum({ air: 1, bigAir: 2, big_air: 3, AIR: 4, jumps: 5, hairpin: 9, airtime: 6, landing: 9, flair: 9 }, AIR), 21);
+});
+
+test('a small Playground gig needs a challenge it can measure: one with no place is not close by', () => {
+  const noPlace = { ...full(), challenges: [{ id: 'x1', kind: 'jump', district: 'russian', name: 'Somewhere', x: null, z: null }], here: { x: 0, z: 0 } };
+  assert.equal(on('pg-try', noPlace).length, 0, 'a challenge with no place is not at the Ferry Building');
+  assert.equal(on('pg-medal', noPlace).length, 1, 'a medal anywhere is still on offer');
 });
 
 // ---------------------------------------------------------------- never offer what cannot be done
