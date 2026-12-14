@@ -183,6 +183,7 @@ async function mountRaceHud(page: Page) {
     contentType: "text/javascript",
     body: `
       import { attachSticky } from '/waterfront/sticky/index.js';
+      import { bindTouchDriving } from '/waterfront/touch-driving.mjs';
       import { createStandingsHud } from '/waterfront/race/field-game.js';
       import { createBoostHud } from '/waterfront/race/hud-boost.js';
       import { createWaypoints } from '/waterfront/race/waypoints-view.js';
@@ -211,6 +212,7 @@ async function mountRaceHud(page: Page) {
       const best = Number(new URLSearchParams(location.search).get('best'));
       attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
         get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
+      bindTouchDriving($('steering'), $('drive-stick'), document.querySelectorAll('#touch [data-key]'), () => {});
       const standings = createStandingsHud();
       addEventListener("test-reset", () => standings.hide());
       standings.update([...FIELD, { name: 'You', player: true }].map((r, i) =>
@@ -227,7 +229,7 @@ test("the position toggles the field without covering the road by default", asyn
   const board = page.locator("#race-standings");
   await rank.evaluate(el => {
     el.querySelector("#race-place")!.textContent = "3rd of 8";
-    el.querySelector("#race-gap")!.textContent = "▲ Wes Pemberton 0.2 s · ▼ Juno Reyes 0.1 s";
+    el.querySelector("#race-gap")!.textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
     el.querySelector("#race-clock")!.textContent = "0:08.2 · 4.6 km";
   });
   await expect(rank).toHaveAttribute("aria-expanded", "false");
@@ -251,6 +253,37 @@ test("the position toggles the field without covering the road by default", asyn
   await expect(board).toBeHidden();
 });
 
+test("a second finger can open and close the standings while steering", async ({ page }) => {
+  await mountRaceHud(page);
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height] of [[390, 844], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/waterfront/?best=209&boost");
+    const rank = page.locator("#race-status"), stick = page.locator("#steering");
+    await expect(rank).toBeEnabled();
+    const pad = (await stick.boundingBox())!;
+    const steering = { id: 1, x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steering] });
+    steering.x += 16;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [steering] });
+    const held = Number(await stick.inputValue());
+    expect(held).toBeGreaterThan(0);
+    for (const open of [true, false]) {
+      const box = (await rank.boundingBox())!;
+      const tap = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steering, tap] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [tap] });
+      await expect(rank).toHaveAttribute("aria-expanded", String(open));
+      await expect(page.locator("#race-standings")).toBeVisible({ visible: open });
+      expect(Number(await stick.inputValue())).toBe(held);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(stick).toHaveValue("0");
+    await rank.tap();
+    await expect(rank).toHaveAttribute("aria-expanded", "true");
+  }
+});
+
 test("the race clock, rival, route cues, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
   await mountRaceHud(page);
   const cdp = await page.context().newCDPSession(page);
@@ -268,7 +301,7 @@ test("the race clock, rival, route cues, radio and boost tips leave one another 
     await page.evaluate(() => {
       const el = (id: string) => document.getElementById(id)!;
       el("race-place").textContent = "3rd of 8";
-      el("race-gap").textContent = "▲ Wes Pemberton 0.2 s · ▼ Juno Reyes 0.1 s";
+      el("race-gap").textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
       el("race-clock").textContent = "0:08.2 · 4.6 km to go";
       el("direction").textContent = "TO MARINA BLVD";
     });
@@ -743,7 +776,7 @@ test.describe("keyboard and mouse", () => {
     await page.addStyleTag({ url: "/waterfront/album/album.css" });
     await page.evaluate(() => {
       document.getElementById("race-place")!.textContent = "4th of 8";
-      document.getElementById("race-gap")!.textContent = "▲ Juno Reyes 0.2 s · ▼ Wes Pemberton 0.0 s";
+      document.getElementById("race-gap")!.textContent = "▲ Juno Reyes 0.2\u00a0s · ▼ Wes Pemberton 0.0\u00a0s";
       document.getElementById("race-clock")!.textContent = "0:07.2 · 4.7 km to go";
     });
     const rank = page.locator("#race-status");

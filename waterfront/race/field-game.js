@@ -279,12 +279,23 @@ export function createStandingsHud() {
     el.hidden = !open;
     toggle?.setAttribute('aria-expanded', String(open));
   }
-  if (toggle) toggle.onclick = (event) => {
-    if (toggle.disabled) return;
-    expand(el.hidden);
-    // After a click or tap, Space should drift. Keyboard users keep focus.
-    if (event.detail > 0) toggle.blur();
-  };
+  if (toggle) {
+    // A second finger gets pointerup but no click while the first steers.
+    // Some browsers also send a compatibility click after a touch release.
+    let handledTouch = false;
+    toggle.onpointerdown = () => { handledTouch = false; };
+    toggle.onpointerup = (event) => {
+      if (event.pointerType !== 'touch' || toggle.disabled) return;
+      handledTouch = true;
+      if (toggle.contains(doc.elementFromPoint(event.clientX, event.clientY))) expand(el.hidden);
+    };
+    toggle.onclick = (event) => {
+      if (toggle.disabled) return;
+      if (!handledTouch || event.detail === 0) expand(el.hidden);
+      // After a click or tap, Space should drift. Keyboard users keep focus.
+      if (event.detail > 0) toggle.blur();
+    };
+  }
   let last = '';
   return {
     update(rows) {
