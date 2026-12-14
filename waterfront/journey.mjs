@@ -162,6 +162,19 @@ export function updateFare(fare, car, dt, waitingAtControl = false, pickupReady 
   return { ...fare, hold, left, metres, seconds, overdue };
 }
 
+/**
+ * Is the guided car's lane at route metre `s` beside the row of cars parked at the curb, with less than 1 m to spare?
+ * (fare-kerb.mjs LANE_SIDE_M: the middle of a cab that is beside the row is 3.8 m from the curb. At its free cruise
+ * the guided cab runs up to 0.7 m wide in a bend under 0.2 rad.) True on a residential or collector street (11 m,
+ * 0 m to spare) and in the curb lane of an arterial; false in the middle lane of a 14.7 m arterial (3.5 m to spare).
+ * A route that does not give its street's width counts as beside the row.
+ */
+export function besideParkedRow(route, s, laneOffset) {
+  const width = route.street?.(s)?.width;
+  if (!(width > 0)) return true;
+  return width / 2 - LANE_SIDE_M - Math.abs(laneOffset ?? route.lane(s)) < 1;
+}
+
 // A passenger ride exercises exactly the same controls and contacts as keyboard
 // driving. The lookahead shrinks on tight corners, with braking before the bend.
 export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
@@ -173,8 +186,12 @@ export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOf
     const turn = Math.abs(
       angle(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading),
     );
-    if (turn > 0.2) {
-      const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 15);
+    // (a slight bend slows the cab too, on the same curve, where its lane is beside the parked row: before, a bend
+    // under 0.2 rad set no limit, the guided cab took it at its free cruise of 23.8 m/s, ran wide and struck the first
+    // parked car past it. 0.2 rad gives 12.4 m/s as before, 0.1 rad 14.9 m/s, 0.04 rad 17.5 m/s. A lane with room
+    // beside it, as the middle lane of the Embarcadero, keeps its speed through a slight bend.)
+    if (turn > 0.2 || (turn > 0.04 && besideParkedRow(route, s + distance, laneOffset))) {
+      const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 17.5);
       speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
     }
   }
