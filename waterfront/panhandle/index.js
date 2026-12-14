@@ -70,15 +70,8 @@ export function createPanhandle(scene, ground) {
     // the outline is the back of the sidewalk, but the city draws the walk narrower: carry the lawn 2.4 m past
     // the outline (the road cut below trims it back to the drawn walk), so no strip of the city's plain green shows
     c.strokeStyle = '#5a8a39'; c.lineWidth = 4.8 * PX; c.lineJoin = 'round'; c.stroke();
-    // mowing stripes along the park
+    // Keep the shade, worn paths and scattered dry patches inside the lawn.
     c.save(); c.globalCompositeOperation = 'source-atop';
-    for (let u = 0; u < 1300; u += 6) {
-      c.fillStyle = (u / 6) % 2 ? 'rgba(255,255,230,0.045)' : 'rgba(0,30,0,0.035)';
-      const [ax, az] = [-4159 - 0.9878 * u, 2427 + 0.1559 * u];
-      c.beginPath();
-      const q = (du, dv) => P(ax - 0.9878 * du + 0.1559 * dv, az + 0.1559 * du + 0.9878 * dv);
-      c.moveTo(...q(0, -20)); c.lineTo(...q(6, -20)); c.lineTo(...q(6, 330)); c.lineTo(...q(0, 330)); c.fill();
-    }
     // tree-leaves (2026-11-30), from the photographs: under the old trees the lawn gives way to bare
     // earth, bark litter and dry grass. Per tree, in order: a wide dry, thin-grass skirt under the crown,
     // then a ragged bare-earth patch 3 m and more round each large trunk (several offset blobs), then
@@ -127,9 +120,9 @@ export function createPanhandle(scene, ground) {
       s.uniforms.turf = { value: detail };
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlawnXZ=position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;').replace('#include <map_fragment>', `#include <map_fragment>
-        float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, lawnXZ * .093).b;
+        float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
         float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
-        diffuseColor.rgb *= 1. + fine * (grain - .52) * .62 + (coarse - .5) * .18;
+        diffuseColor.rgb *= 1. + fine * (grain - .5) * .84 + (coarse - .5) * .29;
         // litter: where the lawn image is earth (red over green), strew darker bark and paler dry leaves
         float earth = smoothstep(.0, .1, diffuseColor.r - diffuseColor.g * .88);
         float bits = texture2D(turf, lawnXZ * 1.9 + vec2(.37, .11)).g, flecks = texture2D(turf, lawnXZ * 3.3).r;
