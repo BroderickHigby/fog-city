@@ -52,3 +52,11 @@ export function padEdges(pad, held) {
   for (const k of Object.keys(now)) { out[k] = now[k] && !held[k]; held[k] = now[k]; }
   return out;
 }
+
+/**
+ * The keys that leave the pause menu's name row (its field and "Save name") for the game: Escape closes the
+ * menu, the up and down arrows move the focus on. All other keys stay in the row, so typing a name drives
+ * nothing. Without the arrows the focus could not leave the row by keys (playthrough menu-pause-keys,
+ * 2026-12-14: the down arrow stayed on "Save name").
+ */
+export const PAUSE_NAME_PASS = Object.freeze(['Escape', 'ArrowUp', 'ArrowDown']);

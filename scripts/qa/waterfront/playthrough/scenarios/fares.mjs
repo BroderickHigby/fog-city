@@ -11,13 +11,16 @@ const STARTS = {
   'pacific-heights': 'Fillmore Street', 'inner-richmond': 'Clement Street', castro: 'Castro Street', 'inner-sunset': 'Irving Street',
 };
 
-/** A rider is booked (the shift asks by itself after a fare; X on the pad asks, as E does on the keyboard). */
-export function bookFare(s, n) {
+/**
+ * A rider is booked (the shift asks by itself after a fare). `ask`: how the player asks for a rider (X on the
+ * pad; E by key).
+ */
+export function bookFare(s, n, { ask = () => s.tap(2, 10) } = {}) {
   return s.step(`Fare ${n}: a rider is booked`, async () => {
     const before = s.last?.fare.phase === 'complete' ? s.last.fare.tripId : null;
     let asked = -100;
     const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
-      fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+      fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, toPickup: Math.round(v.fare.target.s - v.route.s), route: Math.round(v.route.length), shiftSeconds: v.sticky?.shift.t ?? null };
   });
 }
@@ -47,9 +50,9 @@ export function dropOff(s, n) {
     return { metres: Math.round(target.s - from), amount: r.receipt.amount, quote: r.receipt.quote, secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left) };
   });
 }
-/** One fare, from the booking to the receipt. True when it was paid. */
-export async function driveFare(s, n) {
-  const booked = await bookFare(s, n);
+/** One fare, from the booking to the receipt. True when it was paid. `how.ask`: see bookFare. */
+export async function driveFare(s, n, how) {
+  const booked = await bookFare(s, n, how);
   if (!booked.ok) return false;
   if (!(await pickUp(s, n, booked)).ok) return false;
   return (await dropOff(s, n)).ok;
