@@ -51,6 +51,13 @@ final class GameCheck {
             const mute = document.getElementById('mute');
             if (mute.getAttribute('aria-pressed') !== 'false') mute.click();
             document.getElementById('drive').click();
+            // (counts for the receipt: frames drawn, keys the page got, and focus or visibility losses,
+            // which make the game let go of held keys)
+            const seen = window.__checkSeen = { frames: 0, keys: 0, blurs: 0, visibility: 0 };
+            (function tick() { seen.frames++; requestAnimationFrame(tick); })();
+            addEventListener('keydown', () => seen.keys++, true);
+            addEventListener('blur', () => seen.blurs++);
+            document.addEventListener('visibilitychange', () => seen.visibility++);
             return mute.getAttribute('aria-pressed') === 'false'
           })()
           """)
@@ -85,7 +92,8 @@ final class GameCheck {
               macLink: (a => a ? getComputedStyle(a).display : 'absent')(document.querySelector('.mac-link')),
               touch: matchMedia('(pointer: coarse)').matches, quality: new URLSearchParams(location.search).get('quality') || 'high',
               viewport: [innerWidth, innerHeight, devicePixelRatio],
-              scalable: document.querySelector('meta[name="viewport"]')?.content || ''
+              scalable: document.querySelector('meta[name="viewport"]')?.content || '',
+              seen: window.__checkSeen || {}
             } : null;
           })()
           """, timeout: 60)
@@ -115,6 +123,9 @@ final class GameCheck {
             ready: document.readyState, mode: g?.mode || '', x: g?.car.x || 0, z: g?.car.z || 0,
             speed: g?.car.speed || 0, grounded: g?.car.grounded || false, draws: g?.draws || 0,
             failure: window.__waterfrontFailure?.message || '',
+            recovery: document.getElementById('game-recovery')?.open ? document.getElementById('recovery-message')?.textContent || 'open' : '',
+            menuOpen: document.getElementById('options')?.hidden === false, onFoot: Boolean(g?.onFoot),
+            inputs: g?.controls || {}, seen: window.__checkSeen || {},
             focus: document.hasFocus(), visibility: document.visibilityState,
             touch: matchMedia('(pointer: coarse)').matches, viewport: [innerWidth, innerHeight],
             active: document.activeElement?.id || document.activeElement?.tagName || '',
