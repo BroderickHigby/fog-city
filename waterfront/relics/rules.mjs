@@ -11,6 +11,12 @@ export const FOOT_REACH_M = 3;
 export const LIVE_MAX = 4;
 /** A relic takes a place in the pool inside this distance (m): a little more than the beam's reach. */
 export const LIVE_M = 360;
+/**
+ * The relics' own light: the beam in the world, the band on the base and the radar's bars. A warm white,
+ * because every coloured column is taken (fares green and gold, the Playground's kinds in their colours, the
+ * waypoint purple) and a shaft of light in the fog reads as "something is there" without a legend.
+ */
+export const RELIC_LIGHT = '#fff0c9';
 /** Cents: one relic, a finished set of ten, all fifty. */
 export const PAY = Object.freeze({ relic: 5000, set: 25000, all: 100000 });
 

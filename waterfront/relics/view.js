@@ -1,0 +1,321 @@
+// The relics in the world: at most four at a time (rules.mjs LIVE_MAX), each a small object of its set
+// turning on a dark museum base with a lit top, under a soft shaft of warm white light that is seen from
+// 300 m (rules.mjs RELIC_LIGHT: every coloured column in the game already means something else).
+//
+// Cheap by construction: two draw calls a relic (the solid, the beam), unlit materials that take no fog,
+// no light and no shadow, compiled once here so the first relic in view costs no hitch. Nothing is
+// allocated in a frame. The base goes 1.2 m into the ground, so it also stands right on a slope.
+import * as T from 'three';
+import { LIVE_MAX, RADAR_M, RELIC_LIGHT } from './rules.mjs';
+
+const LIGHT = RELIC_LIGHT;
+/** The beam's height (m) and where it starts above the ground (the top of the base). */
+const BEAM_H = 80, BEAM_Y0 = 0.58;
+/** The object and its base are drawn inside this distance (m); beyond it the beam alone is enough. */
+const SOLID_M = 190;
+/** The find: how long the burst plays (s). */
+const BURST_S = 0.85;
+/** Where the object floats: its middle above the ground (m). */
+const OY = 1.52;
+
+/** Collects pieces into one geometry with baked colours: a little shading by the face's direction stands in for a light. */
+function builder() {
+  const pos = [], col = [];
+  const c = new T.Color(), n = new T.Vector3();
+  return {
+    /** One piece: `geo` moved by `at` (a Matrix4 or null), in one colour. `glow`: full colour, no shading. */
+    add(geo, color, at = null, glow = false) {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      if (at) g.applyMatrix4(at);
+      g.computeVertexNormals();
+      const p = g.attributes.position, nn = g.attributes.normal;
+      c.set(color);
+      for (let i = 0; i < p.count; i++) {
+        pos.push(p.getX(i), p.getY(i), p.getZ(i));
+        n.fromBufferAttribute(nn, i);
+        const s = glow ? 1 : 0.64 + 0.3 * n.y + 0.08 * n.z;
+        col.push(c.r * s, c.g * s, c.b * s);
+      }
+      if (g !== geo) g.dispose();
+      geo.dispose();
+      return this;
+    },
+    build() {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+      return g;
+    },
+  };
+}
+
+const M = new T.Matrix4();
+const at = (x, y, z) => new T.Matrix4().makeTranslation(x, y, z);
+/** A disc or coin facing the viewer (its axis along z). */
+const facing = (x, y, z) => new T.Matrix4().makeTranslation(x, y, z).multiply(M.makeRotationX(Math.PI / 2));
+
+/** The museum base every relic stands on: dark, with a lit top and a band of the relics' light under it. */
+function addBase(b) {
+  b.add(new T.CylinderGeometry(0.5, 0.58, 1.75, 20, 1, true), '#1b2529', at(0, -0.325, 0));
+  b.add(new T.CylinderGeometry(0.5, 0.5, 0.02, 20), '#2a363b', at(0, 0.55, 0));
+  b.add(new T.CylinderGeometry(0.43, 0.43, 0.02, 20), '#fff8ea', at(0, 0.565, 0), true);
+  b.add(new T.CylinderGeometry(0.515, 0.515, 0.07, 20, 1, true), LIGHT, at(0, 0.47, 0), true);
+}
+
+/** A star with `points` tips in the x-y plane, `depth` thick. */
+function starGeometry(points, outer, inner, depth) {
+  const ring = [];
+  for (let i = 0; i < points * 2; i++) {
+    const a = (i / (points * 2)) * Math.PI * 2, r = i % 2 ? inner : outer;
+    ring.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  const v = [], h = depth / 2;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length];
+    v.push(0, 0, h, ax, ay, h, bx, by, h);              // front
+    v.push(0, 0, -h, bx, by, -h, ax, ay, -h);           // back
+    v.push(ax, ay, h, ax, ay, -h, bx, by, -h, ax, ay, h, bx, by, -h, bx, by, h); // edge
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+  return g;
+}
+
+// One object a set, about a metre across, plain enough to read from a moving car.
+const OBJECTS = {
+  /** Dot-com: a beige box computer with a green screen. */
+  dotcom(b) {
+    b.add(new T.BoxGeometry(0.92, 0.16, 0.74), '#c9bfa2', at(0, OY - 0.42, 0));
+    b.add(new T.BoxGeometry(0.8, 0.66, 0.7), '#ddd4b8', at(0, OY + 0.02, 0));
+    b.add(new T.BoxGeometry(0.66, 0.52, 0.02), '#27302d', at(0, OY + 0.04, 0.351));
+    b.add(new T.BoxGeometry(0.56, 0.42, 0.02), '#63e6b4', at(0, OY + 0.04, 0.357), true);
+    b.add(new T.BoxGeometry(0.3, 0.035, 0.02), '#e8fff5', at(-0.09, OY + 0.17, 0.362), true);
+    b.add(new T.BoxGeometry(0.2, 0.035, 0.02), '#e8fff5', at(-0.14, OY + 0.09, 0.362), true);
+    b.add(new T.BoxGeometry(0.07, 0.045, 0.02), '#e8fff5', at(-0.205, OY + 0.01, 0.362), true);
+    b.add(new T.BoxGeometry(0.28, 0.03, 0.02), '#3b3a33', at(0.2, OY - 0.42, 0.371));
+    b.add(new T.BoxGeometry(0.5, 0.4, 0.02), '#b5ab8e', at(0, OY + 0.02, -0.351));
+  },
+  /** Web 2.0: a candy-pink starburst badge, glossy, the kind that said BETA. */
+  web2(b) {
+    b.add(starGeometry(14, 0.64, 0.52, 0.12), '#ff5fb4', at(0, OY, 0));
+    for (const s of [1, -1]) {
+      b.add(new T.CylinderGeometry(0.4, 0.4, 0.02, 28), '#fff1f8', facing(0, OY, s * 0.066), true);
+      b.add(new T.CylinderGeometry(0.31, 0.31, 0.02, 28), '#ff8ccb', facing(0, OY, s * 0.072), true);
+      b.add(new T.BoxGeometry(0.34, 0.07, 0.02), '#ffffff', at(0, OY + 0.05, s * 0.08), true);
+      b.add(new T.BoxGeometry(0.22, 0.05, 0.02), '#ffffff', at(0, OY - 0.07, s * 0.08), true);
+    }
+  },
+  /** App Rush: a phone with a bright screen of app squares. */
+  apps(b) {
+    b.add(new T.BoxGeometry(0.56, 1.02, 0.07), '#1d2327', at(0, OY, 0));
+    b.add(new T.BoxGeometry(0.48, 0.9, 0.012), '#96f3d1', at(0, OY, 0.037), true);
+    const icons = ['#ff8a6b', '#62b8ff', '#f7c774', '#b99bff', '#ff5fb4', '#ffffff', '#62b8ff', '#ff8a6b', '#f7c774', '#ffffff', '#b99bff', '#ff5fb4'];
+    for (let i = 0; i < 12; i++) b.add(new T.BoxGeometry(0.105, 0.105, 0.012), icons[i], at(-0.145 + (i % 3) * 0.145, OY + 0.3 - Math.floor(i / 3) * 0.165, 0.045), true);
+    b.add(new T.BoxGeometry(0.16, 0.025, 0.012), '#16272b', at(0, OY - 0.4, 0.045), true);
+    b.add(new T.BoxGeometry(0.48, 0.9, 0.012), '#2c363b', at(0, OY, -0.037));
+    b.add(new T.CylinderGeometry(0.055, 0.055, 0.02, 14), '#0e1213', facing(-0.15, OY + 0.36, -0.045));
+  },
+  /** Crypto Winter: a gold coin on its edge with a stamped diamond. */
+  crypto(b) {
+    b.add(new T.CylinderGeometry(0.58, 0.58, 0.11, 30), '#f7c774', facing(0, OY, 0));
+    for (const s of [1, -1]) {
+      b.add(new T.CylinderGeometry(0.46, 0.46, 0.02, 30), '#d99f34', facing(0, OY, s * 0.056));
+      b.add(new T.BoxGeometry(0.34, 0.34, 0.02), '#fff0b8', at(0, OY, s * 0.066).multiply(new T.Matrix4().makeRotationZ(Math.PI / 4)), true);
+      b.add(new T.BoxGeometry(0.16, 0.16, 0.02), '#d99f34', at(0, OY, s * 0.072).multiply(new T.Matrix4().makeRotationZ(Math.PI / 4)));
+    }
+  },
+  /** AI Gold Rush: a chip with gold pins and a lit violet die. */
+  ai(b) {
+    b.add(new T.BoxGeometry(0.76, 0.76, 0.1), '#272b35', at(0, OY, 0));
+    for (const s of [1, -1]) {
+      b.add(new T.BoxGeometry(0.36, 0.36, 0.02), '#b99bff', at(0, OY, s * 0.056), true);
+      b.add(new T.BoxGeometry(0.16, 0.16, 0.02), '#f4eeff', at(0, OY, s * 0.062), true);
+    }
+    for (let i = 0; i < 6; i++) {
+      const o = -0.3 + i * 0.12;
+      b.add(new T.BoxGeometry(0.05, 0.12, 0.04), '#f7c774', at(o, OY + 0.43, 0), true);
+      b.add(new T.BoxGeometry(0.05, 0.12, 0.04), '#f7c774', at(o, OY - 0.43, 0), true);
+      b.add(new T.BoxGeometry(0.12, 0.05, 0.04), '#f7c774', at(0.43, OY + o, 0), true);
+      b.add(new T.BoxGeometry(0.12, 0.05, 0.04), '#f7c774', at(-0.43, OY + o, 0), true);
+    }
+  },
+};
+
+/** The solid of one set: the base and the set's object in one geometry. */
+export function relicGeometry(setId) {
+  const b = builder();
+  addBase(b);
+  (OBJECTS[setId] ?? OBJECTS.dotcom)(b);
+  return b.build();
+}
+
+/**
+ * The beam: a bright thin core inside a faint wider one, both fading to nothing at the top. Plain alpha (not
+ * additive), so it also shows against a bright day sky; it takes no fog, so it leads through the fog too.
+ */
+function beamGeometry() {
+  const pos = [], col = [];
+  const SEG = 10, ys = [0, 5, 18, 42, BEAM_H];
+  const shells = [
+    { r: 0.42, c: new T.Color('#fffaf0'), a: [0.95, 0.82, 0.52, 0.22, 0] },
+    { r: 1.2, c: new T.Color(LIGHT), a: [0.3, 0.24, 0.14, 0.06, 0] },
+  ];
+  for (const sh of shells) {
+    for (let k = 0; k < ys.length - 1; k++) {
+      for (let i = 0; i < SEG; i++) {
+        const a0 = (i / SEG) * Math.PI * 2, a1 = ((i + 1) / SEG) * Math.PI * 2;
+        const x0 = Math.cos(a0) * sh.r, z0 = Math.sin(a0) * sh.r, x1 = Math.cos(a1) * sh.r, z1 = Math.sin(a1) * sh.r;
+        const y0 = BEAM_Y0 + ys[k], y1 = BEAM_Y0 + ys[k + 1];
+        const quad = [[x0, y0, z0, k], [x0, y1, z0, k + 1], [x1, y1, z1, k + 1], [x0, y0, z0, k], [x1, y1, z1, k + 1], [x1, y0, z1, k]];
+        for (const [x, y, z, j] of quad) { pos.push(x, y, z); col.push(sh.c.r, sh.c.g, sh.c.b, sh.a[j]); }
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 4));
+  g.computeBoundingSphere();
+  return g;
+}
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/**
+ * `ground(x, z)` gives the height. `showAll` (?relics=show): beams are seen from any distance.
+ * Returns { sync(live), found(index), frame(dt, x, z), info(), dispose() }.
+ */
+export function createRelicView({ scene, camera = null, renderer = null, ground = () => 0, relics, showAll = false }) {
+  const root = new T.Group();
+  root.name = 'Relics';
+  const solids = new Map();
+  const solidOf = (setId) => { let g = solids.get(setId); if (!g) solids.set(setId, g = relicGeometry(setId)); return g; };
+  const beamGeo = beamGeometry();
+  const ringGeo = new T.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
+  const solidMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
+  const beamMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, fog: false });
+  const ringMat = new T.MeshBasicMaterial({ color: LIGHT, transparent: true, depthWrite: false, toneMapped: false, fog: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+  const ring = new T.Mesh(ringGeo, ringMat);
+  ring.renderOrder = 13;
+  root.add(ring);
+
+  const slots = [];
+  for (let i = 0; i < LIVE_MAX; i++) {
+    const group = new T.Group();
+    const solid = new T.Mesh(solidOf('dotcom'), solidMat);
+    const beam = new T.Mesh(beamGeo, beamMat.clone());
+    beam.renderOrder = 12;
+    group.add(solid, beam);
+    root.add(group);
+    slots.push({ group, solid, beam, index: -1, x: 0, z: 0, d: Infinity, state: 'free', t: 0, phase: i * 1.7 });
+  }
+  scene.add(root);
+  // (compile while every piece is visible: a hidden mesh's material is skipped. The relics' root is its own
+  // scene here: the materials are unlit, so the city's lights do not change their programs, and the walk
+  // over the whole city is saved. With the game's shader gate the compile runs in the background.)
+  let compiled = false;
+  try { if (renderer?.compile && camera) { renderer.compile(root, camera); compiled = true; } } catch (error) { console.warn('[relics] compile', error); }
+  ring.visible = false;
+  for (const s of slots) s.group.visible = false;
+
+  function free(s) { s.state = 'free'; s.index = -1; s.d = Infinity; s.group.visible = false; }
+
+  function place(s, index) {
+    const r = relics[index];
+    s.index = index; s.x = r.x; s.z = r.z; s.state = 'live'; s.t = 0;
+    s.solid.geometry = solidOf(r.set);
+    s.solid.scale.setScalar(1); s.solid.position.y = 0; s.solid.rotation.y = (index * 1.7) % (Math.PI * 2);
+    s.group.position.set(r.x, ground(r.x, r.z), r.z);
+    s.beam.material.opacity = 0;
+    s.beam.visible = false; s.solid.visible = false;
+    s.group.visible = true;
+  }
+
+  /** Show exactly the relics in `live` (indices, -1 for none). A relic whose burst is playing keeps its place. */
+  function sync(live) {
+    for (const s of slots) {
+      if (s.state !== 'live') continue;
+      let keep = false;
+      for (let k = 0; k < live.length; k++) if (live[k] === s.index) { keep = true; break; }
+      if (!keep) free(s);
+    }
+    for (let k = 0; k < live.length; k++) {
+      const index = live[k];
+      if (index < 0) continue;
+      let has = false, empty = null;
+      for (const s of slots) { if (s.index === index) has = true; else if (!empty && s.state === 'free') empty = s; }
+      if (!has && empty) place(empty, index);
+    }
+  }
+
+  /**
+   * The relic was picked up: play its burst, then give the place back. A relic that was not drawn yet (the
+   * car was put right on it) takes a free place, or the place of the farthest one. True when it bursts.
+   */
+  function found(index) {
+    let s = null;
+    for (const q of slots) if (q.index === index && q.state === 'live') s = q;
+    if (!s) {
+      for (const q of slots) if (q.state === 'free') { s = q; break; }
+      if (!s) for (const q of slots) if (q.state === 'live' && (!s || q.d > s.d)) s = q;
+      if (!s) return false;
+      place(s, index);
+    }
+    s.state = 'found'; s.t = 0;
+    s.solid.visible = true;
+    ring.position.set(s.x, s.group.position.y + OY, s.z);
+    ring.scale.setScalar(1); ringMat.opacity = 0.95; ring.visible = true;
+    return true;
+  }
+
+  let clock = 0;
+  /** Once a frame. (x, z): where the picture is taken from (the camera). */
+  function frame(dt, x, z) {
+    clock += dt;
+    for (const s of slots) {
+      if (s.state === 'free') continue;
+      if (s.state === 'found') {
+        s.t += dt;
+        const p = Math.min(1, s.t / BURST_S);
+        s.solid.rotation.y += dt * (0.8 + 16 * p);
+        s.solid.scale.setScalar((1 + 0.45 * Math.sin(Math.PI * Math.min(1, p * 1.6))) * (1 - p * p));
+        s.solid.position.y = 1.3 * p;
+        s.beam.visible = true;
+        s.beam.material.opacity = 1 - p;
+        s.beam.scale.set(0.6 + 2.6 * p, 1, 0.6 + 2.6 * p);
+        ring.scale.setScalar(1 + 7 * p);
+        ringMat.opacity = 0.95 * (1 - p) * (1 - p);
+        if (p >= 1) { ring.visible = false; free(s); }
+        continue;
+      }
+      const dx = s.x - x, dz = s.z - z, d = Math.sqrt(dx * dx + dz * dz);
+      s.d = d;
+      // The beam: in view from the radar's range, stronger near, thin right at the relic so the object shows,
+      // and breathing slowly (nothing else in the city does), so the eye takes it for something alive.
+      const fade = showAll ? 1 : clamp((RADAR_M + 20 - d) / 50, 0, 1);
+      const near = clamp(1 - d / RADAR_M, 0, 1);
+      const breath = 0.84 + 0.16 * Math.sin(clock * 1.9 + s.phase);
+      const opacity = fade * (0.55 + 0.4 * near) * clamp(d / 14, 0.4, 1) * breath;
+      s.beam.visible = opacity > 0.01;
+      if (s.beam.visible) {
+        s.beam.material.opacity = opacity;
+        // (wider with distance, so it stays a few pixels wide; taller far away in the show-all mode)
+        const w = clamp(d * 0.0046, 0.4, showAll ? 16 : 1.5);
+        s.beam.scale.set(w, showAll ? Math.max(1, d / 500) : 1, w);
+      }
+      s.solid.visible = d < SOLID_M;
+      if (s.solid.visible) s.solid.rotation.y += dt * 0.8;
+    }
+  }
+
+  return {
+    sync, found, frame, root,
+    info: () => ({ compiled, live: slots.filter((s) => s.state !== 'free').map((s) => ({ id: relics[s.index]?.id ?? null, state: s.state, y: +s.group.position.y.toFixed(2), beam: s.beam.visible ? +s.beam.material.opacity.toFixed(2) : 0, solid: s.solid.visible })) }),
+    dispose() {
+      scene.remove(root);
+      for (const g of solids.values()) g.dispose();
+      beamGeo.dispose(); ringGeo.dispose(); solidMat.dispose(); beamMat.dispose(); ringMat.dispose();
+      for (const s of slots) s.beam.material.dispose();
+    },
+  };
+}
