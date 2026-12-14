@@ -10,7 +10,7 @@ import { MP, RACE, COURSE_RULE, capacity, cleanCar, cleanPose, decode, encode, i
 
 const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
-export function createRoom({ code, now = Date.now, onChange = () => {}, onResult = () => {} }) {
+export function createRoom({ code, now = Date.now, onChange = () => {}, onResult = () => {}, onReport = null }) {
   /** slot -> player */
   const players = new Map();
   let race = { phase: 'idle' };
@@ -21,7 +21,8 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     const text = encode(message);
     for (const p of players.values()) if (p !== except) send(p, text);
   }
-  const publicPlayer = (p) => ({ i: p.slot, name: p.name, car: p.car, member: p.signedIn });
+  // (pid: the account's public id, so a player can hide or report a driver whatever room they meet in)
+  const publicPlayer = (p) => ({ i: p.slot, name: p.name, car: p.car, member: p.signedIn, ...(p.pid ? { pid: p.pid } : {}) });
 
   // ------------------------------------------------------------------------------------------ the race
   function raceView() {
@@ -155,6 +156,31 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
 
   function fail(player, errorCode, message) { send(player, { t: 'err', code: errorCode, message }); }
 
+  // ------------------------------------------------------------------------------------------ reports
+  /** A player reports another driver in the room (their name, how they drive). The directory keeps it. */
+  function report(player, m) {
+    const target = players.get(Number(m.i));
+    if (!target || target === player) return;
+    if (!player.account || !onReport) { fail(player, 'report', 'Reports need an online account. Join again and try once more.'); return; }
+    player.reported ??= new Set();
+    // (one report per driver per visit, and a handful in all: a flood of reports counts for nothing)
+    if (player.reported.has(target.slot + ':' + target.account) || player.reported.size >= 6) { send(player, { t: 'reported', i: target.slot }); return; }
+    player.reported.add(target.slot + ':' + target.account);
+    send(player, { t: 'reported', i: target.slot });
+    if (!target.account) return;
+    const why = typeof m.why === 'string' ? m.why.slice(0, 12) : 'other';
+    const where = race.phase === 'racing' && race.entrants?.has(target.slot) ? 'race' : 'room';
+    Promise.resolve(onReport({ by: player.account, target: target.account, name: target.name, why, where, code })).then((r) => {
+      // (the directory gave the driver a friendly name: everyone in the room sees it at once, the driver too)
+      if (r?.renamed && players.get(target.slot) === target) rename(target, r.renamed);
+    }).catch((error) => console.error('multiplayer: report not kept: ' + String(error?.message ?? error)));
+  }
+  function rename(player, name) {
+    player.name = '';
+    player.name = uniqueName(name);
+    broadcast({ t: 'name', i: player.slot, name: player.name });
+  }
+
   // ------------------------------------------------------------------------------------------ players
   function freeSlot() {
     for (let i = 0, n = capacity(code); i < n; i++) if (!players.has(i)) return i;
@@ -177,7 +203,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     get phase() { return race.phase; },
 
     /**
-     * A player comes in. who: { name, account (an id or null), signedIn, car, tab }. Returns the player,
+     * A player comes in. who: { name, account (an id or null), pid (the account's public id), signedIn, car, tab }. Returns the player,
      * or null when the room is full (the connection is told and closed).
      */
     join(conn, who) {
@@ -189,7 +215,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
         return null;
       }
       const t = now();
-      const player = { slot, conn, name: uniqueName(who.name), account: who.account ?? null, signedIn: Boolean(who.signedIn), car: cleanCar(who.car), tab: who.tab ?? null,
+      const player = { slot, conn, name: uniqueName(who.name), account: who.account ?? null, pid: typeof who.pid === 'string' ? who.pid : null, signedIn: Boolean(who.signedIn), car: cleanCar(who.car), tab: who.tab ?? null,
         heard: t, tokens: MP.burst, tokensAt: t, pose: null, flags: 0, metre: 0, honkAt: 0 };
       players.set(slot, player);
       send(player, { t: 'welcome', v: MP.version, you: slot, code, open: isOpenRoom(code), players: [...players.values()].map(publicPlayer), race: raceView(), now: t });
@@ -243,6 +269,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
           broadcast({ t: 'me', i: player.slot, car: player.car }, player);
           return;
         case 'race': raceAction(player, m); return;
+        case 'report': report(player, m); return;
         default:
       }
     },

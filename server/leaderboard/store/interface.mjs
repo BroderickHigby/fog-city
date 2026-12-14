@@ -23,7 +23,7 @@
 //   createPlayer(player)                     throws { code: 'name_taken' } on a name clash
 //   getPlayer(id) -> Player | null
 //   renamePlayer(id, name, nameKey)          throws { code: 'name_taken' }
-//   deletePlayer(id) -> boolean              removes the player, runs, bests, ghosts, daily bests and email
+//   deletePlayer(id) -> boolean              removes the player, runs, bests, ghosts, daily bests, email, and the reports about and by them
 //   issueRun(run)
 //   claimRun(id, usedAt) -> Run | null       marks the run used; null if unknown or already used
 //   pruneRuns(issuedBefore) -> number
@@ -45,10 +45,16 @@
 //   confirmEmail(confirmHash, at) -> boolean
 //   unsubscribe(unsubscribeHash) -> boolean  deletes the address and its consent record
 //   deleteEmail(playerId) -> boolean
+//   playerByName(nameKey) -> Player | null   names are unique by their key (names.mjs nameKey)
+//   addReport({ playerId, name, reporter, why, place, at })   a player reported this player's name
+//   reportersOf(playerId, name) -> number    the different players who reported that name of that player
+//   reports(limit) -> [{ playerId, name, reported, why, place, at }]   the latest first (name: the name now)
+//   dismissReports(playerId) -> number       the owner closed the reports about that player
 //   close()
 export const STORE_METHODS = Object.freeze(['createPlayer', 'getPlayer', 'renamePlayer', 'deletePlayer', 'issueRun',
   'claimRun', 'pruneRuns', 'saveBest', 'getBest', 'rankOf', 'top', 'saveGhost', 'getGhost', 'leaderGhost', 'ghostAhead', 'saveDailyBest', 'getDailyBest', 'dailyRankOf',
-  'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail', 'close']);
+  'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail',
+  'playerByName', 'addReport', 'reportersOf', 'reports', 'dismissReports', 'close']);
 
 export function assertStore(store) {
   const missing = STORE_METHODS.filter((m) => typeof store?.[m] !== 'function');

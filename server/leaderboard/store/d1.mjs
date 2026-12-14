@@ -12,6 +12,13 @@ const nameTaken = () => Object.assign(Error('Name taken'), { code: 'name_taken' 
 const SQL = {
   insertPlayer: 'INSERT INTO players(id, name, name_key, secret_hash, created_at) VALUES (?, ?, ?, ?, ?)',
   player: 'SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE id = ?',
+  playerByName: 'SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE name_key = ?',
+  addReport: 'INSERT INTO reports(player_id, name, reporter, why, place, at) VALUES (?, ?, ?, ?, ?, ?)',
+  reporters: 'SELECT COUNT(DISTINCT reporter) AS n FROM reports WHERE player_id = ? AND name = ?',
+  reports: `SELECT r.player_id AS playerId, p.name AS name, r.name AS reported, r.why AS why, r.place AS place, r.at AS at
+    FROM reports r LEFT JOIN players p ON p.id = r.player_id ORDER BY r.at DESC, r.id DESC LIMIT ?`,
+  dismissReports: 'DELETE FROM reports WHERE player_id = ?',
+  deleteReportsBy: 'DELETE FROM reports WHERE reporter = ?',
   rename: 'UPDATE players SET name = ?, name_key = ? WHERE id = ?',
   deletePlayer: 'DELETE FROM players WHERE id = ?',
   insertRun: 'INSERT INTO runs(id, player_id, course_id, issued_at, used_at) VALUES (?, ?, ?, ?, NULL)',
@@ -78,7 +85,13 @@ export function openD1Store(db) {
     async renamePlayer(id, name, key) {
       try { await q('rename', name, key, id).run(); } catch (e) { if (taken(e)) throw nameTaken(); throw e; }
     },
-    deletePlayer: (id) => changed('deletePlayer', id),
+    // (the reports this player sent go too: no row is left that names them)
+    async deletePlayer(id) { await q('deleteReportsBy', id).run(); return changed('deletePlayer', id); },
+    playerByName: (key) => first('playerByName', key),
+    async addReport(r) { await q('addReport', r.playerId, r.name, r.reporter, r.why, r.place, r.at).run(); },
+    async reportersOf(playerId, name) { return Number((await first('reporters', playerId, name)).n); },
+    reports: (limit) => all('reports', limit),
+    async dismissReports(playerId) { return Number((await q('dismissReports', playerId).run()).meta.changes); },
     async issueRun(r) { await q('insertRun', r.id, r.playerId, r.courseId, r.issuedAt).run(); },
     claimRun: (id, usedAt) => first('useRun', usedAt, id),
     async pruneRuns(before) { return Number((await q('prune', before).run()).meta.changes); },

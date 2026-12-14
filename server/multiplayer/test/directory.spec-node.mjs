@@ -53,7 +53,8 @@ test('a new device gets a guest account once, and comes back to it by its secret
   // (a wrong secret is a new device)
   const stranger = await directory.session({ guest: { id: first.guest.id, secret: 'wrong' } });
   assert.notEqual(stranger.account.id, first.account.id);
-  assert.deepEqual(await directory.verify(first.token), { account: first.account.id, name: first.account.name, signedIn: false });
+  const who = await directory.verify(first.token);
+  assert.deepEqual(who, { account: first.account.id, name: first.account.name, signedIn: false, pid: who.pid });
   assert.equal(await directory.verify('junk'), null);
 });
 
@@ -152,4 +153,110 @@ test('the HTTP routes: sessions, the account, CORS for the game pages only', asy
   assert.equal((await call('DELETE', '/mp/me', { token: made.data.token })).data.deleted, true);
   assert.equal((await call('GET', '/mp/nothing')).res.status, 404);
   assert.equal(await app.handle(new Request('https://rooms.example/index.html')), null);
+});
+
+test('public ids: the same for an account in every room, not its account id, and gone with the account', async () => {
+  const { directory, kv } = await setup();
+  const s = await directory.session({});
+  const who = await directory.verify(s.token);
+  assert.match(who.pid, /^[A-Za-z0-9_-]{12}$/);
+  assert.notEqual(who.pid, s.account.id);
+  assert.equal((await directory.verify(s.token)).pid, who.pid);
+  assert.equal(await kv.get('pid:' + who.pid), s.account.id);
+  // (another account, another id)
+  assert.notEqual((await directory.verify((await directory.session({})).token)).pid, who.pid);
+  await directory.remove(s.token);
+  assert.equal(await kv.get('pid:' + who.pid), undefined);
+});
+
+test('reports: an offensive name reported by three drivers goes back to a friendly one; three resets keep the name', async () => {
+  const { directory } = await setup();
+  const bad = await directory.session({});
+  await directory.rename(bad.token, 'Rude-Name');
+  const pid = (await directory.verify(bad.token)).pid;
+  const reporters = await Promise.all([1, 2, 3, 4].map(() => directory.session({})));
+  // (a driver cannot report themselves; an unknown driver is refused)
+  assert.equal((await directory.flag({ by: bad.account.id, target: pid, why: 'name' })).ok, false);
+  assert.equal((await directory.flag({ by: reporters[0].account.id, target: 'nobody-here', why: 'name' })).ok, false);
+  // (the same reporter twice counts once)
+  assert.deepEqual(await directory.flag({ by: reporters[0].account.id, target: pid, name: 'Rude-Name', why: 'name' }), { ok: true, renamed: null });
+  assert.deepEqual(await directory.flag({ by: reporters[0].account.id, target: pid, name: 'Rude-Name', why: 'name' }), { ok: true, renamed: null });
+  // (a report about driving is kept for review and renames nobody)
+  assert.deepEqual(await directory.flag({ by: reporters[1].account.id, target: bad.account.id, name: 'Rude-Name', why: 'driving' }), { ok: true, renamed: null });
+  assert.deepEqual(await directory.flag({ by: reporters[1].account.id, target: pid, name: 'Rude-Name', why: 'name' }), { ok: true, renamed: null });
+  const third = await directory.flag({ by: reporters[2].account.id, target: pid, name: 'Rude-Name', why: 'name' });
+  assert.ok(third.renamed && third.renamed !== 'Rude-Name', 'the third reporter resets the name');
+  assert.equal((await directory.me(bad.token)).name, third.renamed);
+  const [listed] = await directory.reports();
+  assert.equal(listed.id, bad.account.id);
+  assert.equal(listed.pid, pid);
+  assert.equal(listed.count, 5);
+  assert.deepEqual(listed.why, { name: 4, driving: 1 });
+  assert.deepEqual(listed.names.find((n) => n.name === 'Rude-Name').reporters, 3);
+  assert.ok(listed.names.find((n) => n.name === 'Rude-Name').reset);
+  // (three resets, and the name stays the friendly one)
+  for (let round = 2; round <= 3; round++) {
+    await directory.rename(bad.token, 'Rude-Again' + round);
+    for (const r of reporters.slice(0, 3)) await directory.flag({ by: r.account.id, target: pid, name: 'Rude-Again' + round, why: 'name' });
+  }
+  assert.equal((await directory.me(bad.token)).nameLocked, true);
+  assert.equal((await directory.rename(bad.token, 'Another-Name')).error, 'locked');
+});
+
+test('reports: a driver may send a handful an hour; deleting an account removes the reports about it', async () => {
+  let t = 9_000_000;
+  const directory = createDirectory({ kv: memoryKv(), now: () => t });
+  const me = await directory.session({});
+  const others = [];
+  for (let i = 0; i < 22; i++) others.push(await directory.session({}));
+  let kept = 0;
+  for (const o of others) if ((await directory.flag({ by: me.account.id, target: o.account.id, why: 'other' })).ok) kept++;
+  assert.equal(kept, 20);
+  t += 61 * 60_000;
+  assert.equal((await directory.flag({ by: me.account.id, target: others[21].account.id, why: 'other' })).ok, true);
+  await directory.remove(others[0].token);
+  assert.equal((await directory.reports(500)).some((r) => r.id === others[0].account.id), false);
+});
+
+test('the owner bans an account: it can no longer sign in or join a room; unban brings it back', async () => {
+  const { directory } = await setup();
+  const s = await directory.session({});
+  const pid = (await directory.verify(s.token)).pid;
+  assert.equal((await directory.moderate(pid, 'ban')).banned, true);
+  assert.deepEqual(await directory.verify(s.token), { banned: true });
+  assert.equal((await directory.session({ token: s.token })).error, 'banned');
+  assert.equal((await directory.session({ guest: s.guest })).error, 'banned');
+  assert.equal((await directory.moderate(s.account.id, 'unban')).banned, false);
+  assert.equal((await directory.verify(s.token)).account, s.account.id);
+  const before = (await directory.me(s.token)).name;
+  assert.notEqual((await directory.moderate(pid, 'reset-name')).name, before);
+  assert.equal((await directory.moderate(pid, 'shout')).error, 'action');
+  assert.equal((await directory.moderate('nobody-here', 'ban')).error, 'unknown');
+});
+
+test('the HTTP routes: a report by public id, and the owner\'s review only with the admin token', async () => {
+  const { directory } = await setup();
+  const ADMIN = 'admin-token-for-tests-0123456789';
+  const app = createApp({ directory, origins: ['fogcity-game://local'], adminToken: ADMIN });
+  const call = async (method, path, { body, token, origin = 'fogcity-game://local' } = {}) => {
+    const res = await app.handle(new Request('https://rooms.example' + path, { method, headers: { ...(origin ? { origin } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+    return { res, data: res.status === 204 ? null : await res.json() };
+  };
+  const a = (await call('POST', '/mp/session', { body: {} })).data, b = (await call('POST', '/mp/session', { body: {} })).data;
+  // (the game inside the apps is one of the pages that may use the server)
+  assert.equal((await call('GET', '/mp/health')).res.headers.get('access-control-allow-origin'), 'fogcity-game://local');
+  const pid = (await directory.verify(b.token)).pid;
+  assert.equal((await call('POST', '/mp/report', { body: { pid, why: 'name' } })).res.status, 401);
+  assert.equal((await call('POST', '/mp/report', { token: a.token, body: { pid, name: b.account.name, why: 'name', where: 'map' } })).data.reported, true);
+  assert.equal((await call('POST', '/mp/report', { token: a.token, body: { pid: 'nobody-here' } })).res.status, 404);
+  // (without the admin token the review routes are not there at all)
+  assert.equal((await call('GET', '/mp/admin/reports')).res.status, 404);
+  assert.equal((await call('GET', '/mp/admin/reports', { token: a.token })).res.status, 404);
+  const list = await call('GET', '/mp/admin/reports', { token: ADMIN });
+  assert.equal(list.data.reports[0].pid, pid);
+  assert.equal((await call('POST', '/mp/admin/moderate', { token: ADMIN, body: { id: pid, action: 'ban' } })).data.banned, true);
+  assert.equal((await call('POST', '/mp/session', { body: { token: b.token } })).data.error, 'banned');
+  // (a server with no admin token has no review routes, whatever the request says)
+  const closed = createApp({ directory });
+  assert.equal((await closed.handle(new Request('https://rooms.example/mp/admin/reports', { headers: { authorization: 'Bearer ' } }))).status, 404);
 });

@@ -191,3 +191,36 @@ test('the lobby holds everyone up to its size, and a race in it takes the first 
   assert.equal(view.phase, 'grid', 'eight in: the race goes to the grid');
   assert.equal(view.entrants.length, RACE.most);
 });
+
+test('reports: the room passes a report on, tells the reporter, and shows a reset name to everyone', async () => {
+  let t = 1_000_000;
+  const reports = [];
+  let answer = { ok: true, renamed: null };
+  const room = createRoom({ code: 'OPEN3', now: () => t, onReport: (r) => { reports.push(r); return Promise.resolve(answer); } });
+  const conn = () => { const c = { got: [], send(text) { c.got.push(JSON.parse(text)); }, close() {} }; return c; };
+  const ca = conn(), cb = conn(), cc = conn(), cd = conn();
+  const a = room.join(ca, { name: 'Ana', account: 'acct-a', pid: 'pid-a', car: 'taxi' });
+  const b = room.join(cb, { name: 'Rude-Name', account: 'acct-b', pid: 'pid-b', car: 'taxi' });
+  const visitor = room.join(cc, { name: 'Visitor', account: null, car: 'taxi' });
+  const cy = room.join(cd, { name: 'Cy', account: 'acct-c', pid: 'pid-c', car: 'taxi' });
+  // (the public id goes with each driver; a driver without an account has none)
+  assert.deepEqual(cc.got.find((m) => m.t === 'welcome').players.map((p) => p.pid ?? null), ['pid-a', 'pid-b', null]);
+  assert.equal(ca.got.filter((m) => m.t === 'join').at(-1).p.pid, 'pid-c');
+  room.message(a, encode({ t: 'report', i: b.slot, why: 'name' }));
+  assert.deepEqual(ca.got.at(-1), { t: 'reported', i: b.slot });
+  assert.deepEqual(reports, [{ by: 'acct-a', target: 'acct-b', name: 'Rude-Name', why: 'name', where: 'room', code: 'OPEN3' }]);
+  // (the same driver again, or oneself: nothing more is passed on)
+  room.message(a, encode({ t: 'report', i: b.slot, why: 'name' }));
+  room.message(a, encode({ t: 'report', i: a.slot, why: 'name' }));
+  assert.equal(reports.length, 1);
+  // (a visitor without an account is told reports need one)
+  room.message(visitor, encode({ t: 'report', i: b.slot, why: 'name' }));
+  assert.equal(cc.got.at(-1).code, 'report');
+  // (the directory resets the name: the room shows the new one to everyone, the driver too)
+  answer = { ok: true, renamed: 'FogRunner-0042' };
+  room.message(cy, encode({ t: 'report', i: b.slot, why: 'name' }));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(reports.length, 2);
+  for (const c of [ca, cb, cc, cd]) assert.deepEqual(c.got.filter((m) => m.t === 'name').at(-1), { t: 'name', i: b.slot, name: 'FogRunner-0042' });
+  assert.equal(room.info().players.find((p) => p.slot === b.slot).name, 'FogRunner-0042');
+});

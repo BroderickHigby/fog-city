@@ -8,13 +8,27 @@
 // the same account back on any other device. The server keeps Google's id for the person and the
 // driver name: no email address, no picture.
 import { friendlyName, nameProblem } from '../leaderboard/names.mjs';
-import { MP, capacity, cleanRoomCode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
+import { MP, REPORT_WHY, capacity, cleanRoomCode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
 import { googleKeySource, randomToken, readToken, sha256, signToken, verifyGoogleIdToken } from './auth.mjs';
 
 const SESSION_MS = 180 * 24 * 60 * 60_000;
 const OPEN_ROOMS = 20;
 const FRESH_MS = 90_000;
 const emptyStats = () => ({ races: 0, wins: 0, podiums: 0, best: {} });
+
+// Reports (the Report button beside another driver's name). A name that this many different drivers
+// report as offensive goes back to a friendly one at once; after this many such resets the account
+// keeps its friendly name. Every report is kept for the owner to review (GET /mp/admin/reports).
+export const REPORTS = Object.freeze({
+  toReset: 3,
+  resetsToLock: 3,
+  /** Reports one driver may send in an hour. */
+  perHour: 20,
+  /** Accounts the review list keeps, the latest first. */
+  listed: 500,
+  /** The reasons a player can pick (protocol.mjs). */
+  why: REPORT_WHY,
+});
 
 /** A Google first name as a driver name ("Zoë" -> "Zo-4821"), or a friendly one. */
 function nameFrom(given) {
@@ -33,10 +47,34 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     return secret;
   }
   const mint = async (account) => signToken(await key(), { a: account.id, exp: now() + SESSION_MS });
-  const profile = (account) => ({ id: account.id, name: account.name, signedIn: account.kind === 'google', stats: account.stats ?? emptyStats(), since: account.created });
+  const profile = (account) => ({ id: account.id, name: account.name, signedIn: account.kind === 'google', stats: account.stats ?? emptyStats(), since: account.created,
+    ...(account.nameLocked ? { nameLocked: true } : {}) });
   async function accountOf(token) {
     const payload = await readToken(await key(), token, now());
     return payload && typeof payload.a === 'string' ? await kv.get('acct:' + payload.a) ?? null : null;
+  }
+  /**
+   * The id other players see for an account (to hide or report a driver): made from the account id with
+   * this server's key, so it cannot be turned back into the account id, and it stays the same across rooms.
+   */
+  const publicIdOf = async (id) => (await sha256((await key()) + ':pid:' + id)).slice(0, 12);
+  /** The account behind an account id or a public id, or null. */
+  async function findAccount(idOrPid) {
+    if (typeof idOrPid !== 'string' || !idOrPid || idOrPid.length > 40) return null;
+    const direct = await kv.get('acct:' + idOrPid);
+    if (direct) return direct;
+    const id = await kv.get('pid:' + idOrPid);
+    return id ? await kv.get('acct:' + id) ?? null : null;
+  }
+  /** Reports sent in the last hour, by reporter (kept in memory: the directory is one object). */
+  const sent = new Map();
+  function mayReport(by) {
+    const t = now(), list = (sent.get(by) ?? []).filter((at) => t - at < 60 * 60_000);
+    if (list.length >= REPORTS.perHour) { sent.set(by, list); return false; }
+    list.push(t);
+    sent.set(by, list);
+    if (sent.size > 5000) for (const [k, v] of sent) if (!v.some((at) => t - at < 60 * 60_000)) sent.delete(k);
+    return true;
   }
   async function guestOf(guest) {
     if (!guest || typeof guest.id !== 'string' || typeof guest.secret !== 'string' || guest.id.length > 40 || guest.secret.length > 80) return null;
@@ -76,15 +114,20 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
         account = { id: made.id, name: friendlyName(), kind: 'guest', secretHash: await sha256(made.secret), created: now(), stats: emptyStats() };
         guest = made;
       }
+      // (an account the owner closed for abuse plays online no more)
+      if (account.banned) return { error: 'banned', message: 'This account can no longer play online.' };
+      if (!account.pid) { account = { ...account, pid: await publicIdOf(account.id) }; await kv.put('pid:' + account.pid, account.id); }
       account = { ...account, seen: now() };
       await kv.put('acct:' + account.id, account);
       return { token: await mint(account), account: profile(account), ...(guest ? { guest } : {}) };
     },
 
-    /** Who a session token is, for a room: { account, name, signedIn } or null. */
+    /** Who a session token is, for a room: { account, name, signedIn, pid }, { banned: true }, or null. */
     async verify(token) {
       const account = await accountOf(token);
-      return account ? { account: account.id, name: account.name, signedIn: account.kind === 'google' } : null;
+      if (!account) return null;
+      if (account.banned) return { banned: true };
+      return { account: account.id, name: account.name, signedIn: account.kind === 'google', pid: account.pid ?? await publicIdOf(account.id) };
     },
     async me(token) {
       const account = await accountOf(token);
@@ -93,19 +136,87 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     async rename(token, name) {
       const account = await accountOf(token);
       if (!account) return { error: 'auth', message: 'Sign in again.' };
+      if (account.nameLocked) return { error: 'locked', message: 'Other drivers reported your names too often. Your driver name stays as it is.' };
       const problem = nameProblem(name);
       if (problem) return { error: 'name', message: problem };
       const next = { ...account, name };
       await kv.put('acct:' + account.id, next);
       return { account: profile(next) };
     },
-    /** "Delete my data": the account, its results and its link to Google. True when there was one. */
+    /** "Delete my data": the account, its results, its link to Google and the reports about it. True when there was one. */
     async remove(token) {
       const account = await accountOf(token);
       if (!account) return false;
       await kv.delete('acct:' + account.id);
       if (account.sub) await kv.delete('google:' + account.sub);
+      if (account.pid) await kv.delete('pid:' + account.pid);
+      await kv.delete('flag:' + account.id);
       return true;
+    },
+
+    /**
+     * A player reports another driver. by: the reporter's account id; target: the reported account's id
+     * or public id; name: the name the reporter saw; why: one of REPORTS.why; where: 'room', 'race', 'map'.
+     * Returns { ok: true, renamed (the driver's new friendly name, or null) } or { ok: false, error }.
+     */
+    async flag({ by, target, name = null, why = 'other', where = 'room' }) {
+      if (typeof by !== 'string' || !by) return { ok: false, error: 'auth' };
+      const account = await findAccount(target);
+      if (!account || account.id === by) return { ok: false, error: 'unknown' };
+      if (!mayReport(by)) return { ok: false, error: 'rate' };
+      const reason = REPORTS.why.includes(why) ? why : 'other';
+      const shown = typeof name === 'string' && name ? name.slice(0, 24) : account.name;
+      const record = await kv.get('flag:' + account.id) ?? { id: account.id, count: 0, why: {}, names: {}, first: now() };
+      const entry = record.names[shown] ?? { count: 0, by: [] };
+      entry.count++;
+      if (!entry.by.includes(by)) entry.by = [...entry.by, by].slice(-20);
+      record.names[shown] = entry;
+      record.count++;
+      record.why[reason] = (record.why[reason] ?? 0) + 1;
+      record.last = now();
+      record.where = String(where).slice(0, 12);
+      let renamed = null;
+      // (a name several drivers find offensive goes back to a friendly one at once; the owner still sees the report)
+      if (reason === 'name' && shown === account.name && entry.by.length >= REPORTS.toReset) {
+        renamed = friendlyName();
+        const resets = (account.resets ?? 0) + 1;
+        await kv.put('acct:' + account.id, { ...account, name: renamed, resets, ...(resets >= REPORTS.resetsToLock ? { nameLocked: true } : {}) });
+        entry.reset = now();
+      }
+      await kv.put('flag:' + account.id, record);
+      const list = await kv.get('flags') ?? [];
+      await kv.put('flags', [account.id, ...list.filter((id) => id !== account.id)].slice(0, REPORTS.listed));
+      return { ok: true, renamed };
+    },
+
+    // ------------------------------------------------------------- the owner's review (app.mjs /mp/admin/)
+    /** The reported accounts, the latest report first. */
+    async reports(limit = 100) {
+      const out = [];
+      for (const id of (await kv.get('flags') ?? []).slice(0, Math.max(1, Math.min(REPORTS.listed, limit)))) {
+        const record = await kv.get('flag:' + id);
+        if (!record) continue;
+        const account = await kv.get('acct:' + id);
+        out.push({ id, pid: account?.pid ?? null, name: account?.name ?? null, gone: !account, banned: Boolean(account?.banned), nameLocked: Boolean(account?.nameLocked),
+          count: record.count, why: record.why, first: record.first, last: record.last,
+          names: Object.entries(record.names).map(([name, e]) => ({ name, count: e.count, reporters: e.by.length, ...(e.reset ? { reset: e.reset } : {}) })) });
+      }
+      return out;
+    },
+    /** The owner acts on an account (its id or public id): 'ban', 'unban', 'reset-name' or 'dismiss' (the report is closed). */
+    async moderate(idOrPid, action) {
+      const account = await findAccount(idOrPid);
+      if (!account) return { error: 'unknown', message: 'No such account.' };
+      let next = account;
+      if (action === 'ban') next = { ...account, banned: true };
+      else if (action === 'unban') { next = { ...account }; delete next.banned; }
+      else if (action === 'reset-name') next = { ...account, name: friendlyName() };
+      else if (action === 'dismiss') {
+        await kv.delete('flag:' + account.id);
+        await kv.put('flags', (await kv.get('flags') ?? []).filter((id) => id !== account.id));
+      } else return { error: 'action', message: 'Use ban, unban, reset-name or dismiss.' };
+      if (next !== account) await kv.put('acct:' + account.id, next);
+      return { id: account.id, pid: account.pid ?? null, name: next.name, banned: Boolean(next.banned) };
     },
 
     /** A room's finished race: { course, field, rows: [{ account, place, ms }] }. */
