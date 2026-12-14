@@ -1,0 +1,61 @@
+// The small, interactive part of the menu can run while the renderer downloads.
+// main.js imports this same module, so the first gesture and audio graph survive.
+import { startPick } from './index.js';
+import { earlyRace } from './early-race.mjs';
+import { attachMenuClean } from '../menu-clean/index.js';
+import { createVoiceBudget } from '../voice-budget.mjs';
+import { startAudioContext } from '../audio-start.mjs';
+import { createCabRadio } from '../radio.js';
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+attachMenuClean({ $ });
+
+let audio, isMuted = () => false;
+export function gridAudio(opening, muted) {
+  if (muted) isMuted = muted;
+  if (!audio) audio = openRadio(opening);
+  else {
+    audio.audioContext.resume().catch(() => {});
+    audio.radio.hold(false);
+  }
+  return audio;
+}
+
+export const earlyGrid = startPick?.opening && !params.has('enter') && !params.has('trailer')
+  ? earlyRace({
+      $,
+      play() { try { gridAudio(true); } catch { /* Playing without sound is supported. */ } },
+      pause() { audio?.radio.hold(true); },
+    })
+  : null;
+
+function openRadio(opening) {
+  const audioContext = new AudioContext();
+  const bus = audioContext.createGain();
+  bus.gain.value = isMuted() ? 0 : 0.48;
+  bus.connect(audioContext.destination);
+  const voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
+  const radio = createCabRadio(audioContext, bus, showRadio, line => {
+    // The line on air, as a caption: the place first, then what the host says.
+    const caption = $('bayfm-line');
+    caption.hidden = !line;
+    $('caption-toggle').hidden = !line;
+    if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
+  }, () => isMuted(), voiceBudget, { musicByDefault: opening, startMuted: params.get('mute') === '1' });
+  startAudioContext(audioContext);
+  return { audioContext, bus, voiceBudget, radio };
+}
+/** Menu Radio group: one on/off button, the track line, next track and the host voice. */
+function showRadio(state) {
+  const on = state.enabled && !state.blocked;
+  $('radio').textContent = state.blocked ? 'Play Bay FM · B' : state.enabled ? 'Bay FM on · B' : 'Bay FM off · B';
+  $('radio').setAttribute('aria-pressed', String(state.enabled));
+  $('radio-track').textContent = state.blocked ? 'Tap to start the music' : !on ? 'Radio is off'
+    : (state.playing ? 'Now playing: ' : 'Loading… ') + state.title;
+  $('next-track').disabled = !on;
+  // The host's city facts play while driving even with the music off (owner, 2026-11-28).
+  $('host-voice').disabled = false;
+  $('host-voice').textContent = state.hostOn ? 'Host voice on' : 'Host voice off';
+  $('host-voice').setAttribute('aria-pressed', String(state.hostOn));
+}

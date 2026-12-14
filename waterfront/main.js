@@ -15,11 +15,10 @@ import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
-import { trackLoads } from './load-time/index.js';
+import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
+import { earlyGrid, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
-import { startAudioContext } from './audio-start.mjs';
-import { attachMenuClean } from './menu-clean/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -27,7 +26,7 @@ import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
-import {createCabRadio, BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
+import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { ROOF_STEP_M, circleBlocked, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
@@ -188,7 +187,7 @@ import { attachNightLights } from './night-lights/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js'; // (Air frame-rate watch, Medium wet mirror)
-import { phase as airPhase, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
+import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { lookLevelFromParams } from './look/settings.js';
@@ -198,7 +197,7 @@ import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
 import { firstPeople } from './promenade/warm-people.mjs';
-import { createPromenade } from './promenade/index.js';
+import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
@@ -224,10 +223,10 @@ import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
 import { createStreetcarRiders, stoneTop } from './streetcar/riders/index.mjs';
 import { createTrafficView } from './traffic-view.js';
+import { loadGridFleet } from './family-models.js';
 import { createStreetFurnitureLayer } from './street-furniture-layer.js';
 import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
-import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { emitGameEvent } from './game-events.mjs';
@@ -261,6 +260,7 @@ const retryGame = $('retry-game');
 retryGame.onclick = () => location.reload();
 recovery.addEventListener('cancel', event => event.preventDefault());
 function showRecovery(message) {
+  earlyGrid?.cancel();
   $('recovery-message').textContent = message;
   if (!recovery.open) recovery.showModal();
 }
@@ -309,14 +309,13 @@ addEventListener('unhandledrejection', (event) => {
   errorsReported++;
   try { track('js_error', failureReport('unhandled_rejection', event.reason, { stage: lastLoadMark() })); } catch { /* never throws */ }
 });
-attachMenuClean({ $ }); // waterfront/menu-clean: the short start menu, More, the driver name
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   const low = params.get('quality') === 'low';
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'));
+  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
@@ -333,10 +332,9 @@ async function start() {
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
-  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  const sceneLook = createLook(renderer, { level: lookLevelFromParams(params) });
+  const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
   const viewport = $('world');
   viewport.append(renderer.domElement);
@@ -365,16 +363,27 @@ async function start() {
     ground: (x, z) => ground(x, z),
     plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),
   };
-  const loadCab = (convertible, rideId) => createCab(scene, renderer, convertible, rideId, vehicleSurface);
+  const loadCab = (convertible, rideId, pack) => createCab(scene, renderer, convertible, rideId, vehicleSurface, pack);
+  const openingCab = startPick?.opening && openTop && typeof __OPENING_CAB__ !== 'undefined' ? __OPENING_CAB__ : null;
+  const openingPack = window.__fcOpeningPack;
+  // Give the small grid and game modules first use of the connection.
+  const extras = window.__fcOpeningExtras?.();
+  delete window.__fcOpeningExtras;
+  delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
-      loadWorld().then(r => (markLoad('got-world'), r)),
-      loadCab(openTop).then(r => (markLoad('got-cab'), r)),
+      loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
+      loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
-      loadCityAppearance(),
+      loadCityAppearance({ ferryStart: startPick?.opening }),
     ]);
+  const streetFirst = prioritizeStreet();
+  const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, extras?.walks);
+  // A deep link can await its own interior first. Observe early rejection now;
+  // createPromenade below still handles the failure and cleans up its people.
+  walkingModels.catch(() => {});
   const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
@@ -410,6 +419,7 @@ async function start() {
   // before, it loaded another street and then moved the taxi to the grid.)
   const pickedView = params.get('view');
   const openingStart = !sight && !sightId && !pickedView && !tuneSwitch && openingWanted(params) ? openingGrid(roads) : null;
+  if (openingStart && typeof __GRID_FLEET__ !== 'undefined') loadGridFleet(__GRID_FLEET__);
   // (the start was picked as the page opened, so the loading picture and the menu already show it: menu-starts/)
   const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'ferry' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
@@ -492,7 +502,13 @@ async function start() {
   addPier41Vessels(scene, sky.waterY);
   addPier45Museum(scene, sky.waterY);
   addPier45Plaza(scene, ground);
-  const coitPlaza = addCoitPlaza(scene, ground);
+  const coitPlaza = addCoitPlaza(scene, ground, {
+    stoneTop: (x, z) => curbs.stream.stoneTop(x, z),
+    registerLot: (cars, changed) => city.streetLife.registerLot(cars, changed, {
+      vehicle: car, dimensions: riding?.record.model.dimensions, taxi: taxiPark?.car, walker: walking.player,
+      parked: parked.cars, strays, staged,
+    }),
+  });
   const sheds = addPier45Sheds(scene,world);
   const franciscan = addFranciscan(scene,world);
   const bakery = addWharfBakery(scene,world);
@@ -631,6 +647,7 @@ async function start() {
     createTrafficView(scene, traffic, vehicleSurface),
     createParkedView(scene, parked, vehicleSurface),
     createPromenade(scene, {
+      assets: walkingModels,
       route,
       world,
       curbs,
@@ -668,7 +685,7 @@ async function start() {
   const footPavement=createFootPavement();
   addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces, forecourt });
   addStreetRepairs(scene, { world, roads, routeCurbs });
-  // The WebGL renderer's name picks the far-skyline budget by the game's rule (whole skyline on a GPU).
+  // Select the skyline budget independently from street-level detail.
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   markLoad('streets');
@@ -679,7 +696,9 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables, parkedTaken: (x,z) => !parked.open(x,z,5), replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
+    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables,
+    parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
+    replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
       harborGrade.trimCityGround(root);
       trimBallparkQuay(root);
@@ -689,10 +708,13 @@ async function start() {
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
-  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, { apronHeight: forecourt.height });
+  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
+    apronHeight: forecourt.height,
+    fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
+  });
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
-  attachNightLights(scene, { roads, ground });
+  attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, () => createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
@@ -790,16 +812,14 @@ async function start() {
     finished = false;
   // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
   wharfWest.street.crowd.clock = () => seconds;
+  let audioContext, bus, radio, voiceBudget, muted = false;
   let cameraMode = 'chase',
-    audioContext,
-    bus,
     carSound,
     streetAudio,
+    overheard,
+    requestedVoices = false,
     cableAudio,
-    radio,
-    voiceBudget,
     engine,
-    muted = false,
     lastInput = {},
     braking = false, hornHeld = false;
   let lastStat = 0,
@@ -851,7 +871,7 @@ async function start() {
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
     if (bus) bus.gain.setTargetAtTime(muted ? 0 : .48, audioContext.currentTime, .05);
-    (mode === 'intro' ? $('fly-start') : $('world')).focus({ preventScroll:true });
+    (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
   const touchScreen = matchMedia('(pointer: coarse)');
@@ -1461,44 +1481,16 @@ async function start() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
   function sound() {
-    if (audioContext) {
-      audioContext.resume().catch(() => {});
-      return;
-    }
     try {
-      audioContext = new AudioContext();
-      bus = audioContext.createGain();
-      bus.gain.value = muted ? 0 : 0.48;
-      bus.connect(audioContext.destination);
-      carSound = createCarSound(audioContext, bus);
-      voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
+      ({ audioContext, bus, radio, voiceBudget } = gridAudio(Boolean(openingStart), () => muted));
+      if (carSound) return;
       voiceBudget.setOnFoot(Boolean(walking.player));
-      radio = createCabRadio(audioContext, bus, showRadio, line => {
-        // The line on air, as a caption: the place first, then what the host says.
-        const caption = $('bayfm-line');
-        caption.hidden = !line;
-        $('caption-toggle').hidden = !line;
-        if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
-      }, () => muted, voiceBudget, Boolean(openingStart) && params.get('mute') !== '1');
+      carSound = createCarSound(audioContext, bus);
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
       cableAudio = createCableAudio(audioContext, bus);
-      startAudioContext(audioContext);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
     }
-  }
-  /** Menu Radio group: one on/off button, the track line, next track and the host voice. */
-  function showRadio(state) {
-    const on = state.enabled && !state.blocked;
-    $('radio').textContent = state.blocked ? 'Play Bay FM · B' : state.enabled ? 'Bay FM on · B' : 'Bay FM off · B';
-    $('radio').setAttribute('aria-pressed', String(state.enabled));
-    $('radio-track').textContent = state.blocked ? 'Tap to start the music' : !on ? 'Radio is off'
-      : (state.playing ? 'Now playing: ' : 'Loading… ') + state.title;
-    $('next-track').disabled = !on;
-    // The host's city facts play while driving even with the music off (owner, 2026-11-28).
-    $('host-voice').disabled = false;
-    $('host-voice').textContent = state.hostOn ? 'Host voice on' : 'Host voice off';
-    $('host-voice').setAttribute('aria-pressed', String(state.hostOn));
   }
   function changeMute() {
     muted = !muted;
@@ -1899,7 +1891,10 @@ async function start() {
   $('fly-drive').onclick = () => startFlight();
   $('flight-return').onclick = leaveFlight;
   if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
-  $('drive').onclick = () => introMenu.enter('driver', startSelectedMode);
+  $('drive').onclick = () => introMenu.enter('driver', () => {
+    const gridReady = introMenu.ready && earlyGrid && openingStart && !startRide && canDriveFromGrid(params, city, car);
+    chooseMode('driver', gridReady);
+  });
   $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
   weatherPicker.onchange = () => chooseWeather(weatherPicker.value);
@@ -2608,7 +2603,7 @@ async function start() {
     trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
     showParked(sceneryViewer, parkedDirty);
     parkedDirty = false;
-    // No spoken lines on foot: a line that is playing fades out when the player leaves the car.
+    // The host and cab reactions fade out when the player leaves the car.
     const onFootNow = Boolean(walking.player);
     if (voiceBudget && voiceBudget.onFoot !== onFootNow) {
       voiceBudget.setOnFoot(onFootNow);
@@ -2669,7 +2664,7 @@ async function start() {
     runClub.update(dt,camera.position);
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
-    city.update(sceneryViewer, dt, camera, simTick);
+    city.update(sceneryViewer, dt, camera, simTick, walking.player);
     baths.update(seconds,camera);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);
@@ -2694,6 +2689,16 @@ async function start() {
     scene.environmentIntensity = T.MathUtils.damp(scene.environmentIntensity, reflectionIntensity, 2.4, dt);
     markers(fare, fareTarget(fare), seconds, car);
     promenade?.draw(rendered.car,dt,camera,guests);
+    // Street conversations belong to the walk. Never load clips for the grid or the race.
+    const listen = onFootNow && mode === 'driver' && !muted && !document.hidden && $('options').hidden
+      && audioContext?.state === 'running' && promenade && !race.locked() && !multiplayer?.racing() && !doorBusy();
+    if (listen && !requestedVoices) {
+      requestedVoices = true;
+      import('./street-voices/entry.js').then(({ streetVoices }) => {
+        overheard = streetVoices(audioContext, bus, promenade);
+      }).catch(() => { /* Street ambience is optional offline. */ });
+    }
+    overheard?.frame(listen ? walking.player : null, streetViewer);
     const rider = promenade?.passenger();
     cab.boarding.update(dt, {
       id:rider?.id, mode:rider?.state==='boarding'?rider.entryMode:rider?.state==='exiting'?rider.exitMode:null,
@@ -2808,6 +2813,12 @@ async function start() {
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
       introMenu.firstFrame(startSelectedMode);
+      earlyGrid?.finish((tapped, held) => {
+        if (!sticky.startGrid()) return false;
+        if (tapped && touchScreen.matches) engageTouch(true);
+        for (const key of held) keys.add(key);
+        return true;
+      });
       if (walkIn && mode==='intro') chooseMode('driver',true);
     }
     // A player can leave the menu before distant districts have had a frame.
@@ -2847,6 +2858,7 @@ async function start() {
     }
   }
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden) overheard?.stop();
     parkedTapAt = null;
 
     keys.clear();
@@ -3031,9 +3043,9 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  const sticky = attachSticky({ $, race, meter, roads, params, touch, touchScreen, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
-    act: { chooseMode, launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
+    act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.
@@ -3080,7 +3092,7 @@ async function start() {
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
   if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500);
-  await firstPeople(promenade?.openingPeople);
+  await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   startDone = true;
   startQueue.started();

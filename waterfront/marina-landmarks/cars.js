@@ -1,20 +1,21 @@
-// Parked cars for the grocery lot, from the game's vehicle models (public/models/vehicles/*.glb).
+// Parked cars for the grocery lot and Coit Tower, from the game's vehicle models.
 // Each model's many primitives are merged into two instanced meshes: the body paint (one colour per
 // car) and everything else (glass, trim, wheels, lamps) with the source materials' colours baked
 // into vertex colours. Five models cost ten draw calls however many cars are parked.
 // Far tier: where the fleet ships a far file (<id>.lod2.glb, about 850 triangles against 6,000), a
 // car more than the fleet's far edge (fleet-tiers.mjs, 90 m) from the viewer is drawn from it, as a
 // traffic car at that distance is: one more instanced mesh per model, the lot's cars split between
-// the two by setViewer(x, z).
+// the two by setViewer(x, z, dy).
 import * as T from 'three';
+import { PLAIN_FINISH } from '../taxi-lighting/fleet-materials.js';
 import { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../fleet-tiers.mjs';
 
-/** Float32 world-space copy of a mesh's triangles: positions, normals, one colour. */
+/** Float32 world-space copy of a mesh's triangles: positions, normals and baked colours. */
 function bake(mesh, colour, pos, nor, col) {
   const g = mesh.geometry, p = g.attributes.position, n = g.attributes.normal;
   const m = mesh.matrixWorld, nm = new T.Matrix3().getNormalMatrix(m);
   const v = new T.Vector3(), w = new T.Vector3();
-  const index = g.index;
+  const index = g.index, tint = mesh.material?.vertexColors && g.attributes.color;
   const count = index ? index.count : p.count;
   for (let i = 0; i < count; i++) {
     const k = index ? index.getX(i) : i;
@@ -22,7 +23,8 @@ function bake(mesh, colour, pos, nor, col) {
     pos.push(v.x, v.y, v.z);
     if (n) { w.set(n.getX(k), n.getY(k), n.getZ(k)).applyMatrix3(nm).normalize(); nor.push(w.x, w.y, w.z); }
     else nor.push(0, 1, 0);
-    col.push(colour.r, colour.g, colour.b);
+    if (tint) col.push(colour.r * tint.getX(k), colour.g * tint.getY(k), colour.b * tint.getZ(k));
+    else col.push(colour.r, colour.g, colour.b);
   }
 }
 
@@ -73,16 +75,27 @@ export function lotTier(d, far) {
   return far ? d > edge - pad : d > edge + pad;
 }
 
+// Use the fleet's actual single-mesh far file. The opening grid's starter
+// can be a multi-part model. A custom loader opts in to its own far tier.
+async function loadModel(id) {
+  return (await import('../family-models.js')).vehicleFamily(id);
+}
+async function loadDistant(id) {
+  const tiers = await (await import('../family-models.js')).vehicleFamilyTiers(id);
+  return tiers.far !== tiers.mid ? tiers.far : null;
+}
+
 /**
  * Instanced parked cars under `parent`. `cars`: [{ x, z, heading, nudge, model, colour }].
+ * An optional car.pose is the road-level matrix shared by all parts and tiers.
  * `load(id)` resolves a vehicle root; `loadFar(id)` (optional) its far-tier root or null.
- * Returns { meshes, count, error, setViewer(x, z) }.
+ * Returns { meshes, count, models, error, refresh(), setViewer(x, z, dy = 0) }.
  */
-export async function parkCars(parent, cars, { load, loadFar = null, ground, shadows, disposed }) {
+export async function parkCars(parent, cars, { load = loadModel, loadFar = load === loadModel ? loadDistant : null, ground, shadows, disposed }) {
   const byModel = new Map();
   for (const c of cars) { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); }
-  const out = { meshes: [], count: 0, error: null };
-  const paintMat = new T.MeshStandardMaterial({ roughness: 0.36, metalness: 0.2, envMapIntensity: 0.9 });
+  const out = { meshes: [], count: 0, error: null, models: new Set() };
+  const paintMat = new T.MeshStandardMaterial({ ...PLAIN_FINISH, envMapIntensity: 0.9 });
   paintMat.name = 'marina:car-paint';
   const restMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, envMapIntensity: 0.8 });
   restMat.name = 'marina:car-parts';
@@ -90,15 +103,21 @@ export async function parkCars(parent, cars, { load, loadFar = null, ground, sha
   const pose = new T.Object3D(), col = new T.Color();
   const sets = [];
   const place = (mesh, i, c, lift) => {
-    pose.position.set(c.x + Math.sin(c.heading) * c.nudge, ground(c.x, c.z) + lift + 0.06, c.z - Math.cos(c.heading) * c.nudge);
-    pose.rotation.set(0, -c.heading, 0);
-    pose.updateMatrix();
+    if (c.pose) {
+      // Normalize each model's tyre bottoms in its own frame before tilting it.
+      pose.matrix.makeTranslation(0, lift, 0).premultiply(c.pose);
+    } else {
+      pose.position.set(c.x + Math.sin(c.heading) * c.nudge, ground(c.x, c.z) + lift + 0.06, c.z - Math.cos(c.heading) * c.nudge);
+      pose.rotation.set(0, -c.heading, 0);
+      pose.updateMatrix();
+    }
     mesh.setMatrixAt(i, pose.matrix);
     if (mesh.instanceColor || mesh.userData.painted) mesh.setColorAt(i, col.set(c.colour));
   };
   const write = (set) => {
     let n = 0, f = 0;
     set.list.forEach((c, k) => {
+      if (c.hidden) return;
       if (set.far && set.isFar[k]) place(set.far, f++, c, set.farLift);
       else { for (const m of set.near) place(m, n, c, set.lift); n++; }
     });
@@ -139,15 +158,19 @@ export async function parkCars(parent, cars, { load, loadFar = null, ground, sha
     write(set);
     for (const m of [...set.near, ...(set.far ? [set.far] : [])]) { parent.add(m); out.meshes.push(m); }
     sets.push(set);
+    out.models.add(id);
     out.count += list.length;
   }
-  /** Split the lot between the tiers by each car's distance from the viewer (x, z). */
-  out.setViewer = (x, z) => {
+  // A lot can share these records with the kerb simulation. Compact both
+  // tiers together after a car moves or leaves, even for a stationary viewer.
+  out.refresh = () => sets.forEach(write);
+  /** dy is the viewer's height relative to the lot, when known. */
+  out.setViewer = (x, z, dy = 0) => {
     for (const set of sets) {
       if (!set.far) continue;
       let changed = false;
       set.list.forEach((c, k) => {
-        const t = lotTier(Math.hypot(c.x - x, c.z - z), set.isFar[k]);
+        const t = lotTier(Math.hypot(c.x - x, dy, c.z - z), set.isFar[k]);
         if (t !== set.isFar[k]) { set.isFar[k] = t; changed = true; }
       });
       if (changed) write(set);

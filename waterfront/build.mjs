@@ -1,6 +1,13 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
+import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
+import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
+import { writeOpeningCab } from './load-time/cab-pack.mjs';
+import { writeGridFleet } from './load-time/grid-fleet.mjs';
+import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -30,7 +37,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {grid: path.join(root, 'menu-starts/grid.js'), game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -47,18 +54,66 @@ if (release) {
   const { BINARY_LIMITS } = await import('../scripts/build-web.ts');
   await copyReleaseAssets(root, source, target, BINARY_LIMITS.maxFileBytes);
 }
+// Gzip the reversible filters at build time. Leave the original files in
+// city-assets for old pages, unsupported browsers and independent retries.
+await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
+async function writePack(name, bytes) {
+  const packed = gzipSync(bytes, { level: 9 });
+  const hash = createHash('sha256').update(packed).digest('hex').slice(0, 16);
+  const file = name + '-' + hash + '.bin';
+  await fs.writeFile(path.join(outDir, 'assets', file), packed);
+  return file;
+}
+const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
+const packName = await writePack('streets', encodeStreetPack(colliders));
+const tables = await Promise.all(STREET_TABLES.map(file =>
+  fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
+const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' + table).join(',') + '}';
+const encoded = encodeTables(text);
+if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
+const tableName = await writePack('street-tables', encoded);
+const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
+const walks = await Promise.all([0, 1].map(async i => {
+  const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
+  const file = await writePack('walk-' + i, encodeCrowdPack(bytes, lods[i]));
+  return { file, size: bytes.length };
+}));
+
 await build({
   configFile: false, root, publicDir: false, base: './',
+  define: {
+    __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
+    __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
+  },
   plugins: [{
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
       handler(_html, ctx) {
         if (ctx.filename !== entries.game) return;
-        // The full simulation always reads this pack. The browser can fetch it
-        // while parsing the entry module, regardless of the chosen district.
-        return [{tag: 'link', attrs: {rel: 'preload', as: 'fetch', crossorigin: 'anonymous',
-          href: './city-assets/tiles/sf/world.colliders.bin'}, injectTo: 'head'}];
+        // Start the menu without waiting for the full simulation module. Both
+        // entries import the same grid and radio, evaluated once by the browser.
+        const grid = Object.values(ctx.bundle).find(file => file.type === 'chunk' && file.facadeModuleId === entries.grid);
+        if (!grid) throw Error('Missing starting grid module');
+        // WebKit can download a cross-origin fetch preload twice even here on
+        // the same origin. Share the actual request and consume its body once.
+        return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
+          { tag: 'script', injectTo: 'head', children:
+          `if (typeof DecompressionStream !== 'undefined') {
+            const inflate = (request, size) => request.then(r => {
+              if (!r.ok || !r.body) return null;
+              return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+            }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
+            window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${colliders.length});
+            // Keep the same direct fetch as the collision pack. The game's
+            // district loader defers unrecognised binaries until after play.
+            const get = window.fetch.bind(window);
+            window.__fcOpeningExtras = () => ({
+              tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
+              walks: ${JSON.stringify(walks)}.map(({file, size}) =>
+                inflate(get('./assets/' + file, {priority: 'low'}), size))
+            });
+          }` }];
       },
     },
   }, {

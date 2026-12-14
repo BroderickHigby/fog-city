@@ -8,6 +8,7 @@ import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
 import { replaceMiraSite } from './city-facades/mira/site.mjs';
 import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
+import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -60,6 +61,8 @@ import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
+import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
+import { decodeStreetPack } from './load-time/street-pack.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
@@ -130,7 +133,7 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
     const index = neighborhoodTiles.indexOf(parkTile);
     neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradePotreroTile).map(gradeLincolnTile)));
+  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
   const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{
@@ -173,13 +176,20 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
   return { routeCurbs, northSegments };
 }
 
-export async function loadWorld(fetchAsset = fetch) {
+export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
     return response[format]();
   }
   const cache = new Map();
+  if (openingTables) {
+    const tables = Promise.resolve(openingTables)
+      .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes))))
+      .catch(() => null);
+    for (const file of STREET_TABLES)
+      cache.set(file, tables.then(data => data?.[file] ?? read(file, 'json')));
+  }
   function streetJson(path) {
     const file = path.split('/').at(-1);
     if (!cache.has(file)) cache.set(file, read(file, 'json'));
@@ -198,7 +208,9 @@ export async function loadWorld(fetchAsset = fetch) {
     rawLawns,
     districts,
   ] = await Promise.all([
-    read('world.colliders.bin', 'arrayBuffer'),
+    // A failed early fetch, dev build or old HTML shell uses the normal load path.
+    Promise.resolve(openingPack).then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes)).buffer)
+      .catch(() => null).then(bytes => bytes ?? read('world.colliders.bin', 'arrayBuffer')),
     streetJson('roads.json'),
     streetJson('boundary.json'),
     streetJson('signals.json'),

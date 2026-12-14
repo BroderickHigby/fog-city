@@ -31,7 +31,12 @@ export function missedCorner({ route, near, car, v, halfRoad }) {
   const M = MISSED_TURN;
   if (near.dist < halfRoad + M.past || v > M.most) return null;
   const before = route.at(Math.max(0, near.s - M.span)).heading, after = route.at(near.s + M.span).heading;
-  if (Math.abs(wrap(after - before)) < M.turn) return null;
+  const turn = wrap(after - before);
+  if (Math.abs(turn) < M.turn) return null;
+  // Both heading changes and lateral offsets are positive to the right.
+  // Beyond the inside kerb the car is cutting across the bend. Let it
+  // rejoin ahead instead of reversing back through the following cars.
+  if (near.d * Math.sign(turn) > halfRoad) return null;
   const p = route.at(near.s), fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
   const ux = (car.x - p.x) / near.dist, uz = (car.z - p.z) / near.dist;
   if (fx * ux + fz * uz < M.away || car.speed < -.5) return null;
