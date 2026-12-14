@@ -64,14 +64,15 @@ jobs:
       - if: matrix.browser == 'chrome'
         run: google-chrome --version
       - name: Two fresh visitors load, take the wheel and drive
-        if: matrix.browser != 'firefox'
+        if: matrix.browser == 'chrome' || matrix.browser == 'chromium'
         run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
-      # (headless Firefox on Linux has no WebGL; a window on a virtual screen draws with Mesa's software GL)
-      - name: Two fresh visitors load, take the wheel and drive (Firefox, in a window on a virtual screen)
-        if: matrix.browser == 'firefox'
+      # (headless Firefox on Linux has no WebGL, and headless WebKit froze for good while building the city
+      # (2026-12-14); a window on a virtual screen draws with Mesa's software GL)
+      - name: Two fresh visitors load, take the wheel and drive (in a window on a virtual screen)
+        if: matrix.browser == 'firefox' || matrix.browser == 'webkit'
         env:
           SMOKE_HEADED: '1'
-        run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" firefox
+        run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
       - if: always()
         uses: actions/upload-artifact@v6
         with:
