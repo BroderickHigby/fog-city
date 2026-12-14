@@ -1,12 +1,23 @@
 // Focus order for the in-game menu, shared by the keyboard (arrow keys) and the gamepad (d-pad).
 const FOCUSABLE = 'button, a[href], select, summary';
 
+/**
+ * Inside a closed group: a closed <details> holds the item, and the item is not that group's own summary.
+ * (A summary of a group nested in a closed group is inside it too: the credits' "Credits" in the menu's
+ * closed "Sources and credits" took no focus, and the down arrow and the d-pad stayed on "Sources and
+ * credits" for ever: playthrough menu-pause-keys and menu-pause-pad, 2026-12-14.)
+ */
+export function inClosedGroup(el) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.tagName === 'DETAILS' && !p.open && !(el.tagName === 'SUMMARY' && el.parentElement === p)) return true;
+  }
+  return false;
+}
+
 /** Items a player can reach now: not disabled, not hidden, not inside a closed group. */
 export function menuItems(root) {
   return Array.from(root.querySelectorAll(FOCUSABLE)).filter((el) => {
-    if (el.disabled || el.closest('[hidden]')) return false;
-    const closed = el.closest('details:not([open])');
-    if (closed && el.tagName !== 'SUMMARY') return false;
+    if (el.disabled || el.closest('[hidden]') || inClosedGroup(el)) return false;
     return el.getClientRects().length > 0;
   });
 }
