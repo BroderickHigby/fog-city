@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as T from 'three';
 import { LOOP, TOWER, STATUE, stallLines, addCoitPlaza } from './plaza.js';
 
 function distanceToLoop(x, z) {
@@ -75,6 +76,67 @@ test('the statue figure is one mesh of its own; the flag hides it and keeps the 
     assert.ok(state.mesh.geometry.attributes.position.count > 1000, 'plinth, parapet and telescopes stay');
     assert.ok(state.visitors && added.includes(state.visitors));
   }
+});
+
+test('Coit parking streams once on approach, uses the current eye and preserves all occupants', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const calls = [];
+  const part = name => new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({name}));
+  const state = addCoitPlaza(new T.Scene(), () => 91.4, {
+    async loadVehicle(id) {
+      calls.push(id);
+      await gate;
+      return new T.Group().add(part('paint'), part('glass'));
+    },
+    async loadVehicleFar() { return part('distant'); },
+  });
+  const at = d => state.update({x: TOWER[0] + d, y: 95, z: TOWER[1]});
+  const count = suffix => state.cars.children.reduce((n, m) =>
+    n + (m.visible && m.name.endsWith(suffix) ? m.count : 0), 0);
+  const stalls = parkedInStalls();
+  state.update({x: 84, y: 4, z: 151});
+  assert.equal(calls.length, 0);
+  assert.equal(state.cars.visible, false);
+  assert.equal(state.cars.children.length, 0);
+  at(680);
+  assert.equal(calls.length, 1, 'start before the reveal');
+  at(25);
+  assert.equal(state.cars.visible, false, 'no partially built batches');
+  at(800);
+  release();
+  await state.carsReady;
+  assert.equal(state.cars.visible, false, 'left while the lot was loading');
+  at(680);
+  assert.equal(state.cars.visible, false);
+  at(600);
+  assert.equal(state.cars.visible, true);
+  assert.equal(count(':far'), stalls.length);
+  assert.equal(count(':paint'), 0);
+  at(680);
+  assert.equal(state.cars.visible, true, 'no flicker inside the transition band');
+  at(701);
+  assert.equal(state.cars.visible, false);
+  at(0);
+  assert.equal(state.cars.visible, true);
+  assert.equal(count(':far'), 0);
+  assert.equal(count(':paint'), stalls.length);
+  assert.equal(count(':rest'), stalls.length);
+  assert.deepEqual(calls, [...new Set(stalls.map(c => c.model))]);
+});
+
+test('a direct Coit visit still gets full cars without a separate distance model', async () => {
+  const state = addCoitPlaza(new T.Scene(), () => 91.4, {
+    loadVehicle: async () => new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({name: 'paint'})),
+  });
+  const eye = {x: TOWER[0], y: 92, z: TOWER[1]};
+  state.update(eye);
+  await state.carsReady;
+  state.update(eye);
+  assert.ok(state.cars.visible);
+  const bodies = state.cars.children.filter(m => m.name.endsWith(':paint'));
+  assert.equal(bodies.reduce((n, m) => n + m.count, 0), parkedInStalls().length);
+  assert.ok(!state.cars.children.some(m => m.name.endsWith(':far')));
 });
 
 test('Pioneer Park round the tower is conifers (cypress and pine)', () => {

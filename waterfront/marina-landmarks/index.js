@@ -255,14 +255,8 @@ export function createMarinaLandmarks(scene, options = {}) {
   cars.group.name = 'marina:grocery:cars';
   if (sites.grocery) sites.grocery.main.add(cars.group);
   const parked = options.cars === false || !sites.grocery ? [] : parkedCars(stalls, GROCERY_LOT.occupancy);
-  const loadVehicle = options.loadVehicle ?? (async (id) => (await import('../family-models.js')).vehicleFamily(id));
-  // The far tier (the fleet's <id>.lod2.glb) past the fleet's far edge; none with a custom loader unless given.
-  const loadVehicleFar = options.loadVehicleFar ?? (options.loadVehicle ? null : async (id) => {
-    const tiers = await (await import('../family-models.js')).vehicleFamilyTiers(id);
-    return tiers.far !== tiers.mid ? tiers.far : null;
-  });
   const carsReady = parked.length
-    ? parkCars(cars.group, parked, { load: loadVehicle, loadFar: loadVehicleFar, ground, shadows, disposed: () => disposed }).then((r) => { Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error, setViewer: r.setViewer ?? null }); if (Number.isFinite(seenX)) cars.setViewer?.(seenX, seenZ); })
+    ? parkCars(cars.group, parked, { load: options.loadVehicle, loadFar: options.loadVehicleFar, ground, shadows, disposed: () => disposed }).then((r) => { Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error, setViewer: r.setViewer ?? null }); if (Number.isFinite(seenX)) cars.setViewer?.(seenX, seenZ); })
     : Promise.resolve();
 
   const visible = (car) => {

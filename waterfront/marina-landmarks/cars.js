@@ -1,4 +1,4 @@
-// Parked cars for the grocery lot, from the game's vehicle models (public/models/vehicles/*.glb).
+// Parked cars for the grocery lot and Coit Tower, from the game's vehicle models.
 // Each model's many primitives are merged into two instanced meshes: the body paint (one colour per
 // car) and everything else (glass, trim, wheels, lamps) with the source materials' colours baked
 // into vertex colours. Five models cost ten draw calls however many cars are parked.
@@ -74,12 +74,22 @@ export function lotTier(d, far) {
   return far ? d > edge - pad : d > edge + pad;
 }
 
+// Use the fleet's actual single-mesh far file. The opening grid's starter
+// can be a multi-part model. A custom loader opts in to its own far tier.
+async function loadModel(id) {
+  return (await import('../family-models.js')).vehicleFamily(id);
+}
+async function loadDistant(id) {
+  const tiers = await (await import('../family-models.js')).vehicleFamilyTiers(id);
+  return tiers.far !== tiers.mid ? tiers.far : null;
+}
+
 /**
  * Instanced parked cars under `parent`. `cars`: [{ x, z, heading, nudge, model, colour }].
  * `load(id)` resolves a vehicle root; `loadFar(id)` (optional) its far-tier root or null.
  * Returns { meshes, count, error, setViewer(x, z) }.
  */
-export async function parkCars(parent, cars, { load, loadFar = null, ground, shadows, disposed }) {
+export async function parkCars(parent, cars, { load = loadModel, loadFar = load === loadModel ? loadDistant : null, ground, shadows, disposed }) {
   const byModel = new Map();
   for (const c of cars) { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); }
   const out = { meshes: [], count: 0, error: null };
