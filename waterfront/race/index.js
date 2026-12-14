@@ -565,12 +565,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * One sim tick. ctx: { car, horn (rising edge), blocked, driving, throttle (the player's own), touch,
    * dt, walker (the player on foot, or null) }.
    */
-  let touchKeys = false, autoGas = false;
+  let touchKeys = false, autoGas = false, lastBlocked = null;
   function tick({ car, horn = false, blocked = null, driving = false, throttle = 0, touch = false, dt = 1 / HZ, walker = null, worldReady = undefined }) {
     // A phone shows the touch buttons in the countdown line (the pad, or a coarse pointer before the first touch).
     autoGas = touch;
     touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
     const input = { horn: horn || pendingHorn, blocked, driving };
+    lastBlocked = blocked;
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
     // (the player's car met a wall or a car on the last step: sparks off the side that went into it)
@@ -1048,7 +1049,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (H) · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
     if (state.phase === 'result') return 'Honk for a rematch (H)';
-    if (!touchKeys && noticeOpen(state)) return 'Honk to race Dax (H)';
+    if (!touchKeys && noticeOpen(state, lastBlocked)) return 'Honk to race Dax (H)';
     return null;
   }
 
