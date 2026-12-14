@@ -16,6 +16,7 @@ import {personParts, CLOTHES, SKIN} from '../cable-car/model.js';
 import {coitPoint, STATUE} from './stair.mjs';
 import {addTowerDetail} from './tower-detail.js';
 import {createCoitFarTier} from './far-tier.js';
+import {FAR_FROM_M, wantFar} from './far.mjs';
 
 export const TOWER = [-1069.89, -769.13];
 export const LOOP = [
@@ -265,11 +266,33 @@ function statueFlag(option) {
  * Call state.update(eye) each frame: it swaps the tower's far tier by distance (far.mjs). */
 export function addCoitPlaza(scene, ground, options = {}) {
   const farTier = createCoitFarTier(scene);
+  let towerY, lot, distant = true;
   const state = {mesh: null, figure: null, visitors: null, cars: null, statue: STATUE, showStatue: statueFlag(options.statue),
-    far: farTier.state, update: farTier.update};
-  const ready = () => ground(...TOWER) > 60;
+    far: farTier.state, carsReady: null, update};
+
+  function update(eye) {
+    farTier.update(eye);
+    const group = state.cars;
+    if (!eye || !group) return;
+    // The Ferry grid looks straight towards this lot over a kilometre away.
+    // Start preparing it at the outer edge of the tower's tier transition.
+    const dy = (eye.y ?? towerY) - towerY;
+    const distance = Math.hypot(eye.x - TOWER[0], dy, eye.z - TOWER[1]);
+    distant = wantFar(distant, distance);
+    if (!state.carsReady && distance <= FAR_FROM_M) {
+      state.carsReady = parkCars(group, parkedInStalls(), {
+        load: options.loadVehicle, loadFar: options.loadVehicleFar,
+        ground, shadows: true, disposed: () => false,
+      }).then(result => { lot = result; }).catch(error => console.warn('[coit] parked cars', error));
+    }
+    // Use the current camera even when it moved away during a load. Never
+    // show the temporary all-near batches as individual families arrive.
+    group.visible = !distant && !!lot;
+    if (group.visible) lot.setViewer(eye.x, eye.z, dy);
+  }
   const attempt = () => {
-    if (!ready()) { if (typeof setTimeout === 'function') setTimeout(attempt, 1000)?.unref?.(); return; }
+    towerY = ground(...TOWER);
+    if (!(towerY > 60)) { if (typeof setTimeout === 'function') setTimeout(attempt, 1000)?.unref?.(); return; }
     const built = buildPlaza(ground);
     state.mesh = built.mesh;
     state.figure = built.figure;
@@ -278,13 +301,12 @@ export function addCoitPlaza(scene, ground, options = {}) {
     scene.add(state.mesh);
     state.visitors = people(visitors(ground), ground);
     scene.add(state.visitors);
-    if (options.cars !== false && typeof document !== 'undefined') {
+    if (options.cars !== false && (typeof document !== 'undefined' || options.loadVehicle)) {
       const group = new T.Group();
       group.name = 'Coit Tower parked cars';
+      group.visible = false;
       scene.add(group);
       state.cars = group;
-      const load = options.loadVehicle ?? (async (id) => (await import('../family-models.js')).vehicleFamily(id));
-      parkCars(group, parkedInStalls(), {load, ground, shadows: true, disposed: () => false}).catch(() => {});
     }
   };
   attempt();

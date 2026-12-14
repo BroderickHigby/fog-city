@@ -1,11 +1,11 @@
-// Parked cars for the grocery lot, from the game's vehicle models (public/models/vehicles/*.glb).
+// Parked cars for the grocery lot and Coit Tower, from the game's vehicle models.
 // Each model's many primitives are merged into two instanced meshes: the body paint (one colour per
 // car) and everything else (glass, trim, wheels, lamps) with the source materials' colours baked
 // into vertex colours. Five models cost ten draw calls however many cars are parked.
 // Far tier: where the fleet ships a far file (<id>.lod2.glb, about 850 triangles against 6,000), a
 // car more than the fleet's far edge (fleet-tiers.mjs, 90 m) from the viewer is drawn from it, as a
 // traffic car at that distance is: one more instanced mesh per model, the lot's cars split between
-// the two by setViewer(x, z).
+// the two by setViewer(x, z, dy).
 import * as T from 'three';
 import { PLAIN_FINISH } from '../taxi-lighting/fleet-materials.js';
 import { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../fleet-tiers.mjs';
@@ -74,12 +74,22 @@ export function lotTier(d, far) {
   return far ? d > edge - pad : d > edge + pad;
 }
 
+// Use the fleet's actual single-mesh far file. The opening grid's starter
+// can be a multi-part model. A custom loader opts in to its own far tier.
+async function loadModel(id) {
+  return (await import('../family-models.js')).vehicleFamily(id);
+}
+async function loadDistant(id) {
+  const tiers = await (await import('../family-models.js')).vehicleFamilyTiers(id);
+  return tiers.far !== tiers.mid ? tiers.far : null;
+}
+
 /**
  * Instanced parked cars under `parent`. `cars`: [{ x, z, heading, nudge, model, colour }].
  * `load(id)` resolves a vehicle root; `loadFar(id)` (optional) its far-tier root or null.
- * Returns { meshes, count, error, setViewer(x, z) }.
+ * Returns { meshes, count, error, setViewer(x, z, dy = 0) }.
  */
-export async function parkCars(parent, cars, { load, loadFar = null, ground, shadows, disposed }) {
+export async function parkCars(parent, cars, { load = loadModel, loadFar = load === loadModel ? loadDistant : null, ground, shadows, disposed }) {
   const byModel = new Map();
   for (const c of cars) { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); }
   const out = { meshes: [], count: 0, error: null };
@@ -142,13 +152,13 @@ export async function parkCars(parent, cars, { load, loadFar = null, ground, sha
     sets.push(set);
     out.count += list.length;
   }
-  /** Split the lot between the tiers by each car's distance from the viewer (x, z). */
-  out.setViewer = (x, z) => {
+  /** dy is the viewer's height relative to the lot, when known. */
+  out.setViewer = (x, z, dy = 0) => {
     for (const set of sets) {
       if (!set.far) continue;
       let changed = false;
       set.list.forEach((c, k) => {
-        const t = lotTier(Math.hypot(c.x - x, c.z - z), set.isFar[k]);
+        const t = lotTier(Math.hypot(c.x - x, dy, c.z - z), set.isFar[k]);
         if (t !== set.isFar[k]) { set.isFar[k] = t; changed = true; }
       });
       if (changed) write(set);
