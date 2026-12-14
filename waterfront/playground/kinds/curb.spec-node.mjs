@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { meshGroundHeight, groundWater } from '../../../src/sim/world.ts';
+import { meshGroundHeight, groundWater, circleBlocked } from '../../../src/sim/world.ts';
 import { DT } from '../../../src/sim/contract.ts';
 import { makeCar } from '../../../src/sim/car.ts';
 import { prepareWorld, prepareStreetDetail } from '../../world.mjs';
@@ -84,15 +84,16 @@ test('wheels and score: the rule, the tickets, the caps, 1000 at best', () => {
   r = curbScore(down, best, { wheels: 'wrong', time: 12 });
   assert.equal(r.medal, null);
   assert.equal(r.ticket, 'wrong');
-  assert.equal(r.score, 700);
+  assert.equal(r.score, 280);
   assert.equal(curbScore(down, best, { wheels: 'straight', time: 12 }).ticket, 'straight');
   assert.equal(curbScore(down, { ...best, gap: 0.5 }, { wheels: 'curbed', time: 12 }).ticket, 'far');
   r = curbScore(down, best, { wheels: 'curbed', time: 12, touched: true });
   assert.equal(r.medal, 'bronze');
   assert.match(r.detail, /bumped/);
+  assert.equal(r.score, 608);
   r = curbScore(down, { ...best, gap: 0, mounted: true }, { wheels: 'curbed', time: 12 });
   assert.equal(r.medal, 'bronze');
-  assert.equal(r.score, 650);
+  assert.equal(r.score, 416);
   // a fair park: 8 in, 4 degrees, 30 s
   r = curbScore(down, { inside: true, gap: 0.2, angle: 4, mounted: false }, { wheels: 'curbed', time: 30 });
   assert.equal(r.medal, 'silver');
@@ -141,7 +142,7 @@ test('a run: the box first (arrow, gap gauge), moving off during the check, touc
   // far: the arrow to the space and its distance
   let run = createRun(c);
   let out = run.step({ t: 0.1, dt: 0.1, car: car({ x: -4, z: 40, speed: 5 }), onFoot: null, view });
-  assert.deepEqual(out.hud.target, { x: c.box.x, z: c.box.z, label: 'Space' });
+  assert.deepEqual(out.hud.target, { x: c.box.x, z: c.box.z, label: 'Parking spot' });
   assert.equal(out.hud.lines[1], 'The box: 40 m');
   assert.equal(out.hud.meter, undefined);
   // near: no arrow, the gap gauge (red past 18 inches)
@@ -301,6 +302,20 @@ test('each start: in the travel lane of its street, on the ground, 39 to 55 m be
     for (let s = 0; s <= 1; s += 0.1) assert.equal(nearest(c.start.x + (c.box.x - c.start.x) * s, c.start.z + (c.box.z - c.start.z) * s).e.name, c.street, `${c.id} at ${s}`);
     // a marker of its own, apart from every other challenge's start
     for (const o of spaces) if (o !== c) assert.ok(Math.hypot(o.start.x - c.start.x, o.start.z - c.start.z) > 500, `${c.id} and ${o.id}`);
+  }
+});
+
+test('each space: Officer Bollard\'s sidewalk is clear of buildings and street trees where it waits and rolls', () => {
+  const trees = json('street-trees.json').trees; // [class, x, z, ...]
+  const { ahead, out, beside } = R.robot, end = R.boxLength / 2;
+  for (const c of spaces) {
+    const { fx, fz } = forward(c.heading);
+    const at = (a, o) => [c.kerb.x + fx * a - c.toCurb.x * o, c.kerb.z + fz * a - c.toCurb.z * o];
+    for (let i = 0; i <= 10; i++) {
+      const f = i / 10, [x, z] = at(-R.axle + (end + ahead + R.axle) * f, beside + (out - beside) * f);
+      assert.ok(!circleBlocked(world, x, z, 0.35), `${c.id}: a building at ${i}`);
+      for (const t of trees) assert.ok(Math.hypot(t[1] - x, t[2] - z) > 1, `${c.id}: a street tree at ${i}`);
+    }
   }
 });
 

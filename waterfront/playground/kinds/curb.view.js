@@ -10,9 +10,6 @@ import { curb } from './curb.mjs';
 const RISE = 0.16;       // m: the sidewalk over the road (curbs.mjs CURB_HEIGHT)
 const LIFT = 0.04;       // m: paint over the road, clear of its triangles
 const LINE = 0.13;       // m: the box's painted line
-const HOME_AHEAD = 4.2;  // m past the front of the box: where the robot waits ...
-const HOME_OUT = -1.1;   // ... this far onto the sidewalk (negative: past the kerb line)
-const BESIDE_OUT = -0.55; // m: beside the wheel, on the sidewalk, during the check
 const SPEED = 5;         // m/s the robot rolls at
 const TURN = 7;          // rad/s it turns at
 const SIZE = 1.2;        // the robot is built 1 m tall and drawn 1.2 m (a chase camera 9 m back still sees it)
@@ -131,7 +128,7 @@ export function createCurbView({ challenge: ch, scene, ground, get }) {
   scene.add(root);
 
   // where it waits, facing the box
-  const home = { x: px(L2 + HOME_AHEAD, HOME_OUT), z: pz(L2 + HOME_AHEAD, HOME_OUT) };
+  const home = { x: px(L2 + R.robot.ahead, R.robot.out), z: pz(L2 + R.robot.ahead, R.robot.out) };
   const facing = (vx, vz) => Math.atan2(vx, -vz);
   let x = home.x, z = home.z, heading = facing(-u.x, -u.z), clock = 0;
   bot.position.set(x, ground(x, z) + RISE, z);
@@ -148,7 +145,7 @@ export function createCurbView({ challenge: ch, scene, ground, get }) {
         const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
         const wx = car.x + fx * R.axle - fz * side * R.track, wz = car.z + fz * R.axle + fx * side * R.track; // (the car's right: (-fz, fx))
         const a = (wx - K.x) * u.x + (wz - K.z) * u.z;
-        tx = px(a, BESIDE_OUT); tz = pz(a, BESIDE_OUT);
+        tx = px(a, R.robot.beside); tz = pz(a, R.robot.beside);
       }
       const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz), step = Math.min(d, SPEED * dt);
       let want = heading;

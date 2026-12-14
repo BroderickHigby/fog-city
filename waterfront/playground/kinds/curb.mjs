@@ -34,8 +34,13 @@ const RULES = Object.freeze({
   straightAngle: 2,       // degrees off the curb: full points for the angle ...
   crookedAngle: 12,       // ... and none from here
   quick: 20,              // s: full points for time ...
+  // Officer Bollard: where it waits (m past the front of the box, m from the kerb line: negative is the
+  // sidewalk) and where it stands to check (beside the front wheel)
+  robot: Object.freeze({ ahead: 4.2, out: -1.1, beside: -0.55 }),
   medals: Object.freeze([400, 650, 850]),
   points: Object.freeze({ gap: 350, angle: 200, wheels: 300, clean: 50, time: 100 }),
+  ticketKeeps: 0.4,       // a ticket keeps this much of the score (at most 280: no medal)
+  bumpKeeps: 0.64,        // a bump or a wheel on the curb (at most 640: bronze at best)
 });
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -93,7 +98,8 @@ const SAYS = Object.freeze({
 /**
  * The verdict for a parked car: `m` from measure, `wheels` from wheelsFor, `touched` anything on the way,
  * `time` s from "GO!" to the wheels set. A ticket (wheels wrong or straight, a tyre over 18 inches out)
- * means no medal; a bump or a wheel on the curb means bronze at best. Score 0..1000, higher is better.
+ * keeps 40 % of the points (no medal); a bump or a wheel on the curb 64 % (bronze at best). Score 0..1000,
+ * higher is better, and the medal follows it.
  */
 export function curbScore(ch, m, { wheels, touched = false, time }) {
   const R = RULES, P = R.points;
@@ -105,9 +111,9 @@ export function curbScore(ch, m, { wheels, touched = false, time }) {
     clean: touched ? 0 : P.clean,
     time: P.time * clamp01((R.seconds - time) / (R.seconds - R.quick)),
   };
-  const score = Math.round(parts.gap + parts.angle + parts.wheels + parts.clean + parts.time);
-  let medal = ticket ? null : medalFor(score, R.medals);
-  if (medal && (touched || m.mounted)) medal = 'bronze';
+  const raw = parts.gap + parts.angle + parts.wheels + parts.clean + parts.time;
+  const score = Math.round(raw * (ticket ? R.ticketKeeps : touched || m.mounted ? R.bumpKeeps : 1));
+  const medal = medalFor(score, R.medals);
   const says = SAYS[ticket ?? (m.mounted ? 'mounted' : touched ? 'bumped' : medal ?? 'none')];
   const wheelsText = WHEELS_TEXT[wheels] ?? (ch.downhill ? 'wheels to the curb' : 'wheels away from the curb');
   const detail = [m.mounted ? 'A wheel on the curb' : `Gap ${inches(m.gap)} in`, `${Math.round(m.angle)}° off`, wheelsText, touched ? 'bumped' : null, clock(time)]
@@ -185,7 +191,7 @@ export const curb = Object.freeze({
         const say = !near ? `The box: ${Math.round(m.dist)} m` : m.inside ? (standing ? 'Hold it there' : 'Stop inside the box')
           : m.angle > R.maxAngle ? 'Line up with the curb' : 'Fit the car inside the box';
         hud({ clock: Math.max(0, left), lines: [hill, say], progress: clamp01(1 - m.dist / Math.max(1, ch.runUp)),
-          target: near ? null : { x: ch.box.x, z: ch.box.z, label: 'Space' },
+          target: near ? null : { x: ch.box.x, z: ch.box.z, label: 'Parking spot' },
           meter: near && m.angle < 60 ? { label: m.mounted ? 'On the curb' : `Gap ${inches(m.gap)} in`, value: m.mounted ? 1 : Math.min(1, m.gap / 0.6), warn: R.legal / 0.6 } : undefined });
       } else if (st.phase === 'wheels') {
         const way = st.heldSign > 0 ? 'right' : st.heldSign < 0 ? 'left' : 'straight';
