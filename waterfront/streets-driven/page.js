@@ -67,7 +67,7 @@ export function renderStreetsPage(host, o) {
   if (!close.length) page.append(el('p', { class: 'lp-muted', text: 'No street you have begun has just a block or two left. Drive most of one and its last blocks show here.' }));
   else {
     page.append(el('div', { class: 'sd-close' }, close.map((s) => {
-      const text = el('div', null, el('b', { text: s.name, title: s.name }), el('span', { class: 'lp-muted', text: (s.left === 1 ? '1 block left' : s.left + ' blocks left') + ' · ' + awayText(s.away) }));
+      const text = el('div', null, el('b', { text: s.name, title: s.name }), el('span', { class: 'lp-muted', text: (s.left === 1 ? '1 block left' : s.left + ' blocks left') + ' · ' + awayText(s.away) + ' away' }));
       const row = el('div', { class: 'lp-card sd-street', data: { street: s.name } }, text);
       if (waypoint) {
         const button = el('button', { class: 'lp-btn', type: 'button', text: 'Set waypoint', attrs: { 'aria-label': 'Set waypoint to ' + s.name } });
