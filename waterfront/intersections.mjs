@@ -2,6 +2,22 @@ import {buildRoadGraph} from '../src/sim/roads.ts';
 import {buildTrafficSignals,signalAspect} from '../src/sim/traffic-signals.ts';
 import {decodeJunction} from '../src/render/street-markings.ts';
 
+// Junctions where a street bends or jogs by more than the phase grouping's 25 degrees, so that the two
+// approaches of one street got two phases and a plain crossing got four: a red of up to 96 s.
+//  - n34155000, Channel St / 3rd St (Mission Bay): Channel St jogs 32 degrees and 3rd St bends 27 degrees
+//    here. Ride Along's driver waited 75 s at this light in every run (playthrough hotspot-east, 2026-12-14).
+export const PHASE_BY_STREET=['n34155000'];
+/** The control with one phase for each street name at the junction (the order of the first approach of each). */
+export function phaseByStreet(control,edges){
+  const names=[],approaches=new Map();
+  for(const [id,group] of [...control.approaches].sort((a,b)=>a[1]-b[1])){
+    const name=edges.get(id)?.name??id;
+    if(!names.includes(name))names.push(name);
+    approaches.set(id,names.indexOf(name));
+  }
+  return {...control,groupCount:names.length,approaches};
+}
+
 // Use the same road approaches, phase groups and painted stop lines as the
 // full city. The location data is surveyed; the timings are simulated.
 export function makeIntersections(roads,signals,markings,furniture) {
@@ -9,6 +25,10 @@ export function makeIntersections(roads,signals,markings,furniture) {
   const franklinBay=controls.get('n26723000');
   if(franklinBay) controls.set(franklinBay.node,{...franklinBay,greenSeconds:14});
   const edges=new Map(roads.edges.map(e=>[e.id,e]));
+  for(const node of PHASE_BY_STREET){
+    const control=controls.get(node);
+    if(control) controls.set(node,phaseByStreet(control,edges));
+  }
   const junctions=new Map(markings.junctions.map(raw=>[raw.id,raw]));
   const stops=new Set(furniture.stopSigns.map(sign=>sign.id));
   function forRoute(route) {
