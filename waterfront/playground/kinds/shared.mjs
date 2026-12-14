@@ -43,7 +43,8 @@ export function guard(state, sample) {
 /**
  * The frame of a run, so a kind writes only its own rules: `init` is the kind's state, and
  * `body(sample, state, events, hud)` is called once per drawn frame. It sets the run box with `hud({ clock,
- * lines, target, progress, meter? })`, pushes to `events`, and returns a finished step
+ * lines, target, progress, meter? })` (`meter`: a gauge under the lines, `{ label, value 0..1, tone?, warn? }`,
+ * drawn red from `warn`, 0.75 when left out), pushes to `events`, and returns a finished step
  * (`{ status: 'done', result, hud, events }` or `{ status: 'failed', reason, hud, events }`) or nothing while
  * the run goes on. Returns { step(sample), state }.
  */

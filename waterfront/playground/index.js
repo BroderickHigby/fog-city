@@ -56,6 +56,9 @@ const CSS = `
 #pg-run .name{font:700 16px system-ui;margin:1px 0 4px}#pg-run .clock{font:700 32px/1 ui-monospace,Menlo,monospace}
 #pg-run .clock.urgent{color:#ff7a62}#pg-run .lines{margin-top:6px;font-size:13px;color:#e9dcc0;white-space:pre-line}
 #pg-run .bar{height:4px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:8px}#pg-run .bar i{display:block;height:100%;background:var(--k);border-radius:2px}
+#pg-run .meter{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12px;color:#d9e0dc}#pg-run .meter span{flex:none;min-width:64px}
+#pg-run .meter .mbar{flex:1;height:8px;background:rgba(255,255,255,.14);border-radius:4px;overflow:hidden}#pg-run .meter .mbar i{display:block;height:100%;background:#96f3d1;border-radius:4px}
+#pg-run .meter.hot{color:#ff8a6b;font-weight:700}#pg-run .meter.hot .mbar i{background:#ff7a62}
 #pg-run .quit{margin-top:8px;font-size:12px!important;padding:4px 10px!important;border-color:#64706d!important}
 #pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
 #pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
@@ -75,6 +78,13 @@ const CSS = `
 ` + MAP_CSS;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+// A kind's gauge under the run box's lines (`hud.meter`, kinds/shared.mjs makeRun): a label and a bar, red from `warn` on.
+function meterLine(m) {
+  if (!m) return '';
+  const v = Math.max(0, Math.min(1, Number(m.value) || 0)), hot = v >= (m.warn ?? 0.75);
+  return el('div', { className: 'meter' + (hot ? ' hot' : '') }, el('span', { textContent: m.label ?? '' }),
+    el('div', { className: 'mbar' }, el('i', { style: `width:${Math.round(v * 100)}%` + (m.tone && !hot ? `;background:${m.tone}` : '') })));
+}
 const dot = (medal) => el('span', { className: 'pg-dot', style: `background:${medal ? MEDAL_COLOUR[medal] : 'transparent'};${medal ? '' : 'border:1px solid #64706d'}` });
 
 export function attachPlayground(ctx) {
@@ -386,7 +396,7 @@ export function attachPlayground(ctx) {
     const urgent = !KINDS[c.kind].countsUp && h.clock < 10;
     runBox.replaceChildren(el('small', { textContent: KINDS[c.kind].label }), el('div', { className: 'name', textContent: c.name }),
       el('div', { className: 'clock' + (urgent ? ' urgent' : ''), textContent: clock(h.clock) }),
-      el('div', { className: 'lines', textContent: h.lines.join('\n') }), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));
+      el('div', { className: 'lines', textContent: h.lines.join('\n') }), meterLine(h.meter), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));
     const q = el('button', { className: 'quit' }); q.append('Stop', el('kbd', { textContent: 'X' })); q.onclick = () => quit('You stopped the run.');
     runBox.append(q);
     const me = playerPos(g);
