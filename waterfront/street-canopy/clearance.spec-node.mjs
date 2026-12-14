@@ -6,8 +6,13 @@ import { nodeDegrees } from '../../src/render/roads.ts';
 import { loadWorld } from '../world.mjs';
 import { districtLookup, planKerb } from '../street-life/plan.mjs';
 import { airTrees } from '../city-air/trees.mjs';
-import { plantPark } from '../ggp-ground/tree-plan.mjs';
+import { groveSpread, groveTrunkRadius, plantPark } from '../ggp-ground/tree-plan.mjs';
 import { plantTrees } from '../alamo-square/park.js';
+import { referenceConifer, squareTrunkRadius } from '../alamo-square/conifers.js';
+import { eucalyptus } from '../panhandle/eucalyptus.mjs';
+import { treeProfile } from '../../pipeline/lib/tree-profile.ts';
+import { readTreeGlb } from './tree-crowns.js';
+import { clearStreetTree, TRUNK } from './trunks.mjs';
 import { createTreeClearance } from './clearance.mjs';
 
 test('trunks clear both sides of a bend, cross streets, and junction fans in adjacent cells', () => {
@@ -26,6 +31,59 @@ test('trunks clear both sides of a bend, cross streets, and junction fans in adj
   assert.equal(clear(41, 49, 8), true);
   assert.equal(clear(-50, 5.85, 8), true, 'sidewalk with a pedestrian path');
   assert.equal(clear(-50, 5.55, 8, 1.2), false, 'measured trunk protrudes');
+});
+
+test('rendered flares account for species, both surveyed axes and palm girth', () => {
+  const clear = createTreeClearance({ edges: [{ widthM: 10, points: [[-10, 0], [10, 0]] }] });
+  const tree = [1, 0, 5.7, 0, 8, 4, undefined, 10];
+  assert.equal(clearStreetTree(clear, tree, ['spreading-broadleaf']), false, 'wide on the depth axis');
+  assert.equal(clearStreetTree(clear, tree, ['upright-broadleaf']), false);
+  assert.equal(clearStreetTree(clear, tree, ['broadleaf']), true, 'unfitted street prototype');
+  assert.equal(clearStreetTree(clear, [1, 0, 5.7, 0, 18], ['palm']), false);
+  assert.equal(clearStreetTree(clear, [1, 0, 5.7, 0, 18], ['fan-palm']), true);
+});
+
+test('grove bounds include the shipped lower bark across detail levels', () => {
+  for (const [species, file] of Object.entries({
+    spreading: 'broadleaf-spreading', round: 'broadleaf-round', upright: 'broadleaf-upright',
+    pine: 'conifer-pine', cypress: 'conifer-cypress',
+  })) {
+    const models = ['', '_lod1', '_lod2'].map(suffix => {
+      const bytes = readFileSync(new URL('../../public/models/vegetation/' + file + suffix + '.glb', import.meta.url));
+      return readTreeGlb(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    });
+    const radius = treeProfile(models.map(m => m.bark)).radiusBetween(-Infinity, 1.5);
+    assert.ok(radius > 0 && radius <= TRUNK[species], file);
+    if (species === 'upright') continue; // street trees only
+    const { bark, leaves } = models[0];
+    const height = Math.max(bark.boundingBox.max.y, leaves.boundingBox.max.y);
+    const tree = { species, height: 14, seed: 5568 };
+    assert.ok(groveTrunkRadius(tree) >= radius * groveSpread(tree) * tree.height / height, file);
+  }
+
+  for (const seed of [0, 1, 2]) {
+    const levels = ['hero', 'near', 'far'].map(level => eucalyptus(seed, level, 36));
+    let height = 0, radius = 0;
+    for (const part of [levels[0].bark, levels[0].leaves]) {
+      for (let i = 1; i < part.position.length; i += 3) height = Math.max(height, part.position[i]);
+    }
+    for (const { bark: { position: p } } of levels) {
+      for (let i = 0; i < p.length; i += 3) {
+        if (p[i + 1] <= 3) radius = Math.max(radius, Math.hypot(p[i], p[i + 2]));
+      }
+    }
+    const tree = { species: 'eucalyptus', height, seed };
+    assert.ok(groveTrunkRadius(tree) >= radius * groveSpread(tree), 'blue gum ' + seed);
+  }
+});
+
+test('Alamo Square bounds include the wood of each procedural variant', () => {
+  for (const [form, count] of Object.entries({ cypress: 3, pine: 2, ficus: 1, broad: 2, willow: 1 })) {
+    for (let v = 0; v < count; v++) {
+      const profile = treeProfile([0, 1].map(lod => referenceConifer(form, v, lod).wood));
+      assert.ok(squareTrunkRadius({ form, crown: 21 }) >= profile.radiusBetween(-Infinity, 1.5), form);
+    }
+  }
 });
 
 test('only a tree that fits below the raised Bay Bridge deck can stand beneath it', () => {
@@ -61,6 +119,12 @@ test('the corrected city excludes known road trees from drawing, collisions, str
   assert.ok(air.length > 600 && !air.some(t => t[0] === 'wsq-edge-1-3' || t[0] === 'nb-c4297000-36-1'));
   const park = plantPark([[1, -6751, 3289, 0, 8]], null, [[-6947, 3302, 1, 8, 12]], clearTreeSite);
   assert.equal(park.length, 0, 'Lincoln Way sample and companion');
+  // This companion passes the collision test by ~10 cm, but its planted
+  // spreading trunk extends onto Lincoln Way. The same tree 2 m north fits.
+  const lincoln = [-7141, 3311, 4, 14, 5568];
+  assert.ok(clearTreeSite(lincoln[0], lincoln[1], lincoln[3]));
+  const kept = plantPark([], null, [lincoln, [-7141, 3309, 4, 14, 5568]], clearTreeSite);
+  assert.deepEqual(kept.map(t => t.z), [3309]);
   const square = plantTrees(clearTreeSite);
   assert.ok(square.length > 220 && !square.some(t => t.x === -3741 && t.z === 2208), 'Scott St');
 });

@@ -67,9 +67,9 @@ export function createTreeClearance(roads, markings, ground) {
     }
     add({ patch, x0: x + x0, z0: z + z0, x1: x + x1, z1: z + z1 }, x + x0, z + z0, x + x1, z + z1);
   }
-  function clear(x, z, height, diameter = 0) {
-    // Include the collision trunk, measured diameter and a minimum root flare.
-    const r = Math.max(.35, realTreeProp('', x, z, height).r, diameter * .5) + .02;
+  function clear(x, z, height, diameter = 0, renderedRadius = 0) {
+    // The scaled model can be wider than both the collider and the survey.
+    const r = Math.max(.35, realTreeProp('', x, z, height).r, diameter * .5, renderedRadius) + .02;
     for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) {
       for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
         for (const s of cells.get(key(i, j)) ?? []) {

@@ -12,7 +12,7 @@ import { PLAYGROUND, RESTROOM, TENNIS, BEDS, gridPoint, parkSides, pathEdgeSites
 import { Mesher, rgb, tone } from './mesher.js';
 import { PAT, buildMeshes } from './materials.js';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { createConifers } from './conifers.js';
+import { createConifers, squareTrunkRadius } from './conifers.js';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 
 const GROUND_URL = new URL('./park-ground.webp', import.meta.url).href;
@@ -62,7 +62,7 @@ export function plantTrees(clearTreeSite) {
   // The clipped round street trees in the curb strip in front of the row (one more stands in the city's list).
   // Clipped Indian laurel figs: dense round crowns about 6 m across over the garage level (2022 photographs).
   for (const s of [28.8, 35.9, 43.0, 50.1, 57.2, 14.4]) { const [x, z] = streetPoint(s, 6.6); trees.push({ x, z, form: 'ficus', crown: 7.4, height: 7.4, turn: s * 1.7 }); }
-  return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height)) : trees;
+  return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height, 0, squareTrunkRadius(t))) : trees;
 }
 
 function createTrees(parent, terrain, { shadows, passCull = null, clearTreeSite }) {

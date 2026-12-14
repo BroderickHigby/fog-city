@@ -8,12 +8,30 @@
 // broadleaf groups; their crowns stand well above the survey's mean heights, so each species is
 // scaled into its usual range.
 import { inBowl } from '../ggp-concourse/layout.mjs';
+import { TRUNK } from '../street-canopy/trunks.mjs';
+
+// Same horizontal stretch for placing and drawing each tree.
+const SPREAD = { eucalyptus: 1.15, cypress: 1.3, pine: 1.2, round: 1.35, spreading: 1.3 };
+export function groveSpread(t) {
+  return SPREAD[t.species] * (0.9 + 0.2 * ((t.seed % 89) / 89));
+}
+
+// Native root flare over the hero model's height, across all three levels.
+// The blue gums also scatter strips of bark around their bases.
+const GUM_RATIO = [.117, .129, .113];
+const ROOT_RATIO = { cypress: TRUNK.cypress / 10.5, pine: TRUNK.pine / 10.5,
+  round: TRUNK.round / 6.6, spreading: TRUNK.spreading / 6.6 };
 
 export const SPECIES = Object.freeze(['eucalyptus', 'cypress', 'pine', 'round', 'spreading']);
 /** Height range (m) and the factor on the survey height, per species. */
 const HEIGHT = { eucalyptus: [26, 44, 2.1], cypress: [15, 32, 1.65], pine: [16, 34, 1.7], round: [10, 22, 1.3], spreading: [10, 21, 1.25] };
 /** Crown radius as a share of the height (the shade and litter under it). */
 export const CROWN = Object.freeze({ eucalyptus: 0.24, cypress: 0.3, pine: 0.25, round: 0.36, spreading: 0.4 });
+
+export function groveTrunkRadius(t) {
+  const ratio = t.species === 'eucalyptus' ? GUM_RATIO[t.seed % GUM_RATIO.length] : ROOT_RATIO[t.species];
+  return t.height * ratio * groveSpread(t);
+}
 
 export function hash(n, salt = 0) {
   let h = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(salt + 0x632be59b, 0xc2b2ae35);
@@ -51,7 +69,7 @@ export function plantPark(samples, clear = null, infill = [], clearTreeSite = nu
   // The baked park drives omit bordering streets such as Lincoln Way. Check
   // both samples and companions against the city's streets at their final size.
   const trees = infill.length ? out.concat(infillTrees(infill)) : out;
-  return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height)) : trees;
+  return clearTreeSite ? trees.filter(t => clearTreeSite(t.x, t.z, t.height, 0, groveTrunkRadius(t))) : trees;
 }
 
 /**

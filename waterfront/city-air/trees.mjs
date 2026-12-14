@@ -3,12 +3,13 @@
 // [id, x, z, classIndex, heightM, crownDiameterM] (classes: broadleaf, conifer).
 import { rand } from './roof-detail.mjs';
 import { createTreeClearance } from '../street-canopy/clearance.mjs';
+import { clearStreetTree } from '../street-canopy/trunks.mjs';
 
 export const AIR_TREE_CLASSES = Object.freeze(['broadleaf', 'conifer']);
 
 export function airTrees(roads, existing, clearTreeSite = createTreeClearance(roads)) {
   return [...washingtonSquareTrees(), ...northBeachStreetTrees(roads, existing)]
-    .filter(([, x, z, , h]) => clearTreeSite(x, z, h));
+    .filter(row => clearStreetTree(clearTreeSite, row, AIR_TREE_CLASSES));
 }
 
 /** North Beach and the foot of Telegraph Hill: the infill box (local metres). */
