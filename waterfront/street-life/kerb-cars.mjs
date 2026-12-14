@@ -17,7 +17,7 @@
 // (clockwise from north, north is -z), so heading = pi - angle.
 // Two names for one car, on purpose: 'kerb:<plan id>' is the car the player uses (take, the stray it becomes,
 // the walker's body); 'kerb-N' (createKerbCars) is the body the cab's collisions name, for as long as its tile is loaded.
-import { CAR, carBox, makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
+import { CAR, makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
 import { FOOT } from '../../src/sim/foot.ts';
 import { boxContact } from '../../src/sim/vehicle-contacts.ts';
 import { circleInBoxes } from '../../src/sim/collide.ts';
@@ -76,11 +76,20 @@ export function kerbCar(c) {
 
 // A streamed lot can finish loading after the player reaches the bays.
 // Test the actual angled footprints, including a taxi left behind on foot.
-export function playerInBay(c, { vehicle, dimensions = CAR, taxi, walker } = {}) {
+export function playerInBay(c, { vehicle, dimensions, taxi, walker, parked, strays, staged } = {}) {
   const bay = { x: c.x, z: c.z, heading: Math.PI - c.angle, hl: c.half, hw: c.r };
   if (walker && circleInBoxes(walker.x, walker.z, FOOT.radius, [bay])) return true;
-  if (taxi && boxContact(carBox(taxi), bay)) return true;
-  return !!vehicle && !!boxContact({ ...carBox(vehicle), hl: dimensions.halfLength, hw: dimensions.halfWidth }, bay);
+  function overlaps({ x, z, heading }, { halfLength: hl, halfWidth: hw } = CAR) {
+    const reach = bay.hl + bay.hw + hl + hw;
+    return Math.abs(x - bay.x) < reach && Math.abs(z - bay.z) < reach &&
+      !!boxContact({ x, z, heading, hl, hw }, bay);
+  }
+  if (taxi && overlaps(taxi)) return true;
+  if (vehicle && overlaps(vehicle, dimensions)) return true;
+  // A staged car is still at its door even though the parked copy is marked taken.
+  if (staged && overlaps(staged.car, staged.record.model.dimensions)) return true;
+  const standing = v => !v.taken && overlaps(v.state, v.model.dimensions);
+  return !!(parked?.some(standing) || strays?.some(({ record }) => standing(record)));
 }
 
 /** The taken set as the plan's filter: the cars still at the kerb. */

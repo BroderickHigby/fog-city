@@ -4,6 +4,7 @@ import * as T from 'three';
 import {CAR, makeCar, stepCar} from '../../src/sim/car.ts';
 import {DT, SIM_VERSION} from '../../src/sim/contract.ts';
 import {createStreetLife} from '../street-life/index.js';
+import {sportsVehicles, streetModel} from '../street-vehicles.mjs';
 import {fleetDrawLift} from '../vehicle-ground.mjs';
 import {addCoitPlaza, parkedInStalls, stalls, TOWER} from './plaza.js';
 import {roadGround} from '../crossings/streets.mjs';
@@ -83,6 +84,26 @@ test('only loaded, unoccupied bays acquire a matching car, door, roof and shadow
   }
   assert.equal(count(':contact'), visible.length - 1);
   assert.ok(!life.nearby(sedan).some(h => h.body.x === sedan.x && h.body.z === sedan.z));
+});
+
+test('a late lot leaves space for rides parked or staged while the models load', async t => {
+  const bays = stalls();
+  const hatch = {...bays[12]};
+  // 1.77 m to the next compact. Two hatches fit here, a taxi-width box would overlap.
+  hatch.x -= .83 * Math.cos(hatch.heading);
+  hatch.z -= .83 * Math.sin(hatch.heading);
+  const staged = {model: sportsVehicles[0], state: bays[19], taken: true};
+  const {at, count} = await lot(t, {player: {
+    vehicle: {...eye, heading: 0}, walker: eye,
+    parked: [{model: streetModel('sedan'), state: bays[10], taken: false},
+      {model: streetModel('sedan'), state: bays[14], taken: true}, staged],
+    strays: [{record: {model: streetModel('compact-hatch'), state: hatch, taken: false}}],
+    staged: {record: staged, car: bays[19]},
+  }});
+  for (const i of [10, 12, 19]) assert.equal(at(i), undefined, 'occupied bay ' + i);
+  for (const i of [13, 14, 20]) assert.ok(at(i), 'adjacent or vacated bay ' + i);
+  assert.equal(count(':paint'), parked.length - 3);
+  assert.equal(count(':contact'), parked.length - 3);
 });
 
 test('a taxi shoves the Coit sedan, with both tiers, roof and shadow following the same car', async t => {

@@ -506,6 +506,7 @@ async function start() {
     stoneTop: (x, z) => curbs.stream.stoneTop(x, z),
     registerLot: (cars, changed) => city.streetLife.registerLot(cars, changed, {
       vehicle: car, dimensions: riding?.record.model.dimensions, taxi: taxiPark?.car, walker: walking.player,
+      parked: parked.cars, strays, staged,
     }),
   });
   const sheds = addPier45Sheds(scene,world);
