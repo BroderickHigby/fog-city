@@ -117,7 +117,7 @@ export const RELICS = Object.freeze([
     hint: 'On the park drive beside the bison paddock.' },
   { id: 'bootcamp-diploma', set: 'apps', x: -3176.9, z: -1353.7, district: 'Marina',
     name: 'Twelve-Week Boot Camp Diploma',
-    line: 'Zero to senior engineer in twelve weeks. Found at an old fort, where the training took years and nobody made senior.',
+    line: 'Zero to senior engineer in twelve weeks. In week thirteen the camp hired its best graduate, to teach the next twelve.',
     hint: 'At the end of the lower road, among the long pier sheds of the old fort.' },
   { id: 'pivot-roadmap', set: 'apps', x: -2147.3, z: -741.8, district: 'Russian Hill',
     name: 'Roadmap With Eight Pivots',
