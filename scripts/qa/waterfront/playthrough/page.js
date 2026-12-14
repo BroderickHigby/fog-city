@@ -459,6 +459,12 @@ function watch(i) {
   // Waiting on one thing for a long time (a light that does not change, traffic that does not move).
   if (i.waitingFor !== seen.waitKind) { seen.waitKind = i.waitingFor; seen.waitSince = tick; seen.waitFired = false; }
   else if (i.waitingFor && !seen.waitFired && tick - seen.waitSince > 75 * HZ) { seen.waitFired = true; finding('long-wait', i, { for: i.waitingFor, seconds: 75 }); }
+  // The shift's card came up over a fare: a rider waits at the curb for this taxi, or is on board. (The game
+  // puts the card's kind on <body>. A fare that starts under a card that is already up is the player's own
+  // choice, or the ride along's next fare: not this finding.)
+  const shiftCard = document.body.classList.contains('sticky-shift-card');
+  if (shiftCard && !seen.shiftCard && (i.phase === 'pickup' || i.phase === 'drop')) finding('card-over-fare', i, { trip: i.tripId ?? null, rider: i.passenger?.state ?? null });
+  seen.shiftCard = shiftCard;
   // The trace: a point a second ([tick, x, z, speed, 0 driving | 1 ride along | 2 on foot]).
   if (tick - seen.lastTrace >= HZ) {
     seen.lastTrace = tick;
