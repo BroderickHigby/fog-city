@@ -8,9 +8,9 @@ export const wonCarId = (item) => 'parked:won:' + item.id;
  * The street record of a won car: a stray (main.js), a car that came after the start, drawn by its own
  * driven view under `viewKey` and driven with F or E beside it.
  *
- * Not `rideRecord` (sports-cars.mjs), which this used before: that record starts `taken` (the player is
- * in it at the start), and a taken car has no picture, no body to hit and no door prompt. And not a car
- * of the parked fleet: the parked view draws the cars of the start only.
+ * Not `rideRecord` (sports-cars.mjs): that record starts `taken` (the player is in it at the start),
+ * and a taken car has no picture, no body to hit and no door prompt. And not a car of the parked fleet:
+ * the parked view draws the cars of the start only.
  */
 export function wonCarRecord(item, model, state) {
   const id = wonCarId(item);
@@ -18,7 +18,7 @@ export function wonCarRecord(item, model, state) {
 }
 
 /**
- * The spots by the taxi, in the order tried, in metres from the taxi's centre along its length (ahead is
+ * The spots by the taxi, in the order tried, in meters from the taxi's center along its length (ahead is
  * positive): one car behind (as ?cab=<sports car> puts the taxi 8 m behind the car), one car ahead, then
  * one car further each way.
  */

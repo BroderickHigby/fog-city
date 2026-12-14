@@ -5,8 +5,8 @@ import test from 'node:test';
 import { planWonCar, wonCarId, wonCarRecord, WON_CAR_SPOTS } from './won-car.mjs';
 import { CARS } from './catalog.mjs';
 import { sportsVehicles, streetVehicles, vehicleCircles } from '../street-vehicles.mjs';
-import { bodyDistance, rideRecord, sportsNear } from '../sports-cars.mjs';
-import { makeCar } from '../../src/sim/car.ts';
+import { bodyDistance, rideRecord } from '../sports-cars.mjs';
+import { CAR, makeCar } from '../../src/sim/car.ts';
 
 const models = [...sportsVehicles, ...streetVehicles];
 const car = (id) => CARS.find((c) => c.id === id);
@@ -27,15 +27,16 @@ test('a won car in the street is not a taken car, and it is a stray with a view 
   assert.equal(record.home, record.state);
 });
 
-test('the game finds the won car beside the walker; the old record (rideRecord) it did not', () => {
+test('the won car is not the record of a car the player starts in (rideRecord): that one is taken', () => {
   const dax = car('dax-spider'), model = models.find((m) => m.id === dax.model);
   const { record } = planWonCar(dax, models, taxi, place);
-  const at = { x: record.state.x + record.model.dimensions.halfWidth + 1, z: record.state.z };
-  assert.equal(sportsNear([record], at), record);
-  // The fault: the record of a car that starts with the player in it, used for a car nobody is in.
-  const old = rideRecord(model, record.state);
-  assert.equal(old.taken, true);
-  assert.equal(sportsNear([old], at), null);
+  // The fault: a taken record, for a car nobody is in. The game skips a taken car (parked.mjs, main.js).
+  assert.equal(rideRecord(model, record.state).taken, true);
+  assert.ok(!('taken' in record), 'the won car has the field `taken`');
+  // (a sports car too is a stray: main.js makes it a view of its own, of its model)
+  assert.equal(record.stray, true);
+  assert.equal(record.model.sports, true);
+  assert.equal(record.viewKey, 'parked:won:dax-spider');
 });
 
 test('every car a rival can lose has a street model and a body, or stays in the garage (the black sedan)', () => {
@@ -58,7 +59,7 @@ test('the car is set down one car behind the taxi, on the taxi\'s heading', () =
   const east = planWonCar(car('wes-pickup'), models, makeCar(100, 200, Math.PI / 2, 0), place);
   assert.ok(Math.abs(east.record.state.x - 92) < 1e-9 && Math.abs(east.record.state.z - 200) < 1e-9, 'east: 8 m west of the taxi');
   // (clear of the taxi's body: the nearest ends are more than 2 m apart)
-  const gap = 8 - north.record.model.dimensions.halfLength - 2.6;
+  const gap = 8 - north.record.model.dimensions.halfLength - CAR.halfLength;
   assert.ok(gap > 2, 'gap ' + gap);
 });
 

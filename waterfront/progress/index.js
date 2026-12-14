@@ -18,7 +18,7 @@ import { recordRace, STORIES, RIVAL_IDS, rivalCard } from './rivals-story.mjs';
 import { upgradedTune, isBoardRun } from './upgrades.mjs';
 import { createLoadout } from './apply-loadout.js';
 import { itemOf, forSale, priceText, CARS } from './catalog.mjs';
-import { planWonCar } from './won-car.mjs';
+import { planWonCar, wonCarId } from './won-car.mjs';
 import { createTaximeter, signedDollars } from '../taximeter.mjs';
 import { BOOST } from '../race/boost.mjs';
 
@@ -56,7 +56,7 @@ export async function openGarage(ctx = {}, tab = 'paint') {
  * ctx: { race, meter, cab (the player's taxi view), scene, audio() (street audio or null), car() (the
  * player's car), vehicle() (the model id the player drives), ground(x, z), params, $, and for a won car
  * by the taxi: taxi() (the taxi's state), setDown(record) and pickUp(id) (main.js: a stray in the street,
- * or out of it), carBlocked(model, state) }.
+ * or out of it), carBlocked(model, state), inCar(id) (the player is in the car of that record) }.
  */
 export function startProgress(ctx) {
   const c = progressCore(ctx.meter);
@@ -131,9 +131,10 @@ export function startProgress(ctx) {
 
   // ---- a won car by the taxi: set down in the street as a stray (main.js setDownCar), driven with F or E beside it
   let parkedWon = null; // the record of the won car that is out, one at a time
-  /** 'behind' or 'ahead' (of the taxi) when the car is set down, false when not (no room, or the player is in it). */
+  /** 'behind' or 'ahead' (of the taxi) when the car is set down, 'driving' when the player is in it, false with no room. */
   async function parkWonCar(item) {
     if (!ctx.setDown || !ctx.car) return false;
+    if (ctx.inCar?.(wonCarId(item))) return 'driving';
     const { sportsVehicles, streetVehicles } = await import('../street-vehicles.mjs');
     const { makeCar } = await import('../../src/sim/car.ts');
     const taxi = ctx.taxi?.() ?? ctx.car();

@@ -1114,7 +1114,8 @@ async function start() {
       parkedDirty = true;
       // A car taken from traffic stays where it is, drawn by its own view; a parked car's
       // instanced draw takes it back at its new place.
-      if (v.stray) { strays.push({ record: v, view: riding.view }); riding.view.update(v.state, null); }
+      // (at rest on its springs, the seat empty: a sports view needs the springs for its wheels)
+      if (v.stray) { strays.push({ record: v, view: riding.view }); riding.view.occupants.update(0, { driverSeated: false }); restView(riding.view, v.state); }
       else riding.view.setVisible(false);
     }
     riding = null;
@@ -1253,21 +1254,29 @@ async function start() {
    * car is never drawn. False when the player is in that car, or its view does not load.
    */
   async function setDownCar(record) {
-    const inUse = () => riding?.record.id === record.id || staged?.record.id === record.id;
+    const inUse = () => inCar(record.id);
     if (inUse()) return false;
     let view;
     try {
       view = await rideView(record.viewKey, record.model.sports ? null : record.model, record.model.id);
       await view.occupants.ready;
-    } catch (error) { console.warn('Car unavailable', error); return false; }
-    if (inUse()) return false;
+      if (inUse()) return false;
+      view.occupants.update(0, { driverSeated: false });
+      view.setPaint(record.paint ?? parkedTint(record, PARKED_COLORS));
+      restView(view, record.state);
+    } catch (error) { console.warn('Car unavailable', error); view?.setVisible(false); return false; }
     strays = strays.filter(st => st.record.id !== record.id);
-    view.occupants.update(0, { driverSeated: false });
-    view.setPaint(record.paint ?? parkedTint(record, PARKED_COLORS));
-    view.update(record.state, null);
     view.setVisible(true);
     strays.push({ record, view });
     return true;
+  }
+  /** A view drawn at rest: the car on its springs where it stands, the door shut. */
+  function restView(view, state) {
+    view.update(state, restingSuspension(wheelSupports(state, tireHeight)), 0, false, 0);
+  }
+  /** True while the player is in the car of that record id, or walks to its door. */
+  function inCar(id) {
+    return riding?.record.id === id || staged?.record.id === id;
   }
   /** A car set down earlier leaves the street (its view hidden). False when it is not standing there (the player drives it). */
   function pickUpCar(id) {
@@ -1280,6 +1289,9 @@ async function start() {
   /** True where a car of `model` at `state` would stand in a wall or in something solid (a vehicle, a post): no room to set it down. */
   function carBlocked(model, state) {
     const things = nearbyObjects(state).filter(o => !o.person);
+    // (the player is not in that list: on foot, or in a car that is not the taxi)
+    if (walking.player) things.push({ x: walking.player.x, z: walking.player.z, r: 0.6 });
+    if (riding && !riding.tram) things.push(...vehicleCircles({ model: riding.record.model, state: car }));
     return vehicleCircles({ model, state }).some(c =>
       circleBlockedBand(world, c.x, c.z, c.r + 0.12, state.y + 0.3, state.y + 1.5) ||
       things.some(o => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r));
@@ -1752,7 +1764,7 @@ async function start() {
     } });
   startProgress({ race, meter, cab, scene, audio: () => streetAudio, car: () => car, vehicle: () => riding?.record.model.id ?? 'taxi', ground, params,
     // (a won car by the taxi: set down as a stray; the taxi is where the player left it while the player drives another car)
-    taxi: () => taxiPark?.car ?? car, setDown: setDownCar, pickUp: pickUpCar, carBlocked }); // waterfront/progress: shop, garage, rival stories
+    taxi: () => taxiPark?.car ?? car, setDown: setDownCar, pickUp: pickUpCar, carBlocked, inCar }); // waterfront/progress: shop, garage, rival stories
   // Hosted pages use the configured leaderboard; loopback is opt-in.
   ghosts = attachGhosts({ scene, race });
   attachProfile({ race, ghosts });
