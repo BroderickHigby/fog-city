@@ -216,3 +216,159 @@ export const scenarios = [
     },
   },
 ];
+
+/** Wait in real time with the game paused (the sim does not step): `ms` real milliseconds. */
+const realWait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+scenarios.push({
+  id: 'race-rules',
+  title: 'The rules of a race on the Fisherman\'s Wharf sprint: R, the pause menu, the help for a car that stands, a forfeit, and Start race with a fare on board',
+  query: { view: 'wharf' },
+  page,
+  minutes: 45,
+  async run(s) {
+    const open = await openAndDrive(s, 'wharf');
+    if (!open.ok) return;
+    const pick = await pickCourse(s, 'wharf');
+    if (!pick.ok) return;
+    const go = await s.step('The countdown', async () => {
+      await s.goal({ kind: 'race', launch: true });
+      const v = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
+      return { greenAt: +v.t.toFixed(1) };
+    });
+    if (!go.ok) return;
+    await s.step('Race for 25 s', async () => {
+      const v0 = s.last;
+      const v = await s.drive('25 s of racing', { kind: 'race' }, (v) => v.t > v0.t + 25 || v.race.phase !== 'racing', { sim: 40, progress: (v) => v.race.s, stall: 20 });
+      return { metres: Math.round(v.race.s) };
+    });
+    await s.step('Press R in the race', async () => {
+      const a = await s.view();
+      await s.quiet('moved', 5);
+      await s.quiet('reset-pressed', 5);
+      await s.key('r');
+      const b = await s.pass(2);
+      if (b.race.phase !== 'racing') throw new StepFailed(`R ended the race: phase "${b.race.phase}"`);
+      if (b.race.s < a.race.s - 60) throw new StepFailed(`R took the car back ${Math.round(a.race.s - b.race.s)} m on the course`);
+      return { before: { s: Math.round(a.race.s), x: Math.round(a.car.x), z: Math.round(a.car.z), speed: +a.car.speed.toFixed(1) }, after: { s: Math.round(b.race.s), x: Math.round(b.car.x), z: Math.round(b.car.z), speed: +b.car.speed.toFixed(1) }, respawns: b.race.respawns };
+    });
+    await s.step('Open the menu in the race (Escape): the race stops; close it: 3, 2, 1, the race goes on', async () => {
+      await s.key('Escape');
+      const a = await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
+      await realWait(4000);
+      const b = await s.view();
+      const held = b.tick - a.tick;
+      await s.key('Escape');
+      const c = await s.until('the menu to close', (v) => !v.menuOpen, { wall: 20, sim: 5 });
+      const counted = c.extra.raceUi.count;
+      const d = await s.pass(3);
+      if (held > 3) throw new StepFailed(`The race ran ${held} ticks with the menu open`);
+      if (d.race.phase !== 'racing') throw new StepFailed(`After the pause the race is "${d.race.phase}"`);
+      return { ticksWithMenu: held, countIn: counted, phase: d.race.phase };
+    });
+    await s.step('Stand still in the race: the game offers help and puts the car back on the course', async () => {
+      const a = await s.view();
+      await s.goal({ kind: 'brake' });
+      const v = await s.until('the help', (v) => v.race.respawns > a.race.respawns || v.race.phase !== 'racing', { sim: 20 });
+      if (v.race.phase !== 'racing') throw new StepFailed(`The race went to "${v.race.phase}"`);
+      return { respawnsBefore: a.race.respawns, respawns: v.race.respawns, after: +(v.t - a.t).toFixed(1) };
+    });
+    await s.step('Race on for 15 s', async () => {
+      const v0 = await s.view();
+      const v = await s.drive('15 s of racing', { kind: 'race' }, (v) => v.t > v0.t + 15 || v.race.phase !== 'racing', { sim: 25, progress: (v) => v.race.s, stall: 12 });
+      return { metres: Math.round(v.race.s - v0.race.s) };
+    });
+    const forfeit = await s.step('Forfeit: Menu, "Restart drive"', async () => {
+      const before = (await s.view()).earnings.cents;
+      await s.goal({ kind: 'brake' });
+      await s.key('Escape');
+      await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
+      await s.quiet('moved', 10);
+      await s.click('#restart');
+      const v = await s.until('the race to end', (v) => !RACING.includes(v.race.phase), { sim: 10 });
+      const paid = await s.until('the loss on the meter', (w) => w.earnings.cents !== before, { sim: 5 }).catch(() => s.last);
+      const gained = paid.earnings.cents - before;
+      const out = { phase: v.race.phase, how: v.race.how, gained, card: v.extra.raceUi.card?.title ?? null, menuOpen: paid.menuOpen };
+      if (v.race.how !== 'forfeit') throw new StepFailed(`The race ended "${v.race.how}", not as a forfeit`, out);
+      if (gained !== -100000) throw new StepFailed(`A forfeit cost ${dollars(-gained)}, not $1,000`, out);
+      return out;
+    });
+    if (forfeit.ok) {
+      await s.step('Close the result', async () => {
+        const v0 = await s.view();
+        if (v0.menuOpen) await s.key('Escape');
+        const v = await s.until('the result card', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: 10 });
+        if (v.race.phase === 'result') await s.click('#race-back');
+        const w = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 10 });
+        return { cents: w.earnings.cents };
+      });
+    }
+    const booked = await s.step('Book a fare', async () => {
+      let asked = -100;
+      const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 45,
+        fail: (v) => { if (v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+      return { pickup: v.fare.booking.pickup };
+    });
+    if (!booked.ok) return;
+    await s.step('Press T with a fare booked: no race, the button says why', async () => {
+      await s.key('t');
+      const v = await s.pass(2);
+      const out = { phase: v.race.phase, list: v.extra.raceUi.list, button: v.extra.raceUi.button, notice: v.extra.raceUi.notice };
+      if (v.race.phase !== 'idle' || v.extra.raceUi.list) throw new StepFailed('T started a race or opened the list with a fare booked', out);
+      if (!v.extra.raceUi.button?.disabled) throw new StepFailed('The Start race button is not disabled with a fare booked', out);
+      return out;
+    });
+  },
+});
+
+scenarios.push({
+  id: 'race-after-opening',
+  title: 'A race right after the opening race: the Marina pickup it books, Cancel fare in the menu, T, a race from the list',
+  query: { opening: '1' },
+  page,
+  minutes: 40,
+  async run(s) {
+    const open = await s.step('Open the game, press "Start race"', async () => {
+      await s.boot({ opening: '1' });
+      await s.click('#sticky-intro-race');
+      await s.until('the opening race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
+      await s.goal({ kind: 'race', launch: true });
+      const v = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
+      return { course: v.race.course };
+    });
+    if (!open.ok) return;
+    const race = await s.step('The opening race', async () => {
+      const v = await s.drive('the finish line', { kind: 'race' }, (v) => !RACING.includes(v.race.phase), { sim: 900, progress: (v) => v.race.s, stall: 75 });
+      const end = await s.until('the race to end', (v) => v.race.phase === 'idle', { sim: 30 });
+      return { seconds: +v.race.seconds.toFixed(1), place: end.race.result?.position, cents: end.earnings.cents };
+    });
+    if (!race.ok) return;
+    const pickup = await s.step('T with the Marina pickup booked', async () => {
+      await s.goal({ kind: 'brake' });
+      const v0 = await s.until('the pickup', (v) => v.fare.phase === 'pickup', { sim: 15 });
+      await s.key('t');
+      const v = await s.pass(2);
+      return { fare: v0.fare.booking?.pickup, phase: v.race.phase, list: Boolean(v.extra.raceUi.list), button: v.extra.raceUi.button };
+    });
+    if (!pickup.ok) return;
+    await s.step('Menu, "Cancel fare"', async () => {
+      await s.key('Escape');
+      await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
+      await s.click('#fare');
+      await s.key('Escape');
+      const v = await s.until('no fare', (v) => !v.fare.target && !v.menuOpen, { sim: 10 });
+      return { phase: v.fare.phase, cents: v.earnings.cents };
+    });
+    const pick = await s.step('T, then the first course of the list', async () => {
+      await s.key('t');
+      const v = await s.until('the course list', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
+      await s.quiet('moved', 15);
+      await s.key('1');
+      const g = await s.until('the race to start', (v) => RACING.includes(v.race.phase), { sim: 10, wall: 60 });
+      return { first: v.race.menu?.[0] ?? null, course: g.race.course };
+    });
+    if (!pick.ok) return;
+    const r = await raceOnce(s, 'Race 2', { north: s.last.race.course === 'north' });
+    if (r.ok) await paidOnce(s, 'After race 2');
+  },
+});
