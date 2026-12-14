@@ -159,15 +159,21 @@ test('the result of a load gives the stage times, and says if the downloads held
     Object.fromEntries(Object.entries(slow).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 1000) : v])),
     { first: 13578, streets: 1693, city: 2330, built: 732, playable: 729, fast: false },
   );
-  // Ten megabytes in 0.6 s, the world 3 s after the page opened: the device set the pace.
-  const model = createLoadProgress({ first: 10e6, late: 1e6 });
-  model.bytes(0, 0.1);
-  model.bytes(10e6, 0.7);
-  model.bytes(11e6, 2); // (a connection with nothing left to bring does not look slower for it)
-  for (const [name, t] of [['world', 3], ['streets', 4], ['city', 5], ['built', 5.5]]) model.mark(name, t);
-  model.bytes(11e6, 6);
-  model.finish(6.5);
-  assert.deepEqual(model.result(), { first: 3, streets: 1, city: 1, built: 0.5, playable: 1, fast: true });
+  // A device half as fast again as the reference reaches the world at 3 s with every file long in hand.
+  const run = (prepare) => {
+    const model = createLoadProgress({ first: 10e6, late: 1e6 });
+    model.bytes(0, 0.1);
+    model.bytes(11e6, 0.7);
+    if (prepare) model.prepared(prepare);
+    for (const [name, t] of [['world', 3], ['streets', 4], ['city', 5], ['built', 5.5]]) model.mark(name, t);
+    model.finish(6.5);
+    return model.result();
+  };
+  assert.deepEqual(run(1.2), { first: 3, streets: 1, city: 1, built: 0.5, playable: 1, fast: true });
+  assert.equal(run(0.6).fast, false, 'a faster device would have had the world sooner: it waited for files');
+  assert.equal(run(0).fast, false, 'the speed of the device was not measured');
+  assert.equal(replay(load('mac-chrome-fast')).result.fast, true);
+  assert.equal(replay(load('mac-safari-fast')).result.fast, true);
 });
 
 test('on the second visit the bar goes by the times this device showed', () => {

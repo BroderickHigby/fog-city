@@ -207,8 +207,8 @@ function install() {
   });
   seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   if (recovery) seen.observe(recovery, { attributes: true, attributeFilter: ['open'] });
-  // (the repo's checks read the model here)
-  window.__fcLoadBar = { info: () => ({ ...model.info(seconds()), shown: model.shown(seconds()), eta: model.eta(seconds()), first, late, learned: saved, over }) };
+  // (the repo's checks read the model here; `at`: seconds since the page opened, default now)
+  window.__fcLoadBar = { info: (at = seconds()) => ({ ...model.info(at), shown: model.shown(at), eta: model.eta(at), first, late, learned: saved, over }) };
 }
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {

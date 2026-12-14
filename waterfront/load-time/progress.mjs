@@ -22,9 +22,9 @@ export const STAGES = ['world', 'streets', 'city', 'built', 'playable'];
 export const REFERENCE = Object.freeze({ first: 1.75, streets: 1.1, city: 0.95, built: 0.6, playable: 0.9 });
 /**
  * Safari is slower in the same stages, most of all on the first frame, where each shader is
- * translated for Metal (the same Mac: 1.81, 1.82, 0.65 and 3.12 s after a 1.02 s world build).
+ * translated for Metal (the same Mac, 2026-12-13: 1.7, 1.6, 0.55 and 3.8 s after a 1.0 s world build).
  */
-export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.5, built: 0.85, playable: 2.7 });
+export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.4, built: 0.75, playable: 3.1 });
 /** The long task that builds the world, on the reference Mac: bar.js times it to learn the device's speed. */
 export const REFERENCE_PREPARE_S = 0.8;
 /** The straight part of the bar ends here; the rest waits for the first frame. */
@@ -35,6 +35,8 @@ const OVERTIME = [[3, 0.985], [20, 0.995]];
 const TAIL_S = 0.7;
 /** A stage that takes longer than expected keeps this share of its time ahead of it. */
 const STAGE_FLOOR = 0.15;
+/** A 'world' mark within this many times the device's own time for it: the downloads did not hold the start up. */
+const FAST_WITHIN = 1.4;
 /** Bytes a second assumed until the connection has shown its speed (40 Mbit/s). */
 export const DEFAULT_RATE = 5e6;
 /** The connection has shown its speed after this long with this many bytes in. */
@@ -56,7 +58,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   const ref = { ...REFERENCE };
   if (profile) for (const key of Object.keys(ref)) ref[key] *= profile[key] ?? 1;
   const reached = new Map(); // mark -> time
-  let got = 0, k = cpu, done = null;
+  let got = 0, k = cpu, timed = false, done = null; // timed: k is this device's measured speed
   let since = null, base = 0, best = 0; // the connection: watched since, bytes in hand then, its best average
   let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
   /** Seconds a stage takes on this device. */
@@ -119,7 +121,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     },
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
     /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac). */
-    prepared(seconds) { if (seconds > 0) k = clamp(seconds / REFERENCE_PREPARE_S, 0.6, 8); },
+    prepared(seconds) { if (seconds > 0) { k = clamp(seconds / REFERENCE_PREPARE_S, 0.6, 8); timed = true; } },
     /** The first frame is on screen: run to the end in `seconds`. */
     finish(t, seconds = 0.25) {
       if (done === null) { done = t; knots = [[t, shown(t)], [t + seconds, 1]]; }
@@ -128,8 +130,8 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     eta, shown, aim,
     /**
      * After the first frame: seconds each stage took, for `learned` on the next visit. `fast` says the
-     * connection could bring the first files in under half the time to the 'world' mark, so the stage
-     * times are the device's own and not the downloads'.
+     * 'world' mark came about when this device alone would reach it, so the stage times are the
+     * device's own and not the downloads'.
      */
     result() {
       if (done === null || !reached.has('world')) return null;
@@ -141,7 +143,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
         out[stage] = at - from;
         from = at;
       }
-      return { ...out, fast: best * reached.get('world') > first * 2 };
+      return { ...out, fast: timed && reached.get('world') <= FAST_WITHIN * k * ref.first };
     },
     info: (t = done ?? 0) => ({ got, cpu: +k.toFixed(2), rate: Math.round(speed(t)), best: Math.round(best), done, reached: Object.fromEntries(reached) }),
   };
