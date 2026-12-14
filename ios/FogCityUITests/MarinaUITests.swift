@@ -16,9 +16,12 @@ final class MarinaUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Restart cab"].exists)
   }
   #else
-  @MainActor func testDrivingInBothOrientations() throws {
+  @MainActor func testDrivingStaysLandscape() throws {
     let app = XCUIApplication()
-    for orient in [UIDeviceOrientation.portrait, .landscapeLeft] {
+    let original = XCUIDevice.shared.orientation
+    defer { XCUIDevice.shared.orientation = original }
+    for (orient, name) in [(UIDeviceOrientation.portrait, "upright-launch"),
+                           (.landscapeLeft, "landscape-left"), (.landscapeRight, "landscape-right")] {
       XCUIDevice.shared.orientation = orient
       app.launch()
       let readout = app.staticTexts["speedometer"]
@@ -30,9 +33,11 @@ final class MarinaUITests: XCTestCase {
       let viewport = app.windows.firstMatch.frame
       XCTAssertGreaterThan(steer.frame.minX, viewport.minX)
       XCTAssertLessThan(drive.frame.maxX, viewport.maxX)
-      XCTAssertEqual(viewport.width > viewport.height, orient != .portrait)
+      XCTAssertGreaterThan(viewport.width, viewport.height, name)
+      XCTAssertFalse(readout.frame.intersects(drive.frame))
+      XCTAssertFalse(readout.frame.intersects(steer.frame))
       let initial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      initial.name = orient == .portrait ? "portrait" : "landscape"
+      initial.name = name
       initial.lifetime = .keepAlways
       add(initial)
       let center = drive.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
@@ -46,7 +51,7 @@ final class MarinaUITests: XCTestCase {
       XCTAssertTrue((readout.value as? String)?.contains("· R") == true, readout.debugDescription)
       XCTAssertEqual(drive.value as? String, "Centered")
       let moving = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      moving.name = orient == .portrait ? "portrait-reverse" : "landscape-reverse"
+      moving.name = name + "-reverse"
       moving.lifetime = .keepAlways
       add(moving)
       app.buttons["Restart cab"].tap()
