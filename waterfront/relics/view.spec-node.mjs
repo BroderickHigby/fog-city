@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
 import { LIVE_MAX, RADAR_M } from './rules.mjs';
-import { createRelicView, relicGeometry } from './view.js';
+import { baseGeometry, createRelicView, relicGeometry } from './view.js';
 
 const relics = [0, 1, 2, 3, 4, 5].map((i) => ({ id: 'r' + i, set: ['dotcom', 'web2', 'apps', 'crypto', 'ai', 'web2'][i], x: i * 200, z: 0 }));
 const make = (ground = () => 0) => {
@@ -14,13 +14,16 @@ const make = (ground = () => 0) => {
 };
 const live = (v) => v.info().live.map((l) => l.id);
 
-test('one geometry a set, each a closed solid with colors, under about two thousand triangles', () => {
+test('one object a set and one base for all, with colors, under about two thousand triangles together', () => {
+  const base = baseGeometry();
+  base.computeBoundingBox();
+  assert.ok(base.boundingBox.min.y > -1.3 && base.boundingBox.max.y < 0.6, 'the base reaches 1.2 m into the ground');
   for (const set of ['dotcom', 'web2', 'apps', 'crypto', 'ai']) {
     const g = relicGeometry(set);
     assert.ok(g.attributes.color && g.attributes.position.count > 100, set);
-    assert.ok(g.attributes.position.count / 3 < 2000, set + ': ' + g.attributes.position.count / 3);
+    assert.ok((g.attributes.position.count + base.attributes.position.count) / 3 < 2000, set + ': ' + g.attributes.position.count / 3);
     g.computeBoundingBox();
-    assert.ok(g.boundingBox.max.y < 2.4 && g.boundingBox.min.y > -1.3, set + ' stands about two metres tall');
+    assert.ok(g.boundingBox.max.y < 2.4 && g.boundingBox.min.y > 0.55, set + ' sits on the base, about two metres up at most');
   }
 });
 
@@ -110,4 +113,43 @@ test('the other sets\' shapes are built in idle time, one a slice, and not after
   other.dispose();
   while (queue.length) queue.shift()();
   assert.equal(other.info().shapes, 1, 'nothing is built after dispose');
+});
+
+test('motes rise round the foot of the beam near the relic, and none far away', () => {
+  const { view } = make();
+  view.sync(Int16Array.from([0, -1, -1, -1]));
+  const group = view.root.children.find((c) => c.isGroup && c.visible);
+  const motes = group.children[3];
+  assert.ok(motes.isPoints, 'the fourth piece is the motes');
+  view.frame(0.016, 40, 0);
+  assert.equal(view.info().live[0].motes, true);
+  const first = Array.from(motes.geometry.attributes.position.array);
+  for (let i = 0; i < 30; i++) view.frame(0.016, 40, 0);
+  const pos = motes.geometry.attributes.position.array, col = motes.geometry.attributes.color.array;
+  let rose = 0;
+  for (let i = 0; i < pos.length / 3; i++) {
+    assert.ok(Math.hypot(pos[i * 3], pos[i * 3 + 2]) < 1.5, 'in the column');
+    assert.ok(pos[i * 3 + 1] >= 0.5 && pos[i * 3 + 1] < 10, 'between the base and ten metres');
+    assert.ok(col[i * 4 + 3] >= 0 && col[i * 4 + 3] <= 1);
+    if (pos[i * 3 + 1] > first[i * 3 + 1]) rose++;
+  }
+  assert.ok(rose >= pos.length / 3 - 2, 'they climb (one or two start again at the bottom)');
+  view.frame(0.016, 200, 0);
+  assert.equal(view.info().live[0].motes, false, 'far away: the beam alone');
+});
+
+test('the burst takes the object up and away fast, so it never grows in front of the camera', () => {
+  const { view } = make();
+  view.sync(Int16Array.from([1, -1, -1, -1]));
+  view.frame(0.016, 210, 0);
+  view.found(1);
+  const group = view.root.children.find((c) => c.isGroup && c.visible);
+  const solid = group.children[0];
+  let most = 0;
+  for (let t = 0; t < 0.42; t += 0.016) { view.frame(0.016, 210, 0); most = Math.max(most, solid.scale.x); }
+  assert.ok(most < 1.25, 'it hardly grows: ' + most.toFixed(2));
+  assert.ok(solid.position.y > 4, 'halfway through it is high up: ' + solid.position.y.toFixed(2));
+  assert.ok(solid.scale.x < 0.35, 'and small: ' + solid.scale.x.toFixed(2));
+  const base = group.children[4];
+  assert.ok(base.position.y < -0.2 && base.position.y > -1, 'the base stays, sinking: ' + base.position.y.toFixed(2));
 });

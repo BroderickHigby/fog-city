@@ -2,18 +2,24 @@
 // turning on a dark museum base with a lit top, under a soft shaft of warm white light that is seen from
 // 300 m (rules.mjs RELIC_LIGHT: every coloured column in the game already means something else).
 //
-// Cheap by construction: three draw calls a relic (the solid, the beam, the pool of light on the ground),
-// unlit materials that take no fog, no light and no shadow, compiled once here so the first relic in view
-// costs no hitch. Nothing is allocated in a frame. The base goes 1.2 m into the ground, so it also stands
+// Cheap by construction: five draw calls a relic (the object, its base, the beam, the pool of light on the
+// ground, the motes), unlit materials that take no fog, no light and no shadow, compiled once here so the first relic in
+// view costs no hitch. Nothing is allocated in a frame. The base goes 1.2 m into the ground, so it also stands
 // right on a slope; the pool of light is tilted to the slope once, when the relic is placed.
+//
+// What tells a relic from the other lights of the city (the Playground's columns are hard cylinders with a
+// badge, additive, so they too look white by day): a soft shaft that breathes, and motes of light rising
+// slowly round its foot, as if the thing down there were still giving off a little of the old money.
 import * as T from 'three';
 import { LIVE_MAX, RADAR_M, RELIC_LIGHT } from './rules.mjs';
 
 const LIGHT = RELIC_LIGHT;
 /** The beam's height (m) and where it starts above the ground (the top of the base). */
 const BEAM_H = 80, BEAM_Y0 = 0.58;
-/** The beam's half width (m) near, and how it widens far away so it stays about ten pixels wide. */
-const BEAM_HALF = 1.2, WIDEN_FROM = 125;
+/** The beam's half width (m) near, and how it widens far away so it stays some ten pixels wide (at most WIDEN_MAX x). */
+const BEAM_HALF = 1.5, WIDEN_FROM = 90, WIDEN_MAX = 3.2;
+/** The motes: how many, how high they rise (m), their size (m) and the distance inside which they are drawn. */
+const MOTES = 16, MOTE_H = 9, MOTE_SIZE = 0.3, MOTE_M = 110;
 /** The object and its base are drawn inside this distance (m); beyond it the beam alone is enough. */
 const SOLID_M = 190;
 /** The find: how long the burst plays (s). */
@@ -145,11 +151,16 @@ const OBJECTS = {
   },
 };
 
-/** The solid of one set: the base and the set's object in one geometry. */
+/** The object of one set (it turns, and on a find it flies up into its light). */
 export function relicGeometry(setId) {
   const b = builder();
-  addBase(b);
   (OBJECTS[setId] ?? OBJECTS.dotcom)(b);
+  return b.build();
+}
+/** The museum base all the relics share (it stays, and sinks away on a find). */
+export function baseGeometry() {
+  const b = builder();
+  addBase(b);
   return b.build();
 }
 
@@ -160,7 +171,7 @@ export function relicGeometry(setId) {
  */
 function beamGeometry() {
   const xs = [-1, -0.55, -0.2, 0, 0.2, 0.55, 1];
-  const across = [0, 0.18, 0.62, 1, 0.62, 0.18, 0];
+  const across = [0, 0.26, 0.72, 1, 0.72, 0.26, 0];
   const ys = [0, 1.3, 4.5, 14, 36, BEAM_H];
   const up = [0.75, 1, 0.82, 0.5, 0.2, 0];
   const core = new T.Color('#fffaf0'), edge = new T.Color(LIGHT);
@@ -215,6 +226,38 @@ function poolGeometry() {
   return g;
 }
 
+/** The motes: one small geometry all relics share (their animation is the same; the relics stand 150 m apart). */
+function moteGeometry() {
+  const g = new T.BufferGeometry();
+  const pos = new Float32Array(MOTES * 3), col = new Float32Array(MOTES * 4);
+  const c = new T.Color(LIGHT);
+  for (let i = 0; i < MOTES; i++) { col[i * 4] = c.r; col[i * 4 + 1] = c.g; col[i * 4 + 2] = c.b; }
+  g.setAttribute('position', new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage));
+  g.setAttribute('color', new T.BufferAttribute(col, 4).setUsage(T.DynamicDrawUsage));
+  // (fixed bounds: the motes never leave this column, so nothing is measured in a frame)
+  g.boundingSphere = new T.Sphere(new T.Vector3(0, BEAM_Y0 + MOTE_H / 2, 0), MOTE_H / 2 + 1.5);
+  return g;
+}
+/** Each mote's own pace: where in its climb it starts, how fast it climbs, how far out it turns (fixed, no dice). */
+const MOTE_SEED = Array.from({ length: MOTES }, (_, i) => ({
+  start: (i * 0.618034) % 1, speed: 0.55 + ((i * 7) % 5) * 0.12, r: 0.22 + ((i * 3) % 7) * 0.1, a: i * 2.39996,
+}));
+
+/** A soft round dot for the motes, made here (no file to load). */
+function dotTexture() {
+  const N = 32, data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1, r2 = dx * dx + dy * dy;
+    const k = (y * N + x) * 4, a = r2 >= 1 ? 0 : (1 - r2) * (1 - r2);
+    data[k] = data[k + 1] = data[k + 2] = 255; data[k + 3] = Math.round(255 * a);
+  }
+  const t = new T.DataTexture(data, N, N, T.RGBAFormat);
+  t.magFilter = t.minFilter = T.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /**
@@ -227,12 +270,16 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
   root.name = 'Relics';
   const solids = new Map();
   const solidOf = (setId) => { let g = solids.get(setId); if (!g) solids.set(setId, g = relicGeometry(setId)); return g; };
+  const baseGeo = baseGeometry();
   const beamGeo = beamGeometry();
   const poolGeo = poolGeometry();
   const ringGeo = new T.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
   const solidMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
   const beamMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide });
   const ringMat = new T.MeshBasicMaterial({ color: LIGHT, transparent: true, depthWrite: false, toneMapped: false, fog: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+  const moteGeo = moteGeometry();
+  const dot = dotTexture();
+  const moteMat = new T.PointsMaterial({ size: MOTE_SIZE, sizeAttenuation: true, map: dot, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, fog: false });
   const ring = new T.Mesh(ringGeo, ringMat);
   ring.renderOrder = 13;
   root.add(ring);
@@ -241,21 +288,27 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
   for (let i = 0; i < LIVE_MAX; i++) {
     const group = new T.Group();
     const solid = new T.Mesh(solidOf('dotcom'), solidMat);
+    const base = new T.Mesh(baseGeo, solidMat);
     const glow = beamMat.clone(); // (one per relic: its own opacity; the beam and the pool share it)
     const beam = new T.Mesh(beamGeo, glow);
     const pool = new T.Mesh(poolGeo, glow);
-    beam.renderOrder = 12; pool.renderOrder = 11;
+    const sparks = moteMat.clone(); // (its own opacity, for the burst)
+    const motes = new T.Points(moteGeo, sparks);
+    beam.renderOrder = 12; pool.renderOrder = 11; motes.renderOrder = 13;
     pool.position.y = 0.12;
-    group.add(solid, beam, pool);
+    group.add(solid, beam, pool, motes, base);
     root.add(group);
-    slots.push({ group, solid, beam, pool, glow, index: -1, x: 0, z: 0, d: Infinity, state: 'free', t: 0, phase: i * 1.7 });
+    slots.push({ group, solid, base, beam, pool, motes, glow, sparks, index: -1, x: 0, z: 0, d: Infinity, state: 'free', t: 0, phase: i * 1.7 });
   }
   scene.add(root);
   // (compile while every piece is visible: a hidden mesh's material is skipped. The relics' root is its own
   // scene here: the materials are unlit, so the city's lights do not change their programs, and the walk
   // over the whole city is saved. With the game's shader gate the compile runs in the background.)
   let compiled = false;
-  try { if (renderer?.compile && camera) { renderer.compile(root, camera); compiled = true; } } catch (error) { console.warn('[relics] compile', error); }
+  try {
+    if (renderer?.compile && camera) { renderer.compile(root, camera); compiled = true; }
+    renderer?.initTexture?.(dot);
+  } catch (error) { console.warn('[relics] compile', error); }
   ring.visible = false;
   for (const s of slots) s.group.visible = false;
   // (the other sets' shapes, about 1.5 ms each to build, are made in idle time, one a slice, so the first
@@ -282,14 +335,15 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
     s.index = index; s.x = r.x; s.z = r.z; s.state = 'live'; s.t = 0; s.d = Infinity;
     s.solid.geometry = solidOf(r.set);
     s.solid.scale.setScalar(1); s.solid.position.y = 0; s.solid.rotation.y = (index * 1.7) % (Math.PI * 2);
+    s.base.position.y = 0; s.base.visible = false;
     const y = ground(r.x, r.z);
     s.group.position.set(r.x, y, r.z);
     // (the pool lies on the slope: its tilt from the ground 1.5 m to each side, once)
     const sx = (ground(r.x + 1.5, r.z) - ground(r.x - 1.5, r.z)) / 3, sz = (ground(r.x, r.z + 1.5) - ground(r.x, r.z - 1.5)) / 3;
     s.pool.rotation.set(Number.isFinite(sz) ? -Math.atan(sz) : 0, 0, Number.isFinite(sx) ? Math.atan(sx) : 0);
-    s.glow.opacity = 0;
-    s.beam.visible = false; s.pool.visible = false; s.solid.visible = false;
-    s.beam.scale.set(1, 1, 1);
+    s.glow.opacity = 0; s.sparks.opacity = 1;
+    s.beam.visible = false; s.pool.visible = false; s.solid.visible = false; s.motes.visible = false;
+    s.beam.scale.set(1, 1, 1); s.motes.scale.set(1, 1, 1);
     s.group.visible = true;
   }
 
@@ -324,16 +378,31 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
       place(s, index);
     }
     s.state = 'found'; s.t = 0;
-    s.solid.visible = true;
-    ring.position.set(s.x, s.group.position.y + OY, s.z);
+    s.solid.visible = true; s.base.visible = true;
+    ring.position.set(s.x, s.group.position.y + 0.35, s.z);
     ring.scale.setScalar(1); ringMat.opacity = 0.95; ring.visible = true;
     return true;
   }
 
   let clock = 0;
+  const motePos = moteGeo.attributes.position, moteCol = moteGeo.attributes.color;
+  /** The motes climb: written once a frame into the one geometry every relic shares. */
+  function climb() {
+    const p = motePos.array, c = moteCol.array, turn = clock * 0.6;
+    for (let i = 0; i < MOTES; i++) {
+      const m = MOTE_SEED[i];
+      const u = (m.start + clock * m.speed / MOTE_H) % 1;
+      const r = m.r * (0.7 + 0.6 * u), a = m.a + turn;
+      p[i * 3] = Math.cos(a) * r; p[i * 3 + 1] = BEAM_Y0 + 0.2 + u * MOTE_H; p[i * 3 + 2] = Math.sin(a) * r;
+      c[i * 4 + 3] = Math.min(1, u / 0.12) * (1 - u) * (1 - u) * 0.95;
+    }
+    motePos.needsUpdate = true; moteCol.needsUpdate = true;
+  }
+
   /** Once a frame. (x, z): where the picture is taken from (the camera). */
   function frame(dt, x, z) {
     clock += dt;
+    let motes = false;
     for (const s of slots) {
       if (s.state === 'free') continue;
       const dx = x - s.x, dz = z - s.z, d = Math.sqrt(dx * dx + dz * dz);
@@ -343,12 +412,17 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
       if (s.state === 'found') {
         s.t += dt;
         const p = Math.min(1, s.t / BURST_S);
-        s.solid.rotation.y += dt * (0.8 + 16 * p);
-        s.solid.scale.setScalar((1 + 0.45 * Math.sin(Math.PI * Math.min(1, p * 1.6))) * (1 - p * p));
-        s.solid.position.y = 1.3 * p;
-        s.beam.visible = true; s.pool.visible = true;
+        // (up and away into its own light, fast, shrinking: the car drives on through the place without the
+        // thing growing in front of the camera)
+        s.solid.rotation.y += dt * (2 + 18 * p);
+        s.solid.scale.setScalar((1 + 0.22 * Math.sin(Math.PI * Math.min(1, p / 0.25))) * (1 - p) * (1 - p));
+        s.solid.position.y = 6 * (1 - (1 - p) * (1 - p) * (1 - p));
+        s.base.position.y = -1.9 * p * p;
+        s.beam.visible = true; s.pool.visible = true; s.motes.visible = true; motes = true;
         s.glow.opacity = 1 - p;
+        s.sparks.opacity = 1 - p * p;
         s.beam.scale.set(1 + 2.2 * p, 1, 1);
+        s.motes.scale.set(1 + 2.5 * p, 1 + 3 * p, 1 + 2.5 * p);
         ring.scale.setScalar(1 + 7 * p);
         ringMat.opacity = 0.95 * (1 - p) * (1 - p);
         if (p >= 1) { ring.visible = false; free(s); }
@@ -359,29 +433,33 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
       const fade = showAll ? 1 : clamp((RADAR_M + 20 - d) / 50, 0, 1);
       const near = clamp(1 - d / RADAR_M, 0, 1);
       const breath = 0.84 + 0.16 * Math.sin(clock * 1.9 + s.phase);
-      const opacity = fade * (0.6 + 0.4 * near) * clamp(d / 16, 0.45, 1) * breath;
+      const opacity = fade * (0.72 + 0.28 * near) * clamp(d / 16, 0.45, 1) * breath;
       const on = opacity > 0.01;
       s.beam.visible = on; s.pool.visible = on && d < SOLID_M;
+      s.motes.visible = on && d < MOTE_M;
+      if (s.motes.visible) motes = true;
       if (on) {
         s.glow.opacity = opacity;
         // (wider far away, so it stays about ten pixels wide; taller too in the show-all mode)
         const w = d > WIDEN_FROM ? d / WIDEN_FROM : 1;
-        s.beam.scale.set(showAll ? w : Math.min(w, 2.8), showAll ? Math.max(1, d / 500) : 1, 1);
+        s.beam.scale.set(showAll ? w : Math.min(w, WIDEN_MAX), showAll ? Math.max(1, d / 500) : 1, 1);
       }
-      s.solid.visible = d < SOLID_M;
+      s.solid.visible = s.base.visible = d < SOLID_M;
       if (s.solid.visible) s.solid.rotation.y += dt * 0.8;
     }
+    if (motes) climb();
   }
 
   return {
     sync, found, frame, root,
-    info: () => ({ compiled, shapes: solids.size, live: slots.filter((s) => s.state !== 'free').map((s) => ({ id: relics[s.index]?.id ?? null, state: s.state, y: +s.group.position.y.toFixed(2), beam: s.beam.visible ? +s.glow.opacity.toFixed(2) : 0, solid: s.solid.visible, d: Math.round(s.d) })) }),
+    info: () => ({ compiled, shapes: solids.size, live: slots.filter((s) => s.state !== 'free').map((s) => ({ id: relics[s.index]?.id ?? null, state: s.state, y: +s.group.position.y.toFixed(2), beam: s.beam.visible ? +s.glow.opacity.toFixed(2) : 0, solid: s.solid.visible, motes: s.motes.visible, d: Math.round(s.d) })) }),
     dispose() {
       stopped = true;
       scene.remove(root);
       for (const g of solids.values()) g.dispose();
-      beamGeo.dispose(); poolGeo.dispose(); ringGeo.dispose(); solidMat.dispose(); beamMat.dispose(); ringMat.dispose();
-      for (const s of slots) s.glow.dispose();
+      baseGeo.dispose(); beamGeo.dispose(); poolGeo.dispose(); ringGeo.dispose(); moteGeo.dispose(); dot.dispose();
+      solidMat.dispose(); beamMat.dispose(); ringMat.dispose(); moteMat.dispose();
+      for (const s of slots) { s.glow.dispose(); s.sparks.dispose(); }
     },
   };
 }
