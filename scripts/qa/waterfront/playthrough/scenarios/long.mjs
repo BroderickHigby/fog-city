@@ -8,6 +8,10 @@
 // long-mix   the opening race, the Marina pickup and a fare shift, "Race Dax" from the menu, Ride along from
 //            the menu, on foot for a while, the menu open and closed, more fares, Ride along to the end.
 // long-ride  Ride along for the whole session (the game's own driver: many streets, no bot driving faults).
+//
+// Both are on request (`onRequest`): a run plays them only when --scenario names them. One run takes up to
+// 130 minutes of real time, more than a machine of the nightly workflow has (120 minutes for all its runs).
+//   node scripts/qa/waterfront/playthrough/run.mjs --url ... --scenario long-mix --seed 1
 import { execFileSync } from 'node:child_process';
 import { StepFailed } from '../session.mjs';
 import { driveFare } from './fares.mjs';
@@ -274,7 +278,7 @@ async function menuPause(s, seconds, label) {
 
 function longScenario({ id, title, minutes, query, play }) {
   return {
-    id, title, query, minutes, page: PAGE,
+    id, title, query, minutes, page: PAGE, onRequest: true,
     async run(s) {
       const open = await s.step('Open the game', async () => {
         const v = await s.boot(query);
