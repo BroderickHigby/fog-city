@@ -502,7 +502,13 @@ async function start() {
   addPier41Vessels(scene, sky.waterY);
   addPier45Museum(scene, sky.waterY);
   addPier45Plaza(scene, ground);
-  const coitPlaza = addCoitPlaza(scene, ground);
+  const coitPlaza = addCoitPlaza(scene, ground, {
+    stoneTop: (x, z) => curbs.stream.stoneTop(x, z),
+    registerLot: (cars, changed) => city.streetLife.registerLot(cars, changed, {
+      vehicle: car, dimensions: riding?.record.model.dimensions, taxi: taxiPark?.car, walker: walking.player,
+      parked: parked.cars, strays, staged,
+    }),
+  });
   const sheds = addPier45Sheds(scene,world);
   const franciscan = addFranciscan(scene,world);
   const bakery = addWharfBakery(scene,world);
