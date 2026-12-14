@@ -1,7 +1,7 @@
 // Ride Along's driver (journey.mjs tourInput) slows for a slight bend as well as for a corner, so it stays
 // in its lane and clear of the parked row. Before, a bend under 0.2 rad over 11 m set no speed limit at all:
 // the cab took it at the free cruise of 23.8 m/s (main.js pedestrianSpeedLimit), ran wide and struck the first
-// kerb car past the bend. (2026-12-14 playthrough bots, Ride along from Lincoln Boulevard: Ralston Ave at
+// curb-parked car past the bend. (2026-12-14 playthrough bots, Ride along from Lincoln Boulevard: Ralston Ave at
 // x -7225, z -614, a 0.16 rad bend, 19 m/s into a parked SUV; Kobbe Ave at x -6733, z -302, 20 m/s. $8 each.)
 // LC_ALL=C node --test waterfront/tour-bends.spec-node.mjs
 import test from 'node:test';
@@ -26,7 +26,7 @@ function bentStreet(bend, widthM = 11) {
   return { route, cars };
 }
 
-/** The guided cab from the start to past the bend at the free cruise: the kerb cars it touched and the most it went right of its lane. */
+/** The guided cab from the start to past the bend at the free cruise: the curb-parked cars it touched and the most it went right of its lane. */
 function drive(route, cars) {
   const kerb = createKerbCars();
   const circles = (c) => {

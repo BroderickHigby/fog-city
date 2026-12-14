@@ -4,7 +4,7 @@
 // (src/sim/car.ts hitCooldown), so each new hit is seen alone.
 //
 // pt.damage.hits: [{ t, trip, phase, mode, x, z, street, speed, impact, charge, person, what, key, other, bot }]
-//   what: 'traffic' | 'parked' | 'kerb-car' | 'rail' | 'prop' | 'person' | 'fixed' (a wall, building, curb
+//   what: 'traffic' | 'parked' | 'curb-car' | 'rail' | 'prop' | 'person' | 'fixed' (a wall, building, curb
 //   face or post: the sim's colliders and the circles with no body leave no contact record)
 // pt.damage.fares: one line for each fare that ended: quote, paid, the damage and the lateness of it.
 // view.extra.damage: { hits, fares } (the runner keeps a copy at the end of the scenario).
@@ -51,7 +51,7 @@
     if (newHits || newPeople) {
       const contact = i.lastContact && i.lastContact.tick > prev.tick - 1 ? i.lastContact : null;
       const near = w.vehiclesNear(c.x, c.z, 9);
-      const lists = [['traffic', near.traffic], ['parked', near.parked], ['kerb-car', near.kerb]];
+      const lists = [['traffic', near.traffic], ['parked', near.parked], ['curb-car', near.kerb]];
       let what = newPeople && !newHits ? 'person' : null, other = null;
       const describe = (kind, v) => {
         // The other car in the taxi's frame: ahead (+) or behind, right (+) or left, and its heading against the taxi's.
@@ -61,11 +61,11 @@
       };
       if (contact?.key && !what) {
         for (const [kind, list] of lists) { const v = list.find((x) => x.id === contact.key); if (v) { what = kind; other = describe(kind, v); break; } }
-        // (a kerb car's body is 'kerb-N' and its usable car 'kerb:<plan id>': the nearest one to the body met)
+        // (a curb-parked car's body is 'kerb-N' and its usable car 'kerb:<plan id>': the nearest one to the body met)
         if (!what && String(contact.key).startsWith('kerb-')) {
           const bx = contact.bx ?? c.x, bz = contact.bz ?? c.z;
           const v = near.kerb.slice().sort((a, b) => Math.hypot(a.x - bx, a.z - bz) - Math.hypot(b.x - bx, b.z - bz))[0];
-          what = 'kerb-car'; other = v ? describe('kerb-car', v) : { kind: 'kerb-car', id: contact.key };
+          what = 'curb-car'; other = v ? describe('curb-car', v) : { kind: 'curb-car', id: contact.key };
         }
         if (!what) {
           const rail = [...near.streetcars, ...near.cablecars].find((x) => x.id === contact.key);
