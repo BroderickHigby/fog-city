@@ -38,6 +38,9 @@ const CSS = `
 #gigs-tracker .gt-line.done .gt-count{color:${TONES.mint};font-weight:800}
 #gigs-tracker .gt-line.done .gt-title::before{content:"\\2713\\00a0";color:${TONES.mint};font-weight:800}
 @media (prefers-reduced-motion:reduce){#gigs-tracker .gt-bar>i{transition:none}}
+/* A short window: the game's Playground button and its "Next" line stand above the map from the bottom, so the
+   list keeps to three rows (a long title ends in an ellipsis; the Gigs page has it whole). */
+@media (pointer:fine) and (max-height:600px){#gigs-tracker .gt-title{-webkit-line-clamp:1}}
 /* Phones: no list beside the road. One line for a moment, with a word that says why it came. */
 @media ${PHONE}{
   #gigs-tracker{display:none;padding:2px 0;background:rgba(15,26,29,.86)}
