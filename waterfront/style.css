@@ -1250,3 +1250,55 @@ body:has(#hud.launching) #race-standings { display: none !important; }
   #hud #trip-meter { gap: 10px; padding: 6px 8px; }
   #hud #trip-meter strong { font-size: 18px; }
 }
+
+/* Keep the rider's words and the Ride Along control in one flow, clear of the pedals. */
+#ride-panel {
+  position: absolute; bottom: max(128px, 16%); left: 0; right: 0;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+#hud:has(#options:not([hidden])) #ride-panel { visibility: hidden; }
+#lively-caption:empty { position: absolute; }
+#lively-caption:not(:empty) {
+  max-width: 440px; padding: 9px 14px; border-radius: 10px;
+  color: #fff8e8; background: rgb(10 23 28 / .92);
+  font: 600 15px/1.35 system-ui, sans-serif; text-wrap: pretty;
+}
+#lively-caption b {
+  display: block; margin-bottom: 2px; color: var(--gold);
+  font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+}
+#sticky-take {
+  flex: none; min-height: 44px; padding: 8px 16px;
+  color: var(--ink); background: rgb(15 26 29 / .94); border: 1px solid var(--gold); border-radius: 24px;
+  font: 650 14px/1.25 system-ui, sans-serif;
+}
+#hud-messages:has(#sticky-arrow:not([hidden])) #notice.park-drop { display: none; }
+@media (pointer: fine) {
+  #hud:has(#bayfm-line:not([hidden])) #ride-panel { bottom: max(180px, 24%); }
+}
+@media (pointer: fine) and (max-width: 1040px) {
+  /* The map stays in the lower left of narrow desktop windows. */
+  #ride-panel { left: 224px; right: 12px; }
+  #lively-caption:not(:empty) { font-size: 13px; }
+}
+@media (pointer: fine) and (max-width: 700px) {
+  #ride-panel { left: 168px; }
+}
+@media (pointer: coarse) {
+  #ride-panel {
+    left: var(--pad-left); right: var(--pad-right); flex-direction: column;
+    bottom: calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap));
+  }
+  #hud:has(#touch-interact:not([hidden])) #ride-panel {
+    bottom: calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap) + 54px);
+  }
+  #lively-caption:not(:empty) { font-size: 13px; padding: 7px 12px; }
+  #sticky-take { font-size: 13px; }
+}
+@media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
+  #ride-panel { flex-direction: row; }
+  #lively-caption:not(:empty) { max-width: 340px; padding: 6px 10px; }
+}
+@media (pointer: coarse) and (max-height: 400px) and (min-width: 510px) {
+  #ride-panel { left: calc(var(--pad-left) + var(--map-width) + var(--pad-gap)); }
+}

@@ -230,12 +230,14 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
     body: `
+      import { attachLivelyFares } from '/waterfront/lively-fares/index.js';
       import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
       import { attachPlayground } from '/waterfront/playground/index.js';
       const $ = id => document.getElementById(id);
       document.body.classList.add('city-ready', 'playing');
       const scenario = new URLSearchParams(location.search).get('scenario');
-      const booked = scenario === 'pickup', paid = scenario === 'paid', free = scenario === 'free' || scenario === 'direct';
+      const riding = scenario === 'riding';
+      const booked = riding || scenario === 'pickup', paid = scenario === 'paid', free = scenario === 'free' || scenario === 'direct';
       $('intro').hidden = true;
       $('hud').hidden = false;
       $('hail').hidden = booked || paid;
@@ -256,13 +258,25 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
       const car = free ? { ...openingGrid(roads), speed: 0 } : { x: 0, z: 0, heading: 0, speed: 25 };
       if (scenario === 'direct') car.z += 50;
-      const get = () => ({ mode: 'driver', car, walking: $('touch-interact').hidden ? null : car,
-        fare: booked ? { parkRide: true, phase: 'pickup' } : null, target: booked ? { x: 0, z: 40 } : null });
+      // This trip ID selects the tourist's full, two-sentence pickup line.
+      const fare = booked ? { parkRide: true, phase: 'pickup', tripId: 'marina-6' } : null;
+      let mode = riding ? 'tour' : 'driver', rider = riding ? 'boarding' : null;
+      const get = () => ({ mode, car, walking: $('touch-interact').hidden ? null : car,
+        fare, rider, target: booked ? { x: 0, z: 40 } : null });
       attachPlayground({ get, roads, scene: { add() {} }, camera: { position: { x: 0, z: 0 } }, ground: () => 0 });
       const sticky = attachSticky({ $, get, roads: free ? roads : null, touchScreen: matchMedia('(pointer: coarse)'),
         race: { info: () => ({ phase: 'idle' }), previewOpening() {}, startOpening: () => true },
-        act: { startParkRide: () => booked, reserveParkRide() {}, closeMenu() { $('options').hidden = true; } } });
-      if (!paid && !free) sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
+        act: { chooseMode: next => { mode = next; }, startParkRide: () => booked, reserveParkRide() {}, closeMenu() { $('options').hidden = true; } } });
+      if (riding) {
+        attachLivelyFares({ get });
+        setTimeout(() => {
+          rider = 'boarded';
+          fare.phase = 'drop';
+          $('notice').textContent = 'Drop off in Golden Gate Park';
+          $('notice').className = 'park-drop';
+          $('direction').textContent = 'DROPOFF · 8.5 km';
+        }, 150);
+      } else if (!paid && !free) sticky.finishForTest({ raceSeconds: 129.8, field: { result: { reward: 100000, position: 1, order: Array(8) } } });
     `,
   }));
   const cdp = await page.context().newCDPSession(page);
@@ -274,7 +288,8 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   }
   const sizes = [
     [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
-    [480, 840, 24, 0, 20, 0], [568, 320, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47],
+    [480, 840, 24, 0, 20, 0], [568, 320, 0, 0, 0, 0],
+    [812, 375, 0, 44, 21, 44], [844, 390, 0, 47, 21, 47],
   ] as const;
   async function checkLayout(message: Locator, extra: Locator) {
     for (const [width, height, top, right, bottom, left] of sizes) {
@@ -286,10 +301,10 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
       }
       const overlaps = await page.evaluate(() => {
         const controls = [...document.querySelectorAll(
-          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note",
+          "#pg-open, #navcard, #trip-meter, #hud header, #hud nav, #meter, #touch, #touch-interact, #sticky-next, #sticky-race, #caption-toggle, #bayfm-line, #notice, #sticky-arrow, #sticky-finish-note, #sticky-take, #lively-caption:not(:empty), #lively-flag.on",
         )].filter(control => control.getBoundingClientRect().width);
         const errors: string[] = [];
-        for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #hud nav button")) {
+        for (const button of document.querySelectorAll("#pg-open, #hail, #sticky-race, #caption-toggle, #sticky-take, #hud nav button")) {
           const b = button.getBoundingClientRect();
           if (!b.width) continue;
           if (Math.min(b.width, b.height) < 44 || !button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)))
@@ -328,6 +343,27 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(page.locator("#trip-meter")).toBeVisible();
   await expect(page.locator(".shift-meter")).toBeVisible();
   await checkLayout(arrow, page.locator("#trip-meter"));
+
+  // During the meter flourish the rider used to be covered by two other overlays.
+  await load("riding");
+  await page.clock.runFor(1200);
+  const line = page.locator("#lively-caption");
+  const take = page.getByRole("button", { name: "Take the wheel" });
+  await expect(line).toHaveRole("status");
+  await expect(line).toContainText("First time in San Francisco! The scenic way, please. Slowly.");
+  await expect(arrow).toContainText("Golden Gate Park");
+  await expect(page.locator("#notice")).toBeHidden();
+  await expect(page.locator("#trip-meter")).toHaveClass(/lively-glow/);
+  await checkLayout(line, take);
+  await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
+  await expect(take).toBeHidden();
+  await page.locator("#options").evaluate(el => el.setAttribute("hidden", ""));
+  await take.tap();
+  await page.clock.runFor(50);
+  await expect(take).toBeHidden();
+  await expect(line).toBeVisible();
+  await page.clock.fastForward(5000);
+  await expect(line).toBeEmpty();
 
   await load("no-fare");
   await expect(note.locator("i")).toHaveText("Keep driving");
