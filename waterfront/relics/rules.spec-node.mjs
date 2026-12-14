@@ -4,7 +4,7 @@ import test from 'node:test';
 import { RELICS, SETS } from './relics.mjs';
 import {
   BAND_WORDS, CAR_REACH_M, FOOT_REACH_M, LIVE_M, LIVE_MAX, PAY, RADAR_M,
-  band, createScanner, mayFind, passesWithin, playerSpot, progress, rewardsFor, walletId,
+  band, compass, createScanner, mayFind, passesWithin, playerSpot, progress, rewardsFor, rough, walletId,
 } from './rules.mjs';
 
 test('the radar is quiet beyond 300 m and has five warmer steps inside it', () => {
@@ -128,4 +128,16 @@ test('the count by set', () => {
   const p = progress(RELICS, SETS, (id) => has.has(id));
   assert.equal(p.found, 11); assert.equal(p.total, 50); assert.equal(p.setsDone, 1);
   assert.deepEqual(p.sets.map((s) => [s.id, s.found, s.total, s.done]), [['dotcom', 1, 10, false], ['web2', 10, 10, true], ['apps', 0, 10, false], ['crypto', 0, 10, false], ['ai', 0, 10, false]]);
+});
+
+test('the way to the nearest one, in words: a compass point and a rounded distance', () => {
+  assert.equal(compass(0, 0, 0, -100), 'north');
+  assert.equal(compass(0, 0, 100, 0), 'east');
+  assert.equal(compass(0, 0, 0, 100), 'south');
+  assert.equal(compass(0, 0, -100, 0), 'west');
+  assert.equal(compass(0, 0, 100, -100), 'north-east');
+  assert.equal(compass(0, 0, -100, 100), 'south-west');
+  assert.equal(compass(0, 0, -100, -30), 'west', 'the nearest of the eight');
+  assert.deepEqual([10, 330, 649, 951, 1234, 9940, 12600].map(rough), ['50 m', '350 m', '650 m', '1.0 km', '1.2 km', '9.9 km', '13 km']);
+  assert.equal(rough(Infinity), '');
 });

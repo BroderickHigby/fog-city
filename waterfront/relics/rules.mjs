@@ -112,6 +112,18 @@ export function createScanner(relics) {
   return s;
 }
 
+const WINDS = Object.freeze(['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']);
+/** The compass word from one point to another (+x east, +z south): 'north', 'south-west', ... */
+export function compass(fx, fz, tx, tz) {
+  const deg = (Math.atan2(tx - fx, fz - tz) * 180) / Math.PI;
+  return WINDS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+}
+/** A distance for a sentence, as the game writes them (650 m, 1.2 km), rounded so it does not pretend to aim. */
+export function rough(m) {
+  if (!Number.isFinite(m)) return '';
+  return m < 950 ? Math.max(50, Math.round(m / 50) * 50) + ' m' : (m < 9950 ? (m / 1000).toFixed(1) : String(Math.round(m / 1000))) + ' km';
+}
+
 /** Wallet ids: one payment each, for ever (the meter pays an id once). */
 export const walletId = Object.freeze({
   relic: (id) => 'relic:' + id,

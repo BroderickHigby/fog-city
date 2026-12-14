@@ -29,6 +29,8 @@ export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {
   const has = (id) => store.has(id);
   const paid = (key) => store.bonusPaid(key);
   let prevX = 0, prevZ = 0, hasPrev = false;
+  /** Where the player was last seen (at a wheel or on foot), for the page's "nearest one" line. */
+  const seen = { x: 0, z: 0, ok: false };
   /** The answer of the last frame (the same object every frame). */
   const status = {
     band: 0,            // the radar: 0 (quiet) to 5 (right here)
@@ -97,7 +99,7 @@ export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {
         if (passesWithin(ax, az, x, z, relics[i].x, relics[i].z, p.reach)) { if (collect(i)) { status.picked = i; break; } }
       }
     }
-    if (p) { prevX = x; prevZ = z; hasPrev = true; } else hasPrev = false;
+    if (p) { prevX = x; prevZ = z; hasPrev = true; seen.x = x; seen.z = z; seen.ok = true; } else hasPrev = false;
     // (after a pick-up the nearest is another one: scan again only then, which is rare)
     if (status.picked >= 0) scanner.scan(x, z, found, showAll ? Infinity : LIVE_M);
     status.nearest = scanner.nearest;
@@ -132,5 +134,7 @@ export function createHunt({ relics, sets, store, pay = () => {}, emit = () => {
       return best < 0 ? null : { id: relics[best].id, x: relics[best].x, z: relics[best].z, set: relics[best].set, distance: bestD };
     },
     progress: () => progress(relics, sets, has),
+    /** Where the player was last seen: { x, z } or null before the first frame at a wheel or on foot. */
+    where: () => (seen.ok ? { x: seen.x, z: seen.z } : null),
   };
 }

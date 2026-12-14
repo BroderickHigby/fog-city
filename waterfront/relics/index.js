@@ -54,7 +54,7 @@ export function attachRelics(ctx) {
     radar.update(s.band, s.distance, f.ticks);
   }
 
-  const book = { relics: RELICS, sets: SETS, has: (id) => store.has(id), at: (id) => store.at(id), bonusPaid: (key) => store.bonusPaid(key) };
+  const book = { relics: RELICS, sets: SETS, has: (id) => store.has(id), at: (id) => store.at(id), bonusPaid: (key) => store.bonusPaid(key), where: () => hunt.where() };
   return {
     frame,
     info() {

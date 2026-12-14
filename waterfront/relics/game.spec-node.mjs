@@ -228,3 +228,11 @@ test('a frame makes no new status object and its pool is a fixed typed array', (
   assert.equal(b.live, live);
   assert.ok(live instanceof Int16Array && live.length === LIVE_MAX);
 });
+
+test('the hunt remembers where the player was last seen, for the page', () => {
+  const { hunt } = rig();
+  assert.equal(hunt.where(), null);
+  hunt.frame(...atWheel(R.x + 500, R.z));
+  hunt.frame(...atWheel(0, 0, { mode: 'flight' }), 9000, 9000);
+  assert.deepEqual(hunt.where(), { x: R.x + 500, z: R.z }, 'not the camera in the sky');
+});

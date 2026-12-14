@@ -58,11 +58,14 @@ test('a broken or foreign record starts an empty collection and never throws', (
   assert.deepEqual([...odd.bonus], [['ai', 0]]);
 });
 
-test('ids this version of the game does not know are left out of the count', () => {
+test('ids this version of the game does not know are left out of the count, but kept in the record', () => {
   const storage = memory({ [KEY]: JSON.stringify({ v: 1, found: { pickaxe: 5, 'gone-relic': 6 }, bonus: {} }) });
-  const s = createRelicStore(storage, { known: (id) => id === 'pickaxe' });
+  const s = createRelicStore(storage, { known: (id) => id === 'pickaxe' || id === 'runway' });
   assert.equal(s.count(), 1);
   assert.ok(!s.has('gone-relic'));
+  assert.deepEqual(s.ids(), ['pickaxe']);
+  s.add('runway');
+  assert.deepEqual(JSON.parse(storage.m.get(KEY)).found, { 'gone-relic': 6, pickaxe: 5, runway: s.at('runway') }, 'a newer copy of the game keeps its find');
 });
 
 test('without storage, or with one that throws, the session still keeps its finds', () => {

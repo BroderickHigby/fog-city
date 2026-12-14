@@ -18,14 +18,15 @@ const stamps = (o, keep) => {
 };
 
 /**
- * Read a stored record. `known(id)` (optional) keeps only the relic ids of this version of the game, so a
- * relic that was taken out later does not count for ever.
+ * Read a stored record. `known(id)` (optional) counts only the relic ids of this version of the game, so a
+ * relic that was taken out later does not count for ever; the others are kept aside (`other`) and written
+ * back unchanged, so an older copy of the game in another tab or a rollback does not erase newer finds.
  */
 export function parse(text, known = null) {
   let raw = null;
   try { raw = typeof text === 'string' ? JSON.parse(text) : null; } catch { raw = null; }
-  if (!raw || typeof raw !== 'object' || raw.v !== 1) return { found: new Map(), bonus: new Map(), met: false };
-  return { found: stamps(raw.found, known), bonus: stamps(raw.bonus, null), met: Boolean(raw.met) };
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return { found: new Map(), other: new Map(), bonus: new Map(), met: false };
+  return { found: stamps(raw.found, known), other: known ? stamps(raw.found, (id) => !known(id)) : new Map(), bonus: stamps(raw.bonus, null), met: Boolean(raw.met) };
 }
 
 /** `storage`: localStorage or null. `now()`: the clock (ms). `known(id)`: see parse. */
@@ -38,7 +39,7 @@ export function createRelicStore(storage, { now = Date.now, known = null } = {})
     saves++;
     if (!storage) return false;
     try {
-      const body = { v: 1, found: Object.fromEntries(rec.found), bonus: Object.fromEntries(rec.bonus) };
+      const body = { v: 1, found: Object.fromEntries([...rec.other, ...rec.found]), bonus: Object.fromEntries(rec.bonus) };
       if (rec.met) body.met = 1;
       storage.setItem(KEY, JSON.stringify(body));
       return true;

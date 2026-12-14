@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { lintText } from '../../src/content/lint.ts';
+import { toLocal } from '../../src/geo/project.ts';
 import { circleHitsWall, segmentCrossesWall } from '../../src/sim/boundary.ts';
 import { circleBlocked, groundWater, meshGroundHeight, pointInPolygon, segmentBlocked } from '../../src/sim/world.ts';
 import { prepareWorld } from '../world.mjs';
@@ -202,6 +203,13 @@ test('the taste rules that a list can check: the protected places hold no relic,
   // docs/design.md, Places: nothing in the Tenderloin, Chinatown, Japantown, the Mission or on Treasure Island.
   const none = new Set(['tenderloin', 'chinatown', 'japantown', 'mission', 'treasure-island']);
   for (const r of RELICS) assert.ok(!none.has(districtAt(r.x, r.z).id), r.id);
+  // (and none in any of the protected areas the game draws itself: content/places.json)
+  const areas = JSON.parse(readFileSync(new URL('../../content/places.json', import.meta.url))).protectedAreas;
+  assert.ok(areas.length >= 8);
+  for (const a of areas) {
+    const ring = a.polygon.map(([lat, lon]) => { const p = toLocal(lat, lon); return [p.x, p.z]; });
+    for (const r of RELICS) assert.ok(!pointInPolygon(r.x, r.z, ring), r.id + ' is in the protected area ' + a.id);
+  }
   // In Bayview Hunters Point a line is about its object only.
   const touchy = /\b(poor|poverty|crime|criminal|polluted|pollution|toxic|homeless|rent|evict\w*|gentrif\w*|drugs?)\b/i;
   for (const r of RELICS) for (const k of ['name', 'line', 'hint']) assert.ok(!touchy.test(r[k]), `${r.id} ${k}`);
