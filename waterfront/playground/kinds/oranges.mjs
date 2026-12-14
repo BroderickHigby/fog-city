@@ -33,7 +33,7 @@ const RULES = Object.freeze({
 export const CARGO = Object.freeze({
   orange: Object.freeze({ noun: 'orange', plural: 'oranges', shape: 'ball', radius: 0.09, colour: '#ff9a1f', roll: 0.012, drag: 0.0045, bounce: 0.38, wobble: 0.5, spill: 1 }),
   tomato: Object.freeze({ noun: 'tomato', plural: 'tomatoes', shape: 'ball', radius: 0.085, colour: '#e5432d', roll: 0.02, drag: 0.005, bounce: 0.22, wobble: 0.7, spill: 0.9 }),
-  can: Object.freeze({ noun: 'can', plural: 'cans', shape: 'can', radius: 0.07, colour: '#66e0ff', roll: 0.009, drag: 0.006, bounce: 0.3, wobble: 1.1, spill: 1.2 }),
+  can: Object.freeze({ noun: 'can', plural: 'cans', shape: 'can', radius: 0.05, length: 0.17, colour: '#66e0ff', roll: 0.009, drag: 0.006, bounce: 0.3, wobble: 1.1, spill: 1.2 }),
 });
 
 /** The run's lines, by cargo: the robot's apologies as the crate spills, and the one for the last piece lost. */
@@ -301,10 +301,11 @@ export const oranges = Object.freeze({
   placed: true,
   countsUp: true,
   challenges: SPILL_CHALLENGES,
-  icon(g) { // an orange with its leaf, rolling down a slope
-    g.beginPath(); g.moveTo(-0.72, 0.62); g.lineTo(0.72, 0.18); g.stroke();
-    g.beginPath(); g.arc(-0.02, -0.08, 0.38, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.ellipse(0.2, -0.56, 0.2, 0.09, -0.5, 0, Math.PI * 2); g.fill();
+  icon(g) { // two oranges bouncing down a hill, the first with its leaf
+    g.beginPath(); g.moveTo(-0.72, -0.08); g.lineTo(0.72, 0.56); g.lineTo(-0.72, 0.56); g.closePath(); g.fill();
+    g.beginPath(); g.arc(-0.16, -0.2, 0.25, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(0.47, 0.08, 0.17, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(-0.02, -0.52, 0.15, 0.06, -0.6, 0, Math.PI * 2); g.fill();
   },
   /**
    * The block from `env.roads` (the edge's a end is the top; turned round when the ground says otherwise), its
@@ -340,7 +341,13 @@ export const oranges = Object.freeze({
     const out = { caught: [], lost: [] };
     const ahead = { x: 0, z: 0, fx: 0, fz: 0 };
     const under = extra.ground ?? ((x, z) => ch.profile.height(ch.path.frameOf(x, z).s));
-    const pose = (car) => ({ x: car.x, z: car.z, heading: car.heading, lift: car.y === undefined ? 0 : car.y - under(car.x, car.z) }); // (the car's floor over the road)
+    // (the car's pose at the last two frames, two objects swapped: the view reads `prev` for the car)
+    let spare = { x: 0, z: 0, heading: 0, lift: 0 };
+    const pose = (car, into) => {
+      into.x = car.x; into.z = car.z; into.heading = car.heading;
+      into.lift = car.y === undefined ? 0 : car.y - under(car.x, car.z); // (the car's floor over the road)
+      return into;
+    };
     function step(s) {
       const events = [], car = s.car;
       const say = (text, seconds = 1.6, force = false) => {
@@ -350,16 +357,17 @@ export const oranges = Object.freeze({
       if (!st.prev) {
         // (the first step after GO: a car that left its start during the countdown jumped the gun)
         if (Math.hypot(car.x - ch.start.x, car.z - ch.start.z) > RULES.falseStart) return { status: 'failed', reason: 'False start: wait for GO.', hud: st.hud, events };
-        st.prev = pose(car);
+        st.prev = pose(car, { x: 0, z: 0, heading: 0, lift: 0 });
       }
       const dt = Math.min(RULES.frameCap, Math.max(0, s.dt ?? 0));
-      const now = pose(car);
+      const now = pose(car, spare);
       out.caught.length = 0; out.lost.length = 0;
       stepCargo(cargo, ch, st.time, dt, st.prev, now, out);
-      st.prev = now; st.time += dt;
+      spare = st.prev; st.prev = now; st.time += dt;
       // the robot's lines as each burst spills
       const b = ch.bursts.findLastIndex(([t]) => st.time >= t);
-      if (b > st.burst) { st.burst = b; say(lines.bursts[Math.min(b, lines.bursts.length - 1)], 1.8, true); events.push({ type: 'burst', n: b }); }
+      // (the first one shows over "GO!": it stays longer)
+      if (b > st.burst) { st.burst = b; say(lines.bursts[Math.min(b, lines.bursts.length - 1)], b ? 1.8 : 2.8, true); events.push({ type: 'burst', n: b }); }
       for (const i of out.caught) {
         st.caught++;
         events.push({ type: 'catch', i, air: cargo.how[i] === 1 });
