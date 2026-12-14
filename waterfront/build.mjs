@@ -60,17 +60,33 @@ if (release) {
 // Also write a Brotli copy (about 6% smaller) for browsers whose
 // DecompressionStream accepts 'brotli' (Safari 18.4+, Firefox 147+). Both
 // copies inflate to the same bytes. Brotli quality 11 is slow, so the copies
-// compress on the thread pool while Vite builds.
+// compress on the thread pool while Vite builds, and are cached.
 await fs.mkdir(path.join(outDir, 'assets'), { recursive: true });
 const brotli = promisify(brotliCompress);
 const brotliCopies = [];
+// The packs change rarely: keep each Brotli copy in a local cache, keyed by the gzip hash.
+const brotliCache = path.join(root, '../node_modules/.cache/fog-city-brotli');
+async function brotliCopy(base, bytes) {
+  const cached = path.join(brotliCache, base + '.q11.br.bin');
+  try {
+    return await fs.readFile(cached);
+  } catch {
+    const br = await brotli(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
+    // (write and rename, so an interrupted build leaves no half file in the cache)
+    await fs.mkdir(brotliCache, { recursive: true });
+    const temp = cached + '.' + process.pid;
+    await fs.writeFile(temp, br);
+    await fs.rename(temp, cached);
+    return br;
+  }
+}
 // Both copies of one pack share the hash of the gzip file: they hold the same bytes.
 async function writePack(name, bytes) {
   const packed = gzipSync(bytes, { level: 9 });
   const base = name + '-' + createHash('sha256').update(packed).digest('hex').slice(0, 16);
   await fs.writeFile(path.join(outDir, 'assets', base + '.bin'), packed);
-  brotliCopies.push(brotli(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
-    [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } })
+  brotliCopies.push(brotliCopy(base, bytes)
     .then(br => fs.writeFile(path.join(outDir, 'assets', base + '.br.bin'), br)));
   return base;
 }
