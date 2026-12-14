@@ -89,7 +89,8 @@ export function createSutroForest(data) {
 // The baked planting (sutro-forest.json, about 0.1 MB gzip) and the bridge's air dressing (gg-air,
 // with the Presidio canopy) load with their landmark, not with the start's script (load-time T2,
 // 2026-12-14): both models arrive after the first frame at the usual starts, as far landmarks.
-const loadForest = () => import('./sutro-forest.json', { with: { type: 'json' } }).then((m) => m.default);
+// (through sutro-forest-data.mjs: a dynamic import of the JSON file itself fails on the Vite dev server)
+const loadForest = () => import('./sutro-forest-data.mjs').then((m) => m.default);
 const loadAir = () => import('../gg-air/index.js');
 
 /** Finish a landmark model as it loads. Returns what it changed, or null for other landmarks. */

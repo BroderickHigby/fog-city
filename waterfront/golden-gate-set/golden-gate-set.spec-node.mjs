@@ -198,6 +198,15 @@ test('finishGoldenGateSet leaves other landmarks alone and adds the planting und
   assert.ok(Math.hypot(q.x - first[0], q.z - first[2]) < 3, 'world position kept');
 });
 
+test('the planting data loads through a script module: a dynamic import of a JSON file fails on the dev server', async () => {
+  // Vite's dev server answers a JSON import with a script. With `with { type: 'json' }` (which Node
+  // needs) the browser then refuses it as a JSON module, and the forest never appears with `pnpm dev`.
+  const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.equal(/\bimport\(\s*['"`][^'"`]*\.json['"`]/.test(source), false, 'index.js imports a JSON file dynamically');
+  const data = (await import('./sutro-forest-data.mjs')).default;
+  assert.equal(data, forest, 'the same data as the JSON file');
+});
+
 test('riprap: angular stones (not balls) and a surf ribbon from the foot of the stones seaward', () => {
   const r = createRiprap();
   r.add(0, 0, 0, 1, 1.5); r.add(3, 0, 0, 1, 2.5);

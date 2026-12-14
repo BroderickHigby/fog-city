@@ -120,6 +120,40 @@ test('start queue (load-time T2): a part near the start loads its code at once, 
   assert.deepEqual(got, ['far']);
 });
 
+test('start queue (load-time T2): a part whose code is late or fails to load does not hold up the other parts', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const warned = [];
+  t.mock.method(console, 'warn', (...args) => { warned.push(String(args[0])); });
+  const q = createStartQueue({ at: { x: 0, z: 0 } });
+  let arrive;
+  const slowCode = new Promise((ok) => { arrive = ok; });
+  const sites = { slow: [-3000, 0], broken: [-3500, 0], fine: [-6000, 0] };
+  await q.code({
+    slow: [sites.slow, () => slowCode], // (a file that hangs)
+    broken: [sites.broken, () => Promise.reject(new Error('no such file'))],
+    fine: [sites.fine, () => Promise.resolve({ make: () => 'fine' })],
+  });
+  const built = [];
+  for (const name of ['slow', 'broken', 'fine']) q.later(name, sites[name], (m) => m.make(name), (r) => built.push(r));
+  q.later('plain', [-7000, 0], () => 'plain', (r) => built.push(r)); // (a part whose code is in the start's script)
+  q.started();
+  // (the camera stands at the slow part: it is the nearest, and the others do not wait for it)
+  const pumpTo = async (n) => {
+    for (let i = 0; i < 2000 && built.length < n; i++) { q.pump({ x: -3000, z: 0 }); await new Promise((r) => setTimeout(r, 1)); }
+    await new Promise((r) => setTimeout(r, 10));
+  };
+  await pumpTo(2);
+  assert.deepEqual(built, ['fine', 'plain'], 'the parts whose code is here are built, nearest first');
+  assert.equal(q.info().failed, 1, 'the part whose code did not load is dropped');
+  assert.ok(warned.some((line) => line.includes('broken')), 'and named in the console');
+  assert.equal(q.pending(), 1, 'the slow part waits for its code');
+  arrive({ make: (name) => name });
+  await pumpTo(3);
+  assert.deepEqual(built, ['fine', 'plain', 'slow']);
+  assert.equal(q.pending(), 0);
+  assert.equal(q.info().failed, 1);
+});
+
 test('texture gate: only maps of 2048 px or more are halved', async () => {
   const { halvedSize } = await import('./texture-gate.js');
   assert.deepEqual(halvedSize(2048, 2048), [1024, 1024]);

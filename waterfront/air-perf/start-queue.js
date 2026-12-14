@@ -19,6 +19,7 @@
 // module in `code` before `later`, and `build` gets the loaded module. A part built at the start
 // loads its code at once (await the promise before `later`); a queued part loads it after the
 // first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
+// A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
 //   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
 // Off (everything built at once, as before) with ?deferStart=0, ?trailer=, ?quality=cinema, a review
@@ -57,7 +58,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   /** name -> { load, promise, mod } for parts whose code loads on demand. */
   const codes = new Map();
   function fetchCode(entry) {
-    entry.promise ??= Promise.resolve().then(entry.load).then((mod) => { entry.mod = mod; return mod; });
+    entry.promise ??= Promise.resolve().then(entry.load).then((mod) => { entry.mod = mod; return mod; }, (error) => { entry.failed = error ?? true; throw error; });
     return entry.promise;
   }
   function run(job, late) {
@@ -77,20 +78,25 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   let focus = at;
   function next() {
     busy = false;
-    if (!queue.length) return;
-    let best = 0, bestD = Infinity;
-    for (let i = 0; i < queue.length; i++) {
+    // The nearest part whose code is here. A part whose code is still on the way keeps its place and
+    // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
+    // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
+    let best = -1, bestD = Infinity;
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const code = codes.get(queue[i].name);
+      if (code?.failed) {
+        const [job] = queue.splice(i, 1);
+        if (best > i) best--;
+        stats.failed++; console.warn(`[start-queue] ${job.name} (code)`, code.failed);
+        continue;
+      }
+      if (code && !code.mod) { fetchCode(code).catch(() => {}); continue; }
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
-      if (d < bestD) { bestD = d; best = i; }
+      if (d <= bestD) { bestD = d; best = i; }
     }
+    if (best < 0) return;
     const [job] = queue.splice(best, 1);
-    const code = codes.get(job.name);
-    if (!code || code.mod) { run(job, true); return; }
-    // (its code first: the part builds in the task after the module arrives)
-    busy = true;
-    fetchCode(code).then(() => setTimeout(() => { busy = false; run(job, true); }, 0), (error) => {
-      busy = false; stats.failed++; console.warn(`[start-queue] ${job.name} (code)`, error);
-    });
+    run(job, true);
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
   return {

@@ -501,6 +501,8 @@ async function start() {
     harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
     'marina-landmarks': [LATE_SITES.fortMason, () => import('./marina-landmarks/index.js')],
   });
+  // (awaited below, before the first district: a failed load is the start's failure there, not also an unhandled rejection here)
+  lateCode.catch(() => {});
   const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);
   const markings = await streetJson('street-markings.json');
   const presidio = createPresidioSite({ world, roads, routeCurbs });
