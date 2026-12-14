@@ -433,7 +433,7 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
       const fade = showAll ? 1 : clamp((RADAR_M + 20 - d) / 50, 0, 1);
       const near = clamp(1 - d / RADAR_M, 0, 1);
       const breath = 0.84 + 0.16 * Math.sin(clock * 1.9 + s.phase);
-      const opacity = fade * (0.72 + 0.28 * near) * clamp(d / 16, 0.45, 1) * breath;
+      const opacity = fade * (0.72 + 0.28 * near) * clamp(d / 16, 0.12, 1) * breath; // (thin when the camera is in it: no veil)
       const on = opacity > 0.01;
       s.beam.visible = on; s.pool.visible = on && d < SOLID_M;
       s.motes.visible = on && d < MOTE_M;
