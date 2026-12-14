@@ -153,7 +153,7 @@ export function cargoCourse(roads, stops) {
   return { route, start, finish, gates: Object.freeze(gates), length: finish - start, startPose: route.at(start, route.lane(start)) };
 }
 
-const HINT = Object.freeze({ launch: 'Easy on the gas', brake: 'Easy on the brake', corner: 'Easy round the bends', bump: 'Ease off over the bumps' });
+const HINT = Object.freeze({ launch: 'Easy on the gas', brake: 'Easy on the brake', corner: 'Easy in the bends', bump: 'Easy over the bumps' });
 const MARK = Object.freeze({ 0.5: 'gold is gone', 0.75: 'at the rim' });
 
 /**
@@ -188,12 +188,14 @@ export const cargo = Object.freeze({
   rules: RULES,
   placed: true,
   countsUp: true,
-  icon(g) { // an open jar, sloshing
-    g.beginPath(); g.moveTo(-0.42, -0.34); g.lineTo(-0.42, 0.42); g.quadraticCurveTo(-0.42, 0.58, -0.26, 0.58);
-    g.lineTo(0.26, 0.58); g.quadraticCurveTo(0.42, 0.58, 0.42, 0.42); g.lineTo(0.42, -0.34); g.stroke();
-    g.beginPath(); g.moveTo(-0.42, 0.14); g.quadraticCurveTo(-0.18, -0.12, 0.02, 0.08); g.quadraticCurveTo(0.22, 0.26, 0.42, 0.02); g.stroke();
-    g.beginPath(); g.arc(0.5, -0.58, 0.11, 0, Math.PI * 2); g.fill();
+  icon(g) { // an open jar of starter, sloshing: the starter tilted in the jar, a drop over the rim
+    g.beginPath(); g.moveTo(-0.42, -0.4); g.lineTo(-0.42, 0.42); g.quadraticCurveTo(-0.42, 0.58, -0.26, 0.58);
+    g.lineTo(0.26, 0.58); g.quadraticCurveTo(0.42, 0.58, 0.42, 0.42); g.lineTo(0.42, -0.4); g.stroke();
+    g.beginPath(); g.moveTo(-0.42, 0.14); g.quadraticCurveTo(-0.14, -0.1, 0.08, 0.06); g.quadraticCurveTo(0.26, 0.2, 0.42, -0.06);
+    g.lineTo(0.42, 0.42); g.quadraticCurveTo(0.42, 0.58, 0.26, 0.58); g.lineTo(-0.26, 0.58); g.quadraticCurveTo(-0.42, 0.58, -0.42, 0.42); g.closePath(); g.fill();
+    g.beginPath(); g.arc(0.6, -0.58, 0.12, 0, Math.PI * 2); g.fill();
   },
+
   /** Road `stops` and `par` (s). With `env.roads`: the course and the start in its lane; without, no start (null). */
   resolve(c, { roads = null } = {}) {
     if (!roads) return null;
@@ -219,10 +221,10 @@ export const cargo = Object.freeze({
       if (crossed(st.progress, c.finish, c.gates)) return { status: 'done', result: { ...cargoScore(s.t, par, jar.peak), seconds: s.t, peak: jar.peak }, hud: st.hud, events };
       if (s.t > par * RULES.limit) return { status: 'failed', reason: 'Out of time. The starter went flat.', hud: st.hud, events };
       const ahead = c.route.at(Math.min(c.finish, st.progress.best + 45));
-      const left = Math.max(0, c.finish - st.progress.best), off = st.progress.dist > 25;
-      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: Math.round(left) + ' m to go' },
-        lines: [wrongWay(st.progress) ? 'Wrong way!' : off ? 'Back to the route' : `${Math.round(left)} m to go · par ${clock(par)}`,
-          s.t < st.hintUntil ? st.hint : jar.peak < RULES.calm ? 'Gold: keep it under half' : 'Just don\'t spill it'],
+      const left = Math.round(Math.max(0, c.finish - st.progress.best)), off = st.progress.dist > 25;
+      // (one line, so the run box stays clear of the steering pad on a phone held sideways)
+      hud({ clock: s.t, progress: 1 - left / c.length, target: { x: ahead.x, z: ahead.z, label: left + ' m to go' },
+        lines: [wrongWay(st.progress) ? 'Wrong way!' : off ? 'Back to the route' : s.t < st.hintUntil ? `${st.hint} · ${left} m to go` : `${left} m to go · par ${clock(par)}`],
         meter: { label: `Slosh ${Math.floor(jar.level * 100)}%`, value: jar.level, tone: '#e9d3a6', warn: 0.75 } });
     });
   },

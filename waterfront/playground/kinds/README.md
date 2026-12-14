@@ -17,8 +17,8 @@ module, its spec, perhaps a view file, and add one line to two or three shared l
 
 Small examples to copy from: `trap.mjs` (the shortest), `drift.mjs` with `drift.view.js` (a view part),
 `trial.mjs` (a route along the streets), `photo.mjs` (`notify` with toasts, album photos and events).
-Smooth cargo (`cargo.mjs`, being added on `swarm/kinds`) shows its own routes in the west and south, a
-gauge in the run box and toasts.
+`cargo.mjs` (smooth cargo) builds its own routes in the west and south, fills a gauge in the run box,
+shows toasts, and its spec drives the game's car on its routes and replays drives recorded in the game.
 
 ## Add a kind: the checklist
 
@@ -147,7 +147,7 @@ Playground hands each one to `notify(e, ch)`, which returns `null` or:
 `result.score` is points, a higher score is better (that is the personal-best rule for every kind; a time
 becomes points, as `trialScore` does: 1,000 at par, more when faster). `result.medal` is `'bronze'`,
 `'silver'`, `'gold'` or `null` (`medalFor(value, [b, s, g], lowerIsBetter)`). `result.detail` is one line
-for the result card ("1:08.2 · par 1:05.0 · slosh peaked at 41%"). The bests (`../bests.mjs`,
+for the result card ("1:08.2 · par 1:05.0 · slosh peak 41%"). The bests (`../bests.mjs`,
 `localStorage['fog-city-playground.v1']`) keep the best score and the best medal ever won, by challenge id.
 The `result` event (read by the loops, `game-events` `challenge`) carries `id, kind, district, score, medal,
 previousMedal, medalUp, isNew`.
@@ -208,8 +208,10 @@ a new district may start with one challenge.
 3. The game's own car where it matters: `../../race/feel.mjs` `createRig({ world, car })` steps the game's
    car pipeline in Node (`rig.step({ throttle, steer, brake })`, 60 ticks a second), the same as the real
    game's car until it touches something the rig lacks (traffic, parked cars, people; curbs are flat in
-   it). `placement.spec-node.mjs` flies every hill jump with it. A recorded drive from the real game as a
-   fixture: under 50 KB.
+   it). `placement.spec-node.mjs` flies every hill jump with it. `cargo.spec-node.mjs` has a keyboard driver
+   that follows a line of points (`pilot`, the keys `main.js` maps; copy it) and drives every cargo run.
+   A recorded drive from the real game as a fixture: under 50 KB (`cargo.fixture.json` packs 55 s of
+   drives, 30 rows a second, into 27 KB as whole-number steps).
 
 No network, no clock, no `Math.random` in a spec. Every spec runs in the lead's full suite, so build the
 heavy things once per file.
@@ -270,6 +272,11 @@ frame a second on this machine, and the Playground runs once per drawn frame: `a
 - **Samples are frames, not ticks.** A one-tick event (a hop, a hit) can fall between two frames. Use the
   car's latched fields (`landingSpeed`, `impactSpeed` change, `hits` goes up) instead of `airTicks`.
 - **A placed kind needs `start.heading`.** Without it the car is not moved at Start.
+- **A crooked street's nearest point.** On a hairpin the route's nearest point can be the other leg. Give
+  `nearest` the car's counted metre as a hint: `race/courses.mjs` `windowedRoute` looks only from 40 m
+  behind it to 160 m ahead (smooth cargo does this on Lombard St and Vermont St).
+- **A tall run box.** On a phone held sideways the run box starts 120 px from the top: two lines and a
+  meter put its Stop button over the steering pad. With a meter, keep to one line (smooth cargo does).
 - **Points, not times.** The personal best keeps the higher score; turn a time into points.
 - **Districts.** A challenge in a district that is not listed is missing from the map's list, and its card
   shows no place name. `kinds.spec-node.mjs` catches it.
@@ -286,4 +293,4 @@ Kept stable from cfdfb09 on: anything added is optional, and a kind written for 
 - f8a5d84: the six kinds as plug-ins (no change in behavior).
 - cfdfb09: `hud.meter`, a gauge in the run box.
 - This README and `kinds.spec-node.mjs` (the registry check): no change to the interface.
-- Smooth cargo (being added on `swarm/kinds`): a kind like any other; no change to the interface planned.
+- 22fe32e: smooth cargo, a kind like any other: no change to the interface.

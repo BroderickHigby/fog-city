@@ -162,7 +162,7 @@ test('on a made-up street: the start in the lane, a gentle run delivered with go
   assert.deepEqual([out.result.medal, out.result.score], ['gold', Math.round(1000 * 90 / out.result.seconds) + 250]);
   // (20 s in: 49 m speeding up and 13 s at 14 m/s from metre 15, so at metre 246 and 934 m to go)
   const h = steps[Math.round(20 / DT) - 1].hud;
-  assert.deepEqual(h.lines, ['934 m to go · par 1:30.0', 'Gold: keep it under half']);
+  assert.deepEqual(h.lines, ['934 m to go · par 1:30.0']);
   assert.equal(h.target.label, '934 m to go');
   assert.deepEqual(h.meter, { label: 'Slosh 0%', value: 0, tone: '#e9d3a6', warn: 0.75 });
   near(h.progress, 1 - 934 / 1165, 0.002, 'the bar');
@@ -171,7 +171,8 @@ test('on a made-up street: the start in the lane, a gentle run delivered with go
 test('the run box says why the meter rises; a landing shows a toast; a full jar is a spill', () => {
   const ch = madeUp();
   const braking = runWith(ch, drive([{ s: 6, a: 3 }, { s: 4 }, { s: 2.2, a: -8 }], { x: ch.start.x, z: ch.start.z }));
-  assert.equal(braking.out.hud.lines[1], 'Easy on the brake');
+  assert.match(braking.out.hud.lines[0], /^Easy on the brake · \d+ m to go$/);
+  assert.equal(braking.out.hud.lines.length, 1);
   assert.match(braking.out.hud.meter.label, /^Slosh \d+%$/);
   const landing = runWith(ch, drive([{ s: 5, a: 2.4 }, { s: 1 }, { s: 0.5, air: true }, { s: 2, landingSpeed: 3 }, { s: 0.5, air: true }, { s: 2, landingSpeed: 3 }], { x: ch.start.x, z: ch.start.z }));
   const lumps = landing.events.filter((e) => e.type === 'lump');
@@ -189,7 +190,7 @@ test('the wrong way, off the route and out of time', () => {
   const back = runWith(ch, [...up, ...down]);
   assert.equal(back.out.status, 'running');
   assert.equal(back.out.hud.lines[0], 'Wrong way!');
-  assert.equal(runWith(ch, [...up, ...down.slice(0, Math.round(5 / DT))]).out.hud.lines[0].endsWith('m to go · par 0:30.0'), true, '25 m back is not yet the wrong way');
+  assert.match(runWith(ch, [...up, ...down.slice(0, Math.round(5 / DT))]).out.hud.lines[0], /^\d+ m to go · par 0:30.0$/, '25 m back is not yet the wrong way');
   const off = runWith(ch, drive([{ s: 3, a: 2 }], { x: 60, z: -100 }));
   assert.equal(off.out.hud.lines[0], 'Back to the route');
   const slow = runWith(ch, drive([{ s: 2, a: 1 }, { s: 100 }], { x: ch.start.x, z: ch.start.z }));
