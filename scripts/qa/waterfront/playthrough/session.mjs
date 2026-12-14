@@ -53,7 +53,7 @@ export function hostGuard(url) {
 }
 
 /** The findings a picture is taken of when they happen. */
-const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
+const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'card-over-fare', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
 
 export class StepFailed extends Error {
   constructor(message, detail = {}) { super(message); this.name = 'StepFailed'; this.detail = detail; }

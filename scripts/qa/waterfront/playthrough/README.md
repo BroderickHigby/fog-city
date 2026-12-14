@@ -36,9 +36,9 @@ The bot is a player with a gamepad. The game does not know it is there.
   off and tries again. After three tries in 30 s it presses R (`reset-pressed`). A third R in 90 s is a
   `softlock`.
 - **Watch** ([page.js](page.js)). Every look at the game is a sample. A jump across the map, water, a
-  roll, 6 s in the air, a fare that ends without pay, a fare that pays $0, 75 s at one traffic control and
-  60 s behind traffic that does not move are findings, each with the place, the step of the scenario and
-  (for the worst ones) a picture.
+  roll, 6 s in the air, a fare that ends without pay, a fare that pays $0, the shift's card coming up over
+  a fare (`card-over-fare`), 75 s at one traffic control and 60 s behind traffic that does not move are
+  findings, each with the place, the step of the scenario and (for the worst ones) a picture.
 
 ## How it runs fast enough
 
@@ -112,7 +112,8 @@ Now there are:
 | Scenario | What it plays |
 |---|---|
 | `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive to Golden Gate Park, the fare on the meter, the next fare. |
-| `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift's card (5 fares or 5 minutes), "Drive free", and a free drive after it. |
+| `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift's card (5 fares or 5 minutes), "Drive free", and a free drive after it. Fails when the card's total is not the money the meter got in the shift. |
+| `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the card comes up over the pickup, and when the card does not count every paid fare. |
 | `ride-<start>` | "More", then "Ride along" from the same 17 starts: the game's own driver takes fares for ten game minutes with the pad at rest. Fails when the taxi stands for two minutes with nothing to wait for, when no fare is paid, or when the ride ends by itself. Counts the game's rescues of its own driver. Then the player takes the wheel. |
 
 The bot's pure parts have a spec: `node --test scripts/qa/waterfront/playthrough/bot-core.spec-node.mjs`
