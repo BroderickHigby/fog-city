@@ -115,6 +115,11 @@ function gather(ctx, career, pages) {
   });
   out.rows = (safe(() => globalThis.__fogLoops.summary()) ?? []).filter((r) => r && r.module !== 'career');
   out.rides = safe(() => ctx.meter.read().rides);
+  // (a fare or a shift is on: no other fare and no race offered; the game's own buttons do what E and T do)
+  out.fare = Boolean(s.fare) || Boolean(s.shift);
+  const atWheel = g.mode === 'driver' && !g.walking && g.riding !== 'tram';
+  out.can.fare = atWheel && Boolean(document.getElementById('hail'));
+  out.can.race = atWheel && Boolean(document.getElementById('race-start'));
   return out;
 }
 
@@ -132,6 +137,9 @@ export function createCareerPage({ ctx, career, panel }) {
     garage() { leave(); Promise.resolve(globalThis.fogCityProgress.open('rivals')).catch((error) => console.warn('[career] garage', error)); },
     album() { panel().close(); globalThis.__album.open(); },
     page(a) { panel().open(a.id); },
+    // (the game's own buttons: "Find a fare" is what E does, the race button what T does, the course list)
+    fare() { leave(); document.getElementById('hail')?.click(); },
+    race() { leave(); document.getElementById('race-start')?.click(); },
   };
   /** Back to the street: the sheet closes, and so does a pause menu the player had open under it. */
   function leave() {

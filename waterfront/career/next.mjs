@@ -9,7 +9,7 @@
 //   rival       a rival who has asked for a rematch
 //   postcard    postcards still to find
 //   row         a number of another module that is near a round one ("38 more to reach 250")
-//   fare, race, street   what is always there, so the list is never short
+//   fare, race, street   what is always there, so the list is never short (fare and race not while a fare is on)
 // The view (page.js) collects the facts from the game's hooks and runs an item's action.
 import { XP, MEDAL_TIER, medalXp, distanceText } from './xp.mjs';
 
@@ -121,14 +121,20 @@ function rowNear(rows, pages) {
  *   rows         the other modules' summary rows: [{ module, id, label, value, of? }]
  *   pages        the panel's other pages: [{ id, module, title }]
  *   touch        true on a touch screen: no key is named
+ *   fare         true while a fare is on (on the way to a rider or one aboard): no fare and no race offered
  * Returns at most `most` items of different kinds, the cheapest first:
- *   { kind, cost, kicker, title, line, tone, action: { type: 'waypoint' | 'daily' | 'garage' | 'album' | 'page', id?, label } | null }
+ *   { kind, cost, kicker, title, line, tone,
+ *     action: { type: 'waypoint' | 'daily' | 'garage' | 'album' | 'page' | 'fare' | 'race', id?, label } | null }
  */
 export function doNext(facts = {}, { most = 3 } = {}) {
   const f = facts && typeof facts === 'object' ? facts : {};
-  const all = [rankClose(f.standing), nearestChallenge(f.challenges), dailyOpen(f.daily), rematchOpen(f.rivals), postcardsLeft(f.postcards), rowNear(f.rows, f.pages),
-    item('fare', 5, 'Taxi', 'Drive a fare', (f.touch ? 'Tap Find a fare' : 'Press E to find a rider') + ' · from ' + XP.fare + ' XP'),
-    item('race', 6, 'Race', 'Race Dax', (f.touch ? '' : 'Press T · ') + XP.raceFinish + ' XP to finish, ' + XP.raceWin + ' to win', null, 'pink')];
+  const all = [rankClose(f.standing), nearestChallenge(f.challenges), dailyOpen(f.daily), rematchOpen(f.rivals), postcardsLeft(f.postcards), rowNear(f.rows, f.pages)];
+  if (!f.fare) {
+    all.push(item('fare', 5, 'Taxi', 'Drive a fare', (f.touch ? 'From ' + XP.fare + ' XP, more for a longer ride' : 'Press E to find a rider · from ' + XP.fare + ' XP'),
+      { type: 'fare', label: f.touch ? 'Find a fare' : 'Find a rider' }));
+    all.push(item('race', 6, 'Race', 'Race Dax', (f.touch ? '' : 'Press T · ') + XP.raceFinish + ' XP to finish, ' + XP.raceWin + ' to win',
+      { type: 'race', label: 'Choose a course' }, 'pink'));
+  }
   const streets = (Array.isArray(f.pages) ? f.pages : []).find((p) => p && p.module === 'streets' && typeof p.id === 'string');
   if (streets) all.push(item('street', 7, 'Streets', 'Drive a street you have not driven', XP.block + ' XP a block, ' + XP.street + ' for a new street name', { type: 'page', id: streets.id, label: 'Open ' + (streets.title ?? 'Streets') }, 'mint'));
   const list = all.filter(Boolean).sort((a, b) => a.cost - b.cost || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));

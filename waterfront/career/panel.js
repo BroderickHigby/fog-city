@@ -4,7 +4,10 @@
 // they are left. A page that throws shows one line and the panel stays usable.
 //
 // The pause menu is opened under the sheet (ctx.menu(true)) and closed again with it, but only when the sheet
-// opened it. The panel does not open on the start screen, in a race, in a Playground run or under another
+// opened it: under it the car takes no input, a gamepad works the menu and not the car, and the HUD holds its
+// notes. It is not drawn while the sheet covers it. (In free roam the game's menu does not stop the sim: the
+// traffic, and the clock of a fare, run on under it as under the menu alone.)
+// The panel does not open on the start screen, in a race, in a Playground run or under another
 // sheet (the album, the garage, the map). While it is open no key reaches the car, the focus stays inside, and
 // Esc, I, the close button or a click beside the sheet close it. The left and right arrows change the page.
 import { addStyle, el } from '../loops/ui.js';
@@ -15,6 +18,8 @@ const CSS = `
 #career-panel[hidden]{display:none}
 /* (the game's style.css sets every <small> in a monospace face: the panel's pages are in the panel's face) */
 #career-panel small{font-family:inherit}
+/* (the pause menu stays open under the sheet, so the car takes no input: it is not drawn through the backdrop) */
+body.career-panel-open #options{visibility:hidden}
 #career-panel .cp-sheet{display:flex;flex-direction:column;width:min(760px,100%);height:min(780px,100%);background:#101b1e;border:1px solid rgba(255,255,255,.12);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.55);overflow:hidden;outline:0;animation:career-panel-in .18s ease-out}
 #career-panel .cp-top{flex:none;display:flex;align-items:stretch;gap:8px;padding:0 8px 0 14px;border-bottom:1px solid rgba(255,255,255,.1)}
 #career-panel .cp-tabs{position:relative;flex:1;min-width:0;display:flex;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--fl,0px),#000 calc(100% - var(--fr,0px)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--fl,0px),#000 calc(100% - var(--fr,0px)),transparent)}
@@ -161,6 +166,7 @@ export function createPanel({ ctx, own, source = () => globalThis.__fogLoops?.se
     try { underMenu = Boolean(ctx.get().menuOpen); } catch { underMenu = false; }
     isOpen = true; opens++;
     root.hidden = false;
+    document.body.classList.add('career-panel-open');
     drawTabs();
     show(pickPage(pages, id));
     padPrimed = false;
@@ -176,6 +182,8 @@ export function createPanel({ ctx, own, source = () => globalThis.__fogLoops?.se
     // (the focus does not stay on a tab that is no longer shown)
     if (root.contains(document.activeElement)) document.activeElement.blur();
     root.hidden = true;
+    // (before the focus goes back: a menu entry that is not drawn cannot take it)
+    document.body.classList.remove('career-panel-open');
     body.replaceChildren();
     lastInside = null;
     let menuOpen = false;

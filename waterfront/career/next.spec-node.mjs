@@ -39,9 +39,19 @@ test('always three, of three different kinds, the cheapest first', () => {
   // (with nothing known: what is always there)
   assert.deepEqual(kinds(doNext({})), ['fare', 'race']);
   assert.deepEqual(doNext({}).map((x) => x.line), ['Press E to find a rider · from 60 XP', 'Press T · 150 XP to finish, 500 to win']);
-  assert.deepEqual(doNext({ touch: true }).map((x) => x.line), ['Tap Find a fare · from 60 XP', '150 XP to finish, 500 to win'], 'a touch screen has no keys');
+  assert.deepEqual(doNext({ touch: true }).map((x) => x.line), ['From 60 XP, more for a longer ride', '150 XP to finish, 500 to win'], 'a touch screen has no keys');
+  // (each has a button that does what the key does: the game's own "Find a fare" and race buttons)
+  assert.deepEqual(doNext({}).map((x) => x.action), [{ type: 'fare', label: 'Find a rider' }, { type: 'race', label: 'Choose a course' }]);
+  assert.equal(doNext({ touch: true })[0].action.label, 'Find a fare', 'the touch button is named as the game names it');
   assert.deepEqual(kinds(doNext({ pages: [{ id: 'streets', module: 'streets', title: 'Streets' }] })), ['fare', 'race', 'street']);
   assert.equal(doNext({ standing: standing(0), challenges }, { most: 1 }).length, 1);
+});
+
+test('while a fare is on, no other fare and no race are offered', () => {
+  assert.deepEqual(kinds(doNext({ fare: true })), []);
+  const list = doNext({ fare: true, standing: standing(0), challenges, postcards: { found: 2, total: 32 } });
+  assert.deepEqual(kinds(list), ['rank', 'challenge', 'postcard']);
+  assert.ok(list.every((x) => x.kind !== 'fare' && x.kind !== 'race'));
 });
 
 test('a rank is suggested only when it is close', () => {
