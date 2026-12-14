@@ -218,10 +218,11 @@ function poolGeometry() {
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /**
- * `ground(x, z)` gives the height. `showAll` (?relics=show): beams are seen from any distance.
+ * `ground(x, z)` gives the height. `showAll` (?relics=show): beams are seen from any distance. `idle(fn)`
+ * runs fn in idle time (default requestIdleCallback; a test passes its own).
  * Returns { sync(live), found(index), frame(dt, x, z), info(), dispose() }.
  */
-export function createRelicView({ scene, camera = null, renderer = null, ground = () => 0, relics, showAll = false }) {
+export function createRelicView({ scene, camera = null, renderer = null, ground = () => 0, relics, showAll = false, idle = null }) {
   const root = new T.Group();
   root.name = 'Relics';
   const solids = new Map();
@@ -257,6 +258,22 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
   try { if (renderer?.compile && camera) { renderer.compile(root, camera); compiled = true; } } catch (error) { console.warn('[relics] compile', error); }
   ring.visible = false;
   for (const s of slots) s.group.visible = false;
+  // (the other sets' shapes, about 1.5 ms each to build, are made in idle time, one a slice, so the first
+  // relic of a new set costs nothing when it comes into range; solidOf still builds one that is not made yet)
+  const waiting = Object.keys(OBJECTS).filter((id) => !solids.has(id));
+  let stopped = false;
+  const later = idle ?? ((fn) => {
+    if (globalThis.requestIdleCallback) return globalThis.requestIdleCallback(fn, { timeout: 3000 });
+    const t = setTimeout(fn, 250);
+    t?.unref?.();
+  });
+  const buildNext = () => {
+    if (stopped) return;
+    const id = waiting.shift();
+    if (id !== undefined) solidOf(id);
+    if (waiting.length) later(buildNext);
+  };
+  if (waiting.length) later(buildNext);
 
   function free(s) { s.state = 'free'; s.index = -1; s.d = Infinity; s.group.visible = false; }
 
@@ -358,8 +375,9 @@ export function createRelicView({ scene, camera = null, renderer = null, ground 
 
   return {
     sync, found, frame, root,
-    info: () => ({ compiled, live: slots.filter((s) => s.state !== 'free').map((s) => ({ id: relics[s.index]?.id ?? null, state: s.state, y: +s.group.position.y.toFixed(2), beam: s.beam.visible ? +s.glow.opacity.toFixed(2) : 0, solid: s.solid.visible, d: Math.round(s.d) })) }),
+    info: () => ({ compiled, shapes: solids.size, live: slots.filter((s) => s.state !== 'free').map((s) => ({ id: relics[s.index]?.id ?? null, state: s.state, y: +s.group.position.y.toFixed(2), beam: s.beam.visible ? +s.glow.opacity.toFixed(2) : 0, solid: s.solid.visible, d: Math.round(s.d) })) }),
     dispose() {
+      stopped = true;
       scene.remove(root);
       for (const g of solids.values()) g.dispose();
       beamGeo.dispose(); poolGeo.dispose(); ringGeo.dispose(); solidMat.dispose(); beamMat.dispose(); ringMat.dispose();

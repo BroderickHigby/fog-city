@@ -96,3 +96,18 @@ test('?relics=show: the beam is seen at any distance', () => {
   view.frame(0.016, 0, 5000);
   assert.ok(view.info().live[0].beam > 0.3);
 });
+
+test('the other sets\' shapes are built in idle time, one a slice, and not after dispose', () => {
+  const queue = [];
+  const view = createRelicView({ scene: new T.Scene(), relics, idle: (fn) => queue.push(fn) });
+  assert.equal(view.info().shapes, 1, 'one shape at attach (the compile)');
+  assert.equal(queue.length, 1, 'one slice waiting');
+  queue.shift()();
+  assert.equal(view.info().shapes, 2);
+  while (queue.length) queue.shift()();
+  assert.equal(view.info().shapes, 5, 'all five sets');
+  const other = createRelicView({ scene: new T.Scene(), relics, idle: (fn) => queue.push(fn) });
+  other.dispose();
+  while (queue.length) queue.shift()();
+  assert.equal(other.info().shapes, 1, 'nothing is built after dispose');
+});
