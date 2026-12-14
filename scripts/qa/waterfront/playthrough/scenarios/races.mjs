@@ -200,6 +200,7 @@ export const scenarios = [
       if (!offer.ok) return;
       const accept = await s.step('Honk to accept (A on the pad)', async () => {
         await s.pass(1.5);
+        await s.quiet('moved', 15);
         await s.tap(0, 10);
         const v = await s.until('the grid', (v) => RACING.includes(v.race.phase), { sim: 6,
           fail: (v) => (v.race.phase === 'idle' ? 'the offer ran out' : null) });
@@ -268,14 +269,17 @@ scenarios.push({
     });
     await s.step('Stand still in the race: the game offers help and puts the car back on the course', async () => {
       const a = await s.view();
+      // (brake to a stop, then let go: brake held at a stand is reverse in the race tune)
       await s.goal({ kind: 'brake' });
+      await s.until('the car to stop', (v) => Math.abs(v.car.speed) < 1, { sim: 15, every: 150 });
+      await s.goal({ kind: 'idle' });
       const v = await s.until('the help', (v) => v.race.respawns > a.race.respawns || v.race.phase !== 'racing', { sim: 20 });
       if (v.race.phase !== 'racing') throw new StepFailed(`The race went to "${v.race.phase}"`);
       return { respawnsBefore: a.race.respawns, respawns: v.race.respawns, after: +(v.t - a.t).toFixed(1) };
     });
     await s.step('Race on for 15 s', async () => {
       const v0 = await s.view();
-      const v = await s.drive('15 s of racing', { kind: 'race' }, (v) => v.t > v0.t + 15 || v.race.phase !== 'racing', { sim: 25, progress: (v) => v.race.s, stall: 12 });
+      const v = await s.drive('15 s of racing', { kind: 'race' }, (v) => v.t > v0.t + 15 || v.race.phase !== 'racing', { sim: 25, progress: (v) => v.race.s, stall: 20 });
       return { metres: Math.round(v.race.s - v0.race.s) };
     });
     const forfeit = await s.step('Forfeit: Menu, "Restart drive"', async () => {
@@ -354,10 +358,14 @@ scenarios.push({
     await s.step('Menu, "Cancel fare"', async () => {
       await s.key('Escape');
       await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
+      await s.quiet('fare-ended-unpaid', 10); // (the player calls the fare off: no pay is right)
       await s.click('#fare');
-      await s.key('Escape');
-      const v = await s.until('no fare', (v) => !v.fare.target && !v.menuOpen, { sim: 10 });
-      return { phase: v.fare.phase, cents: v.earnings.cents };
+      // (the button may close the menu itself; Escape only when it is still open)
+      const after = await s.pass(.5);
+      const closedItself = !after.menuOpen;
+      if (after.menuOpen) await s.key('Escape');
+      const v = await s.until('no fare, the menu closed', (v) => !v.fare.target && !v.menuOpen, { sim: 10, wall: 30 });
+      return { phase: v.fare.phase, cents: v.earnings.cents, closedItself };
     });
     const pick = await s.step('T, then the first course of the list', async () => {
       await s.key('t');

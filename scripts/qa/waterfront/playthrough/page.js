@@ -387,7 +387,10 @@ function walkInput(i, g) {
   const dist = Math.hypot(g.to.x - p.x, g.to.z - p.z);
   return { foot: true, steer: clamp(error * 1.6, -1, 1), forward: dist < (g.within ?? 1.2) ? 0 : Math.abs(error) > 1.2 ? .2 : 1, run: Boolean(g.run), arrived: dist < (g.within ?? 1.2) };
 }
-pt.setGoal = (goal) => { bot.goal = goal ?? { kind: 'idle' }; bot.input = null; bot.lastLook = -1e9; bot.offset = bot.goal.offset ?? 0; bot.plan = null; bot.backing = 0; bot.stuck = createStuck(); bot.error = null; padState.on = true; return true; };
+pt.setGoal = (goal) => { bot.goal = goal ?? { kind: 'idle' }; bot.input = null; bot.lastLook = -1e9; bot.offset = bot.goal.offset ?? 0; bot.plan = null; bot.backing = 0; bot.stuck = createStuck(); bot.error = null; padState.on = true;
+  // (idle: the pad lets go now; poll() lets go only of an input it still holds, and the line above dropped it)
+  if (bot.goal.kind === 'idle') show(null, null);
+  return true; };
 pt.setSkill = (profile, seed = 1) => { bot.random = seeded(seed); bot.profile = profile; bot.skill = varySkill(SKILLS[profile] ?? SKILLS.average, bot.random); bot.skill.react = (SKILLS[profile] ?? SKILLS.average).react; return bot.skill; };
 pt.padOn = (on) => { padState.on = Boolean(on); if (!on) setPad(NEUTRAL); return padState.on; };
 /** One button of the pad pressed for `polls` polls (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
