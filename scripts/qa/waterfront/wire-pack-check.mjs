@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Prove that both pack paths of the inline loader (waterfront/build.mjs) give the same bytes.
-//   node scripts/qa/waterfront/wire-pack-check.mjs --dist <waterfront build> [--port 4191]
+//   node scripts/qa/waterfront/wire-pack-check.mjs --dist <waterfront build> [--port 4191] [--native webkit,firefox]
 // Run 1 (gzip): plain Chromium. Run 2 (brotli): Chromium with a test shim that lets
 // DecompressionStream accept 'brotli' (Chromium has no native Brotli stream yet). The shim
 // hands the compressed bytes to Node's zlib, so the loader's own logic runs: codec choice,
 // the .br.bin file names, the size check. Each run hashes the inflated street pack, street
 // tables and walker packs in the page and compares them with the gzip files from disk.
-// Safari 18.4+ and Firefox 147+ take the Brotli path natively: check them on a real machine.
-import { chromium } from '@playwright/test';
+// --native <engines>: also run the page's loader in Playwright's WebKit or Firefox with no shim and
+// with the game's own scripts blocked (the loader is inline, so it still runs). The engine picks its
+// codec itself; the hashes and the files asked for must match that codec. An engine that is not
+// installed is reported and skipped.
+import { chromium, firefox, webkit } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +61,27 @@ const brotliShim = () => {
   };
 };
 
+const hashes = async () => {
+  const hex = async b => b ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))]
+    .map(x => x.toString(16).padStart(2, '0')).join('') : null;
+  const { tables, walks } = window.__t3Extras ?? window.__fcOpeningExtras();
+  return { codec: window.__fcOpeningCodec, streets: await hex(await (window.__t3Pack ?? window.__fcOpeningPack)),
+    tables: await hex(await tables), walks: await Promise.all(walks.map(async w => hex(await w))) };
+};
+const want = { streets: expected[names[0]], tables: expected[names[1]], walks: walks.map(w => expected[w]) };
+// The page must take `codec` (null: its own choice), ask for that codec's four files and no raw pack, and get the same bytes.
+function report(label, codec, got, fetched) {
+  const packFiles = fetched.filter(p => /\/assets\/(streets|street-tables|walk-[01])-/.test(p)).map(p => path.basename(p));
+  const ext = got.codec === 'brotli' ? '.br.bin' : '.bin';
+  const ok = (codec ? got.codec === codec : ['gzip', 'brotli'].includes(got.codec)) &&
+    got.streets === want.streets && got.tables === want.tables && got.walks.every((h, i) => h === want.walks[i]) &&
+    packFiles.length === 4 && packFiles.every(f => f.endsWith(ext) && (ext === '.br.bin' || !f.endsWith('.br.bin'))) &&
+    !fetched.some(p => p.endsWith('/world.colliders.bin'));
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: codec=${got.codec} files=${packFiles.join(',')}`);
+  console.log(`  streets ${got.streets?.slice(0, 16)} tables ${got.tables?.slice(0, 16)} walks ${got.walks.map(h => h?.slice(0, 16)).join(',')}`);
+  return ok;
+}
+
 const server = await serveDir(dist, port);
 let failed = false;
 try {
@@ -74,23 +98,29 @@ try {
       await page.addInitScript(capture);
       await page.goto(`http://127.0.0.1:${port}/`);
       await page.waitForFunction(() => window.__t3Pack && window.__t3Extras, null, { timeout: 120000 });
-      const got = await page.evaluate(async () => {
-        const hex = async b => b ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))]
-          .map(x => x.toString(16).padStart(2, '0')).join('') : null;
-        const { tables, walks } = window.__t3Extras;
-        return { codec: window.__fcOpeningCodec, streets: await hex(await window.__t3Pack),
-          tables: await hex(await tables), walks: await Promise.all(walks.map(async w => hex(await w))) };
+      failed = !report(codec, codec, await page.evaluate(hashes), fetched) || failed;
+    } finally {
+      await browser.close();
+    }
+  }
+  for (const name of (arg('native', '') || '').split(',').filter(Boolean)) {
+    const engine = { webkit, firefox, chromium }[name];
+    let browser;
+    try { browser = await engine.launch(); }
+    catch (error) { console.log(`SKIP ${name} (native): ${String(error.message).split('\n')[0]}`); continue; }
+    try {
+      const page = await browser.newPage();
+      const fetched = [];
+      page.on('request', r => fetched.push(new URL(r.url()).pathname));
+      // Only the page and its packs: the inline loader runs, the game does not.
+      await page.route('**/*', route => {
+        const file = new URL(route.request().url()).pathname;
+        return file === '/' || /\/assets\/[\w.-]+\.bin$/.test(file) ? route.continue() : route.abort();
       });
-      const want = { streets: expected[names[0]], tables: expected[names[1]], walks: walks.map(w => expected[w]) };
-      const packFiles = fetched.filter(p => /\/assets\/(streets|street-tables|walk-[01])-/.test(p)).map(p => path.basename(p));
-      const ext = codec === 'brotli' ? '.br.bin' : '.bin';
-      const ok = got.codec === codec && got.streets === want.streets && got.tables === want.tables &&
-        got.walks.every((h, i) => h === want.walks[i]) &&
-        packFiles.length === 4 && packFiles.every(f => f.endsWith(ext) && (ext === '.br.bin' || !f.endsWith('.br.bin'))) &&
-        !fetched.some(p => p.endsWith('/world.colliders.bin'));
-      failed ||= !ok;
-      console.log(`${ok ? 'PASS' : 'FAIL'} ${codec}: codec=${got.codec} files=${packFiles.join(',')}`);
-      console.log(`  streets ${got.streets?.slice(0, 16)} tables ${got.tables?.slice(0, 16)} walks ${got.walks.map(h => h?.slice(0, 16)).join(',')}`);
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__fcOpeningPack && window.__fcOpeningExtras, null, { timeout: 120000 });
+      const got = await page.evaluate(hashes);
+      failed = !report(`${name} ${browser.version()} (native)`, null, got, fetched.filter(p => p.endsWith('.bin'))) || failed;
     } finally {
       await browser.close();
     }
