@@ -191,11 +191,9 @@ function createGround(terrain, renderer) {
       diffuseColor.rgb *= mix(1., .84 + .32 * clump, green * .75);
       diffuseColor.rgb *= 1. + fine * (blade - .52) * mix(.12, .75, green) + finest * (blade2 - .5) * .45 * green;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.05, .78), green * smoothstep(.55, .8, clump) * .35);
-      // Postcard pass: mowing stripes about 2.6 m wide (lighter and darker passes of the mower, running down the slope
-      // toward Steiner), soft-edged and wavering a little; strongest at mid distance like in the photographs.
-      float mowU = dot(parkXZ, vec2(.17, .985)) + (pgNoise(parkXZ * .05) - .5) * 1.6;
-      float mow = smoothstep(.3, .7, abs(fract(mowU / 5.2) * 2. - 1.));
-      diffuseColor.rgb *= 1. + green * (mow - .5) * mix(.24, .14, fine);
+      // Cooler hollows and slightly drier patches on the slope toward Steiner.
+      float dry = smoothstep(.23, .74, pgNoise(parkXZ * .12) * .74 + clump * .26);
+      diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.53,.84,.85), vec3(.96,1.,.79), dry), green);
       // Asphalt paths: aggregate grain and darker patches; soil: grit.
       float grit = pgNoise(parkXZ * 9.) * .6 + pgNoise(parkXZ * 31.) * .4, blotch = pgNoise(parkXZ * .45);
       diffuseColor.rgb *= 1. + grey * (fine * (grit - .5) * .28 + (blotch - .5) * .12);

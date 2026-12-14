@@ -1,7 +1,7 @@
 // Night lights for the city: floodlit landmarks, street-light pools and lamp heads on every
 // street, a soft wash on the Maritime Museum lettering, and a faint sky glow over downtown.
-// All of it is cheap light cards and additive washes (no real-time light, no shadow, no new
-// shader on anyone else's material). It reads the shared night uniform fcNight
+// Close street lighting lands on the road materials. Distant cards, glows and
+// landmark washes share their night level with the street via fcNight
 // (src/render/materials.ts), so it needs no weather hook: off by day, partly on in fog, on at
 // dusk and full at night.
 //
@@ -176,8 +176,12 @@ function poolMaterial(shared) {
           float r = length(vC.xy);
           a = (0.62 * exp(-r * r * 3.2) + 0.5 * exp(-r * r * 11.0)) * (1.0 - smoothstep(0.7, 1.0, r));
         }
-        float near = 1.0 - smoothstep(700.0, 1100.0, length(vWorld - cameraPosition));
-        gl_FragColor = vec4(uColor * (a * uLevel * near * nlFade(vWorld)), 1.0);
+        float dist = distance(vWorld, cameraPosition);
+        float farFade = 1.0 - smoothstep(700.0, 1100.0, dist);
+        // Close up the asphalt itself receives the light. Reserve stand-in
+        // pools and shafts for the skyline, beyond the modelled fixtures.
+        float fade = vC.z > .5 ? smoothstep(160.,280.,dist) : smoothstep(62.,106.,dist);
+        gl_FragColor = vec4(uColor * (a * uLevel * farFade * fade * .24 * nlFade(vWorld)), 1.0);
         ${OUT}
       }`,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false, side: T.DoubleSide,
@@ -209,7 +213,7 @@ function headMaterial(shared) {
         vec2 c = gl_PointCoord * 2.0 - 1.0; float r = dot(c, c);
         float a = exp(-r * 9.0) + 0.25 * exp(-r * 2.5);
         // far heads stay dimmer per point: many of them make the city's glow
-        float k = mix(1.3, 0.75, vFar);
+        float k = mix(1.3, 0.75, vFar) * smoothstep(160.,280.,distance(vWorld,cameraPosition));
         gl_FragColor = vec4(uColor * (a * k * uLevel * max(nlFade(vWorld), 0.15)), 1.0);
         ${OUT}
       }`,
@@ -368,7 +372,7 @@ function letteringWash(shared) {
   return mesh;
 }
 
-export function attachNightLights(scene, { roads = null, ground = null } = {}) {
+export function attachNightLights(scene, { roads = null, ground = null, roadLight } = {}) {
   const shared = { level: { value: 0 }, dark: { value: 1 }, fog: { value: 0 }, pixelScale: { value: 600 } };
   const group = new T.Group();
   group.name = 'night-lights';
@@ -410,6 +414,7 @@ export function attachNightLights(scene, { roads = null, ground = null } = {}) {
     built = true;
     const byCell = new Map();
     for (const l of lampPlan(roads)) { if (!byCell.has(l.cell)) byCell.set(l.cell, []); byCell.get(l.cell).push(l); }
+    roadLight?.setLamps(byCell);
     for (const lamps of byCell.values()) {
       const c = lampCell(lamps, poolMat, headMat, ground);
       c.pools.visible = c.points.visible = false;
@@ -493,6 +498,7 @@ export function attachNightLights(scene, { roads = null, ground = null } = {}) {
   };
 
   function tick(camera, next) {
+    roadLight?.update(camera.position, next);
     frame++;
     const now = performance.now();
     if (now >= scanAt) { scan(); scanAt = now + (now - startedAt < FAST_FOR ? SCAN_FAST : SCAN_SLOW); }

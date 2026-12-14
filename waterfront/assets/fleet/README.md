@@ -4,6 +4,8 @@ The browser uses the textured Fog City bodies from [the original release](https:
 
 ## Rebuild the shipped models
 
+The browser build also makes [the opening fleet](../../load-time/grid-fleet.mjs) from six of these middle meshes. The grid uses one shared download with separate paint, glass, rear lenses and vertex-colored trim. That keeps body color off the windows and wheels. Original textured distance tiers stream in once the menu is playable. Direct neighborhood starts and browsers missing the grid file use the original distant meshes.
+
 Use the repository Node environment with dependencies installed, Git history containing the source release above, and ImageMagick 7 with WebP for the EVs and two roof variants. From the repository root run
 
 ```sh

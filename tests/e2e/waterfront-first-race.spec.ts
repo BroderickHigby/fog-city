@@ -81,6 +81,37 @@ async function look(page: Page, ticks: number) {
 // A small view: under the software renderer a frame is drawn between the driver's looks, and its cost is the test's time.
 test.use({ viewport: { width: 480, height: 300 } });
 
+test("the early grid respects a muted link and restores keyboard start after Options", async ({ page }) => {
+  // Keep the real grid and radio up while the 3D bootstrap is pending.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript", body: "import '/waterfront/menu-starts/grid.js';",
+  }));
+  await page.addInitScript(() => localStorage.setItem("bayFmOn", "1"));
+  const songs: string[] = [];
+  page.on("request", request => {
+    // Vite imports the URL as a script. Only a fetch or media request downloads the recording.
+    if (["media", "fetch"].includes(request.resourceType()) && request.url().includes("all-i-want-is-tonight")) {
+      songs.push(request.url());
+    }
+  });
+  await page.goto("/waterfront/?mute=1&analytics=off");
+  const start = page.locator("#early-race");
+  await expect(start).toBeFocused();
+  await page.keyboard.press("w");
+  await expect(start).toHaveText("Cancel start");
+  await expect(page.locator("#radio")).toHaveAttribute("aria-pressed", "false");
+  for (const key of ["w", "ArrowUp"]) {
+    await page.locator("#start-options").click();
+    await page.getByRole("button", { name: "Back to grid" }).click();
+    await expect(start).toBeFocused();
+    await expect(start).toHaveText("Start race");
+    await page.keyboard.press(key);
+    await expect(start).toHaveText("Cancel start");
+  }
+  expect(await page.evaluate(() => localStorage.getItem("bayFmOn"))).toBe("1");
+  expect(songs).toEqual([]);
+});
+
 test("a new player races the first race from the menu to the finish with the keyboard", async ({ page }) => {
   test.setTimeout(25 * 60_000);
   const errors: string[] = [];
@@ -110,11 +141,24 @@ test("a new player races the first race from the menu to the finish with the key
   await page.keyboard.press("Escape");
   await expect(page.locator("#intro-location")).toBeHidden();
   await expect(race).toBeFocused();
+  // Sample the switch to driving itself. A locator retry would miss a blank
+  // first frame on slow devices. Muted players get the same visual start.
+  await page.evaluate(() => {
+    const hud = document.getElementById("hud")!;
+    const first = new MutationObserver(() => {
+      if (hud.hidden) return;
+      first.disconnect();
+      const count = document.getElementById("race-count")!;
+      hud.dataset.firstCue = hud.classList.contains("launching") && !count.hidden ? count.textContent ?? "" : "";
+    });
+    first.observe(hud, { attributes: true, attributeFilter: ["hidden"] });
+  });
   await page.keyboard.press("Enter");
   // From here the race runs only when the test steps it (the drawn frames add no time of their own), so
   // the driver's reactions are the same on a fast machine and a slow one.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.film({ clock: true }));
 
+  await expect(page.locator("#hud")).toHaveAttribute("data-first-cue", "3");
   expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().race.phase)).toBe("countdown");
   // The race starts from where the menu showed the taxi: its grid place, with no jump across the city.
   const grid = await page.evaluate(() => {

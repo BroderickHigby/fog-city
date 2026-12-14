@@ -19,6 +19,7 @@
 import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,streetHail,clearHail,resetPassenger,DT} from './crowd.mjs';
 import {AREAS,STRIP_WIDTH,makeFrame,framePoint} from './places.mjs';
 import {createPromenadeView} from './view.js';
+export {loadPromenadeAssets} from './view.js';
 
 /** Ticks a long frame may catch up; past that the crowd simply runs slow for a moment. */
 const MAX_TICKS=8;
@@ -36,10 +37,10 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,areas=AREAS,lively=true}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,convertible=false,vaultExit=convertible,riderReady,density=1,low=false,traffic=[],curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
   const state=createCrowd(route,world,curbs,{obstacles:roadsideCircles(route,roadside,areas),areas,convertible,vaultExit,riderReady,density,traffic,curbTop,apronHeight,deckHeight,lively});
-  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus});
+  const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets});
   let carry=0,disposed=false,walker=null;
   return {
     group:view.group, openingPeople:view.openingPeople,

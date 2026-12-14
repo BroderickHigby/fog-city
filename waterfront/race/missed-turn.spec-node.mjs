@@ -6,6 +6,9 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre } from './course.mjs';
+import { FIELD } from './field.mjs';
+import { buildCourse } from './courses.mjs';
+import { OPENING_COURSE } from '../sticky/opening-course.mjs';
 import { createDax, stepDax } from './rival-driver.mjs';
 import { missedCorner, stepMissedTurn, MISSED_TURN } from './missed-turn.mjs';
 import { roadGround } from '../crossings/streets.mjs';
@@ -13,7 +16,7 @@ import { makeCar } from '../../src/sim/car.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
-const { world, route } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+const { world, route, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
 const finish = finishMetre(route);
 const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? COURSE.slot : 2.4);
 const ground = (x, z) => roadGround(world, x, z);
@@ -39,11 +42,11 @@ function overshot(c, over = 30, v = 9) {
   const car = { ...makeCar(x, z, h, ground(x, z)), speed: v };
   return { ...d, car, prev: car, nextMistake: Infinity, progress: { ...d.progress, s: c.s, best: c.s } };
 }
-function drive(d, seconds) {
+function drive(d, seconds, ctx = base) {
   const ev = [], trace = [];
   let minSpeed = Infinity;
   for (let t = 0; t < seconds; t += dt) {
-    const r = stepDax(d, base);
+    const r = stepDax(d, ctx);
     d = r.dax;
     for (const e of r.events) ev.push({ ...e, t: +t.toFixed(2) });
     minSpeed = Math.min(minSpeed, d.car.speed);
@@ -102,4 +105,42 @@ test('the pure rule: on the road or turned into the corner is not a missed turn'
   const r = stepMissedTurn({ phase: 'reverse', t: 1, s: c.s, leftAt: 9 }, { route, near: route.nearest(q.x, q.z), car: back, v: 2, dt, halfRoad: half });
   assert.equal(r.event, 'turned');
   assert.ok(MISSED_TURN.backSpeed <= 5);
+});
+
+test('a rival cutting inside Laguna onto Marina keeps going instead of reversing into the field', () => {
+  // Opening race trace at 169.4 s. The trace gives position and speed.
+  // Bracket the heading inferred from the two neighbouring samples.
+  const course = buildCourse(roads, OPENING_COURSE);
+  const { tune, drive: style } = FIELD.find(f => f.id === 'tobias');
+  const x = -3387.4, z = -1067.9;
+  const near = course.route.nearest(x, z, 4672);
+  assert.ok(near.d < -8.7);
+  const ctx = { ...base, route: course.route, finish: course.finish, gates: course.gates, pace: course.pace,
+    targetOffset: s => course.route.lane(s) - (course.route.street(s).oneway ? COURSE.slot : 2.4) };
+  for (const heading of [-.83, -.8, -.74]) {
+    const car = { ...makeCar(x, z, heading, ground(x, z)), speed: 12.9 };
+    const d = createDax(course.route, { s: near.s, offset: near.d, car, tune, style, ground, seed: 9 });
+    const r = drive({ ...d, nextMistake: Infinity }, 4, ctx);
+    assert.ok(!r.types.includes('missed-turn'), 'false recovery at ' + heading);
+    assert.ok(!r.types.includes('reset'));
+    assert.ok(r.minSpeed > 0, 'backed into following traffic at ' + heading);
+    assert.ok(r.d.progress.best > 4710, 'failed to clear the turn at ' + heading);
+  }
+});
+
+test('inside cuts and real overshoots stay distinct for both turn directions across the heading wrap', () => {
+  for (const sign of [-1, 1]) {
+    const before = sign * (Math.PI - .2), after = -sign * (Math.PI - 1.3);
+    // The car is 10 m to one side of the incoming straight, angled
+    // away from its centre. Its nearest point is 14 m before the bend.
+    const route = { at: s => ({ heading: s < 64 ? before : after,
+      x: (Math.min(s, 64) - 50) * Math.sin(before) + Math.max(0, s - 64) * Math.sin(after),
+      z: -(Math.min(s, 64) - 50) * Math.cos(before) - Math.max(0, s - 64) * Math.cos(after) }) };
+    const check = d => {
+      const car = { x: d * Math.cos(before), z: d * Math.sin(before), heading: before + Math.sign(d) * .5, speed: 9 };
+      return missedCorner({ route, car, near: { s: 50, dist: Math.abs(d), d }, v: 9, halfRoad: 5.7 });
+    };
+    assert.equal(check(sign * 10), null);
+    assert.equal(check(-sign * 10), 50);
+  }
 });
