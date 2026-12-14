@@ -6,7 +6,8 @@ name: Waterfront playthrough
 # the run's summary page and the playthrough-report artifact.
 # A run is a report, not a gate: the jobs are green unless the runner itself breaks.
 # The bots play a copy of the game built on the machine and reach no other host (no leaderboard, rooms or analytics).
-# Runs every night, by hand, and on a pull request that changes the bots.
+# Runs every night, by hand, and on a pull request to main that changes the bots. At most 6 machines play at once,
+# so the repository's other checks (the PRs of Codex and of the crews among them) keep the rest of the runners.
 on:
   schedule:
     - cron: '41 9 * * *'
@@ -19,6 +20,8 @@ on:
         description: Scenario ids, comma separated (blank for all; run.mjs --list names them)
         default: ''
   pull_request:
+    # (only a PR to main: a crew's PR on top of the playthrough branch plays its scenarios on its own machine)
+    branches: [main]
     paths:
       - scripts/qa/waterfront/playthrough/**
       - .github/workflows/waterfront-playthrough.yml
@@ -39,6 +42,7 @@ jobs:
     name: Play (machine ${{ matrix.shard }} of 18)
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     runs-on: ubuntu-24.04
