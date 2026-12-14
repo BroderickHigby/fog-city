@@ -152,6 +152,9 @@ export const scenarios = [
         // (each page with a found postcard: the photo loads from IndexedDB)
         const pages = [];
         for (let i = 0; i < 8; i++) {
+          // (a photo loads from IndexedDB after the page is drawn: give it 3 s on the page's clock)
+          const w0 = s.last.clock.virtualMs;
+          await s.until('the photos to load', (v) => a(v).book.imgs.every(Boolean) || v.clock.virtualMs > w0 + 3000, { wall: 30 });
           const b = a(await s.view());
           pages.push({ page: b.page, found: b.book.found, imgs: b.book.imgs });
           await s.page.keyboard.press('ArrowRight');
@@ -222,7 +225,10 @@ export const scenarios = [
             car: b.car, foot: b.foot, taxi: !air && b.car <= 1, walk: !air && b.foot <= 1 });
         }
         const out = rows.filter((r) => !r.air && !r.taxi && !r.walk);
-        return { rows, unreachable: out.map((r) => r.id) };
+        // (a night, dusk or fog postcard needs that weather: the weather a player can choose)
+        const weathers = await s.eval(() => [...document.querySelectorAll('#weather option')].map((o) => o.value));
+        const noWeather = rows.filter((r) => r.weather !== 'clear' && !weathers.some((w) => (r.weather === 'dusk' ? ['dusk', 'blue-hour'] : [r.weather]).includes(w))).map((r) => r.id);
+        return { weathers, noWeather, unreachable: out.map((r) => r.id), rows };
       });
       await s.step('Every sight of the start menu: how far is its camera from a street?', async () => {
         const rows = [];

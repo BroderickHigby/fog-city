@@ -221,6 +221,37 @@ export const scenarios = [
       });
     },
   },
+  {
+    id: 'daily-menu-keys',
+    title: 'Today\'s shift from the start menu with the keyboard and with the pad',
+    query, minutes: 15, page: PAGE, context: { timezoneId: 'America/Los_Angeles' },
+    async run(s) {
+      /** Move the focus to the card's button as a player does (arrow keys or the d-pad), wait, then press it. */
+      async function reach(how) {
+        if (!d(s.last).moreOpen) await s.click('.mc-more-btn');
+        const steps = [];
+        for (let i = 0; i < 20 && !/button\.go/.test(d(await s.view()).focus); i++) {
+          if (how === 'keys') await s.page.keyboard.press('ArrowDown'); else await s.tap(13, 4);
+          const t0 = s.last.clock.virtualMs;
+          await s.until('the focus to move', (v) => v.clock.virtualMs > t0 + 250, { wall: 20 });
+          steps.push(d(s.last).focus);
+        }
+        if (!/button\.go/.test(d(s.last).focus)) throw new StepFailed(`The ${how === 'keys' ? 'arrow keys' : 'd-pad'} did not reach the card's button`, { steps });
+        // (a player reads the card for two seconds before pressing)
+        const t0 = s.last.clock.virtualMs;
+        await s.until('2 s on the card', (v) => v.clock.virtualMs > t0 + 2000, { wall: 30 });
+        const held = d(s.last).focus;
+        if (how === 'keys') await s.page.keyboard.press('Enter'); else await s.tap(0, 4);
+        const v = await s.until('the shift to start', (v) => d(v)?.run?.phase === 'pickup', { sim: 10, wall: 30 }).catch(() => null);
+        if (!v) throw new StepFailed(`${how === 'keys' ? 'Enter' : 'The pad\'s A'} on the card did not start the shift (the focus was on "${held}" after 2 s)`, { steps, held });
+        return { presses: steps.length, held };
+      }
+      const open = await s.step('Open the game', async () => { await s.boot(query, { clockAt: sfTime(DAY, '12:00:00') }); return { bootSeconds: s.bootSeconds }; });
+      if (!open.ok) return;
+      await s.step('The arrow keys to "Start today\'s shift", 2 s, Enter', () => reach('keys'));
+      await s.step('Back to the start menu (reload), the d-pad to the button, 2 s, A', async () => { await s.reload(query); return reach('pad'); });
+    },
+  },
   ...['America/Los_Angeles', 'UTC'].map((zone) => ({
     id: zone === 'UTC' ? 'daily-midnight-utc' : 'daily-midnight-la',
     title: `Today's shift across San Francisco midnight, a streak, a missed day (${zone})`,
