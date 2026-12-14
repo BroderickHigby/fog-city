@@ -42,7 +42,7 @@ export function fareClock(metres, mood = MOODS[3]) {
 }
 
 export function createShift() {
-  return { on: false, t: 0, fares: [], cents: 0, chain: 0, best: 0, current: null, done: false, lastPay: null };
+  return { on: false, t: 0, fares: [], cents: 0, chain: 0, best: 0, current: null, booked: null, done: false, lastPay: null };
 }
 /** A shift starts (the first fare, Take fares, Again). */
 export const startShift = (best = 0) => ({ ...createShift(), on: true, best });
@@ -55,17 +55,36 @@ export function tickShift(shift, dt) {
   // the shift open; the game's own fare may still finish, its pay is the meter's alone)
   const gaveUp = Boolean(current && current.left < -SHIFT.giveUp);
   if (gaveUp) current = null;
-  const s = { ...shift, t: shift.t + dt, current, chain: gaveUp ? 0 : shift.chain, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
+  const t = shift.t + dt;
+  // (a booked passenger who is not aboard `giveUp` s after the 5 minutes, or after the booking if that came
+  // later, no longer holds the shift open: a player who drives away from the pick-up still gets the card)
+  const booked = shift.booked && t - Math.max(SHIFT.seconds, shift.booked.at) > SHIFT.giveUp ? null : shift.booked ?? null;
+  const s = { ...shift, t, current, booked, chain: gaveUp ? 0 : shift.chain, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
   return { ...s, done: shiftOver(s) };
 }
-/** Over: 5 fares paid, or 5 minutes gone with no passenger aboard (the last fare is always finished). */
-export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.seconds && !s.current);
+/**
+ * Over: 5 fares paid, or 5 minutes gone with no passenger aboard and none booked (the last fare is always
+ * finished: a passenger who waits at the curb for the taxi is the last fare too).
+ */
+export const shiftOver = (s) => s.fares.length >= SHIFT.fares || (s.t >= SHIFT.seconds && !s.current && !s.booked);
+
+/** A passenger is booked and waits at the curb: the shift does not end before this fare does. */
+export function bookedFare(shift, tripId) {
+  if (!shift.on || shift.done || !tripId || shift.booked?.tripId === tripId || shift.current?.tripId === tripId) return shift;
+  return { ...shift, booked: { tripId, at: shift.t } };
+}
+/** The booked passenger is gone with no ride (called off, expired, or a new trip took its place). */
+export function unbookFare(shift, tripId) {
+  if (!shift.booked || shift.booked.tripId !== tripId) return shift;
+  const s = { ...shift, booked: null };
+  return { ...s, done: shift.on && shiftOver(s) };
+}
 
 /** The passenger is aboard: the fare clock starts. trip: { tripId, metres (the drop by the street route), sequence }. */
 export function boarded(shift, trip) {
   if (!shift.on || shift.done || shift.current?.tripId === trip.tripId) return shift;
   const mood = moodFor(trip.tripId, trip.sequence ?? 0), clock = fareClock(trip.metres, mood);
-  return { ...shift, current: { tripId: trip.tripId, mood: mood.id, clock, left: clock, moves: 0, crashes: 0, jumps: 0 } };
+  return { ...shift, booked: null, current: { tripId: trip.tripId, mood: mood.id, clock, left: clock, moves: 0, crashes: 0, jumps: 0 } };
 }
 
 /** Style events (combo.mjs) and 'stop' (a clean stop): the chain, and this fare's own counts. */
