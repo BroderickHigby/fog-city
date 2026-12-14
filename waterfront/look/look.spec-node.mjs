@@ -116,6 +116,7 @@ test('createLook scales the sun, sky light and haze on top of the atmosphere', a
     render: (scene, cam) => calls.push([scene, cam]),
   };
   const look = createLook(renderer, { level: 'low' });
+  assert.equal(renderer.shadowMap.type, T.PCFShadowMap);
   const scene = new T.Scene();
   const sun = new T.DirectionalLight(); sun.name = 'atmosphere-sun';
   const hemi = new T.HemisphereLight(); hemi.name = 'atmosphere-hemisphere';
