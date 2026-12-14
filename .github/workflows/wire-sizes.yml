@@ -25,8 +25,14 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # (the script needs only Node and curl, so there is no pnpm here and nothing to cache)
+          package-manager-cache: false
       - name: Measure fogcity.fun
-        run: node scripts/qa/waterfront/wire-sizes.mjs --site "${{ inputs.site || 'https://fogcity.fun/' }}" --json wire-sizes.json | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          SITE: ${{ inputs.site || 'https://fogcity.fun/' }}
+        run: |
+          set -o pipefail
+          node scripts/qa/waterfront/wire-sizes.mjs --site "$SITE" --json wire-sizes.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Measure the Cloudflare preview
         if: ${{ !inputs.site }}
         continue-on-error: true
