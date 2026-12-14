@@ -10,6 +10,10 @@
 // or ?coitStatue=0) hides it and leaves the empty plinth, as the hill has been since June 2020.
 import * as T from 'three';
 import { STREET_COLORS } from '../fleet-colors.mjs';
+import {pointGrid} from '../street-life/plan.mjs';
+import {streetModel} from '../street-vehicles.mjs';
+import {parkingShade} from '../parked-detail.mjs';
+import {fleetDrawLift} from '../vehicle-ground.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {parkCars} from '../marina-landmarks/cars.js';
 import {personParts, CLOTHES, SKIN} from '../cable-car/model.js';
@@ -130,6 +134,22 @@ export function parkedInStalls(list = stalls(), occupancy = .7) {
     nudge: (hash01('coit-n' + s.index) - .5) * .3}));
 }
 
+// The loop has both a grade and a crossfall. Fit one rigid plane through
+// the four tyre patches after the car's small shift towards the kerb.
+function stallPose(car, ground) {
+  const {wheelbaseM, trackM} = streetModel(car.model);
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  const x = car.x + sin * car.nudge, z = car.z - cos * car.nudge;
+  const height = (right, forward) => ground(x + cos * right + sin * forward, z + sin * right - cos * forward);
+  const fl = height(-trackM / 2, wheelbaseM / 2), fr = height(trackM / 2, wheelbaseM / 2);
+  const rl = height(-trackM / 2, -wheelbaseM / 2), rr = height(trackM / 2, -wheelbaseM / 2);
+  const y = (fl + fr + rl + rr) / 4 + fleetDrawLift(x, z);
+  const pitch = Math.atan((fl + fr - rl - rr) / (2 * wheelbaseM));
+  // With YXZ rotation the roll is about the pitched longitudinal axis.
+  const roll = Math.atan((fr + rr - fl - rl) / (2 * trackM) * Math.cos(pitch));
+  return new T.Matrix4().makeRotationFromEuler(new T.Euler(pitch, -car.heading, roll, 'YXZ')).setPosition(x, y, z);
+}
+
 /** Points along a polyline every `step` metres, with the unit direction there. */
 function along(line, step, start = 0) {
   const out = [];
@@ -221,7 +241,9 @@ function telescope(b, ground, {x, z, look}) {
 function buildPlaza(ground) {
   const b = new Builder();
   const paint = rgb('#d9d6cb'), kerb = rgb('#a19c92'), stone = rgb('#8b8273'), cap = rgb('#a39b8d');
-  for (const [a, c] of stallLines()) b.stripe(a, c, .11, ground, .045, paint, 2.5);
+  // Paint follows the same raised ribbon as the tyres, even across grade changes.
+  const pavement = (x, z) => ground(x, z) + fleetDrawLift(x, z);
+  for (const [a, c] of stallLines()) b.stripe(a, c, .10, pavement, .013, paint, .5);
   // Granite kerb on the tower side, the rubble parapet on the downhill side, near the tower only.
   const inner = edgeLine(LOOP, HALF + .12), outer = edgeLine(LOOP, -(HALF + .35));
   for (let i = 1; i < LOOP.length; i++) {
@@ -266,9 +288,13 @@ function statueFlag(option) {
  * Call state.update(eye) each frame: it swaps the tower's far tier by distance (far.mjs). */
 export function addCoitPlaza(scene, ground, options = {}) {
   const farTier = createCoitFarTier(scene);
-  let towerY, lot, distant = true;
+  // Keep the parallel kerb planner out of every painted bay, including
+  // empty ones, even before the hill or its cars finish streaming.
+  const bays = stalls(), reserved = pointGrid(bays.map(({x, z}) => [x, z]));
+  const occupied = (x, z) => Math.abs(x - TOWER[0]) < REACH + 4 && Math.abs(z - TOWER[1]) < REACH + 4 && reserved.near(x, z, 4);
+  let towerY, lot, shade, distant = true;
   const state = {mesh: null, figure: null, visitors: null, cars: null, statue: STATUE, showStatue: statueFlag(options.statue),
-    far: farTier.state, carsReady: null, update};
+    far: farTier.state, carsReady: null, occupied, update};
 
   function update(eye) {
     farTier.update(eye);
@@ -280,14 +306,27 @@ export function addCoitPlaza(scene, ground, options = {}) {
     const distance = Math.hypot(eye.x - TOWER[0], dy, eye.z - TOWER[1]);
     distant = wantFar(distant, distance);
     if (!state.carsReady && distance <= FAR_FROM_M) {
-      state.carsReady = parkCars(group, parkedInStalls(), {
+      const cars = parkedInStalls(bays);
+      for (const car of cars) car.pose = stallPose(car, ground);
+      state.carsReady = parkCars(group, cars, {
         load: options.loadVehicle, loadFar: options.loadVehicleFar,
         ground, shadows: true, disposed: () => false,
-      }).then(result => { lot = result; }).catch(error => console.warn('[coit] parked cars', error));
+      }).then(result => {
+        lot = result;
+        // A failed model must never leave a shadow in an empty stall.
+        if (lot.count !== cars.length) return;
+        shade = parkingShade(group, cars.length);
+        cars.forEach((car, i) => {
+          const model = streetModel(car.model);
+          shade.place(i, car.pose, model.bodyWidthM, model.lengthM);
+        });
+        shade.finish(cars.length);
+      }).catch(error => console.warn('[coit] parked cars', error));
     }
     // Use the current camera even when it moved away during a load. Never
     // show the temporary all-near batches as individual families arrive.
     group.visible = !distant && !!lot;
+    if (shade) shade.mesh.visible = distance < 150;
     if (group.visible) lot.setViewer(eye.x, eye.z, dy);
   }
   const attempt = () => {
