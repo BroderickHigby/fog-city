@@ -18,6 +18,7 @@ import { recordRace, STORIES, RIVAL_IDS, rivalCard } from './rivals-story.mjs';
 import { upgradedTune, isBoardRun } from './upgrades.mjs';
 import { createLoadout } from './apply-loadout.js';
 import { itemOf, forSale, priceText, CARS } from './catalog.mjs';
+import { planWonCar } from './won-car.mjs';
 import { createTaximeter, signedDollars } from '../taximeter.mjs';
 import { BOOST } from '../race/boost.mjs';
 
@@ -53,8 +54,9 @@ export async function openGarage(ctx = {}, tab = 'paint') {
 
 /**
  * ctx: { race, meter, cab (the player's taxi view), scene, audio() (street audio or null), car() (the
- * player's car), vehicle() (the model id the player drives), parked (main.js's parked cars), ground(x, z),
- * params, $ }.
+ * player's car), vehicle() (the model id the player drives), ground(x, z), params, $, and for a won car
+ * by the taxi: taxi() (the taxi's state), setDown(record) and pickUp(id) (main.js: a stray in the street,
+ * or out of it), carBlocked(model, state) }.
  */
 export function startProgress(ctx) {
   const c = progressCore(ctx.meter);
@@ -127,25 +129,25 @@ export function startProgress(ctx) {
     takeFares: () => { c.garage?.close(); document.getElementById('hail')?.click(); },
     startRace: () => { c.garage?.close(); (document.getElementById('race-start'))?.click(); } };
 
-  // ---- a won car beside the taxi (the any-car takeover then drives it: E)
-  let parkedWon = null;
+  // ---- a won car by the taxi: set down in the street as a stray (main.js setDownCar), driven with F or E beside it
+  let parkedWon = null; // the record of the won car that is out, one at a time
+  /** 'behind' or 'ahead' (of the taxi) when the car is set down, false when not (no room, or the player is in it). */
   async function parkWonCar(item) {
-    if (!ctx.parked || !ctx.car) return false;
-    const { rideRecord } = await import('../sports-cars.mjs');
+    if (!ctx.setDown || !ctx.car) return false;
     const { sportsVehicles, streetVehicles } = await import('../street-vehicles.mjs');
     const { makeCar } = await import('../../src/sim/car.ts');
-    const model = [...sportsVehicles, ...streetVehicles].find((m) => m.id === item.model);
-    if (!model) return false;
-    if (parkedWon) { const i = ctx.parked.cars.indexOf(parkedWon); if (i >= 0 && !parkedWon.occupied) ctx.parked.cars.splice(i, 1); }
-    const car = ctx.car();
-    // (8 m behind the taxi, as ?cab=<sports car> puts the taxi 8 m behind the car)
-    const x = car.x - Math.sin(car.heading) * 8, z = car.z + Math.cos(car.heading) * 8;
-    const r = rideRecord(model, makeCar(x, z, car.heading, ctx.ground?.(x, z) ?? car.y ?? 0));
-    r.id = 'parked:won:' + item.id;
-    r.paint = item.paint;
-    ctx.parked.cars.push(r);
-    parkedWon = r;
-    return true;
+    const taxi = ctx.taxi?.() ?? ctx.car();
+    // (the won car that is out goes back first: its place is free for this one)
+    const before = parkedWon, wasOut = Boolean(before && ctx.pickUp?.(before.id));
+    const plan = planWonCar(item, [...sportsVehicles, ...streetVehicles], taxi,
+      (x, z, heading) => makeCar(x, z, heading, ctx.ground?.(x, z) ?? taxi.y ?? 0),
+      (model, state) => Boolean(ctx.carBlocked?.(model, state)));
+    if (!plan || !(await ctx.setDown(plan.record))) {
+      if (wasOut) await ctx.setDown(before);
+      return false;
+    }
+    parkedWon = plan.record;
+    return plan.where;
   }
 
   // ---- the pause menu's entry

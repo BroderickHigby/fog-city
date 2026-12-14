@@ -1,0 +1,49 @@
+// A won car in the street (the garage's "Park it by your taxi"): the record the game keeps for it and
+// the spot it is set down at. Pure: main.js draws the car and makes it drivable (setDownCar).
+
+/** The id of a won car's street record, and the key of its own driven view. */
+export const wonCarId = (item) => 'parked:won:' + item.id;
+
+/**
+ * The street record of a won car: a stray (main.js), a car that came after the start, drawn by its own
+ * driven view under `viewKey` and driven with F or E beside it.
+ *
+ * Not `rideRecord` (sports-cars.mjs), which this used before: that record starts `taken` (the player is
+ * in it at the start), and a taken car has no picture, no body to hit and no door prompt. And not a car
+ * of the parked fleet: the parked view draws the cars of the start only.
+ */
+export function wonCarRecord(item, model, state) {
+  const id = wonCarId(item);
+  return { id, model, mass: model.mass, state, home: state, seed: 0, paint: item.paint, awake: false, stray: true, viewKey: id };
+}
+
+/**
+ * The spots by the taxi, in the order tried, in metres from the taxi's centre along its length (ahead is
+ * positive): one car behind (as ?cab=<sports car> puts the taxi 8 m behind the car), one car ahead, then
+ * one car further each way.
+ */
+export const WON_CAR_SPOTS = Object.freeze([
+  Object.freeze({ where: 'behind', along: -8 }),
+  Object.freeze({ where: 'ahead', along: 8 }),
+  Object.freeze({ where: 'behind', along: -14 }),
+  Object.freeze({ where: 'ahead', along: 14 }),
+]);
+
+/**
+ * The plan for "Park it by your taxi": { record, where } with the record to set down and 'behind' or
+ * 'ahead', or null (the street has no model for the car, or no spot by the taxi has room).
+ *
+ * `models`: the street's vehicle models. `taxi`: the taxi's state (a compass heading: 0 is north, -z).
+ * `place(x, z, heading)`: the car state there, on the ground. `blocked(model, state)`: true where the car
+ * would stand in a wall or in something solid.
+ */
+export function planWonCar(item, models, taxi, place, blocked = () => false) {
+  const model = models.find((m) => m.id === item.model);
+  if (!model) return null;
+  const s = Math.sin(taxi.heading), c = Math.cos(taxi.heading);
+  for (const { where, along } of WON_CAR_SPOTS) {
+    const state = place(taxi.x + s * along, taxi.z - c * along, taxi.heading);
+    if (!blocked(model, state)) return { record: wonCarRecord(item, model, state), where };
+  }
+  return null;
+}
