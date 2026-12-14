@@ -1,6 +1,6 @@
 # Bay FM
 
-Bay FM opens with Dream Killer by ATNY. The radio edit of Love is the Funk trims 1.27 seconds of silence. Foolish Game has the first 28.37 seconds of the instrumental introduction trimmed. Both songs are loudness-matched and encoded as stereo MP3. The city guide plays on a separate channel.
+Bay FM opens with All I Want Is Tonight by Broderick Higby. The radio edit of Love is the Funk trims 1.27 seconds of silence. Foolish Game has the first 28.37 seconds of the instrumental introduction trimmed. Both songs are loudness-matched and encoded as stereo MP3. The city guide plays on a separate channel.
 
 ## Guest music
 
@@ -28,9 +28,10 @@ The earlier station breaks and artwork cues (`host/`) are no longer played.
 - **Real Friends** · ATNY
 - **Lost in the Music** · ATNY
 - **Thinkin of U** · ATNY
+- **All I Want Is Tonight** · Broderick Higby (original audio, cover and private metadata removed)
 - **Dream Killer** · ATNY
 - **Just Not The Same** · ATNY
 - **Born a Long Time Ago** · AI Daily Song
 - **Never Be the Same** · ATNY
 
-These 13 Suno recordings are distributed in the game and repository with the project owner’s permission. Artist names come from the source files. The stereo MP3s in [suno](./suno/) are level-matched for in-game playback. The radio edits of SHOW ME and Me vs Suno shorten explicit passages.
+These 14 Suno recordings are distributed in the game and repository with the project owner’s permission. Artist names come from the source files. The stereo MP3s in [suno](./suno/) are level-matched for in-game playback. The radio edits of SHOW ME and Me vs Suno shorten explicit passages.
