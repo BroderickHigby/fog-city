@@ -59,12 +59,15 @@ function now() {
   return warp.last;
 }
 performance.now = now;
-const epoch = RealDate.now() - realNow();
+// (PT_OPTIONS.clockAt: the page's calendar starts at that instant, epoch ms, for a scenario that needs a given day or hour)
+let epoch = (Number.isFinite(PT_OPTIONS.clockAt) ? PT_OPTIONS.clockAt : RealDate.now()) - realNow();
 class VirtualDate extends RealDate {
   constructor(...args) { if (args.length) super(...args); else super(VirtualDate.now()); }
   static now() { return Math.floor(epoch + now()); }
 }
 window.Date = VirtualDate;
+/** Set the calendar to `ms` (epoch ms) now, as a player's device clock that is changed: performance.now and timers do not jump. */
+pt.setDate = (ms) => { epoch += ms - VirtualDate.now(); return VirtualDate.now(); };
 
 // Timers on the virtual clock. With the warp off each one is also set on the real clock, so it fires on time.
 const timers = new Map();
@@ -260,6 +263,10 @@ function pathFor(i, w) {
       if (d < bestD) { bestD = d; best = k; }
     }
     g.at = best;
+    // (the metres left to the end of the points: a stop at the end is that far along the path, not as the crow flies)
+    let left = Math.hypot(pts[best][0] - i.car.x, pts[best][1] - i.car.z);
+    for (let k = best; k + 1 < pts.length; k++) left += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+    g.left = left;
     return (d) => {
       let k = best, left = d;
       while (k + 1 < pts.length) {
@@ -339,6 +346,7 @@ function think(i, w) {
   if (g.stop) {
     stop = { ...g.stop };
     if (g.kind === 'route' && Number.isFinite(g.stop.s)) stop.along = g.stop.s - i.routeMetres;
+    if (g.kind === 'points' && g.left > 40) stop.along = g.left;
   }
   const d = driveInput(c, path, { ...skill, top: plan.cap }, { top: plan.cap, offset: plan.offset, stop, noise: bot.wobble });
   const input = { throttle: d.throttle, brake: d.brake, reverse: d.reverse, steer: d.steer, arrived: d.arrived, limit: +d.limit.toFixed(1), hold: d.limit === 0, offset: plan.offset, why: plan.why };
