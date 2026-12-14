@@ -14,6 +14,11 @@ on:
     workflows: [Waterfront release]
     types: [completed]
     branches: [main]
+  # (a change to this check tests itself against the live site before it merges)
+  pull_request:
+    paths:
+      - .github/workflows/waterfront-live-smoke.yml
+      - scripts/qa/waterfront/smoke.mjs
   workflow_dispatch:
     inputs:
       site:
@@ -41,6 +46,9 @@ jobs:
         browser: [chrome, chromium, webkit, firefox]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # Firefox is a best effort: a CI runner's Firefox may still have no WebGL 2 (Dec 6-14 it had none, and
+    # every hourly run went red while the site was fine). Its result and screenshots are still uploaded.
+    continue-on-error: ${{ matrix.browser == 'firefox' }}
     env:
       WATERFRONT_PROFILE: ci-swiftshader
     steps:
@@ -56,7 +64,14 @@ jobs:
       - if: matrix.browser == 'chrome'
         run: google-chrome --version
       - name: Two fresh visitors load, take the wheel and drive
+        if: matrix.browser != 'firefox'
         run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
+      # (headless Firefox on Linux has no WebGL; a window on a virtual screen draws with Mesa's software GL)
+      - name: Two fresh visitors load, take the wheel and drive (Firefox, in a window on a virtual screen)
+        if: matrix.browser == 'firefox'
+        env:
+          SMOKE_HEADED: '1'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" firefox
       - if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -68,11 +83,17 @@ jobs:
     name: Visit fogcity.fun (Safari)
     runs-on: macos-latest
     timeout-minutes: 25
+    # Best effort too: GitHub's macOS arm64 runners are often short (Dec 2026: "the job was not acquired by a
+    # runner" after 15 min in about half the runs), and that says nothing about the site.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # (setup-node v5 caches the packageManager from package.json, pnpm, by default; this job has no pnpm
+          # and needs no packages, and the missing pnpm failed the job before Safari opened)
+          package-manager-cache: false
       - run: sudo safaridriver --enable
       - name: A fresh Safari loads, takes the wheel and drives
         run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" safari

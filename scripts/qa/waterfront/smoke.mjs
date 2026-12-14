@@ -27,6 +27,17 @@ const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
 const MENU_MS = Number(process.env.SMOKE_MENU_MS ?? (software ? 300000 : 180000));
 const DRIVE_MS = 60000, WATCH_MS = Number(process.env.SMOKE_WATCH_MS ?? 20000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A step that never answers (a page.evaluate on a page whose main thread is stuck, a browser that will not
+// close) fails after `ms` with its name, so the run reports where it stopped. (2026-12-14: every WebKit run
+// since Dec 6 hung silently until the job's 25 min limit.)
+const STEP_MS = Number(process.env.SMOKE_STEP_MS ?? 60000);
+function within(ms, what, promise) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(Error(`${what} did not answer within ${Math.round(ms / 1000)} s`)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+const t0 = Date.now();
+const log = (n, text) => console.log(`[${String(Math.round((Date.now() - t0) / 1000)).padStart(4)} s] ${browserName} visitor ${n}: ${text}`);
 const players = browserName === 'safari' ? 1 : Math.max(1, Number(process.env.SMOKE_PLAYERS ?? 2));
 const reports = [];
 const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), players: reports }, null, 2));
@@ -54,10 +65,12 @@ function fail(state, what) {
 /** Waits for `done(state)`, failing at once on the recovery dialog or a page error. */
 async function until(report, read, done, ms, what) {
   const deadline = Date.now() + ms;
-  let state = null;
+  let state = null, last = '';
   while (Date.now() < deadline) {
-    state = await read();
+    state = await within(STEP_MS, `Reading the page (${what})`, read());
     report.state = state;
+    const now = `mode ${state?.mode} driveReady ${state?.driveReady}`;
+    if (now !== last) { log(report.player, now); last = now; }
     if (state?.failed) throw fail(state, 'The game showed its failure dialog');
     assert.deepEqual(report.errors, [], 'Errors on the page');
     if (done(state)) return state;
@@ -70,11 +83,17 @@ async function playwright(report, n) {
   const pw = await import('@playwright/test');
   const chromiumFamily = ['chromium', 'chrome', 'brave'].includes(browserName);
   const brave = process.env.BRAVE_PATH || (process.platform === 'darwin' ? '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' : '/usr/bin/brave-browser');
-  const browser = await pw[chromiumFamily ? 'chromium' : browserName].launch({
+  // SMOKE_HEADED=1 opens a window (CI: under xvfb-run). Headless Firefox on a Linux runner has no WebGL at all;
+  // headed under Xvfb it draws with Mesa's software GL.
+  const browser = await within(STEP_MS * 2, 'Starting the browser', pw[chromiumFamily ? 'chromium' : browserName].launch({
+    headless: process.env.SMOKE_HEADED !== '1',
     channel: browserName === 'chrome' ? 'chrome' : undefined,
     executablePath: browserName === 'brave' ? brave : process.env.SMOKE_EXECUTABLE || undefined,
     args: chromiumFamily ? ['--mute-audio', '--no-sandbox', '--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])] : [],
-  });
+    // (Firefox turns WebGL off on a GPU it does not know, which is every CI runner; a visitor's Firefox has it on)
+    firefoxUserPrefs: browserName === 'firefox' ? { 'webgl.force-enabled': true, 'webgl.disabled': false } : undefined,
+  }));
+  log(n, `browser started (${browser.version()})`);
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
@@ -90,10 +109,11 @@ async function playwright(report, n) {
   try {
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
     assert.equal(response?.status(), 200, 'The page did not load');
+    log(n, 'page loaded');
     return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE));
   } finally {
-    await page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 }).catch(() => {});
-    await browser.close();
+    await within(20000, 'The screenshot', page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 })).catch(() => {});
+    await within(30000, 'Closing the browser', browser.close()).catch((error) => log(n, error.message));
   }
 }
 
@@ -130,7 +150,8 @@ async function play(report, read, drive) {
   const menu = await until(report, read, (s) => s?.mode === 'intro' && s.driveReady, MENU_MS, 'The start menu');
   report.menuSeconds = Math.round((Date.now() - started) / 1000);
   report.revision = menu.revision;
-  await drive();
+  log(report.player, `start menu in ${report.menuSeconds} s; taking the wheel`);
+  await within(STEP_MS, 'Pressing Take the wheel', drive());
   await until(report, read, (s) => s?.mode === 'driver', DRIVE_MS, 'Taking the wheel');
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
@@ -152,6 +173,14 @@ async function visit(n) {
     process.exitCode = 1;
   }
 }
+// The whole check gives up before the job's own time limit, so the report and screenshots still get saved.
+const TOTAL_MS = Number(process.env.SMOKE_TOTAL_MS ?? 18 * 60000);
+setTimeout(async () => {
+  console.error(`FAILED ${browserName}: the check did not finish within ${Math.round(TOTAL_MS / 60000)} min`);
+  for (const r of reports) if (r.ok === undefined) { r.ok = false; r.failure = `still running at ${Math.round(TOTAL_MS / 60000)} min (last state ${JSON.stringify(r.state ?? null)})`; console.error(`  visitor ${r.player}: ${r.failure}`); }
+  await save().catch(() => {});
+  process.exit(1);
+}, TOTAL_MS).unref();
 try {
   // (the second visitor arrives a few seconds after the first, as a friend joining would)
   await Promise.all(Array.from({ length: players }, (_, i) => sleep(i * 5000).then(() => visit(i + 1))));
