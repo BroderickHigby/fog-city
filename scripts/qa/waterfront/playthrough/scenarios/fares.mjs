@@ -11,14 +11,14 @@ const STARTS = {
   'pacific-heights': 'Fillmore Street', 'inner-richmond': 'Clement Street', castro: 'Castro Street', 'inner-sunset': 'Irving Street',
 };
 
-/** One fare, from the booking to the receipt. Returns the step entries' common result. */
-export async function driveFare(s, n) {
+/** One fare, from the booking to the receipt. `ask`: how the player asks for a rider (X on the pad; E by key). */
+export async function driveFare(s, n, { ask = () => s.tap(2, 10) } = {}) {
   const booked = await s.step(`Fare ${n}: a rider is booked`, async () => {
     const before = s.last?.fare.phase === 'complete' ? s.last.fare.tripId : null;
     let asked = -100;
     const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
       // (X on the pad asks for a rider, as E does on the keyboard; the shift asks by itself after a fare)
-      fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+      fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, toPickup: Math.round(v.fare.target.s - v.route.s), route: Math.round(v.route.length) };
   });
   if (!booked.ok) return false;

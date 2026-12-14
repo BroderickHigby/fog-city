@@ -33,6 +33,10 @@ const pt = (window.__pt = { version: 1, findings: [], trace: [], notes: [] });
 // view.extra[name] to what the scenario reads.
 pt.goals = {};
 pt.views = {};
+// inputHook(input, info, polls), when a page file sets it, is called on every poll of the pad: input is the
+// driver's ({ throttle, brake, steer, ... }, null when the bot is idle). It returns the input the pad shows
+// ({ pad: null } for a pad at rest, when the hook plays by keys of its own).
+pt.inputHook = null;
 
 // ------------------------------------------------------------------ the draw gate
 let drawing = !PT_OPTIONS.noDraw;
@@ -208,7 +212,9 @@ const bot = (pt.bot = {
       if (bot.input) { bot.input = null; show(null, null); }
       if (now() - bot.lastWatch >= WATCH_MS) bot.read();
     }
-    if (bot.taps.size) show(bot.input, bot.info);
+    // (a scenario's own input on top of the driver's, every poll: keys held for the driver's input, page files)
+    if (pt.inputHook) show(pt.inputHook(driving ? bot.input : null, bot.info, padState.polls), bot.info);
+    else if (bot.taps.size) show(bot.input, bot.info);
   },
   /** Read the game once, and let the watch see it. */
   read() {
