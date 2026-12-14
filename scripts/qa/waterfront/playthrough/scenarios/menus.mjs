@@ -4,6 +4,7 @@
 // cannot reach an item or cannot leave one, or when a press takes the game off its page.
 import { StepFailed } from '../session.mjs';
 import { stopRaceByKeys, tapKey } from './bindings.mjs';
+import { rearm } from './starts.mjs';
 
 const PAGE = new URL('../keys.page.js', import.meta.url);
 
@@ -14,7 +15,7 @@ const look = (s) => s.eval(() => {
   return {
     alive: Boolean(window.__menuMark), url: location.href, t: i ? +(i.simTick / 60).toFixed(2) : null, mode: i?.mode ?? null,
     menuOpen: opt ? !opt.hidden : null, focus: a ? a.id || `${a.tagName}:${(a.textContent || '').trim().slice(0, 24)}` : null, inMenu: Boolean(opt?.contains(a)),
-    fare: i?.phase ?? null, race: i?.race.phase ?? null, onFoot: Boolean(i?.onFoot), weather: i?.weather ?? null, cents: i?.earnings.cents ?? null,
+    fare: i?.phase ?? null, trip: i?.tripId ?? null, race: i?.race.phase ?? null, onFoot: Boolean(i?.onFoot), weather: i?.weather ?? null, cents: i?.earnings.cents ?? null,
     radio: i?.radio ? { enabled: i.radio.enabled, title: i.radio.title, hostOn: i.radio.hostOn } : null,
     mute: document.getElementById('mute')?.textContent ?? null, host: document.getElementById('radio-host')?.value ?? null,
     route: document.getElementById('waterfront-route')?.value ?? null, guideRows: document.querySelectorAll('#pause-keys dt').length,
@@ -136,14 +137,6 @@ function pauseScenario(kind) {
         await s.step('Open the game again', () => startDrive(s, scenario.query));
       }
 
-      await s.step('"Start taxi fare" books a rider, and again cancels it', async () => {
-        const a = await choose(s, input, 'fare');
-        const b = await choose(s, input, 'fare');
-        if (a.fare !== 'pickup') throw new StepFailed(`"Start taxi fare" left the fare at "${a.fare}"`, { a });
-        if (b.fare === 'pickup') throw new StepFailed('A second "Start taxi fare" did not cancel the booking', { b });
-        return { booked: a.fare, after: b.fare, presses: a.presses };
-      });
-
       await s.step('"Race Dax" offers the race', async () => {
         const a = await choose(s, input, 'race-dax');
         if (!['offered', 'grid', 'countdown'].includes(a.race)) throw new StepFailed(`"Race Dax" left the race at "${a.race}"`, { a });
@@ -152,14 +145,35 @@ function pauseScenario(kind) {
         return { race: a.race, after: b.race, menuOpen: a.menuOpen };
       });
 
-      await s.step('"Ride along" hands the wheel over, and "Take the wheel" takes it back', async () => {
-        const a = await choose(s, input, 'ride', 3);
-        if (a.mode !== 'tour') throw new StepFailed(`"Ride along" left the mode at "${a.mode}"`, { a });
-        const b = await choose(s, input, 'ride', 2);
-        if (b.mode !== 'driver') throw new StepFailed(`"Take the wheel" left the mode at "${b.mode}"`, { b });
-        await s.goal({ kind: 'brake' }); await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 }); await s.goal({ kind: 'idle' });
-        return { mode: [a.mode, b.mode] };
+      await s.step(`In a race, ${kind === 'keys' ? 'Esc' : 'Start'} opens the menu and ${kind === 'keys' ? 'Esc' : 'B'} closes it`, async () => {
+        // (the open menu pauses a race: race/pause.mjs)
+        if ((await look(s)).menuOpen) { await input.close(s); await s.pass(.3); }
+        await tapKey(s, 't'); await s.pass(.5); await tapKey(s, 't');
+        await s.until('the race grid', (v) => ['grid', 'countdown', 'racing'].includes(v.race.phase), { sim: 15 });
+        await s.pass(2);
+        await input.open(s);
+        await new Promise((r) => setTimeout(r, 2500));
+        const a = await look(s);
+        await input.down(s); await new Promise((r) => setTimeout(r, 2500));
+        const b = await look(s);
+        await input.close(s);
+        await new Promise((r) => setTimeout(r, 2500));
+        const c = await look(s);
+        const bad = [];
+        if (!a.menuOpen) bad.push('the menu did not open');
+        else if (a.focus === b.focus) bad.push(`${kind === 'keys' ? 'the down arrow' : 'the d-pad'} did not move the focus (it stayed on ${a.focus})`);
+        if (c.menuOpen) bad.push('the menu did not close: the race stays paused');
+        if (bad.length) {
+          // (out by the keyboard, so the run goes on)
+          if (c.menuOpen) await tapKey(s, 'Escape');
+          await new Promise((r) => setTimeout(r, 1500));
+          await stopRaceByKeys(s);
+          throw new StepFailed(`In a race (${a.race}): ${bad.join('; ')}`, { a, b, c });
+        }
+        await stopRaceByKeys(s);
+        return { race: a.race, focus: [a.focus, b.focus] };
       });
+
 
       await s.step('"Get out" and "Get back in"', async () => {
         const a = await choose(s, input, 'walk', 2);
@@ -240,33 +254,22 @@ function pauseScenario(kind) {
         return { cents: [v0.cents, a.cents], menuAfter: b.menuOpen, moved: Math.hypot(a.car.x - v0.car.x, a.car.z - v0.car.z).toFixed(0), speed: c.car.speed };
       });
 
-      await s.step(`In a race, ${kind === 'keys' ? 'Esc' : 'Start'} opens the menu and ${kind === 'keys' ? 'Esc' : 'B'} closes it`, async () => {
-        // (the open menu pauses a race: race/pause.mjs)
-        if ((await look(s)).menuOpen) { await input.close(s); await s.pass(.3); }
-        await tapKey(s, 't'); await s.pass(.5); await tapKey(s, 't');
-        await s.until('the race grid', (v) => ['grid', 'countdown', 'racing'].includes(v.race.phase), { sim: 15 });
-        await s.pass(2);
-        await input.open(s);
-        await new Promise((r) => setTimeout(r, 2500));
-        const a = await look(s);
-        await input.down(s); await new Promise((r) => setTimeout(r, 2500));
-        const b = await look(s);
-        await input.close(s);
-        await new Promise((r) => setTimeout(r, 2500));
-        const c = await look(s);
-        const bad = [];
-        if (!a.menuOpen) bad.push('the menu did not open');
-        else if (a.focus === b.focus) bad.push(`${kind === 'keys' ? 'the down arrow' : 'the d-pad'} did not move the focus (it stayed on ${a.focus})`);
-        if (c.menuOpen) bad.push('the menu did not close: the race stays paused');
-        if (bad.length) {
-          // (out by the keyboard, so the run goes on)
-          if (c.menuOpen) await tapKey(s, 'Escape');
-          await new Promise((r) => setTimeout(r, 1500));
-          await stopRaceByKeys(s);
-          throw new StepFailed(`In a race (${a.race}): ${bad.join('; ')}`, { a, b, c });
-        }
-        await stopRaceByKeys(s);
-        return { race: a.race, focus: [a.focus, b.focus] };
+      await s.step('"Ride along" hands the wheel over, and "Take the wheel" takes it back', async () => {
+        const a = await choose(s, input, 'ride', 3);
+        if (a.mode !== 'tour') throw new StepFailed(`"Ride along" left the mode at "${a.mode}"`, { a });
+        const b = await choose(s, input, 'ride', 2);
+        if (b.mode !== 'driver') throw new StepFailed(`"Take the wheel" left the mode at "${b.mode}"`, { b });
+        await s.goal({ kind: 'brake' }); await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 }); await s.goal({ kind: 'idle' });
+        return { mode: [a.mode, b.mode] };
+      });
+
+      await s.step('"Start taxi fare" books a rider, and again cancels it', async () => {
+        const a = await choose(s, input, 'fare');
+        const b = await choose(s, input, 'fare');
+        if (a.fare !== 'pickup') throw new StepFailed(`"Start taxi fare" left the fare at "${a.fare}"`, { a });
+        // (the shift books its next rider by itself after a while: a cancel is the booking gone, or a new one)
+        if (b.fare === 'pickup' && b.trip === a.trip) throw new StepFailed('A second "Start taxi fare" did not cancel the booking', { b });
+        return { booked: a.fare, after: b.fare, presses: a.presses };
       });
 
       await s.step(`The menu closes with ${kind === 'keys' ? 'Esc' : 'B'} from deep in the list`, async () => {
@@ -355,7 +358,11 @@ function startScenario(kind) {
         const where = await s.eval(() => document.getElementById('intro-location').value);
         const id = await s.eval(() => document.querySelector('#intro .mc-go')?.id);
         await focusOn(id);
+        const url0 = s.page.url();
         await input.choose(s);
+        // (a start other than the page's own loads the page again: the bot is set up again on the new page)
+        await wait(2500);
+        if (s.page.url() !== url0) await rearm(s);
         await s.until('the drive (after the page loads the start)', (v) => v.ready && v.mode === 'driver', { sim: 60, wall: 300 });
         const url = new URL(s.page.url());
         return { chosen: where, view: url.searchParams.get('view'), pressed: id };

@@ -10,7 +10,7 @@ const PAGE = new URL('../keys.page.js', import.meta.url);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** After the page loaded again: the bot's skill, its pad and the warp, as boot() sets them. */
-async function rearm(s, { wall = 300 } = {}) {
+export async function rearm(s, { wall = 300 } = {}) {
   const t0 = Date.now();
   for (;;) {
     const ok = await s.page.evaluate(() => Boolean(window.__waterfront && window.__pt)).catch(() => false);
@@ -82,7 +82,7 @@ export const startsAll = {
         await arrowTo(s, 'drive');
         await tapKey(s, 'Enter');
         // (a start other than the page's own loads the page again: a new page, the bot set up again)
-        await sleep(1500);
+        await sleep(2500);
         if (s.page.url() !== url0) await rearm(s);
         const v = await s.until('the drive at the new start', (v) => v.ready && v.mode === 'driver', { sim: 60, wall: 300 });
         const url = new URL(s.page.url());
@@ -148,12 +148,16 @@ export const flight = {
     if (!open.ok) return;
     const up = await s.step('More, then "Fly around", by keys', async () => {
       const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });
+      // (with ?fly=1 the start menu gives its first focus to "Fly around", which sits in the closed More view: the
+      // focus stays on the page and the arrows do nothing. A player then clicks into the menu or presses Tab.)
+      const first = await s.eval(() => document.activeElement?.id || document.activeElement?.tagName);
+      if (!await s.eval(() => document.getElementById('intro').contains(document.activeElement))) await tapKey(s, 'Tab');
       await arrowTo(s, moreId); await tapKey(s, 'Enter'); await sleep(400);
       await arrowTo(s, 'fly-start'); await tapKey(s, 'Enter');
       const v = await s.until('flight', (v) => v.mode === 'flight', { sim: 20, wall: 120 });
       const a = await sky(s);
       if (a.hud || a.intro) throw new StepFailed(`In flight the driving HUD is ${a.hud ? 'shown' : 'hidden'} and the start menu ${a.intro ? 'shown' : 'hidden'}`, { a });
-      return { t: v.t, label: a.returnLabel };
+      return { t: v.t, label: a.returnLabel, firstFocus: first };
     });
     if (!up.ok) return;
     await s.step('Fly for a minute', async () => {
