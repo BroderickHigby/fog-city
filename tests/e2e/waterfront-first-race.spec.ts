@@ -141,11 +141,24 @@ test("a new player races the first race from the menu to the finish with the key
   await page.keyboard.press("Escape");
   await expect(page.locator("#intro-location")).toBeHidden();
   await expect(race).toBeFocused();
+  // Sample the switch to driving itself. A locator retry would miss a blank
+  // first frame on slow devices. Muted players get the same visual start.
+  await page.evaluate(() => {
+    const hud = document.getElementById("hud")!;
+    const first = new MutationObserver(() => {
+      if (hud.hidden) return;
+      first.disconnect();
+      const count = document.getElementById("race-count")!;
+      hud.dataset.firstCue = hud.classList.contains("launching") && !count.hidden ? count.textContent ?? "" : "";
+    });
+    first.observe(hud, { attributes: true, attributeFilter: ["hidden"] });
+  });
   await page.keyboard.press("Enter");
   // From here the race runs only when the test steps it (the drawn frames add no time of their own), so
   // the driver's reactions are the same on a fast machine and a slow one.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.film({ clock: true }));
 
+  await expect(page.locator("#hud")).toHaveAttribute("data-first-cue", "3");
   expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().race.phase)).toBe("countdown");
   // The race starts from where the menu showed the taxi: its grid place, with no jump across the city.
   const grid = await page.evaluate(() => {

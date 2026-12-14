@@ -130,10 +130,16 @@
         <div class="speed-line"><span id="speed" aria-live="off">0</span><small>MPH</small></div>
         <div class="gear-line"><span id="trans">D1</span><span class="rpm"><i id="rev"></i></span></div>
       </div>
-      <div id="hud-messages">
-        <div id="notice" role="status" hidden></div>
-        <button id="caption-toggle" type="button" aria-expanded="false" aria-controls="bayfm-line" aria-label="Bay FM captions" hidden>Bay FM</button>
-        <div id="bayfm-line" role="status" aria-live="polite" hidden></div>
+      <div id="ride-stack">
+        <div id="hud-messages">
+          <div id="notice" role="status" hidden></div>
+          <button id="caption-toggle" type="button" aria-expanded="false" aria-controls="bayfm-line" aria-label="Bay FM captions" hidden>Bay FM</button>
+          <div id="bayfm-line" role="status" aria-live="polite" hidden></div>
+        </div>
+        <div id="ride-panel">
+          <div id="lively-caption" role="status" aria-atomic="true"></div>
+          <button id="sticky-take" hidden>Take the wheel</button>
+        </div>
       </div>
       <div id="race-fade" aria-hidden="true"></div>
       <div id="race-status" hidden><b id="race-place">1st</b><span id="race-gap"></span><span id="race-clock"></span></div>

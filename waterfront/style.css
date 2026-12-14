@@ -1250,3 +1250,104 @@ body:has(#hud.launching) #race-standings { display: none !important; }
   #hud #trip-meter { gap: 10px; padding: 6px 8px; }
   #hud #trip-meter strong { font-size: 18px; }
 }
+
+/* Keep the rider's words and the Ride Along control in one flow, clear of the pedals. */
+#ride-panel {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+#hud:has(#options:not([hidden])) #ride-panel { visibility: hidden; }
+#lively-caption:empty { position: absolute; }
+#lively-caption:not(:empty) {
+  max-width: 440px; padding: 9px 14px; border-radius: 10px;
+  color: #fff8e8; background: rgb(10 23 28 / .92);
+  font: 600 15px/1.35 system-ui, sans-serif; text-wrap: pretty;
+}
+#lively-caption b {
+  display: block; margin-bottom: 2px; color: var(--gold);
+  font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+}
+#sticky-take {
+  flex: none; min-height: 44px; padding: 8px 16px;
+  color: var(--ink); background: rgb(15 26 29 / .94); border: 1px solid var(--gold); border-radius: 24px;
+  font: 650 14px/1.25 system-ui, sans-serif;
+}
+#hud-messages:has(#sticky-arrow:not([hidden])) #notice.park-drop { display: none; }
+#ride-stack { display: contents; }
+#ride-stack:has(#sticky-take:not([hidden]), #lively-caption:not(:empty)) {
+  position: absolute; inset: 0;
+  @media not (pointer: coarse) {
+    /* The F prompt, its one-time hint and the radio set the height below the ride. */
+    display: flex; flex-direction: column-reverse; gap: 8px; padding-bottom: 28px;
+    & #hud-messages {
+      display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; min-height: 92px;
+    }
+    & :is(#act-prompt, #act-hint, #move-prompt, #notice, #bayfm-line) {
+      position: static; transform: none; max-width: min(560px, 100%);
+    }
+    /* Leave the bottom corners for the map and speedometer in narrow windows. */
+    @media (max-width: 1040px) {
+      padding-inline: 224px 162px;
+      & #lively-caption { font-size: 13px; }
+    }
+    @media (max-width: 640px) { padding-inline: 168px 112px; }
+    @media (max-width: 540px) {
+      padding: 0 12px 260px;
+      & #ride-panel { flex-direction: column; }
+    }
+  }
+  @media (pointer: coarse) {
+    /* The message column ends at the rider, even when their words wrap. */
+    display: grid; grid-template-rows: minmax(0, 1fr) auto;
+    & #hud-messages {
+      grid-row: 1 / 2; bottom: var(--pad-gap);
+      display: flex; flex-direction: column; align-items: flex-end;
+    }
+    & :is(#notice, #caption-toggle) { flex: none; }
+    & #bayfm-line {
+      min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      pointer-events: auto; touch-action: pan-y;
+    }
+    & #ride-panel {
+      grid-row: 2; flex-direction: column;
+      margin: 0 var(--pad-right) calc(var(--pad-bottom) + var(--pad-height) + var(--pad-gap)) var(--pad-left);
+    }
+    & #lively-caption { font-size: 13px; padding: 7px 12px; }
+    & #sticky-take { font-size: 13px; }
+    /* Use the space under Playground for the radio toggle. */
+    #hud:has(#trip-meter:not([hidden])) & #caption-toggle {
+      position: fixed; left: var(--pad-left); top: calc(var(--pad-top) + var(--map-height) + 164px);
+    }
+    @media (min-height: 481px) and (max-height: 540px) and (min-width: 740px) {
+      & #ride-panel { flex-direction: row; margin-right: calc(var(--pad-right) + 80px); }
+    }
+    @media (max-height: 480px) and (min-width: 510px) {
+      & #ride-panel { flex-direction: row; align-items: flex-end; }
+      & #lively-caption { max-width: 340px; padding: 6px 10px; }
+      /* On short screens the meter has room below it for both Bay FM and Get out. */
+      #hud:has(#trip-meter:not([hidden])) & #caption-toggle {
+        left: auto; top: calc(var(--pad-top) + 120px); right: var(--pad-right); padding-inline: 7px;
+      }
+      #hud:has(#touch-interact:not([hidden])):has(#trip-meter:not([hidden])) & #caption-toggle {
+        right: calc(var(--pad-right) + 70px);
+      }
+      & :is(#notice, #bayfm-line) { padding-block: 2px; }
+    }
+    @media (max-height: 400px) and (min-width: 510px) {
+      & #ride-panel { margin-left: calc(var(--pad-left) + var(--map-width) + var(--pad-gap)); }
+      & #sticky-take { width: var(--status-width); }
+      & #lively-caption { font-size: 12px; padding: 4px 6px; }
+      & #lively-caption b { display: inline; margin-right: 5px; }
+      & #sticky-arrow { padding-inline: 5px; }
+      & #sticky-arrow span, & #notice { font-size: 11px; }
+    }
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
+  #hud:has(#sticky-take:not([hidden]), #lively-caption:not(:empty)) #touch-interact {
+    top: calc(var(--pad-top) + 120px); bottom: auto; padding-inline: 7px;
+  }
+}
+@media (pointer: coarse) and (min-height: 481px), (pointer: coarse) and (max-width: 509px) {
+  #hud:has(#touch-interact:not([hidden])) #sticky-take { align-self: flex-start; }
+  #hud:has(#touch-interact:not([hidden])) #ride-panel:has(#lively-caption:not(:empty) + #sticky-take[hidden]) { padding-bottom: 54px; }
+}
