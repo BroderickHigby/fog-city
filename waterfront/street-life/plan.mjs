@@ -364,6 +364,69 @@ export function sharedRoadIndex(roads) {
   if (!index) indexCache.set(roads, (index = roadIndex(roads)));
   return index;
 }
+// Nor where a street narrows. Where a street goes on straight across a junction into a narrower one (3rd St
+// from four lanes and 18 m into three lanes and 14.7 m at King St), the travel lanes of the wide one line up
+// with the narrow one's parking strip, and the traffic and the cab that come across in the outer lane meet the
+// first cars of the row end on: Ride Along's driver hit one at speed and was rescued (playthrough hotspot-east,
+// 2026-12-14). No car is planned within KERB_TAPER_M of such a junction on a side the wide street's lanes
+// reach into: about the room a car in the outer lane needs to move over.
+export const KERB_TAPER_M = 30;
+const LANE_M = 3.5; // (src/sim/roads.ts MAX_LANE_WIDTH_M: the widest lane the drivers keep)
+/** Half a car's width and a little: how far a car in a lane reaches past the lane's middle (m). */
+const BODY_M = 1;
+/** How far from its centre line a car in a street's outer lane reaches, on the right of the way it is driven
+ * (one-way: both sides): the outer lane's middle (route.mjs, tour-traffic.mjs) and BODY_M. */
+export function laneReach(e) {
+  const lanes = Math.max(1, e.lanes ?? (e.oneway ? 1 : 2)), w = Math.min(LANE_M, e.widthM / lanes);
+  return (e.oneway ? lanes * w / 2 : Math.max(1, Math.floor(lanes / 2)) * w) - w / 2 + BODY_M;
+}
+const taperCache = new WeakMap();
+/** For each edge, the lane reach (m) of the street that runs straight into it at each end, for each side:
+ * Map id -> { aR, aL, bR, bL } (0: none). Only traffic that drives into the edge counts. */
+export function narrowingEnds(roads) {
+  let out = taperCache.get(roads);
+  if (out) return out;
+  out = new Map();
+  const at = new Map();
+  for (const e of roads.edges) if (Array.isArray(e.points) && e.points.length >= 2) for (const end of ['a', 'b']) {
+    const node = e[end];
+    if (!at.has(node)) at.set(node, []);
+    at.get(node).push({ e, end });
+  }
+  // (the unit direction from the node into the edge, over its first stretch of up to 15 m)
+  const away = (e, end) => {
+    const pts = end === 'a' ? e.points : [...e.points].reverse(), [x0, z0] = pts[0];
+    let q = pts[1];
+    for (const p of pts) { q = p; if (Math.hypot(p[0] - x0, p[1] - z0) >= 15) break; }
+    const l = Math.hypot(q[0] - x0, q[1] - z0) || 1;
+    return [(q[0] - x0) / l, (q[1] - z0) / l];
+  };
+  for (const e of roads.edges) {
+    if (!Array.isArray(e.points) || e.points.length < 2) continue;
+    const ends = { aR: 0, aL: 0, bR: 0, bL: 0 };
+    for (const end of ['a', 'b']) {
+      // Traffic drives into the edge at `end`: at a always (a to b), at b only on a two-way edge.
+      if (end === 'b' && e.oneway) continue;
+      const [ux, uz] = away(e, end);
+      for (const { e: f, end: fend } of at.get(e[end]) ?? []) {
+        if (f === e) continue;
+        // f is driven towards the node: from b to a when the node is its b end, the other way only when two-way.
+        if (fend === 'a' && f.oneway) continue;
+        const [fx, fz] = away(f, fend);
+        if (-(ux * fx + uz * fz) < 0.95) continue; // (not straight on)
+        const reach = laneReach(f);
+        // (the side of the edge on the right of the way that traffic goes; one-way edges: both)
+        const right = end === 'a' ? 'R' : 'L', left = end === 'a' ? 'L' : 'R';
+        ends[end + right] = Math.max(ends[end + right], reach);
+        if (e.oneway && f.oneway) ends[end + left] = Math.max(ends[end + left], reach);
+      }
+    }
+    if (ends.aR || ends.aL || ends.bR || ends.bL) out.set(e.id, ends);
+  }
+  taperCache.set(roads, out);
+  return out;
+}
+
 // Nor does a car stand on a junction itself: within KERB_NODE_M of a node where three or more roads meet
 // (a side street that ends beside a road's kerb line, short of its centre line, has its node there).
 export const KERB_NODE_M = 6;
@@ -507,6 +570,7 @@ export function planKerb(box, ctx) {
       }
       return null;
     };
+    const taper = narrowingEnds(ctx.roads).get(e.id);
     for (const { side, fill } of kerbSides(e, ctx.rules)) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
@@ -522,6 +586,10 @@ export function planKerb(box, ctx) {
         const p = at(mid);
         if (!p) break;
         const off = (e.widthM / 2 - type.W / 2 - 0.3) * dir;
+        if (taper) {
+          const fromA = mid - half, fromB = total - mid - half, inner = e.widthM / 2 - type.W - 0.3;
+          if ((fromA < KERB_TAPER_M && taper['a' + side] > inner) || (fromB < KERB_TAPER_M && taper['b' + side] > inner)) continue;
+        }
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
         if (!inBox(x, z)) continue;
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
