@@ -67,7 +67,6 @@ const CSS = `
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 #sticky-next{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));background:rgba(15,26,29,.82);padding:6px 12px;border-radius:999px;font-size:13px}
 #sticky-next b{color:#f7c774}
-#sticky-take{position:absolute;left:50%;bottom:31%;transform:translateX(-50%);font-size:18px!important}
 body.sticky-shift #trip-meter{display:none!important}
 body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!important}
 #intro button#sticky-intro-race{background:#f7c774;color:#16272b;font-weight:700}
@@ -113,9 +112,9 @@ export function attachSticky(ctx) {
   arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#f7c774" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
   const payBox = el('div', { id: 'sticky-pay', role: 'status' });
   const next = el('div', { id: 'sticky-next', hidden: true });
-  const takeBtn = el('button', { id: 'sticky-take', hidden: true, textContent: 'Tap to take the wheel' });
+  const takeBtn = $('sticky-take');
   let card = null;
-  layer.append(toast, farePanel, payBox, next, takeBtn);
+  layer.append(toast, farePanel, payBox, next);
   // Keep the reward and the pickup arrow in the same safe area as live driving instructions.
   const messages = $('hud-messages') ?? layer;
   messages.prepend(arrow);
