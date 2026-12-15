@@ -157,10 +157,12 @@ export const scenarios = [
           await s.until('the photos to load', (v) => a(v).book.imgs.every(Boolean) || v.clock.virtualMs > w0 + 3000, { wall: 30 });
           const b = a(await s.view());
           pages.push({ page: b.page, found: b.book.found, imgs: b.book.imgs });
+          if (b.page === 'roll') break; // (the last page: the film roll, album/index.js info())
           await s.page.keyboard.press('ArrowRight');
-          // (the start menu runs no simulation: half a second on the page's own clock)
+          // (the start menu runs no simulation: up to 2 s on the page's own clock for the page to turn)
           const t0 = s.last.clock.virtualMs;
-          await s.until('the next page', (v) => v.clock.virtualMs > t0 + 500, { wall: 30 });
+          const turned = await s.until('the next page', (v) => a(v).page !== b.page || v.clock.virtualMs > t0 + 2000, { wall: 30 });
+          if (a(turned).page === b.page) throw new StepFailed(`ArrowRight did not turn the album page (on page ${b.page})`, { pages });
         }
         await s.page.keyboard.press('Escape');
         const missing = pages.filter((p) => p.imgs.some((x) => !x));
@@ -213,7 +215,7 @@ export const scenarios = [
           const toSubj = subj ? Math.max(0, Math.hypot(anchor[0] - view.target[0], anchor[1] - view.target[1], anchor[2] - view.target[2]) - 14) : Infinity;
           foot = Math.min(foot, Math.min(toEye / reach, subj ? toSubj / subj : Infinity));
         });
-        return { car: +car.toFixed(2), foot: +foot.toFixed(2) };
+        return { car, foot }; // (unrounded: the game's reach test is inclusive and does not round)
       }
       await s.step('Every postcard: can a taxi or a walker reach its place?', async () => {
         const rows = [];
@@ -222,7 +224,7 @@ export const scenarios = [
           const air = rules.AIR.includes(v.id);
           const b = await best(v, { reach: rules.reachRadius(v), near: rules.subjectRadius(v), air });
           rows.push({ id: v.id, name: v.name, place: v.place, weather: v.weather ?? 'clear', air, reach: Math.round(rules.reachRadius(v)), subject: Math.round(rules.subjectRadius(v)),
-            car: b.car, foot: b.foot, taxi: !air && b.car <= 1, walk: !air && b.foot <= 1 });
+            car: +b.car.toFixed(3), foot: +b.foot.toFixed(3), taxi: !air && b.car <= 1, walk: !air && b.foot <= 1 });
         }
         const out = rows.filter((r) => !r.air && !r.taxi && !r.walk);
         // (a night, dusk or fog postcard needs that weather: the weather a player can choose)
