@@ -1,11 +1,17 @@
 // The request card on the driving HUD (left column, order 12, under the gig tracker): only while a rider with a
 // request is aboard. Two short lines on a desktop: the request and its live state ("Scenic way · 420 m ↗"), then
-// what the rider wants ("Pass the Painted Ladies"). One line on a phone. Text only: no clicks, no focus.
+// what the rider wants ("Pass the Painted Ladies"). One line on a phone and on a short desktop window. Text only:
+// no clicks, no focus.
 // Cheap: show() compares the words with the last ones written and touches the page only for a change.
 import { addStyle, el, TONES } from '../loops/ui.js';
 
 /** The game's two phone layouts (waterfront/style.css, loops/hud.js). */
 export const PHONE = '(pointer:coarse) and (max-height:480px) and (orientation:landscape), (pointer:coarse) and (max-width:460px) and (orientation:portrait)';
+/**
+ * A short desktop window (loops/hud.js SHORT): the Playground button stands 214 px above the bottom, just under the
+ * gig tracker, so the card keeps to one line there too.
+ */
+export const SHORT = '(pointer:fine) and (max-height:560px)';
 
 const CSS = `
 #request-card{--t:${TONES.gold};position:relative;display:block;box-sizing:border-box;width:100%;padding:6px 11px 6px 13px;border-radius:12px;background:rgba(15,26,29,.78);box-shadow:0 4px 18px rgba(0,0,0,.22);color:#f8f1df;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:none;overflow:hidden}
@@ -19,7 +25,7 @@ const CSS = `
 #request-card.met{--t:${TONES.mint}}
 #request-card.missed .rq-value{color:${TONES.coral}}
 #request-card.missed .rq-title,#request-card.missed .rq-goal{opacity:.7}
-@media ${PHONE}{
+@media ${PHONE}, ${SHORT}{
   #request-card{padding:3px 10px 3px 12px;background:rgba(15,26,29,.86)}
   #request-card::before{top:4px;bottom:4px}
   #request-card .rq-goal{display:none}

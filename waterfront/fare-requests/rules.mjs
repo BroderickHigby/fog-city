@@ -341,11 +341,11 @@ export function cardText(j) {
       value = missed ? (j.why === 'horn' ? 'honked' : 'bang') : 'shh';
       break;
     case 'air':
-      goal = secs(TUNE.airTicks) + ' s in the air';
+      goal = 'Take a crest at speed';
       value = met ? '✓ ' + secs(j.best) + ' s' : secs(j.best) + ' / ' + secs(TUNE.airTicks) + ' s';
       break;
     case 'drift':
-      goal = 'Hold a slide ' + secs(TUNE.driftTicks) + ' s';
+      goal = 'Slide through a corner';
       value = met ? '✓ ' + secs(j.best) + ' s' : secs(j.best) + ' / ' + secs(TUNE.driftTicks) + ' s';
       break;
     default: break;
