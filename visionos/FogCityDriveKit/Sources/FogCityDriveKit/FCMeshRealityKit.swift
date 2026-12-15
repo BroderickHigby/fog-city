@@ -44,23 +44,10 @@ public final class FCMeshBuilder {
             if node.parts.isEmpty {
                 entity = Entity()
             } else {
-                var descriptors: [MeshDescriptor] = []
-                var partMaterials: [RealityKit.Material] = []
-                for (i, part) in node.parts.enumerated() {
-                    var d = MeshDescriptor(name: "\(node.name)-\(i)")
-                    d.positions = MeshBuffers.Positions(file.positions(part))
-                    d.normals = MeshBuffers.Normals(file.normals(part))
-                    if let uv = file.uvs(part) { d.textureCoordinates = MeshBuffers.TextureCoordinates(uv) }
-                    if let t = file.tangents(part) { d.tangents = MeshBuffers.Tangents(t) }
-                    d.primitives = .triangles(file.indices(part))
-                    d.materials = .allFaces(UInt32(i))
-                    descriptors.append(d)
-                    partMaterials.append(materials[part.material])
-                    stats.triangles += part.indexCount / 3
-                }
-                let mesh = try MeshResource.generate(from: descriptors)
+                let mesh = try FCMeshBuilder.mesh(for: node, in: file)
                 stats.meshes += 1
-                entity = ModelEntity(mesh: mesh, materials: partMaterials)
+                stats.triangles += node.parts.reduce(0) { $0 + $1.indexCount / 3 }
+                entity = ModelEntity(mesh: mesh, materials: node.parts.map { materials[$0.material] })
             }
             entity.name = node.name
             entity.transform = Transform(matrix: node.transform)
@@ -70,6 +57,50 @@ public final class FCMeshBuilder {
             (node.parent >= 0 && node.parent < made.count ? made[node.parent] : root).addChild(made[i])
         }
         return root
+    }
+
+    /// A node's parts as one mesh: each part's faces take the material at the part's place in
+    /// the node's list. `without` leaves stretches of a part's indices out (part: `[first, how
+    /// many]` each): the triangles of the props lifted out of the node, which are drawn apart.
+    public static func mesh(for node: FCMeshFile.Node, in file: FCMeshFile, without: [Int: [[Int]]] = [:]) throws -> MeshResource {
+        var descriptors: [MeshDescriptor] = []
+        for (i, part) in node.parts.enumerated() {
+            var d = MeshDescriptor(name: "\(node.name)-\(i)")
+            d.positions = MeshBuffers.Positions(file.positions(part))
+            d.normals = MeshBuffers.Normals(file.normals(part))
+            if let uv = file.uvs(part) { d.textureCoordinates = MeshBuffers.TextureCoordinates(uv) }
+            if let t = file.tangents(part) { d.tangents = MeshBuffers.Tangents(t) }
+            if let gone = without[i] {
+                d.primitives = .triangles(file.indices(part, without: gone))
+            } else {
+                d.primitives = .triangles(file.indices(part))
+            }
+            d.materials = .allFaces(UInt32(i))
+            descriptors.append(d)
+        }
+        return try MeshResource.generate(from: descriptors)
+    }
+
+    /// A prop lifted out of a node's mesh (FCMeshFile.pieces) as a model of its own about its
+    /// foot. `materials` are the node's, by part; nil when there is nothing of it to draw.
+    public static func entity(for pieces: [FCMeshFile.Piece], materials: [RealityKit.Material], name: String) throws -> ModelEntity? {
+        var descriptors: [MeshDescriptor] = []
+        var own: [RealityKit.Material] = []
+        for piece in pieces where piece.part >= 0 && piece.part < materials.count && !piece.indices.isEmpty {
+            var d = MeshDescriptor(name: "\(name)-\(piece.part)")
+            d.positions = MeshBuffers.Positions(piece.positions)
+            d.normals = MeshBuffers.Normals(piece.normals)
+            if let uv = piece.uvs { d.textureCoordinates = MeshBuffers.TextureCoordinates(uv) }
+            if let t = piece.tangents { d.tangents = MeshBuffers.Tangents(t) }
+            d.primitives = .triangles(piece.indices)
+            d.materials = .allFaces(UInt32(own.count))
+            descriptors.append(d)
+            own.append(materials[piece.part])
+        }
+        guard !descriptors.isEmpty else { return nil }
+        let entity = ModelEntity(mesh: try MeshResource.generate(from: descriptors), materials: own)
+        entity.name = name
+        return entity
     }
 
     private func material(_ m: FCMeshFile.Material, file: FCMeshFile, cache: inout [String: TextureResource]) throws -> RealityKit.Material {

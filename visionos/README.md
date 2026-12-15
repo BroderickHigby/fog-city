@@ -304,7 +304,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - between two ticks: the game still mixes the cab's pose and a rival's as the display does,
     and over 25 s of the race at 90 Hz a pose mixed from two ticks' own poses is the game's own
     drawing (the cab, its wheels and every rival to the last digits, the sprung body within
-    3 mm on 99 frames of 100).
+    3 mm on 99 frames of 100);
+  - the street scenery: the bake keeps the game's winding, texture orientation and colours;
+    on a made-up street a prop the game can knock over stays in its chunk's parts with exactly
+    its own triangles named (a sign caught without its face and a tree without its leaves are
+    left out whole, two signs on one post go as one, a bench is nobody's; six deliberate
+    mistakes in the bake each fail it); in the captured pack every prop held stands where the
+    slice's prop stands, holds whole triangles that no other prop holds, all within a tree's
+    reach of its foot, and is the game's own thing (a signal's pole and heads, a tree's bark
+    and leaves, a sign's face); nothing that moves is in the pack; what is drawn at once stays
+    under 1.5 M triangles and 900 parts; and the game's street layer still builds, keeps and
+    tips a knocked prop on the lines the capture and the app lean on.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
@@ -325,7 +335,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the kerb and the wall of the reference drive's opening as the same clips Node hears and
   three signs going over as the rendered knock, read the game's credits from the slice (every
   link an address the system takes), and time a race tick with 1, 3 and 7
-  rivals (also with the JIT off). The runner's tests: the pose mixed between two ticks against
+  rivals (also with the JIT off). The scenery's tests read the captured pack: every prop it
+  holds, lifted out, is all of its triangles and only the corners they use, about its foot; a
+  prop's pieces are its mesh's own corners in order, and the mesh keeps every other triangle
+  when one prop and then another goes; a new drive stands them up; a knocked prop turns as the
+  game turns it. The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
   loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
   every frame shown a frame of the same race the loop runs alone, the cab drawn on the way
@@ -347,15 +361,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 69 of 69 pass with the whole opening course, the contact sounds, the sign's
-  knock and the credits in; every
+- Node checks: 73 of 73 pass with the whole opening course, the contact sounds, the sign's
+  knock, the credits and the game's own street props in; every
   export is fresh. On the
   whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
   game's own headless race is equal on every one of 6,824 ticks with eight cars, and the
   assisted sightseeing drive reaches Marina Boulevard in 6:19 at 30 mph with no put-back.
-- The whole course has not been through the hosted Mac yet (its Swift tests' numbers were
-  taken from Node; the Mac compiles them for the first time). The Mac results below are from
-  the course as it was cut at Pier 39.
+- The whole course has not been through the hosted Mac yet, nor has the Swift for the contact
+  sounds, the credits, the sign's knock or the props lifted out of the scenery: from 19:05 UTC
+  on Dec 15 GitHub handed this repository no Mac at all (the jobs were dropped after 15 minutes
+  in the queue, six times running). That Swift has been read, not compiled; its tests' numbers
+  were taken from Node (for the props, a Node copy of the kit's new code run over the captured
+  pack). The Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
   (RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in Apple's
@@ -399,7 +416,7 @@ The cloud cannot measure or judge these:
    RealityKit Trace in Instruments. Simulator frame times say nothing about the headset. The
    whole course is a lot to draw: the city's blocks within 2.5 km are about 0.8 M triangles all
    the way (0.88 M at most), and the street scenery within 450 m is under 0.9 M up to the wharf
-   and 1.41 M at its most, by the grocery on Marina Boulevard, whose car park the game fills
+   and 1.40 M at its most, by the grocery on Marina Boulevard, whose car park the game fills
    with whole car models. If the frame time does not hold, try `-cityDrawM 1500` and
    `-sceneryDrawM 300` and say which distances do. The app's resources are about 480 MB (the
    scene 160 MB, the scenery pack 320 MB): note the load time to the first frame too.
@@ -444,6 +461,14 @@ The cloud cannot measure or judge these:
 9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended). The Credits sheet has never been seen: its length
    and type size in the window, that it scrolls, and that a link opens its page in Safari.
+10. **Knocking a tree, a signal pole or a sign over** has never been seen. Along the road the
+    game's own prop should go over from where it stood, turning about its foot, with no second
+    copy left standing and no plainer stand-in beside it; nothing else nearby should flicker in
+    the frame of the knock; it should lie on the pavement, not through it; a new drive should
+    stand it up again. The app builds one mesh again inside the frame of the knock (up to
+    60,000 triangles): watch the frame time there. If it shows, the chunks' meshes could be
+    made as `LowLevelMesh` and a knocked prop's indices blanked in place, with no rebuild.
+    Further than about 75 m from the road the stand-ins still stand and fall as before.
 
 ## Street scenery from the running game
 
@@ -463,17 +488,46 @@ per colour; textured ones fold their vertex colours into a few material colours.
 materials are shared and textures re-encoded (JPEG unless they have alpha, at most 1024 px). The headset draws a long stretch at once in both eyes, so repeated things come at
 the game's lighter tiers: palms at its middle tier, street trees at their far level, furniture
 and bike stations at LOD1, the roadside lamps without their close-up LOD0 batch. People,
-vehicles, boats, streetcars, effects, decals and custom-shader surfaces are left out, as are the
-tile ground, roads and building blocks and the landmarks, which the scene exporter draws (with
-tested grounding). `--detail` prints the triangles of every captured object.
+the Marina trail's cyclists, vehicles, boats, streetcars, effects, decals and custom-shader
+surfaces are left out, as are the tile ground, roads and building blocks and the landmarks,
+which the scene exporter draws (with tested grounding). `--detail` prints the triangles of
+every captured object. `--keep-raw=<folder>` keeps what the page sent and `--from-raw=<folder>`
+bakes it again without the browser (15 s), for as long as the game and the tool's page code are
+the ones it was captured with.
+
+**The props the taxi knocks over.** The trees, signal poles and signs of the slice are in that
+capture too, as the game draws them, so the app has to know which captured pieces are which
+prop: where the game's own is drawn the app's plainer stand-in must be left out, and the one
+that falls must be the one that was hit. The game answers that itself. Its street layer builds
+any one prop alone, about its foot, to tip it over (`StreetDetailLayer.topple` in
+`src/render/street-detail.ts`), so at the first station the capture has it do that for each of
+the slice's 2,169 props, reads where every piece of that prop stands, and has the layer put the
+street back (`resetFallen`). The bake gives a captured piece to a prop when it stands within
+2 cm of where the game put that prop's piece (a street tree by its place in the tree layer, a
+corner sign's name blades triangle by triangle). A prop is drawn as the game's own only when
+every piece of it was captured: 834 of them, all within about 75 m of the road. One caught in
+part at the edge of a station's reach is left out whole (35 of them), and like the props beyond
+reach it keeps the app's stand-in.
+
+Standing props cost nothing more to draw: their triangles stay in their chunk's parts. The
+parts of a chunk that hold props (sign faces, bark, leaves, a signal's kit: materials that are
+nearly all the props' own) are a node under the chunk's, `scenery:<i>_<j>:props`, and its
+`extras.props` lists each prop's foot and the stretches of each part's indices that are its
+triangles. When the taxi knocks one over, the app builds that node's mesh again without those
+stretches (about 15,000 triangles at the median, 60,000 at most; the rest of the chunk is not
+touched) and stands the prop's own triangles at its foot as a model on the same materials, which
+goes over as the game tips it: 0.75 s, to 85°, about the level axis across the push. Props
+knocked in the same frame share one rebuild, and a new drive stands them all up again.
+788 props can be knocked over this way; the other 46 drawn are kerb signs that
+share a post and faces with another sign, and go over as that one.
 
 `scenery.json` is committed and records the git trees of the game files it was captured from
 (`--check` fails when they change); `scenery.fcm` is not committed. CI captures it on Linux and
 hands it to the Mac jobs; the Xcode pre-build step captures it when missing (it needs the repo's
 Playwright Chromium; without it the app runs without the scenery). The app draws a chunk while
 its square is within `drawM` (450 m) of the cab. The whole course is 3.65 M triangles in 75
-chunks (a capture takes about 18 minutes here and 28 on CI). The Node test prints the most
-drawn at once and where (1.41 M at route metre 4,300, by the Marina's grocery; 812 parts) and
+chunks (a capture takes about 20 minutes here and 28 on CI). The Node test prints the most
+drawn at once and where (1.40 M at route metre 4,300, by the Marina's grocery; 817 parts) and
 holds it under 1.5 M triangles and 900 parts. Whether that keeps 90 Hz in both eyes is for the
 headset to say (items 1 and 3 above); lighter stand-ins for the game's parked car models and
 litter bins would be the first thing to make if it does not.
@@ -498,8 +552,9 @@ without head or brake lights.
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
 apron's tyre height, pier decks, side-street kerbs off the route, knockable lamp posts and
-street furniture along the route (they are drawn, from the scenery capture, but the core's
-props are its own stand-ins), traffic, kerb-parked cars and people, driving into the water, night
+street furniture along the route (they are drawn, from the scenery capture, but the taxi drives
+through them: the core's props are the trees, signal poles and signs), traffic, kerb-parked cars
+and people, driving into the water, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
 carried into the scenery's materials. The desk preview's sky is rotated (preview only).

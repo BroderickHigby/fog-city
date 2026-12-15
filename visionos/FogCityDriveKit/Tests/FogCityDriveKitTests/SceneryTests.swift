@@ -27,6 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
+        XCTAssertEqual(m.formatVersion, 2, "the pack names the props it draws and holds them under their chunks")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -41,12 +42,24 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         XCTAssertEqual(file.header.uvOrigin, "bottom-left")
-        XCTAssertEqual(file.header.nodes.count, m.chunks)
+        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0), "the chunks, and under some the parts that hold props")
         XCTAssertEqual(file.header.materials.count, m.materials)
         XCTAssertEqual(file.header.images.count, m.images)
         XCTAssertEqual(file.triangleCount, m.triangles)
-        for node in file.header.nodes {
-            XCTAssertNotNil(m.chunkCentre(node.name), node.name)
+        var chunks = 0
+        for (i, node) in file.header.nodes.enumerated() {
+            if m.chunkCentre(node.name) != nil {
+                chunks += 1
+                XCTAssertEqual(node.parent, -1, node.name)
+                XCTAssertTrue(node.held.isEmpty, node.name)
+            } else {
+                // the node of a chunk's props hangs from its chunk, which comes before it
+                XCTAssertTrue(node.parent >= 0 && node.parent < i, node.name)
+                if node.parent >= 0, node.parent < i { XCTAssertEqual(node.name, file.header.nodes[node.parent].name + ":props") }
+                XCTAssertFalse(node.held.isEmpty, node.name)
+                XCTAssertFalse(node.parts.isEmpty, node.name)
+            }
+            XCTAssertEqual(node.matrix, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], "\(node.name): in the game's own frame")
             for part in node.parts {
                 XCTAssertLessThan(part.material, file.header.materials.count)
                 let positions = file.positions(part), indices = file.indices(part)
@@ -55,8 +68,197 @@ final class SceneryTests: XCTestCase {
                 XCTAssertTrue(positions.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
             }
         }
+        XCTAssertEqual(chunks, m.chunks)
         for (i, image) in file.header.images.enumerated() {
             XCTAssertNotNil(FCMeshBuilder.decode(file.imageData(i)), "image \(i) (\(image.mime)) decodes through ImageIO")
+        }
+    }
+
+    /// The pack says which of the slice's trees, signal poles and signs it draws as the game does
+    /// (the app leaves those stand-ins out), and each chunk says which of its triangles are whose.
+    func testThePackSaysWhichPropsItDrawsAndWhereTheyAre() throws {
+        let m = try manifest()
+        let props = try XCTUnwrap(m.props, "captured with the game's props picked out")
+        let slice = try SliceData.load(Paths.slice)
+        let ids = Set(slice.props.map(\.id))
+        XCTAssertEqual(Set(props.drawn).count, props.drawn.count, "each once")
+        XCTAssertEqual(m.drawnProps, Set(props.drawn))
+        XCTAssertTrue(m.drawnProps.isSubset(of: ids), "the slice's own props")
+        XCTAssertGreaterThan(props.drawn.count, 600, "the props within reach of the road")
+        XCTAssertLessThan(props.drawn.count, ids.count, "beyond the capture's reach the app draws its stand-ins")
+        XCTAssertGreaterThan(props.liftable, 600, "and the taxi can knock them over")
+        XCTAssertLessThanOrEqual(props.liftable, props.drawn.count)
+        XCTAssertGreaterThan(props.nodes, 30)
+        XCTAssertLessThanOrEqual(props.nodes, m.chunks)
+        for kind in ["tree:", "sig:", "stop:", "corner:", "curb:"] {
+            XCTAssertTrue(props.drawn.contains { $0.hasPrefix(kind) }, "\(kind) props among them")
+        }
+
+        let file = try pack(m)
+        var liftable = 0, triangles = 0, holders = 0
+        var seen = Set<String>(), kinds = Set<String>()
+        for node in file.header.nodes where !node.held.isEmpty {
+            holders += 1
+            guard node.parent >= 0, node.parent < file.header.nodes.count, let centre = m.chunkCentre(file.header.nodes[node.parent].name) else {
+                XCTFail("\(node.name) is not under a chunk")
+                continue
+            }
+            for held in node.held {
+                liftable += 1
+                triangles += held.triangles
+                kinds.insert(String(held.id.prefix(while: { $0 != ":" })))
+                XCTAssertTrue(m.drawnProps.contains(held.id), "\(held.id) is one the pack draws")
+                XCTAssertTrue(seen.insert(held.id).inserted, "\(held.id) is held once")
+                // in the chunk its foot stands in
+                XCTAssertEqual(held.foot.count, 3, held.id)
+                XCTAssertLessThanOrEqual(abs(Double(held.footPoint.x) - centre.x), m.capture.chunkM / 2 + 0.001, held.id)
+                XCTAssertLessThanOrEqual(abs(Double(held.footPoint.z) - centre.y), m.capture.chunkM / 2 + 0.001, held.id)
+                XCTAssertGreaterThan(held.triangles, 0, held.id)
+                for r in held.ranges {
+                    guard r.count == 3, r[0] >= 0, r[0] < node.parts.count else { XCTFail("\(held.id): \(r)"); continue }
+                    XCTAssertTrue(r[1] >= 0 && r[1] % 3 == 0 && r[2] > 0 && r[2] % 3 == 0 && r[1] + r[2] <= node.parts[r[0]].indexCount,
+                                  "\(held.id): whole triangles of part \(r[0])")
+                }
+                // its triangles, lifted out: all of them, about its foot, the size of a pole, a sign or a tree
+                let pieces = file.pieces(of: held, in: node)
+                XCTAssertEqual(pieces.map(\.part), held.parts, held.id)
+                XCTAssertEqual(pieces.reduce(0) { $0 + $1.indices.count / 3 }, held.triangles, held.id)
+                for piece in pieces {
+                    XCTAssertEqual(piece.normals.count, piece.positions.count)
+                    XCTAssertEqual(piece.uvs?.count ?? piece.positions.count, piece.positions.count)
+                    XCTAssertEqual(piece.tangents?.count ?? piece.positions.count, piece.positions.count)
+                    XCTAssertEqual(piece.uvs == nil, node.parts[piece.part].uvs == nil)
+                    XCTAssertLessThan(Int(piece.indices.max() ?? 0), piece.positions.count)
+                    XCTAssertLessThanOrEqual(piece.positions.count, piece.indices.count, "only the corners it uses")
+                    var reach: Float = 0, low: Float = 0, high: Float = 0
+                    for p in piece.positions {
+                        reach = max(reach, abs(p.x), abs(p.z))
+                        low = min(low, p.y)
+                        high = max(high, p.y)
+                    }
+                    XCTAssertLessThan(reach, 20, held.id)
+                    XCTAssertGreaterThan(low, -3, held.id)
+                    XCTAssertLessThan(high, 45, held.id)
+                }
+            }
+        }
+        XCTAssertEqual(holders, props.nodes)
+        XCTAssertEqual(liftable, props.liftable)
+        XCTAssertEqual(triangles, props.triangles)
+        XCTAssertEqual(kinds, ["tree", "sig", "stop", "corner", "curb"], "every kind of prop can be knocked over")
+    }
+
+    /// Lifting a prop out of the mesh that holds it takes exactly its triangles, corner for corner
+    /// as the mesh has them, and the mesh keeps the rest; a new drive stands everything up again.
+    func testAPropLiftedOutOfItsMeshLeavesTheRestOfIt() throws {
+        let m = try manifest()
+        let file = try pack(m)
+        var props = SceneryProps(nodes: file.header.nodes)
+        XCTAssertEqual(props.count, m.props?.liftable ?? 0)
+        XCTAssertNil(props.standing("tree:not-one"))
+        XCTAssertFalse(props.knock("tree:not-one"))
+        // (every fifth of the nodes that hold two props or more)
+        let holders = file.header.nodes.enumerated().filter { $0.element.held.count >= 2 }
+        XCTAssertGreaterThan(holders.count, 20)
+        var checked = 0
+        for (n, holder) in holders.enumerated() where n % 5 == 0 {
+            let i = holder.offset, node = holder.element
+            checked += 1
+            let a = node.held[0], b = node.held[node.held.count - 1]
+            let place = try XCTUnwrap(props.standing(a.id))
+            XCTAssertEqual(place.node, i)
+            XCTAssertTrue(props.gone(from: i).isEmpty)
+
+            // a's pieces are the mesh's own corners, in the mesh's order, measured from a's foot
+            let pieces = file.pieces(of: a, in: node)
+            for piece in pieces {
+                let part = node.parts[piece.part]
+                let positions = file.positions(part), normals = file.normals(part), uvs = file.uvs(part), indices = file.indices(part)
+                var k = 0
+                for s in a.stretches(inPart: piece.part) {
+                    for at in s[0]..<(s[0] + s[1]) {
+                        let v = Int(indices[at]), w = Int(piece.indices[k])
+                        XCTAssertEqual(piece.positions[w], positions[v] - a.footPoint)
+                        XCTAssertEqual(piece.normals[w], normals[v])
+                        if let uvs { XCTAssertEqual(piece.uvs?[w], uvs[v]) }
+                        k += 1
+                    }
+                }
+                XCTAssertEqual(k, piece.indices.count)
+            }
+
+            // out goes a, then b: the mesh keeps every other triangle
+            let whole = node.parts.map { $0.indexCount / 3 }
+            func left(_ gone: [Int: [[Int]]]) -> [Int] {
+                node.parts.enumerated().map { part -> Int in
+                    guard let stretches = gone[part.offset] else { return part.element.indexCount / 3 }
+                    let kept = file.indices(part.element, without: stretches)
+                    // (a part that lost everything keeps one triangle of no size)
+                    return kept == [0, 0, 0] ? 0 : kept.count / 3
+                }
+            }
+            let first = props.gone(from: i, with: [a.id])
+            XCTAssertEqual(Set(first.keys), Set(a.parts))
+            XCTAssertEqual(zip(whole, left(first)).map { $0 - $1 }.reduce(0, +), a.triangles)
+            XCTAssertTrue(props.knock(a.id))
+            XCTAssertNil(props.standing(a.id), "out already")
+            XCTAssertFalse(props.knock(a.id))
+            XCTAssertEqual(props.gone(from: i).mapValues { $0.count }, first.mapValues { $0.count })
+            let both = props.gone(from: i, with: [b.id])
+            XCTAssertEqual(zip(whole, left(both)).map { $0 - $1 }.reduce(0, +), a.triangles + b.triangles, "no triangle is two props'")
+            XCTAssertTrue(props.knock(b.id))
+            XCTAssertEqual(props.out[i], [a.id, b.id])
+        }
+        XCTAssertGreaterThanOrEqual(checked, 5)
+        XCTAssertEqual(props.standAll().count, checked)
+        XCTAssertTrue(props.out.isEmpty)
+        XCTAssertNotNil(props.standing(holders[0].element.held[0].id), "standing again")
+    }
+
+    /// What is left of a part's indices when stretches of it are lifted out.
+    func testIndicesWithoutTheStretchesLiftedOut() {
+        let all: [UInt32] = Array(0..<12)
+        XCTAssertEqual(FCMeshFile.kept(all, without: []), all)
+        XCTAssertEqual(FCMeshFile.kept(all, without: [[3, 3]]), [0, 1, 2, 6, 7, 8, 9, 10, 11])
+        XCTAssertEqual(FCMeshFile.kept(all, without: [[9, 3], [0, 3]]), [3, 4, 5, 6, 7, 8], "in any order")
+        XCTAssertEqual(FCMeshFile.kept(all, without: [[3, 6], [6, 6]]), [0, 1, 2], "overlapping")
+        XCTAssertEqual(FCMeshFile.kept(all, without: [[9, 30], [-3, 6]]), [3, 4, 5, 6, 7, 8], "kept inside the part")
+        XCTAssertEqual(FCMeshFile.kept(all, without: [[4, 0], [5]]), all, "nothing to take")
+        XCTAssertEqual(FCMeshFile.kept(all, without: [[0, 12]]), [0, 0, 0], "a part keeps one triangle of no size: its material's place stays")
+    }
+
+    /// A node's extras: the scenery's held props, and whatever else other packs keep there.
+    func testANodeReadsTheHeldPropsFromItsExtras() throws {
+        func node(_ extras: String?) throws -> FCMeshFile.Node {
+            let json = "{\"name\":\"scenery:0_0\",\"parent\":-1,\"matrix\":[],\"parts\":[]" + (extras.map { ",\"extras\":\($0)" } ?? "") + "}"
+            return try JSONDecoder().decode(FCMeshFile.Node.self, from: Data(json.utf8))
+        }
+        let held = try node("{\"props\":[{\"id\":\"sig:a\",\"foot\":[1,2.5,-3],\"ranges\":[[2,6,3],[0,30,9],[2,12,6]]}]}").held
+        XCTAssertEqual(held.map(\.id), ["sig:a"])
+        XCTAssertEqual(held[0].footPoint, SIMD3(1, 2.5, -3))
+        XCTAssertEqual(held[0].parts, [0, 2])
+        XCTAssertEqual(held[0].stretches(inPart: 2), [[6, 3], [12, 6]])
+        XCTAssertEqual(held[0].stretches(inPart: 1), [])
+        XCTAssertEqual(held[0].triangles, 6)
+        // (the cab's seat, a block's buildings, nothing at all: no held props, and the pack still reads)
+        for other in [nil, "null", "{\"cabin\":{\"eye\":[0,1.2,0]}}", "{\"buildings\":[[7,0,36]]}", "{\"props\":\"none\"}", "[1,2]", "\"x\"", "3"] {
+            XCTAssertTrue(try node(other).held.isEmpty, other ?? "no extras")
+        }
+    }
+
+    /// A knocked prop goes over as the web game draws it (src/render/street-detail.ts stepFallen).
+    func testAKnockedPropGoesOverAsTheGameDrawsIt() {
+        XCTAssertEqual(PropFall.seconds, 0.75)
+        XCTAssertEqual(PropFall.angle(0), 0)
+        XCTAssertEqual(PropFall.angle(0.5), 1.49 * 0.5 * 0.675, accuracy: 1e-12)
+        XCTAssertEqual(PropFall.angle(1), 1.49, accuracy: 1e-12, "nearly flat: 85 degrees")
+        XCTAssertEqual(PropFall.angle(3), 1.49, accuracy: 1e-12, "and it stays down")
+        XCTAssertEqual(PropFall.angle(-1), 0)
+        var last = -1.0
+        for i in 0...30 {
+            let a = PropFall.angle(Double(i) / 30)
+            XCTAssertGreaterThan(a, last, "always further over")
+            last = a
         }
     }
 
@@ -85,6 +287,25 @@ final class SceneryTests: XCTestCase {
         let entity = try builder.entity(for: file, name: "scenery")
         XCTAssertEqual(entity.children.count, m.chunks)
         XCTAssertEqual(builder.stats.triangles, m.triangles)
+        // a prop the taxi knocks comes out of the mesh under its chunk as a model of its own, on that mesh's materials
+        XCTAssertEqual(entity.children.reduce(0) { $0 + $1.children.count }, m.props?.nodes ?? 0)
+        if let found = file.header.nodes.enumerated().first(where: { !$0.element.held.isEmpty }),
+           let holder = entity.findEntity(named: found.element.name), let model = holder.components[ModelComponent.self] {
+            let i = found.offset, node = found.element
+            let held = node.held[0]
+            XCTAssertEqual(model.materials.count, node.parts.count)
+            let made = try FCMeshBuilder.entity(for: file.pieces(of: held, in: node), materials: model.materials, name: "prop:\(held.id)")
+            let prop = try XCTUnwrap(made)
+            XCTAssertEqual(prop.model?.materials.count, held.parts.count)
+            let bounds = try XCTUnwrap(prop.model?.mesh.bounds)
+            XCTAssertLessThan(simd_length(bounds.extents), 60, "a pole, a sign or a tree about its foot")
+            var props = SceneryProps(nodes: file.header.nodes)
+            let rest = try FCMeshBuilder.mesh(for: node, in: file, without: props.gone(from: i, with: [held.id]))
+            XCTAssertTrue(props.knock(held.id))
+            XCTAssertEqual(rest.expectedMaterialCount, node.parts.count, "each part keeps its material's place")
+        } else {
+            XCTFail("no mesh of the scenery holds a prop")
+        }
         print("scenery: \(m.chunks) chunks, \(m.triangles) triangles, \(builder.stats.textures) textures built in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
         #endif
     }

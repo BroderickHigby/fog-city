@@ -18,14 +18,19 @@
 //   node visionos/tools/capture-scenery.mjs            capture and write Resources/Scenery/<id>/
 //   node visionos/tools/capture-scenery.mjs --check    the committed scenery.json matches the inputs
 //   options: --stations=<n> (first n stations only, for a quick look), --port=<vite port>,
-//            --detail (print the triangles of every captured object)
+//            --detail (print the triangles of every captured object),
+//            --keep-raw=<folder> (also keep what the page sent, station by station) and
+//            --from-raw=<folder> (bake that again without the browser: for work on the bake alone;
+//            refused when the game's files, the slice's route or the page's side of this tool
+//            have changed since it was kept)
 //
 // scenery.fcm (tens of MB) is not committed: CI and the Xcode pre-build step capture it. scenery.json
 // records what it was captured from (the git trees of the inputs) and what it holds.
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
@@ -34,7 +39,8 @@ const root = new URL('../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(root);
 export const SCENERY_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scenery/${id}/`, root);
 export const SCENERY_FORMAT = 'fog-city-vision-scenery';
-export const SCENERY_FORMAT_VERSION = 1;
+/** 2: the props the taxi can knock over are named, and held in a node under their chunk's. */
+export const SCENERY_FORMAT_VERSION = 2;
 /** What the capture reads: the game's code and assets, and this tool. */
 const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs'];
 const STATION_M = 100;
@@ -44,6 +50,17 @@ const MAX_TEXTURE = 1024;
 /** The app draws a chunk while its square is within this of the cab (FogCityDriveKit SceneryCulling). */
 const DRAW_M = 450;
 const MAX_COLOURS = 6;
+/**
+ * A street prop the car can knock over (a tree, a signal pole, a sign) stays part of its chunk's
+ * mesh (a thing of its own would cost a draw for each of its materials, a dozen for one tree), and
+ * its chunk's node says where its triangles are (extras.props: its foot and, part by part, the
+ * stretch of indices that is its own), so the app can lift them out when the taxi knocks it.
+ * A captured instance or triangle is a prop's when it stands this near to where the game's own
+ * build of that prop alone puts it.
+ */
+const PROP_MATCH_M = 0.02;
+const STREET_DETAIL = 'waterfront-city/street-detail';
+const FOLIAGE = 'waterfront-city/sf:foliage';
 
 /** Git object ids of the inputs: the committed trees of the game's folders, and the tools' own files as they are. */
 export function inputTrees() {
@@ -65,10 +82,12 @@ function pageCapture({ station, reach }) {
   const cap = window.__cap;
   const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
   const Matrix4 = scene.matrixWorld.constructor, Vector3 = scene.position.constructor;
-  cap.seen ??= new Set(); cap.sentGeo ??= new Set(); cap.sentMat ??= new Set(); cap.sentTex ??= new Map();
-  const EXCLUDE_TOP = /^(night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|cab|Cab)/;
-  // people (vertex-animated walkers) and the close-up ('hero', lod0) twins of furniture the far set also has
-  const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian|:hero:|lod0\b|-lod0|:lod0/;
+  cap.seen ??= new Set(); cap.coarse ??= new Set(); cap.sentGeo ??= new Set(); cap.sentMat ??= new Set(); cap.sentTex ??= new Map();
+  // (waterfront:bicycles: the Marina trail's riders, who move)
+  const EXCLUDE_TOP = /^(night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|cab|Cab)/;
+  // people (vertex-animated walkers; a signal's "pedestrian heads" are not people) and the close-up
+  // ('hero', lod0) twins of furniture the far set also has
+  const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian(?! heads)|:hero:|lod0\b|-lod0|:lod0/;
   const FURNITURE_LOD = /^(street-furniture|street-furniture-kit)$/;
   const EXCLUDE_CITY = /^(landmarks|far|street-life:real-cars|sf:sky|water)/;
   const TILE_BASE = /^t-?\d+_-?\d+$/;
@@ -76,7 +95,7 @@ function pageCapture({ station, reach }) {
   const LAMP_NEAR = /^waterfront-.+-near$/;
   // a street tree at its near or hero level: the far level's crown and trunk instead (src/render/foliage.ts levels 0, 1, 2)
   const TREE_LEVEL = /^(sf:foliage:[^:]+):([0-2]):(bark|leaves)$/;
-  const out = { objects: [], geometries: {}, materials: {}, textures: {} };
+  const out = { objects: [], geometries: {}, materials: {}, textures: {}, twins: {} };
   const MAX = 1024;
   const b64 = (typed) => {
     const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
@@ -215,10 +234,16 @@ function pageCapture({ station, reach }) {
         w.multiplyMatrices(o.matrixWorld, m4);
         v.copy(g.boundingSphere.center).applyMatrix4(w);
         if (Math.hypot(v.x - sx, v.z - sz) > reach) continue;
-        // the same tree or pole seen from two stations, whichever detail tier it had (palms: "... 1")
-        const key = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${Math.round(w.elements[12] * 2)},${Math.round(w.elements[13] * 2)},${Math.round(w.elements[14] * 2)}`;
+        // the same tree or pole seen from two stations, whichever detail tier it had (palms: "... 1"):
+        // where it stands and which way it faces, to the centimetre (the two faces of a kerbside
+        // sign stand 8 cm apart, back to back; a signal's lenses 30 cm apart)
+        const e = w.elements, cm = (x) => Math.round(x * 100), turn = (x) => Math.round(x * 50);
+        const key = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${cm(e[12])},${cm(e[13])},${cm(e[14])}|${turn(e[0])},${turn(e[2])},${turn(e[8])},${turn(e[10])}`;
         if (cap.seen.has(key)) continue;
         cap.seen.add(key);
+        const coarse = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${Math.round(e[12] * 2)},${Math.round(e[13] * 2)},${Math.round(e[14] * 2)}`;
+        if (cap.coarse.has(coarse)) out.twins[o.name] = (out.twins[o.name] ?? 0) + 1;
+        cap.coarse.add(coarse);
         instances.push({ m: Array.from(w.elements), c: colours ? [colours.getX(i), colours.getY(i), colours.getZ(i)] : null });
       }
     } else {
@@ -250,6 +275,66 @@ function pageCapture({ station, reach }) {
     }
     return out;
   })();
+}
+
+/**
+ * Runs in the game's page: the game's own street detail layer (src/render/street-detail.ts), which
+ * nothing hands out. city.js steps its fallen props every frame, so the layer is taken as it does.
+ */
+async function pageDetailLayer() {
+  const cap = window.__cap;
+  if (cap.detail) return true;
+  const { StreetDetailLayer } = await import('/src/render/street-detail.ts');
+  const proto = StreetDetailLayer.prototype, step = proto.stepFallen;
+  proto.stepFallen = function (...args) { cap.detail = this; return step.apply(this, args); };
+  for (let i = 0; i < 400 && !cap.detail; i++) await new Promise((r) => setTimeout(r, 50));
+  proto.stepFallen = step;
+  return !!cap.detail;
+}
+
+/**
+ * Runs in the game's page: which drawn things are each street prop's own. The game is asked, not
+ * a rule of ours: StreetDetailLayer.topple (what the game calls when the car knocks a tree, a
+ * signal pole or a sign over) builds that one prop alone about its foot, as the game draws it
+ * falling; where its pieces stand is read from that, and the layer is put back as it was
+ * (resetFallen) before a frame is drawn. A street tree of the foliage layer is not rebuilt by the
+ * game (it moves the tree's own instance), so its record's place is taken instead.
+ */
+function pageProps({ props }) {
+  const detail = window.__cap.detail;
+  const m4 = new detail.group.matrixWorld.constructor();
+  const out = [];
+  for (const p of props) {
+    const trees = detail.knockedTrees.size;
+    if (!detail.topple({ id: p.id, x: p.x, z: p.z }, 1, 0)) { out.push({ id: p.id, built: false }); continue; }
+    const root = detail.knocked.get(p.id).root;
+    root.updateMatrixWorld(true);
+    const rec = { id: p.id, built: true, foot: [root.position.x, root.position.y, root.position.z], parts: [], triangles: [], tree: null };
+    if (detail.knockedTrees.size > trees) rec.tree = [...detail.knockedTrees.keys()].pop().split(',').map(Number);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.isInstancedMesh) {
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m4);
+          m4.premultiply(o.matrixWorld);
+          rec.parts.push([o.name, m4.elements[12], m4.elements[13], m4.elements[14]]);
+        }
+        return;
+      }
+      // a merged mesh (a corner's street-name blades): each triangle's middle
+      const a = o.geometry.attributes.position, ix = o.geometry.index, e = o.matrixWorld.elements;
+      const n = ix ? ix.count : a.count;
+      for (let t = 0; t + 2 < n; t += 3) {
+        let x = 0, y = 0, z = 0;
+        for (let k = 0; k < 3; k++) { const v = ix ? ix.getX(t + k) : t + k; x += a.getX(v); y += a.getY(v); z += a.getZ(v); }
+        x /= 3; y /= 3; z /= 3;
+        rec.triangles.push([o.name, e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]]);
+      }
+    });
+    out.push(rec);
+  }
+  detail.resetFallen();
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -304,14 +389,16 @@ const AGGREGATE_M = 150;
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
 
-export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
+/** `props`: what the game said of each prop (pageProps). */
+export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
     for (const [id, g] of Object.entries(c.geometries)) geometries.set(id, g);
     for (const [id, m] of Object.entries(c.materials)) materials.set(id, m);
     for (const [id, t] of Object.entries(c.textures)) textures.set(id, t);
-    objects.push(...c.objects);
+    // (a copy of each object and instance: the bake marks them, and a capture may be baked again)
+    for (const o of c.objects) objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
   }
   const decoded = new Map();
   const geo = (id) => {
@@ -337,11 +424,98 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
     decoded.set(id, d);
     return d;
   };
-  // buckets: chunk -> material -> geometry streams (with a colour factor per vertex)
+  // ---- The street props: which captured instances and triangles are each one's own. A captured
+  // thing is a prop's when it stands where the game's own build of that prop alone put a thing of
+  // the same name (pageProps); a street tree of the foliage layer, when it stands on the tree's record.
+  const plain = (name) => name.replace(/ \d$/, '');
+  const CELL = 0.25;
+  const cells = (v) => { const a = Math.floor((v - PROP_MATCH_M) / CELL), b = Math.floor((v + PROP_MATCH_M) / CELL); return a === b ? [a] : [a, b]; };
+  const put = (index, e) => { const k = `${Math.floor(e.x / CELL)},${Math.floor(e.y / CELL)},${Math.floor(e.z / CELL)}`; const list = index.get(k); if (list) list.push(e); else index.set(k, [e]); };
+  // Every piece the game put there (two kerbside signs can share a post, piece for piece: the
+  // captured post is both's, and belongs to the first by id), the nearest first.
+  const find = (index, x, y, z) => {
+    const out = [];
+    for (const i of cells(x)) for (const j of cells(y)) for (const k of cells(z)) for (const e of index.get(`${i},${j},${k}`) ?? []) {
+      const d = Math.hypot(e.x - x, e.y - y, e.z - z);
+      if (d <= PROP_MATCH_M) out.push([d, e]);
+    }
+    return out.sort((a, b) => a[0] - b[0] || (a[1].prop.id < b[1].prop.id ? -1 : a[1].prop.id > b[1].prop.id ? 1 : 0)).map(([, e]) => e);
+  };
+  const partIndex = new Map(), triangleIndex = new Map(), treeIndex = new Map();
+  const asked = [];
+  for (const rec of props) {
+    if (!rec.built) continue;
+    const P = { id: rec.id, foot: rec.foot, entries: [], tree: null, drawn: false, own: false, slot: 0, triangles: 0 };
+    for (const [name, x, y, z] of rec.parts) {
+      const e = { prop: P, x, y, z, hits: 0 };
+      P.entries.push(e);
+      const key = plain(name);
+      if (!partIndex.has(key)) partIndex.set(key, new Map());
+      put(partIndex.get(key), e);
+    }
+    for (const [name, x, y, z] of rec.triangles) {
+      const e = { prop: P, x, y, z, hits: 0 };
+      P.entries.push(e);
+      if (!triangleIndex.has(name)) triangleIndex.set(name, new Map());
+      put(triangleIndex.get(name), e);
+    }
+    if (rec.tree) {
+      // (the tree turns about its own record's place, on the ground the game found under it)
+      P.tree = { prop: P, x: rec.tree[0], y: 0, z: rec.tree[1], bark: 0, leaves: 0 };
+      P.foot = [rec.tree[0], rec.foot[1], rec.tree[1]];
+      put(treeIndex, P.tree);
+    }
+    asked.push(P);
+  }
+  let twice = 0;
+  for (const o of objects) {
+    if (o.instanced && o.path.startsWith(FOLIAGE)) {
+      const what = /:(bark|leaves)$/.exec(o.name)?.[1];
+      for (const inst of o.instances) {
+        const found = what ? find(treeIndex, inst.m[12], 0, inst.m[14]) : [];
+        if (found.length) inst.prop = found[0].prop;
+        for (const e of found) e[what]++;
+      }
+    } else if (o.instanced && o.path.startsWith(STREET_DETAIL) && partIndex.has(plain(o.name))) {
+      const index = partIndex.get(plain(o.name));
+      for (const inst of o.instances) {
+        const found = find(index, inst.m[12], inst.m[13], inst.m[14]);
+        if (found.length) inst.prop = found[0].prop;
+        found.forEach((e, k) => { if (e.hits++ && k === 0) twice++; });
+      }
+    } else if (!o.instanced && o.path.startsWith(STREET_DETAIL) && triangleIndex.has(o.name)) {
+      // a merged mesh (the street-name blades of a cell's corners): triangle by triangle
+      const index = triangleIndex.get(o.name), g = geo(o.geometry), m = o.instances[0].m, p = g.position, ix = g.index;
+      o.triangleProps = new Array(Math.floor(ix.length / 3)).fill(null);
+      for (let t = 0; t + 2 < ix.length; t += 3) {
+        const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
+        const x = (p[a] + p[b] + p[c]) / 3, y = (p[a + 1] + p[b + 1] + p[c + 1]) / 3, z = (p[a + 2] + p[b + 2] + p[c + 2]) / 3;
+        const found = find(index, m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+        if (found.length) o.triangleProps[t / 3] = found[0].prop;
+        found.forEach((e, k) => { if (e.hits++ && k === 0) twice++; });
+      }
+    }
+  }
+  // A prop is drawn as the game's own when every piece of it was captured and its foot is within
+  // reach of the road; one caught in part (at the edge of a station's reach) is left out whole,
+  // and the app draws its stand-in there.
+  let partial = 0;
+  for (const P of asked) {
+    const got = P.entries.filter((e) => e.hits > 0).length + (P.tree ? P.tree.bark + P.tree.leaves : 0);
+    const whole = P.entries.every((e) => e.hits > 0) && (P.tree ? P.tree.bark > 0 && P.tree.leaves > 0 : P.entries.length > 0);
+    P.drawn = whole && (!corridor || corridor(P.foot[0], P.foot[2]));
+    if (got && !P.drawn) partial++;
+  }
+  // (a number for each prop drawn: every baked triangle carries its prop's, or 0)
+  const liftable = asked.filter((P) => P.drawn).sort((a, b) => (a.id < b.id ? -1 : 1));
+  liftable.forEach((P, i) => { P.slot = i + 1; });
+  let droppedTriangles = 0;
+  const chunkOf = (x, z) => `${Math.floor(x / chunk)}_${Math.floor(z / chunk)}`;
+  // buckets: chunk -> material -> geometry streams (with a colour factor per vertex, and whose each triangle is)
   const buckets = new Map();
   const bucket = (ck, mid) => {
     let byMat = buckets.get(ck); if (!byMat) buckets.set(ck, (byMat = new Map()));
-    let b = byMat.get(mid); if (!b) byMat.set(mid, (b = { pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), hasUv: false }));
+    let b = byMat.get(mid); if (!b) byMat.set(mid, (b = { pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), own: new Grow(Uint32Array), hasUv: false }));
     return b;
   };
   let triangles = 0, instances = 0, skipped = 0;
@@ -352,9 +526,12 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
     const ranges = g.groups.length ? g.groups : [{ start: 0, count: g.index.length, materialIndex: 0 }];
     for (const inst of o.instances) {
       const m = inst.m;
-      const aggregate = !o.instanced && o.radius > AGGREGATE_M;
+      // (a mesh that holds props' pieces is taken triangle by triangle too: each is its prop's, or its own place's)
+      const aggregate = !o.instanced && (o.radius > AGGREGATE_M || !!o.triangleProps);
       const centre = o.instanced || !o.center ? [m[12], m[13], m[14]] : o.center;
-      if (corridor && !aggregate && !corridor(centre[0], centre[2])) { skipped++; continue; }
+      const P = inst.prop ?? null;
+      if (P && !P.drawn) { droppedTriangles += ranges.reduce((n, r) => n + Math.max(0, Math.floor((Math.min(g.index.length, r.start + r.count) - r.start) / 3)), 0); continue; }
+      if (corridor && !aggregate && !P && !corridor(centre[0], centre[2])) { skipped++; continue; }
       instances++;
       const before = triangles;
       const det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
@@ -364,8 +541,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
       const n00 = (a11 * a22 - a12 * a21) / id, n01 = (a12 * a20 - a10 * a22) / id, n02 = (a10 * a21 - a11 * a20) / id;
       const n10 = (a02 * a21 - a01 * a22) / id, n11 = (a00 * a22 - a02 * a20) / id, n12 = (a01 * a20 - a00 * a21) / id;
       const n20 = (a01 * a12 - a02 * a11) / id, n21 = (a02 * a10 - a00 * a12) / id, n22 = (a00 * a11 - a01 * a10) / id;
-      const chunkOf = (x, z) => `${Math.floor(x / chunk)}_${Math.floor(z / chunk)}`;
-      const own = chunkOf(centre[0], centre[2]);
+      // (a prop's pieces all go to the chunk its foot stands in, so one chunk holds the whole of it)
+      const home = P ? chunkOf(P.foot[0], P.foot[2]) : chunkOf(centre[0], centre[2]);
       for (const r of ranges) {
         const mid = o.materials[r.materialIndex ?? 0];
         if (!mid) continue;
@@ -405,20 +582,26 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
           return j;
         };
         for (let t = r.start; t + 2 < end; t += 3) {
-          let ck = own;
-          if (aggregate) {
+          let ck = home;
+          const T = o.triangleProps?.[Math.floor(t / 3)] ?? null;
+          if (T && !T.drawn) { droppedTriangles++; continue; }
+          if (T) ck = chunkOf(T.foot[0], T.foot[2]);
+          else if (aggregate) {
             const p = g.position, a = g.index[t] * 3, bb = g.index[t + 1] * 3, c3 = g.index[t + 2] * 3;
             const x = (p[a] + p[bb] + p[c3]) / 3, y = (p[a + 1] + p[bb + 1] + p[c3 + 1]) / 3, z = (p[a + 2] + p[bb + 2] + p[c3 + 2]) / 3;
             const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
             if (corridor && !corridor(wx, wz)) continue;
             ck = chunkOf(wx, wz);
           }
+          if (T) T.triangles++;
           const s = sink(ck);
+          s.b.own.push((T ?? P)?.slot ?? 0);
           const i0 = vert(s, g.index[t]), i1 = vert(s, g.index[t + 1]), i2 = vert(s, g.index[t + 2]);
           if (flipWinding) s.b.idx.push(i0, i2, i1); else s.b.idx.push(i0, i1, i2);
           triangles++;
         }
       }
+      if (P) P.triangles += triangles - before;
       tally(counts, o.path.split('/').slice(0, 2).join('/'), triangles - before);
       tally(detail, `${o.path}|${o.name}`, triangles - before);
     }
@@ -498,29 +681,31 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
     fcNames[index].add(m.name);
     return index;
   };
-  /** One part per material in a chunk. */
+  /** One part per material in a chunk (`own`: whose each of a part's triangles is, in their order). */
   const mergeParts = (parts) => {
     const byMaterial = new Map();
-    for (const p of parts) { const list = byMaterial.get(p.material) ?? []; list.push(p); byMaterial.set(p.material, list); }
+    for (const p of parts) { if (!p.indices.length) continue; const list = byMaterial.get(p.material) ?? []; list.push(p); byMaterial.set(p.material, list); }
     return [...byMaterial.entries()].sort((a, b) => a[0] - b[0]).map(([material, list]) => {
       if (list.length === 1) return list[0];
       const uvs = list.some((p) => p.uvs);
-      const pos = new Grow(), nrm = new Grow(), uv = new Grow(), idx = new Grow(Uint32Array);
+      const pos = new Grow(), nrm = new Grow(), uv = new Grow(), idx = new Grow(Uint32Array), own = new Grow(Uint32Array);
       for (const p of list) {
         const base = pos.n / 3;
         for (const x of p.positions) pos.push(x);
         for (const x of p.normals) nrm.push(x);
         if (uvs) { if (p.uvs) for (const x of p.uvs) uv.push(x); else for (let i = 0; i < p.positions.length / 3; i++) uv.push(0, 0); }
         for (const i of p.indices) idx.push(base + i);
+        for (const w of p.own) own.push(w);
       }
-      return { material, positions: pos.array, normals: nrm.array, uvs: uvs ? uv.array : null, indices: idx.array };
+      return { material, positions: pos.array, normals: nrm.array, uvs: uvs ? uv.array : null, indices: idx.array, own: own.array };
     });
   };
   const nodes = [];
+  let stretches = 0;
   for (const ck of [...buckets.keys()].sort()) {
     const parts = [];
     for (const [mid, b] of [...buckets.get(ck).entries()].sort((a, b2) => (a[0] < b2[0] ? -1 : 1))) {
-      const pos = b.pos.array, nrm = b.nrm.array, uv = b.uv.array, col = b.col.array, idx = b.idx.array;
+      const pos = b.pos.array, nrm = b.nrm.array, uv = b.uv.array, col = b.col.array, idx = b.idx.array, own = b.own.array;
       const source = materials.get(mid);
       if (paletteable(source)) {
         const p = { map: new Map(), pos: new Grow(), nrm: new Grow(), uv: new Grow(), idx: new Grow(Uint32Array) };
@@ -536,20 +721,22 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
             p.idx.push(j);
           }
         }
-        parts.push({ material: paletteMaterial(mid), positions: p.pos.array, normals: p.nrm.array, uvs: p.uv.array, indices: p.idx.array });
+        // (a triangle in, a triangle out, in order: `own` holds as it is)
+        parts.push({ material: paletteMaterial(mid), positions: p.pos.array, normals: p.nrm.array, uvs: p.uv.array, indices: p.idx.array, own });
         continue;
       }
       const { centres: raw, label } = cluster(col, MAX_COLOURS);
       // (quantised, so chunks share materials: 1/32 steps in linear light)
       const centres = raw.map((c) => c.map((x) => Math.round(x * 32) / 32));
       if (centres.length <= 1) {
-        parts.push({ material: fcMaterial(mid, centres[0] ?? [1, 1, 1]), positions: pos, normals: nrm, uvs: b.hasUv ? uv : null, indices: idx });
+        parts.push({ material: fcMaterial(mid, centres[0] ?? [1, 1, 1]), positions: pos, normals: nrm, uvs: b.hasUv ? uv : null, indices: idx, own });
         continue;
       }
       // one part per colour: a triangle takes its first vertex's colour
-      const per = centres.map(() => ({ map: new Map(), pos: new Grow(), nrm: new Grow(), uv: new Grow(), idx: new Grow(Uint32Array) }));
+      const per = centres.map(() => ({ map: new Map(), pos: new Grow(), nrm: new Grow(), uv: new Grow(), idx: new Grow(Uint32Array), own: new Grow(Uint32Array) }));
       for (let t = 0; t < idx.length; t += 3) {
         const p = per[label[idx[t]]];
+        p.own.push(own[t / 3]);
         for (let k = 0; k < 3; k++) {
           const vi = idx[t + k];
           let j = p.map.get(vi);
@@ -557,9 +744,31 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
           p.idx.push(j);
         }
       }
-      per.forEach((p, j) => { if (p.idx.n) parts.push({ material: fcMaterial(mid, centres[j]), positions: p.pos.array, normals: p.nrm.array, uvs: b.hasUv ? p.uv.array : null, indices: p.idx.array }); });
+      per.forEach((p, j) => { if (p.idx.n) parts.push({ material: fcMaterial(mid, centres[j]), positions: p.pos.array, normals: p.nrm.array, uvs: b.hasUv ? p.uv.array : null, indices: p.idx.array, own: p.own.array }); });
     }
-    nodes.push({ name: `scenery:${ck}`, parts: mergeParts(parts) });
+    // The props of this chunk the app can lift out: each one's foot and, part by part, the
+    // stretches of indices ([part, first index, how many]) that are its own triangles.
+    const merged = mergeParts(parts), lifted = new Map();
+    merged.forEach((part, k) => {
+      const own = part.own;
+      for (let t = 0; t < own.length;) {
+        let end = t + 1;
+        while (end < own.length && own[end] === own[t]) end++;
+        if (own[t]) { const P = liftable[own[t] - 1]; if (!lifted.has(P)) lifted.set(P, []); lifted.get(P).push([k, t * 3, (end - t) * 3]); stretches++; }
+        t = end;
+      }
+    });
+    if (!lifted.size) { nodes.push({ name: `scenery:${ck}`, parts: merged }); continue; }
+    // The parts that hold props (their materials are nearly all their own: sign faces, bark, a
+    // signal's kit) go in a node under the chunk's, so the mesh the app builds again when a prop
+    // is knocked out is the props' and not the whole street's. Nothing more to draw: each
+    // material is still one part of the chunk, in one node or the other.
+    const touched = [...new Set([...lifted.values()].flatMap((ranges) => ranges.map((r) => r[0])))].sort((a, b) => a - b);
+    const place = new Map(touched.map((k, i) => [k, i]));
+    const held = [...lifted.entries()].sort((a, b) => (a[0].id < b[0].id ? -1 : 1))
+      .map(([P, ranges]) => ({ id: P.id, foot: P.foot.map(round6), ranges: ranges.map(([k, first, count]) => [place.get(k), first, count]) }));
+    nodes.push({ name: `scenery:${ck}`, parts: merged.filter((_, k) => !place.has(k)) });
+    nodes.push({ name: `scenery:${ck}:props`, parent: nodes.length - 1, parts: touched.map((k) => merged[k]), extras: { props: held } });
   }
   fcMaterials.forEach((m, i) => { m.name = (m.name === 'palette' ? 'palette: ' : '') + [...fcNames[i]].sort().join(', '); });
   if (palette.image >= 0) {
@@ -567,8 +776,19 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
     for (const [key, i] of palette.colours) rgb.set([key >> 16, (key >> 8) & 255, key & 255], i * 3);
     images[palette.image].bytes = encodePNG(PALETTE, PALETTE, 3, rgb);
   }
-  return { materials: fcMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  const drawn = asked.filter((P) => P.drawn);
+  const propStats = {
+    asked: props.length, built: asked.length, drawn: drawn.map((P) => P.id).sort(),
+    // (`liftable`: the app can lift them out of their chunk and tip them over; a prop that shares
+    // every piece with another, two signs on one post, leaves them to that one)
+    liftable: liftable.filter((P) => P.triangles > 0).map((P) => P.id), stretches,
+    triangles: drawn.reduce((n, P) => n + P.triangles, 0),
+    partial, droppedTriangles, twice,
+  };
+  return { materials: fcMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
+
+const round6 = (v) => Math.round(v * 1e6) / 1e6;
 
 // ---------------------------------------------------------------------------------------------
 // The capture run.
@@ -622,7 +842,25 @@ function stations(slice, limit = Infinity) {
   return { list: out, core };
 }
 
-export async function captureScenery(id = 'embarcadero', { limit = Infinity, port = 5199, log = console.log } = {}) {
+/** What a kept capture was taken from: the game's files, the route, and the page's side of this tool. */
+function rawKey(slice, count) {
+  const { 'visionos/tools/capture-scenery.mjs': tool, 'visionos/tools/fcmesh.mjs': mesh, ...game } = inputTrees();
+  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, captureRaw].map(String).join('\n')).digest('hex').slice(0, 16);
+  return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, station: STATION_M });
+}
+
+/** A capture kept with --keep-raw, to bake again. */
+export function readRaw(dir, id = 'embarcadero', { limit = Infinity } = {}) {
+  const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
+  const { list, core } = stations(slice, limit);
+  const at = (name) => new URL(name, dir);
+  if (!existsSync(at('key.json')) || readFileSync(at('key.json'), 'utf8') !== rawKey(slice, list.length)) throw new Error('the kept capture is not of these game files, this route and this tool\'s page code: capture again');
+  const captures = list.map((_, i) => JSON.parse(readFileSync(at(`station-${i}.json`), 'utf8')));
+  return { slice, core, captures, props: JSON.parse(readFileSync(at('props.json'), 'utf8')), seconds: 0 };
+}
+
+/** What the page sends: a capture per station, and what the game said of each of the slice's props. */
+export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 5199, log = console.log, keep = null } = {}) {
   const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
   const { list, core } = stations(slice, limit);
   const vite = await startVite(port);
@@ -667,25 +905,47 @@ export async function captureScenery(id = 'embarcadero', { limit = Infinity, por
       scene.traverse((o) => { if (o.isMesh) { n++; if (o.isInstancedMesh) k += o.count; } });
       return `${n}:${k}`;
     });
-    const captures = [];
-    for (const [i, st] of list.entries()) {
-      await page.evaluate(({ x, z, heading }) => window.__waterfront.placeCar(x, z, heading, 0), st);
-      // settle: the same meshes and instance counts for three looks in a row
+    // settle: the same meshes and instance counts for three looks in a row
+    const settle = async () => {
       let last = '', same = 0;
       for (let k = 0; k < 24 && same < 2; k++) {
         await page.waitForTimeout(1500);
         const now = await signature();
         same = now === last ? same + 1 : 0; last = now;
       }
+    };
+    const captures = [];
+    let props = [];
+    for (const [i, st] of list.entries()) {
+      await page.evaluate(({ x, z, heading }) => window.__waterfront.placeCar(x, z, heading, 0), st);
+      await settle();
+      if (i === 0) {
+        // each of the slice's props, as the game builds it alone (once: the answer does not depend on where the taxi is)
+        if (!await page.evaluate(pageDetailLayer)) throw new Error('the game\'s street detail layer did not step');
+        props = await page.evaluate(pageProps, { props: slice.props.map(({ id, x, z }) => ({ id, x, z })) });
+        log(`the game built ${props.filter((p) => p.built).length} of the slice's ${slice.props.length} props alone (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+        await settle();
+      }
       const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M });
       captures.push(c);
+      if (keep) writeFileSync(new URL(`station-${i}.json`, keep), JSON.stringify(c));
       log(`station ${i + 1}/${list.length} at route metre ${st.s.toFixed(0)}: ${c.objects.length} objects, ${Object.keys(c.geometries).length} geometries, ${Object.keys(c.textures).length} images (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     }
-    return { slice, baked: bake(captures, { corridor: corridorOf(core, slice) }), seconds: (Date.now() - t0) / 1000 };
+    if (keep) {
+      writeFileSync(new URL('props.json', keep), JSON.stringify(props));
+      writeFileSync(new URL('key.json', keep), rawKey(slice, list.length));
+    }
+    return { slice, core, captures, props, seconds: (Date.now() - t0) / 1000 };
   } finally {
     await browser.close();
     vite.kill();
   }
+}
+
+export async function captureScenery(id = 'embarcadero', options = {}) {
+  if (options.keep) mkdirSync(options.keep, { recursive: true });
+  const { slice, core, captures, props, seconds } = options.from ? readRaw(options.from, id, options) : await captureRaw(id, options);
+  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), props }), seconds };
 }
 
 export async function writeScenery(id = 'embarcadero', options = {}) {
@@ -700,11 +960,16 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     capturedFrom: inputTrees(),
     capture: { stationM: STATION_M, reachM: REACH_M, chunkM: CHUNK_M, maxTexture: MAX_TEXTURE, weather: 'clear', complete: !Number.isFinite(options.limit ?? Infinity) },
     file: 'scenery.fcm', drawM: DRAW_M,
-    chunks: baked.nodes.length, materials: baked.materials.length, images: baked.images.length,
+    chunks: baked.nodes.filter((n) => n.parent === undefined).length, materials: baked.materials.length, images: baked.images.length,
     triangles: baked.stats.triangles, instances: baked.stats.instances, kinds: baked.stats.kinds,
+    // The street props the pack draws as the game does (the app leaves their stand-ins out), and
+    // how many of them the app can lift out of their chunk and tip over: `nodes` chunks have a
+    // node under them ("scenery:<i>_<j>:props") for the parts that hold props, which says where
+    // each one's triangles are (two signs on one post are lifted as the first of them).
+    props: { nodes: baked.nodes.filter((n) => n.parent !== undefined).length, liftable: baked.stats.props.liftable.length, triangles: baked.stats.props.triangles, drawn: baked.stats.props.drawn },
   };
   writeFileSync(new URL('scenery.json', dir), JSON.stringify(manifest, null, 1) + '\n');
-  return { manifest, detail: baked.stats.detail, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
+  return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -716,6 +981,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const now = inputTrees();
     const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
     const stale = !committed ? ['scenery.json missing'] : [
+      ...(committed.format !== SCENERY_FORMAT || committed.formatVersion !== SCENERY_FORMAT_VERSION ? ['another format'] : []),
       ...Object.keys(now).filter((k) => committed.capturedFrom?.[k] !== now[k]).map((k) => `${k} changed`),
       ...(committed.slice?.corridor !== corridorKey(slice) ? ['the slice\'s route changed'] : []),
       ...(committed.capture?.complete ? [] : ['partial capture']),
@@ -724,9 +990,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`scenery up to date (${committed.triangles} triangles in ${committed.chunks} chunks)`);
   } else {
     const limit = arg('stations') ? Number(arg('stations')) : Infinity;
-    const r = await writeScenery(id, { limit, port: Number(arg('port') ?? 5199) });
+    const folder = (name) => (arg(name) ? pathToFileURL(resolve(arg(name)) + '/') : null);
+    const r = await writeScenery(id, { limit, port: Number(arg('port') ?? 5199), keep: folder('keep-raw'), from: folder('from-raw') });
     console.log(`wrote ${fileURLToPath(SCENERY_DIR(id))}scenery.fcm ${(r.bytes / 1e6).toFixed(1)} MB in ${r.seconds.toFixed(0)} s: ${r.manifest.triangles} triangles, ${r.manifest.chunks} chunks, ${r.manifest.materials} materials, ${r.manifest.images} images`);
     console.log(JSON.stringify(r.manifest.kinds, null, 1));
+    const { drawn, liftable, ...props } = r.props;
+    console.log(`props: ${drawn.length} drawn as the game's own, ${liftable.length} of them liftable, ${JSON.stringify(props)}`);
     if (process.argv.includes('--detail')) console.log(JSON.stringify(r.detail, null, 1));
   }
 }

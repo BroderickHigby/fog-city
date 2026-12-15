@@ -240,10 +240,27 @@ public struct SceneryManifest: Decodable {
     public var materials: Int
     public var images: Int
     public var triangles: Int
+    /// The street props (trees, signal poles, signs) the pack draws as the game does, which the game
+    /// itself picked out (capture-scenery.mjs asks its knock-over for each prop alone). `drawn`: their
+    /// ids; the app leaves their stand-ins out. They are part of their chunk: the chunk's parts
+    /// that hold props are a node under the chunk's, "scenery:<i>_<j>:props" (`nodes` of them),
+    /// which says which of its triangles are whose (FCMeshFile.Node.Held), so the app can lift one
+    /// out and tip it over: `liftable` of them (`triangles` in all; a sign that shares its post and
+    /// faces with another is lifted as that one).
+    public struct Props: Decodable {
+        public var nodes: Int
+        public var liftable: Int
+        public var triangles: Int
+        public var drawn: [String]
+    }
+    public var props: Props?
 
     public static func load(_ url: URL) throws -> SceneryManifest {
         try JSONDecoder().decode(SceneryManifest.self, from: Data(contentsOf: url))
     }
+
+    /// The props the pack draws as the game does (they need no stand-in); none for an older pack.
+    public var drawnProps: Set<String> { Set(props?.drawn ?? []) }
 
     /// The centre (x, z, game metres) of a chunk node named "scenery:<i>_<j>".
     public func chunkCentre(_ name: String) -> SIMD2<Double>? {
@@ -251,6 +268,76 @@ public struct SceneryManifest: Decodable {
         let ij = name.dropFirst("scenery:".count).split(separator: "_").compactMap { Int($0) }
         guard ij.count == 2 else { return nil }
         return SIMD2((Double(ij[0]) + 0.5) * capture.chunkM, (Double(ij[1]) + 0.5) * capture.chunkM)
+    }
+}
+
+/// How a knocked street prop goes over, as the web game draws it (src/render/street-detail.ts
+/// stepFallen): about its foot, turning on the level axis across the push, for `seconds`.
+public enum PropFall {
+    public static let seconds = 0.75
+    /// The turn, radians, at `t` (0 standing, 1 down).
+    public static func angle(_ t: Double) -> Double {
+        let t = min(max(t, 0), 1)
+        return 1.49 * t * (0.35 + 0.65 * t)
+    }
+}
+
+/// The scenery's props that are drawn inside its meshes and can be knocked out of them: which
+/// node of the pack holds each, and which are out now.
+public struct SceneryProps {
+    public struct Place {
+        /// The holding node's place among the pack's nodes.
+        public var node: Int
+        public var held: FCMeshFile.Node.Held
+    }
+    public private(set) var places: [String: Place] = [:]
+    /// The props knocked out of each node, in the order they went.
+    public private(set) var out: [Int: [String]] = [:]
+
+    public init() {}
+    public init(nodes: [FCMeshFile.Node]) {
+        for (i, node) in nodes.enumerated() {
+            for held in node.held where places[held.id] == nil && held.triangles > 0 {
+                places[held.id] = Place(node: i, held: held)
+            }
+        }
+    }
+
+    public var count: Int { places.count }
+
+    /// Where a prop stands that can be knocked out (nil: not one the pack holds, or out already).
+    public func standing(_ id: String) -> Place? {
+        guard let place = places[id], out[place.node]?.contains(id) != true else { return nil }
+        return place
+    }
+
+    /// The stretches of a node's parts that are not drawn in it: those of the props out of it,
+    /// and of `next` if they go too. By part, `[first index, how many indices]` each.
+    public func gone(from node: Int, with next: [String] = []) -> [Int: [[Int]]] {
+        var gone: [Int: [[Int]]] = [:]
+        var ids = out[node] ?? []
+        for id in next where !ids.contains(id) { ids.append(id) }
+        for id in ids {
+            guard let place = places[id], place.node == node else { continue }
+            for r in place.held.ranges where r.count == 3 { gone[r[0], default: []].append([r[1], r[2]]) }
+        }
+        return gone
+    }
+
+    /// `id` is out of its node from now on. False when it was not standing.
+    @discardableResult
+    public mutating func knock(_ id: String) -> Bool {
+        guard let place = standing(id) else { return false }
+        out[place.node, default: []].append(id)
+        return true
+    }
+
+    /// Every prop stands in its node again; returns the nodes that had lost some.
+    @discardableResult
+    public mutating func standAll() -> [Int] {
+        let nodes = out.keys.sorted()
+        out.removeAll()
+        return nodes
     }
 }
 

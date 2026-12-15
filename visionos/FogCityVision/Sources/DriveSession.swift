@@ -26,6 +26,16 @@ final class DriveSession {
     private var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
     private var props: [String: Entity] = [:]
     private var falls: [(entity: Entity, axis: SIMD3<Float>, t: Float, rest: simd_quatf)] = []
+    /// The game's own trees, signal poles and signs are part of the scenery's chunks: under a
+    /// chunk, one mesh holds the parts its props are in. The pack (kept open: its file is mapped,
+    /// not read in) says which of that mesh's triangles are whose, so the ones the taxi knocks
+    /// are lifted out of it as models of their own, which fall.
+    private var sceneryFile: FCMeshFile?
+    private var holders: [Int: Entity] = [:]
+    private var held = SceneryProps()
+    /// The meshes the holders had before anything was lifted out of them, and the props lifted.
+    private var holderRest: [Int: MeshResource] = [:]
+    private var lifted: [Entity] = []
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -121,13 +131,28 @@ final class DriveSession {
             // Trees, palms, signals, lamps, furniture and facades as the web game draws them (optional:
             // capture-scenery.mjs writes it; without it the drive still runs, plainer)
             let sceneryDir = resources.appendingPathComponent("Scenery/embarcadero")
+            // The game's own trees, signal poles and signs: the pack says which it draws (their
+            // stand-ins are left out) and which triangles of which chunk each one is.
+            var drawnProps: Set<String> = []
             if let scenery = try? SceneryManifest.load(sceneryDir.appendingPathComponent("scenery.json")),
                FileManager.default.fileExists(atPath: sceneryDir.appendingPathComponent(scenery.file).path) {
-                let entity = try builder.entity(for: FCMeshFile(contentsOf: sceneryDir.appendingPathComponent(scenery.file)), name: "scenery")
+                let file = try FCMeshFile(contentsOf: sceneryDir.appendingPathComponent(scenery.file))
+                let entity = try builder.entity(for: file, name: "scenery")
                 world.addChild(entity)
                 let chunks = entity.children.compactMap { e in scenery.chunkCentre(e.name).map { (e, $0) } }
                 sceneryChunks = chunks.map(\.0)
                 sceneryCulling = SceneryCulling(centres: chunks.map(\.1), chunkM: scenery.capture.chunkM, radius: model.sceneryDrawM ?? scenery.drawM)
+                drawnProps = scenery.drawnProps
+                var byName: [String: Entity] = [:]
+                for (chunk, _) in chunks {
+                    byName[chunk.name] = chunk
+                    for child in chunk.children { byName[child.name] = child }
+                }
+                for (i, node) in file.header.nodes.enumerated() where !node.held.isEmpty {
+                    if let holder = byName[node.name] { holders[i] = holder }
+                }
+                sceneryFile = file
+                held = SceneryProps(nodes: file.header.nodes)
                 await Task.yield()
             } else {
                 say("no scenery pack in the app: drawing the drive without the street scenery")
@@ -150,7 +175,8 @@ final class DriveSession {
             for w in manifest.cab.wheels {
                 if let e = cab.findEntity(named: w.node) { wheels.append((e, e.transform, Float(w.radius), w.steer, 0)) }
             }
-            let built = try SceneAssembly.props(manifest.props)
+            // (a stand-in only where the pack does not draw the game's own: beyond the capture's reach, or with no pack)
+            let built = try SceneAssembly.props(manifest.props.filter { !drawnProps.contains($0.id) })
             props = built.byID
             world.addChild(built.root)
             let bay = SceneAssembly.water(colour: manifest.atmosphere.water.deep)
@@ -200,7 +226,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(props.count) props, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(held.count) of those able to fall, \(built.byID.count) stand-ins), \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -436,13 +462,14 @@ final class DriveSession {
         if out.restarted {
             for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
             falls.removeAll()
+            standScenery()
             setUpRace()
             // a race rolls at Go by itself in assisted driving; the sightseeing drive waits for the player
             model.assist.moving = model.autodrive || runner.plan.isRace
         }
+        topple(out.events.filter { $0.type == "topple" })
         for event in out.events {
             switch event.type {
-            case "topple": topple(event)
             case "count": audio?.playChime(event.n ?? 1)
             case "go": audio?.playChime(0)
             case "sound": contact?.play(event, carY: out.frame[.y])
@@ -545,12 +572,69 @@ final class DriveSession {
         card.position = position
     }
 
-    /// A prop the car knocked: it falls away from the car, turning about the horizontal axis across the push.
-    private func topple(_ event: DriveEvent) {
-        guard let id = event.id, let e = props[id] else { return }
-        let n = SIMD3<Float>(Float(event.nx ?? 1), 0, Float(event.nz ?? 0))
-        let dir = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
-        falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))
+    /// The props the car knocked this frame: each falls away from the car, turning about the
+    /// horizontal axis across the push. A stand-in is a thing of its own already; the game's own
+    /// are lifted out of the scenery first, those of one mesh together.
+    private func topple(_ events: [DriveEvent]) {
+        guard !events.isEmpty else { return }
+        var own: [Int: [String]] = [:]
+        for event in events {
+            guard let id = event.id, props[id] == nil, let place = held.standing(id) else { continue }
+            if own[place.node]?.contains(id) != true { own[place.node, default: []].append(id) }
+        }
+        var models: [String: Entity] = [:]
+        for (node, ids) in own { models.merge(lift(ids, from: node)) { first, _ in first } }
+        for event in events {
+            guard let id = event.id, let e = props[id] ?? models[id] else { continue }
+            let n = SIMD3<Float>(Float(event.nx ?? 1), 0, Float(event.nz ?? 0))
+            let dir = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
+            falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))
+            models[id] = nil
+        }
+    }
+
+    /// The game's own props `ids`, drawn inside the mesh of the scenery's node `node`: their
+    /// triangles leave that mesh (built once more without them) and stand at each one's foot as a
+    /// model of its own, on the mesh's materials. Empty when the mesh cannot be built.
+    private func lift(_ ids: [String], from node: Int) -> [String: Entity] {
+        guard let file = sceneryFile, let holder = holders[node], var model = holder.components[ModelComponent.self] else { return [:] }
+        let source = file.header.nodes[node]
+        do {
+            var models: [String: Entity] = [:]
+            for id in ids {
+                guard let place = held.standing(id), place.node == node,
+                      let prop = try FCMeshBuilder.entity(for: file.pieces(of: place.held, in: source), materials: model.materials, name: "prop:\(id)") else { continue }
+                prop.position = place.held.footPoint
+                models[id] = prop
+            }
+            guard !models.isEmpty else { return [:] }
+            let rest = try FCMeshBuilder.mesh(for: source, in: file, without: held.gone(from: node, with: Array(models.keys)))
+            if holderRest[node] == nil { holderRest[node] = model.mesh }
+            model.mesh = rest
+            holder.components.set(model)
+            for (id, prop) in models {
+                held.knock(id)
+                holder.addChild(prop)
+                lifted.append(prop)
+            }
+            return models
+        } catch {
+            say("could not lift \(ids.joined(separator: ", ")) out of \(source.name): \(error)")
+            return [:]
+        }
+    }
+
+    /// Every prop knocked out of the scenery stands in it again (a new drive).
+    private func standScenery() {
+        for e in lifted { e.removeFromParent() }
+        lifted.removeAll()
+        for (node, mesh) in holderRest {
+            guard let holder = holders[node], var model = holder.components[ModelComponent.self] else { continue }
+            model.mesh = mesh
+            holder.components.set(model)
+        }
+        holderRest.removeAll()
+        held.standAll()
     }
 
     /// Draw the chunks whose squares are near the cab, and no others.
@@ -562,9 +646,9 @@ final class DriveSession {
     private func animateFalls(dt: Double) {
         guard !falls.isEmpty else { return }
         for i in falls.indices where falls[i].t < 1 {
-            falls[i].t = min(1, falls[i].t + Float(dt) / 0.9)
-            let eased = falls[i].t * falls[i].t
-            falls[i].entity.orientation = simd_quatf(angle: eased * 1.45, axis: falls[i].axis) * falls[i].rest
+            // (the game's own fall: PropFall, from src/render/street-detail.ts)
+            falls[i].t = min(1, falls[i].t + Float(dt / PropFall.seconds))
+            falls[i].entity.orientation = simd_quatf(angle: Float(PropFall.angle(Double(falls[i].t))), axis: falls[i].axis) * falls[i].rest
         }
     }
 

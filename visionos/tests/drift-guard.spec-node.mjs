@@ -368,3 +368,53 @@ test('the credits are still laid out and wired as the game\'s menu does it (wate
   assert.ok(launcher.includes('Text(Credits.attributed(credits.mapNotice))') && launcher.includes('ForEach(Array(credits.sections.enumerated()), id: \\.offset)'));
   assert.ok(read('visionos/FogCityVision/Sources/AppModel.swift').includes('credits = slice?.credits'));
 });
+
+test('a knocked prop is still built alone, kept and tipped over as src/render/street-detail.ts does it', async () => {
+  // The scenery capture asks the game's own knock-over which drawn pieces are each prop's
+  // (visionos/tools/capture-scenery.mjs pageDetailLayer and pageProps), and the app tips a prop as
+  // the game does (FogCityDriveKit PropFall). Both lean on these lines of the game's layer.
+  const layer = read('src/render/street-detail.ts');
+  // (the layer is reached as city.js steps it, every frame)
+  assert.ok(read('waterfront/city.js').includes('if(detail){detail.stepFallen(step,x,z);'), 'city.js steps the fallen props each frame');
+  assert.ok(layer.includes('stepFallen(dt: number, x: number, z: number): void {'));
+  // (one prop, by its id and place, built alone about its foot; false when the layer has no such prop)
+  assert.ok(layer.includes('topple(prop: { id: string; x: number; z: number }, dx: number, dz: number): boolean {'));
+  assert.ok(layer.includes('if (!tree && !corner && !curb && !stop && !signal) return false;'));
+  assert.ok(layer.includes('const owner = signal ? new FurnitureCell([{...signal, x:0, z:0}], [], () => 0) : stop ? new FurnitureCell([], [{...stop, x:0, z:0}], () => 0) :'));
+  assert.ok(layer.includes('new SignCell(corner ? [{...corner,x:0,z:0}] : [], curb ? [{...curb,x:0,z:0}] : [], () => 0, undefined, this.atlas);'));
+  assert.ok(layer.includes('const palm = buildPalms([local], this.treeClasses, () => 0, { x: 0, z: 0 });'));
+  assert.ok(layer.includes('root.position.set(prop.x, this.opts.ground(prop.x, prop.z), prop.z);'), 'set down at its foot, on the ground');
+  // (where the capture reads the answer: the knocked prop's root, and a foliage tree's record place)
+  assert.ok(layer.includes('private readonly knocked = new Map<string, { cell: Cell; root: THREE.Group; axis: THREE.Vector3; age: number; dispose: () => void }>();'));
+  assert.ok(layer.includes('private readonly knockedTrees = new Map<string, THREE.Group>();'));
+  assert.ok(layer.includes("this.knockedTrees.set(tree[1] + ',' + tree[2], root);"));
+  // (the standing street is drawn without a knocked prop, and put back whole by resetFallen)
+  assert.ok(layer.includes('built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);'));
+  assert.ok(layer.includes('resetFallen(): void {'));
+  const tool = read('visionos/tools/capture-scenery.mjs');
+  for (const line of [
+    "const { StreetDetailLayer } = await import('/src/render/street-detail.ts');",
+    'proto.stepFallen = function (...args) { cap.detail = this; return step.apply(this, args); };',
+    'if (!detail.topple({ id: p.id, x: p.x, z: p.z }, 1, 0)) { out.push({ id: p.id, built: false }); continue; }',
+    'const root = detail.knocked.get(p.id).root;',
+    "if (detail.knockedTrees.size > trees) rec.tree = [...detail.knockedTrees.keys()].pop().split(',').map(Number);",
+    'detail.resetFallen();',
+  ]) assert.ok(tool.includes(line), line);
+  // the fall itself: 0.75 s, about the level axis across the push, to 1.49 rad
+  assert.ok(layer.includes('this.knocked.set(prop.id, {cell, root, axis:new THREE.Vector3(dz,0,-dx).normalize(), age:0, dispose});'));
+  assert.ok(layer.includes('part.age = Math.min(.75, part.age + dt);') && layer.includes('const t = part.age / .75;'));
+  assert.ok(layer.includes('part.root.quaternion.setFromAxisAngle(part.axis, 1.49 * t * (.35 + .65*t));'));
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift');
+  assert.ok(kit.includes('public static let seconds = 0.75') && kit.includes('return 1.49 * t * (0.35 + 0.65 * t)'));
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  // (the same axis: up crossed with the push is (dz, 0, -dx))
+  assert.ok(session.includes('falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))'));
+  assert.ok(session.includes('falls[i].t = min(1, falls[i].t + Float(dt / PropFall.seconds))'));
+  assert.ok(session.includes('simd_quatf(angle: Float(PropFall.angle(Double(falls[i].t))), axis: falls[i].axis) * falls[i].rest'));
+  // (and the app draws a stand-in only where the pack does not draw the game's own)
+  assert.ok(session.includes('let built = try SceneAssembly.props(manifest.props.filter { !drawnProps.contains($0.id) })'));
+  // (the game's own is lifted out of its chunk when it is knocked, and stood up again by a new drive, as resetFallen does)
+  assert.ok(session.includes('guard let id = event.id, let e = props[id] ?? models[id] else { continue }'));
+  assert.ok(session.includes('let rest = try FCMeshBuilder.mesh(for: source, in: file, without: held.gone(from: node, with: Array(models.keys)))'));
+  assert.ok(session.includes('falls.removeAll()\n            standScenery()'));
+});

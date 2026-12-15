@@ -45,10 +45,32 @@ public struct FCMeshFile {
         public var max: [Float]
     }
     public struct Node: Decodable {
+        /// A street prop the taxi can knock over that is drawn inside this node's mesh (the
+        /// scenery's chunks: visionos/tools/capture-scenery.mjs): where its foot stands, in the
+        /// node's own frame, and which of the node's triangles are its own, as stretches
+        /// `[part, first index, how many indices]` of the parts' indices.
+        public struct Held: Decodable {
+            public var id: String
+            public var foot: [Float]
+            public var ranges: [[Int]]
+        }
+        /// What a node carries besides its mesh. Other packs keep other things here (a cab's seat,
+        /// a block's buildings), read from their manifests; anything that is not a list of held
+        /// props reads as none.
+        public struct Extras: Decodable {
+            public var props: [Held]?
+            enum CodingKeys: String, CodingKey { case props }
+            public init(props: [Held]? = nil) { self.props = props }
+            public init(from decoder: Decoder) throws {
+                let values = try? decoder.container(keyedBy: CodingKeys.self)
+                props = try? values?.decodeIfPresent([Held].self, forKey: .props)
+            }
+        }
         public var name: String
         public var parent: Int
         public var matrix: [Float]
         public var parts: [Part]
+        public var extras: Extras?
     }
     public struct Header: Decodable {
         public var format: String
@@ -118,6 +140,88 @@ public struct FCMeshFile {
 
     public var vertexCount: Int { header.nodes.reduce(0) { $0 + $1.parts.reduce(0) { $0 + $1.vertexCount } } }
     public var triangleCount: Int { header.nodes.reduce(0) { $0 + $1.parts.reduce(0) { $0 + $1.indexCount / 3 } } }
+
+    /// Some of one part's triangles as a small mesh of their own: only the corners they use,
+    /// measured from a point of the node (a held prop's foot).
+    public struct Piece {
+        /// Which of the node's parts these triangles came out of (its material is theirs).
+        public var part: Int
+        public var positions: [SIMD3<Float>] = []
+        public var normals: [SIMD3<Float>] = []
+        public var uvs: [SIMD2<Float>]?
+        public var tangents: [SIMD3<Float>]?
+        public var indices: [UInt32] = []
+    }
+
+    /// `indices` without the stretches `[first, how many]` given, in the order they had. A mesh
+    /// part must keep a triangle (its place in the node's list of materials is its part's), so
+    /// when nothing is left one triangle of no size stays.
+    public static func kept(_ indices: [UInt32], without stretches: [[Int]]) -> [UInt32] {
+        var out: [UInt32] = []
+        out.reserveCapacity(indices.count)
+        var at = 0
+        for s in stretches.filter({ $0.count == 2 && $0[1] > 0 }).sorted(by: { $0[0] < $1[0] }) {
+            let first = min(max(s[0], at), indices.count), end = min(max(s[0] + s[1], at), indices.count)
+            if first > at { out.append(contentsOf: indices[at..<first]) }
+            at = max(at, end)
+        }
+        if at < indices.count { out.append(contentsOf: indices[at...]) }
+        return out.isEmpty ? [0, 0, 0] : out
+    }
+
+    /// A part's indices without the triangles of the props lifted out of it.
+    public func indices(_ p: Part, without stretches: [[Int]]) -> [UInt32] {
+        FCMeshFile.kept(indices(p), without: stretches)
+    }
+
+    /// The triangles of a prop held in `node`'s mesh, part by part in the parts' order, each a
+    /// small mesh about the prop's foot. Read straight from the file: a chunk's parts are large,
+    /// a prop's share of them is a few hundred corners.
+    public func pieces(of prop: Node.Held, in node: Node) -> [Piece] {
+        let foot = prop.footPoint
+        return data.withUnsafeBytes { raw in
+            func float(_ at: Int) -> Float { raw.loadUnaligned(fromByteOffset: body + at, as: Float.self) }
+            var out: [Piece] = []
+            for part in prop.parts where part >= 0 && part < node.parts.count {
+                let p = node.parts[part]
+                guard p.vertexCount > 0 else { continue }
+                var piece = Piece(part: part, uvs: p.uvs == nil ? nil : [], tangents: p.tangents == nil ? nil : [])
+                var known: [UInt32: UInt32] = [:]
+                for s in prop.stretches(inPart: part) {
+                    // (whole triangles, inside the part)
+                    let first = max(0, s[0]), end = min(p.indexCount, s[0] + s[1])
+                    guard first < end else { continue }
+                    for i in first..<(first + (end - first) / 3 * 3) {
+                        let v = min(raw.loadUnaligned(fromByteOffset: body + p.indices + i * 4, as: UInt32.self), UInt32(p.vertexCount - 1))
+                        if let n = known[v] { piece.indices.append(n); continue }
+                        let n = UInt32(piece.positions.count), k = Int(v)
+                        known[v] = n
+                        piece.positions.append(SIMD3(float(p.positions + k * 12), float(p.positions + k * 12 + 4), float(p.positions + k * 12 + 8)) - foot)
+                        piece.normals.append(SIMD3(float(p.normals + k * 12), float(p.normals + k * 12 + 4), float(p.normals + k * 12 + 8)))
+                        if let o = p.uvs { piece.uvs?.append(SIMD2(float(o + k * 8), float(o + k * 8 + 4))) }
+                        if let o = p.tangents { piece.tangents?.append(SIMD3(float(o + k * 12), float(o + k * 12 + 4), float(o + k * 12 + 8))) }
+                        piece.indices.append(n)
+                    }
+                }
+                if !piece.indices.isEmpty { out.append(piece) }
+            }
+            return out
+        }
+    }
+}
+
+public extension FCMeshFile.Node {
+    /// The props drawn inside this node's mesh that can be lifted out of it.
+    var held: [Held] { extras?.props ?? [] }
+}
+
+public extension FCMeshFile.Node.Held {
+    var footPoint: SIMD3<Float> { foot.count == 3 ? SIMD3(foot[0], foot[1], foot[2]) : SIMD3(0, 0, 0) }
+    /// The parts that hold some of this prop, in their order.
+    var parts: [Int] { Array(Set(ranges.filter { $0.count == 3 }.map { $0[0] })).sorted() }
+    /// This prop's stretches `[first index, how many indices]` of one part's indices.
+    func stretches(inPart part: Int) -> [[Int]] { ranges.filter { $0.count == 3 && $0[0] == part }.map { [$0[1], $0[2]] } }
+    var triangles: Int { ranges.reduce(0) { $0 + ($1.count == 3 ? $1[2] / 3 : 0) } }
 }
 
 public extension FCMeshFile.Node {
