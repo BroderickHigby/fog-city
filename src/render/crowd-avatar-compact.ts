@@ -9,6 +9,18 @@ export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels
 export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number }
 const GUTTER = 16;
 const MAX_IMAGE_SIDE = 512;
+/**
+ * The compact crowd's roughness. Rocketbox ships one 0.64 for every body (cotton, denim, wool and
+ * bare arms alike) and 0.56 for face and hair, which gives dark clothes a grey satin sky sheen and
+ * hair cards a glossy sheet look. Cloth is matte (0.8), skin a little less shiny (0.6) and hair
+ * cards matte as on the player (player-body.ts HAIR_ROUGHNESS). An authored rougher value stays.
+ */
+export const CROWD_ROUGHNESS = Object.freeze({ cloth: 0.8, skin: 0.6, hair: 0.95 });
+export function crowdRoughness(material: THREE.MeshStandardMaterial): number {
+  const name = material.name.toLowerCase();
+  const kind = /hair/.test(name) || material.transparent || material.alphaTest > 0 ? "hair" : /face|head/.test(name) ? "skin" : "cloth";
+  return Math.max(material.roughness, CROWD_ROUGHNESS[kind]);
+}
 interface Rect { x: number; y: number; width: number; height: number }
 interface Atlas { texture: THREE.DataTexture; rects: Rect[] }
 
@@ -143,7 +155,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     colorAtlas = atlas(colors, THREE.SRGBColorSpace, "crowd:color-atlas", maxSide);
     normalAtlas = atlas(normals, THREE.NoColorSpace, "crowd:normal-atlas", maxSide);
     const rough = new Float32Array(materials.length * 4);
-    materials.forEach((m, i) => rough.set([1, m.roughness, 1, 1], i * 4));
+    materials.forEach((m, i) => rough.set([1, crowdRoughness(m), 1, 1], i * 4));
     roughness = new THREE.DataTexture(rough, materials.length, 1, THREE.RGBAFormat, THREE.FloatType);
     roughness.name = "crowd:roughness"; roughness.channel = 2; roughness.needsUpdate = true;
     normalAtlas.texture.channel = 1;

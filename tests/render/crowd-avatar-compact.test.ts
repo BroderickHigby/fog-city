@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CROWD_FILES, CrowdHumans } from "../../src/render/crowd-humans.ts";
-import { PlayerBodies } from "../../src/render/player-body.ts";
+import { HAIR_ROUGHNESS, PlayerBodies } from "../../src/render/player-body.ts";
 
 const bytes = async (path: string): Promise<Uint8Array> => new Uint8Array(readFileSync(new URL(`../../public/${path}`, import.meta.url)));
 const owned: Array<{ dispose(): void }> = [];
@@ -31,7 +31,7 @@ describe("existing textured crowd characters in one draw", () => {
 });
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { compactCrowdAvatar, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
+import { CROWD_ROUGHNESS, compactCrowdAvatar, crowdRoughness, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
 
 function skins(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
@@ -132,7 +132,7 @@ describe("compact prototype preservation", () => {
   });
 
   it("preserves map pixels, repeated UVs, hair alpha, flat hair normals and exact roughness regions", async () => {
-    const {root,source} = simple(), sourceMaps = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).map!), sourceRough = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).roughness);
+    const {root,source} = simple(), sourceMaps = source.map(mesh => (mesh.material as THREE.MeshStandardMaterial).map!), sourceRough = source.map(mesh => crowdRoughness(mesh.material as THREE.MeshStandardMaterial));
     const compact = await compactCrowdAvatar(root), material = compact.material as THREE.MeshStandardMaterial;
     owned.push({dispose(){compact.geometry.dispose();material.map!.dispose();material.normalMap!.dispose();material.roughnessMap!.dispose();material.dispose();compact.skeleton.dispose();}});
     expect(material.transparent).toBe(false); expect(material.alphaTest).toBe(.45);
@@ -144,6 +144,16 @@ describe("compact prototype preservation", () => {
       expect(pixel(material.roughnessMap!,rough.getX(index),rough.getY(index))[1]).toBeCloseTo(sourceRough[part]!,6);
       if(part===2)expect(pixel(material.normalMap!,normal.getX(index),normal.getY(index))).toEqual([128,128,255,255]);
     }
+  });
+
+  it("gives cloth, skin and hair cards their own roughness, keeping any rougher authored value", () => {
+    const m = (name: string, roughness: number, transparent = false): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ name, roughness, transparent });
+    expect(crowdRoughness(m("crowd_body", .64))).toBe(CROWD_ROUGHNESS.cloth);
+    expect(crowdRoughness(m("crowd_face", .56))).toBe(CROWD_ROUGHNESS.skin);
+    expect(crowdRoughness(m("crowd_hair", .56, true))).toBe(CROWD_ROUGHNESS.hair);
+    expect(crowdRoughness(m("crowd_hair", .97, true))).toBe(.97);
+    expect(CROWD_ROUGHNESS.cloth).toBeGreaterThan(.64);
+    expect(CROWD_ROUGHNESS.hair).toBe(HAIR_ROUGHNESS);
   });
 
   it("keeps normalized RGB, extra color and integer channels in four-byte-aligned shared storage", async () => {
