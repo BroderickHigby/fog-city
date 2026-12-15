@@ -104,23 +104,18 @@ import { adopt, auditStartWorld, routeInStartArea } from './load-time/start-area
 // A task boundary (frames and input run between): the full world after a start-area world is built in steps.
 const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
 import { attachLivelyFares } from './lively-fares/index.js';
-import { attachTrailer } from './trailer/index.js';
 import { attachDaily } from './daily/index.js';
 import { toLocal, toLatLon } from '../src/geo/project.ts';
-import { createMarinaRestaurants } from './marina-restaurants/index.js';
-import { createMarinaHouses } from './marina-houses/index.js';
-import { createAlamoSquare, steinerParkedCars } from './alamo-square/index.js';
-import { createLombard, lombardQueueCars } from './lombard/index.js';
+import { steinerParkedCars } from './alamo-square/steiner-parked.mjs';
+import { lombardQueueCars } from './lombard/queue.mjs';
 import { attachCablecarJump } from './cablecar-jump/index.js';
 import { worldHold } from './trailer/hold-world.js';
-import { createPradoFrontages } from './prado-frontages/index.js';
-import { createMarinaLandmarks, REPLACED_BUILDINGS as marinaReplacements } from './marina-landmarks/index.js';
+import { REPLACED_BUILDINGS as marinaReplacements } from './marina-landmarks/replaced.mjs';
 import { beachWalkingGround, beachCarBarrier, beachRescuePose } from './aquatic-park/beach-access.mjs';
 import { shoreSurface, shoreContact } from './aquatic-park/site.mjs';
 import { aquaticParkStart } from './aquatic-park/spawns.mjs';
 import { createPresidioSite, curbRoads, REPLACED_BUILDINGS as presidioReplacements } from './presidio-frontages/site.mjs';
 import { createPresidioFrontagesView } from './presidio-frontages/view.js';
-import { createHarbor } from './harbor/index.js';
 import { wharfHeight } from './fishermans-wharf/sites.mjs';
 import { addBerths } from './pier39/berths.js';
 import { createPier39 } from './pier39/site.js';
@@ -154,7 +149,6 @@ import { createSouthWaterfront } from './south-waterfront/index.js';
 import { landingParkedCars } from './south-waterfront/landing-parking.mjs';
 import { crossingStart, roadGround } from './crossings/streets.mjs';
 import { createStreetCrossings } from './crossings/view.js';
-import { createBallpark } from './ballpark/index.js';
 import { trimBallparkQuay } from './ballpark/quay.mjs';
 import { createChinaBasin } from './sights/china-basin.js';
 import { createFerries } from './ferries/index.js';
@@ -173,7 +167,14 @@ import { artStreetStart } from './public-art/loop-views.mjs';
 import { createPublicArt } from './public-art/index.js';
 import { fortMasonStart } from './landscape/fort-mason/spawns.mjs';
 import { createGoldenGatePark } from './golden-gate-park/index.js';
-import { parkLife } from './park-life/index.js';
+// (load-time T2: park life and the Panhandle load their code at the first frame, not with the start's script.
+// Its groups are asleep while the camera is far from every park; it starts on the frame after its code arrives.)
+let parkLifeCode = null, parkLifeLoad = null;
+function parkLife(...args) {
+  if (parkLifeCode) return parkLifeCode.parkLife(...args);
+  parkLifeLoad ??= import('./park-life/index.js').then((m) => { parkLifeCode = m; }, (error) => console.warn('Park life unavailable', error));
+  return null;
+}
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import {
@@ -509,6 +510,19 @@ async function start() {
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
   const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
+  // (load-time T2: the far districts' code is not in the start's script; a district built at the start loads it now)
+  const lateCode = startQueue.code({
+    'marina-restaurants': [LATE_SITES.chestnut, () => import('./marina-restaurants/index.js')],
+    'marina-houses': [LATE_SITES.marina, () => import('./marina-houses/index.js')],
+    'prado-frontages': [LATE_SITES.marina, () => import('./prado-frontages/index.js')],
+    'alamo-square': [LATE_SITES.alamo, () => import('./alamo-square/index.js')],
+    lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
+    ballpark: [LATE_SITES.ballpark, () => import('./ballpark/index.js')],
+    harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
+    'marina-landmarks': [LATE_SITES.fortMason, () => import('./marina-landmarks/index.js')],
+  });
+  // (awaited below, before the first district: a failed load is the start's failure there, not also an unhandled rejection here)
+  lateCode.catch(() => {});
   const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);
   const markings = await streetJson('street-markings.json');
   const presidio = createPresidioSite({ world, roads, routeCurbs });
@@ -693,11 +707,12 @@ async function start() {
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
-  startQueue.later('marina-restaurants', LATE_SITES.chestnut, () => createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('marina-houses', LATE_SITES.marina, () => createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('prado-frontages', LATE_SITES.marina, () => createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
-  startQueue.later('lombard', LATE_SITES.lombard, () => createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  await lateCode;
+  startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
+  startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
+  startQueue.later('lombard', LATE_SITES.lombard, (m) => m.createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -740,13 +755,13 @@ async function start() {
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground, roadLight: city.roadLight });
   let ballpark = null;
-  startQueue.later('ballpark', LATE_SITES.ballpark, () => createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
+  startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
   const rincon = createRinconArt(scene,sculptureGround);
   const publicArt = createPublicArt(scene,{world,quality:low?'low':'high',shadows:!low,loopGround:sculptureGround});
   let harbor = null, marinaLandmarks = null;
-  startQueue.later('harbor', LATE_SITES.harbor, () => createHarbor(scene, {
+  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, {
     world,
     surveyedFuelDock:true,
     ground: harborGrade.drawnGround,
@@ -755,7 +770,7 @@ async function start() {
     quality: low ? 'low' : 'high',
   }), r => {
     harbor = r;
-    startQueue.later('marina-landmarks', LATE_SITES.fortMason, () => createMarinaLandmarks(scene, {
+    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.createMarinaLandmarks(scene, {
       groceryName: 'Safeway',
       world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
     }), m => {
@@ -3075,7 +3090,8 @@ async function start() {
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.
-  attachTrailer({ scene, camera, race, params, ground, parked, traffic, streetLife: city.streetLife, hydrants: street.hydrants, people: promenade, get: () => ({ mode, car, rendered: rendered?.car, seconds, simTick }),
+  // (load-time T2: the trailer code loads only for a trailer shot; attachTrailer does nothing without one)
+  if (params.has('trailer')) (await import('./trailer/index.js')).attachTrailer({ scene, camera, race, params, ground, parked, traffic, streetLife: city.streetLife, hydrants: street.hydrants, people: promenade, get: () => ({ mode, car, rendered: rendered?.car, seconds, simTick }),
     act: { chooseMode, place: (p) => { if (!recoverCab({ ...p, y: ground(p.x, p.z) })) return false; if (p.speed) { car = { ...car, speed: p.speed }; previousCar = car; } return true; } } });
   // The daily shift (waterfront/daily): the same 3 fares and race for every player today, the streak.
   cablecarJump = attachCablecarJump({ params, scene, camera, ground, cablecars, roads, traffic, parked, streetLife: city.streetLife, taxiView: () => cab, obstacles: (p) => nearbyObjects(p), get: () => ({ car: rendered?.car ?? car, lift: cab.occupants.driverLift }), place: (p) => recoverCab(p),
