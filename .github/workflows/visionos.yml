@@ -80,8 +80,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           if ! xcodebuild -showsdks | grep -q xros; then echo "::warning::no visionOS SDK on this image; app compile left to the arm64 job"; exit 0; fi
-          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-          cd visionos/FogCityVision && xcodegen
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+            && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg" && XG="$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" \
+            || { brew install xcodegen && XG=xcodegen; }
+          (cd visionos/FogCityVision && "$XG")
+          cd visionos/FogCityVision
           status=0
           xcodebuild build -project FogCityVision.xcodeproj -scheme FogCityVision \
             -destination 'generic/platform=visionOS' -derivedDataPath "$RUNNER_TEMP/dd" \
@@ -123,8 +126,10 @@ jobs:
       - name: Generate the Xcode project
         if: ${{ !cancelled() }}
         run: |
-          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-          cd visionos/FogCityVision && xcodegen
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+            && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg" && XG="$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" \
+            || { brew install xcodegen && XG=xcodegen; }
+          cd visionos/FogCityVision && "$XG"
       - name: Make sure a visionOS simulator runtime is installed
         if: ${{ !cancelled() }}
         run: |
