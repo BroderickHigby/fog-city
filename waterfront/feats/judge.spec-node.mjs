@@ -213,6 +213,17 @@ test('clean kilometers end at a scrape; the lifetime kilometers last', () => {
   assert.ok(r.done.has('st-50k'));
 });
 
+test('a bump into a person ends a clean try like a scrape does', () => {
+  const r = rig();
+  r.place(0, 0, 25);
+  r.go([[0, 0], [2900, 0]], { speed: 25, every: 20 });
+  r.car.personBumps++; r.step(5);
+  r.go([[2900, 0], [5000, 0]], { speed: 25, every: 20 });
+  assert.ok(!r.done.has('st-clean-3'));
+  r.go([[5000, 0], [6500, 0]], { speed: 25, every: 20 });
+  assert.ok(r.done.has('st-clean-3'));
+});
+
 test('sights count only at their time of day, and only when driven to', () => {
   const r = rig();
   const coit = HILLTOPS.find((h) => h.id === 'telegraph');

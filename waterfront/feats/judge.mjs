@@ -253,7 +253,8 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
       drop(); baseline(car, v);
       return out;
     }
-    const hit = hits > s.hits;
+    // (a bump into a person on the way is no clean drive either: they step aside, the try ends)
+    const hit = hits > s.hits || people > s.people;
     // A fare shift: five fares in it without a scrape.
     if (facts.shift) { if (!s.shiftOn) { s.shiftOn = true; s.shiftFares = 0; s.shiftClean = true; } if (hit) s.shiftClean = false; }
     else s.shiftOn = false;

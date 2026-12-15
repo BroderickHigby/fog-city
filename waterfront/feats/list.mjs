@@ -59,7 +59,7 @@ export const FEATS = Object.freeze([
   F('flow', 'flow-thread', 'Thread the needle', 100, 'Between two cars at once in a banked chain.', 'A near miss on each side at the same moment.'),
   F('flow', 'flow-mix', 'Full repertoire', 150, 'A near miss, a drift, air and speed in one banked chain.', 'One chain with all four: pass close, slide, fly and go flat out.'),
   // ---------------------------------------------------------------- Cabbie
-  F('cabbie', 'cab-10', 'Regular', 75, 'Ten fares finished.', 'Pick up riders: the cab stand icons on the map.', { goal: 10, unit: 'fares' }),
+  F('cabbie', 'cab-10', 'Regular', 75, 'Ten fares finished.', 'Press E (or tap Find a fare) and drive the rider there.', { goal: 10, unit: 'fares' }),
   F('cabbie', 'cab-50', 'Fifty fares', 250, 'Fifty fares finished.', 'A shift is five fares in a row.', { goal: 50, unit: 'fares' }),
   F('cabbie', 'cab-long', 'Cross-town fare', 150, 'A fare of 5 km or more.', 'Some riders go a long way: take the far ones.'),
   F('cabbie', 'cab-clean-shift', 'Clean shift', 250, 'Five fares in one shift without a scrape.', 'Start a shift and drive five riders without touching a thing.'),
@@ -72,7 +72,7 @@ export const FEATS = Object.freeze([
   F('city', 'city-relic-sets', 'Collector', 150, 'A relic from each of the five sets.', 'The Relics page lists the sets: find one of each.', { goal: 'relicSets', unit: 'sets' }),
   F('city', 'city-districts-20', 'Neighborhood regular', 100, 'At the wheel in 20 of the city\'s districts.', 'Drive into a district you have not been to.', { goal: 20, unit: 'districts' }),
   F('city', 'city-districts-all', 'Know the city', 300, 'At the wheel in every district of the city.', 'All 41 districts, from the Presidio to Bayview.', { goal: 'cityDistricts', unit: 'districts' }),
-  F('city', 'city-dax', 'Course record', 200, 'Dax beaten on three different courses.', 'Race Dax on another course from the start menu.', { goal: 3, unit: 'courses' }),
+  F('city', 'city-dax', 'Triple crown', 200, 'A race won on three different courses.', 'Press T to pick a race course, then win on a new one.', { goal: 3, unit: 'courses' }),
 ]);
 
 export const FEAT_BY_ID = new Map(FEATS.map((f) => [f.id, f]));
