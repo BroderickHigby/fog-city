@@ -5,6 +5,9 @@
 //   - bytes on the wire that arrived before the 'world' mark, before the 'city' mark and before
 //     the first frame (body.city-ready), and the files that arrived after it
 //   - the largest files of each part
+// Downloads made by the page's workers count too, marked "(worker)". The page's DevTools session does
+// not see them, so they come from Playwright's network events. A dedicated worker shares the page's
+// limited line (checked 2026-12-15: a worker's 4.38 MB took 5.8 s at 12 Mbit/s).
 // Self-contained: its own static server compresses like the public host (js, css, json, html,
 // glb, bin, svg and txt with gzip; pictures and audio as they are), so it measures any build or
 // checkout, also one without the loading bar.
@@ -87,6 +90,18 @@ let t0 = null;
 cdp.on('Network.requestWillBeSent', (e) => { t0 ??= e.timestamp; wire.set(e.requestId, { url: e.request.url, start: e.timestamp, end: null, bytes: 0 }); });
 cdp.on('Network.loadingFinished', (e) => { const r = wire.get(e.requestId); if (r) { r.end = e.timestamp; r.bytes = e.encodedDataLength; } });
 cdp.on('Network.loadingFailed', (e) => { const r = wire.get(e.requestId); if (r) { r.end = e.timestamp; r.failed = true; } });
+// Playwright reports the page's requests and its workers' requests. The report keeps those that the
+// page's session did not see. (times: wall clock, in ms)
+const fromPlaywright = [], sizing = [];
+const keep = (request, failed) => {
+  let timing = null;
+  try { timing = request.timing(); } catch {}
+  const entry = { url: request.url(), start: timing?.startTime ?? null, took: timing && timing.responseEnd >= 0 ? timing.responseEnd : null, seenAt: Date.now(), bytes: 0, failed };
+  fromPlaywright.push(entry);
+  if (!failed) sizing.push(request.sizes().then((z) => { entry.bytes = z.responseBodySize + z.responseHeadersSize; }, () => {}));
+};
+page.on('requestfinished', (request) => keep(request, false));
+page.on('requestfailed', (request) => keep(request, true));
 await page.goto(base + (opt('query') ? '?' + opt('query') : ''), { waitUntil: 'commit' });
 await page.waitForFunction(() => window.__startBytesFrame);
 await page.waitForTimeout(after * 1000);
@@ -94,6 +109,7 @@ const got = await page.evaluate(() => ({
   frame: window.__startBytesFrame, origin: performance.timeOrigin,
   marks: window.__fcLoad?.info().detail.marks ?? [],
 }));
+await Promise.allSettled(sizing);
 await browser.close();
 server.close();
 
@@ -111,6 +127,16 @@ const files = [...wire.values()].filter((r) => r.end !== null && r.url.startsWit
   const part = parts.findIndex(([, until]) => end <= until);
   return { file: r.url.slice(base.length).split('?')[0] || 'index.html', start: Math.round(ms(r.start)), end: Math.round(end), bytes: r.bytes, part, failed: Boolean(r.failed) };
 });
+// The requests that only Playwright saw: the workers' (on the page's clock).
+const unmatched = new Map();
+for (const r of wire.values()) unmatched.set(r.url, (unmatched.get(r.url) ?? 0) + 1);
+for (const r of fromPlaywright) {
+  const left = unmatched.get(r.url) ?? 0;
+  if (left > 0) { unmatched.set(r.url, left - 1); continue; }
+  if (!r.url.startsWith(base) || r.start === null) continue;
+  const start = r.start - got.origin, end = r.took !== null ? start + r.took : r.seenAt - got.origin;
+  files.push({ file: r.url.slice(base.length).split('?')[0], start: Math.round(start), end: Math.round(end), bytes: r.bytes, part: parts.findIndex(([, until]) => end <= until), failed: r.failed, worker: true });
+}
 const mb = (b) => (b / 1e6).toFixed(2) + ' MB';
 const s = (t) => (t / 1000).toFixed(2) + ' s';
 console.log(`first frame ${s(frame)}${mbps ? ` at ${mbps} Mbit/s` : ''}; marks: ${got.marks.map(([n, at]) => `${n} ${s(at)}`).join(', ') || 'none (no load marks in this build)'}`);
@@ -120,7 +146,7 @@ for (let i = 0; i < parts.length; i++) {
   const bytes = list.reduce((a, f) => a + f.bytes, 0);
   if (i < 3) running += bytes;
   console.log(`\n${parts[i][0]}: ${mb(bytes)} in ${list.length} files${i < 3 ? ` (${mb(running)} so far)` : ` (recorded for ${after} s)`}`);
-  for (const f of list.slice(0, top)) console.log(`  ${mb(f.bytes).padStart(9)}  ${s(f.start).padStart(8)} to ${s(f.end).padStart(8)}  ${f.file}${f.failed ? ' (failed)' : ''}`);
+  for (const f of list.slice(0, top)) console.log(`  ${mb(f.bytes).padStart(9)}  ${s(f.start).padStart(8)} to ${s(f.end).padStart(8)}  ${f.file}${f.worker ? ' (worker)' : ''}${f.failed ? ' (failed)' : ''}`);
 }
 console.log(`\nbefore the first frame: ${mb(running)}`);
 if (errors.length) console.log('page errors:\n  ' + errors.join('\n  '));
