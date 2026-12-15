@@ -196,6 +196,9 @@ test('the report gathers findings by place and failed steps by name', () => {
   assert.match(text, /1 of 2 runs passed/);
   assert.match(text, /\| softlock \| Marina \(x 101, z 201\) \| 1 \| 1 \|/);
   assert.match(text, /fares-marina: Drive \(1 of 2 runs\)/);
+  // (two findings 2 m apart are one place, also where a 40 m grid line runs between them)
+  const edge = places([run('c', [at('stuck', 19, 0), at('stuck', 21, 0), at('stuck', 75, 0)])]);
+  assert.deepEqual(edge.map((x) => x.count), [2, 1]);
 });
 
 test('the browser reaches the game\'s own host and this machine only', async () => {
