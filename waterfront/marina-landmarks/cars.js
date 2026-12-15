@@ -9,6 +9,7 @@
 import * as T from 'three';
 import { PLAIN_FINISH } from '../taxi-lighting/fleet-materials.js';
 import { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../fleet-tiers.mjs';
+import { fleetFarFade } from '../pop-in-fade/index.js';
 
 /** Float32 world-space copy of a mesh's triangles: positions, normals and baked colours. */
 function bake(mesh, colour, pos, nor, col) {
@@ -65,6 +66,7 @@ export function farVehicle(root) {
   const material = mesh.material.clone();
   material.color?.setRGB(1, 1, 1);
   material.name = 'marina:car-far';
+  fleetFarFade(material); // (no band here: the fleet's far paint keeps one program with the parked cars' copies)
   const all = new T.Box3().setFromObject(root);
   return { geometry, material, lift: -all.min.y };
 }

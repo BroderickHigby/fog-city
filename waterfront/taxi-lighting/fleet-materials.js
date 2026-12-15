@@ -3,6 +3,7 @@
 // material gets a role from where it sits and what colour it is, then a truer finish.
 // Pure three.js, no DOM: fleet.spec-node.mjs runs it in Node.
 import * as T from 'three';
+import { fleetFarFade } from '../pop-in-fade/index.js';
 
 export const PLAIN_FINISH = Object.freeze({ roughness: .22, metalness: .36 });
 
@@ -18,6 +19,9 @@ export function fleetPaint(source) {
     paint.ior = 1.56;
     paint.clearcoatRoughness = .08;
   }
+  // A copy of the far file's paint dissolves where the layer drawing it gives it a band (pop-in-fade/; no band:
+  // drawn as before). Every copy gets the code, so the copies keep sharing one program.
+  fleetFarFade(paint);
   return paint;
 }
 

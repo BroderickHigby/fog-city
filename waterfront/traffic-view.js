@@ -8,9 +8,14 @@ import { STREET_COLORS } from './fleet-colors.mjs';
 import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { warm } from './load-time/warm.js';
 import { fleetGlass, fleetShade, followSceneLight } from './parked-detail.mjs';
+import { fleetFadeUniforms, popFade, popFadeShare } from './pop-in-fade/index.js';
+import { bandShare, trafficFade } from './pop-in-fade/fade.mjs';
 
 // Moving cars within this many metres of the viewer get a soft contact shade (parked-detail.mjs footprint).
 export const TRAFFIC_SHADE_M = 80;
+// Moving cars are drawn within this many metres of the viewer (ground distance). They dissolve in over the last
+// 40 m (pop-in-fade/: their far form's paint, and their lamp glow) instead of appearing at once.
+export const TRAFFIC_DRAW_M = 310;
 // Each moving car starts with its shared grid body or distant mesh.
 // After the menu is playable it swaps to the normal three distance tiers.
 export async function createTrafficView(scene, traffic, vehicleSurface) {
@@ -21,6 +26,9 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
   scene.add(group);
+  // The fade's band and eye, shared by every car's copy of a far paint (none on Low or with ?popFade=off).
+  const fade = popFade.on ? trafficFade(TRAFFIC_DRAW_M) : null;
+  const fadeShared = fade && fleetFadeUniforms(fade.bands[0]);
   // Refines the shared family materials (parked cars too) and owns the moving cars' lamps.
   const fleet = await createFleetLighting(scene, group, traffic.vehicles.length, { wait: false });
   const env = () => scene.environment ?? null;
@@ -68,6 +76,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       if (o.material.name !== 'paint') return;
       if (!paint.has(o.material)) {
         const m = fleetPaint(o.material);
+        if (fadeShared) popFadeShare(m, fadeShared); // (a far paint only: the others carry no fade)
         v.paint ??= STREET_COLORS[i % STREET_COLORS.length];
         m.color.set(v.paint);
         paint.set(o.material, m);
@@ -112,13 +121,15 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
   const placed = new T.Matrix4();
   function update(player, dt) {
     let shaded = 0;
+    if (fadeShared) fadeShared.eye.value.set(player.x, 0, player.z);
     traffic.vehicles.forEach((v, i) => {
       const car = cars[i],
         { root, lamps, wheels } = car,
         c = v.state;
       const distance = Math.hypot(player.x - c.x, player.z - c.z);
-      root.visible = distance < 310 && !v.taken;
+      root.visible = distance < TRAFFIC_DRAW_M && !v.taken;
       if (!root.visible) return;
+      if (fade) lamps.fade = bandShare(fade.bands[0], distance); // (taxi-lighting/fleet.js: the glow dims with it)
       if (car.shown) {
         const tier = fleetTier(distance, car.tier);
         if (tier !== car.tier) {

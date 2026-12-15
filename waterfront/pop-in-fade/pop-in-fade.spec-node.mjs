@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import {
   ign, keeps, bandShare, bandFades, bandFlipped, popFadeParam, popFadeOn, streetLifeFade, STREET_LIFE_CLASSES,
-  crowdFade, patchPopFade, popFadeKey, POP_FADE_KEY,
+  crowdFade, patchPopFade, popFadeKey, POP_FADE_KEY, trafficFade, parkedFade, keepBoxes, inKeepBox, FLEET_KEEP_BOXES,
 } from './fade.mjs';
-import { popFade, popFadeMaterial } from './index.js';
+import { popFade, popFadeMaterial, popFadeUniforms, popFadeShare, fleetFarFade, fleetFadeUniforms, FLEET_FAR_FADE } from './index.js';
+import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
+import { parkedFinish } from '../parked-detail.mjs';
 import { RANGES, streetLifeMaterial } from '../street-life/index.js';
 
 const here = (p) => new URL(p, import.meta.url);
@@ -221,4 +223,171 @@ test('street-life and the crowd use the fade as described (source invariants)', 
   assert.match(life, /for \(const p of blend\) \{ const slot = p\.slot; put\(far, p\.far, p, p\.half \? FADE\.carFar : FADE\.facadeFar\); count\(far, p\.far\); if \(p\.half\) p\.slot = slot; \}/);
   const view = fs.readFileSync(here('../promenade/view.js'), 'utf8');
   assert.match(view, /if\(popFade\.on\)for\(const v of vats\)popFadeMaterial/);
+});
+
+// ------------------------------------------------------------------------------------------- the street fleet (pop-in-cars)
+
+const source = (p) => fs.readFileSync(here(p), 'utf8');
+const constant = (src, name) => Number(new RegExp(`export const ${name} = (\\d+);`).exec(src)?.[1]);
+
+test('moving traffic: whole within 269 m, gone 1 m inside its 310 m cut (checked every frame with the same eye)', () => {
+  const view = source('../traffic-view.js');
+  const cut = constant(view, 'TRAFFIC_DRAW_M');
+  assert.equal(cut, 310);
+  const [band] = trafficFade(cut).bands;
+  assert.deepEqual(band, [0, 0, 269, 309]);
+  assert.equal(bandFlipped(band), false);
+  for (let d = 0; d <= 269; d += 0.5) assert.equal(bandShare(band, d), 1);
+  for (let d = 309; d <= 400; d += 0.5) assert.equal(bandShare(band, d), 0, `drawn at ${d}`);
+  for (let d = 269; d < 309; d += 0.5) assert.ok(bandShare(band, d + 0.5) <= bandShare(band, d), 'never brighter farther out');
+  assert.ok(Math.abs(bandShare(band, 289) - 0.5) < 1e-9);
+  // The view cuts at that constant, measures from the same point it gives the shader, and dims the lamp glow alike.
+  assert.match(view, /root\.visible = distance < TRAFFIC_DRAW_M && !v\.taken;/);
+  assert.match(view, /const distance = Math\.hypot\(player\.x - c\.x, player\.z - c\.z\);/);
+  assert.match(view, /fadeShared\.eye\.value\.set\(player\.x, 0, player\.z\)/);
+  assert.match(view, /trafficFade\(TRAFFIC_DRAW_M\)/);
+  assert.match(view, /const m = fleetPaint\(o\.material\);\n\s+if \(fadeShared\) popFadeShare\(m, fadeShared\);/);
+  assert.match(view, /if \(fade\) lamps\.fade = bandShare\(fade\.bands\[0\], distance\);/);
+  const fleet = source('../taxi-lighting/fleet.js');
+  assert.match(fleet, /const fade = car\.fade \?\? 1;\n\s+if \(!car\.root\.visible \|\| !\(fade > 0\)\) continue;/);
+  assert.match(fleet, /const lvl = \(a\.role === 'tail' \? stop : 0\.55 \* headLevel\) \* fade;/);
+});
+
+test('parked cars: a refresh never adds or drops a car that shows; whole within 126 m of a 175 m cut', () => {
+  const view = source('../parked-view.js');
+  const cut = constant(view, 'PARKED_DRAW_M'), step = constant(view, 'PARKED_REFRESH_M');
+  assert.equal(cut, 175);
+  assert.equal(step, 8);
+  const [band] = parkedFade(cut, step).bands;
+  assert.deepEqual(band, [0, 0, 126, 166]);
+  // A refresh draws a car `was` metres from where the viewer stood; the next one comes once the viewer has moved
+  // `step` (plus one frame) metres, so the car is then `now` metres away. Its share may only jump where it is 0.
+  const drawn = (d) => d <= cut;
+  for (let was = 0; was <= 360; was += 0.25) {
+    for (let move = -(step + 1); move <= step + 1; move += 0.25) {
+      const now = Math.max(0, was + move);
+      const before = drawn(was) ? bandShare(band, now) : 0, after = drawn(now) ? bandShare(band, now) : 0;
+      assert.equal(before, after, `car ${was} m -> ${now} m: share ${before} -> ${after}`);
+    }
+  }
+  for (let d = 0; d <= 126; d += 0.5) assert.equal(bandShare(band, d), 1);
+  // The view: its cut, its refresh step, and the eye set every frame before the refresh test.
+  assert.match(view, /if \(d2 > \(v\.drawRange \?\? PARKED_DRAW_M\) \*\* 2\) \{/);
+  assert.match(view, /Math\.hypot\(car\.x - seenX, car\.z - seenZ\) < PARKED_REFRESH_M/);
+  assert.ok(view.indexOf('fadeShared.eye.value.set(car.x, 0, car.z)') < view.indexOf('< PARKED_REFRESH_M'));
+  assert.match(view, /parkedFade\(PARKED_DRAW_M, PARKED_REFRESH_M\)/);
+  assert.match(view, /keepBoxes\(parked\.cars, \{ range: PARKED_DRAW_M \}\)/);
+  assert.match(view, /const mat = parkedFinish\(o\.material\);\n\s+if \(fadeShared\) popFadeShare\(mat, fadeShared\);/);
+});
+
+test('keep boxes: the lots drawn farther than the usual cut keep it (no fade there), one box per drawRange', () => {
+  const car = (x, z, drawRange) => ({ state: { x, z }, ...(drawRange ? { drawRange } : {}) });
+  const cars = [car(10, -20, 330), car(60, -5, 330), car(30, -12, 330), car(-1872, -1461, 320), car(-1860, -1455, 320),
+    car(500, 500), car(20, -10), car(0, 0, 175)];
+  const boxes = keepBoxes(cars, { range: 175 });
+  assert.equal(boxes.length, FLEET_KEEP_BOXES);
+  assert.deepEqual(boxes[0], [-1875, -1464, -1857, -1452]); // 320 first, padded 3 m
+  assert.deepEqual(boxes[1], [7, -23, 63, -2]);
+  for (const v of cars.filter((v) => v.drawRange && v.drawRange !== 175)) assert.ok(inKeepBox(boxes, v.state.x, v.state.z));
+  assert.equal(inKeepBox(boxes, 500, 500), false);
+  // (a usual car standing in a lot's box keeps its cut too: it pops there as before, never vanishes)
+  assert.equal(inKeepBox(boxes, 20, -10), true);
+  // More lots than boxes: the extra ones join the last box; none: empty boxes that hold nothing.
+  const three = keepBoxes([...cars, car(900, 900, 400)], { range: 175 });
+  assert.equal(three.length, FLEET_KEEP_BOXES);
+  assert.ok(inKeepBox(three, 900, 900) && inKeepBox(three, 30, -12) && inKeepBox(three, -1860, -1455));
+  assert.deepEqual(keepBoxes([car(1, 1)]), [[0, 0, 0, 0], [0, 0, 0, 0]]);
+  assert.equal(inKeepBox(keepBoxes([]), 0, 0), false, 'the test is strict: an empty box holds not even its own point');
+});
+
+test('the shader patch with an eye and keep boxes: own uniforms, unrolled boxes, no loop, one discard; the defaults are unchanged', () => {
+  const opts = { classes: 1, ...FLEET_FAR_FADE };
+  const shader = standard(), vs0 = shader.vertexShader, fs0 = shader.fragmentShader;
+  assert.equal(patchPopFade(shader, opts), true);
+  assert.match(shader.vertexShader, /uniform vec4 fcPopBands\[ 1 \];\nuniform float fcPopFreeze;\nflat varying vec2 vFcPop;\nuniform vec3 fcPopEye;\nuniform vec4 fcPopKeep\[ 2 \];/);
+  assert.match(shader.vertexShader, /float fcPopD = length\( fcPopO\.xz - fcPopEye\.xz \);/);
+  assert.doesNotMatch(shader.vertexShader, /cameraPosition\.xz \)/);
+  assert.match(shader.vertexShader, /int fcPopC = 0;/);
+  const count = (src, re) => (src.match(re) ?? []).length;
+  assert.equal(count(shader.vertexShader, /lessThan\( fcPopO\.xz, fcPopKeep\[ [01] \]\.zw \)/g), 2);
+  // The boxes come after the band is read and before the share is worked out (inside one: no rise, no fall).
+  const v = shader.vertexShader;
+  assert.ok(v.indexOf('fcPopKeep[ 0 ]') > v.indexOf('bool fcPopRise') && v.indexOf('fcPopKeep[ 1 ]') < v.indexOf('float fcPopS'));
+  for (const re of [/dFdx|dFdy|fwidth/g, /\bfor\s*\(|\bwhile\b/g]) assert.equal(count(v, re), count(vs0, re));
+  assert.equal(count(v, / \/ /g) - count(vs0, / \/ /g), 2, 'the same two guarded divisions');
+  assert.equal(count(shader.fragmentShader, /discard/g) - count(fs0, /discard/g), 1);
+  assert.equal(popFadeKey('k', opts), `k|${POP_FADE_KEY}:1:xz:0:eye:keep2`);
+  // Street-life's and the crowd's code and keys are exactly those of before.
+  for (const old of [{ classes: 6, metric: 'xyz', classOf: 'batch' }, { classes: 2, metric: 'xz', classOf: 1 }]) {
+    const s = standard();
+    patchPopFade(s, old);
+    assert.doesNotMatch(s.vertexShader, /fcPopEye|fcPopKeep/);
+    assert.match(s.vertexShader, /cameraPosition/);
+    assert.equal(popFadeKey('k', old), `k|${POP_FADE_KEY}:${old.classes}:${old.metric}:${old.classOf}`);
+  }
+});
+
+test('the fleet\'s far paint: every copy carries the same code (one program); a layer\'s copies fade on its band and eye', () => {
+  const far = () => Object.assign(new THREE.MeshStandardMaterial({ name: 'paint' }), { userData: { fcFleetFar: true } });
+  const base = new THREE.MeshStandardMaterial().customProgramCacheKey();
+  // A paint that is not the far file's is left alone (the near and middle files, the grid starters).
+  const mid = fleetPaint(new THREE.MeshStandardMaterial({ name: 'paint' }));
+  assert.equal(popFadeUniforms(mid), null);
+  assert.equal(mid.customProgramCacheKey(), base);
+  assert.equal(fleetFarFade(new THREE.MeshStandardMaterial()), null);
+  // Traffic's and the race field's copies (fleetPaint), the parked cars' (parkedFinish), the Marina lot's (a clone).
+  const source = far();
+  const traffic = fleetPaint(source), race = fleetPaint(source), parked = parkedFinish(source);
+  const marina = source.clone();
+  assert.equal(marina.userData.fcFleetFar, true, 'a clone keeps the mark');
+  assert.ok(fleetFarFade(marina));
+  for (const m of [traffic, race, parked, marina]) {
+    assert.ok(popFadeUniforms(m), 'patched');
+    assert.ok(m.customProgramCacheKey().endsWith(`|${POP_FADE_KEY}:1:xz:0:eye:keep2`));
+  }
+  assert.equal(new Set([traffic, race, parked, marina].map((m) => m.customProgramCacheKey())).size, 1, 'one program key');
+  assert.notEqual(popFadeUniforms(traffic), popFadeUniforms(race));
+  assert.deepEqual(popFadeUniforms(race).bands.value[0].toArray(), [0, 0, 0, 0], 'no band: drawn as before');
+  // A layer points its copies at its own band, eye and keep boxes (before their first draw).
+  const shared = fleetFadeUniforms(trafficFade().bands[0], [[1, 2, 3, 4]]);
+  assert.equal(popFadeShare(traffic, shared), true);
+  assert.equal(popFadeShare(mid, shared), false);
+  const shader = standard();
+  traffic.onBeforeCompile(shader, null);
+  assert.equal(shader.uniforms.fcPopBands, shared.bands);
+  assert.equal(shader.uniforms.fcPopEye, shared.eye);
+  assert.equal(shader.uniforms.fcPopKeep, shared.keep);
+  assert.deepEqual(shared.keep.value.map((v) => v.toArray()), [[1, 2, 3, 4], [0, 0, 0, 0]]);
+  assert.match(shader.vertexShader, /fcPopEye/);
+  const own = standard();
+  race.onBeforeCompile(own, null);
+  assert.equal(own.uniforms.fcPopBands, popFadeUniforms(race).bands);
+  assert.notEqual(own.uniforms.fcPopEye, shared.eye);
+  // fleetPaint's finish is unchanged.
+  assert.equal(traffic.roughness, 0.22);
+});
+
+test('every copy of the far file\'s paint goes through the fade (or its program would split in two)', () => {
+  const marks = source('../family-models.js');
+  assert.match(marks, /if \(tier === 2\) root\.traverse\(\(o\) => \{ if \(o\.isMesh && o\.material\) o\.material\.userData\.fcFleetFar = true; \}\);/);
+  assert.match(source('../taxi-lighting/fleet-materials.js'), /fleetFarFade\(paint\);\n\s+return paint;/);
+  assert.match(source('../marina-landmarks/cars.js'), /material\.name = 'marina:car-far';\n\s+fleetFarFade\(material\);/);
+  // Each file that loads the fleet's tiers either copies the paint through fleetPaint / parkedFinish / fleetFarFade or
+  // never draws the far file. A new one: check it, then list it here.
+  const never = new Set(['street-life/real-cars.js', 'progress/garage-view.js', 'ghost/view.js', 'any-car/index.js']);
+  const root = new URL('../', import.meta.url);
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(new URL(dir, root), { withFileTypes: true })) {
+      if (e.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) walk(dir + e.name + '/'); continue; }
+      if (/\.(m?js)$/.test(e.name) && !/spec-node/.test(e.name)) files.push(dir + e.name);
+    }
+  };
+  walk('');
+  const loaders = files.filter((f) => f !== 'family-models.js' && /\b(vehicleFamilyTiers|vehicleFamilyFar|loadedFamily)\b/.test(fs.readFileSync(new URL(f, root), 'utf8')));
+  assert.ok(loaders.length >= 6);
+  for (const f of loaders) {
+    const src = fs.readFileSync(new URL(f, root), 'utf8');
+    assert.ok(never.has(f) || /\b(fleetPaint|parkedFinish|fleetFarFade)\(/.test(src), `${f} loads the fleet's tiers: does it copy the far paint through the fade?`);
+  }
 });
