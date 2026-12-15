@@ -82,3 +82,9 @@ test('one thumb: the drive stick pulled down at a stop reverses; the help gas do
   const back = thumbHelp({ steer: 0, throttle: -.4, brake: 0 }, { speed: 0, heading: 0, road: null, thumb: 0 });
   assert.equal(back.throttle, -.4);
 });
+
+test('one thumb: no help gas when no thumb is on the screen (a player who lifts both thumbs to tap Get out)', () => {
+  const lifted = thumbHelp({ steer: 0, throttle: 0, brake: 0 }, { speed: 0, heading: 0, road: null, thumb: 0, held: false });
+  assert.equal(lifted.throttle, 0);
+  assert.ok(thumbHelp({ steer: 0, throttle: 0, brake: 0 }, { speed: 0, heading: 0, road: null, thumb: 0, held: true }).throttle > 0);
+});
