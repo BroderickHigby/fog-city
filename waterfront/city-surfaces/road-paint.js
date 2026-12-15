@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { BEAM_KEY, softBeam } from '../night-lights/beam-response.mjs';
 
 // Worn road paint: lane stripes (markings.js), crosswalk bars and stop bars (fc:road-paint via
 // city.js paintForCell) and the Third Street red transit lane (soma-streets/transit-lane.js).
@@ -119,8 +120,9 @@ vec3 paintN = texture2D(paintNormal, paintUv).xyz * 2. - 1.;
 normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3(paintN.x, 0., paintN.y)));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
+    softBeam(shader); // paint takes a head beam as the asphalt under it does (night-lights/beam-response.mjs)
   };
-  material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}`;
+  material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}${BEAM_KEY}`;
   material.needsUpdate = true;
   return material;
 }

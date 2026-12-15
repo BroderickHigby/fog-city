@@ -1,5 +1,6 @@
 import { DataTexture, LinearFilter, RedFormat, Vector2 } from 'three';
 import { LAMP_CELL } from './plan.mjs';
+import { BEAM_KEY, patchBeam } from './beam-response.mjs';
 
 // A metre per texel, locked to the city grid. A 16 m step leaves enough
 // padding to fade to the distant lamps before any edge of the texture.
@@ -66,9 +67,12 @@ export function createRoadLight() {
         });
         // Light the actual surface. Keep asphalt grain, wet spots and the
         // separate headlight highlights. There is no extra plane to clip.
+        // Head beams light the faceted road softly (beam-response.mjs).
+        const lit = patchBeam(shader.fragmentShader);
+        if (!lit) console.warn('[night-lights] lamp anchor not found: head beams keep the faceted look');
         shader.fragmentShader = `${elevated ? '' : 'uniform sampler2D streetLampMap; uniform vec2 streetOrigin;'}
           uniform float streetLevel;
-        ` + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+        ` + (lit ?? shader.fragmentShader).replace('#include <lights_fragment_end>', `
           #include <lights_fragment_end>
           if (streetLevel > 0.) {
             float closeUp = 1. - smoothstep(62., 106., distance(vFcWorld, cameraPosition));
@@ -77,7 +81,7 @@ export function createRoadLight() {
               * streetLevel * closeUp * (.20 + pool);
           }`);
       };
-      material.customProgramCacheKey = () => key.call(material) + (elevated ? '|road-light-deck' : '|road-light');
+      material.customProgramCacheKey = () => key.call(material) + (elevated ? '|road-light-deck' : '|road-light') + BEAM_KEY;
     },
     dispose() { map.dispose(); cells = null; },
   };

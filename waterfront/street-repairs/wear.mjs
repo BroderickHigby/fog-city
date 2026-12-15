@@ -5,6 +5,7 @@
 //  - decalMaterial: one mesh of road wear (asphalt patches, manholes, drain grates, oil lines, faded old paint).
 //  - hedgeTexture: a leaf canvas for the Pier 5 hedge.
 import * as T from 'three';
+import { BEAM_KEY, softBeam } from '../night-lights/beam-response.mjs';
 
 export const NOISE = `
 float srHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -171,8 +172,9 @@ float srMetal = 0.;
   diffuseColor.a *= a;
 }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = max(metalnessFactor, srMetal);`);
+    softBeam(shader); // a patch takes a head beam as the asphalt round it does (night-lights/beam-response.mjs)
   };
-  m.customProgramCacheKey = () => 'fc-street-repairs-wear-v1';
+  m.customProgramCacheKey = () => 'fc-street-repairs-wear-v1' + BEAM_KEY;
   return m;
 }
 
