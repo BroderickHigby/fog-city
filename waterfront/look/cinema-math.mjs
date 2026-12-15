@@ -1,16 +1,61 @@
 // Pure rules of the cinema finish (no three.js), shared by look/cinema.js and its node spec.
-// The shaders do the same sums per pixel; these give the per-frame numbers that drive them.
+// The shaders do the same sums per pixel; these give the per-frame numbers that drive them (and the per-pixel
+// bloom sums, so the spec can check them).
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-/** Bloom numbers for a night level n (0 day .. 1 night) and a fog flag: { threshold, knee, intensity }. */
+// The film curve of the picture (three's ACES filmic fit, RRTAndODTFit, without its colour matrices) and its exact
+// inverse. The picture reaching the cinema passes is already through this curve (display-referred, clipped at 1), so
+// bloom takes it back to scene light first: a lamp head at display white is 25.7, a lit stone wall at display 0.93
+// only 2.5, where on the display scale they were 1.0 and 0.93. Units: the curve's input, scene light x exposure / 0.6.
+const A = 0.0245786, B = 0.000090537, C = 0.983729, D = 0.4329510, E = 0.238081;
+/** The film curve: scene light (curve units, >= 0) to display-linear light. */
+export function acesFit(v) {
+  const x = Math.max(0, v);
+  return (x * (x + A) - B) / (x * (C * x + D) + E);
+}
+/** Its inverse: display-linear light (0..1, clamped) to scene light. Finite everywhere: 25.7 at display white. */
+export function acesFitInverse(y) {
+  const t = clamp(Number(y) || 0, 0, 1);
+  const a = 1 - t * C, b = A - t * D, c = -(B + t * E);   // a >= 0.016, c < 0: the root is real and positive
+  return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
+}
+
+/**
+ * Bloom numbers for a night level n (0 day .. 1 night) and a fog flag: { threshold, knee, intensity, cap, karis }.
+ * Threshold, knee and cap are scene light in film-curve units (acesFit): the bloom takes only light the display
+ * clipped or nearly clipped (lamp heads, clock faces, sun glints), not a bright wall.
+ */
 export function bloomFor(bloom, night, fog = false) {
   const n0 = clamp(Number(night) || 0, 0, 1);
   const n = n0 * n0;   // dusk (about 0.85) stays nearer the day end: a bright sky is not a lamp
   const mix = (k) => bloom.day[k] + (bloom.night[k] - bloom.day[k]) * n;
   const boost = fog ? (bloom.fogBoost ?? 1) : 1;
-  return { threshold: mix('threshold'), knee: mix('knee'), intensity: mix('intensity') * boost };
+  return { threshold: mix('threshold'), knee: mix('knee'), intensity: mix('intensity') * boost, cap: bloom.cap ?? 12, karis: bloom.karis ?? 1 };
+}
+
+/**
+ * The bloom's light from one pixel (the prefilter's sum per tap): its display-linear max channel (0..1) back to scene
+ * light, capped (a clipped area is not brighter than a lamp), less a soft-kneed threshold. b: bloomFor's numbers.
+ */
+export function bloomLight(b, displayLinear) {
+  const v = Math.min(acesFitInverse(displayLinear), b.cap);
+  let rq = clamp(v - b.threshold + b.knee, 0, 2 * b.knee);
+  rq = (rq * rq) / (4 * b.knee + 1e-4);
+  return Math.max(rq, v - b.threshold);
+}
+
+/**
+ * The Karis average of the first downsample: five boxes of four taps (centre box half the weight), each weighted by
+ * 1 / (1 + karis x its light), so a lone hot pixel (a glint on a car that comes and goes frame to frame) cannot flash
+ * a halo, while an even lamp keeps its light. boxes: five light values, centre first.
+ */
+export function karisAverage(boxes, karis = 1) {
+  const share = [0.5, 0.125, 0.125, 0.125, 0.125];
+  let sum = 0, wsum = 0;
+  boxes.forEach((l, i) => { const w = share[i] / (1 + karis * Math.max(0, l)); sum += l * w; wsum += w; });
+  return sum / wsum;
 }
 
 /** Depth-of-field share for a camera this many metres above the ground: 1 at street level, 0 high up. */
