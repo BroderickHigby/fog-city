@@ -9,16 +9,7 @@ export function parkedFinish(source) {
     paint.color.setScalar(1);
     return paint;
   }
-  if (source.name === 'fleet_glass') {
-    const pane = source.clone();
-    pane.transparent = true;
-    pane.depthWrite = false;
-    pane.opacity = .48;
-    pane.roughness = .105;
-    pane.envMapIntensity = .85;
-    if (pane.isMeshPhysicalMaterial) pane.clearcoatRoughness = .12;
-    return pane;
-  }
+  if (source.name === 'fleet_glass') return fleetGlass(source);
   if (source.name === 'interior') {
     const cabin = source.clone();
     cabin.metalness = 0;
@@ -26,6 +17,59 @@ export function parkedFinish(source) {
     return cabin;
   }
   return source;
+}
+
+// Car glass (parked, traffic and kerb cars, and the street car a player drives) as a thin pane: it mirrors
+// the street and sky as both its faces do (Schlick Fresnel: about 8 % head on, far more at a grazing angle,
+// so a windscreen shows the sky and a side window stays dark) and lets `transmit` of the cabin show through.
+// Normal blending scales what the shader returns by the opacity, so the mirror is raised by 1 / opacity to
+// come out at that strength, and it follows the scene's own reflection level (weather, night: paneLight).
+// Same shader program as before: only opacity, roughness and the env intensity change.
+export const PANE = Object.freeze({ transmit: .45, roughness: .05, faces: 2 });
+
+/** The mirror gain of a pane: its faces over its opacity (a clear coat is already the second face). */
+export function paneMirror(pane) {
+  const faces = pane.isMeshPhysicalMaterial && pane.clearcoat > 0 ? PANE.faces - 1 : PANE.faces;
+  return faces / pane.opacity;
+}
+
+/** A pane from a car's glass material (a clone: the source is shared by every car of its family). */
+export function fleetGlass(source) {
+  return finishPane(source.clone());
+}
+
+/** Give `pane` the glass finish in place. */
+export function finishPane(pane) {
+  pane.transparent = true;
+  pane.depthWrite = false;
+  pane.opacity = 1 - PANE.transmit;
+  pane.roughness = PANE.roughness;
+  if (pane.isMeshPhysicalMaterial) pane.clearcoatRoughness = PANE.roughness;
+  pane.userData.fcPaneMirror = paneMirror(pane);
+  return pane;
+}
+
+/**
+ * The pane's reflection level from the scene being drawn. A material with its own envMap reads
+ * envMapIntensity, not scene.environmentIntensity, so the scene's level (the weather's, dimmed at
+ * night) is copied here times the pane's mirror gain. A draw of a scene without an environment
+ * (a picture of one part) leaves the pane as it was, so its shader never changes.
+ */
+export function paneLight(pane, scene) {
+  if (!scene?.environment) return;
+  if (pane.envMap !== scene.environment) pane.envMap = scene.environment;
+  pane.envMapIntensity = (scene.environmentIntensity ?? 1) * (pane.userData.fcPaneMirror ?? 1);
+}
+
+/** Keep the glass of `mesh` at the scene's reflection level at each draw (its other hooks run first). */
+export function followSceneLight(mesh) {
+  const before = mesh.onBeforeRender;
+  mesh.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    before.call(this, renderer, scene, camera, geometry, material, group);
+    if (material?.userData?.fcPaneMirror) paneLight(material, scene);
+  };
+  mesh.userData.passCullSafe = true; // (the hook only matters when the mesh is drawn: src/render/pass-cull.ts)
+  return mesh;
 }
 
 // In units of half the body width and length. A broad soft penumbra under
@@ -74,6 +118,49 @@ export function parkingShade(parent, capacity) {
       mesh.geometry.dispose();
       material.dispose();
       map.dispose();
+    },
+  };
+}
+
+// The parked cars and the moving traffic share one contact-shade draw per scene, so the traffic's shade
+// adds no draw where parked cars are shaded. Each owner keeps the matrices it placed; the shared buffer
+// holds every owner's used ones in turn, and only that part is uploaded when an owner finishes.
+const fleetShades = new WeakMap();
+/** A parkingShade-like owner of `capacity` slots in the scene's shared contact shade. */
+export function fleetShade(parent, capacity) {
+  let pool = fleetShades.get(parent);
+  if (!pool) fleetShades.set(parent, (pool = { shade: null, owners: [] }));
+  const owner = { matrices: new Float32Array(capacity * 16), used: 0 };
+  pool.owners.push(owner);
+  // (re)made with room for every owner: the views claim theirs as they are made, before a car is drawn
+  const before = pool.shade;
+  pool.shade = parkingShade(parent, pool.owners.reduce((n, o) => n + o.matrices.length / 16, 0));
+  before?.dispose();
+  const compose = () => {
+    const out = pool.shade.mesh.instanceMatrix;
+    let n = 0;
+    for (const o of pool.owners) {
+      out.array.set(o.matrices.subarray(0, o.used * 16), n * 16);
+      n += o.used;
+    }
+    if (n) {
+      out.clearUpdateRanges();
+      out.addUpdateRange(0, n * 16); // (a range of 0 would upload the whole buffer)
+      out.needsUpdate = true;
+    }
+    pool.shade.finish(n);
+  };
+  compose();
+  const local = new T.Matrix4(), world = new T.Matrix4();
+  return {
+    get mesh() { return pool.shade.mesh; },
+    place(index, matrix, width, length) {
+      local.makeScale(width * 1.36, 1, length * 1.16).setPosition(0, .015, 0);
+      world.multiplyMatrices(matrix, local).toArray(owner.matrices, index * 16);
+    },
+    finish(count) {
+      owner.used = Math.min(count, capacity);
+      compose();
     },
   };
 }
