@@ -28,6 +28,9 @@ const info = (page: Page) =>
 const placeAt = (page: Page, stop: Stop) =>
   page.evaluate(([x, z, heading]) => (window as unknown as { __waterfront: Hooks }).__waterfront.placeCar(x!, z!, heading!, 0), [stop.x, stop.z, stop.heading]);
 const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
+// The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic) pay lines of their
+// own, as the fare run's tips do; the first fare brings rank 2 ('rank:2'). The fare's money is the rest.
+const LOOP_LINE = /^(rank|gig|flow|streets|relic):/;
 
 test("a fare booked from the menu, picked up and dropped off pays its quote into the wallet once", async ({ page }) => {
   test.setTimeout(600_000);
@@ -89,11 +92,13 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
 
   // ---- Payout: the fare is in the wallet under the booking's id, and it is one ride.
   await expect.poll(async () => (await info(page)).earnings.recent[tripId], { timeout: 60_000 }).toBe(quote);
-  // The fare run's tips for the ride (waterfront/sticky) are their own line, "sticky:<trip>"; nothing else is paid.
+  // The fare run's tips for the ride (waterfront/sticky) are their own line, "sticky:<trip>", and the loops' lines
+  // are theirs (LOOP_LINE); nothing else is paid.
   const wallet = async () => {
     const e = (await info(page)).earnings;
     const tips = e.recent["sticky:" + tripId] ?? 0;
-    return { cents: e.cents - tips, rides: e.rides, fare: e.recent[tripId], tips, others: Object.keys(e.recent).filter((k) => k !== tripId && k !== "sticky:" + tripId) };
+    const loops = Object.entries(e.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
+    return { cents: e.cents - tips - loops, rides: e.rides, fare: e.recent[tripId], tips, others: Object.keys(e.recent).filter((k) => k !== tripId && k !== "sticky:" + tripId && !LOOP_LINE.test(k)) };
   };
   expect(await wallet()).toEqual({ cents: quote, rides: 1, fare: quote, tips: expect.any(Number), others: [] });
   await expect(page.locator("#ride-count")).toHaveText("1 ride", { timeout: 60_000 });
