@@ -31,7 +31,7 @@ import {applyLawnUVs, lawnHeight, lawnMaterial} from './lawns.js';
 import { addPierOneShed } from './pier-one.js';
 import { RoomBuilder, roomMaterial } from './shed-interior.js';
 import { addHornblowerLanding } from './hornblower.js';
-import { addCentralBulkheads, applyPierGlazing } from './central-bulkheads.js';
+import { addCentralBulkheads, applyPierFinish, applyPierGlazing } from './central-bulkheads.js';
 import { installPierOneWingFinishes } from './pier-one-wing-materials.js';
 import { addPierSeven } from './pier-seven.js';
 import { NORTH_PIER_BUILDINGS, addNorthPierFronts, addNorthPierSides } from './north-piers.js';
@@ -160,6 +160,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   for (const r of plan.rails) addRail(zones[zoneIndex(r.line[0][1])].metal, r);
   // benchModels: the street furniture kit draws plan.benches as textured GLB benches instead.
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
+  const frontsStart = zones[0].solid.p.length / 3; // pier fronts whose walls weather (pier-finish.mjs)
   const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt);
   const bulkheadLights={p:[],c:[]};
   const wingFinishes = {stucco: new Builder(), glass: new Builder(), floor: zones[0].deck};
@@ -167,6 +168,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes));
   const glassEnd = zones[0].metal.p.length / 3;
   addNorthPierSides(zones[0].solid,records,groundAt);
+  const frontsEnd = zones[0].solid.p.length / 3;
   const rooms = new RoomBuilder();
   for (const f of plan.facades) {
     const rect = addFacade(zones[zoneIndex(f.a[1])].solid, f, rooms);
@@ -206,7 +208,12 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
       if (key === 'deck') deckUVs(geo, 'concrete', z.deck.runs);
       let material = hasTurf ? planted : mats[key];
       if (z === zones[0] && key === 'metal' && glassEnd > glassStart) {
-        material = applyPierGlazing(geo, material, glassStart, glassEnd);
+        material = applyPierGlazing(geo, material, glassStart, glassEnd, {weather: !low, waterY});
+        disposables.push(material);
+      }
+      // Medium and High: the pier fronts join the panes' program (glass panes, weathered walls, tide line).
+      if (z === zones[0] && key === 'solid' && !hasTurf && !low) {
+        material = applyPierFinish(geo, material, {walls: [[frontsStart, frontsEnd]], waterY});
         disposables.push(material);
       }
       const mesh = new T.Mesh(geo, material);
