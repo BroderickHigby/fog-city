@@ -542,7 +542,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('const obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : fleet ? (point) => [...streetNear(point), ...fleet.nearby(point)] : streetNear,'));
+  assert.ok(core.includes('street: harness ? null : (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...kerbNearby(point)],'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -551,7 +551,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   // -- the opening race's street, and a new drive
   assert.ok(main.includes('kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },'));
   assert.ok(read('waterfront/race/index.js').includes('if (course.opening) body?.kerbCars?.(courseKeepOut(course));'));
-  assert.ok(core.includes('if (race.course.opening) fleet?.keepOut(courseKeepOut(race.course));'));
+  assert.ok(core.includes('if (race.course.opening) {\n      const zones = courseKeepOut(race.course);\n      fleet?.keepOut(zones);'));
   assert.ok(main.includes('    parked.reset();\n'));
   assert.ok(core.includes('fleet?.reset();'));
   // -- the app: a car's colour goes on the paint parts over their own, the chassis is placed as the
@@ -567,4 +567,84 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("parked", withArguments: [])'));
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('parked?.apply(out.events)'));
+});
+
+test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved, drawn and kept out as street-life/index.js and main.js do', async () => {
+  const { KERB } = await import('../core/drive-core.mjs');
+  const core = read('visionos/core/drive-core.mjs'), index = read('waterfront/street-life/index.js'), tool = read('visionos/tools/capture-scenery.mjs');
+  const both = (line, why) => { assert.ok(index.includes(line), `index.js: ${why ?? line}`); assert.ok(core.includes(line), `drive-core.mjs: ${why ?? line}`); };
+  // -- the capture: a ?perf page hands the street life out; its cars that stand, and whether the kerb is planned
+  assert.ok(index.includes("try { if (new URLSearchParams(globalThis.location?.search ?? '').has('perf')) globalThis.__fcStreetLife = api; } catch { /* no page */ }"));
+  assert.ok(index.includes('    plannedOver(box) {\n') && index.includes('    standingCars(box) {\n'));
+  assert.ok(index.includes('for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of carIndex.get(i + \',\' + j) ?? []) out.push(c);'), 'standingCars hands out the records themselves');
+  assert.ok(tool.includes('const life = window.__fcStreetLife, cap = window.__cap;') && tool.includes('for (const c of life.standingCars(box)) {') && tool.includes('planned = life.plannedOver(box);'));
+  // (a car park's cars are registered with a callback, a shoved car has its own sim state: neither is a planned kerb car at its kerb)
+  assert.ok(index.includes('        c.lotChanged = changed;\n') && read('waterfront/street-life/kerb-cars.mjs').includes('      c.sim = moved;\n'));
+  assert.ok(tool.includes("if (typeof c.lotChanged === 'function') { out.lots++; continue; }") && tool.includes('if (c.sim) { out.moved++; continue; }'));
+  // -- drawn: the batch's pieces are the kit's in the kit's order, in the world's frame, each car at
+  // the fleet's lift over its place, turned YXZ (index.js put, carEuler), its paint where the kit says
+  assert.ok(index.includes('  const kit = buildKit();\n  const names = Object.keys(kit);\n'));
+  assert.ok(index.includes('const ids = new Map(names.map((n) => [n, mesh.addGeometry(geometryOf(kit[n]))]));'));
+  assert.ok(index.includes("mesh.name = name;") && index.includes("'street-life:near'") && tool.includes("const near = scene.getObjectByName('street-life:near');"));
+  assert.ok(tool.includes('const kit = buildKit(), names = Object.keys(kit);'));
+  assert.ok(index.includes("function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, (p.roll ?? 0) - (p.rock?.roll ?? 0), 'YXZ'); }"));
+  assert.ok(index.includes('m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));'));
+  assert.ok(index.includes('m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));'), 'a shoved car is drawn the same way where it now is');
+  assert.ok(index.includes('set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));'));
+  assert.ok(index.includes('  vColor.rgb *= mix( vec3( 1.0 ), getBatchingColor( getIndirectIndex( gl_DrawID ) ).rgb, fcPaint );'));
+  assert.ok(index.includes("geo.setAttribute('fcPaint', new THREE.Float32BufferAttribute(g.paint, 1));"));
+  assert.ok(tool.includes('const y = round6(car.y + fleetDrawLift(car.x, car.z));'));
+  assert.ok(tool.includes('piece(KERB_PATH, car.piece).instances.push({ m: composeYXZ(car.x, y, car.z, car.pitch, car.angle, car.roll, car.sx, car.sy, car.sz), c: car.color, prop: K });'));
+  assert.ok(tool.includes('cr *= 1 + (inst.c[0] - 1) * k; cg *= 1 + (inst.c[1] - 1) * k; cb *= 1 + (inst.c[2] - 1) * k;'));
+  // (the same drawing in the chassis's terms, for the app: the kit's nose is at +z)
+  assert.ok(read('waterfront/street-life/kerb-cars.mjs').includes('export const kerbHeading = (angle) => turn(Math.PI - angle);'));
+  assert.ok(core.includes('return { x: c.x, y: c.y + fleetDrawLift(c.x, c.z), z: c.z, heading: kerbHeading(c.angle),\n      pitch: (c.rock?.pitch ?? 0) - (c.pitch ?? 0), roll: (c.roll ?? 0) - (c.rock?.roll ?? 0) };'));
+  // -- looked up: cells of 20 m, a box test, never a car kept out
+  assert.ok(index.includes(`c.cell = Math.floor(c.x / ${KERB.cellM}) + ',' + Math.floor(c.z / ${KERB.cellM});`) && core.includes("c.cell = Math.floor(c.x / KERB.cellM) + ',' + Math.floor(c.z / KERB.cellM);"));
+  assert.ok(index.includes(`const i0 = Math.floor((x - reach) / ${KERB.cellM}), i1 = Math.floor((x + reach) / ${KERB.cellM}), j0 = Math.floor((z - reach) / ${KERB.cellM}), j1 = Math.floor((z + reach) / ${KERB.cellM});`));
+  assert.ok(core.includes('const i0 = Math.floor((x - reach) / KERB.cellM), i1 = Math.floor((x + reach) / KERB.cellM), j0 = Math.floor((z - reach) / KERB.cellM), j1 = Math.floor((z + reach) / KERB.cellM);'));
+  both('if (Math.abs(c.x - x) <= reach && Math.abs(c.z - z) <= reach && !kept(c)) out.push(c);');
+  // -- met: three circles along each car within 11 m, with the body the cab shoves
+  assert.ok(index.includes(`for (const c of carsNear(point.x, point.z, ${KERB.meetM})) {`) && core.includes('for (const c of kerbNear(point.x, point.z, KERB.meetM)) {'));
+  both('const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;');
+  both('for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body });');
+  assert.ok(index.includes('const body = onFoot ? kerbCar(c)?.body ?? kerb.body(c) : fixed ? undefined : kerb.body(c);') && core.includes('const body = kerb.body(c);'));
+  // -- shoved: the blow, then every struck car slides on among the kerb cars within 7 m of it
+  assert.ok(index.includes(`      kerb.hit(contacts);\n      if (!kerb.moving()) return;\n      for (const c of kerb.step(world, dt, (c) => carsNear(c.x, c.z, ${KERB.othersM}), people)) {`));
+  assert.ok(core.includes('    kerb.hit(contacts);\n    const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), () => []) : [];'));
+  assert.ok(index.includes("const cell = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);\n        if (cell !== c.cell) { unindexCar(c); indexCar(c); }"));
+  assert.ok(core.includes("const cell = Math.floor(c.x / KERB.cellM) + ',' + Math.floor(c.z / KERB.cellM);\n      if (cell !== c.cell) { unindexKerb(c); indexKerb(c); }"));
+  // -- main.js: met after the parked cars and before the race's own, by cab and rivals; stepped after the parked cars
+  const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
+  const met = ['...parked.nearby(point)', '...city.streetLife.nearby(point, { onFoot })', '...(race?.obstacles(point) ?? [])'].map((line) => nearby.indexOf(line));
+  assert.ok(met[0] > 0 && met[0] < met[1] && met[1] < met[2], 'main.js nearbyObjects');
+  const mine = ['if (fleet) obstacles.push(...fleet.nearby(car));', 'if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));', 'if (race) obstacles.push(...race.obstacles(car));'].map((line) => core.indexOf(line));
+  assert.ok(mine[0] > 0 && mine[0] < mine[1] && mine[1] < mine[2]);
+  const order = ['parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);'].map((line) => core.indexOf(line));
+  assert.ok(stepped[0] > 0 && stepped[0] < stepped[1] && stepped[1] < stepped[2]);
+  // -- kept out: the opening race's zones go to the street life as to the parked fleet
+  assert.ok(main.includes('kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },'));
+  assert.ok(index.includes('    keepOut(zones = []) {\n      kept = keepOutLookup(zones);'));
+  assert.ok(core.includes('      fleet?.keepOut(zones);\n      kept = keepOutLookup(zones);\n      life?.keepOut(zones);'));
+  // (the pack holds the cars the race keeps out apart, as a core at the race's start says: the app hides those nodes)
+  assert.ok(tool.includes('racing.startRace({ rivals: 0 });') && tool.includes('onCourse = (point) => racing.keptOut(point);'));
+  // -- the assisted drive's stop past the line: the game's test of a fare's stop, and its place beside a parked row
+  const journey = read('waterfront/journey.mjs');
+  assert.ok(journey.includes('const passes = laneSide ? [[KERB_SEARCH_M, [KERB_SIDE_M]], [100, [KERB_SIDE_M, LANE_SIDE_M]]] : [[100, [KERB_SIDE_M]]];'));
+  assert.ok(journey.includes('const out = Math.max(1, half - inset);') && journey.includes('const place = route.at(at, side * out);'));
+  assert.ok(read('waterfront/city-dispatch.mjs').includes('if (kerb && !kerbFree(route, p, kerb.standing, kerb.settled ? (box) => kerb.settled(box, car) : null)) return false;'));
+  assert.ok(core.includes('const free = (stop) => kerbFree(route, { ...stop, side: 1 }, standing);'));
+  assert.ok(core.includes('const beside = at(Math.max(1, route.street(s).width / 2 - LANE_SIDE_M));'));
+  // -- the app: a shoved car is carried from where it stood by the chassis's own turn (CockpitRig's), and the race's cars hidden
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Kerb.swift');
+  assert.ok(kit.includes('simd_quatf(rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll]))'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CockpitRig.swift').includes('translation(self[.x], self[.y], self[.z]) * rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll])'));
+  assert.ok(kit.includes('let turn = simd_normalize(chassisTurn * home.chassisTurn.inverse)') && kit.includes('return (turn, to + turn.act(foot - from))'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("kerb", withArguments: [])'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public static let courseKerbSuffix = ":kerb-course"'));
+  assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course' };"));
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  assert.ok(session.includes('shoveKerb(out.events)') && session.includes('hasSuffix(SceneryManifest.courseKerbSuffix)'));
 });

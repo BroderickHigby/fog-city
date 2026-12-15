@@ -131,9 +131,9 @@ public final class DriveCore {
 
     /// The street's furnishings from the scenery pack's record (the text of scenery.json): its lamp
     /// posts stop the cab or go over ("topple", kind lamp), its bollards stand fast and its bins,
-    /// benches and racks are sent sliding ("knock"), all by the game's own rules. Once, before the
-    /// drive: it starts the drive again as a free drive. Returns how many things the street now has
-    /// (0 for a record without furnishings).
+    /// benches and racks are sent sliding ("knock"), all by the game's own rules. The record's kerb
+    /// cars come with it (kerbCars() lists them). Once, before the drive: it starts the drive again
+    /// as a free drive. Returns how many furnishings the street now has (0 for a record without them).
     @discardableResult
     public func furnish(scenery text: String) -> Int {
         let count = bridge.invokeMethod("furnish", withArguments: [text])?.toDouble() ?? 0
@@ -149,6 +149,14 @@ public final class DriveCore {
     public func parked() -> ParkedInfo? {
         guard let text = bridge.invokeMethod("parked", withArguments: [])?.toString(), text != "null" else { return nil }
         return try? JSONDecoder().decode(ParkedInfo.self, from: Data(text.utf8))
+    }
+
+    /// The neighbourhood's kerb cars as they stand at their kerbs, once furnish() has handed the
+    /// core the scenery pack's record of them; nil when the street has none. "kerb" events name
+    /// them by `id`.
+    public func kerbCars() -> KerbInfo? {
+        guard let text = bridge.invokeMethod("kerb", withArguments: [])?.toString(), text != "null" else { return nil }
+        return try? JSONDecoder().decode(KerbInfo.self, from: Data(text.utf8))
     }
 
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed

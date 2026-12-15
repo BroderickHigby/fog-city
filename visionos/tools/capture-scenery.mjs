@@ -37,6 +37,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
+import { buildKit } from '../../waterfront/street-life/kit.mjs';
+import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 
 const root = new URL('../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(root);
@@ -46,8 +48,10 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * 2: the props the taxi can knock over are named, and held in a node under their chunk's.
  * 3: so are the street's lamp posts and light furniture (`furnishings`), and a props node holds
  * the liftable things' triangles alone.
+ * 4: the game's street life: its kerb cars (`kerbCars`), held in nodes of their own under their
+ * chunk's, and the facade pieces of its ordinary buildings.
  */
-export const SCENERY_FORMAT_VERSION = 3;
+export const SCENERY_FORMAT_VERSION = 4;
 /** What the capture reads: the game's code and assets, and this tool. */
 const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs'];
 const STATION_M = 100;
@@ -92,6 +96,38 @@ const LAMP_BATCHES = {
 };
 const STONE_BATCH = 'Ferry Building granite bollards';
 const LIGHT_BATCH = /^street-furniture\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\d+)?$/;
+/**
+ * The game's street life (waterfront/street-life): the cars it parks at the kerbs of ordinary
+ * streets and the facade pieces (bays, cornices, doors, stairs, garages, awnings, shopfronts, tile
+ * roofs) it hangs on ordinary buildings. The game draws both in batches of its own kit of pieces
+ * (street-life/kit.mjs buildKit), deciding by the camera's distance which to draw and in which
+ * form, so they are not read from the scene like the rest: the page hands over the game's own
+ * records of the kerb cars standing near each station and the facade pieces its near batch draws
+ * there (pageStreetLife), and the bake draws each from the same kit, in the near form, where the
+ * game put it and in the paint it gave it. A kerb car is a thing the cab can shove
+ * (street-life/kerb-cars.mjs, run by the drive core on the record `kerbCars`), so each can be
+ * lifted out like a prop. The cars have nodes of their own under their chunk's: "…:kerb", and
+ * "…:kerb-course" for those the opening race keeps off its street (the app hides those nodes
+ * for the race, as the game clears them).
+ */
+const KIT_MATERIAL = 'street-life:kit';
+const KERB_PATH = 'waterfront-city/street-life:kerb-cars', FACADE_PATH = 'waterfront-city/street-life:facades';
+/** The groups of things a chunk holds to be lifted out, and the node under the chunk's that holds each. */
+const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course' };
+const HELD_GROUPS = [null, ...Object.keys(HELD_NODES)];
+
+/**
+ * three.js Matrix4.compose for a turn YXZ (x: pitch, y: yaw, z: roll) and a scale, column-major:
+ * how street-life/index.js places a piece of its kit (put: `e.set(pitch, p.angle, roll, 'YXZ')`).
+ */
+export function composeYXZ(x, y, z, pitch, yaw, roll, sx = 1, sy = 1, sz = 1) {
+  const a = Math.cos(pitch), b = Math.sin(pitch), c = Math.cos(yaw), d = Math.sin(yaw), e = Math.cos(roll), f = Math.sin(roll);
+  // (three.js Matrix4.makeRotationFromEuler, order YXZ)
+  const r00 = c * e + d * b * f, r01 = d * b * e - c * f, r02 = a * d;
+  const r10 = a * f, r11 = a * e, r12 = -b;
+  const r20 = c * b * f - d * e, r21 = d * f + c * b * e, r22 = a * c;
+  return [r00 * sx, r10 * sx, r20 * sx, 0, r01 * sy, r11 * sy, r21 * sy, 0, r02 * sz, r12 * sz, r22 * sz, 0, x, y, z, 1];
+}
 
 /** Git object ids of the inputs: the committed trees of the game's folders, and the tools' own files as they are. */
 export function inputTrees() {
@@ -370,6 +406,77 @@ function pageProps({ props }) {
   return out;
 }
 
+/**
+ * Runs in the game's page: the game's street life near a station (waterfront/street-life/index.js,
+ * which a ?perf page hands out as __fcStreetLife). Its kerb cars are the game's own records of the
+ * cars that stand there (standingCars: where, which way, which body, which paint), and the facade
+ * pieces it hangs on the ordinary buildings are read from its near batch as drawn (which piece
+ * of street-life/kit.mjs by its number, where, in which paint). A tile's cars stand once the game
+ * has planned the tile, one tile a frame and the nearest first, so this waits while tiles are
+ * still being planned (a tile on open water never is).
+ */
+async function pageStreetLife({ station, reach }) {
+  const life = window.__fcStreetLife, cap = window.__cap;
+  if (!life?.standingCars || !life.plannedOver) return null;
+  const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const box = [station.x - reach, station.z - reach, station.x + reach, station.z + reach];
+  let planned = life.plannedOver(box), last = life.info().planned, still = 0;
+  for (let i = 0; i < 150 && !planned && still < 40; i++) {
+    await sleep(100);
+    planned = life.plannedOver(box);
+    const now = life.info().planned;
+    still = now === last ? still + 1 : 0; last = now;
+  }
+  // (the batch is drawn again on the frame after a tile is planned)
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await sleep(150);
+  cap.kerbSeen ??= new Set(); cap.pieceSeen ??= new Set();
+  const out = { planned, tiles: life.info().planned, cars: [], lots: 0, moved: 0, pieces: [], kit: null, look: null };
+  for (const c of life.standingCars(box)) {
+    // (a landmark's car park draws its own cars)
+    if (typeof c.lotChanged === 'function') { out.lots++; continue; }
+    if (Math.hypot(c.x - station.x, c.z - station.z) > reach || cap.kerbSeen.has(c.id)) continue;
+    // (one something has shoved is not where the game planned it: left out, and counted)
+    if (c.sim) { out.moved++; continue; }
+    cap.kerbSeen.add(c.id);
+    out.cars.push({ id: c.id, type: c.type, piece: c.piece, far: c.far, x: c.x, y: c.y, z: c.z, angle: c.angle, pitch: c.pitch ?? 0, roll: c.roll ?? 0,
+      sx: c.sx, sy: c.sy, sz: c.sz, color: [c.color[0], c.color[1], c.color[2]], half: c.half, r: c.r, height: c.height ?? null });
+  }
+  const near = scene.getObjectByName('street-life:near');
+  if (near?.isBatchedMesh) {
+    const m4 = new scene.matrixWorld.constructor();
+    const colour = { r: 1, g: 1, b: 1, fromArray(a, o) { this.r = a[o]; this.g = a[o + 1]; this.b = a[o + 2]; return this; }, setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; return this; } };
+    const cm = (x) => Math.round(x * 100);
+    for (let i = 0; i < near.instanceCount; i++) {
+      if (!near.getVisibleAt(i)) continue;
+      near.getMatrixAt(i, m4);
+      const e = m4.elements;
+      if (Math.hypot(e[12] - station.x, e[14] - station.z) > reach) continue;
+      const g = near.getGeometryIdAt(i);
+      const key = `${g}|${cm(e[12])},${cm(e[13])},${cm(e[14])}|${Math.round(e[0] * 50)},${Math.round(e[2] * 50)},${Math.round(e[8] * 50)},${Math.round(e[10] * 50)}`;
+      if (cap.pieceSeen.has(key)) continue;
+      cap.pieceSeen.add(key);
+      near.getColorAt(i, colour);
+      out.pieces.push({ g, m: Array.from(e), c: [colour.r, colour.g, colour.b] });
+    }
+    if (!cap.kitSent) {
+      // (once: how many corners and indices each of the batch's pieces has, in the order the game added them, and the batch's look)
+      cap.kitSent = true;
+      out.kit = [];
+      for (let g = 0; ; g++) {
+        let range;
+        try { range = near.getGeometryRangeAt(g); } catch { break; }
+        if (!range || !(range.vertexCount > 0)) break;
+        out.kit.push([range.vertexCount, range.indexCount]);
+      }
+      const m = near.material;
+      out.look = { name: m.name || m.type, roughness: m.roughness, metalness: m.metalness, side: m.side, vertexColors: !!m.vertexColors, world: Array.from(near.matrixWorld.elements) };
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // In Node: baking what the page sent into chunks.
 
@@ -422,8 +529,11 @@ const AGGREGATE_M = 150;
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
 
-/** `props`: what the game said of each prop (pageProps). */
-export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } = {}) {
+/**
+ * `props`: what the game said of each prop (pageProps). `onCourse({ x, z })`: the opening race
+ * keeps a kerb car there off its street.
+ */
+export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [], onCourse = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -567,8 +677,69 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
   }
   const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   furnishings.forEach((F, i) => { if (i && furnishings[i - 1].id === F.id) throw new Error(`two furnishings named ${F.id}`); });
+  // ---- The game's street life (KIT_MATERIAL): its kerb cars within reach of the road, each a
+  // thing to lift out, and the facade pieces of its ordinary buildings.
+  const life = { cars: new Map(), pieces: [], sizes: null, look: null, stations: 0, unplanned: 0, moved: 0 };
+  for (const c of captures) {
+    const sl = c.streetLife;
+    if (!sl) continue;
+    life.stations++;
+    if (!sl.planned) life.unplanned++;
+    life.moved += sl.moved ?? 0;
+    for (const car of sl.cars) if (!life.cars.has(car.id)) life.cars.set(car.id, car);
+    for (const piece of sl.pieces) life.pieces.push(piece);
+    if (sl.kit) { life.sizes = sl.kit; life.look = sl.look; }
+  }
+  const kerbCars = [];
+  let facadePieces = 0;
+  if (life.sizes) {
+    const kit = buildKit(), names = Object.keys(kit);
+    // (street-life/index.js createStreetLife adds the kit's pieces to its batches in the kit's order; the page sent each one's size as the batch holds it)
+    if (JSON.stringify(names.map((n) => [kit[n].vertexCount, kit[n].idx.length])) !== JSON.stringify(life.sizes)) throw new Error('the game\'s street-life batch does not hold the pieces of street-life/kit.mjs in the kit\'s order');
+    if (life.look.world.some((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) > 1e-9)) throw new Error('the game\'s street-life batch is not drawn in the world\'s own frame');
+    materials.set(KIT_MATERIAL, { name: life.look.name, type: 'MeshStandardMaterial', color: [1, 1, 1], opacity: 1, roughness: life.look.roughness, metalness: life.look.metalness, emissive: [0, 0, 0],
+      map: null, normalMap: null, normalScale: 1, roughnessMap: null, metalnessMap: null, emissiveMap: null, alphaTest: 0, transparent: false, side: life.look.side, vertexColors: !!life.look.vertexColors, clearcoat: 0, basic: false });
+    const pieces = new Map();
+    const piece = (path, name) => {
+      const key = `${path}|${name}`;
+      if (pieces.has(key)) return pieces.get(key);
+      const id = `street-life:${name}`, k = kit[name];
+      if (!decoded.has(id)) {
+        const color = new Float32Array(k.vertexCount * 4).fill(1);
+        for (let i = 0; i < k.vertexCount; i++) for (let j = 0; j < 3; j++) color[i * 4 + j] = k.col[i * 3 + j];
+        // (`paint`: where the instance's colour shows, vert())
+        decoded.set(id, { position: Float32Array.from(k.pos), normal: Float32Array.from(k.nrm), uv: null, color, paint: Float32Array.from(k.paint), index: Uint32Array.from(k.idx), count: k.vertexCount, groups: [], drawRange: [0, null] });
+      }
+      const o = { path, name, instanced: true, radius: 0, center: null, geometry: id, materials: [KIT_MATERIAL], instances: [] };
+      pieces.set(key, o);
+      objects.push(o);
+      return o;
+    };
+    for (const planned of [...life.cars.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      if (corridor && !corridor(planned.x, planned.z)) continue;
+      if (!kit[planned.piece]) throw new Error(`a kerb car of a piece the kit does not have: ${planned.piece}`);
+      // (the record's numbers, to the micrometre, are the ones it is drawn by)
+      const car = { id: planned.id, type: planned.type, piece: planned.piece, ...Object.fromEntries(['x', 'y', 'z', 'angle', 'pitch', 'roll', 'half', 'r', 'sx', 'sy', 'sz'].map((k) => [k, round6(planned[k])])),
+        ...(Number.isFinite(planned.height) ? { height: round6(planned.height) } : {}), color: planned.color.map((v) => Math.round(v * 1e4) / 1e4) };
+      // (street-life/index.js put: a car is drawn the fleet's lift over its place)
+      const y = round6(car.y + fleetDrawLift(car.x, car.z));
+      const K = { id: `kerb:${car.id}`, foot: [car.x, y, car.z], drawn: true, slot: 0, triangles: 0, kerb: true, group: onCourse?.(car) ? 'kerb-course' : 'kerb', car };
+      kerbCars.push(K);
+      piece(KERB_PATH, car.piece).instances.push({ m: composeYXZ(car.x, y, car.z, car.pitch, car.angle, car.roll, car.sx, car.sy, car.sz), c: car.color, prop: K });
+    }
+    for (const drawn of life.pieces) {
+      const name = names[drawn.g];
+      if (!name) throw new Error(`a street-life piece the kit does not have: ${drawn.g}`);
+      // (the batch's cars, and the patches under those the game draws as whole models, are the records above)
+      if (/^car/.test(name)) continue;
+      if (corridor && !corridor(drawn.m[12], drawn.m[14])) continue;
+      piece(FACADE_PATH, name).instances.push({ m: drawn.m, c: drawn.c });
+      facadePieces++;
+    }
+  }
+  kerbCars.forEach((K, i) => { if (i && kerbCars[i - 1].id === K.id) throw new Error(`two kerb cars named ${K.id}`); });
   // (a number for each thing the app can lift out: every baked triangle carries its own's, or 0)
-  const liftable = [...asked.filter((P) => P.drawn), ...furnishings.filter((F) => F.furnishing !== 'stones')].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const liftable = [...asked.filter((P) => P.drawn), ...furnishings.filter((F) => F.furnishing !== 'stones'), ...kerbCars].sort((a, b) => (a.id < b.id ? -1 : 1));
   liftable.forEach((P, i) => { P.slot = i + 1; });
   let droppedTriangles = 0;
   const chunkOf = (x, z) => `${Math.floor(x / chunk)}_${Math.floor(z / chunk)}`;
@@ -578,7 +749,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
   const buckets = new Map();
   const bucket = (ck, mid, held) => {
     let byMat = buckets.get(ck); if (!byMat) buckets.set(ck, (byMat = new Map()));
-    const key = held ? `${mid}|held` : mid;
+    const key = held ? `${mid}|${held}` : mid;
     let b = byMat.get(key); if (!b) byMat.set(key, (b = { mid, held, pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), own: new Grow(Uint32Array), hasUv: false }));
     return b;
   };
@@ -619,7 +790,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
         // one vertex table per chunk this range lands in (an aggregate spreads over several), held or not
         const into = new Map();
         const sink = (ck, held) => {
-          const key = held ? `${ck}|held` : ck;
+          const key = held ? `${ck}|${held}` : ck;
           let s = into.get(key);
           if (!s) { const b = bucket(ck, mid, held); into.set(key, (s = { b, remap: new Map(), base: b.pos.n / 3 })); }
           return s;
@@ -642,7 +813,11 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
           } else b.uv.push(0, 0);
           let cr = 1, cg = 1, cb = 1;
           if (mat.vertexColors && g.color) { cr = g.color[vi * 4]; cg = g.color[vi * 4 + 1]; cb = g.color[vi * 4 + 2]; }
-          if (inst.c) { cr *= inst.c[0]; cg *= inst.c[1]; cb *= inst.c[2]; }
+          if (inst.c && g.paint) {
+            // (street-life/index.js streetLifeMaterial: `mix( vec3( 1.0 ), getBatchingColor(...).rgb, fcPaint )`)
+            const k = g.paint[vi];
+            cr *= 1 + (inst.c[0] - 1) * k; cg *= 1 + (inst.c[1] - 1) * k; cb *= 1 + (inst.c[2] - 1) * k;
+          } else if (inst.c) { cr *= inst.c[0]; cg *= inst.c[1]; cb *= inst.c[2]; }
           b.col.push(cr, cg, cb);
           return j;
         };
@@ -660,7 +835,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
           }
           if (T) T.triangles++;
           const slot = (T ?? P)?.slot ?? 0;
-          const s = sink(ck, slot > 0);
+          const s = sink(ck, slot > 0 ? (T ?? P).group ?? 'held' : null);
           s.b.own.push(slot);
           const i0 = vert(s, g.index[t]), i1 = vert(s, g.index[t + 1]), i2 = vert(s, g.index[t + 2]);
           if (flipWinding) s.b.idx.push(i0, i2, i1); else s.b.idx.push(i0, i1, i2);
@@ -769,7 +944,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
       if (!p.indices.length) continue;
       const look = lookOf(p.material);
       if (look === null) continue;
-      const key = look + '|' + (p.held ? 1 : 0);
+      const key = look + '|' + (p.held || '');
       if (!groups.has(key)) groups.set(key, new Map());
       const tints = groups.get(key);
       if (!tints.has(p.material)) tints.set(p.material, { material: p.material, seen: fcMaterials[p.material].base.slice(0, 3).map((c) => linearToSrgb(Math.min(1, Math.max(0, c)))), triangles: 0, parts: [] });
@@ -794,7 +969,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
   /** One part per material in a chunk (`own`: whose each of a part's triangles is, in their order). */
   const mergeParts = (parts) => {
     const byMaterial = new Map();
-    for (const p of parts) { if (!p.indices.length) continue; const key = p.material * 2 + (p.held ? 1 : 0), list = byMaterial.get(key) ?? []; list.push(p); byMaterial.set(key, list); }
+    for (const p of parts) { if (!p.indices.length) continue; const key = p.material * HELD_GROUPS.length + HELD_GROUPS.indexOf(p.held || null), list = byMaterial.get(key) ?? []; list.push(p); byMaterial.set(key, list); }
     return [...byMaterial.entries()].sort((a, b) => a[0] - b[0]).map(([, list]) => {
       const material = list[0].material;
       if (list.length === 1) return list[0];
@@ -871,17 +1046,20 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
         t = end;
       }
     });
-    if (!lifted.size) { nodes.push({ name: `scenery:${ck}`, parts: merged }); continue; }
     // The parts that hold them (those triangles were kept apart: `held`) go in a node under the
     // chunk's, so the mesh the app builds again when one is knocked out is theirs alone and not
     // the whole street's. A material that both a liftable thing and the rest of the chunk wear
-    // is two parts to draw, one in each node.
-    const touched = [...new Set([...lifted.values()].flatMap((ranges) => ranges.map((r) => r[0])))].sort((a, b) => a - b);
-    const place = new Map(touched.map((k, i) => [k, i]));
-    const held = [...lifted.entries()].sort((a, b) => (a[0].id < b[0].id ? -1 : 1))
-      .map(([P, ranges]) => ({ id: P.id, foot: P.foot.map(round6), ranges: ranges.map(([k, first, count]) => [place.get(k), first, count]) }));
-    nodes.push({ name: `scenery:${ck}`, parts: merged.filter((_, k) => !place.has(k)) });
-    nodes.push({ name: `scenery:${ck}:props`, parent: nodes.length - 1, parts: touched.map((k) => merged[k]), extras: { props: held } });
+    // is two parts to draw, one in each node. The kerb cars have nodes of their own (HELD_NODES).
+    nodes.push({ name: `scenery:${ck}`, parts: merged.filter((p) => !p.held) });
+    const parent = nodes.length - 1;
+    for (const [group, suffix] of Object.entries(HELD_NODES)) {
+      const mine = merged.map((p, k) => (p.held === group ? k : -1)).filter((k) => k >= 0);
+      if (!mine.length) continue;
+      const place = new Map(mine.map((k, i) => [k, i]));
+      const held = [...lifted.entries()].filter(([P]) => (P.group ?? 'held') === group).sort((a, b) => (a[0].id < b[0].id ? -1 : 1))
+        .map(([P, ranges]) => ({ id: P.id, foot: P.foot.map(round6), ranges: ranges.map(([k, first, count]) => [place.get(k), first, count]) }));
+      nodes.push({ name: `scenery:${ck}:${suffix}`, parent, parts: mine.map((k) => merged[k]), extras: { props: held } });
+    }
   }
   fcMaterials.forEach((m, i) => { m.name = (m.name === 'palette' ? 'palette: ' : '') + [...fcNames[i]].sort().join(', '); });
   // (a tint that gave all its parts to a shared one is no longer drawn: the file lists the materials in use)
@@ -899,7 +1077,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
     asked: props.length, built: asked.length, drawn: drawn.map((P) => P.id).sort(),
     // (`liftable`: the app can lift them out of their chunk and tip them over; a prop that shares
     // every piece with another, two signs on one post, leaves them to that one)
-    liftable: liftable.filter((P) => P.triangles > 0 && !P.furnishing).map((P) => P.id), stretches,
+    liftable: liftable.filter((P) => P.triangles > 0 && !P.furnishing && !P.kerb).map((P) => P.id), stretches,
     triangles: drawn.reduce((n, P) => n + P.triangles, 0),
     partial, droppedTriangles, twice,
   };
@@ -913,7 +1091,19 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
     knockables: of('knockables').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
     triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
   };
-  return { materials: drawnMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, furnishings: furnishingStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  // What the drive core is told of the kerbs (drive-core.mjs furnish): the game's record of each
+  // car, as street-life/kerb-cars.mjs reads it (where it stands, `angle` turning its nose to
+  // (sin, cos), its half length and half width `r`, its body `type`), with its paint and scale.
+  const kerbStats = {
+    cars: kerbCars.map(({ id, car, group }) => {
+      const { id: planId, piece, roll, sx, sy, sz, ...rest } = car;
+      return { id, ...rest, ...(roll ? { roll } : {}), scale: [sx, sy, sz], ...(group === 'kerb-course' ? { course: true } : {}) };
+    }),
+    course: kerbCars.filter((K) => K.group === 'kerb-course').length,
+    triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
+  };
+  const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
+  return { materials: drawnMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -1008,7 +1198,7 @@ function stations(slice, limit = Infinity) {
 /** What a kept capture was taken from: the game's files, the route, and the page's side of this tool. */
 function rawKey(slice, count) {
   const { 'visionos/tools/capture-scenery.mjs': tool, 'visionos/tools/fcmesh.mjs': mesh, ...game } = inputTrees();
-  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
+  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, pageStreetLife, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
   return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, station: STATION_M });
 }
 
@@ -1092,9 +1282,13 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
         await settle();
       }
       const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M });
+      // the game's street life there: its kerb cars and the facade pieces of its ordinary buildings
+      c.streetLife = await page.evaluate(pageStreetLife, { station: st, reach: REACH_M });
+      if (!c.streetLife) throw new Error('the game did not hand out its street life (waterfront/street-life/index.js attach, on a ?perf page)');
       captures.push(c);
       if (keep) writeFileSync(new URL(`station-${i}.json`, keep), JSON.stringify(c));
-      log(`station ${i + 1}/${list.length} at route metre ${st.s.toFixed(0)}: ${c.objects.length} objects, ${Object.keys(c.geometries).length} geometries, ${Object.keys(c.textures).length} images (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      const life = c.streetLife;
+      log(`station ${i + 1}/${list.length} at route metre ${st.s.toFixed(0)}: ${c.objects.length} objects, ${Object.keys(c.geometries).length} geometries, ${Object.keys(c.textures).length} images; ${life.cars.length} kerb cars, ${life.pieces.length} street-life pieces${life.planned ? '' : ' (a tile there is not planned)'}${life.moved ? `, ${life.moved} cars moved` : ''} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     }
     if (keep) {
       writeFileSync(new URL('props.json', keep), JSON.stringify(props));
@@ -1110,7 +1304,14 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
 export async function captureScenery(id = 'embarcadero', options = {}) {
   if (options.keep) mkdirSync(options.keep, { recursive: true });
   const { slice, core, captures, props, seconds } = options.from ? readRaw(options.from, id, options) : await captureRaw(id, options);
-  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), props }), seconds };
+  // (which kerb cars the opening race keeps off its street: the game's own answer, from a race at its grid)
+  let onCourse = null;
+  if (slice.race) {
+    const racing = createDriveCore(slice);
+    racing.startRace({ rivals: 0 });
+    onCourse = (point) => racing.keptOut(point);
+  }
+  return { slice, baked: bake(captures, { corridor: corridorOf(core, slice), props, onCourse }), seconds };
 }
 
 export async function writeScenery(id = 'embarcadero', options = {}) {
@@ -1131,12 +1332,23 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // how many of them the app can lift out of their chunk and tip over: `nodes` chunks have a
     // node under them ("scenery:<i>_<j>:props") for the parts that hold props, which says where
     // each one's triangles are (two signs on one post are lifted as the first of them).
-    props: { nodes: baked.nodes.filter((n) => n.parent !== undefined).length, liftable: baked.stats.props.liftable.length, triangles: baked.stats.props.triangles, drawn: baked.stats.props.drawn },
+    props: { nodes: baked.nodes.filter((n) => n.name.endsWith(':props')).length, liftable: baked.stats.props.liftable.length, triangles: baked.stats.props.triangles, drawn: baked.stats.props.drawn },
     // The street's furnishings the pack draws, as the game stood them: its lamp posts and light
     // furniture (bins, benches, news and bike racks), each liftable like a prop and named in its
     // chunk's props node, and the Ferry Building's bollards, which stand fast. The app hands this
     // record to the drive core, which runs the game's rules on them (drive-core.mjs furnish).
     furnishings: baked.stats.furnishings,
+    // The cars the game's street life parks at the kerbs within reach of the road, as the game
+    // planned them (its records, read from the running game: a car is left out where traffic
+    // stood as its street was planned, so no two captures need agree to the car). Each is drawn
+    // from the game's kit of pieces and can be lifted out of its node: "scenery:<i>_<j>:kerb", or
+    // "…:kerb-course" for the `course` of them the opening race keeps off its street (`nodes` of
+    // both). The app hands this record to the drive core, which runs the game's rules on them
+    // (drive-core.mjs furnish: street-life/kerb-cars.mjs).
+    kerbCars: { nodes: baked.nodes.filter((n) => /:kerb(-course)?$/.test(n.name)).length, ...baked.stats.kerbCars },
+    // The rest of the game's street life in the pack: the facade pieces of its ordinary buildings
+    // (`unplanned`: stations where the game had not planned every street within reach).
+    streetLife: baked.stats.streetLife,
   };
   writeFileSync(new URL('scenery.json', dir), JSON.stringify(manifest, null, 1) + '\n');
   return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
@@ -1168,6 +1380,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`props: ${drawn.length} drawn as the game's own, ${liftable.length} of them liftable, ${JSON.stringify(props)}`);
     const f = r.manifest.furnishings;
     console.log(`furnishings: ${f.lamps.length} lamp posts, ${f.stones.length} bollards, ${f.knockables.length} light things (${JSON.stringify(f.knockables.reduce((n, k) => ({ ...n, [k.kind]: (n[k.kind] ?? 0) + 1 }), {}))}), ${f.triangles} triangles to lift`);
+    const k = r.manifest.kerbCars, life = r.manifest.streetLife;
+    console.log(`street life: ${k.cars.length} kerb cars (${k.course} on the race's course) in ${k.nodes} nodes, ${k.triangles} triangles; ${life.facadePieces} facade pieces, ${life.facadeTriangles} triangles; ${life.unplanned} of ${life.stations} stations with a street not planned${life.moved ? `, ${life.moved} cars moved` : ''}`);
     if (process.argv.includes('--detail')) console.log(JSON.stringify(r.detail, null, 1));
   }
 }

@@ -5658,7 +5658,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/kerb-physics.mjs
 	var g = 9.81;
-	var KERB = Object.freeze({
+	var KERB$1 = Object.freeze({
 		wheelRadius: .34,
 		probes: Object.freeze([
 			0,
@@ -5693,20 +5693,20 @@ var FogCityDriveCore = (function(exports) {
 			contactTicks: 10
 		})
 	});
-	var drop = (d) => KERB.wheelRadius - Math.sqrt(Math.max(0, KERB.wheelRadius ** 2 - d * d));
-	var DROPS = KERB.probes.map(drop);
+	var drop = (d) => KERB$1.wheelRadius - Math.sqrt(Math.max(0, KERB$1.wheelRadius ** 2 - d * d));
+	var DROPS = KERB$1.probes.map(drop);
 	/**
 	* The height the hub of a tyre at (x, z) rolling along (fx, fz) stands at: the highest point of the
 	* surface under its disc. A flat surface gives contact(x, z) itself.
 	*/
 	function tyreSupport(contact, x, z, fx, fz) {
 		const here = contact(x, z);
-		const r = KERB.wheelRadius * .98, ax = contact(x + fx * r, z + fz * r), bx = contact(x - fx * r, z - fz * r);
+		const r = KERB$1.wheelRadius * .98, ax = contact(x + fx * r, z + fz * r), bx = contact(x - fx * r, z - fz * r);
 		const mx = contact(x + fx * r * .5, z + fz * r * .5), bm = contact(x - fx * r * .5, z - fz * r * .5);
 		if (ax === here && bx === here && mx === here && bm === here) return here;
 		let best = here;
-		for (let k = 1; k < KERB.probes.length; k++) {
-			const d = KERB.probes[k], dr = DROPS[k];
+		for (let k = 1; k < KERB$1.probes.length; k++) {
+			const d = KERB$1.probes[k], dr = DROPS[k];
 			const ahead = contact(x + fx * d, z + fz * d) - dr, behind = contact(x - fx * d, z - fz * d) - dr;
 			if (ahead > best) best = ahead;
 			if (behind > best) best = behind;
@@ -5714,17 +5714,17 @@ var FogCityDriveCore = (function(exports) {
 		return best;
 	}
 	/** The least horizontal run a tyre needs to rise `rise` over an edge, m. */
-	var arcRun = (rise) => Math.sqrt(Math.max(0, 2 * KERB.wheelRadius * rise - rise * rise));
+	var arcRun = (rise) => Math.sqrt(Math.max(0, 2 * KERB$1.wheelRadius * rise - rise * rise));
 	/**
 	* The speed (m/s) one tyre's climb takes this tick from the car's speed `into` the face (m/s, > 0):
 	* `rise` the hub's support rose (m), `travel` the car moved (m), over `dt` s.
 	*/
 	function edgeLoss(into, rise, travel, dt) {
 		if (!(into > 0) || !(rise > 0)) return 0;
-		const lift = Math.min(into - Math.sqrt(Math.max(0, into * into - 2 * KERB.liftShare * g * rise)), KERB.climbResist * dt);
+		const lift = Math.min(into - Math.sqrt(Math.max(0, into * into - 2 * KERB$1.liftShare * g * rise)), KERB$1.climbResist * dt);
 		const slope = rise / Math.max(1e-6, Math.min(travel, arcRun(rise)));
-		const steep = Math.max(0, Math.min(1, (slope - KERB.steep[0]) / KERB.steep[1]));
-		const hit = KERB.strike * Math.sqrt(into * KERB.strikeRef) * (rise / KERB.wheelRadius) * steep;
+		const steep = Math.max(0, Math.min(1, (slope - KERB$1.steep[0]) / KERB$1.steep[1]));
+		const hit = KERB$1.strike * Math.sqrt(into * KERB$1.strikeRef) * (rise / KERB$1.wheelRadius) * steep;
 		return Math.min(into, lift + hit);
 	}
 	var FLOOR = Object.freeze([
@@ -5808,7 +5808,7 @@ var FogCityDriveCore = (function(exports) {
 		let any = false;
 		const h = FLOOR.map((p) => {
 			const y = contact(...floorPoint(car, p, sin, cos));
-			if (y > KERB.floorFrom) {
+			if (y > KERB$1.floorFrom) {
 				any = true;
 				return y;
 			}
@@ -5822,14 +5822,14 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function floorForce(ground, bodyY, bodySpeed) {
 		const into = ground - bodyY;
-		if (!(into > 0) || into > KERB.floorReach) return 0;
-		return Math.max(0, KERB.floorK * into - KERB.floorDamping * bodySpeed);
+		if (!(into > 0) || into > KERB$1.floorReach) return 0;
+		return Math.max(0, KERB$1.floorK * into - KERB$1.floorDamping * bodySpeed);
 	}
 	/** The slide on the floor: the car's velocity after `impulse` (N s) of load carried by the floor. */
 	function floorSlide(car, impulse) {
 		const v = Math.hypot(car.speed, car.lateral);
 		if (!(impulse > 0) || v < 1e-9) return car;
-		const k = Math.max(0, v - KERB.floorMu * impulse / CAR.mass) / v;
+		const k = Math.max(0, v - KERB$1.floorMu * impulse / CAR.mass) / v;
 		return {
 			...car,
 			speed: car.speed * k,
@@ -5850,7 +5850,7 @@ var FogCityDriveCore = (function(exports) {
 				kerbStill: 0
 			} : s
 		};
-		const S = KERB.stuck;
+		const S = KERB$1.stuck;
 		const forward = (input?.throttle ?? 0) > S.throttle, back = !forward && (input?.brake ?? 0) > S.throttle && car.speed <= .05;
 		const still = (forward || back) && Math.hypot(car.speed, car.lateral) < S.speed && onKerb(s) && (car.sinceContact ?? Infinity) > S.contactTicks ? (s.kerbStill ?? 0) + dt : 0;
 		if (still < S.after - 1e-9) return {
@@ -6452,7 +6452,7 @@ var FogCityDriveCore = (function(exports) {
 			s.pitch += s.pitchRate * h;
 			s.groundedWheels = grounded;
 			s.traction = Math.max(.012, Math.min(1, totalTire / (4 * staticTire), grounded / 4));
-			if (floorLoad > 0) s.traction = Math.max(s.traction, KERB.floorTraction);
+			if (floorLoad > 0) s.traction = Math.max(s.traction, KERB$1.floorTraction);
 		}
 		s.impact = Math.min(1, Math.max(peak, previous.impact * Math.exp(-12 * dt)));
 		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
@@ -6467,7 +6467,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < 4; i++) {
 			if (supports[i] <= previous.supports[i] || normalImpulse[i] === 0) continue;
 			const [x, z] = wheelPosition(car, i, sin, cos);
-			const mx = x - vx * dt / 2, mz = z - vz * dt / 2, r = KERB.wheelRadius + .02;
+			const mx = x - vx * dt / 2, mz = z - vz * dt / 2, r = KERB$1.wheelRadius + .02;
 			const gx = (contact(mx + r, mz) - contact(mx - r, mz)) / (2 * r);
 			const gz = (contact(mx, mz + r) - contact(mx, mz - r)) / (2 * r);
 			const slope = Math.hypot(gx, gz);
@@ -10644,6 +10644,90 @@ var FogCityDriveCore = (function(exports) {
 		return ground < 3.73 && onOdoulDeck(x, z) ? ODOUL_HEIGHT : ground;
 	}
 	//#endregion
+	//#region waterfront/fare-kerb.mjs
+	/** Room kept on each side of the cab's body along its way in and out (m). */
+	var CLEARWAY_MARGIN_M = .45;
+	var LANE_SIDE_M = 3.8;
+	/**
+	* The ground a cab covers at a fare stop, as circles [{ x, z, r }] a metre apart: the standing room
+	* at the kerb and, for a stop on the route's own (right) side, the slant in from its lane and back
+	* out to it, the same slant the dispatch checks for parked cars. `stop` is a fare's pickup or drop
+	* ({ x, z, heading, side }); `route` the route it was booked on.
+	*/
+	function fareClearway(route, stop, margin = CLEARWAY_MARGIN_M) {
+		const r = CAR.halfWidth + margin, out = [];
+		const sin = Math.sin(stop.heading), cos = Math.cos(stop.heading);
+		for (let d = -7; d <= 7; d++) out.push({
+			x: stop.x + sin * d,
+			z: stop.z - cos * d,
+			r
+		});
+		if (stop.side < 0) return out;
+		const curb = route.nearest(stop.x, stop.z);
+		for (let along = -24; along <= 14; along++) {
+			const at = curb.s + along;
+			if (at < 0 || at > route.length) continue;
+			const lane = route.lane(at), blend = along < 0 ? 1 + along / 24 : 1 - along / 14;
+			const p = route.at(at, lane + (curb.d - lane) * blend);
+			out.push({
+				x: p.x,
+				z: p.z,
+				r
+			});
+		}
+		return out;
+	}
+	/** The box around a clearway's circles ([x0, z0, x1, z1]), for a quick first test; null for none. */
+	function clearwayBox(zone) {
+		if (!zone?.length) return null;
+		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+		for (const k of zone) {
+			x0 = Math.min(x0, k.x - k.r);
+			z0 = Math.min(z0, k.z - k.r);
+			x1 = Math.max(x1, k.x + k.r);
+			z1 = Math.max(z1, k.z + k.r);
+		}
+		return [
+			x0,
+			z0,
+			x1,
+			z1
+		];
+	}
+	/**
+	* Does a kerb car (street-life/plan.mjs: { x, z, angle, half, r }, nose along (sin angle, cos angle))
+	* reach into a clearway? Its body is taken as the three circles the cab meets it by.
+	*/
+	function inClearway(c, zone, box = null) {
+		if (!zone?.length) return false;
+		if (box && (c.x + c.half < box[0] || c.x - c.half > box[2] || c.z + c.half < box[1] || c.z - c.half > box[3])) return false;
+		const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = Math.max(0, c.half - c.r);
+		for (const a of [
+			-along,
+			0,
+			along
+		]) {
+			const x = c.x + fx * a, z = c.z + fz * a;
+			for (const k of zone) {
+				const reach = k.r + c.r;
+				if (Math.abs(k.x - x) < reach && Math.abs(k.z - z) < reach && Math.hypot(k.x - x, k.z - z) < reach) return true;
+			}
+		}
+		return false;
+	}
+	/**
+	* Is a stop clear of the kerb's parked cars: none reaches into its clearway? `carsIn(box)` gives the cars
+	* that stand (are planned) in or near a box [x0, z0, x1, z1]: street-life's standingCars, or a plan's own.
+	* `settled(box)` (optional) is false where the kerb is not planned yet and will be planned too near the
+	* cab for a clearway to leave its cars out unseen (street-life plans no car out within CLEARWAY_VIEW_M of
+	* the camera): such a stop is not booked.
+	*/
+	function kerbFree(route, stop, carsIn, settled = null) {
+		const zone = fareClearway(route, stop), box = clearwayBox(zone);
+		if (settled && !settled(box)) return false;
+		return !carsIn(box).some((c) => inClearway(c, zone, box));
+	}
+	//#endregion
 	//#region waterfront/journey.mjs
 	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var angle$2 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
@@ -14461,6 +14545,223 @@ var FogCityDriveCore = (function(exports) {
 			pitch: c.pitch ?? 0,
 			roll: c.roll ?? 0,
 			springs
+		};
+	}
+	//#endregion
+	//#region waterfront/street-life/kerb-cars.mjs
+	/** Kit body type -> fleet model id (the model real-cars.js draws and the one the player drives). */
+	var REAL_CAR_MODELS = Object.freeze({
+		sedan: "sedan",
+		hatch: "compact-hatch",
+		suv: "utility-suv",
+		pickup: "short-pickup",
+		van: "cargo-van",
+		wagon: "surf-wagon"
+	});
+	var models = new Map(streetVehicles.map((m) => [m.id, m]));
+	var turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	/** The compass heading of a kit car turned by `angle`. */
+	var kerbHeading = (angle) => turn(Math.PI - angle);
+	/**
+	* A planned kerb car as a usable vehicle, or null when no fleet model matches its type.
+	* `body` is the walker's vehicle body (waterfront/on-foot.js: a box with a top to stand on).
+	* The result is kept on the car, so a car asked for every frame is made once; a car the cab has
+	* shoved since (createKerbCars().step moves the record in place) has the same object brought up to
+	* where it now stands, so whoever holds it never reads the old kerb. `speed` (m/s) is how fast it
+	* is sliding now, 0 at rest.
+	*/
+	function kerbCar(c) {
+		if (c.use === void 0) {
+			const modelId = REAL_CAR_MODELS[c.type], model = models.get(modelId);
+			if (!model) return c.use = null;
+			const key = "kerb:" + c.id, d = model.dimensions;
+			c.use = {
+				key,
+				id: key,
+				planId: c.id,
+				x: NaN,
+				y: 0,
+				z: 0,
+				heading: 0,
+				speed: 0,
+				modelId,
+				model,
+				color: c.color,
+				state: {
+					x: 0,
+					y: 0,
+					z: 0,
+					heading: 0
+				},
+				body: {
+					key,
+					x: 0,
+					z: 0,
+					y: 0,
+					kind: modelId,
+					height: d.bodyHeight,
+					box: {
+						heading: 0,
+						hl: c.half,
+						hw: d.halfWidth
+					}
+				},
+				angle: NaN
+			};
+		}
+		const u = c.use;
+		if (!u) return u;
+		if (u.x !== c.x || u.z !== c.z || u.y !== c.y || u.angle !== c.angle) {
+			const heading = kerbHeading(c.angle);
+			u.x = u.state.x = u.body.x = c.x;
+			u.y = u.state.y = c.y;
+			u.z = u.state.z = u.body.z = c.z;
+			u.body.y = c.y + fleetDrawLift(c.x, c.z);
+			u.angle = c.angle;
+			u.heading = u.state.heading = heading;
+			u.body.box = {
+				heading,
+				hl: c.half,
+				hw: u.model.dimensions.halfWidth
+			};
+		}
+		u.speed = c.sim ? Math.hypot(c.sim.speed, c.sim.lateral) : 0;
+		return u;
+	}
+	/** Curb weights (kg) by kit type; the fleet's (street-vehicles.mjs). */
+	var KERB_MASS = Object.freeze({
+		sedan: 1480,
+		hatch: 1130,
+		suv: 2050,
+		pickup: 1940,
+		van: 2270,
+		wagon: 2075
+	});
+	var PARKING_BRAKE = Object.freeze({
+		throttle: 0,
+		brake: .78,
+		steer: 0,
+		actions: 0
+	});
+	var AWAKE = .025;
+	function createKerbCars() {
+		let next = 0;
+		const byKey = /* @__PURE__ */ new Map(), awake = /* @__PURE__ */ new Set();
+		const keyOf = (c) => {
+			if (!c.key) c.key = "kerb-" + next++;
+			byKey.set(c.key, c);
+			return c.key;
+		};
+		const dims = (c) => ({
+			halfLength: c.half,
+			halfWidth: c.r,
+			bodyHeight: c.height ?? 1.5
+		});
+		const state = (c) => c.sim ?? {
+			...makeCar(c.x, c.z, Math.PI - c.angle, c.y),
+			y: c.y
+		};
+		/** The body the cab meets (src/sim/car.ts ImpactBody). */
+		function body(c) {
+			const s = state(c), sin = Math.sin(s.heading), cos = Math.cos(s.heading);
+			return {
+				key: keyOf(c),
+				mass: KERB_MASS[c.type] ?? 1480,
+				x: c.x,
+				z: c.z,
+				vx: sin * s.speed + cos * s.lateral,
+				vz: -cos * s.speed + sin * s.lateral,
+				box: {
+					heading: s.heading,
+					hl: c.half,
+					hw: c.r
+				},
+				y: c.y,
+				kind: c.type,
+				height: c.height ?? 1.5
+			};
+		}
+		/** Take the blows this tick's contacts dealt kerb cars (their keys); returns the cars hit. */
+		function hit(contacts) {
+			const out = [];
+			for (const k of contacts) {
+				const c = byKey.get(k.key);
+				if (!c) continue;
+				const b = body(c), before = state(c), after = bodyAfter(b, k);
+				const sin = Math.sin(before.heading), cos = Math.cos(before.heading);
+				const jx = (after.vx - b.vx) * b.mass, jz = (after.vz - b.vz) * b.mass;
+				const k2 = ((2 * c.half) ** 2 + (2 * c.r) ** 2) / 12;
+				const moved = {
+					...before,
+					speed: sin * after.vx - cos * after.vz,
+					lateral: cos * after.vx + sin * after.vz,
+					yawRate: before.yawRate + spinKick(b.mass, k2, k.x - c.x, k.z - c.z, jx, jz)
+				};
+				c.rock = kickRock(c.rock, before, moved);
+				c.sim = moved;
+				awake.add(c);
+				out.push(c);
+			}
+			return out;
+		}
+		/**
+		* One tick for every car still moving: it slides on its parking brake and stops against walls and
+		* props; `others(c)` lists the kerb cars near it, which it shoves in turn; `people(c)` the people near
+		* it (circles with `person`), which it stops short of and never touches. Returns the cars that moved.
+		*/
+		function step(world, dt, others = () => [], people = () => []) {
+			const moved = [], struck = [];
+			for (const c of awake) {
+				const contacts = [];
+				const obstacles = [...keepClearOf(people(c)), ...propsNear(world, c.x, c.z, 9).map((p) => ({
+					x: p.x,
+					z: p.z,
+					r: p.r,
+					person: false
+				}))];
+				for (const o of others(c)) if (o !== c) {
+					const b = body(o), fx = Math.sin(o.angle), fz = Math.cos(o.angle), along = o.half - o.r;
+					for (const a of [
+						-along,
+						0,
+						along
+					]) obstacles.push({
+						x: o.x + fx * a,
+						z: o.z + fz * a,
+						r: o.r,
+						person: false,
+						body: b
+					});
+				}
+				const s = stepCar(world, c.sim, PARKING_BRAKE, obstacles, 1, contacts, dims(c), 28);
+				c.sim = s;
+				c.yOffset ??= c.y - s.y;
+				c.x = s.x;
+				c.z = s.z;
+				c.angle = Math.PI - s.heading;
+				c.y = s.y + c.yOffset;
+				c.pitch = -s.pitch;
+				c.roll = s.roll;
+				struck.push(...contacts);
+				c.rock = stepRock(c.rock, dt);
+				if (c.use) kerbCar(c);
+				moved.push(c);
+				if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && !c.rock) awake.delete(c);
+			}
+			hit(struck);
+			return moved;
+		}
+		return {
+			body,
+			hit,
+			step,
+			/** True while any kerb car is still moving or rocking. */
+			moving: () => awake.size > 0,
+			/** Forget a car (its tile unloaded). */
+			drop(c) {
+				awake.delete(c);
+				if (c.key) byKey.delete(c.key);
+			}
 		};
 	}
 	//#endregion
@@ -20538,7 +20839,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 7;
+	var CORE_VERSION = 8;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -20643,6 +20944,26 @@ var FogCityDriveCore = (function(exports) {
 		/** The tiers (fleet-tiers.mjs): 0 near, under edges[0] m; 1 middle; 2 far, past edges[1] m; a car changes tier only that much past an edge. */
 		edges: FLEET_TIER_EDGES_M,
 		hysteresis: FLEET_TIER_HYSTERESIS_M
+	});
+	/**
+	* The neighbourhood's kerb cars: the cars the game's street life parks at the kerbs of ordinary
+	* streets (waterfront/street-life), far more of them than the fleet above. The game plans them in
+	* its scene code as each street comes into view, around its buildings, hydrants, garages and the
+	* traffic of the moment, so which cars stand where comes from the running game by the scenery
+	* capture (visionos/tools/capture-scenery.mjs `kerbCars`: the game's own records; the app hands
+	* them to furnish()). What a shove does to one is the game's own code (street-life/kerb-cars.mjs
+	* createKerbCars), and so is which of them the opening race keeps off its street
+	* (race/race-traffic.mjs courseKeepOut, street-life/keep-out.mjs). How the game looks them up,
+	* hands them to the car and steps them is in street-life/index.js, in its scene code, with these
+	* numbers inline; visionos/tests/drift-guard.spec-node.mjs fails when that file changes those lines.
+	*/
+	var KERB = Object.freeze({
+		/** The cars are filed by squares of this size (index.js indexCar: `Math.floor(c.x / 20)`). */
+		cellM: 20,
+		/** A car meets the kerb cars within this of it, by box (index.js nearby: `carsNear(point.x, point.z, 11)`). */
+		meetM: 11,
+		/** A shoved car meets the others within this of it (index.js step: `carsNear(c.x, c.z, 7)`). */
+		othersM: 7
 	});
 	/**
 	* Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
@@ -20783,8 +21104,8 @@ var FogCityDriveCore = (function(exports) {
 	var finite = (v, fallback = 0) => Number.isFinite(v) ? v : fallback;
 	/**
 	* `source`: a slice (object or JSON text). For tests: `options.context` ({ world, roads, route, lawns,
-	* curbs, parked: the game's own parked fleet }) drives the same slice's course on the game's whole
-	* loaded city instead, and
+	* curbs, parked: the game's own parked fleet, streetLife: the game's own street life with its kerb
+	* cars standing in it }) drives the same slice's course on the game's whole loaded city instead, and
 	* `options.harness` drives as the game's headless race does (race/field-race.mjs: flat pavement under
 	* every wheel, no street props, the race's contact rules on the player's car, no count before Go).
 	*/
@@ -20943,6 +21264,126 @@ var FogCityDriveCore = (function(exports) {
 				}))
 			};
 		}
+		let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = /* @__PURE__ */ new Map(), kept = keepOutLookup([]);
+		const kerbStirred = /* @__PURE__ */ new Set();
+		const life = context?.streetLife ?? null;
+		function indexKerb(c) {
+			c.cell = Math.floor(c.x / KERB.cellM) + "," + Math.floor(c.z / KERB.cellM);
+			if (!kerbIndex.has(c.cell)) kerbIndex.set(c.cell, []);
+			kerbIndex.get(c.cell).push(c);
+		}
+		function unindexKerb(c) {
+			const l = kerbIndex.get(c.cell);
+			if (!l) return;
+			const i = l.indexOf(c);
+			if (i >= 0) l.splice(i, 1);
+			if (!l.length) kerbIndex.delete(c.cell);
+		}
+		/** Every kerb car at its kerb again, as planned (a new drive). */
+		function standKerb() {
+			kerb = createKerbCars();
+			kerbIndex = /* @__PURE__ */ new Map();
+			kerbStirred.clear();
+			kerbCars = kerbHomes.map((home) => ({ ...home }));
+			for (const c of kerbCars) indexKerb(c);
+		}
+		/** The kerb cars within `reach` of (x, z) (box test), not kept out (index.js carsNear). */
+		function kerbNear(x, z, reach) {
+			const out = [];
+			if (!kerbIndex.size) return out;
+			const i0 = Math.floor((x - reach) / KERB.cellM), i1 = Math.floor((x + reach) / KERB.cellM), j0 = Math.floor((z - reach) / KERB.cellM), j1 = Math.floor((z + reach) / KERB.cellM);
+			for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + "," + j) ?? []) if (Math.abs(c.x - x) <= reach && Math.abs(c.z - z) <= reach && !kept(c)) out.push(c);
+			return out;
+		}
+		/** Kerb cars near a point as circles, three along each, carrying the body the cab can shove (index.js nearby). */
+		function kerbNearby(point) {
+			if (life) return life.nearby(point);
+			const out = [];
+			for (const c of kerbNear(point.x, point.z, KERB.meetM)) {
+				const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
+				const body = kerb.body(c);
+				for (const a of [
+					-along,
+					0,
+					along
+				]) out.push({
+					x: c.x + fx * a,
+					z: c.z + fz * a,
+					r: c.r,
+					person: false,
+					body
+				});
+			}
+			return out;
+		}
+		/**
+		* A kerb car as the game draws it (index.js put and carEuler: the fleet's lift over its place,
+		* turned YXZ by its slope less its rock, about `angle`), in the chassis's terms of POSE_FIELDS:
+		* the kit's car has its nose at +z, so its heading is pi - angle and its pitch turns the other way.
+		*/
+		function kerbPose(c) {
+			return {
+				x: c.x,
+				y: c.y + fleetDrawLift(c.x, c.z),
+				z: c.z,
+				heading: kerbHeading(c.angle),
+				pitch: (c.rock?.pitch ?? 0) - (c.pitch ?? 0),
+				roll: (c.roll ?? 0) - (c.rock?.roll ?? 0)
+			};
+		}
+		/**
+		* After the car's tick: the kerb cars it struck take the blow and every struck car slides on
+		* (index.js step), and each one moving is told to the app, tick by tick, then once more at rest.
+		*/
+		function shoveKerb(contacts) {
+			if (life) {
+				life.step(contacts, world, DT, () => []);
+				return;
+			}
+			if (!kerbCars.length) return;
+			kerb.hit(contacts);
+			const moved = kerb.moving() ? kerb.step(world, DT, (c) => kerbNear(c.x, c.z, KERB.othersM), () => []) : [];
+			for (const c of moved) {
+				if (Math.floor(c.x / KERB.cellM) + "," + Math.floor(c.z / KERB.cellM) !== c.cell) {
+					unindexKerb(c);
+					indexKerb(c);
+				}
+				events.push({
+					type: "kerb",
+					id: c.id,
+					...kerbPose(c),
+					rest: false
+				});
+			}
+			for (const c of kerbStirred) {
+				if (moved.includes(c)) continue;
+				events.push({
+					type: "kerb",
+					id: c.id,
+					...kerbPose(c),
+					rest: true
+				});
+				kerbStirred.delete(c);
+			}
+			for (const c of moved) kerbStirred.add(c);
+		}
+		/** Which kerb cars stand: all of them, or (`course` false) all but those the opening race keeps off its street. */
+		function kerbView() {
+			if (kerbHomes.length) events.push({
+				type: "kerbView",
+				course: kept.size === 0
+			});
+		}
+		/** The kerb cars as they stand at their kerbs (kerbPose), in the record's order; `away`: kept out now. Null when the street has none. */
+		function kerbInfo() {
+			if (!kerbHomes.length) return null;
+			return { cars: kerbHomes.map((home) => ({
+				id: home.id,
+				type: home.type,
+				...kerbPose(home),
+				...kept(home) ? { away: true } : {}
+			})) };
+		}
 		/** The fixtures of the cell at (x, z) and the eight round it (roadside.js nearby). */
 		function fixturesNear(x, z) {
 			const out = [];
@@ -20984,6 +21425,8 @@ var FogCityDriveCore = (function(exports) {
 		* The street's furnishings (FURNISHINGS), as the scenery pack lists what it draws: `given` is its
 		* record (scenery.json, as an object or JSON text) or that record's `furnishings`:
 		* { lamps: [{ id, x, z }], stones: [{ id, x, z }], knockables: [{ id, kind, x, y, z, yaw }] }.
+		* The record's `kerbCars` (KERB) come with it: { cars: [{ id, type, x, y, z, angle, pitch, half, r }] },
+		* the game's own records (street-life/plan.mjs planKerb).
 		* Until this is called the street has none (the scenery pack is optional). Starts the drive
 		* again as reset() does. Returns how many of each it took.
 		*/
@@ -21031,11 +21474,33 @@ var FogCityDriveCore = (function(exports) {
 					mass: knockMass(k.kind)
 				};
 			});
+			const num = (e, keys) => keys.every((k) => Number.isFinite(e[k]));
+			kerbHomes = placed((doc?.kerbCars ?? f.kerbCars)?.cars).filter((e) => typeof e.type === "string" && num(e, [
+				"y",
+				"angle",
+				"half",
+				"r"
+			]) && e.half > 0 && e.r > 0).map((e) => Object.freeze({
+				id: e.id,
+				type: e.type,
+				x: e.x,
+				y: e.y,
+				z: e.z,
+				angle: e.angle,
+				pitch: finite(e.pitch),
+				roll: finite(e.roll),
+				half: e.half,
+				r: e.r,
+				...Number.isFinite(e.height) ? { height: e.height } : {}
+			}));
+			finishStop = bookFinishStop();
 			if (car) reset();
+			else standKerb();
 			return {
 				lamps: lamps.length,
 				stones: stones.length,
-				knockables: light.length
+				knockables: light.length,
+				kerbCars: kerbHomes.length
 			};
 		}
 		/**
@@ -21077,15 +21542,28 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 		const startPose = () => def.grid ?? route.at(def.start, route.lane(def.start) + def.slot);
-		const finishStop = (() => {
-			const p = route.at(def.finish + 5, route.lane(def.finish + 5) + 1.6);
-			return {
-				x: p.x,
-				z: p.z,
-				s: p.s,
-				heading: p.heading
+		function bookFinishStop() {
+			const s = def.finish + 5, lane = route.lane(s);
+			const at = (d) => {
+				const p = route.at(s, d);
+				return {
+					x: p.x,
+					z: p.z,
+					s: p.s,
+					heading: p.heading
+				};
 			};
-		})();
+			const standing = (box) => kerbHomes.filter((c) => c.x + c.half >= box[0] && c.x - c.half <= box[2] && c.z + c.half >= box[1] && c.z - c.half <= box[3]);
+			const free = (stop) => kerbFree(route, {
+				...stop,
+				side: 1
+			}, standing);
+			const kerbside = at(lane + 1.6);
+			if (!kerbHomes.length || free(kerbside)) return kerbside;
+			const beside = at(Math.max(1, route.street(s).width / 2 - LANE_SIDE_M));
+			return free(beside) ? beside : at(lane);
+		}
+		let finishStop = bookFinishStop();
 		let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
 		/** The race round the car (race-session.mjs), or null in a free drive. */
 		let race = null;
@@ -21125,6 +21603,9 @@ var FogCityDriveCore = (function(exports) {
 			fleet?.reset();
 			fleet?.keepOut([]);
 			stirred.clear();
+			kept = keepOutLookup([]);
+			life?.keepOut([]);
+			standKerb();
 			progress = createProgress(def.start);
 			help = createHelp();
 			engine = null;
@@ -21134,7 +21615,10 @@ var FogCityDriveCore = (function(exports) {
 			impacts = createImpactTracker();
 			strikes = 0;
 			scrapeLoop = null;
-			if (view) parkedView(true);
+			if (view) {
+				parkedView(true);
+				kerbView();
+			}
 		}
 		/**
 		* One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
@@ -21188,11 +21672,21 @@ var FogCityDriveCore = (function(exports) {
 				tireHeight: tyre,
 				harness,
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
-				street: harness ? null : fleet ? (point) => [...streetNear(point), ...fleet.nearby(point)] : streetNear
+				street: harness ? null : (point) => [
+					...streetNear(point),
+					...fleet ? fleet.nearby(point) : [],
+					...kerbNearby(point)
+				]
 			}, raceOptions);
-			if (race.course.opening) fleet?.keepOut(courseKeepOut(race.course));
+			if (race.course.opening) {
+				const zones = courseKeepOut(race.course);
+				fleet?.keepOut(zones);
+				kept = keepOutLookup(zones);
+				life?.keepOut(zones);
+			}
 			place(race.grid);
 			parkedView(true);
+			kerbView();
 			return frame();
 		}
 		/**
@@ -21284,6 +21778,7 @@ var FogCityDriveCore = (function(exports) {
 			const contacts = [];
 			const obstacles = harness ? [] : obstaclesNear(car);
 			if (fleet) obstacles.push(...fleet.nearby(car));
+			if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
 			if (race) obstacles.push(...race.obstacles(car));
 			const result = stepCarBody({
 				world,
@@ -21303,6 +21798,7 @@ var FogCityDriveCore = (function(exports) {
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
 			shoveParked(contacts);
+			shoveKerb(contacts);
 			race?.impacts(contacts);
 			const heard = impacts.update({
 				before,
@@ -21597,7 +22093,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 7,
+				coreVersion: 8,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -21621,7 +22117,8 @@ var FogCityDriveCore = (function(exports) {
 					cells: slice.race.cells.length,
 					cues: slice.race.cues
 				} : null,
-				parked: fleet?.cars.length ?? 0
+				parked: fleet?.cars.length ?? 0,
+				kerbCars: kerbHomes.length
 			}),
 			world,
 			route,
@@ -21632,6 +22129,7 @@ var FogCityDriveCore = (function(exports) {
 			reset: () => reset(),
 			furnish,
 			parkedInfo,
+			kerbInfo,
 			startRace,
 			recover,
 			step,
@@ -21658,6 +22156,17 @@ var FogCityDriveCore = (function(exports) {
 				paused: false,
 				digit: null
 			},
+			/** Where the assisted drive pulls up past the finish line: at the kerb, or beside the kerb cars' row. */
+			get finishStop() {
+				return finishStop;
+			},
+			/** Is a kerb car at this point kept out now (the opening race's street, from its grid to a new drive)? */
+			keptOut: (point) => kept(point),
+			/** The neighbourhood's kerb cars as the game's records stand now, and those a car at `point` meets (circles with their bodies), for tests. */
+			get kerbCars() {
+				return kerbCars;
+			},
+			kerbNearby: (point) => kerbNearby(point),
 			get race() {
 				return race;
 			},
@@ -21821,6 +22330,11 @@ var FogCityDriveCore = (function(exports) {
 			* drive-core.mjs parkedInfo), or "null": the order 'parkedView' and 'parked' events count them in.
 			*/
 			parked: () => JSON.stringify(core.parkedInfo()),
+			/**
+			* The neighbourhood's kerb cars as JSON text ({ cars: [{ id, type, x, y, z, heading, pitch, roll }] };
+			* drive-core.mjs kerbInfo: each as it stands at its kerb, a 'kerb' event's terms), or "null".
+			*/
+			kerb: () => JSON.stringify(core.kerbInfo()),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
 			/** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */

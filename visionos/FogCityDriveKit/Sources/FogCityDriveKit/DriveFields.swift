@@ -186,7 +186,9 @@ public enum ContactSound {
 /// vehicle, streetcar, cone, curb (sub climb or drop) or landing, its level and gain 0...1, its pan
 /// inside the cab, whether it is behind the driver, where it is, and the recorded clips to start;
 /// a kind the web game only synthesises has none), parkedView (which kerb-parked cars are drawn now,
-/// and how finely) and parked (a parked car the cab shoved: where it is now; ParkedView reads both).
+/// and how finely) and parked (a parked car the cab shoved: where it is now; ParkedView reads both),
+/// kerbView (the neighbourhood's kerb cars stand at their kerbs again, with or without those on the
+/// race's course) and kerb (one of them the cab shoved: where it is now; KerbView reads both).
 /// The race: count (n of 3, its label and chime pitch), go,
 /// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
 /// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),
@@ -254,6 +256,12 @@ public struct DriveEvent: Decodable, Equatable {
     public var reset: Bool?
     public var show: [Int]?
     public var hide: [Int]?
+    /// A "kerbView" event (a new drive, or the opening race at its grid): whether the neighbourhood's
+    /// kerb cars on the race's course stand (true) or are kept off its street (false). Every kerb
+    /// car is at its kerb again. A "kerb" event is one of those cars shoved by the cab (one a tick
+    /// while it moves, then one with `rest`): `id` names it as DriveCore.kerbCars() does, and x, y,
+    /// z, heading, pitch and roll are how its chassis lies, as a "parked" event's.
+    public var course: Bool?
 
     public init(type: String) { self.type = type }
 
@@ -262,6 +270,7 @@ public struct DriveEvent: Decodable, Equatable {
         case sub, gain, pan, behind, layers
         case y, tilt, rest
         case index, pitch, roll, reset, show, hide
+        case course
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -286,6 +295,7 @@ public struct DriveEvent: Decodable, Equatable {
         index = whole(.index); pitch = number(.pitch); roll = number(.roll); reset = flag(.reset)
         show = try? c.decodeIfPresent([Int].self, forKey: .show)
         hide = try? c.decodeIfPresent([Int].self, forKey: .hide)
+        course = flag(.course)
     }
 }
 

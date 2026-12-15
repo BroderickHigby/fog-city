@@ -220,6 +220,33 @@ Only rendering, head tracking, comfort and native input live in Swift.
   of them at the course's own kerbs). The cars the game stands in car parks (Pier 3's landing
   and the Pier 45 court, 80 of them within sight of the course) are not carried yet: none is
   within 70 m of the road.
+- **The neighbourhood's kerb cars.** Most cars at the web game's kerbs come from a second
+  system, its street life (`waterfront/street-life/`), which parks plainer cars along ordinary
+  streets as the player nears. The drive has them along the whole course: 1,123 cars within
+  75 m of the road (sedans, wagons, SUVs, hatchbacks, pickups and vans, each in the paint and
+  size the game gave it), 408 of them at the course's own kerbs, from Bay St (2.2 km in) to the
+  Marina. Along the Embarcadero they stand on the side streets, 24 m and more from the line.
+  The game plans them in the browser round whatever else stands at the kerb at that moment,
+  so they are not planned a second time in Node: the scenery capture (below) waits at each
+  station until the game has planned every kerb in reach (`plannedOver`) and takes its own
+  records (`standingCars`). The bake draws each car from the game's kit of pieces (`kit.mjs`,
+  the near car of 186 to 198 triangles, placed and painted as the game's batch does it) into
+  its chunk as a thing the app can lift out, and `scenery.json` lists the cars under
+  `kerbCars`. The app hands that record to the core with the furnishings, and the core runs
+  the game's own `createKerbCars()` on it, with the thin glue of `street-life/index.js`
+  mirrored under a drift guard: a kerb car is solid, is shoved with its parking brake on and
+  rocks on its springs, and the test holds a shove tick for tick to the game's own street life
+  standing the same cars. The opening race keeps these cars off its street by the game's zones
+  (the pack holds the 408 in nodes of their own, which the app hides for the race) and a free
+  drive has them back. A shoved car is lifted out of its node (a rebuild of 8,700 triangles at
+  most) and carried as a small model until a new drive stands it at its kerb again. With a
+  row parked at the finish, the assisted drive books its stop as the game books a fare's
+  (`fare-kerb.mjs`): at the kerb where the row has a gap, else beside the row. Not carried:
+  the whole fleet models the game swaps in for the nearest dozen within 45 m, its lighter far
+  form past 170 m (the near car is drawn at any distance), and the cars of landmark car parks.
+  The same capture brings the street life's facade pieces on ordinary buildings (bay windows,
+  cornices, doors, stairs, garages, awnings, shopfronts and tile roofs: 1,085 pieces, 89,590
+  triangles), which were missing until then for the same reason.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -346,7 +373,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and leaves, a sign's face); every lamp post, bin, bench and rack of the street's record is
     held the same way, at the place the core is told; a small part takes a near tint's material
     while a far tint and a large part keep their own; nothing that moves is in the pack; what is
-    drawn at once stays under 1.5 M triangles and 900 parts; and the game's street layer still
+    drawn at once stays under 1.6 M triangles and 900 parts; and the game's street layer still
     builds, keeps and tips a knocked prop on the lines the capture and the app lean on;
   - the street's furnishings: the bollards the pack draws are the game's `crossingStones`, each
     lamp post stands where the game's roadside plans one (every 29 m along the route, and the
@@ -368,7 +395,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     distance allows, at most 60 at once; the opening race clears its street by the game's
     zones and a free drive has the cars back; the whole assisted drive touches none; and the
     bundle parks and shoves as the modules do. The representative drive and the 7-rival race
-    on the whole city now run with the game's own fleet there.
+    on the whole city now run with the game's own fleet there;
+  - the neighbourhood's kerb cars (`kerb-cars.spec-node.mjs`): the bake's placing against
+    three.js; a made-up street baked into kerb nodes with the kit's corners, the record to the
+    micrometre and the paint through the palette; the committed record (the game's names and
+    kit bodies, by the route, on the ground, no two on one spot and none on a car of the
+    parked fleet); the core's poses against the game's drawing; the race's cleared cars
+    against the game's `courseKeepOut` on the whole city, with a race run to its line; a
+    pickup shoved 3.1 m, equal tick for tick (frames, events and every field of the car's
+    record) to the game's own street life standing the same cars; what the cab meets at 5,031
+    places along a free drive and a race, equal to the game's `nearby`; the whole assisted
+    drive touching no kerb car and stopping beside the row at the finish; the bundle; and the
+    pack holding every car once, with the kit's triangles. A drift guard holds the lines of
+    `street-life/index.js`, `main.js`, `journey.mjs` and `city-dispatch.mjs` that the capture,
+    the core's glue and the app lean on.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -402,7 +442,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   hidden, shoved, stood again by a new drive), the core's list (237 cars, the families' counts,
   the two show cars), a van shoved on Node's ticks (struck at tick 54, at rest at 124, 2.21 m
   along the kerb, the crash's three clips) and stood at its kerb again, the chassis placed as
-  three.js places the game's, the paint, and the scene's model files. The runner's tests: the pose mixed between two ticks against
+  three.js places the game's, the paint, and the scene's model files. The kerb cars' tests
+  (the neighbourhood's): the two events as Swift reads them, the view that keeps each car's
+  last word, a shoved car's triangles carried with its chassis by three.js's numbers, the core
+  standing a 15-car street, a pickup shoved on Node's ticks (struck at tick 41 at 8.4 m/s, at
+  rest at 110, 3.12 m along) with the crash's clips, the race clearing its street and a new
+  drive standing the cars again, the pack's record against the core's list, and every car of
+  the record lifted whole out of the pack. The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
   loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
   every frame shown a frame of the same race the loop runs alone, the cab drawn on the way
@@ -424,9 +470,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 92 of 92 pass with the whole opening course, the contact sounds, the sign's
-  knock, the credits, the game's own street props, the street's furnishings and the
-  kerb-parked cars in; every export is fresh. On the
+- Node checks: 103 of 103 pass with the whole opening course, the contact sounds, the sign's
+  knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
+  cars and the neighbourhood's kerb cars in; every export is fresh. With the neighbourhood's
+  1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
+  shoved, and the assisted drive is the bare drive to route metre 4,841, touches no kerb car
+  and stops beside the row parked at the finish. On the
   whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
   game's own headless race is equal on every one of 6,824 ticks with eight cars, and the
   assisted sightseeing drive reaches Marina Boulevard in 6:19 at 30 mph with no put-back. With
@@ -441,8 +490,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   macOS 15 Intel image, added to the job for that reason, got a runner in three minutes while
   the macOS 26 one beside it got none. The Swift written until then had been read, not
   compiled, with its tests' numbers taken from Node through the same bridge calls.
-- The kerb-parked cars' Swift came after that run: see the run of the commit that adds this
-  line for whether a Mac has compiled it yet.
+- Hosted Intel Mac (the macOS 15 image again), at commit 2169342, 22:55 to 23:07 UTC on Dec 15:
+  the kerb-parked cars' Swift compiled at the first try and the visionOS type-check passed.
+  73 of the kit's 74 tests passed, 3 skipped (RealityKit). The one that failed was a test's
+  own stale expectation: it took the first event after a recovery to be the recovery, and the
+  parked cars' view now comes first (the test reads the pending events before it recovers,
+  from the commit that adds this line). With the JIT off and the parked fleet in: a free
+  drive's tick is median 1.6 ms, a race tick 9.1 ms with 3 rivals and 23.2 ms with 7.
+- The neighbourhood's kerb cars (the game's street life) came after that run, Swift and all:
+  see the run of the commit that adds this line for whether a Mac has compiled it yet.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -631,12 +687,31 @@ the pack from 1,464 materials to 749.
 (`--check` fails when they change); `scenery.fcm` is not committed. CI captures it on Linux and
 hands it to the Mac jobs; the Xcode pre-build step captures it when missing (it needs the repo's
 Playwright Chromium; without it the app runs without the scenery). The app draws a chunk while
-its square is within `drawM` (450 m) of the cab. The whole course is 3.86 M triangles in 75
+its square is within `drawM` (450 m) of the cab. The whole course is 4.16 M triangles in 75
 chunks (a capture takes about 20 minutes here and 28 on CI). The Node test prints the most
-drawn at once and where (1.46 M at route metre 4,300, by the Marina's grocery; 569 parts) and
-holds it under 1.5 M triangles and 900 parts. Whether that keeps 90 Hz in both eyes is for the
-headset to say (items 1 and 3 above); lighter stand-ins for the game's parked car models and
-litter bins would be the first thing to make if it does not.
+drawn at once and where (1.57 M at route metre 4,300, by the Marina's grocery, and 1.53 M
+there in the race, whose street is clear of kerb cars; 582 parts) and holds it under 1.6 M
+triangles and 900 parts. Whether that keeps 90 Hz in both eyes is for the headset to say
+(items 1 and 3 above); the kerb cars' far form past 170 m, as the game has it, and lighter
+stand-ins for the game's parked car models and litter bins would be the first things to make
+if it does not.
+
+**The street life's kerb cars and facade pieces.** The game draws these in two batched meshes
+(`street-life:near` and `street-life:far`), which the capture's reading of plain and instanced
+meshes had skipped. At each station the page now also returns the street life's own records
+of the cars standing within reach (once every kerb there is planned; a car something had
+shoved would be left out and counted, and none was) and the near batch's other instances, the
+facade pieces, with the kit's geometry and look once. The bake draws the facade pieces into
+their chunk as plain triangles, and each car into a node of its own kind under its chunk's:
+`scenery:<i>_<j>:kerb`, or `…:kerb-course` for a car the opening race keeps off its street
+(asked of the drive core itself at a race start, so the pack's split is the core's). A kerb
+node lists its cars as a props node lists its props, so a shoved car lifts out the same way.
+`scenery.json` (format 4) lists the cars under `kerbCars` in the game's own terms (id, body,
+place, angle, pitch, size, paint, scale) and counts the stations and pieces under
+`streetLife`: 1,123 cars in 77 nodes (212,754 triangles), 408 of them the race's, and 1,085
+facade pieces, from 51 of 51 stations. Because the game plans kerb cars round what else is
+parked or passing at that moment, two captures can differ by a car, so the checks hold the
+pack to its own record and the record to the game's rules, never to a fixed list.
 
 ## Known gaps in this first slice
 
@@ -662,9 +737,10 @@ furniture (the furniture kit's benches, racks, planters, cabinets and bus shelte
 tables and chairs, hydrants and bike-share docks are drawn, from the scenery capture, but the
 taxi drives through them, where in the web game the kit's light things are knocked about like
 the bins and its heavy ones stop the car; the three work-zone cones the game stands just ahead
-of the grid are not drawn at all), traffic, the cars the game stands in car parks, the driver
-seated in one of the Marina's two show cars, people (a shoved parked car stops short of
-anyone near it in the game; this street has no one yet), driving into the water, night
+of the grid are not drawn at all), traffic, the cars the game stands in car parks, the whole
+fleet models it swaps in for the kerb cars nearest the player and those cars' lighter far form,
+the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
+short of anyone near it in the game; this street has no one yet), driving into the water, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
 carried into the scenery's materials. The desk preview's sky is rotated (preview only).

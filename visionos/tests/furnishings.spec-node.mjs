@@ -68,9 +68,9 @@ test('the pack\'s record of the street lists each furnishing once, by a name tha
   for (const k of listed.knockables) assert.ok(Number.isFinite(k.yaw) && Math.abs(k.yaw) <= Math.PI, k.id);
   assert.deepEqual([...new Set(listed.lamps.map((l) => l.style))].sort(), ['ferry', 'lantern', 'mast']);
   // the core takes them all
-  assert.deepEqual(core.furnish(manifest), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length });
-  assert.deepEqual(core.furnish(JSON.stringify(listed)), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length }, 'as the whole record or its furnishings, as text or not');
-  assert.deepEqual(core.furnish('not a record'), { lamps: 0, stones: 0, knockables: 0 });
+  assert.deepEqual(core.furnish(manifest), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length, kerbCars: manifest.kerbCars.cars.length });
+  assert.deepEqual(core.furnish(JSON.stringify(listed)), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length, kerbCars: 0 }, 'as the whole record or its furnishings, as text or not (the kerb cars are the whole record\'s: kerb-cars.spec-node.mjs)');
+  assert.deepEqual(core.furnish('not a record'), { lamps: 0, stones: 0, knockables: 0, kerbCars: 0 });
 });
 
 test('the bollards the pack draws are the game\'s crossing stones (embarcadero/ferry-lamps.js)', () => {
@@ -119,7 +119,7 @@ test('the lamp posts the pack draws stand where the game\'s roadside puts lamps 
 test('a lamp post stops a slow car and goes over under a fast one, by the game\'s rule for a lamp', () => {
   const { core, ahead, along, roll } = atTheGrid();
   const lamp = { id: 'lamp@test', ...ahead(10) };
-  assert.deepEqual(core.furnish({ lamps: [lamp] }), { lamps: 1, stones: 0, knockables: 0 });
+  assert.deepEqual(core.furnish({ lamps: [lamp] }), { lamps: 1, stones: 0, knockables: 0, kerbCars: 0 });
   // under the lamp's break speed (src/sim/props.ts) it is a post in the road
   assert.equal(PROP_SPECS.lamp.breakSpeed, 6);
   roll(4.5);
@@ -167,7 +167,7 @@ test('a light thing in the car\'s way is thrown, tumbles and comes to rest as th
     const y = core.ground(ahead(12).x, ahead(12).z) + 0.16;
     const bin = { id: 'litter-bin@test', kind: 'litter-bin', ...ahead(12, 0.4), y, yaw: 0.7 };
     // (the layer's hydrant is not a knockable, and in nobody's way)
-    if (furnished) assert.deepEqual(core.furnish({ knockables: [bin, { id: 'hydrant@test', kind: 'hydrant', ...ahead(13), y }] }), { lamps: 0, stones: 0, knockables: 1 });
+    if (furnished) assert.deepEqual(core.furnish({ knockables: [bin, { id: 'hydrant@test', kind: 'hydrant', ...ahead(13), y }] }), { lamps: 0, stones: 0, knockables: 1, kerbCars: 0 });
     return { core, bin };
   };
   const { core, bin } = run(true), plain = run(false).core;
@@ -238,11 +238,12 @@ test('the street the pack records does not move the car until it is struck, and 
   let same = 0, knocks = 0;
   for (let t = 0; t < 60 * 60; t++) {
     const a = furnished.stepAssist({ gas: 1 }), b = bare.stepAssist({ gas: 1 });
-    knocks += furnished.takeEvents().filter((e) => e.type === 'knock' || (e.type === 'topple' && e.kind === 'lamp')).length;
+    knocks += furnished.takeEvents().filter((e) => e.type === 'knock' || e.type === 'kerb' || (e.type === 'topple' && e.kind === 'lamp')).length;
     bare.takeEvents();
     if (a.x === b.x && a.z === b.z && a.speed === b.speed) same++;
   }
-  // (Ride Along's driver keeps to the lane: the furniture is on the kerb and the lamps behind it)
+  // (Ride Along's driver keeps to the lane: the furniture is on the kerb, the lamps behind it, and
+  // the record's kerb cars, which the core is handed with it, on the side streets)
   assert.equal(knocks, 0, 'the assisted driver touches none of it');
   assert.equal(same, 60 * 60, 'and the drive is the same drive, tick for tick');
 });

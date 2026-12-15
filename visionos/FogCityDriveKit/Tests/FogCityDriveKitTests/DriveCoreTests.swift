@@ -242,8 +242,10 @@ final class DriveCoreTests: XCTestCase {
         let start = core.frame
         for _ in 0..<300 { core.step(.assist(cruise: 0, gas: 1, brake: 0, lane: 0)) }
         XCTAssertGreaterThan(core.frame.routeS, start.routeS + 20)
+        // (the drive so far said which parked cars came into view: those are not this test's)
+        _ = core.takeEvents()
         core.recover()
-        XCTAssertEqual(core.takeEvents().first?.type, "recover")
+        XCTAssertEqual(core.takeEvents().map(\.type), ["recover"])
         core.reset()
         XCTAssertEqual(core.frame.tick, 0)
         XCTAssertEqual(core.frame[.x], start[.x], accuracy: 1e-9)

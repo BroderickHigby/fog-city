@@ -27,7 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 3, "the pack names the props and the street's furnishings it draws and holds them under their chunks")
+        XCTAssertEqual(m.formatVersion, 4, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -42,7 +42,7 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         XCTAssertEqual(file.header.uvOrigin, "bottom-left")
-        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0), "the chunks, and under some the parts that hold props and furnishings")
+        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0), "the chunks, and under some the parts that hold props and furnishings, and those that hold kerb cars")
         XCTAssertEqual(file.header.materials.count, m.materials)
         XCTAssertEqual(file.header.images.count, m.images)
         XCTAssertEqual(file.triangleCount, m.triangles)
@@ -53,9 +53,12 @@ final class SceneryTests: XCTestCase {
                 XCTAssertEqual(node.parent, -1, node.name)
                 XCTAssertTrue(node.held.isEmpty, node.name)
             } else {
-                // the node of a chunk's props hangs from its chunk, which comes before it
+                // the node of a chunk's props, or of its kerb cars, hangs from its chunk, which comes before it
                 XCTAssertTrue(node.parent >= 0 && node.parent < i, node.name)
-                if node.parent >= 0, node.parent < i { XCTAssertEqual(node.name, file.header.nodes[node.parent].name + ":props") }
+                if node.parent >= 0, node.parent < i {
+                    let chunk = file.header.nodes[node.parent].name
+                    XCTAssertTrue([chunk + ":props", chunk + ":kerb", chunk + SceneryManifest.courseKerbSuffix].contains(node.name), node.name)
+                }
                 XCTAssertFalse(node.held.isEmpty, node.name)
                 XCTAssertFalse(node.parts.isEmpty, node.name)
             }
@@ -100,7 +103,8 @@ final class SceneryTests: XCTestCase {
         let file = try pack(m)
         var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0
         var seen = Set<String>(), kinds = Set<String>()
-        for node in file.header.nodes where !node.held.isEmpty {
+        // (the kerb cars' nodes hold cars alone: KerbTests)
+        for node in file.header.nodes where !node.held.isEmpty && node.name.hasSuffix(":props") {
             holders += 1
             guard node.parent >= 0, node.parent < file.header.nodes.count, let centre = m.chunkCentre(file.header.nodes[node.parent].name) else {
                 XCTFail("\(node.name) is not under a chunk")
@@ -167,7 +171,7 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         var props = SceneryProps(nodes: file.header.nodes)
-        XCTAssertEqual(props.count, (m.props?.liftable ?? 0) + (m.furnishings?.liftable ?? 0), "the props, and the street's lamp posts and light furniture")
+        XCTAssertEqual(props.count, (m.props?.liftable ?? 0) + (m.furnishings?.liftable ?? 0) + (m.kerbCars?.cars.count ?? 0), "the props, the street's lamp posts and light furniture, and the kerb cars")
         XCTAssertNil(props.standing("tree:not-one"))
         XCTAssertFalse(props.knock("tree:not-one"))
         // (every fifth of the nodes that hold two props or more)

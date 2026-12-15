@@ -338,11 +338,15 @@ test('the street\'s lamp posts and light furniture are named where they stand, a
 });
 
 const packFile = new URL(manifest.file, dir);
-/** The chunk square a node of the pack is in, and whether it is the node of that chunk's props. */
+/**
+ * The chunk square a node of the pack is in, and what of that chunk it holds, if not the chunk
+ * itself: its `props` (and furnishings), its `kerb` cars, or those of them the race keeps off its
+ * street (`kerb-course`; kerb-cars.spec-node.mjs has the cars).
+ */
 const square = (name) => {
-  const m = /^scenery:(-?\d+)_(-?\d+)(:props)?$/.exec(name);
-  assert.ok(m, `${name}: a chunk, or the props of one`);
-  return { i: Number(m[1]), j: Number(m[2]), props: !!m[3] };
+  const m = /^scenery:(-?\d+)_(-?\d+)(?::(props|kerb|kerb-course))?$/.exec(name);
+  assert.ok(m, `${name}: a chunk, or the props or the kerb cars of one`);
+  return { i: Number(m[1]), j: Number(m[2]), props: m[3] === 'props', held: m[3] ?? null };
 };
 
 test('the captured pack holds the street scenery along the route and nothing that moves', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
@@ -351,11 +355,12 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // the chunks, and under those with props the parts that hold them
   const chunks = h.nodes.filter((n) => n.parent === -1);
   assert.equal(chunks.length, manifest.chunks);
-  assert.equal(h.nodes.length - chunks.length, manifest.props.nodes);
+  assert.equal(h.nodes.length - chunks.length, manifest.props.nodes + manifest.kerbCars.nodes);
+  assert.equal(h.nodes.filter((n) => square(n.name).props).length, manifest.props.nodes);
   for (const n of h.nodes) {
     const at = square(n.name);
-    if (n.parent === -1) assert.ok(!at.props && n.extras == null, `${n.name}: a chunk holds no props itself`);
-    else assert.ok(at.props && n.name === `${h.nodes[n.parent]?.name}:props` && n.extras.props.length > 0 && n.parts.length > 0, `${n.name}: under its chunk`);
+    if (n.parent === -1) assert.ok(!at.held && n.extras == null, `${n.name}: a chunk holds no props itself`);
+    else assert.ok(at.held && n.name === `${h.nodes[n.parent]?.name}:${at.held}` && n.extras.props.length > 0 && n.parts.length > 0, `${n.name}: under its chunk`);
   }
   assert.equal(h.materials.length, manifest.materials);
   let triangles = 0;
@@ -370,7 +375,7 @@ test('the captured pack holds the street scenery along the route and nothing tha
   for (const m of h.materials) if (m.alpha === 'mask') assert.ok(m.baseTex != null, `${m.name}: cut-out with its picture`);
   // the Embarcadero's palms, street trees, signals and lamps as the game draws them
   for (const want of [/palm-fronds/, /palm-trunk/, /sf-tree-leaves/, /signal_kit/]) assert.ok([...byMaterial.keys()].some((k) => want.test(k)), `has ${want}`);
-  // nobody walking or riding, no cars
+  // nobody walking or riding, no cars but those parked at the kerbs (the game's street-life kit: plain paint)
   for (const k of byMaterial.keys()) assert.ok(!/humanoid|vat_|body_glass|body_paint|tyre|wheel_/.test(k), `nothing that moves: ${k}`);
   for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|cyclist|humanoid|vat-lod|pedestrian(?! heads)/.test(k), `nothing that moves: ${k}`);
   // everything near the drive's road
@@ -383,24 +388,28 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // a frame's worth: what the app draws at once (chunks whose square is within drawM of the cab, as
   // SceneryCulling does) stays a headset-sized load; the frame time itself needs the headset
   const c = manifest.capture.chunkM;
-  let worst = 0, parts = 0, where = 0;
+  let worst = 0, parts = 0, where = 0, racing = 0;
   for (let s = 0; s <= slice.drive.to; s += 25) {
     const p = core.route.at(s, 0);
-    let t = 0, k = 0;
+    let t = 0, k = 0, away = 0;
     for (const n of h.nodes) {
-      // (a chunk's props are drawn with their chunk)
-      const { i, j } = square(n.name);
+      // (a chunk's props and kerb cars are drawn with their chunk; the race hides the kerb cars on its own street)
+      const { i, j, held } = square(n.name);
       const dx = Math.max(Math.abs(p.x - (i + 0.5) * c) - c / 2, 0), dz = Math.max(Math.abs(p.z - (j + 0.5) * c) - c / 2, 0);
-      if (Math.hypot(dx, dz) < manifest.drawM) { k += n.parts.length; for (const q of n.parts) t += q.indexCount / 3; }
+      if (Math.hypot(dx, dz) >= manifest.drawM) continue;
+      k += n.parts.length;
+      for (const q of n.parts) { t += q.indexCount / 3; if (held === 'kerb-course') away += q.indexCount / 3; }
     }
     if (t > worst) { worst = t; where = s; }
+    racing = Math.max(racing, t - away);
     parts = Math.max(parts, k);
   }
-  console.log(`scenery drawn at once: most ${worst} triangles (at route metre ${where}), most ${parts} parts`);
+  console.log(`scenery drawn at once: most ${worst} triangles (at route metre ${where}; ${racing} in the race, its street clear of kerb cars), most ${parts} parts`);
   // (the most is by the Marina's grocery, whose car park the game fills with whole car models:
-  // 1.46 M on Dec 15 2026. As far as Pier 39 it is under 0.9 M. Parts: 569 at most, since small
-  // parts share near tints; a part a tree's tint had made it 941.)
-  assert.ok(worst < 1.5e6, `at most 1.5 M scenery triangles drawn at once (worst ${worst}, at route metre ${where})`);
+  // 1.46 M on Dec 15 2026, and 1.57 M with the neighbourhood's kerb cars and facade pieces. As far
+  // as Pier 39 it is under 0.9 M. Parts: 582 at most, since small parts share near tints; a part a
+  // tree's tint had made it 941.)
+  assert.ok(worst < 1.6e6, `at most 1.6 M scenery triangles drawn at once (worst ${worst}, at route metre ${where})`);
   assert.ok(parts < 900, `at most 900 scenery draw parts at once (worst ${parts})`);
 });
 
@@ -422,7 +431,8 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   const held = new Map(), kinds = {};
   let triangles = 0, largest = 0, most = 0;
   for (const n of h.nodes) {
-    if (!n.extras?.props) continue;
+    // (the kerb cars' nodes hold cars alone: kerb-cars.spec-node.mjs)
+    if (!n.extras?.props || !square(n.name).props) continue;
     const at = square(n.name), parts = new Map();
     const part = (k) => { if (!parts.has(k)) parts.set(k, pack.part(n.parts[k])); return parts.get(k); };
     const claimed = new Set();

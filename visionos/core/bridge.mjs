@@ -73,6 +73,11 @@ export function createBridge(sliceText, options = {}) {
      * drive-core.mjs parkedInfo), or "null": the order 'parkedView' and 'parked' events count them in.
      */
     parked: () => JSON.stringify(core.parkedInfo()),
+    /**
+     * The neighbourhood's kerb cars as JSON text ({ cars: [{ id, type, x, y, z, heading, pitch, roll }] };
+     * drive-core.mjs kerbInfo: each as it stands at its kerb, a 'kerb' event's terms), or "null".
+     */
+    kerb: () => JSON.stringify(core.kerbInfo()),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */

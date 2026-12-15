@@ -302,6 +302,38 @@ public struct SceneryManifest: Decodable {
     }
     public var furnishings: Furnishings?
 
+    /// The cars the game's street life parks at the kerbs within reach of the road, as the running
+    /// game planned them (its own records). Each is drawn from the game's kit of pieces inside a
+    /// node of its own kind under its chunk's, "scenery:<i>_<j>:kerb", or "…:kerb-course" for the
+    /// `course` of them the opening race keeps off its street (`nodes` of both), and is held there
+    /// under its `id` like a prop (`triangles` in all). The drive core is given this record with
+    /// the furnishings (DriveCore.furnish) and runs the game's rules on the cars; the app draws
+    /// what the core's "kerb" and "kerbView" events say.
+    public struct KerbCars: Decodable {
+        /// The game's record of a car: where it stands, `angle` turning its nose to (sin, cos), its
+        /// half length and half width `r`, its kit body.
+        public struct Car: Decodable, Equatable {
+            public var id: String
+            public var type: String
+            public var x: Double
+            public var y: Double
+            public var z: Double
+            public var angle: Double
+            public var pitch: Double
+            public var half: Double
+            public var r: Double
+            public var course: Bool?
+        }
+        public var nodes: Int
+        public var course: Int
+        public var triangles: Int
+        public var cars: [Car]
+    }
+    public var kerbCars: KerbCars?
+
+    /// The node names end this way where a chunk's kerb cars are those the opening race keeps off its street.
+    public static let courseKerbSuffix = ":kerb-course"
+
     public static func load(_ url: URL) throws -> SceneryManifest {
         try JSONDecoder().decode(SceneryManifest.self, from: Data(contentsOf: url))
     }

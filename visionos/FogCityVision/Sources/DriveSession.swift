@@ -43,6 +43,12 @@ final class DriveSession {
     private var loose: [String: Entity] = [:]
     /// The cars parked at the kerbs, drawn as the drive's events say.
     private var parked: ParkedCars?
+    /// The neighbourhood's kerb cars are part of the scenery's chunks, like the props: a mesh of
+    /// their own under each chunk, and another for those the opening race keeps off its street,
+    /// which is not drawn for the race. One the cab shoves is lifted out of its mesh, like a bin,
+    /// and lies where the drive's events say.
+    private var kerb: KerbView?
+    private var courseKerb: [Entity] = []
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -162,11 +168,13 @@ final class DriveSession {
                 for (i, node) in file.header.nodes.enumerated() where !node.held.isEmpty {
                     if let holder = byName[node.name] { holders[i] = holder }
                 }
+                courseKerb = byName.filter { $0.key.hasSuffix(SceneryManifest.courseKerbSuffix) }.map(\.value)
                 sceneryFile = file
                 held = SceneryProps(nodes: file.header.nodes)
-                if let record = scenery.furnishings, record.count > 0 {
+                // (the record goes to the game's code whole: its furnishings and its kerb cars)
+                furnished = scenery.furnishings?.count ?? 0
+                if furnished > 0 || (scenery.kerbCars?.cars.count ?? 0) > 0 {
                     furnishings = try? String(contentsOf: sceneryDir.appendingPathComponent("scenery.json"), encoding: .utf8)
-                    furnished = record.count
                 }
                 await Task.yield()
             } else {
@@ -239,6 +247,9 @@ final class DriveSession {
                 }
                 await Task.yield()
             }
+            // The neighbourhood's kerb cars: the pack draws them, the drive (given the pack's record)
+            // lists them as it has them. The drive's first tick says whether the race's course is clear.
+            if let listed = runner.sync({ $0.core.kerbCars() }), let info = listed { kerb = KerbView(info) }
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
             let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
@@ -256,7 +267,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course), \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -500,6 +511,7 @@ final class DriveSession {
         topple(out.events.filter { $0.type == "topple" })
         knock(out.events.filter { $0.type == "knock" })
         parked?.apply(out.events)
+        shoveKerb(out.events)
         for event in out.events {
             switch event.type {
             case "count": audio?.playChime(event.n ?? 1)
@@ -645,6 +657,33 @@ final class DriveSession {
             let axis = SIMD3<Float>(Float(event.nx ?? 0), 0, Float(event.nz ?? 0))
             let tilt = Float(event.tilt ?? 0)
             e.orientation = simd_length(axis) > 1e-6 ? simd_quatf(angle: tilt, axis: simd_normalize(axis)) : simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+        }
+    }
+
+    /// The neighbourhood's kerb cars. For the opening race the game clears those on its course, so
+    /// their meshes are not drawn from the grid until a new drive. One the cab shoves leaves its
+    /// mesh the first time the game moves it and is then carried as the game moves the car: turned
+    /// about the car's own place and set where the car now lies (DrivePose.carried). The last
+    /// word of a frame on a car counts.
+    private func shoveKerb(_ events: [DriveEvent]) {
+        guard var view = kerb else { return }
+        let changes = view.apply(events)
+        kerb = view
+        if let stands = changes.course {
+            for e in courseKerb where e.isEnabled != stands { e.isEnabled = stands }
+        }
+        guard !changes.moved.isEmpty else { return }
+        var own: [Int: [String]] = [:]
+        for id in changes.moved {
+            guard loose[id] == nil, let place = held.standing(id) else { continue }
+            own[place.node, default: []].append(id)
+        }
+        for (node, ids) in own { loose.merge(lift(ids, from: node)) { first, _ in first } }
+        for id in changes.moved {
+            guard let e = loose[id], let home = view.homes[id], let now = view.shoved[id], let place = held.places[id] else { continue }
+            let lies = now.carried(from: home, foot: place.held.footPoint)
+            e.orientation = lies.turn
+            e.position = lies.foot
         }
     }
 

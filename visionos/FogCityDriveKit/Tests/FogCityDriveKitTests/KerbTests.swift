@@ -1,0 +1,392 @@
+import XCTest
+import simd
+import JavaScriptCore
+@testable import FogCityDriveKit
+
+/// The neighbourhood's kerb cars: the cars the web game's street life parks at the kerbs of
+/// ordinary streets. The scenery capture reads the running game's own records of them, the pack
+/// draws each from the game's kit inside a mesh of its chunk, and the drive core runs the game's
+/// rules on the record (visionos/core/drive-core.mjs KERB; visionos/tests/kerb-cars.spec-node.mjs
+/// holds that to the game's own street life, tick for tick). Here: the same under Apple's
+/// JavaScript engine, with the numbers Node gets through the same bridge calls on the same
+/// bundle, the events as Swift reads them, the view that keeps each car's last word, how a
+/// shoved car's triangles are carried, and the pack's own record and nodes.
+final class KerbTests: XCTestCase {
+    func makeCore() throws -> DriveCore { try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice) }
+
+    func events(_ text: String) throws -> [DriveEvent] {
+        try JSONDecoder().decode([DriveEvent].self, from: Data(text.utf8))
+    }
+
+    static let sceneryDir = Paths.resources.appendingPathComponent("Scenery/embarcadero")
+
+    /// A street's record as the pack writes it (scenery.json `kerbCars`): fifteen of the game's own
+    /// cars as one capture had them, at both kerbs of a block of the course and round its corner.
+    /// (Literal, since no two captures plan every kerb alike: the game asks what traffic stands
+    /// there as it plans.)
+    static let street = """
+    {"kerbCars":{"nodes":0,"course":14,"triangles":0,"cars":[
+    {"id":"kerb:c2775000R:17","type":"sedan","x":-1726.661502,"y":4.633189,"z":-1135.118807,"angle":-1.414811,"pitch":-0.005095,"half":2.36719,"r":0.91,"color":[0.0212,0.0482,0.107],"scale":[0.996712,1,0.996712]},
+    {"id":"kerb:c2776000R:0","type":"sedan","x":-1766.692749,"y":4.625942,"z":-1128.851716,"angle":-1.417037,"pitch":-0.005442,"half":2.326636,"r":0.91,"color":[0.7991,0.8148,0.8308],"scale":[0.979636,1,0.979636],"course":true},
+    {"id":"kerb:c2776000R:2","type":"sedan","x":-1779.531811,"y":4.56344,"z":-1126.861888,"angle":-1.417037,"pitch":0.007879,"half":2.437262,"r":0.91,"color":[0.0343,0.1119,0.1714],"scale":[1.026215,1,1.026215],"course":true},
+    {"id":"kerb:c2776000R:3","type":"wagon","x":-1786.541693,"y":4.522543,"z":-1125.7856,"angle":-1.417037,"pitch":0.005706,"half":2.282884,"r":0.9,"color":[0.0212,0.0482,0.107],"scale":[0.992558,1,0.992558],"course":true},
+    {"id":"kerb:c8838000L:0","type":"sedan","x":-1759.257016,"y":4.552693,"z":-1135.007455,"angle":0.153546,"pitch":-0.008225,"half":2.453709,"r":0.91,"color":[0.0395,0.0578,0.0844],"scale":[1.033141,1,1.033141],"course":true},
+    {"id":"kerb:c8838000L:1","type":"wagon","x":-1760.26409,"y":4.500569,"z":-1141.449223,"angle":0.153546,"pitch":-0.007407,"half":2.33088,"r":0.9,"color":[0.4621,0.5271,0.5711],"scale":[1.013426,1,1.013426],"course":true},
+    {"id":"kerb:c8838000L:4","type":"pickup","x":-1763.066354,"y":4.406583,"z":-1160.20973,"angle":0.153546,"pitch":-0.004826,"half":2.70179,"r":1,"color":[0.7529,0.7758,0.7529],"scale":[1.010015,1,1.010015],"course":true},
+    {"id":"kerb:c8838000L:8","type":"wagon","x":-1767.158323,"y":4.202554,"z":-1185.995914,"angle":0.153546,"pitch":-0.011597,"half":2.249444,"r":0.9,"color":[0.0762,0.0865,0.1046],"scale":[0.978019,1,0.978019],"course":true},
+    {"id":"kerb:c8838000L:9","type":"van","x":-1768.127065,"y":4.114392,"z":-1192.843841,"angle":0.153546,"pitch":-0.015642,"half":2.424564,"r":0.99,"color":[0.0382,0.0382,0.0437],"scale":[0.969826,1,0.969826],"course":true},
+    {"id":"kerb:c8838000R:0","type":"sedan","x":-1750.697836,"y":4.565316,"z":-1135.801991,"angle":-2.988047,"pitch":0.005053,"half":2.404547,"r":0.91,"color":[0.0212,0.0482,0.107],"scale":[1.012441,1,1.012441],"course":true},
+    {"id":"kerb:c8838000R:1","type":"wagon","x":-1751.62751,"y":4.527999,"z":-1141.87441,"angle":-2.988047,"pitch":0.0064,"half":2.341065,"r":0.9,"color":[0.4851,0.1301,0.0513],"scale":[1.017854,1,1.017854],"course":true},
+    {"id":"kerb:c8838000R:10","type":"sedan","x":-1759.802309,"y":4.148229,"z":-1194.630026,"angle":-2.988047,"pitch":0.015959,"half":2.397492,"r":0.91,"color":[0.0382,0.0382,0.0437],"scale":[1.00947,1,1.00947],"course":true},
+    {"id":"kerb:c8838000R:3","type":"sedan","x":-1753.386895,"y":4.478584,"z":-1153.177192,"angle":-2.988047,"pitch":-0.002245,"half":2.421443,"r":0.91,"color":[0.0382,0.0382,0.0437],"scale":[1.019555,1,1.019555],"course":true},
+    {"id":"kerb:c8838000R:4","type":"hatch","x":-1754.236671,"y":4.467813,"z":-1158.864126,"angle":-2.988047,"pitch":0.006415,"half":2.121536,"r":0.88,"color":[0.7991,0.8148,0.8308],"scale":[1.022427,1,1.022427],"course":true},
+    {"id":"kerb:c8838000R:5","type":"suv","x":-1755.309736,"y":4.427243,"z":-1165.339983,"angle":-2.988047,"pitch":0.007589,"half":2.344984,"r":0.95,"color":[0.0343,0.1119,0.1714],"scale":[0.987362,1,0.987362],"course":true}
+    ]}}
+    """
+
+    /// The two events as the bridge writes them.
+    func testAKerbViewEventSaysWhetherTheRacesCarsStandAndAKerbEventWhereAShovedCarIs() throws {
+        let read = try events("[{\"type\":\"kerbView\",\"course\":true},"
+            + "{\"type\":\"kerbView\",\"course\":false},"
+            + "{\"type\":\"kerb\",\"id\":\"kerb:c12553102L:8\",\"x\":-3244.3,\"y\":16.1,\"z\":-876.9,\"heading\":1.37,\"pitch\":0.04,\"roll\":-0.009,\"rest\":false},"
+            + "{\"type\":\"kerb\",\"id\":\"kerb:c12553102L:8\",\"x\":1,\"y\":2,\"z\":3,\"heading\":0,\"pitch\":0,\"roll\":0,\"rest\":true},"
+            + "{\"type\":\"kerbView\",\"course\":\"yes\"}]")
+        XCTAssertEqual(read.count, 5)
+        XCTAssertEqual(read[0].course, true)
+        XCTAssertEqual(read[1].course, false)
+        XCTAssertNil(read[2].course)
+        XCTAssertEqual(read[2].id, "kerb:c12553102L:8")
+        XCTAssertEqual(read[2].x, -3244.3)
+        XCTAssertEqual(read[2].y, 16.1)
+        XCTAssertEqual(read[2].z, -876.9)
+        XCTAssertEqual(read[2].heading, 1.37)
+        XCTAssertEqual(read[2].pitch, 0.04)
+        XCTAssertEqual(read[2].roll, -0.009)
+        XCTAssertEqual(read[2].rest, false)
+        XCTAssertNil(read[2].index, "a kerb car is named, not counted")
+        XCTAssertEqual(read[3].rest, true)
+        XCTAssertNil(read[4].course, "a field of another type reads as absent, and the event is kept")
+    }
+
+    /// The view keeps each car's last word and says only what changed.
+    func testTheViewKeepsTheLastWordOnEachCar() throws {
+        let text = "{\"cars\":[{\"id\":\"kerb:a:0\",\"type\":\"sedan\",\"x\":1,\"y\":2,\"z\":-5,\"heading\":0.5,\"pitch\":0.01,\"roll\":-0.02},"
+            + "{\"id\":\"kerb:a:1\",\"type\":\"van\",\"x\":7,\"y\":2,\"z\":-5,\"heading\":0.5,\"pitch\":0,\"roll\":0,\"away\":true}]}"
+        let info = try JSONDecoder().decode(KerbInfo.self, from: Data(text.utf8))
+        XCTAssertEqual(info.cars.map(\.type), ["sedan", "van"])
+        XCTAssertEqual(info.cars.map(\.away), [nil, true])
+        var view = KerbView(info)
+        XCTAssertEqual(view.count, 2)
+        XCTAssertTrue(view.courseStands)
+        XCTAssertEqual(view.pose(of: "kerb:a:0"), DrivePose.standing(x: 1, y: 2, z: -5, heading: 0.5, pitch: 0.01, roll: -0.02))
+        XCTAssertEqual(info.cars[0].home, view.pose(of: "kerb:a:0"))
+        XCTAssertNil(view.pose(of: "kerb:b:0"))
+        XCTAssertTrue(view.apply([]).isEmpty)
+        XCTAssertTrue(view.apply([DriveEvent(type: "hit")]).isEmpty, "other events are not its business")
+
+        // the race at its grid: the cars on its course are away
+        var changes = view.apply(try events("[{\"type\":\"kerbView\",\"course\":false}]"))
+        XCTAssertEqual(changes.course, false)
+        XCTAssertTrue(changes.stood)
+        XCTAssertEqual(changes.moved, [])
+        XCTAssertFalse(changes.isEmpty)
+        XCTAssertFalse(view.courseStands)
+
+        // a car is shoved: two ticks in one frame, the later one counts; a car the list lacks is left out
+        changes = view.apply(try events("[{\"type\":\"kerb\",\"id\":\"kerb:a:0\",\"x\":1.5,\"y\":2.1,\"z\":-5.5,\"heading\":0.6,\"pitch\":0.05,\"roll\":0.01,\"rest\":false},"
+            + "{\"type\":\"kerb\",\"id\":\"kerb:a:0\",\"x\":2.5,\"y\":2.2,\"z\":-6,\"heading\":0.7,\"pitch\":0.02,\"roll\":0,\"rest\":true},"
+            + "{\"type\":\"kerb\",\"id\":\"kerb:zz:9\",\"x\":0,\"y\":0,\"z\":0,\"heading\":0,\"pitch\":0,\"roll\":0,\"rest\":true}]"))
+        XCTAssertEqual(changes.moved, ["kerb:a:0"])
+        XCTAssertFalse(changes.stood)
+        XCTAssertNil(changes.course)
+        XCTAssertEqual(view.pose(of: "kerb:a:0"), DrivePose.standing(x: 2.5, y: 2.2, z: -6, heading: 0.7, pitch: 0.02, roll: 0))
+        XCTAssertEqual(view.shoved.count, 1)
+        XCTAssertFalse(view.courseStands, "the race goes on")
+
+        // a new drive: every car stands at its kerb again, and those on the course are back
+        changes = view.apply(try events("[{\"type\":\"kerb\",\"id\":\"kerb:a:1\",\"x\":9,\"y\":2,\"z\":-5,\"heading\":0.5,\"pitch\":0,\"roll\":0,\"rest\":false},"
+            + "{\"type\":\"kerbView\",\"course\":true}]"))
+        XCTAssertTrue(changes.stood)
+        XCTAssertEqual(changes.course, true)
+        XCTAssertEqual(changes.moved, [], "what moved before the new drive began is at its kerb again")
+        XCTAssertTrue(view.shoved.isEmpty)
+        XCTAssertTrue(view.courseStands)
+        XCTAssertEqual(view.pose(of: "kerb:a:0"), view.homes["kerb:a:0"])
+
+        // no record, no cars
+        XCTAssertEqual(KerbView(nil).count, 0)
+    }
+
+    /// A shoved car's triangles lie in the scenery where the car was planned: they are carried by
+    /// the chassis's own turn from there to where it now lies (three.js's numbers for the same
+    /// chassis, YXZ by pitch, -heading, -roll).
+    func testAShovedCarsTrianglesAreCarriedWithItsChassis() {
+        let home = DrivePose.standing(x: 10, y: 2, z: -20, heading: 0.5, pitch: 0.02, roll: -0.01)
+        func near(_ a: SIMD3<Float>, _ b: SIMD3<Double>, _ why: String, line: UInt = #line) {
+            XCTAssertEqual(Double(a.x), b.x, accuracy: 1e-4, why, line: line)
+            XCTAssertEqual(Double(a.y), b.y, accuracy: 1e-4, why, line: line)
+            XCTAssertEqual(Double(a.z), b.z, accuracy: 1e-4, why, line: line)
+        }
+        func same(_ q: simd_quatf, _ w: simd_quatf, line: UInt = #line) {
+            XCTAssertEqual(abs(simd_dot(q.vector, w.vector)), 1, accuracy: 1e-5, line: line)
+        }
+        // at its kerb: nothing turns, and its foot is its foot
+        var lies = home.carried(from: home, foot: SIMD3(10, 2.155, -20))
+        same(lies.turn, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
+        near(lies.foot, SIMD3(10, 2.155, -20), "where it stood")
+        // slid along the kerb without turning: its foot goes with it
+        lies = DrivePose.standing(x: 11.5, y: 2, z: -22, heading: 0.5, pitch: 0.02, roll: -0.01).carried(from: home, foot: SIMD3(10, 2.155, -20))
+        same(lies.turn, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
+        near(lies.foot, SIMD3(11.5, 2.155, -22), "slid")
+        // shoved round, onto another slope
+        let now = DrivePose.standing(x: 12, y: 2.1, z: -23, heading: 0.9, pitch: 0.06, roll: 0.03)
+        let turn = simd_quatf(ix: 0.02816595429701644, iy: -0.19780608171498162, iz: -0.0024026707568443654, r: 0.9798334859701104)
+        lies = now.carried(from: home, foot: SIMD3(10, 2.155, -20))
+        same(lies.turn, turn)
+        near(lies.foot, SIMD3(11.99900267426388, 2.2547522809194493, -22.9912973054975), "its foot, 15.5 cm over the chassis's own point")
+        lies = now.carried(from: home, foot: SIMD3(11, 3, -18))
+        same(lies.turn, turn)
+        near(lies.foot, SIMD3(12.139760818401294, 2.9740598545565673, -20.716037153478116), "a corner of it")
+        // a point fixed in the chassis goes where the chassis now puts it
+        let local = SIMD3<Float>(0.8, 1.2, -2.1)
+        let was = home.chassisMatrix.transformPoint(local), is_ = now.chassisMatrix.transformPoint(local)
+        near(was, SIMD3(11.686510838042269, 3.2496954873027226, -21.44358663826636), "three.js's chassis")
+        near(is_, SIMD3(14.106252040602199, 3.3992728540652166, -23.604642367146315), "three.js's chassis")
+        near(now.carried(from: home, foot: was).foot, SIMD3(Double(is_.x), Double(is_.y), Double(is_.z)), "carried")
+        same(home.chassisTurn, simd_quatf(home.chassisMatrix))
+    }
+
+    /// The core takes the record and lists the cars as the game draws them at their kerbs, in the
+    /// chassis's terms: Node's numbers for the same record through the same bridge calls.
+    func testTheCoreStandsTheRecordsCarsAtTheirKerbs() throws {
+        let core = try makeCore()
+        XCTAssertNil(core.kerbCars(), "none until the pack's record is handed over")
+        _ = core.takeEvents()
+        XCTAssertEqual(core.furnish(scenery: Self.street), 0, "this record has no furnishings; the kerb cars are counted by their list")
+        XCTAssertNil(core.lastScriptError)
+        let begun = core.takeEvents().filter { $0.type == "kerbView" }
+        XCTAssertEqual(begun.map(\.course), [true], "a free drive has every car at its kerb")
+        let info = try XCTUnwrap(core.kerbCars())
+        XCTAssertEqual(info.cars.map(\.id), ["kerb:c2775000R:17", "kerb:c2776000R:0", "kerb:c2776000R:2", "kerb:c2776000R:3", "kerb:c8838000L:0", "kerb:c8838000L:1", "kerb:c8838000L:4",
+                                             "kerb:c8838000L:8", "kerb:c8838000L:9", "kerb:c8838000R:0", "kerb:c8838000R:1", "kerb:c8838000R:10", "kerb:c8838000R:3", "kerb:c8838000R:4", "kerb:c8838000R:5"])
+        XCTAssertEqual(info.cars.map(\.type), ["sedan", "sedan", "sedan", "wagon", "sedan", "wagon", "pickup", "wagon", "van", "sedan", "wagon", "sedan", "sedan", "hatch", "suv"])
+        XCTAssertTrue(info.cars.allSatisfy { $0.away == nil })
+        // (the record's place, the fleet's 15.5 cm lift over it, the kit's nose turned to a compass heading, the slope the other way)
+        let pickup = info.cars[6]
+        XCTAssertEqual(pickup.x, -1763.066354)
+        XCTAssertEqual(pickup.y, 4.561583, accuracy: 1e-9)
+        XCTAssertEqual(pickup.z, -1160.20973)
+        XCTAssertEqual(pickup.heading, 2.988046653589793, accuracy: 1e-12)
+        XCTAssertEqual(pickup.pitch, 0.004826, accuracy: 1e-12)
+        XCTAssertEqual(pickup.roll, 0)
+        let first = info.cars[0]
+        XCTAssertEqual(first.y, 4.788189, accuracy: 1e-9)
+        XCTAssertEqual(first.heading, -1.726781653589793, accuracy: 1e-12)
+        XCTAssertEqual(first.pitch, 0.005095, accuracy: 1e-12)
+        XCTAssertEqual(pickup.home, DrivePose.standing(x: pickup.x, y: pickup.y, z: pickup.z, heading: pickup.heading, pitch: pickup.pitch, roll: 0))
+        XCTAssertEqual(pickup.home[.grounded], 1)
+        // a record without cars leaves the kerbs bare
+        XCTAssertEqual(core.furnish(scenery: "{}"), 0)
+        XCTAssertNil(core.kerbCars())
+    }
+
+    /// The cab stood 12 m behind the pickup at the course's kerb, rolling at 9 m/s: the pickup is
+    /// struck, shoved along with its parking brake on, rocks and comes to rest. The opening race
+    /// keeps the cars on its own street away, and a new drive has them back. Tick for tick as Node
+    /// has it through the same calls.
+    func testAShovedKerbCarMovesAsTheGameMovesItAndTheRaceKeepsItsStreetClear() throws {
+        let core = try makeCore()
+        XCTAssertEqual(core.furnish(scenery: Self.street), 0)
+        let info = try XCTUnwrap(core.kerbCars())
+        var view = KerbView(info)
+        var changes = view.apply(core.takeEvents())
+        XCTAssertTrue(changes.stood)
+        XCTAssertEqual(changes.course, true)
+        let pickup = info.cars[6]
+        XCTAssertEqual(pickup.id, "kerb:c8838000L:4")
+        // (Node's own numbers for the place, so that the two engines start from the same bits)
+        let x = -1764.9016744141147, y = 4.330520903441688, z = -1172.0685494596905
+        XCTAssertEqual(x, pickup.x - sin(pickup.heading) * 12, accuracy: 1e-9, "12 m behind the pickup, the way it points")
+        XCTAssertEqual(z, pickup.z + cos(pickup.heading) * 12, accuracy: 1e-9)
+        let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
+        XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9, "on the road there")
+        game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": pickup.heading, "speed": 9.0]])
+
+        var moves: [(tick: Int, event: DriveEvent)] = [], crashes: [(tick: Int, event: DriveEvent)] = [], hits: [(tick: Int, speed: Double)] = []
+        var told: [Int] = []
+        for tick in 0..<420 {
+            core.step(.raw(throttle: tick < 60 ? 0.6 : 0, steer: 0, handbrake: 0, kickdown: false))
+            let events = core.takeEvents()
+            for event in events {
+                if event.type == "kerb" { moves.append((tick, event)) }
+                if event.type == "sound" { crashes.append((tick, event)) }
+                if event.type == "hit" { hits.append((tick, event.speed ?? 0)) }
+                XCTAssertNotEqual(event.type, "kerbView", "said only when a drive begins")
+            }
+            changes = view.apply(events)
+            if !changes.moved.isEmpty { told.append(tick) }
+            XCTAssertTrue(changes.moved.allSatisfy { $0 == pickup.id })
+        }
+        print("kerb: the pickup moved from tick \(moves.first?.tick ?? -1) to \(moves.last?.tick ?? -1) (\(moves.count) events)")
+        XCTAssertNil(core.lastScriptError)
+        XCTAssertEqual(moves.count, 70, "one a tick while it moves")
+        XCTAssertEqual(moves.map(\.tick), Array(41...110))
+        XCTAssertEqual(told, Array(41...110))
+        XCTAssertTrue(moves.allSatisfy { $0.event.id == pickup.id }, "no other car was touched")
+        XCTAssertEqual(moves.filter { $0.event.rest == true }.map(\.tick), [110], "the last says it stands still")
+        let first = try XCTUnwrap(moves.first?.event), last = try XCTUnwrap(moves.last?.event)
+        XCTAssertEqual(first.x ?? 0, -1763.0510244215714, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 4.561583000000001, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, -1160.1110154698, accuracy: 1e-6)
+        XCTAssertEqual(first.heading ?? 0, 2.988216597684594, accuracy: 1e-6)
+        XCTAssertEqual(first.pitch ?? 0, 0.013069052020529937, accuracy: 1e-6, "it rocks on its springs")
+        XCTAssertEqual(first.roll ?? 0, -0.007485843104178449, accuracy: 1e-6)
+        XCTAssertEqual(last.x ?? 0, -1762.5752631507369, accuracy: 1e-6)
+        XCTAssertEqual(last.y ?? 0, 4.573282000152849, accuracy: 1e-6)
+        XCTAssertEqual(last.z ?? 0, -1157.1333674410187, accuracy: 1e-6)
+        XCTAssertEqual(last.heading ?? 0, 2.975554601394302, accuracy: 1e-6)
+        XCTAssertEqual(last.pitch ?? 0, 0.0037427468753826166, accuracy: 1e-6)
+        XCTAssertEqual(last.roll ?? 0, -0.007382143043431061, accuracy: 1e-6)
+        let dx = (last.x ?? 0) - pickup.x, dz = (last.z ?? 0) - pickup.z
+        XCTAssertEqual((dx * dx + dz * dz).squareRoot(), 3.115313277430128, accuracy: 1e-6, "shoved along the kerb, its parking brake on")
+        XCTAssertEqual(crashes.map(\.tick), [41, 76])
+        XCTAssertEqual(crashes.first?.event.kind, "vehicle", "heard as a car struck")
+        XCTAssertEqual(crashes.first?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1", "crash-glass"])
+        XCTAssertEqual(crashes.last?.event.layers?.map(\.clip), ["crash-bump-2"])
+        XCTAssertEqual(hits.map(\.tick), [41, 76])
+        XCTAssertEqual(hits.first?.speed ?? 0, 8.432, accuracy: 1e-2)
+        XCTAssertEqual(hits.last?.speed ?? 0, 1.631, accuracy: 1e-2)
+        XCTAssertEqual(core.frame.speed, 0, accuracy: 1e-6, "the cab stopped against it")
+
+        // the view has the pickup where it came to rest, and the app carries its triangles there:
+        // its own place goes to where the car now is, turned as the car has turned
+        XCTAssertEqual(Array(view.shoved.keys), [pickup.id])
+        let lies = try XCTUnwrap(view.pose(of: pickup.id))
+        XCTAssertEqual(lies[.x], last.x)
+        XCTAssertEqual(lies[.pitch], last.pitch)
+        let foot = SIMD3<Float>(Float(pickup.x), Float(pickup.y), Float(pickup.z))
+        let carried = lies.carried(from: pickup.home, foot: foot)
+        XCTAssertEqual(Double(carried.foot.x), lies[.x], accuracy: 2e-3)
+        XCTAssertEqual(Double(carried.foot.y), lies[.y], accuracy: 2e-3)
+        XCTAssertEqual(Double(carried.foot.z), lies[.z], accuracy: 2e-3)
+        // (turned by 0.83 degrees in all, most of it about the upright: its heading changed by 0.0125 rad)
+        XCTAssertEqual(Double(carried.turn.angle), 0.014523, accuracy: 5e-4)
+        XCTAssertEqual(Double(abs(carried.turn.axis.y)), 0.858, accuracy: 0.02)
+
+        // the opening race at its grid: the cars on its own street are away, the one round the corner stands
+        _ = try core.startRace(rivals: 3, seed: 7)
+        let grid = core.takeEvents()
+        XCTAssertEqual(grid.filter { $0.type == "kerbView" }.map(\.course), [false])
+        changes = view.apply(grid)
+        XCTAssertTrue(changes.stood)
+        XCTAssertEqual(changes.course, false)
+        XCTAssertFalse(view.courseStands)
+        XCTAssertTrue(view.shoved.isEmpty, "a new drive: the pickup is at its kerb again")
+        XCTAssertEqual(view.pose(of: pickup.id), pickup.home)
+        let racing = try XCTUnwrap(core.kerbCars())
+        XCTAssertEqual(racing.cars.map { $0.away == true }, [false] + Array(repeating: true, count: 14))
+        XCTAssertEqual(racing.cars.map(\.home), info.cars.map(\.home), "each stands where it stood")
+
+        // a free drive again: all of them back
+        core.reset()
+        let again = core.takeEvents()
+        XCTAssertEqual(again.filter { $0.type == "kerbView" }.map(\.course), [true])
+        changes = view.apply(again)
+        XCTAssertEqual(changes.course, true)
+        XCTAssertTrue(view.courseStands)
+        XCTAssertTrue(try XCTUnwrap(core.kerbCars()).cars.allSatisfy { $0.away == nil })
+    }
+
+    /// The pack's own record of the kerb cars as Swift reads it, and the core's list from it: the
+    /// same cars by the same names, and the race keeps away exactly those the pack holds apart.
+    func testThePacksRecordNamesTheKerbCarsAndTheCoreListsThem() throws {
+        let url = Self.sceneryDir.appendingPathComponent("scenery.json")
+        let m = try SceneryManifest.load(url)
+        let record = try XCTUnwrap(m.kerbCars, "captured with the game's kerb cars")
+        XCTAssertGreaterThan(record.cars.count, 200, "the kerbs along the course are parked up")
+        let ids = record.cars.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count, "each named once")
+        XCTAssertTrue(Set(ids).isDisjoint(with: m.drawnProps))
+        XCTAssertTrue(record.cars.allSatisfy { $0.id.hasPrefix("kerb:") && ["sedan", "hatch", "suv", "pickup", "van", "wagon"].contains($0.type) })
+        XCTAssertTrue(record.cars.allSatisfy { $0.half > $0.r && $0.r > 0.5 && $0.half < 3.5 && $0.y > -5 && $0.y < 120 && abs($0.pitch) < 0.5 })
+        XCTAssertEqual(record.cars.filter { $0.course == true }.count, record.course)
+        XCTAssertGreaterThan(record.nodes, 20)
+        XCTAssertGreaterThan(record.triangles, record.cars.count * 100)
+
+        let core = try makeCore()
+        let text = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertEqual(core.furnish(scenery: text), m.furnishings?.count ?? 0)
+        let info = try XCTUnwrap(core.kerbCars())
+        XCTAssertEqual(info.cars.map(\.id), ids, "in the record's order, by the names the pack holds them under")
+        XCTAssertEqual(info.cars.map(\.type), record.cars.map(\.type))
+        for (car, listed) in zip(info.cars, record.cars) {
+            XCTAssertEqual(car.x, listed.x, car.id)
+            XCTAssertEqual(car.z, listed.z, car.id)
+            XCTAssertEqual(car.pitch, -listed.pitch, accuracy: 1e-12, car.id)
+            XCTAssertTrue(car.y > listed.y && car.y < listed.y + 0.16, "\(car.id): the fleet's lift over its place")
+        }
+        _ = try core.startRace(rivals: 3, seed: 7)
+        let racing = try XCTUnwrap(core.kerbCars())
+        XCTAssertEqual(racing.cars.map { $0.away == true }, record.cars.map { $0.course == true }, "the cars the pack holds apart are the ones the race keeps away")
+    }
+
+    /// Every kerb car of the record is in the pack once, under its chunk with the others (or with
+    /// those the race keeps away), and lifts out whole: a car's worth of triangles about its place.
+    func testThePackHoldsEveryKerbCarOfItsRecordToLiftOut() throws {
+        let m = try SceneryManifest.load(Self.sceneryDir.appendingPathComponent("scenery.json"))
+        let record = try XCTUnwrap(m.kerbCars, "captured with the game's kerb cars")
+        let url = Self.sceneryDir.appendingPathComponent(m.file)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw XCTSkip("scenery.fcm is not captured on this machine (node visionos/tools/capture-scenery.mjs; CI captures it on Linux)")
+        }
+        let file = try FCMeshFile(contentsOf: url)
+        let byID = Dictionary(record.cars.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>(), nodes = 0, triangles = 0, most = 0
+        for node in file.header.nodes where node.name.hasSuffix(":kerb") || node.name.hasSuffix(SceneryManifest.courseKerbSuffix) {
+            nodes += 1
+            let course = node.name.hasSuffix(SceneryManifest.courseKerbSuffix)
+            XCTAssertFalse(node.held.isEmpty, node.name)
+            guard node.parent >= 0, node.parent < file.header.nodes.count, let centre = m.chunkCentre(file.header.nodes[node.parent].name) else {
+                XCTFail("\(node.name) is not under a chunk")
+                continue
+            }
+            var own = 0
+            for held in node.held {
+                guard let car = byID[held.id] else { XCTFail("\(held.id) is not one of the record's cars"); continue }
+                XCTAssertTrue(seen.insert(held.id).inserted, "\(held.id) is held once")
+                XCTAssertEqual(car.course == true, course, "\(held.id): with the cars the race keeps away, or not")
+                // (single precision, a few kilometres from the origin)
+                XCTAssertEqual(Double(held.footPoint.x), car.x, accuracy: 1e-3, held.id)
+                XCTAssertEqual(Double(held.footPoint.z), car.z, accuracy: 1e-3, held.id)
+                XCTAssertTrue(Double(held.footPoint.y) > car.y && Double(held.footPoint.y) < car.y + 0.16, "\(held.id): drawn the fleet's lift over its place")
+                XCTAssertLessThanOrEqual(abs(car.x - centre.x), m.capture.chunkM / 2 + 0.001, held.id)
+                XCTAssertLessThanOrEqual(abs(car.z - centre.y), m.capture.chunkM / 2 + 0.001, held.id)
+                let pieces = file.pieces(of: held, in: node)
+                XCTAssertEqual(pieces.reduce(0) { $0 + $1.indices.count / 3 }, held.triangles, held.id)
+                XCTAssertGreaterThan(held.triangles, 100, "\(held.id): the kit's near car")
+                XCTAssertLessThan(held.triangles, 400, held.id)
+                var reach: Float = 0, low: Float = 0, high: Float = 0
+                for piece in pieces {
+                    for p in piece.positions {
+                        reach = max(reach, abs(p.x), abs(p.z))
+                        low = min(low, p.y)
+                        high = max(high, p.y)
+                    }
+                }
+                XCTAssertLessThan(Double(reach), car.half + 0.8, "\(held.id): no longer than the car, corner to corner")
+                XCTAssertGreaterThan(Double(reach), car.r, held.id)
+                // (on the steepest block a car's low end is a metre under its middle)
+                XCTAssertGreaterThan(low, -1.4, held.id)
+                XCTAssertTrue(high > 1 && high < 3.4, "\(held.id): a car's height (\(high))")
+                own += held.triangles
+            }
+            XCTAssertEqual(node.parts.reduce(0) { $0 + $1.indexCount / 3 }, own, "\(node.name) holds its cars and nothing else")
+            triangles += own
+            most = max(most, own)
+        }
+        XCTAssertEqual(seen.count, record.cars.count, "every car of the record can be lifted out")
+        XCTAssertEqual(nodes, record.nodes)
+        XCTAssertEqual(triangles, record.triangles)
+        XCTAssertLessThan(most, 20000, "a shove builds a small mesh again")
+    }
+}
