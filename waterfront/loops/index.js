@@ -6,6 +6,8 @@
 //   flow/            free roam scores: near misses, drifts and air chain into a multiplier that banks as tips
 //   streets-driven/  every street driven for the first time counts toward its district and the city
 //   relics/          fifty hidden things to find
+//   loops-map/       the loops on the city map (L)
+//   loop-sounds/     the loops' sounds and gamepad rumble
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
@@ -51,9 +53,14 @@ import { attachGigs } from '../gigs/index.js';
 import { attachFlow } from '../flow/index.js';
 import { attachStreets } from '../streets-driven/index.js';
 import { attachRelics } from '../relics/index.js';
+import { attachLoopsMap } from '../loops-map/index.js';
+import { attachLoopSounds } from '../loop-sounds/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
+  // (after the five: they read the others' accessors and events)
+  ['map', attachLoopsMap],
+  ['sounds', attachLoopSounds],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
