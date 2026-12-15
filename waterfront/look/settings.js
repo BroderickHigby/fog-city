@@ -33,6 +33,9 @@
 //   weather   per weather id: sun, sky-light (hemisphere) and reflection (scene.environmentIntensity)
 //             multipliers, the haze (scene fog density) multiplier, and optionally shadowReach (a
 //             multiplier on the shadow's reach: moonlight shadows need not reach far). These change the light itself, so they apply on every level that has a sun.
+//             Low (the street HDR) keeps the table the presets were tuned with; Medium and up (the sky light) count
+//             the sky once (SKY_WEATHER below) and add `skyCut`, the share of the hemisphere's sky taken out of the
+//             materials whose environment map already holds that sky (look/sky-fill.js).
 //   day       per weather id, set once before the atmosphere is made (look/day.js): `time` the clock
 //             time of the sun (Pacific daylight time on day `day` of the year; a page may ask for
 //             another with ?time=HH:MM), the bay's body colour and air, and the far land's air.
@@ -59,6 +62,28 @@ const WEATHER = {
   night: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.2, shadowReach: 0.5 },
   fog: { sun: 1.0, hemi: 0.95, env: 1, haze: 1.0 },
 };
+
+// Medium and up (env-balance 2026-12-15; look/sky-fill.spec-node.mjs). There the environment map is the sky light
+// painted from this sky (look/sky-light.js), scaled to the street HDR's diffuse light, and the hemisphere is a second
+// sky on top: a shaded street on the clear afternoon took 2.6 times the light of the visible sky, at dusk 3.2 times,
+// so sunlit and shaded faces differed by only 2:1. Here the sky is counted once: `env` brings the map to the sky's
+// own brightness (a mirror shows the sky as bright as the dome), `skyCut` takes the hemisphere's sky out of the
+// materials that have the map, down to half a sky (the light the sunlit city sends back, which the map's thin skyline
+// lacks), and `sun` keeps the sunlit faces about as bright as before (clear: the street; dusk: a front facing the sun,
+// but the dusk sun stays dimmer than the morning's, as golden light has it, so that front loses a fifth of a stop).
+// Clear: sunlit to shaded street 2.1:1 -> 3.6:1, a wall facing the sun 2.2:1 -> 3.7:1. Dusk: a front facing the sun
+// 2.9:1 -> 5.3:1 (golden light's 4:1 of sun over fill). The morning already counts its sky about once and a half (a
+// weak hemisphere, a map at the sky's own level): unchanged. Blue hour, night and fog: unchanged.
+const SKY_WEATHER = {
+  ...WEATHER,
+  clear: { sun: 1.44, hemi: 0.93, env: 0.62, haze: 1.2, skyCut: 0.55 },
+  dusk: { sun: 1.15, hemi: 0.8, env: 0.35, haze: 1.6, skyCut: 0.42 },
+};
+
+/** The weather table of a level: Low the tuned one (street HDR), every other level the sky light's. */
+export function weatherTable(level) {
+  return level === 'low' ? WEATHER : SKY_WEATHER;
+}
 
 // The clear afternoon: a late-spring sun low in the west (16:30 PDT, compass 265, 44 degrees up), so
 // the air views that look north or east see each block's cast shade on the side, not hidden behind it.
@@ -197,7 +222,7 @@ function merge(base, extra) {
 /** The settings of a level (unknown levels give the default), with optional deep overrides. */
 export function lookSettings(level = DEFAULT_LOOK_LEVEL, overrides = null) {
   const id = LOOK_LEVELS.includes(level) ? level : DEFAULT_LOOK_LEVEL;
-  return merge({ level: id, ...TABLE[id], weather: WEATHER, day: DAY, air: AIR }, overrides);
+  return merge({ level: id, ...TABLE[id], weather: weatherTable(id), day: DAY, air: AIR }, overrides);
 }
 
 /** Light multipliers of a weather id (clear when unknown). */

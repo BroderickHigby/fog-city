@@ -1,0 +1,417 @@
+// LC_ALL=C node --test waterfront/look/sky-fill.spec-node.mjs
+// The light budget of Medium and up (env-balance 2026-12-15) and the shader change behind it (look/sky-fill.js).
+//
+// The model: a white Lambert surface's radiance from each light, as three.js r186 computes it,
+//  - the sun: sun colour x intensity x max(n.l, 0) / pi;
+//  - the hemisphere: mix(ground, sky x (1 - skyCut), 0.5 + 0.5 n.y) / pi (skyCut only where the map is);
+//  - the environment map: three takes the map's roughness-1 level (about its cosine-weighted mean radiance around
+//    the normal) x environmentIntensity, which main.js sets to 0.34 by day and the look multiplies by `env`.
+// The map is the sky light (look/sky-light.js) painted from the weather's own sky, then scaled by its gain so its
+// brightness measure is the street HDR's (DIFFUSE_TARGET). This file mirrors that paint on the CPU: the sky gradient
+// and glow (art/sky.js skyRadiance), the low and high clouds and the marine bank from the same noise texture, the
+// skyline and the street, and the gain from the same 96 directions. "One sky" below is the sky as the dome shows it
+// (the map without its gain).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import { installSkyFill, patchSkyFillChunk, setSkyFill, SKY_FILL_GLSL } from './sky-fill.js';
+import { lookSettings, weatherLook, weatherTable, LOOK_LEVELS } from './settings.js';
+import { applyDay } from './day.js';
+import { ringWeights, RING_ELEV, RING_AZIMUTHS, skyLightParams } from './sky-light.js';
+import { PRESETS, WEATHER_IDS } from '../art/presets.js';
+import { resolvePreset } from '../atmosphere.js';
+import { skyRadiance, skyGradient, fromSkyQ, skyLobe, SKY_GLOW, LOW_CLOUD, HIGH_CLOUD } from '../art/sky.js';
+import { cloudNoiseTexture } from '../art/noise.js';
+import { canCompile, compile } from '../landscape/shader-compile.mjs';
+
+const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const add = (a, b) => a.map((v, i) => v + b[i]);
+const sc = (a, k) => a.map((v) => v * k);
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const sm = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const flat = (x, z) => { const l = Math.hypot(x, z); return l > 1e-4 ? [x / l, z / l] : [0, -1]; };
+const unit = (v) => sc(v, 1 / Math.hypot(...v));
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const stops = (a, b) => Math.log2(a / b);
+/** Correlated colour temperature (kelvin) of a linear sRGB colour (McCamy 1992). */
+function cct([r, g, b]) {
+  const X = 0.4124 * r + 0.3576 * g + 0.1805 * b, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+  const s = X + Y + Z, n = (X / s - 0.3320) / (0.1858 - Y / s);
+  return 449 * n ** 3 + 3525 * n ** 2 + 6823.3 * n + 5520.33;
+}
+
+// ------------------------------------------------------------------ the sky light, on the CPU
+const tex = cloudNoiseTexture(1, 256), N = tex.image.width, D = tex.image.data;
+/** texture2D(tCloud, uv): bilinear, repeating. */
+function cloud(u, v) {
+  const x = u * N - 0.5, y = v * N - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  const at = (i, j) => { const p = (((j % N) + N) % N) * N + (((i % N) + N) % N); return [0, 1, 2, 3].map((c) => D[p * 4 + c] / 255); };
+  const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+  return a.map((_, k) => (a[k] * (1 - fx) + b[k] * fx) * (1 - fy) + (c[k] * (1 - fx) + d[k] * fx) * fy);
+}
+const fract = (x) => x - Math.floor(x);
+const hash = (p) => { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); };
+const lowBank = (a) => (a[0] * 0.6 + a[1] * 0.4 - 0.5) * 3 + (a[2] * 0.6 + a[3] * 0.4 - LOW_CLOUD.midMean) * LOW_CLOUD.mid + LOW_CLOUD.bias;
+const lowErode = (b) => { const x = b[2] * 0.55 + b[1] * 0.3 + b[3] * 0.15 - LOW_CLOUD.puffMean; return LOW_CLOUD.erode * (x < 0 ? x : x * LOW_CLOUD.add); };
+
+function lowClouds(s, d, detail) {
+  const [cover, alt, softness, opacity] = s.low;
+  if (cover <= 0.001 || d[1] < 0.008) return null;
+  const dist = alt / d[1], p = [d[0] * dist, d[2] * dist], k = Math.max(detail, 0);
+  const bank = 0.5 + lowBank(cloud(p[0] / 32000, p[1] / 32000)) - (1 - cover);
+  if (bank + LOW_CLOUD.maxAdd * k <= 0) return null;
+  let wear = 0;
+  if (detail > 0) {
+    wear = lowErode(cloud(p[0] / 6400, p[1] / 6400)) * k;
+    const over = sm(0.15, 0.45, d[1]) * k;
+    if (over > 0) wear += (cloud(p[0] / 1600, p[1] / 1600)[2] - LOW_CLOUD.billowMean) * LOW_CLOUD.fine * over;
+  }
+  const soft = Math.max(softness, 0.02), depth = Math.max(bank + wear, 0) / soft;
+  const alpha = (1 - Math.exp(-LOW_CLOUD.opacity * depth)) * opacity * (1 - sm(24000, 72000, dist));
+  if (alpha <= 0.002) return null;
+  const sf = flat(s.sunDir[0], s.sunDir[2]), el = Math.max(s.sunDir[1], 0.03);
+  let toSun = depth * 0.5;
+  if (detail >= 0) {
+    const reach = Math.min(1500, Math.max(150, 400 * Math.sqrt(Math.max(1 - el * el, 0)) / el));
+    toSun = Math.max(0.5 + lowBank(cloud((p[0] + sf[0] * reach) / 32000, (p[1] + sf[1] * reach) / 32000)) - (1 - cover) + wear * 0.5, 0) / soft;
+  }
+  const l0 = 1 / (1 + 4 * toSun + 2 * depth * Math.max(s.sunDir[1], 0));
+  const fd = flat(d[0], d[2]), facing = 0.5 - 0.5 * Math.min(1, Math.max(-1, fd[0] * sf[0] + fd[1] * sf[1])), sides = 1 - sm(0.06, 0.4, d[1]);
+  const a = l0 * (1 + (0.7 + 0.3 * facing - 1) * sides), light = a + (Math.sqrt(l0) - a) * facing * sides;
+  let col = mix(s.lowShade, s.lowLit, Math.min(1, Math.max(1e-4, light)) ** 1.4);
+  col = add(col, sc(s.sunTint, s.glowMid * 1.2 * Math.max(dot(d, s.sunDir), 0) ** 5 * Math.exp(-1.5 * depth)));
+  return [mix(col, skyRadiance(s, unit([d[0], 0.02, d[2]])), (1 - Math.exp(-dist / 34000)) * 0.9), alpha];
+}
+
+function highClouds(s, d) {
+  const [cover, alt, softness, opacity] = s.high;
+  if (cover <= 0.001 || d[1] < 0.02) return null;
+  const dist = alt / d[1], p = [d[0] * dist, d[2] * dist];
+  const hw = Math.hypot(...s.windHigh) || 1, h = [s.windHigh[0] / hw, s.windHigh[1] / hw];
+  const q = [(p[0] * h[0] + p[1] * h[1]) / 52000, (-p[0] * h[1] + p[1] * h[0]) * 2.2 / 52000];
+  const a = cloud(q[0], q[1]), b = cloud(q[0] * 3 + 0.37, q[1] * 3 + 0.11);
+  const dens = 0.5 + (a[0] * 0.42 + a[1] * 0.38 + b[1] * 0.2 - 0.5) * 2.6 + (b[3] - HIGH_CLOUD.wispMean) * HIGH_CLOUD.fibre;
+  const depth = Math.max(dens - (1 - cover), 0) / Math.max(softness, 0.02);
+  const alpha = (1 - Math.exp(-HIGH_CLOUD.opacity * depth)) * opacity * (1 - sm(50000, 170000, dist));
+  if (alpha <= 0.002) return null;
+  const fd = flat(d[0], d[2]), sf = flat(s.sunDir[0], s.sunDir[2]), side = clamp01(0.5 + 0.5 * (fd[0] * sf[0] + fd[1] * sf[1]));
+  let col = mix(s.highShade, s.highLit, side ** 1.6 * (1 - 0.4 * clamp01(depth * 0.5)));
+  col = add(col, sc(s.sunTint, s.glowMid * 0.25 * Math.max(dot(d, s.sunDir), 0) ** 6 * Math.exp(-0.7 * depth)));
+  return [mix(col, skyRadiance(s, unit([d[0], 0.03, d[2]])), sm(22000, 130000, dist) * 0.7), alpha];
+}
+
+function marineBank(s, d, windHighZ = 0) {
+  if (s.bankAmount <= 0.001) return null;
+  const az = Math.atan2(d[0], -d[2]), dAz = Math.abs(((az - s.bankAz + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI);
+  const sector = 1 - sm(s.bankHalfWidth * 0.45, s.bankHalfWidth, dAz);
+  if (sector <= 0) return null;
+  const u = az / (2 * Math.PI);
+  const top = s.bankHeight * sector * (0.35 + 0.9 * cloud(u * 4 + windHighZ, 0.29)[0] + 0.22 * (cloud(u * 13 - windHighZ * 2, 0.71)[1] - 0.5));
+  if (top <= 0.0005) return null;
+  const h = d[1] / top, alpha = (1 - sm(0.35, 1, h)) * s.bankAmount;
+  const n3 = cloud(u * 29 + windHighZ * 3, clamp01(h) * 0.18 + 0.4)[2];
+  const mu = Math.max(dot(d, s.sunDir), 0);
+  const col = add(sc(s.bankColor, 0.88 + 0.16 * n3 + 0.12 * clamp01(h)), sc(s.sunTint, s.bankRim * (s.glowWide * 0.7 * mu ** 6 + s.glowMid * 0.3 * mu ** 30) * sm(0.3, 1, h)));
+  return [col, alpha];
+}
+
+/** fcAir: the horizon blend in direction d and the broad forward-scatter glow. */
+function air(s, d) {
+  const { q, mie } = skyGradient(s);
+  const fd = flat(d[0], d[2]), sf = flat(s.sunDir[0], s.sunDir[2]);
+  const side = 0.5 + 0.5 * Math.min(1, Math.max(-1, fd[0] * sf[0] + fd[1] * sf[1]));
+  const c = fromSkyQ(mix(q[0], q[1], side ** s.warmPow));
+  const mu = dot(unit([d[0], 1e-4, d[2]]), s.sunDir);
+  return add(sc(c, 1 + mie[3] * skyLobe(SKY_GLOW.broad, Math.max(1 - mu, 0))), sc(s.sunTint, s.glowWide * 0.5 * Math.max(mu, 0) ** 3));
+}
+
+/** fcSkyLight(d, detail): the map's linear radiance before its gain. p: skyLightParams. */
+function skyLight(s, d, detail, p) {
+  let col = add(skyRadiance(s, d), sc(s.sunTint, -s.glowTight * Math.max(dot(d, s.sunDir), 0) ** 720));
+  for (const layer of [highClouds(s, d), lowClouds(s, d, detail)]) if (layer) col = mix(col, layer[0], layer[1]);
+  if (Math.abs(d[1]) < 0.4) { const bk = marineBank(s, d); if (bk) col = mix(col, bk[0], bk[1]); }
+  col = col.map((v) => Math.max(v, 0));
+  const l = lum(col), cool = clamp01((col[2] - col[0]) / Math.max(col[2], 1e-4));
+  col = mix([l, l, l], col, 1 - (1 - p[2]) * cool);
+  const f = flat(d[0], d[2]);
+  if (d[1] > -0.04 && d[1] < 0.2) {
+    const u = Math.atan2(f[0], -f[1]) * (0.5 / Math.PI) + 0.5;
+    const c1 = Math.floor(u * 37), c2 = Math.floor(u * 89), c3 = Math.floor(u * 211);
+    const top = 0.022 + 0.04 * hash(c1) + 0.07 * Math.max(0, hash(c2 + 31.7) - 0.72) / 0.28 * hash(c2 + 3.1) + 0.008 * hash(c3 + 7.3);
+    const albedo = 0.3 * (0.65 + 0.7 * hash(c2 + 11.3)), sunOn = Math.max(-(f[0] * s.sunDir[0] + f[1] * s.sunDir[2]), 0) * 0.75;
+    let facade = sc(add(sc(s.sunLight, sunOn), sc(add(s.hemiSky, s.hemiGround), 0.5)), albedo / Math.PI);
+    facade = add(facade, sc([0.05, 0.036, 0.021], p[0] * (0.25 + 0.75 * hash(c2 + 5.7))));
+    facade = mix(facade, air(s, d), p[1]);
+    col = mix(col, facade, sm(-0.035, -0.02, d[1]) * (1 - sm(top - 0.004, top + 0.004, d[1])));
+  }
+  if (d[1] < -0.02) {
+    let street = add(s.envGround, sc([0.008, 0.0055, 0.003], p[0]));
+    street = mix(street, air(s, d), p[1] * 0.8 * sm(-0.12, -0.02, d[1]));
+    col = mix(col, street, 1 - sm(-0.035, -0.02, d[1]));
+  }
+  return col;
+}
+
+/** The gain the vertex stage finds: the brightness target over the light-weighted mean of 96 directions. */
+function gainOf(s, p) {
+  const w = ringWeights().map((x) => x / RING_AZIMUTHS), sf = flat(s.sunDir[0], s.sunDir[2]), a0 = Math.atan2(sf[0], -sf[1]);
+  let m = 0;
+  RING_ELEV.forEach((e, i) => {
+    const se = Math.sin(e * Math.PI / 180), ce = Math.sqrt(1 - se * se);
+    for (let j = 0; j < RING_AZIMUTHS; j++) {
+      const az = a0 + (j + 0.5 * (i % 2)) * (2 * Math.PI / RING_AZIMUTHS);
+      m += w[i] * lum(skyLight(s, [Math.sin(az) * ce, se, -Math.cos(az) * ce], -1, p));
+    }
+  });
+  return Math.min(40, Math.max(0.5, p[3] / Math.max(m, 1e-4)));
+}
+
+/** The map (one sky: no gain) around five normals: up, toward the sun, across, away, down. */
+function skyMap(id) {
+  const presets = structuredClone(PRESETS);
+  applyDay(presets, lookSettings('high').day);
+  const s = resolvePreset(presets[id]), p = skyLightParams(s, id);
+  const sf = flat(s.sunDir[0], s.sunDir[2]);
+  const normals = { up: [0, 1, 0], toward: [sf[0], 0, sf[1]], across: [sf[1], 0, -sf[0]], away: [-sf[0], 0, -sf[1]], down: [0, -1, 0] };
+  const sums = Object.fromEntries(Object.keys(normals).map((k) => [k, { c: [0, 0, 0], w: 0 }]));
+  const NE = 48, NA = 96;
+  for (let i = 0; i < NE; i++) {
+    const e = -Math.PI / 2 + (i + 0.5) * Math.PI / NE;
+    for (let j = 0; j < NA; j++) {
+      const a = (j + 0.5) * 2 * Math.PI / NA, d = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
+      const c = skyLight(s, d, 1, p);
+      for (const [k, n] of Object.entries(normals)) {
+        const wt = dot(d, n) * Math.cos(e);
+        if (wt > 0) { sums[k].c = add(sums[k].c, sc(c, wt)); sums[k].w += wt; }
+      }
+    }
+  }
+  const L = Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, sc(v.c, 1 / v.w)]));
+  return { s, gain: gainOf(s, p), L, elevation: presets[id].sun.elevation };
+}
+const MAPS = Object.fromEntries(['clear', 'morning', 'dusk'].map((id) => [id, skyMap(id)]));
+const DAY_ENV = 0.34; // main.js: the route's environment intensity by day
+
+/** White Lambert radiance of each face (fill and sun), with the weather row `w` of a level. */
+export function budget(id, w) {
+  const { s, gain, L, elevation } = MAPS[id], el = elevation * Math.PI / 180, env = DAY_ENV * (w.env ?? 1), keep = 1 - (w.skyCut ?? 0);
+  const sky = sc(s.hemiSky, (w.hemi ?? 1) / Math.PI), ground = sc(s.hemiGround, (w.hemi ?? 1) / Math.PI), sun = sc(s.sunLight, (w.sun ?? 1) / Math.PI);
+  const fill = (ny, map) => add(add(sc(sky, keep * (0.5 + 0.5 * ny)), sc(ground, 0.5 - 0.5 * ny)), sc(map, gain * env));
+  const shade = { up: fill(1, L.up), toward: fill(0, L.toward), across: fill(0, L.across), away: fill(0, L.away), down: fill(-1, L.down) };
+  const key = { up: sc(sun, Math.sin(el)), toward: sc(sun, Math.cos(el)) };
+  return {
+    shade, key, lit: { up: add(shade.up, key.up), toward: add(shade.toward, key.toward) },
+    reflection: gain * env,                                                  // the map against the sky it shows
+    skies: (keep * lum(sky) + lum(L.up) * gain * env) / lum(L.up),             // sky light on a roof, in skies
+    sunToSky: lum(s.sunLight) * (w.sun ?? 1) / (Math.PI * lum(L.up)),          // the direct sun against one sky
+  };
+}
+const before = (id) => budget(id, weatherTable('low')[id]);
+const after = (id) => budget(id, weatherLook(lookSettings('high'), id));
+// the sunlit face that holds the weather's exposure: the street under a high sun, a front facing a low one
+const REF = { clear: 'up', morning: 'toward', dusk: 'toward' };
+
+// ------------------------------------------------------------------ the tables
+test('the weather tables: Low keeps the tuned balance; every level with the sky light shares one table', () => {
+  const low = lookSettings('low').weather;
+  assert.deepEqual(low.clear, { sun: 1.03, hemi: 0.93, env: 0.94, haze: 1.2 });
+  assert.deepEqual(low.morning, { sun: 1.06, hemi: 0.83, env: 0.81, haze: 1.8 });
+  assert.deepEqual(low.dusk, { sun: 1.05, hemi: 0.8, env: 0.8, haze: 1.6 });
+  for (const level of LOOK_LEVELS.filter((l) => l !== 'low')) {
+    const w = lookSettings(level).weather;
+    assert.deepEqual(w, lookSettings('high').weather, level);
+    for (const id of ['blue-hour', 'night', 'fog', 'morning']) assert.deepEqual(w[id], low[id], `${level} ${id}: unchanged`);
+    for (const id of WEATHER_IDS) {
+      assert.equal(w[id].hemi, low[id].hemi, `${id}: the hemisphere light object keeps its strength (other code reads it as the sky)`);
+      assert.equal(w[id].haze, low[id].haze, `${id}: haze unchanged`);
+      const cut = w[id].skyCut ?? 0;
+      assert.ok(cut >= 0 && cut < 1, `${id}: skyCut ${cut}`);
+    }
+  }
+  assert.equal(weatherLook({}, 'clear').skyCut, undefined, 'no table: no cut');
+});
+
+// ------------------------------------------------------------------ the budget
+test('the model: the map is held to the street HDR\'s brightness, so before it the sky was counted 1.5 to 3 times', () => {
+  for (const id of ['clear', 'morning', 'dusk']) {
+    const { gain } = MAPS[id], b = before(id);
+    assert.ok(gain > 2 && gain < 12, `${id}: gain ${gain.toFixed(2)}`);
+    assert.ok(b.skies > 1.3, `${id}: ${b.skies.toFixed(2)} skies before`);
+  }
+  assert.ok(before('clear').skies > 2.4 && before('dusk').skies > 2.8, 'clear and dusk counted the sky over twice');
+  assert.ok(before('clear').reflection > 1.4 && before('dusk').reflection > 2, 'and their mirrors showed a sky brighter than the dome');
+});
+
+test('one sky: the map shows the sky at its own brightness, the hemisphere adds about half a sky of bounce', () => {
+  for (const id of ['clear', 'morning', 'dusk']) {
+    const a = after(id);
+    assert.ok(a.reflection > 0.9 && a.reflection < 1.15, `${id}: the map at ${a.reflection.toFixed(2)} x the sky`);
+    assert.ok(a.skies > 1.3 && a.skies < 1.7, `${id}: ${a.skies.toFixed(2)} skies on a roof`);
+  }
+});
+
+test('the direct sun against one sky is in the range of hazy to clear coastal air', () => {
+  // direct normal over diffuse horizontal light: about 4 to 8 under a high clear sky, less through haze and near the horizon
+  for (const id of ['clear', 'morning', 'dusk']) {
+    const r = after(id).sunToSky;
+    assert.ok(r >= 2.5 && r <= 9, `${id}: ${r.toFixed(2)}`);
+  }
+  assert.ok(after('clear').sunToSky >= 4, 'the clear afternoon is clear air');
+});
+
+test('the lower the sun, the dimmer, on every level (golden light\'s order)', () => {
+  for (const level of LOOK_LEVELS) {
+    const y = (id) => lum(resolvePreset(PRESETS[id]).sunLight) * weatherLook(lookSettings(level), id).sun;
+    assert.ok(y('dusk') < y('morning') && y('morning') < y('clear'), `${level}: ${['dusk', 'morning', 'clear'].map((id) => y(id).toFixed(2))}`);
+  }
+});
+
+test('contrast: the sunlit face keeps its brightness, the shade loses the sky it had twice', () => {
+  for (const id of ['clear', 'morning', 'dusk']) {
+    const a = after(id), b = before(id), ref = REF[id];
+    const held = stops(lum(a.lit[ref]), lum(b.lit[ref]));
+    // (dusk: the sun stays dimmer than the morning's, so the front facing it loses up to a quarter stop)
+    assert.ok(held <= 0.1 && held >= (id === 'dusk' ? -0.25 : -0.1), `${id}: sunlit ${ref} moved ${held.toFixed(2)} stops`);
+    for (const face of ['up', 'toward', 'across', 'away', 'down']) assert.ok(lum(a.shade[face]) <= lum(b.shade[face]) * 1.01, `${id} ${face}: shade not brighter`);
+    // a white wall in shade is still readable (golden light's floor)
+    assert.ok(lum(a.shade.across) > 0.12, `${id}: shade ${lum(a.shade.across).toFixed(3)}`);
+  }
+  const ratio = (x, face) => lum(x.lit[face]) / lum(x.shade[face]);
+  const c = after('clear'), cb = before('clear');
+  assert.ok(ratio(cb, 'up') < 2.3 && ratio(c, 'up') > 3.2 && ratio(c, 'up') < 4.5, `clear street ${ratio(cb, 'up').toFixed(2)} -> ${ratio(c, 'up').toFixed(2)}`);
+  assert.ok(ratio(c, 'toward') > 3.2 && ratio(c, 'toward') < 4.5, `clear wall ${ratio(c, 'toward').toFixed(2)}`);
+  assert.ok(Math.abs(stops(lum(c.lit.toward), lum(cb.lit.toward))) < 0.15, 'a clear wall facing the sun stays about as bright');
+  // golden light (look/golden-light.spec-node.mjs): a front facing the low dusk sun gets 4 to 8 times its fill
+  const d = after('dusk'), keyFill = lum(d.key.toward) / lum(d.shade.toward);
+  assert.ok(keyFill >= 4 && keyFill <= 8, `dusk key to fill ${keyFill.toFixed(2)}`);
+});
+
+test('no recolour: the shade keeps its colour, cooler than the sunlit side', () => {
+  for (const id of ['clear', 'morning', 'dusk']) {
+    const a = after(id), b = before(id);
+    for (const face of ['up', 'across', 'away']) {
+      const k = cct(a.shade[face]) / cct(b.shade[face]);
+      assert.ok(Math.abs(k - 1) < 0.12, `${id} ${face}: ${Math.round(cct(b.shade[face]))} K -> ${Math.round(cct(a.shade[face]))} K`);
+    }
+    assert.ok(cct(a.shade.across) > cct(a.lit.toward) + 1500, `${id}: shade ${Math.round(cct(a.shade.across))} K, sunlit ${Math.round(cct(a.lit.toward))} K`);
+  }
+});
+
+// ------------------------------------------------------------------ the shader
+const pars = T.ShaderChunk.lights_pars_begin;
+
+test('the chunk: only the hemisphere\'s sky term, only in materials with a cube-UV map; zero leaves three\'s light', () => {
+  const out = patchSkyFillChunk(pars);
+  assert.ok(out, 'three r186 anchor found');
+  assert.equal(patchSkyFillChunk(out), null, 'patched once');
+  assert.equal(patchSkyFillChunk('no hemisphere here'), null);
+  assert.match(out, /mix\( hemiLight\.groundColor, hemiLight\.skyColor \* wfSkyKeep\(\), hemiDiffuseWeight \)/);
+  assert.ok(!out.includes('mix( hemiLight.groundColor, hemiLight.skyColor, hemiDiffuseWeight )'));
+  // everything else in the chunk is three's own
+  assert.equal(out.replace(SKY_FILL_GLSL.trimStart(), '').replace('hemiLight.skyColor * wfSkyKeep()', 'hemiLight.skyColor'), pars);
+  // inside the hemisphere block, declared before use, the uniform only where the map is
+  const block = out.slice(out.indexOf('#if NUM_HEMI_LIGHTS > 0'));
+  assert.ok(block.indexOf('float wfSkyKeep()') < block.indexOf('getHemisphereLightIrradiance'));
+  assert.match(SKY_FILL_GLSL, /#if defined\( USE_ENVMAP \) && defined\( STANDARD \) && defined\( ENVMAP_TYPE_CUBE_UV \)\s+\/\/[^\n]*\n\s+uniform vec4 wfSkyFill;/);
+  assert.match(SKY_FILL_GLSL, /#else\s+float wfSkyKeep\(\) \{ return 1\.0; \}/);
+  assert.ok(!/\bdiscard\b|dFdx|dFdy|fwidth|\bfor\s*\(/.test(SKY_FILL_GLSL));
+  // envMapIntensity is declared before the hemisphere in three's physical shader
+  const inc = [...T.ShaderLib.physical.fragmentShader.matchAll(/#include <(\w+)>/g)].map((m) => m[1]);
+  assert.ok(inc.indexOf('envmap_common_pars_fragment') < inc.indexOf('lights_pars_begin'));
+  assert.match(T.ShaderChunk.envmap_common_pars_fragment, /uniform float envMapIntensity;/);
+});
+
+test('setSkyFill: the share, and all of it once a material\'s map is half the scene\'s', () => {
+  const u = { value: new Float32Array(4) };
+  setSkyFill(u, 0.55, 0.21);
+  assert.ok(Math.abs(u.value[0] - 0.55) < 1e-6 && Math.abs(u.value[1] - 2 / 0.21) < 1e-4);
+  const keep = (envMapIntensity) => 1 - u.value[0] * clamp01(envMapIntensity * u.value[1]);
+  assert.ok(Math.abs(keep(0.21) - 0.45) < 1e-6 && Math.abs(keep(0.81) - 0.45) < 1e-6, 'the scene map and the cab\'s brighter own map');
+  assert.equal(keep(0), 1, 'a material whose map gives nothing keeps the whole hemisphere');
+  setSkyFill(u, 0, 0.21); assert.equal(u.value[0], 0); assert.equal(u.value[1], 0);
+  setSkyFill(u, 0.5, 0); assert.equal(u.value[1], 0, 'no environment: no cut');
+  setSkyFill(u, 7, 0.3); assert.equal(u.value[0], 1);
+  setSkyFill(u, Number.NaN, Number.NaN); assert.deepEqual([...u.value.slice(0, 2)], [0, 0]);
+  setSkyFill(null, 0.5, 0.3); // a level without it
+});
+
+test('installSkyFill: one shared uniform for the standard and physical materials, kept shared by three\'s cloning', () => {
+  const chunks = { lights_pars_begin: pars }, lib = structuredClone({ standard: { uniforms: {} }, physical: { uniforms: {} }, basic: { uniforms: {} } });
+  const u = { value: new Float32Array(4) };
+  assert.equal(installSkyFill({ chunks, shaderLib: lib, uniform: u }), u);
+  assert.ok(chunks.lights_pars_begin.includes('wfSkyKeep'));
+  assert.equal(lib.standard.uniforms.wfSkyFill, u);
+  assert.equal(lib.physical.uniforms.wfSkyFill, u);
+  assert.equal(lib.basic.uniforms.wfSkyFill, undefined, 'unlit materials have no hemisphere');
+  const once = chunks.lights_pars_begin;
+  installSkyFill({ chunks, shaderLib: lib, uniform: u });
+  assert.equal(chunks.lights_pars_begin, once, 'a second install changes nothing');
+  const cloned = T.UniformsUtils.clone({ wfSkyFill: u });
+  u.value[0] = 0.4;
+  assert.equal(cloned.wfSkyFill.value[0], u.value[0], 'every material sees the same values');
+  const warn = console.warn;
+  console.warn = () => {};
+  try { assert.equal(installSkyFill({ chunks: { lights_pars_begin: 'nothing to patch' }, shaderLib: lib, uniform: u }), null); }
+  finally { console.warn = warn; }
+});
+
+test('the patched physical shader compiles as GLSL ES 3.00, with and without the map', { skip: !canCompile && 'glslangValidator is not installed' }, () => {
+  const keep = T.ShaderChunk.lights_pars_begin;
+  T.ShaderChunk.lights_pars_begin = patchSkyFillChunk(pars);
+  try {
+    const shader = { vertexShader: T.ShaderLib.physical.vertexShader, fragmentShader: T.ShaderLib.physical.fragmentShader };
+    const env = { STANDARD: '', USE_ENVMAP: '', ENVMAP_TYPE_CUBE_UV: '', ENVMAP_MODE_REFLECTION: '', ENVMAP_BLENDING_NONE: '',
+      CUBEUV_TEXEL_WIDTH: 0.0026, CUBEUV_TEXEL_HEIGHT: 0.002, CUBEUV_MAX_MIP: '7.0' };
+    assert.equal(compile(shader, { defines: env }), '');
+    assert.equal(compile(shader, { defines: { STANDARD: '' } }), '');
+  } finally { T.ShaderChunk.lights_pars_begin = keep; }
+});
+
+// ------------------------------------------------------------------ the look applies it
+function fakeRenderer() {
+  return {
+    capabilities: { getMaxAnisotropy: () => 16 }, shadowMap: { enabled: true, type: T.PCFShadowMap, autoUpdate: true },
+    info: { render: { calls: 0, triangles: 0, points: 0, lines: 0 } }, toneMappingExposure: 1, domElement: null,
+    getRenderTarget: () => null, setRenderTarget() {}, render() {}, getDrawingBufferSize: (v) => v.set(64, 48),
+    getClearColor: (c) => c, getClearAlpha: () => 1, setClearColor() {}, clear() {}, setPixelRatio() {},
+  };
+}
+
+test('the look: Low leaves three\'s hemisphere; Medium and up set the share for the weather while the map is the sky light', async () => {
+  const { createLook } = await import('./index.js');
+  const original = T.ShaderChunk.lights_pars_begin;
+  const low = createLook(fakeRenderer(), { level: 'low' });
+  assert.equal(T.ShaderChunk.lights_pars_begin, original, 'no change on Low');
+  assert.equal(T.ShaderLib.standard.uniforms.wfSkyFill, undefined);
+  const look = createLook(fakeRenderer(), { level: 'medium', settings: { ...lookSettings('medium'), post: false } });
+  assert.ok(T.ShaderChunk.lights_pars_begin.includes('wfSkyKeep'));
+  const u = T.ShaderLib.physical.uniforms.wfSkyFill;
+  assert.ok(u && u === T.ShaderLib.standard.uniforms.wfSkyFill);
+  const scene = new T.Scene();
+  const sun = new T.DirectionalLight(); sun.name = 'atmosphere-sun';
+  const hemi = new T.HemisphereLight(); hemi.name = 'atmosphere-hemisphere';
+  scene.add(sun, hemi);
+  scene.environmentIntensity = 0.34;
+  const sky = { weather: 'clear', sunDirection: new T.Vector3(0, 1, 0) };
+  look.attach(scene, sky);
+  const camera = new T.PerspectiveCamera(60, 4 / 3, 0.1, 1000);
+  look.render(scene, camera);
+  assert.equal(u.value[0], 0, 'no environment map: no cut');
+  scene.environment = new T.Texture(); scene.environment.name = 'fc-sky-light';
+  look.render(scene, camera);
+  const w = weatherLook(lookSettings('medium'), 'clear');
+  assert.ok(Math.abs(u.value[0] - w.skyCut) < 1e-6, `clear: ${u.value[0]}`);
+  assert.ok(Math.abs(u.value[1] - 2 / (0.34 * w.env)) < 1e-3);
+  assert.equal(hemi.intensity, w.hemi, 'the light object itself keeps its strength');
+  assert.equal(sun.intensity, w.sun);
+  assert.equal(scene.environmentIntensity, 0.34, 'the route\'s intensity is put back');
+  sky.weather = 'night';
+  look.render(scene, camera);
+  assert.equal(u.value[0], 0, 'night: the tuned balance');
+  sky.weather = 'clear';
+  scene.environment.name = 'urban_street_01_512.hdr';
+  look.render(scene, camera);
+  assert.equal(u.value[0], 0, 'the street HDR (fallback): no cut');
+  low.dispose(); look.dispose();
+});

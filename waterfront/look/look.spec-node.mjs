@@ -137,7 +137,8 @@ test('createLook scales the sun, sky light and haze on top of the atmosphere', a
 });
 
 test('daylight keeps street shade readable without flattening the sunlit side', () => {
-  for (const level of LOOK_LEVELS) {
+  // (Low, the street HDR; the sky light's levels count the sky once: look/sky-fill.spec-node.mjs)
+  for (const level of LOOK_LEVELS.filter((l) => l === 'low')) {
     for (const weather of ['clear', 'morning']) {
       const { sun, hemi, env } = weatherLook(lookSettings(level), weather);
       assert.ok(hemi / sun >= 0.75 && hemi < sun, weather);

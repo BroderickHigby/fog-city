@@ -14,12 +14,14 @@
 // wet-pavement) checks for a null render target in scene.onBeforeRender / onAfterRender, so the look
 // wraps those two hooks (outermost) and hands them null for its picture.
 import * as T from 'three';
-import { lookSettings, weatherLook, airLook } from './settings.js';
+import { lookSettings, weatherLook, airLook, weatherTable } from './settings.js';
 import { PRESETS } from '../art/presets.js';
 import { applyDay, timeFromParams, dayFromParams } from './day.js';
 import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from './sunrise.js';
 import { installAir } from './air.js';
 import { installHaze, installHazeAir } from './haze.js';
+import { installSkyFill, setSkyFill } from './sky-fill.js';
+import { SKY_LIGHT_NAME } from './sky-light.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
 import { filterDepthComparisons } from './depth-filter.js';
@@ -58,6 +60,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   if (query) s.debug = query.get('lookDebug');
   // a trailer preset's own light (look/trailer-light.js; only ?trailer=california-jump so far)
   const trailerLight = trailerLightFromParams(query);
+  // (a trailer profile and ?sky=sunrise bring their own sky and light: they keep the balance they were tuned with)
+  if (trailerLight || sunriseFromParams(query)) s.weather = structuredClone(weatherTable('low'));
   if (trailerLight) s = trailerSettings(s, trailerLight);
   // the presets are read when the atmosphere is made, so the sun moves now (main.js makes the look first)
   // (trailer requests R5, R6: ?sky=sunrise, ?lowFog, ?day=; nothing changes without them, or ?trailer for the day)
@@ -77,6 +81,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   patchCoverage(T.ShaderChunk, s.post && s.msaa > 0); // cut-out edges centred on the cut-off (look/coverage.js)
   // (the haze along the ray, its layer and its colour by direction, look/haze.js: Medium and up; Low keeps three's fog)
   const haze = s.level === 'low' ? null : installHaze();
+  // (the sky counted once where the environment map is the sky light, look/sky-fill.js: Medium and up)
+  const skyFill = s.level === 'low' ? null : installSkyFill();
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
   const post = createPost(renderer, () => s);
@@ -89,7 +95,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   let scene = null, sky = null, sun = null, hemi = null, ground = null;
   let hooked = null, fogBase = null, fogWritten = null, lastFit = null, air = null, hazeAir = null;
   const size = new T.Vector2();
-  const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
+  const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0, skyCut: 0 };
 
   function findLights() {
     if (!scene) return;
@@ -183,6 +189,9 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const cp = camera.position;
     stats.height = ground ? cp.y - (Number(ground(cp.x, cp.z)) || 0) : cp.y;
     applyShadow(camera);
+    const wl = weatherLook(s, sky?.weather);
+    setSkyFill(skyFill, scene.environment?.name === SKY_LIGHT_NAME ? wl.skyCut : 0, scene.environmentIntensity * (wl.env ?? 1));
+    stats.skyCut = skyFill ? +skyFill.value[0].toFixed(3) : 0;
     if (!s.post) {
       stats.post = false;
       const envLow = scene.environmentIntensity;
@@ -265,6 +274,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
 
   function setLevel(next) {
     s = typeof next === 'string' ? lookSettings(next) : structuredClone(next);
+    if (typeof next === 'string' && (trailerLight || sunriseFromParams(query))) s.weather = structuredClone(weatherTable('low'));
     if (trailerLight && typeof next === 'string') s = trailerSettings(s, trailerLight);
     stats.level = s.level;
     T.Texture.DEFAULT_ANISOTROPY = useTextureLevel(s, maxAniso);
