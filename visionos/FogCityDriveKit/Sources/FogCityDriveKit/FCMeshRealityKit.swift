@@ -87,7 +87,7 @@ public final class FCMeshBuilder {
             } else {
                 guard var image = FCMeshBuilder.decode(file.imageData(index)) else { return nil }
                 if let channel, let grey = FCMeshBuilder.channel(image, channel) { image = grey }
-                resource = try TextureResource.generate(from: image, options: .init(semantic: semantic))
+                resource = try TextureResource(image: image, options: .init(semantic: semantic))
                 cache[key] = resource
                 stats.textures += 1
             }

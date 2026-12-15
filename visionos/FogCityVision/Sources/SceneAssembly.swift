@@ -45,7 +45,7 @@ enum SceneAssembly {
         mesh.normals = MeshBuffers.Normals(normals)
         mesh.textureCoordinates = MeshBuffers.TextureCoordinates(uvs)
         mesh.primitives = .triangles(indices)
-        let texture = try TextureResource.generate(from: image, options: .init(semantic: .color))
+        let texture = try TextureResource(image: image, options: .init(semantic: .color))
         var material = UnlitMaterial()
         material.color = .init(tint: .white, texture: .init(texture))
         material.faceCulling = .none
@@ -161,7 +161,7 @@ enum SceneAssembly {
         let image = CGImage(width: width, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
                             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
-        let ramp = try TextureResource.generate(from: image, options: .init(semantic: .raw))
+        let ramp = try TextureResource(image: image, options: .init(semantic: .raw))
         var material = UnlitMaterial(color: .black)
         material.blending = .transparent(opacity: .init(scale: 1, texture: .init(ramp)))
         material.faceCulling = .none

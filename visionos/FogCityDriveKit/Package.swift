@@ -6,7 +6,7 @@ import PackageDescription
 
 let package = Package(
     name: "FogCityDriveKit",
-    platforms: [.macOS(.v14), .visionOS(.v2)],
+    platforms: [.macOS(.v15), .visionOS(.v2)],
     products: [.library(name: "FogCityDriveKit", targets: ["FogCityDriveKit"])],
     targets: [
         .target(name: "FogCityDriveKit"),

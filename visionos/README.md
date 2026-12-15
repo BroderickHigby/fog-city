@@ -110,7 +110,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the taxi's rendered tyre contact sits on the roads the app draws all the way up the
     Embarcadero;
   - the mirrored input mapping and contact wiring still match `waterfront/main.js`.
-- **Hosted Mac** (macOS 26 runner, no signing)
+- **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
+  JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK.
+- **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
     and RealityKit building the cab, the Ferry Building and the city;
@@ -119,6 +121,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the app's JavaScriptCore, RealityKit builds the cab and city on visionOS;
   - an unattended assisted drive in the simulator with progress and frame-time lines in the
     log and screenshots (printed as base64 in the log and kept as a run artifact).
+
+### Results so far (Dec 15, 2026)
+
+- Node checks: 16 of 16 pass; every export is fresh.
+- Hosted Intel Mac (Xcode 26.6, macOS 26.7): the Swift kit's 20 tests pass (RealityKit tests
+  skipped there: RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in
+  Apple's JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same
+  topple, hit and recoveries on the same ticks, the same finish. A tick costs 0.33 ms median
+  (1.6 ms p99) with the JIT, 1.17 ms median (4.0 ms p99) with it off.
+- The kit and every app source type-check against the visionOS 26.5 SDK.
+- Not yet run: GitHub's hosted Apple silicon Macs were not acquired for this repository on
+  Dec 15 (each attempt dropped after 15 minutes in the queue, the same for the Safari smoke
+  test), so the simulator build, RealityKit tests, app tests and the unattended drive wait for
+  that capacity. Re-run the workflow's failed jobs once it returns.
 
 ## Needs Apple hardware (for whoever has the headset)
 

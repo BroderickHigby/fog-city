@@ -99,8 +99,14 @@ jobs:
           if-no-files-found: ignore
 
   simulator:
-    name: Build, test and drive on the visionOS simulator (Apple silicon)
-    runs-on: macos-26
+    name: Build, test and drive on the visionOS simulator (${{ matrix.mac }})
+    # The visionOS simulator needs Apple silicon. Hosted arm64 Macs were not acquired for this
+    # repo on Dec 15 (jobs dropped after 15 min in the queue), so ask two arm64 pools.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
@@ -191,7 +197,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: visionos-logs-and-screens
+          name: visionos-logs-and-screens-${{ matrix.mac }}
           path: |
             ${{ runner.temp }}/*.log
             ${{ runner.temp }}/app.*
