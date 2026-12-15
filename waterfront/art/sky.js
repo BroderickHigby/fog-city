@@ -71,10 +71,8 @@ export function lowCloudDepth(a, b, fine, cover, softness, overhead = 1) {
   return Math.max(bank + wear, 0) / Math.max(softness, 0.02);
 }
 
-export const SKY_FUNCS = /* glsl */ `
-vec2 fcFlat(vec2 v) { float l = length(v); return l > 1e-4 ? v / l : vec2(0.0, -1.0); }
-
-// OkLab's cube-root LMS (uSkyQ) back to linear RGB. The stops blend in OkLab, a perceptual space,
+// The gradient's colour helpers, on their own so the Low dome (low-sky.js) runs the same GLSL.
+export const SKY_OKLAB = /* glsl */ `// OkLab's cube-root LMS (uSkyQ) back to linear RGB. The stops blend in OkLab, a perceptual space,
 // so a blend from peach to blue passes through pale gold and grey instead of mauve.
 vec3 fcSkyRgb(vec3 q) {
   return max(mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147,
@@ -86,7 +84,12 @@ vec3 fcSkyRgb(vec3 q) {
 vec3 fcSkySlope(vec3 a, vec3 b) {
   vec3 m = 0.5 * (a + b) * step(0.0, a * b);
   return sign(m) * min(abs(m), 3.0 * min(abs(a), abs(b)));
-}
+}`;
+
+export const SKY_FUNCS = /* glsl */ `
+vec2 fcFlat(vec2 v) { float l = length(v); return l > 1e-4 ? v / l : vec2(0.0, -1.0); }
+
+${SKY_OKLAB}
 
 // Henyey-Greenstein phase normalised to 1 toward the sun, om = 1 - cos(angle to the sun),
 // k = (1 - g)^2 / 2g: a bright core with a long tail, where pow(mu, n) is a blob that stops short.
@@ -398,6 +401,8 @@ const slope = (a, b) => a.map((x, i) => {
   const y = b[i], m = x * y >= 0 ? 0.5 * (x + y) : 0;
   return Math.sign(m) * Math.min(Math.abs(m), 3 * Math.min(Math.abs(x), Math.abs(y)));
 });
+/** fcSkySlope on the CPU: the monotone tangent between two secants (vec3 as arrays). */
+export const skySlope = slope;
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** fcSkyBase on the CPU: linear sky radiance (no clouds, no disc) in unit direction d = [x, y, z]. */

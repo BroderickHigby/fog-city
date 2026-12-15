@@ -8,7 +8,7 @@ import * as T from 'three';
 import { createLowSky, lowSkyState, lowSkyRadiance, lowFogColour } from './low-sky.js';
 import { PRESETS, WEATHER_IDS } from './art/presets.js';
 import { acesFilmic, hexToSrgb, srgbToLinear, linearToSrgb } from './art/tonemap.js';
-import { horizonRadiance } from './art/sky.js';
+import { horizonRadiance, skyRadiance, SKY_OKLAB } from './art/sky.js';
 import { STARLIGHT } from './art/starlight.js';
 import { resolvePreset } from './atmosphere.js';
 import { lookSettings, weatherLook } from './look/settings.js';
@@ -17,29 +17,15 @@ const RAD = Math.PI / 180;
 const dir = (azDeg, elDeg) => [Math.sin(azDeg * RAD) * Math.cos(elDeg * RAD), Math.sin(elDeg * RAD), -Math.cos(azDeg * RAD) * Math.cos(elDeg * RAD)];
 const close = (a, b, tol, msg) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= tol * Math.max(1, Math.abs(b[i])), `${msg}: ${a} vs ${b}`));
 
-// art/sky.js fcSkyBase, transcribed with its branches and pow() (the reference the Low dome must equal)
-function fullSkyBase(s, d) {
-  const y = Math.max(d[1], 0);
-  const fl = (x, z) => { const l = Math.hypot(x, z); return l > 1e-4 ? [x / l, z / l] : [0, -1]; };
-  const [ax, az] = fl(d[0], d[2]), [sx, sz] = fl(s.sunDir[0], s.sunDir[2]);
-  const side = 0.5 + 0.5 * Math.min(1, Math.max(-1, ax * sx + az * sz));
-  const warm = side ** s.warmPow, warm1 = side ** (s.warmPow * 1.4);
-  const t = Math.sqrt(y), t1 = Math.sqrt(s.hazeStop), t2 = Math.sqrt(s.midStop);
-  const mu = Math.max(d[0] * s.sunDir[0] + d[1] * s.sunDir[1] + d[2] * s.sunDir[2], 0);
-  const glow = s.glowWide * mu ** 3 * Math.exp(-y * 9) + s.glowMid * mu ** 42 + s.glowTight * mu ** 720;
-  return [0, 1, 2].map((i) => {
-    const c0 = s.horizon[i] + (s.horizonSun[i] - s.horizon[i]) * warm, c1 = s.haze[i] + (s.hazeSun[i] - s.haze[i]) * warm1;
-    const col = t < t1 ? c0 + (c1 - c0) * (t / t1) : t < t2 ? c1 + (s.mid[i] - c1) * ((t - t1) / (t2 - t1)) : s.mid[i] + (s.zenith[i] - s.mid[i]) * ((t - t2) / (1 - t2));
-    return col + s.sunTint[i] * glow;
-  });
-}
-
+// The reference is art/sky.js skyRadiance, fcSkyBase's own CPU mirror (art/sky.spec-node.mjs holds it to the
+// GLSL); lowSkyRadiance mirrors the Low dome's own GLSL, which moves per-sky work to the CPU and takes the glow
+// lobes in another form, so this checks that rewrite against the full sky.
 test('the Low dome is the full atmosphere sky (without clouds) in every direction and weather', () => {
   for (const id of WEATHER_IDS) {
     const st = lowSkyState(PRESETS[id]), full = resolvePreset(PRESETS[id]);
     for (let az = 0; az < 360; az += 7.5) {
       for (const el of [-5, 0, 0.3, 1, 2.4, 4.9, 5.1, 12, 23.9, 24.1, 40, 65, 89.99, 90]) {
-        close(lowSkyRadiance(st, dir(az, el)), fullSkyBase(full, dir(az, el)), 1e-6, `${id} az ${az} el ${el}`);
+        close(lowSkyRadiance(st, dir(az, el)), skyRadiance(full, dir(az, el)), 1e-6, `${id} az ${az} el ${el}`);
       }
       // and on the horizon, the colour the atmosphere's fog follows (no fog bank on Low)
       close(lowSkyRadiance(st, dir(az, 0)), horizonRadiance({ ...full, bankAmount: 0 }, az * RAD), 1e-6, `${id} horizon ${az}`);
@@ -59,7 +45,7 @@ test('the stops show the preset display colours; the gradient has no jumps and n
     if (p.sun.elevation < 30) close(shows(lowSkyRadiance(st, dir(away, p.sky.stops[1]))), want(p.sky.mid), 0.015, `${id} mid`);
     if (p.sun.elevation < 50) close(shows(lowSkyRadiance(st, [0, 1, 0])), want(p.sky.zenith), 0.015, `${id} zenith`);
     // continuous across each stop (t = sqrt(sin(elevation)))
-    for (const t of [st.stops[1], st.stops[3]]) {
+    for (const t of [st.knots[0], st.knots[1]]) {
       for (const az of [p.sun.azimuth, p.sun.azimuth + 90, away]) {
         const at = (tt) => lowSkyRadiance(st, dir(az, Math.asin(tt * tt) / RAD));
         close(at(t - 1e-6), at(t + 1e-6), 1e-4, `${id} stop ${t}`);
@@ -165,10 +151,24 @@ test('the dome shades only uncovered sky: far plane, after the city, no fetches,
   assert.match(m.vertexShader, /p\.z = p\.w;/);
   const body = m.fragmentShader.replace(STARLIGHT, '').replace(/\/\/.*$/gm, '');
   assert.ok(!/texture|discard|dFd|fwidth|gl_FragDepth/.test(body), 'no fetches, no discard, no new derivatives');
-  const count = (re) => (body.match(re) ?? []).length;
-  // transcendental calls a sky pixel makes (stars only at night, as before): pin them so the cost cannot creep
-  assert.deepEqual({ log2: count(/\blog2\(/g), exp2: count(/\bexp2\(/g), sqrt: count(/\bsqrt\(/g), inversesqrt: count(/\binversesqrt\(/g), pow: count(/\bpow\(/g) },
-    { log2: 2, exp2: 5, sqrt: 1, inversesqrt: 1, pow: 0 });
+  const count = (src, re) => (src.match(re) ?? []).length;
+  const main = body.slice(body.indexOf('void main()')), at = body.indexOf('float fcLowLobe(');
+  const lobe = body.slice(at, body.indexOf('\n', at));
+  // transcendental calls a sky pixel makes (stars only at night, as before): pin them so the cost cannot creep.
+  // The piecewise-linear dome before the full sky's OkLab rewrite made 9 (log2 2, exp2 5, sqrt 1, inversesqrt 1);
+  // the OkLab cubic with its knots worked out per weather, and the three lobes at one inversesqrt each, make 9 too.
+  const calls = (re) => count(main, re) + count(main, /\bfcLowLobe\(/g) * count(lobe, re);
+  assert.deepEqual({ log2: calls(/\blog2\(/g), exp2: calls(/\bexp2\(/g), sqrt: calls(/\bsqrt\(/g), inversesqrt: calls(/\binversesqrt\(/g), pow: calls(/\bpow\(/g) },
+    { log2: 1, exp2: 3, sqrt: 1, inversesqrt: 4, pow: 0 });
+  // the gradient's colour helpers are art/sky.js's own GLSL (not a copy), and they make no transcendental calls
+  assert.ok(m.fragmentShader.includes(SKY_OKLAB), 'the Low dome runs art/sky.js SKY_OKLAB');
+  assert.ok(!/\b(log2|exp2|exp|log|pow|sqrt|inversesqrt|length|normalize)\(/.test(SKY_OKLAB.replace(/\/\/.*$/gm, '')));
+  assert.equal(count(main, /\bfcLowLobe\(/g), 3, 'the broad, aureole and core lobes');
+  // every uniform the dome declares has a value (uSkyQ: the six OkLab stops setSkyGradient uploads)
+  for (const [, , names] of m.fragmentShader.matchAll(/uniform\s+(\w+)\s+([^;]+);/g)) {
+    for (const n of names.split(',').map((x) => x.trim().replace(/\[.*$/, ''))) assert.ok(n in m.uniforms, `${n} has a value`);
+  }
+  assert.equal(m.uniforms.uSkyQ.value.length, 6);
   assert.match(body, /#include <tonemapping_fragment>/);
   const sea = scene.getObjectByName('low-sky-water').material.fragmentShader;
   assert.equal((sea.match(/texture2D\(/g) ?? []).length, 2, 'the sea keeps its two slope fetches');
