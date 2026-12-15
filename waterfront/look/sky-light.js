@@ -39,6 +39,12 @@ export const SKY_LIGHT_NAME = 'fc-sky-light';
 export const DIFFUSE_TARGET = 0.944;
 /** Share of the sky's blue saturation kept (warm colours keep all of theirs). */
 export const COOL_SATURATION = 0.6;
+/**
+ * Share of that kept at the horizon, rising to all of it 37 degrees up (jefferson-fixes 2026-12-15). A wall in a street
+ * takes most of its sky light, and mirrors most of its grazing reflection, from the low sky, which in a city is screened by
+ * sunlit fronts and haze: with the blue kept there, shaded red brick turned lilac. Luminance is kept (no gain change).
+ */
+export const LOW_SKY_BLUE = 0.3;
 /** Window light per weather: the same numbers as the city's windows (city/surface.js WEATHER_LOOKS night). */
 export const WINDOW_LIGHT = Object.freeze({ clear: 0.04, morning: 0.08, dusk: 0.86, 'blue-hour': 0.99, night: 1, fog: 0.6 });
 const GAIN_RANGE = [0.5, 40];
@@ -100,7 +106,8 @@ vec3 fcSkyLight(vec3 d, float detail) {
   // keep the warm light, tame the blue: share uEnvLight.z of the saturation where blue leads red
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   float cool = clamp((col.b - col.r) / max(col.b, 1e-4), 0.0, 1.0);
-  col = mix(vec3(l), col, 1.0 - (1.0 - uEnvLight.z) * cool);
+  float keepBlue = uEnvLight.z * mix(${LOW_SKY_BLUE.toFixed(2)}, 1.0, smoothstep(0.0, 0.6, d.y));
+  col = mix(vec3(l), col, 1.0 - (1.0 - keepBlue) * cool);
   vec2 f = fcFlat(d.xz);
   if (d.y > -0.04 && d.y < 0.2) {
     // the city on the horizon: blocks in 10-degree runs, a tower here and there, roofline detail

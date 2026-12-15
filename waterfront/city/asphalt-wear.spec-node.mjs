@@ -26,7 +26,7 @@ test('world repairs affect asphalt only, with wheel paths only on measured ribbo
   assert.doesNotMatch(compile(ground), /fcWear|fcRibbonM|fcAsphaltRough/);
   for (const material of [road, roadUv, freewayUv]) {
     const src = compile(material);
-    assert.match(material.customProgramCacheKey(), /wf:asphalt-wear-v2/);
+    assert.match(material.customProgramCacheKey(), /wf:asphalt-wear-v3/);
     assert.equal(src.match(/float fcWear =/g)?.length, 1);
     assert.match(src, /fcP = vFcWorld\.xz;[\s\S]+cell = floor\( fcP /);
     assert.match(src, /top = max\( vColor\.r[\s\S]+top < 0\.08 && range < 0\.015/);
@@ -127,11 +127,44 @@ test('roughness: polished paths, oil and sealer are smoother, the floor holds, a
   const apply = (r, share) => Math.min(Math.max(r * share, Math.min(r, W.roughFloor)), 1);
   const scan = 0.78; // the asphalt scan's mean roughness (asphalt_orm.webp green)
   const wheel = apply(scan, 1 - W.wheelGloss);
-  assert.ok(wheel > 0.5 && wheel < 0.56, `polished wheel path ${wheel}`);
+  assert.ok(wheel > 0.6 && wheel < 0.68, `polished wheel path ${wheel}`);
   assert.ok(apply(scan, 1 - W.sealGloss) >= W.roughFloor);
   assert.equal(apply(0.2, 0.5), 0.2, 'an already glossy surface is never made rougher by the floor');
   assert.equal(apply(0.98, 1.2), 1);
   // Mean albedo of the macro tone stays near 1 with a quarter of the road fresh: no global recolour.
   const fresh = 0.25, mean = (1 - fresh) * W.aged + fresh * (W.fresh[0] + W.fresh[1] + W.fresh[2]) / 3;
   assert.ok(Math.abs(mean - 1) < 0.02, `macro mean ${mean}`);
+});
+
+// three r186 DFGApprox (common BRDF of the env map): the share of the sky a dielectric (F0 0.04) reflects.
+const dfg = (rough, nv) => {
+  const r = [rough * -1 + 1, rough * -0.0275 + 0.0425, rough * -0.572 + 1.04, rough * 0.022 - 0.04];
+  const a004 = Math.min(r[0] * r[0], 2 ** (-9.28 * nv)) * r[0] + r[1];
+  return 0.04 * (-1.04 * a004 + r[2]) + (1.04 * a004 + r[3]);
+};
+
+test('jefferson: the polished paths reflect a low sky at most 2.5x the plain scan (v2: 4x), the road keeps its dark albedo', () => {
+  const apply = (r, share) => Math.min(Math.max(r * share, Math.min(r, W.roughFloor)), 1);
+  const scan = 0.78, nv = 0.22; // a road pixel ~25 m ahead of a 5 m camera
+  const plain = dfg(scan, nv), path = dfg(apply(scan, 1 - W.wheelGloss), nv);
+  assert.ok(path / plain < 2.5, `wheel path ${(path / plain).toFixed(2)} x the scan's sky reflection (v2: ~4x)`);
+  // The worst case the wear allows (a fresh, oily, polished, young pixel) stays at the floor or above.
+  const worst = apply(scan, (1 - W.wheelGloss) * (1 - W.oilGloss) * (1 - W.freshGloss) * (1 - W.ageRough / 2));
+  assert.ok(worst >= W.roughFloor && W.roughFloor >= 0.55, `worst ${worst}`);
+  // Sky reflection at grazing never outweighs asphalt's own diffuse sky light (albedo ~0.07).
+  assert.ok(dfg(worst, nv) < 0.11, `worst-case sky reflection ${dfg(worst, nv).toFixed(3)}`);
+});
+
+test('jefferson: crack sealer keeps its true area when its band widens, so a far patch shows no bright outline', () => {
+  const src = patchAsphaltWear(`#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_begin>`);
+  assert.match(src, /seal \*= \( 0\.05 \/ \( 0\.05 \+ aa \) \)/);
+  // Band coverage (shader mirror): the sealer integrated across the band, against its true width.
+  const coverage = (pixelM) => {
+    const aa = 0.012 + 0.65 * pixelM, lo = 0.018, hi = W.sealWidth + aa, k = W.sealWidth / (W.sealWidth + aa);
+    const sm = (x) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+    let area = 0; for (let i = 0; i < 400; i++) { const x = (i + 0.5) / 400 * hi; area += (1 - sm(x)) * k * (hi / 400); }
+    return area / (lo + (W.sealWidth - lo) / 2);
+  };
+  for (const px of [0.01, 0.04, 0.08]) assert.ok(coverage(px) < 1.25, `footprint ${px} m: ${coverage(px).toFixed(2)} x the sealer's area`);
+  assert.ok(W.sealGloss <= 0.2 && W.patchGloss <= 0.05, 'sealer and patch stay close to the asphalt they sit in');
 });

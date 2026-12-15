@@ -13,11 +13,12 @@
 // (the map without its gain).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { installSkyFill, patchSkyFillChunk, setSkyFill, SKY_FILL_GLSL } from './sky-fill.js';
 import { lookSettings, weatherLook, weatherTable, LOOK_LEVELS } from './settings.js';
 import { applyDay } from './day.js';
-import { ringWeights, RING_ELEV, RING_AZIMUTHS, skyLightParams } from './sky-light.js';
+import { ringWeights, RING_ELEV, RING_AZIMUTHS, skyLightParams, LOW_SKY_BLUE } from './sky-light.js';
 import { PRESETS, WEATHER_IDS } from '../art/presets.js';
 import { resolvePreset } from '../atmosphere.js';
 import { skyRadiance, skyGradient, fromSkyQ, skyLobe, SKY_GLOW, LOW_CLOUD, HIGH_CLOUD } from '../art/sky.js';
@@ -133,7 +134,8 @@ function skyLight(s, d, detail, p) {
   if (Math.abs(d[1]) < 0.4) { const bk = marineBank(s, d); if (bk) col = mix(col, bk[0], bk[1]); }
   col = col.map((v) => Math.max(v, 0));
   const l = lum(col), cool = clamp01((col[2] - col[0]) / Math.max(col[2], 1e-4));
-  col = mix([l, l, l], col, 1 - (1 - p[2]) * cool);
+  const keepBlue = p[2] * (LOW_SKY_BLUE + (1 - LOW_SKY_BLUE) * sm(0, 0.6, d[1]));
+  col = mix([l, l, l], col, 1 - (1 - keepBlue) * cool);
   const f = flat(d[0], d[2]);
   if (d[1] > -0.04 && d[1] < 0.2) {
     const u = Math.atan2(f[0], -f[1]) * (0.5 / Math.PI) + 0.5;
@@ -414,4 +416,21 @@ test('the look: Low leaves three\'s hemisphere; Medium and up set the share for 
   look.render(scene, camera);
   assert.equal(u.value[0], 0, 'the street HDR (fallback): no cut');
   low.dispose(); look.dispose();
+});
+
+test('jefferson: the low sky is screened by the city, so shaded red brick stays red-brown, not lilac', () => {
+  const src = readFileSync(new URL('./sky-light.js', import.meta.url), 'utf8');
+  assert.match(src, /float keepBlue = uEnvLight\.z \* mix\(\$\{LOW_SKY_BLUE\.toFixed\(2\)\}, 1\.0, smoothstep\(0\.0, 0\.6, d\.y\)\);/);
+  assert.ok(LOW_SKY_BLUE > 0 && LOW_SKY_BLUE < 1);
+  const brick = [0.228, 0.091, 0.066]; // facade-kit brick-red mean (linear)
+  for (const id of ['clear', 'morning', 'dusk']) {
+    const a = after(id);
+    for (const face of ['across', 'away']) {
+      const c = a.shade[face].map((v, i) => v * brick[i]);
+      assert.ok(c[0] > 1.8 * c[2] && c[0] > c[1], `${id} ${face}: shaded brick ${c.map((v) => v.toFixed(4))}`);
+    }
+  }
+  // the zenith keeps its blue (glass and car roofs mirror it): saturation there is the full COOL share
+  const { s } = MAPS.clear, p = skyLightParams(s, 'clear'), z = skyLight(s, [0, 1, 0], 1, p);
+  assert.ok(z[2] > 1.4 * z[0], `zenith ${z.map((v) => v.toFixed(3))}`);
 });

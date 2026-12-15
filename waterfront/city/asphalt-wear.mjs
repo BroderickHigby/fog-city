@@ -13,6 +13,13 @@
 //    Polished wheel paths are smoother, so at grazing angles they catch the sky and a
 //    low sun in long streaks, as worn asphalt does.
 //  - near detail (saw-cut patches, glossy crack sealer) keeps its near fade.
+// v3 (jefferson-fixes, 2026-12-15): with the sky light at full sky brightness (look/sky-fill.js) and the clear sun at
+// 1.44, a roughness share of 0.32 on ~1 m wide wheel paths (0.78 -> 0.53) tripled the sky's grazing reflection
+// (three's DFG at n.v 0.22: 0.033 -> 0.133), so the whole carriageway read milky grey with one broad sheen. The paths
+// now polish to ~0.64 (the streak stays, narrower, the asphalt keeps its dark albedo) and the floor is 0.58. The crack
+// sealer was drawn at full strength across its anti-aliasing band (5 cm of sealer spread over ~15 cm at 20 m) and
+// cut its roughness by 0.4, so every saw-cut patch toward a low sun showed as a light, hard-edged rectangle. The
+// band now keeps the sealer's true area (coverage 0.05 / (0.05 + aa)) and the sealer and patch lose little roughness.
 const WIDTH = 'widthM = clamp( widthM, 4.0, 60.0 );';
 const ROUGHNESS_ANCHOR = '#include <normal_fragment_begin>';
 
@@ -27,15 +34,17 @@ export const ASPHALT_WEAR = Object.freeze({
   /** Footprint across the road (m per pixel) over which the paths settle to their lane average. */
   settle: Object.freeze([0.3, 1.2]),
   /** Roughness removed at a wheel-path centre, on the oil strip, on fresh surfacing, on crack sealer and in a patch. */
-  wheelGloss: 0.32, oilGloss: 0.1, freshGloss: 0.12, sealGloss: 0.4, patchGloss: 0.1,
+  wheelGloss: 0.18, oilGloss: 0.06, freshGloss: 0.06, sealGloss: 0.15, patchGloss: 0.03,
   /** Roughness added (+) or removed (-) per unit of ageing noise away from 0.5. */
   ageRough: 0.2,
   /** Darkening of the oil strip, and the albedo of fresh surfacing against the aged remainder (mean kept near 1). */
   oilDark: 0.09, fresh: Object.freeze([0.84, 0.85, 0.87]), aged: 1.05,
   /** Fresh sections: the share of the ~45 m noise above these values. */
   freshBand: Object.freeze([0.56, 0.68]),
+  /** Width (m) of the crack sealer's band: wider anti-aliasing spreads that much sealer, it does not add more. */
+  sealWidth: 0.05,
   /** The wear never takes the roughness below this (or below what the surface already had). */
-  roughFloor: 0.3,
+  roughFloor: 0.58,
 });
 
 /**
@@ -113,7 +122,8 @@ const wear = (ribbon) => /* glsl */ `
           float aa = 0.012 + 0.65 * fcPixelM;
           float fill = 1.0 - smoothstep( -aa, aa, edge );
           float seal = 1.0 - smoothstep( 0.018, 0.05 + aa, abs( edge ) );
-          seal *= 1.0 - smoothstep( 0.025, 0.11, fcPixelM );
+          // Keep the sealer's own area once the band widens past it (a sub-pixel line is no brighter, only fainter).
+          seal *= ( ${f(W.sealWidth)} / ( ${f(W.sealWidth)} + aa ) ) * ( 1.0 - smoothstep( 0.025, 0.11, fcPixelM ) );
           // Patches are fresher (smoother) and the bitumen sealer is glossy.
           tone *= mix( 1.0, ( 1.0 - fill * ( 0.24 + offset.y * 0.11 ) ) * ( 1.0 - seal * ( 0.19 + 0.28 * fcG ) ), fcWear );
           rough *= mix( 1.0, ( 1.0 - fill * ${f(W.patchGloss)} ) * ( 1.0 - seal * ${f(W.sealGloss)} ), fcWear );
@@ -148,5 +158,5 @@ export function installAsphaltWear(material) {
     before.call(this, shader, renderer);
     shader.fragmentShader = patchAsphaltWear(shader.fragmentShader);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v2`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:asphalt-wear-v3`;
 }
