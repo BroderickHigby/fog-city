@@ -12,6 +12,16 @@ const STARTS = {
 };
 const RIDE_SECONDS = 600;
 
+/**
+ * May the game's driver stand now? A light or sign holds it, it is at the stop (`stopped`), a rider gets in or
+ * out, a fare is let out, or the player has the wheel. A rider aboard (on the way to the drop-off) and no fare at
+ * all are no reason to stand: the game's dispatch tries every second, so 2 minutes without a fare count too
+ * (CodeRabbit, PR 249).
+ */
+export function mayStand(v, stopped) {
+  return Boolean(v.waitingFor || stopped || ['boarding', 'exiting', 'alighting', 'walking-off'].includes(v.fare.passenger) || v.fare.phase === 'complete' || v.mode !== 'tour');
+}
+
 function scenarioFor(start, name) {
   return {
     id: 'ride-' + start,
@@ -35,10 +45,9 @@ function scenarioFor(start, name) {
           const d = Math.hypot(v.car.x - last.x, v.car.z - last.z), dt = v.t - lastT;
           if (d < 60) metres += d; // (a rescue's jump is not driving)
           last = { x: v.car.x, z: v.car.z }; lastT = v.t;
-          // Standing with nothing to wait for: no light or sign, not at the stop for a rider, no fare being let out.
           const still = Math.abs(v.car.speed) < .5, target = v.fare.target;
           const stopped = still && target && Math.hypot(target.x - v.car.x, target.z - v.car.z) < 15;
-          const held = v.waitingFor || stopped || ['boarding', 'boarded', 'exiting', 'alighting', 'walking-off'].includes(v.fare.passenger) || v.fare.phase === 'complete' || !v.fare.phase || v.mode !== 'tour';
+          const held = mayStand(v, stopped);
           stood = still && !held ? stood + dt : 0;
           atStop = stopped ? atStop + dt : 0;
           if (stood > longest) { longest = stood; where = { x: Math.round(v.car.x), z: Math.round(v.car.z) }; }

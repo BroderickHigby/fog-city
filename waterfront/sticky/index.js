@@ -312,7 +312,8 @@ export function attachSticky(ctx) {
     if (shift.on && shift.booked && (trip !== shift.booked.tripId || phase !== 'pickup')) shift = unbookFare(shift, shift.booked.tripId);
     seen.trip = trip; seen.phase = phase;
     if (events.length) shift = styleEvents(shift, events);
-    if (!paused) shift = tickShift(shift, dt);
+    // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
+    if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
     // no passenger and nothing asked for a while: ask again (a hail ahead, or dispatch)
     if (shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
     if (shift.on && shift.done) endShift();
