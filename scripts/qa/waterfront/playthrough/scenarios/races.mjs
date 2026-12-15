@@ -387,3 +387,37 @@ scenarios.push({
     if (r.ok) await paidOnce(s, 'After race 2');
   },
 });
+
+scenarios.push({
+  id: 'race-pad',
+  title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; B and A on the result card',
+  query: { view: 'wharf' },
+  page,
+  minutes: 30,
+  async run(s) {
+    const open = await openAndDrive(s, 'wharf');
+    if (!open.ok) return;
+    const list = await s.step('View opens the course list; the d-pad, then View again', async () => {
+      await s.goal({ kind: 'brake' });
+      await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15, every: 150 });
+      await s.goal({ kind: 'idle' });
+      await s.tap(8, 8);
+      const v = await s.until('the course list', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
+      // (a pad player tries to move to row 2: d-pad down, button 13)
+      await s.tap(13, 8);
+      await s.pass(.5);
+      await s.quiet('moved', 15);
+      await s.tap(8, 8);
+      const g = await s.until('the race to start', (v) => RACING.includes(v.race.phase), { sim: 10, wall: 60 });
+      return { rows: v.race.menu?.map((r) => r.id), course: g.race.course, row2: v.race.menu?.[1]?.id ?? null, gotRow2: g.race.course === v.race.menu?.[1]?.id };
+    });
+    if (!list.ok) return;
+    const r = await raceOnce(s, 'Race');
+    if (!r.ok) return;
+    await s.step('B on the result card', async () => {
+      await s.tap(1, 8);
+      const v = await s.pass(1.5);
+      return { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
+    });
+  },
+});
