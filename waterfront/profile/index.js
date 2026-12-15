@@ -5,6 +5,7 @@
 // A player is made on the server only when someone opens the panel or starts a race (or reports a name).
 import { boardSetup, createBoardClient, recordLocal } from './api.mjs';
 import { registerOnlineService } from '../online-safety/accounts.mjs';
+import { needsRules } from '../online-safety/rules.mjs';
 import { COURSES } from '../race/courses.mjs';
 import { courseRecord } from '../sticky/board.mjs';
 import { createProfilePanel } from './panel.js';
@@ -17,7 +18,8 @@ export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
   const tag = document.querySelector('meta[name="fog-city-board"]');
   const setup = boardSetup(location.search, tag && { url: tag.getAttribute('content'), email: tag.dataset.email }, location.hostname);
   if (!setup.on) return null;
-  const client = createBoardClient({ base: setup.base, storage });
+  // (inside the apps, no player is made until the player agrees to the rules for online play: the panel asks)
+  const client = createBoardClient({ base: setup.base, storage, waits: () => needsRules() });
   const courses = COURSES.flatMap(({ id, name }) => {
     const record = courseRecord(id);
     return record.shared ? [{ id: record.id, name }] : [];

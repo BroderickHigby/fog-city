@@ -11,6 +11,7 @@ import { REPORT_REASONS, createProfilePanel } from './panel.js';
 import { attachProfile } from './index.js';
 import { deleteOnlineData, deleteSummary, registerOnlineService } from '../online-safety/accounts.mjs';
 import { hideDriver, isHidden, useHiddenStorage } from '../online-safety/hidden.mjs';
+import { RULES_PAGE, RULES_VERSION, needsRules, rulesAgreed, useRulesStorage } from '../online-safety/rules.mjs';
 import { startBoard } from '../../server/leaderboard/test/helpers.mjs';
 import { REPORT_WHY } from '../../server/leaderboard/app.mjs';
 import { COURSES } from '../../server/leaderboard/courses.mjs';
@@ -258,6 +259,24 @@ test('a report with no board answering is offline, with no player yet and with o
   assert.deepEqual(down.sent.map((s) => [s.to, s.auth]), [['POST /reports', 'Bearer ' + PLAYER.token]]);
 });
 
+test('while online play waits for the rules (inside the apps), the client makes no player, sends no report and starts no run', async () => {
+  let waiting = true;
+  const { fetch, sent } = fakeFetch({ 'POST /players': [201, PLAYER], 'POST /reports': [200, { reported: true }], 'POST /runs': [200, { runToken: 't' }], 'GET /courses/north/top': [200, { entries: [] }] });
+  const client = createBoardClient({ base: 'http://board.test', storage: memoryStorage(), fetch, waits: () => waiting });
+  assert.equal(client.off, true);
+  assert.equal((await client.signIn()).off, true);
+  assert.equal((await client.ensurePlayer()).off, true);
+  assert.deepEqual(await client.report('Rude-Name', 'name', 'north'), { ok: false, message: 'Join the leaderboard to send a report.' });
+  assert.deepEqual(await client.startRun('north'), { offline: true });
+  assert.equal((await client.top('north')).ok, true, 'the lists stay readable');
+  assert.deepEqual(sent.map((s) => s.to), ['GET /courses/north/top']);
+  // (the player agreed)
+  waiting = false;
+  assert.equal(client.off, false);
+  assert.equal((await client.ensurePlayer()).ok, true);
+  assert.deepEqual(sent.map((s) => s.to), ['GET /courses/north/top', 'POST /players']);
+});
+
 test('reports against a real board: another driver\'s name goes in; one\'s own and a name nobody has are refused', async (t) => {
   const b = await startBoard();
   t.after(() => b.close());
@@ -495,6 +514,70 @@ test('"Delete my online data" asks in the panel, deletes every online account an
   await pending;
   assert.equal(note(panel), 'Deleted your leaderboard player (name, times, ghosts, email) and your multiplayer account (driver name, races, reports about you). To play online again, join the lobby or the leaderboard.');
   assert.deepEqual([shown('Join the leaderboard'), shown('Delete my online data')], [true, false]);
+});
+
+/** Pretends that the page runs inside the apps (online-safety/accounts.mjs inApp), with `search`; undone after the test. */
+function insideApps(t, search = '?analytics=off', hostname = 'local') {
+  Object.defineProperty(globalThis, 'location', { value: { protocol: 'fogcity-game:', search, hostname }, configurable: true, writable: true });
+  const rules = memoryStorage();
+  useRulesStorage(rules);
+  t.after(() => { delete globalThis.location; useRulesStorage(memoryStorage()); });
+  return rules;
+}
+const rulesCard = (panel) => tree(panel).find((x) => x.className === 'fc-ask') ?? null;
+
+test('inside the apps, Join the leaderboard asks the rules first: Not now makes no player, Agree and play online joins', async (t) => {
+  const rules = insideApps(t);
+  const client = fakeClient();
+  const signIn = client.signIn;
+  client.signIn = async () => (needsRules() ? { off: true, data: { name: null, email: null } } : signIn());
+  Object.defineProperty(client, 'off', { get: () => needsRules() });
+  const { element: panel } = await openPanel(client);
+  assert.equal(summaryText(panel), 'Leaderboard · not joined');
+  const first = press(panel, 'Join the leaderboard');
+  const card = rulesCard(panel);
+  assert.ok(card, 'the rules are asked in the panel');
+  assert.equal(card.children[0].textContent, 'Rules for online play');
+  assert.match(card.textContent, /We have no tolerance for offensive names or abuse/);
+  const link = tree(card).find((x) => x.tag === 'a');
+  assert.deepEqual([link.href, link.target, link.rel, link.textContent], [RULES_PAGE, '_blank', 'noopener', 'Read all the rules']);
+  assert.deepEqual(buttonsIn(card).map((b) => b.textContent), ['Agree and play online', 'Not now']);
+  press(card, 'Not now');
+  await first;
+  assert.equal(rulesCard(panel), null, 'the question is gone');
+  assert.deepEqual([rulesAgreed(), rules.map.has('fogcity.rules.v1'), summaryText(panel)], [false, false, 'Leaderboard · not joined']);
+  const again = press(panel, 'Join the leaderboard');
+  press(rulesCard(panel), 'Agree and play online');
+  await again;
+  await until(() => summaryText(panel) === 'Leaderboard · Me-0001', 'the player');
+  assert.equal(rulesAgreed(), true);
+  assert.equal(JSON.parse(rules.map.get('fogcity.rules.v1')).version, RULES_VERSION);
+  assert.equal(rulesCard(panel), null);
+});
+
+test('inside the apps the page makes no leaderboard player until the player agrees to the rules', async (t) => {
+  const b = await startBoard();
+  globalThis.document = fakeDocument();
+  globalThis.localStorage = memoryStorage();
+  insideApps(t, '?board=1&boardUrl=' + encodeURIComponent(b.base), 'localhost');
+  useHiddenStorage(memoryStorage());
+  const page = attachProfile({ race: { info: () => ({ phase: 'idle' }) }, pollMs: 60_000 });
+  t.after(async () => {
+    page.stop();
+    registerOnlineService('leaderboard', { label: '', remove: async () => ({ ok: true }) })(); // (takes this page's leaderboard off the list)
+    delete globalThis.localStorage;
+    await b.close();
+  });
+  const panel = page.panel.element;
+  panel.open = true;
+  panel.dispatchEvent(new Event('toggle'));
+  await until(() => summaryText(panel) === 'Leaderboard · not joined', 'the panel, not joined');
+  assert.equal(localStorage.getItem('fogcity.board.v1'), null, 'no player on this device');
+  const pending = press(panel, 'Join the leaderboard');
+  press(rulesCard(panel), 'Agree and play online');
+  await pending;
+  await until(() => /-\d{4}$/.test(summaryText(panel)), 'the new player');
+  assert.ok(JSON.parse(localStorage.getItem('fogcity.board.v1')).token, 'the player is made once the player agreed');
 });
 
 /** The game page with its leaderboard (index.js attachProfile) against board `b`, its player made by opening the panel. */

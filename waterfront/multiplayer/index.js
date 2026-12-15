@@ -22,6 +22,7 @@ import { SMOOTH, createTrack } from './smooth.mjs';
 import { createUi } from './ui.js';
 import { deleteOnlineData, deleteSummary, inApp, registerOnlineService } from '../online-safety/accounts.mjs';
 import { hideDriver, isHidden, onHiddenChange, shownName } from '../online-safety/hidden.mjs';
+import { agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.mjs';
 
 const SEND_EVERY = HZ / MP.poseHz, LOBBY_SEND_EVERY = HZ / MP.lobbyPoseHz;
 /** A lobby car is drawn this far in the past (ms): two of its slower messages and a little more. */
@@ -35,6 +36,10 @@ const WHY = Object.freeze({ fare: 'Finish your fare first.', foot: 'Get back in 
 /** Set by "Delete my online data": this device makes no new account and joins no lobby until the player joins again. */
 const OFF_KEY = 'fogcity.mp.off.v1';
 const THANKS = 'Thanks. We aim to review every report within one day. You will not see this driver again; Hidden drivers below shows them again.';
+/** The answer to Join and Make a room when the player chose "Not now" on the rules for online play. */
+const NOT_AGREED = Object.freeze({ message: 'Online play stays off until you agree to the rules.' });
+/** The hint, inside the apps before the rules, once the player has driven this long with nothing else to do (ticks). */
+const HINT_AFTER = 20 * HZ;
 
 /**
  * setup: { base, room } (setup.mjs). scene, $ (getElementById), ground(x, z), springs(car) (a resting
@@ -66,9 +71,12 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const full = new Set();
   // Who is online (online.mjs): everyone with the game open, on the maps; where this player is, for it.
   let whereNow = null, online = null;
+  // Inside the apps the player agrees to the rules for online play before the game makes an account or joins
+  // the lobby (online-safety/rules.mjs): until then this page is offline, as after "Delete my online data".
+  let rules = needsRules(), hinted = false, calm = 0;
   // The lobby (protocol.mjs: the open rooms): everyone joins it once they are driving, unless they left it
   // (or deleted their online data on this device: then nothing starts until they join again).
-  let lobby = !off, lobbyAt = 0, started = false;
+  let lobby = !off && !rules, lobbyAt = 0, started = false;
 
   // ----------------------------------------------------------------------------------- the courses
   let built = null;
@@ -263,7 +271,14 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   /** After a new name or a sign-in: the room learns it when this page comes in again. */
   function rejoin() { const code = room?.code; if (code) { leave(false); void enter(code); } }
   // (the apps show no "Sign in with Google": an app that offers it must offer Sign in with Apple too, App Store Review Guideline 4.8)
-  function showAccount() { ui.setAccount(off ? null : identity.account, { googleClientId: app ? null : serverConfig?.googleClientId ?? null, off, app }); }
+  function showAccount() { ui.setAccount(off || rules ? null : identity.account, { googleClientId: app ? null : serverConfig?.googleClientId ?? null, off, rules, app }); }
+  /** The rules for online play, asked in the panel while online play waits for them: true once the player agreed. */
+  async function rulesOk() {
+    if (!rules) return true;
+    if (!(await ui.askRules())) return false;
+    agreeToRules();
+    return true;
+  }
 
   /** "Delete my online data", this service's part: the account on the server and everything kept here. */
   async function removeAccount() {
@@ -297,9 +312,9 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   onHiddenChange(() => { if (!room) return; for (const [slot] of others()) showView(slot); refresh(); });
 
   const ui = createUi({ $, courses, slotColour, app, on: {
-    quick: () => { full.clear(); lobby = true; return quick(); },
-    create: () => enter(makeRoomCode()),
-    join: (code) => enter(code),
+    async quick() { if (!(await rulesOk())) return NOT_AGREED; full.clear(); lobby = true; return quick(); },
+    create: async () => ((await rulesOk()) ? enter(makeRoomCode()) : NOT_AGREED),
+    join: async (code) => ((await rulesOk()) ? enter(code) : NOT_AGREED),
     // (leaving the lobby keeps this page out of it until the player joins again; leaving a private room goes back to the lobby)
     leave: () => { if (room?.open) lobby = false; else { lobby = true; lobbyAt = Date.now() + 1500; } leave(); },
     invite: () => inviteLink(),
@@ -335,15 +350,26 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   // (the panel's Drivers online list: nobody after "Delete my online data")
   onOnlineChange(() => ui.setOnline(off ? [] : driversOnline()));
   // (who this device is, and whether Google sign-in is on: asked in the background, the drive does not wait;
-  // after "Delete my online data" nothing is asked until the player joins again)
-  if (off) { started = true; showAccount(); } else {
-    void identity.config().then((c) => { serverConfig = c; return off ? null : identity.start(); }).then((s) => {
+  // after "Delete my online data", or before the rules inside the apps, nothing is asked until the player joins)
+  function goOnline() {
+    void identity.config().then((c) => { serverConfig = c; return off || rules ? null : identity.start(); }).then((s) => {
       started = true;
-      if (off) return;
+      if (off || rules) return;
       online ??= startOnline({ base: setup.base, session: () => identity.token, where: () => whereNow });
       if (s?.ok) showAccount(); else ui.setAccount(identity.account, { offline: true, app });
     });
   }
+  if (off || rules) { started = true; showAccount(); } else goOnline();
+  // (the player agreed to the rules, in this panel or in the Leaderboard panel: online play starts, and the lobby
+  // is joined once they drive; Join, pressed in this panel, goes on at once, so the lobby waits a moment for it)
+  onRulesAgreed(() => {
+    if (!rules) return;
+    rules = false;
+    showAccount();
+    if (off) return;
+    lobby = true; lobbyAt = Date.now() + 5000; started = false;
+    goOnline();
+  });
 
   addEventListener('keydown', (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
@@ -361,7 +387,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       ticks++;
       whereNow = away || !car ? null : { x: car.x, z: car.z, heading: car.heading };
       simClock += TICK_MS;
-      if (wanted && !room && !link && !entering && Date.now() >= wantedAt) {
+      if (wanted && !rules && !room && !link && !entering && Date.now() >= wantedAt) {
         // (the room a link named: a server that does not answer at once, as while the city is still loading, is asked again a few times)
         const code = wanted; wanted = null;
         void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else { if (r.banned) lobby = false; ui.say(r.message, true); } });
@@ -371,6 +397,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         void quick(true);
         // (a server that did not answer at the start: its settings, such as Google sign-in, are asked for again)
         if (!serverConfig?.version) void identity.config().then((c) => { if (c?.version) { serverConfig = c; showAccount(); } });
+      }
+      // (inside the apps, before the rules: one hint per page, once the player has driven a while with nothing else to do)
+      if (rules && !hinted && !off && car && !away && !foot) {
+        if (blocked()) calm = 0;
+        else if (++calm > HINT_AFTER) { hinted = true; ui.toast('Race other drivers online: choose Multiplayer.'); }
       }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
@@ -450,7 +481,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     propose: (courseId) => link?.send({ t: 'race', a: 'propose', course: courseId }) ?? false,
     answer: (a) => link?.send({ t: 'race', a }) ?? false,
     report: (slot, why) => report(slot, why),
-    info: () => ({ on: true, off, app, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
+    info: () => ({ on: true, off, rules, app, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
       room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, pid: p.pid, hidden: hiddenSlot(slot), car: p.car, member: p.member, metre: p.metre,
         x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
       race: race.info(), cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),

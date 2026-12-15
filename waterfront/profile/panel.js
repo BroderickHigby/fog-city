@@ -4,8 +4,9 @@
 import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
 import { formatTime } from './watch.mjs';
 import { deleteOnlineData, deleteSummary } from '../online-safety/accounts.mjs';
-import { askInline, askReason } from '../online-safety/ask.js';
+import { askInline, askReason, askRules } from '../online-safety/ask.js';
 import { HIDDEN_NAME, hideDriver, isHidden, onHiddenChange, showDriver } from '../online-safety/hidden.mjs';
+import { RULES_PAGE, RULES_TEXTS, RULES_VERSION, agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.mjs';
 
 /** The reasons a player can give for reporting a name on the list (server/leaderboard/app.mjs REPORT_WHY). */
 export const REPORT_REASONS = Object.freeze([{ why: 'name', label: 'Offensive name' }, { why: 'cheating', label: 'Cheating' }, { why: 'other', label: 'Other' }]);
@@ -66,6 +67,7 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
   const deleteBtn = el('button', { type: 'button', className: 'danger', textContent: 'Delete my online data' });
   const deleteAsk = el('div', {}); // (its question, under the buttons)
   const joinBtn = el('button', { type: 'button', className: 'quiet', textContent: 'Join the leaderboard', hidden: true });
+  const rulesAsk = el('div', {}); // (inside the apps: the rules for online play, asked under the buttons before the first player)
   const note = el('p', { className: 'note', role: 'status' });
   const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name })));
   const topList = el('ol', { ariaLabel: 'Fastest times' });
@@ -76,7 +78,7 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
     ...(courses.length ? [el('div', { className: 'row' }, courseSelect), topList, listAsk] : []),
     el('div', { className: 'row' }, nameInput, renameBtn),
     emailRow, consentLabel,
-    el('div', { className: 'row' }, removeEmailBtn, deleteBtn, joinBtn), deleteAsk, note);
+    el('div', { className: 'row' }, removeEmailBtn, deleteBtn, joinBtn), rulesAsk, deleteAsk, note);
   // (typing in the panel never reaches the game's key handlers)
   for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => e.stopPropagation());
   host.append(panel);
@@ -192,7 +194,18 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
       say(deleteSummary(r));
     } finally { deleteBtn.disabled = false; }
   };
-  joinBtn.onclick = async () => { retryDelete = false; client.join(); await refresh(); };
+  joinBtn.onclick = async () => {
+    // (inside the apps the player agrees to the rules for online play first: online-safety/rules.mjs)
+    if (needsRules()) {
+      if (!(await askRules(rulesAsk, { text: RULES_TEXTS[RULES_VERSION], page: RULES_PAGE }))) return;
+      client.join();
+      agreeToRules();
+    } else client.join();
+    retryDelete = false;
+    await refresh();
+  };
+  // (the player agreed in the Multiplayer panel: this panel shows the player, made once the panel was opened)
+  onRulesAgreed(() => { refresh().catch((error) => console.warn('leaderboard:', error)); });
 
   panel.addEventListener('toggle', () => {
     if (!panel.open) return;

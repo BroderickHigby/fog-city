@@ -89,6 +89,7 @@ The only words that players see from each other are driver names. The game has n
 | A way to report content, and timely action | **Report** beside each driver name: in the Multiplayer panel (the drivers in the room, and **Drivers online** for the other drivers on the map) and on each fastest-times list. Three reports of a name as offensive reset the name at once. The owner reviews reports within one day and can reset a name or close an account. |
 | A way to block abusive users | **Hide** beside each driver name. A reported driver is hidden at once. **Hidden drivers** in the Multiplayer panel shows them again. |
 | Published contact information | The support page (`https://fogcity.fun/support/`) and the privacy policy, both in the game menu. |
+| Users agree to terms that say there is no tolerance for objectionable content or abusive users | In the apps the game makes no online account until the player agrees to the rules for online play. The question comes when the player chooses **Join the lobby**, **Make a private room** or **Join** in the Multiplayer panel, or **Join the leaderboard** in the Leaderboard panel: the rules, a link to all of them on the support page, **Agree and play online** and **Not now** (`waterfront/online-safety/rules.mjs`). The rules say: "We have no tolerance for offensive names or abuse." |
 
 ## When to change these answers
 

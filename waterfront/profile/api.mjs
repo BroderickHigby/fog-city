@@ -71,9 +71,15 @@ export function localName(storage) {
   return local.name;
 }
 
-export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000 } = {}) {
+/**
+ * waits(): true while online play waits for the player to agree to the rules (inside the apps:
+ * online-safety/rules.mjs needsRules). Until then the client makes no player and posts nothing, as after
+ * "Delete my online data"; the lists stay readable.
+ */
+export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fetch = globalThis.fetch, timeoutMs = 8000, waits = () => false } = {}) {
   let identity = readJson(storage, KEY, null);
   let online = null; // null: not tried yet
+  const isOff = () => Boolean(waits()) || readJson(storage, OFF_KEY, false);
 
   async function call(method, path, body, signed = true) {
     if (!fetch) { online = false; return { offline: true }; }
@@ -102,7 +108,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
    * starts a race leaves nothing on the server.
    */
   async function signIn() {
-    if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
+    if (isOff()) return { off: true, data: { name: null, email: null } };
     if (identity) {
       const me = await call('GET', '/players/me');
       if (me.ok) { identity = { ...identity, name: me.data.name }; writeJson(storage, KEY, identity); return me; }
@@ -119,7 +125,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
   }
 
   async function loadOrCreatePlayer() {
-    if (readJson(storage, OFF_KEY, false)) return { off: true, data: { name: null, email: null } };
+    if (isOff()) return { off: true, data: { name: null, email: null } };
     if (identity) {
       const me = await call('GET', '/players/me');
       if (me.ok) { identity = { ...identity, name: me.data.name }; writeJson(storage, KEY, identity); return me; }
@@ -136,7 +142,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
   return {
     get online() { return online; },
     get name() { return identity?.name ?? null; },
-    get off() { return readJson(storage, OFF_KEY, false); },
+    get off() { return isOff(); },
     join() { writeJson(storage, OFF_KEY, null); },
     ensurePlayer,
     signIn,
@@ -159,7 +165,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
      * player joins again.
      */
     async report(name, why, courseId) {
-      if (readJson(storage, OFF_KEY, false)) return { ok: false, message: JOIN_TO_REPORT };
+      if (isOff()) return { ok: false, message: JOIN_TO_REPORT };
       if (!identity) {
         const me = await ensurePlayer();
         if (me.off) return { ok: false, message: JOIN_TO_REPORT };
@@ -168,7 +174,7 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
       }
       return call('POST', '/reports', { name, why, courseId });
     },
-    startRun: (courseId) => (identity ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
+    startRun: (courseId) => (identity && !isOff() ? call('POST', '/runs', { courseId }) : Promise.resolve({ offline: true })),
     finishRun: (runToken, courseId, timeMs) => call('POST', '/runs/finish', { runToken, courseId, timeMs }),
     top: (courseId) => call('GET', `/courses/${encodeURIComponent(courseId)}/top`, undefined, false),
     /** Sends the packed run of the player's best time on a course (waterfront/ghost). The board takes it only for the time it holds. */

@@ -151,7 +151,9 @@ test('support: player safety says how to report, hide and delete, and how fast w
   assert.match(html, /<strong>Drivers online<\/strong>/);
   // the rules that a report is measured against, where the policy links them
   assert.match(html, /<h3 id="rules">What are the rules for online play\?<\/h3>/);
-  assert.match(text, /We do not accept offensive names or abuse/);
+  assert.match(text, /We have no tolerance for offensive names or abuse/);
+  // (the apps ask the player to agree to these rules before online play: waterfront/online-safety/rules.mjs)
+  assert.match(text, /In the Mac, iPhone and iPad apps, you agree to these rules before you play online/);
   assert.ok(pages.privacy.includes('href="../support/#rules"'));
   assert.match(html, /<strong>Hide<\/strong>/);
   assert.match(html, /<strong>Hidden drivers<\/strong>/);
