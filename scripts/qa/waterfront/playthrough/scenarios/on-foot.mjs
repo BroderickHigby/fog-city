@@ -50,14 +50,15 @@ async function getIn(s, kind = 'taxi', { sim = 15 } = {}) {
 async function walk(s, what, points, { run = false, within = 1.5, sim = 300, stall = 40, done = null } = {}) {
   const t0 = s.last.t, from = s.last.onFoot;
   const end = { x: points.at(-1)[0], z: points.at(-1)[1] };
-  let best = Infinity, since = t0;
+  // (progress: the walker moves 2 m from where it last stood; a walk round a car takes it farther from the end for a while)
+  let anchor = from, since = t0;
   await s.goal({ kind: 'foot-path', points, run, within });
   const v = await s.until(what, (v) => (done ? done(v) : v.onFoot && Math.hypot(v.onFoot.x - end.x, v.onFoot.z - end.z) < within + .3), { sim,
     fail: (v) => {
       if (!v.onFoot) return 'the walker is gone (the player is no longer on foot)';
       if (v.onFoot.y < -5) return `the walker fell through the ground (y ${v.onFoot.y.toFixed(1)})`;
       const d = Math.hypot(v.onFoot.x - end.x, v.onFoot.z - end.z);
-      if (d < best - 2) { best = d; since = v.t; }
+      if (Math.hypot(v.onFoot.x - anchor.x, v.onFoot.z - anchor.z) > 2) { anchor = v.onFoot; since = v.t; }
       return v.t - since > stall ? `the walker made no progress for ${stall} s (${Math.round(d)} m to go)` : null;
     } });
   await s.goal({ kind: 'idle' });
@@ -117,6 +118,33 @@ async function driveOff(s, metres = 30, { sim = 25, route = false } = {}) {
   return null;
 }
 
+/**
+ * Walk to the cab until B would get into it, as a player does: to the door side first; when a car stands
+ * in the way (a street car queued beside the cab) or the walker is stuck, round to the other side, the
+ * front or the back. `cab`: { x, z, heading }.
+ */
+export async function walkToCab(s, cab, { run = true, sim = 120, first = [] } = {}) {
+  const c = { x: cab.x, z: cab.z, heading: cab.heading, halfWidth: 1 };
+  const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), from = s.last.onFoot;
+  const rx = Math.cos(c.heading), rz = Math.sin(c.heading), side = Math.sign((from.x - c.x) * rx + (from.z - c.z) * rz) || 1;
+  // (a point by the cab: `along` m ahead, `out` m to the walker's side, -out to the far side; 5.5 m out is clear of a car beside the door)
+  const at = (along, out) => [c.x + fx * along + rx * out * side, c.z + fz * along + rz * out * side];
+  // Each way: the points round the cab's corners (clear of a car that stands at the door side), then the spot.
+  const spots = [[at(0, 2.2)], [at(5, 5.5), at(5, -2.6), at(0, -2.2)], [at(5, 5.5), at(3.6, 0)], [at(-5, 5.5), at(-3.6, 0)]];
+  const tried = [];
+  for (const [k, spot] of spots.entries()) {
+    try {
+      const r = await walk(s, 'the cab', [...(k ? [] : first), ...spot], { run, sim, stall: k ? 20 : 25, done: (v) => foot(v).target?.kind === 'taxi' });
+      if (foot(s.last).target?.kind === 'taxi') return { ...r, spot: ['door side', 'far side', 'front', 'back'][k], tried };
+      tried.push({ spot: k, why: 'at the spot, B would not get in', prompt: foot(s.last).prompt, target: foot(s.last).target?.kind ?? null });
+    } catch (error) {
+      if (!(error instanceof StepFailed) || !s.last.onFoot) throw error;
+      tried.push({ spot: k, why: error.message, prompt: foot(s.last).prompt, target: foot(s.last).target?.kind ?? null });
+    }
+  }
+  throw new StepFailed('The walker could not reach the cab from any side', { tried });
+}
+
 /** Book a fare (X on the pad) and take the rider aboard. */
 async function takeRider(s) {
   const before = s.last.fare.tripId;
@@ -156,7 +184,7 @@ const walkBack = {
     await s.step('Walk 100 m along the sidewalk', async () => { there = await sidewalk(s, 0, 100); return walk(s, 'the end of 100 m of sidewalk', there); });
     await s.step('Run back to the cab', async () => {
       const c = s.last.car, back = [...(there ?? []).slice().reverse(), besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)];
-      return walk(s, 'the cab', back, { run: true, done: (v) => foot(v).target?.kind === 'taxi' });
+      return walkToCab(s, c, { first: back.slice(0, -1) });
     });
     await s.step('Get back in (B)', () => getIn(s, 'taxi'));
     await s.step('Drive on 200 m', async () => {
@@ -214,9 +242,9 @@ const fareAboard = {
       const a = await walk(s, '15 m away', [away], { sim: 60 });
       await s.pass(20);
       const mid = { fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value, left: s.last.fare.left };
-      await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, done: (v) => foot(v).target?.kind === 'taxi' });
+      const back = await walkToCab(s, c);
       if (s.last.fare.tripId !== trip || s.last.fare.phase !== 'drop') throw new StepFailed(`The fare is "${s.last.fare.phase}" after the walk`, { mid, before });
-      return { away: a, mid, before, valueAfter: s.last.fare.value };
+      return { away: a, back, mid, before, valueAfter: s.last.fare.value };
     });
     await s.step('Get back in (B)', () => getIn(s, 'taxi'));
     await s.step('Finish the fare', () => finishFare(s, trip));
@@ -256,7 +284,7 @@ const farePickup = {
     await s.step('Get back in (B)', async () => {
       if (!s.last.onFoot) return { already: true };
       const c = s.last.car;
-      if (foot(s.last).target?.kind !== 'taxi') await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { done: (v) => foot(v).target?.kind === 'taxi' });
+      if (foot(s.last).target?.kind !== 'taxi') await walkToCab(s, c, { run: false });
       return getIn(s, 'taxi');
     });
     await s.step('Pull up, the rider gets in, the fare is finished', async () => {
@@ -289,7 +317,7 @@ const sutro = {
       const X = -10586, Z = 1706, c = s.last.car;
       const path = [[X - 2, Z + 47], [X + 20, Z + 47], [X + 20, Z + 58], [X + 20, Z + 95], [X + 20, Z + 128]];
       const r = await walk(s, 'the top of the stairs', path, { sim: 300, stall: 45 });
-      const r2 = await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, sim: 120, stall: 40, done: (v) => foot(v).target?.kind === 'taxi' });
+      const r2 = await walkToCab(s, c);
       return { stairs: r, cab: r2 };
     });
     await s.step('Get in (B)', () => getIn(s, 'taxi'));
@@ -338,7 +366,7 @@ const anyCar = {
     await s.step('Walk back to the cab', async () => {
       const t = foot(s.last).taxiParked ?? taxi;
       const moved = Math.round(dist(t, taxi));
-      const r = await walk(s, 'the cab', [besideBody({ ...t, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, sim: 400, stall: 45, done: (v) => foot(v).target?.kind === 'taxi' });
+      const r = await walkToCab(s, t, { sim: 400 });
       return { ...r, taxiMovedWhileAway: moved };
     });
     await s.step('Get back in the cab (B)', async () => {
