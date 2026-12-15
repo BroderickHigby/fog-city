@@ -174,7 +174,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if entryURL == BundledSite.origin {
             // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
             // An automated run (the check, the App Store screenshots) reaches no server at all.
-            let (ruleName, ruleList) = qa ? ("FogCityOfflineNetwork", offlineContentRules) : ("FogCityGameNetwork", onlineContentRules)
+            let (ruleName, ruleList) = (qa || singlePlayerBeta) ? ("FogCityOfflineNetwork", offlineContentRules) : ("FogCityGameNetwork", onlineContentRules)
             WKContentRuleListStore.default().compileContentRuleList(forIdentifier: ruleName, encodedContentRuleList: ruleList) { [weak self] rules, _ in
                 guard let self, let rules else { self?.showError("The bundled game could not start its network rules. Quit and reopen Fog City.", retryable: false); return }
                 self.web.configuration.userContentController.add(rules)

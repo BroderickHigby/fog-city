@@ -15,9 +15,11 @@ import { existsSync } from 'node:fs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
 const args = process.argv.slice(2);
-const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits'].includes(arg));
+const unknown = args.find(arg => arg.startsWith('-') && !['--public-release','--check-host-limits','--apple-store'].includes(arg));
 if (unknown) throw Error('Unknown waterfront build option: ' + unknown);
 const release = args.includes('--public-release');
+const appleStore = args.includes('--apple-store');
+if (appleStore && !release) throw Error('App Store builds require a self-contained public release.');
 const paths = args.filter(arg => !arg.startsWith('-'));
 const checkHost = args.includes('--check-host-limits');
 if (checkHost && !release) throw Error('--check-host-limits requires --public-release.');
@@ -85,7 +87,7 @@ await build({
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
   },
-  plugins: [{
+  plugins: [...(appleStore ? [(await import('../scripts/qa/apple/fictional-signs.mjs')).fictionalSigns()] : []), {
     name: 'preload-driving-world',
     transformIndexHtml: {
       order: 'post',
@@ -126,6 +128,10 @@ await build({
   },
 });
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+if (appleStore) {
+  const { rewriteShopDirectory } = await import('../scripts/qa/apple/fictional-shops.mjs');
+  console.log('Fictional Apple storefronts:', rewriteShopDirectory(outDir));
+}
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
   const report = checkHostLimits(outDir, BINARY_LIMITS);
