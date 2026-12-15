@@ -23,11 +23,15 @@ pt.sink = (input, i) => {
     want.boost ? 'B' : '', want.drift ? 'D' : '', want.foot ? 'f' + Math.sign(q(want.forward, .5)) : '', flags.race ? 'race' : '', flags.tune ? 'tune' : ''].join('|');
   const key = want ? pedals + '|' + q(want.steer, .04) + '|' + q(Math.abs(speed), 3) : 'none';
   if (key === T.key) return;
-  const urgent = pedals !== T.pedals;
+  // (at a crawl the bot steers round a curb or a parked car: there a late steer turns the car into it, so a new
+  // angle holds the clock too; a swing of more than an eighth at speed holds it as well: a late swing makes the bot weave)
+  // (measured from the angle the Node side last took, so small steps that add up count too)
+  const steerJump = want ? Math.abs(want.steer - (T.steerTaken ?? 0)) : 0;
+  const urgent = pedals !== T.pedals || (want && !want.foot && steerJump > (Math.abs(speed) < 3 ? .02 : Number(globalThis.__ptSteerHold ?? .04)));
   T.key = key;
   T.pedals = pedals;
   T.pending = { want, speed, ...flags, tick: i?.simTick ?? null };
-  if (urgent && !T.held) { T.held = true; T.holds++; T.heldAt = pt.realNow(); pt.hold(true); keepFrames(); }
+  if (urgent && !T.held) { T.held = true; T.holds++; T.heldAt = pt.realNow(); pt.hold(true); pt.holdQuiet(true); keepFrames(); }
   T.changes = (T.changes ?? 0) + 1;
   // (a ping to the Node side, so it need not wait for its next look)
   try { window.__ptTouchPing?.(); } catch { /* no binding: the Node side's loop looks anyway */ }
@@ -62,14 +66,14 @@ function touchRects() {
 /** The Node side's look: what to touch now (and the boxes to touch), and a reset the bot asked for. */
 pt.touchTake = () => {
   const out = { pending: T.pending, reset: T.resetAsk, held: T.held };
-  if (T.pending) { out.rects = touchRects(); out.starts = { ...T.starts }; }
+  if (T.pending) { out.rects = touchRects(); out.starts = { ...T.starts }; T.steerTaken = T.pending.want?.steer ?? 0; }
   T.pending = null;
   T.resetAsk = null;
   return out;
 };
 pt.touchRelease = (fingers = null) => {
   if (fingers) T.fingers = fingers;
-  if (T.held) { T.held = false; T.sent++; T.heldMs += pt.realNow() - T.heldAt; pt.hold(false); }
+  if (T.held) { T.held = false; T.sent++; T.heldMs += pt.realNow() - T.heldAt; pt.holdQuiet(false); pt.hold(false); }
   return true;
 };
 /**

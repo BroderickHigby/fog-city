@@ -68,12 +68,17 @@ export class TouchPlayer {
     }
   }
   async pump() {
+    const tm = (this.timing ??= { pumps: 0, take: 0, place: 0, release: 0 });
+    let t0 = Date.now();
     const got = await this.s.page.evaluate(() => window.__pt?.touchTake?.() ?? null);
+    tm.take += Date.now() - t0;
     if (!got) return;
     if (got.pending) {
       const p = got.pending;
+      tm.pumps++;
+      t0 = Date.now();
       try { await this.place(fingersFor(p.want, got.rects, { speed: p.speed, race: p.race, tune: p.tune, starts: this.startsFor(got.starts) })); }
-      finally { await this.s.page.evaluate((names) => window.__pt.touchRelease(names), [...this.held.keys()]); }
+      finally { tm.place += Date.now() - t0; t0 = Date.now(); await this.s.page.evaluate((names) => window.__pt.touchRelease(names), [...this.held.keys()]); tm.release += Date.now() - t0; }
     } else if (got.held) await this.s.page.evaluate(() => window.__pt.touchRelease());
     return got.reset;
   }
@@ -106,9 +111,9 @@ export class TouchPlayer {
     }
     if (moved) {
       await this.send('touchMove', [...this.held]);
-      // (Chromium hands a touch move to the page when the next input comes: a second move a tenth of a pixel on
-      // flushes the first one at once)
-      if (process.env.PT_FLUSH !== '0') await this.send('touchMove', [...this.held].map(([n, p]) => [n, { x: p.x + .1, y: p.y }]));
+      // (Chromium hands a touch move to the page with its next frame; the page's quiet hold makes those frames
+      // quick, so no flush is needed. PT_FLUSH=1: a second move a tenth of a pixel on, which flushes the first)
+      if (process.env.PT_FLUSH === '1') await this.send('touchMove', [...this.held].map(([n, p]) => [n, { x: p.x + .1, y: p.y }]));
     }
     if (moved || fresh.length) await this.confirm(target);
   }

@@ -52,7 +52,7 @@ pt.draw = (on) => { drawing = Boolean(on); return drawing; };
 pt.drawing = () => drawing;
 
 // ------------------------------------------------------------------ the clock
-const warp = { on: false, slice: PT_OPTIONS.slice ?? .1, maxSpeed: PT_OPTIONS.maxSpeed ?? 4, hold: 0, frames: 0, startV: 0, startReal: 0, last: 0, simSeconds: 0, realSeconds: 0 };
+const warp = { on: false, slice: PT_OPTIONS.slice ?? .1, maxSpeed: PT_OPTIONS.maxSpeed ?? 4, hold: 0, quiet: 0, frames: 0, startV: 0, startReal: 0, last: 0, simSeconds: 0, realSeconds: 0 };
 let offset = 0; // virtual = real + offset while the warp is off
 function now() {
   if (!warp.on) return realNow() + offset;
@@ -108,6 +108,8 @@ realSetInterval(runDue, 25);
 let frameCallbacks = [], nextFrameId = 1, frameAsked = false;
 function onFrame() {
   frameAsked = false;
+  // (a quiet hold: the game's frames wait too, so the page is free for input at once; a picture still draws)
+  if (warp.on && warp.hold && warp.quiet && !drawing && frameCallbacks.length) { frameAsked = true; realRaf(onFrame); return; }
   const w = game();
   // (a fast machine: game time runs at most `maxSpeed` times the real time, so a load that takes two real
   // seconds is never more than a few game seconds; a frame that comes too soon takes no game time)
@@ -159,6 +161,9 @@ pt.setWarp = (on, slice = warp.slice) => {
   return warp.on;
 };
 pt.hold = (on) => { warp.hold = Math.max(0, warp.hold + (on ? 1 : -1)); return warp.hold; };
+/** A hold in which the game's own frame callbacks wait as well (no game time passes either way): for a page
+ *  file that only needs input events handled while it holds, as the touch player does. */
+pt.holdQuiet = (on) => { warp.quiet = Math.max(0, warp.quiet + (on ? 1 : -1)); return warp.quiet; };
 pt.clock = () => ({ warp: warp.on, slice: warp.slice, frames: warp.frames, hold: warp.hold, virtualMs: now(), realMs: realNow(), simSeconds: +warp.simSeconds.toFixed(2), realSeconds: +warp.realSeconds.toFixed(2) });
 pt.realNow = realNow;
 /** Resolves after `n` drawn frames. */
