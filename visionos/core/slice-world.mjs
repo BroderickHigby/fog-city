@@ -1,0 +1,60 @@
+// Restore the sim's World for a slice exported by visionos/tools/export-slice.mjs. Every index is
+// rebuilt by the sim's own code (src/sim/world.ts buildWorld, src/sim/props.ts propIndex); the wall
+// index is the game's own, kept with its order (src/sim/boundary.ts wallsNear returns ascending
+// indices, and the export renumbers them in the same order). Pure: no three.js, no DOM.
+import { buildWorld } from '../../src/sim/world.ts';
+import { propIndex } from '../../src/sim/props.ts';
+import { surveyPier41WaterTile } from '../../waterfront/pier41/water.mjs';
+
+export const SLICE_FORMAT = 'fog-city-vision-slice';
+export const SLICE_FORMAT_VERSION = 1;
+
+/**
+ * The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
+ * names them and the core attaches them again with the game's own function. The exporter refuses a
+ * slice whose tiles carry a survey that is not listed here.
+ */
+export const WATER_SURVEYS = Object.freeze({
+  pier41: surveyPier41WaterTile,
+});
+
+function restoreField(g) {
+  if (!g) return null;
+  const field = { ...g };
+  if (g.heightsType === 'Float32Array') field.heights = Float32Array.from(g.heights);
+  if (g.water && g.waterType === 'Uint8Array') field.water = Uint8Array.from(g.water);
+  delete field.heightsType;
+  delete field.waterType;
+  return field;
+}
+
+export function checkSlice(slice) {
+  if (slice?.format !== SLICE_FORMAT) throw Error('not a Fog City vision slice');
+  if (slice.formatVersion !== SLICE_FORMAT_VERSION)
+    throw Error(`slice format ${slice.formatVersion}, this core reads ${SLICE_FORMAT_VERSION}`);
+  return slice;
+}
+
+export function restoreWorld(slice) {
+  checkSlice(slice);
+  const tiles = slice.tiles.map((t) => {
+    let tile = { tileId: t.tileId, ix: t.ix, iz: t.iz, buildings: t.buildings, ground: restoreField(t.ground) };
+    for (const name of t.waterSurveys ?? []) {
+      const survey = WATER_SURVEYS[name];
+      if (!survey) throw Error('unknown water survey ' + name);
+      tile = survey(tile);
+    }
+    return tile;
+  });
+  const world = buildWorld(tiles);
+  world.walls = {
+    segments: slice.walls.segments,
+    cells: new Map(slice.walls.cells),
+    gaps: 0,
+    corridors: [],
+    shore: null,
+  };
+  world.props = slice.props;
+  propIndex(world);
+  return world;
+}

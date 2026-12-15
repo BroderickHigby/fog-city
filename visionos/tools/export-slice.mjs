@@ -1,0 +1,278 @@
+// Export a drive slice for the visionOS app from the web game itself: the game's own world load
+// (waterfront/world.mjs loadWorld, every correction and grade it applies), its north route, the
+// opening race's grid, its landmarks (content/landmarks.json through src/render/landmarks.ts),
+// gameplay constants and audio IDs. Nothing is written by hand: run this again after the game
+// changes and commit the result (visionos/tests/slice.spec-node.mjs fails while it is stale).
+//
+//   node visionos/tools/export-slice.mjs            write visionos/FogCityVision/Resources/embarcadero.slice.json
+//   node visionos/tools/export-slice.mjs --check    exit 1 if the committed slice differs from a fresh export
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { loadWorld } from '../../waterfront/world.mjs';
+import { buildItinerary, makeRoute } from '../../waterfront/route.mjs';
+import { extendItinerary } from '../../waterfront/presidio/mason.mjs';
+import { buildCourse } from '../../waterfront/race/courses.mjs';
+import { gridSlots, OPENING_SLOT } from '../../waterfront/race/field.mjs';
+import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
+import { COURSE, RESPAWN, HELP } from '../../waterfront/race/course.mjs';
+import { CAR } from '../../src/sim/car.ts';
+import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
+import { meshGroundHeight } from '../../src/sim/world.ts';
+import { placeLandmark } from '../../src/render/landmarks.ts';
+import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
+import { RECORDED } from '../../waterfront/car-sound.mjs';
+import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS } from '../core/slice-world.mjs';
+import { SLICES } from '../core/slices.mjs';
+
+const root = new URL('../../', import.meta.url);
+const tilesDir = new URL('public/tiles/sf/', root);
+export const SLICE_FILE = (id) => new URL(`visionos/FogCityVision/Resources/${id}.slice.json`, root);
+const TILE = 500;
+
+/** The files the game's world load reads, hashed into the slice's source record. */
+const SOURCE_FILES = ['world.colliders.bin', 'roads.json', 'boundary.json', 'signals.json', 'street-markings.json',
+  'street-furniture.json', 'street-trees.json', 'street-signs.json', 'parking.json', 'street-grass.json', 'districts.json'];
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+function gitCommit() {
+  try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: fileURLToPath(root), encoding: 'utf8' }).trim(); } catch { return null; }
+}
+
+/** Points every `step` m along the route from metre a to b: the corridor's spine. */
+function spine(route, a, b, step = 4) {
+  const out = [];
+  for (let s = a; s <= b; s += step) { const p = route.at(s); out.push([p.x, p.z]); }
+  return out;
+}
+
+/**
+ * Exact distance from (x, z) to the spine (a polyline), for points within `reach` of it; Infinity
+ * beyond. Each spine segment is listed in every 50 m cell within reach of it.
+ */
+function corridorDistance(points, reach) {
+  const cell = 50, grid = new Map();
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    for (let cx = Math.floor((Math.min(ax, bx) - reach) / cell); cx <= Math.floor((Math.max(ax, bx) + reach) / cell); cx++)
+      for (let cz = Math.floor((Math.min(az, bz) - reach) / cell); cz <= Math.floor((Math.max(az, bz) + reach) / cell); cz++) {
+        const k = cx + ',' + cz;
+        (grid.get(k) ?? grid.set(k, []).get(k)).push(i);
+      }
+  }
+  return (x, z) => {
+    let best = Infinity;
+    for (const i of grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? []) {
+      const [ax, az] = points[i], [bx, bz] = points[i + 1];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+      const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+      if (d < best) best = d;
+    }
+    return best <= reach ? best : Infinity;
+  };
+}
+
+/** Least distance from a polyline (sampled every 2 m) to the spine. */
+function lineDistance(distance, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[Math.min(i + 1, pts.length - 1)];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+    for (let k = 0; k <= n; k++) best = Math.min(best, distance(ax + (bx - ax) * k / n, az + (bz - az) * k / n));
+  }
+  return best;
+}
+
+/** Least distance from the spine's points to a rectangle. */
+function rectDistance(points, x0, z0, x1, z1) {
+  let best = Infinity;
+  for (const [x, z] of points) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
+  return best;
+}
+const pointDistance = (points, x, z) => points.reduce((b, [px, pz]) => Math.min(b, Math.hypot(px - x, pz - z)), Infinity);
+
+function typed(v) {
+  return v instanceof Float32Array ? 'Float32Array' : v instanceof Uint8Array ? 'Uint8Array' : v ? 'Array' : null;
+}
+
+/** Which of WATER_SURVEYS put this tile's surveyedWater there (applied to the tile without it, the game's function gives back the same function). */
+function waterSurveysOf(tile) {
+  const fn = tile.ground?.surveyedWater;
+  if (!fn) return [];
+  const bare = { ...tile, ground: { ...tile.ground, surveyedWater: undefined } };
+  for (const [name, survey] of Object.entries(WATER_SURVEYS)) if (survey(bare).ground?.surveyedWater === fn) return [name];
+  throw Error(`tile ${tile.tileId} has a surveyedWater function the slice cannot name: add it to visionos/core/slice-world.mjs WATER_SURVEYS`);
+}
+
+function audioIds() {
+  // The radio playlist and preference keys as the game declares them (waterfront/radio.js keeps
+  // them in vite imports, so they are read from its source).
+  const radio = readFileSync(new URL('waterfront/radio.js', root), 'utf8');
+  const urls = new Map([...radio.matchAll(/^import (\w+) from '\.\/(assets\/radio\/[^']+\.mp3)\?url';$/gm)].map((m) => [m[1], 'waterfront/' + m[2]]));
+  const list = radio.slice(radio.indexOf('const broadcasts = ['), radio.indexOf('];', radio.indexOf('const broadcasts = [')));
+  const playlist = [...list.matchAll(/\['([^']+)', (\w+)\]/g)].map(([, title, name]) => ({ title, file: urls.get(name) }));
+  const prefs = [...new Set([...radio.matchAll(/remembered\('(\w+)'/g)].map((m) => m[1]))];
+  const hostKey = /localStorage\.getItem\('(bayFmHost)'\)/.exec(radio)?.[1];
+  const guide = JSON.parse(readFileSync(new URL('waterfront/bay-fm/guide-lines.json', root), 'utf8'));
+  const engine = JSON.parse(readFileSync(new URL('public/audio/engine/manifest.json', root), 'utf8'));
+  return {
+    bayFm: {
+      playlist,
+      hosts: Object.entries(guide.hosts).map(([id, h]) => ({ id, label: h.label, voiceName: h.voiceName })),
+      // (the game's localStorage keys: bayFmOn music, bayFmVoice host lines, bayFmHost the host)
+      preferences: { music: prefs.includes('bayFmOn') ? 'bayFmOn' : null, voice: prefs.includes('bayFmVoice') ? 'bayFmVoice' : null, host: hostKey ?? null },
+    },
+    guidePlaces: guide.places,
+    engine: { taxi: RECORDED.four.set, sets: Object.fromEntries(Object.entries(engine.sets).map(([id, set]) => [id, {
+      label: set.label, idleRpm: set.idleRpm, redlineRpm: set.redlineRpm,
+      loops: set.loops.map((l) => ({ name: l.name, load: l.load, rpm: l.rpm, loopStartS: l.loopStartS, loopEndS: l.loopEndS, file: l.files?.mp3 ?? l.files?.ogg })),
+    }])) },
+  };
+}
+
+/** JSON, keeping negative zero (JSON.stringify writes -0 as 0; JSON.parse reads -0 back as -0). */
+const NEG_ZERO = '__negative_zero__';
+const json = (value) => JSON.stringify(value, (k, v) => (Object.is(v, -0) ? NEG_ZERO : v)).replaceAll(`"${NEG_ZERO}"`, '-0');
+export async function exportSlice(id = 'embarcadero') {
+  const def = SLICES[id];
+  if (!def) throw Error('unknown slice ' + id);
+  const read = (file) => readFileSync(new URL(file, tilesDir));
+  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const { world, roads, route, lawns } = loaded;
+
+  // The route, as the game builds it (world.mjs prepareWorld), from its plain itinerary.
+  const itinerary = extendItinerary(buildItinerary(roads), roads);
+  const rebuilt = makeRoute(itinerary);
+  if (rebuilt.path.xs.length !== route.path.xs.length || rebuilt.path.xs.some((x, i) => x !== route.path.xs[i] || rebuilt.path.zs[i] !== route.path.zs[i]))
+    throw Error('the exported itinerary does not rebuild the game route');
+
+  const points = spine(route, def.from, def.to);
+  const reach = def.buffer;
+  const distance = corridorDistance(points, reach + 40);
+
+  // Tiles: every tile with ground within reach keeps its whole lattice; buildings within reach.
+  const tiles = [];
+  for (const tile of world.tiles) {
+    const x0 = tile.ix * TILE, z0 = tile.iz * TILE;
+    if (rectDistance(points, x0, z0, x0 + TILE, z0 + TILE) > reach + 15) continue;
+    const g = tile.ground;
+    const buildings = tile.buildings.filter((b) => lineDistance(distance, [...b.footprint, b.footprint[0]]) <= reach);
+    tiles.push({
+      tileId: tile.tileId, ix: tile.ix, iz: tile.iz,
+      ground: g && {
+        x0: g.x0, z0: g.z0, cellSizeM: g.cellSizeM, nx: g.nx, nz: g.nz,
+        heights: Array.from(g.heights), heightsType: typed(g.heights),
+        ...(g.water ? { water: Array.from(g.water), waterType: typed(g.water) } : {}),
+      },
+      buildings,
+      waterSurveys: waterSurveysOf(tile),
+    });
+  }
+
+  // Walls: the game's segments within reach, renumbered in order, with the game's own cells.
+  const keep = new Map();
+  world.walls.segments.forEach((w, k) => {
+    if (lineDistance(distance, [[w.ax, w.az], [w.bx, w.bz]]) <= reach) keep.set(k, keep.size);
+  });
+  const segments = [...keep.keys()].map((k) => world.walls.segments[k]);
+  const cells = [];
+  for (const [key, list] of world.walls.cells) {
+    const mapped = list.filter((k) => keep.has(k)).map((k) => keep.get(k));
+    if (mapped.length) cells.push([key, mapped]);
+  }
+
+  const props = world.props.filter((p) => distance(p.x, p.z) <= reach);
+  const routeEdges = new Set(itinerary.edges.map((e) => e.id));
+  const edges = roads.edges.filter((e) => routeEdges.has(e.id) || lineDistance(distance, e.points) <= reach + 30);
+  const nodeIds = new Set(edges.flatMap((e) => [e.a, e.b]));
+  const sliceRoads = { ...roads, nodes: roads.nodes.filter((n) => nodeIds.has(n.id)), edges };
+  const grass = lawns.grass.filter((g) => {
+    const ring = g.rings?.[0] ?? [];
+    let best = Infinity;
+    for (let i = 0; i + 1 < ring.length; i += 2) best = Math.min(best, distance(ring[i], ring[i + 1]));
+    return best <= reach;
+  });
+
+  const grid = gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT];
+  const ground = (x, z) => meshGroundHeight(world, x, z);
+  const landmarksDoc = JSON.parse(readFileSync(new URL('content/landmarks.json', root), 'utf8'));
+  const landmarks = landmarksDoc.landmarks
+    .map((entry) => ({ entry, place: placeLandmark(entry, ground) }))
+    .filter(({ place }) => pointDistance(points, place.x, place.z) <= def.skylineRadius)
+    .map(({ entry, place }) => ({ id: entry.id, model: place.url, x: place.x, y: place.y, z: place.z, rotationY: place.rotationY, scale: place.scale, replaces: place.replaces }));
+  const sights = OPENING_SIGHTS.filter((s) => s.s >= def.from && s.s <= def.finish + 10);
+
+  // The city tiles the scene exporter draws (public/tiles/sf/t*.glb), nearest first.
+  const drawTiles = world.tiles
+    .map((t) => ({ id: t.tileId, d: rectDistance(points, t.ix * TILE, t.iz * TILE, (t.ix + 1) * TILE, (t.iz + 1) * TILE) }))
+    .filter((t) => t.d <= def.drawRadius && existsSync(new URL(t.id + '.glb', tilesDir)))
+    .sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1))
+    .map((t) => t.id);
+
+  const audio = audioIds();
+  const corridorBox = points.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const slice = {
+    format: SLICE_FORMAT,
+    formatVersion: SLICE_FORMAT_VERSION,
+    sliceId: id,
+    sliceVersion: null,
+    source: {
+      exporter: 'visionos/tools/export-slice.mjs',
+      commit: gitCommit(),
+      simVersion: SIM_VERSION,
+      files: Object.fromEntries(SOURCE_FILES.map((f) => ['public/tiles/sf/' + f, sha256(read(f))])),
+      landmarks: sha256(readFileSync(new URL('content/landmarks.json', root))),
+    },
+    drive: {
+      ...def,
+      grid: { x: grid.x, z: grid.z, heading: grid.heading, s: grid.s },
+      corridor: corridorBox.map((v) => Math.round(v)),
+      sights,
+    },
+    constants: {
+      dt: DT, simVersion: SIM_VERSION,
+      car: { ...CAR }, course: { start: COURSE.start, onRoute: COURSE.onRoute, jump: COURSE.jump, wrongWay: COURSE.wrongWay, slot: COURSE.slot },
+      respawn: { ...RESPAWN }, help: { ...HELP }, curb: { height: CURB_HEIGHT, baseLift: CURB_BASE_LIFT },
+    },
+    itinerary: { edges: itinerary.edges, districts: itinerary.districts },
+    tiles,
+    walls: { segments, cells },
+    props,
+    roads: sliceRoads,
+    lawns: { ...lawns, grass },
+    landmarks,
+    render: { tiles: drawTiles },
+    audio: {
+      ...audio,
+      guidePlaces: audio.guidePlaces.filter((p) => pointDistance(points, p.x, p.z) <= p.radius + 150),
+    },
+  };
+  // (the version is the content's own hash, so the app and the tests can tell two exports apart)
+  slice.sliceVersion = sha256(json({ ...slice, source: { ...slice.source, commit: null } })).slice(0, 16);
+  return slice;
+}
+
+export const serialize = (slice) => json(slice) + '\n';
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const id = process.argv.find((a) => a.startsWith('--slice='))?.slice(8) ?? 'embarcadero';
+  const slice = await exportSlice(id);
+  const file = SLICE_FILE(id);
+  if (process.argv.includes('--check')) {
+    const committed = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    if (committed?.sliceVersion !== slice.sliceVersion) {
+      console.error(`${fileURLToPath(file)} is stale: committed ${committed?.sliceVersion ?? 'none'}, fresh ${slice.sliceVersion}. Run node visionos/tools/export-slice.mjs`);
+      process.exit(1);
+    }
+    console.log('slice up to date', slice.sliceVersion);
+  } else {
+    writeFileSync(file, serialize(slice));
+    console.log('wrote', fileURLToPath(file), slice.sliceVersion, (serialize(slice).length / 1e6).toFixed(2), 'MB',
+      'tiles', slice.tiles.length, 'buildings', slice.tiles.reduce((n, t) => n + t.buildings.length, 0),
+      'walls', slice.walls.segments.length, 'props', slice.props.length, 'edges', slice.roads.edges.length,
+      'landmarks', slice.landmarks.map((l) => l.id).join(','), 'draw tiles', slice.render.tiles.length);
+  }
+}

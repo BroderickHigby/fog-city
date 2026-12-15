@@ -25,7 +25,8 @@
     "relay:load": "node server/load/load-test.ts",
     "board": "node server/leaderboard/main.mjs",
     "rooms": "node server/multiplayer/main.mjs",
-    "test:multiplayer": "node --test 'server/multiplayer/test/*.spec-node.mjs'"
+    "test:multiplayer": "node --test 'server/multiplayer/test/*.spec-node.mjs'",
+    "test:visionos": "node --test 'visionos/tests/*.spec-node.mjs'"
   },
   "dependencies": {
     "posthog-js": "1.451.2",
