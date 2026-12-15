@@ -35,10 +35,11 @@ test('the loader builds every course: the north course is the game\'s route, the
   // (the north course's route is the game's own, its nearest point windowed for a car in the race)
   assert.equal(byId('north').route.path, route.path);
   for (const c of courses) {
-    assert.ok(c.finish > c.start && c.gates.length >= 3, c.id);
+    assert.ok(c.finish > c.start && c.gates.length >= (c.length < 2000 ? 2 : 3), c.id);
     assert.ok(c.gates.every((g, i) => g > c.start && g < c.finish && (i === 0 || g > c.gates[i - 1])), c.id + ' gates in order');
     if (c.north) continue;
-    assert.ok(c.length >= 2000 && c.length <= 5000, c.id + ' ' + c.length.toFixed(0) + ' m');
+    // (the hill climb to Coit Tower is shorter, as Telegraph Hill is)
+    assert.ok(c.length >= (c.id === 'coit' ? 1500 : 2000) && c.length <= 5000, c.id + ' ' + c.length.toFixed(0) + ' m');
     // (every street of the course is a named street of the road graph, never a path or stairs)
     assert.ok(c.route.streets.every((st) => st.name && roads.edges.some((e) => e.id === st.id && !['path', 'stairs', 'footway'].includes(e.kind))), c.id);
   }
@@ -89,6 +90,37 @@ test('the coast and ballpark grids use the matching leaderboard courses and have
   }
 });
 
+test('the iconic courses (2026-12-15) run their landmark streets, each with its leaderboard entry', () => {
+  const want = {
+    'golden-gate': [false, ['Lincoln Blvd']],
+    castro: [true, ['Castro St', '18th St', 'Church St', 'Market St']],
+    coit: [false, ['Stockton St', 'Lombard St', 'Telegraph Hill Blvd']],
+    lombard: [true, ['Bay St', 'Hyde St', 'Lombard St', 'Polk St']],
+  };
+  for (const [id, [closed, streets]] of Object.entries(want)) {
+    const c = byId(id);
+    assert.equal(c.closed, closed, id);
+    const names = new Set(c.route.streets.map((st) => st.name));
+    for (const n of streets) assert.ok(names.has(n), id + ' runs ' + n);
+    assert.equal(c.name, board[id]?.name, id + ' on the leaderboard');
+    assert.ok(c.length / 70 * 1000 > board[id].floorMs, id + ' floor under an honest run');
+    assert.equal(coursesByDistance(courses, c.startPose.x, c.startPose.z)[0].course.id, id, id + ' is the nearest at its own line');
+  }
+  // (the Golden Gate sprint passes under the bridge's south approach, by the toll plaza)
+  const gg = byId('golden-gate');
+  let under = Infinity;
+  for (let s = gg.start; s < gg.finish; s += 5) { const p = gg.route.at(s); under = Math.min(under, Math.hypot(p.x + 7220, p.z + 990)); }
+  assert.ok(under < 40, 'under the bridge: ' + under.toFixed(0) + ' m');
+  // (the Coit Tower climb ends on Telegraph Hill, the Lombard St loop turns at the top of the crooked block)
+  const coit = byId('coit'), top = coit.route.at(coit.finish);
+  assert.equal(coit.route.street(coit.finish).name, 'Telegraph Hill Blvd');
+  assert.ok(Math.hypot(top.x + 1050, top.z + 760) < 80, 'the finish by Coit Tower');
+  const lombard = byId('lombard');
+  let crooked = Infinity;
+  for (let s = lombard.start; s < lombard.start + lombard.lapLength; s += 2) { const p = lombard.route.at(s); crooked = Math.min(crooked, Math.hypot(p.x + 2282, p.z + 721)); }
+  assert.ok(crooked < 12, 'the loop turns at Lombard St and Hyde St: ' + crooked.toFixed(1) + ' m');
+});
+
 test('rolling back before a sharp bend resets the search window without skipping a gate', () => {
   const c = byId('south-beach'), r = c.route;
   const s = 360, gate = c.gates.filter((g) => g <= s).length;
@@ -134,7 +166,8 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
       ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: input.throttle, steer: input.steer, brake: input.brake, actions: 0 }, suspension: susp,
         limits: carLimits(car, susp, wheels, 0, { manual: true, tune }), roadFeel: road, tireHeight: tire, dt: DT }));
       // (a jump the course keeps, race/hills.mjs: the level crossing before it, its flight, its landing and the settle after, to 120 m past the lip)
-      const jump = (c.jumps ?? []).some((j) => s > j.s - 25 && s < j.s + 120);
+      // (by lap metre: a closed course meets its jumps on every lap)
+      const ls = c.closed ? s % c.lapLength : s, jump = (c.jumps ?? []).some((j) => ls > j.s - 25 && ls < j.s + 120);
       air = car.grounded || jump ? 0 : air + 1; longest = Math.max(longest, air);
       if (car.sinceContact === 0) walls++;
       const body = car.y + susp.offset;
