@@ -120,3 +120,73 @@ test('the dusk share goes from near to far with the haze on the way, and keeps t
   assert.equal(duskFloodShare(front, 0.3), front.dusk);
   assert.equal(duskFloodShare(FLOODLIT.find((f) => f.id === 'coit-tower'), 0.3), 1);
 });
+
+test('lamp sources (dusk-lamps-windows): one kind a street, shares as planned, each colour at the old head level', async () => {
+  const { LAMP_SOURCES, lampSource, sourceColors, hexLinear, luminance, HEAD_COLOR } = await import('./plan.mjs');
+  assert.ok(Math.abs(LAMP_SOURCES.reduce((n, s) => n + s.share, 0) - 1) < 1e-9);
+  for (const s of LAMP_SOURCES) assert.match(s.color, /^#[0-9a-f]{6}$/);
+  // a street's lamps share their kind, and the kind is stable
+  const lamps = lampPlan(roads);
+  assert.ok(lamps.every((l) => l.source === lampSource('e1')));
+  assert.equal(lampSource('e1'), lampSource('e1'));
+  // across the city's streets the kinds come in about the planned shares
+  const sf = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url)));
+  const counts = LAMP_SOURCES.map(() => 0);
+  for (const e of sf.edges) counts[lampSource(e.id)]++;
+  counts.forEach((n, i) => assert.ok(Math.abs(n / sf.edges.length - LAMP_SOURCES[i].share) < 0.03, `${LAMP_SOURCES[i].id}: ${n}`));
+  // the side pattern does not follow the source (they come from different bits)
+  const city = lampPlan(sf);
+  assert.ok(city.every((l) => Number.isInteger(l.source) && l.source >= 0 && l.source < LAMP_SOURCES.length));
+  // only the hue differs: every source keeps the old head's luminance; 3000 K is warmer than 4000 K, sodium the warmest
+  const cols = sourceColors();
+  const level = luminance(hexLinear(HEAD_COLOR));
+  for (const c of cols) assert.ok(Math.abs(luminance(c) - level) < 1e-6 && c.every((v) => Number.isFinite(v) && v >= 0));
+  const warmth = (c) => c[2] / c[0];
+  const [led3, led4, sodium] = LAMP_SOURCES.map((s) => cols[LAMP_SOURCES.indexOf(s)]);
+  assert.ok(warmth(sodium) < warmth(led3) && warmth(led3) < warmth(led4));
+  assert.ok(warmth(led4) < warmth(hexLinear('#ffffff')));
+});
+
+test('far lamp heads (dusk-lamps-windows): a hot core in a soft halo that never reaches the sprite edge', async () => {
+  const { headGlow, HEAD_HALO } = await import('./plan.mjs');
+  // the core keeps the old head's level at its centre (1.3 near, before fog)
+  const near = headGlow(0, 1, 300, 0);
+  assert.ok(Math.abs(near.core - 1.25 * 1.3 * 1) < 0.2);
+  // nothing at or past the sprite edge: no disc, no square in the corners
+  for (const ratio of [1, 2, 5]) for (const q of [1, 1.4, 2]) {
+    const g = headGlow(q, ratio, 600, 0.0003);
+    assert.ok(g.core < 1e-6 && g.halo < 1e-6, `edge q ${q} ratio ${ratio}`);
+  }
+  // in a sprite wider than the core, the core keeps its pixel size: half way out it is gone, the halo is not
+  const mid = headGlow(0.25, 4, 600, 0.0003);
+  assert.ok(mid.core < 0.001 && mid.halo > 0.01, JSON.stringify(mid));
+  // the halo is always fainter than the core it surrounds
+  for (const fog of [0, 0.0003, 0.0072]) for (const d of [200, 600, 2000]) {
+    const g = headGlow(0, 1, d, fog);
+    assert.ok(g.halo < g.core, `${fog} ${d}`);
+  }
+  // in clear air only the eye's glare; damp dusk air adds scattered light; thick fog takes the far lamp away again
+  const clear = headGlow(0.05, 4, 1500, 0).halo, dusk = headGlow(0.05, 4, 1500, 0.0003).halo;
+  assert.ok(dusk > clear * 1.1, `dusk ${dusk} clear ${clear}`);
+  assert.ok(headGlow(0.05, 4, 140, 0.0072).halo > headGlow(0.05, 4, 140, 0.0003).halo, 'fog: a near lamp glows more');
+  assert.ok(headGlow(0.05, 4, 1500, 0.0072).halo < headGlow(0.05, 4, 140, 0.0072).halo, 'fog: a far lamp is swallowed');
+  // the halo is a small fixed angle, and its sprite has a size cap safe on every GPU
+  assert.ok(HEAD_HALO.angle > 0.002 && HEAD_HALO.angle < 0.02 && HEAD_HALO.maxPx <= 64);
+  for (const [, v] of Object.entries(headGlow(0.3, 3, 800, 0.0003))) assert.ok(Number.isFinite(v) && v >= 0);
+});
+
+test('far lamp heads: one draw, a source per head, and the cinema level still finds its strength uniform', async () => {
+  const { headMaterial } = await import('./index.js');
+  const { HEAD_HALO } = await import('./plan.mjs');
+  const shared = { level: { value: 1 }, dark: { value: 1 }, fog: { value: 0 }, pixelScale: { value: 600 } };
+  const m = headMaterial(shared);
+  assert.equal(m.name, 'night-street-heads');
+  assert.ok(m.uniforms.uColor.value.isColor, 'cinema-lights.js scales uColor');
+  assert.equal(m.uniforms.uColors.value.length, 3);
+  assert.match(m.vertexShader, /attribute float source;/);
+  assert.match(m.vertexShader, new RegExp(`min\\(2\\.0 \\* uHalo\\.x \\* uScale \\* \\(1\\.0 - 0\\.5 \\* vFar\\), ${HEAD_HALO.maxPx}\\.0\\)`));
+  assert.doesNotMatch(m.fragmentShader, /discard/);
+  // still additive, no depth write, fog done in the shader (as before)
+  assert.equal(m.depthWrite, false);
+  assert.equal(m.fog, false);
+});
