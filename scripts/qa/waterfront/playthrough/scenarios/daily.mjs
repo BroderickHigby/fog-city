@@ -219,14 +219,20 @@ export const scenarios = [
       });
       await s.step('The menu card keeps the keyboard focus', async () => {
         // (a keyboard or pad player moves to the card's button and waits a moment before pressing it)
-        await s.eval(() => document.querySelector('.daily-card button.go')?.focus());
+        await s.eval(() => {
+          const b = document.querySelector('.daily-card button.go');
+          b?.focus();
+          // (what takes the focus away: the blur's caller, and whether the button left the page)
+          window.__ptBlur = [];
+          b?.addEventListener('blur', (e) => window.__ptBlur.push({ to: e.relatedTarget ? e.relatedTarget.tagName + '.' + e.relatedTarget.className : null, connected: b.isConnected, disabled: b.disabled, cardConnected: Boolean(b.closest('.daily-card')?.isConnected), stack: new Error().stack.split('\n').slice(2, 10).map((l) => l.trim()) }));
+        });
         const at0 = d(await s.view()).focus;
         // (the start menu runs no simulation: wait 3 s on the page's own clock)
         const t0 = s.last.clock.virtualMs;
         await s.until('3 s on the menu', (v) => v.clock.virtualMs > t0 + 3000, { wall: 30 });
         const at1 = d(await s.view()).focus;
         if (!/button\.go/.test(at0)) throw new StepFailed(`The card's button did not take the focus (${at0})`);
-        if (at1 !== at0) throw new StepFailed(`The focus left the card's button by itself within 3 s (it is on "${at1}"): a keyboard or pad player cannot press it`, { before: at0, after: at1 });
+        if (at1 !== at0) throw new StepFailed(`The focus left the card's button by itself within 3 s (it is on "${at1}"): a keyboard or pad player cannot press it`, { before: at0, after: at1, blur: await s.eval(() => window.__ptBlur) });
         return { at0, at1 };
       });
     },
