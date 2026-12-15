@@ -7,7 +7,7 @@
   const pt = window.__pt;
   const stands = [];
   const recent = []; // (the last 10 s, a look each 0.25 s: how the car came to stand)
-  let since = null, taken = false, pending = null, pendingAt = -1, last = null;
+  let since = null, freeSince = null, taken = false, pending = null, pendingAt = -1, last = null;
   const r1 = (v) => (Number.isFinite(v) ? +v.toFixed(1) : v ?? null);
   const snapshot = (w, i, kind, t) => {
     const c = i.car, near = w.vehiclesNear(c.x, c.z, 90), target = i.target, fx = Math.sin(c.heading), fz = -Math.cos(c.heading);
@@ -31,7 +31,7 @@
     let i;
     try { i = w.info(); } catch { return; }
     const c = i.car, t = i.simTick / 60;
-    if (!c || i.onFoot || !['tour', 'driver'].includes(i.mode)) { since = null; pending = null; last = null; return; }
+    if (!c || i.onFoot || !['tour', 'driver'].includes(i.mode)) { since = null; freeSince = null; taken = false; pending = null; last = null; return; }
     recent.push([r1(t), r1(c.x), r1(c.z), r1(c.speed), r1(i.crossTrack), r1(i.routeMetres), i.waitingFor ?? null, r1(i.overtaking?.offset), i.overtaking?.vehicle ?? null]);
     if (recent.length > 40) recent.shift();
     // (a jump: the game put the car somewhere else; the look before it is what held the car)
@@ -39,11 +39,14 @@
     last = { x: c.x, z: c.z };
     const target = i.target, atStop = target && Math.hypot(target.x - c.x, target.z - c.z) < 6;
     const still = Math.abs(c.speed) < 0.3 && !atStop && !['boarding', 'exiting', 'alighting'].includes(i.passenger?.state);
-    if (!still) { since = null; taken = false; pending = null; return; }
+    if (!still) { since = null; freeSince = null; taken = false; pending = null; return; }
     if (since === null) since = t;
     if (t - since >= 1 && (pending === null || t - pendingAt >= 1)) { pending = snapshot(w, i, 'pending', t); pendingAt = t; }
+    // (a stand counts from when nothing holds the car: the time at a red light before it is not a stand)
     const free = !i.waitingFor || i.waitingFor === 'traffic';
-    if (!taken && free && t - since >= 2.5) { taken = true; stands.push(snapshot(w, i, 'stand', t)); }
+    if (!free) freeSince = null;
+    else if (freeSince === null) freeSince = t;
+    if (!taken && free && t - freeSince >= 2.5) { taken = true; stands.push(snapshot(w, i, 'stand', t)); }
   };
   setInterval(look, 250);
   pt.views.stands = () => stands;
