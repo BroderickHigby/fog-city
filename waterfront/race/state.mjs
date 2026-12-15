@@ -101,7 +101,8 @@ export const racing = (s) => s.phase === 'racing';
  * "i started facing the wrong way in a race"); otherwise the nearest street. */
 export const resetKind = (s) => (racing(s) ? 'respawn' : brakesHeld(s) ? 'grid' : 'street');
 /** True while the offer notice may show ("Honk to race Dax (H)"). */
-export const noticeOpen = (s) => s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
+/** "Honk to race Dax (H)" is shown: the notice window is open and nothing blocks a race (a fare, on foot: `blocked`). */
+export const noticeOpen = (s, blocked = null) => !blocked && s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
 
 function line(events, who, list, n) { events.push({ type: 'caption', who, text: pick(list, n) }); }
 function to(s, phase) { return { ...s, phase, t: 0 }; }

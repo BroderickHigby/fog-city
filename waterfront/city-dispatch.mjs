@@ -226,6 +226,9 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         });
       }
       segments.reverse();
+      // (no block twice, one way or the other: the cab's place on the route is its nearest point, so on the second
+      // pass the cab is put back on the first, and the arrows and the guided driver go round again)
+      if (new Set(segments.map((g) => g.id)).size < segments.length) continue;
       const route = makeRoute({ edges: segments, districts: [{ s: 0, name: node.dir.street.edge.name }] });
       const pos = route.nearest(car.x, car.z);
       // Check the travel lane against the rendered city's collision geometry before assigning it.

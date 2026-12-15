@@ -53,7 +53,7 @@ export function hostGuard(url) {
 }
 
 /** The findings a picture is taken of when they happen. */
-const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
+const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'card-over-fare', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
 
 export class StepFailed extends Error {
   constructor(message, detail = {}) { super(message); this.name = 'StepFailed'; this.detail = detail; }
@@ -86,18 +86,20 @@ export class Session {
   log(...words) { this.o.log(`[${this.o.name}]`, ...words); }
 
   /** Open the game (a first visit: an empty profile) and wait for its start menu. `query`: the address's parameters. */
-  async boot(query = {}, { storage = null, timeout = 420000 } = {}) {
+  async boot(query = {}, { storage = null, timeout = 420000, clockAt = null } = {}) {
     this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1, ...(this.o.context ?? {}) });
     this.page = await this.context.newPage();
     const page = this.page, origin = new URL(this.o.url).origin, host = new URL(this.o.url).hostname;
+    this.clockAt = clockAt;
     // (the hosts the game asked for that are not its own: launchBrowser's guard lets none of them be found)
     const other = (address) => { try { const u = new URL(address); if (u.hostname && u.hostname !== host && !/^(data|blob|about):$/.test(u.protocol)) this.blocked.add(u.host); } catch { /* not an address */ } };
     page.on('request', (r) => other(r.url()));
     page.on('websocket', (ws) => other(ws.url()));
-    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed }));
+    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
     // (a scenario's own page files, after the bot: each is one closure with `pt` in it)
     for (const file of [this.o.pageFiles ?? []].flat()) await page.addInitScript(addonScript(file));
-    if (storage) await page.addInitScript((items) => { try { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); } catch { /* no storage */ } }, storage);
+    // (once: a reload() keeps what the game stored since)
+    if (storage) await page.addInitScript((items) => { try { if (sessionStorage.getItem('pt-seeded')) return; sessionStorage.setItem('pt-seeded', '1'); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); } catch { /* no storage */ } }, storage);
     // (a page that died, most often for lack of memory: every wait ends at once with that reason)
     this.gone = new Promise((_, no) => {
       page.on('crash', () => { this.crashed = true; no(new StepFailed('The browser tab crashed (out of memory is the usual cause)', { crash: true, memory: this.memory.at(-1) ?? null })); });
@@ -119,6 +121,24 @@ export class Session {
       const a = new URL(r.url());
       if (a.origin === origin && r.status() >= 400) this.errors.push({ kind: 'http-' + r.status(), text: a.pathname.slice(0, 300), at: this.last?.t ?? null });
     });
+    return this.open(query, timeout);
+  }
+
+  /**
+   * Load the game again in the same browser profile, as a player who reloads the page: localStorage and
+   * IndexedDB are kept. The page's calendar goes on from where it was (the clock of a reload does not go back).
+   */
+  async reload(query = {}, { timeout = 420000 } = {}) {
+    if (!this.page) throw new StepFailed('reload() before boot()');
+    const at = await this.call(() => Date.now()).catch(() => null);
+    // (the next page's calendar starts where this one is: Playwright gives an init script its argument)
+    if (Number.isFinite(at)) await this.page.addInitScript((ms) => { window.__pt?.setDate(ms); }, at);
+    return this.open(query, timeout);
+  }
+
+  /** Go to the game with these parameters and wait for its start menu. */
+  async open(query, timeout) {
+    const page = this.page;
     const url = new URL(this.o.url);
     // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off)
     for (const [k, v] of Object.entries({ perf: '1', mute: '1', quality: 'low', analytics: 'off', mp: '0', readyHold: '1', ...query })) if (v !== null && v !== undefined) url.searchParams.set(k, String(v));
@@ -140,6 +160,9 @@ export class Session {
     await this.warp(true);
     return this.view();
   }
+
+  /** Set the page's calendar (Date) to `ms`, epoch ms: a device clock that is changed while the game runs. */
+  async setDate(ms) { return this.call((t) => window.__pt.setDate(t), ms); }
 
   /** The warp: each drawn frame is `slice` seconds of game time. Off: the real clock. */
   async warp(on) { return this.page.evaluate(([on, slice]) => window.__pt.setWarp(on, slice), [on, this.o.slice]); }

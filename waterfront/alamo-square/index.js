@@ -19,7 +19,7 @@ export { steinerParkedCars } from './steiner-parked.mjs';
 
 export { REPLACED_IDS };
 
-export function createAlamoSquare(scene, world, { quality = 'high', ground, terrain = ground } = {}) {
+export function createAlamoSquare(scene, world, { quality = 'high', ground, terrain = ground, clearTreeSite } = {}) {
   const root = new T.Group();
   root.name = 'Alamo Square';
   const shadows = quality !== 'low';
@@ -29,7 +29,7 @@ export function createAlamoSquare(scene, world, { quality = 'high', ground, terr
   root.add(row.object);
   // Trees, benches and bins are culled per instance and per pass at each screen render (src/render/pass-cull.ts).
   const passCull = scene?.isScene ? passCullFor(scene) : null;
-  const park = createPark(materials, terrain, ground, { shadows, quality, passCull });
+  const park = createPark(materials, terrain, ground, { shadows, quality, passCull, clearTreeSite });
   root.add(park.object);
   // v2: the first row of houses on Fulton, Scott and Hayes, facing the park (lighter tier).
   const neighbours = createNeighbours(materials, ground, { shadows });

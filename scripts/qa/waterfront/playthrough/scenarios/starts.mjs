@@ -57,27 +57,45 @@ const place = (s) => s.eval(() => {
   };
 });
 
-export const startsAll = {
-  id: 'starts-all',
-  title: 'Every entry of the "Starting area" list, chosen by keys: the taxi on a street, a first fare booked with E',
+// The list has 59 entries (8 on the waterfront, 51 neighborhoods), and each entry loads the game twice. One
+// scenario for the whole list had a limit of 120 minutes, the same as the limit of the workflow's job: a slow
+// machine would lose its report. The list is played in STARTS_PARTS parts, each a scenario with its own limit.
+// That one scenario also pressed the right arrow only, 40 times at most: it could not reach the entries above
+// the one the list opens on (Marina Green, the fourth), nor the last of a list this long.
+export const STARTS_PARTS = 6;
+export const STARTS_PART_MINUTES = 60;
+
+/** The entries of `list` that part `k` (from 0) of `parts` plays: each entry is in one part, in the list's order. */
+export const partOfList = (list, k, parts = STARTS_PARTS) => list.filter((_, i) => Math.floor(i * parts / list.length) === k);
+
+/** The key that turns the list from entry `shown` toward entry `want`. */
+export const arrowToward = (shown, want) => (shown < want ? 'ArrowRight' : 'ArrowLeft');
+
+const startsPart = (k) => ({
+  id: `starts-${k + 1}-of-${STARTS_PARTS}`,
+  title: `Part ${k + 1} of ${STARTS_PARTS} of the "Starting area" list, chosen by keys: the taxi on a street, a first fare booked with E`,
   query: {},
   page: PAGE,
-  minutes: 120,
+  minutes: STARTS_PART_MINUTES,
   async run(s) {
     const open = await s.step('Open the game and read the "Starting area" list', async () => {
-      await s.boot(startsAll.query);
+      await s.boot({});
       const list = await s.eval(() => [...document.getElementById('intro-location').options].map((o) => ({ value: o.value, label: o.textContent })));
-      return { entries: list.length, list };
+      return { entries: list.length, part: partOfList(list, k).map((o) => o.label), list };
     });
     if (!open.ok) return;
-    const base = s.address;
-    for (const { value, label } of open.result.list) {
+    const base = s.address, all = open.result.list;
+    for (const { value, label } of partOfList(all, k)) {
       await s.step(`Start: ${label}`, async () => {
         if (s.last?.mode !== 'intro') await backToMenu(s, base);
         await arrowTo(s, 'intro-location');
+        // (the list opens on the game's own start, which is not its first entry: the right arrow goes down the
+        // list and the left arrow goes up it, one entry for each press, and neither goes round the end)
+        const want = all.findIndex((o) => o.value === value);
+        const shown = () => s.eval(() => document.getElementById('intro-location').selectedIndex);
         let turns = 0;
-        while (await s.eval(() => document.getElementById('intro-location').value) !== value && turns < 40) { await tapKey(s, 'ArrowRight'); turns++; await sleep(80); }
-        if (await s.eval(() => document.getElementById('intro-location').value) !== value) throw new StepFailed(`The right arrow did not reach "${label}"`);
+        for (let i = await shown(); i !== want && turns < all.length + 2; i = await shown()) { await tapKey(s, arrowToward(i, want)); turns++; await sleep(80); }
+        if (await s.eval(() => document.getElementById('intro-location').value) !== value) throw new StepFailed(`The left and right arrows did not reach "${label}"`);
         const url0 = s.page.url();
         await arrowTo(s, 'drive');
         await tapKey(s, 'Enter');
@@ -113,7 +131,8 @@ export const startsAll = {
       try { await backToMenu(s, base); } catch (e) { await s.step('The start menu comes back', async () => { throw e; }); return; }
     }
   },
-};
+});
+export const startsParts = Array.from({ length: STARTS_PARTS }, (_, k) => startsPart(k));
 
 /** The camera's place, the mode and the HUDs: what flight changes. */
 const sky = (s) => s.eval(() => {
@@ -220,4 +239,4 @@ export const flight = {
   },
 };
 
-export const scenarios = [startsAll, flight];
+export const scenarios = [...startsParts, flight];

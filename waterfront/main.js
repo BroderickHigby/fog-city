@@ -28,7 +28,7 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
-import { ROOF_STEP_M, circleBlocked, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
+import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
@@ -372,7 +372,7 @@ async function start() {
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   markLoad('start');
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
       loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
@@ -567,7 +567,7 @@ async function start() {
     routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,
   });
   const surface = createDrivingSurface(roads, lawns);
-  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer);
+  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   southWaterfront.registerGrass(groundCover);
   const muni = await streetJson('muni.json');
   const metro = createEmbarcaderoMetro(scene, muni, ground);
@@ -678,7 +678,7 @@ async function start() {
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, () => createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('marina-houses', LATE_SITES.marina, () => createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('prado-frontages', LATE_SITES.marina, () => createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround }), r => { alamoSquare = r; }, hideLate);
+  startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, () => createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
@@ -697,7 +697,7 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables,
+    streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
     replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
@@ -960,10 +960,11 @@ async function start() {
   // Ride views that still have programs to link and textures to upload. One warms up at a time,
   // hidden, two materials a frame (vehicle.js `warm`), so the frame after the E key is cheap.
   const warmViews = [];
-  // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic)
-  function rideView(id, model = null) {
+  // (a street family's view is keyed by its model id, or by its own record id for a car taken from traffic;
+  // `ride`: the sports car a view of its own is made of, for a car set down under its own key)
+  function rideView(id, model = null, ride = id) {
     if (!rideViews.has(id)) {
-      const make = SPORTS_RIDES[id] || !model ? loadCab(true, id) : createFamilyRideView(scene, model, vehicleSurface);
+      const make = SPORTS_RIDES[ride] || !model ? loadCab(true, ride) : createFamilyRideView(scene, model, vehicleSurface);
       const pending = make.then(view => {
         view.setVisible(false);
         view.setReflection(env);
@@ -1115,7 +1116,8 @@ async function start() {
       parkedDirty = true;
       // A car taken from traffic stays where it is, drawn by its own view; a parked car's
       // instanced draw takes it back at its new place.
-      if (v.stray) { strays.push({ record: v, view: riding.view }); riding.view.update(v.state, null); }
+      // (at rest on its springs, the seat empty: a sports view needs the springs for its wheels)
+      if (v.stray) { strays.push({ record: v, view: riding.view }); riding.view.occupants.update(0, { driverSeated: false }); restView(riding.view, v.state); }
       else riding.view.setVisible(false);
     }
     riding = null;
@@ -1246,6 +1248,55 @@ async function start() {
     const record = { id, model: k.model, mass: k.model.mass, state, home: state, seed: 0, paint: new T.Color().setRGB(k.color[0], k.color[1], k.color[2]), awake: false, stray: true, viewKey: id, fromKerb: k.planId };
     kerbCount++;
     enterRide(record);
+  }
+  /**
+   * A car set down in the street after the start (a won car by the taxi, waterfront/progress): a
+   * stray, drawn by its own driven view and driven as any stray (F or E beside it). It cannot join
+   * the parked fleet: the parked view's instanced sets hold the cars of the start only, so a later
+   * car is never drawn. False when the player is in that car, or its view does not load.
+   */
+  async function setDownCar(record) {
+    const inUse = () => inCar(record.id);
+    if (inUse()) return false;
+    let view;
+    try {
+      view = await rideView(record.viewKey, record.model.sports ? null : record.model, record.model.id);
+      await view.occupants.ready;
+      if (inUse()) return false;
+      view.occupants.update(0, { driverSeated: false });
+      view.setPaint(record.paint ?? parkedTint(record, PARKED_COLORS));
+      restView(view, record.state);
+    } catch (error) { console.warn('Car unavailable', error); view?.setVisible(false); return false; }
+    strays = strays.filter(st => st.record.id !== record.id);
+    view.setVisible(true);
+    strays.push({ record, view });
+    return true;
+  }
+  /** A view drawn at rest: the car on its springs where it stands, the door shut. */
+  function restView(view, state) {
+    view.update(state, restingSuspension(wheelSupports(state, tireHeight)), 0, false, 0);
+  }
+  /** True while the player is in the car of that record id, or walks to its door. */
+  function inCar(id) {
+    return riding?.record.id === id || staged?.record.id === id;
+  }
+  /** A car set down earlier leaves the street (its view hidden). False when it is not standing there (the player drives it). */
+  function pickUpCar(id) {
+    const st = strays.find(s => s.record.id === id);
+    if (!st) return false;
+    strays = strays.filter(s => s !== st);
+    st.view.setVisible(false);
+    return true;
+  }
+  /** True where a car of `model` at `state` would stand in a wall or in something solid (a vehicle, a post): no room to set it down. */
+  function carBlocked(model, state) {
+    const things = nearbyObjects(state).filter(o => !o.person);
+    // (the player is not in that list: on foot, or in a car that is not the taxi)
+    if (walking.player) things.push({ x: walking.player.x, z: walking.player.z, r: 0.6 });
+    if (riding && !riding.tram) things.push(...vehicleCircles({ model: riding.record.model, state: car }));
+    return vehicleCircles({ model, state }).some(c =>
+      circleBlockedBand(world, c.x, c.z, c.r + 0.12, state.y + 0.3, state.y + 1.5) ||
+      things.some(o => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r));
   }
   /** The player's place on a streetcar: the car's own pose, as the vehicle `car` follows. */
   function tramCar(id, from, system = riding?.tram?.system) {
@@ -1713,7 +1764,9 @@ async function start() {
       if (navigation !== course) changeLeg(course);
       recoverCab(p);
     } });
-  startProgress({ race, meter, cab, scene, audio: () => streetAudio, car: () => car, vehicle: () => riding?.record.model.id ?? 'taxi', parked, ground, params }); // waterfront/progress: shop, garage, rival stories
+  startProgress({ race, meter, cab, scene, audio: () => streetAudio, car: () => car, vehicle: () => riding?.record.model.id ?? 'taxi', ground, params,
+    // (a won car by the taxi: set down as a stray; the taxi is where the player left it while the player drives another car)
+    taxi: () => taxiPark?.car ?? car, setDown: setDownCar, pickUp: pickUpCar, carBlocked, inCar }); // waterfront/progress: shop, garage, rival stories
   // Hosted pages use the configured leaderboard; loopback is opt-in.
   ghosts = attachGhosts({ scene, race });
   attachProfile({ race, ghosts });
@@ -2770,7 +2823,7 @@ async function start() {
         finished,
         rider?.state, lastReceipt, signalWait, race.openingActive(),
       );
-      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
+      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
@@ -2890,6 +2943,8 @@ async function start() {
         const d = (v) => Math.hypot(v.state.x - x, v.state.z - z);
         return {
           parked: parked.cars.filter(v => !v.taken && d(v) < r).map(v => ({ id: v.id, model: v.model.id, sports: Boolean(v.model.sports), x: v.state.x, z: v.state.z, y: v.state.y, heading: v.state.heading, halfWidth: v.model.dimensions.halfWidth, d: d(v) })).sort((a, b) => a.d - b.d),
+          // (cars that came after the start, each drawn by its own view: left by the player, or a won car set down by the taxi)
+          strays: strays.filter(st => d(st.record) < r).map(({ record: v }) => ({ id: v.id, model: v.model.id, sports: Boolean(v.model.sports), x: v.state.x, z: v.state.z, y: v.state.y, heading: v.state.heading, halfWidth: v.model.dimensions.halfWidth, d: d(v) })).sort((a, b) => a.d - b.d),
           traffic: traffic.vehicles.filter(v => !v.taken && v.active && d(v) < r).map(v => ({ id: v.id, model: v.model.id, x: v.state.x, z: v.state.z, heading: v.state.heading, speed: v.state.speed, halfWidth: v.model.dimensions.halfWidth, d: d(v), wait: v.wait ?? null })).sort((a, b) => a.d - b.d),
           kerb: city.streetLife.kerbCarsNear({ x, z }, r).map(k => ({ id: k.id, model: k.modelId, x: k.x, z: k.z, y: k.y, heading: k.heading, halfWidth: k.model.dimensions.halfWidth, d: Math.hypot(k.x - x, k.z - z) })).sort((a, b) => a.d - b.d),
           streetcars: streetcars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode }) => ({ x, z, y, heading, tx, tz, v, mode }))(streetcars.pose(c.id)) })),
