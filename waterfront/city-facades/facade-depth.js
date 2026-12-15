@@ -14,6 +14,7 @@
 //    street below its roof line and the ground, with a slight tilt per window. The room behind the
 //    glass is lit as a room is: much darker than the wall outside.
 import * as THREE from 'three';
+import { patchSidingFinish } from './siding-finish.js';
 
 /** Exact lines of src/render/materials.ts (and three's chunks) this module edits. */
 export const DEPTH_ANCHORS = Object.freeze({
@@ -249,7 +250,8 @@ function wrap(material) {
       if (!warned) { warned = true; console.warn('[facade-depth] building shader anchor not found; windows left as they were'); }
       return;
     }
-    shader.fragmentShader = out;
+    // (lap siding's paint where the map is the open sky: city-facades/siding-finish.js)
+    shader.fragmentShader = patchSidingFinish(out) ?? out;
   };
   material.customProgramCacheKey = () => `${cache.call(material)}|${DEPTH_KEY}`;
   material.needsUpdate = true;

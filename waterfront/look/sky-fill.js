@@ -20,7 +20,9 @@
 //
 // The share per weather is `skyCut` in look/settings.js (SKY_WEATHER); look/sky-fill.spec-node.mjs holds the light
 // budget behind it. Cost: one vec4 uniform in the standard and physical materials, about a dozen ALU in their hemisphere
-// light; no new program, define or variant (three's lights_pars_begin chunk changes once for every program alike).
+// light; no new program or variant (three's lights_pars_begin chunk changes once for every program alike). The chunk's
+// WF_SKY_FILL line is source text, not a material define: it marks the materials whose map is the open sky (the lap
+// siding's paint keys on it, city-facades/siding-finish.js).
 // With the uniform at zero (a material compiled without it) three's hemisphere light is unchanged.
 import * as T from 'three';
 
@@ -38,6 +40,8 @@ export const SKY_FILL_GLSL = /* glsl */ `
 #if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
 	// (look/sky-fill.js) the environment map is this sky: its diffuse light already holds the sky's share
 	uniform vec4 wfSkyFill;
+	// (and tells the building shader the map is the open sky: city-facades/siding-finish.js)
+	#define WF_SKY_FILL
 	float wfSkyMap() { return clamp( envMapIntensity * wfSkyFill.y, 0.0, 1.0 ); }
 	float wfSkyKeep() { return 1.0 - clamp( wfSkyFill.x, 0.0, 1.0 ) * wfSkyMap(); }
 	// what is kept stands for the sunlit city: a wall takes its colour (the ground bounce's) at the kept light's luminance

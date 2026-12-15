@@ -26,6 +26,8 @@ import { resolvePreset } from '../atmosphere.js';
 import { skyRadiance, skyGradient, fromSkyQ, skyLobe, SKY_GLOW, LOW_CLOUD, HIGH_CLOUD, lowCloudColor } from '../art/sky.js';
 import { cloudNoiseTexture } from '../art/noise.js';
 import { canCompile, compile } from '../landscape/shader-compile.mjs';
+import { getDFGLUT } from 'three/src/renderers/shaders/DFGLUTData.js';
+import { SIDING_LAYER, kitRoughness } from '../city-facades/siding-finish.js';
 
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const add = (a, b) => a.map((v, i) => v + b[i]);
@@ -37,6 +39,7 @@ const flat = (x, z) => { const l = Math.hypot(x, z); return l > 1e-4 ? [x / l, z
 const unit = (v) => sc(v, 1 / Math.hypot(...v));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const stops = (a, b) => Math.log2(a / b);
+const count = (str, x) => str.split(x).length - 1;
 /** Correlated colour temperature (kelvin) of a linear sRGB colour (McCamy 1992). */
 function cct([r, g, b]) {
   const X = 0.4124 * r + 0.3576 * g + 0.1805 * b, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
@@ -328,6 +331,10 @@ test('the chunk: only the hemisphere\'s sky term, only in materials with a cube-
   assert.ok(block.indexOf('vec3 wfSkyKept(') < block.indexOf('getHemisphereLightIrradiance'));
   assert.ok(block.indexOf('float dotNL = dot( normal, hemiLight.direction );') < block.indexOf(kept));
   assert.match(SKY_FILL_GLSL, /#if defined\( USE_ENVMAP \) && defined\( STANDARD \) && defined\( ENVMAP_TYPE_CUBE_UV \)\s+\/\/[^\n]*\n\s+uniform vec4 wfSkyFill;/);
+  // the building shader's mark that the map is the open sky (city-facades/siding-finish.js): with the map only
+  const branch = SKY_FILL_GLSL.slice(0, SKY_FILL_GLSL.indexOf('#else'));
+  assert.equal(count(SKY_FILL_GLSL, '#define WF_SKY_FILL'), 1);
+  assert.ok(branch.includes('#define WF_SKY_FILL'));
   // without the map: three's light, the sky's colour
   assert.match(SKY_FILL_GLSL, /#else\s+float wfSkyKeep\(\) \{ return 1\.0; \}\s+vec3 wfSkyKept\( vec3 sky, vec3 ground, float up \) \{ return sky; \}\s+#endif/);
   // WebKit-safe: no division by ~0 (the ground's luminance is guarded), no pow/sqrt/normalize, loops or derivatives
@@ -471,7 +478,7 @@ test('jefferson at 09:30: a shaded warm wall keeps its hue (red, not magenta), a
   };
   const warm = (h) => h >= 0 && h < 30;
   const w = weatherLook(lookSettings('high'), 'clear');
-  // Jefferson St's right-hand front (facades-windows--jefferson-street): salmon stucco after the air's palette, the
+  // Jefferson St's right-hand front (facades-windows--jefferson-street): salmon paint on lap siding after the air's palette, the
   // kit's brick, the finish itself (linear)
   const finishes = { salmon: [0.46, 0.313, 0.257], brick: [0.228, 0.091, 0.066], finish: [0.615, 0.349, 0.249] };
   for (const map of [skyMap('clear', '09:30'), MAPS.clear]) {
@@ -484,6 +491,111 @@ test('jefferson at 09:30: a shaded warm wall keeps its hue (red, not magenta), a
         assert.ok(hue(now) - hue(alb) > -17, `${name} ${face}: ${hue(alb).toFixed(1)} -> ${hue(now).toFixed(1)}`);
         if (name === 'salmon') assert.ok(was[2] > was[1] && hue(was) > 300, `${name} ${face}: the sky-coloured kept light made it lilac (${hue(was).toFixed(1)})`);
       }
+    }
+  }
+});
+
+// ------------------------------------------------------------------ jefferson's siding (brick-tint round 3)
+// The right-hand front of facades-windows--jefferson-street (building 201006.0001538, a 14.5 m 1953 shop block) is the
+// facade kit's lap siding (family 3, seed 0.749: layer 4) in parcel finish 0xc79083 through the air's palette, and its
+// north face is in shade at 09:30. Its satin boards (roughness 0.556) mirror what lies down the street at a low angle:
+// the open sky in the sky light, where the street photo had buildings. The model: three r186's IBL for that view (the
+// DFG table three ships, the prefiltered map as a GGX lobe around three's reflect vector), plus the kept hemisphere.
+const SIDING = [0.461, 0.335, 0.306]; // linear albedo: 0xc79083 -> mix(c, grey, 0.35) * 0.84 (city-air fcAirWall)
+const DFG = (() => {
+  const t = getDFGLUT(), d = t.image.data, n = t.image.width;
+  // texture2D( dfgLUT, vec2( roughness, dotNV ) ): bilinear, clamped, half floats (scale, bias)
+  return (rough, nv) => {
+    const x = Math.min(n - 1, Math.max(0, rough * n - 0.5)), y = Math.min(n - 1, Math.max(0, nv * n - 0.5));
+    const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), fx = x - x0, fy = y - y0;
+    const at = (i, j, c) => T.DataUtils.fromHalfFloat(d[(j * n + i) * 2 + c]);
+    return [0, 1].map((c) => (at(x0, y0, c) * (1 - fx) + at(x1, y0, c) * fx) * (1 - fy) + (at(x0, y1, c) * (1 - fx) + at(x1, y1, c) * fx) * fy);
+  };
+})();
+
+function sidingView() {
+  const map = skyMap('clear', '09:30'), { s, gain } = map, p = skyLightParams(s, 'clear');
+  const w = weatherLook(lookSettings('high'), 'clear'), env = gain * DAY_ENV * w.env;
+  const dirs = [], NE = 48, NA = 96;
+  for (let i = 0; i < NE; i++) {
+    const e = -Math.PI / 2 + (i + 0.5) * Math.PI / NE;
+    for (let j = 0; j < NA; j++) {
+      const a = (j + 0.5) * 2 * Math.PI / NA, d = [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
+      dirs.push({ d, L: sc(skyLight(s, d, 1, p), env), dw: Math.cos(e) });
+    }
+  }
+  const lobe = (R, weight) => { let c = [0, 0, 0], t = 0; for (const { d, L, dw } of dirs) { const k = weight(dot(d, R)) * dw; if (k > 0) { c = add(c, sc(L, k)); t += k; } } return sc(c, 1 / t); };
+  const n = unit([-0.105, 0, -0.994]), eye = [-1997.9, 6, -1403.2];
+  // the kept hemisphere on a wall (budget: ny = 0), and the map's diffuse light around the wall's normal
+  const keep = 1 - (w.skyCut ?? 0), sky = sc(s.hemiSky, w.hemi / Math.PI), ground = sc(s.hemiGround, w.hemi / Math.PI);
+  const hemi = add(sc(mix(sky, sc(ground, lum(sky) / lum(ground)), CITY_SHARE), keep * 0.5), sc(ground, 0.5));
+  const E = lobe(n, (c) => Math.max(c, 0));
+  /** The wall's radiance `along` m east of the eye, `up` m above its base (3.4 m), for a board roughness. */
+  function shade(along, up, rough) {
+    const P = [eye[0] + along, 3.4 + up, -1394.9 - 0.108 * (along - 0.3)], v = unit(P.map((x, i) => eye[i] - x));
+    const nv = Math.max(dot(n, v), 1e-3), a2 = rough ** 4;
+    const R = unit(mix(add(sc(n, 2 * dot(n, v)), sc(v, -1)), n, a2)); // getIBLRadiance: mix( reflect, normal, r^4 )
+    const Ls = lobe(R, (c) => (c > 0 ? a2 / (Math.PI * (((1 + c) / 2) * (a2 - 1) + 1) ** 2) * c : 0));
+    const [fa, fb] = DFG(rough, nv), FssEss = 0.04 * fa + fb, Ems = 1 - fa - fb, Favg = 0.04 + 0.96 * 0.047619;
+    const FmsEms = FssEss * Favg / (1 - Ems * Favg) * Ems;
+    const sheen = add(sc(Ls, FssEss), sc(E, FmsEms));
+    const diffuse = add(sc(E.map((x, i) => x * SIDING[i]), 1 - FssEss - FmsEms), hemi.map((x, i) => x * SIDING[i]));
+    return { total: add(diffuse, sheen), sheen, diffuse };
+  }
+  return { s, w, n, shade };
+}
+
+test('jefferson siding at 09:30: its satin boards mirrored the open low sky and read mauve; the building\'s paint roughness keeps them salmon', () => {
+  const hue = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    const h = 60 * (mx === r ? (g - b) / d : mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  const kit = JSON.parse(readFileSync(new URL('../../public/textures/facades/facade-kit.json', import.meta.url), 'utf8'));
+  assert.equal(kit.layers[SIDING_LAYER].name, 'siding-lap');
+  const { s, n, shade } = sidingView();
+  assert.ok(dot(n, s.sunDir) < 0, 'the north front is in shade at 09:30');
+  assert.ok(hue(SIDING) > 5 && hue(SIDING) < 20, 'the paint is salmon');
+  // the view's wall: 15 to 60 m down the street, ground floor to roof; the boards' roughness spread (p10, mean, p90)
+  const wasHue = [], nowHue = [];
+  for (const along of [15, 30, 60]) for (const up of [1, 5, 9, 13]) for (const r of [0.5, 0.556, 0.63]) {
+    const was = shade(along, up, r), now = shade(along, up, kitRoughness(r, SIDING_LAYER)), at = `${along} m, ${up} m up, r ${r}`;
+    wasHue.push(hue(was.total)); nowHue.push(hue(now.total));
+    // with the satin boards the sheen was up to a third of the wall's light; with the paint's roughness about a tenth
+    assert.ok(lum(now.sheen) / lum(now.total) < 0.14, `${at}: sheen ${(lum(now.sheen) / lum(now.total)).toFixed(3)}`);
+    // pink-red, as main showed it (346 degrees there), not mauve: blue stays near green, and it reads as its fill does
+    assert.ok(hue(now.total) >= 330 && now.total[2] < now.total[1] * 1.18, `${at}: hue ${hue(now.total).toFixed(1)} (${now.total.map((v) => v.toFixed(4))})`);
+    assert.ok(Math.abs(hue(now.total) - hue(now.diffuse)) < 16, `${at}: ${hue(now.diffuse).toFixed(1)} -> ${hue(now.total).toFixed(1)}`);
+    // no light added; the sheen it loses is at most about a fifth of the wall (the farthest, most grazing boards)
+    const k = lum(now.total) / lum(was.total);
+    assert.ok(k <= 1 + 1e-9 && k > 0.78, `${at}: ${k.toFixed(3)}`);
+  }
+  // before: mauve up the front and down the street (the capture's 330 to 290 degrees); after: one hue, floor to roof
+  const spread = (h) => Math.max(...h) - Math.min(...h);
+  assert.ok(Math.min(...wasHue) < 315 && spread(wasHue) > 30, `satin: ${Math.min(...wasHue).toFixed(0)}..${Math.max(...wasHue).toFixed(0)}`);
+  assert.ok(spread(nowHue) < 10, `paint: ${Math.min(...nowHue).toFixed(0)}..${Math.max(...nowHue).toFixed(0)}`);
+});
+
+test('jefferson siding: a sunlit front keeps its colour and brightness with the paint\'s roughness (no recolour)', () => {
+  const { s, w, shade } = sidingView();
+  const sun = sc(s.sunLight, w.sun), L = unit(s.sunDir), f = flat(L[0], L[2]), n = [f[0], 0, f[1]];
+  // three r186 RE_Direct_Physical: GGX (Schlick F, correlated Smith V) and Lambert x (1 - F)
+  const direct = (v, rough) => {
+    const a = rough * rough, a2 = a * a, h = unit(add(v, L));
+    const nl = Math.max(dot(n, L), 0), nv = Math.max(dot(n, v), 1e-3), nh = Math.max(dot(n, h), 0), vh = Math.max(dot(v, h), 0);
+    const F = 0.04 + 0.96 * (1 - vh) ** 5;
+    const V = 0.5 / (nl * Math.sqrt(a2 + (1 - a2) * nv * nv) + nv * Math.sqrt(a2 + (1 - a2) * nl * nl) + 1e-6);
+    const D = a2 / (Math.PI * (nh * nh * (a2 - 1) + 1) ** 2);
+    return add(sc(sun, nl * F * V * D), SIDING.map((x, i) => sun[i] * nl * x / Math.PI * (1 - F)));
+  };
+  for (const turn of [0, 0.6, 1.1]) {
+    const v = unit([n[0] * Math.cos(turn) - n[2] * Math.sin(turn), 0.15, n[2] * Math.cos(turn) + n[0] * Math.sin(turn)]);
+    for (const r of [0.5, 0.556, 0.63]) {
+      // (the shaded north front's fill stands in for this front's: the sun is ten times it)
+      const was = add(direct(v, r), shade(30, 5, r).total), now = add(direct(v, kitRoughness(r, SIDING_LAYER)), shade(30, 5, kitRoughness(r, SIDING_LAYER)).total);
+      assert.ok(Math.abs(lum(now) / lum(was) - 1) < 0.03, `view ${turn} rad, r ${r}: ${lum(was).toFixed(4)} -> ${lum(now).toFixed(4)}`);
+      const h = (c) => Math.atan2(Math.sqrt(3) * (c[1] - c[2]), 2 * c[0] - c[1] - c[2]) * 180 / Math.PI;
+      assert.ok(Math.abs(h(now) - h(was)) < 2.5, `view ${turn} rad, r ${r}: hue ${h(was).toFixed(1)} -> ${h(now).toFixed(1)}`);
     }
   }
 });
