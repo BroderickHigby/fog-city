@@ -518,6 +518,10 @@ export function attachPlayground(ctx) {
     /** Jump there: put the cab on the street at the waypoint (free roam only; refused with a toast otherwise). */
     jumpToWaypoint: () => jumpToWaypoint(),
     map: () => ({ ...cityMap.info(), project: cityMap.project, look: cityMap.look }),
+    /** A layer on the city map from outside the Playground (the loops' map layer, waterfront/loops-map; map.js addLayer). */
+    addMapLayer: (layer) => cityMap.addLayer(layer),
+    /** Open the map on a place: { id } (a challenge), { x, z, k? } or { box: [x0, z0, x1, z1] }. */
+    showOnMap(at) { const c = at?.id ? byId.get(at.id) : null; cityMap.focus(c ? { x: c.start.x, z: c.start.z, k: 0.6 } : at); if (!cityMap.isOpen) openMap(); return cityMap.isOpen; },
     route: (id, s) => { const c = byId.get(id); return c?.course ? c.course.route.at(s) : null; },
     /** The phase ('free', 'intro', 'count', 'run' or 'result') and the challenge now, building nothing (the loops read them every frame). */
     phase: () => phase,
