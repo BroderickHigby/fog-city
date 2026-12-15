@@ -48,6 +48,7 @@ import { createSkyUniforms, createSkyMaterial, createSkyMesh, horizonRadiance } 
 import { createHarborReflection } from './art/harbor-reflection.js';
 import { createWater, createLagoonMaterial } from './art/water.js';
 import { createLandforms } from './art/landforms.js';
+import { setSkyGradient } from './art/sky.js';
 
 export { WEATHER_IDS };
 
@@ -187,6 +188,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     U.uSkyShape.value.set(s.warmPow, s.hazeStop, s.midStop, s.stars);
     U.uGlow.value.set(s.glowWide, s.glowMid, s.glowTight, s.sunDisc);
     U.uSunCos.value.set(Math.cos(s.sunRadius), Math.cos(s.sunRadius * 0.7));
+    setSkyGradient(U, s);
     U.uBand.value.set(s.bandLo, s.bandHi);
     U.uLow.value.fromArray(s.low);
     U.uLowLit.value.fromArray(s.lowLit);
