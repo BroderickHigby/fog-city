@@ -43,14 +43,13 @@ function gateTexture() {
 }
 const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false });
 
-function hudElement(doc, id, css) {
+function hudElement(doc, id) {
   // Each course caches its own boards, but only one course owns the HUD at a time.
   const existing = doc.getElementById?.(id);
   if (existing) return existing;
   const el = doc.createElement('div');
   el.id = id; el.hidden = true; el.setAttribute('role', 'status');
-  el.style.cssText = css;
-  doc.body.append(el);
+  (doc.getElementById?.('race-route') ?? doc.body).append(el);
   return el;
 }
 /** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption, and on a phone
@@ -111,8 +110,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
   }
   const doc = globalThis.document;
   // (review 2026-11-30: the turn line sits high, under the standings, so it never covers the boards at 40 m)
-  const turnEl = doc ? hudElement(doc, 'race-turn', '') : null;
-  const backEl = doc ? hudElement(doc, 'race-recovery', 'position:fixed;left:50%;top:104px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(40,12,12,.85);color:#ffd0c8;font:700 16px/1.1 system-ui,sans-serif;border-bottom:2px solid #ff5b5b;pointer-events:none') : null;
+  const turnEl = doc ? hudElement(doc, 'race-turn') : null;
+  const backEl = doc ? hudElement(doc, 'race-recovery') : null;
   let next = -1, shown = false, lastTurn = '', lastBack = '', placeAge = 0, warning = null;
   // (repair 2026-11-30: the turn line goes under Dax's caption when one shows and, on a phone, under the
   // position line at the right; "Back to the course" sits 46 px under the turn line)
@@ -123,7 +122,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     return r.width > 0 && r.height > 0 ? r.bottom : 0;
   };
   const placeHud = () => {
-    if (!doc) return;
+    // Touch layouts put both cues in the HUD grid. Only desktop needs offsets.
+    if (!doc || globalThis.matchMedia?.('(pointer: coarse)').matches) return;
     const width = globalThis.innerWidth ?? 1024;
     const map = width <= TURN_LINE.phone && doc.getElementById('navcard')?.getBoundingClientRect();
     const status = Math.max(bottomOf('race-status'), map && map.top < 150 ? map.bottom : 0);

@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
-import { AIR_TREE_CLASSES, washingtonSquareTrees, northBeachStreetTrees } from './trees.mjs';
+import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 
 /** Small roof items (vents, skylights, decks, solar, chimneys, tanks) show within this distance of the camera. */
@@ -106,7 +106,7 @@ export function createCityAir(shared) {
       tiles.delete(group);
     },
     /** After the streamer exists: follow its hidden parcels, and plant the air-view trees. */
-    attach(tileStreamer, { foliage: layer = null, ground = null, roads = null, streetJson = null } = {}) {
+    attach(tileStreamer, { foliage: layer = null, ground = null, roads = null, streetJson = null, clearTreeSite } = {}) {
       streamer = tileStreamer;
       // Review pages (?perf) can read the counters: window.__fcCityAir.info().
       try { if (new URLSearchParams(globalThis.location?.search ?? '').has('perf')) globalThis.__fcCityAir = api; } catch { /* no page */ }
@@ -125,7 +125,7 @@ export function createCityAir(shared) {
       if (foliage && typeof ground === 'function') {
         // Heights come from the drawn terrain, which fills in as tiles load: plant again after loads.
         plant = (existing) => {
-          records ??= [...washingtonSquareTrees(), ...northBeachStreetTrees(roads, existing)];
+          records ??= airTrees(roads, existing, clearTreeSite);
           const placements = foliagePlacements(records, AIR_TREE_CLASSES, ground);
           foliage.setPlacements('north-beach-air', placements);
           trees = placements.length;

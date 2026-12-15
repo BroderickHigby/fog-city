@@ -1,0 +1,479 @@
+// On foot, other cars, water and recovery: a player gets out of the cab, walks, takes another car, drives
+// into the bay and presses R in odd places. The bot uses the pad as a player does: B gets out and back in
+// (F on the keyboard), the left stick walks, R3 runs, X asks for a rider, R is the reset key. Page parts:
+// on-foot.page.js (the `foot-path` and `steer-to` goals, the `foot` view).
+//
+// Test hooks are used to look, and `placeCar` puts the cab at the start of a water or reset test (the
+// subject of that test starts there, as the brief allows). Nothing else calls the game's own functions.
+import { StepFailed } from '../session.mjs';
+import { whatTook } from './fares.mjs';
+
+const PAGE = new URL('../on-foot.page.js', import.meta.url);
+const dollars = (cents) => '$' + (cents / 100).toFixed(2);
+const round = (p) => p && { x: +p.x.toFixed(1), z: +p.z.toFixed(1), ...(p.y !== undefined ? { y: +p.y.toFixed(2) } : {}) };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const foot = (v) => v.extra?.foot ?? {};
+
+/** Boot at a start and press Drive. */
+async function open(s, start) {
+  return s.step('Open the game and press Drive', async () => {
+    const v = await s.boot({ view: start });
+    if (v.mode === 'intro') await s.click('#drive');
+    const d = await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+    await s.goal({ kind: 'brake' });
+    await s.pass(1.5);
+    return { bootSeconds: s.bootSeconds, at: round(d.car), cents: d.earnings.cents, onFoot: Boolean(d.onFoot) };
+  });
+}
+
+/** B on the pad: out of the car (or in). Waits for the walker (or for the seat). */
+async function getOut(s, what = 'the walker') {
+  await s.goal({ kind: 'brake' });
+  await s.until('the cab to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 });
+  await s.goal({ kind: 'idle' });
+  const t0 = s.last.t;
+  await s.tap(1, 8);
+  const v = await s.until(what + ' to stand on the street', (v) => v.onFoot && !foot(v).door.active, { sim: 15 });
+  return { seconds: +(v.t - t0).toFixed(1), at: round(v.onFoot), prompt: foot(v).prompt };
+}
+async function getIn(s, kind = 'taxi', { sim = 15 } = {}) {
+  const v0 = s.last;
+  if (foot(v0).target?.kind !== kind) throw new StepFailed(`B would not get into the ${kind}: the prompt says "${foot(v0).prompt}" (target ${foot(v0).target?.kind ?? 'none'})`, { foot: foot(v0) });
+  await s.goal({ kind: 'idle' });
+  const t0 = v0.t;
+  await s.tap(1, 8);
+  const v = await s.until(`the player to sit in the ${kind}`, (v) => !v.onFoot && !foot(v).door.active && !foot(v).door.walkingToDoor && !foot(v).takeover?.active, { sim });
+  return { seconds: +(v.t - t0).toFixed(1), vehicle: v.vehicle, riding: foot(v).riding };
+}
+
+/** Walk a list of points; fails when the walker made no progress for `stall` s. */
+async function walk(s, what, points, { run = false, within = 1.5, sim = 300, stall = 40, done = null } = {}) {
+  const t0 = s.last.t, from = s.last.onFoot;
+  const end = { x: points.at(-1)[0], z: points.at(-1)[1] };
+  let best = Infinity, since = t0;
+  await s.goal({ kind: 'foot-path', points, run, within });
+  const v = await s.until(what, (v) => (done ? done(v) : v.onFoot && Math.hypot(v.onFoot.x - end.x, v.onFoot.z - end.z) < within + .3), { sim,
+    fail: (v) => {
+      if (!v.onFoot) return 'the walker is gone (the player is no longer on foot)';
+      if (v.onFoot.y < -5) return `the walker fell through the ground (y ${v.onFoot.y.toFixed(1)})`;
+      const d = Math.hypot(v.onFoot.x - end.x, v.onFoot.z - end.z);
+      if (d < best - 2) { best = d; since = v.t; }
+      return v.t - since > stall ? `the walker made no progress for ${stall} s (${Math.round(d)} m to go)` : null;
+    } });
+  await s.goal({ kind: 'idle' });
+  return { seconds: +(v.t - t0).toFixed(1), metres: Math.round(dist(v.onFoot, from)), at: round(v.onFoot) };
+}
+
+/** The sidewalk beside the cab's street: points `from`..`to` m along the route, on the walker's side. */
+async function sidewalk(s, from, to, step = 10) {
+  return s.eval(([from, to, step]) => {
+    const w = window.__waterfront, i = w.info(), s0 = i.routeMetres, p = i.onFoot ?? i.car, here = w.routeAt(s0);
+    // (the walker's side of the street's middle: + is right of the route's way)
+    const side = Math.sign((p.x - here.x) * Math.cos(here.heading) + (p.z - here.z) * Math.sin(here.heading)) || 1;
+    const out = [];
+    for (let d = from; from <= to ? d <= to : d >= to; d += from <= to ? step : -step) {
+      const q = w.routeAt(s0 + d), off = side * (q.width / 2 + 2.2);
+      out.push([q.x + Math.cos(q.heading) * off, q.z + Math.sin(q.heading) * off]);
+    }
+    return out;
+  }, [from, to, step]);
+}
+
+/** A point `gap` m out from the side of a parked body (the side nearer `from`). */
+function besideBody(b, from, gap = 1.3) {
+  const rx = Math.cos(b.heading), rz = Math.sin(b.heading), side = Math.sign((from.x - b.x) * rx + (from.z - b.z) * rz) || 1;
+  const r = (b.halfWidth ?? 1) + gap;
+  return [b.x + rx * r * side, b.z + rz * r * side];
+}
+
+/** The nearest street (the game's road graph) to a point: { metres, name }. */
+async function nearestStreet(s, p) {
+  return s.eval(([x, z]) => {
+    let best = { metres: Infinity, name: null };
+    for (const e of window.__waterfront.roadEdges()) {
+      if (e.kind === 'footway' || e.kind === 'path') continue;
+      for (let k = 1; k < e.points.length; k++) {
+        const [ax, az] = e.points[k - 1], [bx, bz] = e.points[k], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), d = Math.hypot(ax + dx * t - x, az + dz * t - z) - (e.widthM ?? 8) / 2;
+        if (d < best.metres) best = { metres: Math.max(0, +d.toFixed(1)), name: e.name };
+      }
+    }
+    return best;
+  }, [p.x, p.z]);
+}
+
+/** Can the player drive off from here: `metres` straight on (or back) at a walking pace with the stick. */
+async function driveOff(s, metres = 30, { sim = 25, route = false } = {}) {
+  const v0 = await s.view(), c = v0.car;
+  for (const dir of route ? [-1] : [1, -1]) {
+    const to = { x: c.x + Math.sin(c.heading) * 200 * dir, z: c.z - Math.cos(c.heading) * 200 * dir };
+    await s.goal(dir > 0 ? { kind: 'steer-to', to, top: 6 } : { kind: 'route' });
+    try {
+      const v = await s.until(`the cab to drive ${metres} m`, (v) => dist(v.car, c) > metres, { sim });
+      await s.goal({ kind: 'brake' });
+      return { metres: Math.round(dist(v.car, c)), how: dir > 0 ? 'straight on' : 'along the route', seconds: +(v.t - v0.t).toFixed(1) };
+    } catch (error) { if (!(error instanceof StepFailed) || dir < 0) throw error; }
+  }
+  return null;
+}
+
+/** Book a fare (X on the pad) and take the rider aboard. */
+async function takeRider(s) {
+  const before = s.last.fare.tripId;
+  let asked = -100;
+  const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
+    fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+  const trip = v.fare.tripId, target = v.fare.target;
+  await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+    (v) => v.fare.phase === 'drop' && v.fare.tripId === trip, { sim: 300, stall: 75,
+      progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.bot.input?.arrived ? 1e9 : v.route.s) });
+  return { trip, pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote };
+}
+/** Drive the booked rider to the drop-off and read the receipt. */
+async function finishFare(s, trip) {
+  if (s.last.fare.tripId === trip && s.last.fare.phase === 'complete' || (s.last.receipt && s.last.fare.tripId !== trip && !s.last.fare.target)) {
+    const r = s.last.receipt;
+    throw new StepFailed(`The fare ended before the drop-off and paid ${dollars(r?.amount ?? 0)} of ${dollars(r?.quote ?? 0)}${r?.depleted ? ': ' + whatTook(r) : ''}`, { receipt: r });
+  }
+  const target = s.last.fare.target, from = s.last.route.s;
+  await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+    (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
+      fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
+  const r = await s.until('the receipt', (v) => v.receipt && v.fare.tripId === trip, { sim: 60 });
+  if (r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)}`, { receipt: r.receipt });
+  return { amount: r.receipt.amount, quote: r.receipt.quote, metres: r.receipt.metres };
+}
+
+// ------------------------------------------------------------------ on foot
+
+const walkBack = {
+  id: 'foot-walk-back', title: 'Get out on Marina Boulevard, walk 100 m along the sidewalk and back, get in, drive on', minutes: 25, page: PAGE,
+  async run(s) {
+    if (!(await open(s, 'marina')).ok) return;
+    const out = await s.step('Get out (B)', () => getOut(s));
+    if (!out.ok) return;
+    let there = null;
+    await s.step('Walk 100 m along the sidewalk', async () => { there = await sidewalk(s, 0, 100); return walk(s, 'the end of 100 m of sidewalk', there); });
+    await s.step('Run back to the cab', async () => {
+      const c = s.last.car, back = [...(there ?? []).slice().reverse(), besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)];
+      return walk(s, 'the cab', back, { run: true, done: (v) => foot(v).target?.kind === 'taxi' });
+    });
+    await s.step('Get back in (B)', () => getIn(s, 'taxi'));
+    await s.step('Drive on 200 m', async () => {
+      const from = s.last.route.s;
+      await s.drive('200 m', { kind: 'route' }, (v) => v.route.s > from + 200, { sim: 90, progress: (v) => v.route.s, stall: 40, fail: (v) => (v.onFoot ? 'the player is on foot' : null) });
+      await s.goal({ kind: 'brake' });
+    });
+  },
+};
+
+const walkAwayReset = {
+  id: 'foot-walk-away-reset', title: 'Walk 300 m away from the cab and press R', minutes: 30, page: PAGE,
+  async run(s) {
+    if (!(await open(s, 'marina')).ok) return;
+    if (!(await s.step('Get out (B)', () => getOut(s))).ok) return;
+    const taxi = round(s.last.car);
+    const walked = await s.step('Run 300 m along the sidewalk', async () => walk(s, '300 m of sidewalk', await sidewalk(s, 0, 300, 15), { run: true, sim: 400 }));
+    if (!walked.ok) return;
+    await s.step('Press R', async () => {
+      const at = round(s.last.onFoot);
+      await s.key('r');
+      const v = await s.until('the player in the cab', (v) => !v.onFoot, { sim: 8 }).catch(() => null);
+      if (!v) throw new StepFailed('R did nothing on foot (the player is still on foot)', { at });
+      await s.pass(2);
+      const w = s.last, street = await nearestStreet(s, w.car);
+      const result = { from: at, cab: round(w.car), cabMovedFromWhereItWasLeft: Math.round(dist(w.car, taxi)), distanceToPlayer: Math.round(dist(w.car, at)), street, grounded: w.car.grounded, water: foot(w).water.phase };
+      if (w.extra.foot.water.phase !== 'driving') throw new StepFailed('R put the cab in the water', result);
+      if (!w.car.grounded) throw new StepFailed('R put the cab in the air', result);
+      return result;
+    });
+    await s.step('Drive off after R', () => driveOff(s, 40));
+  },
+};
+
+const fareAboard = {
+  id: 'foot-fare-aboard', title: 'Get out during a fare with the rider aboard, walk, get back in, finish the fare', minutes: 35, page: PAGE,
+  async run(s) {
+    if (!(await open(s, 'marina')).ok) return;
+    const rider = await s.step('Book a rider and take them aboard', () => takeRider(s));
+    if (!rider.ok) return;
+    const trip = rider.result.trip;
+    await s.step('Drive 150 m with the rider', async () => {
+      const from = s.last.route.s;
+      await s.drive('150 m', { kind: 'route' }, (v) => v.route.s > from + 150 || v.fare.phase !== 'drop', { sim: 90, progress: (v) => v.route.s, stall: 45 });
+    });
+    let before = null;
+    const out = await s.step('Get out with the rider aboard (B)', async () => {
+      before = { cents: s.last.earnings.cents, value: s.last.fare.value, left: s.last.fare.left };
+      const r = await getOut(s);
+      return { ...r, fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value };
+    });
+    if (!out.ok) return;
+    await s.step('Walk 15 m away for 20 s, and back', async () => {
+      const p = s.last.onFoot, c = s.last.car, away = besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, p, 14);
+      const a = await walk(s, '15 m away', [away], { sim: 60 });
+      await s.pass(20);
+      const mid = { fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value, left: s.last.fare.left };
+      await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, done: (v) => foot(v).target?.kind === 'taxi' });
+      if (s.last.fare.tripId !== trip || s.last.fare.phase !== 'drop') throw new StepFailed(`The fare is "${s.last.fare.phase}" after the walk`, { mid, before });
+      return { away: a, mid, before, valueAfter: s.last.fare.value };
+    });
+    await s.step('Get back in (B)', () => getIn(s, 'taxi'));
+    await s.step('Finish the fare', () => finishFare(s, trip));
+  },
+};
+
+const farePickup = {
+  id: 'foot-fare-pickup', title: 'Get out near the pickup before the rider boards, get back in, finish the fare', minutes: 35, page: PAGE,
+  async run(s) {
+    if (!(await open(s, 'marina')).ok) return;
+    let trip = null;
+    const booked = await s.step('Book a rider and stop 25 m short of the pickup', async () => {
+      const before = s.last.fare.tripId;
+      let asked = -100;
+      const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
+        fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+      trip = v.fare.tripId;
+      const target = v.fare.target, short = Math.max(v.route.s + 2, target.s - 25);
+      const stop = await s.eval((at) => window.__waterfront.routeAt(at), short);
+      const w = await s.drive('25 m short of the pickup', { kind: 'route', stop: { x: stop.x, z: stop.z, heading: stop.heading, s: short } },
+        (v) => (Math.abs(v.car.speed) < .3 && v.bot.input?.arrived) || v.fare.phase !== 'pickup', { sim: 300, stall: 75, progress: (v) => v.route.s });
+      return { pickup: v.fare.booking.pickup, toPickup: Math.round(target.s - w.route.s), passenger: w.fare.passenger, phase: w.fare.phase };
+    });
+    if (!booked.ok) return;
+    const out = await s.step('Get out before the rider is aboard (B)', async () => {
+      if (s.last.fare.phase !== 'pickup') return { skipped: 'the rider was aboard first', passenger: s.last.fare.passenger };
+      const r = await getOut(s);
+      return { ...r, fare: s.last.fare.phase, passenger: s.last.fare.passenger };
+    });
+    if (!out.ok) return;
+    await s.step('Stand beside the cab for 25 s', async () => {
+      const seen = new Set(), t0 = s.last.t;
+      await s.until('25 s', (v) => { seen.add(`${v.fare.phase}/${v.fare.passenger}`); return v.t > t0 + 25; }, { sim: 40 });
+      const v = s.last;
+      return { seen: [...seen], fare: v.fare.phase, trip: v.fare.tripId === trip, passenger: v.fare.passenger, left: v.fare.left };
+    });
+    await s.step('Get back in (B)', async () => {
+      if (!s.last.onFoot) return { already: true };
+      const c = s.last.car;
+      if (foot(s.last).target?.kind !== 'taxi') await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { done: (v) => foot(v).target?.kind === 'taxi' });
+      return getIn(s, 'taxi');
+    });
+    await s.step('Pull up, the rider gets in, the fare is finished', async () => {
+      if (s.last.fare.tripId !== trip || !['pickup', 'drop'].includes(s.last.fare.phase)) throw new StepFailed(`The fare is "${s.last.fare.phase ?? 'none'}" after the player got back in`, { fare: s.last.fare });
+      if (s.last.fare.phase === 'pickup') {
+        const target = s.last.fare.target;
+        await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
+          (v) => v.fare.phase === 'drop' && v.fare.tripId === trip, { sim: 200, stall: 75,
+            progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.bot.input?.arrived ? 1e9 : v.route.s),
+            fail: (v) => (v.fare.tripId !== trip || !['pickup', 'drop'].includes(v.fare.phase) ? `the fare is "${v.fare.phase ?? 'none'}" before the rider got in` : null) });
+      }
+      return finishFare(s, trip);
+    });
+  },
+};
+
+const sutro = {
+  id: 'foot-sutro-baths', title: 'The Sutro Baths start: on foot inside the baths, walk out to the cab, drive', minutes: 30, page: PAGE,
+  async run(s) {
+    const o = await s.step('Open the game at the Sutro Baths and press Drive', async () => {
+      const v = await s.boot({ view: 'sutro-baths' });
+      if (v.mode === 'intro') await s.click('#drive');
+      const d = await s.until('the walk to start', (v) => v.mode === 'driver' && v.onFoot, { sim: 15, wall: 90 });
+      return { bootSeconds: s.bootSeconds, walker: round(d.onFoot), cab: round(d.car), apart: Math.round(dist(d.onFoot, d.car)), eyeLevel: foot(d).onFoot?.eyeLevel, place: foot(d).place };
+    });
+    if (!o.ok) return;
+    await s.step('Walk out by the south door and the stairs to the cab', async () => {
+      // (sutro-baths/README.md: through the south door, up the seven flights at the hall's east side, to Point
+      // Lobos Avenue; local u 17..23 m east and v 55..132 m south of the hall's centre, X -10586, Z 1706)
+      const X = -10586, Z = 1706, c = s.last.car;
+      const path = [[X - 2, Z + 47], [X + 20, Z + 47], [X + 20, Z + 58], [X + 20, Z + 95], [X + 20, Z + 128]];
+      const r = await walk(s, 'the top of the stairs', path, { sim: 300, stall: 45 });
+      const r2 = await walk(s, 'the cab', [besideBody({ x: c.x, z: c.z, heading: c.heading, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, sim: 120, stall: 40, done: (v) => foot(v).target?.kind === 'taxi' });
+      return { stairs: r, cab: r2 };
+    });
+    await s.step('Get in (B)', () => getIn(s, 'taxi'));
+    await s.step('Drive off', () => driveOff(s, 60, { sim: 40 }));
+  },
+};
+
+// ------------------------------------------------------------------ other cars
+
+const anyCar = {
+  id: 'anycar-kerb', title: 'Get out, take a parked car (B), drive it 300 m, ask for a fare in it, walk back to the cab', minutes: 35, page: PAGE,
+  async run(s) {
+    if (!(await open(s, 'marina')).ok) return;
+    if (!(await s.step('Get out (B)', () => getOut(s))).ok) return;
+    const taxi = { x: s.last.car.x, z: s.last.car.z, heading: s.last.car.heading };
+    let car = null;
+    const went = await s.step('Walk to the nearest parked car', async () => {
+      const p = s.last.onFoot;
+      const near = await s.eval(([x, z]) => window.__waterfront.vehiclesNear(x, z, 80), [p.x, p.z]);
+      const list = [...near.kerb.map((k) => ({ ...k, kind: 'kerb' })), ...near.parked.filter((v) => !v.sports).map((v) => ({ ...v, kind: 'family' }))].sort((a, b) => a.d - b.d);
+      for (const c of list.slice(0, 3)) {
+        try {
+          const r = await walk(s, `the ${c.model}`, [besideBody(c, s.last.onFoot, 1.1)], { sim: 120, stall: 30, done: (v) => foot(v).target && foot(v).target.kind !== 'taxi' });
+          car = c;
+          return { car: { id: c.id, model: c.model, kind: c.kind, at: round(c) }, ...r, prompt: foot(s.last).prompt };
+        } catch (error) { if (!(error instanceof StepFailed)) throw error; }
+      }
+      throw new StepFailed('No parked car in 80 m could be reached on foot', { tried: list.slice(0, 3).map((c) => ({ id: c.id, at: round(c) })) });
+    });
+    if (!went.ok) return;
+    const inside = await s.step('Get in and drive it (B)', () => getIn(s, foot(s.last).target.kind, { sim: 25 }));
+    if (!inside.ok) return;
+    await s.step('Ask for a fare in it (X)', async () => {
+      const v0 = s.last;
+      await s.tap(2, 10);
+      const v = await s.pass(5);
+      return { booked: v.fare.phase === 'pickup' && v.fare.tripId !== v0.fare.tripId, fare: v.fare.phase ?? null, vehicle: v.vehicle };
+    });
+    await s.step('Drive it 300 m', async () => {
+      const c0 = s.last.car;
+      await s.drive('300 m', { kind: 'route' }, (v) => dist(v.car, c0) > 300, { sim: 150, progress: (v) => dist(v.car, c0), stall: 45, fail: (v) => (v.onFoot ? 'the player is on foot' : null) });
+      await s.goal({ kind: 'brake' });
+      return { vehicle: s.last.vehicle, at: round(s.last.car), taxiParked: foot(s.last).taxiParked };
+    });
+    if (!(await s.step('Get out of it (B)', () => getOut(s))).ok) return;
+    await s.step('Walk back to the cab', async () => {
+      const t = foot(s.last).taxiParked ?? taxi;
+      const moved = Math.round(dist(t, taxi));
+      const r = await walk(s, 'the cab', [besideBody({ ...t, halfWidth: 1 }, s.last.onFoot, 1.2)], { run: true, sim: 400, stall: 45, done: (v) => foot(v).target?.kind === 'taxi' });
+      return { ...r, taxiMovedWhileAway: moved };
+    });
+    await s.step('Get back in the cab (B)', async () => {
+      const r = await getIn(s, 'taxi');
+      if (s.last.vehicle !== 'taxi') throw new StepFailed(`The player sits in "${s.last.vehicle}", not the cab`);
+      return r;
+    });
+    await s.step('Drive the cab 100 m', () => driveOff(s, 100, { sim: 60 }));
+  },
+};
+
+// ------------------------------------------------------------------ water
+
+// Where a player drives into the bay: the cab starts at `from` (on the shore, its nose to the water) and
+// drives at `to`. `start` is the menu start whose streets are loaded around it.
+const SHORES = {
+  marina: { name: 'Marina Green', start: 'marina', from: { x: -3940, z: -1270 }, to: { x: -3940, z: -1500 } },
+  crissy: { name: 'Crissy Field beach', start: 'crissy', from: { x: -5530, z: -1060 }, to: { x: -5530, z: -1400 } },
+  embarcadero: { name: 'The Embarcadero seawall by Pier 14', start: 'ferry', from: { x: 120, z: 215 }, to: { x: 420, z: 215 } },
+};
+const SPEEDS = { slow: 3, fast: 30 };
+
+function waterScenario(shore, speed, withRider = false) {
+  const w = SHORES[shore];
+  return {
+    id: `water-${shore}-${speed}${withRider ? '-rider' : ''}`, title: `Drive into the bay at ${w.name}, ${speed === 'slow' ? 'slowly' : 'at full speed'}${withRider ? ', with a rider' : ''}`,
+    minutes: withRider ? 35 : 25, page: PAGE,
+    async run(s) {
+      if (!(await open(s, withRider ? 'marina' : w.start)).ok) return;
+      let trip = null;
+      if (withRider) {
+        const r = await s.step('Book a rider and take them aboard', () => takeRider(s));
+        if (!r.ok) return;
+        trip = r.result.trip;
+      }
+      let before = null, hit = null;
+      const into = await s.step(`Drive into the water at ${w.name}`, async () => {
+        // (the start of this test: the cab on the shore, its nose to the bay)
+        const heading = Math.atan2(w.to.x - w.from.x, -(w.to.z - w.from.z));
+        await s.goal({ kind: 'idle' });
+        if (!await s.eval(([x, z, h]) => window.__waterfront.placeCar(x, z, h, 0), [w.from.x, w.from.z, heading])) throw new StepFailed('placeCar refused the start on the shore');
+        await s.quiet('moved', 4);
+        await s.pass(2);
+        before = { cents: s.last.earnings.cents, fare: s.last.fare.phase, value: s.last.fare.value, passenger: s.last.fare.passenger, at: round(s.last.car) };
+        let fastest = 0;
+        const v = await s.drive('the water', { kind: 'steer-to', to: w.to, top: SPEEDS[speed] }, (v) => foot(v).water.phase !== 'driving', { sim: 60,
+          progress: (v) => { fastest = Math.max(fastest, Math.abs(v.car.speed)); return dist(v.car, w.from); }, stall: 12 });
+        hit = foot(v).water;
+        await s.goal({ kind: 'idle' });
+        return { hitAt: round(hit.hit), spawn: round(hit.spawn), speedAtWater: +Math.abs(v.car.speed).toFixed(1), fastest: +fastest.toFixed(1), metresDriven: Math.round(dist(v.car, w.from)) };
+      });
+      if (!into.ok) return;
+      await s.step('Back on land with the game in a sane state', async () => {
+        const v = await s.until('the cab back on land', (v) => foot(v).water.phase === 'driving', { sim: 10 });
+        await s.pass(2);
+        const a = s.last, street = await nearestStreet(s, a.car);
+        const result = { at: round(a.car), fromWater: Math.round(dist(a.car, hit.hit)), street, grounded: a.car.grounded, speed: +a.car.speed.toFixed(2), cents: a.earnings.cents, centsBefore: before.cents,
+          fare: a.fare.phase ?? null, passenger: a.fare.passenger, value: a.fare.value, valueBefore: before.value, mode: a.mode, onFoot: Boolean(a.onFoot), landedAfter: +(v.t - into.simStart - into.simSeconds).toFixed(1) };
+        const wrong = [];
+        if (!a.car.grounded) wrong.push('the cab is not on the ground');
+        if (Math.abs(a.car.speed) > 1) wrong.push(`the cab moves by itself at ${Math.abs(a.car.speed).toFixed(1)} m/s with the pad at rest`);
+        if (a.earnings.cents !== before.cents) wrong.push(`the money changed from ${dollars(before.cents)} to ${dollars(a.earnings.cents)}`);
+        if (a.mode !== 'driver' || a.onFoot) wrong.push(`the game is in "${a.mode}" mode${a.onFoot ? ' on foot' : ''}`);
+        if (withRider && (a.fare.phase !== 'drop' || a.fare.tripId !== trip)) wrong.push(`the fare is "${a.fare.phase ?? 'none'}" after the water (it was "drop")`);
+        if (wrong.length) throw new StepFailed(wrong.join('; '), result);
+        return result;
+      });
+      await s.step('Drive off', async () => {
+        // (with a rider aboard the bot drives as it does on a fare: round what stands in its way)
+        const r = await driveOff(s, 40, { route: withRider, sim: withRider ? 60 : 25 });
+        const after = s.last;
+        if (withRider) Object.assign(r, { fare: after.fare.phase, value: after.fare.value });
+        if (foot(s.last).water.phase !== 'driving') throw new StepFailed('The cab went back into the water when it drove off', r);
+        return r;
+      });
+      if (withRider) await s.step('Finish the fare', () => finishFare(s, trip));
+    },
+  };
+}
+
+// ------------------------------------------------------------------ R in odd places
+
+// Places a player can leave the cab in, then press R. `start`: the menu start round the place.
+const PLACES = {
+  marina: [
+    { name: 'on the lawn of Marina Green', x: -3880, z: -1280, heading: 0 },
+    { name: 'in the Marina Green parking lot', x: -4150, z: -1236, heading: 1.57 },
+    { name: 'beside a house on Marina Boulevard', x: -3900, z: -1198, heading: -1.73 },
+  ],
+  ferry: [
+    { name: 'on Pier 14', x: 240, z: 205, heading: 2.2 },
+    { name: 'in the Ferry Building plaza', x: 40, z: -10, heading: 0.8 },
+  ],
+  'south-beach': [
+    { name: 'on Bryant Street under the Bay Bridge', x: 400, z: 990, heading: -0.8 },
+  ],
+  'filbert-crest': [
+    { name: 'on the steep block of Filbert Street', x: -1290, z: -665.9, heading: -1.42 },
+  ],
+};
+
+function recoverScenario(start) {
+  return {
+    id: 'recover-' + start, title: `Press R in odd places near the ${start} start`, minutes: 30, page: PAGE,
+    async run(s) {
+      if (!(await open(s, start)).ok) return;
+      for (const p of PLACES[start]) {
+        await s.step(`R ${p.name}`, async () => {
+          await s.goal({ kind: 'idle' });
+          if (!await s.eval(([x, z, h]) => window.__waterfront.placeCar(x, z, h, 0), [p.x, p.z, p.heading])) throw new StepFailed('placeCar refused the place');
+          await s.quiet('moved', 4);
+          await s.pass(2);
+          const at = round(s.last.car);
+          await s.quiet('moved', 3);
+          await s.key('r');
+          await s.pass(3);
+          const v = s.last, street = await nearestStreet(s, v.car), moved = Math.round(dist(v.car, at));
+          const result = { placed: at, after: round(v.car), moved, street, grounded: v.car.grounded, water: foot(v).water.phase, speed: +v.car.speed.toFixed(2) };
+          const wrong = [];
+          if (moved < .5 && street.metres > 2) wrong.push('R did nothing (the cab stands where it was, off the street)');
+          if (foot(v).water.phase !== 'driving') wrong.push('R put the cab in the water');
+          if (!v.car.grounded) wrong.push('R put the cab in the air');
+          if (moved > 250) wrong.push(`R put the cab ${moved} m away`);
+          if (street.metres > 3) wrong.push(`R left the cab ${street.metres} m from the nearest street`);
+          if (wrong.length) throw new StepFailed(wrong.join('; '), result);
+          const off = await driveOff(s, 25);
+          return { ...result, driveOff: off };
+        });
+      }
+    },
+  };
+}
+
+export const scenarios = [
+  walkBack, walkAwayReset, fareAboard, farePickup, sutro, anyCar,
+  ...Object.keys(SHORES).flatMap((k) => Object.keys(SPEEDS).map((sp) => waterScenario(k, sp))), waterScenario('marina', 'fast', true),
+  ...Object.keys(PLACES).map(recoverScenario),
+];

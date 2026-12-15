@@ -31,7 +31,7 @@ import { createPlaygroundView } from './view.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn, metres } from './waypoint.mjs';
-import { jumpRefusal, jumpTarget } from './travel.mjs';
+import { cardAllowed, jumpRefusal, jumpTarget } from './travel.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
@@ -131,12 +131,7 @@ export function attachPlayground(ctx) {
 
   // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
   const raceBusy = () => Boolean(race?.locked?.());
-  function eligible(g) {
-    if (!g.car || g.menuOpen) return false;
-    if (g.mode !== 'driver') return false;
-    if (raceBusy()) return false;
-    return !g.fare;
-  }
+  const eligible = (g) => cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
   const playerPos = (g) => g.walking ?? g.car;
 
   function showIntro(c) {

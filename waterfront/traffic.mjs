@@ -397,17 +397,26 @@ function bodyAcrossTheWay(car, v, way, reach) {
       far = -Infinity,
       lo = Infinity,
       hi = -Infinity,
-      mid = 0;
+      mid = 0,
+      counted = 0;
     // (its outline: the corners and the middle of each side, placed on the cab's route)
     for (const [a, b] of [[1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]]) {
       const q = route.nearest(p.x + sin * hl * a + cos * hw * b, p.z - cos * hl * a + sin * hw * b);
+      // Past the end of a piece of the route (beyond a corner) the nearest point is the corner, and `d` is the
+      // side of that piece's line, however far off the point is: a car standing 60 m down the street the cab
+      // turns off came out on the strip at the corner, and the cab held there for it (playthrough hotspot-east,
+      // 2026-12-14, 3rd St into Toni Stone Xing). Only a point that is as near the route as its side says, or
+      // within the strip's width of it, is placed on it.
+      if (q.dist > Math.abs(q.d) + 0.5 && q.dist > to - from) continue;
+      counted++;
       lo = Math.min(lo, q.d);
       hi = Math.max(hi, q.d);
-      mid += (q.s - pos.s) / 8;
+      mid += q.s - pos.s;
       if (q.d > from && q.d < to) { near = Math.min(near, q.s - pos.s); far = Math.max(far, q.s - pos.s); }
     }
+    mid /= Math.max(1, counted);
     // (a body that spans the whole strip has points on both sides of it and none on it)
-    if (near === Infinity && lo < from && hi > to) { near = mid - Math.max(hl, hw); far = mid + Math.max(hl, hw); }
+    if (near === Infinity && counted && lo < from && hi > to) { near = mid - Math.max(hl, hw); far = mid + Math.max(hl, hw); }
     return { near, far };
   };
   const now = onStrip(other);
