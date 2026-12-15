@@ -15,11 +15,11 @@ function rig({ state = 'running', params = '' } = {}) {
   let ms = 50_000;
   const ac = fakeAudio({ state });
   const bus = ac.createGain();
-  const page = { on: true, speaking: false, chimes: [], els: {} };
+  const page = { on: true, speaking: false, chimes: [], els: {}, looks: 0 };
   const street = {
     context: ac, output: bus,
     audible: () => page.on,
-    voices: () => ({ speaking: page.speaking }),
+    voices: () => { page.looks++; return { speaking: page.speaking }; },
     raceChime: (cue) => { page.chimes.push(cue); },
   };
   const events = createGameEvents(() => ms);
@@ -205,6 +205,7 @@ test('the radar: a ping only while it shows a band, faster as the car nears, and
   g.status.band = 1; g.status.distance = 280;
   g.step(600);
   const far = g.played().ping;
+  assert.ok(g.page.looks <= far * 3, 'a voice line is looked for only near a ping: ' + g.page.looks + ' looks for ' + far + ' pings');
   g.status.band = 5; g.status.distance = 20;
   g.step(600);
   const near = g.played().ping - far;

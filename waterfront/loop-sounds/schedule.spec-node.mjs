@@ -169,6 +169,18 @@ test('the radar pings at once when it wakes, then more often as the car nears', 
   assert.equal(s.info().played.ping, 4);
 });
 
+test('pingSoon tells when a ping is near (so a voice line is looked for only then)', () => {
+  const { s, step } = rig();
+  assert.equal(s.pingSoon(6, 0, 100), false, 'no band, no ping');
+  assert.equal(s.pingSoon(6, 2, 150), true, 'the radar wakes: at once');
+  step(1, { band: 2, metres: 150 });
+  const gap = pingTicks(150);
+  let soon = 0;
+  for (let t = 1; t < gap; t++) { if (s.pingSoon(6, 2, 150)) soon++; step(1, { band: 2, metres: 150 }); }
+  assert.equal(soon, 5, 'only in the last ticks before the ping (six with the ping\'s own frame): ' + soon);
+  assert.equal(step(1, { band: 2, metres: 150 }).ping, 2);
+});
+
 test('the ping never sounds over a cue, and a cue that starts over a ping cuts it', () => {
   const { s, step } = rig();
   s.push('gig');

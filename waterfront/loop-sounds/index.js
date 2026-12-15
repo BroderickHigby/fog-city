@@ -150,8 +150,8 @@ export function attachLoopSounds(ctx, {
     facts.silent = !context || !bus || context.state !== 'running' || audio.audible?.() === false;
     facts.band = hunt && hunt.band > 0 ? hunt.band : 0;
     facts.metres = hunt ? hunt.distance : Infinity;
-    // (a line is looked for only when it matters: a cue waits or the radar may ping)
-    if (!facts.hold && !facts.silent && (schedule.waiting() > 0 || facts.band > 0)) {
+    // (a line is looked for only when it matters: a cue waits or the radar's ping is near)
+    if (!facts.hold && !facts.silent && (schedule.waiting() > 0 || schedule.pingSoon(LINE_EVERY + f.ticks, facts.band, facts.metres))) {
       if ((lineWait -= f.ticks) <= 0) { lineWait = LINE_EVERY; lineNow = linePlaying(audio); }
     } else { lineWait = 0; lineNow = false; }
     facts.line = lineNow;

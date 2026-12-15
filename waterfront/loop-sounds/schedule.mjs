@@ -175,6 +175,11 @@ export function createSchedule(rules = RULES) {
     frame,
     /** How many cues wait. */
     waiting: () => used,
+    /**
+     * Would the radar's ping be due within `ahead` ticks, at `band` and `metres`? (index.js looks for a voice
+     * line only when a cue waits or a ping is near: the look costs an allocation.)
+     */
+    pingSoon: (ahead, band, metres) => band > 0 && sincePing + ahead >= pingTicks(metres, rules),
     info: () => ({ waiting: slots.filter((s) => s.used).map((s) => s.id), played: { ...played }, spent: { ...spent }, dropped: { ...dropped }, pingCuts, sincePing: Number.isFinite(sincePing) ? sincePing : null }),
   };
 }

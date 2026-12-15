@@ -7,7 +7,7 @@
 // these: the rank-up is a brass chord, the ticks are wood, the bank an electric piano, the relics glass.
 //
 // A score: { id, p, seconds, level, parts }. `level` is the cue's peak gain into the game's bus (before the
-// bus's own 0.48), tuned by ear against the race chimes and the horn (see the offline renders in the report).
+// bus's own 0.48), tuned on offline renders measured beside the race bells, the horn, a Bay FM song and its host.
 // A part is one voice:
 //   at        when it starts (s, from the cue's start)
 //   wave      'sine' | 'triangle' | 'sawtooth' | 'noise' (white noise, shaped by the filter)
