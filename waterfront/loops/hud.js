@@ -11,10 +11,18 @@
 //   const box = ctx.hud.slot('left', el('div', { id: 'gigs-tracker' }), { order: 10 });
 //
 // The two columns are hidden while the game holds the HUD (state.hold: the start screen, a menu, a race,
-// a Playground run), with the driving HUD itself, in photo mode and in trailer shots; the notes stay (they
-// hold their own queue). A slot child with data-hold="keep" stays shown in a hold. Nothing in the columns
-// takes a click unless it sets pointer-events:auto itself. With ?perf=1 the test line sits where the left
-// column begins, so the column starts lower (on a desktop only: the phone places win over it).
+// a Playground run or card), with the driving HUD itself, in photo mode and in trailer shots; the notes stay
+// (they hold their own queue), except over a Playground card. A slot child with data-hold="keep" stays shown
+// in a hold. Nothing in the columns takes a click unless it sets pointer-events:auto itself. With ?perf=1 the
+// test line sits where the left column begins, so the column starts lower (on a desktop only: the phone places
+// win over it).
+//
+// Two more rules keep the columns off the game's own HUD:
+//   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
+//     left column, so a left child from order 20 on (the relic radar, the notes) moves to the right column;
+//   - the race caption (Dax's and Bay FM's lines, top middle) wins while it shows: on a narrow desktop window
+//     the left column hides, on a phone held sideways all but its first child (the gig line) hide, on a phone
+//     held upright the right column moves down under it. coveredByCaption() tells the notes to wait meanwhile.
 import { addStyle, el } from './ui.js';
 
 const CSS = `
@@ -25,6 +33,7 @@ const CSS = `
 #loops-hud.perf .loops-col[data-slot=left]{top:138px}
 #loops-hud .loops-col[data-slot=right]{right:16px;top:132px;align-items:flex-end}
 #loops-hud.hold .loops-col>:not([data-hold=keep]){display:none}
+#loops-hud.card .loops-col>*{display:none}
 #loops-hud .loops-col>*{max-width:100%}
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
@@ -33,12 +42,24 @@ const CSS = `
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:50%;transform:translateX(-50%);width:min(270px,38vw);align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
+  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
 }
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:232px;left:10px;width:min(250px,calc(100vw - 20px))}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:10px;width:min(190px,calc(50vw - 14px))}
+  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:214px}
+}
+/* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
+@media (pointer:fine) and (max-width:1150px){
+  body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }
 `;
+/** Where the race caption reaches over a column (see the rules above): the notes wait while it shows there. */
+const CAPTION_OVER = '(pointer:fine) and (max-width:1150px), (pointer:coarse) and (max-height:480px) and (orientation:landscape)';
+/** A short desktop window: the left column's lower children move to the right column. */
+const SHORT = '(pointer:fine) and (max-height:560px)';
+/** The first order (inclusive) of the left children that move right on a short window. */
+const SHORT_FROM = 20;
 
 export function createHud({ $ = (id) => document.getElementById(id), perf = false } = {}) {
   addStyle('loops-hud-css', CSS);
@@ -49,17 +70,28 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const meter = $('hud')?.querySelector('.shift-meter');
   if (meter) meter.append(chips); else layer.append(chips);
   const hosts = { ...cols, chips };
-  let hold = null, hidden = null;
+  let hold = null, hidden = null, card = null;
+  const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };
+  const short = media(SHORT), over = media(CAPTION_OVER);
+  const placed = []; // [node, home slot name, order]
+
+  /** The column a node goes in now: its own, or the right one for a lower left child on a short window. */
+  const hostOf = (name, order) => hosts[name === 'left' && order >= SHORT_FROM && short?.matches ? 'right' : name];
+  function insert(host, node, order) {
+    const after = [...host.children].find((c) => c !== node && Number(c.dataset.order ?? 50) > order);
+    host.insertBefore(node, after ?? null);
+  }
 
   /** Put `node` in a slot ('left', 'right' or 'chips'). Lower `order` comes first; the notes are at 100. Returns the node. */
   function slot(name, node, { order = 50 } = {}) {
-    const host = hosts[name];
-    if (!host) throw new Error('No HUD slot "' + name + '"');
+    if (!hosts[name]) throw new Error('No HUD slot "' + name + '"');
     node.dataset.order = String(order);
-    const after = [...host.children].find((c) => Number(c.dataset.order ?? 50) > order);
-    host.insertBefore(node, after ?? null);
+    insert(hostOf(name, order), node, order);
+    if (name === 'left') placed.push([node, name, order]);
     return node;
   }
+  // (a window made shorter or taller: the lower left children change column)
+  short?.addEventListener?.('change', () => { for (const [node, name, order] of placed) if (node.parentNode !== hostOf(name, order)) insert(hostOf(name, order), node, order); });
 
   /** Once a frame: show or hide the columns with the game's state. */
   function update(state) {
@@ -68,7 +100,17 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     if (off !== hidden) { hidden = off; layer.hidden = off; }
     const h = Boolean(state?.hold);
     if (h !== hold) { hold = h; layer.classList.toggle('hold', h); }
+    const c = Boolean(state?.card);
+    if (c !== card) { card = c; layer.classList.toggle('card', c); }
   }
 
-  return { slot, update, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  let caption = null;
+  /** The race caption shows where it covers a column (the notes wait meanwhile). Cheap: no layout is read. */
+  function coveredByCaption() {
+    if (!over?.matches) return false;
+    if (!caption?.isConnected) caption = $('race-caption');
+    return Boolean(caption && !caption.hidden);
+  }
+
+  return { slot, update, coveredByCaption, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }

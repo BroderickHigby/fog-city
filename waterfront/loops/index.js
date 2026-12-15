@@ -58,6 +58,8 @@ const MODULES = Object.freeze([
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
 const RUN_PHASES = new Set(['count', 'run']);
+/** The Playground's phases with a card on screen (a challenge's start card, its result card). */
+const CARD_PHASES = new Set(['intro', 'result']);
 
 export function attachLoops(main) {
   const params = main.params ?? new URLSearchParams(globalThis.location?.search ?? '');
@@ -65,17 +67,30 @@ export function attachLoops(main) {
   const { race, get } = main;
   const playground = () => globalThis.__fogPlayground ?? null;
   let kinds = null; // (challenge id to kind, read once from the Playground's list)
-  const runNow = () => {
+  // The Playground's phase and challenge this frame. Its phase() and currentId() build nothing; an older
+  // Playground has only state(), which builds a whole object.
+  let pgPhase = null, pgId = null, run = null;
+  const readPlayground = () => {
     try {
-      const s = playground()?.state?.();
-      if (!s || !RUN_PHASES.has(s.phase) || !s.id) return null;
-      if (!kinds?.has(s.id)) kinds = new Map(playground().list().map((c) => [c.id, c.kind]));
-      return { id: s.id, kind: kinds.get(s.id) ?? null };
-    } catch { return null; }
+      const p = playground();
+      if (p?.phase) { pgPhase = p.phase(); pgId = p.currentId?.() ?? null; }
+      else { const s = p?.state?.(); pgPhase = s?.phase ?? null; pgId = s?.id ?? null; }
+    } catch { pgPhase = null; pgId = null; }
+  };
+  const runNow = () => {
+    if (!RUN_PHASES.has(pgPhase) || !pgId) return (run = null);
+    if (run?.id === pgId) return run;
+    try {
+      if (!kinds?.has(pgId)) kinds = new Map(playground().list().map((c) => [c.id, c.kind]));
+      return (run = { id: pgId, kind: kinds.get(pgId) ?? null });
+    } catch { return (run = null); }
   };
   // (a fare shift or the daily shift is on: their own combo scores the driving)
   const shiftOn = () => { const c = document.body.classList; return c.contains('sticky-shift') || c.contains('daily-on'); };
-  const look = (g) => loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn() });
+  const look = (g) => {
+    readPlayground();
+    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pgPhase) });
+  };
   let state = look(get());
   const hud = createHud({ $: main.$, perf: params.has('perf') });
   addStyle('loops-panel-blocks', PANEL_BLOCKS_CSS);
@@ -90,7 +105,8 @@ export function attachLoops(main) {
   const ctx = { ...main, params, storage: main.storage ?? null, notes: { note }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot }, panel };
 
   attachNotes({
-    busy: () => state.hold || document.body.classList.contains('album-photo'),
+    // (and while Dax's or Bay FM's caption covers the column the notes are in)
+    busy: () => state.hold || document.body.classList.contains('album-photo') || hud.coveredByCaption(),
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });
 
