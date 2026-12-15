@@ -158,14 +158,15 @@ export class Session {
     for (;;) {
       const v = await this.view();
       if (v.dialog || v.failure) throw new StepFailed('The game showed its failure dialog while starting: ' + (v.dialog ?? v.failure?.message), { failure: v.failure });
-      if (v.ready && v.mode === 'intro' && await page.evaluate(() => { const b = document.getElementById('drive'), r = document.getElementById('sticky-intro-race'); return Boolean(b && !b.disabled && (!r || !r.disabled)); })) break;
+      if (v.ready && v.mode === 'intro' && await this.call(() => { const b = document.getElementById('drive'), r = document.getElementById('sticky-intro-race'); return Boolean(b && !b.disabled && (!r || !r.disabled)); })) break;
       if (v.ready && v.mode !== 'intro') break; // (a start that walks straight in: the Sutro Baths)
       if (Date.now() > deadline) throw new StepFailed(`The start menu did not come within ${Math.round(timeout / 1000)} s`, { view: v });
       await sleep(500);
     }
     this.bootSeconds = +((Date.now() - t0) / 1000).toFixed(1);
-    this.revision = await page.evaluate(() => document.querySelector('meta[name="fogcity-revision"]')?.content ?? null);
-    await page.evaluate(([skill, seed, step]) => { window.__pt.setSkill(skill, seed); window.__pt.padOn(true); window.__pt.stepName = step; }, [this.o.skill, this.o.seed, this.stepName ?? null]);
+    // (through call(): a page that stops answering here fails in a minute, not at the end of the scenario's budget)
+    this.revision = await this.call(() => document.querySelector('meta[name="fogcity-revision"]')?.content ?? null);
+    await this.call(([skill, seed, step]) => { window.__pt.setSkill(skill, seed); window.__pt.padOn(true); window.__pt.stepName = step; }, [this.o.skill, this.o.seed, this.stepName ?? null]);
     await this.warp(true);
     return this.view();
   }
@@ -174,7 +175,7 @@ export class Session {
   async setDate(ms) { return this.call((t) => window.__pt.setDate(t), ms); }
 
   /** The warp: each drawn frame is `slice` seconds of game time. Off: the real clock. */
-  async warp(on) { return this.page.evaluate(([on, slice]) => window.__pt.setWarp(on, slice), [on, this.o.slice]); }
+  async warp(on) { return this.call(([on, slice]) => window.__pt.setWarp(on, slice), [on, this.o.slice]); }
 
   /** The game now (page.js pt.view), with the bot's new findings and trace taken into this session. */
   async view() {
@@ -294,8 +295,12 @@ export class Session {
     this.stepName = name;
     if (this.page) await this.call((n) => { window.__pt.stepName = n; }, name).catch(() => {});
     this.log('step', name);
+    const stoppedBefore = this.stopped;
     try {
       const result = await fn();
+      // (the session stopped in this step, in a call whose answer the step did not need: a wait whose last look
+      // was enough. The step fails with the reason; the page is gone, so no picture)
+      if (this.stopped && !stoppedBefore) throw new StepFailed(this.stopped, { hang: true, stopped: true });
       entry.ok = true;
       if (result !== undefined) entry.result = result;
     } catch (error) {
@@ -332,12 +337,15 @@ export class Session {
 
   /** The run's record. */
   report(extra = {}) {
-    const failed = this.steps.filter((s) => !s.ok);
+    // (a stopped session is a failed run even when no step failed: a stop between steps is a failed entry of its own)
+    const steps = this.stopped && !this.steps.some((s) => !s.ok && s.detail?.stopped)
+      ? [...this.steps, { name: 'The session stopped', ok: false, error: this.stopped, detail: { stopped: true } }] : this.steps;
+    const failed = steps.filter((s) => !s.ok);
     return {
       name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
-      result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name),
+      result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name), stopped: this.stopped,
       bootSeconds: this.bootSeconds ?? null, simSeconds: +this.simNow().toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
-      steps: this.steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,
+      steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,
       earnings: this.last?.earnings ?? null, memory: this.memory, crashed: this.crashed, blockedHosts: [...this.blocked].sort(), trace: this.trace, ...extra,
     };
   }

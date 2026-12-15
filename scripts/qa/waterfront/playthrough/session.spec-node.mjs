@@ -103,3 +103,52 @@ test('game time adds up over page loads: a reload starts the page clock at 0, th
   page.pt.t = 4.5; await s.view(); // (half a second back is not a new page)
   assert.equal(s.simNow(), 24.5);
 });
+
+test('a stop in a step whose last look was enough fails that step, and a stopped run is never a pass', async () => {
+  // (a wait whose last look took a finding picture, and the release of that picture got no answer: the step had
+  // its answer, but the session is gone. CodeRabbit on PR 249)
+  const page = fakePage((n) => n >= 4); // (1 the step name, 2 the look, 3 the hold, 4 the release)
+  const s = session(page);
+  page.pt.found = [{ type: 'softlock', x: 1, z: 2 }];
+  const step = await s.step('a wait', async () => ({ t: (await s.view()).t }));
+  assert.match(String(s.stopped), /still held after a picture/);
+  assert.equal(step.ok, false);
+  assert.match(step.error, /still held/);
+  assert.equal(step.detail?.stopped, true);
+  const r = s.report();
+  assert.equal(r.result, 'fail');
+  assert.deepEqual(r.failedSteps, ['a wait'], 'the step says it, no second entry');
+  assert.match(String(r.stopped), /still held/);
+});
+
+test('a stop between steps is a failed entry of its own; a run with no stop and no failed step passes', async () => {
+  const page = fakePage((n) => n >= 3); // (1 the look, 2 the hold, 3 the release)
+  const s = session(page);
+  page.pt.found = [{ type: 'softlock', x: 1, z: 2 }];
+  await s.view();
+  assert.ok(s.stopped);
+  const r = s.report();
+  assert.equal(r.result, 'fail');
+  assert.deepEqual(r.failedSteps, ['The session stopped']);
+  assert.match(r.steps.at(-1).error, /still held/);
+  assert.equal(s.steps.length, 0, 'the run record gets the entry, the session keeps its own steps');
+  const fine = session(fakePage(() => false));
+  await fine.step('a look', () => fine.view());
+  assert.equal(fine.report().result, 'pass');
+  assert.equal(fine.report().stopped, null);
+});
+
+test('the start-up calls go through call(): a tab that crashes while the start menu is checked ends open() at once', { timeout: 5000 }, async () => {
+  // (open() asked the page directly before: a page that stopped answering there held the run to its whole budget)
+  const page = {
+    goto: () => Promise.resolve(),
+    // (the look answers, the start menu check does not)
+    evaluate: (fn) => (String(fn).includes('takeFindings') ? Promise.resolve({ view: { ready: true, mode: 'intro', t: 0 }, findings: [], trace: [] }) : new Promise(() => {})),
+  };
+  const s = session(page);
+  s.o.url = 'http://127.0.0.1:9/waterfront/';
+  s.gone = Promise.reject(new Error('The browser tab crashed'));
+  s.gone.catch(() => {});
+  await assert.rejects(() => s.open({}, 60000), /tab crashed/);
+  await assert.rejects(() => s.warp(true), /tab crashed/);
+});

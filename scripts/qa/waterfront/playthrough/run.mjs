@@ -33,29 +33,54 @@ function options(argv) {
   for (let i = 0; i < argv.length; i++) {
     // (split at the first '=' only: --url=http://host/?view=marina keeps its own '=')
     const eq = argv[i].indexOf('='), flag = eq < 0 ? argv[i] : argv[i].slice(0, eq), inline = eq < 0 ? undefined : argv[i].slice(eq + 1);
-    const value = () => inline ?? argv[++i];
+    // (an option given with no value is an error, not the default: `--scenario` at the end, or `--scenario --seed 1`.
+    // No option of the runner takes a value that starts with '-')
+    const value = () => {
+      const v = inline ?? argv[i + 1];
+      if (v === undefined || v === '' || (inline === undefined && v.startsWith('-'))) throw new Error(`${flag} needs a value`);
+      if (inline === undefined) i++;
+      return v;
+    };
     if (flag === '--url') o.url = value();
     else if (flag === '--dist') o.dist = value();
     else if (flag === '--out') o.out = value();
     else if (flag === '--scenario' || flag === '--scenarios') o.scenario = value();
-    else if (flag === '--seeds') { const v = value(); o.seeds = v.includes(',') ? v.split(',').map(Number) : Array.from({ length: Number(v) }, (_, k) => k + 1); }
-    else if (flag === '--seed') o.seeds = [Number(value())];
+    else if (flag === '--seeds') { const v = value(); o.seeds = v.includes(',') ? v.split(',').map((x) => whole(flag, x, 0)) : Array.from({ length: whole(flag, v) }, (_, k) => k + 1); }
+    else if (flag === '--seed') o.seeds = [whole(flag, value(), 0)];
     else if (flag === '--skill') o.skill = value();
-    else if (flag === '--workers') o.workers = Number(value());
-    else if (flag === '--slice') { o.slice = Number(value()); if (!(o.slice > 0)) throw new Error('--slice must be a number of seconds above 0 (the game steps that much a frame)'); }
-    else if (flag === '--max-speed') o.maxSpeed = Number(value());
-    else if (flag === '--minutes') o.minutes = Number(value());
+    else if (flag === '--workers') o.workers = whole(flag, value());
+    else if (flag === '--slice') o.slice = above0(flag, value(), 'seconds (the game steps that much a frame)');
+    else if (flag === '--max-speed') o.maxSpeed = above0(flag, value(), 'times real time');
+    else if (flag === '--minutes') o.minutes = above0(flag, value(), 'minutes');
     else if (flag === '--draw') o.draw = true;
     else if (flag === '--gpu') o.gpu = true;
     else if (flag === '--headed') o.headed = true;
     else if (flag === '--list') o.list = true;
     else if (flag === '--json') o.json = true;
-    else if (flag === '--shard') { const [k, n] = value().split('/').map(Number); if (!(k >= 1 && n >= k)) throw new Error('--shard takes K/N, K from 1 to N'); o.shard = { k, n }; }
+    else if (flag === '--shard') {
+      const parts = value().split('/');
+      const [k, n] = parts.map(Number);
+      if (parts.length !== 2 || !Number.isInteger(k) || !Number.isInteger(n) || !(k >= 1 && n >= k)) throw new Error('--shard takes K/N, whole numbers, K from 1 to N');
+      o.shard = { k, n };
+    }
     else if (flag === '--merge') o.merge = value().split(',').filter(Boolean);
     else throw new Error('Unknown option ' + argv[i]);
   }
   return o;
 }
+/** A whole number from `min` (a count from 1, a seed from 0): '2.5' or 'nope' is an error, not a silent 2 or an empty run. */
+function whole(flag, text, min = 1) {
+  const n = Number(text);
+  if (text.trim() === '' || !Number.isInteger(n) || n < min) throw new Error(`${flag} takes a whole number from ${min}, not "${text}"`);
+  return n;
+}
+/** A finite number above 0. */
+function above0(flag, text, unit) {
+  const n = Number(text);
+  if (!Number.isFinite(n) || !(n > 0)) throw new Error(`${flag} must be a number of ${unit} above 0, not "${text}"`);
+  return n;
+}
+export { options as parseOptions };
 
 /** Every scenario in scenarios/: { id, title, query, minutes, run(session, { seed, skill }) }. */
 export async function loadScenarios() {
@@ -114,19 +139,28 @@ export function freshRuns(out) {
 }
 
 /** --merge: the runs of several report directories as one report (the pictures are copied beside it). */
-function merge(o) {
+export function merge(o) {
   const runs = [];
   freshRuns(o.out);
   mkdirSync(path.join(o.out, 'pictures'), { recursive: true });
+  // (a run file or picture of the same name in two inputs: the copy would keep one file and count two runs, so it
+  // is refused. The names hold the scenario, seed and skill, so two machines of one workflow never share one)
+  const seen = new Map();
+  const claim = (kind, file, dir) => {
+    const key = kind + '/' + file;
+    if (seen.has(key)) throw new Error(`${kind}/${file} is in both ${seen.get(key)} and ${dir}: merge each run once`);
+    seen.set(key, dir);
+  };
   for (const dir of o.merge) {
     const from = path.join(dir, 'runs');
     if (!existsSync(from)) continue;
     for (const file of readdirSync(from).filter((f) => f.endsWith('.json'))) {
+      claim('runs', file, dir);
       runs.push(JSON.parse(readFileSync(path.join(from, file), 'utf8')));
       copyFileSync(path.join(from, file), path.join(o.out, 'runs', file));
     }
     const pictures = path.join(dir, 'pictures');
-    if (existsSync(pictures)) for (const file of readdirSync(pictures)) copyFileSync(path.join(pictures, file), path.join(o.out, 'pictures', file));
+    if (existsSync(pictures)) for (const file of readdirSync(pictures)) { claim('pictures', file, dir); copyFileSync(path.join(pictures, file), path.join(o.out, 'pictures', file)); }
   }
   runs.sort((a, b) => a.name.localeCompare(b.name));
   const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs[0]?.slice ?? null, draw: runs.some((r) => r.draw) } });
