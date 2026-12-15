@@ -8,9 +8,11 @@
 // The shader fades every tuft with the same distance rule before the list drops it, so tufts
 // never pop. Blades widen with camera distance to stay about a pixel wide (thin geometry
 // shimmers), and lie down under the cab's body. Colours are the photographed ground colour
-// under each tuft, darker at the root.
+// under each tuft, darker at the root, in the coastal turf's growth patch (turf.mjs turfPatch).
 import * as T from 'three';
 import { TURF_COLOR } from './coastal-shader.mjs';
+import { fcUniforms } from '../../src/render/materials.ts';
+import { LAWN_SUN_GLSL, lawnLightGLSL } from '../../src/render/lawn-look.ts';
 import { CHUNK_M, TUFT_STRIDE, chunkTufts, chunkDistance, keepAt, keptCount, boxWithin } from './turf.mjs';
 
 export const BLADE_QUALITY = Object.freeze({
@@ -76,11 +78,14 @@ attribute float bladeLean;
 attribute vec4 tuftA;
 attribute vec4 tuftB;
 attribute vec3 tuftC;
+attribute float tuftD;
 uniform vec4 grassFocus;
 uniform vec3 grassKeep;
 varying vec3 vGrass;
 varying float vGrassT;
 varying float vGrassVar;
+varying vec3 vGrassPatch;
+varying float vGrassCanopy;
 `;
 const VERTEX_NORMAL = /* glsl */ `
 float grassYaw = tuftA.w + blade.z;
@@ -116,26 +121,37 @@ vec3 transformed = root + vec3( offset.x, 0.0, offset.y )
 vGrass = tuftC;
 vGrassT = t;
 vGrassVar = fract( tuftB.z * 37.0 + blade.z * 0.61 );
+// The coastal turf's own growth patch at the tuft (coastal-shader.mjs FRAGMENT_TURF's tint, weighted by
+// turf.mjs turfPatch), so near blades and the turf beyond them share the lush and thin patches instead of
+// meeting in a ring. A planted bed (-1) stands on another lawn: no patch, plain sunlight.
+vGrassCanopy = step( 0.0, tuftD );
+vGrassPatch = mix( vec3( 1.0 ), mix( vec3( 0.76, 0.86, 0.91 ), vec3( 1.28, 1.12, 0.84 ), clamp( tuftD, 0.0, 1.0 ) ), vGrassCanopy );
 `;
 const FRAGMENT_PARS = /* glsl */ `
 ${TURF_COLOR}
+${LAWN_SUN_GLSL}
 uniform float grassWet;
 varying vec3 vGrass;
 varying float vGrassT;
 varying float vGrassVar;
+varying vec3 vGrassPatch;
+varying float vGrassCanopy;
 `;
 // The photographed ground colour under a tuft averages blades, soil and shade. A blade is
 // lighter: green-grey and shaded at the root, sunlit toward the tip. Each blade varies.
 const FRAGMENT_COLOR = /* glsl */ `
-vec3 leafColor = turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+vec3 leafColor = turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * vGrassPatch;
 vec3 grassRoot = leafColor * vec3( 0.72, 0.79, 0.71 );
 vec3 grassTip = leafColor * mix( vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );
 diffuseColor.rgb = mix( grassRoot, grassTip, smoothstep( 0.0, 0.85, vGrassT ) ) * ( 0.86 + 0.28 * vGrassVar ) * ( 1.0 - 0.14 * grassWet );
 `;
 // Grass is a diffuse surface. With mostly upward normals seen from the side, the sky's Fresnel
-// reflection turned every blade grey.
+// reflection turned every blade grey. On the coastal turf the sun's light goes through the canopy response
+// of every lawn (src/render/lawn-look.ts), as on the turf itself: lighter down-sun, glowing yellow-green
+// toward a low sun.
 const FRAGMENT_LIGHT = /* glsl */ `
 #include <lights_fragment_end>
+${lawnLightGLSL('vGrassCanopy')}
 reflectedLight.directSpecular *= 0.0;
 reflectedLight.indirectSpecular *= 0.0;
 `;
@@ -166,11 +182,23 @@ export function patchBladeShader(shader) {
   return shader;
 }
 
+/**
+ * The coastal turf's share of the canopy response (ground.js, after coastal-shader.mjs's patch): the same
+ * sun response as the blades, weighted by the shader's turf cover so sand, paths and pavement keep Lambert.
+ */
+export function patchTurfLight(shader) {
+  shader.fragmentShader = swap(shader.fragmentShader, '#include <common>', '#include <common>\n' + LAWN_SUN_GLSL);
+  shader.fragmentShader = swap(shader.fragmentShader, '#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + lawnLightGLSL('turf'));
+  return shader;
+}
+
 export function createBladeField(scene, { ground, quality = 'high', wet = { value: 0 } }) {
   const spec = BLADE_QUALITY[quality] ?? BLADE_QUALITY.high;
   const uniforms = {
     // Surface wetness 0..1, shared with the city's road and ground materials.
     grassWet: wet,
+    // Night 0..1: the canopy's sun response fades out.
+    fcNight: fcUniforms.fcNight,
     grassFocus: { value: new T.Vector4(0, 0, 0, 0) },
     grassKeep: { value: new T.Vector3(spec.near, spec.power, spec.radius) },
   };
@@ -180,6 +208,7 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
   geometry.setAttribute('tuftA', new T.InterleavedBufferAttribute(buffer, 4, 0));
   geometry.setAttribute('tuftB', new T.InterleavedBufferAttribute(buffer, 4, 4));
   geometry.setAttribute('tuftC', new T.InterleavedBufferAttribute(buffer, 3, 8));
+  geometry.setAttribute('tuftD', new T.InterleavedBufferAttribute(buffer, 1, 11));
   geometry.instanceCount = 0;
   const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0, side: T.DoubleSide });
   material.name = 'coastal-grass-blades';

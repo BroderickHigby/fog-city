@@ -15,7 +15,7 @@ import clearance from './turf.json' with { type: 'json' };
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { turfRaster } from './turf.mjs';
-import { createBladeField } from './blades.js';
+import { createBladeField, patchTurfLight } from './blades.js';
 import { patchCoastalGround } from './coastal-shader.mjs';
 import detailUrl from './turf-detail.webp?url';
 import west from './west.webp?url';
@@ -93,6 +93,7 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, field.uniforms, { blades: { value: grassTexture }, beachGrain:{value:beachSandTexture()}, turfMap: { value: turfTexture } });
       patchCoastalGround(shader);
+      patchTurfLight(shader);
     };
     mat.customProgramCacheKey = () => 'coastal-ground:v5';
     return mat;
