@@ -8,6 +8,8 @@ const SEGMENTS = 1280,
   DROPS = 96,
   LIFETIME = 32;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+// (the six vertices of a segment's two triangles, corners 0 1 2 0 2 3: which lie at its start)
+const START = [true, true, false, true, false, false];
 
 export function createTireTrails(scene, ground, curbs) {
   const geometry = new T.BufferGeometry();
@@ -65,8 +67,11 @@ export function createTireTrails(scene, ground, curbs) {
   const last = Array(4).fill(null),
     parts = Array(DROPS).fill(null),
     emission = [0, 0, 0, 0];
+  // (each segment's alpha at its start and its end: a line darkens and lightens smoothly from one
+  // segment to the next, and comes in from nothing where it starts, instead of a step at every joint)
   const born = new Float64Array(SEGMENTS).fill(-Infinity),
-    strength = new Float32Array(SEGMENTS);
+    strength = new Float32Array(SEGMENTS),
+    strengthStart = new Float32Array(SEGMENTS);
   let segment = 0,
     used = 0,
     drop = 0,
@@ -96,15 +101,18 @@ export function createTireTrails(scene, ground, curbs) {
     ];
     const surface = end.surface,
       color = colors[surface],
-      alpha = opacity[surface] * intensity;
+      alpha = opacity[surface] * intensity,
+      from = start.alpha ?? 0;
+    end.alpha = alpha;
     let index = 6 * segment;
     for (const point of [0, 1, 2, 0, 2, 3]) {
       position.setXYZ(index, ...corners[point]);
-      tint.setXYZW(index, color.r, color.g, color.b, alpha);
+      tint.setXYZW(index, color.r, color.g, color.b, point < 2 ? from : alpha);
       index++;
     }
     born[segment] = lastMark = time;
     strength[segment] = alpha;
+    strengthStart[segment] = from;
     if (surface !== 'pavement') softSegments++;
     segment = (segment + 1) % SEGMENTS;
     used = Math.min(SEGMENTS, used + 1);
@@ -162,9 +170,9 @@ export function createTireTrails(scene, ground, curbs) {
       for (let i = 0; i < used; i++) {
         const age = time - born[i];
         if (age < LIFETIME - 5 || born[i] === -Infinity) continue;
-        const alpha = strength[i] * clamp((LIFETIME - age) / 5, 0, 1);
-        for (let j = i * 6; j < i * 6 + 6; j++) tint.setW(j, alpha);
-        if (!alpha) born[i] = -Infinity;
+        const fade = clamp((LIFETIME - age) / 5, 0, 1);
+        for (let j = 0; j < 6; j++) tint.setW(i * 6 + j, (START[j] ? strengthStart[i] : strength[i]) * fade);
+        if (!fade) born[i] = -Infinity;
         tint.needsUpdate = true;
       }
     }
