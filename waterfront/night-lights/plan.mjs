@@ -162,15 +162,43 @@ export const HEAD_HALO = Object.freeze({ angle: 0.008, lens: 0.1, scatter: 0.55,
  * scene's exp2 density. Returns { core, halo } before colour, level and the near fade.
  */
 export function headGlow(q, coreRatio, dist, fog, halo = HEAD_HALO) {
+  const far = smooth(150, 900, dist), k = 1.3 + (0.75 - 1.3) * far;
+  const g = lampGlow(q, coreRatio, dist, fog, halo);
+  return { core: g.core * k, halo: g.halo * (1 + (0.55 - 1) * far) * k };
+}
+
+/**
+ * A lamp's soft core and halo at a point of its sprite, before colour, level and any distance weighting (lamp-glare:
+ * the far heads and the roadside glare share it). The core is Beer-Lambert dimmed by the fog on the way, never below
+ * 0.15 (a lamp in fog still shows where it is); the halo is the eye's glare plus the light the air scatters once.
+ * The shader's nlGlow (GLOW_GLSL) is this function.
+ */
+export function lampGlow(q, coreRatio, dist, fog, halo = HEAD_HALO) {
   const r = q * coreRatio * coreRatio;
   const edge = 1 - smooth(0.55, 1, q);
-  const d = dist * fog, tau = d * d, t = Math.exp(-tau);
-  const far = smooth(150, 900, dist), k = 1.3 + (0.75 - 1.3) * far;
-  const core = (Math.exp(-r * 9) + 0.25 * Math.exp(-r * 2.5)) * edge * Math.max(t, 0.15) * k;
-  const h = (halo.lens * Math.max(t, 0.15) + halo.scatter * tau * t) * (1 + (0.55 - 1) * far)
-    * Math.exp(-Math.sqrt(Math.max(q, 0)) * halo.falloff) * edge * k;
+  const d = dist * fog, tau = d * d, t = Math.exp(-tau), seen = Math.max(t, 0.15);
+  const core = (Math.exp(-r * 9) + 0.25 * Math.exp(-r * 2.5)) * edge * seen;
+  const h = (halo.lens * seen + halo.scatter * tau * t) * Math.exp(-Math.sqrt(Math.max(q, 0)) * halo.falloff) * edge;
   return { core, halo: h };
 }
+
+/**
+ * GLSL of lampGlow: `vec2 nlGlow(q, coreRatio, dist, fog, halo)` returns (core, halo); `halo` is the uniform
+ * (HEAD_HALO.angle, .lens, .scatter, .falloff). q: squared radius in the sprite (dot(c, c) of gl_PointCoord * 2 - 1).
+ */
+export const GLOW_GLSL = /* glsl */ `
+vec2 nlGlow(float q, float coreRatio, float dist, float fog, vec4 halo) {
+  // nothing reaches the sprite's edge: no disc, no square
+  float edge = 1.0 - smoothstep(0.55, 1.0, q);
+  float r = q * coreRatio * coreRatio;   // in the core's radius: a sprite wider than the core keeps the core's size
+  float tau = dist * fog; tau *= tau;
+  float t = exp(-tau), seen = max(t, 0.15);
+  float core = (exp(-r * 9.0) + 0.25 * exp(-r * 2.5)) * edge * seen;
+  // the halo: the eye's glare plus the light the air scatters once on the way (tau * t: none in clear air)
+  float h = (halo.y * seen + halo.z * tau * t) * exp(-sqrt(q) * halo.w) * edge;
+  return vec2(core, h);
+}
+`;
 
 function smooth(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

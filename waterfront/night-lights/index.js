@@ -11,7 +11,7 @@
 // Returns { info(), dispose() }. Data and pure rules: ./plan.mjs (spec: plan.spec-node.mjs).
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, lampPlan, nightLevel, duskShare, DUSK_HAZE, HEAD_HALO, LAMP_SOURCES, sourceColors } from './plan.mjs';
+import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, lampPlan, nightLevel, duskShare, DUSK_HAZE, HEAD_HALO, LAMP_SOURCES, sourceColors, GLOW_GLSL } from './plan.mjs';
 import { LETTER_ENDS, LETTERING, endPoint } from '../aquatic-park/lettering.js';
 import { SHOREFRONT_Y } from '../aquatic-park/site.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
@@ -220,22 +220,17 @@ export function headMaterial(shared) {
         vCore = size / core;
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: FADE + /* glsl */ `
+    fragmentShader: FADE + GLOW_GLSL + /* glsl */ `
       uniform vec3 uColor; uniform float uLevel; uniform vec4 uHalo; varying float vFar; varying vec3 vWorld; varying vec3 vColor; varying float vCore;
       void main() {
         vec2 c = gl_PointCoord * 2.0 - 1.0; float q = dot(c, c);
-        // nothing reaches the sprite's edge: no disc, no square
-        float edge = 1.0 - smoothstep(0.55, 1.0, q);
-        float r = q * vCore * vCore;   // in the old head's radius: its hot core keeps its size and level
-        float a = (exp(-r * 9.0) + 0.25 * exp(-r * 2.5)) * edge;
         float dist = distance(vWorld, cameraPosition);
-        float tau = dist * uFog; tau *= tau;
-        float t = exp(-tau), seen = max(t, 0.15);
-        // the halo: the eye's glare plus the light the air scatters once on the way (tau * t: none in clear air)
-        float halo = (uHalo.y * seen + uHalo.z * tau * t) * exp(-sqrt(q) * uHalo.w) * edge;
+        // the soft core (in the old head's radius: its hot core keeps its size and level) and the halo, fog on the way
+        // (plan.mjs lampGlow; the roadside lamp glare shares it, lamp-glare/)
+        vec2 g = nlGlow(q, vCore, dist, uFog, uHalo);
         // far heads stay dimmer per point: many of them make the city's glow
         float k = mix(1.3, 0.75, vFar) * smoothstep(160.,280.,dist);
-        gl_FragColor = vec4(uColor * vColor * ((a * seen + halo * mix(1.0, 0.55, vFar)) * k * uLevel), 1.0);
+        gl_FragColor = vec4(uColor * vColor * ((g.x + g.y * mix(1.0, 0.55, vFar)) * k * uLevel), 1.0);
         ${OUT}
       }`,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false,

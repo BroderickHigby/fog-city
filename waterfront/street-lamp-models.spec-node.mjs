@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { createLampModels, nearestLamps, SHADOW_LAMPS, SHADOW_RANGE_M } from './street-lamp-models.js';
 import { createFallingLamps } from './falling-lamps.js';
+import { createLampGlare, PARKED_Y } from './lamp-glare/index.js';
+import { fcUniforms } from '../src/render/materials.ts';
 
 // A stand-in for the GLB: meshes named foot and lens, LOD0 with more triangles than LOD1.
 const fakeModel = (detail) => {
@@ -33,10 +35,16 @@ test('lamp models: LOD1 everywhere, LOD0 for the nearest lamps, falls and weathe
   const pool = batch(new T.MeshBasicMaterial(), 'pool');
   const falls = createFallingLamps(points, [pole, head], [pool, emitter]);
   const requested = [];
+  // the roadside's glare (lamp-glare/): its emitters' levels first, as roadside.js registers them
+  const glare = createLampGlare(scene, { mast: points.length });
+  glare.onLight((light) => { glow.opacity = light.emitMast; glow.visible = glow.opacity > 1e-3; });
   const models = createLampModels(scene, '/root/', { mast: { pole, head, emitter, points } }, {
-    load: async (url) => { requested.push(url); return fakeModel(url.includes('_lod1') ? 6 : 32); },
+    load: async (url) => { requested.push(url); return fakeModel(url.includes('_lod1') ? 6 : 32); }, glare,
   });
-  models.setWeather('dusk');
+  glare.setWeather('dusk');
+  // each render the levels follow the night uniform, which the city eases to the weather's value (dusk: 0.86)
+  const night = fcUniforms.fcNight.value;
+  fcUniforms.fcNight.value = 0.86;
   assert.deepEqual(await models.ready, [true]);
   assert.deepEqual(requested, ['/root/models/street/lamp-cobra.glb', '/root/models/street/lamp-cobra_lod1.glb']);
   // names, counts and the emitter material object are unchanged; geometry is the LOD1 model
@@ -49,8 +57,10 @@ test('lamp models: LOD1 everywhere, LOD0 for the nearest lamps, falls and weathe
   const nearLens = scene.getObjectByName('waterfront-mast-lenses-near');
   assert.ok(near && nearLens);
   assert.equal(nearLens.material.emissiveIntensity, 1.0, 'dusk set before the load still lights the lens');
-  const glare = scene.getObjectByName('waterfront-mast-glare');
-  assert.ok(glare?.isPoints && glare.visible && glare.material.opacity > 0, 'night glare sprites are on at dusk');
+  const sprites = scene.getObjectByName('waterfront-lamp-glare');
+  assert.ok(sprites?.isPoints && sprites.visible && sprites.material.uniforms.uLevel.value > 0.9, 'night glare sprites are on at dusk');
+  assert.equal(scene.getObjectByName('waterfront-mast-glare'), undefined, 'no glare draw of its own: one for every style');
+  assert.equal(scene.getObjectByName('waterfront-mast-emitters-near').material.opacity, glow.opacity, 'the near glow keeps the far one\'s level');
   // camera next to lamp 3: the nearest lamps move to LOD0 and their LOD1 copies hide
   const camera = new T.PerspectiveCamera();
   camera.position.set(3 * 29 + 4, 1.6, 6); camera.updateMatrixWorld();
@@ -61,22 +71,32 @@ test('lamp models: LOD1 everywhere, LOD0 for the nearest lamps, falls and weathe
   const m = new T.Matrix4(), f = new T.Matrix4();
   near.getMatrixAt(0, m); pole.getMatrixAt(3, f);
   assert.ok(m.equals(f), 'nearest slot copies lamp 3');
-  const spot = glare.geometry.getAttribute('position');
+  glare.tick();
+  const spot = sprites.geometry.getAttribute('position');
   assert.ok(Math.abs(spot.getX(3) - points[3].x) < 2.5 && spot.getY(3) > 6 && spot.getY(3) < 8, 'glare sits at the lens of lamp 3');
   // a topple rotates the far instance; the near copy follows on the next frame
   assert.ok(falls.topple({ index: 3 }, 1, 0));
   falls.update(.7);
   pole.onBeforeRender(null, scene, camera);
+  glare.tick();
   near.getMatrixAt(0, m); pole.getMatrixAt(3, f);
   assert.ok(m.equals(f));
   const e = new T.Matrix4(); scene.getObjectByName('waterfront-mast-emitters-near').getMatrixAt(0, e);
   assert.equal(e.determinant(), 0, 'a fallen lamp loses its glow in the near batch too');
-  assert.ok(spot.getY(3) < -1000, 'and its glare sprite');
+  assert.equal(spot.getY(3), PARKED_Y, 'and its glare sprite');
   assert.ok(spot.getY(4) > 6, 'the next lamp keeps its glare');
   falls.reset();
-  models.setWeather('clear');
+  // the sky lightens (as after a pick of the clear afternoon): the lamps go out with it, not at once
+  fcUniforms.fcNight.value = 0.7;
+  glare.tick();
+  assert.ok(nearLens.material.emissiveIntensity > 0.55 && nearLens.material.emissiveIntensity < 1, 'part way');
+  fcUniforms.fcNight.value = night;
+  glare.setWeather('clear');
   assert.equal(nearLens.material.emissiveIntensity, 0);
-  assert.equal(glare.visible, false, 'no glare in clear daylight');
+  assert.equal(sprites.visible, false, 'no glare in clear daylight');
+  // without a glare the controller still sets the lens levels on a weather change
+  models.setWeather('dusk');
+  assert.equal(nearLens.material.emissiveIntensity, 1.0);
 });
 
 test('lamp models: at a screen render the far batch draws only lamps in view, and indices still address lamps', async () => {

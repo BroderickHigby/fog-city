@@ -28,11 +28,13 @@
 // the far frames' poses, so a fallen lamp's shadow lies with it.
 //
 // Night glare: a flat LED lens seen edge-on from the road is one pixel tall, so each lamp also gets a
-// camera-facing additive point sprite at its lens (one THREE.Points per style, named
-// waterfront-<style>-glare). It follows the emitter instance, so a fallen lamp loses it.
+// camera-facing glare sprite at its lens, in the roadside's one glare draw (lamp-glare/, passed in as `glare`: a soft
+// core and halo with the far heads' fog, an eased distance fade). It follows the emitter instance, so a fallen lamp
+// loses it. The lens levels follow the glare's eased turn-on (lamp-glare/plan.mjs lampLight).
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { INSTANCE_GLOW_PX, INSTANCE_PX, colorInside, markRange, passCullFor, screenPx, shadowInside, shadowPx, splitCounts } from '../src/render/pass-cull.ts';
+import { lampLight, lampsNight } from './lamp-glare/plan.mjs';
 
 export const LAMP_MODELS = { mast: 'models/street/lamp-cobra', lantern: 'models/street/lamp-marina-lantern' };
 const NEAR = 10, NEAR_RANGE = 140;
@@ -40,62 +42,8 @@ const NEAR = 10, NEAR_RANGE = 140;
 export const SHADOW_LAMPS = 48;
 /** Without view culling, the lamps this near the camera cast (the light box reaches about 100 m). */
 export const SHADOW_RANGE_M = 130;
-const LENS_GLOW = { clear: 0, fog: 0.55, dusk: 1.0 };
-const GLARE = { clear: 0, fog: 0.5, dusk: 0.8 }, GLARE_NIGHT = 0.95;
-// sprite size in metres, colour, and how far below the lens centre the sprite sits
-const GLARE_STYLE = { mast: [2.6, '#fff0d8', 0.07], lantern: [2.0, '#ffd9a6', 0] };
-
-// Hot core, soft halo. A DataTexture, so it also builds outside a browser.
-function glareTexture(size = 64) {
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2);
-    const edge = Math.max(0, 1 - r);
-    const v = Math.min(1, Math.exp(-r * r * 40) + 0.45 * Math.exp(-r * r * 7) * edge);
-    data.set([255, 255, 255, Math.round(255 * v)], (y * size + x) * 4);
-  }
-  const texture = new T.DataTexture(data, size, size, T.RGBAFormat);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.magFilter = T.LinearFilter; texture.minFilter = T.LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function glareSprites(scene, style, count, lensGeometry) {
-  const [size, color, drop] = GLARE_STYLE[style] ?? GLARE_STYLE.mast;
-  lensGeometry.computeBoundingBox();
-  const centre = lensGeometry.boundingBox.getCenter(new T.Vector3());
-  centre.y -= drop;
-  const geometry = new T.BufferGeometry();
-  const position = new T.BufferAttribute(new Float32Array(count * 3), 3);
-  position.setUsage(T.DynamicDrawUsage);
-  geometry.setAttribute('position', position);
-  const material = new T.PointsMaterial({ map: glareTexture(), size, sizeAttenuation: true, color, transparent: true,
-    opacity: 0, depthWrite: false, blending: T.AdditiveBlending, fog: false });
-  // keep a far lamp at least a few pixels wide, and a near one from filling the screen
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <logdepthbuf_vertex>',
-      'gl_PointSize = clamp( gl_PointSize, 5.0, 150.0 );\n\t#include <logdepthbuf_vertex>');
-  };
-  material.customProgramCacheKey = () => 'street-lamp-glare';
-  const sprites = new T.Points(geometry, material);
-  sprites.name = `waterfront-${style}-glare`;
-  sprites.frustumCulled = false;
-  sprites.visible = false;
-  scene.add(sprites);
-  const matrix = new T.Matrix4(), at = new T.Vector3();
-  // Follow the emitter instances: falling-lamps.js scales a fallen lamp's emitter to zero.
-  sprites.follow = (emitter) => {
-    for (let i = 0; i < count; i++) {
-      emitter.getMatrixAt(i, matrix);
-      const e = matrix.elements;
-      if (e[0] === 0 && e[1] === 0 && e[2] === 0) position.setXYZ(i, 0, -1e5, 0);
-      else { at.copy(centre).applyMatrix4(matrix); position.setXYZ(i, at.x, at.y, at.z); }
-    }
-    position.needsUpdate = true;
-  };
-  return sprites;
-}
+// how far below the LOD1 lens centre the glare sits (metres, in the model)
+const GLARE_DROP = { mast: 0.07, lantern: 0 };
 
 function parts(gltf) {
   gltf.scene.updateMatrixWorld(true);
@@ -214,8 +162,19 @@ function install(scene, style, batch, hi, lo, state) {
     return mesh;
   });
   pole.receiveShadow = head.receiveShadow = true;
-  const glare = glareSprites(scene, style, pole.count, lo.lens.geometry);
   const eye = new T.Vector3(), matrix = new T.Matrix4();
+  // The glare at each lens (lamp-glare/): follows the emitter instance, which a fall scales to zero.
+  lo.lens.geometry.computeBoundingBox();
+  const glareCentre = lo.lens.geometry.boundingBox.getCenter(new T.Vector3()), glareAt = new T.Vector3(), glareMatrix = new T.Matrix4();
+  glareCentre.y -= GLARE_DROP[style] ?? 0;
+  state.glare?.follow(style, (slot) => {
+    for (let i = 0; i < slot.count; i++) {
+      emitter.getMatrixAt(i, glareMatrix);
+      const e = glareMatrix.elements;
+      if (e[0] === 0 && e[1] === 0 && e[2] === 0) slot.hide(i);
+      else { glareAt.copy(glareCentre).applyMatrix4(glareMatrix); slot.set(i, glareAt.x, glareAt.y, glareAt.z); }
+    }
+  });
   // A small per-lamp tint (a stable hash of the lamp index): a row of lamps 29 m apart then does not read
   // as copies of one texture. Brightness 0.90 to 1.04, with a slight warm or cool lean.
   const tint = new T.Color();
@@ -269,7 +228,6 @@ function install(scene, style, batch, hi, lo, state) {
       if (d < SHADOW_RANGE_M * SHADOW_RANGE_M) { shadow.list[n++] = i; shadow.d2[i] = d; }
     }
     shadow.cast(n);
-    if (glare.visible) glare.follow(emitter);
   };
   const passCull = scene.isScene ? passCullFor(scene) : null;
   if (passCull) {
@@ -342,29 +300,31 @@ function install(scene, style, batch, hi, lo, state) {
         shadow.d2[i] = centre.distanceToSquared(views.eye);
       }
       shadow.cast(s);
-      if (glare.visible) glare.follow(emitter);
     } });
   }
   const lenses = [lens, farLens];
-  const apply = (id) => {
-    for (const m of lenses) m.emissiveIntensity = LENS_GLOW[id] ?? 1;
+  // (the emitter's opacity is the roadside's: set before this runs, lamp-glare's listeners in order)
+  const apply = (light) => {
+    for (const m of lenses) m.emissiveIntensity = light.lens;
     nearGlow.opacity = glow.opacity;
     nearGlow.visible = glow.visible;
-    glare.material.opacity = id in GLARE ? GLARE[id] : GLARE_NIGHT;
-    glare.visible = glare.material.opacity > 0;
   };
   state.styles.push(apply);
-  apply(state.weather);
+  apply(state.light);
 }
 
 // Starts loading at once; returns a controller whose setWeather can be called before the models arrive.
 // `load(url)` resolves to a glTF result ({scene}); by default GLTFLoader, and nothing at all outside a
 // browser, so the node specs keep the procedural fixtures unless they pass their own loader.
-export function createLampModels(scene, root, batches, { load } = {}) {
-  const state = { weather: 'clear', styles: [] };
+// `glare`: the roadside's glare (lamp-glare/createLampGlare): the lamps' glare sprites go in its slots, and the lens
+// levels follow its eased turn-on every render. Without it, no glare, and the levels change on setWeather only.
+export function createLampModels(scene, root, batches, { load, glare = null } = {}) {
+  const state = { light: lampLight(lampsNight('clear')), styles: [], glare };
+  const applyAll = (light) => { state.light = light; for (const apply of state.styles) apply(light); };
+  glare?.onLight(applyAll);
   const controller = {
     ready: Promise.resolve(false),
-    setWeather(id) { state.weather = id; for (const apply of state.styles) apply(id); },
+    setWeather(id) { applyAll(lampLight(lampsNight(id))); },
   };
   if (!load) {
     if (typeof window === 'undefined') return controller;
