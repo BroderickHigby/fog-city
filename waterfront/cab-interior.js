@@ -50,7 +50,7 @@ export const CABIN_SCREEN_UV = Object.freeze([0.8081, 0.9038, 0.9507, 0.9434]);
 // display: the cluster and meter planes, lit glass over a picture that emits (rect: all of it).
 export const CABIN_SURFACES = Object.freeze({
   interior: Object.freeze({ grain: [830, 0.07, 0.012, 0], micro: 0.55, sheen: [0, 0.5], screen: 1.15 }),
-  upholstery: Object.freeze({ grain: [450, 0.1, 0.02, 1], micro: 0.55, sheen: [0.22, 0.55], screen: 0 }),
+  upholstery: Object.freeze({ grain: [450, 0.1, 0.02, 1], micro: 0.55, sheen: [0.15, 0.55], screen: 0 }),
   display: Object.freeze({ grain: [0, 0, 0, 0], micro: 0, sheen: [0, 0.5], screen: 1.15, rect: Object.freeze([-1, -1, 2, 2]) }),
 });
 const CABIN_MATERIALS = ['interior', 'upholstery'];
