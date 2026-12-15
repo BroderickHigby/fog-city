@@ -86,6 +86,7 @@ import { openCoffeeFloor } from './city-facades/mira/floor-ground.js';
 import { addMira } from './city-facades/mira/index.js';
 import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site.mjs';
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
+import { installFacadeDepth } from './city-facades/facade-depth.js';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
@@ -207,6 +208,8 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
+  // Window recesses, reveals and Fresnel glass on Medium and High (city-facades/facade-depth.js).
+  if (!low) installFacadeDepth(shared);
   const loader = createTileLoader();
   const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
   const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
