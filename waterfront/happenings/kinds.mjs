@@ -42,7 +42,7 @@ export const KINDS = Object.freeze({
     lines: [
       ['Food-truck rally', 'A robot food-truck rally on {street}. The trucks are lost. Be there in {clock}.'],
       ['Seed-round party', 'Two founders raised $40 million for an app that writes thank-you notes. Their party on {street} ends in {clock}.'],
-      ['Unicorn sighting', 'A startup on {street} just hit a billion-dollar valuation with nine users. Honk by in {clock}.'],
+      ['Unicorn sighting', 'A startup on {street} just hit a billion-dollar valuation with nine users. Swing by in {clock}.'],
       ['Robot dog meetup', 'Forty robot dogs and their product managers meet on {street}. None of them fetch. Be there in {clock}.'],
       ['Pivot party', 'A crypto startup on {street} is pivoting to AI, then to kombucha. The party lasts {clock}.'],
       ['Hackathon demo', 'A weekend hackathon on {street} just shipped its fourth to-do app. Cheer them on: be there in {clock}.'],
