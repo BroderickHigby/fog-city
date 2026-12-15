@@ -47,3 +47,22 @@ export function planWonCar(item, models, taxi, place, blocked = () => false) {
   }
   return null;
 }
+
+/**
+ * Set a planned car down only if its spot is still free when its view is ready: true when `show(view)`
+ * ran, false when the car is in use or the spot is taken.
+ *
+ * The plan (planWonCar) is made before the view loads. The load can take a while, and the garage can be
+ * closed meanwhile, so the player can drive the taxi (or another car) into the spot. So the spot is
+ * checked again after the load, with the same `blocked(model, state)` the plan used.
+ *
+ * `load()`: the car's view (it may throw; the caller handles that). `inUse()`: true while the player is
+ * in the car or walks to its door. `show(view)`: draw the car there and make it a stray.
+ */
+export async function setDownWhenFree(record, { load, inUse, blocked, show }) {
+  if (inUse()) return false;
+  const view = await load();
+  if (inUse() || blocked(record.model, record.state)) return false;
+  show(view);
+  return true;
+}
