@@ -84,7 +84,8 @@ test('the challenge: the nearest with no medal; when each has one, the nearest n
   assert.equal(pick([{ id: 'far', kind: 'trap', name: 'Great Highway trap', d: 9000, medal: null }]).cost, 19);
   assert.equal(pick([null, { id: '', d: 5 }, { id: 'x', d: NaN }, { kind: 'jump', d: 3 }]), null, 'broken entries are passed over');
   assert.equal(pick('none'), null);
-  assert.equal(Object.keys(KIND_LABEL).length, 6);
+  assert.equal(Object.keys(KIND_LABEL).length, 9);
+  assert.equal(pick([{ id: 'spill-filbert', kind: 'oranges', name: 'Filbert St hill spill', d: 80, medal: null }]).line.split(' · ')[0], 'Hill spill', 'the kinds of wave 1 by their own names');
 });
 
 test('today\'s shift: only when it is there to drive and not driven yet', () => {

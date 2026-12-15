@@ -18,7 +18,7 @@ const XP_A_MINUTE = 80;
 /** How far a cab gets in a minute across town (m), with its stops. */
 const METRES_A_MINUTE = 500;
 /** The Playground's kinds as it names them (a kind added later reads "Challenge"). */
-export const KIND_LABEL = Object.freeze({ jump: 'Stunt jump', trial: 'Time trial', delivery: 'Delivery', drift: 'Drift zone', trap: 'Speed trap', photo: 'Photo hunt' });
+export const KIND_LABEL = Object.freeze({ jump: 'Stunt jump', trial: 'Time trial', delivery: 'Delivery', drift: 'Drift zone', trap: 'Speed trap', photo: 'Photo hunt', cargo: 'Smooth cargo', oranges: 'Hill spill', curb: 'Curb your wheels' });
 /** Ties in cost fall in this order. */
 const ORDER = Object.freeze(['rank', 'challenge', 'daily', 'rival', 'postcard', 'row', 'fare', 'race', 'street']);
 
