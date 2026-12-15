@@ -19,6 +19,7 @@ import { PRESETS } from '../art/presets.js';
 import { applyDay, timeFromParams, dayFromParams } from './day.js';
 import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from './sunrise.js';
 import { installAir } from './air.js';
+import { installHaze, installHazeAir } from './haze.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
 import { filterDepthComparisons } from './depth-filter.js';
@@ -72,6 +73,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   installSoftShadow(s.shadowTaps);
   patchChunks(s.mipBias, s.shadow.edge, manualShadows);
   patchCoverage(T.ShaderChunk, s.post && s.msaa > 0); // cut-out edges centred on the cut-off (look/coverage.js)
+  // (the haze along the ray, its layer and its colour by direction, look/haze.js: Medium and up; Low keeps three's fog)
+  const haze = s.level === 'low' ? null : installHaze();
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
   const post = createPost(renderer, () => s);
@@ -82,7 +85,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, s.cinema.pixelRatio ?? 2));
   }
   let scene = null, sky = null, sun = null, hemi = null, ground = null;
-  let hooked = null, fogBase = null, fogWritten = null, lastFit = null, air = null;
+  let hooked = null, fogBase = null, fogWritten = null, lastFit = null, air = null, hazeAir = null;
   const size = new T.Vector2();
   const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
 
@@ -110,6 +113,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     scene = theScene; sky = theSky; ground = options.ground ?? null;
     findLights();
     air = installAir(scene);
+    hazeAir = installHazeAir(scene, haze, renderer);
     configureShadow();
   }
 
@@ -173,6 +177,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     // (a trailer light profile's exposure, look/trailer-light.js: the Ferry Building takes; drift-takes-2)
     if (Number.isFinite(s.exposure) && renderer.toneMappingExposure !== s.exposure) renderer.toneMappingExposure = s.exposure;
     applyLight();
+    hazeAir?.frame(camera, sky?.weather);
     const cp = camera.position;
     stats.height = ground ? cp.y - (Number(ground(cp.x, cp.z)) || 0) : cp.y;
     applyShadow(camera);
@@ -267,7 +272,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const api = {
     attach, render, setLevel,
     get settings() { return s; },
-    info: () => ({ ...stats, day, trailerLight: s.trailerLight ?? null, lowFog, cinema: cinema && s.cinema?.on ? { ...cinema.info(), lights: lights?.info() ?? null } : null, air: air?.info() ?? null, ao: s.post && s.ao.on, msaa: s.post ? s.msaa : 0, shadowMap: sun?.shadow?.mapSize.x ?? 0 }),
+    info: () => ({ ...stats, day, trailerLight: s.trailerLight ?? null, lowFog, cinema: cinema && s.cinema?.on ? { ...cinema.info(), lights: lights?.info() ?? null } : null, air: air?.info() ?? null, haze: hazeAir?.info() ?? null, ao: s.post && s.ao.on, msaa: s.post ? s.msaa : 0, shadowMap: sun?.shadow?.mapSize.x ?? 0 }),
     /** Objects for pictures and tests: the scene, the sun and hemisphere lights, the renderer. */
     get parts() { return { scene, sun, hemi, renderer, post, cinema }; },
     /** Cinema level: hold focus at `m` metres for a shot (0: focus on the middle of the frame). */
