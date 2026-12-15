@@ -2,7 +2,7 @@
 // across the handoff if the key is still physically down, or the player tapped.
 import { bindRaceClick } from '../touch-driving.mjs';
 
-export function earlyRace({ $, play, pause }) {
+export function earlyRace({ $, play, pause, online }) {
   const intro = $('intro');
   const button = document.createElement('button');
   button.id = 'early-race';
@@ -17,6 +17,7 @@ export function earlyRace({ $, play, pause }) {
   const box = document.createElement('div');
   box.className = 'grid-early';
   box.append(hint, button);
+  online?.mount(box);
   intro.querySelector('.mc-front').prepend(box);
 
   const controller = new AbortController();
@@ -29,7 +30,8 @@ export function earlyRace({ $, play, pause }) {
   }
   function show() {
     hint.textContent = pending ? 'Countdown starts when the street is ready' : '4.8 km · 8 cars · Earn $1,000';
-    button.textContent = pending ? 'Cancel start' : 'Start race';
+    button.textContent = pending ? 'Cancel start' : online ? 'Play Online' : 'Start race';
+    online?.choose(!pending);
     button.classList.toggle('waiting', Boolean(pending));
   }
   function cancel() {
@@ -74,6 +76,7 @@ export function earlyRace({ $, play, pause }) {
       controller.abort();
       box.remove();
       if (pending && (!active() || !start(pending.tapped, held))) cancel();
+      online?.done();
       pending = null;
       held.clear();
     },

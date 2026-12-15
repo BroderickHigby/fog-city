@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deferRenderer } from './defer.mjs';
+import { offerPlatforms, prepareOnline, cityLoadMs } from './online.js';
+
+test('a normal browser or shared campaign link gets a choice, a deep link or app still opens directly', () => {
+  const here = (q, ua, scheme = 'https:') => offerPlatforms(scheme, new URLSearchParams(q), ua);
+  assert.ok(here(''));
+  assert.ok(here('analytics=off&mp=0&board=0&mute=1&quality=high', '', 'http:'));
+  assert.ok(here('utm_source=friend&fbclid=1', 'iPhone AppleWebKit Mobile Safari'));
+  assert.ok(here('ref=launch', 'Macintosh AppleWebKit Chrome Safari'));
+  for (const q of ['sight=sutro-baths', 'view=marina', 'photo=1', 'room=1', 'opening=1',
+    'enter=car', 'perf=1', 'reviewCamera=1', 'trailer=1', 'fly=1']) assert.equal(here(q), false, q);
+  assert.equal(here('analytics=off', '', 'fogcity-game:'), false);
+  for (const ua of ['iPhone AppleWebKit Mobile', 'iPad AppleWebKit', 'Macintosh AppleWebKit']) {
+    assert.equal(here('', ua), false);
+  }
+});
+
+test('the public build holds the game and every module preload in one template', () => {
+  const grid = '<script type="module" crossorigin src="./assets/grid-a1.js"></script>';
+  const game = '<script type="module" crossorigin src="./assets/game-b_2.js"></script>';
+  const preload = '<link rel="modulepreload" crossorigin href="./assets/three.core-c3.js">';
+  const css = '<link rel="stylesheet" href="./assets/game-c3.css">';
+  const html = '<head>' + grid + game + preload + css + '</head>';
+  const result = deferRenderer(html);
+  const [first, template] = result.split('<template id="play-assets">');
+  assert.equal(first, '<head>' + grid + css);
+  assert.equal(template.trim(), game + '\n' + preload + '\n</template>\n</head>');
+  for (const broken of [html.replace(grid, ''), html.replace(game, ''), html.replace(game, game + game)]) {
+    assert.throws(() => deferRenderer(broken));
+  }
+});
+
+test('Play and Options start one download, exclude chooser time and silence audio after failure', t => {
+  const script = new EventTarget(), options = new EventTarget();
+  const assets = { isConnected: true, remove() { this.isConnected = false; } };
+  const classes = new Set(), events = [];
+  const elements = {
+    'start-options': options, 'play-assets': assets, 'play-iphone': {}, platforms: {},
+    intro: { classList: {
+      toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+      remove(name) { classes.delete(name); },
+    } },
+  };
+  globalThis.document = {
+    importNode: () => ({ querySelector: () => script }),
+    head: { append() { events.push('modules'); } },
+  };
+  globalThis.window = {
+    __fcStartPacks() { events.push('streets'); },
+    __fcDownloadFailed() { events.push('reload'); },
+  };
+  t.after(() => { delete globalThis.document; delete globalThis.window; });
+  const now = t.mock.method(performance, 'now', () => 30_000);
+  const online = prepareOnline(id => elements[id], true, () => events.push('cancel'));
+  assert.equal(cityLoadMs(), 30_000, 'no offset for immediate starts');
+  online.choose(true);
+  assert.deepEqual(events, []);
+  assert.ok(classes.has('choosing'));
+  online.choose(false);
+  assert.equal(cityLoadMs(), 0);
+  assert.equal(classes.has('choosing'), false);
+  now.mock.mockImplementation(() => 32_000);
+  online.choose(true);
+  options.dispatchEvent(new Event('click'));
+  online.choose(false);
+  assert.equal(cityLoadMs(), 2000, 'a second gesture cannot reset the warm-up budget');
+  script.dispatchEvent(new Event('error'));
+  assert.deepEqual(events, ['streets', 'modules', 'cancel', 'reload']);
+});

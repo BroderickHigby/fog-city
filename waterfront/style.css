@@ -828,6 +828,12 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
   max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
   border-radius: 8px; background: #17282d; color: #fff8e5;
 }
+#script-help {
+  position: absolute; inset: 0; z-index: 2; overflow: auto;
+  text-align: center; padding: max(24px, 14dvh) 20px; background: #0c1b24;
+}
+body:has(#script-help) #intro { display: none; }
+#script-help a, #recovery-mac { display: block; margin-top: 1rem; color: var(--gold); }
 #game-recovery::backdrop { background: #0e1b22b8; }
 #recovery-message { margin: 0 0 1rem; }
 #game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; border-color: #f3cf91; text-align: center; }
@@ -1585,4 +1591,69 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 @media (pointer: coarse) and (min-height: 481px), (pointer: coarse) and (max-width: 509px) {
   #hud:has(#touch-interact:not([hidden])) #sticky-take { align-self: flex-start; }
   #hud:has(#touch-interact:not([hidden])) #ride-panel:has(#lively-caption:not(:empty) + #sticky-take[hidden]) { padding-bottom: 54px; }
+}
+
+/* Before a web visitor chooses a platform, leave the centre of the street clear. */
+#intro.grid-start.choosing:not(.grid-options) {
+  --edge: clamp(24px, 6vw, 108px);
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  padding-right: var(--right); overflow-y: auto; justify-content: safe center;
+  background: linear-gradient(90deg, #04141ff5, #071825bb 23%, #07182522 55%, transparent 80%);
+}
+#intro.grid-start.choosing:not(.grid-options) h1 { font-size: clamp(72px, 8.4vw, 150px); margin: .15em 0 .1em; }
+#intro.grid-start.choosing:not(.grid-options) #start-options { min-height: 44px; }
+#intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: clamp(25px, 5vh, 54px); font-size: clamp(14px, 1.25vw, 19px); }
+#intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
+#intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status),
+#intro:not(.choosing) #platforms { display: none; }
+#intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
+  background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
+}
+#intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::after { display: none; }
+#platforms:not([hidden]) { display: grid; grid-template-columns: 1.55fr 1fr; gap: 9px; }
+#intro #platforms :is(a, button) {
+  display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 5px;
+  min-height: 58px; background: #0c1b24e0; border-radius: 6px; border: 1px solid #faf3e650;
+  text-align: left; color: var(--ink); text-decoration: none; font: inherit; font-weight: 700; font-size: 14px;
+}
+#intro #platforms :is(a, button):hover { background: #203844; border-color: var(--gold); }
+#platforms small { display: block; font: 500 12px/1.5 'Avenir Next',sans-serif; letter-spacing: 0; color: #d5dddb; }
+#platforms svg { width: 22px; height: 22px; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#phone-play { color: var(--ink); background: #0d2029; padding: 26px; text-align: center; border: 1px solid #ffffff40;
+  border-radius: 12px; width: min(340px, 90vw); max-height: 88dvh; }
+#phone-play::backdrop { background: #020e19ba; }
+#phone-play button { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; font-size: 26px; background: transparent; border: none; }
+#phone-play h2 { font: normal 30px/1.1 Baskerville, Georgia, serif; margin: 0 0 18px; }
+#phone-play img { border-radius: 6px; }
+#phone-play small { font: 13px/1.3 'Avenir Next',sans-serif; color: #bbccd1; }
+#intro #early-race.waiting::before { content: ''; width: 17px; height: 17px; border-radius: 50%; border: 2px solid #ffffff4d;
+  border-top-color: var(--gold); animation: city-loading 1s linear infinite; }
+@keyframes city-loading { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #intro #early-race.waiting::before { animation: none; } }
+@media (pointer: coarse) and (max-width: 1000px) { #phone-play img { display: none; } }
+@media (max-width: 660px) and (orientation: portrait) {
+  #intro.grid-start.choosing:not(.grid-options) {
+    align-items: center; justify-content: flex-start; padding-top: max(12vh, env(safe-area-inset-top));
+    padding-bottom: var(--bottom);
+    background: linear-gradient(#051724ed, #08182691 25%, transparent 44%, #06152005 58%, #061520f5);
+  }
+  #intro.grid-start.choosing:not(.grid-options) #start-options { top: max(12px, env(safe-area-inset-top)); }
+  #intro.grid-start.choosing:not(.grid-options) .start-panel { margin-top: auto; }
+  #intro.grid-start.choosing:not(.grid-options) .itinerary { text-align: center; }
+  body:has(#intro.choosing:not(.grid-options)) #loading-view { object-position: 50% center; }
+}
+@media (max-height: 520px) {
+  #intro.grid-start.choosing:not(.grid-options) {
+    --edge: 22px; padding-block: max(12px, env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom));
+    background: linear-gradient(90deg,#03111ff5,#081825a8 42%,transparent 75%);
+  }
+  #intro.grid-start.choosing:not(.grid-options) h1 { font-size: clamp(45px, 14vh, 70px); }
+  #intro.grid-start.choosing:not(.grid-options) .itinerary { margin-bottom: 16px; font-size: 13px; }
+  #intro.grid-start.choosing:not(.grid-options) .start-panel { width: min(300px, 100%); }
+  #intro.choosing #early-race.mc-go { min-height: 48px; font-size: 18px; }
+}
+@media (max-width: 375px), (max-height: 520px) {
+  #intro #platforms :is(a,button) { font-size: 13px; gap: 5px; padding: 6px 3px; min-height: 51px; }
+  #platforms svg { width: 18px; }
+  #platforms small { font-size: 11px; }
 }
