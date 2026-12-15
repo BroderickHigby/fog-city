@@ -6,6 +6,10 @@ import * as THREE from 'three';
 import { farHullAttributes, hullBox, hullSeed, FAR_EDGE_NONE, FAR_SKIRT_M, KIND_WALL, KIND_ROOF } from './hulls.mjs';
 import { MASK, encodeDistance, decodeDistance } from './mask-layout.mjs';
 import { FAR_CITY_ANCHORS, patchFarCityFragment, patchFarCityVertex, installFarCityShader, litRoomsTexture } from './shader.js';
+import { farCityOn } from './index.js';
+import { KNEE_M, CLEAR_M, airAmount, fogDepthScale, lowHaze, farHaze, landHaze, sceneHaze, farAirUniforms, landAirPresent, farFogChunk, patchFarAirFragment } from './air.mjs';
+import { PRESETS } from '../art/presets.js';
+import { lookSettings } from '../look/settings.js';
 import { installFarAir } from '../city-air/shaders.js';
 import { FarLayer } from '../../src/render/far-layer.ts';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -129,7 +133,7 @@ test('the shader edits apply to the real far material, and a missing anchor leav
   assert.equal(installFarAir(far.material), true);
   const uniforms = { fcFarMask: { value: null }, fcFarMaskRect: { value: new THREE.Vector4() }, fcFarLit: { value: null } };
   assert.equal(installFarCityShader(far.material, uniforms), true);
-  assert.match(far.material.customProgramCacheKey(), /wf:far-city:v1$/);
+  assert.match(far.material.customProgramCacheKey(), /wf:far-city:v2(\+air)?$/);
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
   far.material.onBeforeCompile(shader, null);
   assert.equal(shader.uniforms.fcFarMask, uniforms.fcFarMask);
@@ -160,4 +164,117 @@ test('the lit rooms pattern is fixed and about a third lit', () => {
   assert.ok(lit > 0.2 && lit < 0.42, `lit share ${lit}`);
   assert.ok([...a.image.data].every((v, i) => i % 2 === 0 || v === 0 || v === a.image.data[i - 1]), 'a cool room is as bright as its red channel');
   a.dispose(); b.dispose();
+});
+
+test('a software renderer gets the far city only when the page asks, and ?farCity=0 always wins', () => {
+  assert.equal(farCityOn(null, false), true);
+  assert.equal(farCityOn('1', false), true);
+  assert.equal(farCityOn('0', false), false);
+  assert.equal(farCityOn(null, true), false, 'a software renderer keeps its light far layer');
+  assert.equal(farCityOn('split', true), false);
+  assert.equal(farCityOn('1', true), true, 'review captures ask for it');
+  assert.equal(farCityOn('0', true), false);
+});
+
+// The far land's air of each weather as the game sets it (look/day.js lays the day table over the presets)
+// and the scene fog density after the look's haze multiplier.
+function weatherAir() {
+  const look = lookSettings('high');
+  return Object.keys(PRESETS).map((id) => {
+    const land = { ...PRESETS[id].land, ...(look.day[id]?.land ?? {}) };
+    return {
+      id,
+      land: [land.visibility, land.hazeHeight, land.lowBoost, land.fogScale],
+      fog: PRESETS[id].fog.density * (look.weather[id]?.haze ?? 1),
+      low: look.air[id]?.lowHaze ?? 1,
+    };
+  });
+}
+
+test('far hulls keep the near fog inside the knee, then pale with distance in the far land\'s air', () => {
+  assert.ok(CLEAR_M < KNEE_M && KNEE_M >= 1400, 'the near tiles (500 m, within 700 m) reach about 1.4 km');
+  for (const w of weatherAir()) {
+    // The hand-over: a far hull and a near building at the same distance get the same fog.
+    for (let d = 100; d <= KNEE_M; d += 50) {
+      assert.equal(fogDepthScale(d, w.land[3]), 1);
+      assert.equal(lowHaze(d, 0, w.land, w.low), 0);
+      if (d <= CLEAR_M) assert.equal(farHaze(d, 20, w.land, w.fog, w.low), sceneHaze(d, w.fog), `${w.id} ${d} m`);
+    }
+    for (const h of [0, 30, 150, 300]) {
+      let last = -1;
+      for (let d = 300; d <= 14000; d += 50) {
+        const v = farHaze(d, h, w.land, w.fog, w.low);
+        assert.ok(v >= last - 1e-12 && v <= 1 && Number.isFinite(v), `${w.id}: haze grows with distance (${d} m, ${h} m up)`);
+        last = v;
+        // The same air as the hills: never clearer than the land at that distance, and closer to it than the scene fog alone was.
+        const land = landHaze(d, h, w.land, w.fog, w.low), before = sceneHaze(d, w.fog);
+        assert.ok(v >= land - 1e-9, `${w.id} ${d} m: a hull is not clearer than the land beside it`);
+        if (d >= 5000 && w.id !== 'fog') assert.ok(Math.abs(v - land) <= Math.abs(before - land) + 0.005, `${w.id} ${d} m: nearer the land's air than before`);
+      }
+    }
+    // Tower tops stand above the low sea haze.
+    assert.ok(airAmount(6000, 200, w.land) <= airAmount(6000, 0, w.land));
+  }
+  // The morning: a hull 6 km off was milkier than the Marin headlands; now it sits beside them.
+  const m = weatherAir().find((w) => w.id === 'morning');
+  const [before, after, land] = [sceneHaze(6000, m.fog), farHaze(6000, 0, m.land, m.fog, m.low), landHaze(6000, 0, m.land, m.fog, m.low)];
+  assert.ok(before > 0.8 && after < 0.72 && after - land < 0.12, `morning at 6 km: before ${before.toFixed(2)}, after ${after.toFixed(2)}, land ${land.toFixed(2)}`);
+});
+
+test('the air uniforms read the far land live, and are off without it', () => {
+  let land = null;
+  const source = () => land;
+  const u = farAirUniforms(source);
+  assert.equal(landAirPresent(source), false);
+  assert.equal(u.fcFarAirB.value.w, 0, 'off: the shader keeps the scene fog alone');
+  assert.equal(u.fcFarAirA.value.w, 1);
+  land = {
+    uLandAir: { value: new THREE.Vector4(42000, 160, 0.8, 0.5) },
+    uHorizon: { value: new THREE.Vector3(0.6, 0.7, 0.8) }, uHorizonSun: { value: new THREE.Vector3(0.9, 0.8, 0.6) },
+    uSunDir: { value: new THREE.Vector3(0, 0.3, -0.95) }, uSunTint: { value: new THREE.Vector3(1, 0.9, 0.7) },
+    uSkyShape: { value: new THREE.Vector4(2.8, 0, 0, 0) }, uGlow: { value: new THREE.Vector4(0.19, 0, 0, 0) },
+  };
+  assert.equal(landAirPresent(source), true);
+  assert.deepEqual(u.fcFarAirB.value.toArray(), [2.8, 0.19, 1, 1], 'no look on the land: its own low haze');
+  land.uLookTown = { value: new THREE.Vector4(1, 0.7, 0, 0) };
+  assert.equal(u.fcFarAirB.value.z, 0.7, 'look/air.js lowHaze');
+  land.uLandAir.value.x = 30000;
+  assert.deepEqual(u.fcFarAirA.value.toArray(), [30000, 160, 0.8, 0.5], 'a weather change is followed');
+  assert.equal(u.fcFarAirHorizon.value, land.uHorizon.value, 'the sky\'s own vectors, no copy');
+  assert.equal(u.fcFarAirSun.value, land.uSunDir.value);
+});
+
+test('the air edit: before tone mapping, the scene fog at the land\'s share past the knee, and no edit without the far land', () => {
+  const build = (airSource) => {
+    const far = new FarLayer({ manifest: { tiles: [], far: [] }, base: '', load: async () => { throw new Error('unused'); } });
+    installFarAir(far.material);
+    const uniforms = { fcFarMask: { value: null }, fcFarMaskRect: { value: new THREE.Vector4() }, fcFarLit: { value: null } };
+    installFarCityShader(far.material, uniforms, { airSource });
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    const key = far.material.customProgramCacheKey();
+    far.material.onBeforeCompile(shader, null);
+    far.dispose();
+    return { key, shader };
+  };
+  const land = { uLandAir: { value: new THREE.Vector4(42000, 160, 0.8, 0.5) }, uHorizon: { value: new THREE.Vector3() } };
+  const on = build(() => land), off = build(() => null);
+  assert.match(on.key, /\|wf:far-city:v2\+air$/);
+  assert.match(off.key, /\|wf:far-city:v2$/);
+  const f = on.shader.fragmentShader;
+  assert.ok(f.indexOf('fcFarAirColour( fcRel') < f.indexOf('#include <tonemapping_fragment>'), 'the air mixes in linear light, as the far land does');
+  assert.ok(!f.includes('#include <fog_fragment>'));
+  assert.ok(f.includes('( vFogDepth * fcFarFogK )') && f.indexOf('fcFarLowHaze - fcFog') > f.indexOf('( vFogDepth * fcFarFogK )'));
+  assert.equal(f.split('uniform vec4 fcFarAirA;').length, 2);
+  for (const name of ['fcFarAirA', 'fcFarAirB', 'fcFarAirHorizon', 'fcFarAirHorizonSun', 'fcFarAirSun', 'fcFarAirTint']) assert.ok(on.shader.uniforms[name], name);
+  for (const [open, close] of ['()', '{}']) assert.equal(f.split(open).length, f.split(close).length, `balanced ${open}${close}`);
+  // No NaN: every division and pow is guarded.
+  for (const guard of ['/ max( fcFarAirA.y, 1.0 )', `${KNEE_M.toFixed(1)} / max( fcDist, 1.0 )`, '/ max( 0.5 * fcFarAirA.x, 1.0 )', '/ max( 1.0 - fcFog, 1e-3 )',
+    'fcRel / max( fcDist, 1e-3 )', 'pow( max( side, 1e-5 ), max( fcFarAirB.x, 0.05 ) )', 'hl > 1e-4 ? d.xz / hl', 'sl > 1e-4 ? fcFarAirSun.xz / sl'])
+    assert.ok(f.includes(guard), guard);
+  // Low (no far land): no air uniform, no air code; the fragment is the far city's alone.
+  assert.ok(!off.shader.fragmentShader.includes('fcFarAir') && off.shader.fragmentShader.includes('#include <fog_fragment>'));
+  assert.equal(Object.keys(off.shader.uniforms).filter((k) => k.startsWith('fcFarAir')).length, 0);
+  // A look that rewrote the fog chunk without vFogDepth: its whole effect is scaled instead.
+  assert.match(farFogChunk('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, 0.5 );'), /fcFarPreFog[\s\S]*fcFarFogK/);
+  assert.equal(patchFarAirFragment(THREE.ShaderLib.standard.fragmentShader), null, 'not the far material: untouched');
 });

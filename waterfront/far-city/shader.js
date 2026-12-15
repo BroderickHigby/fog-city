@@ -15,8 +15,10 @@
 //  - shade: a few steps toward the sun through the mask's roof heights darken the direct sun
 //    only (streets and the lee side of towers), and deep streets lose some sky light.
 //  - night: lit windows from a small mip-mapped pattern, so they hold still far away.
+//  - air: past the near tiles the hulls stand in the far land's air, as the hills behind them do (air.mjs).
 import * as THREE from 'three';
 import { MASK } from './mask-layout.mjs';
+import { farAirUniforms, landAirPresent, patchFarAirFragment } from './air.mjs';
 
 /** Exact anchors in the far fragment and vertex shaders (three r186 chunk includes). */
 export const FAR_CITY_ANCHORS = Object.freeze({
@@ -514,24 +516,37 @@ export function litRoomsTexture() {
 /**
  * Install on the far skyline material (a MeshStandardMaterial; the GPU node path is left alone).
  * `uniforms`: { fcFarMask, fcFarMaskRect, fcFarLit } value holders shared with the caller.
+ * `airSource`: the far land's uniforms (art/air.js LAND_AIR); without them (Low's light sky) the far
+ * city keeps the scene fog alone and its program is the one it had.
  */
-export function installFarCityShader(material, uniforms) {
+export function installFarCityShader(material, uniforms, { airSource } = {}) {
   if (!material?.isMeshStandardMaterial || typeof material.onBeforeCompile !== 'function') return false;
   const before = material.onBeforeCompile, cache = material.customProgramCacheKey;
-  let warned = false;
+  const air = farAirUniforms(airSource);   // (undefined: the far land's own, art/air.js)
+  const airOn = () => landAirPresent(airSource);
+  let warned = false, airWarned = false;
   material.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
     const vertex = patchFarCityVertex(shader.vertexShader);
-    const fragment = vertex === null ? null : patchFarCityFragment(shader.fragmentShader, THREE.ShaderChunk.lights_fragment_begin);
+    let fragment = vertex === null ? null : patchFarCityFragment(shader.fragmentShader, THREE.ShaderChunk.lights_fragment_begin);
     if (fragment === null) {
       if (!warned) { warned = true; console.warn('[far-city] shader anchor not found; the far city is left as it was'); }
       return;
+    }
+    if (airOn()) {
+      const aired = patchFarAirFragment(fragment);
+      if (aired === null) {
+        if (!airWarned) { airWarned = true; console.warn('[far-city] air anchor not found; the far city keeps the scene fog alone'); }
+      } else {
+        fragment = aired;
+        Object.assign(shader.uniforms, air);
+      }
     }
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = vertex;
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `${cache.call(material)}|wf:far-city:v1`;
+  material.customProgramCacheKey = () => `${cache.call(material)}|wf:far-city:v2${airOn() ? '+air' : ''}`;
   material.needsUpdate = true;
   return true;
 }
