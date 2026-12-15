@@ -18,7 +18,7 @@ import { recordRace, STORIES, RIVAL_IDS, rivalCard } from './rivals-story.mjs';
 import { upgradedTune, isBoardRun } from './upgrades.mjs';
 import { createLoadout } from './apply-loadout.js';
 import { itemOf, forSale, priceText, CARS } from './catalog.mjs';
-import { planWonCar, wonCarId } from './won-car.mjs';
+import { createWonCarParking, planWonCar } from './won-car.mjs';
 import { createTaximeter, signedDollars } from '../taximeter.mjs';
 import { BOOST } from '../race/boost.mjs';
 
@@ -130,25 +130,24 @@ export function startProgress(ctx) {
     startRace: () => { c.garage?.close(); (document.getElementById('race-start'))?.click(); } };
 
   // ---- a won car by the taxi: set down in the street as a stray (main.js setDownCar), driven with F or E beside it
-  let parkedWon = null; // the record of the won car that is out, one at a time
+  // (one placement at a time: won-car.mjs createWonCarParking)
+  const wonParking = createWonCarParking({
+    plan: async (item) => {
+      const { sportsVehicles, streetVehicles } = await import('../street-vehicles.mjs');
+      const { makeCar } = await import('../../src/sim/car.ts');
+      const taxi = ctx.taxi?.() ?? ctx.car();
+      return planWonCar(item, [...sportsVehicles, ...streetVehicles], taxi,
+        (x, z, heading) => makeCar(x, z, heading, ctx.ground?.(x, z) ?? taxi.y ?? 0),
+        (model, state) => Boolean(ctx.carBlocked?.(model, state)));
+    },
+    setDown: (record) => ctx.setDown(record),
+    pickUp: (id) => ctx.pickUp?.(id),
+    inCar: (id) => ctx.inCar?.(id),
+  });
   /** 'behind' or 'ahead' (of the taxi) when the car is set down, 'driving' when the player is in it, false with no room. */
-  async function parkWonCar(item) {
-    if (!ctx.setDown || !ctx.car) return false;
-    if (ctx.inCar?.(wonCarId(item))) return 'driving';
-    const { sportsVehicles, streetVehicles } = await import('../street-vehicles.mjs');
-    const { makeCar } = await import('../../src/sim/car.ts');
-    const taxi = ctx.taxi?.() ?? ctx.car();
-    // (the won car that is out goes back first: its place is free for this one)
-    const before = parkedWon, wasOut = Boolean(before && ctx.pickUp?.(before.id));
-    const plan = planWonCar(item, [...sportsVehicles, ...streetVehicles], taxi,
-      (x, z, heading) => makeCar(x, z, heading, ctx.ground?.(x, z) ?? taxi.y ?? 0),
-      (model, state) => Boolean(ctx.carBlocked?.(model, state)));
-    if (!plan || !(await ctx.setDown(plan.record))) {
-      if (wasOut) await ctx.setDown(before);
-      return false;
-    }
-    parkedWon = plan.record;
-    return plan.where;
+  function parkWonCar(item) {
+    if (!ctx.setDown || !ctx.car) return Promise.resolve(false);
+    return wonParking.park(item);
   }
 
   // ---- the pause menu's entry
