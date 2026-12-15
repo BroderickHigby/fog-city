@@ -26,11 +26,11 @@ export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
 /** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
 export const AUTO_KEY = 'fogcity.quality.auto';
-const LABELS = { low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
+const LABELS = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
 // Cinematic (?quality=cinema) is the trailer finish of the shared look (waterfront/look/cinema.js): High here,
 // plus bloom, motion blur, depth of field and a film grade there. It is offered in the menu but never saved,
 // so the next plain visit is back on the saved level.
-const MENU = ['low', 'medium', 'high', 'cinema'];
+const MENU = ['auto', ...LEVELS, 'cinema'];
 
 function stored() {
   if (typeof window === 'undefined') return null;
@@ -129,27 +129,49 @@ if (typeof window !== 'undefined') {
  */
 export function applyQuality() {}
 
+function chooseQuality(choice) {
+  try {
+    if (choice === 'auto') localStorage.removeItem(KEY);
+    else if (choice !== 'cinema') localStorage.setItem(KEY, choice);
+  } catch {} // The URL also works when storage is blocked.
+  const params = new URLSearchParams(location.search);
+  if (choice === 'auto') params.delete('quality');
+  else params.set('quality', choice);
+  const search = params.toString();
+  if (search !== location.search.slice(1)) {
+    location.search = search;
+    return;
+  }
+  // Auto may already have written the chosen level into this URL. Remove
+  // that marker before reloading, including when we couldn't save the choice.
+  if (history.state?.fcAutoQuality) {
+    const state = { ...history.state };
+    delete state.fcAutoQuality;
+    history.replaceState(state, '');
+  }
+  location.reload();
+}
+
 /** A Quality select in the start menu and the drive menu; a change saves it and reloads. */
 export function installQualityMenu() {
   if (typeof document === 'undefined') return;
   const place = () => {
-    for (const [anchorId, cls] of [['intro-weather', ''], ['weather', 'opt-field']]) {
+    // menu-clean still groups the start field by its original ID.
+    for (const [anchorId, selectId, cls] of [
+      ['intro-location', 'intro-weather-quality', ''],
+      ['weather', 'weather-quality', 'opt-field'],
+    ]) {
       const anchor = document.getElementById(anchorId)?.closest('label');
-      if (!anchor || document.getElementById(`${anchorId}-quality`)) continue;
+      if (!anchor || document.getElementById(selectId)) continue;
       const label = document.createElement('label');
       if (cls) label.className = cls;
       const select = document.createElement('select');
-      select.id = `${anchorId}-quality`;
+      select.id = selectId;
       select.setAttribute('aria-label', 'Graphics quality');
       select.title = 'Graphics quality (the page reloads)';
-      const shown = new URLSearchParams(location.search).get('quality') === 'cinema' ? 'cinema' : level;
+      const shown = source === 'auto' ? 'auto' : cinemaFlag ? 'cinema' : level;
       for (const l of MENU) select.append(new Option(LABELS[l], l, false, l === shown));
-      select.addEventListener('change', () => {
-        if (select.value !== 'cinema') try { localStorage.setItem(KEY, select.value); } catch {}
-        const p = new URLSearchParams(location.search);
-        p.set('quality', select.value);
-        location.search = p.toString();
-      });
+      select.addEventListener('change', () => chooseQuality(select.value));
       if (cls) { const span = document.createElement('span'); span.textContent = 'Quality'; label.append(span, select); }
       else label.append('Quality', select);
       anchor.after(label);
