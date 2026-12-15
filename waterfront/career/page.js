@@ -35,6 +35,8 @@ const CSS = `
 #career-panel .cr-do span{color:#c9d3cf;font-size:13px;line-height:1.4}
 #career-panel .cr-do .lp-btn{align-self:flex-start;margin-top:auto}
 #career-panel .cr-do .cr-gap{flex:1;min-height:6px}
+#career-panel .cr-do .cr-acts{display:flex;flex-wrap:wrap;gap:6px}
+#career-panel .cr-do .cr-acts .lp-btn{margin-top:0}
 #career-panel .cr-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 #career-panel .cr-stat{display:flex;flex-direction:column;gap:3px}
 #career-panel .cr-stat .lp-big{font-size:30px}
@@ -124,6 +126,7 @@ function gather(ctx, career, pages) {
     }
     out.medals = tally;
     out.can.waypoint = typeof playground.setWaypoint === 'function';
+    out.can.map = typeof playground.showOnMap === 'function';
   });
   safe(() => {
     const d = daily.info();
@@ -199,6 +202,8 @@ export function createCareerPage({ ctx, career, panel }) {
 
   const run = {
     waypoint(a) { leave(); globalThis.__fogPlayground.setWaypoint({ id: a.id }); },
+    // (the city map opens on the challenge, with the loops' layers on it: loops-map/)
+    map(a) { leave(); globalThis.__fogPlayground.showOnMap({ id: a.id }); },
     daily() { leave(); globalThis.__daily.begin(); },
     garage(a) { leave(); Promise.resolve(globalThis.fogCityProgress.open(a.tab ?? 'rivals')).catch((error) => console.warn('[career] garage', error)); },
     // (a prize in use at once: the cab's paint or horn changes under the sheet; the page shows "In use")
@@ -272,8 +277,11 @@ export function createCareerPage({ ctx, career, panel }) {
   function next(facts) {
     const cards = doNext(facts).map((n) => {
       const button = n.action && facts.can[n.action.type] ? el('button', { class: 'lp-btn', type: 'button', text: n.action.label, on: { click: () => act(n.action) } }) : null;
+      // (a place in the city: "Show on map" too, beside "Set waypoint")
+      const map = button && n.action.type === 'waypoint' && facts.can.map ? el('button', { class: 'lp-btn', type: 'button', text: 'Show on map', on: { click: () => act({ type: 'map', id: n.action.id }) } }) : null;
       return el('div', { class: 'lp-card cr-do', data: { kind: n.kind }, style: { '--t': TONES[n.tone] ?? TONES.gold } },
-        el('small', { text: n.kicker }), el('b', { text: n.title }), el('span', { text: n.line }), button ? el('i', { class: 'cr-gap' }) : null, button);
+        el('small', { text: n.kicker }), el('b', { text: n.title }), el('span', { text: n.line }), button ? el('i', { class: 'cr-gap' }) : null,
+        map ? el('div', { class: 'cr-acts' }, button, map) : button);
     });
     return [el('h3', { class: 'lp-h', text: 'Do next' }), el('div', { class: 'cr-next' }, cards)];
   }

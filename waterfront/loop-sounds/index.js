@@ -18,10 +18,8 @@
 // the race caption, a recorded line, the browser's voice). The flow chain and the radar are read from flow's
 // chain() and relics' radar() (live objects, nothing allocated); the rest comes from the game's events.
 //
-// Wave 1 put two stand-ins on the race's countdown bells: flow rang them when the multiplier rose, career when
-// a rank came. This module plays its own cues for both moments, so while it runs the loops' ctx.audio() hands
-// out the street audio with raceChime taken out (only for the loops' modules: the race's own countdown comes
-// through main.js and is not touched). If this module stops, the bells come back within a few seconds.
+// The multiplier's lift and the rank-up are this module's alone (wave 1's stand-ins on the race's countdown
+// bells, in flow and career, are gone).
 //
 // ?loopSounds=off leaves it out. info() for tests and checks; cue(id, p) queues a cue by hand. The second
 // argument is for the specs only (a clock, the loops' api, the page, a pad): the game passes none.
@@ -35,8 +33,6 @@ import { createPad } from './pad.js';
 const LINE_EVERY = 6;
 /** Ticks between two looks for flow's and relics' live objects, until both are found. */
 const LOOK_EVERY = 60;
-/** Without a frame of this module for this long (ms), the loops' race-bell stand-ins ring again. */
-const ALIVE_MS = 4000;
 
 export function attachLoopSounds(ctx, {
   now = () => performance.now(), loops = () => globalThis.__fogLoops ?? null, doc = globalThis.document ?? null, pad: givenPad = null,
@@ -49,27 +45,12 @@ export function attachLoopSounds(ctx, {
   const pair = ['', 0];
   const $ = (id) => (typeof ctx.$ === 'function' ? ctx.$(id) : doc?.getElementById(id)) ?? null;
   let chain = null, hunt = null, lookWait = 0, banks = 0, setsDone = NaN, frames = 0, errors = 0, lastError = null;
-  // (alive from the start: the loops run the first frame right after the attaches)
-  let voices = null, voicesOn = null, lastPing = null, lineWait = 0, lineNow = false, aliveAt = now(), absorbed = 0;
+  let voices = null, voicesOn = null, lastPing = null, lineWait = 0, lineNow = false;
   let hud = null, bayfm = null, caption = null, lineWhy = '', lineFrames = 0, heldFrames = 0;
   const log = []; // (the last cues played: for tests and checks)
 
-  // ---------------------------------------------------------------- the street audio, and the stand-ins
+  // ---------------------------------------------------------------- the street audio
   const streetAudio = typeof ctx.audio === 'function' ? ctx.audio : () => null;
-  const faces = new WeakMap();
-  /** The street audio as the loops' modules see it: the same object, with raceChime taken out while this module runs. */
-  function face(a) {
-    let f = faces.get(a);
-    if (!f) {
-      f = Object.create(a, { raceChime: { value: (cue) => {
-        if (now() - aliveAt < ALIVE_MS) { absorbed++; return; }
-        return a.raceChime?.(cue);
-      } } });
-      faces.set(a, f);
-    }
-    return f;
-  }
-  ctx.audio = () => { const a = streetAudio(); return a && typeof a === 'object' ? face(a) : a; };
 
   // ---------------------------------------------------------------- the moments
   function setsNow() {
@@ -142,7 +123,6 @@ export function attachLoopSounds(ctx, {
 
   function frame(f) {
     frames++;
-    aliveAt = now();
     if (!chain || !hunt) look(f.ticks);
     const s = f.state;
     if (chain) { const c = followChain(memo, chain, banks); if (c) schedule.push(c, memo.p); }
@@ -173,7 +153,7 @@ export function attachLoopSounds(ctx, {
       const a = streetAudio(), c = a?.context ?? null;
       return {
         context: c?.state ?? null, bus: Boolean(a?.output), audible: a ? a.audible?.() ?? null : null,
-        facts: { ...facts }, chain: Boolean(chain), radar: Boolean(hunt), frames, absorbed, errors, lastError,
+        facts: { ...facts }, chain: Boolean(chain), radar: Boolean(hunt), frames, errors, lastError,
         behind: { line: lineFrames, hold: heldFrames, lastLine: lineWhy || null },
         ...schedule.info(), last: log.slice(-12), voices: voices?.info() ?? null, pad: pad.info(),
       };

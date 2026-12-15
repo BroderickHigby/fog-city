@@ -9,7 +9,7 @@
 //
 // This file joins them to the game: one cheap pass per drawn frame (the traffic near the car into a few
 // reused objects, the rules, the card), and on the rare frame where something happens the wallet, the
-// `flow` event, a note and a bell.
+// `flow` event and a note. The sounds of a chain are loop-sounds/'s (it reads chain()).
 import { count, money } from '../loops/ui.js';
 import { MOVES, tipsFor } from './chain.mjs';
 import { createFlow, stepFlow, FLOW } from './flow.mjs';
@@ -22,8 +22,6 @@ import { renderFlowPage } from './panel.js';
 const REACH = 30, BODIES = 24;
 /** A banked chain gets a note when it is the best so far and pays this much (cents), or pays `big` whatever the best. */
 const NOTE = Object.freeze({ best: 500, big: 2500 });
-/** The bell for a new multiplier (street-audio raceChime): it climbs with it. */
-const BELL = Object.freeze([null, null, 3, 2, 1, 'go']);
 
 const movesText = (n) => (n === 1 ? '1 move' : count(n) + ' moves');
 
@@ -60,9 +58,6 @@ export function attachFlow(ctx) {
   if (record.pending()) send(record.pending());
 
   // ------------------------------------------------------------ what happens
-  function bell(multiplier) {
-    try { ctx.audio?.()?.raceChime?.(BELL[multiplier] ?? 'go'); } catch { /* sound is extra */ }
-  }
   function happen(h) {
     if (h.kind === 'move') {
       lastMove = h.label;
@@ -72,7 +67,6 @@ export function attachFlow(ctx) {
       if (h.started && record.show('chain')) {
         ctx.notes.note({ title: 'Chain moves for tips', line: 'The chain banks when the bar runs out. A crash loses it.', kind: 'flow', tone: 'gold', glyph: '×2', priority: 1, key: 'flow-how', ms: 6500 });
       }
-      if (h.stepped) bell(h.multiplier);
     } else if (h.kind === 'bank') {
       const r = h.result, was = record.bank(r);
       ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };

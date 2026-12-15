@@ -1,7 +1,6 @@
 // The module as the loops attach it, on a pretend street audio: the game's events and flow's live chain come in,
 // cues go out on the street audio's own bus. Muted or not started: spent unheard. A voice line on air: they wait.
-// A hold: milestones wait, moments go. The radar pings only while it shows a band. Wave 1's race-bell stand-ins
-// are absorbed while the module runs.
+// A hold: milestones wait, moments go. The radar pings only while it shows a band.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { attachLoopSounds } from './index.js';
@@ -235,24 +234,12 @@ test('the radar: a ping only while it shows a band, faster as the car nears, and
   assert.equal(g.m.info().sincePing, null, 'the radar gone: the ping stops');
 });
 
-test('the race bells of wave 1\'s stand-ins are taken out while the module runs, and ring again once it stops', () => {
+test('the loops see the street audio as it is: this module changes nothing in it', () => {
   const g = rig();
   g.step(1);
-  const seen = g.ctx.audio();
-  assert.notEqual(seen, g.street, 'the loops see the street audio through this module');
-  assert.equal(seen.voices().speaking, false, 'with everything else as it was');
-  assert.equal(seen.audible(), true);
-  assert.equal(seen.context, g.ac);
-  assert.equal(g.ctx.audio(), seen, 'the same face every time (nothing made in a frame)');
-  seen.raceChime(2); seen.raceChime('go');
-  assert.deepEqual(g.page.chimes, []);
-  assert.equal(g.m.info().absorbed, 2);
-  g.step(60);
-  g.wait(5000); // (no frame of this module for five seconds: switched off by the loops, or the game stopped)
+  assert.equal(g.ctx.audio(), g.street);
   g.ctx.audio().raceChime(2);
-  assert.deepEqual(g.page.chimes, [2]);
-  g.street.raceChime = null;
-  assert.doesNotThrow(() => g.ctx.audio().raceChime('go'));
+  assert.deepEqual(g.page.chimes, [2], 'the race\'s own bells ring as ever');
 });
 
 test('?loopSounds=off leaves the module out and the street audio as it was', () => {

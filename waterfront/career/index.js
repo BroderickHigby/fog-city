@@ -138,11 +138,6 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
     party = to;
     lastUp = { from, to, cents, prizes: won.map((it) => it.id) };
   }
-  /** Three rising bells (the race's own start notes, played quickly): the sound of a new rank. */
-  function jingle() {
-    const audio = () => { try { return ctx.audio?.() ?? null; } catch { return null; } };
-    [[2, 0], [1, 130], ['go', 260]].forEach(([cue, ms]) => setTimeout(() => { try { audio()?.raceChime?.(cue); } catch { /* no sound is fine */ } }, ms));
-  }
 
   function frame(f) {
     if (changed) {
@@ -152,8 +147,8 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
       if (s.rank > career.get().paid) settle(s);
       if (panel.isOpen()) panel.refresh('career');
     }
-    // (the glow and the bells come with the note: not on the start screen, in a menu, a race or a run)
-    if (party && !f.state.hold && !document.body.classList.contains('album-photo')) { party = 0; chip.celebrate(); jingle(); }
+    // (the glow comes with the note: not on the start screen, in a menu, a race or a run; the fanfare is loop-sounds/'s)
+    if (party && !f.state.hold && !document.body.classList.contains('album-photo')) { party = 0; chip.celebrate(); }
     prizes.frame(f.ticks);
     sinceSave += f.dt;
     if (sinceSave >= SAVE_EVERY && career.dirty()) { sinceSave = 0; career.save(); }
