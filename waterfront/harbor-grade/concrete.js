@@ -25,6 +25,21 @@ float hgNoise(vec2 p){
 float hgFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ s += a * hgNoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
 // Antialiased dark line of half width w at distance d (fw: the distance's screen footprint).
 float hgLine(float d, float w, float fw){ return 1.0 - smoothstep(w - fw, w + fw, d); }
+// A joint of half width w at distance d, as the share of the pixel it covers (box filter over the
+// pixel's footprint fw across the joint), faded to the joints' mean share of the slab (2w / spacing)
+// once one pixel spans a fifth of the spacing. A joint seen end-on stays a crisp line far down the
+// walk; one seen across thins with distance, as a mip-mapped texture with anisotropic filtering would.
+float hgGroove(float d, float w, float fw, float spacing){
+  float cover = clamp((w + 0.5 * fw - d) / fw, 0.0, min(1.0, 2.0 * w / fw));
+  return mix(cover, 2.0 * w / spacing, smoothstep(0.12, 0.3, fw / spacing));
+}
+// The grime band of radius r along a joint (smooth falloff), widened by the footprint with its area kept.
+float hgHalo(float d, float r, float fw, float spacing){
+  float wide = r + fw;
+  return mix(r / wide * (1.0 - smoothstep(0.0, wide, d)), r / spacing, smoothstep(0.12, 0.3, fw / spacing));
+}
+// The slab (pour) the last hgConcrete call shaded, for per-slab texture offsets.
+vec2 hgCell;
 `;
 
 const FRAGMENT_SURFACE = /* glsl */ `
@@ -32,6 +47,7 @@ const FRAGMENT_SURFACE = /* glsl */ `
 vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   float fpA = max(fwidth(slab.x), 1e-4), fpB = max(fwidth(slab.y), 1e-4);
   float foot = max(fpA, fpB);                 // metres per pixel on this surface
+  hgCell = vec2(0.0);
   if (part < -3.5 && part > -4.5) {
     // Mixed grey setts on the Embarcadero reservation, laid across the walk in
     // staggered courses. The narrow kerbstone is a separate piece at the lip.
@@ -127,18 +143,21 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   if (!isLot && !isPaint && slab.y < 0.6) dB = min(dB, abs(slab.y - 0.5)); // the deck's joint against the coping
   float wA = mix(0.0045, 0.0095, expansion) * (0.75 + hgHash1(kNear + 3.3) * 0.5);
   float wB = 0.0042 * (0.75 + hgHash1(jb + 5.5) * 0.5);
-  float lineA = hgLine(dA, wA, fpA) * mid, lineB = hgLine(dB, wB, fpB) * mid;
-  // Grime gathers a few centimetres either side of a joint.
-  float grime = ((1.0 - smoothstep(0.0, 0.11, dA)) * (1.0 - lineA) + (1.0 - smoothstep(0.0, 0.09, dB)) * (1.0 - lineB)) * mid;
-  // Below a pixel, the joints still darken the paving slightly on average.
-  float avgJ = (1.0 - mid) * (wA / SA + wB / SB) * 3.0;
-  float joints = clamp(max(lineA * mix(0.42, 0.62, expansion), lineB * 0.36) + avgJ * 0.7, 0.0, 1.0);
+  // Each joint family is filtered over the pixel's footprint along its own axis (hgGroove), so the
+  // cuts that run away from the eye stay crisp down the whole walk and no joint shimmers. A kerb face
+  // (isEdge) has no cross joints.
+  float hasB = isEdge ? 0.0 : 1.0;
+  float lineA = hgGroove(dA, wA, fpA, SA), lineB = hgGroove(dB, wB, fpB, SB) * hasB;
+  // Grime gathers a few centimetres either side of a joint; it is what makes joints read from afar.
+  float grime = max(hgHalo(dA, 0.05, fpA, SA), hgHalo(dB, 0.04, fpB, SB) * hasB);
+  float joints = clamp(max(lineA * mix(0.55, 0.7, expansion), lineB * 0.5), 0.0, 1.0);
   // Per slab tint: each pour cured a little lighter or darker, warmer or cooler.
   vec2 cell = vec2(floor(a / SA + 0.5), jb);
   // At the Ferry Building, change pour tone at the cut itself, not halfway across a slab.
   if (part < -4.5) cell = vec2(kNear - step(a, cut), jb - step(b, jb * SB + wobB));
+  hgCell = cell;
   float s1 = hgHash(cell + 0.31), s2 = hgHash(cell + 4.7), s3 = hgHash(cell + 8.2);
-  vec3 slabTint = vec3(1.0 + (s1 - 0.5) * 0.14) * vec3(1.0 + (s2 - 0.5) * 0.05, 1.0 + (s3 - 0.5) * 0.02, 1.0 - (s2 - 0.5) * 0.05);
+  vec3 slabTint = vec3(1.0 + (s1 - 0.5) * 0.2) * vec3(1.0 + (s2 - 0.5) * 0.05, 1.0 + (s3 - 0.5) * 0.02, 1.0 - (s2 - 0.5) * 0.05);
   // A few slabs were replaced (paler, smoother) and a few soaked up stains (darker).
   float repair = step(0.94, hgHash(cell + 13.3)), soaked = step(0.95, hgHash(cell + 21.7));
   slabTint *= (1.0 + repair * 0.13) * (1.0 - soaked * 0.14);
@@ -163,9 +182,21 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
     float lenMask = 1.0 - smoothstep(0.3, 0.9, abs(dot(q, dir)) / max(SA, SB));
     crack = hgLine(abs(off), 0.0016, max(fpA, fpB)) * lenMask * mid;
   }
-  tint *= slabTint * (1.0 + cloud * 0.11 + broom * 0.07) * (1.0 - joints) * (1.0 - grime * 0.1) * (1.0 - crack * 0.5) * (1.0 - stain) * (1.0 - spots);
-  h += -lineA * mix(0.004, 0.008, expansion) - lineB * 0.004 + broom * 0.0007 + cloud * 0.0006 - crack * 0.0015;
-  rough = 0.9 + (s1 - 0.5) * 0.06 - stain * 0.2 - repair * 0.08;
+  tint *= slabTint * (1.0 + cloud * 0.11 + broom * 0.07) * (1.0 - joints) * (1.0 - grime * 0.16) * (1.0 - crack * 0.5) * (1.0 - stain) * (1.0 - spots);
+  // The grooves bend the normal only while they span pixels (a sub-pixel bump would sparkle).
+  h += (-lineA * mix(0.004, 0.008, expansion) - lineB * 0.004) * mid + broom * 0.0007 + cloud * 0.0006 - crack * 0.0015;
+  // Dirt-filled joints are rough; feet polish broad patches of the walk a little smoother.
+  float polish = smoothstep(0.55, 0.85, hgNoise(local.xz * 0.21 + 23.0));
+  rough = 0.9 + (s1 - 0.5) * 0.06 - stain * 0.2 - repair * 0.08 + joints * 0.08 - polish * 0.07;
+  if (part > -1.5 && part < 0.5 || part < -4.5) {
+    // Sidewalk tops (route strips, harbor decks, the Ferry apron; slab.y metres from the kerb line):
+    // road dust and tyre splash darken the first half metre in streaks, and the worn, rounded arris
+    // of the kerb is a pale smooth line.
+    float kerbside = (1.0 - smoothstep(0.03, 0.55, slab.y)) * step(-0.001, slab.y) * (0.45 + 0.75 * hgNoise(vec2(a * 0.9, 2.7)));
+    float arris = hgGroove(slab.y, 0.012, fpB, 1e3) * step(-0.001, slab.y);
+    tint *= (1.0 - 0.12 * kerbside) * (1.0 + 0.14 * arris);
+    rough = mix(rough, 0.74, arris);
+  }
   if (isLot || isPaint) {
     // Weathered lot slabs: darker, with oil drips where cars stand.
     tint *= vec3(0.74, 0.74, 0.75);
@@ -180,6 +211,18 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
     rough = 0.7;
   }
   if (isEdge) tint *= 0.9;
+  if (isEdge && slab.y < 0.001) {
+    // The road face of a sidewalk kerb (curbs.mjs unfoldCurbFaces: slab.y is minus the depth below
+    // the arris). A worn pale arris on top; splash and runoff from the gutter darken the face toward
+    // the road in streaks along the kerb, darkest in the line where the face meets the gutter.
+    float depth = -slab.y, fy = max(fpB, 1e-4);
+    float arris = hgGroove(depth, 0.012, fy, 1e3);
+    float streak = hgNoise(vec2(a * 1.7, 4.0)) * 0.6 + hgNoise(vec2(a * 7.3, depth * 6.0)) * 0.4;
+    float splash = smoothstep(0.03, 0.15, depth) * (0.55 + 0.6 * streak);
+    float gutter = smoothstep(0.125, 0.155 + fy, depth);
+    tint *= (1.0 + 0.18 * arris) * (1.0 - 0.24 * splash) * (1.0 - 0.22 * gutter);
+    rough = mix(rough, 0.74, arris);
+  }
   return vec4(tint, h);
 }
 // Bump: the screen-space derivative of a height, as three.js perturbNormalArb.
@@ -239,8 +282,12 @@ vec3 hgBase = (vHgPart > 1.5 && vHgPart < 2.5) ? uHgWall : diffuseColor.rgb;
 float hgWet = uHgWet * (vHgLocal.y > 0.9 ? 1.0 : 0.6);
 diffuseColor.rgb = hgBase * hgC.rgb * mix(1.0, 0.62, hgWet);
 ${concrete ? `if (vHgPart < -4.5) {
-  // Ferry plaza. Continuous metre coordinates follow the curved curb onto the slope.
-  vec3 scan = texture2D(uMarinaConcrete, vHgSlab / 2.85).rgb;
+  // Ferry plaza. Continuous metre coordinates follow the curved curb onto the slope. Each pour reads
+  // its own patch of the joint-free scan, so the 2.85 m tile never repeats slab to slab; gradients come
+  // from the continuous coordinate (no mip seam at a joint).
+  vec2 fUv = vHgSlab / 2.85;
+  vec2 fOff = fract(sin(vec2(dot(hgCell, vec2(127.1, 311.7)), dot(hgCell, vec2(269.5, 183.3)))) * 43758.5453);
+  vec3 scan = textureGrad(uMarinaConcrete, fUv + fOff * 5., dFdx(fUv), dFdy(fUv)).rgb;
   float tone = dot(scan, vec3(.21,.72,.07)) - .35;
   float wear = texture2D(uMarinaConcrete, vHgLocal.zx / 7.1).g - .35;
   float curb = 1. - smoothstep(.0, .18, vHgSlab.y);
