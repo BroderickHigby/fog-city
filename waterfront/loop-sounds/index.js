@@ -51,7 +51,7 @@ export function attachLoopSounds(ctx, {
   let chain = null, hunt = null, lookWait = 0, banks = 0, setsDone = NaN, frames = 0, errors = 0, lastError = null;
   // (alive from the start: the loops run the first frame right after the attaches)
   let voices = null, voicesOn = null, lastPing = null, lineWait = 0, lineNow = false, aliveAt = now(), absorbed = 0;
-  let hud = null, bayfm = null, caption = null;
+  let hud = null, bayfm = null, caption = null, lineWhy = '', lineFrames = 0, heldFrames = 0;
   const log = []; // (the last cues played: for tests and checks)
 
   // ---------------------------------------------------------------- the street audio, and the stand-ins
@@ -112,9 +112,11 @@ export function attachLoopSounds(ctx, {
   function linePlaying(audio) {
     if (!bayfm?.isConnected) bayfm = $('bayfm-line');
     if (!caption?.isConnected) caption = $('race-caption');
-    if (shown(bayfm) || shown(caption)) return true;
-    try { if (globalThis.speechSynthesis?.speaking) return true; } catch { /* no speech here */ }
-    try { return Boolean(audio?.voices?.()?.speaking); } catch { return false; }
+    if (shown(bayfm)) { lineWhy = 'bayfm'; return true; }
+    if (shown(caption)) { lineWhy = 'race-caption'; return true; }
+    try { if (globalThis.speechSynthesis?.speaking) { lineWhy = 'speech'; return true; } } catch { /* no speech here */ }
+    try { if (audio?.voices?.()?.speaking) { lineWhy = 'voice'; return true; } } catch { /* no voices */ }
+    return false;
   }
   /** Nothing sounds now: the loops' hold (a race, a run or its card, a menu, the start screen), photo mode, a hidden tab or HUD (free flight), a room's race. */
   function holdNow(s) {
@@ -155,6 +157,8 @@ export function attachLoopSounds(ctx, {
       if ((lineWait -= f.ticks) <= 0) { lineWait = LINE_EVERY; lineNow = linePlaying(audio); }
     } else { lineWait = 0; lineNow = false; }
     facts.line = lineNow;
+    // (for checks: the frames a waiting cue spent behind a line or a hold, and the last line's source)
+    if (schedule.waiting() > 0) { if (facts.hold) heldFrames++; else if (facts.line && !facts.silent) lineFrames++; }
     pad.frame(f.ticks, Boolean(s.driving || s.onFoot));
     const out = schedule.frame(context && !facts.silent ? context.currentTime : f.t, f.ticks, facts);
     for (let i = 0; i < out.felt; i++) pad.pulse(out.feel[i]);
@@ -170,6 +174,7 @@ export function attachLoopSounds(ctx, {
       return {
         context: c?.state ?? null, bus: Boolean(a?.output), audible: a ? a.audible?.() ?? null : null,
         facts: { ...facts }, chain: Boolean(chain), radar: Boolean(hunt), frames, absorbed, errors, lastError,
+        behind: { line: lineFrames, hold: heldFrames, lastLine: lineWhy || null },
         ...schedule.info(), last: log.slice(-12), voices: voices?.info() ?? null, pad: pad.info(),
       };
     },

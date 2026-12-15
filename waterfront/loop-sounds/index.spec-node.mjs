@@ -133,6 +133,8 @@ test('a voice line on air (Bay FM, the race caption, a recorded line): a cue wai
   line.hidden = true;
   g.step(12);
   assert.equal(g.played().rank, 1, 'once the line is over');
+  assert.equal(g.m.info().behind.lastLine, 'bayfm');
+  assert.ok(g.m.info().behind.line >= 120, 'the frames it waited behind the host: ' + g.m.info().behind.line);
 
   g.page.els['race-caption'] = { hidden: false, isConnected: true };
   g.events.emit('gig', { id: 'g', title: 'g', size: 'S', cents: 300 });
@@ -152,6 +154,7 @@ test('a voice line on air (Bay FM, the race caption, a recorded line): a cue wai
   g.page.speaking = false;
   g.step(30);
   assert.equal(g.m.info().played.bank, 0, 'and it does not come back late');
+  assert.equal(g.m.info().behind.lastLine, 'voice');
 });
 
 test('a hold (a race, a run, a menu): a milestone waits for its end, a moment cut by it goes unheard', () => {
@@ -170,6 +173,7 @@ test('a hold (a race, a run, a menu): a milestone waits for its end, a moment cu
   g.step(12);
   info = g.m.info();
   assert.equal(info.played.rank, 1);
+  assert.equal(info.behind.hold, 600, 'the frames the rank waited through the hold');
   assert.deepEqual(g.pulses, ['rank']);
   // (a race of the room's, or the loops' racing flag: the same)
   g.s.racing = true;
