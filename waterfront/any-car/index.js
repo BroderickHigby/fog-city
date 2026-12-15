@@ -10,6 +10,7 @@ import { relens } from '../taxi-lighting/lens.js';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { fleetGlass, followSceneLight } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { familyDrive, familyName } from './rules.mjs';
 
@@ -56,6 +57,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       o.material = fleetPaint(o.material);
       paints.push(o.material);
     }
+    // The same glass as the car had in traffic or at the kerb (parked-detail.mjs).
+    if (o.material.name === 'fleet_glass' && o.material.transparent) followSceneLight(Object.assign(o, { material: fleetGlass(o.material) }));
   });
   chassis.visible = false;
   scene.add(chassis);

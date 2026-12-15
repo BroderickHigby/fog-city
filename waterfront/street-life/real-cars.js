@@ -6,12 +6,12 @@
 //   paint  - the body, clear-coat paint, one colour per car (the kit plan's paint share);
 //   parts  - trim, plastic, alloy rims, tyres, interior (the fleet's shared atlas, colours baked);
 //   lamps  - head and tail lamps and other untextured parts (colours baked, not lit when parked);
-//   glass  - dark tinted glass that mirrors the sky (scene.environment).
+//   glass  - dark tinted glass that mirrors the sky and street (scene.environment) as a pane does (parked-detail.mjs).
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
-import { parkingShade } from '../parked-detail.mjs';
+import { finishPane, followSceneLight, parkingShade } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
 
@@ -107,10 +107,7 @@ export function mergeFleetModel(root, detail = root) {
   parts.color?.setRGB(1, 1, 1);
   if ('emissiveIntensity' in parts) parts.emissiveIntensity = 0;
   const lamps = new THREE.MeshStandardMaterial({ name: 'street-life:real-lamps', vertexColors: true, roughness: 0.2, metalness: 0.3 });
-  const glass = new THREE.MeshPhysicalMaterial({
-    name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.105, metalness: 0.0, transparent: true, opacity: 0.48,
-    clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.85, depthWrite: false,
-  });
+  const glass = finishPane(new THREE.MeshPhysicalMaterial({ name: 'street-life:real-glass', color: 0x0a0d10, metalness: 0.0, clearcoat: 1 }));
   const mats = { paint, parts, lamps, glass };
   const out = [];
   let triangles = 0;
@@ -151,6 +148,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
         mesh.count = 0; mesh.visible = false;
         mesh.frustumCulled = false;
         mesh.userData.painted = key === 'paint';
+        if (key === 'glass') followSceneLight(mesh);
         if (mesh.userData.painted) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
         group.add(mesh);
         return mesh;

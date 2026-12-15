@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { parkedFinish, parkingShade } from './parked-detail.mjs';
+import { parkedFinish, fleetShade, followSceneLight } from './parked-detail.mjs';
 import { placeVehicle } from './vehicle-ground.mjs';
 import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
@@ -10,7 +10,7 @@ import { warm } from './load-time/warm.js';
 
 export { STREET_COLORS as PARKED_COLORS };
 export async function createParkedView(scene, parked, vehicleSurface) {
-  const shade = parkingShade(scene, parked.cars.length);
+  const shade = fleetShade(scene, parked.cars.length); // (shared with the traffic's: one draw)
   const models = new Map(),
     pose = new T.Object3D(),
     transform = new T.Matrix4(),
@@ -35,6 +35,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       const paint = o.material.name === 'paint';
       const mat = parkedFinish(o.material);
       const mesh = new T.InstancedMesh(o.geometry, mat, size);
+      if (mat.userData.fcPaneMirror) followSceneLight(mesh);
       mesh.castShadow = !mat.transparent;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;

@@ -7,9 +7,16 @@ import * as T from 'three';
 import { STREET_COLORS } from './fleet-colors.mjs';
 import { fleetPaint } from './taxi-lighting/fleet-materials.js';
 import { warm } from './load-time/warm.js';
+import { fleetGlass, fleetShade, followSceneLight } from './parked-detail.mjs';
+
+// Moving cars within this many metres of the viewer get a soft contact shade (parked-detail.mjs footprint).
+export const TRAFFIC_SHADE_M = 80;
 // Each moving car starts with its shared grid body or distant mesh.
 // After the menu is playable it swaps to the normal three distance tiers.
 export async function createTrafficView(scene, traffic, vehicleSurface) {
+  // The contact shade under each near car: slots in the parked cars' shade draw (no draw of its own there).
+  const shade = fleetShade(scene, traffic.vehicles.length);
+  const panes = new Map(); // a family's glass -> the moving fleet's pane (parked-detail.mjs fleetGlass)
   const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
   const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
@@ -50,6 +57,12 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
         o.material = o.material.clone();
         o.material.emissive.setHex(0xde180a);
         tail.push(o.material);
+        return;
+      }
+      if (o.material.name === 'fleet_glass' && o.material.transparent) {
+        if (!panes.has(o.material)) panes.set(o.material, fleetGlass(o.material));
+        o.material = panes.get(o.material);
+        followSceneLight(o);
         return;
       }
       if (o.material.name !== 'paint') return;
@@ -96,7 +109,9 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
     fleet.drop(old.lamps);
     cars[i] = next;
   }
+  const placed = new T.Matrix4();
   function update(player, dt) {
+    let shaded = 0;
     traffic.vehicles.forEach((v, i) => {
       const car = cars[i],
         { root, lamps, wheels } = car,
@@ -113,6 +128,10 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       }
       lamps.update(v.braking, c.speed, dt);
       placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);
+      if (distance < TRAFFIC_SHADE_M) {
+        root.updateMatrix();
+        shade.place(shaded++, placed.multiplyMatrices(group.matrixWorld, root.matrix), v.model.bodyWidthM, v.model.lengthM);
+      }
       wheels.forEach((w, k) => {
         if (w) {
           w.rotation.order = 'YXZ';
@@ -121,6 +140,7 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
         }
       });
     });
+    shade.finish(shaded);
     fleet.update();
   }
   return { group, update, lighting: fleet };
