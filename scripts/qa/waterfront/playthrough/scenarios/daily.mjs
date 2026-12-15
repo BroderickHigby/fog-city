@@ -12,6 +12,9 @@
 import { StepFailed } from '../session.mjs';
 import { loadRoads, streetGraph, planRoute, densify, sfTime, ROOT } from './street-plan.mjs';
 import { STAKE_WARNING, stakeText } from '../../../../../waterfront/daily/stake.mjs';
+import { REWARDS } from '../../../../../waterfront/daily/streak.mjs';
+
+const REWARD3 = REWARDS.find((r) => r.days === 3); // the 3-day streak reward: its money and its unlock
 
 const PAGE = new URL('../daily.page.js', import.meta.url);
 const DAY = '2026-12-14'; // a clear day; its race is the opening course
@@ -285,14 +288,14 @@ export const scenarios = [
       const play = await playShift(s);
       if (!play.ok) return;
       await s.step('The finish after midnight counts once, on the day it started', async () => {
-        const v = await s.until('the wallet to settle', (v) => v.earnings.cents - cents0 === d(v).result.total + play.stake + 10000, { sim: 20 }).catch(() => s.last);
+        const v = await s.until('the wallet to settle', (v) => v.earnings.cents - cents0 === d(v).result.total + play.stake + REWARD3.cents, { sim: 20 }).catch(() => s.last);
         const now = await s.eval(() => Date.now());
         if (now < sfTime(addDays(D, 1), '00:00:00')) throw new StepFailed('The shift ended before midnight: the run did not cross the day change', { now });
-        const r = checkResult(d(v).result, cents0, v.earnings.cents, { rewards: 10000, stake: play.stake });
+        const r = checkResult(d(v).result, cents0, v.earnings.cents, { rewards: REWARD3.cents, stake: play.stake });
         if (r.streak !== 3) throw new StepFailed(`The streak after the third day is ${r.streak}, not 3`, { record: d(v).record });
         if (d(v).record.lastDay !== D || d(v).result.day !== D) throw new StepFailed(`The finish counted on ${d(v).record.lastDay} (card day ${d(v).result.day}), not ${D}`);
-        const unlock = d(v).unlocks?.unlocks?.find((u) => u.id === 'streak-fog-grey');
-        if (!unlock) throw new StepFailed('The 3-day streak reward (Fog grey paint) is not in the unlocks', { unlocks: d(v).unlocks });
+        const unlock = d(v).unlocks?.unlocks?.find((u) => u.kind === REWARD3.unlock.kind && u.id === REWARD3.unlock.id);
+        if (!unlock) throw new StepFailed(`The 3-day streak reward (${REWARD3.name}, ${REWARD3.unlock.id}) is not in the unlocks`, { unlocks: d(v).unlocks });
         return { ...r, finishedAt: new Date(now).toISOString(), claimed: d(v).record.claimed };
       });
       await s.step('After midnight the card shows the new day and keeps the streak', async () => {
