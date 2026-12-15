@@ -22,6 +22,7 @@ import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
+import { hailDwell, HAIL_DWELL } from './hail-dwell.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
@@ -2220,8 +2221,9 @@ async function start() {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
       const stop = nearbyHail?.stop;
       const close = stop && Math.hypot(car.x-stop.x, car.z-stop.z) < 5.4;
-      curbDwell = pullOverArmed && close && Math.abs(car.speed)<.45 && !waitingFor ? curbDwell+DT : 0;
-      if (curbDwell > .85) acceptHail(nearbyHail);
+      // (hail-dwell.mjs: not while the pause menu is open, a booking then closed it under the player)
+      curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);
+      if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
     }
     const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
