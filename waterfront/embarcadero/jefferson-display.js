@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {display as s,displayXY,openBays} from './jefferson-display-site.mjs';
 
@@ -109,7 +110,7 @@ function materials(){
       ['metal',[new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url),new URL('../marina-houses/textures/steel-painted_normal.webp',import.meta.url)]],
       ['paint',[new URL('../marina-houses/textures/garage-wood_albedo-tint.webp',import.meta.url),new URL('../marina-houses/textures/garage-wood_normal.webp',import.meta.url)]]]){
       const maps=urls.map(url=>loader.load(url.href));
-      for(const t of maps){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;textures.push(t);}
+      for(const t of maps){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy('facade',4);textures.push(t);}
       maps[0].colorSpace=T.SRGBColorSpace;[m[key].map,m[key].normalMap]=maps;m[key].normalScale.setScalar(key==='paint'?.08:.16);
     }
   }

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { SKY_PARS, SKY_FUNCS } from '../art/sky.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
@@ -60,7 +61,7 @@ function finishMaterials(skyUniforms,entrance){
       if(!materials[name])continue;
       const [map,normal]=urls.map(u=>loader.load(u.href)); textures.push(map,normal);
       map.colorSpace=T.SRGBColorSpace;
-      for(const t of [map,normal]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=6;}
+      for(const t of [map,normal]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy('facade',6);}
       materials[name].map=map;materials[name].normalMap=normal;
       materials[name].normalScale.setScalar(name==='plaster'?.36:.28);
     }

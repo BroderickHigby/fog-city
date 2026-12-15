@@ -14,6 +14,7 @@
 // Each doorway is an open hole in the skin (the leaves close it); the passenger cabin behind
 // the glass (floor, step wells, lining, seats, rails, riders) is cabin/ (see cabin/README.md).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {SPEC,LAYOUT} from './layout.mjs';
 
 // The layout is drawn for a 14 m body and stretched along the car to the real body length.
@@ -228,5 +229,5 @@ export function signTexture(route,destination){
   const text=destination.toUpperCase();let size=42;
   while(g.measureText(text).width>384&&size>22){size-=2;g.font=`bold ${size}px Helvetica, Arial, sans-serif`;}
   g.fillText(text,118,50);
-  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('prop',4);return tex;
 }

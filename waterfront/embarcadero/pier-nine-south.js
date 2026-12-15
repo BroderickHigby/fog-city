@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {pierNineSouth as site} from './pier-nine-south-site.mjs';
 
@@ -210,7 +211,7 @@ export function finishPierNineWing(group,builders,profile=site) {
     for(const [name,urls] of Object.entries(maps)){
       if(!builders.has(name))continue;
       const [map,normal]=urls.map(url=>loader.load(url.href));
-      for(const tex of [map,normal]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=8;textures.push(tex);}
+      for(const tex of [map,normal]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=roleAnisotropy(name==='paving'?'ground':'facade',8);textures.push(tex);}
       map.colorSpace=T.SRGBColorSpace;
       Object.assign(materials[name],{map,normalMap:normal});
       materials[name].normalScale.setScalar(name==='stone'?.38:.24);

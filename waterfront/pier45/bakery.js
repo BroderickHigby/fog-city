@@ -1,6 +1,7 @@
 // EHDD's two-storey flagship at 160 Jefferson. Local X follows the surveyed
 // street wall from the west terrace to the flour silo at the eastern gable.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {addNorthEntrance} from './bakery-rear.js';
 
@@ -96,7 +97,7 @@ export function addWharfBakery(scene,world) {
   const makeMat=(url,options={})=>{
     const m=new T.MeshStandardMaterial({roughness:.79,side:T.DoubleSide,...options});
     if(typeof document!=='undefined')new T.TextureLoader().load(url,t=>{
-      t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;m.map=t;m.needsUpdate=true;
+      t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('facade',8);m.map=t;m.needsUpdate=true;
     });
     return m;
   };

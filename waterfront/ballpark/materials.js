@@ -1,5 +1,6 @@
 // Masonry uses a metrically scaled CC0 brick scan. Seats and paving use shader patterns.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 const PATTERNS = {
   // Keep the concrete radial aisles apparent when the individual rows fall below one pixel.
@@ -56,7 +57,7 @@ export function masonryTextures() {
     t.wrapS=t.wrapT=T.RepeatWrapping;
     // Approximately forty courses in this full scan, each nominally three inches tall.
     t.repeat.set(1/3.05,1/3.05);
-    t.anisotropy=8;
+    t.anisotropy=roleAnisotropy('facade',8);
   }
   return [color,normal];
 }
@@ -65,7 +66,7 @@ export function chairTexture(low) {
   const texture = new T.TextureLoader().load(new URL('./textures/folding-seats.webp', import.meta.url).href);
   texture.colorSpace = T.SRGBColorSpace;
   texture.wrapS = T.RepeatWrapping;
-  texture.anisotropy = low ? 4 : 8;
+  texture.anisotropy = roleAnisotropy('facade',low ? 4 : 8);
   return texture;
 }
 

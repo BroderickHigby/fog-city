@@ -11,6 +11,7 @@ import { LOT_NORTH_V, forEachParkingQuad, westDrive } from '../presidio/old-maso
 //   (meshGroundHeight on the waterfront world). Returns { group, update(car), setWeather(id),
 //   info(), dispose() }. Road furniture hides past 1.1 km. Building shells stay visible along the approach.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { curbGeometry, CURB_HEIGHT } from '../curbs.mjs';
 import { toUV, fromUV, rectRing, CRISSY_CAMPUS, STORE, LOT, AXIS } from './site.mjs';
 
@@ -36,7 +37,7 @@ function finish(c, renderer, repeat = true) {
   const t = new T.CanvasTexture(c);
   t.colorSpace = T.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() ?? 4);
+  t.anisotropy = roleAnisotropy('facade',8);
   t.needsUpdate = true;
   return t;
 }

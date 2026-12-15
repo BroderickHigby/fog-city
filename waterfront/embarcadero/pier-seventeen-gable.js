@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
 import {gable as s,gablePoint,gableGround,roofY,adjacentRoofY,monitorY,roofBreaks,gableDepths,gableRoofFaces,gableCoping,shoulderCoping} from './pier-seventeen-gable-site.mjs';
@@ -220,7 +221,7 @@ function materials(sky){
   if(typeof document!=='undefined'&&document.createElementNS){
     const loader=new T.TextureLoader();
     const load=(a,b)=>[a,b].map((u,i)=>{const t=loader.load(u.href);if(i===0)t.colorSpace=T.SRGBColorSpace;
-      t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;textures.push(t);return t;});
+      t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy('facade',8);textures.push(t);return t;});
     const plaster=load(new URL('../marina-houses/textures/plaster-ornament_albedo.webp',import.meta.url),new URL('../marina-houses/textures/plaster-ornament_normal.webp',import.meta.url));
     const wood=load(new URL('../marina-houses/textures/garage-wood_albedo.webp',import.meta.url),new URL('../marina-houses/textures/garage-wood_normal.webp',import.meta.url));
     const metal=load(new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url),new URL('../marina-houses/textures/steel-painted_normal.webp',import.meta.url));

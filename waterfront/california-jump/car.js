@@ -9,6 +9,7 @@
 //   car.powellSpot([x, y, z]): a point given in the Powell car's frame, at the same place on this car's front half
 //   (cablecar-jump/riders.js stands its riders by the Powell frame).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { buildCablecarParts, personParts, CLOTHES, SKIN, UNIFORM, CAR } from '../cable-car/model.js';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { riderLayout } from '../cable-car/index.js';
@@ -62,7 +63,7 @@ function boardTexture() {
   row(2, '#f0e4c0', '#6e1f26', ['CALIFORNIA ST'], 38);
   row(3, '#6e1f26', '#e9cf86', ['53'], 44);
   const t = new T.CanvasTexture(c);
-  t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  t.colorSpace = T.SRGBColorSpace; t.anisotropy = roleAnisotropy('prop',4);
   return t;
 }
 

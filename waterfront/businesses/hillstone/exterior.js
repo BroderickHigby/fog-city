@@ -1,6 +1,7 @@
 // 1800 Montgomery. Local u follows the south terrace face, v points toward the plaza.
 // The surveyed perimeter distinguishes the solid dining room from the open courts.
 import * as T from 'three';
+import { roleAnisotropy } from '../../look/texture-roles.mjs';
 import { fcUniforms } from '../../../src/render/materials.ts';
 import { Builder } from '../../south-waterfront/models.js';
 import { masonryTextures } from '../../ballpark/materials.js';
@@ -50,7 +51,7 @@ function diningSign() {
   ctx.stroke();
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = roleAnisotropy('sign',8);
   const mat = new T.MeshBasicMaterial({
     map: texture,
     transparent: true,

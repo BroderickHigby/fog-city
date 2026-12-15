@@ -3,6 +3,7 @@
 // more. One instanced draw per prop type, all procedural geometry with vertex colours; nothing is
 // branded. Props are placed in a group's frame or attached to a person's hand or head.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { BAND_HEIGHT, SHELL_EDGE } from './headphones.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -57,7 +58,7 @@ function chartTexture() {
   x.fillStyle = '#2f9d4a'; x.beginPath(); x.moveTo(226, 14); x.lineTo(242, 36); x.lineTo(212, 32); x.fill();
   x.fillStyle = '#c8352e'; x.font = 'bold 30px sans-serif'; x.fillText('TAM $4T', 52, 60);
   x.fillStyle = '#555'; x.font = '16px sans-serif'; x.fillText('Q1   Q2   Q3   Q4  ...', 40, 195);
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = roleAnisotropy('sign',4);
   return t;
 }
 function laptop() {

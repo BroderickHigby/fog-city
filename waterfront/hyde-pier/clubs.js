@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb,createMaterials} from '../marina-landmarks/geometry.js';
 import {clubParts,clubSourceIds,clubOrigin,clubAngle,clubLocal,clubYards,clubLaunches,cupolas,polygon8} from './clubs-site.mjs';
 
@@ -38,7 +39,7 @@ class TexturedBuilder extends Builder {
 }
 function mapped(url,repeat=false,cutout=false){
   const mat=new T.MeshStandardMaterial({vertexColors:!cutout,roughness:.88,alphaTest:cutout?.36:0,side:cutout?T.DoubleSide:T.FrontSide});
-  if(typeof document!=='undefined' && document.createElementNS){const tex=new T.TextureLoader().load(url);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;if(repeat)tex.wrapS=tex.wrapT=T.RepeatWrapping;mat.map=tex;mat.addEventListener('dispose',()=>tex.dispose());}
+  if(typeof document!=='undefined' && document.createElementNS){const tex=new T.TextureLoader().load(url);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('facade',8);if(repeat)tex.wrapS=tex.wrapT=T.RepeatWrapping;mat.map=tex;mat.addEventListener('dispose',()=>tex.dispose());}
   return mat;
 }
 function build(near,materials){

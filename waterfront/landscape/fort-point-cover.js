@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {toLocal} from '../../src/geo/project.ts';
 const coverUrl = new URL('./fort-point-cover.webp', import.meta.url).href;
 
@@ -7,7 +8,7 @@ export function installFortPointCover(material) {
   const extent=new T.Vector4(sw.x,sw.z,ne.x-sw.x,ne.z-sw.z);
   const texture=typeof document !== 'undefined' ? new T.TextureLoader().load(coverUrl) : new T.Texture();
   texture.colorSpace=T.SRGBColorSpace;
-  texture.anisotropy=4;
+  texture.anisotropy=roleAnisotropy('ground',4);
   const previous=material.onBeforeCompile, key=material.customProgramCacheKey;
   material.onBeforeCompile=function(shader,renderer){
     previous.call(this,shader,renderer);

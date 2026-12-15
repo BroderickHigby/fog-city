@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
 import {pier19,P19,local19} from './pier-nineteen-south-site.mjs';
@@ -379,7 +380,7 @@ function finishes(){
       cloth:[new URL('../marina-houses/textures/canvas-plain_albedo.webp',import.meta.url),new URL('../marina-houses/textures/canvas-plain_normal.webp',import.meta.url)]};
     for(const [k,pair] of Object.entries(maps)){
       const [map,normal]=pair.map(u=>loader.load(u.href));map.colorSpace=T.SRGBColorSpace;
-      for(const t of [map,normal]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;textures.push(t);}
+      for(const t of [map,normal]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy(k==='paving'?'ground':'facade',8);textures.push(t);}
       m[k].map=map;m[k].normalMap=normal;m[k].normalScale.setScalar(k==='stone'?.18:.21);
     }
   }

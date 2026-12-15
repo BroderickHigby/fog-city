@@ -3,6 +3,7 @@
 // Gate 4 steelwork and signs: https://www.mapillary.com/app/?pKey=929825004438567
 // Quayside timber and berth fenders: https://www.mapillary.com/app/?pKey=496247888239755
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {boardingHeight, FLOAT_TOP, landings} from './boarding.mjs';
 import shoreRails from './gate-rails.json' with {type:'json'};
@@ -165,7 +166,7 @@ export function addPier41Landings(scene,world){
   const signMat=new T.MeshStandardMaterial({color:0x255686,side:T.DoubleSide,roughness:.73});
   if(typeof document!=='undefined')
     new T.TextureLoader().load(new URL('./gate-signs.webp',import.meta.url).href,tex=>{
-      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;signMat.color.set(0xffffff);signMat.map=tex;signMat.needsUpdate=true;
+      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('sign',4);signMat.color.set(0xffffff);signMat.map=tex;signMat.needsUpdate=true;
     });
   const labels=new T.Mesh(geom,signMat);labels.name='Pier 41 numbered boarding signs';scene.add(labels);
   const woodGeometry=wood.builder.geometry();
@@ -173,7 +174,7 @@ export function addPier41Landings(scene,world){
   const woodMat=mat.clone();
   if(typeof document!=='undefined')
     new T.TextureLoader().load(new URL('./weathered-grain.webp',import.meta.url).href,tex=>{
-      tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;woodMat.map=tex;woodMat.needsUpdate=true;
+      tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=roleAnisotropy('ground',4);woodMat.map=tex;woodMat.needsUpdate=true;
     });
   const rails=new T.Mesh(woodGeometry,woodMat);rails.name='Pier 41 weathered timber gate portals and quay rails';rails.receiveShadow=true;scene.add(rails);
   return {deckHeight:boardingHeight,update(eye){

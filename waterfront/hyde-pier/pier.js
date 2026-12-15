@@ -2,6 +2,7 @@
 // aerial locates the old ferry slip and work buildings. The NPS ship relocation
 // update of August 2026 places the historic fleet at Mare Island.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb,triangulate} from '../marina-landmarks/geometry.js';
 import {useDeckDetail} from '../deck-surfaces/index.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
@@ -43,7 +44,7 @@ class Lettering{
     g.setAttribute('position',new T.Float32BufferAttribute(this.pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2));g.computeVertexNormals();
     const mat=new T.MeshStandardMaterial({color:'#d7ceaf',side:T.DoubleSide,roughness:.85});
     if(typeof document!=='undefined'&&document.createElementNS)new T.TextureLoader().load(new URL('./pier-lettering.webp',import.meta.url).href,tex=>{
-      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=6;mat.color.set(0xffffff);mat.map=tex;mat.needsUpdate=true;
+      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('sign',6);mat.color.set(0xffffff);mat.map=tex;mat.needsUpdate=true;
     });
     const mesh=new T.Mesh(g,mat);mesh.name='Hyde Pier lettering photographed and reconstructed';return mesh;
   }
@@ -224,7 +225,7 @@ function addPierSurface(group){
   // Pale oxidised asphalt (aggregate, mottling, grain) under the surveyed plan map, from world x/z along the pier.
   useDeckDetail(mat,'asphalt',{worldAxis:[.7,.714],strength:1.3});
   if(typeof document!=='undefined'&&document.createElementNS)new T.TextureLoader().load(new URL('./pier-asphalt.webp',import.meta.url).href,tex=>{
-    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;mat.color.set(0xc5c0b5);mat.map=tex;mat.needsUpdate=true;
+    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('ground',8);mat.color.set(0xc5c0b5);mat.map=tex;mat.needsUpdate=true;
   });
   const asphalt=new T.Mesh(g,mat);asphalt.receiveShadow=true;asphalt.name='Surveyed asphalt on the Hyde timber pier';group.add(asphalt);
 }

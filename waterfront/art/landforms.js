@@ -10,6 +10,7 @@
 // One merged geometry, one draw call, frustum culling off. Shores emerge where a hill drops below
 // the water plane, so the coastline is organic.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { fbm2 } from './noise.js';
 import { SKY_PARS, SKY_FUNCS, fogUniforms } from './sky.js';
@@ -526,7 +527,7 @@ export function createLandforms(shared, surveyedIsland = false) {
   const sw=local(37.803,-122.63), ne=local(37.958,-122.448);
   const cover=new T.TextureLoader().load(marinCoverUrl);
   cover.colorSpace=T.SRGBColorSpace;
-  cover.anisotropy=4;
+  cover.anisotropy=roleAnisotropy('ground',4);
   const scan = { value: 0 };
   let pending = 2;
   const scanned = (url) => {
@@ -534,7 +535,7 @@ export function createLandforms(shared, surveyedIsland = false) {
     const t = new T.TextureLoader().load(url, () => { if (--pending === 0) scan.value = 1; });
     t.colorSpace = T.SRGBColorSpace;
     t.wrapS = t.wrapT = T.RepeatWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = roleAnisotropy('ground',8);
     return t;
   };
   const road = [local(37.8290, -122.4830).x, local(37.8255, -122.4996).x];

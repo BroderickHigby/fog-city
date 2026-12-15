@@ -12,6 +12,7 @@
 // The baked city still draws its own footprint prism and a 55 m LiDAR box over the infield
 // until the integrator hides them; see records.mjs and README.md.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { createMaterials, applyNight, masonryTextures, chairTexture } from './materials.js';
 import { buildField, fieldOutline, fieldTexture } from './field.js';
 import { buildBowl } from './bowl.mjs';
@@ -86,11 +87,11 @@ export function createBallpark(scene, { ground, quality = 'high', shadows = true
   const started = performance.now();
   const built = buildBallpark({ ground, quality });
   const low = quality === 'low';
-  const textures = [fieldTexture(low ? 1024 : 2048, low ? 4 : 8), signTexture(signText), ballparkGraphics(), ...masonryTextures(), chairTexture(low)];
+  const textures = [fieldTexture(low ? 1024 : 2048, roleAnisotropy('ground',low ? 4 : 8)), signTexture(signText), ballparkGraphics(), ...masonryTextures(), chairTexture(low)];
   const materials = createMaterials({ fieldTexture: textures[0], signTexture: textures[1], graphicsTexture: textures[2], brickColor: textures[3], brickNormal: textures[4], chairMap: textures[5] });
   const portalAtlas = new T.TextureLoader().load(new URL('./textures/cove-portals.webp', import.meta.url).href);
   portalAtlas.colorSpace = T.SRGBColorSpace;
-  portalAtlas.anisotropy = low ? 4 : 8;
+  portalAtlas.anisotropy = roleAnisotropy('facade',low ? 4 : 8);
   textures.push(portalAtlas);
   materials.coveSurface = new T.MeshStandardMaterial({ name:'Portwalk precast, sash and quay', map:portalAtlas, vertexColors:true, roughness:.80 });
   const root = new T.Group();
@@ -111,7 +112,7 @@ export function createBallpark(scene, { ground, quality = 'high', shadows = true
   }
   const marqueeTexture = new T.TextureLoader().load(new URL('../../assets/blender/data/colmap/second-street-marquee.webp', import.meta.url).href);
   marqueeTexture.colorSpace = T.SRGBColorSpace;
-  marqueeTexture.anisotropy = low ? 4 : 8;
+  marqueeTexture.anisotropy = roleAnisotropy('sign',low ? 4 : 8);
   textures.push(marqueeTexture);
   materials.marquee = new T.MeshStandardMaterial({ map: marqueeTexture, roughness: .78 });
   const marquee = new T.Mesh(new T.PlaneGeometry(7.8, 4.4), materials.marquee);

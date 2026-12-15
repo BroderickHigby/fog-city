@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
@@ -280,7 +281,7 @@ function makeMaterials(sky,caseLighting){
     const loader=new T.TextureLoader();
     for(const [mat,maps,relief] of [[stone,pierNineStoneMaps,.36],[paving,pavementMaps,.32]]){
       [mat.map,mat.normalMap]=maps.map(url=>loader.load(url.href));
-      for(const tex of [mat.map,mat.normalMap]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=8;textures.push(tex);}
+      for(const tex of [mat.map,mat.normalMap]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=roleAnisotropy(mat===paving?'ground':'facade',8);textures.push(tex);}
       mat.map.colorSpace=T.SRGBColorSpace;mat.normalScale.setScalar(relief);
     }
   }

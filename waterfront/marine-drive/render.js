@@ -14,6 +14,7 @@
 //
 // correctMarineDriveLandmark also supports older bridge models with overlay lights.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { heightOnField } from '../../src/sim/world.ts';
 import { gradedSource, gradeUnder } from './index.mjs';
 import { LAND_AIR } from '../art/air.js';
@@ -225,7 +226,7 @@ function bridgePaintMaps() {
   const load = (key, url, srgb) => {
     const t = loader.load(url, () => { paintLoaded++; paintReady(); });
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = roleAnisotropy('facade',8);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     paintMaps[key].value = t;
   };

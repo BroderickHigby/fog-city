@@ -1,5 +1,6 @@
 // Tinted office glass and buff masonry above the signed restaurant at 132.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { masonryTextures } from '../ballpark/materials.js';
 
 function withOfficePosition(shader) {
@@ -127,7 +128,7 @@ export function createOfficeFinishes() {
     for (const map of [stone.map,stone.normalMap]) {
       map.wrapS=map.wrapT=THREE.RepeatWrapping;
       map.repeat.set(.64,.64);
-      map.anisotropy=8;
+      map.anisotropy=roleAnisotropy('facade',8);
     }
     stone.normalScale.set(.38,.38);
     useMasonryScan(stone, `float grain=sqrt(dot(sampledDiffuseColor.rgb,vec3(.3,.56,.14)));

@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSharedMaterials } from "../../src/render/materials.ts";
-import { WINDOW_ATLAS_ANCHORS, patchWindowAtlasShader } from "../../src/render/window-atlas.ts";
+import { WINDOW_ATLAS_ANCHORS, loadWindowAtlas, patchWindowAtlasShader } from "../../src/render/window-atlas.ts";
 
 /** The real building fragment shader, as materials.ts builds it before the window atlas touches it. */
 function buildingFragment(): string {
@@ -67,5 +67,32 @@ describe("window atlas shader edit", () => {
     const other = source.replace("float blindLevel = mix( 0.12, 0.9, h );", "float blindLevel = mix( 0.10, 0.9, h );");
     expect(other).not.toBe(source);
     expect(patchWindowAtlasShader(other, 6, 256)).not.toBeNull();
+  });
+});
+
+describe("window atlas filtering", () => {
+  it("lets High's 16x reach the colour sheets (walls along a street are seen at a grazing angle); depth stays 1x", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 1024, height: 1024, close: vi.fn() })));
+    try {
+      for (const [asked, expected] of [[32, 16], [16, 16], [8, 8], [undefined, 4]] as const) {
+        const materials = createSharedMaterials();
+        const atlas = loadWindowAtlas(materials, async () => new Uint8Array([1, 2, 3]), asked === undefined ? {} : { anisotropy: asked });
+        expect(await atlas.ready).toEqual({ loaded: true, disposed: false });
+        const shader = {
+          uniforms: {} as Record<string, THREE.IUniform>, defines: {},
+          vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+        };
+        materials.building.onBeforeCompile(shader as never, null as never);
+        const day = shader.uniforms.fcWindowDay!.value as THREE.Texture, night = shader.uniforms.fcWindowNight!.value as THREE.Texture;
+        expect([day.anisotropy, night.anisotropy], `asked ${asked}`).toEqual([expected, expected]);
+        expect(day.colorSpace).toBe(THREE.SRGBColorSpace);
+        expect(day.minFilter).toBe(THREE.LinearMipmapLinearFilter);
+        const depth = shader.uniforms.fcWindowDepth?.value as THREE.Texture | undefined;
+        if (depth) expect(depth.anisotropy).toBe(1);
+        atlas.dispose();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -3,6 +3,7 @@
 // 0.6 m grid. Wall heights, window counts and sign artwork are visual fits to
 // the operator's exterior photographs. Links are in the accompanying evidence.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, rgb, ringArea, triangulate } from '../marina-landmarks/geometry.js';
 import shapes from './entrance-footprints.json' with {type:'json'};
 
@@ -247,7 +248,7 @@ function mappedMesh(data,url,base,alpha=false) {
   const mesh=new T.Mesh(g,mat);mesh.visible=!alpha;mesh.receiveShadow=true;
   if(typeof document!=='undefined'&&document.createElementNS){
     const texture=new T.TextureLoader().load(url,t=>{
-      t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+      t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('facade',4);
       mat.map=t;mat.color.set(0xffffff);mat.needsUpdate=true;mesh.visible=true;
     });
     mat.addEventListener('dispose',()=>texture.dispose());

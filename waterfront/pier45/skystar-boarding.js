@@ -2,6 +2,7 @@
 // follow SF's 2025 8 cm aerial; the Wharf operator photographs show the blue
 // skirt, clear fan roof, red letters, open gate, and the west equipment tent.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {CITY_ASSET_ROOT} from '../asset-root.mjs';
 import {WHEEL} from './wharf-wheels.js';
@@ -62,7 +63,7 @@ function lotMaterial(){
   const mat=new T.MeshStandardMaterial({color:'#9e9c95',roughness:.96,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
   if(typeof document!=='undefined' && document.createElementNS){
     new T.TextureLoader().load(CITY_ASSET_ROOT+'textures/surfaces/asphalt_albedo.webp',tex=>{
-      tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;mat.map=tex;mat.color.set('#c9c5bd');mat.needsUpdate=true;
+      tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('ground',4);mat.map=tex;mat.color.set('#c9c5bd');mat.needsUpdate=true;
     });
   }
   return mat;

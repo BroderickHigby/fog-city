@@ -10,6 +10,7 @@
 //    flying mirror leaves (wreck-debris.mjs). (Wreck test 2 added a second pair beside them, x 1.04, z -0.55: that pair,
 //    lit without the sky in its clear coat, was the "bright glossy red" mirror of verdict note 1. It is gone.)
 import * as T from 'three';
+import { roleAnisotropy } from '../../look/texture-roles.mjs';
 
 const PATCHED = new WeakSet();
 
@@ -122,7 +123,7 @@ function crackTexture() {
   web(W * .72, W * .6, 13, W * .4);
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.NoColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = roleAnisotropy('prop',4);
   return tex;
 }
 

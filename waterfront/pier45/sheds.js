@@ -2,6 +2,7 @@
 // https://www.mapillary.com/app/?pKey=399678638258600 (WavyPanels, 2021)
 // https://sfport.com/files/2022-12/EmbarcaderoRegisterNominationSec7.pdf pp. 89–90.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {Builder,rgb,ringArea,triangulate} from '../marina-landmarks/geometry.js';
 import {sourceIds,outlines,deck,museumSill,doorHead,recessWidth,recessDepth,frontFrame,dPoint,dCoordinates,dLookout} from './sheds-site.mjs';
@@ -355,7 +356,7 @@ export function addPier45Sheds(scene,world){
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.93});
   if(sources.length && typeof document!=='undefined' && document.createElementNS){
     const texture=new T.TextureLoader().load(materialURL,tex=>{
-      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;mat.map=tex;mat.needsUpdate=true;
+      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('facade',8);mat.map=tex;mat.needsUpdate=true;
     });
     mat.addEventListener('dispose',()=>texture.dispose());
   }

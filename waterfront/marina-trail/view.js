@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
 import { TRAIL_WIDTH } from './alignment.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
@@ -11,7 +12,7 @@ function trailPavement() {
     const t = loader.load(CITY_ASSET_ROOT + 'textures/surfaces/asphalt_' + file + '.webp');
     if (color) t.colorSpace = T.SRGBColorSpace;
     t.wrapS = t.wrapT = T.RepeatWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = roleAnisotropy('ground',8);
     return t;
   };
   const material = new T.MeshStandardMaterial({
@@ -69,7 +70,7 @@ function cycleSymbol() {
   g.fill();
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = roleAnisotropy('ground',8);
   return tex;
 }
 // The pavement and the tire contact use the same sampled cross sections. This

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {createPalaceGrove} from './grove.js';
 import {createLagoonEdge} from './lagoon-edge.js';
 import {createLagoonLife} from './lagoon-life.js';
@@ -129,7 +130,7 @@ function bank(group) {
 
 export function createPalaceGrounds(ground) {
   const group=new T.Group(), loader=new T.TextureLoader();
-  const load=url=>{const map=loader.load(url);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;return map;};
+  const load=url=>{const map=loader.load(url);map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('ground',8);return map;};
   group.name='Palace of Fine Arts grounds';
   gardenSurface(group,ground,load(groundUrl));bank(group);
   group.add(createLagoonEdge((x,z)=>parkHeight(x,z,ground)));
@@ -142,6 +143,6 @@ export function createPalaceGrounds(ground) {
 
 export function createExhibitionHall() {
   const group=new T.Group();group.name='Palace exhibition gallery';
-  const roof=new T.TextureLoader().load(roofUrl);roof.colorSpace=T.SRGBColorSpace;roof.anisotropy=4;
+  const roof=new T.TextureLoader().load(roofUrl);roof.colorSpace=T.SRGBColorSpace;roof.anisotropy=roleAnisotropy('facade',4);
   gallery(group,roof);return group;
 }

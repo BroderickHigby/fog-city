@@ -2,6 +2,7 @@
 // 800 m up in the air), a ring on the road and a round badge with the kind's letter and the name. During a
 // run: a gold target column (the crest, the next drop, the camera) and the drift zone's ring.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { KINDS } from './challenges.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
 
@@ -25,7 +26,7 @@ function badgeTexture(kind, name) {
   g.fillText(k.label.toUpperCase(), 160, 106);
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = roleAnisotropy('sign',4);
   return tex;
 }
 

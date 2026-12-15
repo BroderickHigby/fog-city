@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {walkOutline,pergolas,curbPlanters} from './little-embarcadero-site.mjs';
 
@@ -34,7 +35,7 @@ function textured(builder,name,source,grain=false) {
   result.geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   if(typeof document!=='undefined')new T.TextureLoader().load(source.href,texture=>{
     texture.colorSpace=T.SRGBColorSpace;texture.wrapS=texture.wrapT=T.RepeatWrapping;
-    texture.anisotropy=8;mat.map=texture;mat.needsUpdate=true;
+    texture.anisotropy=roleAnisotropy(grain?'facade':'ground',8);mat.map=texture;mat.needsUpdate=true;
     mat.addEventListener('dispose',()=>texture.dispose());
   });
   return result;

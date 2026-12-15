@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { roadPaintTextures, PAINT_FILM_M, BUS_LANE_M } from '../city-surfaces/road-paint.js';
 
 // The 2025 city aerial shows the eastern through lane narrowing to a point
@@ -11,7 +12,7 @@ export function installThirdStreetPaint(materials) {
   ctx.fillStyle='white';ctx.font='bold 56px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
   for(const [i,word] of ['ONLY','TAXI','BUS'].entries())ctx.fillText(word,i*128+64,64,114);
   const letters=new T.CanvasTexture(sheet);
-  letters.anisotropy=4;
+  letters.anisotropy=roleAnisotropy('ground',4);
   // Worn red coating (city-surfaces/road-paint.js): bus-lane tile in lane metres, paint film for the legends.
   const worn=roadPaintTextures();
   for(const material of [materials.road,materials.roadUv]) {

@@ -2,6 +2,7 @@
 // ends, and the same number in black vinyl on the trunk lid and both rear quarters. No
 // company name, no brand: "TAXI" and an invented fleet number only.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
 export const FLEET_NUMBER = '417';
@@ -15,7 +16,7 @@ function canvasTexture(w, h, draw) {
   draw(canvas.getContext('2d'), w, h);
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = roleAnisotropy('prop',4);
   return map;
 }
 

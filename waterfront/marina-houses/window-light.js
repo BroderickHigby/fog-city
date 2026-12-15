@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, Kit } from '../marina-landmarks/geometry.js';
 import { SURFACES, UvBuilder, routeTrim } from './surfaces.js';
 
@@ -55,7 +56,7 @@ export function addScanStucco(material) {
   if (typeof document !== 'undefined' && !stuccoRequested) {
     stuccoRequested = true;
     new T.TextureLoader().load(STUCCO_DETAIL, map => {
-      map.wrapS = map.wrapT = T.RepeatWrapping; map.colorSpace = T.NoColorSpace; map.anisotropy = 8;
+      map.wrapS = map.wrapT = T.RepeatWrapping; map.colorSpace = T.NoColorSpace; map.anisotropy = roleAnisotropy('facade',8);
       stucco.stuccoMap.value = map; stucco.stuccoMix.value = 1;
     }, undefined, () => {});
   }

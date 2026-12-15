@@ -1,6 +1,7 @@
 // Materials of the park's kerb dressing (kerbs.js): the walk, kerb face and chamfer; the road grime
 // in the gutter; and the lawn for the verges and shoulders (the park ground material).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { createParkGroundMaterial, groundTextures, GROUND_GLSL, LAWN_GLSL } from './ground-material.js';
 import { CANOPY_SKY, SKY_VIEW_PARS, SKY_VIEW_LIGHT } from './sky-view.mjs';
 import { MASK } from './mask-codec.mjs';
@@ -23,7 +24,7 @@ function panhandleVerge() {
 function walkMaterial(renderer, free = false) {
   const tex = groundTextures(renderer);
   const concrete = new T.TextureLoader().load(CITY_ASSET_ROOT + 'textures/surfaces/concrete_albedo.webp');
-  concrete.wrapS = concrete.wrapT = T.RepeatWrapping; concrete.colorSpace = T.SRGBColorSpace; concrete.anisotropy = 8;
+  concrete.wrapS = concrete.wrapT = T.RepeatWrapping; concrete.colorSpace = T.SRGBColorSpace; concrete.anisotropy = roleAnisotropy('ground',8);
   const mat = new T.MeshStandardMaterial({ roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   mat.name = free ? 'panhandle-walk' : 'ggp-walk';
   mat.onBeforeCompile = (s) => {

@@ -2,6 +2,7 @@
 // (public/models/vegetation, public/models/street), the signs (DO NOT ENTER at the Leavenworth mouth, the 5 mph
 // limit at the top), and the visitors: people taking the photograph at the top and at the bottom, and on the stairs.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { Figures, lookFor } from '../park-life/figures.js';
@@ -87,7 +88,7 @@ function lamps(root, ground, { shadows }) {
 function signTexture(draw, w = 256, h = 256) {
   const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
   draw(canvas.getContext('2d'), w, h);
-  const t = new T.CanvasTexture(canvas); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
+  const t = new T.CanvasTexture(canvas); t.colorSpace = T.SRGBColorSpace; t.anisotropy = roleAnisotropy('sign',8);
   return t;
 }
 

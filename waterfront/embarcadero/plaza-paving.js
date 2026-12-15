@@ -1,4 +1,5 @@
 import {DataTexture,RGBAFormat,UnsignedByteType,LinearFilter,LinearMipmapLinearFilter} from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {plazaAreas,plazaBounds,ribbon,redCurbs} from './terminal-plaza.mjs';
 
 // One mask for the whole registered plaza. Fill scanline spans once. Channels encode
@@ -34,7 +35,7 @@ export function plazaTexture(){
   }
   const texture=new DataTexture(resolved,sw,sh,RGBAFormat,UnsignedByteType);
   texture.name='Pier 27 surveyed plaza finishes';texture.magFilter=LinearFilter;
-  texture.generateMipmaps=true;texture.minFilter=LinearMipmapLinearFilter;texture.anisotropy=4;
+  texture.generateMipmaps=true;texture.minFilter=LinearMipmapLinearFilter;texture.anisotropy=roleAnisotropy('ground',4);
   texture.needsUpdate=true;return texture;
 }
 const [x0,z0,x1,z1]=plazaBounds;

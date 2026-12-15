@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, pointInRing, rgb } from '../marina-landmarks/geometry.js';
 import { addEntranceBuildings } from './entrance-buildings.js';
 import { addEntranceSign } from './entrance-sign.js';
@@ -37,7 +38,7 @@ function entrancePaving(group, ground) {
       const texture = loader.load(url.href);
       texture.colorSpace = colorSpace;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = 8;
+      texture.anisotropy = roleAnisotropy('ground',8);
       return texture;
     };
     material.map = load(new URL('./plaza-pavers.webp', import.meta.url), T.SRGBColorSpace);
@@ -81,7 +82,7 @@ function lawns(group,ground,groundCover){
   if(typeof document!=='undefined'){
     new T.TextureLoader().load(new URL('./west-park.webp',import.meta.url).href, texture=>{
       texture.colorSpace=T.SRGBColorSpace;
-      texture.anisotropy=4;mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
+      texture.anisotropy=roleAnisotropy('ground',4);mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
       plantedBeds.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+.21,texture.image,grounds.crop,[.02,.052]));
     });
   }
@@ -102,7 +103,7 @@ function streetcarStop(group,ground){
   geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   const paving=new T.MeshStandardMaterial({color:0x55534d,roughness:.94});
   if(typeof document!=='undefined')new T.TextureLoader().load(new URL('./track-setts.webp',import.meta.url).href,tex=>{
-    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('ground',4);
     paving.map=tex;paving.color.set(0xffffff);paving.needsUpdate=true;
   });
   const strip=new T.Mesh(geom,paving);

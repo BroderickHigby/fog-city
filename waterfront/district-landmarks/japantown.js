@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {SculptureKit} from '../public-art/sculpture-kit.js';
 import {PAGODA,FOUNTAIN,MALL_GATE,MALL_HEADING,localPoint} from './sites.mjs';
 import basinStone from './surfaces/osaka-basin-stone.webp';
@@ -89,7 +90,7 @@ export function addJapantown(parent,ground,material) {
 function tiledMaterial(url,repeat) {
   const map=new T.TextureLoader().load(url);
   map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.repeat.set(...repeat);map.anisotropy=4;
+  map.repeat.set(...repeat);map.anisotropy=roleAnisotropy('ground',4);
   return new T.MeshStandardMaterial({map,roughness:.96,side:T.DoubleSide});
 }
 

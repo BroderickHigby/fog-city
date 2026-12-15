@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import records from './catalog.json';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { maritimeTower, maritimeTile } from './maritime-plaza.js';
@@ -62,7 +63,7 @@ function frontage(record, map) {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = roleAnisotropy('facade',8);
   const material = new THREE.MeshStandardMaterial({map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: .16, roughness: .86});
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = record.sight.name;

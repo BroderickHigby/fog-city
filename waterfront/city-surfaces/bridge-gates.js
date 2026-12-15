@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 
 export function drawBridgeGates(scene,gates) {
@@ -14,7 +15,7 @@ export function drawBridgeGates(scene,gates) {
   c.fillStyle='#f3efe5';c.fillRect(108,23,552,141);
   c.strokeStyle='#343535';c.lineWidth=4;c.strokeRect(114,29,540,129);
   c.fillStyle='#292c2b';c.textAlign='center';c.font='bold 71px Arial';c.fillText('ROAD CLOSED',384,120);
-  const signMap=new T.CanvasTexture(canvas);signMap.colorSpace=T.SRGBColorSpace;signMap.anisotropy=4;
+  const signMap=new T.CanvasTexture(canvas);signMap.colorSpace=T.SRGBColorSpace;signMap.anisotropy=roleAnisotropy('sign',4);
   const sign=new T.MeshStandardMaterial({map:signMap,roughness:.76,side:T.DoubleSide});
   const steel=rgb('#575c59');
   for(const gate of gates){

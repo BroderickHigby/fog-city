@@ -1,6 +1,7 @@
 // The signed waterfront entrance is on the short, three-bay south building
 // on parcel 3715/025. The restaurant's registration points to an office farther north.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { agricultureKit as facadeKit } from './agriculture-materials.js';
 import { masonryTextures } from '../ballpark/materials.js';
 import { addDiningRoom } from './harbor-dining-interior.js';
@@ -163,7 +164,7 @@ function printTexture(isMenu) {
     ctx.clearRect(0,0,256,144);ctx.fillStyle='#262726';ctx.font='bold 107px Georgia';
     ctx.textAlign='center';ctx.fillText('132',128,114);
   }
-  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=roleAnisotropy('sign',4);
   return texture;
 }
 
@@ -192,7 +193,7 @@ function finishes() {
     for(const texture of [stone.map,stone.normalMap]){
       texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
       texture.repeat.set(.64,.64);
-      texture.anisotropy=8;
+      texture.anisotropy=roleAnisotropy('facade',8);
     }
     stone.normalScale.set(.38,.38);
     brick.onBeforeCompile=s=>{

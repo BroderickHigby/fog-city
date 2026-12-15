@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { frame, polygonArea } from './plan.mjs';
 
 // Local 0.6 m/pixel USGS NAIP orthophoto, oriented to the surveyed northwest
@@ -41,7 +42,7 @@ function addRoof(zone, ring, height, disposables) {
       material.needsUpdate = true;
     });
     texture.colorSpace = T.SRGBColorSpace;
-    texture.anisotropy = 4;
+    texture.anisotropy = roleAnisotropy('facade',4);
     disposables.push(texture);
   }
 }

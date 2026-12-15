@@ -12,6 +12,7 @@
 //   - on the far lattice, which has no road ribbons, the roads are drawn dark.
 // Cost: four texture reads and four noise reads per ground pixel inside the region, none outside.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { REGION } from './region.mjs';
 
 const [X0, Z0, X1, Z1] = REGION;
@@ -25,7 +26,7 @@ export function sutroGroundUniforms() {
     mask.colorSpace = THREE.NoColorSpace;
     mask.wrapS = mask.wrapT = THREE.ClampToEdgeWrapping;
     mask.flipY = false; // row 0 is the region's north edge
-    mask.anisotropy = 4;
+    mask.anisotropy = roleAnisotropy('ground',4);
   }
   return { fcSutroMask: { value: mask } };
 }

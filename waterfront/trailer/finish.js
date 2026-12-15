@@ -7,6 +7,7 @@
 // The game's own finish gate (two posts and a banner) gives way to a truss gantry over the whole boulevard with a
 // chequered banner on both faces: trailer only.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { pathAhead } from './presets.mjs';
 import { finishInput, createRivals, packAt, lineAt } from './finish.mjs';
 import { trussMembers, TRUSS } from './start-lights.js';
@@ -126,7 +127,7 @@ function bannerTexture(width) {
   g.font = `700 ${Math.round(sq * .9)}px "Avenir Next", Helvetica, Arial, sans-serif`; g.fillStyle = '#f4f1e8';
   for (const x of [W * .17, W * .83]) g.fillText('MARINA GREEN', x, h / 2);
   const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+  tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = roleAnisotropy('sign',8);
   return tex;
 }
 

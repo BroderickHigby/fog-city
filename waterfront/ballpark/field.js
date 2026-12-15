@@ -3,6 +3,7 @@
 // Turf stripes, warning track, infield skin, mound, plate, bases and chalk lines follow the
 // official layout; no logos or lettering are painted.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, hash01 } from './geometry.mjs';
 import { FIELD, OUTFIELD_WALL, SEAT_FRONT, toField } from './plan.mjs';
 
@@ -121,7 +122,7 @@ export function paintField(size = 2048, aerial = null) {
   return canvas;
 }
 
-export function fieldTexture(size, anisotropy = 8) {
+export function fieldTexture(size, anisotropy = roleAnisotropy('ground',8)) {
   const t = new T.CanvasTexture(paintField(size));
   t.colorSpace = T.SRGBColorSpace;
   t.anisotropy = anisotropy;

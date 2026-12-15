@@ -2,6 +2,7 @@
 // Mariko Reed's exterior for David Baker Architects, Saint Frank Mira (2024).
 import { miraGlass } from './glass.js';
 import * as THREE from 'three';
+import { roleAnisotropy } from '../../look/texture-roles.mjs';
 import { Builder } from '../../south-waterfront/models.js';
 import { cafe, coffeeRoom, elevation, towerRing } from './site.mjs';
 
@@ -193,7 +194,7 @@ export function coffeeFront() {
   ctx.fillText('C O F F E E', 384, 151);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = roleAnisotropy('sign',8);
   const label = new THREE.Mesh(
     new THREE.PlaneGeometry(2.55, 0.75),
     new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),

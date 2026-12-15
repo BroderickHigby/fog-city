@@ -3,6 +3,7 @@
 // by stall and do not assert a specific vendor list.
 // https://commons.wikimedia.org/wiki/File:Farmers_Market_at_the_Ferry_Building_20220528_-_2.jpg
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder} from '../south-waterfront/models.js';
 
 const canvasColors = ['#eeeae0','#dfded8','#385946','#ede9df','#364257','#eee9dc'];
@@ -25,7 +26,7 @@ function labelMap() {
     ctx.font='bold 33px sans-serif';ctx.fillText('FERRY PLAZA FARMERS MARKET',512,top+52);
     ctx.font='bold 72px Georgia,serif';ctx.fillText(name,512,top+124);
   });
-  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('sign',4);
   return map;
 }
 

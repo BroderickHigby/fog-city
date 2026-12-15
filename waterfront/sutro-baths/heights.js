@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { leafLook } from '../../src/render/leaf-look.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { noise2 } from '../art/noise.js';
@@ -127,7 +128,7 @@ function rockCut(ground,low) {
     map=new T.TextureLoader().load(new URL('../art/land-rock.webp',import.meta.url).href);
     map.colorSpace=T.SRGBColorSpace;
     map.wrapS=map.wrapT=T.RepeatWrapping;
-    map.anisotropy=low?1:4;
+    map.anisotropy=roleAnisotropy('ground',low?1:4);
   }
   const face=mesh('Sutro Heights · rock cut',xyz,colors,{map});
   const n=face.geometry.attributes.normal, uv=[];

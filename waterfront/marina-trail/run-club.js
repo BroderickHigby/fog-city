@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -60,7 +61,7 @@ function buildProps(group, ground) {
     const canvas=document.createElement('canvas'); canvas.width=512;canvas.height=128;
     const c=canvas.getContext('2d');c.fillStyle=background;c.fillRect(0,0,512,128);
     c.fillStyle='#fff0cf';c.textAlign='center';c.textBaseline='middle';c.font=font;c.fillText(text,256,66,495);
-    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('sign',4);
     const sign=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshStandardMaterial({map,roughness:.78}));
     sign.position.set(px,py,pz);sign.rotation.y=angle;group.add(sign);return sign;
   }

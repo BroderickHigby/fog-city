@@ -30,7 +30,7 @@
 // Sources and licences: SOURCES.md in this folder.
 import * as T from 'three';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
-import { applyTextureRole } from '../look/texture-roles.mjs';
+import { applyTextureRole, roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder, rgb, triangulate} from '../marina-landmarks/geometry.js';
 
 /** World metres covered by one repeat of each set (square tiles). */
@@ -200,7 +200,7 @@ function attach(material, maps) {
  * never drawn black and keeps its old average brightness. `vertexColors` carries the per-deck tint. Set `macro: false` to drop the
  * world-space tone variation.
  */
-export function deckMaterial(kind, {vertexColors = true, macro = true, anisotropy = 8, ...params} = {}) {
+export function deckMaterial(kind, {vertexColors = true, macro = true, anisotropy = roleAnisotropy('ground',8), ...params} = {}) {
   if (!FILES[kind]) throw Error(`deckMaterial: unknown kind "${kind}"`);
   const material = new T.MeshStandardMaterial({color: DECK_MEAN[kind], roughness: 0.92, metalness: 0, envMapIntensity: 0.6, vertexColors, ...params});
   material.name = 'deck-surface:' + kind;

@@ -5,6 +5,7 @@
 // cullStaticInstances(mesh, passCullFor(scene)). The HUD: the next turn ("Left · 120 m") and, off the
 // course, an arrow back to it.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
@@ -21,7 +22,7 @@ function boardTexture() {
   for (const x0 of [52, 128]) {
     g.beginPath(); g.moveTo(x0, 34); g.lineTo(x0 + 44, 34); g.lineTo(x0 + 92, 84); g.lineTo(x0 + 44, 134); g.lineTo(x0, 134); g.lineTo(x0 + 48, 84); g.closePath(); g.fill();
   }
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = roleAnisotropy('sign',4);
   return t;
 }
 /** A gate: a translucent band with three chevrons pointing up (straight on), cyan. */

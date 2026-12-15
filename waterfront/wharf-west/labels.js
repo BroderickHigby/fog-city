@@ -1,5 +1,6 @@
 // Painted names and signs, drawn once on a 1024 x 512 canvas atlas at run time.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 // [x, y, w, h] in canvas pixels for each label.
 export const LABELS = Object.freeze({
@@ -78,7 +79,7 @@ export class Labels {
     if (typeof document !== 'undefined' && document.createElement) {
       const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 512;
       draw(canvas.getContext('2d'));
-      const tex = new T.CanvasTexture(canvas); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = Math.max(tex.anisotropy, 8);
+      const tex = new T.CanvasTexture(canvas); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = roleAnisotropy('sign',8);
       mat.map = tex; mat.emissiveMap = tex; mat.emissive.set(0xffffff); mat.emissiveIntensity = 0; mat.visible = true;
     }
     const mesh = new T.Mesh(g, mat); mesh.name = name; return mesh;

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 // The Port describes cement stucco scored to resemble masonry. Use the existing
 // one-metre white plaster scan, with its rain marks upright on jambs and walls.
@@ -31,7 +32,7 @@ function plasterMaterial(disposables) {
   const map = url => {
     const texture = loader.load(url.href);
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
-    texture.anisotropy = 8;
+    texture.anisotropy = roleAnisotropy('facade',8);
     disposables.push(texture);
     return texture;
   };

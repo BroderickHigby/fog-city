@@ -2,6 +2,7 @@
 // and bronze transoms are part of ferry_building.py. The visitor displays
 // are original scenery, illustrated with the game's own postcard cameras.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder } from './models.js';
 
 const views = [
@@ -22,7 +23,7 @@ function displayMap() {
   const ctx = sheet.getContext('2d');
   const map = new T.CanvasTexture(sheet);
   map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = roleAnisotropy('sign',4);
   const loader = new T.ImageLoader();
   views.forEach(([title,url],i) => {
     const y = i*288;

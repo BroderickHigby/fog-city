@@ -9,6 +9,7 @@
 // the areas that keep the aerial) and the game's turf grain. The colours are read from
 // photographs of the park's lawns (SOURCES.md): a mown lawn in sun about sRGB (90, 125, 48).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import turfDetail from '../landscape/turf-detail.webp?url';
 import overviewUrl from '../golden-gate-park/overview.webp?url';
@@ -24,7 +25,7 @@ let shared = null;
 /** The textures every park ground material reads (loaded once). */
 export function groundTextures(renderer) {
   if (shared) return shared;
-  const loader = new T.TextureLoader(), aniso = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() ?? 4);
+  const loader = new T.TextureLoader(), aniso = roleAnisotropy('ground',8);
   const mask = loader.load(maskUrl);
   mask.flipY = false; mask.colorSpace = T.NoColorSpace; mask.anisotropy = aniso;
   mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter;

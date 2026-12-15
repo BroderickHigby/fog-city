@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { addDavisServiceWall } from './davis-north-return.js';
 import {agricultureKit} from './agriculture-materials.js';
 import {masonryTextures} from '../ballpark/materials.js';
@@ -51,7 +52,7 @@ function finishes() {
     sill.map=loader.load(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
     sill.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     sill.map.colorSpace=T.SRGBColorSpace;
-    for(const tx of [sill.map,sill.normalMap]){tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.repeat.set(.67,.67);tx.anisotropy=6;textures.push(tx);}
+    for(const tx of [sill.map,sill.normalMap]){tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.repeat.set(.67,.67);tx.anisotropy=roleAnisotropy('facade',6);textures.push(tx);}
     sill.normalScale.set(.39,.39);
   }
   // Distant paving, water and pier come from the existing Embarcadero probe.

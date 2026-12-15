@@ -5,6 +5,7 @@
 // Model space for instanced parts: metres, ground at y = 0, front toward -z; an instance turns
 // with rotation.y = -heading like every waterfront model.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {addLawnTop} from './lawns.js';
 import {GREENS} from './sites.mjs';
 
@@ -515,6 +516,6 @@ export function labelAtlas(labels) {
   });
   const tex = new T.CanvasTexture(canvas);
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = roleAnisotropy('sign',4);
   return { tex, rows: labels.length };
 }

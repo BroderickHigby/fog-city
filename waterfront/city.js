@@ -208,7 +208,7 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: roleAnisotropy('facade') });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
-  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
+  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: roleAnisotropy('facade'), tier: low ? 'low' : 'high' });
   // Window recesses, reveals and Fresnel glass on Medium and High (city-facades/facade-depth.js).
   if (!low) installFacadeDepth(shared);
   const loader = createTileLoader();
@@ -281,7 +281,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const passCull = scene.isScene ? passCullFor(scene, { detail: true }) : null;
   if(foliage && passCull) foliage.usePassCull(passCull);
   const grassDetail=foliage && new THREE.TextureLoader().load(new URL('./landscape/turf-detail.webp',import.meta.url).href);
-  if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=8; }
+  if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=roleAnisotropy('ground',8); }
   // Signal poles, mast arms, heads and backplates from public/models/street/signal-kit.glb. The cells
   // built after this resolve use it; on a slow or failed load the procedural signals stay.
   if (foliage) await Promise.race([signalKit, sleep(4000)]);

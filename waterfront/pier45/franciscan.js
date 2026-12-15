@@ -2,6 +2,7 @@
 // Booth and tripod reference, city Legacy Business register, application p. 16:
 // https://www.sf.gov/sites/default/files/2024-11/item_3a._lbr-2016-17-070_red_and_white_fleet.pdf
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb,triangulate,ringArea} from '../marina-landmarks/geometry.js';
 import {RESTAURANT,BOX_OFFICE,dining,restaurantFloor,glassLift,entryCanopy,patio,ticketCabin,ticketLegs,ticketCenter,polygon} from './franciscan-site.mjs';
 
@@ -312,7 +313,7 @@ function layer(data,url,windows){
  const mesh=new T.Mesh(geometry,material);mesh.receiveShadow=true;
  if(typeof document!=='undefined'){
   const t=new T.TextureLoader().load(url,map=>{
-   map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;if(windows)map.wrapS=T.RepeatWrapping;
+   map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('facade',8);if(windows)map.wrapS=T.RepeatWrapping;
    material.map=map;material.color.set(0xffffff);material.needsUpdate=true;
   });material.addEventListener('dispose',()=>t.dispose());
  }

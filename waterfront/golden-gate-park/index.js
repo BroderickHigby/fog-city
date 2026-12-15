@@ -3,6 +3,7 @@
 // their own materials. Sampling at the terrain's 10 m nodes prevents floating
 // paths along the park's slopes.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {createGroves} from './groves.js';
 import {createValleyGardens} from './valley.js';
 import {createMusicConcourse} from '../ggp-concourse/index.js';
@@ -21,7 +22,7 @@ function groundGrid(bounds,ground,lift) {
 }
 
 export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
-  const loader=new T.TextureLoader(), anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const loader=new T.TextureLoader(), anisotropy=roleAnisotropy('ground',8);
   const patches=Array.from({length:5},(_,i)=>({id:'park'+i,bounds:[-10320+1020*i,2300,-9300+1020*i,3500]}));
   patches.push({id:'valley',bounds:[-5970,2470,-5700,2670],detail:true});
   patches.push({id:'concourse',bounds:[-6790,2550,-6250,2990],detail:true});

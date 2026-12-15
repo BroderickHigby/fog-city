@@ -1,6 +1,7 @@
 // Same geometry for every mullion, baluster and lamp. World-space coordinates
 // stay out of the instance buffers to retain fine detail this far west.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 const up = new T.Vector3(0, 1, 0);
 export function workshop(root) {
@@ -59,7 +60,7 @@ export function painted(width,height,draw) {
   draw(canvas.getContext('2d'),width,height);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
-  texture.anisotropy=4;
+  texture.anisotropy=roleAnisotropy('prop',4);
   return texture;
 }
 
