@@ -37,11 +37,20 @@ async function backToMenu(s, base) {
 
 /** Put the focus on `id` with the down arrow (at most 30 presses). */
 async function arrowTo(s, id) {
-  for (let n = 0; n < 30; n++) {
-    if (await s.eval(() => document.activeElement?.id) === id) return n;
-    await tapKey(s, 'ArrowDown'); await sleep(150);
+  // (down first; where the down arrow no longer moves the focus, at the end of the list, up: as a player does.
+  // "Back to start" leaves the focus on "Fly around", below "Take the wheel".)
+  let key = 'ArrowDown', last = null, same = 0;
+  const trail = [];
+  for (let n = 0; n < 40; n++) {
+    const at = await s.eval(() => document.activeElement?.id || document.activeElement?.tagName || null);
+    if (at === id) return n;
+    trail.push(at);
+    same = at === last ? same + 1 : 0;
+    last = at;
+    if (same >= 2 && key === 'ArrowDown') { key = 'ArrowUp'; same = 0; }
+    await tapKey(s, key); await sleep(150);
   }
-  throw new StepFailed(`The down arrow did not bring the focus to #${id}`);
+  throw new StepFailed(`The arrows did not bring the focus to #${id}`, { trail });
 }
 
 /** What a start must be: the facts about the taxi and the street where it stands. */
@@ -204,6 +213,9 @@ export const flight = {
       return { mode: a.mode, focus: a.focus };
     });
     const drive = await s.step('Take the wheel', async () => {
+      // ("Back to start" comes back to the start menu's "More" panel, on "Fly around": Esc goes back to the
+      // first panel, as its "‹ Back" does, menu-clean showMore)
+      if (await s.eval(() => document.activeElement?.id) === 'fly-start') { await tapKey(s, 'Escape'); await sleep(300); }
       await arrowTo(s, 'drive'); await tapKey(s, 'Enter');
       await s.until('the drive', (v) => v.mode === 'driver', { sim: 20, wall: 120 });
       await s.drive('100 m of driving', { kind: 'route' }, (v) => v.route.s > 100, { sim: 60, progress: (v) => v.route.s, stall: 30 });
