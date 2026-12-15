@@ -1,11 +1,13 @@
 # Fog City for Apple Vision Pro
 
-A native visionOS drive: you sit in the open-top taxi at the Ferry Building and drive The
-Embarcadero to Pier 39 in a full immersive space, looking anywhere (behind the cab too) while the
-road and the city stay level and still. Looking never steers. It opens, as the web game does, on
-the grid of the opening race: three chimes and Go, the game's rivals in their own cars, NOS
-bottles, drifts, a gate at the line and $1,000 for finishing. A sightseeing drive of the same
-road without the race is the other choice on the launcher.
+A native visionOS drive: you sit in the open-top taxi at the Ferry Building and drive the web
+game's whole opening course in a full immersive space: 4.9 km up The Embarcadero, round the bend
+at Pier 39 into Beach St, through Fisherman's Wharf by Mason St, over the hill on Bay St, down
+Laguna St and onto Marina Boulevard. You can look anywhere (behind the cab too) while the road
+and the city stay level and still. Looking never steers. It opens, as the web game does, on the
+grid of the opening race: three chimes and Go, the game's rivals in their own cars, NOS bottles,
+drifts, arrows at every turn, a gate at the line and $1,000 for finishing. A sightseeing drive of
+the same road without the race is the other choice on the launcher.
 
 ## One source of truth
 
@@ -20,7 +22,8 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `core/drive-core.mjs` is only glue: it wires those modules together the way
   `waterfront/main.js` and `waterfront/vehicle.js` do and adds no rule of its own.
 - **City data.** `tools/export-slice.mjs` loads the full game world (`waterfront/world.mjs`) and
-  cuts the strip along the game's own north route: terrain and water tiles, buildings, kerb
+  cuts the strip along the game's own opening course (`sticky/opening-course.mjs`, from its grid
+  to 160 m past its own line): terrain and water tiles, buildings, kerb
   walls, street props, road graph, lawns, the opening grid pose, landmark placements, gameplay
   constants and audio ids. It writes `FogCityVision/Resources/embarcadero.slice.json` with a
   content hash (`sliceVersion`) and hashes of every source file it read.
@@ -30,8 +33,22 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   rig (steering wheel, wheels, driver's eye from the cabin data), the clear-weather sun, water
   and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and guide
   clips, and the props grounded with the game's `meshGroundHeight`. Output goes to
-  `FogCityVision/Resources/Scene/embarcadero/` (about 120 MB, not committed; `scene.json` with
+  `FogCityVision/Resources/Scene/embarcadero/` (about 160 MB, not committed; `scene.json` with
   its `sceneVersion` hash is).
+- **The road under the tyres.** The game does not draw its tiles as built: as a tile loads it
+  moves the ground and the road ribbons onto the ground the car drives (`waterfront/city.js`
+  conform: the course's own grade over the Bay St hill is up to 9 m off the surveyed one), and
+  cuts each road triangle on the terrain's cells so the ribbon follows every crest and dip
+  (`src/render/pavement-drape.ts`). The exporter does both, calling the game's own drape
+  function. A triangle further than 120 m from the route keeps its one flat face unless that
+  would sink it to within 4 cm of the ground or leave it hanging half a metre over where the
+  game draws it (the game's rule everywhere would be fifteen times the road triangles).
+  `tools/capture-drawn-road.mjs` asks the running web game for the height of its own drawn
+  ground and road at 1,550 points along the course (ten places, the Bay St climb, crest and
+  descent among them), and a test holds the exported road to those: the worst is 0.6 mm off.
+- **The city by squares.** The city's blocks, junction patches, kerbs and lane stripes are cut
+  into 1 km squares, and the app draws the blocks within 2.5 km of the cab and the road layers
+  within 600 m (`scene.json` `city.drawM` and `detailM`, written by the exporter).
 - **The race.** `core/race-session.mjs` runs the web game's own race modules around the same
   car: the race reducer and its timing (`race/state.mjs`), the field of seven and the grid draw
   (`race/field.mjs`), the rivals' driver (`race/rival-driver.mjs`), the race tune, NOS meter,
@@ -39,16 +56,16 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   (`race/pickups.mjs`), car-to-car contact, and the cautious new-player driver that assisted
   racing uses. It is glue only, as `main.js` and `race/index.js` wire them; beside the game's own
   headless race (`race/field-race.mjs`) every car is in the same place tick for tick. The slice
-  carries the opening course cut at the slice's line (grid, gates, 15 cells, the field, the
-  reward, the start cues). The dashboard's words are the game's: count labels, "2nd of 4", the
+  carries the whole opening course (grid, gates, 38 cells, the field, the reward, the start
+  cues) and ends on the course's own line. The dashboard's words are the game's: count labels, "2nd of 4", the
   gaps in seconds, "NOS +25", "Near miss +5", the banner, with the game's own `ordinal` and
   `raceClock`; the start chimes are the samples `race/start-chime.mjs` renders. The rival cars are
   the fleet's models (`public/models/waterfront-fleet`) in their drivers' paint through
   `fleetPaint`, the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
   `race/index.js` `finishGate`. The floating arrows are the game's waypoints: the exporter runs
   the game's own `race/waypoints-view.js` `createWaypoints` over the whole opening course against
-  the real buildings and keeps what stands before the slice's line (ten arrow gates over the
-  road, and the row of four chevron boards at the bend by Pier 39); the next gate, the turn
+  the real buildings (23 arrow gates over the road, and 23 chevron boards in rows at the bend by
+  Pier 39 and the five street corners after it); the next gate, the turn
   warning and the way back to the course come from `race/waypoints.mjs` each frame. The pictures
   the game paints on a canvas at run time (the bottle's atlas with its "NOS" label, gauge, chrome
   and brass, its roughness and metal map, the gate's chequered FINISH banner, the board's two
@@ -92,7 +109,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   The cockpit recenters on the first head pose and on Recenter.
 - **The opening race.** The launcher's default. The count holds the brakes (holding the
   throttle through it is the game's wheelspin start; pressing it just as Go sounds is its launch
-  bonus), then the race runs to the gate at Pier 39. After the line the game's driver brings the taxi to a
+  bonus), then the race runs to the gate on Marina Boulevard (the game's test driver takes
+  1:54.7). After the line the game's driver brings the taxi to a
   stop and the finish card shows the place, the time, the standings and the reward; nothing
   blocks the view at the line itself, only a banner over the bonnet. One, three (default) or
   all seven rivals. In the race the controller's right bumper drifts and its left bumper or a
@@ -104,8 +122,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   just as Go sounds still earns the bonus.
 - **The arrows.** The game's waypoints, floating with nothing under them: a cyan arrow gate over
   the course every 200 m (the next one bright, the ones after it dimmer, the passed ones gone),
-  and at the bend by Pier 39 a row of chevron boards on the outside of the turn pointing left,
-  their lower edge 2.8 m up; a board the eye comes within 11 m of shrinks away, as in the game.
+  and at each turn a row of chevron boards on the outside pointing the way round (left at Pier
+  39 and into Mason St, right into Bay St and Laguna St, left onto Marina Boulevard, right at
+  its end), their lower edge 2.8 m up; a board the eye comes within 11 m of shrinks away, as in
+  the game.
   They show from the count to the line. The dashboard carries the game's turn line ("Left ·
   120 m", from four seconds out, red and worded "Brake · 60 m" when a sharp turn needs it) and,
   for a car more than 12 m off the course, "Back to the course · 30 m" with an arrow that points
@@ -144,9 +164,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   even in a crash and removes suspension heave; an optional vignette narrows the view in hard
   turns and braking. A crash fades rather than tumbling the view. Nothing moves your head.
 - **VoiceOver.** With VoiceOver on, the race is announced: the count and Go, the 3, 2, 1 after
-  a pause, the turn line once when it first shows and again if it calls for the brakes ("Left,
-  170 m"), the way back to the course, the NOS hint, and the result at the line ("2nd of 4,
-  48.4 seconds, You earned $1,000"). The panel's hold buttons carry their names as labels.
+  a pause, each turn once when its line first shows ("Left, 170 m"), a corner's brake call
+  ("Brake, 160 m"; when a turn's first line is the brake call, whose side the dashboard shows
+  only by its arrow, the side is said too: "Brake, Left, 230 m"), the way back to the course,
+  the NOS hint, and the result at the line ("1st of 4, 114.7 seconds, You earned $1,000"). The
+  panel's hold buttons carry their names as labels.
 - **Pause and exit.** Pause card with Resume, Drive again, Recenter and End drive; the Digital
   Crown also leaves the immersive space.
 - **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
@@ -160,8 +182,9 @@ node visionos/tools/export-slice.mjs          # re-export the slice after a game
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
 node visionos/tools/export-reference.mjs      # re-record the reference drive and race the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
-node visionos/tools/export-scene.mjs          # export the scene the app draws (about 4 s)
-pnpm test:visionos                            # Node checks
+node visionos/tools/export-scene.mjs          # export the scene the app draws (about 16 s)
+node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
+pnpm test:visionos                            # Node checks (about 2 min)
 node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
 node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
 ```
@@ -180,7 +203,9 @@ The app's pre-build script exports the scene whenever the files on disk are not 
 as the race's cars, is picked up by the next build. Launch arguments
 `-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
 the game's race test driver at the wheel, again and again. `-simThread NO` runs the game's code
-inside the frame that draws it instead of on its own thread.
+inside the frame that draws it instead of on its own thread. `-cityDrawM 1500` and
+`-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
+cab instead of the exports' own 2,500 m and 450 m.
 
 ## Automated checks
 
@@ -188,8 +213,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 - **Node** (`tests/*.spec-node.mjs`)
   - the committed slice, bundle, reference drive and scene equal fresh exports from the game;
-  - the start is on the Ferry Building grid, the finish is at the North piers, the route is The
-    Embarcadero all the way, and the skyline includes the Ferry Building and Bay Bridge;
+  - the start is on the Ferry Building grid, the finish is the opening course's own line on
+    Marina Boulevard, the streets are the course's in order (The Embarcadero, Beach St, Mason
+    St, Bay St, Laguna St, Marina Blvd) over a hill of about 31 m, every sight of the course is
+    carried, and the skyline includes the Ferry Building, the Bay Bridge and the Palace of Fine
+    Arts;
   - static parity: every 3 m along the slice at 11 lateral offsets, ground height, surface
     height, building and wall blocking, nearby props and wall segments match the full city;
   - a representative drive (pad, keyboard and assisted driving, kerb strikes, a knocked tree,
@@ -199,9 +227,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     source modules, through the same bridge calls the Swift code makes; interpreter-only
     (no JIT) timing stays within budget;
   - every exported mesh reads back whole, the cab is rigged, the sky is the game's;
-  - the taxi's rendered tyre contact sits on the roads the app draws all the way up the
-    Embarcadero (within 16 cm everywhere, junction patches included);
-  - the mirrored input mapping and contact wiring still match `waterfront/main.js`;
+  - the taxi's rendered tyre contact sits on the roads the app draws all the way to Marina
+    Boulevard (756 samples of the assisted drive, within 16 cm everywhere, junction patches
+    included), and the exported ground and road are the running web game's own drawn ones at
+    1,550 recorded points (within 5 mm; both tests fail when the conform or the drape is left
+    out);
+  - the city is cut into squares the app can leave out by distance, every triangle in its own
+    square, and the scene says how far each layer is drawn;
+  - the mirrored input mapping and contact wiring still match `waterfront/main.js`, and the
+    ground conform and road drape still match `waterfront/city.js` and
+    `src/render/tile-streamer.ts`;
   - the race: the slice's course, grid, field and cells are the game's; the core's race tick
     beside the game's headless `runFieldRace` puts 8 cars (and 4, another seed) in the same
     place tick for tick; a representative race (the count, a launch, a drift, a crash and a
@@ -217,8 +252,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     game's words for each control, once per device, and never after a burst; assisted pace held
     through the count is no wheelspin while a held pedal still is; the slice's arrow gates and
     turn boards are where the game's own `createWaypoints` puts them on the whole course (over
-    the road, floating, boards on the outside of the turn and out of every building), the bright
-    gate steps from the first to the tenth as each is passed and none shows after the line, the
+    the road, floating, boards on the outside of each of the six turns and out of every
+    building), the bright gate steps from the first to the twenty-third as each is passed and
+    none shows after the line, the
     turn line reads as the game's `turnWarning` words it on the whole web course at every tick,
     and a car stood 20 m off the road is pointed back; the arrows' quads carry the game's
     pictures, unlit, at the game's sizes;
@@ -239,9 +275,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the race and the sightseeing drive, pause in the start count and after Go (the restarted
   count, the 3, 2, 1 on the dashboard, the race clock standing still, a long gap between
   frames), show the NOS hint for look and pinch, a keyboard and a controller and keep its
-  record for the next race, follow the arrows up the course (ten gates each bright in turn, the
-  bend called "Left" from four seconds out down to 10 m, the board's shrink rule), list what
-  VoiceOver is told through a paused and resumed race, and time a race tick with 1, 3 and 7
+  record for the next race, follow the arrows up the course (23 gates each bright in turn, the
+  bend called "Left" from four seconds out down to 10 m, each of the five corners with its
+  brake call and its arrow's lean, the board's shrink rule), list what VoiceOver is told
+  through a paused and resumed race (each turn's side once, every corner's brake call), and
+  time a race tick with 1, 3 and 7
   rivals (also with the JIT off). The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
   loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
@@ -264,8 +302,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 46 of 46 pass with the opening race, its pause, its NOS hint and its floating
-  arrows in; every export is fresh.
+- Node checks: 54 of 54 pass with the whole opening course in; every export is fresh. On the
+  whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
+  game's own headless race is equal on every one of 6,824 ticks with eight cars, and the
+  assisted sightseeing drive reaches Marina Boulevard in 6:19 at 30 mph with no put-back.
+- The whole course has not been through the hosted Mac yet (its Swift tests' numbers were
+  taken from Node; the Mac compiles them for the first time). The Mac results below are from
+  the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
   (RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in Apple's
@@ -291,7 +334,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   game counted fewer ticks than the checks wanted and 25 of 175 frames had no newer tick to
   draw toward. Since then the margin follows how late ticks come, not only what they cost, the
   tests pace their frames as a display does, and they print the waits, drops and lateness the
-  host caused and keep the rate checks for a host that keeps time.
+  host caused and keep the rate checks for a host that keeps time. At commit d1f97f0 50 of the
+  52 pass: that VM ran the game's thread at about 31 ticks a second, and one more test counted
+  ticks in a fixed time; it now waits for its counts (065254d, not yet run on the Mac).
 - The kit and every app source type-check against the visionOS 26.5 SDK.
 - Not yet run: GitHub's hosted Apple silicon Macs were not acquired for this repository on
   Dec 15 (each attempt dropped after 15 minutes in the queue, the same for the Safari smoke
@@ -304,7 +349,13 @@ The cloud cannot measure or judge these:
 
 1. **Frame timing on device**: 90 Hz with both eyes, the city and landmarks in view; watch the
    five-second `FogCityVision: t …` lines in the Xcode console (median, p95 and worst dt), and
-   RealityKit Trace in Instruments. Simulator frame times say nothing about the headset.
+   RealityKit Trace in Instruments. Simulator frame times say nothing about the headset. The
+   whole course is a lot to draw: the city's blocks within 2.5 km are about 0.8 M triangles all
+   the way (0.88 M at most), and the street scenery within 450 m is under 0.9 M up to the wharf
+   and 1.41 M at its most, by the grocery on Marina Boulevard, whose car park the game fills
+   with whole car models. If the frame time does not hold, try `-cityDrawM 1500` and
+   `-sceneryDrawM 300` and say which distances do. The app's resources are about 480 MB (the
+   scene 160 MB, the scenery pack 320 MB): note the load time to the first frame too.
 2. **JavaScriptCore without JIT on device**: the same log lines say what a tick cost on the
    game's thread (median, p95, worst), how many frames were held for want of a newer tick, how
    far behind the newest tick the display draws, how late ticks came, and how often the game
@@ -366,16 +417,18 @@ tested grounding). `--detail` prints the triangles of every captured object.
 (`--check` fails when they change); `scenery.fcm` is not committed. CI captures it on Linux and
 hands it to the Mac jobs; the Xcode pre-build step captures it when missing (it needs the repo's
 Playwright Chromium; without it the app runs without the scenery). The app draws a chunk while
-its square is within `drawM` (450 m) of the cab; the Node test holds the worst stretch of the
-drive under 1.2 M scenery triangles and 900 parts at once. Whether that keeps 90 Hz in both
-eyes is for the headset to say (item 3 above).
+its square is within `drawM` (450 m) of the cab. The whole course is 3.65 M triangles in 75
+chunks (a capture takes about 18 minutes here and 28 on CI). The Node test prints the most
+drawn at once and where (1.41 M at route metre 4,300, by the Marina's grocery; 812 parts) and
+holds it under 1.5 M triangles and 900 parts. Whether that keeps 90 Hz in both eyes is for the
+headset to say (items 1 and 3 above); lighter stand-ins for the game's parked car models and
+litter bins would be the first thing to make if it does not.
 
 ## Known gaps in this first slice
 
-The race: the web race runs on to Marina Boulevard (4.8 km); this slice's line is at Pier 39
-(2.1 km), where the scenery and tiles end. The bottle's label and the banner's word were captured
-on Linux, so their typeface is that machine's stand-in for the "Arial Black" the game names
-(re-run `capture-race-art.mjs` on a Mac for the Mac's own). The bottles have no far-off beam and
+The bottle's label and the banner's word were captured on Linux, so their typeface is that
+machine's stand-in for the "Arial Black" the game names (re-run `capture-race-art.mjs` on a Mac
+for the Mac's own). The bottles have no far-off beam and
 road ring (the game draws those with a custom shader). The start chimes are the race's only
 sound, as in the web game (it has no NOS burst, drift or contact sounds either); Dax's recorded
 voice lines are not carried, only their captions. There is no crowd, and no best-time ghost or
@@ -387,10 +440,16 @@ These are wired in the web game's scene code rather than in shared modules, so t
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
 apron's tyre height, pier decks, side-street kerbs off the route, knockable lamp posts and
 street furniture along the route (they are drawn, from the scenery capture, but the core's
-props are its own stand-ins), traffic, parked cars and people, driving into the water, night
+props are its own stand-ins), traffic, kerb-parked cars and people, driving into the water, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
 carried into the scenery's materials. The desk preview's sky is rotated (preview only).
+
+Away from the course the game corrects a few drawn tiles further as they load, and the export
+does not: the ground round the Coit Tower loop keeps its 10 m triangles where the game redraws
+it on a 2.5 m lattice (its heights at those 10 m corners are the game's), and the road is not
+lowered at the Third St crossing in SoMa or lifted onto the Third St bridge's deck. A guard test
+holds the route more than 300 m clear of the last two.
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

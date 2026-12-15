@@ -56,7 +56,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The capture takes about 13 minutes and changes only when the game files it reads do, so a
+      # The capture takes about 28 minutes and changes only when the game files it reads do, so a
       # run reuses an earlier run's pack when that pack's own record still matches this checkout
       # (capture-scenery.mjs --check on the restored scenery.json, with the pack beside it).
       - name: An earlier run's capture of these game files, if there is one
