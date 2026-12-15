@@ -35,6 +35,7 @@ final class SceneryTests: XCTestCase {
         XCTAssertNil(m.chunkCentre("city"))
     }
 
+    @MainActor
     func testThePackReadsWholeAndMatchesItsManifest() throws {
         let m = try manifest()
         let file = try pack(m)
@@ -71,6 +72,7 @@ final class SceneryTests: XCTestCase {
         XCTAssertEqual(one.visible(x: 140, z: -140), [true], "near corner 92 m away")
     }
 
+    @MainActor
     func testRealityKitBuildsTheScenery() throws {
         if ProcessInfo.processInfo.environment["FOGCITY_SKIP_REALITYKIT"] != nil { throw XCTSkip("RealityKit skipped on this host (FOGCITY_SKIP_REALITYKIT)") }
         #if canImport(RealityKit)
