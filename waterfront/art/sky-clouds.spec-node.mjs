@@ -1,12 +1,14 @@
 // node --test waterfront/art/sky-clouds.spec-node.mjs
 // The cloud layers without a GPU: the shape constants against the noise texture they read, each
 // weather's cover against the field it replaced, and the shader source's cost and safety (texture
-// fetches, no loops or derivatives, no new uniforms, guarded pow, sqrt and division).
+// fetches, no loops or derivatives, no new uniforms, guarded pow, sqrt and division), and the low banks'
+// light: optical depth drives the darkening, so thin parts stay white and thick cores take the shade.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloudNoiseTexture } from './noise.js';
 import { PRESETS } from './presets.js';
-import { SKY_PARS, SKY_FUNCS, LOW_CLOUD, HIGH_CLOUD, lowCloudDepth } from './sky.js';
+import { SKY_PARS, SKY_FUNCS, LOW_CLOUD, HIGH_CLOUD, LOW_LIGHT, lowCloudDepth, lowCloudColor, skyRadiance } from './sky.js';
+import { resolvePreset } from '../atmosphere.js';
 
 const S = 256;
 const D = cloudNoiseTexture(1, S).image.data;
@@ -143,4 +145,67 @@ test('safe on every GPU: no new uniforms, float literals only, guarded pow, sqrt
   assert.ok(!/\/\s*u(Low|High)\.z\b/.test(src), 'softness is never divided by unguarded');
   assert.match(src, /\/ sunEl/);
   assert.match(src, /float sunEl = max\(uSunDir\.y, 0\.03\);/);
+});
+
+// ---- the low banks' light (lowCloudColor mirrors fcLowClouds after its taps) ----
+const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const RAD = Math.PI / 180;
+const dir = (elev, az) => [Math.sin(az * RAD) * Math.cos(elev * RAD), Math.sin(elev * RAD), -Math.cos(az * RAD) * Math.cos(elev * RAD)];
+/** View directions above the banks' horizon, more than 25 degrees from the sun (its halo is the silver lining's). */
+function* views(s) {
+  for (let e = 6; e <= 70; e += 4) for (let az = 0; az < 360; az += 10) {
+    const d = dir(e, az);
+    if (d[0] * s.sunDir[0] + d[1] * s.sunDir[1] + d[2] * s.sunDir[2] <= Math.cos(25 * RAD)) yield d;
+  }
+}
+
+test('daylight: thin cloud is at least as bright as the sky behind it, whatever lies toward the sun', () => {
+  for (const id of ['clear', 'morning']) {
+    const s = resolvePreset(PRESETS[id]);
+    for (const d of views(s)) for (const depth of [0.1, 0.3, 0.6]) for (const toSun of [0, 1, 4]) {
+      const k = lum(lowCloudColor(s, d, depth, toSun)) / lum(skyRadiance(s, d));
+      assert.ok(k >= 1, `${id} depth ${depth} toSun ${toSun} at ${d.map((v) => v.toFixed(2))}: cloud/sky ${k.toFixed(2)}`);
+    }
+  }
+});
+
+test('optical depth drives the darkening: wisps stay sunlit, thick cores take the preset shade', () => {
+  for (const id of Object.keys(PRESETS)) {
+    const s = resolvePreset(PRESETS[id]);
+    if (s.low[0] <= 0.001) continue;
+    const lit = lum(s.lowLit), shade = lum(s.lowShade);
+    for (const d of [dir(30, 0), dir(12, 90), dir(50, 200)]) {
+      // a thick bank toward the sun: only the part's own depth counts
+      const curve = [0.05, 0.1, 0.3, 0.6, 1, 2, 4, 8].map((depth) => lum(lowCloudColor(s, d, depth, 4)));
+      curve.slice(1).forEach((v, i) => assert.ok(v <= curve[i] + 1e-9, `${id}: brightness rises with depth ${curve.map((x) => x.toFixed(3))}`));
+      assert.ok(curve[1] >= 0.85 * lit, `${id}: a wisp in a bank's shadow keeps the sunlit colour (${curve[1].toFixed(3)} vs lit ${lit.toFixed(3)})`);
+      assert.ok(curve[7] <= shade + 0.15 * (lit - shade), `${id}: a thick core reaches the shade (${curve[7].toFixed(3)} vs shade ${shade.toFixed(3)})`);
+    }
+    // a thick part is darker where more cloud lies toward the sun; a wisp barely notices
+    const d = dir(30, 0), thick = (t) => lum(lowCloudColor(s, d, 4, t)), wisp = (t) => lum(lowCloudColor(s, d, 0.1, t));
+    assert.ok(thick(4) < thick(0) * 0.8 || s.sunDir[1] < 0, `${id}: thick part shadowed ${thick(0).toFixed(3)} -> ${thick(4).toFixed(3)}`);
+    assert.ok(wisp(4) > wisp(0) * 0.9, `${id}: wisp ${wisp(0).toFixed(3)} -> ${wisp(4).toFixed(3)}`);
+  }
+});
+
+test('morning and dusk clouds stay warm from the wisps to the shaded middles', () => {
+  for (const id of ['morning', 'dusk']) {
+    const s = resolvePreset(PRESETS[id]);
+    for (const d of views(s)) for (const depth of [0.1, 0.5, 1.5]) for (const toSun of [0, 1]) {
+      const c = lowCloudColor(s, d, depth, toSun);
+      assert.ok(c[0] > 1.2 * c[2], `${id} depth ${depth} toSun ${toSun} at ${d.map((v) => v.toFixed(2))}: rgb ${c.map((v) => v.toFixed(3))}`);
+    }
+  }
+});
+
+test('the GLSL and its CPU mirror share the light constants', () => {
+  const low = body('fcLowClouds');
+  const L = LOW_LIGHT;
+  assert.ok(low.includes(`float thick = 1.0 - exp(-${L.thickness} * depth);`));
+  assert.ok(low.includes(`float shadow = min(toSun, depth * ${L.shadowCap}) * thick;`));
+  assert.ok(low.includes(`1.0 / (1.0 + ${L.sun.toFixed(1)} * shadow + ${L.column.toFixed(1)} * depth * thick * max(uSunDir.y, 0.0))`));
+  assert.ok(low.includes(`air, ${L.airSat});`) && low.includes('mix(mix(amb, uLowShade, thick), uLowLit,'));
+  // the air is the one sky evaluation the distance fade already made: still one fcSkyBase call
+  assert.equal((low.match(/fcSkyBase\(/g) ?? []).length, 1);
+  assert.ok(low.includes('col = mix(col, air, '));
 });

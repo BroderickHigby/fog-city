@@ -61,6 +61,13 @@ export const LOW_CLOUD = Object.freeze({
   maxAdd: 0.71,                 // the most erosion and fine wear can add: 1.8 * 0.605 * 0.5 + 0.25 * 0.661
 });
 export const HIGH_CLOUD = Object.freeze({ fibre: 0.25, wispMean: 0.497, opacity: 1.4 });
+// Low banks' light (fcLowClouds and its CPU mirror lowCloudColor). Each shadow term is weighted by the
+// part's thickness, 1 - exp(-thickness * depth), so it grows with the square of depth on thin parts and
+// nears the old shading in a thick core (thickness: per softness unit; half thick at depth 1.4).
+// shadowCap: the most cloud toward the sun, in multiples of the part's own depth; sun, column: diffusion
+// through the cloud toward the sun and through the column above the base; airSat: the share of the
+// air's saturation in a thin part's shaded colour.
+export const LOW_LIGHT = Object.freeze({ thickness: 0.5, shadowCap: 1.5, sun: 4, column: 2, airSat: 0.5 });
 
 /** CPU mirror of the low banks' depth in softness units (0 at the margin). a, b, fine: RGBA 0..1 of the three fetches. */
 export function lowCloudDepth(a, b, fine, cover, softness, overhead = 1) {
@@ -69,6 +76,32 @@ export function lowCloudDepth(a, b, fine, cover, softness, overhead = 1) {
   const x = b[2] * 0.55 + b[1] * 0.3 + b[3] * 0.15 - C.puffMean;
   const wear = C.erode * (x < 0 ? x : x * C.add) + (fine[2] - C.billowMean) * C.fine * overhead;
   return Math.max(bank + wear, 0) / Math.max(softness, 0.02);
+}
+
+/**
+ * CPU mirror of fcLowClouds' colour (linear RGB, before alpha). s: a resolved preset (atmosphere.js
+ * resolvePreset); d: unit view direction; depth: lowCloudDepth; toSun: the tap toward the sun in softness
+ * units (depth * 0.5 where there is none); dist: metres to the cloud (0: no distance fade).
+ */
+export function lowCloudColor(s, d, depth, toSun, dist = 0) {
+  const L = LOW_LIGHT, sy = Math.max(s.sunDir[1], 0);
+  const thick = 1 - Math.exp(-L.thickness * depth);
+  const shadow = Math.min(toSun, depth * L.shadowCap) * thick;
+  const l0 = 1 / (1 + L.sun * shadow + L.column * depth * thick * sy);
+  const [fx, fz] = flat(d[0], d[2]), [sx, sz] = flat(s.sunDir[0], s.sunDir[2]);
+  const facing = 0.5 - 0.5 * Math.min(1, Math.max(-1, fx * sx + fz * sz)), sides = 1 - smooth(0.06, 0.4, d[1]);
+  const a = l0 * (1 + (0.7 + 0.3 * facing - 1) * sides), light = a + (Math.sqrt(l0) - a) * facing * sides;
+  const h = Math.hypot(d[0], 0.02, d[2]);
+  const air = skyRadiance(s, [d[0] / h, 0.02 / h, d[2] / h]);
+  const al = 0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2];
+  const p = Math.min(1, Math.max(1e-4, light)) ** 1.4;
+  const mu = Math.max(d[0] * s.sunDir[0] + d[1] * s.sunDir[1] + d[2] * s.sunDir[2], 0);
+  const lining = s.glowMid * 1.2 * mu ** 5 * Math.exp(-1.5 * depth), fade = (1 - Math.exp(-dist / 34000)) * 0.9;
+  return air.map((c, i) => {
+    const amb = al + (c - al) * L.airSat, shade = amb + (s.lowShade[i] - amb) * thick;
+    const col = shade + (s.lowLit[i] - shade) * p + s.sunTint[i] * lining;
+    return col + (c - col) * fade;
+  });
 }
 
 // The gradient's colour helpers, on their own so the Low dome (low-sky.js) runs the same GLSL.
@@ -144,8 +177,9 @@ vec3 fcAir(vec3 d) {
 // billows erode the margins into rounded puffs: they cut into a bank more than they add to it, so no
 // specks appear in clear sky. Opacity grows with depth (Beer), so a margin thins out instead of ending
 // on a hard line. Light: one tap toward the sun reads how much cloud the sunlight crosses to reach this
-// point (self-shadow: sunlit flanks, grey middles and bases), thin cloud toward the sun glows (silver
-// lining), and distance fades a bank into the horizon air. detail < 0: one fetch, for reflections.
+// point (self-shadow: sunlit flanks, grey middles and bases), weighted by the part's own optical depth,
+// so thin parts stay white and keep at least the sky's brightness; thin cloud toward the sun glows
+// (silver lining), and distance fades a bank into the horizon air. detail < 0: one fetch, for reflections.
 float fcLowBank(vec4 a) {
   return (a.r * 0.6 + a.g * 0.4 - 0.5) * 3.0 + (a.b * 0.6 + a.a * 0.4 - ${glf(LOW_CLOUD.midMean)}) * ${glf(LOW_CLOUD.mid)} - ${glf(-LOW_CLOUD.bias)};
 }
@@ -184,18 +218,29 @@ vec4 fcLowClouds(vec3 d, float detail) {
     vec4 s = texture2D(tCloud, (p + sunFlat * reach + uWindLow.xy) * (1.0 / 32000.0));
     toSun = max(0.5 + fcLowBank(s) - (1.0 - uLow.x) + wear * 0.5, 0.0) / soft;
   }
+  // Optical depth drives the shading. thick: 0 at a wisp, toward 1 in a bank's core. A thin part holds
+  // little cloud toward the sun too (the wear that thinned it thins the sun's path; a wisp worn from a
+  // bank is not in the whole bank's shadow): the shadow is at most ${glf(LOW_LIGHT.shadowCap)} times its own depth and
+  // fades with its thickness, so wisps stay sunlit and only thick middles and bases go grey.
+  float thick = 1.0 - exp(-${glf(LOW_LIGHT.thickness)} * depth);
+  float shadow = min(toSun, depth * ${glf(LOW_LIGHT.shadowCap)}) * thick;
   // light through the cloud toward the sun and, with the sun high, through the column above the base
   // we see from below. Diffusion, not Beer: even a thick middle keeps a tenth of the light.
-  float light = 1.0 / (1.0 + 4.0 * toSun + 2.0 * depth * max(uSunDir.y, 0.0));
+  float light = 1.0 / (1.0 + ${glf(LOW_LIGHT.sun)} * shadow + ${glf(LOW_LIGHT.column)} * depth * thick * max(uSunDir.y, 0.0));
   // low in the sky we see the clouds' sides: with the sun behind us the side facing us is the sunlit
   // one, with the sun behind the clouds it is the shaded one
   float facing = 0.5 - 0.5 * clamp(dot(fcFlat(d.xz), sunFlat), -1.0, 1.0);
   float sides = 1.0 - smoothstep(0.06, 0.4, d.y);
   light = mix(light * mix(1.0, mix(0.7, 1.0, facing), sides), sqrt(light), facing * sides);
-  vec3 col = mix(uLowShade, uLowLit, pow(clamp(light, 0.0001, 1.0), 1.4));
+  // the shaded side: the preset's shade in a thick core; a thin part out of the sun is still lit by the
+  // sky around it and by light scattered many times inside it, so it keeps the brightness of the air
+  // (the horizon sky in this azimuth, at ${glf(LOW_LIGHT.airSat)} of its saturation: the dome and the ground light it too)
+  vec3 air = fcSkyBase(normalize(vec3(d.x, 0.02, d.z)));
+  vec3 amb = mix(vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))), air, ${glf(LOW_LIGHT.airSat)});
+  vec3 col = mix(mix(amb, uLowShade, thick), uLowLit, pow(clamp(light, 0.0001, 1.0), 1.4));
   float mu = max(dot(d, uSunDir), 0.0);
   col += uSunTint * (uGlow.y * 1.2 * pow(mu, 5.0) * exp(-1.5 * depth));
-  col = mix(col, fcSkyBase(normalize(vec3(d.x, 0.02, d.z))), (1.0 - exp(-dist * (1.0 / 34000.0))) * 0.9);
+  col = mix(col, air, (1.0 - exp(-dist * (1.0 / 34000.0))) * 0.9);
   return vec4(col, alpha);
 }
 

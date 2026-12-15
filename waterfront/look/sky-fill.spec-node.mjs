@@ -21,7 +21,7 @@ import { applyDay } from './day.js';
 import { ringWeights, RING_ELEV, RING_AZIMUTHS, skyLightParams, LOW_SKY_BLUE } from './sky-light.js';
 import { PRESETS, WEATHER_IDS } from '../art/presets.js';
 import { resolvePreset } from '../atmosphere.js';
-import { skyRadiance, skyGradient, fromSkyQ, skyLobe, SKY_GLOW, LOW_CLOUD, HIGH_CLOUD } from '../art/sky.js';
+import { skyRadiance, skyGradient, fromSkyQ, skyLobe, SKY_GLOW, LOW_CLOUD, HIGH_CLOUD, lowCloudColor } from '../art/sky.js';
 import { cloudNoiseTexture } from '../art/noise.js';
 import { canCompile, compile } from '../landscape/shader-compile.mjs';
 
@@ -77,12 +77,8 @@ function lowClouds(s, d, detail) {
     const reach = Math.min(1500, Math.max(150, 400 * Math.sqrt(Math.max(1 - el * el, 0)) / el));
     toSun = Math.max(0.5 + lowBank(cloud((p[0] + sf[0] * reach) / 32000, (p[1] + sf[1] * reach) / 32000)) - (1 - cover) + wear * 0.5, 0) / soft;
   }
-  const l0 = 1 / (1 + 4 * toSun + 2 * depth * Math.max(s.sunDir[1], 0));
-  const fd = flat(d[0], d[2]), facing = 0.5 - 0.5 * Math.min(1, Math.max(-1, fd[0] * sf[0] + fd[1] * sf[1])), sides = 1 - sm(0.06, 0.4, d[1]);
-  const a = l0 * (1 + (0.7 + 0.3 * facing - 1) * sides), light = a + (Math.sqrt(l0) - a) * facing * sides;
-  let col = mix(s.lowShade, s.lowLit, Math.min(1, Math.max(1e-4, light)) ** 1.4);
-  col = add(col, sc(s.sunTint, s.glowMid * 1.2 * Math.max(dot(d, s.sunDir), 0) ** 5 * Math.exp(-1.5 * depth)));
-  return [mix(col, skyRadiance(s, unit([d[0], 0.02, d[2]])), (1 - Math.exp(-dist / 34000)) * 0.9), alpha];
+  // the light and colour: art/sky.js's own mirror of fcLowClouds (one source for the dome and this map)
+  return [lowCloudColor(s, d, depth, toSun, dist), alpha];
 }
 
 function highClouds(s, d) {
