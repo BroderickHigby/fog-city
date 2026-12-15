@@ -300,9 +300,10 @@ export class Session {
     if (!this.o.out || !this.page || this.crashed) return null;
     mkdirSync(this.o.out, { recursive: true });
     const file = path.join(this.o.out, `${this.o.name}-${name}.jpg`);
-    await this.page.evaluate(async () => { const pt = window.__pt; pt.hold(true); pt.wasDrawing = pt.drawing(); pt.draw(true); await pt.frames(3); });
+    // (through call(): a tab that hangs or crashes ends the picture with that reason, and the run records it)
+    await this.call(async () => { const pt = window.__pt; pt.hold(true); pt.wasDrawing = pt.drawing(); pt.draw(true); await pt.frames(3); });
     try { await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }); }
-    finally { await this.page.evaluate(() => { const pt = window.__pt; pt.draw(pt.wasDrawing); pt.hold(false); }).catch(() => {}); }
+    finally { await this.call(() => { const pt = window.__pt; pt.draw(pt.wasDrawing); pt.hold(false); }).catch(() => {}); }
     this.pictures.push(path.basename(file));
     return path.basename(file);
   }
