@@ -106,3 +106,76 @@ test('every lawn shader variant compiles as GLSL ES 3.00', { skip: !canCompile &
     assert.equal(compile(patched(scan, name), { shadows }), '', `${name} scan=${scan} shadows=${shadows}`);
   }
 });
+
+// The coastal meadows (Marina Green, Crissy Field, Fort Mason): blades.js and the turf shader of
+// coastal-shader.mjs, joined by ground.js. Each tuft carries the turf's growth patch (turf.mjs turfPatch).
+import { patchBladeShader, patchTurfLight, createBladeField } from './blades.js';
+import { patchCoastalGround } from './coastal-shader.mjs';
+import { turfPatch, turfRaster, chunkTufts, TUFT_STRIDE } from './turf.mjs';
+
+const TURF_TINT = 'mix( vec3( 0.76, 0.86, 0.91 ), vec3( 1.28, 1.12, 0.84 ), ';
+
+test('turfPatch is the coastal turf shader\'s own growth patch, term for term', () => {
+  const turf = patchCoastalGround(standardShader()).fragmentShader;
+  // If coastal-shader.mjs changes its patch, turfPatch and the blade tint must follow.
+  assert.match(turf, /growth = vec2\( coastNoise\( coastXZ \/ 1\.8 \), coastNoise\( coastXZ \/ 5\.3 \) \)/);
+  assert.match(turf, /patchy = growth\.x \* 0\.28 \+ growth\.y \* 0\.36 \+ coastNoise\( coastXZ \/ 23\.0 \) \* 0\.36;/);
+  assert.ok(turf.includes(TURF_TINT + 'smoothstep( 0.22, 0.78, patchy ) )'));
+  assert.ok(patchBladeShader(standardShader()).vertexShader.includes(TURF_TINT + 'clamp( tuftD, 0.0, 1.0 ) )'));
+  // coastNoise is grass-noise.ts, which lawnNoise mirrors bit for bit.
+  const n = (x, z) => lawnNoise(x, z);
+  for (const [x, z] of [[-3900, -1250], [-6200, -960], [12.5, -3.25]]) {
+    const patchy = n(x / 1.8, z / 1.8) * 0.28 + n(x / 5.3, z / 5.3) * 0.36 + n(x / 23, z / 23) * 0.36;
+    const t = Math.min(1, Math.max(0, (patchy - 0.22) / 0.56));
+    assert.ok(Math.abs(turfPatch(x, z) - t * t * (3 - 2 * t)) < 1e-12);
+  }
+});
+
+test('coastal tufts carry the turf patch, spread over thin and lush ground; planted beds carry none', () => {
+  const site = { id: 'test', bounds: [-3960, -1300, -3880, -1220], areas: [{ kind: 'meadow', ring: [[-3960, -1300], [-3880, -1300], [-3880, -1220], [-3960, -1220]] }] };
+  const raster = turfRaster(site, { width: 80, height: 80 });
+  const read = (data) => Array.from({ length: data.length / TUFT_STRIDE }, (_, k) => data.subarray(k * TUFT_STRIDE, (k + 1) * TUFT_STRIDE));
+  const tufts = [];
+  for (let cx = -495; cx < -485; cx++) for (let cz = -162; cz < -153; cz++) tufts.push(...read(chunkTufts(raster, cx, cz, () => 3)));
+  assert.ok(tufts.length > 20000, String(tufts.length));
+  const patch = tufts.map((t) => t[11]);
+  // Positions are float32 (a quarter millimetre here): the patch moves by far less than that.
+  for (const [k, t] of tufts.entries()) assert.ok(Math.abs(t[11] - turfPatch(t[0], t[2])) < 2e-3 && t[11] >= 0 && t[11] <= 1, String(k));
+  const mean = patch.reduce((a, b) => a + b, 0) / patch.length;
+  assert.ok(mean > 0.3 && mean < 0.7, 'mean patch ' + mean);
+  assert.ok(patch.filter((p) => p < 0.15).length > patch.length * 0.05 && patch.filter((p) => p > 0.85).length > patch.length * 0.05, 'both thin and lush ground');
+  // A planted bed (ground.js addPlantedBed) has its own ground and stands on another lawn's material.
+  const bed = turfRaster(site, { width: 80, height: 80 });
+  bed.ground = () => 3;
+  const bedTufts = read(chunkTufts(bed, -490, -158, bed.ground));
+  assert.ok(bedTufts.length > 500 && bedTufts.every((t) => t[11] === -1));
+});
+
+test('coastal blades and turf share the canopy sun response; sand, paths and planted beds keep Lambert', () => {
+  const blades = patchBladeShader(standardShader()), turf = patchTurfLight(patchCoastalGround(standardShader()));
+  assert.ok(blades.fragmentShader.includes('reflectedLight.directDiffuse *= mix( vec3( 1.0 ), lawnSunResponse('));
+  assert.match(blades.fragmentShader, /clamp\( vGrassCanopy, 0\.0, 1\.0 \)/);
+  assert.match(blades.vertexShader, /vGrassCanopy = step\( 0\.0, tuftD \);/);
+  assert.ok(turf.fragmentShader.includes('reflectedLight.directDiffuse *= mix( vec3( 1.0 ), lawnSunResponse('));
+  assert.match(turf.fragmentShader, /clamp\( turf, 0\.0, 1\.0 \)/);
+  // No per-vertex noise: the patch is baked per tuft.
+  assert.ok(!/Noise\(/.test(blades.vertexShader));
+  const plain = standardShader();
+  const added = (a, b) => [...uniformsOf(a)].filter((u) => !uniformsOf(b).has(u)).sort();
+  assert.deepEqual(added(blades.fragmentShader, plain.fragmentShader), ['fcNight', 'grassWet']);
+  assert.deepEqual(added(turf.fragmentShader, plain.fragmentShader), ['beachGrain', 'blades', 'fcNight', 'grassFocus', 'grassKeep', 'grassWet', 'turfMap']);
+  const field = createBladeField(new T.Scene(), { ground: () => 0 });
+  assert.ok(field.uniforms.fcNight && 'value' in field.uniforms.fcNight, 'the blades and the turf read the city night');
+  assert.equal(field.mesh.material.customProgramCacheKey(), 'coastal-grass-blades:v5');
+  const d = field.mesh.geometry.getAttribute('tuftD');
+  assert.equal(d.itemSize, 1);
+  assert.equal(d.offset, 11);
+  assert.equal(d.data.stride, TUFT_STRIDE);
+});
+
+test('the coastal blade and turf shaders compile as GLSL ES 3.00', { skip: !canCompile && 'glslangValidator is not installed' }, () => {
+  for (const shadows of [true, false]) {
+    assert.equal(compile(patchBladeShader(standardShader()), { shadows, color: false }), '', 'blades shadows=' + shadows);
+    assert.equal(compile(patchTurfLight(patchCoastalGround(standardShader())), { shadows, color: false, doubleSided: false, map: true, alphaTest: true }), '', 'turf shadows=' + shadows);
+  }
+});

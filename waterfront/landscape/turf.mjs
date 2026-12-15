@@ -11,13 +11,14 @@
 // Tufts are a jittered 0.22 m lattice in world metres, 36 cells to a chunk, so the same field appears from any
 // approach. Each tuft has a rank in 0..1; the field keeps the lowest ranks farther away.
 import { CURB_WIDTH, MARINA_WALK_WIDTH } from '../curbs.mjs';
+import { lawnNoise } from '../../src/render/lawn-look.ts';
 
 /** The side of a cached square of tufts, the candidate lattice cells along it, and their spacing. */
 export const CHUNK_M = 8;
 export const CHUNK_CELLS = 36;
 export const TUFT_SPACING = CHUNK_M / CHUNK_CELLS;
-/** Floats per tuft: x, y, z, yaw, height, width, rank, lean, r, g, b (linear). */
-export const TUFT_STRIDE = 11;
+/** Floats per tuft: x, y, z, yaw, height, width, rank, lean, r, g, b (linear), patch (turfPatch, or -1). */
+export const TUFT_STRIDE = 12;
 /** A mown coastal lawn: blade heights in metres. */
 export const MOWN = Object.freeze([0.08, 0.2]);
 /** Clearance past a road's half width: the sidewalk strip and a margin for its bevel. */
@@ -230,6 +231,16 @@ export function densityAt(raster, x, z) {
   return (top * (1 - tz) + bottom * tz) / 255;
 }
 
+/**
+ * The coastal turf's growth patch at ground (x, z), 0 (thin, cool) to 1 (lush, warm): coastal-shader.mjs
+ * FRAGMENT_TURF's `smoothstep( 0.22, 0.78, patchy )` on the same value noise (grass-noise.ts, mirrored bit for
+ * bit by lawn-look.ts). Each tuft carries it, so the blades near the cab show the turf's own patches.
+ */
+export function turfPatch(x, z) {
+  const patchy = lawnNoise(x / 1.8, z / 1.8) * 0.28 + lawnNoise(x / 5.3, z / 5.3) * 0.36 + lawnNoise(x / 23, z / 23) * 0.36;
+  return smooth(0.22, 0.78, patchy);
+}
+
 // A 32-bit integer hash of two lattice indices and a salt, as a float in [0, 1).
 function hash(ix, iz, salt) {
   let h = Math.imul(ix | 0, 0x27d4eb2d) ^ Math.imul(iz | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
@@ -240,12 +251,15 @@ function hash(ix, iz, salt) {
 
 /**
  * The tufts of the chunk at chunk indices (cx, cz), sorted by rank. ground(x, z) is the drawn
- * ground height. Returns a Float32Array of TUFT_STRIDE floats per tuft.
+ * ground height. Returns a Float32Array of TUFT_STRIDE floats per tuft. A planted bed (a raster with
+ * its own `ground`, ground.js addPlantedBed) stands on another lawn's material, not on the coastal
+ * turf: its tufts carry patch -1 (no turf patch, plain sunlight).
  */
 export function chunkTufts(raster, cx, cz, ground) {
   const n = CHUNK_CELLS, ox = cx * CHUNK_CELLS, oz = cz * CHUNK_CELLS;
   const out = [];
   const { photo } = raster;
+  const onTurf = !raster.ground;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const gx = ox + i, gz = oz + j;
@@ -275,6 +289,7 @@ export function chunkTufts(raster, cx, cz, ground) {
         hash(gx, gz, 7),
         (hash(gx, gz, 8) - 0.5) * 0.7,
         linear(r), linear(g), linear(b),
+        onTurf ? turfPatch(x, z) : -1,
       ]);
     }
   out.sort((a, b) => a[6] - b[6]);

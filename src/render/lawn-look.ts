@@ -18,6 +18,7 @@
 //    detail loses contrast and the lawn is a little lighter.
 // Cost: ALU only on Low (four value noises, a few dot products); one more texture read of the same 1 MB
 // scan on the levels with sun shadows. No new uniforms besides the city's fcNight, no new programs.
+// The coastal meadows (landscape/ground.js and blades.js) take the same sun response, weighted by turf cover.
 
 /** Patch layout: noise wavelengths in metres, the noise bands of damp and dry ground, and their tints (linear RGB). */
 export const LAWN_PATCH = Object.freeze({
@@ -123,17 +124,24 @@ vec3 lawnSunResponse( float phase, float graze ) {
 }
 `;
 
-/** After <lights_fragment_end>: the sun's diffuse light through the canopy response. */
-export const LAWN_LIGHT_GLSL = /* glsl */ `
+/**
+ * After <lights_fragment_end>: the sun's diffuse light through the canopy response. `weight` (a GLSL float
+ * expression) limits it to grass on a ground that is only partly turf.
+ */
+export function lawnLightGLSL(weight = ""): string {
+  const response = "lawnSunResponse( dot( directionalLights[ 0 ].direction, geometryViewDir ), lawnGrazeLight )";
+  return /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
 {
   // The camera's up in view space is a unit vector (the view matrix is a rotation and a move).
   vec3 lawnUpView = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
   float lawnGrazeLight = 1.0 - abs( dot( lawnUpView, geometryViewDir ) );
-  reflectedLight.directDiffuse *= lawnSunResponse( dot( directionalLights[ 0 ].direction, geometryViewDir ), lawnGrazeLight );
+  reflectedLight.directDiffuse *= ${weight ? `mix( vec3( 1.0 ), ${response}, clamp( ${weight}, 0.0, 1.0 ) )` : response};
 }
 #endif
 `;
+}
+export const LAWN_LIGHT_GLSL = lawnLightGLSL();
 
 /** Fragment declarations of the lawn surface (after grassNoiseGLSL("lawn")). */
 export function lawnSurfacePars(scan: boolean): string {

@@ -47,13 +47,16 @@ const PRECISION = '#define average threeAverage\nprecision highp float;\nprecisi
 
 /**
  * The full vertex and fragment GLSL of a MeshStandardMaterial `shader` ({vertexShader, fragmentShader})
- * with vertex colours, double sides, one sun (with its shadow map when `shadows`) and exponential fog.
+ * with one sun (with its shadow map when `shadows`), exponential fog, and as asked vertex colours
+ * (`color`), double sides (`doubleSided`), a colour map on uv (`map`) and an alpha test (`alphaTest`).
  */
-export function assemble(shader, { shadows = true, defines = {} } = {}) {
+export function assemble(shader, { shadows = true, color = true, doubleSided = true, map = false, alphaTest = false, defines = {} } = {}) {
   const common = [
     PRECISION, '#define SHADER_TYPE MeshStandardMaterial', '#define SHADER_NAME check',
     ...Object.entries(defines).map(([k, v]) => `#define ${k} ${v}`),
-    '#define USE_FOG', '#define FOG_EXP2', '#define USE_COLOR', '#define DOUBLE_SIDED',
+    '#define USE_FOG', '#define FOG_EXP2',
+    ...(color ? ['#define USE_COLOR'] : []), ...(doubleSided ? ['#define DOUBLE_SIDED'] : []),
+    ...(map ? ['#define USE_MAP', '#define MAP_UV uv'] : []), ...(alphaTest ? ['#define USE_ALPHATEST'] : []),
     ...(shadows ? ['#define USE_SHADOWMAP', '#define SHADOWMAP_TYPE_PCF'] : []),
   ].join('\n');
   const vertexPrefix = ['#version 300 es', '#define attribute in', '#define varying out', '#define texture2D texture', common,
