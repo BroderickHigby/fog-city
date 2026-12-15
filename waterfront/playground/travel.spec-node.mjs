@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jumpRefusal, jumpTarget } from './travel.mjs';
+import { cardAllowed, jumpRefusal, jumpTarget } from './travel.mjs';
 
 const wp = { x: 100, z: -50, id: null, name: 'Bay Street' };
 const free = { mode: 'driver', waypoint: wp };
@@ -35,3 +35,20 @@ test('an activity is joined on its own start line; a plain waypoint on its stree
   assert.deepEqual(jumpTarget({ ...wp, id: 'jump-1' }, { start: { x: 5, z: 6, heading: 1.2 } }), { x: 5, z: 6, heading: 1.2 });
 });
 
+
+test('a marker shows its card in free roam, and again after a paid or expired fare', () => {
+  const g = { car: { x: 0, z: 0 }, mode: 'driver' };
+  assert.equal(cardAllowed(g), true);
+  assert.equal(cardAllowed({ ...g, fare: { phase: 'complete', settled: true } }), true);
+  assert.equal(cardAllowed({ ...g, fare: { phase: 'expired' } }), true);
+});
+
+test('no card during a fare under way, a race, a menu, or away from the wheel', () => {
+  const g = { car: { x: 0, z: 0 }, mode: 'driver' };
+  assert.equal(cardAllowed({ ...g, fare: { phase: 'pickup' } }), false);
+  assert.equal(cardAllowed({ ...g, fare: { phase: 'drop' } }), false);
+  assert.equal(cardAllowed({ ...g, raceBusy: true }), false);
+  assert.equal(cardAllowed({ ...g, menuOpen: true }), false);
+  assert.equal(cardAllowed({ ...g, mode: 'tour' }), false);
+  assert.equal(cardAllowed({ ...g, car: null }), false);
+});
