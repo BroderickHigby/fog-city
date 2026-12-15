@@ -90,13 +90,19 @@ jobs:
           retention-days: 7
 
   kit:
-    name: Swift drive kit and visionOS compile (Intel Mac)
+    name: Swift drive kit and visionOS compile (Intel Mac, ${{ matrix.mac }})
     needs: scenery
     if: ${{ !cancelled() }}
     # Hosted arm64 Macs were not acquired for this repo on Dec 15 (GitHub capacity): the kit's
     # tests and a visionOS device compile run on an Intel Mac too, so a stalled arm64 queue
-    # does not hide compile errors.
-    runs-on: macos-26-intel
+    # does not hide compile errors. From that afternoon the Intel queue stalled as well (a job
+    # is dropped after 15 minutes without a runner), so the job asks for both Intel images:
+    # either one that is handed out compiles the Swift.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -150,7 +156,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: visionos-kit-logs
+          name: visionos-kit-logs-${{ matrix.mac }}
           path: ${{ runner.temp }}/*.log
           if-no-files-found: ignore
 

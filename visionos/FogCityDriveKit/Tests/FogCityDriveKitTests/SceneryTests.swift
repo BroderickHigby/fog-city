@@ -124,8 +124,10 @@ final class SceneryTests: XCTestCase {
                 XCTAssertGreaterThan(held.triangles, 0, held.id)
                 for r in held.ranges {
                     guard r.count == 3, r[0] >= 0, r[0] < node.parts.count else { XCTFail("\(held.id): \(r)"); continue }
-                    XCTAssertTrue(r[1] >= 0 && r[1] % 3 == 0 && r[2] > 0 && r[2] % 3 == 0 && r[1] + r[2] <= node.parts[r[0]].indexCount,
-                                  "\(held.id): whole triangles of part \(r[0])")
+                    let first = r[1], count = r[2]
+                    XCTAssertTrue(first >= 0 && first % 3 == 0, "\(held.id): whole triangles of part \(r[0])")
+                    XCTAssertTrue(count > 0 && count % 3 == 0, "\(held.id): whole triangles of part \(r[0])")
+                    XCTAssertLessThanOrEqual(first + count, node.parts[r[0]].indexCount, "\(held.id): inside part \(r[0])")
                 }
                 // its triangles, lifted out: all of them, about its foot, the size of a pole, a sign or a tree
                 let pieces = file.pieces(of: held, in: node)

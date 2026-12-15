@@ -132,7 +132,9 @@ final class DriveCoreTests: XCTestCase {
             XCTAssertFalse(layers.isEmpty)
             for layer in layers {
                 XCTAssertNotNil(files[layer.clip], "the scene has \(layer.clip)")
-                XCTAssertTrue(layer.gain > 0 && layer.gain <= 1 && layer.rate > 0.6 && layer.rate < 1.4 && layer.delay >= 0 && layer.delay < 0.05, "\(layer)")
+                XCTAssertTrue(layer.gain > 0 && layer.gain <= 1, "\(layer)")
+                XCTAssertTrue(layer.rate > 0.6 && layer.rate < 1.4, "\(layer)")
+                XCTAssertTrue(layer.delay >= 0 && layer.delay < 0.05, "\(layer)")
             }
             XCTAssertLessThanOrEqual(abs(event.pan ?? 9), 0.6, "the pan inside the cab")
         }

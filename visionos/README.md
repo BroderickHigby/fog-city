@@ -339,7 +339,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     this leans on are still there (the lamp's circle, the grid of fixtures, the kinds a car
     knocks, the lying pose, the batch names the capture reads, and the six near-model
     distances the capture serves changed).
-- **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
+- **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
+  out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
   display frames run the game's 60 Hz tick, looking around never changes a frame, the horizon
