@@ -60,7 +60,7 @@ export const west = Object.freeze({
       line: 'Five boxes of mochi for a robot demo day. The robots may not eat them. Stop at each door.', at: { x: -3034.1, z: 1078.3 } },
     // ---------------- Lakeshore
     { id: 'tt-john-muir', kind: 'trial', district: 'lakeshore', name: 'John Muir Drive by the lake',
-      line: 'From Skyline Blvd round the south shore of Lake Merced. John Muir would have walked.',
+      line: 'From Skyline Blvd round the south shore of Lake Merced. The fog keeps its own time.',
       stops: [['n23323000', 'Skyline Blvd'], ['n33539000', 'Lake Merced Blvd']], bounds: [-9700, -7800, 8300, 9900] },
     { id: 'trap-19th-ave', kind: 'trap', district: 'lakeshore', name: '19th Avenue speed trap',
       line: 'South on 19th Ave, past the college. The camera grades on a curve.', gate: { x: -7183.1, z: 8050.1 }, heading: -3.099, runUp: 350 },
