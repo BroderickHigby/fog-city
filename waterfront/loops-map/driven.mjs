@@ -153,3 +153,43 @@ export function sideOrder(rows, places, here = null, hereId = null) {
   const d = (r) => { const p = places.get(r.id); return p && here ? Math.hypot(p.x - here.x, p.z - here.z) : Infinity; };
   return [...rows].map((r) => ({ r, d: d(r) })).sort((a, b) => (b.r.id === hereId) - (a.r.id === hereId) || a.d - b.d || (a.r.name < b.r.name ? -1 : a.r.name > b.r.name ? 1 : 0)).map((o) => o.r);
 }
+
+/** The point halfway along a line of points ([[x, z], ...]): where the streets module counts a block. */
+export function middleOf(points) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  let left = total / 2;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (left <= l && l > 0) return [a[0] + ((b[0] - a[0]) * left) / l, a[1] + ((b[1] - a[1]) * left) / l];
+    left -= l;
+  }
+  return [points[0][0], points[0][1]];
+}
+
+/**
+ * The middle of every block that counts, made once (the side list's "Nearest new street"): { n, ids, names, xs, zs }.
+ * edges: roads.edges; counts(id): the streets module's counts().
+ */
+export function blockMiddles(edges, counts) {
+  const ids = [], names = [], xs = [], zs = [];
+  for (const e of Array.isArray(edges) ? edges : []) {
+    if (!e || typeof e.id !== 'string' || !counts(e.id)) continue;
+    const m = middleOf(e.points);
+    if (!m) continue;
+    ids.push(e.id); names.push(typeof e.name === 'string' ? e.name : ''); xs.push(m[0]); zs.push(m[1]);
+  }
+  return { n: ids.length, ids, names, xs: Float64Array.from(xs), zs: Float64Array.from(zs) };
+}
+
+/** The index of the nearest block not driven yet to (x, z) in blockMiddles(...), or -1 (all driven, or no place). */
+export function nearestUndriven(mids, isDriven, x, z) {
+  if (!mids || !Number.isFinite(x) || !Number.isFinite(z)) return -1;
+  let best = -1, bd = Infinity;
+  for (let i = 0; i < mids.n; i++) {
+    const dx = mids.xs[i] - x, dz = mids.zs[i] - z, d = dx * dx + dz * dz;
+    if (d < bd && !isDriven(mids.ids[i])) { bd = d; best = i; }
+  }
+  return best;
+}

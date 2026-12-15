@@ -102,3 +102,23 @@ test('the districts\' lines: a percent as the Streets page writes it, never 0 on
   assert.deepEqual(sideOrder(rows.values(), places, { x: 450, z: 0 }, 'marina').map((r) => r.id), ['marina', 'nob-hill', 'x'], 'where the player is, first');
   assert.deepEqual(sideOrder(rows.values(), places, null).map((r) => r.id), ['marina', 'nob-hill', 'x'], 'no place known: by name');
 });
+
+test('the nearest new street: the middle of the nearest block not driven yet', async () => {
+  const { blockMiddles, middleOf, nearestUndriven } = await import('./driven.mjs');
+  assert.deepEqual(middleOf([[0, 0], [100, 0]]), [50, 0]);
+  assert.deepEqual(middleOf([[0, 0], [30, 0], [30, 40]]), [30, 5], 'halfway along the street, not between its ends');
+  assert.equal(middleOf([[5, 5]]), null);
+  const roads = gridRoads({ nx: 4, nz: 2 });
+  roads.edges.push({ id: 'w1', kind: 'path', points: [[0, 0], [0, -50]] });
+  const counted = (id) => id !== 'w1';
+  const mids = blockMiddles(roads.edges, counted);
+  assert.equal(mids.n, roads.edges.length - 1, 'a walk that is no block of the count has no middle');
+  const driven = new Set();
+  const at = (x, z) => { const i = nearestUndriven(mids, (id) => driven.has(id), x, z); return i < 0 ? null : mids.ids[i]; };
+  assert.equal(at(40, 10), 'c1000', 'EW 0 from 0 to 100: its middle is at (50, 0)');
+  driven.add('c1000');
+  assert.equal(at(40, 10), 'c1006', 'driven: the next nearest, NS 0 (middle at (0, 50))');
+  for (const id of mids.ids) driven.add(id);
+  assert.equal(at(40, 10), null, 'every block driven');
+  assert.equal(nearestUndriven(mids, () => false, NaN, 0), -1, 'no player: no answer');
+});
