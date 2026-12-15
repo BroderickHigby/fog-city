@@ -79,7 +79,7 @@ function nameTag() {
   g.fillStyle = DAX_PAINT; g.fillRect(0, 44, 128, 4);
   g.fillStyle = '#ffe3f2'; g.font = '700 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('DAX', 64, 23);
-  const sprite = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(canvas), depthTest: false, transparent: true }));
+  const sprite = new T.Sprite(new T.SpriteMaterial({ map: Object.assign(new T.CanvasTexture(canvas), { colorSpace: T.SRGBColorSpace }), depthTest: false, transparent: true }));
   sprite.scale.set(1.3, 0.49, 1);
   sprite.renderOrder = 20;
   sprite.visible = false;
@@ -108,7 +108,7 @@ function finishGate(route, s, ground) {
   for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#f4f1e8' : '#16181a'; g.fillRect(i * 16, j * 16, 16, 16); }
   g.fillStyle = DAX_PAINT; g.fillRect(176, 8, 160, 48);
   g.fillStyle = '#fff'; g.font = '700 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FINISH', 256, 33);
-  const banner = new T.Mesh(new T.PlaneGeometry(2 * half, 1.1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), side: T.DoubleSide }));
+  const banner = new T.Mesh(new T.PlaneGeometry(2 * half, 1.1), new T.MeshBasicMaterial({ map: Object.assign(new T.CanvasTexture(canvas), { colorSpace: T.SRGBColorSpace }), side: T.DoubleSide }));
   banner.position.set(p.x, y + 5.4, p.z);
   banner.rotation.y = -p.heading;
   group.add(banner);

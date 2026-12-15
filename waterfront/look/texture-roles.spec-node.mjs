@@ -85,3 +85,11 @@ test('the city reads its surface, facade and deck anisotropy from the roles, and
   assert.equal(source('./index.js').match(/DEFAULT_ANISOTROPY = useTextureLevel\(s, maxAniso\)/g)?.length, 2);
 });
 
+test('the race canvas textures hold sRGB colour (they read washed out as linear data)', () => {
+  const race = source('../race/index.js');
+  for (const name of ['nameTag', 'finishGate']) {
+    const body = race.slice(race.indexOf(`function ${name}(`));
+    const fn = body.slice(0, body.indexOf('\n}\n'));
+    assert.match(fn, /Object\.assign\(new T\.CanvasTexture\(canvas\), \{ colorSpace: T\.SRGBColorSpace \}\)/, name);
+  }
+});
