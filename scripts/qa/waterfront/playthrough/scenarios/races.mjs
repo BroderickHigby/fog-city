@@ -412,7 +412,9 @@ scenarios.push({
       await s.quiet('moved', 15);
       await s.tap(8, 40); // (View is read once a drawn frame, not once a sim step: hold it for several frames)
       const g = await s.until('the race to start', (v) => RACING.includes(v.race.phase), { sim: 10, wall: 60 });
-      return { rows: v.race.menu?.map((r) => r.id), course: g.race.course, row2: v.race.menu?.[1]?.id ?? null, gotRow2: g.race.course === v.race.menu?.[1]?.id };
+      const out = { rows: v.race.menu?.map((r) => r.id), course: g.race.course, row2: v.race.menu?.[1]?.id ?? null, gotRow2: g.race.course === v.race.menu?.[1]?.id };
+      if (!out.gotRow2) throw new StepFailed(`The d-pad did not move to row 2: the race is on "${out.course}", not "${out.row2}"`, out);
+      return out;
     });
     if (!list.ok) return;
     const r = await raceOnce(s, 'Race');
@@ -420,7 +422,10 @@ scenarios.push({
     await s.step('B on the result card', async () => {
       await s.tap(1, 40);
       const v = await s.pass(1.5);
-      return { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
+      const out = { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
+      if (out.phase === 'result' || out.card) throw new StepFailed('B did not close the result card', out);
+      if (out.onFoot) throw new StepFailed('B on the result card also opened the door', out);
+      return out;
     });
   },
 });
