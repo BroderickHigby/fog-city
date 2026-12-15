@@ -1,11 +1,12 @@
 // LC_ALL=C node --test waterfront/sticky/first-race.spec-node.mjs
 // S0, the opening race: the course (4.8 km, Ferry Building to Marina Boulevard, six
-// turns, the sights at the right metres) and the first race's tune (a new player, no
-// boost, no drift, a cautious top speed, finishes in the top three).
+// turns, the sights at the right metres) and the first race's tune. A novice can
+// finish, while even the race driver has to fight for first place.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
+import { runFieldRace } from '../race/field-race.mjs';
 import { runNoviceRace, NOVICE } from './novice-race.mjs';
 import { seedOf } from '../race/rival-driver.mjs';
 import { OPENING_SIGHTS, sightAt, openingWanted, needsGridPlace, GRID_REACH_M } from './opening-course.mjs';
@@ -95,16 +96,21 @@ test('the game opens with the race only when the page names no place to start', 
   assert.equal(openingWanted(p('opening=0')), false);
 });
 
-test('first-race tune: a new player finishes in the top three, and the field stays close', () => {
-  for (const n of [1, 2, 3]) {
-    for (const cruise of [NOVICE.cruise, 33]) {
-      const r = runNoviceRace({ world: city.world, course, cells: city.cellsOf.get(course.id), ground: city.ground, seed: seedOf('opening:' + n), driver: { ...NOVICE, cruise } });
-      assert.ok(r.player <= 3, 'race ' + n + ' at ' + cruise + ' m/s: ' + r.player + ' ' + JSON.stringify(r.order));
-      // (close: the fourth car is in within 12 s of the player)
-      const fourth = r.order[3].at;
-      assert.ok(fourth !== null && fourth - r.seconds < 12, 'close field ' + fourth + ' vs ' + r.seconds);
-    }
+const race = { world: city.world, course, cells: city.cellsOf.get(course.id), ground: city.ground };
+test('a cautious start without NOS or drift can finish the opening race but does not win it', () => {
+  for (const cruise of [NOVICE.cruise, 33]) {
+    const r = runNoviceRace({ ...race, seed: seedOf('opening:1'), driver: { ...NOVICE, cruise } });
+    assert.ok(r.seconds !== null && r.player > 1, JSON.stringify(r.order));
   }
+});
+
+test('the opening grid is competitive and winnable with drift and NOS', () => {
+  const rows = [1, 2, 3, 4].map((n) => runFieldRace({ ...race, seed: seedOf('field:' + n) }));
+  const wins = rows.filter((r) => r.player === 1).length;
+  const results = JSON.stringify(rows.map((r) => r.order));
+  assert.ok(wins > 0 && wins <= 2, results);
+  assert.ok(rows.every((r) => r.playerSlot === OPENING_SLOT + 1 && r.order.every((o) => o.at !== null)), results);
+  assert.ok(rows.every((r) => r.order[1].behind < 8), results);
 });
 
 // First-race polish (owner, 2026-12-03: "make the race start in the daytime on a clear path and make sure that

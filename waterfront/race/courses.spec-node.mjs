@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity } from './field-table.mjs';
+import { COURSES as board } from '../../server/leaderboard/courses.mjs';
+import { advanceProgress, createProgress, rejoinProgress, respawnPose, COURSE } from './course.mjs';
 import { COURSES, courseCells, coursesByDistance } from './courses.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
@@ -73,6 +75,33 @@ test('the loader builds every course: the north course is the game\'s route, the
   // the course list: nearest first
   const near = coursesByDistance(courses, wharf.startPose.x + 20, wharf.startPose.z);
   assert.equal(near[0].course.id, 'wharf');
+});
+
+test('the coast and ballpark grids use the matching leaderboard courses and have room to boost', () => {
+  for (const [id, closed, street] of [['ocean', true, 'Great Hwy'], ['south-beach', false, 'King St']]) {
+    const c = byId(id);
+    assert.equal(c.closed, closed);
+    assert.equal(c.name, board[id].name);
+    assert.ok(c.length / 70 * 1000 > board[id].floorMs);
+    assert.ok(c.route.streets.some((s) => s.name === street));
+    assert.ok(c.boostSpots.length >= 2);
+    assert.equal(coursesByDistance(courses, c.startPose.x, c.startPose.z)[0].course.id, id);
+  }
+});
+
+test('rolling back before a sharp bend resets the search window without skipping a gate', () => {
+  const c = byId('south-beach'), r = c.route;
+  const s = 360, gate = c.gates.filter((g) => g <= s).length;
+  const progress = { ...createProgress(s), gate, back: 62, dist: 32 };
+  const pose = respawnPose(r, progress);
+  assert.ok(s - pose.s > COURSE.jump, 'the recovery is beyond the usual shortcut limit');
+  const reset = rejoinProgress(progress, pose);
+  const near = r.nearest(pose.x, pose.z, reset.s);
+  assert.ok(near.dist < COURSE.onRoute && Math.abs(near.s - pose.s) < 1);
+  assert.deepEqual(reset, { s: pose.s, best: s, gate, back: 0, dist: 0 });
+  const after = advanceProgress(reset, near, c.gates);
+  assert.equal(after.best, s);
+  assert.equal(after.gate, gate);
 });
 
 test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s and the streets\' streamed ones)', () => {
