@@ -17,6 +17,9 @@ test('every event on the bus but the career\'s own is worth XP', () => {
     district: { district: 'marina', percent: 25 },
     relic: { id: 'r1', name: 'Test', found: 1, total: 50 },
     gig: { id: 'g1', title: 'Five fares before the fog', size: 'M', cents: 15_000 },
+    request: { id: 'scenic', tripId: 't1', title: 'Past the Painted Ladies', met: true, cents: 500 },
+    happening: { id: 'h1', kind: 'drive-by', title: 'Food-truck rally', cents: 2000, xp: 120 },
+    feat: { id: 'air-3s', title: 'Three seconds of air', xp: 150 },
   };
   for (const type of GAME_EVENTS.filter((t) => t !== 'rank')) {
     const a = award(freshSeen(), type, events[type]);
@@ -176,7 +179,7 @@ test('a fresh record has every counter at zero, and the guide names every way to
   assert.deepEqual(Object.keys(seen.counts), [...COUNTERS]);
   assert.ok(Object.values(seen.counts).every((v) => v === 0));
   assert.notEqual(freshSeen().medals, freshSeen().medals, 'each record has maps of its own');
-  assert.equal(XP_GUIDE.length, 11);
+  assert.equal(XP_GUIDE.length, 14);
   for (const [label, pays] of XP_GUIDE) assert.ok(label.length > 0 && /\d/.test(pays), label);
 });
 
@@ -189,4 +192,19 @@ test('distances and places as a driver reads them', () => {
   assert.equal(distanceText(12_400), '12 km');
   assert.equal(distanceText(NaN), '0 m');
   assert.deepEqual([1, 2, 3, 4, 8].map(placeText), ['1st', '2nd', '3rd', '4th', '8th']);
+});
+
+test('a rider\'s request pays when it is met; a happening and a feat pay what they name, inside their range', () => {
+  assert.equal(xpOf(freshSeen(), 'request', { id: 'scenic', met: true }), XP.request);
+  assert.equal(award(freshSeen(), 'request', { id: 'scenic', met: false }), null, 'a request not met pays nothing');
+  assert.equal(xpOf(freshSeen(), 'happening', { id: 'h', xp: 180 }), 180);
+  assert.equal(xpOf(freshSeen(), 'happening', { id: 'h', xp: 9000 }), XP.happening.most);
+  assert.equal(xpOf(freshSeen(), 'happening', { id: 'h', xp: 1 }), XP.happening.least);
+  assert.equal(xpOf(freshSeen(), 'happening', { id: 'h' }), XP.happening.plain);
+  assert.equal(xpOf(freshSeen(), 'feat', { id: 'f', xp: -5 }), XP.feat.plain);
+  const seen = freshSeen();
+  assert.equal(xpOf(seen, 'feat', { id: 'air-3s', xp: 150, title: 'Three seconds of air' }), 150);
+  assert.equal(award(seen, 'feat', { id: 'air-3s', xp: 150 }), null, 'a feat pays once');
+  assert.equal(award(seen, 'feat', { xp: 150 }), null, 'no id, no feat');
+  assert.deepEqual([seen.counts.feats, seen.feats], [1, { 'air-3s': 1 }]);
 });

@@ -28,9 +28,10 @@ const info = (page: Page) =>
 const placeAt = (page: Page, stop: Stop) =>
   page.evaluate(([x, z, heading]) => (window as unknown as { __waterfront: Hooks }).__waterfront.placeCar(x!, z!, heading!, 0), [stop.x, stop.z, stop.heading]);
 const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
-// The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic) pay lines of their
-// own, as the fare run's tips do; the first fare brings rank 2 ('rank:2'). The fare's money is the rest.
-const LOOP_LINE = /^(rank|gig|flow|streets|relic):/;
+// The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request,
+// a happening) pay lines of their own, as the fare run's tips do; the first fare brings rank 2 ('rank:2').
+// The fare's money is the rest.
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening):/;
 
 test("a fare booked from the menu, picked up and dropped off pays its quote into the wallet once", async ({ page }) => {
   test.setTimeout(600_000);

@@ -16,10 +16,13 @@
 //   relic       { id, name, found, total }                                        relics/, a relic picked up
 //   gig         { id, title, size, cents }                                        gigs/, a gig completed
 //   rank        { rank, title, xp }                                               career/, a new rank
+//   request     { id, tripId, title, met, cents }                                 fare-requests/, a rider's request at the drop-off
+//   happening   { id, kind, title, cents, xp }                                    happenings/, a happening done in time
+//   feat        { id, title, xp }                                                 feats/, a feat done (once each)
 // A module may add a type of its own; add it to this list so the next reader finds it.
 
 /** The event types the game emits today (documentation and a guard for tests). */
-export const GAME_EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'rank']);
+export const GAME_EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'rank', 'request', 'happening', 'feat']);
 
 const KEEP = 60;
 

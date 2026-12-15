@@ -6,8 +6,9 @@ import { expect, test, type Page } from "@playwright/test";
 //  2. The Fisherman's Wharf sprint with the taxi left standing on the grid: the field finishes, the race
 //     ends 45 s after the first car in, the player is last and owes Dax the $1,000 stake, with no purse.
 // The sim is run by window.__waterfront.advance (the frame loop only draws), so a race takes seconds.
-// The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic) pay lines of their
-// own into the same wallet (the win brings career ranks, 'rank:2' and 'rank:3'). The race's money is the rest.
+// The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request,
+// a happening) pay lines of their own into the same wallet (the win brings career ranks, 'rank:2' and 'rank:3').
+// The race's money is the rest.
 
 const STAKE_CENTS = 100_000; // waterfront/race/state.mjs
 const PURSE = [50_000, 25_000, 10_000, 5_000, 0, 0, 0, 0]; // waterfront/race/field.mjs, by position
@@ -30,7 +31,7 @@ type Hooks = {
 };
 type Snapshot = { race: RaceInfo; wallet: Wallet };
 
-const LOOP_LINE = /^(rank|gig|flow|streets|relic):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening):/;
 const loopCents = (w: Wallet) => Object.entries(w.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
 /** The wallet without the loops' lines: the race money. */
 const raceMoney = (w: Wallet) => w.cents - loopCents(w);

@@ -24,7 +24,7 @@ import { rankNote } from './rewards.mjs';
 import { SETS } from '../relics/relics.mjs';
 
 /** The events that are worth XP (every one on the bus but the career's own `rank`). */
-const EARNING = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig']);
+const EARNING = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'request', 'happening', 'feat']);
 /** The record is written at most this often (s) while something changed, and when the page is left. */
 const SAVE_EVERY = 1.2;
 

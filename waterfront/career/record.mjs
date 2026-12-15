@@ -42,6 +42,7 @@ export function parseRecord(stored) {
   out.medals = idMap(raw.medals, (v) => v === 1 || v === 2 || v === 3);
   out.postcards = idMap(raw.postcards, (v) => v === 1);
   out.relics = idMap(raw.relics, (v) => v === 1);
+  out.feats = idMap(raw.feats, (v) => v === 1);
   out.districts = idMap(raw.districts, (v) => Number.isInteger(v) && v >= 1 && v <= 15, 200);
   if (Array.isArray(raw.days)) out.days = raw.days.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(-DAYS_KEPT);
   if (Array.isArray(raw.log)) {

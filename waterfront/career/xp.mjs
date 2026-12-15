@@ -13,6 +13,9 @@
 //   district    150 at 25, 50 and 75 %, 300 at 100 %, once each
 //   relic       120, once for each relic
 //   gig         120, 300 or 700 by size (S, M, L)
+//   request     50 when a rider's request is met (nothing when it is not)
+//   happening   what the happening says (e.xp), 40 to 250; 100 when it says nothing
+//   feat        what the feat says (e.xp), 25 to 400; 100 when it says nothing; once for each feat
 // Repeating a thing is never a farm: what can be done once pays once, and award() keeps what was paid in
 // `seen` (the career record: record.mjs) so that a medal, a postcard, a relic or a district pays nothing twice,
 // also when the event comes again after another module's record was lost.
@@ -28,6 +31,9 @@ export const XP = Object.freeze({
   district: 150, districtDone: 300,
   relic: 120,
   gig: Object.freeze({ S: 120, M: 300, L: 700 }),
+  request: 50,
+  happening: Object.freeze({ least: 40, most: 250, plain: 100 }),
+  feat: Object.freeze({ least: 25, most: 400, plain: 100 }),
 });
 
 export const MEDAL_TIER = Object.freeze({ bronze: 1, silver: 2, gold: 3 });
@@ -37,19 +43,21 @@ export const MILESTONE_BIT = Object.freeze({ 25: 1, 50: 2, 75: 4, 100: 8 });
 /** How many days of the daily shift are remembered (the daily's own history is 60 days). */
 export const DAYS_KEPT = 60;
 /** The most ids kept of each kind: a guard, far above what the game has (50 relics, 40 postcards, 43 challenges, 41 districts). */
-const MOST = Object.freeze({ medals: 400, postcards: 400, relics: 400, districts: 200 });
+const MOST = Object.freeze({ medals: 400, postcards: 400, relics: 400, districts: 200, feats: 400 });
 
-export const COUNTERS = Object.freeze(['fares', 'rideAlongs', 'fareMetres', 'races', 'wins', 'runs', 'dailies', 'chains', 'blocks', 'names', 'milestones', 'gigs']);
+export const COUNTERS = Object.freeze(['fares', 'rideAlongs', 'fareMetres', 'races', 'wins', 'runs', 'dailies', 'chains', 'blocks', 'names', 'milestones', 'gigs', 'requests', 'happenings', 'feats']);
 
 /** What has been counted and paid so far: the part of the career record that award() reads and changes. */
 export function freshSeen() {
-  return { medals: {}, postcards: {}, relics: {}, districts: {}, days: [], counts: Object.fromEntries(COUNTERS.map((k) => [k, 0])) };
+  return { medals: {}, postcards: {}, relics: {}, districts: {}, feats: {}, days: [], counts: Object.fromEntries(COUNTERS.map((k) => [k, 0])) };
 }
 
 const num = (v) => (Number.isFinite(v) ? v : 0);
 const clip = (text, most = 60) => (typeof text === 'string' && text.trim() ? (text.trim().length > most ? text.trim().slice(0, most - 1) + '…' : text.trim()) : null);
 const full = (map, kind) => Object.keys(map).length >= MOST[kind];
 const line = (kind, xp, label, detail = null) => ({ kind, xp, label, detail: clip(detail) });
+/** An XP amount an event names, kept between the least and the most of its kind (`plain` when it names none). */
+const named = (v, r) => (Number.isFinite(v) && v > 0 ? Math.round(Math.min(r.most, Math.max(r.least, v))) : r.plain);
 
 /** Metres as a driver reads them: "850 m", "1.2 km". */
 export function distanceText(m) {
@@ -152,6 +160,21 @@ export function award(seen, type, e, env = {}) {
       c.gigs++;
       return line('gig', XP.gig[e.size] ?? XP.gig.S, 'Gig done', e.title);
     }
+    case 'request': {
+      if (!e.met) return null;
+      c.requests++;
+      return line('request', XP.request, 'Rider\'s request', e.title);
+    }
+    case 'happening': {
+      c.happenings++;
+      return line('happening', named(e.xp, XP.happening), 'Happening', e.title);
+    }
+    case 'feat': {
+      if (typeof e.id !== 'string' || !e.id || seen.feats[e.id] || full(seen.feats, 'feats')) return null;
+      seen.feats[e.id] = 1;
+      c.feats++;
+      return line('feat', named(e.xp, XP.feat), 'Feat', e.title);
+    }
     default: return null;
   }
 }
@@ -169,4 +192,7 @@ export const XP_GUIDE = Object.freeze([
   ['A flow chain', 'Up to ' + XP.flowMax + ' XP when it is banked'],
   ['A gig', XP.gig.S + ', ' + XP.gig.M + ' or ' + XP.gig.L + ' XP by size'],
   ['A relic', XP.relic + ' XP'],
+  ['A rider\'s request met', XP.request + ' XP'],
+  ['A happening', XP.happening.least + ' to ' + XP.happening.most + ' XP'],
+  ['A feat', XP.feat.least + ' to ' + XP.feat.most + ' XP, once for each'],
 ]);

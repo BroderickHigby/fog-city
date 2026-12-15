@@ -55,12 +55,17 @@ import { attachStreets } from '../streets-driven/index.js';
 import { attachRelics } from '../relics/index.js';
 import { attachLoopsMap } from '../loops-map/index.js';
 import { attachLoopSounds } from '../loop-sounds/index.js';
+import { attachFareRequests } from '../fare-requests/index.js';
+import { attachHappenings } from '../happenings/index.js';
+import { attachFeats } from '../feats/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
   // (after the five: they read the others' accessors and events)
   ['map', attachLoopsMap],
   ['sounds', attachLoopSounds],
+  // (wave 3: a rider's request, the city's happenings, feats)
+  ['requests', attachFareRequests], ['happenings', attachHappenings], ['feats', attachFeats],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;

@@ -17,7 +17,8 @@ import { expect, test, type Page } from "@playwright/test";
 //    taxi is never stopped on it and never needs the R reset;
 //  - a clumsy keyboard driver finishes in under three and a half minutes;
 //  - the finish pays exactly $1,000 and books the Marina pickup for Golden Gate Park (the game loops' own lines,
-//    waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, are counted apart).
+//    waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request, a happening,
+//    are counted apart).
 
 type RaceInfo = {
   phase: string; raceSeconds: number; hiddenTraffic: number;
@@ -36,7 +37,7 @@ type Info = {
   earnings: { cents: number; rides: number; recent: Record<string, number> };
 };
 type Near = { id: string; x: number; z: number; d: number };
-const LOOP_LINE = /^(rank|gig|flow|streets|relic):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening):/;
 type Hooks = {
   info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number };
   vehiclesNear(x: number, z: number, r?: number): { parked: Near[]; traffic: Near[]; kerb: Near[] };
