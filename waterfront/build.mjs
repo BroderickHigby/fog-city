@@ -153,7 +153,7 @@ await build({
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
               tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
-              // The other street tiles and records: asked for at the built mark, or at once by starts away from the Ferry Building.
+              // The other street tiles and records: asked for at the city mark, or at once by starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
