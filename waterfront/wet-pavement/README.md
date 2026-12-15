@@ -9,17 +9,23 @@ Standing water and a reflection of the real city on the wet waterfront road, on 
   line, ramps, albedo and roughness as the full game's node road. The masks read the city's
   `fcWet` times `wetnessScale` (0.7): the waterfront's dusk value 0.72 reads as a downpour to
   `road-water.ts` and flooded whole lanes. Pools are darker, nearly
-  mirror-smooth and flat. Water's Fresnel: F0 0.02, at most `REFLECT_MAX` at grazing angles.
+  mirror-smooth and flat; the film and damp stains take `wetRoughness` (satin: the water fills
+  the asphalt's texture). Water's Fresnel: F0 0.02, at most `REFLECT_MAX` at grazing angles.
 - **A low-resolution planar reflection** of the local city. One mirrored camera renders the
   scene into a small target (0.4 of the canvas, 4x MSAA, mips). In the road shader the target
-  replaces the HDR environment's radiance in three's own indirect-specular term: fully in pools,
-  `REFLECT_FILM` of it on the film. The blur follows roughness, with a vertical streak.
+  replaces the HDR environment's radiance (an open sky, nothing standing in it) in three's own
+  indirect-specular term wherever the surface's GGX lobe fits the mirror's view: pools, the wet
+  film, damp stains. A rough, merely damp road (fog) keeps the environment. The taps follow the
+  reflected ray's lobe, `LOOK.lobe` x alpha along the plane of incidence and that x cos(view)
+  across it, so at grazing views lamps and windows stretch into vertical streaks and stay sharp
+  sideways (`reflectedLobe` in `shader.js` is the same math for the spec).
 - **The same compiled programs.** The target is flagged like an XR target, so every material
   draws with its screen program. The road shader decodes the display colour back to scene
   radiance with the inverse of three's ACES curve. Only the three road programs change.
 - **Plane and fades.** The plane is fitted to the drawn road ribbons 8 m ahead of the camera
-  (height and grade). The image fades off the plane, past 150 to 360 m, at the image edge and
-  where the road tilts away from the plane. Lengyel's oblique near plane clips at the water.
+  (height and grade). The image fades off the plane, past 150 to 360 m, just past the image edge
+  (a road point on screen maps inside the image: its uv is the screen uv mirrored in x) and where
+  the road tilts away from the plane. Lengyel's oblique near plane clips at the water.
 - **Gates.** Dry roads (`fcWet` under `WATER_SKIP_BELOW`, clear weather), an aerial camera, a
   grade over 5 to 8%, a cab 6 to 16 m past the road edge, or a view with no road below the
   horizon skip the pass. Dry roads also skip the shader additions.

@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { WATER_SKIP_BELOW, REFLECT_MAX } from '../../src/render/road-water.ts';
-import { createCityMaterials } from '../city/surface.js';
+import { WATER_SKIP_BELOW, REFLECT_MAX, wetMasks, wetRoughness } from '../../src/render/road-water.ts';
+import { createCityMaterials, WEATHER_LOOKS } from '../city/surface.js';
 import { aimMirror, fitGrade, gradeNormal, heightAbove, passGate, viewSeesPlane, GATES } from './mirror.js';
 import { roadDistance } from './road-distance.js';
-import { ANCHORS, PARS, SHADER_KEY, WATER_F0, installRoadPatch, patchFragment } from './shader.js';
-import { createWetPavement, findCityMaterials } from './wet-pavement.js';
+import { ANCHORS, LOOK, MASKS, PARS, RADIANCE, SHADER_KEY, WATER_F0, installRoadPatch, patchFragment, reflectedLobe } from './shader.js';
+import { DEFAULTS, createWetPavement, findCityMaterials } from './wet-pavement.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b} (±${eps})`);
 
@@ -78,6 +78,79 @@ test('the pass gate: dry, aerial, steep and off-road views get no mirror', () =>
   assert.ok(half > 0.3 && half < 0.7);
   assert.equal(viewSeesPlane(camera([0, 2, 0], [0, 2.5, -10]), new T.Vector3(0, 1, 0)), true, 'road below the frame');
   assert.equal(viewSeesPlane(camera([0, 2, 0], [0, 40, -10]), new T.Vector3(0, 1, 0)), false, 'only sky');
+});
+
+test('a road point on screen lies inside the mirror image, at its screen uv mirrored in x', () => {
+  // So the image needs no inset at its edges: an inset only swapped valid reflection for open sky.
+  const poses = [[[17.46, 5.48, 72.19], [13.59, 4.71, 66.97]], [[-21.2, 9.8, 20], [-29.5, 3.3, 8.76]], [[3, 1.6, 0], [40, 1.2, -9]]];
+  for (const [pos, look] of poses) {
+    const view = camera(pos, look, 800 / 472);
+    for (const grade of [0, 0.04]) {
+      const n = gradeNormal(grade, new T.Vector3(0.6, 0, -0.8));
+      const w = -n.dot(new T.Vector3(pos[0], 1.2, pos[2]));
+      const mirror = new T.PerspectiveCamera(), tm = new T.Matrix4();
+      assert.equal(aimMirror(mirror, view, n, w, tm, 0.05), true);
+      for (let i = 0; i < 64; i++) {
+        const sx = -0.99 + 1.98 * ((i * 37) % 64) / 63, sy = -0.99 + 1.98 * i / 63;
+        const d = new T.Vector3(sx, sy, 0.5).unproject(view).sub(view.position).normalize();
+        const t = -heightAbove(n, w, view.position) / n.dot(d);
+        if (!(t > 0)) continue;
+        const h = new T.Vector4(...view.position.clone().addScaledVector(d, t).toArray(), 1).applyMatrix4(tm);
+        near(h.x / h.w, 1 - (sx + 1) / 2, 1e-5); near(h.y / h.w, (sy + 1) / 2, 1e-5);
+      }
+    }
+  }
+  assert.doesNotMatch(RADIANCE, /vec2\( 0\.05/, 'no 5 % inset at the image edges');
+});
+
+test('the reflected lobe: sharp sideways and streaked along at a grazing view, without gaps between taps', () => {
+  const view = camera([0, 4, 0], [0, 3, -20], 800 / 472);
+  const e = view.projectionMatrix.elements, uvPerRadian = [e[0] / 2, e[5] / 2], size = [320, 189];
+  const px = (l) => [l.wide * size[0], l.tall * size[1]];
+  // From above the lobe is round on screen (square pixels); at a grazing view it narrows across by cos(view).
+  const top = reflectedLobe({ roughness: 0.35, cosView: 1, uvPerRadian, size });
+  near(px(top)[0] / px(top)[1], 1, 0.01);
+  const grazing = reflectedLobe({ roughness: 0.35, cosView: 0.24, uvPerRadian, size });
+  near(px(grazing)[1] / px(grazing)[0], 1 / 0.24, 0.02);
+  near(grazing.tall, top.tall, 1e-12);
+  // The mip covers the width and the spacing of the taps along the streak.
+  for (const [roughness, cosView] of [[0.12, 0.1], [0.35, 0.24], [0.35, 0.7], [0.6, 0.3]]) {
+    const l = reflectedLobe({ roughness, cosView, uvPerRadian, size });
+    assert.ok(2 ** l.lod >= Math.min(LOOK.taps[0] * l.tall * size[1], 2 ** 12) - 1e-9, `no gaps (${roughness}, ${cosView})`);
+    assert.ok(2 ** l.lod >= 2 * l.wide * size[0] - 1e-9);
+  }
+  assert.equal(reflectedLobe({ roughness: 0.0525, cosView: 0.2, uvPerRadian, size }).lod, 0, 'a pool is a sharp mirror');
+  const lods = [0.1, 0.2, 0.3, 0.45, 0.7].map((r) => reflectedLobe({ roughness: r, cosView: 0.3, uvPerRadian, size }).lod);
+  assert.deepEqual([...lods].sort((a, b) => a - b), lods, 'blur grows with roughness');
+  near(LOOK.weights[0] + 2 * LOOK.weights[1] + 2 * LOOK.weights[2], 1, 1e-12);
+  assert.match(RADIANCE, new RegExp(`${LOOK.lobe.toPrecision(7)} \\* material\\.roughness \\* material\\.roughness`));
+});
+
+test('the mirrored city replaces the open sky on wet film, damp stains and pools, not on a merely damp rough road', () => {
+  // The road's roughness as the chain sets it: dry asphalt (grain, scan), this patch (road-water.ts
+  // wetRoughness, the GLSL below), then the city's fcWet sheen (materials.ts WET_FRAGMENT, read from its source).
+  const src = readFileSync(new URL('../../src/render/materials.ts', import.meta.url), 'utf8');
+  const sheen = src.match(/fcWet \* mix\( ([\d.]+), ([\d.]+), [^;]+;\s*diffuseColor\.rgb \*= [^;]+;\s*roughnessFactor = mix\( roughnessFactor, ([\d.]+), ([\d.]+) \* fcWetAmt \);/);
+  assert.ok(sheen, 'materials.ts wet sheen found');
+  const [lo, hi, target, share] = sheen.slice(1).map(Number);
+  assert.match(MASKS, /max\( fcWpFilm \* 0\.9000000, fcWpDamp \* 0\.8000000 \)/, 'the film takes road-water.ts wetRoughness');
+  const view = camera([0, 4, 0], [0, 3, -20], 800 / 472);
+  const e = view.projectionMatrix.elements, uvPerRadian = [e[0] / 2, e[5] / 2], size = [320, 189];
+  const local = (weather, field, dry = 0.85, patch = 0) => {
+    const fcWet = WEATHER_LOOKS[weather].wet, m = wetMasks(field, fcWet * DEFAULTS.wetnessScale);
+    const r = wetRoughness(dry, m);
+    const amt = fcWet * (lo + (hi - lo) * patch);
+    const roughness = r + (target - r) * share * amt;
+    return reflectedLobe({ roughness, cosView: 0.24, uvPerRadian, size }).local;
+  };
+  for (const patch of [0, 0.5, 1]) {
+    assert.ok(local('dusk', 0.3, 0.85, patch) > 0.95, `dusk film (${patch})`);
+    assert.ok(local('dusk', 0.3, 0.98, patch) > 0.85, `dusk film on the roughest scan (${patch})`);
+    assert.ok(local('dusk', 0.8, 0.85, patch) > 0.99, `dusk pool (${patch})`);
+    assert.ok(local('fog', 0.3, 0.85, patch) < 0.1, `fog's damp road keeps the sky probe (${patch})`);
+    assert.ok(local('fog', 0.72, 0.85, patch) > 0.8, `fog's damp stain (${patch})`);
+  }
+  assert.doesNotMatch(RADIANCE, /fcWpFilm|fcWpPool/, 'the cover follows the lobe, not a share of the film');
 });
 
 test('road distance measures from the road edge', () => {
@@ -193,6 +266,7 @@ test('the pass hides the road and the cab body, keeps lamps and shadows, then re
   assert.equal(info.state, 'on'); assert.equal(info.draws, 7);
   assert.equal(info.wet, 0.504, 'the masks read fcWet times wetnessScale');
   assert.deepEqual([info.target.width, info.target.height], [576, 324]);
+  assert.deepEqual(info.target.uvPerRadian, [+(view.projectionMatrix.elements[0] / 2).toFixed(4), +(view.projectionMatrix.elements[5] / 2).toFixed(4)], 'the lobe reads the projection');
   assert.ok(info.weight > 0 && info.weight <= 1, `fading in (${info.weight})`);
   // A nested render for the mirror itself, or into another target, never recurses.
   s.onBeforeRender(renderer, s, calls[0].cam, null);
