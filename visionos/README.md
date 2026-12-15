@@ -65,6 +65,14 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
 
 Only rendering, head tracking, comfort and native input live in Swift.
 
+- **Between two ticks.** The game ticks 60 times a second and the headset draws 90 or more, so
+  every drawn frame sits between two ticks. The web game draws there with a straight mix of the
+  two ticks (`driving-pose.mjs` `drivingPose` for the cab, `race/rival-driver.mjs` `daxPoseAt`
+  for a rival). When the game runs on its own thread (below) the display mixes the two ticks'
+  own poses the same way (`DrivePose.between`): a Node check and a Swift test hold that mix to
+  the game's own drawing at 90 Hz, to the last digits for the cab, its wheels and every rival,
+  and within millimetres for the cab's sprung body, whose filter then runs once a tick.
+
 ## Layout
 
 | Path | What |
@@ -72,7 +80,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 | `core/` | glue over the game's modules, the bridge, the bundle entry |
 | `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the street scenery captured from the running web game, the reference drive and reference race for Swift, a desk preview (`--race` draws the grid, the bottles and the gate) |
 | `tests/` | Node checks (below) |
-| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the per-frame drive loop (pause, finish, restart, recoveries, guide cues, dashboard), scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
+| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the drive loop (pause, finish, restart, recoveries, guide cues, dashboard) in a game half and a display half, the runner that ticks the game on its own thread, scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
 | `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
 
 ## The drive
@@ -102,6 +110,17 @@ Only rendering, head tracking, comfort and native input live in Swift.
   120 m", from four seconds out, red and worded "Brake · 60 m" when a sharp turn needs it) and,
   for a car more than 12 m off the course, "Back to the course · 30 m" with an arrow that points
   the way.
+- **The game's own thread.** An app's JavaScriptCore has no JIT on the headset, and a race
+  tick is the game's whole race for every car: milliseconds of work, now and then a frame's
+  worth or more. So the game does not run inside the frame that draws it. `DriveRunner` gives it
+  a thread of its own, which makes the JavaScript context and ticks it every sixtieth of a
+  second; the display's thread keeps the last ticks and draws a little behind the newest one,
+  between the two ticks around that moment, so a tick that takes long is not seen as long as it
+  arrives within that margin. The margin follows what ticks have cost in the last five seconds
+  (4 ms to 33 ms). The rig, the vignette and the fade stay with the display at its own rate.
+  With no frame drawn for a tenth of a second (the app out of sight) the game waits. The
+  five-second log lines say what a tick cost, how many frames had no newer tick to draw toward,
+  and the margin. `-simThread NO` runs the game inside the frame instead, to compare.
 - **Pausing a race.** The game's own rule (`race/pause.mjs`), run once a drawn frame: a race
   paused after Go counts 3, 2, 1 over the bonnet for a second and a half, with "Get ready" on
   the dashboard, before the cars move again; a race paused during the start count begins that
@@ -157,7 +176,8 @@ The app's pre-build script exports the scene whenever the files on disk are not 
 `scene.json` records (`export-scene.mjs --on-disk`), so a pull that brings new scene content, such
 as the race's cars, is picked up by the next build. Launch arguments
 `-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
-the game's race test driver at the wheel, again and again.
+the game's race test driver at the wheel, again and again. `-simThread NO` runs the game's code
+inside the frame that draws it instead of on its own thread.
 
 ## Automated checks
 
@@ -198,7 +218,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     gate steps from the first to the tenth as each is passed and none shows after the line, the
     turn line reads as the game's `turnWarning` words it on the whole web course at every tick,
     and a car stood 20 m off the road is pointed back; the arrows' quads carry the game's
-    pictures, unlit, at the game's sizes.
+    pictures, unlit, at the game's sizes;
+  - between two ticks: the game still mixes the cab's pose and a rival's as the display does,
+    and over 25 s of the race at 90 Hz a pose mixed from two ticks' own poses is the game's own
+    drawing (the cab, its wheels and every rival to the last digits, the sprung body within
+    3 mm on 99 frames of 100).
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
@@ -215,7 +239,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   record for the next race, follow the arrows up the course (ten gates each bright in turn, the
   bend called "Left" from four seconds out down to 10 m, the board's shrink rule), list what
   VoiceOver is told through a paused and resumed race, and time a race tick with 1, 3 and 7
-  rivals (also with the JIT off).
+  rivals (also with the JIT off). The runner's tests: the pose mixed between two ticks against
+  the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
+  loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
+  about sixty ticks a second, every frame shown a frame of the same race the loop runs alone,
+  the cab drawn on the way between two of its ticks); pause, resume, a new drive, recenter and
+  a question between two ticks through the thread, and the game waiting while no frame is
+  drawn; and what a drawn frame costs the drawing thread with the game inside the frame and on
+  its own thread (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -231,11 +262,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 - Node checks: 46 of 46 pass with the opening race, its pause, its NOS hint and its floating
   arrows in; every export is fresh.
-- Hosted Intel Mac (Xcode 26.6, macOS 26.7): the Swift kit's 20 tests pass (RealityKit tests
-  skipped there: RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in
-  Apple's JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same
-  topple, hit and recoveries on the same ticks, the same finish. A tick costs 0.33 ms median
-  (1.6 ms p99) with the JIT, 1.17 ms median (4.0 ms p99) with it off.
+- Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
+  VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
+  (RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in Apple's
+  JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same topple, hit
+  and recoveries on the same ticks, the same finish. The reference race replays identical too:
+  no tick differs in 3,165, and the unattended race finishes 1st of 4 in 0:48.4 as in Node.
+- What a tick costs there, median (two runs): on the street 0.3 to 0.5 ms with the JIT and 1.4
+  to 1.8 ms without; in a race with 1, 3 and 7 rivals 1.1 to 1.3, 1.8 to 1.9 and 3.6 to 4.0 ms
+  with the JIT, and 4.4 to 4.6, 11.4 to 12.4 and 24 to 28 ms without. The slowest tick in a
+  hundred ran from 20 ms to over 100 ms without the JIT (a shared VM). The headset's chip is
+  faster than that Mac, but its JavaScriptCore has no JIT: by these numbers three rivals should
+  fit a 16.7 ms tick there and seven may not (an estimate: only the headset can say), and
+  either way a tick is too much to run inside a 90 Hz frame. That is why the game has its own
+  thread.
 - The kit and every app source type-check against the visionOS 26.5 SDK.
 - Not yet run: GitHub's hosted Apple silicon Macs were not acquired for this repository on
   Dec 15 (each attempt dropped after 15 minutes in the queue, the same for the Safari smoke
@@ -249,8 +289,11 @@ The cloud cannot measure or judge these:
 1. **Frame timing on device**: 90 Hz with both eyes, the city and landmarks in view; watch the
    five-second `FogCityVision: t …` lines in the Xcode console (median, p95 and worst dt), and
    RealityKit Trace in Instruments. Simulator frame times say nothing about the headset.
-2. **JavaScriptCore without JIT on device**: the `JSC tick` line from the app tests on the
-   headset (the budget is a 60 Hz tick well inside a 90 Hz frame).
+2. **JavaScriptCore without JIT on device**: the same log lines say what a tick cost on the
+   game's thread (median, p95, worst), how many frames were held for want of a newer tick, and
+   how far behind the newest tick the display draws. A tick must stay under 16.7 ms for the
+   game to keep time; held frames should be rare. Compare with `-simThread NO` (the game inside
+   the frame), and say whether the drawing margin (up to 33 ms) can be felt in the steering.
 3. **Stereo look**: scale of the cab and city, sky and image-based light, shadows, window
    textures at distance, aliasing on facades, the water; the captured street scenery (far-level
    street trees from the seat, palm fronds' alpha edges, chunks appearing at 450 m), and its
@@ -263,10 +306,10 @@ The cloud cannot measure or judge these:
 6. **Input**: a paired game controller (PS5/Xbox), look and pinch on the dashboard panels,
    the Digital Crown exit, pause from the controller's Menu button.
 7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking.
-8. **The race**: frame time during the race with three rivals and with all seven (every
-   rival runs the game's full race driver each tick: in Node without a JIT a tick is about
-   5 ms with three rivals and 17 ms with seven, against a 16.7 ms tick, so seven may need the
-   sim moved off the main thread); the count and banner over the bonnet (2 m ahead, readable,
+8. **The race**: the tick's cost during the race with three rivals and with all seven (every
+   rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
+   tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
+   seven may not keep time on the headset even on the game's own thread); the count and banner over the bonnet (2 m ahead, readable,
    not in the way); the rival cars' paint and dark glass up close on the grid; the bottles'
    glow and size; the chimes' level against the hum; Drift and NOS by look and pinch while
    steering, and on a controller; whether assisted Easy, Quick and Flat out feel right; the

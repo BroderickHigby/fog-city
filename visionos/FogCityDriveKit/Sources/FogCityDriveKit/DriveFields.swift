@@ -87,6 +87,44 @@ public struct DrivePose: Equatable {
         v[PoseField.heading.rawValue] = heading; v[PoseField.grounded.rawValue] = 1
         return DrivePose(values: v)
     }
+
+    /// Which car's pose is mixed between two ticks: the web game mixes the cab's whole pose, and of a
+    /// rival's only where it is, the way it points and its speed.
+    public enum Mix {
+        case cab, rival
+    }
+
+    /// The pose a share `t` (0...1) of the way from one tick's to the next, as the web game draws
+    /// between its ticks. The cab (waterfront/driving-pose.mjs drivingPose): a straight mix, the
+    /// heading and the sprung body's angles turning the short way round, and on the ground and
+    /// rolled over the later tick's. A rival (waterfront/race/rival-driver.mjs daxPoseAt): x, y, z,
+    /// the heading and the speed mixed, the rest the later tick's. The display draws with it when
+    /// the game ticks on a thread of its own (DriveRunner).
+    public static func between(_ a: DrivePose, _ b: DrivePose, _ t: Double, mix: Mix = .cab) -> DrivePose {
+        if t >= 1 { return b }
+        let t = max(t, 0)
+        var v = b.values
+        for field in PoseField.allCases {
+            let i = field.rawValue
+            switch field {
+            case .grounded, .tumble:
+                break
+            case .heading:
+                let turn = b.values[i] - a.values[i]
+                v[i] = a.values[i] + atan2(sin(turn), cos(turn)) * t
+            case .x, .y, .z, .speed:
+                v[i] = a.values[i] + (b.values[i] - a.values[i]) * t
+            case .springPitch, .springRoll:
+                guard mix == .cab else { break }
+                let turn = b.values[i] - a.values[i]
+                v[i] = a.values[i] + atan2(sin(turn), cos(turn)) * t
+            default:
+                guard mix == .cab else { break }
+                v[i] = a.values[i] + (b.values[i] - a.values[i]) * t
+            }
+        }
+        return DrivePose(values: v)
+    }
 }
 
 /// Something that happened during a tick (visionos/core/drive-core.mjs and race-session.mjs events).

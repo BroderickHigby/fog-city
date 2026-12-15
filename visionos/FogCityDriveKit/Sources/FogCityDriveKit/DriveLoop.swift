@@ -103,6 +103,12 @@ public struct GuideCue: Equatable {
 ///
 /// The loop is the game's fixed 60 Hz tick under a display-rate clock, the player's controls, the
 /// pause / finish / restart flow, recovery fades, the cockpit rig and the comfort vignette.
+///
+/// It has two halves. `advance` is everything that runs the game's code (the ticks, the race's
+/// pause, the dashboard's words); `DrivePresenter` is what a drawn frame adds with none of the
+/// game's code in it (the rig, the vignette, the fade). `update` runs both, one after the other, for
+/// a frame; `DriveRunner` can run `advance` on a thread of its own instead, a tick at a time, and
+/// present on the display's thread between the last two ticks.
 public final class DriveLoop {
     public struct Inputs {
         public var mode: ControlMode = .assisted
@@ -117,6 +123,33 @@ public final class DriveLoop {
         /// A guide line is still playing: hold the next one.
         public var voiceBusy = false
         public init() {}
+    }
+
+    /// What the game's code says of a drawn frame or, on a thread of its own, of one tick: `Output`
+    /// without the rig, the vignette and the fade.
+    public struct Step {
+        public var pose: DrivePose
+        public var frame: DriveFrame
+        public var ticks: Int
+        public var events: [DriveEvent]
+        public var phase: DrivePhase
+        public var phaseChanged: Bool
+        public var restarted: Bool
+        public var guide: GuideCue?
+        public var hud: DriveHUD?
+        public var rivals: [DrivePose]
+        public var hold: RaceHold
+        public var spoken: [String]
+        /// A put-back was asked for while driving (the view dips at once; the game moves the car).
+        public var askedRecover: Bool
+    }
+
+    /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
+    /// ticks and draws between the last two), or one tick a call on the game's own thread (the pose
+    /// is the tick's own; `away`: the display had stopped asking for longer than `awayAfter`).
+    public enum Pace: Equatable {
+        case display
+        case tick(away: Bool)
     }
 
     public struct Output {
@@ -156,15 +189,18 @@ public final class DriveLoop {
 
     public let core: DriveCore
     public let slice: SliceData
-    public private(set) var rig: CockpitRig
-    public private(set) var vignette = ComfortVignette()
+    /// The rig, the vignette and the fade of the frames `update` draws.
+    public private(set) var presenter: DrivePresenter
     public private(set) var phase: DrivePhase = .driving
     public private(set) var time: Double = 0
     public private(set) var guidePlayed: Set<String> = []
     /// Finished drives start again by themselves, and a race is driven by the game's race test driver
     /// (the unattended simulator run).
     public var autodrive = false
-    public var recentered = false
+    public var recentered: Bool {
+        get { presenter.recentered }
+        set { presenter.recentered = newValue }
+    }
     /// What `restart` begins. A race the slice cannot run falls back to the free drive.
     public private(set) var plan: DrivePlan
     /// How the race ended, from the line until the next start.
@@ -178,8 +214,6 @@ public final class DriveLoop {
     private let controls = DriveControls()
     private var clock = FixedStepClock()
     private var pose: DrivePose
-    private var fade: Double = 1
-    private var fadeHold: Double = 0.2
     private var hudClock: Double = 0
     private var lastGuide: Double = -100
     private var guideLine: String?
@@ -209,12 +243,11 @@ public final class DriveLoop {
         self.slice = slice
         self.plan = plan
         self.kept = kept
-        rig = CockpitRig(eye: eye)
+        presenter = DrivePresenter(eye: eye)
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         if plan.isRace {
             begin()
             pose = core.pose(alpha: 1, dt: 1.0 / 90)
-            rig.snap()
         }
     }
 
@@ -251,38 +284,49 @@ public final class DriveLoop {
     }
 
     public var calibration: RigCalibration {
-        get { rig.calibration }
-        set { rig.calibration = newValue }
+        get { presenter.calibration }
+        set { presenter.calibration = newValue }
     }
 
+    /// One drawn frame: the game's ticks for it, then the rig, the vignette and the fade.
     public func update(dt rawDt: Double, inputs: Inputs, commands: [DriveCommand] = []) -> Output {
+        let step = advance(dt: rawDt, inputs: inputs, commands: commands)
+        return presenter.present(step, dt: min(max(rawDt, 0), 0.1), inputs: inputs, recenter: commands.contains(.recenter))
+    }
+
+    /// The drive as it stands, with no tick run: what the display draws before the game's first tick.
+    public func standing() -> Step {
+        Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
+             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false)
+    }
+
+    /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
+    /// seconds; paced a tick at a time, it is the tick's (core.info.dt).
+    public func advance(dt rawDt: Double, inputs: Inputs, commands: [DriveCommand] = [], pace: Pace = .display) -> Step {
         let dt = min(max(rawDt, 0), 0.1)
         time += dt
         let before = phase
         var restarted = false
-        if !recentered, let h = inputs.head { rig.calibration = RigCalibration.from(head: h); recentered = true }
+        var askedRecover = false
         var all = commands
         if autodrive, phase == .finished, let at = finishedAt, time - at > 1 { all.append(.restart) }
         for command in all {
             switch command {
             case .recenter:
-                rig.calibration = inputs.head.map(RigCalibration.from(head:)) ?? .seated
+                // (the display's own: DrivePresenter takes the head pose)
+                break
             case .recover:
                 guard phase == .driving else { break }
-                fade = max(fade, 0.6)
+                askedRecover = true
                 core.recover()
             case .restart, .start:
                 if case let .start(next) = command { plan = next }
                 begin()
                 clock.reset()
-                rig.snap()
-                vignette.reset()
                 guidePlayed.removeAll()
                 guideLine = nil
                 lastGuide = -100
                 finishedAt = nil
-                fade = 1
-                fadeHold = 0.15
                 pose = core.pose(alpha: 1, dt: 1.0 / 90)
                 phase = .driving
                 restarted = true
@@ -294,9 +338,6 @@ public final class DriveLoop {
                 if phase == .driving { phase = .paused }
             }
         }
-        rig.settings = RigSettings(reduceMotion: inputs.reduceMotion)
-        vignette.settings = inputs.comfort
-        vignette.reduceMotion = inputs.reduceMotion
 
         // The control in use, for the NOS hint's wording.
         if !inputs.keys.isEmpty { usedDevice = .keys } else if inputs.pad?.isActive == true { usedDevice = .pad } else if inputs.touch != TouchState() { usedDevice = .touch }
@@ -311,8 +352,9 @@ public final class DriveLoop {
         // the start count, that count begins again.
         let heldBefore = hold
         if core.race != nil, phase != .finished {
-            let away = !autodrive && rawDt > DriveLoop.awayAfter
-            hold = core.racePause(stop: phase == .paused || away, dt: dt)
+            var away = rawDt > DriveLoop.awayAfter
+            if case let .tick(gone) = pace { away = gone }
+            hold = core.racePause(stop: phase == .paused || (away && !autodrive), dt: dt)
         } else {
             hold = .running
         }
@@ -323,7 +365,9 @@ public final class DriveLoop {
                 clock.reset()
             } else {
                 driven += dt
-                let (steps, alpha) = clock.advance(by: dt)
+                // (on the game's own thread: this call is one tick, and the pose is the tick's)
+                var steps = 1, alpha = 1.0
+                if pace == .display { (steps, alpha) = clock.advance(by: dt) }
                 for _ in 0..<steps {
                     frame = core.step(input(inputs, after: frame))
                     events += core.takeEvents()
@@ -339,9 +383,8 @@ public final class DriveLoop {
         for event in events {
             switch event.type {
             case "recover":
-                fade = max(fade, 1)
-                fadeHold = 0.12
-                rig.snap()
+                // (the fade and the rig's snap: DrivePresenter)
+                break
             case "count", "go":
                 // (the game shows a count's label until the next and Go for a second)
                 if let label = event.label { count = (label, event.type == "go", driven + 1); spoken.append(label) }
@@ -366,10 +409,6 @@ public final class DriveLoop {
                 if let text = event.note { note = (text, driven + 1.6) }
             }
         }
-        let out = rig.update(pose: pose, dt: dt)
-        let strength = phase == .driving ? vignette.update(frame: frame, dt: dt) : 0
-        if fadeHold > 0 { fadeHold -= dt } else { fade = max(0, fade - dt * 2.5) }
-
         var cue: GuideCue?
         if phase == .driving, !inputs.voiceBusy, time - lastGuide > 20,
            let place = slice.audio.guidePlaces.first(where: { !guidePlayed.contains($0.id) && hypot($0.x - frame[.x], $0.z - frame[.z]) < $0.radius }) {
@@ -405,8 +444,8 @@ public final class DriveLoop {
                 saidHint = nil
             }
         }
-        return Output(rig: out, pose: pose, frame: frame, ticks: ticks, events: events, vignette: strength, fade: fade,
-                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken)
+        return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
+                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the

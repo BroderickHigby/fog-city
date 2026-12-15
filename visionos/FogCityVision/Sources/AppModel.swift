@@ -68,6 +68,9 @@ final class AppModel {
     /// Launch arguments for unattended runs (the cloud simulator check): -autostart YES -autodrive YES.
     let autostart = UserDefaults.standard.bool(forKey: "autostart")
     let autodrive = UserDefaults.standard.bool(forKey: "autodrive")
+    /// The game's code runs on a thread of its own (DriveRunner); -simThread NO runs it inside the
+    /// frame that draws it, to compare the two on the headset.
+    let simThread = UserDefaults.standard.object(forKey: "simThread") == nil || UserDefaults.standard.bool(forKey: "simThread")
 
     var reduceMotion: Bool { comfort.reduceMotion(system: systemReduceMotion) }
 

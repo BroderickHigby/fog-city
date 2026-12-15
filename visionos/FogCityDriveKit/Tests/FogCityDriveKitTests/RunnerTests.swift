@@ -1,0 +1,332 @@
+import XCTest
+import simd
+@testable import FogCityDriveKit
+
+/// The game on a thread of its own (DriveRunner): what the display draws between two ticks is the
+/// web game's own drawing, the threaded drive is the same drive tick for tick, the player's
+/// commands reach it once, it waits when no frame is drawn, and a tick that takes long does not
+/// hold the thread that draws.
+final class RunnerTests: XCTestCase {
+    static let eye = SIMD3<Double>(-0.37, 1.155, 0.855)
+    static let display = 1.0 / 90
+
+    static func makeLoop(_ plan: DrivePlan, autodrive: Bool) throws -> DriveLoop {
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: eye, plan: plan)
+        loop.autodrive = autodrive
+        return loop
+    }
+
+    func makeRunner(_ plan: DrivePlan, threaded: Bool, autodrive: Bool = true) throws -> DriveRunner {
+        try DriveRunner(threaded: threaded) { try RunnerTests.makeLoop(plan, autodrive: autodrive) }
+    }
+
+    static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    /// Draw `seconds` of frames in real time at the display's rate, as the app's update loop does.
+    /// Returns the seconds each frame's call took on this (the drawing) thread.
+    @discardableResult
+    func draw(_ runner: DriveRunner, seconds: Double, inputs: DriveLoop.Inputs = DriveLoop.Inputs(), commands: [DriveCommand] = [],
+              each: (DriveLoop.Output) -> Void = { _ in }) -> [Double] {
+        var work: [Double] = []
+        var asked = commands
+        let start = Self.now()
+        var last = start - Self.display
+        while true {
+            let began = Self.now()
+            if began - start >= seconds { break }
+            let out = runner.frame(dt: began - last, inputs: inputs, commands: asked)
+            work.append(Self.now() - began)
+            asked = []
+            last = began
+            each(out)
+            let left = Self.display - (Self.now() - began)
+            if left > 0 { Thread.sleep(forTimeInterval: left) }
+        }
+        return work
+    }
+
+    static func ms(_ seconds: [Double]) -> String {
+        let sorted = seconds.sorted()
+        guard !sorted.isEmpty else { return "none" }
+        let at = { (q: Double) in String(format: "%.2f", sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] * 1000) }
+        return "median \(at(0.5)) ms, p95 \(at(0.95)) ms, worst \(at(1)) ms"
+    }
+
+    /// Between two ticks the display draws DrivePose.between of the two ticks' own poses. That is
+    /// the web game's drawing: the same to the last digits for the cab, its wheels and every rival,
+    /// and within millimetres for the cab's sprung body, whose filter (driving-pose.mjs
+    /// createBodyFilter) then runs once a tick instead of once a drawn frame.
+    func testDrawingBetweenTwoTicksIsTheGamesOwnDrawing() throws {
+        let game = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        let ticks = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        try game.startRace(rivals: 3, seed: 7)
+        try ticks.startRace(rivals: 3, seed: 7)
+        let dt = game.info.dt
+        var clock = FixedStepClock(dt: dt)
+        var before = ticks.pose(alpha: 1, dt: dt), after = before
+        var rivalsBefore = ticks.rivalPoses(alpha: 1), rivalsAfter = rivalsBefore
+        let sprung: Set<PoseField> = [.springOffset, .springPitch, .springRoll]
+        var apart: [Double] = []
+        var moved = 0.0
+        for frame in 0..<(30 * 90) {
+            let (steps, alpha) = clock.advance(by: Self.display)
+            for _ in 0..<steps {
+                game.step(.driver())
+                ticks.step(.driver())
+                before = after
+                after = ticks.pose(alpha: 1, dt: dt)
+                rivalsBefore = rivalsAfter
+                rivalsAfter = ticks.rivalPoses(alpha: 1)
+            }
+            // the game's way: its own mix at this frame's place between the ticks, its body filter at the frame's dt
+            let drawn = game.pose(alpha: alpha, dt: Self.display)
+            let mixed = DrivePose.between(before, after, alpha)
+            for field in PoseField.allCases {
+                if sprung.contains(field) {
+                    apart.append(abs(mixed[field] - drawn[field]))
+                } else {
+                    XCTAssertEqual(mixed[field], drawn[field], accuracy: 1e-9, "the cab's \(field) at frame \(frame)")
+                }
+            }
+            let theirs = game.rivalPoses(alpha: alpha)
+            XCTAssertEqual(theirs.count, 3)
+            for (i, rival) in theirs.enumerated() where i < rivalsBefore.count && i < rivalsAfter.count {
+                let mine = DrivePose.between(rivalsBefore[i], rivalsAfter[i], alpha, mix: .rival)
+                for field in PoseField.allCases {
+                    XCTAssertEqual(mine[field], rival[field], accuracy: 1e-9, "rival \(i)'s \(field) at frame \(frame)")
+                }
+            }
+            moved = max(moved, hypot(after[.x] - before[.x], after[.z] - before[.z]))
+        }
+        XCTAssertGreaterThan(moved, 0.3, "the race was run: the cab moved \(moved) m in one tick at its fastest")
+        apart.sort()
+        let p99 = apart[apart.count * 99 / 100]
+        XCTAssertLessThan(p99, 0.004, "the sprung body within 4 mm (4 mrad) of the game's on 99 frames of 100")
+        print("between two ticks: the sprung body is median \(String(format: "%.2f", apart[apart.count / 2] * 1000)) mm, p99 \(String(format: "%.2f", p99 * 1000)) mm, worst \(String(format: "%.1f", apart[apart.count - 1] * 1000)) mm from the game's own drawing")
+        // and the ends: all of the way is the later tick, none of the way the earlier one's place
+        XCTAssertEqual(DrivePose.between(before, after, 1), after)
+        XCTAssertEqual(DrivePose.between(before, after, 0)[.x], before[.x])
+        XCTAssertEqual(DrivePose.between(before, after, 0)[.heading], before[.heading], accuracy: 1e-12)
+    }
+
+    /// Not threaded, the runner is the loop's own frame: the same game ticks, rig, vignette and fade.
+    func testInsideTheFrameTheRunnerIsTheLoop() throws {
+        let loop = try Self.makeLoop(.race(rivals: 1, seed: 3), autodrive: true)
+        let runner = try makeRunner(.race(rivals: 1, seed: 3), threaded: false)
+        XCTAssertFalse(runner.threaded)
+        XCTAssertEqual(runner.plan, .race(rivals: 1, seed: 3))
+        XCTAssertEqual(runner.race?.rivals.count, 1)
+        XCTAssertEqual(runner.rivals.count, 1)
+        var inputs = DriveLoop.Inputs()
+        var head = simd_float4x4(simd_quatf(angle: 0.4, axis: SIMD3(0, 1, 0)))
+        head.columns.3 = SIMD4(0.1, 1.25, -0.1, 1)
+        inputs.head = head
+        for i in 0..<600 {
+            let commands: [DriveCommand] = i == 300 ? [.recover] : i == 450 ? [.togglePause] : i == 480 ? [.togglePause] : []
+            let a = loop.update(dt: Self.display, inputs: inputs, commands: commands)
+            let b = runner.frame(dt: Self.display, inputs: inputs, commands: commands)
+            XCTAssertEqual(a.frame, b.frame, "frame \(i)")
+            XCTAssertEqual(a.pose, b.pose, "frame \(i)")
+            XCTAssertEqual(a.rivals, b.rivals, "frame \(i)")
+            XCTAssertEqual(a.rig.world, b.rig.world, "frame \(i)")
+            XCTAssertEqual(a.fade, b.fade, "frame \(i)")
+            XCTAssertEqual(a.vignette, b.vignette, "frame \(i)")
+            XCTAssertEqual(a.phase, b.phase, "frame \(i)")
+            XCTAssertEqual(a.hold, b.hold, "frame \(i)")
+            XCTAssertEqual(a.events, b.events, "frame \(i)")
+            XCTAssertEqual(a.hud, b.hud, "frame \(i)")
+            XCTAssertEqual(a.spoken, b.spoken, "frame \(i)")
+        }
+        XCTAssertEqual(runner.calibration, RigCalibration.from(head: head))
+        XCTAssertEqual(runner.calibration, loop.calibration)
+        XCTAssertEqual(runner.time, loop.time, accuracy: 1e-9)
+        XCTAssertEqual(runner.sync { $0.core.frame.tick }, loop.core.frame.tick)
+        XCTAssertGreaterThan(runner.takeStats().ticks, 200)
+    }
+
+    /// The game on its own thread, drawn in real time: the count is heard once, the game runs at
+    /// its sixty ticks a second, every frame the display is given is a frame of the same race the
+    /// loop runs by itself, and the cab is drawn on the way between two of that race's ticks.
+    func testTheThreadedDriveIsTheSameDriveTickForTick() throws {
+        // the same race, a tick a call (no thread): its frame and the cab's pose at every tick
+        let alone = try Self.makeLoop(.race(rivals: 3, seed: 7), autodrive: true)
+        var frames: [Int: DriveFrame] = [:], poses: [Int: DrivePose] = [:]
+        poses[0] = alone.standing().pose
+        frames[0] = alone.standing().frame
+        for _ in 0..<480 {
+            let step = alone.advance(dt: alone.core.info.dt, inputs: DriveLoop.Inputs(), pace: .tick(away: false))
+            XCTAssertEqual(step.ticks, 1)
+            frames[step.frame.tick] = step.frame
+            poses[step.frame.tick] = step.pose
+        }
+
+        let runner = try makeRunner(.race(rivals: 3, seed: 7), threaded: true)
+        defer { runner.stop() }
+        XCTAssertTrue(runner.threaded)
+        XCTAssertEqual(runner.plan, .race(rivals: 3, seed: 7))
+        XCTAssertEqual(runner.race?.rivals.count, 3)
+        XCTAssertEqual(runner.rivals.count, 3, "the grid, before the first frame")
+        var labels: [String] = [], spoken: [String] = [], counts: [String] = []
+        var ticks = 0, seen = 0, last = -1, off = 0.0, inside = 0
+        let work = draw(runner, seconds: 6) { out in
+            for e in out.events where e.type == "count" || e.type == "go" { labels.append(e.label ?? "?") }
+            spoken += out.spoken
+            if let c = out.hud?.race?.count, counts.last != c { counts.append(c) }
+            ticks += out.ticks
+            let tick = out.frame.tick
+            XCTAssertGreaterThanOrEqual(tick, last, "the display never goes back a tick")
+            last = tick
+            XCTAssertEqual(out.rivals.count, 3)
+            guard let frame = frames[tick], let b = poses[tick] else { return }
+            seen += 1
+            XCTAssertEqual(out.frame, frame, "tick \(tick) on the game's thread is the loop's own tick \(tick)")
+            // the cab is on the straight way from the tick before to this one
+            let a = poses[tick - 1] ?? b
+            let ab = hypot(b[.x] - a[.x], b[.z] - a[.z])
+            let ap = hypot(out.pose[.x] - a[.x], out.pose[.z] - a[.z]), pb = hypot(b[.x] - out.pose[.x], b[.z] - out.pose[.z])
+            off = max(off, ap + pb - ab)
+            if ap > 1e-4, pb > 1e-4 { inside += 1 }
+        }
+        let stats = runner.takeStats()
+        print("threaded race, 3 rivals, 6 s: \(work.count) frames, \(ticks) ticks, a tick \(String(format: "median %.2f ms, p95 %.2f ms, worst %.2f ms", stats.tickMedian, stats.tickP95, stats.tickWorst)); \(stats.starved) frames held; drawn \(String(format: "%.1f", stats.lag)) ms behind; the frame's call \(Self.ms(work))")
+        XCTAssertEqual(labels, ["3", "2", "1", "Go"])
+        XCTAssertEqual(spoken, ["3", "2", "1", "Go"], "each line reaches the display once")
+        XCTAssertEqual(counts, ["3", "2", "1", "Go"])
+        XCTAssertGreaterThan(ticks, 240, "six seconds are about 360 ticks")
+        XCTAssertLessThan(ticks, 380)
+        XCTAssertEqual(stats.ticks, ticks)
+        XCTAssertGreaterThan(seen, 200, "frames of the race's first eight seconds were compared")
+        XCTAssertLessThan(off, 1e-6, "the cab is drawn between two ticks of the same race")
+        XCTAssertGreaterThan(inside, 20, "and on frames between two ticks it is drawn part of the way: \(inside) such frames")
+        XCTAssertLessThan(stats.starved, work.count / 4, "the display seldom has no newer tick to draw toward")
+        XCTAssertGreaterThanOrEqual(stats.lag, DriveRunner.lagRange.lowerBound * 1000 - 1e-9)
+        XCTAssertLessThanOrEqual(stats.lag, DriveRunner.lagRange.upperBound * 1000 + 1e-9)
+    }
+
+    /// What the player asks reaches the game's thread once and comes back to the display: pause and
+    /// resume, a new drive, recenter (the display's own), a question between two ticks; and the
+    /// game waits while no frame is drawn.
+    func testCommandsReachTheGamesThreadAndItWaitsForTheDisplay() throws {
+        let runner = try makeRunner(.cruise, threaded: true, autodrive: false)
+        defer { runner.stop() }
+        var inputs = DriveLoopTests.cruising()
+        XCTAssertNil(runner.race)
+        XCTAssertEqual(runner.plan, .cruise)
+        // before the first frame is asked for, the game has not run
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(runner.sync { $0.core.frame.tick }, 0)
+
+        var ticks = 0, tick = 0, routeS = 0.0, fade = 0.0
+        draw(runner, seconds: 1.5, inputs: inputs) { out in ticks += out.ticks; tick = out.frame.tick; routeS = out.frame.routeS; fade = out.fade }
+        XCTAssertGreaterThan(ticks, 60, "a second and a half are about 90 ticks")
+        XCTAssertLessThan(ticks, 100)
+        XCTAssertGreaterThan(routeS, 24.5, "the cab pulled away from the grid")
+        XCTAssertEqual(fade, 0, "the opening fade is gone")
+
+        // pause: the game stops within a few frames, and stays stopped
+        var changes = 0, phase = DrivePhase.driving
+        draw(runner, seconds: 0.4, inputs: inputs, commands: [.togglePause]) { out in if out.phaseChanged { changes += 1 }; phase = out.phase; tick = out.frame.tick }
+        XCTAssertEqual(phase, .paused)
+        XCTAssertEqual(changes, 1, "the pause reaches the display once")
+        let pausedAt = tick
+        ticks = 0
+        draw(runner, seconds: 0.4, inputs: inputs) { out in ticks += out.ticks; tick = out.frame.tick; XCTAssertEqual(out.vignette, 0) }
+        XCTAssertEqual(ticks, 0)
+        XCTAssertEqual(tick, pausedAt)
+        changes = 0
+        draw(runner, seconds: 0.5, inputs: inputs, commands: [.togglePause]) { out in if out.phaseChanged { changes += 1 }; phase = out.phase; ticks += out.ticks }
+        XCTAssertEqual(phase, .driving)
+        XCTAssertEqual(changes, 1)
+        XCTAssertGreaterThan(ticks, 15)
+
+        // no frame for a second (the app out of sight): the game waits instead of driving on unseen
+        draw(runner, seconds: 0.1, inputs: inputs) { out in tick = out.frame.tick }
+        let before = tick
+        Thread.sleep(forTimeInterval: 1.0)
+        draw(runner, seconds: 0.2, inputs: inputs) { out in tick = out.frame.tick }
+        XCTAssertGreaterThan(tick, before, "and drives on when the frames are back")
+        XCTAssertLessThan(tick - before, 36, "a second unseen ran \(tick - before) ticks (over 60 if the game had not waited)")
+
+        // recenter is the display's own: the head pose now
+        var head = simd_float4x4(simd_quatf(angle: -0.6, axis: SIMD3(0, 1, 0)))
+        head.columns.3 = SIMD4(0.2, 1.1, 0.3, 1)
+        inputs.head = head
+        _ = runner.frame(dt: Self.display, inputs: inputs)
+        XCTAssertTrue(runner.recentered)
+        XCTAssertEqual(runner.calibration, RigCalibration.from(head: head), "the first tracked pose centres the seat")
+        var moved = head
+        moved.columns.3 = SIMD4(-0.3, 1.2, 0, 1)
+        inputs.head = moved
+        _ = runner.frame(dt: Self.display, inputs: inputs)
+        XCTAssertEqual(runner.calibration, RigCalibration.from(head: head))
+        _ = runner.frame(dt: Self.display, inputs: inputs, commands: [.recenter])
+        XCTAssertEqual(runner.calibration, RigCalibration.from(head: moved))
+
+        // a race: the drive begins again once, behind a black fade, and the display has the new race
+        var restarts = 0, black = 0.0
+        draw(runner, seconds: 0.5, inputs: inputs, commands: [.start(.race(rivals: 1, seed: 3))]) { out in
+            if out.restarted { restarts += 1; black = out.fade }
+        }
+        XCTAssertEqual(restarts, 1)
+        XCTAssertGreaterThan(black, 0.9)
+        XCTAssertEqual(runner.plan, .race(rivals: 1, seed: 3))
+        XCTAssertEqual(runner.race?.rivals.count, 1)
+        XCTAssertEqual(runner.rivals.count, 1)
+        restarts = 0
+        var cruising: DriveFrame?
+        draw(runner, seconds: 0.5, inputs: inputs, commands: [.start(.cruise)]) { out in
+            if out.restarted { restarts += 1 }
+            cruising = out.frame
+        }
+        XCTAssertEqual(restarts, 1)
+        XCTAssertNil(runner.race)
+        XCTAssertEqual(runner.plan, .cruise)
+        XCTAssertEqual(cruising?.inRace, false)
+        XCTAssertTrue(runner.rivals.isEmpty)
+
+        // a question between two ticks, and the end
+        XCTAssertNotNil(runner.sync { $0.core.humChord.count })
+        XCTAssertEqual(runner.sync { $0.phase }, .driving)
+        runner.stop()
+        XCTAssertNil(runner.sync { $0.core.frame.tick }, "the game's thread has ended")
+        _ = runner.frame(dt: Self.display, inputs: inputs)
+        let after = runner.frame(dt: Self.display, inputs: inputs)
+        XCTAssertEqual(after.ticks, 0, "a frame after the end shows the drive as it stood")
+        XCTAssertEqual(after.phase, .driving)
+        runner.stop()
+    }
+
+    /// A drive that cannot be made says so on the caller's thread.
+    func testADriveThatCannotBeMadeThrowsWhereItWasAsked() {
+        XCTAssertThrowsError(try DriveRunner(threaded: true) { throw DriveCoreError.missing("the test's drive") })
+        XCTAssertThrowsError(try DriveRunner(threaded: false) { throw DriveCoreError.missing("the test's drive") })
+    }
+
+    /// What the thread is for: the work a drawn frame costs the thread that draws it, with the game
+    /// inside the frame and with the game on its own thread. The CI job runs this again with
+    /// JavaScriptCore's JIT off, as an app's JavaScriptCore is on the headset: that line is the one to read.
+    func testATickDoesNotHoldTheThreadThatDraws() throws {
+        let jit = ProcessInfo.processInfo.environment["JSC_useJIT"] ?? "default"
+        var lines: [Bool: [Double]] = [:]
+        for threaded in [false, true] {
+            let runner = try makeRunner(.race(rivals: 3, seed: 7), threaded: threaded)
+            defer { runner.stop() }
+            // through the count and into the race, then five seconds of racing
+            draw(runner, seconds: 5)
+            _ = runner.takeStats()
+            var racing = true
+            let work = draw(runner, seconds: 5) { out in racing = racing && out.frame.racePhase == .racing }
+            let stats = runner.takeStats()
+            XCTAssertTrue(racing)
+            lines[threaded] = work
+            let ticks = String(format: "a tick median %.2f ms, p95 %.2f ms, worst %.2f ms", stats.tickMedian, stats.tickP95, stats.tickWorst)
+            let held = threaded ? "; \(stats.starved) of \(stats.frames) frames held, drawn \(String(format: "%.1f", stats.lag)) ms behind" : ""
+            print("drawing thread, 3 rivals (JIT \(jit)), the game \(threaded ? "on its own thread" : "inside the frame"): a frame's call \(Self.ms(work)); \(stats.ticks) ticks, \(ticks)\(held)")
+            XCTAssertGreaterThan(stats.ticks, 150, "five seconds of the race are about 300 ticks")
+        }
+        let inside = lines[false]!.sorted(), own = lines[true]!.sorted()
+        XCTAssertLessThan(own[own.count / 2], 0.001, "with the game on its own thread a frame's call is a blend and a rig, not a tick")
+        XCTAssertLessThan(own[own.count * 95 / 100], max(0.002, inside[inside.count * 95 / 100]), "and is no dearer than the game inside the frame")
+    }
+}

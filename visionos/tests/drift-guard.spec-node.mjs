@@ -175,3 +175,78 @@ test('the floating arrows are still placed, drawn and worded as waterfront/race/
   assert.ok(view.includes('<path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/>') && view.includes('transform:rotate(${angle.toFixed(0)}deg)') && view.includes('transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)'));
   assert.ok(panels.includes('Image(systemName: "arrow.up").rotationEffect(.radians(turn.angle))') && panels.includes('Image(systemName: "arrow.up").rotationEffect(.radians(back.bearing))'));
 });
+
+// ---------- the game on a thread of its own ----------
+// DriveRunner ticks the game on its own thread and the display draws between the last two ticks'
+// poses (DrivePose.between). That is the web game's own drawing only while the game mixes as it
+// does today: the cab's whole pose (driving-pose.mjs drivingPose), and of a rival where it is, the
+// way it points and its speed (race/rival-driver.mjs daxPoseAt), the rest the later tick's.
+test('between two ticks the game still mixes the cab and the rivals as the display does', async () => {
+  const pose = read('waterfront/driving-pose.mjs'), driver = read('waterfront/race/rival-driver.mjs'), index = read('waterfront/race/index.js');
+  assert.ok(pose.includes('const mix = (a, b) => a + (b - a) * alpha;') && pose.includes('const car = { ...after };'), 'a straight mix over the later tick');
+  assert.ok(pose.includes("for (const key of ['x', 'y', 'z', 'speed', 'lateral', 'steer', 'pitch', 'roll'])"), 'what of the car is mixed');
+  assert.ok(pose.includes('car.heading = before.heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;'), 'the heading the short way round');
+  assert.ok(pose.includes('const turnMix = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * alpha;')
+    && pose.includes('offset: mix(previousSprings.offset, springs.offset),') && pose.includes('pitch: turnMix(previousSprings.pitch, springs.pitch),')
+    && pose.includes('roll: turnMix(previousSprings.roll, springs.roll),') && pose.includes('wheels: springs.wheels.map((height, i) => mix(previousSprings.wheels[i], height)),'), 'the springs');
+  assert.ok(driver.includes('return { ...b, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, heading: a.heading + wrap(b.heading - a.heading) * t,')
+    && driver.includes('speed: a.speed + (b.speed - a.speed) * t };'), 'a rival: where it is, the way it points, its speed');
+  assert.ok(index.includes('pose: daxPoseAt(it.d, alpha), susp: it.d.susp,'), 'and its springs are the later tick\'s');
+  const session = read('visionos/core/race-session.mjs');
+  assert.ok(session.includes('rivalPose: (i, alpha = 1) => ({ car: daxPoseAt(rivals[i].d, alpha), springs: rivals[i].d.susp }),'));
+  // The app's side of it.
+  const fields = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveFields.swift');
+  const runner = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveRunner.swift');
+  assert.ok(fields.includes('case .x, .y, .z, .speed:') && fields.includes('case .grounded, .tumble:') && fields.includes('guard mix == .cab else { break }'), 'DrivePose.between');
+  assert.ok(runner.includes('shown.pose = DrivePose.between(a.step.pose, b.step.pose, t)') && runner.includes('DrivePose.between($0, $1, t, mix: .rival)'), 'DriveRunner draws with it');
+});
+
+test('a pose mixed from two ticks\' poses is the game\'s own drawing at 90 Hz', async () => {
+  const { createDriveCore, POSE_FIELDS } = await import('../core/drive-core.mjs');
+  const { SLICE_FILE } = await import('../tools/export-slice.mjs');
+  const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+  const DT = 1 / 60, HZ = 90, W = POSE_FIELDS.length;
+  // DrivePose.between (DriveFields.swift), written out again: RunnerTests holds the Swift itself to the game on the Mac.
+  const short = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  const LATER = new Set(['grounded', 'tumble']), TURNS = new Set(['heading', 'springPitch', 'springRoll']), RIVAL = new Set(['x', 'y', 'z', 'heading', 'speed']);
+  const between = (a, b, t, rival = false) => a.map((v, i) => {
+    const f = POSE_FIELDS[i % W];
+    if (LATER.has(f) || (rival && !RIVAL.has(f))) return b[i];
+    return TURNS.has(f) ? v + short(v, b[i]) * t : v + (b[i] - v) * t;
+  });
+  // The game's way (its mix at the frame's place between the ticks, its body filter at the frame's
+  // dt) beside the thread's way (each tick's own pose, mixed on the display).
+  const game = createDriveCore(json), ticks = createDriveCore(json);
+  for (const core of [game, ticks]) core.startRace({ rivals: 3, seed: 7 });
+  let acc = 0, before = ticks.renderPacked(1, DT), after = before, rivalsBefore = ticks.rivalsPacked(1), rivalsAfter = rivalsBefore;
+  const sprung = [];
+  let worst = 0, worstRival = 0, fastest = 0;
+  for (let frame = 0; frame < 25 * HZ; frame++) {
+    acc += 1 / HZ;
+    const steps = Math.floor(acc / DT);
+    acc -= steps * DT;
+    for (let i = 0; i < steps; i++) {
+      game.stepRaceDriver({ boost: true });
+      ticks.stepRaceDriver({ boost: true });
+      before = after; after = ticks.renderPacked(1, DT);
+      rivalsBefore = rivalsAfter; rivalsAfter = ticks.rivalsPacked(1);
+    }
+    const alpha = acc / DT;
+    const drawn = game.renderPacked(alpha, 1 / HZ), mixed = between(before, after, alpha);
+    POSE_FIELDS.forEach((f, i) => {
+      const apart = Math.abs(drawn[i] - mixed[i]);
+      if (f.startsWith('spring')) sprung.push(apart); else worst = Math.max(worst, apart);
+    });
+    const theirs = game.rivalsPacked(alpha), mine = between(rivalsBefore, rivalsAfter, alpha, true);
+    assert.equal(theirs.length, 3 * W);
+    theirs.forEach((v, i) => { worstRival = Math.max(worstRival, Math.abs(v - mine[i])); });
+    fastest = Math.max(fastest, drawn[POSE_FIELDS.indexOf('speed')]);
+  }
+  assert.ok(fastest > 20, `the race was run: ${fastest.toFixed(1)} m/s`);
+  assert.ok(worst < 1e-9, `the cab, its wheels and its steering to the last digits: ${worst}`);
+  assert.ok(worstRival < 1e-9, `every rival to the last digits: ${worstRival}`);
+  // (the sprung body's filter runs once a tick instead of once a frame: millimetres)
+  sprung.sort((a, b) => a - b);
+  assert.ok(sprung[Math.floor(sprung.length * .99)] < .003, `the sprung body within 3 mm on 99 frames of 100: ${sprung[Math.floor(sprung.length * .99)]}`);
+  assert.ok(sprung[sprung.length >> 1] < .0005, `and half a millimetre on most: ${sprung[sprung.length >> 1]}`);
+});

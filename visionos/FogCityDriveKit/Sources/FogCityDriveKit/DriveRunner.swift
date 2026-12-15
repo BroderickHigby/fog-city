@@ -1,0 +1,383 @@
+import Foundation
+import simd
+
+/// Runs a drive for the display, the game on a thread of its own.
+///
+/// An app's JavaScriptCore has no JIT on the headset, and a race tick is the game's whole race for
+/// every car: milliseconds of work, sometimes a whole frame's worth. Run inside the frame that
+/// draws it (`threaded: false`, DriveLoop.update), a slow tick holds the picture still, and in a
+/// headset that is the whole street stopping for a moment around the player.
+///
+/// Threaded, the game's thread makes the drive's JavaScript context and runs it, one tick every
+/// sixtieth of a second on its own clock, each tick stamped with the moment its state is for. The
+/// display's thread keeps the last ticks and draws a little behind the newest one, at the pose
+/// between the two ticks around that moment (DrivePose.between: the mix the web game itself draws
+/// with), so a tick that takes long to work out is not seen as long as it arrives within that
+/// margin. The margin follows what ticks have cost lately (`lagRange`). The rig, the vignette and
+/// the fade (DrivePresenter) stay on the display's thread, at the display's rate.
+///
+/// Which thread touches what: the loop and its JavaScript context belong to the game's thread
+/// (`sync` asks it something between two ticks); everything public here is for the display's
+/// thread; the two meet only under `lock`.
+public final class DriveRunner: @unchecked Sendable {
+    /// The game's thread at work, read by `takeStats()` for the app's log lines and the tests.
+    public struct Stats: Equatable {
+        /// Ticks run since the last reading, and what one cost to work out (milliseconds).
+        public var ticks = 0
+        public var tickMedian = 0.0
+        public var tickP95 = 0.0
+        public var tickWorst = 0.0
+        /// Frames drawn since the last reading, and how many of them had no newer tick to draw
+        /// toward while the game was running (the picture held still for that frame).
+        public var frames = 0
+        public var starved = 0
+        /// How far behind the newest tick's moment the display draws now (milliseconds).
+        public var lag = 0.0
+    }
+
+    /// The display draws this far behind the newest tick's moment (seconds): 1.25 times the dearest
+    /// of the last five seconds' ticks and 2 ms, kept within this range.
+    public static let lagRange: ClosedRange<Double> = 0.004...(2.0 / 60)
+    /// No frame asked for this long (the app is out of sight, the display's thread is stuck): the
+    /// game waits, so it never runs on unseen for longer than this.
+    public static let stallAfter: Double = 0.1
+    /// The game's thread this many ticks late drops the time instead of chasing it.
+    public static let dropAfter: Double = 3
+
+    public let threaded: Bool
+
+    // The display's view of the drive, as of the newest tick.
+    /// The race on now, or nil in a free drive.
+    public private(set) var race: RaceInfo?
+    /// How the race ended, from the line until the next start.
+    public private(set) var result: RaceResult?
+    /// What the device keeps between races (DriveLoop.kept).
+    public private(set) var kept: [String: String] = [:]
+    public private(set) var plan: DrivePlan = .cruise
+    /// Seconds the drive has run (DriveLoop.time).
+    public private(set) var time: Double = 0
+    /// The race's other cars at the newest tick (to place them when a race is set up).
+    public private(set) var rivals: [DrivePose] = []
+
+    public var calibration: RigCalibration {
+        get { presenter.calibration }
+        set { presenter.calibration = newValue }
+    }
+    public var recentered: Bool { presenter.recentered }
+
+    /// One tick of the game's thread, as the display's thread gets it.
+    private struct Tick {
+        var step: DriveLoop.Step
+        /// The moment this tick's state is for, on the runner's clock.
+        var due: Double
+        /// Not to be drawn as a move from the tick before: a restart, a put-back, or time dropped.
+        var cut: Bool
+        /// Seconds the tick took to work out.
+        var cost: Double
+        var race: RaceInfo?
+        var result: RaceResult?
+        var kept: [String: String]
+        var plan: DrivePlan
+        var time: Double
+        /// The driver's eye in the cab (the rig's, from the loop).
+        var eye: SIMD3<Double>
+    }
+
+    private final class Box<T> { var value: T? }
+
+    private let clock: @Sendable () -> Double
+    private var presenter = DrivePresenter(eye: SIMD3<Double>(0, 0, 0))
+    /// The game's thread's own once it runs; the caller's when not threaded.
+    private var loop: DriveLoop?
+
+    // Shared by the two threads, under `lock`.
+    private let lock = NSLock()
+    private var alive = true
+    /// The display has asked for its first frame (the game does not run ahead of it).
+    private var begun = false
+    private var inputs = DriveLoop.Inputs()
+    private var pending: [DriveCommand] = []
+    private var lastFrameAt: Double = 0
+    private var ready: [Tick] = []
+    private var jobs: [(DriveLoop) -> Void] = []
+    private var failure: Error?
+    private let finished = DispatchSemaphore(value: 0)
+    private var joined = false
+
+    // The display's thread only.
+    private var buffer: [Tick] = []
+    private var lag: Double = 1.0 / 60
+    private var recent: [Double] = []
+    private var costs: [Double] = []
+    private var frames = 0
+    private var starved = 0
+
+    /// `make` builds the drive: on the game's thread when threaded (the JavaScript context then
+    /// belongs to that thread, and JavaScriptCore's own housekeeping with it), else here.
+    public init(threaded: Bool, clock: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime },
+                make: @escaping @Sendable () throws -> DriveLoop) throws {
+        self.threaded = threaded
+        self.clock = clock
+        lastFrameAt = clock()
+        if threaded {
+            let started = DispatchSemaphore(value: 0)
+            let thread = Thread { [self] in
+                run(make: make, started: started)
+                finished.signal()
+            }
+            thread.name = "Fog City drive"
+            thread.qualityOfService = .userInteractive
+            // (the game's code recurses on this stack, and the main thread's is the size it was written for)
+            thread.stackSize = 8 << 20
+            thread.start()
+            started.wait()
+            lock.lock()
+            let failed = failure
+            let standing = ready
+            ready.removeAll()
+            lock.unlock()
+            if let failed {
+                finished.wait()
+                joined = true
+                throw failed
+            }
+            buffer = standing
+        } else {
+            let loop = try make()
+            self.loop = loop
+            buffer = [snapshot(loop, loop.standing(), due: clock(), cut: true, cost: 0)]
+        }
+        presenter = DrivePresenter(eye: buffer[0].eye)
+        adopt(buffer[0])
+    }
+
+    deinit { stop() }
+
+    /// End the game's thread (the drive is over). Frames asked for after it show the drive as it stood.
+    public func stop() {
+        guard threaded else { return }
+        lock.lock()
+        alive = false
+        lock.unlock()
+        if !joined {
+            finished.wait()
+            joined = true
+        }
+    }
+
+    /// Ask the drive something between two ticks and wait for the answer (for setting up: it holds
+    /// the caller until the game's thread is free, up to a tick).
+    public func sync<T>(_ body: @escaping @Sendable (DriveLoop) -> T) -> T? {
+        guard threaded else { return loop.map(body) }
+        let box = Box<T>()
+        let done = DispatchSemaphore(value: 0)
+        lock.lock()
+        let running = alive
+        if running { jobs.append { loop in box.value = body(loop); done.signal() } }
+        lock.unlock()
+        guard running else { return nil }
+        done.wait()
+        return box.value
+    }
+
+    // MARK: the game's thread
+
+    private func snapshot(_ loop: DriveLoop, _ step: DriveLoop.Step, due: Double, cut: Bool, cost: Double) -> Tick {
+        Tick(step: step, due: due, cut: cut || step.restarted || step.events.contains { $0.type == "recover" }, cost: cost,
+             race: loop.core.race, result: loop.result, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
+    }
+
+    private func run(make: () throws -> DriveLoop, started: DispatchSemaphore) {
+        let loop: DriveLoop
+        do {
+            loop = try make()
+        } catch {
+            lock.lock()
+            failure = error
+            lock.unlock()
+            started.signal()
+            return
+        }
+        self.loop = loop
+        let dt = loop.core.info.dt
+        var planned = clock()
+        lock.lock()
+        ready.append(snapshot(loop, loop.standing(), due: planned, cut: true, cost: 0))
+        lock.unlock()
+        started.signal()
+        var idleSince: Double?
+        var cutNext = false
+        while true {
+            lock.lock()
+            let alive = self.alive
+            let begun = self.begun
+            let seen = lastFrameAt
+            let asked = jobs
+            jobs.removeAll()
+            lock.unlock()
+            for job in asked { job(loop) }
+            guard alive else { return }
+            guard begun else {
+                Thread.sleep(forTimeInterval: dt / 2)
+                planned = clock()
+                cutNext = true
+                continue
+            }
+            let now = clock()
+            if now - seen > DriveRunner.stallAfter {
+                // No frame is being drawn: the game waits where it is.
+                if idleSince == nil { idleSince = seen }
+                Thread.sleep(forTimeInterval: dt / 2)
+                continue
+            }
+            if idleSince == nil, now < planned {
+                wait(min(planned - now, dt))
+                continue
+            }
+            var cut = cutNext, away = false
+            cutNext = false
+            if let since = idleSince {
+                // The frames are back: from now, and a race counts in again if they were gone for long.
+                away = now - since > DriveLoop.awayAfter
+                idleSince = nil
+                planned = now
+                cut = true
+            } else if now - planned > DriveRunner.dropAfter * dt {
+                planned = now
+                cut = true
+            }
+            lock.lock()
+            let inputs = self.inputs
+            let commands = pending
+            pending.removeAll()
+            lock.unlock()
+            let step = loop.advance(dt: dt, inputs: inputs, commands: commands, pace: .tick(away: away))
+            let tick = snapshot(loop, step, due: planned + dt, cut: cut, cost: clock() - now)
+            lock.lock()
+            ready.append(tick)
+            lock.unlock()
+            planned += dt
+        }
+    }
+
+    /// Wait on the game's thread with its run loop running: JavaScriptCore schedules its garbage
+    /// collection on the run loop of the thread that made the context, which is this one, so the
+    /// collecting falls between two ticks. (A run loop with nothing scheduled returns at once.)
+    private func wait(_ seconds: Double) {
+        let until = clock() + seconds
+        if CFRunLoopRunInMode(CFRunLoopMode.defaultMode, seconds, false) != .timedOut {
+            let left = until - clock()
+            if left > 0 { Thread.sleep(forTimeInterval: left) }
+        }
+    }
+
+    // MARK: the display's thread
+
+    private func adopt(_ tick: Tick) {
+        race = tick.race
+        result = tick.result
+        kept = tick.kept
+        plan = tick.plan
+        time = tick.time
+        rivals = tick.step.rivals
+    }
+
+    /// One drawn frame of `rawDt` seconds: hands the game the controls and what the player asked
+    /// for, and returns what to draw now.
+    public func frame(dt rawDt: Double, inputs: DriveLoop.Inputs, commands: [DriveCommand] = []) -> DriveLoop.Output {
+        let dt = min(max(rawDt, 0), 0.1)
+        let recenter = commands.contains(.recenter)
+        frames += 1
+        guard threaded else {
+            guard let loop else { return presenter.present(buffer[0].step, dt: dt, inputs: inputs, recenter: recenter) }
+            let began = clock()
+            let step = loop.advance(dt: rawDt, inputs: inputs, commands: commands)
+            let ended = clock()
+            for _ in 0..<step.ticks { costs.append((ended - began) / Double(step.ticks)) }
+            buffer[0] = snapshot(loop, step, due: ended, cut: false, cost: 0)
+            adopt(buffer[0])
+            return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
+        }
+        let now = clock()
+        lock.lock()
+        self.inputs = inputs
+        for command in commands where command != .recenter { pending.append(command) }
+        lastFrameAt = now
+        begun = true
+        let fresh = ready
+        ready.removeAll(keepingCapacity: true)
+        lock.unlock()
+
+        // What the new ticks say once: their events and lines, a restart, a change of phase.
+        var events: [DriveEvent] = [], spoken: [String] = []
+        var ticks = 0, restarted = false, phaseChanged = false, askedRecover = false
+        var guide: GuideCue?, hud: DriveHUD?
+        for tick in fresh {
+            events += tick.step.events
+            spoken += tick.step.spoken
+            ticks += tick.step.ticks
+            restarted = restarted || tick.step.restarted
+            phaseChanged = phaseChanged || tick.step.phaseChanged
+            askedRecover = askedRecover || tick.step.askedRecover
+            if guide == nil { guide = tick.step.guide }
+            if let fresher = tick.step.hud { hud = fresher }
+            if tick.step.ticks > 0 {
+                costs.append(tick.cost)
+                recent.append(tick.cost)
+            }
+        }
+        buffer += fresh
+        if recent.count > 300 { recent.removeFirst(recent.count - 300) }
+        let newest = buffer[buffer.count - 1]
+        adopt(newest)
+
+        // The margin: toward what the dearest recent tick needs, widening quickly (a short slowing
+        // of the picture) and narrowing slowly.
+        let want = min(max((recent.max() ?? 0) * 1.25 + 0.002, DriveRunner.lagRange.lowerBound), DriveRunner.lagRange.upperBound)
+        lag += min(max(want - lag, -0.01 * dt), 0.25 * dt)
+        let at = now - lag
+
+        // The last tick whose moment has come, and the pose on the way to the one after it.
+        var first = 0
+        while first + 1 < buffer.count, buffer[first + 1].due <= at { first += 1 }
+        if first > 0 { buffer.removeFirst(first) }
+        let a = buffer[0]
+        var shown = a.step
+        if buffer.count > 1 {
+            let b = buffer[1]
+            if !b.cut, at > a.due, b.due > a.due {
+                let t = (at - a.due) / (b.due - a.due)
+                shown = b.step
+                shown.pose = DrivePose.between(a.step.pose, b.step.pose, t)
+                if a.step.rivals.count == b.step.rivals.count {
+                    shown.rivals = zip(a.step.rivals, b.step.rivals).map { DrivePose.between($0, $1, t, mix: .rival) }
+                }
+            }
+        } else if a.step.ticks > 0, at > a.due + 0.0005 {
+            starved += 1
+        }
+        let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
+                                  phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
+                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover)
+        return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
+    }
+
+    /// The game's thread at work since the last reading.
+    public func takeStats() -> Stats {
+        var stats = Stats()
+        let sorted = costs.sorted()
+        stats.ticks = sorted.count
+        if !sorted.isEmpty {
+            stats.tickMedian = sorted[sorted.count / 2] * 1000
+            stats.tickP95 = sorted[min(sorted.count - 1, sorted.count * 95 / 100)] * 1000
+            stats.tickWorst = sorted[sorted.count - 1] * 1000
+        }
+        stats.frames = frames
+        stats.starved = starved
+        stats.lag = threaded ? lag * 1000 : 0
+        costs.removeAll(keepingCapacity: true)
+        frames = 0
+        starved = 0
+        return stats
+    }
+}

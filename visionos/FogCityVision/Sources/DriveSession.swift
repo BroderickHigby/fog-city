@@ -4,9 +4,10 @@ import UIKit
 import simd
 import FogCityDriveKit
 
-/// One drive: loads the slice's scene and, each displayed frame, runs the kit's DriveLoop (the
-/// game's driving code at its fixed 60 Hz with the player's controls, pause, finish, recoveries,
-/// the cockpit rig, comfort and Bay FM's guide cues) and applies what it says: the world placed
+/// One drive: loads the slice's scene and, each displayed frame, asks the kit's DriveRunner for the
+/// frame to draw (the game's driving code at its fixed 60 Hz on a thread of its own, with the
+/// player's controls, pause, finish, recoveries, the cockpit rig, comfort and Bay FM's guide cues;
+/// DriveLoop is that drive) and applies what it says: the world placed
 /// around the seated player (the world turns about the vertical and slides; the horizon stays
 /// level), the cab and its wheels, the props the car knocks over, the overlays and the sound.
 /// In the opening race it also draws the other cars, the NOS bottles and the gate at the line.
@@ -52,7 +53,7 @@ final class DriveSession {
     private var arrowBoards: [(entity: Entity, at: SIMD3<Float>, side: Float)] = []
     private var arrowsShown: (next: Int, on: Bool)?
 
-    private var loop: DriveLoop?
+    private var runner: DriveRunner?
     private var manifest: SceneManifest?
     private var sceneDir: URL?
     private let input = GameInput()
@@ -93,7 +94,6 @@ final class DriveSession {
             let manifest = try SceneManifest.load(dir.appendingPathComponent("scene.json"))
             self.manifest = manifest
             let slice = try SliceData.load(sliceURL)
-            let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL)
             await Task.yield()
             let builder = FCMeshBuilder()
             let city = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file)), name: "city")
@@ -152,24 +152,33 @@ final class DriveSession {
             root.addChild(headAnchor)
             vignetteEntity = ring
             fadeEntity = fade
-            let loop = DriveLoop(core: core, slice: slice, eye: manifest.eye, plan: model.nextPlan(), kept: model.raceKept)
-            loop.autodrive = model.autodrive
-            self.loop = loop
+            // The game's code runs on a thread of its own, which makes its JavaScript context there
+            // (-simThread NO: inside the frame that draws it, as a check against that thread).
+            let eye = manifest.eye, plan = model.nextPlan(), kept = model.raceKept, autodrive = model.autodrive
+            let runner = try DriveRunner(threaded: model.simThread) {
+                let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL)
+                let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)
+                loop.autodrive = autodrive
+                return loop
+            }
+            self.runner = runner
             setUpRace()
             await Task.yield()
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
-            let sound = DriveAudio(chord: core.humChord, tracks: tracks)
+            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
-            for n in 0...3 { sound.setChime(n, samples: core.chime(count: n, rate: sound.sampleRate)) }
+            let rate = sound.sampleRate
+            let chimes = runner.sync { loop in (0...3).map { loop.core.chime(count: $0, rate: rate) } } ?? []
+            for (n, samples) in chimes.enumerated() { sound.setChime(n, samples: samples) }
             sound.start()
             sound.setMusic(model.bayFmOn)
             audio = sound
-            if loop.plan.isRace { model.assist.moving = true }
+            if runner.plan.isRace { model.assist.moving = true }
             loaded = true
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(props.count) props")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(props.count) props; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -233,12 +242,12 @@ final class DriveSession {
         for b in arrowBoards { b.entity.removeFromParent() }
         arrowBoards.removeAll()
         arrowsShown = nil
-        guard let loop, let race = loop.core.race, let dir = sceneDir else { return }
+        guard let runner, let race = runner.race, let dir = sceneDir else { return }
         racing = race.rivals.map(\.id)
+        let poses = runner.rivals
         for (i, id) in racing.enumerated() {
             guard let car = rivalCar(id) else { continue }
             car.chassis.isEnabled = true
-            let poses = loop.core.rivalPoses(alpha: 1)
             if i < poses.count { place(id, poses[i], dt: 0) }
         }
         if let view = manifest?.race?.cell {
@@ -302,7 +311,7 @@ final class DriveSession {
             }
             if !on { for board in arrowBoards { board.entity.isEnabled = false } }
         }
-        guard on, let rules = loop?.core.race?.arrows else { return }
+        guard on, let rules = runner?.race?.arrows else { return }
         let at = SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z))
         for board in arrowBoards {
             let k = Float(rules.boardScale(distance: Double(simd_distance(board.at, at))))
@@ -376,6 +385,7 @@ final class DriveSession {
     }
 
     func stop() {
+        runner?.stop()
         audio?.stop()
         head.stop()
         loaded = false
@@ -384,7 +394,7 @@ final class DriveSession {
     // MARK: the frame
 
     func update(dt rawDt: Double) {
-        guard loaded, let loop, let manifest else { return }
+        guard loaded, let runner, let manifest else { return }
         let dt = min(max(rawDt, 0), 0.1)
         let pad = input.pad()
         model.controllerConnected = pad != nil
@@ -398,21 +408,21 @@ final class DriveSession {
         inputs.comfort = model.comfort
         inputs.head = head.head()
         inputs.voiceBusy = audio?.isVoicePlaying ?? false
-        let out = loop.update(dt: rawDt, inputs: inputs, commands: model.takeCommands() + input.pressed(pad: pad))
+        let out = runner.frame(dt: rawDt, inputs: inputs, commands: model.takeCommands() + input.pressed(pad: pad))
 
         if out.restarted {
             for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
             falls.removeAll()
             setUpRace()
             // a race rolls at Go by itself in assisted driving; the sightseeing drive waits for the player
-            model.assist.moving = model.autodrive || loop.plan.isRace
+            model.assist.moving = model.autodrive || runner.plan.isRace
         }
         for event in out.events {
             switch event.type {
             case "topple": topple(event)
             case "count": audio?.playChime(event.n ?? 1)
             case "go": audio?.playChime(0)
-            case "store": model.raceKept = loop.kept
+            case "store": model.raceKept = runner.kept
             default: break
             }
         }
@@ -422,7 +432,7 @@ final class DriveSession {
         }
         let keys = out.frame.racePhase == .countdown || out.frame.racePhase == .racing || out.frame.racePhase == .banner
         if model.racing != keys { model.racing = keys }
-        if model.raceResult != loop.result { model.raceResult = loop.result }
+        if model.raceResult != runner.result { model.raceResult = runner.result }
         if out.phaseChanged {
             switch out.phase {
             case .driving: model.phase = .driving
@@ -478,7 +488,12 @@ final class DriveSession {
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
             let f = out.frame
             let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s" : ""
-            say("t \(String(format: "%.0f", loop.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries]))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms")
+            // (what the game's ticks cost, and on its own thread how often the display had no newer tick to draw toward)
+            let work = runner.takeStats()
+            let one = { (v: Double) in String(format: "%.1f", v) }
+            let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
+                + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind" : ", inside the frame")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries]))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 
@@ -487,7 +502,7 @@ final class DriveSession {
         card.isEnabled = show
         guard show else { return }
         // in front of the player, at head height, facing them
-        guard let c = loop?.calibration else { return }
+        guard let c = runner?.calibration else { return }
         let ahead = SIMD3<Float>(-sin(c.yaw), 0, -cos(c.yaw))
         var position = c.head + ahead * 1.1
         if let h = head.head() {
