@@ -62,12 +62,24 @@ export const LOW_CLOUD = Object.freeze({
 });
 export const HIGH_CLOUD = Object.freeze({ fibre: 0.25, wispMean: 0.497, opacity: 1.4 });
 // Low banks' light (fcLowClouds and its CPU mirror lowCloudColor). Each shadow term is weighted by the
-// part's thickness, 1 - exp(-thickness * depth), so it grows with the square of depth on thin parts and
-// nears the old shading in a thick core (thickness: per softness unit; half thick at depth 1.4).
+// part's thickness, 1 - exp(-thickness * depth^2): darkening needs real thickness. A bank turns opaque by
+// depth 1 (Beer, LOW_CLOUD.opacity), but its margins and wisps are worn thin in every direction, so they
+// take almost no shadow; half thick at depth 2, a core (depth 4 and up) gets the full shading.
 // shadowCap: the most cloud toward the sun, in multiples of the part's own depth; sun, column: diffusion
-// through the cloud toward the sun and through the column above the base; airSat: the share of the
-// air's saturation in a thin part's shaded colour.
-export const LOW_LIGHT = Object.freeze({ thickness: 0.5, shadowCap: 1.5, sun: 4, column: 2, airSat: 0.5 });
+// through the cloud toward the sun and through the column above the base; octave: multiple scattering,
+// each further order this much weaker and seeing this share of the optical depth (lowCloudDiffusion);
+// airSat: the share of the air's saturation in a thin part's shaded colour.
+export const LOW_LIGHT = Object.freeze({ thickness: 0.173, shadowCap: 1.5, sun: 4, column: 2, octave: 0.5, airSat: 0.5 });
+
+/**
+ * The share of the light that reaches a part of a low bank through diffusion depth `od` (fcLowClouds'
+ * `light` before the view's side): three scattering orders, each LOW_LIGHT.octave weaker and seeing that
+ * share of the depth (Wrenninge 2013; Hillaire 2016), normalised to 1 at od 0.
+ */
+export function lowCloudDiffusion(od) {
+  const o = LOW_LIGHT.octave;
+  return (1 / (1 + od) + o / (1 + o * od) + (o * o) / (1 + o * o * od)) / (1 + o + o * o);
+}
 
 /** CPU mirror of the low banks' depth in softness units (0 at the margin). a, b, fine: RGBA 0..1 of the three fetches. */
 export function lowCloudDepth(a, b, fine, cover, softness, overhead = 1) {
@@ -85,11 +97,11 @@ export function lowCloudDepth(a, b, fine, cover, softness, overhead = 1) {
  */
 export function lowCloudColor(s, d, depth, toSun, dist = 0) {
   const L = LOW_LIGHT, sy = Math.max(s.sunDir[1], 0);
-  const thick = 1 - Math.exp(-L.thickness * depth);
+  const thick = 1 - Math.exp(-L.thickness * depth * depth);
   const shadow = Math.min(toSun, depth * L.shadowCap) * thick;
-  const l0 = 1 / (1 + L.sun * shadow + L.column * depth * thick * sy);
+  const l0 = lowCloudDiffusion(L.sun * shadow + L.column * depth * thick * sy);
   const [fx, fz] = flat(d[0], d[2]), [sx, sz] = flat(s.sunDir[0], s.sunDir[2]);
-  const facing = 0.5 - 0.5 * Math.min(1, Math.max(-1, fx * sx + fz * sz)), sides = 1 - smooth(0.06, 0.4, d[1]);
+  const facing = 0.5 - 0.5 * Math.min(1, Math.max(-1, fx * sx + fz * sz)), sides = (1 - smooth(0.06, 0.4, d[1])) * thick;
   const a = l0 * (1 + (0.7 + 0.3 * facing - 1) * sides), light = a + (Math.sqrt(l0) - a) * facing * sides;
   const h = Math.hypot(d[0], 0.02, d[2]);
   const air = skyRadiance(s, [d[0] / h, 0.02 / h, d[2] / h]);
@@ -177,8 +189,9 @@ vec3 fcAir(vec3 d) {
 // billows erode the margins into rounded puffs: they cut into a bank more than they add to it, so no
 // specks appear in clear sky. Opacity grows with depth (Beer), so a margin thins out instead of ending
 // on a hard line. Light: one tap toward the sun reads how much cloud the sunlight crosses to reach this
-// point (self-shadow: sunlit flanks, grey middles and bases), weighted by the part's own optical depth,
-// so thin parts stay white and keep at least the sky's brightness; thin cloud toward the sun glows
+// point (self-shadow: sunlit flanks, grey middles and bases; diffusion over three scattering orders),
+// weighted by the part's own thickness, so margins and wisps stay white and keep at least the sky's
+// brightness, and only thick cores go grey; thin cloud toward the sun glows
 // (silver lining), and distance fades a bank into the horizon air. detail < 0: one fetch, for reflections.
 float fcLowBank(vec4 a) {
   return (a.r * 0.6 + a.g * 0.4 - 0.5) * 3.0 + (a.b * 0.6 + a.a * 0.4 - ${glf(LOW_CLOUD.midMean)}) * ${glf(LOW_CLOUD.mid)} - ${glf(-LOW_CLOUD.bias)};
@@ -218,19 +231,23 @@ vec4 fcLowClouds(vec3 d, float detail) {
     vec4 s = texture2D(tCloud, (p + sunFlat * reach + uWindLow.xy) * (1.0 / 32000.0));
     toSun = max(0.5 + fcLowBank(s) - (1.0 - uLow.x) + wear * 0.5, 0.0) / soft;
   }
-  // Optical depth drives the shading. thick: 0 at a wisp, toward 1 in a bank's core. A thin part holds
-  // little cloud toward the sun too (the wear that thinned it thins the sun's path; a wisp worn from a
-  // bank is not in the whole bank's shadow): the shadow is at most ${glf(LOW_LIGHT.shadowCap)} times its own depth and
-  // fades with its thickness, so wisps stay sunlit and only thick middles and bases go grey.
-  float thick = 1.0 - exp(-${glf(LOW_LIGHT.thickness)} * depth);
+  // Optical depth drives the shading. thick: 0 at a wisp, toward 1 in a bank's core, with the square of
+  // depth: darkening needs real thickness (half at depth 2; the margins are opaque by depth 1 but worn thin
+  // in every direction). A thin part holds little cloud toward the sun too (the wear that thinned it thins
+  // the sun's path; a wisp worn from a bank is not in the whole bank's shadow): the shadow is at most
+  // ${glf(LOW_LIGHT.shadowCap)} times its own depth and fades with its thickness, so margins and wisps stay sunlit and white, and
+  // only thick middles and bases go grey.
+  float thick = 1.0 - exp(-${glf(LOW_LIGHT.thickness)} * depth * depth);
   float shadow = min(toSun, depth * ${glf(LOW_LIGHT.shadowCap)}) * thick;
   // light through the cloud toward the sun and, with the sun high, through the column above the base
-  // we see from below. Diffusion, not Beer: even a thick middle keeps a tenth of the light.
-  float light = 1.0 / (1.0 + ${glf(LOW_LIGHT.sun)} * shadow + ${glf(LOW_LIGHT.column)} * depth * thick * max(uSunDir.y, 0.0));
-  // low in the sky we see the clouds' sides: with the sun behind us the side facing us is the sunlit
-  // one, with the sun behind the clouds it is the shaded one
+  // we see from below. Diffusion, not Beer, over three scattering orders (each ${glf(LOW_LIGHT.octave)} as strong, seeing
+  // ${glf(LOW_LIGHT.octave)} of the depth: Wrenninge 2013, Hillaire 2016): light scattered many times fills a middle.
+  float od = ${glf(LOW_LIGHT.sun)} * shadow + ${glf(LOW_LIGHT.column)} * depth * thick * max(uSunDir.y, 0.0);
+  float light = (1.0 / (1.0 + od) + ${glf(LOW_LIGHT.octave)} / (1.0 + ${glf(LOW_LIGHT.octave)} * od) + ${glf(LOW_LIGHT.octave ** 2)} / (1.0 + ${glf(LOW_LIGHT.octave ** 2)} * od)) / ${glf(1 + LOW_LIGHT.octave + LOW_LIGHT.octave ** 2)};
+  // low in the sky we see a thick cloud's sides: with the sun behind us the side facing us is the sunlit
+  // one, with the sun behind the clouds it is the shaded one. A thin part has no shaded side (thick).
   float facing = 0.5 - 0.5 * clamp(dot(fcFlat(d.xz), sunFlat), -1.0, 1.0);
-  float sides = 1.0 - smoothstep(0.06, 0.4, d.y);
+  float sides = (1.0 - smoothstep(0.06, 0.4, d.y)) * thick;
   light = mix(light * mix(1.0, mix(0.7, 1.0, facing), sides), sqrt(light), facing * sides);
   // the shaded side: the preset's shade in a thick core; a thin part out of the sun is still lit by the
   // sky around it and by light scattered many times inside it, so it keeps the brightness of the air
