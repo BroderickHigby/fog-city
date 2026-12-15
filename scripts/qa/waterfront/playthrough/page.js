@@ -199,6 +199,9 @@ const bot = (pt.bot = {
   taps: new Map(),
   /** Called on every poll of the pad (the game polls once a simulation step). */
   poll() {
+    // (the game also reads the pad outside its simulation steps: while the clock is held no game time passes,
+    // so the bot does not look, and its stuck watch does not count time that did not pass)
+    if (warp.on && warp.hold) return;
     const driving = bot.goal.kind !== 'idle';
     if (driving && (padState.polls - bot.lastLook >= bot.skill.react || !bot.input)) {
       // One look every `react` polls; the pad holds between looks.

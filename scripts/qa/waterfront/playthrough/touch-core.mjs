@@ -34,8 +34,9 @@ export function driveStick(input, speed, { race = false, tune = false } = {}) {
   if (brake > 0 && speed > .5) return { drive: -Math.max(.3, brake), buttons: [] };
   if (brake > 0) return { drive: 0, buttons: tune ? [] : ['drift'] };
   if (race) return { drive: 0, buttons: input.boost ? ['shift'] : input.drift && tune ? ['drift'] : [] };
-  // The touch gas is a cruise control (16 m/s and less in a bend): a half push is a gentle start.
-  return { drive: throttle > .02 ? clamp(.25 + throttle, .3, 1) : 0, buttons: [] };
+  // The touch gas is a cruise control (16 m/s and less in a bend): a thumb pushes it up all the way, or half
+  // way for a creep.
+  return { drive: throttle > .02 ? (throttle < .15 ? .5 : 1) : 0, buttons: [] };
 }
 
 /** The thumb's travel in pixels from where it landed for a stick value (touch-driving.mjs thumbTravel, solved). */
@@ -56,9 +57,9 @@ export function fingersFor(want, rects, { speed = 0, race = false, tune = false 
   if (!want) return out;
   const steer = steerStick(want.steer, speed), { drive, buttons } = driveStick(want, speed, { race, tune });
   const mid = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
-  if (rects.steer) { const m = mid(rects.steer); out.steer = { x: m.x + stickPixels(steer, rects.steer.width), y: m.y, land: m }; }
+  if (rects.steer) { const m = mid(rects.steer); out.steer = { x: m.x + stickPixels(steer, rects.steer.width), y: m.y, land: m, value: steer }; }
   // (on foot the drive stick still shows on some layouts: its thumb rests off it)
-  if (rects.drive && !want.foot) { const m = mid(rects.drive); out.drive = { x: m.x, y: m.y - stickPixels(drive, rects.drive.height), land: m }; }
+  if (rects.drive && !want.foot) { const m = mid(rects.drive); out.drive = { x: m.x, y: m.y - stickPixels(drive, rects.drive.height), land: m, value: drive }; }
   for (const key of buttons) if (rects.buttons?.[key]) out['key:' + key] = mid(rects.buttons[key]);
   return out;
 }
