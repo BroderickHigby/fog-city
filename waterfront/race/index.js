@@ -50,6 +50,7 @@ import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
 import { createForfeit } from './forfeit.mjs';
 import { settleFinish } from './settle.mjs';
+import { gapRows } from './result-rows.mjs';
 import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
@@ -999,7 +1000,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         : won ? 'You beat Dax: he pays $1,000.' : 'Dax beat you: you owe him $1,000.'));
       el('race-card').classList.add('result');
       const lines = el('race-card-lines');
-      const want = [['Time', raceClock(state.raceTicks / HZ)], ['Gap', Math.round(state.gapM) + ' m'],
+      const want = [['Time', raceClock(state.raceTicks / HZ)], ...gapRows(state.gapM, rematch),
         ['Drift', car3.drift.total.toFixed(1) + ' s' + (car3.drift.best ? ' · best level ' + car3.drift.best : '')],
         ['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'],
         rematch ? ['Race', 'Rematch · no stake'] : ['Race', (won ? '+' : '−') + '$1,000'], ...(rematch ? [] : story.resultRows()), ['Purse', fieldResult?.purse ? '+$' + (fieldResult.purse / 100).toFixed(0) : '$0'], ['Balance', signedDollars(cents)],
