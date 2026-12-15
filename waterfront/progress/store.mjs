@@ -76,12 +76,21 @@ export function validate(raw0) {
   return out;
 }
 
+/**
+ * The ids that the streak (waterfront/daily/streak.mjs) wrote before 2026-12-14. They are not catalog ids, so
+ * the store dropped those records and a player who reached the streak did not get the item. Read as the item.
+ */
+export const LEGACY_UNLOCK_IDS = Object.freeze({ 'paint:streak-fog-grey': 'fog-grey', 'horn:streak-foghorn': 'foghorn',
+  'paint:streak-bridge-orange': 'international-orange', 'horn:streak-cable-car-bell': 'cable-bell' });
+
 /** The unlock records another build wrote (`fog-city-unlocks.v1`): [{ kind, id, source }], tolerant of its shape. */
 export function readUnlocks(text) {
   let raw;
   try { raw = JSON.parse(text ?? 'null'); } catch { return []; }
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.unlocks) ? raw.unlocks : Array.isArray(raw?.list) ? raw.list : Array.isArray(raw?.items) ? raw.items : [];
-  return list.filter((r) => r && typeof r.kind === 'string' && typeof r.id === 'string' && itemOf(r.kind, r.id))
+  return list.filter((r) => r && typeof r.kind === 'string' && typeof r.id === 'string')
+    .map((r) => (Object.hasOwn(LEGACY_UNLOCK_IDS, r.kind + ':' + r.id) ? { ...r, id: LEGACY_UNLOCK_IDS[r.kind + ':' + r.id] } : r))
+    .filter((r) => itemOf(r.kind, r.id))
     .map((r) => ({ kind: r.kind, id: r.id, source: typeof r.source === 'string' ? r.source.slice(0, 40) : 'unlock' }));
 }
 

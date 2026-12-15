@@ -17,15 +17,13 @@ import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import samples from './trees.json' with { type: 'json' };
 import walks from '../ggp-ground/walks.json' with { type: 'json' };
 import infill from '../ggp-ground/grove-infill.json' with { type: 'json' };
-import { plantPark } from '../ggp-ground/tree-plan.mjs';
+import { groveSpread, plantPark } from '../ggp-ground/tree-plan.mjs';
 import { treeClear } from '../ggp-ground/site.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { eucalyptus } from '../panhandle/eucalyptus.mjs';
 
 export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;
-/** Crown width over the model's own, per species: park-grown trees spread wider than the street-tree models. */
-const SPREAD = { eucalyptus: 1.15, cypress: 1.3, pine: 1.2, round: 1.35, spreading: 1.3 };
 const TILE = 400;
 /** Far crown colour per species (sRGB), the mean of each model's lit foliage. */
 const LOBE = {
@@ -43,12 +41,12 @@ export function parkDrives() {
   });
 }
 
-export function createGroves(scene, groundFn) {
+export function createGroves(scene, groundFn, clearTreeSite) {
   const passCull = scene?.isScene ? passCullFor(scene) : null;
   const cull = (m) => { if (passCull) cullInstances(m, passCull); return m; };
   const root = new T.Group(); root.name = 'Golden Gate Park trees';
   scene.add(root);
-  const trees = plantPark(samples, treeClear(parkDrives()), infill);
+  const trees = plantPark(samples, treeClear(parkDrives()), infill, clearTreeSite);
   const tiles = new Map();
   for (const t of trees) {
     const k = Math.floor(t.x / TILE) + ',' + Math.floor(t.z / TILE);
@@ -163,7 +161,7 @@ export function createGroves(scene, groundFn) {
         const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;
         const variant = models?.[t.species][t.seed % models[t.species].length];
         if (level > 2 || !variant?.levels.length) { farTree(t, y, d); counts[Math.max(3, level)]++; continue; }
-        const k = t.height / variant.height, w = k * SPREAD[t.species] * (0.9 + 0.2 * ((t.seed % 89) / 89));
+        const k = t.height / variant.height, w = k * groveSpread(t);
         q.setFromAxisAngle(yAxis, (t.seed % 628) / 100);
         mtx.compose(pos.set(t.x, y - 0.15, t.z), q, scl.set(w, k, w));
         const m = variant.levels[level];

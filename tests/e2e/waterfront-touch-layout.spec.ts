@@ -177,13 +177,18 @@ test("phone menus and driving controls fit the screen and accept touch in both o
   }
 });
 
-test("race landmarks leave the standings, map and touch navigation clear", async ({ page }) => {
+async function mountRaceHud(page: Page) {
   // Drive the real race widgets from course progress without booting the 3D city.
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
     body: `
       import { attachSticky } from '/waterfront/sticky/index.js';
+      import { bindTouchDriving } from '/waterfront/touch-driving.mjs';
       import { createStandingsHud } from '/waterfront/race/field-game.js';
+      import { createBoostHud } from '/waterfront/race/hud-boost.js';
+      import { createWaypoints } from '/waterfront/race/waypoints-view.js';
+      import { attachGhosts } from '/waterfront/ghost/index.js';
+      import { makeRoute } from '/waterfront/route.mjs';
       import { FIELD } from '/waterfront/race/field.mjs';
       const $ = id => document.getElementById(id);
       document.body.classList.add('city-ready', 'playing');
@@ -191,13 +196,236 @@ test("race landmarks leave the standings, map and touch navigation clear", async
       $('hud').hidden = $('race-status').hidden = false;
       $('menu').insertAdjacentHTML('beforebegin',
         '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
+      if (new URLSearchParams(location.search).has('boost')) {
+        attachGhosts({ scene: { add() {} }, race: {} });
+        // A right turn 120 m ahead, with an optional detour 45 m off the course.
+        const route = makeRoute({ edges: [{ width: 12, points: [[0, 0], [0, -250], [260, -250]] }] });
+        const signs = createWaypoints({ scene: { add() {} }, route, ground: () => 0, from: 0, to: route.length });
+        addEventListener('test-route', ({ detail: { turn, offCourse } }) => {
+          signs.update(0.3, { racing: turn, s: 130, speed: 22, car: offCourse ? { x: 45, z: -130, heading: 0 } : null });
+        });
+        const boost = createBoostHud($);
+        boost.pay('slip', 'Slipstream · +5 a second');
+        boost.hint('Grab the NOS · tap Boost');
+        boost.update(0, { on: true, units: 0, cells: 0, golds: 0, level: 0 });
+      }
       const best = Number(new URLSearchParams(location.search).get('best'));
       attachSticky({ $, race: { info: () => ({ phase: 'racing', course: { id: 'opening' }, player: { best } }) },
         get: () => ({ mode: 'driver', car: { x: 0, z: 0, heading: 0, speed: 15 } }), act: {} });
-      createStandingsHud().update([...FIELD, { name: 'You', player: true }].map((r, i) =>
+      bindTouchDriving($('steering'), $('drive-stick'), document.querySelectorAll('#touch [data-key]'), () => {});
+      const standings = createStandingsHud();
+      addEventListener("test-reset", () => standings.hide());
+      standings.update([...FIELD, { name: 'You', player: true }].map((r, i) =>
         ({ ...r, key: r.name, colour: r.paint, gapS: i ? i / 10 : null })));
     `,
   }));
+}
+
+test("the position toggles the field without covering the road by default", async ({ page }) => {
+  await mountRaceHud(page);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto("/waterfront/?best=209&boost");
+  const rank = page.locator("#race-status");
+  const board = page.locator("#race-standings");
+  await rank.evaluate(el => {
+    el.querySelector("#race-place")!.textContent = "3rd of 8";
+    el.querySelector("#race-gap")!.textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
+    el.querySelector("#race-clock")!.textContent = "0:08.2 · 4.6 km";
+  });
+  await expect(rank).toHaveAttribute("aria-expanded", "false");
+  await expect(board).toBeHidden();
+  await expect(page.locator("#race-gap")).toBeHidden();
+  await expect(page.locator("#race-clock")).toBeVisible();
+  expect((await rank.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await rank.tap();
+  await expect(rank).not.toBeFocused();
+  await expect(rank).toHaveAttribute("aria-expanded", "true");
+  await expect(board).toBeVisible();
+  await expect(board.locator(":scope > div")).toHaveCount(8);
+  await expect(page.locator("#race-gap")).toBeVisible();
+  await rank.tap();
+  await expect(board).toBeHidden();
+  await expect(page.locator("#race-gap")).toBeHidden();
+  await rank.tap();
+  await page.evaluate(() => window.dispatchEvent(new Event("test-reset")));
+  await expect(rank).toBeDisabled();
+  await expect(rank).toHaveAttribute("aria-expanded", "false");
+  await expect(board).toBeHidden();
+});
+
+test("a second finger can open and close the standings while steering", async ({ page }) => {
+  await mountRaceHud(page);
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height] of [[390, 844], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/waterfront/?best=209&boost");
+    const rank = page.locator("#race-status"), stick = page.locator("#steering");
+    await expect(rank).toBeEnabled();
+    const pad = (await stick.boundingBox())!;
+    const steering = { id: 1, x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steering] });
+    steering.x += 16;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [steering] });
+    const held = Number(await stick.inputValue());
+    expect(held).toBeGreaterThan(0);
+    for (const open of [true, false]) {
+      const box = (await rank.boundingBox())!;
+      const tap = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [steering, tap] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [tap] });
+      await expect(rank).toHaveAttribute("aria-expanded", String(open));
+      await expect(page.locator("#race-standings")).toBeVisible({ visible: open });
+      expect(Number(await stick.inputValue())).toBe(held);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(stick).toHaveValue("0");
+    await rank.tap();
+    await expect(rank).toHaveAttribute("aria-expanded", "true");
+  }
+});
+
+test("the race clock, rival, route cues, radio and boost tips leave one another and the driving controls clear", async ({ page }) => {
+  await mountRaceHud(page);
+  const cdp = await page.context().newCDPSession(page);
+  // The clock and a long rival name wrap at different widths. Include a notched
+  // landscape phone and a tablet, where the desktop race panel used to overflow.
+  for (const [width, height, top, side, bottom] of [
+    [320, 540, 0, 0, 0], [320, 568, 0, 0, 0], [390, 844, 47, 0, 34], [480, 320, 0, 0, 0], [510, 320, 0, 0, 0],
+    [568, 320, 0, 0, 0], [667, 375, 0, 0, 0], [844, 390, 0, 47, 21], [740, 490, 0, 0, 0], [768, 1024, 24, 0, 20],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, left: side, right: side, bottom } });
+    await page.goto("/waterfront/?best=209&boost");
+    await page.addStyleTag({ url: "/waterfront/album/album.css" });
+    await page.addStyleTag({ content: "* { animation: none !important; transition: none !important; }" });
+    await page.evaluate(() => {
+      const el = (id: string) => document.getElementById(id)!;
+      el("race-place").textContent = "3rd of 8";
+      el("race-gap").textContent = "▲ Wes Pemberton 0.2\u00a0s · ▼ Juno Reyes 0.1\u00a0s";
+      el("race-clock").textContent = "0:08.2 · 4.6 km to go";
+      el("direction").textContent = "TO MARINA BLVD";
+    });
+    const phases = ["countdown", "expanded", "go", "challenge", "parting", "rival", "turn", "recovery", "radio", "exit"] as const;
+    for (const withGhost of [false, true]) for (const phase of phases) {
+      const launching = phase === "countdown" || phase === "expanded" || phase === "go";
+      const countdown = (launching && phase !== "go") || phase === "challenge" || phase === "parting";
+      const turn = phase === "turn" || phase === "recovery" || phase === "radio";
+      const offCourse = phase === "recovery" || phase === "radio";
+      await page.evaluate(({ phase, launching, countdown, turn, offCourse, withGhost }) => {
+        const el = (id: string) => document.getElementById(id)!;
+        el("hud").classList.toggle("launching", launching);
+        el("race-count").className = phase === "go" ? "go" : "digit";
+        el("race-count").textContent = phase === "go" ? "Go" : "3";
+        // A driver can open the field during the countdown and leave it open through Go.
+        const status = el("race-status");
+        if ((status.getAttribute("aria-expanded") === "true") !== (phase !== "countdown")) status.click();
+        // The ghost shows a 20-character driver name and time on the grid,
+        // then just the name until the first split is available.
+        const driver = "Ghost: " + "W".repeat(20);
+        el("race-ghost").hidden = !withGhost;
+        el("race-ghost").textContent = countdown ? driver + " 12:34.56" : phase === "rival" ? driver : "Ghost −12.3 s";
+        el("bayfm-line").hidden = true;
+        el("caption-toggle").setAttribute("aria-expanded", "false");
+        // Race is available once the rider walks away, before the parting line expires.
+        el("lively-caption").replaceChildren();
+        if (phase === "parting") {
+          el("lively-caption").append(Object.assign(document.createElement("b"), { textContent: "Founder on a call" }),
+            Object.assign(document.createElement("span"), { textContent: "“Round closed. Smooth ride, smooth raise.”" }));
+        }
+        // The cab has stopped near Dax. The radio keeps playing until the player exits.
+        el("touch-interact").hidden = phase !== "exit";
+        el("touch-interact").textContent = "Get out";
+        el("notice").textContent = phase === "challenge" || phase === "parting"
+          ? "$1,000 on it · Gas · Brake · drag to steer · Drift · Boost"
+          : "Auto gas · Pull right stick down to brake";
+        el("notice").hidden = !countdown;
+        el("race-count").hidden = !countdown && phase !== "go";
+        el("race-caption").replaceChildren(Object.assign(document.createElement("small"), { textContent: "DAX · PINK SPIDER" }),
+          countdown ? "Three chimes, then Go. Try to keep up." : "Fine. I'm letting you lead. It's called servant leadership.");
+        el("race-caption").hidden = launching || phase === "recovery";
+        el("race-pay").hidden = el("race-nos-hint").hidden = el("caption-toggle").hidden = countdown || phase === "go";
+        window.dispatchEvent(new CustomEvent("test-route", { detail: { turn, offCourse } }));
+      }, { phase, launching, countdown, turn, offCourse, withGhost });
+      if (phase === "radio" || phase === "exit") await showMarinaRadio(page);
+      const label = width + " × " + height + " " + phase + (withGhost ? " with ghost" : "");
+      const issues = await page.evaluate(() => {
+        const selectors = ["#hud nav", "#navcard", "#race-status", "#race-standings", "#race-caption", "#sticky-toast",
+          "#race-turn", "#race-recovery", "#race-count", "#notice", "#race-nos-hint", "#race-pay", "#meter", "#caption-toggle", "#bayfm-line",
+          "#lively-caption:not(:empty)", "#touch-interact", "#touch button", "#touch .thumbstick"];
+        const items = [...document.querySelectorAll(selectors.join(","))].map(el => ({
+          id: el.id || el.className || el.textContent, rect: el.getBoundingClientRect(), el,
+        })).filter(item => item.rect.width && item.rect.height);
+        const issues = [];
+        const ghost = document.getElementById("race-ghost")!;
+        if (!ghost.hidden) {
+          const bar = ghost.parentElement!.getBoundingClientRect(), box = ghost.getBoundingClientRect();
+          if (!box.width || !box.height || box.left < bar.left || box.top < bar.top || box.right > bar.right ||
+              box.bottom > bar.bottom || ghost.scrollWidth > ghost.clientWidth + 1 || ghost.scrollHeight > ghost.clientHeight + 1)
+            issues.push(["race-ghost", "outside the status bar or clipped"]);
+        }
+        for (const [i, { id, rect: a, el }] of items.entries()) {
+          if (el.scrollWidth > el.clientWidth + 1 || a.left < 0 || a.right > innerWidth || a.top < 0 || a.bottom > innerHeight)
+            issues.push([id, "clipped"]);
+          for (const { id: other, rect: b } of items.slice(i + 1))
+            if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) issues.push([id, other]);
+        }
+        return issues;
+      });
+      expect(issues, label).toEqual([]);
+      await expect(page.locator("#race-status")).toBeVisible();
+      if (phase === "parting") await expect(page.locator("#lively-caption")).toBeVisible();
+      if (countdown) await expect(page.locator("#notice")).toBeVisible();
+      if (countdown || phase === "go") await expect(page.locator("#race-count")).toBeVisible();
+      else await expect(page.locator("#race-nos-hint")).toBeVisible();
+      if (phase !== "countdown") await expect(page.locator("#race-standings")).toBeVisible();
+      if (!launching && phase !== "recovery") await expect(page.locator("#race-caption")).toBeVisible();
+      if (turn) await expect(page.locator("#race-turn")).toBeVisible();
+      if (offCourse) await expect(page.locator("#race-recovery")).toBeVisible();
+      if (phase === "exit") {
+        await expect(page.locator("#jump")).toBeHidden();
+        await page.locator("#touch-interact").tap({ trial: true });
+      }
+      if (phase === "radio" || phase === "exit") {
+        await page.locator("#caption-toggle").tap({ trial: true });
+        const transcript = page.locator("#bayfm-line");
+        await expect(transcript).toBeVisible();
+        expect((await transcript.boundingBox())!.height).toBeGreaterThan(28);
+      }
+    }
+  }
+});
+
+test("walking beside Dax keeps Back and Walk separate on short race screens", async ({ page }) => {
+  await mountRaceHud(page);
+  await page.setViewportSize({ width: 480, height: 320 });
+  await page.goto("/waterfront/?best=209");
+  // The race stays active when the player gets out beside Dax. Match syncWalkingControls.
+  await page.evaluate(() => {
+    const key = (name: string) => document.querySelector<HTMLButtonElement>(`#touch [data-key="${name}"]`)!;
+    document.getElementById("jump")!.hidden = key("w").hidden = key("s").hidden = false;
+    document.getElementById("meter")!.hidden = document.getElementById("drive-stick")!.parentElement!.hidden = true;
+    key("drift").hidden = key("horn").hidden = true;
+    key("shift").textContent = "Run";
+    key("shift").setAttribute("aria-label", "Run");
+  });
+  const controls = page.locator("#touch");
+  for (const width of [480, 509, 510]) {
+    await page.setViewportSize({ width, height: 320 });
+    let right = 0;
+    for (const name of ["Back", "Jump", "Run", "Walk"]) {
+      const button = controls.getByRole("button", { name, exact: true });
+      const box = (await button.boundingBox())!;
+      expect(box.x, name).toBeGreaterThanOrEqual(right + 8);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+      await button.tap({ trial: true, timeout: 3000 });
+      right = box.x + box.width;
+    }
+  }
+});
+
+test("race landmarks leave the standings, map and touch navigation clear", async ({ page }) => {
+  await mountRaceHud(page);
   const cdp = await page.context().newCDPSession(page);
   for (const [width, height, top, best, name] of [
     [390, 844, 44, 209, "Ferry Building"], [320, 568, 0, 209, "Ferry Building"],
@@ -214,6 +442,7 @@ test("race landmarks leave the standings, map and touch navigation clear", async
     expect(await toast.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), name).toBe(true);
     const safe = { left: 0, right: width, top, bottom: height };
     await expectInsideSafeArea(toast, safe);
+    await page.locator("#race-status").tap();
     await expect(page.locator("#race-standings")).toBeVisible();
     await expectInsideSafeArea(page.locator("#race-standings"), safe);
     for (const selector of ["#album-photo-btn", "#mp-open", "#menu"]) {
@@ -473,6 +702,7 @@ test("Drive free restores the menu race once the last passenger has left", async
     contentType: "text/javascript",
     body: `
       import { attachSticky, openingGrid } from '/waterfront/sticky/index.js';
+      import { attachLivelyFares } from '/waterfront/lively-fares/index.js';
       import { fareTarget } from '/waterfront/journey.mjs';
       const $ = id => document.getElementById(id);
       const roads = await fetch('/tiles/sf/roads.json').then(r => r.json());
@@ -489,6 +719,7 @@ test("Drive free restores the menu race once the last passenger has left", async
       attachSticky({ $, roads, get: () => ({ ...state, target: fareTarget(state.fare) }),
         race: { info: () => ({ phase: 'idle' }), previewOpening() {} },
         meter: { adjust() {} }, act: { requestRider() {} } });
+      attachLivelyFares({ get: () => state });
     `,
   }));
   await page.goto("/waterfront/?opening=1");
@@ -504,6 +735,20 @@ test("Drive free restores the menu race once the last passenger has left", async
     await step(id, "boarded", "drop");
     await expect(shortcut).toHaveJSProperty("hidden", true);
     await step(id, "boarded", "complete");
+    if (id === 1) {
+      // The shift and payment animations can still be visible as the countdown starts.
+      await step(id, "walking-off");
+      await page.setViewportSize({ width: 480, height: 320 });
+      await page.clock.runFor(900);
+      const overlays = page.locator("#lively-rating.on, #lively-tip.on, #sticky-fare");
+      await expect(overlays).toHaveCount(3);
+      await expect(overlays.filter({ visible: true })).toHaveCount(3);
+      await page.locator("#race-status").evaluate(el => el.removeAttribute("hidden"));
+      await expect(page.locator("#lively-caption")).toBeVisible();
+      await expect(overlays.filter({ visible: true })).toHaveCount(0);
+      await page.locator("#race-status").evaluate(el => el.setAttribute("hidden", ""));
+      await expect(overlays.filter({ visible: true })).toHaveCount(3);
+    }
   }
   await page.getByRole("button", { name: "Drive free" }).tap();
   await page.locator("#options").evaluate(el => el.removeAttribute("hidden"));
@@ -524,6 +769,46 @@ test("Drive free restores the menu race once the last passenger has left", async
 
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
+
+  test("desktop race position and clock fit between the location and Photo, Multiplayer and Menu", async ({ page }) => {
+    await mountRaceHud(page);
+    await page.goto("/waterfront/?best=209");
+    await page.addStyleTag({ url: "/waterfront/album/album.css" });
+    await page.evaluate(() => {
+      document.getElementById("race-place")!.textContent = "4th of 8";
+      document.getElementById("race-gap")!.textContent = "▲ Juno Reyes 0.2\u00a0s · ▼ Wes Pemberton 0.0\u00a0s";
+      document.getElementById("race-clock")!.textContent = "0:07.2 · 4.7 km to go";
+    });
+    const rank = page.locator("#race-status");
+    await rank.press("Enter");
+    await expect(rank).toBeFocused();
+    await expect(page.locator("#race-standings")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#race-standings")).toBeHidden();
+    await rank.click();
+    await expect(rank).not.toBeFocused();
+    await expect(page.locator("#race-standings")).toBeVisible();
+    for (const [width, height] of [[1440, 900], [1152, 720], [1024, 768], [800, 600], [600, 420]] as const) {
+      await page.setViewportSize({ width, height });
+      const status = page.locator("#race-status");
+      await expect(status).toBeVisible();
+      const bounds = await status.evaluate(el => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const bar = el.getBoundingClientRect();
+        return {
+          left: bar.left - box("#hud header").right,
+          right: box("#hud nav").left - bar.right,
+          overflow: el.scrollWidth - el.clientWidth,
+        };
+      });
+      expect(bounds.left, String(width)).toBeGreaterThan(0);
+      expect(bounds.right, String(width)).toBeGreaterThan(0);
+      expect(bounds.overflow, String(width)).toBeLessThanOrEqual(1);
+      for (const id of ["race-place", "race-gap", "race-clock", "album-photo-btn", "mp-open", "menu"]) {
+        await expect(page.locator(`#${id}`)).toBeVisible();
+      }
+    }
+  });
 
   test("Ride Along leaves the F prompt, first hint and Bay FM clear", async ({ page }) => {
     await page.clock.install();

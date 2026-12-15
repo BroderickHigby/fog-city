@@ -6,16 +6,18 @@ import { carLimits } from './car-step.mjs';
 import { keyboardSteering } from '../keyboard-steering.mjs';
 import { tireContactLimits } from '../landscape/driving-surface.mjs';
 import { restingSuspension } from '../suspension.mjs';
-import { makeCar } from '../../src/sim/car.ts';
+import { CAR, makeCar } from '../../src/sim/car.ts';
+import { BOOST } from './boost.mjs';
 import { RACE_TURN_CAP, RACE_LATERAL_MARGIN, raceLateral, AERO_FROM } from '../../src/sim/race-driving.ts';
 
 const dt = 1 / 60;
 
-test('the race tunes: per-car order, inside the people-safety caps, no car over 54 m/s', () => {
+test('the race tunes: per-car order, inside the people-safety caps and the engine speed cap', () => {
   const { taxi, longshore, riptide } = RACE_TUNES;
   for (const t of [taxi, longshore, riptide, HOT_TUNE]) {
     assert.ok(t.lateral * RACE_LATERAL_MARGIN <= RACE_TURN_CAP, 'path turn inside 22 m/s^2');
-    assert.ok(t.maxYaw <= 1.2 && t.maxSpeed <= 54);
+    assert.ok(t.maxYaw <= 1.2 && t.maxSpeed <= CAR.speedCap);
+    assert.ok(t.boostCeiling <= t.maxSpeed);
     assert.ok(t.brake >= 10 && t.trail >= .5 && t.trail < 1);
   }
   assert.equal(taxi.lateral, 17, 'the taxi keeps today\'s lateral limit');
@@ -29,16 +31,18 @@ test('the race tunes: per-car order, inside the people-safety caps, no car over 
 test('the physics pass: brakes 16 to 17 m/s^2 (hot 19 to 20) on the old drive limit, a side grip rising over 25 m/s inside the cap, the push', () => {
   for (const [key, t] of Object.entries(RACE_TUNES)) {
     assert.ok(t.brake >= 16 && t.brake <= 17, key + ' brake ' + t.brake);
-    assert.equal(t.drive, CURRENT_TUNES[key].brake, 'drive and boost stay as they were');
+    assert.equal(t.drive, CURRENT_TUNES[key].brake, 'normal drive stays as it was');
+    assert.equal(t.boostCeiling, BOOST.ceiling[key]);
     assert.equal(t.driftReward, 'push');
     // everything else is the tune as it was
-    const { brake, drive, aero, driftReward, ...rest } = t, { brake: b0, ...was } = CURRENT_TUNES[key];
+    const { brake, drive, aero, driftReward, boostCeiling, maxSpeed, ...rest } = t,
+      { brake: b0, boostCeiling: oldCeiling, maxSpeed: oldMax, ...was } = CURRENT_TUNES[key];
     assert.deepEqual(rest, was);
   }
   assert.ok(HOT_TUNE.brake >= 19 && HOT_TUNE.brake <= 20);
   for (const t of [...Object.values(RACE_TUNES), HOT_TUNE]) {
     assert.equal(raceLateral(t, AERO_FROM), raceLateral({ ...t, aero: 0 }, AERO_FROM), 'no rise up to 25 m/s');
-    for (const v of [30, 40, 54]) {
+    for (const v of [30, 40, 54, t.maxSpeed]) {
       assert.ok(raceLateral(t, v) >= raceLateral({ ...t, aero: 0 }, v), 'never less grip');
       assert.ok(raceLateral(t, v) * RACE_LATERAL_MARGIN <= RACE_TURN_CAP + 1e-9, 'inside the people-safety cap at ' + v);
     }

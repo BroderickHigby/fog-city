@@ -7,7 +7,8 @@
 // --url ADDRESS      the game (a dev server's /waterfront/, a built copy, a preview)
 // --dist DIR         a built game (pnpm build:waterfront DIR): served from this process on a free port
 // --out DIR          the report's directory (default: playthrough-report under the system's temporary directory)
-// --scenario A,B     the scenarios to play (default: all; --list names them)
+// --scenario A,B     the scenarios to play (default: all but those on request; --list names them)
+//                    A scenario with `onRequest: true` plays only when it is named here (the hour-long sessions).
 // --seeds N | A,B,C  N seeds from 1, or these seeds (--seed N: one): one player per scenario and seed (default 2)
 // --skill NAME       novice | average | expert for every player (default: by turns, from the seed)
 // --workers N        browsers at once (default 1: under the software renderer one game takes two processor
@@ -65,6 +66,13 @@ export async function loadScenarios() {
   return all;
 }
 
+/**
+ * The scenarios a run plays when --scenario names none: all but those on request. A session of an hour and more
+ * does not fit a machine of the nightly workflow (its job ends after 120 minutes) and would take the runs that
+ * share its machine with it.
+ */
+export const defaultScenarios = (scenarios) => scenarios.filter((s) => !s.onRequest);
+
 const SKILLS = ['average', 'novice', 'expert'];
 const stamp = () => new Date().toISOString().slice(11, 19);
 
@@ -119,12 +127,12 @@ async function main() {
   const o = options(process.argv.slice(2));
   const scenarios = await loadScenarios();
   if (o.list) {
-    if (o.json) console.log(JSON.stringify(scenarios.map((s) => ({ id: s.id, title: s.title, minutes: s.minutes ?? 30 }))));
-    else for (const s of scenarios) console.log(`${s.id.padEnd(24)} ${s.title}`);
+    if (o.json) console.log(JSON.stringify(scenarios.map((s) => ({ id: s.id, title: s.title, minutes: s.minutes ?? 30, onRequest: Boolean(s.onRequest) }))));
+    else for (const s of scenarios) console.log(`${s.id.padEnd(24)} ${s.title}${s.onRequest ? ' (on request)' : ''}`);
     return 0;
   }
   if (o.merge) return merge(o);
-  const wanted = o.scenario ? o.scenario.split(',').map((id) => { const s = scenarios.find((s) => s.id === id.trim()); if (!s) throw new Error(`No scenario "${id}" (--list names them)`); return s; }) : scenarios;
+  const wanted = o.scenario ? o.scenario.split(',').map((id) => { const s = scenarios.find((s) => s.id === id.trim()); if (!s) throw new Error(`No scenario "${id}" (--list names them)`); return s; }) : defaultScenarios(scenarios);
   const seeds = o.seeds;
   if (!seeds.length || seeds.some((n) => !Number.isInteger(n) || n < 0)) throw new Error('--seeds takes a count (6) or a list (3,7,11)');
   if (!o.url && !o.dist) throw new Error('Give --url ADDRESS or --dist DIR');
