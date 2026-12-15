@@ -48,7 +48,8 @@ final class FogCityVisionTests: XCTestCase {
         var labels: [String] = [], finish: DriveEvent?
         var times: [Double] = []
         var frame = core.frame
-        for _ in 0..<(60 * 100) {
+        // (the game's test driver runs the 4.87 km in under two minutes; four allowed)
+        for _ in 0..<(60 * 240) {
             let t0 = DispatchTime.now().uptimeNanoseconds
             frame = core.step(frame.finished ? .assist(cruise: 0, gas: 0, brake: 1, lane: 0) : .driver())
             _ = core.rivalPoses(alpha: 0.5)

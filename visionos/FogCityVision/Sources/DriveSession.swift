@@ -62,6 +62,11 @@ final class DriveSession {
     /// The street scenery taken from the web game (Resources/Scenery), by chunk, and which to draw.
     private var sceneryChunks: [Entity] = []
     private var sceneryCulling: SceneryCulling?
+    /// The city by square (Scene city.fcm): its blocks, and the road layers over them, each drawn to its own distance.
+    private var cityChunks: [Entity] = []
+    private var cityCulling: SceneryCulling?
+    private var roadChunks: [Entity] = []
+    private var roadCulling: SceneryCulling?
     private var cullClock: Double = 1
     /// Unattended runs (the cloud simulator check) read a line every five seconds: progress and frame times.
     private var logClock: Double = 0
@@ -98,6 +103,18 @@ final class DriveSession {
             let builder = FCMeshBuilder()
             let city = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file)), name: "city")
             world.addChild(city)
+            if let size = manifest.city.chunkM {
+                let squares = city.children.compactMap { e in manifest.city.chunk(e.name).map { (e, $0) } }
+                let blocks = squares.filter { !$0.1.detail }, roads = squares.filter { $0.1.detail }
+                if let reach = model.cityDrawM ?? manifest.city.drawM {
+                    cityChunks = blocks.map { $0.0 }
+                    cityCulling = SceneryCulling(centres: blocks.map { $0.1.centre }, chunkM: size, radius: reach)
+                }
+                if let reach = manifest.city.detailM {
+                    roadChunks = roads.map { $0.0 }
+                    roadCulling = SceneryCulling(centres: roads.map { $0.1.centre }, chunkM: size, radius: reach)
+                }
+            }
             await Task.yield()
             // Trees, palms, signals, lamps, furniture and facades as the web game draws them (optional:
             // capture-scenery.mjs writes it; without it the drive still runs, plainer)
@@ -108,7 +125,7 @@ final class DriveSession {
                 world.addChild(entity)
                 let chunks = entity.children.compactMap { e in scenery.chunkCentre(e.name).map { (e, $0) } }
                 sceneryChunks = chunks.map(\.0)
-                sceneryCulling = SceneryCulling(manifest: scenery, centres: chunks.map(\.1))
+                sceneryCulling = SceneryCulling(centres: chunks.map(\.1), chunkM: scenery.capture.chunkM, radius: model.sceneryDrawM ?? scenery.drawM)
                 await Task.yield()
             } else {
                 say("no scenery pack in the app: drawing the drive without the street scenery")
@@ -453,11 +470,12 @@ final class DriveSession {
         bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
         poseCab(out.pose, dt: running ? dt : 0)
         cullClock += dt
-        if cullClock > 0.25, let culling = sceneryCulling {
+        if cullClock > 0.25 {
             cullClock = 0
-            for (i, on) in culling.visible(x: out.frame[.x], z: out.frame[.z]).enumerated() where sceneryChunks[i].isEnabled != on {
-                sceneryChunks[i].isEnabled = on
-            }
+            let x = out.frame[.x], z = out.frame[.z]
+            Self.show(sceneryChunks, sceneryCulling, x: x, z: z)
+            Self.show(cityChunks, cityCulling, x: x, z: z)
+            Self.show(roadChunks, roadCulling, x: x, z: z)
         }
         animateFalls(dt: dt)
         for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0) }
@@ -524,6 +542,12 @@ final class DriveSession {
         let n = SIMD3<Float>(Float(event.nx ?? 1), 0, Float(event.nz ?? 0))
         let dir = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
         falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))
+    }
+
+    /// Draw the chunks whose squares are near the cab, and no others.
+    private static func show(_ chunks: [Entity], _ culling: SceneryCulling?, x: Double, z: Double) {
+        guard let culling else { return }
+        for (i, on) in culling.visible(x: x, z: z).enumerated() where chunks[i].isEnabled != on { chunks[i].isEnabled = on }
     }
 
     private func animateFalls(dt: Double) {

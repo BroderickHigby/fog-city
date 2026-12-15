@@ -44,10 +44,57 @@ final class SceneTests: XCTestCase {
         let scene = try manifest()
         let slice = try SliceData.load(Paths.slice)
         XCTAssertEqual(slice.sliceId, "embarcadero")
-        XCTAssertEqual(slice.drive.finishName, "Pier 39")
+        XCTAssertEqual(slice.drive.finishName, "Marina Boulevard")
         XCTAssertGreaterThan(slice.props.count, 100)
         XCTAssertEqual(slice.audio.bayFm.preferences.music, "bayFmOn")
         XCTAssertFalse(scene.files.isEmpty)
+    }
+
+    /// The city is drawn by distance: every node of city.fcm lies in a square the app can place,
+    /// the blocks are drawn further off than the road layers over them, and the cab has its own
+    /// square's blocks and roads around it at either end of the drive.
+    func testTheCityIsDrawnBySquaresNearTheCab() throws {
+        let city = try manifest().city
+        guard let size = city.chunkM, let drawM = city.drawM, let detailM = city.detailM else {
+            return XCTFail("the scene gives the city no squares")
+        }
+        XCTAssertEqual(size, 1000)
+        XCTAssertGreaterThan(drawM, detailM)
+        XCTAssertEqual(city.chunk("chunk_0_0")?.centre, SIMD2<Double>(500, 500))
+        XCTAssertEqual(city.chunk("chunk_0_0")?.detail, false)
+        XCTAssertEqual(city.chunk("junctions_-3_-2")?.centre, SIMD2<Double>(-2500, -1500))
+        XCTAssertEqual(city.chunk("lanes_-1_0")?.detail, true)
+        XCTAssertNil(city.chunk("city"))
+        XCTAssertNil(city.chunk("chunk_a_1"))
+
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
+        XCTAssertEqual(file.header.nodes.count, city.chunks)
+        var blocks: [SIMD2<Double>] = [], roads: [SIMD2<Double>] = []
+        for node in file.header.nodes {
+            guard let square = city.chunk(node.name) else { XCTFail("a city node the app cannot place: \(node.name)"); continue }
+            if square.detail { roads.append(square.centre) } else { blocks.append(square.centre) }
+        }
+        XCTAssertGreaterThan(blocks.count, 10)
+        XCTAssertGreaterThan(roads.count, 10)
+        let far = SceneryCulling(centres: blocks, chunkM: size, radius: drawM)
+        let near = SceneryCulling(centres: roads, chunkM: size, radius: detailM)
+        func drawn(_ culling: SceneryCulling, _ square: SIMD2<Double>, x: Double, z: Double) -> Bool? {
+            guard let i = culling.centres.firstIndex(of: square) else { return nil }
+            return culling.visible(x: x, z: z)[i]
+        }
+        let ferry = SIMD2<Double>(500, 500), marina = SIMD2<Double>(-3500, -1500)
+        // on the grid by the Ferry Building: its own square's blocks and road layers, none of the Marina's 3 km off
+        XCTAssertEqual(drawn(far, ferry, x: 84, z: 150), true)
+        XCTAssertEqual(drawn(near, ferry, x: 84, z: 150), true)
+        XCTAssertEqual(drawn(far, marina, x: 84, z: 150), false)
+        XCTAssertEqual(drawn(near, marina, x: 84, z: 150), false)
+        // in the Marina's square: the other way round
+        XCTAssertEqual(drawn(far, marina, x: -3700, z: -1250), true)
+        XCTAssertEqual(drawn(near, marina, x: -3700, z: -1250), true)
+        XCTAssertEqual(drawn(near, ferry, x: -3700, z: -1250), false)
+        // a street's paint and kerbs are still drawn half a kilometre ahead
+        XCTAssertEqual(drawn(near, ferry, x: -400, z: 500), true, "its square's near edge is 400 m away")
+        XCTAssertGreaterThanOrEqual(detailM, 400)
     }
 
     #if canImport(RealityKit)

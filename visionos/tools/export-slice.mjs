@@ -28,7 +28,7 @@ import { placeLandmark } from '../../src/render/landmarks.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS } from '../core/slice-world.mjs';
-import { SLICES } from '../core/slices.mjs';
+import { SLICES, COURSE_LINE } from '../core/slices.mjs';
 
 const root = new URL('../../', import.meta.url);
 const tilesDir = new URL('public/tiles/sf/', root);
@@ -107,12 +107,19 @@ function rectDistance(points, x0, z0, x1, z1) {
  */
 function openingRace(def, { roads, route, world, junctions }) {
   const course = buildCourse(roads, OPENING_COURSE);
-  for (let s = 0; s <= def.to + 200; s += 2) {
+  // (a slice that ends on the course's own line takes the line's metre, and the course's name, from the game)
+  const whole = def.finish === COURSE_LINE;
+  def = { ...def, finish: whole ? course.finish : def.finish };
+  if (whole && (def.name !== course.name || def.short !== OPENING_COURSE.short)) throw Error('the slice is the whole opening course: it takes the course\'s own name');
+  // (the course's own route ends where its run-out does, past the slice's end: checked as far as both go)
+  if (course.route.length < def.to) throw Error('the slice runs on past the end of the opening course\'s route');
+  for (let s = 0; s <= Math.min(def.to + 200, course.route.length); s += 2) {
     const a = route.at(s), b = course.route.at(s), sa = route.street(s), sb = course.route.street(s);
     if (a.x !== b.x || a.z !== b.z || a.heading !== b.heading || route.lane(s) !== course.route.lane(s) || sa.width !== sb.width || Boolean(sa.oneway) !== Boolean(sb.oneway))
       throw Error(`the opening course leaves the north route at metre ${s}: the slice cannot race it on its own route`);
   }
-  if (def.finish >= course.finish) throw Error('the slice ends past the opening course');
+  if (def.finish > course.finish) throw Error('the slice ends past the opening course');
+  if (def.to < def.finish + 120) throw Error('the slice leaves less than 120 m to pull up in past its line');
   const { rows, gold } = courseCells(course);
   const cells = layoutPickups(course.route, crosswalksNear(course.route, junctions, course.start, course.finish),
     { rows, gold, blocked: (x, z) => circleBlocked(world, x, z, 1.2) });
@@ -146,7 +153,7 @@ function openingRace(def, { roads, route, world, junctions }) {
     rewardCents: OPENING_REWARD_CENTS,
     cell: { radius: PICKUPS.radius, types: PICKUPS.types },
     cues: JSON.parse(readFileSync(new URL('waterfront/race/start-cues.json', root), 'utf8')),
-    // (the web game's own line, at Marina Boulevard: this slice stops the race at its own finish)
+    // (the web game's own line, at Marina Boulevard, and all its gates: a slice of part of the course stops the race at its own finish)
     web: { finish: course.finish, gates: [...course.gates], gateEvery: COURSE_RULES.gateEvery },
   };
 }
@@ -157,12 +164,29 @@ function typed(v) {
   return v instanceof Float32Array ? 'Float32Array' : v instanceof Uint8Array ? 'Uint8Array' : v ? 'Array' : null;
 }
 
-/** Which of WATER_SURVEYS put this tile's surveyedWater there (applied to the tile without it, the game's function gives back the same function). */
+/**
+ * Which of WATER_SURVEYS put this tile's surveyedWater there. Applied to the tile without it, the
+ * game's function either gives back the same function (pier41), or a function of its own that
+ * answers as the tile's does at every point of a half-metre grid over the whole tile (the clubs'
+ * shore, which the game makes afresh for the tile it replaces).
+ */
 function waterSurveysOf(tile) {
   const fn = tile.ground?.surveyedWater;
   if (!fn) return [];
   const bare = { ...tile, ground: { ...tile.ground, surveyedWater: undefined } };
-  for (const [name, survey] of Object.entries(WATER_SURVEYS)) if (survey(bare).ground?.surveyedWater === fn) return [name];
+  const candidates = Object.entries(WATER_SURVEYS).map(([name, survey]) => [name, survey(bare).ground?.surveyedWater]).filter(([, f]) => f);
+  for (const [name, f] of candidates) if (f === fn) return [name];
+  const step = 0.5, x0 = tile.ix * TILE, z0 = tile.iz * TILE;
+  const same = (f) => {
+    for (let z = z0; z <= z0 + TILE; z += step) for (let x = x0; x <= x0 + TILE; x += step) if (f(x, z) !== fn(x, z)) return false;
+    return true;
+  };
+  // (a survey that never answers on this tile names nothing: every candidate must answer somewhere)
+  const answers = (f) => {
+    for (let z = z0; z <= z0 + TILE; z += step) for (let x = x0; x <= x0 + TILE; x += step) if (f(x, z) != null) return true;
+    return false;
+  };
+  for (const [name, f] of candidates) if (answers(f) && same(f)) return [name];
   throw Error(`tile ${tile.tileId} has a surveyedWater function the slice cannot name: add it to visionos/core/slice-world.mjs WATER_SURVEYS`);
 }
 
@@ -261,6 +285,7 @@ export async function exportSlice(id = 'embarcadero') {
   });
 
   const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
+  const finish = race.finish;
   const grid = race.grid.slots[OPENING_SLOT];
   const ground = (x, z) => meshGroundHeight(world, x, z);
   const landmarksDoc = JSON.parse(readFileSync(new URL('content/landmarks.json', root), 'utf8'));
@@ -268,7 +293,7 @@ export async function exportSlice(id = 'embarcadero') {
     .map((entry) => ({ entry, place: placeLandmark(entry, ground) }))
     .filter(({ place }) => pointDistance(points, place.x, place.z) <= def.skylineRadius)
     .map(({ entry, place }) => ({ id: entry.id, model: place.url, x: place.x, y: place.y, z: place.z, rotationY: place.rotationY, scale: place.scale, replaces: place.replaces }));
-  const sights = OPENING_SIGHTS.filter((s) => s.s >= def.from && s.s <= def.finish + 10);
+  const sights = OPENING_SIGHTS.filter((s) => s.s >= def.from && s.s <= finish + 10);
 
   // The city tiles the scene exporter draws (public/tiles/sf/t*.glb), nearest first.
   const drawTiles = world.tiles
@@ -293,6 +318,7 @@ export async function exportSlice(id = 'embarcadero') {
     },
     drive: {
       ...def,
+      finish,
       grid: { x: grid.x, z: grid.z, heading: grid.heading, s: grid.s },
       corridor: corridorBox.map((v) => Math.round(v)),
       sights,

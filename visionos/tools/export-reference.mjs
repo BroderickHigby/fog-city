@@ -17,7 +17,7 @@ export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitT
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
 const EVERY = 10;
 /** The reference race: three of the game's field, this grid draw. */
-export const REFERENCE_RACE = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60 * 120 });
+export const REFERENCE_RACE = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60 * 240 });
 
 /** A DRIVE phase as a bridge tick: [mode, a, b, c, d, e]. */
 export function bridgeCall(method, input) {

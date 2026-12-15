@@ -262,10 +262,13 @@ export function createDriveCore(source, options = {}) {
     if (driver) raw = driver();
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
     const raceTune = Boolean(race?.keyMap());
+    // (Ride Along's driver gives the car's own input, gas and the service brake, as main.js passes
+    // tourInput's in tour mode: its brake holds the car, where a manual pedal below 0 would reverse it)
+    const tour = Boolean(raw.tour) && !raceTune;
     let input = {
-      throttle: clamp(finite(raw.throttle), -1, 1),
+      throttle: clamp(finite(raw.throttle), tour ? 0 : -1, 1),
       steer: clamp(finite(raw.steer), -1, 1),
-      brake: raceTune ? clamp(finite(raw.brake), 0, 1) : handbrake,
+      brake: raceTune || tour ? clamp(finite(raw.brake), 0, 1) : handbrake,
       actions: 0,
       ...(raw.kickdown && !raceTune ? { kickdown: true } : {}),
     };
@@ -281,7 +284,7 @@ export function createDriveCore(source, options = {}) {
     const tune = race ? race.tune({ ...input,
       drift: !held && (Boolean(raw.drift) || handbrake > MANUAL.handbrakeOn), boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown)) }, car) : null;
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
-      manual: true, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
+      manual: !tour, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
     });
     const contacts = [];
     const obstacles = harness ? [] : obstaclesNear(car);
@@ -381,11 +384,11 @@ export function createDriveCore(source, options = {}) {
     const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
     const drive = tourInput(route, car, near, finishStop, pace, offset);
     const slow = clamp(finite(brake), 0, 1);
-    return {
-      throttle: slow > 0 ? (car.speed > 0.5 ? -slow : 0) : pace > 0 ? drive.throttle - drive.brake : (car.speed > 0.5 ? -0.35 : 0),
-      steer: drive.steer,
-      handbrake: 0,
-    };
+    // (the player's brake; else the driver's own gas and brake; else, with no pace asked for, an easy
+    // stop and the brake held, so the car stands on the hill on Bay St)
+    if (slow > 0) return { tour: true, throttle: 0, steer: drive.steer, brake: slow };
+    if (pace > 0) return { tour: true, throttle: drive.throttle, steer: drive.steer, brake: drive.brake };
+    return { tour: true, throttle: 0, steer: drive.steer, brake: Math.abs(car.speed) > 0.5 ? 0.35 : 1 };
   }
   // (assisted driving's pace is automatic gas to the race's launch: held through the count it is no wheelspin)
   const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);

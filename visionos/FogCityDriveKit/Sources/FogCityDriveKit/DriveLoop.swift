@@ -231,12 +231,22 @@ public final class DriveLoop {
     /// What VoiceOver was last told: when the turn line last showed (on the clock of seconds driven)
     /// and whether its brake call was said, the way back showing, and the NOS hint's line.
     private var turnSeen: Double?
+    private var turnMetres = 0
     private var saidBrake = false
     private var saidBack = false
     private var saidHint: String?
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
+
+    /// The turn line as it is spoken. A brake call reads "Brake · 120 m" on the dashboard, where its
+    /// arrow leans to the turn's side; VoiceOver hears the side in the game's own word for it.
+    public static func speech(turn: RaceText.Turn) -> String {
+        guard turn.brake, turn.text.hasPrefix("Brake · ") else { return speech(turn.text) }
+        let side = turn.angle < 0 ? "Left" : "Right"
+        let rest = String(turn.text.dropFirst("Brake · ".count))
+        return speech("Brake · \(side) · \(rest)")
+    }
 
     public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise, kept: [String: String] = [:]) {
         self.core = core
@@ -262,6 +272,7 @@ public final class DriveLoop {
         rivals = []
         hold = .running
         turnSeen = nil
+        turnMetres = 0
         saidBrake = false
         saidBack = false
         saidHint = nil
@@ -425,11 +436,19 @@ public final class DriveLoop {
             hud = fresh
             // What VoiceOver hears of the dashboard: a line when it first shows, not each time it counts down.
             if let turn = fresh.race?.turn {
-                // (a new turn's line, or the same one back after more than two seconds away; and its brake call)
-                let new = turnSeen.map { driven - $0 > 2 } ?? true
-                if new || (turn.brake && !saidBrake) { spoken.append(DriveLoop.speech(turn.text)) }
+                // (a new turn's line, with its side: the first after more than two seconds without one,
+                // or one whose metres jump back up, the next turn taking over from the last with no gap
+                // between them; and, later in the same turn, its brake call as the dashboard words it)
+                let metres = Int(turn.text.filter(\.isNumber)) ?? 0
+                let new = (turnSeen.map { driven - $0 > 2 } ?? true) || metres > turnMetres
+                if new {
+                    spoken.append(DriveLoop.speech(turn: turn))
+                } else if turn.brake && !saidBrake {
+                    spoken.append(DriveLoop.speech(turn.text))
+                }
                 saidBrake = turn.brake
                 turnSeen = driven
+                turnMetres = metres
             }
             if let back = fresh.race?.back {
                 if !saidBack { spoken.append(DriveLoop.speech(back.text)) }

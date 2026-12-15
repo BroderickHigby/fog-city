@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Fog City on Apple Vision Pro: a seated drive in the open-top taxi from the Ferry Building along
-/// The Embarcadero to Pier 39, in a full immersive space. The launcher window picks the controls
-/// and comfort options; the drive itself is the immersive space.
+/// The Embarcadero and the web game's opening course to Marina Boulevard, in a full immersive space.
+/// The launcher window picks the controls and comfort options; the drive itself is the immersive space.
 @main
 struct FogCityVisionApp: App {
     @State private var model = AppModel()

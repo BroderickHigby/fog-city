@@ -4,11 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { exportScene, SCENE_DIR, SCENE_FORMAT } from '../tools/export-scene.mjs';
+import { exportScene, SCENE_DIR, SCENE_FORMAT, CITY_CHUNK_M, CITY_DRAW_M, CITY_DETAIL_M, CITY_LAYERS } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { createBridge } from '../core/bridge.mjs';
 import { FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
+import { DRAWN_ROAD_FORMAT, STATIONS } from '../tools/capture-drawn-road.mjs';
 
 const root = new URL('../../', import.meta.url);
 const fresh = await exportScene('embarcadero');
@@ -25,16 +26,18 @@ test('the committed scene.json is what the exporter makes from the game files no
 
 test("junctions carry the web game's asphalt patch, crosswalks and stop bars; the route its kerbs and lane stripes", () => {
   const city = readFCMesh(fresh.files.get('city.fcm'));
-  const node = city.header.nodes.find((n) => n.name === 'junctions');
-  assert.ok(node, 'a junctions node');
-  const names = node.parts.map((p) => city.header.materials[p.material].name);
+  const layer = (name) => city.header.nodes.filter((n) => n.name.startsWith(`${name}_`));
+  const materialsOf = (nodes) => [...new Set(nodes.flatMap((n) => n.parts.map((p) => city.header.materials[p.material].name)))].sort();
+  const junctions = layer('junctions');
+  assert.ok(junctions.length, 'junction nodes');
+  const names = materialsOf(junctions);
   assert.ok(names.includes('road-paint'), 'crosswalk and stop bar paint');
   assert.ok(names.some((n) => /^road-\d/.test(n)), 'asphalt patches in the road materials');
-  const curbs = city.header.nodes.find((n) => n.name === 'curbs');
-  assert.ok(curbs, "the route's kerbs and sidewalk slabs");
-  assert.deepEqual([...new Set(curbs.parts.map((p) => city.header.materials[p.material].name.replace(/-.*/, '')))], ['curb']);
+  const curbs = layer('curbs');
+  assert.ok(curbs.length, "the route's kerbs and sidewalk slabs");
+  assert.deepEqual([...new Set(materialsOf(curbs).map((n) => n.replace(/-.*/, '')))], ['curb']);
   // RealityKit culls back faces: every kerb face is wound the way its normal points
-  for (const p of curbs.parts) {
+  for (const node of curbs) for (const p of node.parts) {
     const { positions: P, normals: N, indices: I } = city.part(p);
     for (let i = 0; i < I.length; i += 3) {
       const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3];
@@ -43,10 +46,68 @@ test("junctions carry the web game's asphalt patch, crosswalks and stop bars; th
       assert.ok(f[0] * N[a] + f[1] * N[a + 1] + f[2] * N[a + 2] >= 0, 'kerb face wound against its normal');
     }
   }
-  const lanes = city.header.nodes.find((n) => n.name === 'lanes');
-  assert.deepEqual(lanes.parts.map((p) => city.header.materials[p.material].name).sort(), ['lane-gold', 'lane-white']);
+  assert.deepEqual(materialsOf(layer('lanes')), ['lane-gold', 'lane-white']);
   const slice = JSON.parse(sliceText);
   for (const id of ['n24572000', 'n24570000']) assert.ok(slice.markings.junctions.some((j) => j.id === id), `${id} (Washington St, Broadway) corrected junction`);
+});
+
+test('the city is cut into squares the app can leave out by distance: blocks and each road layer, every triangle in its own square', () => {
+  const { chunkM, drawM, detailM, chunks } = fresh.scene.city;
+  assert.deepEqual([chunkM, drawM, detailM], [CITY_CHUNK_M, CITY_DRAW_M, CITY_DETAIL_M]);
+  assert.ok(detailM >= 400 && drawM >= 2000, 'paint and kerbs are drawn as far as they can be made out; blocks as far as the first drive showed them');
+  const slice = JSON.parse(sliceText);
+  const city = readFCMesh(fresh.files.get('city.fcm'));
+  assert.equal(city.header.nodes.length, chunks);
+  const tiles = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
+  const seen = new Set(), triangles = { chunk: 0 };
+  for (const node of city.header.nodes) {
+    const m = /^(chunk|junctions|curbs|lanes)_(-?\d+)_(-?\d+)$/.exec(node.name);
+    assert.ok(m, `a city node the app cannot place: ${node.name}`);
+    assert.ok(!seen.has(node.name), node.name); seen.add(node.name);
+    const [layer, i, j] = [m[1], Number(m[2]), Number(m[3])];
+    assert.ok(layer === 'chunk' || CITY_LAYERS.includes(layer));
+    // blocks hold whole tiles (a building may lean a little over its tile's edge); layers are cut by triangle
+    const slack = layer === 'chunk' ? 60 : 1e-6;
+    for (const p of node.parts) {
+      const { positions: P, indices: I } = city.part(p);
+      triangles[layer] = (triangles[layer] ?? 0) + I.length / 3;
+      for (let f = 0; f < I.length; f += 3) {
+        const x = (P[I[f] * 3] + P[I[f + 1] * 3] + P[I[f + 2] * 3]) / 3, z = (P[I[f] * 3 + 2] + P[I[f + 1] * 3 + 2] + P[I[f + 2] * 3 + 2]) / 3;
+        assert.ok(x >= i * chunkM - slack && x <= (i + 1) * chunkM + slack && z >= j * chunkM - slack && z <= (j + 1) * chunkM + slack,
+          `${node.name}: a triangle at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        if (layer === 'curbs') assert.ok(tiles.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`), "a kerb off the slice's own ground");
+      }
+    }
+  }
+  for (const layer of CITY_LAYERS) assert.ok(triangles[layer] > 1000, `${layer}: ${triangles[layer]} triangles`);
+  // every layer square lies over a block of the city
+  for (const name of seen) {
+    const [layer, i, j] = name.split('_');
+    if (layer !== 'chunk') assert.ok(seen.has(`chunk_${i}_${j}`), `${name} over no city block`);
+  }
+  // what the cab has around it along the drive: far less paint and kerb than the whole course's
+  const centre = new Map(), count = new Map();
+  for (const node of city.header.nodes) {
+    const [layer, i, j] = node.name.split('_');
+    centre.set(node.name, [layer, (Number(i) + 0.5) * chunkM, (Number(j) + 0.5) * chunkM]);
+    count.set(node.name, node.parts.reduce((n, p) => n + p.indexCount / 3, 0));
+  }
+  const core = createBridge(sliceText);
+  const whole = [...count.values()].reduce((a, b) => a + b, 0);
+  let worst = 0, sum = 0, n = 0;
+  for (let s = slice.drive.start; s <= slice.drive.to; s += 50) {
+    const at = core.core.route.at(s, 0);
+    let drawn = 0;
+    for (const [name, [layer, cx, cz]] of centre) {
+      const dx = Math.max(Math.abs(at.x - cx) - chunkM / 2, 0), dz = Math.max(Math.abs(at.z - cz) - chunkM / 2, 0);
+      const reach = layer === 'chunk' ? drawM : detailM;
+      if (dx * dx + dz * dz < reach * reach) drawn += count.get(name);
+    }
+    worst = Math.max(worst, drawn); sum += drawn; n += 1;
+  }
+  console.log(`city: ${whole} triangles in ${chunks} squares; drawn around the cab along the drive: mean ${Math.round(sum / n)}, most ${worst}`);
+  assert.ok(worst < whole, 'never the whole city at once');
+  assert.ok(sum / n < whole * 0.9);
 });
 
 test('every mesh file reads back whole, with the cab rigged as the game rigs it', () => {
@@ -94,40 +155,79 @@ test("Bay FM keeps the web game's preference keys and the slice's guide clips", 
     for (const file of Object.values(fresh.scene.audio.guide[host])) assert.ok(fresh.files.has(file), file);
 });
 
-test('the taxi the game drives sits on the roads the app draws, the whole way up the Embarcadero', () => {
-  const city = readFCMesh(fresh.files.get('city.fcm'));
-  const mats = city.header.materials;
-  const cell = 10, grid = new Map();
-  for (const node of city.header.nodes) for (const p of node.parts) {
-    if (!/^(ground|road)/.test(mats[p.material].name)) continue;
-    const { positions: P, indices } = city.part(p);
-    for (let i = 0; i < indices.length; i += 3) {
-      const t = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3].flatMap((a) => [P[a], P[a + 1], P[a + 2]]);
-      const x0 = Math.floor(Math.min(t[0], t[3], t[6]) / cell), x1 = Math.floor(Math.max(t[0], t[3], t[6]) / cell);
-      const z0 = Math.floor(Math.min(t[2], t[5], t[8]) / cell), z1 = Math.floor(Math.max(t[2], t[5], t[8]) / cell);
-      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
-        const k = `${gx},${gz}`;
-        if (!grid.has(k)) grid.set(k, []);
-        grid.get(k).push(t);
+/**
+ * The top of the city's drawn ground and road at a point: its ground, road ribbons and junction
+ * patches, and with `paint` the crosswalks and stop bars painted a few centimetres over them.
+ */
+let roadSurface = null;
+function drawnTop(x, z, { paint = true } = {}) {
+  const cell = 10;
+  if (!roadSurface) {
+    roadSurface = new Map();
+    const city = readFCMesh(fresh.files.get('city.fcm'));
+    const mats = city.header.materials;
+    for (const node of city.header.nodes) for (const p of node.parts) {
+      const name = mats[p.material].name;
+      if (!/^(ground|road)/.test(name)) continue;
+      const { positions: P, indices } = city.part(p);
+      for (let i = 0; i < indices.length; i += 3) {
+        const t = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3].flatMap((a) => [P[a], P[a + 1], P[a + 2]]);
+        t.push(name === 'road-paint');
+        const x0 = Math.floor(Math.min(t[0], t[3], t[6]) / cell), x1 = Math.floor(Math.max(t[0], t[3], t[6]) / cell);
+        const z0 = Math.floor(Math.min(t[2], t[5], t[8]) / cell), z1 = Math.floor(Math.max(t[2], t[5], t[8]) / cell);
+        for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+          const k = `${gx},${gz}`;
+          if (!roadSurface.has(k)) roadSurface.set(k, []);
+          roadSurface.get(k).push(t);
+        }
       }
     }
   }
-  const drawnTop = (x, z) => {
-    let best = -Infinity;
-    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of grid.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`) ?? []) {
-      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-      if (Math.abs(d) < 1e-12) continue;
-      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
-      if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
-      best = Math.max(best, l1 * ay + l2 * by + l3 * cy);
-    }
-    return best;
-  };
+  let best = -Infinity;
+  for (const [ax, ay, az, bx, by, bz, cx, cy, cz, painted] of roadSurface.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`) ?? []) {
+    if (painted && !paint) continue;
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-12) continue;
+    const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
+    if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+    best = Math.max(best, l1 * ay + l2 * by + l3 * cy);
+  }
+  return best;
+}
+
+// The game lays each tile's ground and road ribbons on the ground the car drives as the tile loads
+// (waterfront/city.js conform, src/render/pavement-drape.ts); the exporter does the same. This is
+// the check against the game itself: heights its own ray casts returned in a browser
+// (tools/capture-drawn-road.mjs), at ten places from the Embarcadero over the Bay St hill to the Marina.
+test('the road the app draws is the road the running web game draws: every recorded height, to the millimetre', () => {
+  const road = JSON.parse(readFileSync(new URL('./fixtures/drawn-road.json', import.meta.url), 'utf8'));
+  assert.equal(road.format, DRAWN_ROAD_FORMAT);
+  assert.equal(road.slice.id, fresh.scene.slice.id);
+  assert.deepEqual(road.stations, [...STATIONS]);
+  assert.ok(road.points.length >= 1500, `${road.points.length} points`);
+  let worst = 0, sum = 0, climb = [Infinity, -Infinity];
+  for (const [x, z, y] of road.points) {
+    // (the game's paint is a layer of its own over these meshes, and not in the recorded heights)
+    const top = drawnTop(x, z, { paint: false });
+    assert.ok(Number.isFinite(top), `the app draws a road at (${x}, ${z}), where the game does`);
+    const off = top - y;
+    sum += Math.abs(off);
+    if (Math.abs(off) > Math.abs(worst)) worst = off;
+    climb = [Math.min(climb[0], y), Math.max(climb[1], y)];
+  }
+  console.log(`exported road against the web game's drawn road: ${road.points.length} points from ${climb[0].toFixed(1)} m to ${climb[1].toFixed(1)} m up, mean ${(sum / road.points.length * 1000).toFixed(2)} mm off, worst ${(worst * 1000).toFixed(1)} mm`);
+  assert.ok(climb[1] - climb[0] > 25, 'the recorded points climb the Bay St hill');
+  // (the game's ray cast answers in millimetres)
+  assert.ok(Math.abs(worst) <= 0.005, `worst ${(worst * 1000).toFixed(1)} mm`);
+});
+
+test('the taxi the game drives sits on the roads the app draws, the whole way to Marina Boulevard', () => {
   const bridge = createBridge(sliceText);
   const F = (f, k) => f[FRAME_FIELDS.indexOf(k)];
   const gaps = [];
-  for (let i = 0; i < 3600; i++) {
-    const f = bridge.tick(2, 13.41, 0, 0, 0);
+  let last = null;
+  for (let i = 0; i < 60 * 480 && !(last && F(last, 'finished')); i++) {
+    const f = last = bridge.tick(2, 13.41, 0, 0, 0);
     if (i % 30 || !F(f, 'grounded')) continue;
     const pose = bridge.pose(1, 1 / 60);
     const P = (k) => pose[POSE_FIELDS.indexOf(k)];
@@ -138,7 +238,9 @@ test('the taxi the game drives sits on the roads the app draws, the whole way up
   const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
   const worst = gaps.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
   const onRoad = gaps.filter((g) => g > -0.07 && g < 0.15).length / gaps.length;
-  assert.ok(gaps.length > 100);
+  assert.ok(F(last, 'finished'), `the assisted drive reaches Marina Boulevard (it got to metre ${F(last, 'routeS').toFixed(0)})`);
+  assert.ok(gaps.length > 600);
+  console.log(`drawn road under the taxi: ${gaps.length} samples to metre ${F(last, 'routeS').toFixed(0)}, mean gap ${(mean * 1000).toFixed(0)} mm, worst ${(worst * 1000).toFixed(0)} mm, on the road ${(onRoad * 100).toFixed(2)}%`);
   assert.ok(mean > -0.05 && mean < 0.1, `tyres sit on the drawn road, not in it or above it (mean ${mean.toFixed(3)} m)`);
   assert.ok(onRoad >= 0.99, `tyres on the drawn road for ${(onRoad * 100).toFixed(1)}% of the drive`);
   // (at Washington St and Broadway only the junction patches cover the median the tiles leave open)

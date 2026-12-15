@@ -3,21 +3,26 @@
 // step needs within `buffer` metres of it, exported from the game by visionos/tools/export-slice.mjs.
 // Pure data: no three.js, no DOM.
 
+/** A slice whose `finish` is this ends on the opening course's own line (the exporter writes the metre). */
+export const COURSE_LINE = 'course';
+
 export const EMBARCADERO = Object.freeze({
   id: 'embarcadero',
-  name: 'Ferry Building to Pier 39',
-  short: 'The Embarcadero · Ferry Building · Pier 39',
-  // Route metres the drive covers. The route starts at the Ferry Building (metre 0); the
-  // Embarcadero becomes Beach St at the North piers district (metre 2,200, Pier 39).
+  // (the opening course's own name: waterfront/sticky/opening-course.mjs OPENING_COURSE; the exporter checks it)
+  name: 'Ferry Building to Marina Boulevard',
+  short: 'Ferry Building · Pier 39 · Marina Blvd',
+  // Route metres the drive covers. The route starts at the Ferry Building (metre 0), runs up the
+  // Embarcadero to Pier 39 (metre 2,200), through Fisherman's Wharf and past Aquatic Park, over
+  // Fort Mason and down to Marina Boulevard. `to` leaves the car 160 m to pull up in past the line.
   from: 0,
-  to: 2320,
+  to: 5030,
   // The race grid's start metre (waterfront/race/course.mjs COURSE.start) and the right-hand grid
   // slot (COURSE.slot), where the opening race puts the player.
   start: 24,
   slot: 1.8,
-  // The drive ends here: the foot of Pier 39, where the route turns into Beach St.
-  finish: 2190,
-  finishName: 'Pier 39',
+  // The drive ends on the opening race's own line, on Marina Boulevard (4.87 km).
+  finish: COURSE_LINE,
+  finishName: 'Marina Boulevard',
   // Buildings, props, walls, kerbs and road edges within this many metres of the route are
   // exported for the car step. The core puts the car back on the route long before it gets here
   // (COURSE.onRoute, 25 m, in waterfront/race/course.mjs).

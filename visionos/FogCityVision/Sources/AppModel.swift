@@ -71,6 +71,11 @@ final class AppModel {
     /// The game's code runs on a thread of its own (DriveRunner); -simThread NO runs it inside the
     /// frame that draws it, to compare the two on the headset.
     let simThread = UserDefaults.standard.object(forKey: "simThread") == nil || UserDefaults.standard.bool(forKey: "simThread")
+    /// -cityDrawM 1500: draw the city's blocks within this many metres of the cab instead of the
+    /// scene's own distance (scene.json city.drawM), to find what the headset holds at its frame rate.
+    let cityDrawM: Double? = UserDefaults.standard.object(forKey: "cityDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "cityDrawM")
+    /// -sceneryDrawM 300: the same for the street scenery's chunks (scenery.json drawM).
+    let sceneryDrawM: Double? = UserDefaults.standard.object(forKey: "sceneryDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "sceneryDrawM")
 
     var reduceMotion: Bool { comfort.reduceMotion(system: systemReduceMotion) }
 

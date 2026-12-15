@@ -32,6 +32,16 @@ test('the tyre contact on the street is still main.js tireHeight', () => {
   assert.ok(main.includes('suspension = collisionJolt(suspension, before, advanced, contacts, DT);'));
 });
 
+test('Ride Along\'s driver still hands the car its own gas and service brake, and assisted driving passes them on', () => {
+  // (main.js steps the car with tourInput's own { throttle, brake, steer } in tour mode, not by hand)
+  assert.ok(main.includes(": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;"), 'tour mode steps the car with the driver\'s own input');
+  const journey = readFileSync(new URL('../../waterfront/journey.mjs', import.meta.url), 'utf8');
+  assert.ok(journey.includes('brake: speedLimit === 0 ? 1 : clamp((velocity - speedLimit) * 0.32, 0, 1),'), 'the driver holds the brake at its stop');
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(core.includes('if (pace > 0) return { tour: true, throttle: drive.throttle, steer: drive.steer, brake: drive.brake };'), 'the driver\'s input as it is');
+  assert.ok(core.includes('manual: !tour, handbrake: handbrake > MANUAL.handbrakeOn'), 'and not the tyres of a car driven by hand');
+});
+
 // ---------- the opening race ----------
 // The race's rules are imported from the game's pure modules. These are the few things the glue
 // (visionos/core/race-session.mjs, visionos/tools/export-scene.mjs) mirrors because the game keeps
@@ -249,4 +259,41 @@ test('a pose mixed from two ticks\' poses is the game\'s own drawing at 90 Hz', 
   sprung.sort((a, b) => a - b);
   assert.ok(sprung[Math.floor(sprung.length * .99)] < .003, `the sprung body within 3 mm on 99 frames of 100: ${sprung[Math.floor(sprung.length * .99)]}`);
   assert.ok(sprung[sprung.length >> 1] < .0005, `and half a millimetre on most: ${sprung[sprung.length >> 1]}`);
+});
+
+// ---------- the drawn ground and road ----------
+// export-scene.mjs lays the city's ground and road ribbons on the ground the car drives as the game
+// does when a tile loads. The game's own drape function is called; its conform is browser code
+// (waterfront/city.js prepareTile), so the exporter repeats what it does: these are its lines.
+test('the drawn ground and road are still laid on the driven ground as city.js and tile-streamer.ts do', async () => {
+  const { DRAPE_SAME_M, DRAPE_KEEP } = await import('../tools/export-scene.mjs');
+  const city = read('waterfront/city.js');
+  assert.ok(city.includes('const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;'), 'the ground, the roads and the freeways are conformed');
+  assert.ok(city.includes('const delta = terrain.deltaAt(x, z);'), 'each vertex by the lattice delta under it');
+  assert.ok(city.includes('const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;'), 'the Third St crossing drop (off this drive)');
+  assert.ok(city.includes('return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);'), 'and the bridge deck lift (off this drive): nothing else');
+  const terrain = read('waterfront/city/terrain.js');
+  assert.ok(terrain.includes('this.height = (x, z) => this.terrainAt(x, z) + this.deltaAt(x, z);'), 'the drawn ground is the tile lattice plus its delta');
+  assert.ok(terrain.includes('return d && inField(d, x, z) ? heightOnField(d, x, z) : 0;'), 'the delta read with the ground\'s own triangle split');
+  const streamer = read('src/render/tile-streamer.ts');
+  assert.ok(streamer.includes('if (mats.length && mats.every(m => { const layer = tileLayer(m.name, mesh.name); return layer === "road" || layer === "freeway"; })) {'), 'road and freeway ribbons are draped');
+  assert.ok(streamer.includes('const draped = drapePavement(geo, mesh.matrixWorld, this.pavementFields(rec, geo, mesh.matrixWorld));'), 'by pavement-drape.ts on the tile\'s lattices');
+  const drape = read('src/render/pavement-drape.ts');
+  assert.ok(drape.includes(`const HEIGHT_EPS = ${String(DRAPE_SAME_M).replace(/^0/, '')};`), 'a piece the drape moves less than this is the flat triangle');
+  assert.ok(DRAPE_KEEP.nearM >= 100 && DRAPE_KEEP.clearM > 0 && DRAPE_KEEP.clearM < 0.15, 'far ribbons are cut before they reach the ground (the baked road floats 0.15 m)');
+
+  // the two local terms left out are nowhere near the drive
+  const { crossingBlend } = await import('../../waterfront/soma-streets/crossing.mjs');
+  const { deckLift } = await import('../../waterfront/crossings/streets.mjs');
+  const { createDriveCore } = await import('../core/drive-core.mjs');
+  const { SLICE_FILE } = await import('../tools/export-slice.mjs');
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const core = createDriveCore(slice);
+  for (let s = slice.drive.from; s <= slice.drive.to; s += 5) {
+    const p = core.route.at(s, 0);
+    for (const [dx, dz] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300]]) {
+      assert.equal(crossingBlend(p.x + dx, p.z + dz), 0, `the Third St crossing is within 300 m of route metre ${s}`);
+      assert.equal(deckLift(p.x + dx, p.z + dz, () => -1e6), 0, `the Third St bridge deck is within 300 m of route metre ${s}`);
+    }
+  }
 });

@@ -3,7 +3,7 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "corridor": "6f557a97d1e12b4e"
+  "corridor": "a33204b5051d6c9b"
  },
  "capturedFrom": {
   "waterfront": "a487262daaee4c451d1a98172801038af5397b59",
@@ -26,39 +26,47 @@
  },
  "file": "scenery.fcm",
  "drawM": 450,
- "chunks": 36,
- "materials": 842,
- "images": 185,
- "triangles": 1184818,
- "instances": 2147,
+ "chunks": 75,
+ "materials": 1366,
+ "images": 236,
+ "triangles": 3654874,
+ "instances": 5009,
  "kinds": {
-  "waterfront-city/street-detail": [
-   652,
-   278501
-  ],
   "waterfront-city/building-character-details": [
-   24,
-   192976
+   51,
+   1062702
   ],
-  "waterfront-city/sf:foliage": [
-   550,
-   104440
+  "waterfront-city/street-detail": [
+   1659,
+   658193
+  ],
+  "waterfront-marina-landmarks/marina:grocery": [
+   202,
+   634203
   ],
   "street-furniture/street-furniture-litter-bin-lod1": [
-   54,
-   94068
+   162,
+   282204
+  ],
+  "waterfront-city/sf:foliage": [
+   1183,
+   226220
+  ],
+  "waterfront-mast-frames": [
+   134,
+   73968
   ],
   "street-furniture/street-furniture-bench-lod1": [
-   88,
-   60368
+   96,
+   65856
+  ],
+  "Pier 39 garage deck cars": [
+   415,
+   64740
   ],
   "waterfront-city/tile:t0_0": [
    22,
    52892
-  ],
-  "waterfront-mast-frames": [
-   65,
-   35880
   ],
   "south-waterfront/south-waterfront-ferry": [
    6,
@@ -76,6 +84,10 @@
    1,
    23232
   ],
+  "bike-share/bike-share-1835733187981824398": [
+   5,
+   19376
+  ],
   "bike-share/bike-share-d82d9e94-bb62-4001-b6ad-50603199554d": [
    5,
    19376
@@ -84,13 +96,17 @@
    4,
    19374
   ],
+  "bike-share/bike-share-94b81aae-caf3-4ad6-867f-353057ad98d5": [
+   4,
+   19374
+  ],
   "waterfront-city/tile:t-2_-2": [
    20,
    19312
   ],
   "public-art/city public art": [
-   3,
-   15060
+   4,
+   16962
   ],
   "Ferry Building twin pendants": [
    16,
@@ -100,6 +116,14 @@
    1,
    13886
   ],
+  "street-furniture/street-furniture-news-rack-lod1-1": [
+   34,
+   12920
+  ],
+  "street-hydrants/street-hydrants:far:paint_white": [
+   18,
+   11628
+  ],
   "public-art/public-art:coralee": [
    2,
    11045
@@ -108,6 +132,10 @@
    26,
    10824
   ],
+  "Marina Boulevard/shrub kit": [
+   52,
+   10752
+  ],
   "waterfront-city/Hillstone · 1800 Montgomery": [
    7,
    10207
@@ -115,6 +143,10 @@
   "streetcars/streetcar-track": [
    1,
    9328
+  ],
+  "Pier 39 garage roof cars": [
+   59,
+   9204
   ],
   "public-art/public-art:got-framed": [
    4,
@@ -132,9 +164,13 @@
    6,
    7776
   ],
-  "street-furniture/street-furniture-news-rack-lod1-1": [
-   19,
-   7220
+  "Marina Boulevard/Marina Boulevard garden trees": [
+   14,
+   7774
+  ],
+  "waterfront-city/tile:t-5_-3": [
+   1,
+   7072
   ],
   "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/Ferry Building forecourt grade": [
    1,
@@ -144,25 +180,73 @@
    1,
    6402
   ],
-  "street-hydrants/street-hydrants:far:paint_white": [
+  "Marina Boulevard houses/Marina street walls -38": [
    8,
-   5168
+   5851
+  ],
+  "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
+   18,
+   5364
+  ],
+  "waterfront-lantern-frames": [
+   10,
+   5360
+  ],
+  "waterfront-mast-lenses": [
+   134,
+   5092
+  ],
+  "street-furniture/street-furniture-news-rack-lod1-0": [
+   34,
+   5032
+  ],
+  "waterfront-city/tile:t-4_-3": [
+   1,
+   4871
+  ],
+  "waterfront:bicycles/waterfront:cyclist-0": [
+   7,
+   4420
+  ],
+  "waterfront:bicycles/waterfront:cyclist-1": [
+   7,
+   4420
+  ],
+  "waterfront:bicycles/waterfront:cyclist-2": [
+   7,
+   4420
+  ],
+  "waterfront-city/tile:t-7_-2": [
+   1,
+   4417
   ],
   "Pier 39 Embarcadero plaza/Pier 39 entrance brick paving": [
    1,
    4415
   ],
+  "waterfront-city/tile:t-6_-2": [
+   1,
+   4350
+  ],
   "public-art/public-art:promenade-ribbon": [
    2,
    4320
   ],
+  "street-hydrants/street-hydrants:far:cast_iron": [
+   18,
+   4176
+  ],
+  "waterfront-marina-landmarks/marina:moscone": [
+   3,
+   4000
+  ],
+  "Marina Boulevard houses/Marina street walls -39": [
+   8,
+   3710
+  ],
   "waterfront-city/Audiffred Building · 1 Mission Street": [
    1,
    3174
-  ],
-  "street-furniture/street-furniture-news-rack-lod1-0": [
-   19,
-   2812
   ],
   "street-row-2-ferry-platform/row2-platform": [
    1,
@@ -176,13 +260,9 @@
    1,
    2646
   ],
-  "waterfront-mast-lenses": [
-   65,
-   2470
-  ],
-  "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
-   8,
-   2384
+  "harbor-grade/harbor-grade:lot:gashouse-lot": [
+   1,
+   2371
   ],
   "streetcars/streetcar-overhead": [
    1,
@@ -190,15 +270,31 @@
   ],
   "Fisherman’s Wharf quays and pier decks": [
    1,
-   2297
+   2301
   ],
-  "street-hydrants/street-hydrants:far:cast_iron": [
-   8,
-   1856
+  "Coastal ground upper-fort-mason": [
+   1,
+   2036
+  ],
+  "Marina Boulevard houses/Marina house shells -38": [
+   4,
+   1911
+  ],
+  "waterfront-city/tile:t-6_-3": [
+   1,
+   1834
   ],
   "waterfront-city/1300 Battery restaurant": [
    6,
    1709
+  ],
+  "harbor-grade/harbor-grade:east:0": [
+   1,
+   1628
+  ],
+  "waterfront-city/tile:t-8_-3": [
+   1,
+   1591
   ],
   "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero and Don Chee green bike lanes": [
    1,
@@ -212,6 +308,10 @@
    74,
    1554
   ],
+  "Neighborhood lane markings": [
+   15,
+   1535
+  ],
   "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero and Jefferson road wear (patches, manholes, drains, oil lines, faded old paint)": [
    1,
    1506
@@ -220,13 +320,41 @@
    1,
    1490
   ],
-  "promenade/market canvas totes": [
-   4,
-   1408
+  "Pier 39 Embarcadero plaza/Pier 39 West Park planted beds": [
+   1,
+   1463
   ],
-  "Neighborhood lane markings": [
-   9,
-   983
+  "waterfront-city/tile:t-5_-2": [
+   1,
+   1353
+  ],
+  "street-furniture/street-furniture-bike-rack-lod1": [
+   4,
+   1272
+  ],
+  "Marina Boulevard houses/Marina house shells -39": [
+   4,
+   1152
+  ],
+  "waterfront-marina-landmarks/marina:fitness": [
+   4,
+   1142
+  ],
+  "harbor-grade/harbor-grade:railing": [
+   1,
+   1140
+  ],
+  "marina-trail:paving": [
+   1,
+   1068
+  ],
+  "promenade/market canvas totes": [
+   3,
+   1056
+  ],
+  "waterfront-marina-landmarks/marina:fort-mason": [
+   6,
+   963
   ],
   "Embarcadero glass": [
    16,
@@ -236,9 +364,17 @@
    3,
    954
   ],
+  "waterfront-harbor/harbor-sail-near": [
+   2,
+   924
+  ],
   "Pier 39 entrance buildings/Entrance architecture at street level": [
    11,
    912
+  ],
+  "Coastal ground great-meadow": [
+   1,
+   858
   ],
   "street-row-2-ferry-platform/row2-canopy": [
    1,
@@ -264,9 +400,17 @@
    4,
    672
   ],
+  "waterfront-marina-landmarks/marina:green-restrooms": [
+   6,
+   628
+  ],
+  "Coastal ground marina": [
+   1,
+   571
+  ],
   "waterfront-city/tile:t-3_-3": [
    1,
-   499
+   504
   ],
   "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/The Embarcadero sidewalk at 1800 Montgomery": [
    1,
@@ -280,9 +424,13 @@
    1,
    324
   ],
-  "street-furniture/street-furniture-bike-rack-lod1": [
+  "waterfront-harbor/harbor-docks-east": [
    1,
-   318
+   259
+  ],
+  "Marina Boulevard/Marina Boulevard lane paint": [
+   1,
+   232
   ],
   "Pier 39 Embarcadero plaza/Pier 39 West Park island kerb": [
    1,
@@ -296,9 +444,25 @@
    5,
    130
   ],
+  "waterfront-marina-landmarks/marina:harbor": [
+   5,
+   104
+  ],
+  "waterfront-city/tile:t-8_-2": [
+   1,
+   99
+  ],
   "Pier 39 Embarcadero plaza/Pier 39 double-tier flags": [
    1,
    96
+  ],
+  "waterfront-lantern-lenses": [
+   10,
+   80
+  ],
+  "waterfront-harbor/harbor-piles": [
+   2,
+   76
   ],
   "street-row-2-ferry-platform/row2-canopy-lights": [
    1,
@@ -312,13 +476,13 @@
    1,
    28
   ],
-  "waterfront-city/tile:t-4_-3": [
-   1,
-   28
-  ],
   "south-waterfront/south-waterfront-labels": [
    1,
    20
+  ],
+  "waterfront-city/tile:t-7_-3": [
+   1,
+   10
   ],
   "Pier 39 timber boardwalk": [
    1,
@@ -332,6 +496,14 @@
    1,
    0
   ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Jefferson Street granite setts, Powell to Jones": [
+   1,
+   0
+  ],
+  "Wharf west: Hyde pier fleet and Jefferson Street/Jefferson Street props": [
+   4,
+   0
+  ],
   "south-waterfront/south-waterfront-rincon": [
    1,
    0
@@ -342,6 +514,14 @@
   ],
   "waterfront-city/tile:t-2_-1": [
    1,
+   0
+  ],
+  "waterfront-city/tile:t-4_-2": [
+   1,
+   0
+  ],
+  "waterfront-marina-landmarks/marina:aquatic-park": [
+   4,
    0
   ]
  }

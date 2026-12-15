@@ -63,7 +63,26 @@ public struct SliceData: Decodable {
 
 /// visionos/tools/export-scene.mjs scene.json: what to draw and where.
 public struct SceneManifest: Decodable {
-    public struct City: Decodable { public var file: String; public var materials: Int; public var chunks: Int }
+    /// The city in squares of `chunkM` metres: its blocks ("chunk_<i>_<j>": ground, roads, buildings)
+    /// and the road layers laid over them ("junctions_", "curbs_" and "lanes_<i>_<j>": asphalt
+    /// patches and paint, kerbs, lane stripes). Blocks are drawn while their square is within
+    /// `drawM` of the cab, the road layers within `detailM`. (A scene without these is drawn whole.)
+    public struct City: Decodable {
+        public var file: String
+        public var materials: Int
+        public var chunks: Int
+        public var chunkM: Double?
+        public var drawM: Double?
+        public var detailM: Double?
+
+        /// The square a city node lies in: its centre (x, z, game metres), and whether it is a road layer.
+        public func chunk(_ name: String) -> (centre: SIMD2<Double>, detail: Bool)? {
+            guard let size = chunkM else { return nil }
+            let words = name.split(separator: "_")
+            guard words.count == 3, let i = Int(words[1]), let j = Int(words[2]) else { return nil }
+            return (SIMD2((Double(i) + 0.5) * size, (Double(j) + 0.5) * size), words[0] != "chunk")
+        }
+    }
     public struct Landmark: Decodable { public var id: String; public var file: String; public var matrix: [Float] }
     public struct Cab: Decodable {
         public struct SteeringWheel: Decodable { public var radPerSteer: Double; public var maxSteer: Double?; public var maxTurnRad: Double? }
@@ -192,8 +211,8 @@ public struct SceneryManifest: Decodable {
     }
 }
 
-/// Which scenery chunks to draw: those whose square comes within `radius` of the cab, so everything
-/// nearer than that is always drawn (the city and landmarks carry the distance beyond it).
+/// Which chunks to draw (the street scenery's, the city's blocks, the city's road layers): those
+/// whose square comes within `radius` of the cab, so everything nearer than that is always drawn.
 public struct SceneryCulling {
     public var radius: Double
     public var half: Double

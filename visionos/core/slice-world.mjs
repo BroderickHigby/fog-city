@@ -5,17 +5,34 @@
 import { buildWorld } from '../../src/sim/world.ts';
 import { propIndex } from '../../src/sim/props.ts';
 import { surveyPier41WaterTile } from '../../waterfront/pier41/water.mjs';
+import { replaceHydeClubsTile, clubSourceIds } from '../../waterfront/hyde-pier/clubs-site.mjs';
 
 export const SLICE_FORMAT = 'fog-city-vision-slice';
 export const SLICE_FORMAT_VERSION = 1;
 
 /**
+ * The Dolphin and South End clubs' shore (waterfront/hyde-pier/clubs-site.mjs). The game attaches
+ * this survey while it replaces the clubs' surveyed buildings with their parts, and to no other
+ * tile. A slice already holds the parts, so the game's function is given a tile that has only one
+ * of the buildings it looks for and this tile's ground: the survey it returns is the game's own
+ * closure (launch ramps and yards dry, the sand by its own surface, else the tile's earlier survey).
+ */
+function surveyHydeClubsTile(tile) {
+  if (!tile.ground) return tile;
+  const [id] = clubSourceIds;
+  const surveyed = replaceHydeClubsTile({ buildings: [{ id }], ground: tile.ground }).ground.surveyedWater;
+  return { ...tile, ground: { ...tile.ground, surveyedWater: surveyed } };
+}
+
+/**
  * The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
- * names them and the core attaches them again with the game's own function. The exporter refuses a
- * slice whose tiles carry a survey that is not listed here.
+ * names them and the core attaches them again with the game's own function, in the slice's order.
+ * The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
+ * of these a tile carries by the function itself, or by its answers across the whole tile).
  */
 export const WATER_SURVEYS = Object.freeze({
   pier41: surveyPier41WaterTile,
+  hydeClubs: surveyHydeClubsTile,
 });
 
 function restoreField(g) {

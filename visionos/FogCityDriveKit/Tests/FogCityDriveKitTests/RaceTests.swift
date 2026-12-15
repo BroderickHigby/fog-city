@@ -57,7 +57,7 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(info.rivals, ref.info.rivals, "the same rivals on the same grid slots")
         XCTAssertEqual(info.rivals.first?.name, "Dax")
         XCTAssertEqual(info.cells.map(\.id), ref.info.cells.map(\.id))
-        XCTAssertEqual(info.cells.count, 15)
+        XCTAssertEqual(info.cells.count, 38, "every NOS cell of the opening course")
         XCTAssertEqual(info.timing, ref.info.timing)
         XCTAssertEqual(info.boost, ref.info.boost)
         XCTAssertEqual(info.playerSlot, ref.info.playerSlot)
@@ -187,7 +187,7 @@ final class RaceTests: XCTestCase {
         var bestMeter = 0.0, banner: String?
         var finishedAt: Int?
         var captions = 0
-        for i in 0..<Int(90.0 / Self.display) {
+        for i in 0..<Int(200.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
             for e in out.events where e.type == "count" || e.type == "go" { labels.append(e.label ?? "?") }
             for e in out.events where e.type == "caption" { captions += 1 }
@@ -206,11 +206,11 @@ final class RaceTests: XCTestCase {
         }
         XCTAssertEqual(labels, ["3", "2", "1", "Go"])
         XCTAssertEqual(counts, ["3", "2", "1", "Go"], "the dashboard shows each of the count's labels")
-        XCTAssertNotNil(finishedAt, "the race is run and the car stops past the line within 90 s")
+        XCTAssertNotNil(finishedAt, "the race is run and the car stops past the line within 200 s")
         XCTAssertEqual(first.count, 3)
         XCTAssertEqual(last.count, 3)
         for (a, b) in zip(first, last) {
-            XCTAssertGreaterThan(hypot(b[.x] - a[.x], b[.z] - a[.z]), 500, "the rivals race up the Embarcadero")
+            XCTAssertGreaterThan(hypot(b[.x] - a[.x], b[.z] - a[.z]), 2000, "the rivals race up the Embarcadero and across to the Marina")
         }
         XCTAssertTrue(places.contains("4th of 4"), "from the back of the grid: \(places)")
         XCTAssertGreaterThan(bestMeter, 0.2, "NOS comes from the cells and the slipstream")
@@ -222,8 +222,9 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(result.cents, 100_000)
         XCTAssertTrue(result.title.hasSuffix(" of 4"), result.title)
         XCTAssertTrue((1...4).contains(result.place))
-        XCTAssertGreaterThan(result.seconds, 35)
-        XCTAssertLessThan(result.seconds, 75)
+        // (Node: the game's test driver runs the 4.87 km in 1:54.7)
+        XCTAssertGreaterThan(result.seconds, 100)
+        XCTAssertLessThan(result.seconds, 135)
         XCTAssertFalse(result.clock.isEmpty)
         XCTAssertEqual(Int(loop.core.frame[.recoveries]), 0, "the test driver needs no put-back")
         print("unattended race: \(result.title) in \(result.clock), \(captions) rival lines, notes \(notes.sorted())")
@@ -240,20 +241,26 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(loop.core.frame.tick, 0)
     }
 
-    /// The game's floating arrows: its gates over the course and its boards at the bend, the next
-    /// gate stepping up the course as each is passed, and the turn line on the dashboard.
+    /// The game's floating arrows: its gates over the course and its boards at each turn, the next
+    /// gate stepping up the course as each is passed, and the turn line on the dashboard for the
+    /// bend at Pier 39 and the five street corners after it.
     func testTheArrowsLeadUpTheCourse() throws {
         let loop = try makeLoop(.race(rivals: 3, seed: 7))
         loop.autodrive = true
         let arrows = try XCTUnwrap(loop.core.race?.arrows)
-        XCTAssertEqual(arrows.gates.count, 10)
-        XCTAssertEqual(arrows.boards.count, 4)
+        XCTAssertEqual(arrows.gates.count, 23)
+        XCTAssertEqual(arrows.boards.count, 23)
         XCTAssertEqual(arrows.gate, RaceInfo.Arrows.Size(w: 8, h: 2))
         XCTAssertEqual(arrows.board, RaceInfo.Arrows.Size(w: 5, h: 3.2))
         XCTAssertEqual(arrows.near, [5, 11])
-        XCTAssertTrue(arrows.boards.allSatisfy { $0.side == -1 }, "the bend at Pier 39 turns left: its boards are mirrored")
+        // left at Pier 39 and into Mason St, right into Bay St and Laguna St, left into Marina Blvd, right at its end
+        var sides = [Double](repeating: -1, count: 8)
+        sides += [Double](repeating: 1, count: 7)
+        sides += [Double](repeating: -1, count: 4)
+        sides += [Double](repeating: 1, count: 4)
+        XCTAssertEqual(arrows.boards.map { $0.side ?? 0 }, sides, "a left turn's boards are mirrored")
         XCTAssertTrue(arrows.gates.allSatisfy { $0.side == nil })
-        XCTAssertTrue(zip(arrows.gates, arrows.gates.dropFirst()).allSatisfy { $1.s - $0.s == 200 }, "a gate every 200 m")
+        XCTAssertTrue(zip(arrows.gates, arrows.gates.dropFirst()).allSatisfy { $1.s - $0.s >= 200 - 1e-6 && $1.s - $0.s < 290 }, "a gate every 200 m, moved on where one would stand in a turn")
         // a board near the eye shrinks away (the game's rule: whole from 11 m, gone at 5 m)
         XCTAssertEqual(arrows.boardScale(distance: 30), 1)
         XCTAssertEqual(arrows.boardScale(distance: 11), 1)
@@ -263,10 +270,14 @@ final class RaceTests: XCTestCase {
         XCTAssertTrue(loop.core.frame.arrowsOn, "the arrows show from the count")
         XCTAssertEqual(loop.core.frame.nextArrow, 0, "the first gate is the bright one")
         let inputs = DriveLoop.Inputs()
-        var nexts = [0], lines: [String] = []
+        var nexts = [0]
+        // (one call for each turn: its lines as they count down, whether it asked for the brake, its arrow's lean)
+        var calls: [(lines: [String], brake: Bool, angle: Double)] = []
+        var metres = 0, seen = -10.0, driven = 0.0
         var shownPastTheLine: Bool?
-        for _ in 0..<Int(90.0 / Self.display) {
+        for _ in 0..<Int(200.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
+            driven += Self.display
             let f = out.frame
             if f.racePhase == .countdown || f.racePhase == .racing {
                 XCTAssertTrue(f.arrowsOn)
@@ -279,28 +290,54 @@ final class RaceTests: XCTestCase {
             }
             if let race = out.hud?.race {
                 if let turn = race.turn {
-                    if lines.last != turn.text { lines.append(turn.text) }
-                    XCTAssertFalse(turn.brake, "a bend is not a sharp turn")
-                    XCTAssertEqual(turn.angle, -0.7587, accuracy: 1e-3, "its arrow leans left")
+                    // (a turn's line counts down in tens; the next turn's starts further out again)
+                    let m = Int(turn.text.filter(\.isNumber)) ?? 0
+                    if driven - seen > 2 || m > metres { calls.append((lines: [], brake: false, angle: turn.angle)) }
+                    let call = calls.count - 1
+                    if calls[call].lines.last != turn.text { calls[call].lines.append(turn.text) }
+                    if turn.brake { calls[call].brake = true }
+                    XCTAssertEqual(turn.angle, calls[call].angle, accuracy: 1e-3, "one arrow through a turn")
+                    metres = m
+                    seen = driven
                 }
                 XCTAssertNil(race.back, "the test driver keeps to the course")
             }
             if out.phase == .finished { break }
         }
-        XCTAssertEqual(nexts, Array(0..<10) + [-1], "each gate is the bright one in turn, then none before the line")
+        XCTAssertEqual(nexts, Array(0..<23) + [-1], "each gate is the bright one in turn, then none before the line")
         XCTAssertEqual(shownPastTheLine, false, "the arrows go at the line")
-        // (Node reads "Left · 170 m" first at this pace: four seconds out)
-        XCTAssertTrue(["Left · 180 m", "Left · 170 m", "Left · 160 m"].contains(lines.first ?? ""), "the bend is called four seconds out: \(lines)")
-        XCTAssertEqual(lines.last, "Left · 10 m")
-        XCTAssertGreaterThanOrEqual(lines.count, 15, "counted down in tens: \(lines)")
-        print("arrows: gates \(nexts), the turn line \(lines.first ?? "none") to \(lines.last ?? "none")")
+        let called = calls.map { ($0.lines.first ?? "none") + " to " + ($0.lines.last ?? "none") }
+        XCTAssertEqual(calls.count, 6, "the bend and five corners: \(called)")
+        guard calls.count == 6 else { return }
+        // the bend at Pier 39 (Node reads "Left · 160 m" first at this pace: four seconds out)
+        let bend = calls[0]
+        XCTAssertFalse(bend.brake, "a bend is not a sharp turn")
+        XCTAssertEqual(bend.angle, -0.7587, accuracy: 1e-3, "its arrow leans left")
+        XCTAssertTrue(["Left · 180 m", "Left · 170 m", "Left · 160 m", "Left · 150 m"].contains(bend.lines.first ?? ""), "the bend is called four seconds out: \(bend.lines)")
+        XCTAssertEqual(bend.lines.last, "Left · 10 m")
+        XCTAssertGreaterThanOrEqual(bend.lines.count, 14, "counted down in tens: \(bend.lines)")
+        // the corners: Mason St, Bay St, Laguna St, Marina Blvd and its end, each with a brake call
+        let leans = [-1.5726, 1.5706, 1.6, -1.5753, 1.0694]
+        for (corner, lean) in zip(calls.dropFirst(), leans) {
+            XCTAssertTrue(corner.brake, "a sharp turn asks for the brake: \(corner.lines)")
+            XCTAssertEqual(corner.angle, lean, accuracy: 1e-3, "\(corner.lines.first ?? "")")
+            XCTAssertGreaterThanOrEqual(corner.lines.count, 10, "counted down in tens: \(corner.lines)")
+            let words = Set(corner.lines.map { line in String(line.prefix(while: { $0 != " " })) })
+            XCTAssertTrue(words.isSubset(of: ["Brake", lean < 0 ? "Left" : "Right"]), "\(corner.lines)")
+        }
+        print("arrows: gates \(nexts), the turn lines \(called)")
     }
 
-    /// What VoiceOver is told through a race: the count and Go, the 3, 2, 1 after a pause, the bend
-    /// once when its line first shows (not at every ten metres), and the result at the line.
+    /// What VoiceOver is told through a race: the count and Go, the 3, 2, 1 after a pause, each turn
+    /// once with its side when its line first shows (not at every ten metres), a corner's brake call,
+    /// and the result at the line.
     func testWhatVoiceOverIsTold() throws {
         XCTAssertEqual(DriveLoop.speech("Left · 170 m"), "Left, 170 m")
         XCTAssertEqual(DriveLoop.speech("Grab the NOS · tap Boost"), "Grab the NOS, tap Boost")
+        // a brake call's line has no side (its arrow leans instead): VoiceOver is told the side
+        XCTAssertEqual(DriveLoop.speech(turn: RaceText.Turn(text: "Brake · 230 m", brake: true, angle: -1.57)), "Brake, Left, 230 m")
+        XCTAssertEqual(DriveLoop.speech(turn: RaceText.Turn(text: "Brake · 80 m", brake: true, angle: 1.07)), "Brake, Right, 80 m")
+        XCTAssertEqual(DriveLoop.speech(turn: RaceText.Turn(text: "Right · 150 m", brake: false, angle: 1.07)), "Right, 150 m")
         let loop = try makeLoop(.race(rivals: 3, seed: 7))
         loop.autodrive = true
         let inputs = DriveLoop.Inputs()
@@ -315,15 +352,28 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(spoken, ["3", "2", "1", "Go", "3", "2", "1"])
         // on to the line
         var result: RaceResult?
-        for _ in 0..<Int(90.0 / Self.display) {
+        for _ in 0..<Int(200.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
             spoken += out.spoken
             if out.phase == .finished { result = loop.result; break }
         }
         let line = try XCTUnwrap(result)
-        XCTAssertEqual(spoken.count, 9, "\(spoken)")
-        XCTAssertTrue(["Left, 180 m", "Left, 170 m", "Left, 160 m", "Left, 150 m"].contains(spoken[7]), "the bend, once: \(spoken)")
-        XCTAssertEqual(spoken[8], "\(line.title), \(String(format: "%.1f seconds", line.seconds)), You earned $1,000")
+        XCTAssertEqual(spoken.last, "\(line.title), \(String(format: "%.1f seconds", line.seconds)), You earned $1,000")
+        // (Node: "Left, 170 m", "Brake, Left, 230 m", "Right, 160 m", "Brake, 160 m", "Brake, Right, 230 m",
+        // "Left, 170 m", "Brake, 160 m", "Right, 150 m", "Brake, 80 m")
+        let turns = Array(spoken.dropFirst(7).dropLast())
+        for said in turns {
+            let words = said.components(separatedBy: ", ")
+            XCTAssertTrue(words.last?.hasSuffix("0 m") == true, "a distance in tens of metres: \(said)")
+            XCTAssertTrue(words.dropLast().allSatisfy { ["Brake", "Left", "Right"].contains($0) }, said)
+        }
+        // each turn's side is said once, as its line first shows: the bend, then the five corners
+        let sides = turns.compactMap { said in ["Left", "Right"].first { said.contains($0) } }
+        XCTAssertEqual(sides, ["Left", "Left", "Right", "Right", "Left", "Right"], "\(turns)")
+        XCTAssertTrue(["Left, 180 m", "Left, 170 m", "Left, 160 m", "Left, 150 m"].contains(turns.first ?? ""), "the bend, once and unbraked: \(turns)")
+        XCTAssertGreaterThanOrEqual(turns.filter { $0.hasPrefix("Brake") }.count, 5, "every corner's brake call is said: \(turns)")
+        XCTAssertLessThanOrEqual(turns.count, 14, "a few words a turn, not a line every ten metres: \(turns)")
+        print("VoiceOver through the race: \(turns)")
     }
 
     func testTheCountHoldsTheCarAndAControllerRaces() throws {

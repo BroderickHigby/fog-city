@@ -37,8 +37,8 @@ final class DriveLoopTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(ticks - 600), 1, "10 s at 90 Hz is 600 game ticks, ran \(ticks)")
         XCTAssertEqual(loop.core.frame.tick, ticks)
         XCTAssertEqual(loop.phase, .driving)
-        // the core in Node: 600 assisted ticks from the grid reach route metre 167 at 13.3 m/s
-        XCTAssertEqual(loop.core.frame.routeS, 167, accuracy: 3)
+        // the core in Node: 600 assisted ticks from the grid reach route metre 159 at 13.3 m/s
+        XCTAssertEqual(loop.core.frame.routeS, 159, accuracy: 3)
         XCTAssertEqual(loop.core.frame.speed, 13.3, accuracy: 0.3)
     }
 
@@ -119,7 +119,8 @@ final class DriveLoopTests: XCTestCase {
         XCTAssertTrue(resumed.phaseChanged)
         let ticks = resumed.ticks + run(loop, seconds: 1 - Self.display, inputs: inputs)
         XCTAssertLessThanOrEqual(abs(ticks - 60), 1, "no catch-up burst after the pause: \(ticks) ticks")
-        XCTAssertGreaterThan(loop.core.frame.routeS, held.routeS + 10)
+        // (Node: the third second from the grid covers 10.3 m, Ride Along's driver still easing up to its pace)
+        XCTAssertGreaterThan(loop.core.frame.routeS, held.routeS + 8)
         // the pause button toggles
         XCTAssertEqual(loop.update(dt: Self.display, inputs: inputs, commands: [.togglePause]).phase, .paused)
         XCTAssertEqual(loop.update(dt: Self.display, inputs: inputs, commands: [.togglePause]).phase, .driving)
@@ -175,9 +176,9 @@ final class DriveLoopTests: XCTestCase {
         XCTAssertEqual(out.guide?.id, "ferry-building", "a new drive plays its lines again")
     }
 
-    /// The whole assisted drive, as the unattended simulator run does it: Ferry Building to Pier 39,
-    /// pulling up past the line, then a fresh start a second later.
-    func testAnUnattendedDriveFinishesAtPier39AndStartsAgain() throws {
+    /// The whole assisted drive, as the unattended simulator run does it: Ferry Building to Marina
+    /// Boulevard along the opening course, pulling up past the line, then a fresh start a second later.
+    func testAnUnattendedDriveFinishesAtMarinaBoulevardAndStartsAgain() throws {
         let loop = try makeLoop()
         loop.autodrive = true
         let slice = loop.slice
@@ -190,7 +191,7 @@ final class DriveLoopTests: XCTestCase {
         var sights = Set<String>()
         var first: DriveHUD?
         var replay: GuideCue?
-        for _ in 0..<Int(260 / dt) {
+        for _ in 0..<Int(480 / dt) {
             let out = loop.update(dt: dt, inputs: inputs)
             if out.restarted { restartedAt = loop.time; replay = out.guide; break }
             if let cue = out.guide { cues.append((loop.time, cue.id)) }
@@ -204,8 +205,8 @@ final class DriveLoopTests: XCTestCase {
             XCTAssertEqual(out.rig.world.columns.1.y, 1, accuracy: 1e-5)
         }
         let finish = try XCTUnwrap(finishedAt, "the assisted driver pulls up past the finish")
-        // Node: the core stops past the line after 9886 ticks (164.8 s)
-        XCTAssertEqual(finish, 164.8, accuracy: 3)
+        // Node: the core stops past the line after 22,740 ticks (379.0 s)
+        XCTAssertEqual(finish, 379.0, accuracy: 4)
         let restart = try XCTUnwrap(restartedAt, "an unattended run starts again")
         XCTAssertEqual(restart - finish, 1, accuracy: 0.1)
         XCTAssertLessThanOrEqual(loop.core.frame.tick, 2)

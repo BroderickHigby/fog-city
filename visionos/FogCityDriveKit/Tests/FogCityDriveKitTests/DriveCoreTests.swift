@@ -75,7 +75,7 @@ final class DriveCoreTests: XCTestCase {
         XCTAssertLessThan(worstEarly, 1e-6, "the first ten seconds drive the same under JavaScriptCore")
         // The game's Math.sin/cos/atan2 may round in the last bit differently in JavaScriptCore and
         // V8, and a long drive with crashes amplifies a last-bit difference. The opening must match;
-        // past the first divergence the drive must still be the same drive: it finishes at Pier 39.
+        // past the first divergence the drive must still be the same drive: it finishes on Marina Boulevard.
         XCTAssertEqual(core.frame.finished, ref.final[FrameField.finished.rawValue] > 0.5, "the drive reaches the finish under JavaScriptCore")
         if firstDivergence == nil {
             XCTAssertEqual(events, wantEvents)

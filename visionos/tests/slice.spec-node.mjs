@@ -10,6 +10,8 @@ import { propsNear } from '../../src/sim/props.ts';
 import { wallsNear } from '../../src/sim/boundary.ts';
 import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
+import { buildCourse } from '../../waterfront/race/courses.mjs';
+import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { exportSlice, SLICE_FILE } from '../tools/export-slice.mjs';
 import { runDrive } from './representative-drive.mjs';
 
@@ -25,17 +27,57 @@ test('the committed slice is the game\'s current export (node visionos/tools/exp
   assert.deepEqual(slice.source.files, fresh.source.files);
 });
 
-test('the slice starts on the opening race grid at the Ferry Building and ends at Pier 39', async () => {
-  const { route } = await full;
+test('the slice is the whole opening course: from its grid at the Ferry Building to its own line on Marina Boulevard', async () => {
+  const { route, roads } = await full;
   const d = slice.drive;
   const at = route.nearest(d.grid.x, d.grid.z);
   assert.ok(at.s > 20 && at.s < 80 && at.dist < 4, `grid at route metre ${at.s}`);
   assert.equal(route.districts.find((x) => x.name === 'Ferry Building').s, 0);
-  const north = route.districts.find((x) => x.name === 'North piers').s;
-  assert.ok(Math.abs(north - d.finish) < 25, 'the finish is where the Embarcadero meets Beach St at Pier 39');
-  assert.ok(route.streets.filter((s) => s.s < d.finish).every((s) => s.name === 'The Embarcadero'));
+  // (the line, the name and the words under it are the game's own course's)
+  const course = buildCourse(roads, OPENING_COURSE);
+  assert.equal(d.finish, course.finish);
+  assert.equal(d.name, course.name);
+  assert.equal(d.short, OPENING_COURSE.short);
+  assert.equal(OPENING_COURSE.stops.at(-1)[1], 'Marina Blvd');
+  assert.equal(route.street(d.finish).name, 'Marina Blvd', 'the line is on Marina Boulevard');
+  assert.ok(d.to >= d.finish + 120 && d.to <= course.route.length, 'room to pull up past the line, on the course\'s own run-out');
+  // (the streets of the course, in order, and the hill on Bay St by Hyde St)
+  const names = [];
+  for (const s of route.streets) if (s.s < d.finish && names.at(-1) !== s.name) names.push(s.name);
+  assert.deepEqual(names, ['The Embarcadero', 'Beach St', 'Mason St', 'Bay St', 'Laguna St', 'Marina Blvd']);
+  const core = createDriveCore(slice);
+  let top = -Infinity;
+  for (let s = 0; s <= d.finish; s += 5) { const p = route.at(s); top = Math.max(top, core.ground(p.x, p.z)); }
+  assert.ok(top > 25 && top < 40, `the course climbs to ${top.toFixed(1)} m`);
+  assert.deepEqual(d.sights.map((x) => x.id), OPENING_SIGHTS.map((x) => x.id), 'every sight of the course');
   assert.ok(slice.landmarks.some((l) => l.id === 'ferry-building'));
   assert.ok(slice.landmarks.some((l) => l.id === 'bay-bridge-west'));
+  assert.ok(slice.landmarks.some((l) => l.id === 'palace-of-fine-arts'));
+});
+
+test('the surveyed shores in the slice (Pier 41, the Hyde St clubs) are the game\'s own, over their whole tiles', async () => {
+  const { world } = await full;
+  const local = restoreWorld(slice);
+  const surveyed = slice.tiles.filter((t) => t.waterSurveys.length);
+  assert.deepEqual(surveyed.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']]]);
+  // (every tile of the game's city that carries a survey and is in the slice is named)
+  for (const tile of world.tiles) {
+    const mine = slice.tiles.find((t) => t.tileId === tile.tileId);
+    if (mine) assert.equal(Boolean(tile.ground?.surveyedWater), mine.waterSurveys.length > 0, tile.tileId);
+  }
+  let wet = 0, dry = 0, checked = 0;
+  for (const t of surveyed) {
+    const theirs = world.tiles.find((x) => x.tileId === t.tileId).ground, mine = local.tiles.find((x) => x.tileId === t.tileId).ground;
+    for (let z = t.iz * 500 + 0.25; z < (t.iz + 1) * 500; z += 1) for (let x = t.ix * 500 + 0.25; x < (t.ix + 1) * 500; x += 1) {
+      const a = theirs.surveyedWater(x, z);
+      if (a !== mine.surveyedWater(x, z)) assert.fail(`${t.tileId}: the survey at ${x}, ${z}`);
+      if (a === true) wet++; else if (a === false) dry++;
+      if (a !== null && meshGroundHeight(local, x, z) !== meshGroundHeight(world, x, z)) assert.fail(`${t.tileId}: the ground at ${x}, ${z}`);
+      checked++;
+    }
+  }
+  assert.equal(checked, 500000);
+  assert.ok(wet > 1000 && dry > 1000, `${wet} surveyed wet, ${dry} surveyed dry`);
 });
 
 test('ground, roofs, buildings, walls and props in the slice answer as the whole city does', async () => {
@@ -55,7 +97,7 @@ test('ground, roofs, buildings, walls and props in the slice answer as the whole
       checked++;
     }
   }
-  assert.ok(checked > 8000);
+  assert.ok(checked > 18000);
 });
 
 test('a representative drive on the slice matches the game\'s whole city tick for tick', async () => {
@@ -65,12 +107,13 @@ test('a representative drive on the slice matches the game\'s whole city tick fo
   const vision = createDriveCore(json);
   const expected = [], expectedEvents = [];
   runDrive(source, (f, e) => { expected.push(FRAME_FIELDS.map((k) => f[k])); expectedEvents.push(e); });
-  let kerb = 0, toppled = 0, hardest = 0, recoveries = 0, airborne = 0, reversed = false, last;
+  let kerb = 0, toppled = 0, hardest = 0, recoveries = 0, airborne = 0, climbed = -Infinity, reversed = false, last;
   const ticks = runDrive(vision, (f, e, t) => {
     const want = expected[t];
     FRAME_FIELDS.forEach((k, i) => assert.equal(f[k], want[i], `tick ${t} (${(t / 60).toFixed(2)} s): ${k}`));
     assert.deepEqual(e, expectedEvents[t], `tick ${t}: events`);
     kerb += f.kerb;
+    climbed = Math.max(climbed, f.y);
     airborne += f.grounded ? 0 : 1;
     reversed ||= f.speed < -1;
     for (const ev of e) {
@@ -87,7 +130,9 @@ test('a representative drive on the slice matches the game\'s whole city tick fo
   assert.ok(hardest >= 5, `a hard hit (${hardest.toFixed(1)} m/s)`);
   assert.ok(reversed, 'reversed');
   assert.ok(recoveries >= 1, 'put back on the course');
-  assert.equal(last.finished, 1, 'finished at Pier 39');
+  assert.equal(last.finished, 1, 'finished on Marina Boulevard');
   assert.ok(Math.abs(last.speed) < 0.5, 'pulled up');
+  assert.ok(last.routeS > slice.drive.finish && last.routeS < slice.drive.finish + 30, `pulled up ${(last.routeS - slice.drive.finish).toFixed(1)} m past the line`);
+  assert.ok(climbed > 25, `over the hill on Bay St (${climbed.toFixed(1)} m)`);
   assert.ok(airborne >= 0);
 });

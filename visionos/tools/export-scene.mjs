@@ -25,14 +25,16 @@ import { PRESETS } from '../../waterfront/art/presets.js';
 import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
-import { meshGroundHeight } from '../../src/sim/world.ts';
+import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
+import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
-import { Color, CylinderGeometry, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -220,6 +222,43 @@ function smoothNormals(pos, indices) {
   return n;
 }
 
+// The city's blocks are chunks of 2 x 2 tiles. The road layers laid over them (junction patches
+// and paint, kerbs, lane stripes) are cut by the same squares, by each triangle's centre, so the
+// app can leave out what is too far to see (scene.json city.chunkM, drawM, detailM).
+export const CITY_CHUNK_M = 1000;
+/** City blocks are drawn while their square is within this of the cab; the road layers within `CITY_DETAIL_M`. */
+export const CITY_DRAW_M = 2500;
+export const CITY_DETAIL_M = 600;
+export const CITY_LAYERS = Object.freeze(['junctions', 'curbs', 'lanes']);
+function byChunk(layer, parts, keep = () => true) {
+  const chunks = new Map();
+  for (const part of parts) {
+    const P = part.positions, I = part.indices;
+    for (let f = 0; f < I.length; f += 3) {
+      const tri = [I[f], I[f + 1], I[f + 2]];
+      const x = (P[tri[0] * 3] + P[tri[1] * 3] + P[tri[2] * 3]) / 3, z = (P[tri[0] * 3 + 2] + P[tri[1] * 3 + 2] + P[tri[2] * 3 + 2]) / 3;
+      if (!keep(x, z)) continue;
+      const id = `${layer}_${Math.floor(x / CITY_CHUNK_M)}_${Math.floor(z / CITY_CHUNK_M)}`;
+      const mats = chunks.get(id) ?? chunks.set(id, new Map()).get(id);
+      const out = mats.get(part.material) ?? mats.set(part.material, { positions: [], normals: [], uvs: [], indices: [], seen: new Map() }).get(part.material);
+      for (const v of tri) {
+        let j = out.seen.get(v);
+        if (j === undefined) {
+          j = out.positions.length / 3; out.seen.set(v, j);
+          out.positions.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
+          out.normals.push(part.normals[v * 3], part.normals[v * 3 + 1], part.normals[v * 3 + 2]);
+          out.uvs.push(part.uvs[v * 2], part.uvs[v * 2 + 1]);
+        }
+        out.indices.push(j);
+      }
+    }
+  }
+  return [...chunks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, mats]) => ({
+    name,
+    parts: [...mats.entries()].sort(([a], [b]) => a - b).map(([material, { seen, ...p }]) => ({ material, ...p })),
+  }));
+}
+
 /** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
 function gather(src, tris, { uv = null } = {}) {
   const map = new Map(), P = [], N = [], U = [], I = [];
@@ -238,11 +277,155 @@ function gather(src, tris, { uv = null } = {}) {
   return { positions: P, normals: N, uvs: U, indices: I };
 }
 
+// The web game lays each drawn tile on the ground the car drives, in two steps this mirrors.
+//
+// Conform (waterfront/city.js prepareTile: city/terrain.js conformField and conformGeometry): the
+// driven lattice is the surveyed one with the course grade, the waterfront grades and each street
+// correction applied (waterfront/world.mjs); every ground and road vertex takes the difference
+// between the two under it, each read with the drawn ground's own triangle split (heightOnField).
+//
+// Drape (src/render/tile-streamer.ts gltfSteps: pavement-drape.ts drapePavement, the game's own
+// function, called here): a road ribbon's 8 m samples can bridge a 10 m terrain crest or sag by
+// most of a metre on a hill, so each ground-level ribbon triangle is cut on the lattice's cells
+// and diagonals and every piece keeps the ribbon's own lift over the ground under it. The game
+// drapes on the surveyed lattice and then conforms; draping the conformed ribbon on the driven
+// lattice gives the same heights (a piece is the ground under it plus the lift carried across its
+// triangle either way) and also covers the one tile whose lattice the game refines (Telegraph Hill).
+//
+// Two things the game's conform also does are left out, because neither place is on this drive or
+// within sight of it: the road ribbons it lowers at the Third St crossing in SoMa
+// (soma-streets/crossing.mjs crossingRibbonDrop) and the lift onto the Third St bridge's deck
+// (crossings/streets.mjs deckLift). visionos/tests/drift-guard.spec-node.mjs holds the route clear
+// of both, and the game's conform to the lines read here.
+//
+// Buildings stay as surveyed, as in the game.
+const TILE_M = 500;
+const NO_MOVE = new Matrix4();
+async function drivenGround(names) {
+  const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
+  const { world } = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const driven = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.tileId, t.ground]));
+  const fields = new Map();
+  for (const name of names) {
+    const file = new URL(`public/tiles/sf/${name}.collider.json`, root);
+    const surveyed = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).ground : null;
+    if (surveyed && driven.has(name)) fields.set(name, { surveyed, driven: driven.get(name) });
+  }
+  const x1 = (g) => g.x0 + (g.nx - 1) * g.cellSizeM, z1 = (g) => g.z0 + (g.nz - 1) * g.cellSizeM;
+  const inField = (g, x, z) => x >= g.x0 && z >= g.z0 && x <= x1(g) && z <= z1(g);
+  /** Metres the drawn surface moves at (x, z): 0 where no tile of the drive lies under it. */
+  const deltaAt = (x, z) => {
+    const f = fields.get(`t${Math.floor(x / TILE_M)}_${Math.floor(z / TILE_M)}`);
+    if (!f || !inField(f.surveyed, x, z) || !inField(f.driven, x, z)) return 0;
+    return heightOnField(f.driven, x, z) - heightOnField(f.surveyed, x, z);
+  };
+  /** The driven lattices a mesh lies over (tile-streamer.ts pavementFields: its own tile's and its neighbours'). */
+  const over = (pos) => {
+    let ax = Infinity, az = Infinity, bx = -Infinity, bz = -Infinity;
+    for (let i = 0; i < pos.length; i += 3) { ax = Math.min(ax, pos[i]); bx = Math.max(bx, pos[i]); az = Math.min(az, pos[i + 2]); bz = Math.max(bz, pos[i + 2]); }
+    return [...fields.values()].map((f) => f.driven).filter((g) => !(g.x0 > bx || g.z0 > bz || x1(g) < ax || z1(g) < az));
+  };
+  return { deltaAt, over };
+}
+
+/**
+ * The game cuts every ribbon triangle its drape moves 2 mm, into about fifteen pieces each: fine
+ * for one eye on a desktop GPU, fifteen times the road triangles for two on the headset. Within
+ * `nearM` of the drive's route (the road under and ahead of the cab, and the mouths of the streets
+ * off it) that is done here as the game does it. Further off a triangle keeps its one flat face
+ * unless that face would come within `clearM` of the ground under it (the game's ribbon floats
+ * about 0.15 m over its ground; a flat one that sinks into a crest shows as a hole in the street)
+ * or hang more than `floatM` over where the game draws it: those are cut as the game cuts them.
+ */
+export const DRAPE_KEEP = Object.freeze({ nearM: 120, clearM: 0.04, floatM: 0.5 });
+/** The game's own threshold (src/render/pavement-drape.ts HEIGHT_EPS): pieces it moves less are the flat triangle. */
+export const DRAPE_SAME_M = 0.002;
+
+/** A tile's road or freeway ribbons after the game's drape: the same mesh where nothing needed it. */
+function drapeRibbons(m, fields, stats, near) {
+  const count = m.pos.length / 3, stride = m.col.length / count, tris = m.indices.length / 3;
+  const geo = new BufferGeometry();
+  const P0 = Float32Array.from(m.pos);
+  geo.setAttribute('position', new BufferAttribute(P0, 3));
+  geo.setAttribute('color', new BufferAttribute(Float32Array.from(m.col), stride));
+  geo.setIndex(m.indices);
+  // one group a triangle: the drape keeps groups, so each triangle's pieces can be found again
+  for (let f = 0; f < tris; f++) geo.addGroup(f * 3, 3, f);
+  const draped = drapePavement(geo, NO_MOVE, fields);
+  stats.ribbonTriangles += tris;
+  if (!draped) { stats.drawnTriangles += tris; return m; }
+  const P = draped.getAttribute('position').array, C = draped.getAttribute('color').array;
+  const boxed = fields.map((g) => ({ g, x1: g.x0 + (g.nx - 1) * g.cellSizeM, z1: g.z0 + (g.nz - 1) * g.cellSizeM }));
+  const groundAt = (x, z) => {
+    const f = boxed.find(({ g, x1, z1 }) => x >= g.x0 && z >= g.z0 && x <= x1 && z <= z1);
+    return f ? heightOnField(f.g, x, z) : -Infinity;
+  };
+  // (the game draws the pieces unwelded; here equal corners are joined again so the ribbon shades smoothly)
+  const seen = new Map(), pos = [], col = [], indices = [];
+  const corner = (x, y, z, c) => {
+    const key = `${round(x, 3)},${round(y, 3)},${round(z, 3)},${c.map((v) => round(v, 4)).join(',')}`;
+    let j = seen.get(key);
+    if (j === undefined) { j = pos.length / 3; seen.set(key, j); pos.push(x, y, z); col.push(...c); }
+    indices.push(j);
+  };
+  const colour = (A, v) => Array.from({ length: stride }, (_, k) => A[v * stride + k]);
+  for (const g of draped.groups) {
+    const f = g.materialIndex, ids = [m.indices[f * 3], m.indices[f * 3 + 1], m.indices[f * 3 + 2]];
+    const [a, b, c] = ids.map((v) => [P0[v * 3], P0[v * 3 + 1], P0[v * 3 + 2]]);
+    // against the flat triangle's own height at each piece corner: how far the drape moves it,
+    // how far the flat face would hang over the draped one, and its least clearance over the ground
+    const det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    let moved = 0, float = 0, clear = Infinity;
+    if (Math.abs(det) > 1e-12) for (let v = g.start; v < g.start + g.count; v++) {
+      const x = P[v * 3], z = P[v * 3 + 2];
+      const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / det, l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det;
+      const flat = l1 * a[1] + l2 * b[1] + (1 - l1 - l2) * c[1];
+      moved = Math.max(moved, Math.abs(P[v * 3 + 1] - flat)); float = Math.max(float, flat - P[v * 3 + 1]);
+      clear = Math.min(clear, flat - groundAt(x, z));
+    }
+    const cut = moved > DRAPE_SAME_M && (near((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3) || clear < DRAPE_KEEP.clearM || float > DRAPE_KEEP.floatM);
+    if (!cut) {
+      stats.mostLeftFlat = Math.max(stats.mostLeftFlat, moved);
+      ids.forEach((v, k) => corner(...[a, b, c][k], colour(m.col, v)));
+      continue;
+    }
+    stats.cut += 1;
+    for (let v = g.start; v < g.start + g.count; v++) corner(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], colour(C, v));
+  }
+  stats.drawnTriangles += indices.length / 3;
+  return { ...m, pos: Float64Array.from(pos), col: Float64Array.from(col), nrm: null, uv: null, indices };
+}
+
 async function exportCity(slice) {
   const tiles = slice.render.tiles;
   const replaced = new Set(slice.landmarks.flatMap((l) => l.replaces ?? []));
   const data = [];
   for (const name of tiles) data.push({ name, ...(await readTile(name)) });
+  const { deltaAt, over } = await drivenGround(tiles);
+  const core = createDriveCore(slice);
+  // metres from the drive's route line, to the nearest of its points 5 m apart (a 100 m grid of them)
+  const along = new Map();
+  for (let d = slice.drive.from; d <= slice.drive.to; d += 5) {
+    const p = core.route.at(d, 0), k = `${Math.floor(p.x / 100)},${Math.floor(p.z / 100)}`;
+    (along.get(k) ?? along.set(k, []).get(k)).push(p);
+  }
+  const nearRoute = (x, z, within) => {
+    const i = Math.floor(x / 100), j = Math.floor(z / 100), n = Math.ceil(within / 100);
+    for (let a = i - n; a <= i + n; a++) for (let b = j - n; b <= j + n; b++)
+      for (const p of along.get(`${a},${b}`) ?? []) if (Math.hypot(p.x - x, p.z - z) <= within) return true;
+    return false;
+  };
+  const near = (x, z) => nearRoute(x, z, DRAPE_KEEP.nearM);
+  const conformed = { vertices: 0, most: 0, ribbonTriangles: 0, cut: 0, drawnTriangles: 0, mostLeftFlat: 0 };
+  for (const t of data) for (const layer of ['ground', 'roads', 'freeways']) {
+    const pos = t[layer]?.pos; if (!pos) continue;
+    for (let i = 0; i < pos.length; i += 3) {
+      const d = deltaAt(pos[i], pos[i + 2]);
+      if (Math.abs(d) < 1e-9) continue;
+      pos[i + 1] += d; conformed.vertices += 1; conformed.most = Math.max(conformed.most, Math.abs(d));
+    }
+    if (layer !== 'ground') t[layer] = drapeRibbons(t[layer], over(pos), conformed, near);
+  }
   // colours across the whole slice
   const key = (col, v) => [col[v * 4], col[v * 4 + 1], col[v * 4 + 2]].map((c) => round(c, 4)).join(',');
   const groundColors = new Map(), buildingColors = new Map(), roadColors = new Map();
@@ -374,12 +557,12 @@ async function exportCity(slice) {
       const mat = material('road-paint', () => ({ base: base(mean), roughness: 0.7, metallic: 0, baseTex: null }));
       parts.set(mat, gather(paint, Array.from({ length: paint.indices.length / 3 }, (_, f) => f), { uv: () => [0, 0] }));
     }
-    nodes.push({ name: 'junctions', parts: [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p })) });
+    nodes.push(...byChunk('junctions', [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p }))));
   }
 
   // The route's kerbs and sidewalk slabs, as the web game draws them (waterfront/roadside.js:
   // curbGeometry over the route's curb segments), from the very segments the core's tyres touch.
-  const core = createDriveCore(slice);
+  const inSlice = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
   const segments = core.curbs.segments ?? [];
   if (segments.length) {
     const g = curbGeometry(segments);
@@ -419,7 +602,8 @@ async function exportCity(slice) {
     }
     const parts = [...byMat.entries()].sort(([x], [y]) => x - y)
       .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [P[v * 3] / 2, -P[v * 3 + 2] / 2] }) }));
-    nodes.push({ name: 'curbs', parts });
+    // (the kerbs run on along the whole route; the drive draws those over the slice's own ground)
+    nodes.push(...byChunk('curbs', parts, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)));
   }
 
   // The route's lane stripes (white lane lines, the gold centre pair), as main.js paints them:
@@ -428,7 +612,6 @@ async function exportCity(slice) {
     const g = addRoadMarkings({ add() {} }, core.route, slice.roads, (x, z) => roadGround(core.world, x, z));
     clipStripes(g);
     const pos = g.getAttribute('position'), col = g.getAttribute('color'), index = g.getIndex();
-    const inSlice = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
     const parts = new Map();
     for (let i = 0; i < index.count; i += 6) {
       const first = index.getX(i), corners = [0, 1, 2, 3].map((k) => first + k);
@@ -442,9 +625,9 @@ async function exportCity(slice) {
       for (let k = 0; k < 6; k++) p.indices.push(index.getX(i + k) - first + off);
     }
     const list = [...parts.entries()].filter(([, p]) => p.indices.length).map(([material, p]) => ({ material, ...p }));
-    if (list.length) nodes.push({ name: 'lanes', parts: list });
+    nodes.push(...byChunk('lanes', list));
   }
-  return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId } }), materials: materials.length, chunks: nodes.length };
+  return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M } }), materials: materials.length, chunks: nodes.length, conformed };
 }
 
 // ---------- glTF models (landmarks, cab) ----------
@@ -760,7 +943,7 @@ export async function exportScene(id = 'embarcadero') {
     slice: { id: slice.sliceId, version: slice.sliceVersion },
     sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
     exporter: 'visionos/tools/export-scene.mjs',
-    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks },
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks, chunkM: CITY_CHUNK_M, drawM: CITY_DRAW_M, detailM: CITY_DETAIL_M },
     landmarks,
     cab: {
       file: 'cab.fcm', source: CAB_MODEL,
@@ -781,7 +964,7 @@ export async function exportScene(id = 'embarcadero') {
     race: raceView,
     files: hashes,
   };
-  return { scene, files };
+  return { scene, files, conformed: city.conformed };
 }
 
 /** Whether the scene on disk is the one scene.json records: every file it names, with its hash. */

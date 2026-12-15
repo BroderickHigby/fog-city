@@ -10623,7 +10623,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/journey.mjs
 	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var angle$1 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
+	var angle$2 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 	function advanceCab(world, car, input, obstacles = [], contacts = [], traction = 1, dimensions, tireContact, rideSurface) {
 		return stepCar(world, car, input, obstacles, traction, contacts, dimensions, 28, tireContact, rideSurface);
 	}
@@ -10638,7 +10638,7 @@ var FogCityDriveCore = (function(exports) {
 			30,
 			45
 		]) {
-			const turn = Math.abs(angle$1(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
+			const turn = Math.abs(angle$2(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
 			if (turn > .2) {
 				const cornerSpeed = clamp$5(7 / Math.sqrt(turn + .12), 3.5, 15);
 				speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
@@ -10650,17 +10650,17 @@ var FogCityDriveCore = (function(exports) {
 		const curb = route.nearest(destination.x, destination.z).d;
 		const near = clamp$5(1 - remaining / 34, 0, 1);
 		const offset = lane + (curb - lane) * near;
-		const bend = angle$1(route.at(s + look + 4).heading - route.at(s).heading);
+		const bend = angle$2(route.at(s + look + 4).heading - route.at(s).heading);
 		const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
 		const target = remaining < reach ? destination : route.at(s + reach, offset);
 		const dx = target.x - car.x, dz = target.z - car.z;
 		const bearing = Math.atan2(dx, -dz);
-		const error = angle$1(bearing - car.heading);
+		const error = angle$2(bearing - car.heading);
 		const steer = clamp$5(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
 		const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
 		if (remaining < 50) speedLimit = Math.min(speedLimit, Math.sqrt(4.2 * Math.max(0, distance - 1)));
 		if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 && dx * Math.sin(car.heading) - dz * Math.cos(car.heading) < -1) {
-			const reverseError = angle$1(bearing - car.heading - Math.PI);
+			const reverseError = angle$2(bearing - car.heading - Math.PI);
 			return {
 				throttle: car.speed > -1.55 ? -.45 : 0,
 				brake: car.speed > .7 ? 1 : 0,
@@ -11784,9 +11784,9 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/soma-streets/grade.mjs
 	var x0 = -460.67;
 	var z0 = 1300.29;
-	var angle = Math.atan2(47.59, 46.63);
-	var c = Math.cos(angle);
-	var s = Math.sin(angle);
+	var angle$1 = Math.atan2(47.59, 46.63);
+	var c = Math.cos(angle$1);
+	var s = Math.sin(angle$1);
 	function streetXZ(u, v) {
 		return [x0 + c * u + s * v, z0 + s * u - c * v];
 	}
@@ -12630,15 +12630,284 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/hyde-pier/clubs-site.mjs
+	var angle = 9.15 * Math.PI / 180;
+	var clubOrigin = [-2448.5, -1345.2];
+	var C = Math.cos(angle);
+	var S = Math.sin(angle);
+	var clubWorld = (u, v) => [clubOrigin[0] + u * C - v * S, clubOrigin[1] - u * S - v * C];
+	function clubLocal(x, z) {
+		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
+		return [C * dx - S * dz, -S * dx - C * dz];
+	}
+	var main = "201006.0001236";
+	var workshop = "201006.0155384";
+	var beachShed = "201006.0138054";
+	var clubSourceIds = /* @__PURE__ */ new Set([
+		main,
+		workshop,
+		beachShed
+	]);
+	var rect = (u, s, r, n) => [
+		[u, s],
+		[r, s],
+		[r, n],
+		[u, n]
+	];
+	var clubParts = [
+		[
+			"blue-west",
+			rect(.5, .08, 5.6, 18.82),
+			9.2,
+			main
+		],
+		[
+			"blue-solar",
+			rect(5.58, .1, 15.31, 17.45),
+			10.73,
+			main
+		],
+		[
+			"blue-street",
+			rect(15.28, -1.09, 28.12, 6.64),
+			12.04,
+			main
+		],
+		[
+			"blue-veranda",
+			rect(15.29, 6.6, 27.55, 24.62),
+			10.15,
+			main
+		],
+		[
+			"blue-tall-link",
+			rect(27.52, -.89, 33.99, 30.7),
+			10.93,
+			main
+		],
+		[
+			"red-front-hall",
+			rect(33.97, -.82, 41.93, 17.3),
+			10.55,
+			main
+		],
+		[
+			"red-middle-hall",
+			rect(32.25, 17.28, 42.02, 31.02),
+			9.3,
+			main
+		],
+		[
+			"red-terrace",
+			rect(32.22, 31, 42.08, 43.72),
+			10.25,
+			main
+		],
+		[
+			"red-clock",
+			rect(41.6, -1.52, 52.81, 12.05),
+			10.86,
+			main
+		],
+		[
+			"red-main",
+			rect(41.82, 12.02, 52.24, 32.31),
+			10.01,
+			main
+		],
+		[
+			"red-boat-room",
+			rect(42.06, 32.28, 52.12, 39.87),
+			8.38,
+			main
+		],
+		[
+			"east-annex",
+			[
+				[52.8, 1.1],
+				[60.5, 1.4],
+				[60.5, 3.4],
+				[59.5, 4.1],
+				[59.6, 12.5],
+				[62, 12.6],
+				[62.2, 20],
+				[56.2, 20.2],
+				[56.1, 16],
+				[53, 16]
+			],
+			7.62,
+			main
+		],
+		[
+			"blue-workshop",
+			rect(20.04, 33.22, 27.58, 42.75),
+			8.6,
+			workshop
+		],
+		[
+			"blue-beach-house",
+			[
+				[10.2, 35.4],
+				[5.7, 39.7],
+				[-3.2, 30.7],
+				[-3.2, 26],
+				[1.4, 25.9]
+			],
+			7.52,
+			beachShed
+		]
+	];
+	var clubYards = [[
+		[.2, 21.2],
+		[13.6, 20.5],
+		[15.4, 24.6],
+		[25.3, 24.6],
+		[26.6, 29.3],
+		[26.8, 42.5],
+		[20, 43.8],
+		[12.3, 40.7],
+		[8.9, 40.4],
+		[-3, 31.1],
+		[-3.2, 26]
+	], [
+		[30, 32.4],
+		[52.4, 32.4],
+		[52.2, 51.8],
+		[49.1, 55.2],
+		[36.1, 53.6],
+		[30.9, 51.25]
+	]];
+	var clubLaunches = [[
+		[10.3, 40.32],
+		[-10.26, 87.69],
+		2.92,
+		3.8
+	], [
+		[37.75, 52.77],
+		[10.01, 104.03],
+		3.23,
+		5.75
+	]];
+	function clubFootHeight(x, z) {
+		if (x < -2490 || x > -2392 || z < -1459 || z > -1362) return null;
+		const [u, v] = clubLocal(x, z);
+		for (const [a, b, width, landing] of clubLaunches) {
+			const du = b[0] - a[0], dv = b[1] - a[1], length = Math.hypot(du, dv);
+			const t = ((u - a[0]) * du + (v - a[1]) * dv) / (length * length);
+			const offset = Math.abs((u - a[0]) * dv - (v - a[1]) * du) / length;
+			if (t >= 0 && t <= 1 && offset <= (t >= .68 && t <= .85 ? landing : width) / 2) return 3.14 - .66 * t;
+		}
+		for (const ring of clubYards) {
+			let inside = false;
+			for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+				const [a, b] = ring[i], [c, d] = ring[j];
+				if (b > v !== d > v && u < (c - a) * (v - b) / (d - b) + a) inside = !inside;
+			}
+			if (inside) return 3.14;
+		}
+		return null;
+	}
+	var cupolas = [[
+		1.4,
+		18.67,
+		2.57,
+		10.03,
+		11.06
+	], [
+		24.16,
+		22.87,
+		2.48,
+		13.53,
+		14.62
+	]];
+	var polygon8 = (u, v, r) => Array.from({ length: 8 }, (_, i) => [u + r * Math.cos(i * Math.PI / 4 + .3927), v + r * Math.sin(i * Math.PI / 4 + .3927)]);
+	function replaceHydeClubsTile(tile) {
+		const sources = tile.buildings.filter((b) => clubSourceIds.has(b.id));
+		if (!sources.length) return tile;
+		const buildings = tile.buildings.flatMap((b) => {
+			if (!clubSourceIds.has(b.id)) return [b];
+			const parts = clubParts.filter((part) => part[3] === b.id).map(([name, ring, top]) => ({
+				...b,
+				id: "hyde:clubs:" + name,
+				footprint: ring.map((p) => clubWorld(...p)),
+				topY: top
+			}));
+			if (b.id === main) parts.push({
+				...b,
+				id: "hyde:clubs:red-projecting-bay",
+				footprint: rect(39.12, 39.66, 42.4, 44.27).map((p) => clubWorld(...p)),
+				baseY: 5.49,
+				underY: 5.49,
+				topY: 10.29
+			});
+			if (b.id === main) for (const [i, [u, v, r, eave, top]] of cupolas.entries()) parts.push({
+				...b,
+				id: "hyde:clubs:cupola-" + i,
+				footprint: polygon8(u, v, r).map((p) => clubWorld(...p)),
+				baseY: i ? 9.92 : b.baseY,
+				topY: top,
+				...i ? { underY: 9.92 } : {}
+			});
+			return parts;
+		});
+		if (!tile.ground) return {
+			...tile,
+			buildings,
+			hydeClubSources: sources
+		};
+		const original = tile.ground.surveyedWater;
+		function surveyedWater(x, z) {
+			if (clubFootHeight(x, z) !== null) return false;
+			const sand = clubSandSurface(x, z);
+			if (sand) return sand.y < 0;
+			return original?.(x, z) ?? null;
+		}
+		return {
+			...tile,
+			buildings,
+			hydeClubSources: sources,
+			ground: {
+				...tile.ground,
+				surveyedWater
+			}
+		};
+	}
+	//#endregion
 	//#region visionos/core/slice-world.mjs
 	var SLICE_FORMAT = "fog-city-vision-slice";
 	var SLICE_FORMAT_VERSION = 1;
 	/**
-	* The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
-	* names them and the core attaches them again with the game's own function. The exporter refuses a
-	* slice whose tiles carry a survey that is not listed here.
+	* The Dolphin and South End clubs' shore (waterfront/hyde-pier/clubs-site.mjs). The game attaches
+	* this survey while it replaces the clubs' surveyed buildings with their parts, and to no other
+	* tile. A slice already holds the parts, so the game's function is given a tile that has only one
+	* of the buildings it looks for and this tile's ground: the survey it returns is the game's own
+	* closure (launch ramps and yards dry, the sand by its own surface, else the tile's earlier survey).
 	*/
-	var WATER_SURVEYS = Object.freeze({ pier41: surveyPier41WaterTile });
+	function surveyHydeClubsTile(tile) {
+		if (!tile.ground) return tile;
+		const [id] = clubSourceIds;
+		const surveyed = replaceHydeClubsTile({
+			buildings: [{ id }],
+			ground: tile.ground
+		}).ground.surveyedWater;
+		return {
+			...tile,
+			ground: {
+				...tile.ground,
+				surveyedWater: surveyed
+			}
+		};
+	}
+	/**
+	* The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
+	* names them and the core attaches them again with the game's own function, in the slice's order.
+	* The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
+	* of these a tile carries by the function itself, or by its answers across the whole tile).
+	*/
+	var WATER_SURVEYS = Object.freeze({
+		pier41: surveyPier41WaterTile,
+		hydeClubs: surveyHydeClubsTile
+	});
 	function restoreField(g) {
 		if (!g) return null;
 		const field = { ...g };
@@ -18039,10 +18308,11 @@ var FogCityDriveCore = (function(exports) {
 			if (driver) raw = driver();
 			const handbrake = clamp(finite(raw.handbrake), 0, 1);
 			const raceTune = Boolean(race?.keyMap());
+			const tour = Boolean(raw.tour) && !raceTune;
 			let input = {
-				throttle: clamp(finite(raw.throttle), -1, 1),
+				throttle: clamp(finite(raw.throttle), tour ? 0 : -1, 1),
 				steer: clamp(finite(raw.steer), -1, 1),
-				brake: raceTune ? clamp(finite(raw.brake), 0, 1) : handbrake,
+				brake: raceTune || tour ? clamp(finite(raw.brake), 0, 1) : handbrake,
 				actions: 0,
 				...raw.kickdown && !raceTune ? { kickdown: true } : {}
 			};
@@ -18064,7 +18334,7 @@ var FogCityDriveCore = (function(exports) {
 				boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown))
 			}, car) : null;
 			const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
-				manual: true,
+				manual: !tour,
 				handbrake: handbrake > MANUAL.handbrakeOn,
 				kickdown: Boolean(input.kickdown),
 				tune
@@ -18221,10 +18491,23 @@ var FogCityDriveCore = (function(exports) {
 			const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
 			const drive = tourInput(route, car, near, finishStop, pace, offset);
 			const slow = clamp(finite(brake), 0, 1);
-			return {
-				throttle: slow > 0 ? car.speed > .5 ? -slow : 0 : pace > 0 ? drive.throttle - drive.brake : car.speed > .5 ? -.35 : 0,
+			if (slow > 0) return {
+				tour: true,
+				throttle: 0,
 				steer: drive.steer,
-				handbrake: 0
+				brake: slow
+			};
+			if (pace > 0) return {
+				tour: true,
+				throttle: drive.throttle,
+				steer: drive.steer,
+				brake: drive.brake
+			};
+			return {
+				tour: true,
+				throttle: 0,
+				steer: drive.steer,
+				brake: Math.abs(car.speed) > .5 ? .35 : 1
 			};
 		}
 		const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);
