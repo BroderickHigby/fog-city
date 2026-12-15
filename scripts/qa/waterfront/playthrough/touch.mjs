@@ -172,6 +172,12 @@ export class TouchPlayer {
     }
   }
 
+  /** In the open Menu, "Return to route" and its neighbours are in the "More" fold (menu-clean PAUSE_MORE): open it by touch. */
+  async openMore() {
+    const closed = await this.s.eval(() => { const d = document.querySelector('#options details.mc-pause-more'); return Boolean(d && !d.open); });
+    if (closed) await this.tap('#options details.mc-pause-more > summary', { must: false });
+  }
+
   /**
    * The bot is stuck and would press R. A touch player taps the Reset button when the game shows it, and
    * else opens Menu and taps "Return to route". Both are written down (the scenario's report counts them).
@@ -182,6 +188,7 @@ export class TouchPlayer {
     if (view.button) { await this.tap('#reset-hint button', { must: false }); entry.how = 'reset-button'; }
     else {
       await this.tap('#menu', { must: false });
+      await this.openMore();
       const r = await this.tap('#recover', { must: false });
       entry.how = r.state === 'ok' ? 'menu-return-to-route' : 'none';
       if (await this.s.eval(() => !document.getElementById('options').hidden)) await this.tap('#menu', { must: false });

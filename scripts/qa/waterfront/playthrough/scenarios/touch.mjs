@@ -316,6 +316,7 @@ function wall() {
         await s.hands.tap('#menu');
         await s.until('the Menu to open', (v) => v.menuOpen, { sim: 5, wall: 30 });
         const v0 = await s.view();
+        await s.hands.openMore();
         await s.hands.tap('#recover');
         const v = await s.until('the Menu to close', (v) => !v.menuOpen, { sim: 5, wall: 30 }).catch(() => s.view());
         if (v.menuOpen) await s.hands.tap('#menu', { must: false });
@@ -368,7 +369,9 @@ function layout(name) {
         await s.hands.rotate(turned);
         await s.pass(2);
         const a = await s.hands.look('racing, turned');
-        await s.drive('200 m more', { kind: 'race' }, (v) => v.race.s > s.last.race.s + 200 || v.race.phase !== 'racing', { sim: 60, progress: (v) => v.race.s, stall: 45 });
+        // (the distance before: s.last is the view the test reads, so it cannot be the start)
+        const from = (await s.view()).race.s;
+        await s.drive('200 m more', { kind: 'race' }, (v) => v.race.s > from + 200 || v.race.phase !== 'racing', { sim: 60, progress: (v) => v.race.s, stall: 45 });
         await s.hands.tap('#menu');
         await s.until('the Menu', (v) => v.menuOpen, { sim: 5, wall: 30 });
         const b = await s.hands.look('Menu, turned');
