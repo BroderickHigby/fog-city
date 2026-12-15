@@ -7,6 +7,8 @@
 //   a new rank   cash once (the wallet line 'rank:<n>'), the event `rank`, one big note, the chip glows
 //   the panel    the key I, the chip, "Career" in the pause menu, or ctx.panel.open(pageId)
 //   back pay     once, for a save made before the career: what the game already recorded, as XP (backpay.mjs)
+//   prizes       paints and horns that are only earned: every third rank, the relic sets, the city's 10% and 25%,
+//                granted through fogCityProgress.grant() and named in the rank-up note (rewards.mjs, prizes.mjs)
 //
 // The record is localStorage 'fog-city-career.v1' (record.mjs); with no storage the career lasts the session.
 // attachCareer(ctx) returns { frame, info, summary, panel: { open(id?), close(), isOpen() } }.
@@ -17,6 +19,9 @@ import { backPay, readOld } from './backpay.mjs';
 import { createChip } from './chip.js';
 import { createPanel } from './panel.js';
 import { createCareerPage } from './page.js';
+import { createPrizes, storedRelicIds } from './prizes.mjs';
+import { rankNote } from './rewards.mjs';
+import { SETS } from '../relics/relics.mjs';
 
 /** The events that are worth XP (every one on the bus but the career's own `rank`). */
 const EARNING = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig']);
@@ -52,6 +57,20 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
   };
   if (typeof requestIdleCallback === 'function') requestIdleCallback(countCity, { timeout: 4000 }); else setTimeout(countCity, 1500);
 
+  // ---------------------------------------------------------------- the prizes (granted in the garage)
+  const prizes = createPrizes({
+    door: () => globalThis.fogCityProgress ?? null,
+    rank: () => career.get().paid,
+    relicIds: () => [...Object.keys(career.get().relics ?? {}), ...storedRelicIds(ctx.storage ?? null)],
+    // (the streets module's count, once it has one: the city's percent, or its last milestone if that is higher)
+    city() {
+      const s = globalThis.__fogLoops?.module?.('streets')?.stats?.();
+      return s?.ready ? Math.max(s.city?.percent ?? 0, s.city?.reached ?? 0) : null;
+    },
+    note: (n) => ctx.notes.note(n),
+    sets: SETS,
+  });
+
   // ---------------------------------------------------------------- the views
   let panel = null;
   const page = createCareerPage({ ctx, career, panel: () => panel });
@@ -74,6 +93,8 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
   let changed = false, party = 0, sinceSave = 0, lastUp = null;
   ctx.on((e) => {
     const got = career.take(e.type, e, env);
+    if (e.type === 'relic') prizes.relicFound();
+    else if (e.type === 'street') prizes.streetDriven();
     if (!got) return;
     chip.gain(got.xp);
     changed = true;
@@ -96,6 +117,8 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
   }
   // (a rank reached but not yet paid, a tab closed at the wrong moment: it is settled on the first frame)
   if (standing(career.get().xp).rank > career.get().paid) changed = true;
+  // The prizes a save already earned and the garage does not have yet (a rank reached before the prizes existed).
+  try { prizes.catchUp(); } catch (error) { console.warn('[career] prizes', error); }
 
   /** One or more new ranks: the cash, the events, the note. The chip's glow waits for a calm moment (frame). */
   function settle(s) {
@@ -106,9 +129,14 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
       try { Promise.resolve(ctx.meter?.adjust?.('rank:' + n, rewardCents(n))).catch(() => {}); } catch (error) { console.warn('[career] pay', error); }
       ctx.emit('rank', { rank: n, title: titleOf(n), xp: s.xp });
     }
-    ctx.notes.note({ kind: 'rank', label: 'New rank ' + to + (cents ? ' · +' + money(cents) : ''), title: s.title, line: s.line, glyph: String(to), tone: 'gold', priority: 2 });
+    // (the prizes of the new ranks: then the prize is the note's title, under "New rank 6 · Fog Squinter")
+    let won = [];
+    try { won = prizes.forRanks(from, to); } catch (error) { console.warn('[career] prizes', error); }
+    const words = rankNote(to, s.title, won, cents ? '+' + money(cents) : '')
+      ?? { label: 'New rank ' + to + (cents ? ' · +' + money(cents) : ''), title: s.title, line: s.line };
+    ctx.notes.note({ kind: 'rank', ...words, glyph: String(to), tone: 'gold', priority: 2, ...(won.length ? { ms: 6500 } : {}) });
     party = to;
-    lastUp = { from, to, cents };
+    lastUp = { from, to, cents, prizes: won.map((it) => it.id) };
   }
   /** Three rising bells (the race's own start notes, played quickly): the sound of a new rank. */
   function jingle() {
@@ -126,6 +154,7 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
     }
     // (the glow and the bells come with the note: not on the start screen, in a menu, a race or a run)
     if (party && !f.state.hold && !document.body.classList.contains('album-photo')) { party = 0; chip.celebrate(); jingle(); }
+    prizes.frame(f.ticks);
     sinceSave += f.dt;
     if (sinceSave >= SAVE_EVERY && career.dirty()) { sinceSave = 0; career.save(); }
     panel.frame(f);
@@ -153,6 +182,7 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
         log: r.log.map((l) => ({ kind: l.k, label: l.l, detail: l.d, xp: l.x, count: l.n })).reverse(),
         paid: r.paid, backPay: r.backPay ? { ...r.backPay, parts: paidBack?.parts ?? null } : null, counts: { ...r.counts }, by: { ...r.by },
         lastUp, chip: chip.info(), page: panel.info(), menuButton: Boolean(menuButton?.isConnected), storage: career.persistent(), limits: { ...env.limits },
+        prizes: prizes.info(),
       };
     },
     /** What the Career page would say now: the facts it read and the three things to do next (tests and pictures). */

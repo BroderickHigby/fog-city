@@ -1,13 +1,16 @@
 // The career's own page in the Career panel (waterfront/career): where the driver stands (the rank, its
-// title, the XP bar and what the next rank needs), three things to do next, the numbers of everything the game
-// counts, and the last XP earned. Plain words and big numbers: it must read at a glance.
+// title, the XP bar and what the next rank needs, and the prize the next rank prize brings), three things to do
+// next, the numbers of everything the game counts, the prizes (earned on the road, never sold: Use one here or open
+// the garage), and the last XP earned. Plain words and big numbers: it must read at a glance.
 //
 // The facts come from the game's own hooks, read when the page is drawn (never in a frame). Every hook may be
 // missing: its part of the page is then left out.
 import { addStyle, el, count, money, TONES } from '../loops/ui.js';
-import { standing, MAX_RANK } from './ranks.mjs';
+import { standing, MAX_RANK, RANKS } from './ranks.mjs';
 import { XP_GUIDE } from './xp.mjs';
 import { doNext } from './next.mjs';
+import { prizeRows, nextPrize, prizeAtRank, prizeName } from './rewards.mjs';
+import { storedRelicIds } from './prizes.mjs';
 
 const CSS = `
 #career-panel .cr-hero{display:flex;align-items:center;gap:18px}
@@ -52,6 +55,32 @@ const CSS = `
 #career-panel .cr-guide summary::before{content:"+";display:inline-block;width:14px;color:#f7c774;font-size:15px;letter-spacing:0}
 #career-panel .cr-guide[open] summary::before{content:"–"}
 #career-panel .cr-guide .lp-row b{font-weight:500;color:#c9d3cf;max-width:62%}
+#career-panel .cr-sw{flex:none;width:34px;height:34px;border-radius:50%;box-shadow:inset 0 -6px 10px rgba(0,0,0,.35),inset 0 4px 7px rgba(255,255,255,.22),0 0 0 2px rgba(255,255,255,.12)}
+#career-panel .cr-sw.pearl{background-image:linear-gradient(115deg,transparent 20%,rgba(255,214,240,.67) 45%,rgba(200,240,255,.67) 60%,transparent 80%)}
+#career-panel .cr-sw.horn{display:grid;place-items:center;background:#1f3a3f;color:#f7c774}
+#career-panel .cr-sw.horn svg{width:58%;height:58%}
+#career-panel .cr-goal{display:flex;align-items:center;gap:12px;margin-top:14px;padding:10px 13px;border:1px solid rgba(247,199,116,.3);border-radius:12px;background:rgba(247,199,116,.07)}
+#career-panel .cr-goal small{display:block;color:#f7c774;font:700 10.5px/1.2 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+#career-panel .cr-goal b{display:block;margin-top:3px;font:700 16px/1.25 system-ui,sans-serif}
+#career-panel .cr-about{margin:-2px 0 10px;color:#a9b8b4;font-size:13px;line-height:1.4}
+#career-panel .cr-prizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+#career-panel .cr-prize{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;column-gap:11px;padding:9px 11px}
+#career-panel .cr-prize .cr-sw{width:30px;height:30px}
+#career-panel .cr-prize b{display:block;font:700 14px/1.25 system-ui,sans-serif}
+#career-panel .cr-prize small{display:block;margin-top:2px;color:#a9b8b4;font-size:12px;line-height:1.35}
+#career-panel .cr-prize.locked b{color:#c9d3cf}
+#career-panel .cr-prize.locked .cr-sw{opacity:.5}
+#career-panel .cr-prize small.cr-far{color:#f7c774;margin-top:1px}
+#career-panel .cr-prize.on{border-color:rgba(150,243,209,.55)}
+#career-panel .cr-prize .lp-btn{padding:7px 12px}
+#career-panel .cr-prize .lp-pill{--t:#96f3d1}
+#career-panel .cr-garage{margin-top:12px}
+@media (max-width:640px){
+  #career-panel .cr-prizes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #career-panel .cr-prize{grid-template-columns:26px minmax(0,1fr);column-gap:9px;align-items:start;padding:9px 10px}
+  #career-panel .cr-prize .cr-sw{width:26px;height:26px}
+  #career-panel .cr-prize>.lp-btn,#career-panel .cr-prize>.lp-pill{grid-column:2;justify-self:start;margin-top:7px}
+}
 @media (max-width:640px){
   #career-panel .cr-hero{gap:14px}
   #career-panel .cr-badge{width:68px;height:68px}
@@ -108,10 +137,24 @@ function gather(ctx, career, pages) {
     out.postcards = { found: Array.isArray(a.found) ? a.found.length : a.found, total: a.total };
     out.can.album = typeof album.open === 'function';
   });
+  const garage = safe(() => progress.info().store);
   safe(() => {
-    const rivals = progress.info().store.rivals;
+    const rivals = garage.rivals;
     out.rivals = Object.entries(rivals).filter(([, r]) => r && r.step === 2 && r.rematch !== 'won').map(([id]) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) }));
     out.can.garage = typeof progress.open === 'function';
+  });
+  // (the prizes: the relics of the career's record and of the relics' own, the city once the streets have counted)
+  safe(() => {
+    const st = out.standing, rec = career.get();
+    const relics = [...Object.keys(rec.relics ?? {}), ...storedRelicIds(ctx.storage ?? null)];
+    const streets = safe(() => globalThis.__fogLoops.module('streets').stats());
+    const city = streets?.ready ? Math.max(streets.city?.percent ?? 0, streets.city?.reached ?? 0) : null;
+    out.prizes = { rows: prizeRows({ rank: Math.max(st.rank, rec.paid ?? 1), relics, city }, garage), next: nextPrize(st, (n) => RANKS[n - 1]?.xp) };
+    out.can.choose = typeof progress?.choose === 'function' && Boolean(garage);
+    out.can.garage ??= typeof progress?.open === 'function';
+    // (the next rank's prize, for "Do next": "pays $150 and the Marine layer pearl paint")
+    const prize = st.next ? prizeAtRank(st.next.rank) : null;
+    if (prize) out.standing = { ...st, next: { ...st.next, prize: prizeName(prize) } };
   });
   out.rows = (safe(() => globalThis.__fogLoops.summary()) ?? []).filter((r) => r && r.module !== 'career');
   out.rides = safe(() => ctx.meter.read().rides);
@@ -123,18 +166,47 @@ function gather(ctx, career, pages) {
   return out;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+/** A prize's look: a paint's colour as a round swatch (its finish too), a horn as a horn. */
+function swatch(it) {
+  if (it.kind !== 'paint') {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of ['M3 9.5h4l7-5v15l-7-5H3z', 'M17 8.5a5 5 0 0 1 0 7', 'M19.6 5.8a9 9 0 0 1 0 12.4']) {
+      const path = document.createElementNS(SVG, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', d.endsWith('z') ? 'currentColor' : 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '1.8');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.append(path);
+    }
+    return el('i', { class: 'cr-sw horn' }, svg);
+  }
+  const look = it.finish === 'two-tone' && it.top ? { background: `linear-gradient(180deg, ${it.top} 0 42%, ${it.colour} 42% 100%)` } : { backgroundColor: it.colour };
+  return el('i', { class: 'cr-sw' + (it.finish === 'pearl' ? ' pearl' : ''), style: look, attrs: { 'aria-hidden': 'true' } });
+}
+
 /**
  * The page: { id, title, render(host) }. `ctx`: the loops' ctx; `career`: the record (record.mjs createCareer);
  * `panel()`: the panel (panel.js), for an item that opens another page or closes the sheet.
  */
 export function createCareerPage({ ctx, career, panel }) {
   addStyle('career-page-css', CSS);
-  let showAll = false, guideOpen = false;
+  let showAll = false, guideOpen = false, chosen = null;
 
   const run = {
     waypoint(a) { leave(); globalThis.__fogPlayground.setWaypoint({ id: a.id }); },
     daily() { leave(); globalThis.__daily.begin(); },
-    garage() { leave(); Promise.resolve(globalThis.fogCityProgress.open('rivals')).catch((error) => console.warn('[career] garage', error)); },
+    garage(a) { leave(); Promise.resolve(globalThis.fogCityProgress.open(a.tab ?? 'rivals')).catch((error) => console.warn('[career] garage', error)); },
+    // (a prize in use at once: the cab's paint or horn changes under the sheet; the page shows "In use")
+    use(a) {
+      if (globalThis.fogCityProgress.choose(a.kind, a.id)) chosen = a.kind + ':' + a.id;
+      panel().refresh('career');
+      panel().root.querySelector('.cr-garage')?.focus({ preventScroll: true });
+    },
     album() { panel().close(); globalThis.__album.open(); },
     page(a) { panel().open(a.id); },
     // (the game's own buttons: "Find a fare" is what E does, the race button what T does, the course list)
@@ -150,7 +222,7 @@ export function createCareerPage({ ctx, career, panel }) {
     try { run[action.type]?.(action); } catch (error) { console.warn('[career] ' + action.type, error); }
   }
 
-  function hero(s) {
+  function hero(s, prize = null) {
     const need = s.next
       ? el('span', null, el('em', { text: count(s.next.need) + ' XP' }), ' to ' + s.next.title + (s.next.cents ? ' · pays ' + money(s.next.cents) : ''))
       : el('span', { text: 'The top of the ladder. Nobody outranks you.' });
@@ -162,7 +234,39 @@ export function createCareerPage({ ctx, career, panel }) {
         el('div', { class: 'lp-bar', attrs: { role: 'progressbar', 'aria-label': 'XP to the next rank', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(s.progress * 100)) } },
           el('i', { style: { width: (s.progress * 100).toFixed(1) + '%' } })),
         el('div', { class: 'cr-xp-row' }, el('b', { text: count(s.xp) + ' XP' }), need)),
+      goal(prize),
     ];
+  }
+
+  /** The next rank prize, beside the next rank: "Rank 6 prize · 566 XP away", "Marine layer pearl paint". */
+  function goal(p) {
+    if (!p) return null;
+    const when = p.need > 0 ? ' · ' + count(p.need) + ' XP away' : '';
+    return el('div', { class: 'cr-goal' }, swatch(p.item),
+      el('div', null, el('small', { text: 'Rank ' + p.rank + ' prize' + when }), el('b', { text: prizeName(p.item) })));
+  }
+
+  function prizes(facts) {
+    const p = facts.prizes;
+    if (!p?.rows?.length) return [];
+    const have = p.rows.filter((r) => r.earned).length;
+    const tiles = p.rows.map((r) => {
+      const it = r.item, kind = it.kind === 'paint' ? 'Paint' : 'Horn';
+      const how = kind + ' · ' + r.label, far = r.detail ? el('small', { class: 'cr-far', text: r.detail }) : null;
+      const end = r.inUse ? el('span', { class: 'lp-pill', text: 'In use' })
+        : r.owned && facts.can.choose ? el('button', { class: 'lp-btn', type: 'button', text: 'Use', attrs: { 'aria-label': 'Use ' + prizeName(it) }, on: { click: () => act({ type: 'use', kind: it.kind, id: it.id }) } })
+          : null;
+      return el('div', { class: 'lp-card cr-prize' + (r.earned ? '' : ' locked') + (r.inUse ? ' on' : ''), data: { item: it.id } },
+        swatch(it), el('div', null, el('b', { text: it.name }), el('small', { text: how }), far), end);
+    });
+    // (the garage opens on the prize just chosen here, else the last one the driver has and does not use)
+    const mine = p.rows.filter((r) => r.owned);
+    const pick = mine.find((r) => r.item.kind + ':' + r.item.id === chosen) ?? mine.filter((r) => !r.inUse).pop() ?? mine.pop() ?? null;
+    const tab = pick ? pick.item.kind + ':' + pick.item.id : 'paint';
+    const open = facts.can.garage ? el('button', { class: 'lp-btn cr-garage', type: 'button', text: 'Open the garage', on: { click: () => act({ type: 'garage', tab }) } }) : null;
+    return [el('h3', { class: 'lp-h', text: 'Prizes · ' + have + ' of ' + p.rows.length }),
+      el('p', { class: 'cr-about', text: 'Earned on the road, never sold: every third rank, each relic set, all fifty relics, and 10% and 25% of the city.' }),
+      el('div', { class: 'cr-prizes' }, tiles), open];
   }
 
   function next(facts) {
@@ -233,7 +337,7 @@ export function createCareerPage({ ctx, career, panel }) {
     render(host) {
       const facts = gather(ctx, career, panel().pages().filter((p) => p.id !== 'career'));
       const redraw = () => panel().refresh('career');
-      host.append(...hero(facts.standing), ...next(facts), ...numbers(facts).filter(Boolean), ...latest(redraw).filter(Boolean), guide());
+      host.append(...hero(facts.standing, facts.prizes?.next ?? null).filter(Boolean), ...next(facts), ...numbers(facts).filter(Boolean), ...prizes(facts).filter(Boolean), ...latest(redraw).filter(Boolean), guide());
     },
     /** What the page would say now, without drawing it (tests and pictures). */
     facts: () => { const f = gather(ctx, career, panel().pages().filter((p) => p.id !== 'career')); return { ...f, next: doNext(f) }; },

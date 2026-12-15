@@ -64,6 +64,10 @@ test('a rank is suggested only when it is close', () => {
   assert.equal(rank(100_000).title, '1,000 XP to Crosstown Comet');
   assert.equal(rank(100_000).line, 'Nearly there: keep driving · pays $400');
   assert.equal(rank(400_000), null, 'the top rank has no next');
+  // (a rank with a prize names it: the Career page passes the name in standing.next.prize)
+  const prized = (xp, prize) => { const s = standing(xp); return doNext({ standing: { ...s, next: { ...s.next, prize } } }).find((x) => x.kind === 'rank'); };
+  assert.equal(prized(1_700, 'Marine layer pearl paint').line, 'A race will do it, or two fares · pays $150 and the Marine layer pearl paint');
+  assert.equal(prized(1_700, null).line, 'A race will do it, or two fares · pays $150');
   // (the closer the rank, the earlier it comes)
   const near = doNext({ standing: standing(590), challenges });
   assert.equal(near[0].kind, 'rank');
