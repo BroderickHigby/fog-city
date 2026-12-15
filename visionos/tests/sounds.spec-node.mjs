@@ -341,8 +341,10 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
   for (const clip of SYNTH_CLIPS) {
     const file = scene.audio.contact[clip];
     assert.equal(file, `audio/contact/${clip}.wav`);
-    assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: the rendered clip`);
-    assert.equal(createHash('sha256').update(readFileSync(new URL(file, SCENE_DIR('embarcadero')))).digest('hex'), synth.record.clips[clip].sha256, `${clip}: on disk`);
+    // (the committed clip, not the exported copy: only scene.json is in git, the rest of the
+    // scene folder is written by the build, so a fresh checkout has no audio/ there)
+    assert.equal(scene.files[file], createHash('sha256').update(synth.files.get(clip)).digest('hex'), `${clip}: the rendered clip`);
+    assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: as its record names it`);
   }
   assert.equal(Object.keys(scene.audio.contact).length, 17);
 });
