@@ -2,13 +2,19 @@
 // The cloud layers without a GPU: the shape constants against the noise texture they read, each
 // weather's cover against the field it replaced, and the shader source's cost and safety (texture
 // fetches, no loops or derivatives, no new uniforms, guarded pow, sqrt and division), and the low banks'
-// light: optical depth drives the darkening, so thin parts stay white and thick cores take the shade.
+// light: optical depth drives the darkening, so thin parts stay white and thick cores take the shade;
+// darkening needs real thickness (thin-clouds 2026-12-15: on screen the margins stay white with the sun
+// high behind them, as at Marina Green on the clear afternoon).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloudNoiseTexture } from './noise.js';
 import { PRESETS } from './presets.js';
-import { SKY_PARS, SKY_FUNCS, LOW_CLOUD, HIGH_CLOUD, LOW_LIGHT, lowCloudDepth, lowCloudColor, skyRadiance } from './sky.js';
+import { SKY_PARS, SKY_FUNCS, LOW_CLOUD, HIGH_CLOUD, LOW_LIGHT, lowCloudDepth, lowCloudColor, lowCloudDiffusion, skyRadiance, createSkyMaterial, createSkyUniforms } from './sky.js';
+import { acesFilmic, linearToSrgb } from './tonemap.js';
 import { resolvePreset } from '../atmosphere.js';
+import { lookSettings } from '../look/settings.js';
+import { applyDay } from '../look/day.js';
+import { canCompile, compile } from '../landscape/shader-compile.mjs';
 
 const S = 256;
 const D = cloudNoiseTexture(1, S).image.data;
@@ -200,12 +206,78 @@ test('morning and dusk clouds stay warm from the wisps to the shaded middles', (
 
 test('the GLSL and its CPU mirror share the light constants', () => {
   const low = body('fcLowClouds');
-  const L = LOW_LIGHT;
-  assert.ok(low.includes(`float thick = 1.0 - exp(-${L.thickness} * depth);`));
+  const L = LOW_LIGHT, o = L.octave;
+  assert.ok(low.includes(`float thick = 1.0 - exp(-${L.thickness} * depth * depth);`));
   assert.ok(low.includes(`float shadow = min(toSun, depth * ${L.shadowCap}) * thick;`));
-  assert.ok(low.includes(`1.0 / (1.0 + ${L.sun.toFixed(1)} * shadow + ${L.column.toFixed(1)} * depth * thick * max(uSunDir.y, 0.0))`));
+  assert.ok(low.includes(`float od = ${L.sun.toFixed(1)} * shadow + ${L.column.toFixed(1)} * depth * thick * max(uSunDir.y, 0.0);`));
+  assert.ok(low.includes(`float light = (1.0 / (1.0 + od) + ${o} / (1.0 + ${o} * od) + ${o * o} / (1.0 + ${o * o} * od)) / ${1 + o + o * o};`));
+  assert.ok(low.includes('float sides = (1.0 - smoothstep(0.06, 0.4, d.y)) * thick;'), 'only a thick part shows a shaded side');
   assert.ok(low.includes(`air, ${L.airSat});`) && low.includes('mix(mix(amb, uLowShade, thick), uLowLit,'));
   // the air is the one sky evaluation the distance fade already made: still one fcSkyBase call
   assert.equal((low.match(/fcSkyBase\(/g) ?? []).length, 1);
   assert.ok(low.includes('col = mix(col, air, '));
+});
+
+// ---- darkening needs real thickness (thin-clouds) ----
+/** The presets with the look's clock applied (look/day.js), at the page's ?time= (null: the table's own). */
+function dayPresets(time) {
+  const P = structuredClone(PRESETS);
+  applyDay(P, lookSettings('high').day, { time });
+  return P;
+}
+/** 8-bit display luminance of a scene colour, as three tone maps it (ACES Filmic, exposure 1, sRGB). */
+const code = (c) => 255 * lum(acesFilmic(c).map(linearToSrgb));
+
+test('multiple scattering: the diffusion is 1 with nothing in the way, falls with depth, and never below one order', () => {
+  assert.equal(lowCloudDiffusion(0), 1);
+  let last = 1;
+  for (const od of [0.1, 0.5, 1, 2, 4, 8, 16, 64, 1e4]) {
+    const v = lowCloudDiffusion(od);
+    assert.ok(v < last && v > 0, `od ${od}: ${v}`);
+    assert.ok(v >= 1 / (1 + od), `od ${od}: more light than one order of diffusion (${v} vs ${1 / (1 + od)})`);
+    last = v;
+  }
+  assert.ok(lowCloudDiffusion(1e4) < 0.002, 'a deep enough core still goes to the shade');
+});
+
+test('darkening needs real thickness: margins and wisps keep the sunlit colour, whatever lies toward the sun', () => {
+  for (const time of [null, '15:00']) {
+    const P = dayPresets(time);
+    for (const id of Object.keys(P)) {
+      const s = resolvePreset(P[id]);
+      if (s.low[0] <= 0.001) continue;
+      const lit = lum(s.lowLit);
+      // depth 0.3 is half opaque, 0.6 three quarters (Beer at LOW_CLOUD.opacity); toSun 4: a thick bank
+      for (const d of views(s)) for (const [depth, keep] of [[0.3, 0.95], [0.6, 0.8]]) for (const toSun of [0, depth, 4]) {
+        const k = lum(lowCloudColor(s, d, depth, toSun)) / lit;
+        assert.ok(k >= keep, `${id} ${time ?? ''} depth ${depth} toSun ${toSun} at ${d.map((v) => v.toFixed(2))}: ${k.toFixed(2)} of the sunlit colour`);
+      }
+    }
+  }
+});
+
+test('Marina Green on the clear afternoon (15:00, the sun 61 degrees up behind the clouds): white margins, grey only in cores', () => {
+  const s = resolvePreset(dayPresets('15:00').clear);
+  assert.ok(s.sunDir[1] > 0.85, 'the sun is high');
+  const lit = code(s.lowLit), shade = code(s.lowShade);
+  const sunAz = Math.atan2(s.sunDir[0], -s.sunDir[2]) / RAD;
+  // looking west from the Green: toward the sun's side of the sky, low, where we see the banks' shaded sides
+  for (const [e, az] of [[6, 0], [10, 15], [14, -15], [20, 30], [26, 0]]) {
+    const d = dir(e, sunAz + az);
+    for (const toSun of [1.5, 4]) {
+      const at = (depth) => code(lowCloudColor(s, d, depth, toSun === 4 ? 4 : depth * toSun));
+      // the margins (up to three quarters opaque) within 4 codes of the sunlit white, a just-opaque part within 12
+      for (const depth of [0.1, 0.3, 0.6]) assert.ok(at(depth) >= lit - 4, `e${e} az${az} depth ${depth}: ${at(depth).toFixed(1)} vs lit ${lit.toFixed(1)}`);
+      assert.ok(at(1) >= lit - 12, `e${e} az${az} depth 1: ${at(1).toFixed(1)} vs lit ${lit.toFixed(1)}`);
+      // and a core still goes grey: the shading is kept where the cloud is thick
+      assert.ok(at(4) <= lit - 40 && at(6) <= shade + 0.3 * (lit - shade), `e${e} az${az}: core ${at(4).toFixed(1)}, ${at(6).toFixed(1)} (lit ${lit.toFixed(1)}, shade ${shade.toFixed(1)})`);
+    }
+  }
+});
+
+test('the dome compiles as GLSL ES 3.00 (three\'s WebGL 2 prefix), with and without the environment define', { skip: !canCompile && 'glslangValidator is not installed' }, () => {
+  for (const env of [false, true]) {
+    const m = createSkyMaterial(createSkyUniforms(null), { env });
+    assert.equal(compile({ vertexShader: m.vertexShader, fragmentShader: m.fragmentShader }, { shadows: false, color: false, doubleSided: false, defines: m.defines }), '', `env ${env}`);
+  }
 });
