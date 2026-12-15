@@ -3,8 +3,8 @@ import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { Figures, lookFor } from '../park-life/figures.js';
 import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
-import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
-import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
+import { solvePose } from '../park-life/rig.mjs';
+import { fanDims, fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 import { castFans, outfitsToLoad } from './fan-cast.mjs';
 import { detailCount, dressFigures, drawFan } from './fan-figure.js';
 
@@ -47,7 +47,7 @@ function holdCard(card, e, { wrL: l, wrR: r }) {
 // as the city walkers) or one borrowed while their own loads. Height, build and pose stay the fan's.
 function member(f, outfit) {
   const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';
-  const d = f.d ??= bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 });
+  const d = f.d ??= fanDims(f.seed);
   // near-bodies picks its GLB from (seed >>> 3) % length.
   const seed = f.seed + 8 * (outfit - (f.seed >>> 3) % CROWD_FILES.length);
   const m = { kind: 'adult', role, seed, d };

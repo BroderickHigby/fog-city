@@ -6,7 +6,7 @@ import { curbRuns } from '../street-furniture-kit/placements.mjs';
 import { FURNITURE_KINDS } from '../street-furniture-plan.mjs';
 import { curbCellKey, insertCurbCell, stoneTopIn } from '../curbs.mjs';
 import { crosswalksNear, crosswalkDistance } from './pickups.mjs';
-import { hash32, rand, smooth, clamp } from '../park-life/rig.mjs';
+import { bodyDims, hash32, rand, smooth, clamp } from '../park-life/rig.mjs';
 import { dance, side, stand, wave } from '../park-life/moves.mjs';
 
 export function fanObstacles(course, world, junctions) {
@@ -83,6 +83,30 @@ export function planFans(course, segments, blocked) {
   return fans;
 }
 
+/**
+ * A fan's build. The arms and shoulders follow the full models' skeleton (measured at 144 handoffs:
+ * its upper arm is 0.89 and its forearm 0.92 of the park rig's, its shoulders 0.91 as wide), so the
+ * stand-in figure's hands are where the full model's will be when it takes over, and the full model's
+ * hands reach where the pose puts them.
+ */
+export function fanDims(seed) {
+  const d = bodyDims({ height: 1.54 + .38 * rand(seed, 10), build: 2 * rand(seed, 11) - 1 });
+  d.upperArm *= .89; d.forearm *= .92; d.shoulderHalf *= .93;
+  return d;
+}
+
+// The robot dance holds a pose a beat and moves to the next in the beat's last fifth (moves.mjs
+// jumps there within one frame: 20 cm of hand travel between two frames at 30 a second).
+const ROBOT_MOVE = .22;
+function robot(d, b) {
+  const at = Math.floor(b), k = smooth((b - at - (1 - ROBOT_MOVE)) / ROBOT_MOVE);
+  const from = dance(d, 'robot', b);   // (the head keeps nodding to the beat through a held pose)
+  if (k <= 0) return from;
+  const to = dance(d, 'robot', at + 1.5), mix = (p, q) => p + (q - p) * k;
+  return { ...from, cTurn: mix(from.cTurn, to.cTurn), hTurn: mix(from.hTurn, to.hTurn),
+    handL: { c: from.handL.c.map((v, i) => mix(v, to.handL.c[i])) }, handR: { c: from.handR.c.map((v, i) => mix(v, to.handR.c[i])) } };
+}
+
 // Feet stay planted. As the pack reaches each group they look up, cheer
 // and follow the car with their shoulders and heads through the turn.
 export function fanPose(f, d, time, car) {
@@ -92,6 +116,9 @@ export function fanPose(f, d, time, car) {
   const look = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -1.12, 1.12) * energy;
   const t = time * (.81 + .37 * rand(f.seed, 8)) + 17 * rand(f.seed, 9);
   const beat = Math.sin(t * 8), sway = Math.sin(t * 2.3);
+  // Each fan's own slow push and pull on the tempo of a wave or a cheer (up to a tenth faster or
+  // slower): two neighbours whose rates happen to match do not stay in step.
+  const drift = 2.4 * Math.sin(time * (.23 + .2 * rand(f.seed, 12)) + 6.283 * rand(f.seed, 13));
   const base = stand(d, { hipY: d.hipY * (.98 - .014 * beat * energy), cLean: .045 * sway, hNod: .04 * beat });
   let pose;
   switch (f.action) {
@@ -106,10 +133,13 @@ export function fanPose(f, d, time, car) {
       break;
     }
     case 'wave':
-      pose = wave(d, t * .74, base, f.seed % 2 ? 1 : -1);
+      pose = wave(d, t * .74 + drift / 13, base, f.seed % 2 ? 1 : -1);
+      break;
+    case 'robot':
+      pose = robot(d, t * 1.93);
       break;
     default:
-      pose = dance(d, f.action === 'cheer' ? 'armsUp' : f.action, t * 1.93);
+      pose = dance(d, f.action === 'cheer' ? 'armsUp' : f.action, t * 1.93 + (f.action === 'cheer' ? drift / 3.2 : 0));
   }
   pose.hTurn = (pose.hTurn ?? 0) * (1 - energy) + look * .71;
   pose.cTurn = (pose.cTurn ?? 0) + look * .29;
