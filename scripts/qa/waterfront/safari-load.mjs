@@ -70,6 +70,7 @@ try {
       await wd('POST', `${s}/window/rect`, { x: 0, y: 0, width: 1440, height: 900 }).catch(() => {});
       const t0 = Date.now();
       await wd('POST', `${s}/url`, { url: `http://127.0.0.1:${SITE_PORT}/?${query}` });
+      await exec("document.querySelector('#intro.choosing #early-race')?.click(); return 'true';");
       result.gpu = await exec(GPU_INFO).catch((e) => ({ error: String(e) }));
       let info = null;
       while (Date.now() - t0 < PLAYABLE_MS) { info = await exec(PAGE_INFO).catch(() => null); if (info?.load?.playable) break; await sleep(500); }
