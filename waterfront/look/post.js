@@ -1,11 +1,12 @@
 // The finishing passes of the shared look (waterfront/look/index.js): screen-space ambient occlusion
 // from the depth buffer, a depth-aware blur, then one composite pass to the screen that applies the
-// occlusion (faded by the scene fog), sharpens and grades.
+// occlusion (faded by the scene fog), sharpens, grades and dithers (the last three: look/grade.mjs).
 //
 // The scene itself renders into `picture`, an 8-bit multisampled target that three treats as the
 // screen (isXRRenderTarget: tone mapping on, output colour space sRGB), so every material, the fog and
 // the sky come out exactly as they would on the canvas, display-ready; the passes here only finish it.
 import * as T from 'three';
+import { GRADE_GLSL } from './grade.mjs';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -91,20 +92,17 @@ uniform sampler2D tColor;
 uniform sampler2D tAo;
 uniform vec2 uTexel;
 uniform vec4 uFinish;   // ao on (0/1), ao power, sharpen, fog density
-uniform vec2 uGrade;    // contrast, saturation
+uniform vec4 uGrade;    // contrast, saturation, roll-off, dither codes (look/grade.mjs)
 uniform float uDebug;   // 1: show the occlusion alone
 vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
+${GRADE_GLSL}
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   if (uFinish.z > 0.0) {
     vec3 n = texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb, s = texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb;
     vec3 e = texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb;
-    vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
-    // contrast-adaptive: less sharpening where the neighbourhood already has strong contrast
-    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-3), 0.0, 1.0));
-    vec3 k = -amp * mix(0.125, 0.2, uFinish.z) * uFinish.z * 1.6;
-    c = clamp((c + k * (n + s + e + w)) / (1.0 + 4.0 * k), 0.0, 1.0);
+    c = lookSharpen(c, n, s, e, w, uFinish.z);
   }
   if (uFinish.x > 0.5) {
     float d = texture2D(tDepth, vUv).x;
@@ -116,11 +114,8 @@ void main() {
     }
   }
   if (uDebug > 0.5) { float a = pow(texture2D(tAo, vUv).r, uFinish.y); gl_FragColor = vec4(a, a, a, 1.0); return; }
-  // contrast as an S-curve that keeps black and white where they are (no crushed shade)
-  vec3 lo = 0.5 * pow(2.0 * c, vec3(uGrade.x)), hi = 1.0 - 0.5 * pow(2.0 - 2.0 * c, vec3(uGrade.x));
-  c = mix(lo, hi, step(0.5, c));
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(l), c, uGrade.y);
+  // tone on the brightness only (hue kept), roll-off toward white, saturation; then dither before 8 bits
+  c = lookDither(lookGrade(c, uGrade.xyz), gl_FragCoord.xy, uGrade.w);
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
@@ -142,7 +137,7 @@ export function createPost(renderer, settings) {
   const depthUniforms = () => ({ tDepth: { value: null }, uClip: { value: new T.Vector2() }, uTan: { value: new T.Vector2() } });
   const blurPass = pass(BLUR_FRAG, { ...depthUniforms(), tAo: { value: null }, uStep: { value: new T.Vector2() } });
   const composite = pass(COMPOSITE_FRAG, { ...depthUniforms(), tColor: { value: null }, tAo: { value: null }, uTexel: { value: new T.Vector2() },
-    uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector2(1, 1) }, uDebug: { value: 0 } });
+    uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector4(1, 1, 0, 0) }, uDebug: { value: 0 } });
   let size = [0, 0, 0, 0];
 
   function makePicture(w, h, msaa) {
@@ -217,7 +212,8 @@ export function createPost(renderer, settings) {
     c.tAo.value = aoA.texture;
     c.uTexel.value.set(1 / w, 1 / h);
     c.uFinish.value.set(aoOn ? 1 : 0, s.ao.power, s.sharpen, fogDensity);
-    c.uGrade.value.set(s.grade.contrast, s.grade.saturation);
+    // (no dither into the cinema passes: they add their own grain)
+    c.uGrade.value.set(s.grade.contrast, s.grade.saturation, s.grade.rolloff ?? 0, out ? 0 : s.grade.dither ?? 0);
     c.uDebug.value = s.debug === 'ao' ? 1 : 0;
     renderer.setRenderTarget(out);
     renderer.render(composite.scene, ortho);
