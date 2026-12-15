@@ -149,7 +149,20 @@ function paintFrame(ctx: CanvasRenderingContext2D, style: number): void {
   ctx.fillRect(pull,95,2,24);
   ctx.fillStyle = "#797671";
   ctx.fillRect(4,185,248,5);
+  // The name board above shades the head of the frame, and the threshold meets the pavement in
+  // shade, so the shopfront sits under its sign and on the ground. The glass (alpha) is untouched.
+  ctx.globalCompositeOperation = "source-atop";
+  for (const [top, height, tint] of FRAME_SHADE) {
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, top, bayW, height);
+  }
+  ctx.globalCompositeOperation = "source-over";
 }
+/** [top px, height px, black tint] bands over a frame tile: under the board, then at the threshold. */
+export const FRAME_SHADE: readonly (readonly [number, number, string])[] = [
+  [0, 2, "#00000059"], [2, 3, "#0000003a"], [5, 4, "#0000001c"],
+  [184, 3, "#0000001c"], [187, 3, "#0000003a"], [190, 2, "#00000066"],
+];
 
 function shopWindowMaterial(): THREE.MeshStandardMaterial {
   const flat = isGpuMaterialsEnabled();
@@ -181,9 +194,8 @@ function shopWindowMaterial(): THREE.MeshStandardMaterial {
       ctx.drawImage(canvas, 0, (10 + row % 2) * bayH, canvas.width, bayH, 0, row * bayH, canvas.width, bayH);
     }
   }
-  const map = new THREE.CanvasTexture(canvas);
+  const map = signAnisotropy(new THREE.CanvasTexture(canvas));
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
   const displayMaterial = new THREE.MeshStandardMaterial({map, roughness: .62, name: "fc:storefront-room"});
   if (!flat) displayMaterial.onBeforeCompile = patchStorefront;
   displayMaterials.set(flat, displayMaterial);
@@ -219,6 +231,57 @@ export function shopWindows(shops: readonly StorefrontRecord[], ground: (x: numb
   return mesh;
 }
 
+// A name board is a painted board 0.09 m thick whose face stands 0.07 m proud of the display glass.
+// Its top, bottom and ends are drawn in the same draw, so the sky lights the top edge, the bottom
+// edge falls into shade and a board seen down the street has a visible end grain.
+export const BOARD = Object.freeze({ half: 2.08, halfHeight: 0.39, centre: 3.58, proud: 0.07, depth: 0.09 });
+/** The shop's sign lamp (linear): lights the paint of a name board from dusk on (storefront-room.ts). */
+export const BOARD_LAMP = new THREE.Color(1, 0.82, 0.6).multiplyScalar(0.36);
+
+/** Texture filtering for sign paint: the quality level's anisotropy (look/settings.js), at least the old 4x. */
+export function signAnisotropy(texture: THREE.Texture, least = 4): THREE.Texture {
+  texture.anisotropy = Math.max(texture.anisotropy, least);
+  return texture;
+}
+
+// Paint one board: a sky-lit falloff over the paint, a bevelled rim, and letters that stand off the
+// board (a soft shadow below and a lit top edge) or are painted flush, by the shop's hash.
+function paintBoard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, name: string, seed: number): void {
+  const [paint, ink] = palette[seed % palette.length]!;
+  ctx.fillStyle = paint;
+  ctx.fillRect(x, y, w, h);
+  for (const [top, height, tint] of [[0, 3, "#ffffff38"], [3, 9, "#ffffff14"], [h - 16, 8, "#00000012"], [h - 8, 4, "#00000024"], [h - 4, 4, "#00000048"]] as const) {
+    ctx.fillStyle = tint;
+    ctx.fillRect(x, y + top, w, height);
+  }
+  ctx.fillStyle = "#0000002a";
+  ctx.fillRect(x, y, 2, h);
+  ctx.fillRect(x + w - 2, y, 2, h);
+  ctx.fillStyle = ink;
+  if (seed % 3 === 0) {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(x + 6, y + 5, w - 12, h - 10);
+  }
+  ctx.font = seed % 2 ? "bold 37px Georgia, serif" : "600 35px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const cx = x + w / 2, cy = y + h / 2 + 2, max = w - 28;
+  const raised = (seed >>> 4) % 2 === 0;
+  if (raised) {
+    ctx.fillStyle = "#ffffff59";
+    ctx.fillText(name, cx, cy - 1.2, max);
+  }
+  ctx.save();
+  ctx.shadowColor = raised ? "#0000008c" : "#00000040";
+  ctx.shadowOffsetX = raised ? 1.5 : 0.6;
+  ctx.shadowOffsetY = raised ? 2.5 : 1;
+  ctx.shadowBlur = raised ? 2.5 : 1;
+  ctx.fillStyle = ink;
+  ctx.fillText(name, cx, cy, max);
+  ctx.restore();
+}
+
 export function storefrontLettering(shops: readonly StorefrontRecord[], ground: (x: number, z: number) => number): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] {
   if (typeof document === "undefined") return [];
   const named = shops.filter(s => s.name);
@@ -231,46 +294,59 @@ export function storefrontLettering(shops: readonly StorefrontRecord[], ground: 
     canvas.height = tileH * Math.ceil(page.length / cols);
     const ctx = canvas.getContext("2d");
     if (!ctx) break;
-    const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+    const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+    type V3 = readonly [number, number, number];
+    const quad = (corners: readonly V3[], n: V3, uv: readonly (readonly [number, number])[]): void => {
+      const at = positions.length / 3;
+      for (let k = 0; k < 4; k++) {
+        positions.push(...corners[k]!);
+        normals.push(...n);
+        uvs.push(...uv[k]!);
+      }
+      // Wind each quad counter-clockwise as seen from its normal (FrontSide).
+      const [a, b, c] = corners as [V3, V3, V3];
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const facing = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
+      if (facing >= 0) indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+      else indices.push(at, at + 2, at + 1, at, at + 3, at + 2);
+    };
     page.forEach((s, index) => {
       const x = (index % cols) * tileW, y = Math.floor(index / cols) * tileH;
       const seed = hashString(s.id);
-      const [paint, ink] = palette[seed % palette.length]!;
-      ctx.fillStyle = paint;
-      ctx.fillRect(x, y, tileW, tileH);
-      ctx.fillStyle = ink;
-      if (seed % 3 === 0) {
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 1.6;
-        ctx.strokeRect(x + 6, y + 5, tileW - 12, tileH - 10);
-      }
-      ctx.font = seed % 2 ? "bold 37px Georgia, serif" : "600 35px Arial, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(s.name!, x + tileW / 2, y + tileH / 2 + 2, tileW - 28);
+      paintBoard(ctx, x, y, tileW, tileH, s.name!, seed);
       const nx = Math.sin(s.heading), nz = -Math.cos(s.heading);
       // Looking at the wall, screen-right is (nz, 0, -nx).
-      const cx = s.x + nx * 0.07, cz = s.z + nz * 0.07;
-      const cy = ground(s.x, s.z) + 3.58;
-      for (const [a, b] of [[-2.08,-0.39],[2.08,-0.39],[2.08,0.39],[-2.08,0.39]] as const) {
-        positions.push(cx + nz * a, cy + b, cz - nx * a);
-      }
+      const cx = s.x + nx * BOARD.proud, cz = s.z + nz * BOARD.proud;
+      const cy = ground(s.x, s.z) + BOARD.centre;
+      const at = (a: number, b: number, back = 0): V3 => [cx + nz * a - nx * back, cy + b, cz - nx * a - nz * back];
+      const { half: w, halfHeight: h, depth: d } = BOARD;
       const u0 = (x + 1) / canvas.width, u1 = (x + tileW - 1) / canvas.width;
       const v0 = 1 - (y + tileH - 1) / canvas.height, v1 = 1 - (y + 1) / canvas.height;
-      uvs.push(u0,v0,u1,v0,u1,v1,u0,v1);
-      const i = index * 4;
-      indices.push(i,i+1,i+2,i,i+2,i+3);
+      quad([at(-w, -h), at(w, -h), at(w, h), at(-w, h)], [nx, 0, nz], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+      // The edges show the board's paint: one texel beside the rim, mid-height (no gradient across them).
+      const edge = [(x + 3.5) / canvas.width, 1 - (y + tileH / 2) / canvas.height] as const;
+      const flat = [edge, edge, edge, edge];
+      quad([at(-w, h), at(w, h), at(w, h, d), at(-w, h, d)], [0, 1, 0], flat);
+      quad([at(-w, -h), at(w, -h), at(w, -h, d), at(-w, -h, d)], [0, -1, 0], flat);
+      quad([at(-w, -h), at(-w, h), at(-w, h, d), at(-w, -h, d)], [-nz, 0, nx], flat);
+      quad([at(w, -h), at(w, h), at(w, h, d), at(w, -h, d)], [nz, 0, -nx], flat);
     });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
-    geo.computeVertexNormals();
-    const map = new THREE.CanvasTexture(canvas);
+    const map = signAnisotropy(new THREE.CanvasTexture(canvas));
     map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.77 }));
+    const material = new THREE.MeshStandardMaterial({ map, roughness: 0.77, name: "fc:storefront-board" });
+    if (!isGpuMaterialsEnabled()) {
+      // The shop windows' program (storefront-room.ts) draws the board; the lamp colour marks it as one.
+      material.emissive.copy(BOARD_LAMP);
+      material.onBeforeCompile = patchStorefront;
+    }
+    const mesh = new THREE.Mesh(geo, material);
     mesh.name = "storefront lettering";
+    mesh.userData.signs = page.length;
     pages.push(mesh);
   }
   return pages;

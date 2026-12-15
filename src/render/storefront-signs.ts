@@ -1,6 +1,6 @@
 // The anchor stands 0.3 m outside the shopfront wall, `heading` = the way the shop faces.
 
-import { shopWindows, storefrontLettering } from "./storefront-lettering.ts";
+import { shopWindows, signAnisotropy, storefrontLettering } from "./storefront-lettering.ts";
 import * as THREE from "three";
 import { LocalInstances, type InstanceBlock, type InstanceSink } from "./instance-pool.ts";
 
@@ -293,9 +293,8 @@ function getProtos(): Protos {
         ctx.strokeRect(x + 6, y + 6, CELL - 12, CELL - 12);
         drawIcon(ctx, icon, x + CELL / 2, y + CELL / 2);
       });
-      atlas = new THREE.CanvasTexture(c);
+      atlas = signAnisotropy(new THREE.CanvasTexture(c));
       atlas.colorSpace = THREE.SRGBColorSpace;
-      atlas.anisotropy = 4;
     }
     const n = document.createElement("canvas");
     n.width = n.height = CELL;
@@ -370,7 +369,7 @@ export class StorefrontCell {
     this.sink = sink ?? new LocalInstances(this.group);
     this.signs = shops.length;
     this.lettering = storefrontLettering(shops, ground);
-    this.namedSigns = this.lettering.reduce((total, mesh) => total + mesh.geometry.getAttribute("position").count / 4, 0);
+    this.namedSigns = this.lettering.reduce((total, mesh) => total + (mesh.userData.signs as number), 0);
     for (const mesh of this.lettering) this.group.add(mesh);
     const windows = shopWindows(shops, ground);
     if (windows) {

@@ -10,14 +10,26 @@ export const LABELS = Object.freeze({
   sourdough: [768, 424, 256, 88],
 });
 
+/** Painted relief of a sign board `height` px tall: [top, height, tint] bands, sky-lit above, shaded below. */
+export function boardRelief(height) {
+  return [[0, 3, '#ffffff40'], [3, 8, '#ffffff14'], [height - 14, 6, '#00000012'], [height - 8, 4, '#00000026'], [height - 4, 4, '#0000004d']];
+}
+
 function draw(ctx) {
   ctx.clearRect(0, 0, 1024, 512);
   const text = (key, words, {fill = '#d9b35b', bg = null, font = 'bold 46px Georgia, serif', stroke = null, align = 'center'} = {}) => {
     const [x, y, w, h] = LABELS[key];
-    if (bg) { ctx.fillStyle = bg; ctx.fillRect(x + 2, y + 2, w - 4, h - 4); }
+    if (bg) {
+      ctx.fillStyle = bg; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      for (const [top, height, tint] of boardRelief(h - 4)) { ctx.fillStyle = tint; ctx.fillRect(x + 2, y + 2 + top, w - 4, height); }
+    }
     ctx.font = font; ctx.fillStyle = fill; ctx.textAlign = align; ctx.textBaseline = 'middle';
     if (stroke) { ctx.lineWidth = 3; ctx.strokeStyle = stroke; ctx.strokeText(words, x + w / 2, y + h / 2 + 2, w - 16); }
+    // Letters on a sign board stand off it: a soft shadow below each. Names painted on hulls stay flat.
+    ctx.save();
+    if (bg) { ctx.shadowColor = '#00000073'; ctx.shadowOffsetX = 1.5; ctx.shadowOffsetY = 2.5; ctx.shadowBlur = 2.5; }
     ctx.fillText(words, x + w / 2, y + h / 2 + 2, w - 16);
+    ctx.restore();
   };
   text('balclutha', 'BALCLUTHA');
   text('hercules', 'HERCULES', {fill: '#e9d27a'});
@@ -66,7 +78,7 @@ export class Labels {
     if (typeof document !== 'undefined' && document.createElement) {
       const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 512;
       draw(canvas.getContext('2d'));
-      const tex = new T.CanvasTexture(canvas); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+      const tex = new T.CanvasTexture(canvas); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = Math.max(tex.anisotropy, 8);
       mat.map = tex; mat.emissiveMap = tex; mat.emissive.set(0xffffff); mat.emissiveIntensity = 0; mat.visible = true;
     }
     const mesh = new T.Mesh(g, mat); mesh.name = name; return mesh;
