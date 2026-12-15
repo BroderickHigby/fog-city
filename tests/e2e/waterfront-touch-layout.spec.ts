@@ -770,6 +770,41 @@ test("Drive free restores the menu race once the last passenger has left", async
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 
+  test("desktop races fold Bay FM while free driving keeps the full transcript", async ({ page }) => {
+    await mountRaceHud(page);
+    await page.goto("/waterfront/?boost");
+    const toggle = page.getByRole("button", { name: "Bay FM captions" });
+    const line = page.locator("#bayfm-line");
+    await showMarinaRadio(page);
+    for (const [width, height] of [[1440, 900], [960, 540], [800, 600], [768, 432], [600, 420]] as const) {
+      await page.setViewportSize({ width, height });
+      // The geometry fixture replaces main.js, including the click handler.
+      await toggle.evaluate(el => el.setAttribute("aria-expanded", "false"));
+      await expect(line).toBeHidden();
+      await toggle.click({ trial: true });
+      await toggle.evaluate(el => el.setAttribute("aria-expanded", "true"));
+      await expect(line).toBeVisible();
+      const overlap = await line.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return ["#navcard", "#meter", "#race-nos-hint", "#caption-toggle"].filter(selector => {
+          const b = document.querySelector(selector)!.getBoundingClientRect();
+          return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+        });
+      });
+      expect(overlap, String(width)).toEqual([]);
+      if (height > 540) {
+        const hint = (await page.locator("#race-nos-hint").boundingBox())!;
+        const pay = (await page.locator("#race-pay").boundingBox())!;
+        expect(hint.x).toBeGreaterThan(width * .68);
+        expect(hint.y + hint.height).toBeLessThan(pay.y);
+      }
+    }
+    await toggle.evaluate(el => el.setAttribute("aria-expanded", "false"));
+    await page.locator("#race-status").evaluate(el => el.setAttribute("hidden", ""));
+    await expect(toggle).toBeHidden();
+    await expect(line).toBeVisible();
+  });
+
   test("desktop race position and clock fit between the location and Photo, Multiplayer and Menu", async ({ page }) => {
     await mountRaceHud(page);
     await page.goto("/waterfront/?best=209");
