@@ -8,7 +8,8 @@ const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../keys.page.js', import.meta.url);
 /** The key that starts the race from the start menu, by seed: each key the guide names gets a turn. */
 const START_KEYS = ['Enter', 'w', ' ', 'ArrowUp'];
-const keyOf = (seed) => START_KEYS[(seed - 1) % START_KEYS.length];
+// (seed 0 and below too: the runner takes any whole seed)
+const keyOf = (seed) => { const n = START_KEYS.length; return START_KEYS[(((seed - 1) % n) + n) % n]; };
 
 /** Play by keys from now on (W A S D, or the arrows for odd seeds past the first). */
 export async function keysOn(s, style = 'wasd') { return s.eval((st) => window.__pt.keys.start(st), style); }
