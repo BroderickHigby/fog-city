@@ -1,6 +1,7 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
+import { deferRenderer } from './menu-starts/defer.mjs';
 import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -125,7 +126,8 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `if (typeof DecompressionStream !== 'undefined') {
+          `window.__fcStartPacks = () => {
+            if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
             let codec = 'gzip';
             try { new DecompressionStream('brotli'); codec = 'brotli'; } catch {}
@@ -144,7 +146,7 @@ await build({
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file + ext, {priority: 'low'}), size))
             });
-          }` }];
+          };` }];
       },
     },
   }, {
@@ -157,6 +159,8 @@ await build({
   },
 });
 await Promise.all(brotliCopies);
+const home = path.join(outDir, 'index.html');
+await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');

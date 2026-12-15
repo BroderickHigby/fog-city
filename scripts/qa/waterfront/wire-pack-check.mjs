@@ -41,6 +41,9 @@ const capture = () => {
   Object.defineProperty(window, '__fcOpeningExtras', { configurable: true,
     get: () => extras, set: f => { extras = () => (window.__t3Extras = f()); } });
 };
+// The page starts its pack downloads only when the visitor picks how to play
+// (window.__fcStartPacks, called by menu-starts/online.js). Start them here once.
+const startPacks = () => window.__fcOpeningPack || window.__fcStartPacks?.();
 const brotliShim = () => {
   const Native = window.DecompressionStream;
   window.DecompressionStream = function (format) {
@@ -97,7 +100,8 @@ try {
       }
       await page.addInitScript(capture);
       await page.goto(`http://127.0.0.1:${port}/`);
-      await page.waitForFunction(() => window.__t3Pack && window.__t3Extras, null, { timeout: 120000 });
+      await page.evaluate(startPacks);
+      await page.waitForFunction(() => window.__t3Pack && (window.__t3Extras || window.__fcOpeningExtras), null, { timeout: 120000 });
       failed = !report(codec, codec, await page.evaluate(hashes), fetched) || failed;
     } finally {
       await browser.close();
@@ -118,6 +122,7 @@ try {
         return file === '/' || /\/assets\/[\w.-]+\.bin$/.test(file) ? route.continue() : route.abort();
       });
       await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+      await page.evaluate(startPacks);
       await page.waitForFunction(() => window.__fcOpeningPack && window.__fcOpeningExtras, null, { timeout: 120000 });
       const got = await page.evaluate(hashes);
       failed = !report(`${name} ${browser.version()} (native)`, null, got, fetched.filter(p => p.endsWith('.bin'))) || failed;
