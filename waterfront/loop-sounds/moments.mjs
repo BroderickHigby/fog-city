@@ -1,7 +1,9 @@
 // Which cue a moment of the loops is. Pure: no DOM, no WebAudio.
 //
 //   the game's events     rank -> 'rank', gig -> 'gig' (a large one fuller), district -> 'district' (every block of
-//                         it: fuller), flow (a banked chain) -> 'bank' (the multiplier sets its size)
+//                         it: fuller), flow (a banked chain) -> 'bank' (the multiplier sets its size); a rider's
+//                         request met -> 'gig' (one not met: nothing), a happening done -> 'gig' (fuller), a feat ->
+//                         'district' (a milestone: several feats at once are one cue, as the schedule merges them)
 //   a relic picked up     'find', or 'set' when it filled a set of ten (all fifty: the fullest)
 //   the flow chain        followed frame by frame (flow/index.js chain(): the live chain, the same object every
 //                         frame): a move -> 'tick' at the multiplier's step, a move that raised the multiplier ->
@@ -15,6 +17,9 @@ export function cueOfEvent(e, into = ['', 0]) {
     case 'gig': into[0] = 'gig'; into[1] = e.size === 'L' ? 1 : 0; return into;
     case 'district': into[0] = 'district'; into[1] = Number(e.percent) >= 100 ? 1 : 0; return into;
     case 'flow': into[0] = 'bank'; into[1] = Math.max(1, Math.min(5, Math.round(Number(e.chain) || 1))); return into;
+    case 'request': if (!e.met) return null; into[0] = 'gig'; into[1] = 0; return into;
+    case 'happening': into[0] = 'gig'; into[1] = 1; return into;
+    case 'feat': into[0] = 'district'; into[1] = 0; return into;
     default: return null;
   }
 }

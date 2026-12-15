@@ -16,6 +16,11 @@ test('each loop event has its cue; a new street block and the older events have 
   assert.deepEqual(cueOfEvent({ type: 'flow', chain: 4, cents: 900 }), ['bank', 4]);
   assert.deepEqual(cueOfEvent({ type: 'flow', chain: 9 }), ['bank', 5]);
   assert.deepEqual(cueOfEvent({ type: 'flow' }), ['bank', 1]);
+  // (wave 3: a rider's request met, a happening done, a feat)
+  assert.deepEqual(cueOfEvent({ type: 'request', id: 'quiet', met: true, cents: 400 }), ['gig', 0]);
+  assert.equal(cueOfEvent({ type: 'request', id: 'quiet', met: false, cents: 0 }), null, 'a request not met makes no sound');
+  assert.deepEqual(cueOfEvent({ type: 'happening', id: 'h-1', kind: 'drive-by', cents: 2500, xp: 80 }), ['gig', 1]);
+  assert.deepEqual(cueOfEvent({ type: 'feat', id: 'air-1s', xp: 75 }), ['district', 0]);
   for (const type of ['street', 'fare', 'race', 'challenge', 'postcard', 'daily', 'relic']) assert.equal(cueOfEvent({ type }), null, type);
   assert.equal(cueOfEvent(null), null);
   for (const type of ['rank', 'gig', 'district', 'flow', 'relic']) assert.ok(GAME_EVENTS.includes(type), type + ' is a game event');

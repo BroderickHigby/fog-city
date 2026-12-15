@@ -73,7 +73,7 @@ export function attachLoopSounds(ctx, {
       if (e.type === 'flow') banks++;
       schedule.push(pair[0], pair[1]);
     } catch (error) { errors++; lastError = String(error); }
-  }, ['flow', 'rank', 'gig', 'district', 'relic']);
+  }, ['flow', 'rank', 'gig', 'district', 'relic', 'request', 'happening', 'feat']);
 
   /** Flow's chain and the relics' status: live objects, found once (looked for again once a second until then). */
   function look(ticks) {

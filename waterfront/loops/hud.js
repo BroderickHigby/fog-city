@@ -26,6 +26,12 @@
 // down), so it shows one thing at a time: a note alone (the gig line and the relic radar step aside), else the gig line,
 // else the radar (hud-notes keeps a note to two short lines there).
 //
+// The rider's request (order 12, only while a rider is aboard) and a live happening (order 15) join the left column.
+// Where room is short they win over the others in this order: a note, the request, the happening, the gig line, the
+// relic radar. On a touch screen the request sends the happening and the radar aside (a happening's clock stops in a
+// fare anyway) and a happening sends the radar aside; on a phone held sideways the one thing shown is the first of
+// that order; on a short desktop window the request sends the happening aside.
+//
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
 //     left column, so a left child from order 20 on (the relic radar, the notes) moves to the right column;
@@ -54,6 +60,9 @@ const CSS = `
   /* (the game's own lines, the fare step and Bay FM's caption button, stand on the right under the Playground button,
      where the right column is: the flow card steps aside while they show; on a phone held sideways they are apart) */
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
+  /* (a rider's request sends a happening and the relic radar aside; a happening sends the radar aside) */
+  #loops-hud .loops-col[data-slot=left]:has(>#request-card:not([hidden]))>:is([data-order="15"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>[data-order="20"]{display:none}
 }
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
    middle; the right column is under the Menu, Photo and Playground buttons. Portrait: under the street card. */
@@ -64,7 +73,9 @@ const CSS = `
   body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
   /* (the column has the strip above the game's own lines, 63 px down: the fare step, a signal, Bay FM. One thing at a
      time there: while a note shows, the gig line and the relic radar step aside; while the gig line shows, the radar) */
-  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>:is([data-order="10"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>:is([data-order="10"],[data-order="12"],[data-order="15"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#request-card:not([hidden]))>:is([data-order="10"],[data-order="15"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#hap-card:not([hidden]))>:is([data-order="10"],[data-order="20"]),
   #loops-hud .loops-col[data-slot=left]:has(>#gigs-tracker.one)>[data-order="20"]{display:none}
 }
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
@@ -78,6 +89,10 @@ const CSS = `
   body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:278px}
   /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
   body:has(#caption-toggle[aria-expanded=true]:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
+}
+/* A short desktop window: the Playground button sits under the left column's gig list and a rider's request. */
+@media (pointer:fine) and (max-height:560px){
+  #loops-hud .loops-col[data-slot=left]:has(>#request-card:not([hidden]))>[data-order="15"]{display:none}
 }
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
