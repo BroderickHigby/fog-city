@@ -80,8 +80,9 @@ jobs:
       - name: Boot the game, drive the route's stations, bake what it draws along the road
         if: ${{ steps.kept.outputs.fresh != 'yes' }}
         run: node visionos/tools/capture-scenery.mjs
-      - name: The pack holds the street scenery along the route and nothing that moves
-        run: node --test visionos/tests/scenery.spec-node.mjs
+      # (this run's own capture and its own record of the street: the Mac jobs draw and drive on these)
+      - name: The pack holds the street scenery along the route and nothing that moves, and its furnishings stand where the game puts them
+        run: node --test visionos/tests/scenery.spec-node.mjs visionos/tests/furnishings.spec-node.mjs
       - uses: actions/upload-artifact@v6
         with:
           name: scenery-embarcadero
