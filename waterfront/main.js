@@ -2180,7 +2180,8 @@ async function start() {
     const padInMenu = menuPad(pad);
     const walkPad = Boolean(pad?.buttons[1]?.pressed);
     if (padInMenu) { walkPadHeld = walkPad; jumpPadHeld = !!pad?.buttons[3]?.pressed; farePadHeld = !!pad?.buttons[2]?.pressed; grabPadHeld = !!pad?.buttons[4]?.pressed; }
-    if (walkPad && !walkPadHeld) useKey();
+    // (B on the race result card: Back to the shift, not the door; race/menu-pad.mjs)
+    if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
     walkPadHeld = walkPad;
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player) {
