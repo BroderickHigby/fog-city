@@ -189,8 +189,10 @@ final class DriveLoopTests: XCTestCase {
         var maxMph = 0
         var sights = Set<String>()
         var first: DriveHUD?
+        var replay: GuideCue?
         for _ in 0..<Int(260 / dt) {
             let out = loop.update(dt: dt, inputs: inputs)
+            if out.restarted { restartedAt = loop.time; replay = out.guide; break }
             if let cue = out.guide { cues.append((loop.time, cue.id)) }
             if let hud = out.hud {
                 if first == nil { first = hud }
@@ -199,7 +201,6 @@ final class DriveLoopTests: XCTestCase {
                 if out.phase == .finished { finishHUD = hud }
             }
             if out.phaseChanged, out.phase == .finished { finishedAt = loop.time }
-            if out.restarted { restartedAt = loop.time; break }
             XCTAssertEqual(out.rig.world.columns.1.y, 1, accuracy: 1e-5)
         }
         let finish = try XCTUnwrap(finishedAt, "the assisted driver pulls up past the finish")
@@ -208,6 +209,7 @@ final class DriveLoopTests: XCTestCase {
         let restart = try XCTUnwrap(restartedAt, "an unattended run starts again")
         XCTAssertEqual(restart - finish, 1, accuracy: 0.1)
         XCTAssertLessThanOrEqual(loop.core.frame.tick, 2)
+        XCTAssertEqual(replay?.id, "ferry-building", "the new drive starts its guide again")
 
         // Bay FM's guide: each place once, at least 20 s apart, starting at the Ferry Building
         XCTAssertGreaterThanOrEqual(cues.count, 6, "\(cues)")
