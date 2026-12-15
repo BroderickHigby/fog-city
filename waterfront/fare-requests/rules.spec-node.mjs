@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, KIND_IDS, MOOD_KINDS, TUNE, arrow, cardText, chooseRequest, createJudge, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
+import { KINDS, KIND_IDS, MOOD_KINDS, TUNE, arrow, cardKey, cardText, chooseRequest, createJudge, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
 import { MOODS } from '../sticky/fare-run.mjs';
 import { SIGHTS } from './sights.mjs';
 
@@ -152,6 +152,20 @@ test('the card says the request and its state in a few words', () => {
   assert.equal(arrow(Math.PI / 2), '→');
   assert.equal(arrow(-Math.PI / 2), '←');
   assert.equal(arrow(Math.PI), '↓');
+});
+
+test('the card key moves exactly when the card\'s words do', () => {
+  for (const kind of KIND_IDS) {
+    const j = createJudge(kind, { car: car({ x: -900 }), fare: fare(), sight });
+    let key = cardKey(j), text = JSON.stringify(cardText(j));
+    const frames = [{ x: -895 }, { x: -880 }, { x: -700, heading: 1 }, { lateral: 3, speed: 10 }, { grounded: false, airTicks: 40 }, { hits: 1 }, { x: 70 }];
+    for (const [i, c] of frames.entries()) {
+      stepJudge(j, car(c), fare({ left: 60 - i * 7 }), i === 5 ? 1 : 0, 10);
+      const k2 = cardKey(j), t2 = JSON.stringify(cardText(j));
+      if (t2 !== text) assert.notEqual(k2, key, kind + ' frame ' + i + ': the words moved, the key did not');
+      key = k2; text = t2;
+    }
+  }
 });
 
 test('routeFacts finds the nearest sight within the detour and the steepest crest', () => {

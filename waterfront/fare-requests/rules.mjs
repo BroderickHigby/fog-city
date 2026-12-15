@@ -48,7 +48,7 @@ export const KINDS = Object.freeze({
     missed: Object.freeze(['We missed it. I\'ll use a filter. Still five stars.', 'No sight today. My followers will cope. Five stars.']),
   }),
   late: Object.freeze({
-    id: 'late', title: 'I\'m late', cents: 800, tone: 'coral', glyph: '⏱',
+    id: 'late', title: 'I\'m late', cents: 800, tone: 'coral', glyph: '»',
     asks: Object.freeze([
       'My demo day starts in ten minutes.',
       'My seed round closes at the top of the hour.',
@@ -60,7 +60,7 @@ export const KINDS = Object.freeze({
     missed: Object.freeze(['A bit late. I\'ll call it fashionable. Five stars.', 'Late, but so is my product. Still five stars.']),
   }),
   spill: Object.freeze({
-    id: 'spill', title: 'Don\'t spill', cents: 500, tone: 'gold', glyph: '☕',
+    id: 'spill', title: 'Don\'t spill', cents: 500, tone: 'gold', glyph: '\u2615\uFE0E',
     asks: Object.freeze([
       'I\'m holding a pour-over. Please.',
       'This cold brew cost nineteen dollars. Gently.',
@@ -72,7 +72,7 @@ export const KINDS = Object.freeze({
     missed: Object.freeze(['Bit of a spill. I\'ll call it a feature. Five stars.', 'The cake is now a pivot. Still five stars.']),
   }),
   quiet: Object.freeze({
-    id: 'quiet', title: 'Quiet, please', cents: 400, tone: 'blue', glyph: '🤫',
+    id: 'quiet', title: 'Quiet, please', cents: 400, tone: 'blue', glyph: '⊘',
     asks: Object.freeze([
       'I\'m on a call with my board. No horn, please.',
       'Recording a podcast about focus. Shh.',
@@ -286,6 +286,23 @@ export function verdict(j, fare = null, depleted = false) {
   return j.state === 'met';
 }
 
+/**
+ * A number that changes when the card's words would: index.js asks cardText() only then, so a frame where
+ * nothing the card says has moved makes no strings.
+ */
+export function cardKey(j) {
+  if (!j) return -1;
+  const st = j.state === 'met' ? 1 : j.state === 'missed' ? 2 : 0;
+  let n = 0;
+  switch (j.kind) {
+    case 'scenic': { const d = j.distance ?? 0; n = (d >= 1000 ? Math.round(d / 100) * 100 : Math.round(d / 10) * 10) * 8 + ARROWS.indexOf(arrow(j.bearing)); break; }
+    case 'late': n = Math.ceil(j.left - j.need); break;
+    case 'air': case 'drift': n = Math.round(j.best / 6); break;
+    default: n = 0;
+  }
+  return n * 4 + st;
+}
+
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 /** The arrow toward a bearing relative to the car's heading (radians, clockwise). */
 export function arrow(rel) {
@@ -311,7 +328,7 @@ export function cardText(j) {
       break;
     case 'late': {
       const spare = Math.ceil(j.left - j.need);
-      goal = 'Arrive with ' + j.need + ' s on the clock';
+      goal = 'Arrive before this runs out';
       value = missed ? 'too slow' : spare + ' s';
       break;
     }

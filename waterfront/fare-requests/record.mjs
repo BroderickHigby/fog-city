@@ -61,6 +61,8 @@ export function createRecord(storage = null) {
       changed();
       return true;
     },
+    /** Any tip line still to book (cheap: for the frame). */
+    hasOwed: () => r.owed.length > 0,
     /** The tip lines still to book: [{ id, cents, kind, title, line }]. */
     owed: () => r.owed.map((o) => ({ ...o })),
     /** A tip line is in the wallet: it moves from owed to booked. */

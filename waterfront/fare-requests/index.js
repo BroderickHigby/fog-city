@@ -16,7 +16,7 @@
 // The horn is not in the game's state, so this module counts the game's own horn inputs as main.js reads them:
 // H (not with Alt, Ctrl or Command, not typed into a field or the menu), the touch horn, the pad's first button.
 import { money } from '../loops/ui.js';
-import { KINDS, chooseRequest, createJudge, cardText, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
+import { KINDS, chooseRequest, createJudge, cardKey, cardText, riderLine, routeFacts, stepJudge, tipFor, verdict, verdictLine } from './rules.mjs';
 import { SIGHTS } from './sights.mjs';
 import { createRecord } from './record.mjs';
 import { createCard } from './card.js';
@@ -127,7 +127,7 @@ export function attachFareRequests(ctx) {
   }
 
   // ------------------------------------------------------------------ the frame
-  let wrote = 0;
+  let wrote = 0, shownKey = -1;
   const leaving = () => record.flush();
   globalThis.addEventListener?.('pagehide', leaving);
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.hidden) leaving(); });
@@ -163,10 +163,12 @@ export function attachFareRequests(ctx) {
         }
       } else if (fare?.tripId !== active.tripId && (active.lost += f.ticks) > LOST_AFTER) active = null;
     }
-    if (active && s.fare === 'drop' && fare?.tripId === active.tripId) card.show(cardText(active.judge), KINDS[active.kind].tone, KINDS[active.kind].glyph);
-    else card.hide();
+    if (active && s.fare === 'drop' && fare?.tripId === active.tripId) {
+      const key = cardKey(active.judge);
+      if (key !== shownKey || !card.isShown()) { shownKey = key; card.show(cardText(active.judge), KINDS[active.kind].tone, KINDS[active.kind].glyph); }
+    } else { card.hide(); shownKey = -1; }
     // Tips and notes wait for a quiet moment: no race, no Playground run or card, no shift result card.
-    if (!s.racing && !s.run && !s.card && !shiftCard() && (record.owed().length || misses.length)) settle();
+    if ((misses.length || record.hasOwed()) && !s.racing && !s.run && !s.card && !shiftCard()) settle();
     if (record.dirty() && f.t - wrote >= WRITE_S) { wrote = f.t; record.flush(); }
   }
 

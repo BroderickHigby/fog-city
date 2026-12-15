@@ -57,5 +57,5 @@ export function createCard() {
     if (shown) { node.hidden = true; shown = false; }
     return false;
   }
-  return { node, show, hide, info: () => ({ shown, title: lastTitle, value: lastValue, goal: lastGoal, state: lastState }) };
+  return { node, show, hide, isShown: () => shown, info: () => ({ shown, title: lastTitle, value: lastValue, goal: lastGoal, state: lastState }) };
 }
