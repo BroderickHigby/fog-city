@@ -306,6 +306,67 @@ function rematchScenario(rival, home) {
   return sc;
 }
 
+async function parkAndDrive(s, id) {
+  await s.step('Garage: park the car by the taxi, then drive it with E', async () => {
+    await s.until('the race to end', (v) => v.race.phase === 'idle', { sim: 40 }).catch(() => null);
+    if ((await s.view()).race.phase !== 'idle') await s.key('Escape');
+    await s.until('the taxi to stop', (v) => Math.abs(v.car.speed) < .5, { sim: 20 });
+    await openFromMenu(s);
+    
+    await press(s, `.pg-cars [data-car="${id}"]`);
+    const g = P(await s.view());
+    if (!g.park) throw new StepFailed('The garage has no "Park it by your taxi" for ' + id, { detail: g.detail });
+    await press(s, '[data-action="park"]');
+    const v = await s.until('the garage to close', (v) => !P(v).open, { sim: 10 });
+    const parked = P(v).parkedWon;
+    if (!parked.length) throw new StepFailed('"Park it by your taxi" closed the garage, but no won car is parked near the taxi');
+    return { parked, vehicle: v.vehicle };
+  });
+  await s.step('Get out (B), walk to the won car, get in (B), and drive it', async () => {
+    const won = P(await s.view()).parkedWon[0];
+    if (!won) throw new StepFailed('No won car to walk to');
+    await s.tap(1, 6);
+    await s.until('the player on foot', (v) => v.onFoot, { sim: 15 });
+    await s.goal({ kind: 'walk', to: { x: won.x, z: won.z }, within: 2.6 });
+    await s.until('the player beside the car', (v) => v.onFoot && Math.hypot(v.onFoot.x - won.x, v.onFoot.z - won.z) < 3.2, { sim: 40 });
+    await s.goal({ kind: 'idle' });
+    let asked = -100;
+    const v = await s.until('the player in the won car', (v) => !v.onFoot && v.vehicle === won.model, { sim: 30,
+      fail: (v) => { if (v.onFoot && v.t - asked > 4) { asked = v.t; s.tap(1, 6).catch(() => {}); } return null; } });
+    const from = v.car;
+    await s.goal({ kind: 'route' });
+    const w = await s.until('the car to move 30 m', (w) => Math.hypot(w.car.x - from.x, w.car.z - from.z) > 30, { sim: 60 }).catch(() => null);
+    await s.goal({ kind: 'brake' });
+    if (!w) throw new StepFailed(`In the ${won.model}, the car did not move 30 m`);
+    return { vehicle: v.vehicle, moved: Math.round(Math.hypot(w.car.x - from.x, w.car.z - from.z)) };
+  });
+}
+
+// A player who has won rival cars (the saved game: the subject starts there) parks each kind by the taxi
+// and drives it: a sports car (Dax's Spider) and a street car (Wes's pickup).
+function wonCarScenario(car) {
+  const sc = {
+    id: `progress-won-car-${car}`,
+    title: `A won rival car (${car}): park it by the taxi from the garage, get in, drive it`,
+    query: { view: 'wharf' },
+    page,
+    minutes: 15,
+    async run(s) {
+      const saved = { version: 1, owned: { paint: ['taxi-yellow'], horn: ['stock'], upgrade: [], car: ['taxi', car] }, chosen: { car: 'taxi', paint: 'taxi-yellow', horn: 'stock' },
+        rivals: {}, grants: { ['car:' + car]: 'rival' }, pending: [], races: [], settings: { closedInDebt: 'all', upgradesOnBoard: false } };
+      const open = await s.step('Open the game (a rival car won) and press Drive', async () => {
+        const v = await s.boot(sc.query, { storage: { [PROGRESS]: JSON.stringify(saved) } });
+        if (v.mode === 'intro') await s.click('#drive');
+        await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+        return { owned: P(await s.view()).store?.owned.car };
+      });
+      if (!open.ok) return;
+      await parkAndDrive(s, car);
+    },
+  };
+  return sc;
+}
+
 // ------------------------------------------------------------------------------------------------
 // In debt (a lost stake: the saved wallet), the shop is closed and says what pays the debt; its two
 // buttons take the player to fares and to a race.
@@ -338,4 +399,4 @@ const debt = {
   },
 };
 
-export const scenarios = [firstPurchase, streakUnlock, rematchScenario('wes', 'wharf'), debt];
+export const scenarios = [firstPurchase, streakUnlock, rematchScenario('wes', 'wharf'), debt, wonCarScenario('wes-pickup'), wonCarScenario('dax-spider')];
