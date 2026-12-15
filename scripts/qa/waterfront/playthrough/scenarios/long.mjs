@@ -9,6 +9,8 @@
 //            the menu, on foot for a while, the menu open and closed, more fares, Ride along to the end.
 // long-ride  Ride along for the whole session (the game's own driver: many streets, no bot driving faults).
 import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { StepFailed } from '../session.mjs';
 import { driveFare } from './fares.mjs';
 
@@ -82,11 +84,14 @@ async function startProbe(s) {
         long: v.extra.long, browser: browserMemory(), gcSeconds: +((Date.now() - t0) / 1000).toFixed(1),
       };
       probe.samples.push(sample);
+      // (each sample also on disk at once: a run that is stopped keeps what it measured)
+      try { mkdirSync(s.o.out, { recursive: true }); appendFileSync(path.join(s.o.out, `${s.o.name}-memory.jsonl`), JSON.stringify(sample) + '\n'); } catch { /* no output directory */ }
       s.log(`probe ${label ?? ''} game ${Math.round(v.t)} s: heap ${sample.heapMB} MB (after GC), geometries ${sample.geometries}, textures ${sample.textures}, tiles ${sample.tiles}, gl textures ${sample.long?.gl?.textures}, buffers ${sample.long?.gl?.buffers}, listeners ${sample.listenersCdp}, rss ${sample.browser?.rssMB} MB, pace ${pace}`);
       if (label) {
         const { profile } = await cdp.send('HeapProfiler.getSamplingProfile');
         const census = await s.eval(() => window.__pt.threeCensus?.() ?? null).catch((e) => ({ error: String(e.message ?? e) }));
         probe.sites.push({ t: v.t, label, ...topSites(profile), three: census });
+        try { appendFileSync(path.join(s.o.out, `${s.o.name}-sites.jsonl`), JSON.stringify(probe.sites.at(-1)) + '\n'); } catch { /* no output directory */ }
         if (census?.geometries) s.log(`census: ${census.geometries.alive} geometries alive (${census.geometries.orphans} in no drawn scene), ${census.textures.alive} textures (${census.textures.orphans} in none)`);
       }
       return sample;
@@ -137,7 +142,14 @@ async function rideAlong(s, seconds, label) {
     const v0 = await s.view();
     if (v0.mode === 'intro') {
       if (!(await s.click('#tour', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#tour'); }
-    } else { await openMenu(s); await s.click('#ride'); await closeMenuIfOpen(s); }
+    } else {
+      for (let k = 0; k < 3; k++) {
+        await openMenu(s); await s.click('#ride'); await closeMenuIfOpen(s);
+        const v = await s.until('the ride to start', (v) => v.mode === 'tour', { sim: 6, wall: 60 }).catch(() => s.last);
+        if (v.mode === 'tour') break;
+        s.log('ride along did not start', JSON.stringify({ race: v.race, sticky: v.sticky, fare: v.fare.phase, rider: v.fare.passenger, bot: v.bot?.input }));
+      }
+    }
     await s.goal({ kind: 'idle' });
     const v1 = await s.until('the ride to start', (v) => v.mode === 'tour', { sim: 60, wall: 240,
       fail: (v) => (v.race.phase !== 'idle' && v.race.phase !== 'result' ? null : null) }).catch(async (e) => {
