@@ -3,13 +3,15 @@
 // three.js. The city is open from the start (owner, 2026-11-29): every challenge is there at once.
 //
 // The kinds (jump, trial, delivery, drift, trap, photo, and what comes after): one module each in kinds/,
-// listed in kinds/index.mjs. This file keeps the first 43 challenges and the districts.
+// listed in kinds/index.mjs. This file keeps the first 43 challenges and the districts. The rest of the city's
+// things to do are in areas/ (one module per part of town).
 //
 // People are never hurt: a run in which the car touches a person ends with no score (index.js).
 import { toLocal } from '../../src/geo/project.ts';
 import { SIGHT } from './kinds/photo.mjs';
 
 import { KIND_CHALLENGES } from './kinds/index.mjs';
+import { AREA_CHALLENGES, AREA_DISTRICTS, AREA_SIGHTS } from './areas/index.mjs';
 
 // (the kinds' own parts, by their old names: the specs read them from this file)
 export { KINDS, RULES, resolveChallenge } from './kinds/index.mjs';
@@ -44,10 +46,11 @@ export const MORE_DISTRICTS = Object.freeze([
   { id: 'potrero-hill', name: 'Potrero Hill', lat: 37.7583, lon: -122.3928 },
   { id: 'presidio-heights', name: 'Presidio Heights', lat: 37.7866, lon: -122.4511 },
 ].map((d) => Object.freeze({ ...d, ...toLocal(d.lat, d.lon) })));
-export const ALL_DISTRICTS = Object.freeze([...DISTRICTS, ...MORE_DISTRICTS]);
+/** Every district of the Playground: the first eleven, MORE_DISTRICTS, then the areas' (areas/README.md). */
+export const ALL_DISTRICTS = Object.freeze([...DISTRICTS, ...MORE_DISTRICTS, ...AREA_DISTRICTS]);
 
 /** The sights as map landmarks: a short name and the place in the game's frame. */
-export const LANDMARKS = Object.freeze(Object.values(SIGHT).map((s) => Object.freeze({ name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ''), ...toLocal(s.lat, s.lon) })));
+export const LANDMARKS = Object.freeze([...Object.values(SIGHT), ...AREA_SIGHTS].map((s) => Object.freeze({ name: s.name.replace(/ (clock tower|gate|crab sign|bends|rotunda|tower|dome)$/, ''), ...toLocal(s.lat, s.lon) })));
 
 /**
  * Every challenge. Points: `at` {lat, lon} or {x, z} (local metres). Jumps: `crest` and `heading` (compass
@@ -175,8 +178,8 @@ export const CHALLENGES = Object.freeze([
     targets: ['grace', 'dragonGate', 'transamerica'] },
 ].map((c) => Object.freeze(c)));
 
-/** Every challenge of the Playground: the first 43 and those a kind brings itself (its module's `challenges`). */
-export const ALL_CHALLENGES = Object.freeze([...CHALLENGES, ...KIND_CHALLENGES]);
+/** Every challenge of the Playground: the first 43, those a kind brings itself (its module's `challenges`), then the areas'. */
+export const ALL_CHALLENGES = Object.freeze([...CHALLENGES, ...KIND_CHALLENGES, ...AREA_CHALLENGES]);
 
 export const districtOf = (id) => ALL_DISTRICTS.find((d) => d.id === id);
 export const sightInfo = (id) => SIGHT[id];

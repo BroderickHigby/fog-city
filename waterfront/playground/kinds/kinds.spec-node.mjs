@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { KIND_LIST, KINDS, RULES, KIND_CHALLENGES, createRun, resolveChallenge } from './index.mjs';
 import { ALL_CHALLENGES, ALL_DISTRICTS, CHALLENGES, MORE_DISTRICTS } from '../challenges.mjs';
+import { AREA_CHALLENGES } from '../areas/index.mjs';
 import { createRun as runsCreateRun } from '../runs.mjs';
 
 // (the Playground's own run rules share RULES with the kinds' rules, which sit under the kind ids)
@@ -61,7 +62,7 @@ test('every challenge: an id used once, a kind in the registry, a listed distric
     assert.match(c.id, /^[a-z0-9][a-z0-9-]*$/, `challenge id ${c.id}`);
     assert.ok(KINDS[c.kind], `${c.id}: kind ${c.kind} is not in kinds/index.mjs`);
     // (the map's side list groups by these districts: one not listed is missing from it, and the card shows no place)
-    assert.ok(districts.has(c.district), `${c.id}: district ${c.district} is not in DISTRICTS or MORE_DISTRICTS`);
+    assert.ok(districts.has(c.district), `${c.id}: district ${c.district} is not in DISTRICTS, MORE_DISTRICTS or an area's districts`);
     assert.ok(typeof c.name === 'string' && c.name.length > 0 && c.name.length <= 40, `${c.id}: name (40 characters at most)`);
     assert.ok(typeof c.line === 'string' && c.line.length > 0 && c.line.length <= 100, `${c.id}: line (100 characters at most)`);
   }
@@ -72,7 +73,7 @@ test('a kind brings its own challenges under its own id, after the first 43', ()
   let n = 0;
   for (const k of KIND_LIST) for (const c of k.challenges ?? []) { assert.equal(c.kind, k.id, `${c.id} is in ${k.id}'s list`); n++; }
   assert.equal(KIND_CHALLENGES.length, n);
-  assert.equal(ALL_CHALLENGES.length, CHALLENGES.length + n);
+  assert.equal(ALL_CHALLENGES.length, CHALLENGES.length + n + AREA_CHALLENGES.length, 'the areas add theirs after the kinds');
 });
 
 test('the extra districts: each listed once, with a name and a place; kept in id order', () => {

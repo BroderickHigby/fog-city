@@ -24,10 +24,13 @@ export const trial = Object.freeze({
     g.fillRect(-0.12, -0.66, 0.24, 0.2);
     g.beginPath(); g.moveTo(0, 0.12); g.lineTo(0.2, -0.14); g.stroke();
   },
-  /** Road `stops` (race/courses.mjs format). With `env.roads`: the course, its par and the start on its line. */
+  /**
+   * Road `stops` (race/courses.mjs format), and `bounds` [x0, x1, z0, z1] round them where they lie outside
+   * COURSE_RULES.bounds (../areas/README.md). With `env.roads`: the course, its par and the start on its line.
+   */
   resolve(c, { roads = null } = {}) {
     if (!roads) return { ...c }; // (no streets to build on: the start comes with the course)
-    const course = buildCourse(roads, { id: c.id, name: c.name, stops: c.stops, start: 15, runOut: 20 });
+    const course = buildCourse(roads, { id: c.id, name: c.name, stops: c.stops, start: 15, runOut: 20, bounds: c.bounds });
     return { ...c, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };
   },
   goal: (c) => `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`,

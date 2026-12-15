@@ -61,8 +61,11 @@ export const photo = Object.freeze({
     g.fillRect(-0.22, -0.5, 0.44, 0.2);
     g.beginPath(); g.arc(0, 0.1, 0.2, 0, Math.PI * 2); g.stroke();
   },
-  /** `at`: the start; `targets`: ids of SIGHT, resolved to [{ id, name, x, z, range }]. */
-  resolve: (c) => ({ ...c, start: local(c.at), targets: c.targets.map((id) => ({ id, ...SIGHT[id], ...local(SIGHT[id]) })) }),
+  /**
+   * `at`: the start; `targets`: ids of SIGHT, or a sight of its own { id, name, lat, lon, range } (the areas' new
+   * sights, ../areas/README.md), resolved to [{ id, name, x, z, range }].
+   */
+  resolve: (c) => ({ ...c, start: local(c.at), targets: c.targets.map((t) => (typeof t === 'string' ? { id: t, ...SIGHT[t], ...local(SIGHT[t]) } : { ...t, ...local(t) })) }),
   goal: (c, where) => `${c.targets.length} sights · ${RULES.seconds / 60} min` + (where === 'card' ? ' · photo key K' : ''),
   createRun(ch) {
     return makeRun({ found: [] }, (s, st, events, hud) => {
