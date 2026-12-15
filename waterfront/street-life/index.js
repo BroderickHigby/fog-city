@@ -291,7 +291,7 @@ export function createStreetLife(parent, options = {}) {
     const beforeNear = near.used, beforeFar = far.used;
     near.used = 0; far.used = 0; drawGen++;
     let cars = 0, nearTris = 0, farTris = 0;
-    const close = [];
+    const close = [], blend = []; // blend: far forms drawn beside their near form to dissolve between them (pop-in-fade/)
     const count = (set, piece) => { if (set === near) nearTris += tris.get(piece) ?? 0; else farTris += tris.get(piece) ?? 0; };
     const reach = Math.max(RANGES.facadeFar, RANGES.carFar) + 360;
     const zone = realCarZone(cx, cz), realNear = zone?.range ?? RANGES.realNear;
@@ -302,19 +302,15 @@ export function createStreetLife(parent, options = {}) {
       for (const p of t.pieces) {
         const d = Math.hypot(p.x - cx, p.y - cy, p.z - cz);
         const small = SMALL.has(p.piece), nearR = small ? RANGES.smallNear : RANGES.facadeNear;
-        if (d < nearR) { put(near, p.piece, p, small ? FADE.small : FADE.facade); count(near, p.piece); }
-        if (p.far && d < RANGES.facadeFar && (d >= nearR || (fade && d >= fade.farFrom.facade))) { put(far, p.far, p, FADE.facadeFar); count(far, p.far); }
+        if (d < nearR) { put(near, p.piece, p, small ? FADE.small : FADE.facade); count(near, p.piece); if (p.far && fade && d >= fade.farFrom.facade) blend.push(p); }
+        else if (p.far && d < RANGES.facadeFar) { put(far, p.far, p, FADE.facadeFar); count(far, p.far); }
       }
       for (const c of t.cars) {
         if (kept(c)) continue;
         const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
         if (d < realNear) { close.push([d, c]); cars++; }
-        else if (d < RANGES.carFar) {
-          // (the far form first: a car in both sets keeps its near slot for a shove)
-          if (d >= RANGES.carNear || (fade && d >= fade.farFrom.car)) { put(far, c.far, c, FADE.carFar); count(far, c.far); }
-          if (d < RANGES.carNear) { put(near, c.piece, c, FADE.car); count(near, c.piece); }
-          cars++;
-        }
+        else if (d < RANGES.carNear) { put(near, c.piece, c, FADE.car); count(near, c.piece); cars++; if (fade && d >= fade.farFrom.car) blend.push(c); }
+        else if (d < RANGES.carFar) { put(far, c.far, c, FADE.carFar); count(far, c.far); cars++; }
       }
     }
     // Real models for the nearest REAL_CAR_MAX; a car whose model is still loading keeps the kit car.
@@ -324,6 +320,8 @@ export function createStreetLife(parent, options = {}) {
     for (const [, c] of close) {
       if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); } else { put(near, c.piece, c); count(near, c.piece); }
     }
+    // Last, so they never take a regular far form's slot; a car keeps its near slot for a shove.
+    for (const p of blend) { const slot = p.slot; put(far, p.far, p, p.half ? FADE.carFar : FADE.facadeFar); count(far, p.far); if (p.half) p.slot = slot; }
     finish(near, beforeNear); finish(far, beforeFar);
     shown.near = near.used; shown.far = far.used; shown.cars = cars; shown.nearTris = nearTris; shown.farTris = farTris;
     const r = real.info(); shown.realCars = r.shown; shown.realTris = r.triangles; shown.realModels = r.models;

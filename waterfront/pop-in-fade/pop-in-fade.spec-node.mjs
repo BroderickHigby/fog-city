@@ -79,19 +79,16 @@ test('?popFade: off, a frozen share, or live; never on Low', () => {
   assert.equal(popFade.freeze, null);
 });
 
-// street-life/index.js refresh(): which sets draw a piece the refresh found `d` metres from the camera.
+// street-life/index.js refresh(): which sets draw a piece the refresh found `d` metres from the camera (as classes).
 function streetLifeSets(fade, kind, d) {
-  const r = RANGES;
+  const r = RANGES, C = STREET_LIFE_CLASSES;
   if (kind === 'car') {
-    const sets = [];
-    if (d < r.carFar && (d >= r.carNear || d >= fade.farFrom.car)) sets.push(STREET_LIFE_CLASSES.carFar);
-    if (d < r.carNear) sets.push(STREET_LIFE_CLASSES.car);
-    return sets;
+    if (d < r.carNear) return d >= fade.farFrom.car ? [C.car, C.carFar] : [C.car];
+    return d < r.carFar ? [C.carFar] : [];
   }
-  const small = kind === 'small', nearR = small ? r.smallNear : r.facadeNear, sets = [];
-  if (d < nearR) sets.push(small ? STREET_LIFE_CLASSES.small : STREET_LIFE_CLASSES.facade);
-  if (kind === 'bay' && d < r.facadeFar && (d >= nearR || d >= fade.farFrom.facade)) sets.push(STREET_LIFE_CLASSES.facadeFar);
-  return sets;
+  const small = kind === 'small', nearR = small ? r.smallNear : r.facadeNear, far = kind === 'bay';
+  if (d < nearR) return [small ? C.small : C.facade, ...(far && d >= fade.farFrom.facade ? [C.facadeFar] : [])];
+  return far && d < r.facadeFar ? [C.facadeFar] : [];
 }
 
 test('street-life: each piece is fully drawn once near, dissolves out before the cut, and a far form takes over without a gap', () => {
@@ -211,8 +208,13 @@ test('street-life and the crowd use the fade as described (source invariants)', 
   assert.match(life, /popFadeMaterial\(material, \{ bands: fade\.bands, metric: 'xyz', classOf: 'batch' \}\)/);
   assert.match(life, /setColorAt\(i, col\.set\(p\.color\[0\], p\.color\[1\], p\.color\[2\], fadeClass\)\)/);
   // The extra far forms only when the fade is on (Low draws exactly what it drew).
-  assert.match(life, /fade && d >= fade\.farFrom\.facade/);
-  assert.match(life, /fade && d >= fade\.farFrom\.car/);
+  assert.match(life, /if \(p\.far && fade && d >= fade\.farFrom\.facade\) blend\.push\(p\)/);
+  assert.match(life, /if \(fade && d >= fade\.farFrom\.car\) blend\.push\(c\)/);
+  // ...placed after every regular form (a full far set drops a blend form, never a regular one), and a car keeps
+  // its near slot for a shove.
+  const blendAt = life.indexOf('for (const p of blend)');
+  assert.ok(blendAt > life.indexOf('for (const [, c] of close)') && blendAt < life.indexOf('finish(near, beforeNear)'));
+  assert.match(life, /for \(const p of blend\) \{ const slot = p\.slot; put\(far, p\.far, p, p\.half \? FADE\.carFar : FADE\.facadeFar\); count\(far, p\.far\); if \(p\.half\) p\.slot = slot; \}/);
   const view = fs.readFileSync(here('../promenade/view.js'), 'utf8');
   assert.match(view, /if\(popFade\.on\)for\(const v of vats\)popFadeMaterial/);
 });
