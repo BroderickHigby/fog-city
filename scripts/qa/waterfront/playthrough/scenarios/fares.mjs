@@ -26,9 +26,15 @@ const STARTS = {
 export function bookFare(s, n, { ask = () => s.tap(2, 10) } = {}) {
   return s.step(`Fare ${n}: a rider is booked`, async () => {
     const before = s.last?.fare.phase === 'complete' ? s.last.fare.tripId : null;
+    const booked = (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before;
+    // (the shift's card can come up while the bot waits for a rider: a player reads it and asks for no one
+    // more. A rider asked for under the card is not in the shift, and its card and the meter then differ:
+    // damage-fares-fort and damage-fares-pacific-heights, run 49401693033)
+    const card = (v) => v.sticky?.card === 'sticky-shift-card';
     let asked = -100;
-    const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
-      fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
+    const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 45, every: 300,
+      fail: (v) => { if (!v.fare.target && !card(v) && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
+    if (!booked(v)) return { card: true, shiftSeconds: v.sticky.shift.t };
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, toPickup: Math.round(v.fare.target.s - v.route.s), route: Math.round(v.route.length), shiftSeconds: v.sticky?.shift.t ?? null };
   });
 }
@@ -61,7 +67,7 @@ export function dropOff(s, n) {
 /** One fare, from the booking to the receipt. True when it was paid. `how.ask`: see bookFare. */
 export async function driveFare(s, n, how) {
   const booked = await bookFare(s, n, how);
-  if (!booked.ok) return false;
+  if (!booked.ok || booked.result.card) return false;
   if (!(await pickUp(s, n, booked)).ok) return false;
   return (await dropOff(s, n)).ok;
 }
