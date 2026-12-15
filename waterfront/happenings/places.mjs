@@ -17,6 +17,14 @@ const FAST = new Set(['freeway', 'ramp']);
 const STRETCH = new Set(['residential', 'collector', 'arterial']);
 
 /**
+ * A street name a happening can say: not a stand-in from the road file ("Unnamed 42", "Easement") and not a numbered
+ * service road ("Fort Mason 8", "Fort Miley 3"). A happening on "Unnamed 42" would read like a bug.
+ */
+export function sayable(name) {
+  return typeof name === 'string' && name.trim().length > 1 && !/^unnamed\b/i.test(name) && !/^easement$/i.test(name.trim()) && !/\s\d+$/.test(name.trim());
+}
+
+/**
  * The street index, built in slices. `roads`: { nodes: [{ id, x, z }], edges: [{ id, a, b, kind, oneway, name, points }] }.
  * Returns { build(n) (true once ready), ready(), corners (Int32Array of node indices), info() } and the read-only
  * parts the pickers below use.
@@ -45,8 +53,9 @@ export function createStreets(roads) {
     out[a].push({ e, to: b, back: false, length });
     if (!e.oneway) out[b].push({ e, to: a, back: true, length });
     near[a].push(b); near[b].push(a);
-    // (a corner is on a street people name: never only an alley, a service lane, a freeway or a ramp)
-    if (e.name && STRETCH.has(e.kind)) { named[a] = 1; named[b] = 1; }
+    // (a corner is on a street people name: never only an alley, a service lane, a freeway or a ramp; and the cab
+    // can drive that street on from the corner, so the corner has a name to say: streetAt)
+    if (sayable(e.name) && STRETCH.has(e.kind)) { named[a] = 1; if (!e.oneway) named[b] = 1; }
   }
   // (the pieces of the graph, each node's piece number; the largest piece is where the cab drives)
   function findPieces() {
@@ -101,7 +110,7 @@ export function streetAt(streets, i) {
   let best = null, rank = 0;
   for (const o of streets.out[i] ?? []) {
     const r = RANK[o.e.kind] ?? 0;
-    if (o.e.name && r > rank) { best = o.e.name; rank = r; }
+    if (r > rank && sayable(o.e.name)) { best = o.e.name; rank = r; }
   }
   return best;
 }
@@ -158,7 +167,7 @@ const turn = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
  */
 export function walkStreets(streets, start, rand, { want = 320, most = 450, least = 220, sameName = true } = {}) {
   if (!streets?.ready() || !(start >= 0)) return null;
-  const firsts = (streets.out[start] ?? []).filter((o) => o.e.name && STRETCH.has(o.e.kind));
+  const firsts = (streets.out[start] ?? []).filter((o) => STRETCH.has(o.e.kind) && sayable(o.e.name));
   if (!firsts.length) return null;
   const first = firsts[Math.min(firsts.length - 1, Math.floor(rand() * firsts.length))];
   const name = first.e.name;
@@ -190,7 +199,7 @@ export function walkStreets(streets, start, rand, { want = 320, most = 450, leas
     const inbound = heading(points[Math.max(0, points.length - 2)], points[points.length - 1]);
     let next = null, nextTurn = Infinity;
     for (const o of streets.out[node] ?? []) {
-      if (seen.has(o.to) || !STRETCH.has(o.e.kind) || !o.e.name) continue;
+      if (seen.has(o.to) || !STRETCH.has(o.e.kind) || !sayable(o.e.name)) continue;
       const pts2 = o.back ? o.e.points.slice().reverse() : o.e.points;
       const t = turn(inbound, heading(pts2[0], pts2[1]));
       const same = o.e.name === name;

@@ -9,7 +9,7 @@ import { prepareWorld } from '../world.mjs';
 import { SIGHT } from '../playground/kinds/photo.mjs';
 import { local } from '../playground/kinds/shared.mjs';
 import { KIND_IDS, PHOTO_SKIP, makeHappening } from './kinds.mjs';
-import { buildStreets, createStreets, districtAt, photoSights, pickCorner, streetAt, walkStreets } from './places.mjs';
+import { buildStreets, createStreets, districtAt, photoSights, pickCorner, sayable, streetAt, walkStreets } from './places.mjs';
 import { roll } from './rules.mjs';
 
 const source = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -35,6 +35,17 @@ test('the street index: the main piece holds nearly every node; the slices build
   while (!sliced.ready()) { sliced.build(2500); slices++; }
   assert.deepEqual([...sliced.corners()], [...all]);
   assert.ok(slices >= 6 && slices <= 8, slices + ' slices');
+});
+
+test('every corner has a street name a happening can say (never "Unnamed 42" or "Fort Mason 8")', () => {
+  for (const [name, ok] of [['Unnamed 42', false], ['Fort Mason 8', false], ['Fort Miley 3', false], ['Easement', false], [null, false], ['', false],
+    ['3rd St', true], ['25th Ave North', true], ['Buena Vista Ave West', true], ['The Embarcadero', true], ['Via Ferlinghetti', true]]) {
+    assert.equal(sayable(name), ok, String(name));
+  }
+  for (const i of streets.corners()) {
+    const name = streetAt(streets, i);
+    assert.ok(sayable(name), 'corner ' + i + ': ' + name);
+  }
 });
 
 test('a corner is dry, on a named street of the main piece, 500 to 1,800 m from the cab', () => {
@@ -118,6 +129,8 @@ test('every kind made on the real city from cabs all over it: dry, filled, its c
       assert.ok(h.total >= 120 * 60 && h.total <= 300 * 60, kind + ' clock ' + h.total / 60);
       assert.ok(h.cents >= 1500 && h.cents <= 4000, kind + ' pays ' + h.cents);
       assert.ok(!/\{\w+\}/.test(h.title + h.line), kind + ': ' + h.title + ' / ' + h.line);
+      assert.ok(h.street === null || sayable(h.street), kind + ' on ' + h.street);
+      assert.ok(!/unnamed|the street\b/i.test(h.line), kind + ': ' + h.line);
       const t = h.target;
       if (t && !t.id) assert.equal(water(t.x, t.z), false, kind + ' target in the water');
       if (kind !== 'photo' && kind !== 'hotspot') assert.equal(water(h.x, h.z), false, kind + ' in the water');
