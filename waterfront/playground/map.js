@@ -91,6 +91,7 @@ export const MAP_CSS = `
 #pg-map .legend button.layer{grid-column:1/-1}#pg-map .legend button.layer>i{width:22px;height:22px;flex:none}
 #pg-map .tip.wrap{white-space:normal;width:max-content;max-width:min(280px,70vw)}
 @media (pointer:coarse){#pg-map .legend button{min-height:44px}}
+#pg-layer:has(#pg-map){z-index:32}
 @media (max-width:760px){#pg-map{grid-template:auto 52% 1fr/1fr}#pg-map .side{border-left:0;border-top:1px solid #26303a}#pg-map .hints{display:none}#pg-map .bar .tally{display:none}#pg-map .bar h2{flex:1}}
 `;
 
