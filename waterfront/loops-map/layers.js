@@ -186,7 +186,7 @@ export function createLayers(src) {
           for (let i = 0; i < n; i++) {
             if (cls[i] !== want || !d.seen(i, box[0], box[1], box[2], box[3])) continue;
             const a = start[i], b = start[i + 1];
-            if (xs[a] === lx && zs[a] === lz) c.lineTo(xs[a], zs[a]); else c.moveTo(xs[a], zs[a]);
+            if (xs[a] !== lx || zs[a] !== lz) c.moveTo(xs[a], zs[a]);
             if (bx[4 * i + 2] - bx[4 * i] < small && bx[4 * i + 3] - bx[4 * i + 1] < small) c.lineTo(xs[b - 1], zs[b - 1]);
             else for (let p = a + 1; p < b; p++) c.lineTo(xs[p], zs[p]);
             lx = xs[b - 1]; lz = zs[b - 1];
