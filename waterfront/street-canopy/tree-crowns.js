@@ -5,10 +5,12 @@
 //     no leaf under 4.3 m from 1.5 m radius outward; 5.5, 5.5, 4.2 and 3.0 m wide at both levels.
 //  2. When the tree models in public/models/vegetation/ have arrived: each species draws them at three
 //     levels (model, _lod1, _lod2), several variants per species, so a row of trees is not one crown.
+// Both steps shade their leaves with crown-light.mjs (leaf colour as real leaves, sun dimmed through the crown).
 // The models are read by readTreeGlb() below (plain float glTF written by the asset pass); only the
 // geometry is taken, the maps are loaded once here and shared by every tree.
 import * as THREE from 'three';
 import { streetCrownV2 } from '../../src/render/foliage-crowns.ts';
+import { crownLeafMaterial } from './crown-light.mjs';
 
 const TEXTURES = 'textures/vegetation/';
 const MODELS = 'models/vegetation/';
@@ -91,7 +93,7 @@ export function installStreetCrowns(foliage, root, options = {}) {
   for (const [species, habits] of Object.entries(GENERATED)) {
     foliage.setCrowns(Number(species), {
       variants: habits.map((habit) => ({ near: streetCrownV2(habit, false), far: streetCrownV2(habit, true) })),
-      ...leaf, barkMap: map('bark-smooth.webp', true, true), barkNormalMap: map('bark-smooth-normal.webp', false, true), castShadow,
+      ...leaf, barkMap: map('bark-smooth.webp', true, true), barkNormalMap: map('bark-smooth-normal.webp', false, true), castShadow, leafMaterial: crownLeafMaterial,
     });
   }
   if (options.models === false || typeof fetch !== 'function') return Promise.resolve(false);
@@ -118,7 +120,7 @@ export function installStreetCrowns(foliage, root, options = {}) {
     const first = variants[0].leafFile;
     foliage.setCrowns(Number(species), {
       variants, leafMap: map(first.map, true), leafNormalMap: map(first.normalMap, false),
-      frontAndBackFaces: true, castShadow,
+      frontAndBackFaces: true, castShadow, leafMaterial: crownLeafMaterial,
     });
   });
   return Promise.all(jobs).then(() => true, (error) => { console.warn(`[trees] models not used (${error instanceof Error ? error.message : String(error)})`); return false; });
