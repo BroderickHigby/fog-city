@@ -1,0 +1,43 @@
+name: Waterfront wire sizes
+# Measures what the live host really sends for the start's files: Content-Encoding and bytes on the
+# wire for Accept-Encoding "br, gzip", "gzip" and "identity" (scripts/qa/waterfront/wire-sizes.mjs).
+# Read-only GETs. Manual only; the push trigger runs it once when this file or the script changes on
+# the branch that adds it. The cloud agent containers cannot reach fogcity.fun, GitHub runners can.
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Address to measure
+        default: https://fogcity.fun/
+  push:
+    branches: [claude/start-codecs, claude/loadtime-combined]
+    paths: [.github/workflows/wire-sizes.yml, scripts/qa/waterfront/wire-sizes.mjs]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          # (the script needs only Node and curl, so there is no pnpm here and nothing to cache)
+          package-manager-cache: false
+      - name: Measure fogcity.fun
+        env:
+          SITE: ${{ inputs.site || 'https://fogcity.fun/' }}
+        run: |
+          set -o pipefail
+          node scripts/qa/waterfront/wire-sizes.mjs --site "$SITE" --json wire-sizes.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Measure the Cloudflare preview
+        if: ${{ !inputs.site }}
+        continue-on-error: true
+        run: node scripts/qa/waterfront/wire-sizes.mjs --site https://fog-city-preview.broderickhigby.workers.dev/ --json wire-sizes-preview.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wire-sizes
+          path: wire-sizes*.json

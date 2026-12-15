@@ -1,0 +1,184 @@
+// How far the start of the game is, as a share of the whole wait: the model behind the loading bar
+// (./bar.js draws it). Pure: no DOM and no clock of its own, so ./progress.spec-node.mjs replays
+// recorded loads through it.
+//
+// A share of the wait is a statement about time, so the bar is aimed at a moment: the first frame
+// of the street. That moment is estimated again whenever the page learns something:
+//   bytes    what the start still has to download, at the speed this connection has shown. The
+//            build writes the start's files and their sizes into the page (./opening-plan.mjs).
+//   stages   what is still to build after the downloads (streets, city, first frame), at the speed
+//            this device has shown. The stage times are those of the reference Mac (REFERENCE).
+// From where it is, the bar then runs straight to HOLD_AT at that moment (past the moment the next
+// mark is due, at LATE_PACE: no long task carries it far ahead). A good estimate gives a straight
+// line. An estimate that was too short makes the bar slow down: it never stops and never goes back,
+// and it reaches the end only when the game says the street is on screen.
+
+/** Start-up marks (./timings.js markLoad) the bar listens for, in order. */
+export const STAGES = ['world', 'streets', 'city', 'built', 'playable'];
+/**
+ * Seconds each part takes on the reference Mac (M5 Max, Chrome, 2026-12-13) when no download holds
+ * it up: `first` from the page opening to the 'world' mark, each other part up to its own mark.
+ * Measure them again after a change to the start (scripts/qa/waterfront/load-bar.mjs prints them).
+ */
+export const REFERENCE = Object.freeze({ first: 1.75, streets: 1.1, city: 0.95, built: 0.6, playable: 0.9 });
+/**
+ * Safari is slower in the same stages, most of all on the first frame, where each shader is
+ * translated for Metal (the same Mac, 2026-12-13: 1.7, 1.6, 0.55 and 3.8 s after a 1.0 s world build).
+ */
+export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.4, built: 0.75, playable: 3.1 });
+/** The long task that builds the world, on the reference Mac: bar.js times it to learn the device's speed. */
+export const REFERENCE_PREPARE_S = 0.8;
+/** The straight part of the bar ends here; the rest waits for the first frame. */
+export const HOLD_AT = 0.97;
+/** After HOLD_AT the bar creeps: [seconds, share] steps. It is at the last share until the frame comes. */
+const OVERTIME = [[3, 0.985], [20, 0.995]];
+/** After the last file is in, the city still places it and draws: seconds on the reference Mac. */
+const TAIL_S = 0.7;
+/** A stage that takes longer than expected keeps this share of its time ahead of it. */
+const STAGE_FLOOR = 0.15;
+/** A 'world' mark within this many times the device's own time for it: the downloads did not hold the start up. */
+const FAST_WITHIN = 1.4;
+/**
+ * Past the moment the next mark is due, the path goes on at this share of its speed. While one long
+ * task runs, nothing aims the bar again and the compositor moves it along the last path: on a device
+ * slower than taken, the bar then slows down there instead of running far ahead (measured in the
+ * cloud with a 4 times slower processor: 86 % at 12 s of a 49 s wait without this).
+ */
+export const LATE_PACE = 0.25;
+/** The next mark is taken as due no sooner than this: the bar aims again every 0.2 s (bar.js TICK_MS) while the page is free. */
+const DUE_MIN_S = 0.5;
+/** Bytes a second assumed until the connection has shown its speed (40 Mbit/s). */
+export const DEFAULT_RATE = 5e6;
+/** The connection has shown its speed after this long with this many bytes in. */
+const RATE_AFTER_S = 0.5, RATE_AFTER_BYTES = 192e3;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * plan: { first, late }: bytes the start downloads before and after the 'world' mark (0: unknown,
+ * the bar then goes by the stages alone).
+ * cpu: how many times slower than the reference Mac the device is taken to be until it is measured.
+ * rate: bytes a second the connection is taken to give until it is measured.
+ * profile: per-stage factors for a browser engine (WEBKIT).
+ * learned: seconds each stage took on this device in an earlier visit (result() of that load); a
+ * stage it names is taken at that time, whatever cpu and profile say.
+ * All times are seconds since the page opened.
+ */
+export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null } = {}) {
+  const ref = { ...REFERENCE };
+  if (profile) for (const key of Object.keys(ref)) ref[key] *= profile[key] ?? 1;
+  const reached = new Map(); // mark -> time
+  let got = 0, k = cpu, timed = false, done = null; // timed: k is this device's measured speed
+  let since = null, base = 0, best = 0; // the connection: watched since, bytes in hand then, its best average
+  let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
+  /** Seconds a stage takes on this device. */
+  const takes = (stage) => (learned?.[stage] > 0 ? learned[stage] : k * ref[stage]);
+
+  /** Bytes a second since the first report, or null while that is too short to tell. */
+  const measured = (t) => (since === null || got - base < RATE_AFTER_BYTES || t - since < RATE_AFTER_S ? null : Math.max((got - base) / (t - since), 1));
+  /** Bytes a second: the average since the bar began to watch (files complete in bursts, the average does not). */
+  const speed = (t) => measured(t) ?? rate;
+  /** Seconds from t to the first frame. */
+  function eta(t) {
+    if (done !== null) return 0;
+    const r = speed(t);
+    const tail = Math.min(k * TAIL_S, takes('built') + takes('playable'));
+    if (!reached.has('world')) {
+      const network = Math.max(0, first - got) / r;
+      const device = Math.max(0, takes('first') - t);
+      const build = takes('streets') + takes('city') + takes('built') + takes('playable');
+      return Math.max(network, device, 0.1) + Math.max(build, late / r + tail);
+    }
+    let build = 0, current = null, from = reached.get('world');
+    for (const stage of STAGES.slice(1)) {
+      if (reached.has(stage)) { from = reached.get(stage); continue; }
+      current ??= stage;
+      build += takes(stage);
+    }
+    if (!current) return 0.05;
+    build -= Math.min(Math.max(0, t - from), takes(current) * (1 - STAGE_FLOOR));
+    // On a slow connection the city stage waits for the street's own files (tiles, cars, people).
+    const network = reached.has('city') ? 0 : Math.max(0, first + late - got) / r + tail;
+    return Math.max(build, network, 0.05);
+  }
+  /** Seconds from t to the next mark (STAGES), as eta() takes it. */
+  function due(t) {
+    const r = speed(t);
+    if (!reached.has('world')) {
+      // The world is built in one long task once its files are in (until bar.js has timed that task).
+      const network = Math.max(0, first - got) / r + (timed ? 0 : k * REFERENCE_PREPARE_S);
+      return Math.max(network, takes('first') - t, DUE_MIN_S);
+    }
+    let from = reached.get('world');
+    for (const stage of STAGES.slice(1)) {
+      if (reached.has(stage)) { from = reached.get(stage); continue; }
+      const own = Math.max(from + takes(stage) - t, takes(stage) * STAGE_FLOOR);
+      const files = reached.has('city') ? 0 : Math.max(0, first + late - got) / r;
+      return Math.max(own, files, DUE_MIN_S);
+    }
+    return DUE_MIN_S;
+  }
+  /** Where the bar is at t. */
+  function shown(t) {
+    if (t <= knots[0][0]) return knots[0][1];
+    for (let i = 1; i < knots.length; i++) {
+      const [t1, v1] = knots[i];
+      if (t >= t1) continue;
+      const [t0, v0] = knots[i - 1];
+      return v0 + (v1 - v0) * (t - t0) / (t1 - t0);
+    }
+    return knots.at(-1)[1];
+  }
+  /** Aim again from where the bar is. Returns the path from t: [[seconds from t, share], ...]. */
+  function aim(t) {
+    const from = shown(t);
+    if (done === null && from < HOLD_AT) {
+      let at = t + Math.max(0.05, eta(t));
+      knots = [[t, from]];
+      // Straight to HOLD_AT at that moment, but past the moment the next mark is due at LATE_PACE.
+      const next = t + due(t);
+      if (next < at - 0.05) {
+        knots.push([next, from + (HOLD_AT - from) * (next - t) / (at - t)]);
+        at = next + (at - next) / LATE_PACE;
+      }
+      knots.push([at, HOLD_AT]);
+      for (const [seconds, share] of OVERTIME) knots.push([(at += seconds), share]);
+    }
+    return [[0, from], ...knots.filter(([at]) => at > t).map(([at, share]) => [at - t, share])];
+  }
+  return {
+    /** Bytes of the start received so far, in all (it never goes down). The first report starts the watch. */
+    bytes(total, t) {
+      if (since === null) { since = t; base = total; }
+      if (total > got) got = total;
+      best = Math.max(best, measured(t) ?? 0);
+    },
+    mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
+    /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac). */
+    prepared(seconds) { if (seconds > 0) { k = clamp(seconds / REFERENCE_PREPARE_S, 0.6, 8); timed = true; } },
+    /** The first frame is on screen: run to the end in `seconds`. */
+    finish(t, seconds = 0.25) {
+      if (done === null) { done = t; knots = [[t, shown(t)], [t + seconds, 1]]; }
+      return aim(t);
+    },
+    eta, shown, aim,
+    /**
+     * After the first frame: seconds each stage took, for `learned` on the next visit. `fast` says the
+     * 'world' mark came about when this device alone would reach it, so the stage times are the
+     * device's own and not the downloads'.
+     */
+    result() {
+      if (done === null || !reached.has('world')) return null;
+      const out = { first: reached.get('world') };
+      let from = reached.get('world');
+      for (const stage of STAGES.slice(1)) {
+        const at = stage === 'playable' ? done : reached.get(stage);
+        if (!(at >= from)) return null;
+        out[stage] = at - from;
+        from = at;
+      }
+      return { ...out, fast: timed && reached.get('world') <= FAST_WITHIN * k * ref.first };
+    },
+    info: (t = done ?? 0) => ({ got, cpu: +k.toFixed(2), rate: Math.round(speed(t)), best: Math.round(best), done, reached: Object.fromEntries(reached) }),
+  };
+}
