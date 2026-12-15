@@ -22,7 +22,7 @@ import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
 import { filterDepthComparisons } from './depth-filter.js';
-import { fitShadow, shadowReach } from './shadow-fit.js';
+import { fitShadow, shadowReach, installTentShadow } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
 import { cinemaLights } from './cinema-lights.js';
 import { LATE_LAYER, lateUniforms, routeLate } from './late.js';
@@ -68,6 +68,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
   T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
   installSoftShadow(s.shadowTaps);
+  // (Medium and High: a smooth tent in place of three's noisy turned taps; look/shadow-fit.js)
+  if (s.shadow.filter === 'tent' && !manualShadows) installTentShadow();
   patchChunks(s.mipBias, s.shadow.edge, manualShadows);
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
