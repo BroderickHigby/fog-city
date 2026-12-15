@@ -42,7 +42,11 @@ export async function jumpThere(s, id) {
 }
 
 /** The thing's own start, read from the playground's list (for the line the bot drives). */
-const challenge = (s, id) => s.eval((id) => globalThis.__fogPlayground.list().find((c) => c.id === id), id);
+const TRUCK_JUMPS = new Set(['jump-stunt-lot', 'jump-stunt-beach']); // (the ramp trucks: list() does not say so)
+const challenge = async (s, id) => {
+  const c = await s.eval((id) => globalThis.__fogPlayground.list().find((c) => c.id === id), id);
+  return c && { ...c, truck: TRUCK_JUMPS.has(id) };
+};
 
 /** Points every 2 m along a polyline (the bot's `points` goal looks for the nearest point, not segment). */
 export function dense(points, step = 2) {
@@ -63,9 +67,11 @@ function jumpLine(c) {
 /** The card is there: press Y, hold the brake through the count, drive the line at `top`, and read the result. */
 async function runJump(s, c, top, { from = 'card' } = {}) {
   if (from === 'card') {
+    s.cardWait = undefined;
+    try {
     await s.until('the jump\'s card', (v) => pg(v).phase === 'intro' && pg(v).id === c.id, { sim: 8,
       fail: (v) => (pg(v).phase === 'free' && Math.abs(v.car.speed) < .3 && v.t > (s.cardWait ??= v.t) + 6 ? `no card at the marker (the cab stands ${round(Math.hypot(v.car.x - c.start.x, v.car.z - c.start.z))} m from it, fare "${v.fare.phase}")` : null) });
-    s.cardWait = undefined;
+    } finally { s.cardWait = undefined; }
   }
   await s.goal({ kind: 'brake' });
   await s.quiet('moved', 5); // (the game puts the car on the start line: not a finding)
@@ -157,11 +163,18 @@ const jumps = {
         return { at: { x: round(v.car.x), z: round(v.car.z), y: round(w.car.y) }, fromStart: round(off) };
       });
       if (!travel.ok) continue;
-      const best = await s.step(`${c.name}: flat out (${flat} m/s), par ${c.par} m`, () => runJump(s, c, flat));
-      if (best.ok) done.push({ id, result: best.result });
+      const runs = { id, scored: false };
+      done.push(runs);
+      const best = await s.step(`${c.name}: flat out (${flat} m/s), par ${c.par} m`, async () => {
+        const r = await runJump(s, c, flat);
+        if (r.result === 'failed') throw new StepFailed(`Flat out got no score: "${r.reason}"`, r);
+        runs.scored = true;
+        return r;
+      });
       const slow = await s.step(`${c.name}: Retry (Y) too slow (${TOO_SLOW} m/s): no score`, async () => {
         if (pg(s.last).phase !== 'result') throw new StepFailed(`No result card to retry from (playground "${pg(s.last).phase}")`);
         const r = await runJump(s, c, TOO_SLOW, { from: 'result' });
+        if (r.result === 'done') runs.scored = true;
         // (a ramp truck throws the cab at any speed: there too slow must score less than flat out)
         if (c.truck ? r.result === 'done' && best.ok && r.score >= (best.result?.score ?? 0) : r.result !== 'failed')
           throw new StepFailed(`A run at ${TOO_SLOW} m/s scored ${r.score} (${r.dist} m): too slow should get ${c.truck ? 'less than flat out' : 'no air'}`, r);
@@ -194,7 +207,7 @@ const jumps = {
         const after = pg(s.last).bests ?? {};
         const lost = Object.keys(before).filter((id) => after[id]?.score !== before[id].score);
         if (lost.length) throw new StepFailed(`After a reload the bests of ${lost.join(', ')} are gone or changed`, { before, after });
-        const failedOnly = done.filter((d) => d.result === 'failed').map((d) => d.id).filter((id) => after[id]);
+        const failedOnly = done.filter((d) => !d.scored).map((d) => d.id).filter((id) => after[id]);
         if (failedOnly.length) throw new StepFailed(`A failed run left a best for ${failedOnly.join(', ')}`);
         return { after: Object.keys(after).length };
       })() };
@@ -252,6 +265,8 @@ const fare = {
       const moved = Math.hypot(v.car.x - before.x, v.car.z - before.z);
       await s.key('l');
       if (moved > 5) throw new StepFailed(`"Jump there" moved the cab ${round(moved)} m during a fare`);
+      // (refused for another reason, such as "No clear street there", is not the fare guard)
+      if (!/fare/i.test(pg(v).toast)) throw new StepFailed(`"Jump there" in a fare was refused, but not for the fare: "${pg(v).toast}"`);
       return { toast: pg(v).toast, fare: v.fare.phase };
     });
     if (!booked.ok) return;
