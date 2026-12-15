@@ -127,7 +127,10 @@ export class TouchPlayer {
 
   /** Lift every finger (before a tap, as a player takes a thumb off a stick to press a button). */
   async lift() {
+    const had = this.held.size;
     for (const [name, p] of [...this.held]) { await this.send('touchEnd', [[name, p]]); this.held.delete(name); }
+    // (the page sends a new input only when it changes: with the thumbs off, the next look must place them again)
+    if (had && !this.stopped) await this.s.eval(() => window.__pt.touchAgain()).catch(() => {});
   }
 
   /**
@@ -227,11 +230,15 @@ export class TouchPlayer {
     if (got.zoom !== 1) problems.push({ label: 'page', rule: 'zoomed', detail: `scale ${got.zoom}` });
     const entry = { where, device: this.device, t: this.s.last?.t ?? null, controls: shown.map((c) => c.label), problems };
     this.layout.push(entry);
-    if (problems.length) this.s.log(`layout ${this.device} ${where}: ${problems.map((p) => `${p.label} ${p.rule} (${p.detail})`).join('; ')}`);
+    if (problems.length) {
+      this.s.log(`layout ${this.device} ${where}: ${problems.map((p) => `${p.label} ${p.rule} (${p.detail})`).join('; ')}`);
+      // (a layout defect is a finding, as a stuck car is: REPORT.md lists it; the step goes on)
+      await this.s.eval(([device, where, problems]) => window.__pt.finding('touch-layout', { device, where, problems }), [this.device, where, problems.map((p) => `${p.label} ${p.rule} (${p.detail})`)]).catch((error) => this.errors.push('layout finding: ' + error.message));
+    }
     return problems;
   }
 
   report() {
-    return { device: this.device, unconfirmed: this.unconfirmed ?? 0, confirmMs: this.confirmMs ?? 0, taps: this.taps, layout: this.layout, resets: this.resets, errors: [...new Set(this.errors)].slice(0, 20) };
+    return { device: this.device, unconfirmed: this.unconfirmed ?? 0, confirmMs: this.confirmMs ?? 0, timing: this.timing ?? null, taps: this.taps, layout: this.layout, resets: this.resets, errors: [...new Set(this.errors)].slice(0, 20) };
   }
 }
