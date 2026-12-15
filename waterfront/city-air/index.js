@@ -6,15 +6,20 @@
 //   air.update(camera); air.info(); air.dispose();
 // Roofs: one mesh per tile (roof-detail.mjs), one draw call, its small items drawn only within
 // NEAR_ITEMS_M of the camera (a draw range, no second draw). Parcels a landmark or a fitted
-// front replaces are collapsed, as the streamer collapses their shells.
+// front replaces are collapsed, as the streamer collapses their shells. On Medium and up the
+// shell's own roofs of parapeted parcels become trays (roof-detail.mjs applyRoofTrays): their
+// roof vertices' uv and spare flag bytes tell the building shader where the parapets are.
 import * as THREE from 'three';
-import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
+import { buildRoofsSteps, RoofBuffers, trayFor, applyRoofTrays } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
 import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
+import { pageQuality } from '../load-time/quality.js';
 
 /** Small roof items (vents, skylights, decks, solar, chimneys, tanks) show within this distance of the camera. */
 export const NEAR_ITEMS_M = 420;
+/** Tray roofs: off on Low (its roofs keep the plain finish and skip the parapet shade). */
+export const TRAYS = pageQuality.level !== 'low';
 
 function concat(a, b) {
   const g = new THREE.BufferGeometry();
@@ -42,7 +47,8 @@ export function createCityAir(shared) {
   const material = new THREE.MeshStandardMaterial({ name: 'fc:roof-detail', vertexColors: true, roughness: 0.86, metalness: 0 });
   const tiles = new Map(); // group -> { meshes: [{mesh, ranges, baseCount, total, cx, cz}] }
   const hidden = new Set();
-  let streamer = null, foliage = null, trees = 0, triangles = 0, nearShown = 0;
+  const trayCount = new Map(); // group -> tray roofs written into its shells
+  let streamer = null, foliage = null, trees = 0, triangles = 0, nearShown = 0, trayRoofs = 0;
   let plant = null, records = null, replantAt = Infinity, clock = 0;
 
   function collapse(entry, ids) {
@@ -80,6 +86,21 @@ export function createCityAir(shared) {
       const hiddenBefore = hidden.size;
       const { base, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id));
       yield;
+      if (TRAYS) {
+        // A few dozen parcels a step (a dense tile's trays take ~25 ms at once).
+        const byId = new Map(ranges.map((r) => [r[0], r]));
+        for (let i = 0; i < list.length; i += 48) {
+          const trays = new Map(), part = [];
+          for (const b of list.slice(i, i + 48)) {
+            const t = hidden.has(b.id) ? null : trayFor(b);
+            if (t && byId.has(b.id)) { trays.set(b.id, t); part.push(byId.get(b.id)); }
+          }
+          const n = applyRoofTrays(geometry, matrix, part, trays);
+          trayRoofs += n;
+          trayCount.set(group, (trayCount.get(group) ?? 0) + n);
+          yield;
+        }
+      }
       if (!base.idx.length && !near.idx.length) return;
       const g = concat(base, near ?? new RoofBuffers());
       g.computeBoundingSphere();
@@ -100,6 +121,8 @@ export function createCityAir(shared) {
       if (records) replantAt = Math.min(replantAt, clock + 1.5);
     },
     unload(group) {
+      trayRoofs -= trayCount.get(group) ?? 0;
+      trayCount.delete(group);
       const list = tiles.get(group);
       if (!list) return;
       for (const e of list) { e.mesh.removeFromParent(); e.mesh.geometry.dispose(); triangles -= e.total / 3; }
@@ -152,7 +175,7 @@ export function createCityAir(shared) {
     info() {
       let meshes = 0, parcels = 0;
       for (const entries of tiles.values()) for (const e of entries) { meshes++; parcels += e.ranges.length; }
-      return { meshes, parcels, triangles: Math.round(triangles), nearTiles: nearShown, hidden: hidden.size, trees, foliage: foliage?.info ?? null, shaders: shaders.length };
+      return { meshes, parcels, triangles: Math.round(triangles), nearTiles: nearShown, hidden: hidden.size, trees, trayRoofs, foliage: foliage?.info ?? null, shaders: shaders.length };
     },
     installFar(farMaterial) { return installFarAir(farMaterial); },
     dispose() {
