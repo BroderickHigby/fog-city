@@ -12,9 +12,7 @@
 //
 // city.js calls finishGoldenGateSet(model) once per landmark model, after correctMarineDriveLandmark.
 import * as THREE from 'three';
-import forest from './sutro-forest.json' with { type: 'json' };
 import { createPlanting } from './planting.js';
-import { finishBridgeAir } from '../gg-air/index.js';
 
 const NEAR_NODES = {
   'landmark:golden-gate-bridge': ['towers', 'deck', 'cables', 'anchorages', 'roadway_standards'],
@@ -83,32 +81,44 @@ float ccNoise(vec3 x) {
 }
 
 /** The planting of Mount Sutro, the tower's hill and Twin Peaks (planting.js): cells of merged trees in three tiers. */
-export function createSutroForest(data = forest) {
+export function createSutroForest(data) {
   const group = createPlanting(data);
   stats.forest = group.userData.stats;
   return group;
 }
+// The baked planting (sutro-forest.json, about 0.1 MB gzip) and the bridge's air dressing (gg-air,
+// with the Presidio canopy) load with their landmark, not with the start's script (load-time T2,
+// 2026-12-14): both models arrive after the first frame at the usual starts, as far landmarks.
+// (through sutro-forest-data.mjs: a dynamic import of the JSON file itself fails on the Vite dev server)
+const loadForest = () => import('./sutro-forest-data.mjs').then((m) => m.default);
+const loadAir = () => import('../gg-air/index.js');
 
 /** Finish a landmark model as it loads. Returns what it changed, or null for other landmarks. */
 export function finishGoldenGateSet(model) {
   const names = NEAR_NODES[model?.name];
   if (!names) return null;
-  const out = { far: addFarTier(model, names), concrete: 0, forest: false };
+  const out = { far: addFarTier(model, names), concrete: 0, forest: false, ready: Promise.resolve() };
   if (model.name === 'landmark:golden-gate-bridge') {
-    out.air = finishBridgeAir(model); // gg-air: roadway lanes and traffic, the Presidio bluff canopy
+    // gg-air: roadway lanes and traffic, the Presidio bluff canopy (out.air once loaded; out.ready resolves then)
+    out.ready = loadAir().then(({ finishBridgeAir }) => { out.air = finishBridgeAir(model); })
+      .catch((error) => console.warn('[golden-gate-set] bridge air', error));
     model.traverse((o) => {
       if (!o.isMesh) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (/^concrete/.test(m?.name ?? '') && finishBridgeConcrete(m)) out.concrete++;
     });
   }
-  if (model.name === 'landmark:sutro-tower' && !model.getObjectByName('Mount Sutro forest')) {
-    // Forest positions are world metres and the landmark layer sits in the world frame: undo the
-    // model's own placement so the trees stand where they were baked.
-    const lod = createSutroForest();
-    model.updateMatrix();
-    lod.applyMatrix4(model.matrix.clone().invert());
-    model.add(lod);
-    out.forest = true;
+  if (model.name === 'landmark:sutro-tower' && !model.userData.sutroForest) {
+    model.userData.sutroForest = true;
+    out.ready = loadForest().then((forest) => {
+      if (model.getObjectByName('Mount Sutro forest')) return;
+      // Forest positions are world metres and the landmark layer sits in the world frame: undo the
+      // model's own placement so the trees stand where they were baked.
+      const lod = createSutroForest(forest);
+      model.updateMatrix();
+      lod.applyMatrix4(model.matrix.clone().invert());
+      model.add(lod);
+      out.forest = true;
+    }).catch((error) => console.warn('[golden-gate-set] Sutro forest', error));
   }
   stats.far[model.name] = out.far;
   stats.concrete += out.concrete;

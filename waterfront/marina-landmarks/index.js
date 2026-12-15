@@ -37,6 +37,7 @@ import { SHORE_BUILDERS, createShoreMaterials, setShoreNight } from './shore.js'
 import { PIER_SHEDS, STOREHOUSE_REPLACES, BUILDING_A, GROCERY, GROCERY_LOT, CLUBHOUSE, FIELDHOUSE } from './sites.mjs';
 import { parkCars } from './cars.js';
 import { streetGapFn } from './streets.mjs';
+import { REPLACED_BUILDINGS } from './replaced.mjs';
 
 /** Site centres and radii (metres) for distance culling. */
 export const SITES = Object.freeze({
@@ -63,19 +64,7 @@ export const BUDGET = Object.freeze({
 });
 const LOW = Object.freeze({ ...BUDGET, far: 2600, near: 260, cars: 170 });
 
-/** DataSF building records each landmark replaces in the city render. */
-export const REPLACED_BUILDINGS = Object.freeze([
-  HARBOR_OFFICE_ID,
-  ...PIER_SHEDS.flatMap((p) => p.replaces),
-  ...STOREHOUSE_REPLACES,
-  ...BUILDING_A.replaces,
-  ...UPPER_MASON_IDS,
-  ...AQUATIC_IDS,
-  ...GROCERY.replaces,
-  ...CLUBHOUSE.replaces,
-  ...FIELDHOUSE.replaces,
-  ...Object.keys(SHORE_REPLACES),
-]);
+export { REPLACED_BUILDINGS };
 
 const WINDOW_GLOW = { dusk: 0.42, fog: 0.16, clear: 0 };
 const CAR_MODELS = ['sedan', 'compact-hatch', 'utility-suv', 'sedan', 'compact-hatch', 'short-pickup', 'utility-suv', 'cargo-van'];
