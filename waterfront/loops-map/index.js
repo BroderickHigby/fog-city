@@ -84,6 +84,8 @@ export function attachLoopsMap(ctx) {
     frame,
     /** For tests and pictures: the layers on the map, the record, what each layer holds and its paint times (ms). */
     info: () => ({ layers: added ?? [], store: store.info(), woken, ...layers.info() }),
+    /** The three layer objects as the map gets them (tests: their paint time on a canvas of their own). */
+    layers: () => ({ streets: layers.streets, relics: layers.relics, gigs: layers.gigs }),
     /** Take the layers off the map (tests). */
     detach() { while (removers.length) removers.pop()(); added = null; nextTry = Infinity; },
   };

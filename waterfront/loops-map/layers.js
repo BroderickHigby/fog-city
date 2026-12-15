@@ -18,7 +18,7 @@ import { RELIC_LIGHT } from '../relics/rules.mjs';
 import { districtOf } from '../gigs/places.mjs';
 import { SIZE_NAME } from '../gigs/templates.mjs';
 import { awayText, cityPercentText } from '../streets-driven/rules.mjs';
-import { blockMiddles, createDrivenCache, districtAt, districtPlaces, districtRows, nearestUndriven, sideOrder } from './driven.mjs';
+import { STREET, blockMiddles, createDrivenCache, districtAt, districtPlaces, districtRows, nearestUndriven, sideOrder } from './driven.mjs';
 import { relicMarks } from './relic-circles.mjs';
 import { gigPlaces, placesKey } from './gig-places.mjs';
 
@@ -29,6 +29,8 @@ const DONE_INK = TONES.gold;
 const SIZE_TONE = Object.freeze({ S: TONES.blue, M: TONES.gold, L: TONES.violet });
 /** Pixels a metre from which each district's share stands under its name (the whole city is about 0.03 to 0.07). */
 export const SUB_K = 0.085;
+/** Pixels a metre under which the driven side streets are hairlines (the whole city on a screen). */
+const HAIR_K = 0.2;
 /** The side list shows this many districts before "All 41 districts". */
 const SIDE_ROWS = 6;
 const DARK = '#12171c';
@@ -82,15 +84,17 @@ function textWidth(ink, text) {
   if (w === undefined) { ink.font = '800 11px system-ui,sans-serif'; w = ink.measureText(text).width; widths.set(text, w); }
   return w;
 }
-/** A tag: a pill from (x0, y0), w by 18, its text in the middle; `tip` (or -1): a point below it reaching down to that y. */
+/** The stem under a tag that has climbed over another, from its foot (y1) down to `tip`. */
+function stem(ink, cx, y1, tip, tone) {
+  ink.beginPath(); ink.moveTo(cx, y1); ink.lineTo(cx, tip);
+  ink.lineWidth = 4; ink.strokeStyle = DARK; ink.stroke();
+  ink.lineWidth = 1.6; ink.strokeStyle = tone; ink.stroke();
+}
+/** A tag: a pill from (x0, y0), w by 18, its text in the middle, and a short point down to `tip` when it is just under it. */
 function pill(ink, x0, y0, w, text, tone, hot, cx, tip) {
   const h = 18, y1 = y0 + h;
   ink.beginPath();
-  if (tip > y1) {
-    // (a short point under the tag, or a stem when the tag has climbed over another)
-    if (tip - y1 > 7) { ink.moveTo(cx, y1); ink.lineTo(cx, tip); ink.lineWidth = 4; ink.strokeStyle = DARK; ink.stroke(); ink.lineWidth = 1.6; ink.strokeStyle = tone; ink.stroke(); ink.beginPath(); }
-    else { ink.moveTo(cx - 5, y1 - 1); ink.lineTo(cx, tip); ink.lineTo(cx + 5, y1 - 1); ink.closePath(); }
-  }
+  if (tip > y1 && tip - y1 <= 7) { ink.moveTo(cx - 5, y1 - 1); ink.lineTo(cx, tip); ink.lineTo(cx + 5, y1 - 1); ink.closePath(); }
   ink.roundRect(x0, y0, w, h, 9);
   // (stroked first, then filled: no seam between the tag and its point)
   ink.lineWidth = hot ? 5 : 3; ink.strokeStyle = hot ? '#fff' : DARK; ink.stroke();
@@ -170,18 +174,28 @@ export function createLayers(src) {
       const n = d.count;
       if (n) {
         const { xs, zs, start, cls } = d;
-        c.lineCap = c.lineJoin = 'round'; c.strokeStyle = DRIVEN_INK;
+        // (thin lines need no round ends: a butt end and a bevel join are a third of the work to fill)
+        if (k < 0.3) { c.lineCap = 'butt'; c.lineJoin = 'bevel'; } else c.lineCap = c.lineJoin = 'round';
+        c.strokeStyle = DRIVEN_INK;
+        // (a block under 4 px across is one straight line from end to end, and a block that starts where the last
+        // one ended goes on from it: the whole city driven is then a third of the points to fill)
+        const small = 4 / k, bx = d.box;
         for (let want = 0; want < 3; want++) {
-          let any = false;
+          let any = false, lx = NaN, lz = NaN;
           c.beginPath();
           for (let i = 0; i < n; i++) {
             if (cls[i] !== want || !d.seen(i, box[0], box[1], box[2], box[3])) continue;
             const a = start[i], b = start[i + 1];
-            c.moveTo(xs[a], zs[a]);
-            for (let p = a + 1; p < b; p++) c.lineTo(xs[p], zs[p]);
+            if (xs[a] === lx && zs[a] === lz) c.lineTo(xs[a], zs[a]); else c.moveTo(xs[a], zs[a]);
+            if (bx[4 * i + 2] - bx[4 * i] < small && bx[4 * i + 3] - bx[4 * i + 1] < small) c.lineTo(xs[b - 1], zs[b - 1]);
+            else for (let p = a + 1; p < b; p++) c.lineTo(xs[p], zs[p]);
+            lx = xs[b - 1]; lz = zs[b - 1];
             any = true;
           }
-          if (any) { c.lineWidth = WIDTH[want](k) / k; c.stroke(); }
+          // (the whole city: the side streets one device pixel wide, which the canvas draws as hairlines, many
+          // times faster than a wider line; the main streets and freeways keep their width)
+          const dpr = c.getTransform().a / k;
+          if (any) { c.lineWidth = want === STREET && k < HAIR_K ? 1 / (k * dpr) : WIDTH[want](k) / k; c.stroke(); }
         }
       }
       timed(stats.streets, t0);
@@ -292,17 +306,19 @@ export function createLayers(src) {
       const t0 = performance.now();
       const { circles, found } = readMarks(), { k, W, H } = lv, ox = W / 2 - lv.x * k, oz = H / 2 - lv.z * k;
       const hot = lv.hover?.layer === LAYER_IDS.relics ? lv.hover.id : null;
+      // (smaller when the whole city is small: on a phone a badge is no bigger than its circle)
+      const size = Math.max(10, Math.min(16, k * 300));
       for (const ci of circles) {
         const px = ci.x * k + ox, py = ci.z * k + oz;
         if (px < -12 || py < -12 || px > W + 12 || py > H + 12) continue;
-        const n = ci.id === hot ? 22 : 16;
+        const n = ci.id === hot ? size + 6 : size;
         if (ci.id === hot) { ink.beginPath(); ink.arc(px, py, ci.r * k, 0, Math.PI * 2); ink.lineWidth = 2; ink.strokeStyle = toneOf(ci.set); ink.stroke(); }
         ink.drawImage(badge(ci.set), px - n / 2, py - n / 2, n, n);
       }
       for (const f of found) {
         const px = f.x * k + ox, py = f.z * k + oz;
         if (px < -10 || py < -10 || px > W + 10 || py > H + 10) continue;
-        const n = f.id === hot ? 20 : 14;
+        const n = (f.id === hot ? 6 : 0) + size - 2;
         ink.drawImage(foundMark(f.set), px - n / 2, py - n / 2, n, n);
       }
       topTimed(t0);
@@ -439,12 +455,17 @@ export function createLayers(src) {
         }
       }
       ink.setLineDash(NO_DASH); ink.lineDashOffset = 0;
+      // (the stems and points first, then the tags: a tag is never crossed by another's stem)
       for (let i = 0; i < spots.length; i++) {
         const p = spots[i], t = tags[i];
         if (!t?.on) continue;
         const tone = SIZE_TONE[p.gig.size] ?? TONES.gold;
+        if (t.tip > t.y0 + 25) stem(ink, t.cx, t.y0 + 18, t.tip, tone);
         if (p.kind === 'district' && t.tip >= 0) { ink.beginPath(); ink.arc(p.x * k + ox, p.z * k + oz, 4.5, 0, Math.PI * 2); ink.fillStyle = tone; ink.fill(); ink.lineWidth = 2; ink.strokeStyle = DARK; ink.stroke(); }
-        pill(ink, t.x0, t.y0, t.w, payText(p), tone, p.gig.id === hot, t.cx, t.tip);
+      }
+      for (let i = 0; i < spots.length; i++) {
+        const p = spots[i], t = tags[i];
+        if (t?.on) pill(ink, t.x0, t.y0, t.w, payText(p), SIZE_TONE[p.gig.size] ?? TONES.gold, p.gig.id === hot, t.cx, t.tip);
       }
       topTimed(t0);
     },
@@ -483,7 +504,7 @@ export function createLayers(src) {
     info: () => ({
       driven: { blocks: cache?.count ?? 0, points: cache?.points ?? 0, builds: cache?.builds ?? 0, version: cache?.version ?? null, missing: cache?.missing ?? 0, ms: +stats.streets.ms.toFixed(2), max: +stats.streets.max.toFixed(2) },
       relics: { circles: marks.circles.length, found: marks.found.length, sets: marks.started, ms: +stats.relics.ms.toFixed(2) },
-      gigs: { places: spots.length, key, ms: +stats.gigs.ms.toFixed(2) },
+      gigs: { places: spots.length, key, ms: +stats.gigs.ms.toFixed(2), tags: spots.map((p, i) => (tags[i]?.on ? { id: p.gig.id, pick: p.pick, x: Math.round(tags[i].cx), y: Math.round(tags[i].y0 + 9) } : null)).filter(Boolean) },
       topMs: +stats.top.toFixed(3),
     }),
   };
