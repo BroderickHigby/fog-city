@@ -31,7 +31,8 @@ export const PRIZE_NOTE_MS = 5600;
 export function createPrizes({ door = () => null, rank = () => 1, relicIds = () => [], city = () => null, note = () => {}, sets = [] }) {
   const done = new Set(); // (the prizes known to be owned: granted now, or owned already)
   const granted = [];     // (this session's new grants, for info())
-  let relicDirty = false, streetDirty = false, cityKnown = false, cityWait = 0, waiting = false, retryWait = 0, retries = 0;
+  let relicDirty = false, streetDirty = false, cityKnown = false, cityDone = false, cityWait = 0, waiting = false, retryWait = 0, retries = 0;
+  const CITY = PRIZES.filter((it) => it.earn.by === 'city');
   const setOf = new Map(sets.map((s) => [s.id, s]));
 
   /** Grant each of `items` through the door: the ones that were new. Without a door nothing, and the catch-up waits. */
@@ -68,6 +69,7 @@ export function createPrizes({ door = () => null, rank = () => 1, relicIds = () 
     const facts = { rank: rank(), relics: relicsNow(), city: c };
     const fresh = grant(PRIZES.filter((it) => !done.has(it.id) && holds(it, facts)));
     say(fresh, { by: 'catch-up' }, 'gold');
+    cityDone = CITY.every((it) => done.has(it.id));
     return fresh;
   }
 
@@ -89,19 +91,21 @@ export function createPrizes({ door = () => null, rank = () => 1, relicIds = () 
     const c = cityNow();
     if (c === null) return false;
     cityKnown = true;
-    for (const it of PRIZES) {
-      if (done.has(it.id) || it.earn.by !== 'city' || !holds(it, { city: c })) continue;
+    for (const it of CITY) {
+      if (done.has(it.id) || !holds(it, { city: c })) continue;
       const fresh = grant([it]);
       if (fresh.length) say(fresh, { by: 'city', percent: it.earn.percent }, 'mint');
     }
+    // (both city prizes owned: the streets' numbers are not asked for again)
+    cityDone = CITY.every((it) => done.has(it.id));
     return true;
   }
 
   /** Once a frame with the sim ticks since the last one. Cheap when nothing happened: a few flags. */
   function frame(ticks = 0) {
     if (relicDirty) { relicDirty = false; checkRelics(); }
-    // (the city: after a new street, and until the streets module has its count, now and then)
-    if (streetDirty || !cityKnown) {
+    // (the city: after a new street, and until the streets module has its count, now and then; never once both are won)
+    if (!cityDone && (streetDirty || !cityKnown)) {
       cityWait += ticks;
       if (cityWait >= (streetDirty && cityKnown ? CITY_EVERY : CITY_POLL)) {
         cityWait = 0;
@@ -120,7 +124,7 @@ export function createPrizes({ door = () => null, rank = () => 1, relicIds = () 
     relicFound() { relicDirty = true; },
     streetDriven() { streetDirty = true; },
     /** For tests and pictures. */
-    info: () => ({ granted: [...granted], owned: [...done], cityKnown, waiting, retries }),
+    info: () => ({ granted: [...granted], owned: [...done], cityKnown, cityDone, waiting, retries }),
   };
 }
 

@@ -93,6 +93,14 @@ test('the city: 10% and 25%, looked at after a new street and at most every half
   assert.ok(g.store.owns('horn', 'hilltop-echo'));
   assert.equal(g.notes.at(-1).priority, 2);
   assert.equal(g.notes.filter((n) => n.label?.includes('of the city')).length, 2);
+  // (both won: the streets' numbers are not asked for again, however many streets come)
+  assert.equal(g.prizes.info().cityDone, true);
+  let asked = 0;
+  const h = createPrizes({ door: () => g.door, rank: () => 1, city: () => { asked++; return 30; }, sets: SETS });
+  h.catchUp();
+  const first = asked;
+  for (let i = 0; i < 20; i++) { h.streetDriven(); h.frame(40); }
+  assert.equal(asked, first, 'a save that owns both: one look at the start, then none');
 });
 
 test('no garage on the page: nothing granted, nothing said; when the door comes the catch-up runs', () => {
