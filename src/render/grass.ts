@@ -17,7 +17,7 @@ import { heightOnField, type Heightfield, type TileCollider } from "../sim/world
 import { hashString, mix32, unit } from "./hash.ts";
 import { noise2 } from "./road-water.ts";
 import { grassNoiseGLSL } from "./grass-noise.ts";
-import { LAWN_BLADE_TINT, LAWN_LIGHT_GLSL, LAWN_PATCH_GLSL, LAWN_SUN_GLSL, lawnSurfaceColor, lawnSurfacePars, lawnSurfaceRelief } from "./lawn-look.ts";
+import { LAWN_BLADE_TINT, LAWN_CANOPY_GLSL, LAWN_LIGHT_GLSL, LAWN_PATCH_GLSL, LAWN_SUN_GLSL, lawnSurfaceColor, lawnSurfacePars, lawnSurfaceRelief } from "./lawn-look.ts";
 import { roadHalfWidth, sidewalkWidth } from "./roads.ts";
 import { fcUniforms, injectUniforms } from "./materials.ts";
 import { createGpuGrassMaterial, isGpuMaterialsEnabled } from "./node-materials.ts";
@@ -416,13 +416,13 @@ export function patchLawnSurfaceShader(shader: ShaderSource, scan: boolean): Sha
   let f = patch(shader.fragmentShader, "#include <common>", grassNoiseGLSL("lawn") + lawnSurfacePars(scan));
   f = patch(f, "#include <color_fragment>", lawnSurfaceColor(scan));
   f = patch(f, "#include <normal_fragment_maps>", lawnSurfaceRelief(scan));
-  shader.fragmentShader = patch(f, "#include <lights_fragment_end>", LAWN_LIGHT_GLSL);
+  shader.fragmentShader = patch(f, "#include <lights_fragment_end>", LAWN_LIGHT_GLSL + LAWN_CANOPY_GLSL);
   return shader;
 }
-/** The lawn blades' share of it: the turf's patch tint at their roots and the same sun response. */
+/** The lawn blades' share of it: the turf's patch tint at their roots, the same sun response and canopy sky light. */
 export function patchLawnBladeShader(shader: ShaderSource): ShaderSource {
   shader.vertexShader = patch(patch(shader.vertexShader, "#include <common>", grassNoiseGLSL("lawn") + LAWN_PATCH_GLSL), "#include <color_vertex>", LAWN_BLADE_TINT);
-  shader.fragmentShader = patch(patch(shader.fragmentShader, "#include <common>", LAWN_SUN_GLSL), "#include <lights_fragment_end>", LAWN_LIGHT_GLSL);
+  shader.fragmentShader = patch(patch(shader.fragmentShader, "#include <common>", LAWN_SUN_GLSL), "#include <lights_fragment_end>", LAWN_LIGHT_GLSL + LAWN_CANOPY_GLSL);
   return shader;
 }
 
