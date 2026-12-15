@@ -275,7 +275,7 @@ export function installNearCover(material) {
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcBluff = fcPointLobos( vFcWorld.xz );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), fcBluff );
-  // The Great Highway's bank: dune grass, low scrub and open sand (great-highway-bank.mjs).
+  // The Great Highway's bank: dune grass, low scrub and thin sand (great-highway-bank.mjs).
   float fcBank = fcGreatHighwayBank( vFcWorld.xz ), fcBankSand;
   diffuseColor.rgb = fcBankGround( diffuseColor.rgb, vFcWorld.xz, fcBank, fcBankSand );`)
       .replace('#include <roughnessmap_fragment>', `{
@@ -288,7 +288,7 @@ export function installNearCover(material) {
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1|great-highway-bank:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1|great-highway-bank:v2`;
   material.needsUpdate = true;
 }
 

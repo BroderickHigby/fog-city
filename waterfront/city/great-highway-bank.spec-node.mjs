@@ -80,7 +80,7 @@ test('the shader carries the same strip, on the ground only, with no new texture
   t.after(city.dispose);
   const before = city.shared.ground.customProgramCacheKey();
   installNearCover(city.shared.ground);
-  assert.match(city.shared.ground.customProgramCacheKey(), /\|great-highway-bank:v1$/);
+  assert.match(city.shared.ground.customProgramCacheKey(), /\|great-highway-bank:v2$/);
   assert.notEqual(city.shared.ground.customProgramCacheKey(), before);
   for (const m of [city.shared.ground, city.shared.road, city.shared.roadUv]) {
     const shader = { ...ShaderLib.standard, uniforms: {} };

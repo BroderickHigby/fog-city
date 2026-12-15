@@ -42,10 +42,11 @@ export function bankCover(x, z) {
 
 const f = (n) => n.toFixed(4);
 const rgb = (c) => `vec3( ${c.map((v) => v.toFixed(3)).join(', ')} )`;
-/** Linear colours: dune grass, low scrub (coyote brush, lupine) and the sand that shows between them. */
-export const BANK_GRASS = Object.freeze([0.135, 0.175, 0.062]);
-export const BANK_SCRUB = Object.freeze([0.052, 0.088, 0.036]);
-export const BANK_SAND = Object.freeze([0.33, 0.28, 0.19]);
+/** Linear colours: dune grass, low scrub (coyote brush, lupine), dry straw and the sand that shows between them. */
+export const BANK_GRASS = Object.freeze([0.105, 0.172, 0.058]);
+export const BANK_SCRUB = Object.freeze([0.03, 0.068, 0.027]);
+export const BANK_STRAW = Object.freeze([0.23, 0.215, 0.09]);
+export const BANK_SAND = Object.freeze([0.3, 0.262, 0.17]);
 
 // Needs fcCoverNoise (ground-cover.js COVER_PARS) before it.
 export const GREAT_HIGHWAY_BANK_GLSL = /* glsl */ `
@@ -56,21 +57,36 @@ float fcGreatHighwayBank( vec2 world ) {
   return smoothstep( ${f(BANK.west[0])}, ${f(BANK.west[1])}, d ) * ( 1.0 - smoothstep( ${f(BANK.west[2])}, ${f(BANK.west[3])}, d ) )
     * smoothstep( ${f(BANK.z[0])}, ${f(BANK.z[1])}, world.y ) * ( 1.0 - smoothstep( ${f(BANK.z[2])}, ${f(BANK.z[3])}, world.y ) );
 }
-// The bank's ground before the cover's grass shading: dune grass, darker clumps of low scrub a few
-// metres across, and open sand between them. sand: how bare this spot is (the cover leaves it alone).
+// The bank's ground before the cover's grass shading: dune grass with irregular clumps of darker
+// low scrub, straw-dry tufts, and small broken patches of thin sand. sand: how bare this spot is
+// (the cover shades it less). Every layer is turned and pushed about by a slow warp so no edge is a
+// smooth blob, and each fades to its mean before its cells get smaller than a few pixels (px:
+// metres a pixel along its long axis), so nothing sparkles or stretches at a grazing view or on the move.
 vec3 fcBankGround( vec3 albedo, vec2 p, float bank, out float sand ) {
   sand = 0.0;
   if ( bank <= 0.0 ) return albedo;
-  float open = fcCoverNoise( p * 0.105 ) * 0.62 + fcCoverNoise( p * 0.41 + 3.1 ) * 0.38;
-  float clump = smoothstep( 0.5, 0.66, fcCoverNoise( p * 0.19 + 11.7 ) * 0.7 + fcCoverNoise( p * 0.83 ) * 0.3 );
-  sand = smoothstep( 0.58, 0.76, open ) * ( 1.0 - clump );
-  vec3 plants = mix( ${rgb(BANK_GRASS)}, ${rgb(BANK_SCRUB)}, clump );
-  vec3 bare = ${rgb(BANK_SAND)} * ( 0.82 + 0.3 * fcCoverNoise( p * 2.7 ) );
+  float px = max( length( dFdx( p ) ), length( dFdy( p ) ) );
+  float fine = 1.0 - smoothstep( 0.08, 0.3, px ), mid = 1.0 - smoothstep( 0.3, 1.0, px );
+  vec2 q = mat2( 0.8, -0.6, 0.6, 0.8 ) * p, r = mat2( 0.6, 0.8, -0.8, 0.6 ) * p;
+  vec2 warp = vec2( fcCoverNoise( q * 0.33 + 5.2 ), fcCoverNoise( r * 0.29 + 1.7 ) ) - 0.5;
+  float broad = fcCoverNoise( ( p + warp * 4.0 ) * 0.09 );
+  float clumps = mix( 0.5, fcCoverNoise( q * 0.45 + warp * 1.6 + 11.7 ), mid );
+  float tufts = mix( 0.5, fcCoverNoise( r * 1.35 + warp * 2.1 ), fine );
+  float specks = mix( 0.5, fcCoverNoise( q * 3.1 + 4.4 ), fine );
+  float scrub = smoothstep( 0.52, 0.63, clumps * 0.62 + broad * 0.2 + tufts * 0.18 );
+  float open = fcCoverNoise( ( q + warp * 3.0 ) * 0.17 + 20.3 ) * 0.36 + mix( 0.5, fcCoverNoise( r * 0.52 + warp * 2.4 + 8.8 ), mid ) * 0.32 + tufts * 0.19 + specks * 0.13;
+  sand = smoothstep( 0.6, 0.71, open ) * ( 1.0 - scrub ) * ( 0.26 + 0.3 * specks );
+  // Dry grass in its own drifts and thinning out around each sandy spot.
+  float straw = smoothstep( 0.46, 0.74, fcCoverNoise( r * 0.21 + warp * 1.2 + 9.1 ) * 0.5 + tufts * 0.3 + specks * 0.2 );
+  straw = max( straw, smoothstep( 0.51, 0.61, open ) ) * ( 1.0 - scrub );
+  vec3 plants = mix( ${rgb(BANK_GRASS)}, ${rgb(BANK_SCRUB)}, scrub ) * ( 0.86 + 0.28 * tufts );
+  plants = mix( plants, ${rgb(BANK_STRAW)}, straw * 0.5 );
+  vec3 bare = ${rgb(BANK_SAND)} * ( 0.9 + 0.2 * specks );
   return mix( albedo, mix( plants, bare, sand ), bank );
 }
-// After the cover: coastal plants are grey-green and straw, not lawn green.
+// After the cover: coastal plants are a little greyer and drier than lawn.
 vec3 fcBankTone( vec3 lit, float bank, float sand ) {
-  vec3 dune = dot( lit, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 1.06, 1.0, 0.7 );
-  return mix( lit, dune, 0.62 * bank * ( 1.0 - sand ) );
+  vec3 dune = dot( lit, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.99, 1.0, 0.66 );
+  return mix( lit, dune, 0.42 * bank * ( 1.0 - sand ) );
 }
 `;
