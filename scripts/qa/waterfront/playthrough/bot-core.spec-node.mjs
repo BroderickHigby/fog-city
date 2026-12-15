@@ -64,6 +64,13 @@ test('things on the road are measured along the path, round a bend too', () => {
   assert.ok(Math.abs(b.vl) > 2.9 && Math.abs(b.va) < .1, 'and it moves across it');
 });
 
+test('the planner keeps an old offset inside the bounds', () => {
+  // (a wide thing blocks every offset from -2.5 to 2.5; the last offset, -4 m, is free, but out of the bounds now)
+  const things = alongPath(straight, [thing({ x: 0, z: -25, r: 2 })], 60);
+  const plan = planAround(car({ speed: 12 }), things, { top: 16, min: -2.5, max: 2.5, now: -4 });
+  assert.ok(plan.offset >= -2.5 && plan.offset <= 2.5, `offset ${plan.offset}`);
+});
+
 test('a parked car in the lane: the driver goes to its side, and is across before it gets there', () => {
   const things = alongPath(straight, [thing({ x: 1.2, z: -25 })], 60);
   const plan = planAround(car({ speed: 12 }), things, { top: 16, min: -4, max: 2 });
