@@ -27,6 +27,7 @@ import { createCinema } from './cinema.js';
 import { cinemaLights } from './cinema-lights.js';
 import { LATE_LAYER, lateUniforms, routeLate } from './late.js';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { useTextureLevel } from './texture-roles.mjs';
 
 let chunksPatched = false;
 /** Shader chunk changes, made once before any program compiles: a soft fade at the shadow map's
@@ -66,7 +67,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const lowFog = installLowFog(lowFogFromParams(query));
   const day = applyDay(PRESETS, s.day, { time: timeFromParams(query), dayOfYear });
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
-  T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
+  T.Texture.DEFAULT_ANISOTROPY = useTextureLevel(s, maxAniso); // (also the level of the city's texture roles: look/texture-roles.mjs)
   installSoftShadow(s.shadowTaps);
   patchChunks(s.mipBias, s.shadow.edge, manualShadows);
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
@@ -255,7 +256,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     s = typeof next === 'string' ? lookSettings(next) : structuredClone(next);
     if (trailerLight && typeof next === 'string') s = trailerSettings(s, trailerLight);
     stats.level = s.level;
-    T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
+    T.Texture.DEFAULT_ANISOTROPY = useTextureLevel(s, maxAniso);
     configureShadow();
   }
 

@@ -117,6 +117,7 @@ import { createNightMaterials } from '../src/render/props.ts';
 import { waitForSurfaceMaps } from './air-perf/texture-gate.js';
 import { loadSurfaceTextures } from '../src/render/surface-textures.ts';
 import { loadFacadeTextures } from '../src/render/facade-textures.ts';
+import { roleAnisotropy } from './look/texture-roles.mjs';
 import { NightLights } from '../src/render/lights.ts';
 import { markParkTerrain, projectParkOverview } from './golden-gate-park/terrain-material.js';
 import { parkShapes, tintParks } from '../src/render/parks.ts';
@@ -202,8 +203,8 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   // Install these patches before the scans and atlas wrap the same shared shaders.
   installNearCover(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
-  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
-  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
+  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: roleAnisotropy('ground'), waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
+  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: roleAnisotropy('facade') });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });

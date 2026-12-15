@@ -193,7 +193,8 @@ export function loadSurfaceTextures(
   const loaded: SurfaceName[] = [], failed: SurfaceName[] = [];
   const owned: THREE.Texture[] = [];
   const restore: Array<() => void> = [];
-  const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
+  // (up to 16, the most WebGL gives: roads and sidewalks are the most grazing surfaces; the caller picks by level)
+  const anisotropy = Math.max(1, Math.min(16, Math.floor(options.anisotropy ?? 4)));
   const ready = Promise.all((["asphalt", "concrete"] as const).map(async kind => {
     const outcomes = await Promise.allSettled((["albedo", "normal", "orm"] as const).map(async channel => {
       const path = `${SURFACE_TEXTURE_ROOT}${kind}_${channel}.webp`;
