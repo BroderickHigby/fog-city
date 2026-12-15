@@ -22,6 +22,17 @@ test('the grid, the first 150 m and the north pinch are clear; far from the cour
   assert.ok(cars.some((v) => !leavesForRace(v, { s: 2100, dist: 3 }, { ...north, north: false })));
 });
 
+test('a course\'s keep-clear blocks are clear (the wharf course\'s Hyde St block); before and after them about half stay', () => {
+  const wharf = { start: 50, finish: 2784, north: false, keep: [[1030, 1200]] };
+  for (const s of [1030, 1127, 1200]) assert.ok(cars.every((v) => leavesForRace(v, { s, dist: 3 }, wharf)), 'clear at ' + s);
+  for (const s of [1000, 1230]) {
+    const left = cars.filter((v) => leavesForRace(v, { s, dist: 3 }, wharf)).length;
+    assert.ok(left > 70 && left < 130, `at ${s} m: left ${left}`);
+  }
+  // (a side street more than 30 m from the course keeps its cars, block or not)
+  assert.ok(cars.every((v) => !leavesForRace(v, { s: 1127, dist: RACE_TRAFFIC.near + 1 }, wharf)));
+});
+
 test('traffic gives way to the racers: the wrapped update passes them as cars to yield to', () => {
   const seen = [];
   const traffic = { update: (c, p, t, people, others = []) => seen.push(others) };
