@@ -23,6 +23,17 @@ test('the committed scene.json is what the exporter makes from the game files no
   assert.deepEqual(Object.keys(committed.files).sort(), [...fresh.files.keys()].sort());
 });
 
+test("junctions carry the web game's asphalt patch, crosswalks and stop bars", () => {
+  const city = readFCMesh(fresh.files.get('city.fcm'));
+  const node = city.header.nodes.find((n) => n.name === 'junctions');
+  assert.ok(node, 'a junctions node');
+  const names = node.parts.map((p) => city.header.materials[p.material].name);
+  assert.ok(names.includes('road-paint'), 'crosswalk and stop bar paint');
+  assert.ok(names.some((n) => /^road-\d/.test(n)), 'asphalt patches in the road materials');
+  const slice = JSON.parse(sliceText);
+  for (const id of ['n24572000', 'n24570000']) assert.ok(slice.markings.junctions.some((j) => j.id === id), `${id} (Washington St, Broadway) corrected junction`);
+});
+
 test('every mesh file reads back whole, with the cab rigged as the game rigs it', () => {
   for (const [name, bytes] of fresh.files) {
     if (!name.endsWith('.fcm')) continue;
@@ -114,8 +125,7 @@ test('the taxi the game drives sits on the roads the app draws, the whole way up
   const onRoad = gaps.filter((g) => g > -0.07 && g < 0.15).length / gaps.length;
   assert.ok(gaps.length > 100);
   assert.ok(mean > -0.05 && mean < 0.1, `tyres sit on the drawn road, not in it or above it (mean ${mean.toFixed(3)} m)`);
-  assert.ok(onRoad >= 0.95, `tyres on the drawn road for ${(onRoad * 100).toFixed(1)}% of the drive`);
-  // Known gap (visionos/README.md): two junction crossings where the web game's street detail layer
-  // draws a surface the tile export lacks; the tyres pass 24 cm over the bare tile ground there.
-  assert.ok(Math.abs(worst) < 0.3, `worst gap ${worst.toFixed(3)} m`);
+  assert.ok(onRoad >= 0.99, `tyres on the drawn road for ${(onRoad * 100).toFixed(1)}% of the drive`);
+  // (at Washington St and Broadway only the junction patches cover the median the tiles leave open)
+  assert.ok(Math.abs(worst) < 0.16, `worst gap ${worst.toFixed(3)} m`);
 });

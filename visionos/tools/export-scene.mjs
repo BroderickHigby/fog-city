@@ -24,6 +24,7 @@ import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs'
 import { SLICE_FILE } from './export-slice.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
+import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -302,6 +303,34 @@ async function exportCity(slice) {
     name,
     parts: [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p })),
   }));
+
+  // Junctions, as the web game's street-detail layer draws them (src/render/street-detail.ts):
+  // the asphalt patch over each junction box with the road material, then the crosswalks and
+  // stop bars, built by the game's own buildMarkingMeshes from the slice's corrected records.
+  const junctions = (slice.markings?.junctions ?? []).map(decodeJunction).filter(Boolean);
+  if (junctions.length) {
+    const world = restoreWorld(slice);
+    const marks = buildMarkingMeshes(junctions, (x, z) => meshGroundHeight(world, x, z) ?? 0);
+    const asMesh = (m) => ({ pos: m.positions, nrm: m.normals, indices: m.indices });
+    const parts = new Map();
+    const patch = asMesh(marks.patch), stride = marks.patch.colors.length / (marks.patch.positions.length / 3);
+    const byMat = new Map();
+    for (let f = 0; f < patch.indices.length / 3; f++) {
+      const v = patch.indices[f * 3];
+      const rgb = [0, 1, 2].map((k) => round(marks.patch.colors[v * stride + k] / 255, 4));
+      const mat = matRoad(roadK.of(rgb));
+      (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
+    }
+    for (const [mat, tris] of byMat) parts.set(mat, gather(patch, tris, { uv: (v) => [patch.pos[v * 3] / 3, -patch.pos[v * 3 + 2] / 3] }));
+    const paint = asMesh(marks.paint);
+    if (paint.indices.length) {
+      const pc = marks.paint.colors, ps = pc.length / (marks.paint.positions.length / 3), n = pc.length / ps;
+      const mean = [0, 1, 2].map((k) => { let t = 0; for (let i = 0; i < n; i++) t += pc[i * ps + k]; return t / n / 255; });
+      const mat = material('road-paint', () => ({ base: base(mean), roughness: 0.7, metallic: 0, baseTex: null }));
+      parts.set(mat, gather(paint, Array.from({ length: paint.indices.length / 3 }, (_, f) => f), { uv: () => [0, 0] }));
+    }
+    nodes.push({ name: 'junctions', parts: [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p })) });
+  }
   return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId } }), materials: materials.length, chunks: nodes.length };
 }
 

@@ -108,7 +108,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     (no JIT) timing stays within budget;
   - every exported mesh reads back whole, the cab is rigged, the sky is the game's;
   - the taxi's rendered tyre contact sits on the roads the app draws all the way up the
-    Embarcadero;
+    Embarcadero (within 16 cm everywhere, junction patches included);
   - the mirrored input mapping and contact wiring still match `waterfront/main.js`.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK.
@@ -124,7 +124,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 16 of 16 pass; every export is fresh.
+- Node checks: 17 of 17 pass; every export is fresh.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7): the Swift kit's 20 tests pass (RealityKit tests
   skipped there: RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in
   Apple's JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same
@@ -163,8 +163,11 @@ These are wired in the web game's scene code rather than in shared modules, so t
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
 apron's tyre height, pier decks and pier sheds, side-street kerbs off the route, knockable lamp
 posts and street furniture along the route, traffic, parked cars and people, driving into the
-water, road markings, night lighting, and the city beyond about 1.1 km of the route (only the
-landmarks stand out there). The web game's street detail layer draws junction surfaces the tile
-export lacks: at two crossings the tyres pass about 24 cm over the bare tile ground. Street
-props are simple stand-ins at the game's positions. The desk preview's sky is rotated (preview
-only).
+water, lane stripes, night lighting, and the city beyond about 1.1 km of the route (only the
+landmarks stand out there). Street props are simple stand-ins at the game's positions. The desk
+preview's sky is rotated (preview only).
+
+Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
+each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the
+corrected junction records the slice carries. At Washington St and Broadway those patches are
+what covers the median the tile ribbons leave open.

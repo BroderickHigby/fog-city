@@ -185,6 +185,11 @@ export async function exportSlice(id = 'embarcadero') {
   }
 
   const props = world.props.filter((p) => distance(p.x, p.z) <= reach);
+  // Junction records (street-markings.json after the game's own corrections, world.mjs
+  // prepareStreetDetail): the scene draws each junction's asphalt patch, crosswalks and stop bars
+  // from them with the web game's renderer code (src/render/street-markings.ts).
+  const markings = await loaded.streetJson('street-markings.json');
+  const junctions = (markings?.junctions ?? []).filter((r) => distance(r.x, r.z) <= reach + 30);
   const routeEdges = new Set(itinerary.edges.map((e) => e.id));
   const edges = roads.edges.filter((e) => routeEdges.has(e.id) || lineDistance(distance, e.points) <= reach + 30);
   const nodeIds = new Set(edges.flatMap((e) => [e.a, e.b]));
@@ -243,6 +248,7 @@ export async function exportSlice(id = 'embarcadero') {
     props,
     roads: sliceRoads,
     lawns: { ...lawns, grass },
+    markings: { junctions },
     landmarks,
     render: { tiles: drawTiles },
     audio: {
