@@ -93,3 +93,42 @@ test('the race canvas textures hold sRGB colour (they read washed out as linear 
     assert.match(fn, /Object\.assign\(new T\.CanvasTexture\(canvas\), \{ colorSpace: T\.SRGBColorSpace \}\)/, name);
   }
 });
+
+test('a site that had its own number keeps it on Low and never goes under it; Medium and up lift it to the role', () => {
+  const lifted = (role, before) => LOOK_LEVELS.map((l) => textureRole(role, { level: l, anisotropy: lookSettings(l).anisotropy, maxAnisotropy: 16, before }).anisotropy);
+  // (LOOK_LEVELS: low, medium, high, ultra, cinema)
+  assert.deepEqual(lifted('ground', 4), [4, 16, 16, 16, 16], 'a plaza at 4: Low as before, Medium and up the maximum');
+  assert.deepEqual(lifted('ground', 8), [8, 16, 16, 16, 16]);
+  assert.deepEqual(lifted('facade', 4), [4, 8, 16, 16, 16]);
+  assert.deepEqual(lifted('facade', 8), [8, 8, 16, 16, 16]);
+  assert.deepEqual(lifted('sign', 4), [4, 8, 16, 16, 16]);
+  assert.deepEqual(lifted('sign', 8), [8, 8, 16, 16, 16], 'a sign at 8 is not cut to the level\'s 4 on Low');
+  assert.deepEqual(lifted('prop', 4), [4, 8, 8, 8, 8]);
+  assert.deepEqual(lifted('prop', 8), [8, 8, 8, 8, 8]);
+  assert.deepEqual(lifted('sprite', 2), [2, 2, 2, 2, 2]);
+  for (const role of TEXTURE_ROLES) for (const before of [1, 2, 4, 6, 8, 16]) {
+    const v = lifted(role, before);
+    assert.equal(v[0], before, `${role} ${before}: Low keeps the site's number`);
+    for (let i = 1; i < v.length; i++) {
+      assert.ok(v[i] >= before, `${role} ${before} at ${LOOK_LEVELS[i]}: never under the site's number`);
+      assert.equal(v[i], Math.max(before, at(role, LOOK_LEVELS[i]).anisotropy));
+    }
+  }
+  // (no number, or nonsense: the role alone; the renderer maximum still caps; 64 is 16)
+  for (const none of [undefined, null, 0, NaN, -2, 'x']) assert.deepEqual(lifted('ground', none), LOOK_LEVELS.map((l) => at('ground', l).anisotropy), String(none));
+  assert.equal(textureRole('ground', { level: 'low', anisotropy: 4, maxAnisotropy: 4, before: 8 }).anisotropy, 4);
+  assert.equal(textureRole('sign', { level: 'high', anisotropy: 16, maxAnisotropy: 16, before: 64 }).anisotropy, 16);
+  useTextureLevel(lookSettings('medium'), 16);
+  assert.equal(roleAnisotropy('ground', 4), 16);
+  assert.equal(roleAnisotropy('sign', 4), 8);
+  useTextureLevel(lookSettings('low'), 16);
+  assert.equal(roleAnisotropy('ground', 4), 4);
+  assert.equal(roleAnisotropy('sign', 8), 8);
+});
+
+test('the window atlas takes the facade role and its loader lets 16 through to the colour sheets', () => {
+  assert.match(source('../city.js'), /loadWindowAtlas\(shared, bytes, \{ anisotropy: roleAnisotropy\('facade'\), tier:/);
+  const atlas = source('../../src/render/window-atlas.ts');
+  assert.match(atlas, /const anisotropy = Math\.max\(1, Math\.min\(16, Math\.floor\(options\.anisotropy/);
+  assert.match(atlas, /texture\.anisotropy = colour \? anisotropy : 1;/, 'the depth sheet (data read several times per pixel) stays 1x');
+});

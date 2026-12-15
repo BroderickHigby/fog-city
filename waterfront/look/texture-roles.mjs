@@ -25,6 +25,13 @@
 // Low's ground and facade values are the 8 the city used before roles, so Low costs what it did. Every role but
 // lookup is trilinear with mipmaps (a texture without them shimmers at a distance); `colour: false` (normal,
 // roughness/ORM, masks, depth) is linear data, colour is sRGB.
+//
+// A site that had its own number (`t.anisotropy = 4` on a plaza, 8 on a pier shed) passes it as `before`:
+//   t.anisotropy = roleAnisotropy('ground', 4);
+// Low keeps exactly `before` (Low costs what it did, and loses nothing), and no level goes under it; Medium and up
+// take the role's value when that is higher. So a plaza that was 4 everywhere is 16 on Medium and High, a sign
+// that was 8 stays 8 on Medium and is 16 on High. The spec's audit (texture-roles.spec-node.mjs) counts the sites
+// that still hard-code a number and fails when a new one appears.
 import { LinearFilter, LinearMipmapLinearFilter, NoColorSpace, SRGBColorSpace } from 'three';
 
 export const TEXTURE_ROLES = Object.freeze(['ground', 'facade', 'sign', 'prop', 'sprite', 'lookup']);
@@ -53,12 +60,16 @@ function anisotropyAt(role, lifted, level, max) {
  *   anisotropy     that level's `anisotropy` (lookSettings(level).anisotropy)
  *   maxAnisotropy  the renderer's maximum (renderer.capabilities.getMaxAnisotropy())
  *   colour         true: the texture holds colour (sRGB); false: data (linear)
+ *   before         the site's own number before roles, if it had one: Low keeps it, no level goes under it
  * Returns { role, anisotropy, minFilter, magFilter, generateMipmaps, colorSpace } in three's constants.
  */
-export function textureRole(role, { level = 'high', anisotropy = MAX_ANISOTROPY, maxAnisotropy = MAX_ANISOTROPY, colour = true } = {}) {
+export function textureRole(role, { level = 'high', anisotropy = MAX_ANISOTROPY, maxAnisotropy = MAX_ANISOTROPY, colour = true, before } = {}) {
   const id = TEXTURE_ROLES.includes(role) ? role : 'sprite';
   const max = Math.min(MAX_ANISOTROPY, whole(maxAnisotropy, 1));
-  const wanted = anisotropyAt(id, LIFTED_LEVELS.includes(level), Math.min(MAX_ANISOTROPY, whole(anisotropy, 1)), max);
+  const lifted = LIFTED_LEVELS.includes(level);
+  const byRole = anisotropyAt(id, lifted, Math.min(MAX_ANISOTROPY, whole(anisotropy, 1)), max);
+  const kept = Math.min(MAX_ANISOTROPY, whole(before, 0)); // 0: the site had no number of its own
+  const wanted = !kept ? byRole : lifted ? Math.max(byRole, kept) : kept;
   const mipmaps = id !== 'lookup';
   return {
     role: id,
@@ -81,9 +92,9 @@ export function useTextureLevel(settings, maxAnisotropy) {
   return Math.max(1, Math.min(max, current.anisotropy));
 }
 
-/** The anisotropy of `role` at the running look's level. */
-export function roleAnisotropy(role) {
-  return textureRole(role, current).anisotropy;
+/** The anisotropy of `role` at the running look's level; `before`: the site's own number before roles (see above). */
+export function roleAnisotropy(role, before) {
+  return textureRole(role, { ...current, before }).anisotropy;
 }
 
 /** Give `texture` the filtering of `role` at the running look's level (before its first upload). Returns it. */

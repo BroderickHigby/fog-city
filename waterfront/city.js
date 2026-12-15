@@ -208,7 +208,7 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: roleAnisotropy('facade') });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
-  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
+  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: roleAnisotropy('facade'), tier: low ? 'low' : 'high' });
   // Window recesses, reveals and Fresnel glass on Medium and High (city-facades/facade-depth.js).
   if (!low) installFacadeDepth(shared);
   const loader = createTileLoader();

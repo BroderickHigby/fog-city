@@ -259,7 +259,7 @@ export function loadWindowAtlas(
   let state: WindowAtlas["state"] = "loading";
   const owned: THREE.Texture[] = [];
   const restore: Array<() => void> = [];
-  const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
+  const anisotropy = Math.max(1, Math.min(16, Math.floor(options.anisotropy ?? 4)));
   // Low tier: 1024 px sheets, no depth sheet and no reveal (2 colour reads per near window pixel, 11 MB of textures).
   const low = options.tier === "low";
   const steps = low ? 0 : Math.max(0, Math.min(12, Math.floor(options.steps ?? WINDOW_ATLAS_STEPS)));
