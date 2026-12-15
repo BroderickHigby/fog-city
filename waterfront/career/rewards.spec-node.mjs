@@ -3,7 +3,7 @@
 // grants nothing twice (the real progress store on a fake storage); none is for sale; the words.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PRIZES, prizeAtRank, rankPrizes, nextRankPrize, relicSets, holds, earnedBy, toGrant, prizeName, whereText, rankLine, prizeNote, nextPrizeText, prizeRows } from './rewards.mjs';
+import { PRIZES, prizeAtRank, rankPrizes, nextRankPrize, relicSets, holds, earnedBy, toGrant, prizeName, whereText, whereAll, rankNote, prizeNote, nextPrizeText, prizeRows, nextPrize } from './rewards.mjs';
 import { RANKS, MAX_RANK, standing } from './ranks.mjs';
 import { RELICS, SETS } from '../relics/relics.mjs';
 import { CITY_STEPS } from '../streets-driven/rules.mjs';
@@ -128,10 +128,15 @@ test('the words: the note names the prize and where it is; short enough for the 
   const pearl = itemOf('paint', 'marine-layer-pearl'), dial = itemOf('horn', 'dial-up');
   assert.equal(prizeName(pearl), 'Marine layer pearl paint');
   assert.equal(whereText(dial), 'In the garage, Horn');
-  assert.equal(rankLine([pearl]), 'Prize: Marine layer pearl paint · in the garage');
-  assert.equal(rankLine([pearl, dial]), 'Prizes: Marine layer pearl and Dial-up · in the garage');
-  assert.equal(rankLine(rankPrizes(1, 12)), '4 prizes · in the garage');
-  assert.equal(rankLine([]), null);
+  // (the rank-up note: the brief's "Rank 6 · Fog Squinter · Fog grey pearl is yours", with the prize as the title)
+  const plain = (n) => ({ ...n, label: n.label.replace(/\u00a0/g, ' ') });
+  assert.deepEqual(plain(rankNote(6, 'Fog Squinter', [pearl], '+$150')), { label: 'New rank 6 · Fog Squinter', title: 'Marine layer pearl paint is yours', line: 'In the garage, Paint · +$150' });
+  assert.deepEqual(plain(rankNote(12, 'Tip Jar Optimist', rankPrizes(1, 12), '')), { label: 'New rank 12 · Tip Jar Optimist', title: '4 prizes are yours', line: 'In the garage, Paint and Horn' });
+  // (the label breaks only after the dot)
+  assert.deepEqual(rankNote(27, "Algorithm's Nemesis", [pearl]).label.split(' '), ['New\u00a0rank\u00a027', '·', "Algorithm's\u00a0Nemesis"]);
+  assert.equal(rankNote(4, 'Hill Starter', [], '+$100'), null);
+  assert.equal(whereAll([pearl]), 'In the garage, Paint');
+  assert.equal(whereAll([dial, pearl, dial]), 'In the garage, Horn and Paint');
   assert.deepEqual(prizeNote([dial], { by: 'relic-set', name: 'Dot-com' }), { label: 'Dot-com set · prize', title: 'Dial-up horn is yours', line: 'In the garage, Horn' });
   assert.deepEqual(prizeNote([itemOf('paint', 'street-sign-green')], { by: 'city', percent: 10 }), { label: '10% of the city · prize', title: 'Street sign green paint is yours', line: 'In the garage, Paint' });
   assert.equal(prizeNote(rankPrizes(1, 9)).title, '3 prizes are yours');
@@ -139,7 +144,8 @@ test('the words: the note names the prize and where it is; short enough for the 
   assert.equal(prizeNote([]), null);
   for (const it of PRIZES) {
     assert.ok(prizeName(it).length <= 28, prizeName(it));
-    assert.ok(rankLine([it]).length <= 52, rankLine([it]));
+    const n = rankNote(it.earn.rank ?? 30, "Algorithm's Nemesis", [it], '+$500');
+    assert.ok(n.label.length <= 34 && n.title.length <= 36 && n.line.length <= 36, JSON.stringify(n));
     assert.ok(prizeNote([it]).title.length <= 36, prizeNote([it]).title);
   }
 });
@@ -167,4 +173,26 @@ test('prizeRows: what the Career page shows, with the garage and without it', ()
   const silver = withGarage.find((r) => r.item.id === 'curb-scrape-silver');
   assert.deepEqual([silver.earned, silver.owned, silver.inUse], [true, true, true]);
   assert.equal(withGarage.find((r) => r.item.id === 'marine-layer-pearl').earned, false);
+  // (how far, for a prize not earned yet: the relics of its set, all fifty, the city's percent; nothing for a rank)
+  const dotcom = setIds('dotcom'), some = [...dotcom.slice(0, 3), setIds('ai')[0]];
+  const far = prizeRows({ rank: 1, relics: some, city: 4.276 }, null);
+  const detail = (id) => far.find((r) => r.item.id === id).detail;
+  assert.equal(detail('dial-up'), '3 of 10 found');
+  assert.equal(detail('hallucination-pearl'), '1 of 10 found');
+  assert.equal(detail('boom-and-bust'), '4 of 50 found');
+  assert.equal(detail('street-sign-green'), '4.27% now');
+  assert.equal(detail('curb-scrape-silver'), null);
+  // (earned: no detail; the city not known yet: none either)
+  const done = prizeRows({ rank: 1, relics: dotcom, city: null }, null);
+  assert.equal(done.find((r) => r.item.id === 'dial-up').detail, null);
+  assert.equal(done.find((r) => r.item.id === 'dial-up').earned, true);
+  assert.equal(done.find((r) => r.item.id === 'street-sign-green').detail, null);
+});
+
+test('nextPrize: the next rank prize beside the next rank, with the XP to it', () => {
+  const rankXp = (n) => RANKS[n - 1]?.xp;
+  assert.deepEqual(nextPrize(standing(0), rankXp), { rank: 3, item: itemOf('paint', 'curb-scrape-silver'), need: 250 });
+  assert.equal(nextPrize(standing(1_000), rankXp).need, 800); // rank 5: the rank 6 pearl, 800 XP away
+  assert.equal(nextPrize(standing(1_800), rankXp).item.id, 'graveyard-navy'); // rank 6 reached: the next is rank 9
+  assert.equal(nextPrize(standing(400_000), rankXp), null);
 });

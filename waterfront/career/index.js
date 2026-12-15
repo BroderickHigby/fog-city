@@ -20,7 +20,7 @@ import { createChip } from './chip.js';
 import { createPanel } from './panel.js';
 import { createCareerPage } from './page.js';
 import { createPrizes, storedRelicIds } from './prizes.mjs';
-import { rankLine } from './rewards.mjs';
+import { rankNote } from './rewards.mjs';
 import { SETS } from '../relics/relics.mjs';
 
 /** The events that are worth XP (every one on the bus but the career's own `rank`). */
@@ -129,10 +129,12 @@ export function attachCareer(ctx, { pages = () => globalThis.__fogLoops?.section
       try { Promise.resolve(ctx.meter?.adjust?.('rank:' + n, rewardCents(n))).catch(() => {}); } catch (error) { console.warn('[career] pay', error); }
       ctx.emit('rank', { rank: n, title: titleOf(n), xp: s.xp });
     }
-    // (the prizes of the new ranks: the note names them, in place of the rank's quip)
+    // (the prizes of the new ranks: then the prize is the note's title, under "New rank 6 · Fog Squinter")
     let won = [];
     try { won = prizes.forRanks(from, to); } catch (error) { console.warn('[career] prizes', error); }
-    ctx.notes.note({ kind: 'rank', label: 'New rank ' + to + (cents ? ' · +' + money(cents) : ''), title: s.title, line: rankLine(won) ?? s.line, glyph: String(to), tone: 'gold', priority: 2, ...(won.length ? { ms: 6500 } : {}) });
+    const words = rankNote(to, s.title, won, cents ? '+' + money(cents) : '')
+      ?? { label: 'New rank ' + to + (cents ? ' · +' + money(cents) : ''), title: s.title, line: s.line };
+    ctx.notes.note({ kind: 'rank', ...words, glyph: String(to), tone: 'gold', priority: 2, ...(won.length ? { ms: 6500 } : {}) });
     party = to;
     lastUp = { from, to, cents, prizes: won.map((it) => it.id) };
   }

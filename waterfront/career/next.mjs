@@ -3,7 +3,7 @@
 // A driver who has just finished something should never have to wonder what else there is. Every candidate has
 // a kind and a cost: about how many minutes it is away. The list is the cheapest candidate of three different
 // kinds, the cheapest first, so it is never three time trials:
-//   rank        the next rank, when it is close ("180 XP to Fog Pilot")
+//   rank        the next rank, when it is close ("180 XP to Fog Pilot"), and its prize if it has one
 //   challenge   the nearest Playground challenge with no medal yet (when each has one: the nearest not yet gold)
 //   daily       today's shift, not driven yet
 //   rival       a rival who has asked for a rematch
@@ -33,7 +33,10 @@ function rankClose(s) {
   const step = next.xp - (s.floor ?? 0);
   if (next.need > 200 && next.need > step * 0.15) return null;
   const how = next.need <= XP.fare ? 'One fare will do it' : next.need <= XP.raceFinish ? 'A race will do it, or two fares' : next.need <= XP.raceWin ? 'A race win will do it' : 'Nearly there: keep driving';
-  return item('rank', next.need / XP_A_MINUTE, 'Next rank', count(next.need) + ' XP to ' + next.title, how + (next.cents > 0 ? ' · pays ' + dollars(next.cents) : ''));
+  // (a rank with a prize says so: "pays $150 and the Marine layer pearl paint")
+  const pays = next.cents > 0 ? ' · pays ' + dollars(next.cents) : '';
+  const prize = typeof next.prize === 'string' && next.prize ? (pays ? ' and the ' : ' · wins the ') + next.prize : '';
+  return item('rank', next.need / XP_A_MINUTE, 'Next rank', count(next.need) + ' XP to ' + next.title, how + pays + prize);
 }
 
 function nearestChallenge(list) {
@@ -113,7 +116,7 @@ function rowNear(rows, pages) {
 
 /**
  * The suggestions. `facts`, every part optional:
- *   standing     ranks.mjs standing(xp)
+ *   standing     ranks.mjs standing(xp); its `next` may carry `prize`, the name of the next rank's prize
  *   challenges   [{ id, kind, name, d (m from the player), medal (0 to 3, or 'bronze' | 'silver' | 'gold' | null) }]
  *   daily        { ready (today's shift is loaded), done (driven today), running, streak }
  *   rivals       [{ id, name }] who have asked for a rematch

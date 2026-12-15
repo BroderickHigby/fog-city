@@ -10,6 +10,7 @@
 // earnedBy(facts) is what the facts have earned; toGrant(facts, owns) is what to grant now.
 import { EARNED, earnText } from '../progress/catalog.mjs';
 import { RELICS, SETS } from '../relics/relics.mjs';
+import { cityPercentText } from '../streets-driven/rules.mjs';
 
 /** The order a driver meets the prizes in: the ranks, then the city, then the relic sets by era, then all. */
 const RULE_ORDER = Object.freeze({ rank: 0, city: 1, 'relic-set': 2, 'relic-all': 3 });
@@ -86,12 +87,28 @@ export const prizeName = (it) => it.name + ' ' + it.kind;
 /** Where a prize is: the garage, on its tab. */
 export const whereText = (it) => 'In the garage, ' + (it.kind === 'paint' ? 'Paint' : 'Horn');
 
-/** The rank-up note's line when the new rank brings prizes: "Prize: Marine layer pearl paint · in the garage". */
-export function rankLine(items) {
-  if (!items.length) return null;
-  if (items.length === 1) return 'Prize: ' + prizeName(items[0]) + ' · in the garage';
-  if (items.length === 2) return 'Prizes: ' + items[0].name + ' and ' + items[1].name + ' · in the garage';
-  return items.length + ' prizes · in the garage';
+const nb = (text) => String(text).replace(/ /g, '\u00a0');
+
+/** Where several prizes are: "In the garage, Paint", "In the garage, Paint and Horn". */
+export function whereAll(items) {
+  const kinds = [...new Set(items.map((it) => (it.kind === 'paint' ? 'Paint' : 'Horn')))];
+  return 'In the garage, ' + kinds.join(' and ');
+}
+
+/**
+ * The rank-up note when the new rank brings prizes, in the order a player reads it: "New rank 6 · Fog Squinter",
+ * "Marine layer pearl paint is yours", "In the garage, Paint · +$150" (`cash`: the rank's cash as text, or '').
+ * The prize is the title, so a phone that shows no line still names it. Null with no prize: the rank's own note.
+ */
+export function rankNote(rank, title, items, cash = '') {
+  if (!items?.length) return null;
+  const one = items.length === 1 ? items[0] : null;
+  return {
+    // (no break inside "New rank 6" or the title: a narrow card wraps after the dot, "New rank 6 ·" over "Fog Squinter")
+    label: nb('New rank ' + rank) + ' · ' + nb(title),
+    title: one ? prizeName(one) + ' is yours' : items.length + ' prizes are yours',
+    line: whereAll(items) + (cash ? ' · ' + cash : ''),
+  };
 }
 
 /**
@@ -117,13 +134,43 @@ export function nextPrizeText(rank) {
 }
 
 /**
- * Each prize as the Career page shows it: { item, label (what earns it: "Rank 9"), earned (its rule holds), owned,
- * inUse }. `data` is the progress store's data ({ owned, chosen }) or null when the garage is not there.
+ * Each prize as the Career page shows it: { item, label (what earns it: "Rank 9"), detail (how far, for a prize not
+ * earned yet: "3 of 10 found", "4.27% now", or null), earned (its rule holds), owned, inUse }.
+ * `facts`: { rank, relics (the relic ids found), city (percent or null) }. `data` is the progress store's data
+ * ({ owned, chosen }) or null when the garage is not there.
  */
-export function prizeRows(facts, data = null) {
-  const f = { ...facts, relics: facts?.relics && typeof facts.relics === 'object' && 'sets' in facts.relics ? facts.relics : relicSets(facts?.relics ?? []) };
+export function prizeRows(facts = {}, data = null) {
+  const given = facts?.relics && typeof facts.relics === 'object' && 'sets' in facts.relics ? facts.relics : null;
+  const ids = given ? null : new Set(facts?.relics ?? []);
+  const f = { ...facts, relics: given ?? relicSets(ids) };
+  // (how many of each set are found: only from the ids)
+  const inSet = new Map();
+  let foundAll = 0;
+  if (ids) {
+    for (const r of RELICS) {
+      const c = inSet.get(r.set) ?? { found: 0, total: 0 };
+      c.total++;
+      if (ids.has(r.id)) { c.found++; foundAll++; }
+      inSet.set(r.set, c);
+    }
+  }
   return PRIZES.map((it) => {
-    const owned = Boolean(data?.owned?.[it.kind]?.includes(it.id));
-    return { item: it, label: earnText(it.earn), earned: owned || holds(it, f), owned, inUse: owned && data?.chosen?.[it.kind] === it.id };
+    const e = it.earn, owned = Boolean(data?.owned?.[it.kind]?.includes(it.id)), earned = owned || holds(it, f);
+    let detail = null;
+    if (!earned && e.by === 'relic-set' && inSet.has(e.set)) detail = inSet.get(e.set).found + ' of ' + inSet.get(e.set).total + ' found';
+    else if (!earned && e.by === 'relic-all' && ids) detail = foundAll + ' of ' + RELICS.length + ' found';
+    else if (!earned && e.by === 'city' && Number.isFinite(f.city)) detail = cityPercentText(f.city) + ' now';
+    return { item: it, label: earnText(e), detail, earned, owned, inUse: owned && data?.chosen?.[it.kind] === it.id };
   });
+}
+
+/**
+ * The next rank's prize for the Career page's top, beside the next rank: { rank, item, need (XP to that rank) },
+ * or null once every rank prize is reached. `s` is ranks.mjs standing(xp); `rankXp(n)` the XP rank n starts at.
+ */
+export function nextPrize(s, rankXp) {
+  const next = nextRankPrize(s?.rank ?? 1);
+  if (!next) return null;
+  const at = rankXp(next.rank);
+  return { rank: next.rank, item: next.item, need: Number.isFinite(at) ? Math.max(0, at - (s?.xp ?? 0)) : null };
 }
