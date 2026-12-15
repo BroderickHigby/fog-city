@@ -11,6 +11,8 @@ const ready = new Map();
 function decoded(id, file, gltf) {
   const root = gltf.scene.getObjectByName(id) ?? gltf.scene;
   const tier = FLEET_TIER_FILES.indexOf(file);
+  // The far file's paint: every copy of it carries the pop-in fade's code (pop-in-fade/index.js fleetFarFade).
+  if (tier === 2) root.traverse((o) => { if (o.isMesh && o.material) o.material.userData.fcFleetFar = true; });
   if (!ready.has(id) || tier < ready.get(id).tier) ready.set(id, { tier, root });
   return root;
 }

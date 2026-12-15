@@ -141,13 +141,15 @@ export async function createFleetLighting(scene, group, cars = 32, { wait = true
       // (only the group's own world matrix is read here: air-perf 3, the subtree is brought up to date by the render)
       group.updateWorldMatrix(true, false);
       for (const car of adopted) {
-        if (!car.root.visible) continue;
+        // fade: the share of the car drawn as it dissolves in at the edge of its layer's range (pop-in-fade/)
+        const fade = car.fade ?? 1;
+        if (!car.root.visible || !(fade > 0)) continue;
         car.root.updateMatrix();
         m.multiplyMatrices(group.matrixWorld, car.root.matrix);
         nm.getNormalMatrix(m);
         const stop = 0.2 * car.level.tail * (1 - car.level.brake) + car.level.brake;
         for (const a of car.anchors) {
-          const lvl = a.role === 'tail' ? stop : 0.55 * headLevel;
+          const lvl = (a.role === 'tail' ? stop : 0.55 * headLevel) * fade;
           if (lvl < 0.01) continue;
           p.copy(a.centre).addScaledVector(a.normal, 0.03).applyMatrix4(m);
           n.copy(a.normal).applyMatrix3(nm).normalize();

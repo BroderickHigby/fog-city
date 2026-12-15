@@ -7,8 +7,14 @@ import { STREET_COLORS } from './fleet-colors.mjs';
 import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
 import { warm } from './load-time/warm.js';
+import { fleetFadeUniforms, popFade, popFadeShare } from './pop-in-fade/index.js';
+import { keepBoxes, parkedFade } from './pop-in-fade/fade.mjs';
 
 export { STREET_COLORS as PARKED_COLORS };
+// A parked car is drawn within its drawRange (this, unless its record says otherwise) of the viewer as it stood at
+// the last refresh, made each time the viewer has moved REFRESH_M metres (or every frame while a car is awake).
+export const PARKED_DRAW_M = 175;
+export const PARKED_REFRESH_M = 8;
 export async function createParkedView(scene, parked, vehicleSurface) {
   const shade = fleetShade(scene, parked.cars.length); // (shared with the traffic's: one draw)
   const models = new Map(),
@@ -24,6 +30,10 @@ export async function createParkedView(scene, parked, vehicleSurface) {
   const passCull = scene.isScene ? passCullFor(scene) : null;
   const culled = [];
   const bounds = new T.Box3(), partBox = new T.Box3(), centre = new T.Vector3();
+  // Cars dissolve in over the last 40 m before the cut (pop-in-fade/: their far form's paint); the lots drawn
+  // farther (a record's own drawRange) sit in keep boxes and keep their cut. None on Low or with ?popFade=off.
+  const fade = popFade.on ? parkedFade(PARKED_DRAW_M, PARKED_REFRESH_M) : null;
+  const fadeShared = fade && fleetFadeUniforms(fade.bands[0], keepBoxes(parked.cars, { range: PARKED_DRAW_M }));
   // Share one instanced draw for each source primitive. Preserve its local
   // transform, including quantization, pivots, and material properties.
   function instance(root, size) {
@@ -34,6 +44,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       if (!o.isMesh) return;
       const paint = o.material.name === 'paint';
       const mat = parkedFinish(o.material);
+      if (fadeShared) popFadeShare(mat, fadeShared); // (a far paint only: the others carry no fade)
       const mesh = new T.InstancedMesh(o.geometry, mat, size);
       if (mat.userData.fcPaneMirror) followSceneLight(mesh);
       mesh.castShadow = !mat.transparent;
@@ -85,7 +96,8 @@ export async function createParkedView(scene, parked, vehicleSurface) {
   });
   if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
   return function render(car, force = false) {
-    if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < 8 && !parked.cars.some((v) => v.awake))
+    if (fadeShared) fadeShared.eye.value.set(car.x, 0, car.z); // (every frame: the fade follows the viewer between refreshes)
+    if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < PARKED_REFRESH_M && !parked.cars.some((v) => v.awake))
       return;
     seenX = car.x;
     seenZ = car.z;
@@ -96,7 +108,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
         const c = v.state;
         if (v.taken) { tierOf.delete(v); continue; }
         const d2 = (c.x - car.x) ** 2 + (c.z - car.z) ** 2;
-        if (d2 > (v.drawRange ?? 175) ** 2) {
+        if (d2 > (v.drawRange ?? PARKED_DRAW_M) ** 2) {
           tierOf.delete(v);
           continue;
         }
