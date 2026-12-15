@@ -72,6 +72,25 @@ const AIR = {
   fog: { fresnelFar: 1, body: 1, town: 0 },
 };
 
+// The haze of Medium and up (look/haze.js; Low keeps three's fog): `share` of the haze layer (0: the plain fog),
+// its `floor` (m: below it the air has the fog's own density, so street views keep their haze) and its scale
+// `height` above (m: the air thins by e every `height` metres), and `follow`, the share of the horizon's own colour
+// change across the view (warm toward the sun, cool away; 0: one colour). The marine fog keeps its tuned wall.
+const HAZE = {
+  clear: { share: 0.6, height: 500, floor: 25, follow: 1 },
+  morning: { share: 0.7, height: 260, floor: 25, follow: 1 },
+  dusk: { share: 0.6, height: 320, floor: 25, follow: 1 },
+  'blue-hour': { share: 0.5, height: 400, floor: 25, follow: 1 },
+  night: { share: 0.5, height: 400, floor: 25, follow: 1 },
+  fog: { share: 0, height: 400, floor: 25, follow: 0.5 },
+};
+const HAZE_NONE = Object.freeze({ share: 0, height: 400, floor: 25, follow: 0 });
+
+/** The haze layer and colour of a weather id (an unknown id: the plain fog). A copy. */
+export function hazeLook(id) {
+  return { ...(Object.hasOwn(HAZE, id) ? HAZE[id] : HAZE_NONE) };
+}
+
 // The trailer finish (look/cinema.js). Bloom works on the display picture, so its threshold is a display value;
 // day and night ends blend by the shared night uniform. Shaft strengths are per weather.
 const CINEMA_OFF = { on: false };
