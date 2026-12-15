@@ -162,7 +162,9 @@ const jumps = {
       const slow = await s.step(`${c.name}: Retry (Y) too slow (${TOO_SLOW} m/s): no score`, async () => {
         if (pg(s.last).phase !== 'result') throw new StepFailed(`No result card to retry from (playground "${pg(s.last).phase}")`);
         const r = await runJump(s, c, TOO_SLOW, { from: 'result' });
-        if (r.result !== 'failed') throw new StepFailed(`A run at ${TOO_SLOW} m/s scored ${r.score} (${r.dist} m): too slow should get no air`, r);
+        // (a ramp truck throws the cab at any speed: there too slow must score less than flat out)
+        if (c.truck ? r.result === 'done' && best.ok && r.score >= (best.result?.score ?? 0) : r.result !== 'failed')
+          throw new StepFailed(`A run at ${TOO_SLOW} m/s scored ${r.score} (${r.dist} m): too slow should get ${c.truck ? 'less than flat out' : 'no air'}`, r);
         return r;
       });
       void slow;
