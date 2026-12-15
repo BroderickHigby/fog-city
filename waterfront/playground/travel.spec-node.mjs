@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardAllowed, jumpRefusal, jumpTarget } from './travel.mjs';
+import { cardAllowed, jumpRefusal, jumpTarget, startRefusal } from './travel.mjs';
 
 const wp = { x: 100, z: -50, id: null, name: 'Bay Street' };
 const free = { mode: 'driver', waypoint: wp };
@@ -51,4 +51,13 @@ test('no card during a fare under way, a race, a menu, or away from the wheel', 
   assert.equal(cardAllowed({ ...g, menuOpen: true }), false);
   assert.equal(cardAllowed({ ...g, mode: 'tour' }), false);
   assert.equal(cardAllowed({ ...g, car: null }), false);
+});
+
+test('the map\'s "Start now" is refused where "Jump there" is, with no waypoint needed', () => {
+  assert.equal(startRefusal({ mode: 'driver' }), null);
+  assert.equal(startRefusal({ mode: 'intro' }), 'Take the wheel first');
+  assert.equal(startRefusal({ mode: 'driver', fare: { phase: 'drop' } }), 'Finish the fare first');
+  assert.equal(startRefusal({ mode: 'driver', raceBusy: true }), 'Not during a race');
+  assert.equal(startRefusal({ mode: 'driver', runLive: true }), 'Not during a challenge run');
+  assert.equal(startRefusal({ mode: 'driver', fare: { phase: 'complete' } }), null);
 });
