@@ -1,6 +1,7 @@
 // The standalone preview shares the shipped SF tiles, models and textures with
 // the parent game. Build into a fresh folder, then put its index in service last.
 import { build } from 'vite';
+import { deferRenderer } from './menu-starts/defer.mjs';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
@@ -111,7 +112,8 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `if (typeof DecompressionStream !== 'undefined') {
+          `window.__fcStartPacks = () => {
+            if (typeof DecompressionStream === 'undefined') return;
             const inflate = (request, size) => request.then(r => {
               if (!r.ok || !r.body) return null;
               return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -157,7 +159,7 @@ await build({
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file, {priority: 'low'}), size))
             });
-          }` }];
+          };` }];
       },
     },
   }, {
@@ -169,6 +171,8 @@ await build({
     rollupOptions: {input: entries},
   },
 });
+const home = path.join(outDir, 'index.html');
+await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
