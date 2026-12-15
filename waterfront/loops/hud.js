@@ -17,6 +17,10 @@
 // test line sits where the left column begins, so the column starts lower (on a desktop only: the phone places
 // win over it).
 //
+// On a touch screen the left column starts under the street card (its small map and "Find a fare"); on a phone held
+// upright it goes under the Playground's "Clear waypoint" button while that shows; on a phone held sideways (the column
+// in the top middle, over the road) the relic radar steps aside while a note shows.
+//
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
 //     left column, so a left child from order 20 on (the relic radar, the notes) moves to the right column;
@@ -49,11 +53,17 @@ const CSS = `
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:50%;transform:translateX(-50%);width:min(270px,38vw);align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
+  /* (the column stands over the road here, and the Playground's waypoint arrow is under it from 150 px: while a note
+     shows, the relic radar steps aside, and comes back after) */
+  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>[data-order="20"]{display:none}
 }
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:232px;left:10px;width:min(250px,calc(100vw - 20px))}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:10px;width:min(190px,calc(50vw - 14px))}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:214px}
+  /* (the Playground's "Clear waypoint" button is in the middle at 240 px: the column goes under it, never over it,
+     since the gig tracker is a button and would take its taps) */
+  body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:278px}
 }
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
