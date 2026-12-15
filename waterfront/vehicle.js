@@ -10,7 +10,8 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
 import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
-import { finishGlass } from './cab-glass.js';
+import { finishGlass, finishLensCover } from './cab-glass.js';
+import { finishPaint, shadeWheelArch, wheelArchMaterials } from './cab-finish.js';
 import { fitHeadlight } from './taxi-lighting/lens.js';
 import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { loadCabModel, upgradeCabMaps } from './load-time/cab-detail.js';
@@ -144,19 +145,17 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     const material = o.material;
     for (const value of Object.values(material)) if (value?.isTexture) value.anisotropy = anisotropy;
     if (material.name === 'glass' || material.name === 'rear_lens_cover') o.castShadow = false;
-    if (material.name === 'rear_lens_cover') material.depthWrite = false;
+    if (material.name === 'rear_lens_cover') finishLensCover(material); // (a glossy clear-red cover, in the glass program)
     if (material.name === 'light_headlight') {
       headlights.push({ material, optics: fitHeadlight(material, headBulbs, led) });
     }
     if (material.name === 'paint') {
       paints.push(material);
-      material.metalness = 0.16;
-      material.roughness = 0.29;
-      material.clearcoat = 0.87;
-      material.clearcoatRoughness = 0.12;
+      finishPaint(material); // (a rough base coat under a polished lacquer: cab-finish.js)
     }
     if (material.name === 'glass') finishGlass(material, convertible);
   });
+  for (const material of wheelArchMaterials(model)) shadeWheelArch(material); // (the sky's light falls off under the arches)
   const shell = model.getObjectByName('body');
   const roof = new T.Box3().setFromObject(shell).max.y;
   const sign = convertible ? null : taxiSign();
