@@ -48,7 +48,8 @@ function append(part, primitive, matrix, trim, plates = null) {
   const positions = primitive.getAttribute('POSITION'), normals = primitive.getAttribute('NORMAL');
   const colors = primitive.getAttribute('COLOR_0'), material = primitive.getMaterial();
   const uv = plates && primitive.getAttribute('TEXCOORD_0');
-  const base = material.getName() === 'plate' ? [.55, .58, .6] : material.getBaseColorFactor();
+  const paint = material.getName() === 'paint';
+  const base = material.getBaseColorFactor();
   const normal = new Matrix3().getNormalMatrix(matrix);
   const point = new Vector3(), a = [];
   const vertex = (v, sheet) => {
@@ -59,13 +60,17 @@ function append(part, primitive, matrix, trim, plates = null) {
     }
     point.fromArray(normals.getElement(v, a)).applyNormalMatrix(normal);
     for (const n of point) part.normals.push(Math.round(n * 127));
-    if (trim) {
-      // (a plate shows its picture as it is; everything else its own colour through the white spot)
+    if (trim || paint) {
+      // The race sets the paint colour at runtime. Keep the model's roof
+      // shading as a multiplier and use white for unshaded body panels.
       const rgb = colors?.getElement(v, a);
-      for (let k = 0; k < 3; k++) part.colors.push(sheet ? 255 : Math.round(255 * base[k] * (rgb?.[k] ?? 1)));
+      for (let k = 0; k < 3; k++) {
+        const factor = paint ? 1 : base[k];
+        part.colors.push(sheet ? 255 : Math.round(255 * factor * (rgb?.[k] ?? 1)));
+      }
       part.colors.push(255);
-      for (const n of sheet ?? trim.white) part.uvs.push(Math.round(n * 65535));
     }
+    if (trim) for (const n of sheet ?? trim.white) part.uvs.push(Math.round(n * 65535));
     return part.positions.length / 3 - 1;
   };
   if (matrix.determinant() < 0) throw Error('Unexpected mirrored grid car');
@@ -128,9 +133,10 @@ export async function gridFleetBytes(source) {
         .setAttribute('POSITION', attribute(new Int16Array(part.positions)))
         .setAttribute('NORMAL', attribute(new Int8Array(part.normals)))
         .setIndices(doc.createAccessor().setBuffer(buffer).setType('SCALAR').setArray(new Uint16Array(part.indices)));
+      // Use one paint shader across all six cars, including the single-colour models.
+      if (part.colors.length) primitive.setAttribute('COLOR_0', attribute(new Uint8Array(part.colors), 'VEC4'));
       if (name === 'trim') {
-        primitive.setAttribute('COLOR_0', attribute(new Uint8Array(part.colors), 'VEC4'))
-          .setAttribute('TEXCOORD_0', attribute(new Uint16Array(part.uvs), 'VEC2'));
+        primitive.setAttribute('TEXCOORD_0', attribute(new Uint16Array(part.uvs), 'VEC2'));
         material.setBaseColorTexture(sheet);
       }
       if (name === 'fleet_glass') material.setBaseColorFactor([.045, .066, .084, .76])

@@ -15,7 +15,7 @@ import { GRID_FAMILIES, gridFleetBytes, plateOf, toSheet } from './grid-fleet.mj
 
 // (the starters carry one small picture, their plate sheet: Node has no picture decoder)
 globalThis.self ??= globalThis;
-globalThis.createImageBitmap ??= async () => ({ width: 384, height: 192, close() {} });
+globalThis.createImageBitmap ??= async () => ({ width: 384, height: 96, close() {} });
 
 const source = fileURLToPath(new URL('../../public/', import.meta.url));
 const fleet = join(source, 'models/waterfront-fleet');
@@ -64,6 +64,27 @@ test('one smaller grid download retains the mid silhouettes, wheels and separate
     const roles = new Map();
     stage.traverse(o => { if (o.isMesh) roles.set(o.material.name, o.material); });
     assert.equal(roles.get('paint').color.getHexString(), 'ff6600', id);
+    // Restyling gives the hatch and SUV a contrasting roof. Check the decoded
+    // starter against the actual mid body, including the fade along the pillars.
+    const paint = car.getObjectsByProperty('isMesh', true).find(o => o.material.name === 'paint');
+    const { position, color } = paint.geometry.attributes;
+    const roof = id === 'compact-hatch' || id === 'utility-suv';
+    assert.ok(roles.get('paint').vertexColors, id + ' multiplies the rival paint by the body colours');
+    const sourcePaint = [];
+    mid.traverse(node => {
+      for (const p of node.getMesh()?.listPrimitives() ?? []) {
+        if (p.getMaterial().getName() !== 'paint') continue;
+        const mask = p.getAttribute('COLOR_0');
+        for (let i = 0; i < p.getAttribute('POSITION').getCount(); i++)
+          sourcePaint.push(mask ? mask.getElement(i, [])[0] : 1);
+      }
+    });
+    assert.equal(sourcePaint.length, position.count);
+    assert.equal(sourcePaint.some(c => c < .03), roof, id + ' source canopy');
+    for (let i = 0; i < position.count; i++) {
+      const c = sourcePaint[i];
+      assert.ok([color.getX(i), color.getY(i), color.getZ(i)].every(v => Math.abs(c - v) < 1 / 255), id + ' paint ' + i);
+    }
     assert.ok(original.b > original.r && original.r < .15, id + ' dark glass');
     assert.ok(roles.get('fleet_glass').color.equals(original), id + ' untinted glass');
     assert.ok(roles.get('rear_lens').emissive.r > .3, id + ' rear lights');

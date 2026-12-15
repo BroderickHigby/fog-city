@@ -3,8 +3,8 @@
 
   python3 waterfront/load-time/grid-plates/make.py        (needs Pillow and NumPy; run from the repository root)
 
-The six starter cars on the opening grid carry no textures, so their plates were plain grey until the full
-models arrived. This cuts each family's plate out of the picture its full model already uses (the cream
+The six starter cars previously had plain grey plates until the full models arrived.
+This cuts each family's plate out of the picture its full model already uses (the cream
 plate in the body atlas of the four family cars, the plate picture of the two sports cars), packs the
 cuts (each distinct plate once) into one small sheet and writes where each came from and went to:
   plates.webp   the sheet (one picture for all six starters), with a plain white corner
