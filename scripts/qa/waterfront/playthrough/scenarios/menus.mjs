@@ -7,6 +7,7 @@ import { stopRaceByKeys, tapKey } from './bindings.mjs';
 import { rearm } from './starts.mjs';
 
 const PAGE = new URL('../keys.page.js', import.meta.url);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The menu, the focus and the parts of the game its buttons change. */
 const look = (s) => s.eval(() => {
@@ -33,12 +34,13 @@ const INPUTS = {
     up: (s) => tapKey(s, 'ArrowUp'),
     choose: (s) => tapKey(s, 'Enter'),
   },
+  // (a tap, then a short real-time wait so the next tap is a new press: the open menu may pause a race and its clock)
   pad: {
-    open: (s) => s.tap(9, 6),
-    close: (s) => s.tap(1, 6),
-    down: (s) => s.tap(13, 6),
-    up: (s) => s.tap(12, 6),
-    choose: (s) => s.tap(0, 6),
+    open: async (s) => { await s.tap(9, 6); await sleep(500); },
+    close: async (s) => { await s.tap(1, 6); await sleep(500); },
+    down: async (s) => { await s.tap(13, 6); await sleep(500); },
+    up: async (s) => { await s.tap(12, 6); await sleep(500); },
+    choose: async (s) => { await s.tap(0, 6); await sleep(500); },
   },
 };
 

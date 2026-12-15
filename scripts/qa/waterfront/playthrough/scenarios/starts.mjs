@@ -124,6 +124,16 @@ const sky = (s) => s.eval(() => {
 });
 const dist = (a, b) => Math.hypot(a.camera[0] - b.camera[0], a.camera[2] - b.camera[2]);
 
+/** Let `seconds` of frame time pass (in flight and in the start menu the sim and its clock stand still; the frames run). */
+async function frames(s, seconds) {
+  const t0 = (await s.eval(() => window.__pt.clock().simSeconds));
+  const end = Date.now() + Math.max(60, seconds * 6) * 1000;
+  while ((await s.eval(() => window.__pt.clock().simSeconds)) < t0 + seconds) {
+    if (Date.now() > end) throw new StepFailed(`${seconds} s of frames did not pass`);
+    await sleep(200);
+  }
+}
+
 async function fly(s, seconds) {
   // (W forward, then Shift for speed, E up, Q down, A and D to the side: the flight keys)
   const a = await sky(s);
@@ -131,7 +141,7 @@ async function fly(s, seconds) {
   for (const [keys, t] of plan) {
     const list = keys.split('+');
     for (const k of list) await s.page.keyboard.down(k);
-    try { await s.pass(t); } finally { for (const k of list.reverse()) await s.page.keyboard.up(k); }
+    try { await frames(s, t); } finally { for (const k of list.reverse()) await s.page.keyboard.up(k); }
   }
   const b = await sky(s);
   return { metres: +dist(a, b).toFixed(0), climb: +(b.camera[1] - a.camera[1]).toFixed(1), from: a.camera, to: b.camera };
@@ -139,12 +149,13 @@ async function fly(s, seconds) {
 
 export const flight = {
   id: 'flight-start-menu',
-  title: 'Flight: "Fly around" behind More, a minute in the air, back to the start menu, the drive, the menu\'s fly button, back to the taxi, drive on',
-  query: { fly: '1' },
+  title: 'Flight (?qa=1 shows "Fly around"): "Fly around" behind More, a minute in the air, back to the start menu, the drive, the menu\'s fly button, back to the taxi, drive on',
+  // (?fly=1 opens the game in flight, with no start menu; ?qa=1 shows "Fly around" in the start menu: flight-access.mjs)
+  query: { qa: '1' },
   page: PAGE,
   minutes: 25,
   async run(s) {
-    const open = await s.step('Open the game with ?fly=1', async () => { await s.boot(flight.query); return { focus: (await sky(s)).focus }; });
+    const open = await s.step('Open the game with ?qa=1', async () => { await s.boot(flight.query); return { focus: (await sky(s)).focus }; });
     if (!open.ok) return;
     const up = await s.step('More, then "Fly around", by keys', async () => {
       const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });
@@ -168,7 +179,7 @@ export const flight = {
     await s.step('"Back to start" returns to the start menu', async () => {
       await s.eval(() => document.getElementById('flight-return').focus());
       await tapKey(s, 'Enter');
-      await s.pass(1);
+      await frames(s, 1);
       const a = await sky(s);
       if (a.mode !== 'intro' || !a.intro) throw new StepFailed(`After "Back to start" the mode is "${a.mode}", the start menu ${a.intro ? 'shown' : 'hidden'}`, { a });
       return { mode: a.mode, focus: a.focus };
@@ -184,13 +195,17 @@ export const flight = {
     await s.step('The menu\'s "Fly around San Francisco", Esc back to the taxi', async () => {
       const a = await sky(s);
       await tapKey(s, 'Escape');
+      // ("Fly around San Francisco" sits in the menu's "More" fold: open it, as a player does)
+      await s.eval(() => document.querySelector('#options details.mc-pause-more summary')?.focus());
+      if (await s.eval(() => Boolean(document.querySelector('#options details.mc-pause-more:not([open])')))) await tapKey(s, 'Enter');
       for (let n = 0; n < 30 && await s.eval(() => document.activeElement?.id) !== 'fly-drive'; n++) { await tapKey(s, 'ArrowDown'); await s.pass(.2); }
+      if (await s.eval(() => document.activeElement?.id) !== 'fly-drive') throw new StepFailed('The down arrow did not reach "Fly around San Francisco"');
       await tapKey(s, 'Enter');
-      await s.until('flight', (v) => v.mode === 'flight', { sim: 10 });
+      await s.until('flight', (v) => v.mode === 'flight', { sim: 10, wall: 60 });
       const f = await fly(s, 20);
       const label = (await sky(s)).returnLabel;
       await tapKey(s, 'Escape');
-      await s.pass(1);
+      await frames(s, 1);
       const b = await sky(s);
       if (b.mode !== 'driver' || !b.hud) throw new StepFailed(`After Esc in flight the mode is "${b.mode}", the HUD ${b.hud ? 'shown' : 'hidden'}`, { b });
       if (Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z) > 2) throw new StepFailed('The taxi moved while the player flew', { a, b });
