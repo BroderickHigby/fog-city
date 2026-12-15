@@ -120,7 +120,7 @@ export function lowCloudColor(s, d, depth, toSun, dist = 0) {
   });
 }
 
-// The gradient's colour helpers, on their own so the Low dome (low-sky.js) runs the same GLSL.
+// The gradient's colour helpers, on their own (the Low dome, low-sky.js, bakes skyRadiance into a table instead).
 export const SKY_OKLAB = /* glsl */ `// OkLab's cube-root LMS (uSkyQ) back to linear RGB. The stops blend in OkLab, a perceptual space,
 // so a blend from peach to blue passes through pale gold and grey instead of mauve.
 vec3 fcSkyRgb(vec3 q) {
