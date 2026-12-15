@@ -69,7 +69,7 @@ describe("optional surface scans", () => {
     expect(normal.colorSpace).toBe(THREE.NoColorSpace);
     expect(normal.flipY).toBe(false);
     expect(normal.wrapS).toBe(THREE.RepeatWrapping);
-    expect(normal.anisotropy).toBe(8);
+    expect(normal.anisotropy).toBe(16); // (32 asked: clamped to the most WebGL gives)
     expect(materials.road.map).toBeNull();
     expect(materials.road.normalMap).toBeNull();
     controller.dispose();

@@ -30,6 +30,7 @@
 // Sources and licences: SOURCES.md in this folder.
 import * as T from 'three';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
+import { applyTextureRole } from '../look/texture-roles.mjs';
 import {Builder, rgb, triangulate} from '../marina-landmarks/geometry.js';
 
 /** World metres covered by one repeat of each set (square tiles). */
@@ -80,8 +81,7 @@ function deckMaps(kind) {
   const ready = Promise.all(FILES[kind].map((url, i) => new Promise((resolve, reject) => {
     const texture = loader.load(url.href, resolve, undefined, reject);
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
-    texture.anisotropy = 8;
-    if (i === 0) texture.colorSpace = T.SRGBColorSpace;
+    applyTextureRole(texture, 'ground', { colour: i === 0 }); // (pier decks: ground, look/texture-roles.mjs)
     textures[i] = texture;
   }))).then(async () => {
     if (!await waitForSurfaceMaps(textures)) throw Error('Unavailable deck scan: ' + kind);

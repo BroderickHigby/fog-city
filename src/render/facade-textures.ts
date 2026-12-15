@@ -160,7 +160,8 @@ export function loadFacadeTextures(
     state = "ready";
     return { ready: Promise.resolve({ loaded: false, error: "node materials", disposed: false }), loaded: false, get state() { return state; }, dispose() { state = "disposed"; } };
   }
-  const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
+  // (up to 16, the most WebGL gives: walls along a street are seen at grazing angles; the caller picks by level)
+  const anisotropy = Math.max(1, Math.min(16, Math.floor(options.anisotropy ?? 4)));
   // A function, so TypeScript does not narrow `state` across the awaits below.
   const disposed = (): boolean => state === "disposed";
   const ready = (async () => {
