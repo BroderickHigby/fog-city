@@ -137,6 +137,27 @@ struct RaceStatus: View {
             if !race.gap.isEmpty {
                 Text(race.gap).font(.title3).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
             }
+            if let turn = race.turn {
+                // the game's turn warning: the way the course turns and how far off, red when it is time to brake
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.up").rotationEffect(.radians(turn.angle))
+                    Text(turn.text)
+                }
+                .font(.title2.bold())
+                .foregroundStyle(turn.brake ? Color.red : Color.primary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(turn.text)
+            }
+            if let back = race.back {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.up").rotationEffect(.radians(back.bearing))
+                    Text(back.text)
+                }
+                .font(.title3.bold())
+                .foregroundStyle(Color.orange)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(back.text)
+            }
             if let hint = race.hint {
                 // the game's first-race hint: where the NOS is and which control fires it
                 Label(hint, systemImage: "bolt.fill").font(.title3.bold()).foregroundStyle(.yellow)

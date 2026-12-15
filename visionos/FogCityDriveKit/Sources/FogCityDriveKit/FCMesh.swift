@@ -28,6 +28,8 @@ public struct FCMeshFile {
         /// "nearest": the image is a colour palette (each triangle samples one texel), read unfiltered without mips.
         public var filter: String?
         public var water: Bool?
+        /// Drawn as it is, whatever the light (three's MeshBasicMaterial): `base` times the picture.
+        public var unlit: Bool?
     }
     public struct Image: Decodable { public var offset: Int; public var length: Int; public var mime: String; public var name: String? }
     public struct Part: Decodable {

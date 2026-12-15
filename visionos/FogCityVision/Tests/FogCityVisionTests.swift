@@ -93,6 +93,13 @@ final class FogCityVisionTests: XCTestCase {
         let gate = try XCTUnwrap(race.gate)
         let entity = try builder.entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(gate.file)), name: "finish-gate")
         XCTAssertGreaterThan(entity.visualBounds(relativeTo: nil).extents.y, 5, "the gate stands over the road")
+        // the waypoints: one quad each for the next arrow gate, the gates after it and a turn's board
+        let arrows = try XCTUnwrap(race.arrows)
+        let quads = try builder.entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(arrows.file)), name: "race-arrows")
+        for (name, width) in [("gate-next", Float(8)), ("gate-later", Float(8)), ("board", Float(5))] {
+            let quad = try XCTUnwrap(quads.findEntity(named: name), name)
+            XCTAssertEqual(quad.visualBounds(relativeTo: nil).extents.x, width, accuracy: 0.01, name)
+        }
         print("visionOS built the race: \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures")
     }
 

@@ -45,12 +45,18 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `raceClock`; the start chimes are the samples `race/start-chime.mjs` renders. The rival cars are
   the fleet's models (`public/models/waterfront-fleet`) in their drivers' paint through
   `fleetPaint`, the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
-  `race/index.js` `finishGate`. The pictures the game paints on a canvas at run time (the
-  bottle's atlas with its "NOS" label, gauge, chrome and brass, its roughness and metal map, and
-  the gate's chequered FINISH banner) are taken from the game's own drawing code in a browser by
-  `tools/capture-race-art.mjs` and committed in `FogCityVision/Resources/RaceArt/` (five PNGs,
-  51 KB) with a record of the source they came from. Drift guards fail when those browser-only
-  files change.
+  `race/index.js` `finishGate`. The floating arrows are the game's waypoints: the exporter runs
+  the game's own `race/waypoints-view.js` `createWaypoints` over the whole opening course against
+  the real buildings and keeps what stands before the slice's line (ten arrow gates over the
+  road, and the row of four chevron boards at the bend by Pier 39); the next gate, the turn
+  warning and the way back to the course come from `race/waypoints.mjs` each frame. The pictures
+  the game paints on a canvas at run time (the bottle's atlas with its "NOS" label, gauge, chrome
+  and brass, its roughness and metal map, the gate's chequered FINISH banner, the board's two
+  chevrons and the arrow gate's three) are taken from the game's own drawing code in a browser by
+  `tools/capture-race-art.mjs` and committed in `FogCityVision/Resources/RaceArt/` (seven PNGs,
+  64 KB) with a record of the source they came from and of how the game draws them. The arrows
+  and the banner are unlit, as the game's are (an FCMesh material marked `unlit` becomes a
+  RealityKit `UnlitMaterial`). Drift guards fail when those browser-only files change.
 - **Input.** The same pad mapping as the web game's `manualInput` (stick dead zone, RT/LT,
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
@@ -88,6 +94,14 @@ Only rendering, head tracking, comfort and native input live in Swift.
   rolling, as the game's R does. Assisted racing's pace is automatic gas to the game's launch
   rule, as its touch panel's gas is: held through the count it is no wheelspin, and setting off
   just as Go sounds still earns the bonus.
+- **The arrows.** The game's waypoints, floating with nothing under them: a cyan arrow gate over
+  the course every 200 m (the next one bright, the ones after it dimmer, the passed ones gone),
+  and at the bend by Pier 39 a row of chevron boards on the outside of the turn pointing left,
+  their lower edge 2.8 m up; a board the eye comes within 11 m of shrinks away, as in the game.
+  They show from the count to the line. The dashboard carries the game's turn line ("Left ·
+  120 m", from four seconds out, red and worded "Brake · 60 m" when a sharp turn needs it) and,
+  for a car more than 12 m off the course, "Back to the course · 30 m" with an arrow that points
+  the way.
 - **Pausing a race.** The game's own rule (`race/pause.mjs`), run once a drawn frame: a race
   paused after Go counts 3, 2, 1 over the bonnet for a second and a half, with "Get ready" on
   the dashboard, before the cars move again; a race paused during the start count begins that
@@ -174,7 +188,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the start count restarts it and a pause after Go holds every car and the race clock through
     a 3, 2, 1 of 135 frames at 90 Hz; the NOS hint shows 140 m before the first bottles, in the
     game's words for each control, once per device, and never after a burst; assisted pace held
-    through the count is no wheelspin while a held pedal still is.
+    through the count is no wheelspin while a held pedal still is; the slice's arrow gates and
+    turn boards are where the game's own `createWaypoints` puts them on the whole course (over
+    the road, floating, boards on the outside of the turn and out of every building), the bright
+    gate steps from the first to the tenth as each is passed and none shows after the line, the
+    turn line reads as the game's `turnWarning` words it on the whole web course at every tick,
+    and a car stood 20 m off the road is pointed back; the arrows' quads carry the game's
+    pictures, unlit, at the game's sizes.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
@@ -188,7 +208,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the race and the sightseeing drive, pause in the start count and after Go (the restarted
   count, the 3, 2, 1 on the dashboard, the race clock standing still, a long gap between
   frames), show the NOS hint for look and pinch, a keyboard and a controller and keep its
-  record for the next race, and time a race tick with 1, 3 and 7 rivals (also with the JIT off).
+  record for the next race, follow the arrows up the course (ten gates each bright in turn, the
+  bend called "Left" from four seconds out down to 10 m, the board's shrink rule), and time a
+  race tick with 1, 3 and 7 rivals (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -196,7 +218,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the app built for the visionOS simulator;
   - app tests on an Apple Vision Pro simulator: the bundle carries the game, the drive and the
     race run in the app's JavaScriptCore, RealityKit builds the cab, the city, the seven rival
-    cars, the bottles and the gate on visionOS;
+    cars, the bottles, the gate and the three arrow quads on visionOS;
   - an unattended opening race in the simulator with progress and frame-time lines in the
     log and screenshots (printed as base64 in the log and kept as a run artifact).
 
@@ -245,7 +267,10 @@ The cloud cannot measure or judge these:
    steering, and on a controller; whether assisted Easy, Quick and Flat out feel right; the
    3, 2, 1 after Resume, and that pressing the Digital Crown or taking the headset off
    mid-race pauses it (the app reads SwiftUI's scene phase for that, which only the headset
-   can confirm); the NOS hint's line on the dashboard on the way to the first bottles.
+   can confirm); the NOS hint's line on the dashboard on the way to the first bottles; the
+   arrows (the gates readable from the seat at 200 m and not in the way overhead, their clear
+   parts truly clear, the bend's chevrons pointing left and shrinking away as the cab passes
+   under them, the turn line's arrow on the dashboard).
 9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended).
 
@@ -287,8 +312,9 @@ on Linux, so their typeface is that machine's stand-in for the "Arial Black" the
 (re-run `capture-race-art.mjs` on a Mac for the Mac's own). The bottles have no far-off beam and
 road ring (the game draws those with a custom shader). The start chimes are the race's only
 sound, as in the web game (it has no NOS burst, drift or contact sounds either); Dax's recorded
-voice lines are not carried, only their captions. There are no checkpoint arrows over the road,
-no crowd, and no best-time ghost or leaderboard post. The rivals are the fleet's mid-detail models
+voice lines are not carried, only their captions. There is no crowd, and no best-time ghost or
+leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
+every frame. The rivals are the fleet's mid-detail models
 without head or brake lights.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does

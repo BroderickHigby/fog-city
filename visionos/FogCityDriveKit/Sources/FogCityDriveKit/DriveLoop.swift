@@ -29,13 +29,16 @@ public enum DriveCommand: Equatable {
 
 /// The race's part of the dashboard, in the web game's own words (DriveCore.raceText and the race's events).
 public struct RaceHUD: Equatable {
-    public var phase: RacePhase = .none
+    public var phase = RacePhase.none
     /// The count's label ("3", "2", "1") or "Go", while it shows: the start count, or the count-in after a pause.
     public var count: String?
     /// The count shows Go.
     public var go = false
     /// The NOS hint for the control in use ("Grab the NOS · tap Boost"), while it shows.
     public var hint: String?
+    /// The next turn ("Left · 120 m"), and off the course the way back to it.
+    public var turn: RaceText.Turn?
+    public var back: RaceText.Back?
     /// "2nd of 4"
     public var place = ""
     /// "▲ Dax 0.4 s · ▼ Priya Okonjo 1.2 s"
@@ -403,6 +406,8 @@ public final class DriveLoop {
                 race.clock = text.clock
                 race.rows = text.rows
                 race.hint = text.hint?.line(for: device)
+                race.turn = text.turn
+                race.back = text.back
                 // ("Get ready" under the count-in, where the game's notice shows it)
                 if let ready = text.ready { race.note = ready }
             }

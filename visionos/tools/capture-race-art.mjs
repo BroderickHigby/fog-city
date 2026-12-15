@@ -4,7 +4,10 @@
 //    and brass) and its roughness and metal map, for the boost and the gold cell
 //    (waterfront/race/pickups-view.js createPickupsView; its materials carry the canvases);
 //  - the finish gate's banner, the chequer with FINISH on Dax's paint (waterfront/race/index.js
-//    finishGate, a function the module keeps to itself: its source text is run as it stands).
+//    finishGate, a function the module keeps to itself: its source text is run as it stands);
+//  - the waypoints: the turn board's two chevrons and the arrow gate's three, with how the game
+//    draws them (waterfront/race/waypoints-view.js createWaypoints over a stand-in course with one
+//    turn; its two instanced meshes carry the canvases).
 // The pictures are small PNGs, committed in visionos/FogCityVision/Resources/RaceArt/ with a record
 // (race-art.json) of what they were made from. export-scene.mjs puts them on the bottle and the gate.
 // Text is drawn with the fonts of the machine that captures (the game names "Arial Black" and a
@@ -22,6 +25,7 @@ export const ART_FILE = new URL('race-art.json', ART_DIR);
 export const ART_FORMAT = 'fog-city-vision-race-art';
 export const ART_FORMAT_VERSION = 1;
 const PICKUPS_VIEW = 'waterfront/race/pickups-view.js';
+const WAYPOINTS_VIEW = 'waterfront/race/waypoints-view.js';
 const RACE_INDEX = 'waterfront/race/index.js';
 const TOOLS = ['visionos/tools/capture-race-art.mjs', 'visionos/tools/race-art-entry.mjs'];
 
@@ -43,6 +47,7 @@ export function artInputs() {
   const gate = gateSource();
   return {
     [PICKUPS_VIEW]: sha(read(PICKUPS_VIEW)),
+    [WAYPOINTS_VIEW]: sha(read(WAYPOINTS_VIEW)),
     [`${RACE_INDEX} finishGate`]: sha(gate.source + '\n' + gate.paint),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(read(t))])),
   };
@@ -67,7 +72,7 @@ async function bundle() {
 
 /** Runs in the page (no closures: Playwright sends the source). */
 function pageCapture({ gate, paint }) {
-  const { T, createPickupsView } = window.FogCityRaceArt;
+  const { T, createPickupsView, createWaypoints } = window.FogCityRaceArt;
   const png = (canvas) => canvas.toDataURL('image/png');
   /** The share of a canvas rectangle's pixels that `test` accepts. */
   const share = (canvas, [x, y, w, h], test) => {
@@ -78,7 +83,7 @@ function pageCapture({ gate, paint }) {
   };
   const hex = (canvas, x, y) => { const d = canvas.getContext('2d').getImageData(x, y, 1, 1).data; return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join(''); };
   const red = (r, g, b) => r > 180 && g < 90 && b < 90, white = (r, g, b) => r > 225 && g > 225 && b > 225;
-  const out = { images: {}, bottle: {}, gate: {}, sizes: {}, probes: {} };
+  const out = { images: {}, bottle: {}, gate: {}, arrows: {}, sizes: {}, probes: {} };
   const keep = (name, canvas) => { out.images[name] = png(canvas); out.sizes[name] = [canvas.width, canvas.height]; };
 
   // The bottles: the game's view over one cell of each type; its materials hold the canvases.
@@ -107,6 +112,40 @@ function pageCapture({ gate, paint }) {
   const g = banner.geometry.parameters;
   out.gate = { width: g.width, height: g.height, lift: banner.position.y, doubleSided: banner.material.side === T.DoubleSide, unlit: Boolean(banner.material.isMeshBasicMaterial), posts: group.children.filter((c) => c !== banner).length };
   out.probes['finish-banner'] = { block: hex(canvas, 180, 12), letters: share(canvas, [176, 8, 160, 48], white), light: hex(canvas, 24, 8), dark: hex(canvas, 8, 8) };
+
+  // The waypoints: the game's view over a stand-in course that runs north 300 m, turns right through
+  // a quarter circle and runs east, so it has gates and one turn's boards; its meshes hold the canvases.
+  const R = 20, arc = R * Math.PI / 2;
+  const course = {
+    at(s, d = 0) {
+      if (s <= 300) return { x: d, z: -s, heading: 0 };
+      if (s >= 300 + arc) return { x: R + (s - 300 - arc), z: -300 - R + d, heading: Math.PI / 2 };
+      const a = (s - 300) / R;
+      return { x: R - (R - d) * Math.cos(a), z: -300 - (R - d) * Math.sin(a), heading: a };
+    },
+    lane: () => 0, street: () => ({ width: 10 }), nearest: () => ({ s: 0, d: 0, dist: 0 }),
+  };
+  const drawn = [];
+  const way = createWaypoints({ scene: { add: (m) => drawn.push(m) }, route: course, world: null, ground: () => 0, from: 0, to: 600 });
+  const alphaShare = (c, rect, test) => {
+    const d = c.getContext('2d').getImageData(...rect).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (test(d[i + 3])) n++;
+    return n / (rect[2] * rect[3]);
+  };
+  for (const [name, file] of [['race:turn-boards', 'arrow-board.png'], ['race:gates', 'arrow-gate.png']]) {
+    const mesh = drawn.find((m) => m.name === name), m = mesh?.material, picture = m?.map?.image;
+    if (!picture) throw new Error(`createWaypoints made no picture for ${name}`);
+    keep(file, picture);
+    const g = mesh.geometry.parameters;
+    out.arrows[file] = { mesh: name, width: g.width, height: g.height, unlit: Boolean(m.isMeshBasicMaterial), doubleSided: m.side === T.DoubleSide, transparent: m.transparent, opacity: m.opacity,
+      depthWrite: m.depthWrite, toneMapped: m.toneMapped, fog: m.fog, castShadow: mesh.castShadow, instanced: Boolean(mesh.isInstancedMesh) };
+  }
+  out.arrows.course = { corners: way.corners.length, boards: way.boards.length, gates: way.gates.length, side: way.corners[0]?.side ?? 0 };
+  const board = drawn.find((m) => m.name === 'race:turn-boards').material.map.image, gateArt = drawn.find((m) => m.name === 'race:gates').material.map.image;
+  // (the board: its dark panel, its amber rim and a chevron's point, to the right of its base; the gate: a chevron, the clear top edge and the half-clear band)
+  out.probes['arrow-board'] = { panel: hex(board, 30, 84), rim: hex(board, 128, 10), chevron: hex(board, 120, 84), chevronTip: hex(board, 205, 84), clearCorner: alphaShare(board, [0, 0, 5, 5], (a) => a === 0) };
+  out.probes['arrow-gate'] = { chevron: hex(gateArt, 256, 40), bar: hex(gateArt, 256, 114), clearTop: alphaShare(gateArt, [0, 0, 512, 2], (a) => a < 8), band: alphaShare(gateArt, [0, 60, 20, 8], (a) => a > 120 && a < 160) };
   return out;
 }
 
@@ -127,12 +166,14 @@ export async function captureRaceArt({ log = console.log } = {}) {
     for (const [name, p] of Object.entries(got.probes)) {
       if (name.startsWith('nos-') && !(p.labelWhite > .3 && p.labelRed > .04 && p.labelRed < .6 && Math.abs(p.labelRed - p.labelRedSecond) < .01)) throw new Error(`${name}: the label did not draw (${JSON.stringify(p)})`);
       if (name === 'finish-banner' && !(p.letters > .08 && p.letters < .6 && p.block.toLowerCase() === gate.paint.toLowerCase())) throw new Error(`finish-banner: the word did not draw (${JSON.stringify(p)})`);
+      if (name === 'arrow-board' && !(p.chevron === p.chevronTip && p.chevron !== p.panel && p.clearCorner === 1)) throw new Error(`arrow-board: the chevrons did not draw (${JSON.stringify(p)})`);
+      if (name === 'arrow-gate' && !(p.chevron === p.bar && p.clearTop === 1 && p.band > .9)) throw new Error(`arrow-gate: the chevrons did not draw (${JSON.stringify(p)})`);
     }
     const record = {
       format: ART_FORMAT, formatVersion: ART_FORMAT_VERSION,
       inputs: artInputs(),
       images: Object.fromEntries([...files].map(([name, bytes]) => [name, { sha256: sha(bytes), bytes: bytes.length, size: got.sizes[name] }])),
-      bottle: got.bottle, gate: got.gate, probes: got.probes,
+      bottle: got.bottle, gate: got.gate, arrows: got.arrows, probes: got.probes,
       capturedWith: { browser: `${browser.browserType().name()} ${browser.version()}`, platform: process.platform, fonts: Object.fromEntries(fonts) },
     };
     log(`captured ${files.size} pictures (${[...files.values()].reduce((a, b) => a + b.length, 0)} bytes) with ${record.capturedWith.browser}`);

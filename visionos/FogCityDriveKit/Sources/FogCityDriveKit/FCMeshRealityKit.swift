@@ -14,7 +14,7 @@ public typealias PlatformColor = UIColor
 
 /// Builds RealityKit entities from an FCMesh file: one entity per node (its transform and its
 /// parts as one mesh with a material per part), physically based materials with the file's
-/// textures (WebP, PNG and JPEG decode through ImageIO).
+/// textures (WebP, PNG and JPEG decode through ImageIO), and unlit ones where the file says so.
 @MainActor
 public final class FCMeshBuilder {
     public struct Options {
@@ -109,6 +109,15 @@ public final class FCMeshBuilder {
             }
             t.sampler = MaterialParameters.Texture.Sampler(sampler)
             return t
+        }
+        if m.unlit == true {
+            // The game's own unlit things (the race's arrows, the FINISH banner): the picture as it
+            // is, with no light, reflection or fog on it; its alpha cuts it out when it blends.
+            var plain = UnlitMaterial()
+            plain.color = .init(tint: tint, texture: try texture(m.baseTex, .color))
+            if m.doubleSided == true || options.doubleSidedEverything { plain.faceCulling = .none }
+            if m.alpha == "blend" { plain.blending = .transparent(opacity: .init(floatLiteral: alpha)) }
+            return plain
         }
         pbr.baseColor = .init(tint: tint, texture: try texture(m.baseTex, .color))
         if let rough = try texture(m.roughnessTex, .raw) {

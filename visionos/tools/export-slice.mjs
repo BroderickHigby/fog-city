@@ -16,6 +16,8 @@ import { extendItinerary } from '../../waterfront/presidio/mason.mjs';
 import { buildCourse, courseCells, courseBoostSpots, COURSE_RULES } from '../../waterfront/race/courses.mjs';
 import { gridSlots, OPENING_SLOT, FIELD, GRID } from '../../waterfront/race/field.mjs';
 import { layoutPickups, crosswalksNear, PICKUPS } from '../../waterfront/race/pickups.mjs';
+import { createWaypoints } from '../../waterfront/race/waypoints-view.js';
+import { WAYPOINTS } from '../../waterfront/race/waypoints.mjs';
 import { OPENING_REWARD_CENTS } from '../../waterfront/race/state.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { COURSE, RESPAWN, HELP } from '../../waterfront/race/course.mjs';
@@ -98,7 +100,9 @@ function rectDistance(points, x0, z0, x1, z1) {
  * The opening race on this stretch: the web game's opening course (waterfront/sticky/opening-course.mjs
  * built by race/courses.mjs buildCourse) from its own grid to the slice's finish, with the gates, the
  * rivals' burst metres and the NOS cells the game lays on it (race/index.js kitOf: courseCells,
- * layoutPickups about the real crosswalks and colliders). The drive core races it with the game's own
+ * layoutPickups about the real crosswalks and colliders) and its waypoints (the arrow gates over the
+ * course and the chevron boards at its turns, as the game's own race/waypoints-view.js
+ * createWaypoints places them about the real buildings). The drive core races it with the game's own
  * modules on the slice's route, so the course must be that route street by street: checked here.
  */
 function openingRace(def, { roads, route, world, junctions }) {
@@ -115,6 +119,13 @@ function openingRace(def, { roads, route, world, junctions }) {
   // (the cells before the slice's line; the game lays the rows first, so their ids stay the game's own)
   const kept = cells.filter((c) => c.s < def.finish);
   if (kept.some((c, i) => c.id !== i)) throw Error('the cells before the finish are not the first of the layout');
+  // The waypoints of the whole course, built by the game's own view code as race/index.js kitOf builds
+  // them (it runs without a page: no pictures, nothing drawn). The slice keeps the turns before its
+  // line with all their boards, and the gates before its line.
+  const ground = (x, z) => meshGroundHeight(world, x, z);
+  const way = createWaypoints({ scene: { add() {} }, route: course.route, world, ground, from: course.start, to: course.finish });
+  const turns = way.corners.filter((c) => c.s < def.finish);
+  if (turns.some((c, i) => c !== way.corners[i])) throw Error('the turns before the finish are not the first of the course');
   return {
     course: course.id, name: course.name,
     start: course.start, finish: def.finish, pace: course.pace ?? 1,
@@ -122,6 +133,13 @@ function openingRace(def, { roads, route, world, junctions }) {
     gates: course.gates.filter((g) => g < def.finish - 100),
     boostSpots: [...courseBoostSpots(course.route, course.start, def.finish)],
     cells: kept,
+    arrows: {
+      corners: turns.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp })),
+      // (a board: its centre `y` m over the ground there, facing `heading`; side -1 points left)
+      boards: way.boards.filter((b) => b.corner < turns.length).map((b) => ({ corner: b.corner, s: b.s, x: b.x, z: b.z, ground: b.ground, y: b.y, heading: b.heading, side: b.side })),
+      gates: way.gates.filter((g) => g.s < def.finish).map((g) => ({ s: g.s, x: g.x, z: g.z, ground: ground(g.x, g.z), heading: g.heading })),
+      board: WAYPOINTS.board, gate: WAYPOINTS.gate, near: WAYPOINTS.near,
+    },
     grid: { ...GRID, playerSlot: OPENING_SLOT, slots: gridSlots(course).map((p) => ({ i: p.i, s: p.s, offset: p.offset, x: p.x, z: p.z, heading: p.heading })) },
     // (who races: the game's field, its cars and paints; the core drives them with the game's own drivers)
     field: FIELD.map((f) => ({ id: f.id, key: 'race:' + f.id, name: f.name, style: f.style, model: f.model, paint: f.paint })),

@@ -36,7 +36,7 @@ import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 2;
+export const CORE_VERSION = 3;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -72,9 +72,12 @@ export const FRAME_FIELDS = Object.freeze([
   // slipstream, gates passed, the cells standing (bit i: cell i), the reward, the put-back's grace.
   'racePhase', 'goIn', 'chimes', 'raceClock', 'place', 'fieldSize', 'gapAhead', 'gapBehind',
   'boost', 'pips', 'boostFiring', 'drifting', 'slip', 'gate', 'cellsReady', 'rewardCents', 'raceGrace',
+  // The waypoints: the next arrow gate ahead (its index in raceInfo().arrows.gates, -1: none), and
+  // whether the gates and boards show (from the count to the line).
+  'nextArrow', 'arrowsOn',
 ]);
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
-  boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0 });
+  boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
 const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
 

@@ -126,9 +126,15 @@ public struct SceneManifest: Decodable {
             public var file: String
             public var s: Double
         }
+        /// The waypoints' quads (nodes "gate-next", "gate-later" and "board"): the app stands a copy at
+        /// each place DriveCore.race.arrows names.
+        public struct Arrows: Decodable {
+            public var file: String
+        }
         public var rivals: [Rival]
         public var cell: Cell?
         public var gate: Gate?
+        public var arrows: Arrows?
     }
     public var race: Race?
     public var format: String

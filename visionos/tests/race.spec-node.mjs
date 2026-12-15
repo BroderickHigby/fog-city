@@ -4,13 +4,15 @@
 //    (waterfront/race/field-race.mjs runFieldRace) every car is in the same place tick for tick;
 //  - a representative race on the slice (the count, a launch, the race key map, a drift, a crash and
 //    a put-back, assisted racing, the line) matches the same race on the game's whole city;
-//  - what the app must show happens: three chimes and Go, the brakes held, places, cells, the result.
+//  - what the app must show happens: three chimes and Go, the brakes held, places, cells, the result;
+//  - the floating arrows are the game's own waypoints (its gates over the course, its chevron boards
+//    at the bend), and the turn line and the way back to the course read as the game's HUD does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
-import { circleBlocked } from '../../src/sim/world.ts';
+import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
 import { buildCourse, courseCells } from '../../waterfront/race/courses.mjs';
 import { layoutPickups, crosswalksNear, PICKUPS } from '../../waterfront/race/pickups.mjs';
 import { gridSlots, FIELD, OPENING_SLOT } from '../../waterfront/race/field.mjs';
@@ -587,4 +589,129 @@ test('the first race shows the game\'s NOS hint, and firing a burst ends it for 
   const quiet = [];
   for (let t = 0; t < 60 * 25; t++) { bare.stepRaceDriver({ boost: false }); quiet.push(...bare.takeEvents().filter((e) => e.type === 'hint' || e.type === 'store')); }
   assert.deepEqual(quiet, []);
+});
+
+test('the slice\'s floating arrows are the game\'s own waypoints on the opening course: its gates over the road, its chevron boards at the bend', async () => {
+  const { world, roads } = await full;
+  const { createWaypoints } = await import('../../waterfront/race/waypoints-view.js');
+  const { WAYPOINTS } = await import('../../waterfront/race/waypoints.mjs');
+  const course = buildCourse(roads, OPENING_COURSE);
+  const ground = (x, z) => meshGroundHeight(world, x, z);
+  // (the game's own view code, as race/index.js kitOf builds it for the course; no page here, so nothing is drawn)
+  const way = createWaypoints({ scene: { add() {} }, route: course.route, world, ground, from: course.start, to: course.finish });
+  const A = R.arrows;
+  assert.ok(way.gates.length > A.gates.length && way.corners.length > A.corners.length, 'the web course runs on past the slice\'s line');
+  // The gates before the line, each where the game hangs it.
+  assert.deepEqual(A.gates, way.gates.filter((g) => g.s < R.finish).map((g) => ({ s: g.s, x: g.x, z: g.z, ground: ground(g.x, g.z), heading: g.heading })));
+  assert.ok(A.gates.length >= 8, `${A.gates.length} gates`);
+  // The turns before the line, each with every board of its row.
+  const turns = way.corners.filter((c) => c.s < R.finish);
+  assert.deepEqual(A.corners, turns.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp })));
+  assert.deepEqual(A.boards, way.boards.filter((b) => b.corner < turns.length).map((b) => ({ corner: b.corner, s: b.s, x: b.x, z: b.z, ground: b.ground, y: b.y, heading: b.heading, side: b.side })));
+  assert.ok(A.corners.length >= 1 && A.boards.length >= 3, 'the bend at Pier 39 has its row of boards');
+  assert.deepEqual([A.board, A.gate, A.near], [{ ...WAYPOINTS.board }, { ...WAYPOINTS.gate }, [...WAYPOINTS.near]]);
+
+  // What the app is told (raceInfo): the centre of each quad, on the slice's own ground and route.
+  const core = createDriveCore(json);
+  core.startRace({ rivals: 3, seed: 5 });
+  const info = core.raceInfo().arrows;
+  assert.deepEqual(info.gate, { w: WAYPOINTS.gate.w, h: WAYPOINTS.gate.h });
+  assert.deepEqual(info.board, { w: WAYPOINTS.board.w, h: WAYPOINTS.board.h });
+  assert.deepEqual(info.near, [...WAYPOINTS.near]);
+  assert.equal(info.gates.length, A.gates.length);
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  info.gates.forEach((g, i) => {
+    const near = core.route.nearest(g.x, g.z), here = core.ground(g.x, g.z);
+    assert.ok(near.dist < 0.01 && Math.abs(near.s - g.s) < 0.01, `gate ${i} hangs over the course at metre ${g.s}`);
+    assert.equal(g.y, here + WAYPOINTS.gate.y, `gate ${i}: the slice's ground is the city's`);
+    // (lower edge 6.4 m up: nothing under it, and the tallest thing on the road passes below)
+    assert.ok(g.y - info.gate.h / 2 - here > 6, `gate ${i} floats`);
+    assert.ok(Math.abs(wrap(g.heading - core.route.at(g.s).heading)) < 1e-9, `gate ${i} lies across the road`);
+    assert.ok(info.gate.w <= core.route.street(g.s).width + 2, `gate ${i} is no wider than its street`);
+    if (i) assert.ok(g.s - info.gates[i - 1].s >= WAYPOINTS.gateMin && g.s - info.gates[i - 1].s <= 250, 'a gate every 150 to 250 m');
+  });
+  assert.equal(info.boards.length, A.boards.length);
+  info.boards.forEach((b, i) => {
+    const corner = A.corners[A.boards[i].corner], here = core.ground(b.x, b.z), near = core.route.nearest(b.x, b.z);
+    assert.equal(b.side, corner.side, `board ${i} points the way the course turns`);
+    assert.equal(b.y, here + A.boards[i].y);
+    // (owner, 2026-12-03: floating, no posts: the lower edge clears a van's roof)
+    assert.ok(b.y - info.board.h / 2 - here >= 2.8 - 1e-9, `board ${i} floats ${(b.y - info.board.h / 2 - here).toFixed(2)} m up`);
+    assert.ok(near.dist > core.route.street(near.s).width / 2, `board ${i} stands off the road`);
+    assert.equal(-corner.side * Math.sign(near.d), 1, `board ${i} stands at the outside of the turn`);
+    assert.ok(!circleBlocked(core.world, b.x, b.z, 0.6), `board ${i} is not in a building`);
+    // (its face looks back down the course at the car coming: within a quarter turn of the approach reversed)
+    assert.ok(Math.abs(wrap(b.heading - (core.route.at(corner.s - 30).heading + Math.PI))) < Math.PI / 4, `board ${i} faces the approach`);
+  });
+});
+
+test('the next gate is bright and the passed ones go; the turn line and the way back read as the game\'s HUD', async () => {
+  const { roads } = await full;
+  const { WAYPOINTS, courseCorners, turnWarning, backToCourse } = await import('../../waterfront/race/waypoints.mjs');
+  const { HUD_WORDS } = await import('../core/race-session.mjs');
+  const course = buildCourse(roads, OPENING_COURSE);
+  // (the whole web course's turns: the slice's cut must not change a word before its line)
+  const corners = courseCorners(course.route, course.start, course.finish);
+  const core = createDriveCore(json);
+  // A free drive: no arrows.
+  assert.deepEqual([core.frame().nextArrow, core.frame().arrowsOn], [-1, 0]);
+  let f = core.startRace({ rivals: 3, seed: 5 });
+  const gates = core.raceInfo().arrows.gates;
+  assert.deepEqual([f.racePhase, f.nextArrow, f.arrowsOn], [RACE_PHASES.countdown, 0, 1], 'the arrows show from the count, the first gate bright');
+  assert.equal(core.raceText().turn, null, 'no turn within the warning\'s reach of the grid');
+  const nexts = [0], lines = [];
+  let previous = null, ticks = 0, braked = 0;
+  while (f.racePhase <= RACE_PHASES.racing && ticks < 60 * 200) {
+    f = core.stepRaceDriver();
+    ticks++;
+    const shown = f.racePhase === RACE_PHASES.countdown || f.racePhase === RACE_PHASES.racing;
+    assert.equal(f.arrowsOn, shown ? 1 : 0, `tick ${ticks}`);
+    assert.equal(f.nextArrow, shown ? gates.findIndex((g) => g.s > f.best) : -1, `tick ${ticks}: the first gate past metre ${f.best}`);
+    if (f.nextArrow !== nexts.at(-1)) nexts.push(f.nextArrow);
+    if (!shown) break;
+    // The turn line: the game's turnWarning for the counted metre and the car's pace, worded as
+    // waypoints-view.js words it, its arrow leaning no further than the game's.
+    const pace = Math.hypot(f.speed, f.lateral);
+    const w = turnWarning(corners, f.best, f.speed < 0 ? -pace : pace, WAYPOINTS, previous);
+    previous = w;
+    const text = core.raceText();
+    if (!w) assert.equal(text.turn, null, `tick ${ticks}: no turn line at metre ${f.best}`);
+    else {
+      assert.deepEqual(text.turn, { text: w.brake ? 'Brake · ' + w.distance : w.text, brake: w.brake, angle: Math.max(-1.6, Math.min(1.6, w.angle)) }, `tick ${ticks}`);
+      if (text.turn.text !== lines.at(-1)) lines.push(text.turn.text);
+      braked += w.brake ? 1 : 0;
+    }
+    assert.equal(text.back, null, 'the test driver keeps to the course');
+  }
+  // Every gate was the bright one in turn, then none before the line.
+  assert.deepEqual(nexts, [...gates.keys(), -1]);
+  assert.equal(f.racePhase, RACE_PHASES.banner, 'the race was finished');
+  assert.deepEqual([f.nextArrow, f.arrowsOn], [-1, 0], 'the arrows go at the line');
+  assert.deepEqual([core.raceText().turn, core.raceText().back], [null, null]);
+  // The bend at Pier 39: a left, called from at least 150 m out and counted down in tens.
+  assert.ok(lines.length >= 10, lines.join(' | '));
+  assert.match(lines[0], /^Left · 1[5-9]0 m$/);
+  assert.equal(lines.at(-1), 'Left · 10 m');
+  for (const l of lines) assert.match(l, /^Left · \d+0 m$/);
+  assert.equal(braked, 0, 'a bend is not a sharp turn: no brake call');
+  process.stdout.write(`arrows: gates ${nexts.join(' ')}; the turn line ${lines[0]} to ${lines.at(-1)} (${lines.length} readings)\n`);
+
+  // Off the course: the way back, as the game's backToCourse gives it for the car and the counted metre.
+  core.startRace({ rivals: 3, seed: 5 });
+  for (let i = 0; i < GO_TICK - TIMING.countIn + 60 * 8; i++) f = core.stepRaceDriver();
+  const on = core.route.at(f.best);
+  // (stood 20 m off the road to the right of the course, pointing along it)
+  const off = core.route.at(f.best, 20);
+  core.placeCar({ x: off.x, z: off.z, heading: on.heading, y: core.ground(off.x, off.z), speed: 0 });
+  const back = core.raceText().back;
+  const want = backToCourse(course.route, { x: off.x, z: off.z, heading: on.heading }, f.best);
+  assert.ok(want && want.dist > WAYPOINTS.offDist, `the car stands ${want?.dist} m off the course`);
+  assert.equal(back.text, 'Back to the course · ' + Math.round(want.dist) + ' m');
+  assert.equal(back.text, HUD_WORDS.back(want.dist));
+  assert.ok(Math.abs(back.bearing - want.bearing) < 1e-9);
+  assert.ok(back.bearing < -0.3 && back.bearing > -Math.PI / 2, `the course is ahead and to the left (${back.bearing.toFixed(2)} rad)`);
+  // (10 m off it is still on the course)
+  const edge = core.route.at(f.best, 10);
+  core.placeCar({ x: edge.x, z: edge.z, heading: on.heading, y: core.ground(edge.x, edge.z), speed: 0 });
+  assert.equal(core.raceText().back, null);
 });

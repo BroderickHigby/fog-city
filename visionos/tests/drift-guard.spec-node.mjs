@@ -133,3 +133,45 @@ test('the race as drawn is still the web game\'s: rival cars, the NOS bottle and
   assert.ok(gate.includes('new T.PlaneGeometry(2 * half, 1.1)') && gate.includes('banner.position.set(p.x, y + 5.4, p.z);') && gate.includes('banner.rotation.y = -p.heading;')
     && G.banner.height === 1.1 && G.banner.lift === 5.4, 'the banner over the road');
 });
+
+test('the floating arrows are still placed, drawn and worded as waterfront/race/waypoints-view.js does', async () => {
+  const { HUD_WORDS } = await import('../core/race-session.mjs');
+  const { ARROW_VIEW } = await import('../tools/export-scene.mjs');
+  const view = read('waterfront/race/waypoints-view.js'), index = read('waterfront/race/index.js');
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const fields = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveFields.swift');
+  const panels = read('visionos/FogCityVision/Sources/Panels.swift');
+  // Only the boards and the gates are drawn: they float, with nothing under them.
+  assert.ok(view.includes('for (const mesh of [boardMesh, gateMesh]) {'), 'two things drawn, no posts');
+  assert.ok(view.includes('const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false });'), 'unlit, both sides, blended');
+  // Where a quad stands and the way it faces: three's plane (its face along +z) turned pi - heading about +y; a left turn's board is mirrored.
+  assert.ok(view.includes('q.setFromAxisAngle(up, -b.heading + Math.PI);') && view.includes('q.setFromAxisAngle(up, -g.heading + Math.PI);'), 'the turn of a board and of a gate');
+  assert.ok(view.includes('p.set(b.x, b.ground + b.y, b.z); sc.set(b.side > 0 ? 1 : -1, 1, 1);'), 'a board\'s place and its mirror');
+  assert.ok(view.includes('p.set(g.x, ground(g.x, g.z) + G.y, g.z); sc.set(1, 1, 1);'), 'a gate\'s place');
+  assert.ok(session.includes('entity.position = SIMD3(Float(place.x), Float(place.y), Float(place.z))'), 'the app stands its quads on the same centres');
+  assert.ok(session.includes('entity.orientation = simd_quatf(angle: Float(Double.pi - place.heading), axis: SIMD3(0, 1, 0))'), 'and turns them the same way');
+  // A board the eye comes near shrinks away.
+  assert.ok(view.includes('const [lo, hi] = WAYPOINTS.near;') && view.includes('const k = d >= hi ? 1 : d <= lo ? 0 : (d - lo) / (hi - lo);'), 'the shrink rule');
+  assert.ok(view.includes('sc.set((b.side > 0 ? 1 : -1) * k, k, k);') && view.includes('boardMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));'), 'a shrunk board');
+  assert.ok(fields.includes('if distance >= near[1] { return 1 }') && fields.includes('if distance <= near[0] { return 0 }') && fields.includes('return (distance - near[0]) / (near[1] - near[0])'), 'the app\'s shrink rule');
+  assert.ok(session.includes('let shown = k >= 0.02') && session.includes('board.entity.scale = SIMD3(board.side * k, k, k)'), 'the app\'s shrunk board');
+  // The gates: the next one bright, the ones after it dim, the passed ones gone; shown from the count to the line.
+  assert.ok(view.includes('const n = gates.findIndex((g) => g.s > sl);'), 'the next gate');
+  assert.ok(view.includes('if (i < n || n < 0) gateMesh.setMatrixAt(i, m.makeScale(0, 0, 0));'), 'passed gates go');
+  const later = String(ARROW_VIEW.later).replace(/^0/, '');
+  assert.ok(view.includes(`gateMesh.setColorAt(i, i === n ? col.setRGB(1, 1, 1) : col.setRGB(${later}, ${later}, ${later}));`), 'the later gates\' level');
+  assert.ok(session.includes('gate.next.isEnabled = on && i == next') && session.includes('gate.later.isEnabled = on && next >= 0 && i > next'), 'the app\'s bright and dim gates');
+  assert.ok(index.includes("waypoints.update(dt, { racing: !trailerQuiet && (state.phase === 'racing' || state.phase === 'countdown'), s: you.best, best: you.best, car: rendered,"), 'shown from the count to the line, by the counted metre');
+  assert.ok(index.includes('speed: rendered ? Math.hypot(rendered.speed ?? 0, rendered.lateral ?? 0) : 0 });'), 'the pace the warning reads');
+  // The HUD: the turn line, its brake wording, its arrow's lean, and the way back to the course.
+  assert.ok(view.includes('const w = turnWarning(lapCorners, sl, car?.speed < 0 ? -speed : speed, WAYPOINTS, warning);'), 'the warning');
+  assert.ok(view.includes("const label = w.brake ? 'Brake · ' + w.distance : w.text;"), 'the brake wording');
+  assert.equal(HUD_WORDS.brake('60 m'), 'Brake · 60 m');
+  assert.ok(view.includes(`const angle = Math.max(-${HUD_WORDS.lean}, Math.min(${HUD_WORDS.lean}, w.angle)) * 180 / Math.PI;`), 'the arrow\'s lean');
+  assert.ok(view.includes('const b = car ? backToCourse(route, car, best) : null;'), 'the way back');
+  assert.ok(view.includes('<span>Back to the course · ${Math.round(b.dist)} m</span>'), 'its wording');
+  assert.equal(HUD_WORDS.back(29.6), 'Back to the course · 30 m');
+  // (the game's arrow points up and turns clockwise by the angle: so does the app's)
+  assert.ok(view.includes('<path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/>') && view.includes('transform:rotate(${angle.toFixed(0)}deg)') && view.includes('transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)'));
+  assert.ok(panels.includes('Image(systemName: "arrow.up").rotationEffect(.radians(turn.angle))') && panels.includes('Image(systemName: "arrow.up").rotationEffect(.radians(back.bearing))'));
+});

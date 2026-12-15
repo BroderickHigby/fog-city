@@ -238,7 +238,9 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   assert.equal(gate.header.images.length, 1);
   assert.ok(gate.image(0).equals(art.files.get('finish-banner.png')), 'the banner is the picture the game paints: the chequer and FINISH');
   const bannerLook = gate.header.materials[parts[2].material];
-  assert.deepEqual([bannerLook.baseTex, bannerLook.emissiveTex, bannerLook.doubleSided, bannerLook.wrap], [0, 0, true, 'clamp']);
+  // (unlit as the game's banner is: the picture as it is, whatever the light)
+  assert.deepEqual([bannerLook.baseTex, bannerLook.unlit, bannerLook.doubleSided, bannerLook.wrap, bannerLook.base], [0, true, true, 'clamp', [1, 1, 1, 1]]);
+  assert.equal(art.record.gate.unlit, true);
   // the word reads left to right for a car coming up the course: the banner's left edge (u 0) is on the driver's left
   const B = gate.part(parts[2]), before = core.route.at(slice.race.finish - 20);
   const ahead = [at.x - before.x, at.z - before.z];
@@ -251,4 +253,39 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   // (z points south and x east: for a car heading `ahead`, its right is the cross product pointing down)
   const side = (p) => ahead[0] * (p[1] - at.z) - ahead[1] * (p[0] - at.x);
   assert.ok(side(left) < 0 && side(right) > 0, 'the banner faces the cars that come up the course');
+});
+
+test("the race's floating arrows are quads with the game's own pictures: the next gate, the dimmer ones after it, a turn's board", async () => {
+  const { WAYPOINTS } = await import('../../waterfront/race/waypoints.mjs');
+  const { readRaceArt } = await import('../tools/capture-race-art.mjs');
+  const { ARROW_VIEW } = await import('../tools/export-scene.mjs');
+  const slice = JSON.parse(sliceText), view = fresh.scene.race.arrows, art = readRaceArt();
+  assert.deepEqual(view, { file: 'race-arrows.fcm', gates: slice.race.arrows.gates.length, boards: slice.race.arrows.boards.length, later: ARROW_VIEW.later });
+  const mesh = readFCMesh(fresh.files.get(view.file));
+  // (the names DriveSession.swift copies them by)
+  assert.deepEqual(mesh.header.nodes.map((n) => n.name), ['gate-next', 'gate-later', 'board']);
+  const want = { 'gate-next': [WAYPOINTS.gate, 'arrow-gate.png', 1], 'gate-later': [WAYPOINTS.gate, 'arrow-gate.png', ARROW_VIEW.later], board: [WAYPOINTS.board, 'arrow-board.png', 1] };
+  for (const node of mesh.header.nodes) {
+    const [size, picture, level] = want[node.name];
+    assert.deepEqual(node.matrix, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], `${node.name} is placed by the app`);
+    assert.equal(node.parts.length, 1);
+    assert.equal(node.parts[0].indexCount, 6, `${node.name} is one quad`);
+    const { positions: P, normals: N, uvs: U } = mesh.part(node.parts[0]);
+    for (let k = 0; k < P.length / 3; k++) {
+      const [x, y, z] = [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
+      // a corner of a quad the game's size, centred on its place, upright, its face along +z as three's plane
+      assert.deepEqual([Math.abs(x), Math.abs(y), z], [Math.fround(size.w / 2), Math.fround(size.h / 2), 0], `${node.name} corner ${k}`);
+      assert.deepEqual([N[k * 3], N[k * 3 + 1], N[k * 3 + 2]], [0, 0, 1]);
+      // the picture the right way up and round: its left edge at -x, its top edge at the top
+      assert.deepEqual([U[k * 2], U[k * 2 + 1]], [x < 0 ? 0 : 1, y < 0 ? 0 : 1], `${node.name} corner ${k}: its picture`);
+    }
+    // unlit and seen from both sides as the game's, its picture's alpha cutting it out, clamped so no edge bleeds round
+    const m = mesh.header.materials[node.parts[0].material];
+    assert.deepEqual([m.unlit, m.alpha, m.doubleSided, m.wrap, m.base, m.emissiveTex], [true, 'blend', true, 'clamp', [level, level, level, 1], null], node.name);
+    assert.ok(mesh.image(m.baseTex).equals(art.files.get(picture)), `${node.name}: the game's picture`);
+    const look = art.record.arrows[picture];
+    assert.deepEqual([look.width, look.height, look.unlit, look.doubleSided, look.transparent, look.castShadow], [size.w, size.h, true, true, true, false], `${picture}: how the game draws it`);
+  }
+  assert.equal(ARROW_VIEW.later, .42);
+  assert.ok(fresh.files.get(view.file).length < 64 * 1024, 'small');
 });

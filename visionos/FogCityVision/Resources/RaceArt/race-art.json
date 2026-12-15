@@ -3,9 +3,10 @@
  "formatVersion": 1,
  "inputs": {
   "waterfront/race/pickups-view.js": "a940ada9a153a2c165909facecf86bbf2402fce0ec81d8433da3ca9b3547aa29",
+  "waterfront/race/waypoints-view.js": "9a27d01adf54451e8fe8d778bd4059cb465ca12ce0cffdc9a6aaa6a81fd5028b",
   "waterfront/race/index.js finishGate": "fd0dcd30150a26705f0b0ee216102425351a87b8391753c0bf2dd14a83287636",
-  "visionos/tools/capture-race-art.mjs": "fde745ff7e95b713a9214f4ad4c8811fd9dacacc7a98c26ea382794debec884d",
-  "visionos/tools/race-art-entry.mjs": "e0f8f6bebfdf5bb2524513dcb13ea06d596c21e09fb1cf695f63b9e91a00bf85"
+  "visionos/tools/capture-race-art.mjs": "8770b0ed4a70f391e479af10b3e441497f36ed227db28c2aae67a955f7edd0ae",
+  "visionos/tools/race-art-entry.mjs": "e10c825e886cc9e95eeba28aa7b368536864a0e8c9a3ce976253502a58c754f2"
  },
  "images": {
   "nos-boost.png": {
@@ -47,6 +48,22 @@
     512,
     64
    ]
+  },
+  "arrow-board.png": {
+   "sha256": "55edfcbc09fbc245da43ca3f9fd7f2617b6db1e0ad09e281be028c8c9d45261b",
+   "bytes": 3548,
+   "size": [
+    256,
+    168
+   ]
+  },
+  "arrow-gate.png": {
+   "sha256": "3ce7c1491dcb61b4a5b8dd595669682f9f1a7d097a7b67d12a540c4436af6ad9",
+   "bytes": 9153,
+   "size": [
+    512,
+    128
+   ]
   }
  },
  "bottle": {
@@ -77,6 +94,42 @@
   "unlit": true,
   "posts": 2
  },
+ "arrows": {
+  "arrow-board.png": {
+   "mesh": "race:turn-boards",
+   "width": 5,
+   "height": 3.2,
+   "unlit": true,
+   "doubleSided": true,
+   "transparent": true,
+   "opacity": 1,
+   "depthWrite": false,
+   "toneMapped": false,
+   "fog": false,
+   "castShadow": false,
+   "instanced": true
+  },
+  "arrow-gate.png": {
+   "mesh": "race:gates",
+   "width": 8,
+   "height": 2,
+   "unlit": true,
+   "doubleSided": true,
+   "transparent": true,
+   "opacity": 1,
+   "depthWrite": false,
+   "toneMapped": false,
+   "fog": false,
+   "castShadow": false,
+   "instanced": true
+  },
+  "course": {
+   "corners": 1,
+   "boards": 4,
+   "gates": 2,
+   "side": 1
+  }
+ },
  "probes": {
   "nos-boost": {
    "body": "#2366dc",
@@ -95,6 +148,19 @@
    "letters": 0.13333333333333333,
    "light": "#f4f1e8",
    "dark": "#16181a"
+  },
+  "arrow-board": {
+   "panel": "#10141a",
+   "rim": "#ffb020",
+   "chevron": "#ffd23a",
+   "chevronTip": "#ffd23a",
+   "clearCorner": 1
+  },
+  "arrow-gate": {
+   "chevron": "#7fe8ff",
+   "bar": "#7fe8ff",
+   "clearTop": 1,
+   "band": 1
   }
  },
  "capturedWith": {

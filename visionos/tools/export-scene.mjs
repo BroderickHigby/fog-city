@@ -64,6 +64,14 @@ export const GATE_VIEW = Object.freeze({
   post: Object.freeze({ top: .16, bottom: .2, height: 6.2, sides: 10, colour: '#2a2f33', roughness: .6, metalness: .4 }),
   banner: Object.freeze({ height: 1.1, lift: 5.4 }),
 });
+/**
+ * The waypoints as waterfront/race/waypoints-view.js draws them: floating quads with nothing under
+ * them, unlit as the game's are (the picture as it is by day, at night and in fog: an FCMesh
+ * material with `unlit`), seen from both sides; the next gate at full brightness and the ones after
+ * it at `later` of it (its instance colour for those). Their places come from the slice (the game's
+ * own createWaypoints) and their pictures from the game's own drawing code (capture-race-art.mjs).
+ */
+export const ARROW_VIEW = Object.freeze({ later: .42 });
 export const RIVAL_VIEW = Object.freeze({
   model: (id) => `public/models/waterfront-fleet/${id === 'taxi-sedan' ? 'sedan' : id}.glb`,
   darkGlass: Object.freeze({ color: '#0d1014', opacity: .92 }),
@@ -609,8 +617,8 @@ function exportGate(def, core, art) {
   const images = [{ name: 'finish-banner', bytes: picture, mime: 'image/png' }];
   const materials = [
     plainMaterial('gate-post', linear(G.post.colour), { metallic: G.post.metalness, roughness: G.post.roughness }),
-    // (the web's banner is unlit, MeshBasicMaterial: here its picture is its own light)
-    plainMaterial('gate-banner', [0, 0, 0], { baseTex: 0, emissive: [1, 1, 1], emissiveTex: 0, doubleSided: true, wrap: 'clamp' }),
+    // (the web's banner is unlit, MeshBasicMaterial: the picture as it is, whatever the light)
+    plainMaterial('gate-banner', [1, 1, 1], { baseTex: 0, unlit: true, doubleSided: true, wrap: 'clamp' }),
   ];
   const parts = [];
   for (const side of [-1, 1]) {
@@ -621,6 +629,32 @@ function exportGate(def, core, art) {
   return {
     file: writeFCMesh({ materials, images, nodes: [{ name: 'finish-gate', parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts }], meta: { kind: 'race-gate' } }),
     view: { file: 'race-gate.fcm', s, x: round(p.x, 3), y: round(y, 3), z: round(p.z, 3), heading: round(heading, 5), width: round(2 * half, 3) },
+  };
+}
+
+/**
+ * The race's waypoints: one quad for the next arrow gate, one for the gates after it and one for a
+ * turn's chevron board, each centred on its origin and facing +z as three's plane does. The app
+ * stands a copy at each place the slice names (race-session.mjs info().arrows).
+ */
+function exportArrows(def, art) {
+  const A = def.arrows, looks = art.record.arrows ?? {};
+  const pictures = [['arrow-gate.png', A.gate], ['arrow-board.png', A.board]];
+  const images = pictures.map(([name, size]) => {
+    const bytes = art.files.get(name), look = looks[name];
+    if (!bytes || !look) throw new Error(`no race art for ${name}: run node visionos/tools/capture-race-art.mjs`);
+    if (look.width !== size.w || look.height !== size.h) throw new Error(`${name} was captured for a ${look.width} by ${look.height} m quad, and the slice's is ${size.w} by ${size.h}: capture again`);
+    if (!(look.unlit && look.doubleSided && look.transparent)) throw new Error(`${name}: the game draws it another way now (update ARROW_VIEW and exportArrows)`);
+    return { name: name.replace('.png', ''), bytes, mime: 'image/png' };
+  });
+  // (the web's are unlit, MeshBasicMaterial: each picture as it is, times its level, and its alpha cuts it out)
+  const drawn = (name, picture, level) => plainMaterial(name, [level, level, level], { baseTex: picture, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' });
+  const materials = [drawn('arrow-gate-next', 0, 1), drawn('arrow-gate-later', 0, ARROW_VIEW.later), drawn('arrow-board', 1, 1)];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const node = (name, size, material) => ({ name, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(size.w, size.h), material)] });
+  return {
+    file: writeFCMesh({ materials, images, nodes: [node('gate-next', A.gate, 0), node('gate-later', A.gate, 1), node('board', A.board, 2)], meta: { kind: 'race-arrows' } }),
+    view: { file: 'race-arrows.fcm', gates: A.gates.length, boards: A.boards.length, later: ARROW_VIEW.later },
   };
 }
 
@@ -689,6 +723,11 @@ export async function exportScene(id = 'embarcadero') {
     files.set(cells.view.file, cells.file);
     files.set(gate.view.file, gate.file);
     raceView = { rivals, cell: cells.view, gate: gate.view };
+    if (slice.race.arrows) {
+      const arrows = exportArrows(slice.race, art);
+      files.set(arrows.view.file, arrows.file);
+      raceView.arrows = arrows.view;
+    }
   }
   // Bay FM and the city guide (waterfront/radio.js, bay-fm): the slice's playlist and the guide's
   // lines for the places along it, both hosts; copied so the app bundle carries only these.

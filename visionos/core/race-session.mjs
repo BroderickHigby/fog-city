@@ -4,7 +4,8 @@
 // race tune, the drift and the NOS meter (race/tune.mjs, race-car.mjs, boost.mjs), the cells
 // (race/pickups.mjs), the gates and the line (race/course.mjs), the race key map (race/input.mjs),
 // the race's test driver (race/autopilot.mjs), the pause and its 3, 2, 1 count-in (race/pause.mjs)
-// and the first-race NOS hint (race/nos-hint.mjs).
+// the first-race NOS hint (race/nos-hint.mjs), and the waypoints' rules (race/waypoints.mjs: the
+// next arrow gate, the turn warning and the way back to the course).
 //
 // A tick runs in the game's order (race/index.js tick, then main.js step, then impacts; the same
 // order as the game's headless race, race/field-race.mjs runFieldRace): the rivals step (each meets
@@ -29,6 +30,7 @@ import { raceAutopilot } from '../../waterfront/race/autopilot.mjs';
 import { raceKeys, createRaceKeysState } from '../../waterfront/race/input.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from '../../waterfront/race/pause.mjs';
 import { NOS_HINT, createHint, stepHint, hintText, readHint, writeHint, firstCellMetre } from '../../waterfront/race/nos-hint.mjs';
+import { WAYPOINTS, turnWarning, backToCourse } from '../../waterfront/race/waypoints.mjs';
 
 /** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
 export const RACE_PHASES = Object.freeze({ none: 0, countdown: 1, racing: 2, banner: 3, result: 4, over: 5 });
@@ -53,6 +55,9 @@ export const HUD_WORDS = Object.freeze({
   launch: 'Launch +25', wheelspin: 'Wheelspin · too early', boost: 'Boost',
   // (race/index.js notice(), while the 3, 2, 1 count-in runs after a pause)
   ready: 'Get ready',
+  // (race/waypoints-view.js update: the turn line when it is time to brake, the line for a car off
+  // the course, and how far the turn line's arrow leans, rad)
+  brake: (distance) => 'Brake · ' + distance, back: (dist) => 'Back to the course · ' + Math.round(dist) + ' m', lean: 1.6,
   drift: (level, kick) => 'Drift ' + level + ' · +' + kick.toFixed(1) + ' m/s',
 });
 
@@ -108,6 +113,12 @@ export function createRaceSession(env, options = {}) {
   const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
   const firstCell = firstCellMetre(cells);
   let hint = createHint(readHint(storage)), hintShown = null;
+  // The waypoints (slice.race.arrows, placed by the game's race/waypoints-view.js createWaypoints):
+  // the arrow gates over the course, the chevron boards at its turns, and the turn warning's memory.
+  const arrows = def.arrows ?? { corners: [], boards: [], gates: [], board: WAYPOINTS.board, gate: WAYPOINTS.gate, near: WAYPOINTS.near };
+  let warning = null;
+  /** The waypoints show from the count to the line (race/index.js frame: waypoints.update's `racing`). */
+  const arrowsShown = () => state.phase === 'racing' || state.phase === 'countdown';
 
   // The start: the player already looks at the grid, so the count begins at once (state.mjs startNow,
   // staged, the opening run: $1,000 for finishing in any place).
@@ -364,6 +375,9 @@ export function createRaceSession(env, options = {}) {
       drifting: rc.drift.phase === 'drift' ? 1 : 0, slip: slip ? 1 : 0,
       gate: you.gate, cellsReady: ready, rewardCents: Math.max(0, state.deltaCents ?? 0),
       raceGrace: state.tick < graceUntil ? 1 : 0,
+      // (race/waypoints-view.js update: the next gate is bright, the ones after it dim, the passed ones gone)
+      nextArrow: arrowsShown() ? arrows.gates.findIndex((g) => g.s > you.best) : -1,
+      arrowsOn: arrowsShown() ? 1 : 0,
     };
   }
 
@@ -373,6 +387,11 @@ export function createRaceSession(env, options = {}) {
    * the line, and the standings' rows.
    */
   function text(car) {
+    // The next turn and the way back to the course (race/waypoints-view.js update, which the game runs
+    // each drawn frame: here each time the dashboard is drawn; the warning remembers its last answer).
+    const pace = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+    warning = arrowsShown() ? turnWarning(arrows.corners, you.best, (car.speed ?? 0) < 0 ? -pace : pace, WAYPOINTS, warning) : null;
+    const off = arrowsShown() ? backToCourse(route, car, you.best) : null;
     const list = cars(), keysNow = standings(list), byKey = new Map(list.map((c) => [c.key, c])), lead = byKey.get(keysNow[0]);
     const v = Math.max(8, Math.hypot(car.speed ?? 20, car.lateral ?? 0));
     const rows = keysNow.map((k, i) => {
@@ -391,6 +410,10 @@ export function createRaceSession(env, options = {}) {
       hint: hintShown ? { keys: hintText(hintShown, 'keys'), touch: hintText(hintShown, 'touch'), pad: hintText(hintShown, 'pad') } : null,
       // (race/index.js notice: the line under the 3, 2, 1 count-in)
       ready: countInDigit(pause) ? HUD_WORDS.ready : null,
+      // ("Left · 120 m", or "Brake · 60 m" when it is time to; `angle` rad leans its arrow, + right)
+      turn: warning ? { text: warning.brake ? HUD_WORDS.brake(warning.distance) : warning.text, brake: Boolean(warning.brake), angle: Math.max(-HUD_WORDS.lean, Math.min(HUD_WORDS.lean, warning.angle)) } : null,
+      // ("Back to the course · 30 m"; `bearing` rad from straight ahead of the car, + right)
+      back: off ? { text: HUD_WORDS.back(off.dist), bearing: off.bearing } : null,
     };
   }
 
@@ -429,6 +452,13 @@ export function createRaceSession(env, options = {}) {
       timing: { goTicks: GO_TICK, chimeTicks: TIMING.honkGap, bannerTicks: TIMING.banner, resultTicks: TIMING.result },
       // (the NOS meter: `pips` bursts of `pip` units)
       boost: { pip: BOOST.pip, pips: BOOST.pips, max: BOOST.max },
+      // (the waypoints: each gate and board's centre, the way its face looks, and their sizes; a
+      // board with side -1 is mirrored to point left; one nearer the eye than near[1] m shrinks, gone at near[0])
+      arrows: {
+        gates: arrows.gates.map((g) => ({ s: g.s, x: g.x, y: g.ground + arrows.gate.y, z: g.z, heading: g.heading })),
+        boards: arrows.boards.map((b) => ({ s: b.s, x: b.x, y: b.ground + b.y, z: b.z, heading: b.heading, side: b.side })),
+        gate: { w: arrows.gate.w, h: arrows.gate.h }, board: { w: arrows.board.w, h: arrows.board.h }, near: [...arrows.near],
+      },
     }),
     summary: () => ({ phase: state.phase, place: placeOf(), of: rivals.length + 1, seconds: seconds(), cents: state.deltaCents, how: state.how, launched, respawns, nearMisses: nearCount, ...stats,
       order: standings(cars()).map((k) => ({ key: k, at: crossedAt.get(k) ?? null })) }),

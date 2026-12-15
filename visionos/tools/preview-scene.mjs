@@ -10,7 +10,7 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, join, normalize } from 'node:path';
 import { createBridge, MODES } from '../core/bridge.mjs';
-import { POSE_FIELDS } from '../core/drive-core.mjs';
+import { POSE_FIELDS, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -24,7 +24,7 @@ const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const bridge = createBridge(sliceText);
 const target = opt('s', 0);
 let frame = bridge.frame();
-let rivals = [], cells = [];
+let rivals = [], cells = [], arrows = null;
 if (args.includes('--race')) {
   // the opening race from its grid, the game's test driver at the wheel for --t seconds
   const info = JSON.parse(bridge.startRace(opt('rivals', 3), 1));
@@ -32,6 +32,8 @@ if (args.includes('--race')) {
   const packed = bridge.rivals(1), n = POSE_FIELDS.length;
   rivals = info.rivals.map((r, i) => ({ id: r.id, ...Object.fromEntries(POSE_FIELDS.map((k, j) => [k, packed[i * n + j]])) }));
   cells = info.cells;
+  // the waypoints: the gates over the course (the next one bright, the passed ones gone) and the turn's boards
+  arrows = { ...info.arrows, next: frame[FRAME_FIELDS.indexOf('nextArrow')] };
 } else {
   for (let i = 0; i < 60 * 400 && frame[21] < target; i++) frame = bridge.tick(MODES.assist, 14, 0, 0, 0);
 }
@@ -42,7 +44,7 @@ const page = `<!doctype html><html><body style="margin:0;background:#000">
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
 <script type="module">
 import * as T from 'three';
-const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)};
+const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
 const scene = JSON.parse(await (await fetch(dir + 'scene.json')).text());
 const renderer = new T.WebGLRenderer({ antialias: true });
@@ -70,7 +72,11 @@ async function loadFCM(name) {
     if (nearest) { t.magFilter = t.minFilter = T.NearestFilter; t.generateMipmaps = false; t.anisotropy = 1; }
     t.needsUpdate = true; return t;
   };
-  const mats = head.materials.map((m) => new T.MeshStandardMaterial({
+  // (an unlit material is three's MeshBasicMaterial, as the game's own waypoints and banner are)
+  const mats = head.materials.map((m) => m.unlit ? new T.MeshBasicMaterial({
+    color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1, map: tex(m.baseTex, true),
+    transparent: m.alpha === 'blend', depthWrite: m.alpha !== 'blend', side: m.doubleSided ? T.DoubleSide : T.FrontSide, toneMapped: false, fog: false,
+  }) : new T.MeshStandardMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1,
     transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0,
     map: tex(m.baseTex, true, m.filter === 'nearest'), roughness: m.roughness, metalness: m.metallic,
@@ -120,6 +126,15 @@ if (cells.length && scene.race?.cell) {
     b.position.set(c.x, c.y + view.hover, c.z); b.rotation.y = c.id; world.add(b);
   }
   await loadFCM(scene.race.gate.file);
+}
+// the waypoints, stood as the app stands them (the web game's waypoints-view.js: the quad's face turned
+// to look along its heading, a left turn's board mirrored)
+if (arrows && scene.race?.arrows) {
+  const quads = Object.fromEntries((await loadFCM(scene.race.arrows.file)).map((o) => [o.name, o]));
+  for (const o of Object.values(quads)) o.removeFromParent();
+  const stand = (quad, at, side = 1) => { const q = quad.clone(); q.matrixAutoUpdate = true; q.position.set(at.x, at.y, at.z); q.rotation.y = Math.PI - at.heading; q.scale.set(side, 1, 1); world.add(q); };
+  arrows.gates.forEach((g, i) => { if (arrows.next >= 0 && i >= arrows.next) stand(quads[i === arrows.next ? 'gate-next' : 'gate-later'], g); });
+  for (const b of arrows.boards) stand(quads.board, b, b.side);
 }
 world.updateMatrixWorld(true);
 const camera = new T.PerspectiveCamera(chase ? 60 : 90, 1280 / 800, 0.05, 20000);

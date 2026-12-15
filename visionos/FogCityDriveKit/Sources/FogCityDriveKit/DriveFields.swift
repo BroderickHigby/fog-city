@@ -12,6 +12,8 @@ public enum FrameField: Int, CaseIterable {
     // the opening race (visionos/core/race-session.mjs frame): zeros and -1 in a free drive
     case racePhase, goIn, chimes, raceClock, place, fieldSize, gapAhead, gapBehind
     case boost, pips, boostFiring, drifting, slip, gate, cellsReady, rewardCents, raceGrace
+    // the race's waypoints: the next arrow gate ahead (-1: none) and whether the arrows show
+    case nextArrow, arrowsOn
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -49,9 +51,9 @@ public struct DriveFrame: Equatable {
     /// 0 none, 1 off the course, 2 stuck (the race's help offer).
     public var offer: Int { Int(self[.offer]) }
 
-    public var racePhase: RacePhase { RacePhase(rawValue: Int(self[.racePhase])) ?? .none }
+    public var racePhase: RacePhase { RacePhase(rawValue: Int(self[.racePhase])) ?? RacePhase.none }
     /// A race is on this drive (from its count to the end of its result).
-    public var inRace: Bool { racePhase != .none }
+    public var inRace: Bool { racePhase != RacePhase.none }
     /// The player's place (1 is first) of `fieldSize` cars; 0 in a free drive.
     public var place: Int { Int(self[.place]) }
     public var fieldSize: Int { Int(self[.fieldSize]) }
@@ -60,6 +62,10 @@ public struct DriveFrame: Equatable {
     public var boostFiring: Bool { self[.boostFiring] > 0.5 }
     public var drifting: Bool { self[.drifting] > 0.5 }
     public var slipstream: Bool { self[.slip] > 0.5 }
+    /// The arrow gates and turn boards show (from the count to the line).
+    public var arrowsOn: Bool { self[.arrowsOn] > 0.5 }
+    /// The next arrow gate ahead (its index in RaceInfo.arrows.gates), or -1 when there is none.
+    public var nextArrow: Int { Int(self[.nextArrow].rounded()) }
     /// A NOS cell is there to take (cell `index` of RaceInfo.cells; a taken cell comes back after a few seconds).
     public func cellReady(_ index: Int) -> Bool {
         guard index >= 0, index < 52 else { return false }
@@ -202,6 +208,40 @@ public struct RaceInfo: Decodable, Equatable {
     public var cells: [Cell]
     public var timing: Timing
     public var boost: Boost
+    /// The course's waypoints as the web game places them (waterfront/race/waypoints-view.js
+    /// createWaypoints, through the slice): arrow gates over the course and chevron boards at its
+    /// turns. All float: nothing stands under them.
+    public struct Arrows: Decodable, Equatable {
+        /// A quad's centre, and the compass bearing its face looks along (back at the cars coming).
+        public struct Place: Decodable, Equatable {
+            public var s: Double
+            public var x: Double
+            public var y: Double
+            public var z: Double
+            public var heading: Double
+            /// A board's arrows: +1 point right as the driver sees them, -1 left (the quad mirrored).
+            public var side: Double?
+        }
+        public struct Size: Decodable, Equatable {
+            public var w: Double
+            public var h: Double
+        }
+        public var gates: [Place]
+        public var boards: [Place]
+        public var gate: Size
+        public var board: Size
+        /// A board the eye comes nearer than near[1] m shrinks away, gone at near[0] m.
+        public var near: [Double]
+
+        /// The game's rule for a board near the eye (waypoints-view.js update): whole from near[1] m, gone at near[0] m.
+        public func boardScale(distance: Double) -> Double {
+            guard near.count == 2, near[1] > near[0] else { return 1 }
+            if distance >= near[1] { return 1 }
+            if distance <= near[0] { return 0 }
+            return (distance - near[0]) / (near[1] - near[0])
+        }
+    }
+    public var arrows: Arrows?
 }
 
 /// The race HUD's lines as the web game words them (race-session.mjs text).
@@ -225,6 +265,22 @@ public struct RaceText: Decodable, Equatable {
     public var hint: Hint?
     /// "Get ready", while the 3, 2, 1 count-in after a pause runs.
     public var ready: String?
+    /// The next turn, from four seconds before it ("Left · 120 m"; "Brake · 60 m" when it is time to).
+    public var turn: Turn?
+    /// Off the course: the way back to it ("Back to the course · 30 m").
+    public var back: Back?
+
+    public struct Turn: Decodable, Equatable {
+        public var text: String
+        public var brake: Bool
+        /// How far the line's arrow leans (rad, + right).
+        public var angle: Double
+    }
+    public struct Back: Decodable, Equatable {
+        public var text: String
+        /// Where the course is from straight ahead of the car (rad, + right).
+        public var bearing: Double
+    }
 
     /// The hint as the game words it for each control: "Shift to use it", "tap Boost", "LB to use it".
     public struct Hint: Decodable, Equatable {

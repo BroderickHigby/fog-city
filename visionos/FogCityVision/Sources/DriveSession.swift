@@ -45,6 +45,12 @@ final class DriveSession {
     private var cells: [(entity: Entity, base: SIMD3<Float>, spin: Float)] = []
     private var cellClock: Float = 0
     private var gate: Entity?
+    /// The waypoints: the quads to copy, a bright and a dim copy over each arrow gate's place, and a
+    /// board at each of the turns' places (its centre, and -1 when it is mirrored to point left).
+    private var arrowQuads: [String: Entity] = [:]
+    private var arrowGates: [(next: Entity, later: Entity)] = []
+    private var arrowBoards: [(entity: Entity, at: SIMD3<Float>, side: Float)] = []
+    private var arrowsShown: (next: Int, on: Bool)?
 
     private var loop: DriveLoop?
     private var manifest: SceneManifest?
@@ -222,6 +228,11 @@ final class DriveSession {
         cells.removeAll()
         racing = []
         gate?.isEnabled = false
+        for g in arrowGates { g.next.removeFromParent(); g.later.removeFromParent() }
+        arrowGates.removeAll()
+        for b in arrowBoards { b.entity.removeFromParent() }
+        arrowBoards.removeAll()
+        arrowsShown = nil
         guard let loop, let race = loop.core.race, let dir = sceneDir else { return }
         racing = race.rivals.map(\.id)
         for (i, id) in racing.enumerated() {
@@ -252,6 +263,53 @@ final class DriveSession {
             gate = model
         }
         gate?.isEnabled = true
+        if let view = manifest?.race?.arrows, let arrows = race.arrows {
+            if arrowQuads.isEmpty, let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)),
+               let model = try? FCMeshBuilder().entity(for: file, name: "race-arrows") {
+                for name in ["gate-next", "gate-later", "board"] { if let e = model.findEntity(named: name) { arrowQuads[name] = e } }
+            }
+            for place in arrows.gates { arrowGates.append((next: stand("gate-next", at: place), later: stand("gate-later", at: place))) }
+            for place in arrows.boards {
+                let side: Float = (place.side ?? 1) < 0 ? -1 : 1
+                arrowBoards.append((entity: stand("board", at: place), at: SIMD3<Float>(Float(place.x), Float(place.y), Float(place.z)), side: side))
+            }
+        }
+    }
+
+    /// A copy of one of the waypoints' quads, floating at its place. The quad's face looks along +z:
+    /// it is turned to look along the place's heading, as the web game turns its own (waypoints-view.js).
+    private func stand(_ quad: String, at place: RaceInfo.Arrows.Place) -> Entity {
+        let entity = arrowQuads[quad]?.clone(recursive: true) ?? Entity()
+        entity.name = "arrow:\(quad):\(Int(place.s))"
+        entity.position = SIMD3(Float(place.x), Float(place.y), Float(place.z))
+        entity.orientation = simd_quatf(angle: Float(Double.pi - place.heading), axis: SIMD3(0, 1, 0))
+        entity.isEnabled = false
+        lightFromSky(entity)
+        world.addChild(entity)
+        return entity
+    }
+
+    /// The arrows from the count to the line: the next gate bright, the ones after it dim, the passed
+    /// ones gone; a turn's boards, mirrored to point left, shrinking away from an eye that comes near.
+    private func showArrows(frame: DriveFrame, eye: SIMD3<Double>) {
+        guard !arrowGates.isEmpty || !arrowBoards.isEmpty else { return }
+        let on = frame.arrowsOn, next = frame.nextArrow
+        if arrowsShown?.on != on || arrowsShown?.next != next {
+            arrowsShown = (next: next, on: on)
+            for (i, gate) in arrowGates.enumerated() {
+                gate.next.isEnabled = on && i == next
+                gate.later.isEnabled = on && next >= 0 && i > next
+            }
+            if !on { for board in arrowBoards { board.entity.isEnabled = false } }
+        }
+        guard on, let rules = loop?.core.race?.arrows else { return }
+        let at = SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z))
+        for board in arrowBoards {
+            let k = Float(rules.boardScale(distance: Double(simd_distance(board.at, at))))
+            let shown = k >= 0.02
+            if board.entity.isEnabled != shown { board.entity.isEnabled = shown }
+            if shown { board.entity.scale = SIMD3(board.side * k, k, k) }
+        }
     }
 
     private func place(_ id: String, _ pose: DrivePose, dt: Double) {
@@ -390,6 +448,7 @@ final class DriveSession {
         animateFalls(dt: dt)
         for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0) }
         animateCells(frame: out.frame, dt: running ? dt : 0)
+        showArrows(frame: out.frame, eye: e)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
         fadeEntity?.components.set(OpacityComponent(opacity: Float(out.fade)))
         fadeEntity?.isEnabled = out.fade > 0.001
