@@ -784,7 +784,10 @@ test.describe("keyboard and mouse", () => {
       const toggle = page.getByRole("button", { name: "Bay FM captions" });
       const line = page.locator("#bayfm-line");
       await showMarinaRadio(page);
-      for (const [width, height] of [[1440, 900], [960, 540], [800, 600], [768, 432], [680, 500], [641, 420], [600, 420]] as const) {
+      for (const [width, height] of [
+        [1440, 900], [960, 540], [800, 600], [768, 432], [680, 500], [641, 420],
+        [600, 460], [600, 459], [600, 420], [600, 360],
+      ] as const) {
         await page.setViewportSize({ width, height });
         // The geometry fixture replaces main.js, including the click handler.
         await toggle.evaluate(el => el.setAttribute("aria-expanded", "false"));
@@ -813,10 +816,12 @@ test.describe("keyboard and mouse", () => {
           return hits;
         });
         expect.soft(overlap, `${width} × ${height}`).toEqual([]);
-        if (height > 540) {
+        await expect(page.locator("#sticky-toast b")).toBeVisible();
+        if (height >= 420) {
           const hint = (await page.locator("#race-nos-hint").boundingBox())!;
           const pay = (await page.locator("#race-pay").boundingBox())!;
-          expect(hint.x).toBeGreaterThan(width * .68);
+          // The centered chase camera puts the cab between the HUD panels.
+          expect.soft(hint.x, `${width} × ${height}`).toBeGreaterThan(width * .68);
           expect(hint.y + hint.height).toBeLessThan(pay.y);
         }
       }

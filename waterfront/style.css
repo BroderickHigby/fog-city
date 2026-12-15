@@ -1325,7 +1325,7 @@ body:has(#script-help) #intro { display: none; }
   #hud #race-pay { bottom: 154px; }
 }
 
-/* The two-line boost tip fits between the map and meter even at 600px. */
+/* Keep the boost tip above the meter and out of the chase camera's center. */
 @media (pointer: fine) and (min-width: 600px) {
   body #race-nos-hint {
     bottom: 188px;
@@ -1335,11 +1335,21 @@ body:has(#script-help) #intro { display: none; }
     & span:nth-child(2), & em { grid-column: span 2; }
     & span:nth-child(3) { display: none; }
     & kbd { font-size: 12px; }
-    /* Dock with the bottles unless the passing landmark needs that corner. */
-    @media (min-height: 541px) { left: auto; right: 24px; transform: none; }
+    @media (min-height: 420px) { left: auto; right: 24px; transform: none; }
   }
   @media (max-height: 540px) {
-    /* Allow room for a race notice stacked with the expanded radio story. */
+    body:has(#race-status:not([hidden])) #sticky-toast {
+      padding-block: 4px;
+      /* The description is a text node after the bold landmark name. */
+      @media (max-height: 459px) {
+        font-size: 0;
+        & small { display: none; }
+        & b { font-size: 14px; }
+      }
+    }
+  }
+  @media (max-height: 419px) {
+    /* Below the Mac window minimum, the landmark and tip cannot stack. */
     body:has(#notice[hidden]) #race-nos-hint { bottom: 134px; }
   }
 }
