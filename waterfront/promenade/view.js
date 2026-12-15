@@ -34,6 +34,8 @@ import {DT} from '../../src/sim/contract.ts';
 import {createHumanoidVat,addVatAttributes,setVatInstance} from '../../assets/blender/runtime/humanoid-vat-three.ts';
 import {eagerHail} from '../lively-fares/pace.mjs';
 import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runners/index.js';
+import {popFade,popFadeMaterial} from '../pop-in-fade/index.js';
+import {crowdFade} from '../pop-in-fade/fade.mjs';
 
 /** Skinned bodies at once (draw calls), the passenger included. */
 export const NEAR_CAP=14;
@@ -167,6 +169,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);group.add(mesh);
     return {vat,mesh,lod};
   });
+  // A person past FAR_M is not drawn: the mid and far tiers dissolve in over the last 25 m (pop-in-fade/).
+  if(popFade.on)for(const v of vats)popFadeMaterial(v.vat.material,crowdFade(FAR_M));
   const vat=vats[0].vat,walk=vat.clipIndex('walk'),idle=vat.clipIndex('idle'),talk=vat.clipIndex('talk');
   const walkMps=vat.clips[walk].speedMps??1.287,walkDuration=vat.clips[walk].durationS??1;
   const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);
