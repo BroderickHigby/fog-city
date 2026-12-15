@@ -1,0 +1,78 @@
+// The feats: things a driver can do once and tell about, in seven groups. Pure data, no DOM.
+//
+// Each feat: `id` (stable for ever: the career pays its XP once by it, the record keeps it), `group`, `name` (short),
+// `how` (one line: what was done, shown on the note and on the page once it is done), `hint` (where or how to try,
+// shown while it is not done), `xp` (25 to 400, by how hard it is: the career pays it, no cash), and for a feat
+// that counts toward a number `goal` (the number) and `unit` (what is counted, for "4 of 8 hilltops"). A feat
+// whose goal depends on the game (the districts with a challenge) has `goal: 'medalDistricts'` and the like:
+// the number is filled in when the game is known (judge.mjs totals).
+// judge.mjs decides when each is done; the ids there and here are held together by list.spec-node.mjs.
+
+export const GROUPS = Object.freeze([
+  { id: 'air', title: 'Air', tone: 'blue' },
+  { id: 'hills', title: 'Hills', tone: 'gold' },
+  { id: 'streets', title: 'Streets', tone: 'mint' },
+  { id: 'sights', title: 'Sights', tone: 'violet' },
+  { id: 'flow', title: 'Flow', tone: 'coral' },
+  { id: 'cabbie', title: 'Cabbie', tone: 'gold' },
+  { id: 'city', title: 'City', tone: 'pink' },
+].map((g) => Object.freeze(g)));
+
+const F = (group, id, name, xp, how, hint, extra = null) => Object.freeze({ id, group, name, xp, how, hint, ...extra });
+
+export const FEATS = Object.freeze([
+  // ---------------------------------------------------------------- Air: read from the car every frame
+  F('air', 'air-1s', 'Lift-off', 75, 'A full second in the air.', 'Take a hill crest fast: Russian Hill and Telegraph Hill are full of them.'),
+  F('air', 'air-2s', 'Hang time', 250, 'Two seconds in the air.', 'Only the biggest crests at full speed. Chestnut St on Russian Hill throws hardest.'),
+  F('air', 'air-long', 'Long jump', 150, '25 m covered in one jump.', 'Speed is distance: hit a crest flat out and keep it straight.'),
+  F('air', 'air-stick', 'Stick the landing', 100, 'A second of air, landed soft and straight.', 'After a second of air, come down level and pointing the way you flew.'),
+  F('air', 'air-triple', 'Hop, skip, jump', 125, 'Three jumps in 20 seconds without a scrape.', 'A street of crests in a row: half a second of air each, no scrape between.'),
+  F('air', 'air-25', 'Frequent flyer', 100, '25 jumps of half a second or more.', 'Every jump of half a second counts.', { goal: 25, unit: 'jumps' }),
+  // ---------------------------------------------------------------- Hills
+  F('hills', 'hill-filbert', 'Filbert, top to bottom', 150, 'Down the steepest block in the city without a scrape.', 'Filbert St from Hyde St down to Leavenworth St on Russian Hill. Start at the top.'),
+  F('hills', 'hill-22nd', 'The 22nd Street drop', 100, 'Down 22nd St from Vicksburg to Church without a scrape.', '22nd St in Noe Valley, as steep as Filbert. Start at Vicksburg St.'),
+  F('hills', 'hill-lombard', 'Crooked and clean', 200, 'All eight bends of Lombard St without touching a curb.', 'Lombard St from Hyde St down to Leavenworth St. Slow and smooth.'),
+  F('hills', 'hill-twin', 'Top of the city', 100, 'Up to Christmas Tree Point on Twin Peaks.', 'Twin Peaks Blvd winds up from Portola Dr to the top.'),
+  F('hills', 'hills-4', 'Hill hopper', 100, 'The top of four of the city\'s hills.', 'Drive to the top of a hill. The page lists all eight.', { goal: 4, unit: 'hilltops' }),
+  F('hills', 'hills-8', 'Every hilltop', 300, 'The top of all eight hills.', 'Twin Peaks, Telegraph, Nob, Russian, Bernal, Potrero, Mount Olympus and Alamo Square.', { goal: 8, unit: 'hilltops' }),
+  // ---------------------------------------------------------------- Streets: whole streets in one go
+  F('streets', 'st-market', 'Market Street, end to end', 200, 'Market St from the Ferry Building to Castro in one go.', 'Start at the Ferry Building or at Castro St, and stay on Market St.'),
+  F('streets', 'st-embarcadero', 'The whole Embarcadero', 150, 'The Embarcadero from the Wharf to the ballpark in one go.', 'Along the piers from Fisherman\'s Wharf to the ballpark, either way.'),
+  F('streets', 'st-great-hwy', 'The Great Highway', 200, 'All of the Great Highway along Ocean Beach in one go.', 'From the Cliff House to Skyline Blvd, either way, on the far west edge.'),
+  F('streets', 'st-hyde', 'Hyde Street, hill to bay', 125, 'Hyde St from California St to the bay in one go.', 'Follow the cable car line from California St down to Beach St.'),
+  F('streets', 'st-clean-3', 'Clean three', 75, '3 km in one drive without a scrape.', 'Keep it off the walls and the other cars for 3 km.'),
+  F('streets', 'st-clean-10', 'Clean ten', 300, '10 km in one drive without a scrape.', 'Ten kilometers without touching a thing. The Great Highway helps.'),
+  F('streets', 'st-50k', 'Fifty kilometers', 150, '50 km driven at the wheel.', 'Every kilometer you drive yourself counts.', { goal: 50, unit: 'km' }),
+  // ---------------------------------------------------------------- Sights: a place at a time of day (V, or Weather in the menu)
+  F('sights', 'sky-fog-fare', 'Fog runner', 75, 'A fare finished in the marine fog.', 'Set the weather to Marine fog (V), then take a fare.'),
+  F('sights', 'sky-coit-night', 'Coit after dark', 100, 'Up to Coit Tower at night.', 'Set the weather to Night (V) and drive up Telegraph Hill Blvd.'),
+  F('sights', 'sky-gg-dusk', 'Bridge at sundown', 125, 'The south end of the Golden Gate Bridge at dusk.', 'Wet dusk or Blue hour (V), then the bridge deck past the toll plaza.'),
+  F('sights', 'sky-peaks-fog', 'Above the fog', 100, 'Twin Peaks in the marine fog.', 'Marine fog (V), then drive up out of it to the top of Twin Peaks.'),
+  F('sights', 'sky-dawn-beach', 'Dawn patrol', 75, 'The Great Highway in the early morning.', 'Early morning (V), then out to Ocean Beach on the Great Highway.'),
+  F('sights', 'sky-night-relics', 'Night hunter', 200, 'Three relics found in one night.', 'Set the weather to Night and hunt: three before it changes.', { goal: 3, unit: 'relics tonight' }),
+  F('sights', 'sky-all-weather', 'All-weather cabbie', 200, 'A fare in each of the six weathers.', 'Change the weather with V between fares.', { goal: 6, unit: 'weathers' }),
+  // ---------------------------------------------------------------- Flow: a banked chain (the flow event)
+  F('flow', 'flow-x3', 'On a roll', 50, 'A ×3 chain banked.', 'Chain five moves in free roam: near misses, drifts, air, speed.'),
+  F('flow', 'flow-x5', 'Five alive', 150, 'A ×5 chain banked.', 'Fourteen moves in one chain, then let it bank.'),
+  F('flow', 'flow-20', 'Twenty in a row', 200, 'A chain of 20 moves banked.', 'Keep a chain alive for 20 moves without a crash.'),
+  F('flow', 'flow-50', 'Big tipper', 250, '$50 of tips from one chain.', 'Long chains at a high multiplier pay the most.'),
+  F('flow', 'flow-thread', 'Thread the needle', 100, 'Between two cars at once in a banked chain.', 'A near miss on each side at the same moment.'),
+  F('flow', 'flow-mix', 'Full repertoire', 150, 'A near miss, a drift, air and speed in one banked chain.', 'One chain with all four: pass close, slide, fly and go flat out.'),
+  // ---------------------------------------------------------------- Cabbie
+  F('cabbie', 'cab-10', 'Regular', 75, 'Ten fares finished.', 'Press E (or tap Find a fare) and drive the rider there.', { goal: 10, unit: 'fares' }),
+  F('cabbie', 'cab-50', 'Fifty fares', 250, 'Fifty fares finished.', 'A shift is five fares in a row.', { goal: 50, unit: 'fares' }),
+  F('cabbie', 'cab-long', 'Cross-town fare', 150, 'A fare of 5 km or more.', 'Some riders go a long way: take the far ones.'),
+  F('cabbie', 'cab-clean-shift', 'Clean shift', 250, 'Five fares in one shift without a scrape.', 'Start a shift and drive five riders without touching a thing.'),
+  F('cabbie', 'cab-requests', 'Five-star service', 150, 'Five riders\' requests met.', 'Riders ask for things on the way: do what they ask.', { goal: 5, unit: 'requests' }),
+  F('cabbie', 'cab-happenings', 'Right place, right time', 100, 'Three happenings in the city.', 'Something happens somewhere for a few minutes: get there in time.', { goal: 3, unit: 'happenings' }),
+  // ---------------------------------------------------------------- City: collections
+  F('city', 'city-medals-5', 'Medalist', 100, 'A Playground medal in five districts.', 'Any medal counts: try the challenges near you.', { goal: 5, unit: 'districts' }),
+  F('city', 'city-medals-all', 'Medal map', 400, 'A medal in every district that has a challenge.', 'The Playground map shows each district\'s challenges.', { goal: 'medalDistricts', unit: 'districts' }),
+  F('city', 'city-album', 'Full album', 250, 'A postcard from every page of the album.', 'Each album page is one part of the city: find one view on each.', { goal: 'albumPages', unit: 'pages' }),
+  F('city', 'city-relic-sets', 'Collector', 150, 'A relic from each of the five sets.', 'The Relics page lists the sets: find one of each.', { goal: 'relicSets', unit: 'sets' }),
+  F('city', 'city-districts-20', 'Neighborhood regular', 100, 'At the wheel in 20 of the city\'s districts.', 'Drive into a district you have not been to.', { goal: 20, unit: 'districts' }),
+  F('city', 'city-districts-all', 'Know the city', 300, 'At the wheel in every district of the city.', 'All 41 districts, from the Presidio to Bayview.', { goal: 'cityDistricts', unit: 'districts' }),
+  F('city', 'city-dax', 'Triple crown', 200, 'A race won on three different courses.', 'Press T to pick a race course, then win on a new one.', { goal: 3, unit: 'courses' }),
+]);
+
+export const FEAT_BY_ID = new Map(FEATS.map((f) => [f.id, f]));
