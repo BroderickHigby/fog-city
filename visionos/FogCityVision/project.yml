@@ -1,0 +1,90 @@
+# XcodeGen spec for the native visionOS drive. Generate with `xcodegen` in this folder; the
+# .xcodeproj is not committed. Apple packaging for iOS and the Mac lives in ios/ (owned there);
+# this app only reads ios/FogCity/Assets/MarinaSky.png by reference.
+#
+# The scene under Resources/Scene is generated from the game's own files by
+# `node visionos/tools/export-scene.mjs` (run from the repo root after `pnpm install`). The
+# pre-build script below runs it when the folder is missing.
+name: FogCityVision
+options:
+  minimumXcodeGenVersion: 2.42.0
+  deploymentTarget:
+    visionOS: "2.0"
+packages:
+  FogCityDriveKit:
+    path: ../FogCityDriveKit
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    CODE_SIGN_STYLE: Automatic
+targets:
+  FogCityVision:
+    type: application
+    platform: visionOS
+    sources:
+      - path: Sources
+      - path: Resources/DriveCore.js
+        buildPhase: resources
+      - path: Resources/embarcadero.slice.json
+        buildPhase: resources
+      - path: Resources/Scene
+        type: folder
+        buildPhase: resources
+      - path: ../../ios/FogCity/Assets/MarinaSky.png
+        buildPhase: resources
+      - path: ../../waterfront/assets/cab/LICENSE.txt
+        buildPhase: resources
+    dependencies:
+      - package: FogCityDriveKit
+    preBuildScripts:
+      - name: Export the Embarcadero scene from the game
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          SCENE="$SRCROOT/Resources/Scene/embarcadero"
+          if [ -f "$SCENE/city.fcm" ] && [ -f "$SCENE/cab.fcm" ]; then exit 0; fi
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.nvm/versions/node/current/bin:$PATH"
+          if ! command -v node >/dev/null; then
+            echo "error: Fog City's scene is not exported and node is not on PATH. From the repo root run: pnpm install && node visionos/tools/export-scene.mjs"
+            exit 1
+          fi
+          cd "$SRCROOT/../.."
+          if [ ! -d node_modules/@gltf-transform ]; then
+            echo "error: run pnpm install in the repo root first, then build again."
+            exit 1
+          fi
+          node visionos/tools/export-scene.mjs
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.vision
+        PRODUCT_NAME: FogCityVision
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "7"
+  FogCityVisionTests:
+    type: bundle.unit-test
+    platform: visionOS
+    sources: [Tests]
+    dependencies:
+      - target: FogCityVision
+      - package: FogCityDriveKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.vision.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/FogCityVision.app/FogCityVision"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  FogCityVision:
+    build:
+      targets: {FogCityVision: all}
+    run:
+      commandLineArguments:
+        "-autostart YES": false
+        "-autodrive YES": false
+    test:
+      debugEnabled: false
+      targets: [FogCityVisionTests]

@@ -1,0 +1,118 @@
+// A desk check of the exported scene without Apple hardware: draws the FCMesh files with three.js
+// in headless Chromium from the driver's eye at a point of the drive, and saves a PNG. It is not
+// the visionOS renderer; it shows whether the exported geometry, uvs, materials and placements
+// are right before they reach RealityKit.
+//
+//   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--chase]
+import { createServer } from 'node:http';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { extname, join, normalize } from 'node:path';
+import { createBridge, MODES } from '../core/bridge.mjs';
+import { POSE_FIELDS } from '../core/drive-core.mjs';
+import { SLICE_FILE } from './export-slice.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const args = process.argv.slice(2);
+const out = args.find((a) => !a.startsWith('--')) ?? '/tmp/fog-city-vision-preview.png';
+const opt = (name, fallback) => Number(args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback);
+const chase = args.includes('--chase');
+
+// Drive there with the assisted driver, so the pose is a real one from the core.
+const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+const bridge = createBridge(sliceText);
+const target = opt('s', 0);
+let frame = bridge.frame();
+for (let i = 0; i < 60 * 400 && frame[21] < target; i++) frame = bridge.tick(MODES.assist, 14, 0, 0, 0);
+const pose = Object.fromEntries(bridge.pose(1, 1 / 60).map((v, i) => [POSE_FIELDS[i], v]));
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.fcm': 'application/octet-stream' };
+const page = `<!doctype html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';
+const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase};
+const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
+const scene = JSON.parse(await (await fetch(dir + 'scene.json')).text());
+const renderer = new T.WebGLRenderer({ antialias: true });
+renderer.setSize(1280, 800); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.outputColorSpace = T.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const world = new T.Scene();
+const skyTex = await new T.TextureLoader().loadAsync('/' + scene.atmosphere.sky.image);
+skyTex.mapping = T.EquirectangularReflectionMapping; skyTex.colorSpace = T.SRGBColorSpace;
+world.background = skyTex; world.environment = skyTex; world.environmentIntensity = scene.atmosphere.envIntensity;
+const sun = new T.DirectionalLight(scene.atmosphere.sun.color, scene.atmosphere.sun.intensity * 0.6);
+const az = scene.atmosphere.sun.azimuth * Math.PI / 180, el = scene.atmosphere.sun.elevation * Math.PI / 180;
+sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(1000);
+world.add(sun, new T.HemisphereLight(scene.atmosphere.hemi.sky, scene.atmosphere.hemi.ground, scene.atmosphere.hemi.intensity * 0.5));
+async function loadFCM(name) {
+  const buf = await (await fetch(dir + name)).arrayBuffer();
+  const dv = new DataView(buf), len = dv.getUint32(4, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))), body = 8 + len;
+  const textures = await Promise.all(head.images.map(async (im) => {
+    const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, body + im.offset, im.length)], { type: im.mime }), { imageOrientation: 'flipY' });
+    const t = new T.Texture(bmp); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t;
+  }));
+  const tex = (i, srgb) => { if (i == null) return null; const t = textures[i].clone(); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.needsUpdate = true; return t; };
+  const mats = head.materials.map((m) => new T.MeshStandardMaterial({
+    color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1,
+    transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0,
+    map: tex(m.baseTex, true), roughness: m.roughness, metalness: m.metallic,
+    roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false),
+    emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true),
+    side: m.doubleSided ? T.DoubleSide : T.FrontSide,
+  }));
+  const objects = head.nodes.map((n) => {
+    const g = new T.Group(); g.name = n.name; g.matrixAutoUpdate = false; g.matrix.fromArray(n.matrix);
+    for (const p of n.parts) {
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.BufferAttribute(new Float32Array(buf, body + p.positions, p.vertexCount * 3), 3));
+      geo.setAttribute('normal', new T.BufferAttribute(new Float32Array(buf, body + p.normals, p.vertexCount * 3), 3));
+      if (p.uvs != null) geo.setAttribute('uv', new T.BufferAttribute(new Float32Array(buf, body + p.uvs, p.vertexCount * 2), 2));
+      geo.setIndex(new T.BufferAttribute(new Uint32Array(buf, body + p.indices, p.indexCount), 1));
+      g.add(new T.Mesh(geo, mats[p.material]));
+    }
+    return g;
+  });
+  head.nodes.forEach((n, i) => (n.parent >= 0 ? objects[n.parent] : world).add(objects[i]));
+  return objects;
+}
+await loadFCM(scene.city.file);
+for (const l of scene.landmarks) { const [o] = await loadFCM(l.file); const g = new T.Group(); g.matrixAutoUpdate = false; g.matrix.fromArray(l.matrix); world.add(g); g.add(o); }
+const cabRoots = await loadFCM(scene.cab.file);
+const chassis = new T.Group(), body = new T.Group(); world.add(chassis); chassis.add(body);
+for (const o of cabRoots) if (o.parent === world) body.add(o);
+chassis.position.set(pose.x, pose.y, pose.z); chassis.rotation.set(pose.pitch, -pose.heading, -pose.roll, 'YXZ');
+body.position.y = pose.springOffset; body.rotation.set(pose.springPitch, 0, pose.springRoll);
+world.updateMatrixWorld(true);
+const camera = new T.PerspectiveCamera(chase ? 60 : 90, 1280 / 800, 0.05, 20000);
+const eye = new T.Vector3(...scene.cab.eye);
+if (chase) eye.set(0, 2.6, 7.5);
+body.localToWorld(eye);
+camera.position.copy(eye);
+const h = pose.heading + look;
+camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4), eye.z - Math.cos(h) * 10);
+renderer.render(world, camera);
+window.__done = true;
+</script></body></html>`;
+
+const server = createServer((req, res) => {
+  const url = decodeURIComponent(req.url.split('?')[0]);
+  if (url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); res.end(page); return; }
+  const file = normalize(join(root, url));
+  if (!file.startsWith(root) || !existsSync(file)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' });
+  res.end(readFileSync(file));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const { chromium } = await import('@playwright/test');
+const browser = await chromium.launch({ executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+tab.on('console', (m) => console.log('page:', m.text()));
+tab.on('pageerror', (e) => console.log('page error:', e.message));
+await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+await tab.waitForFunction(() => window.__done === true, null, { timeout: 240000 });
+await tab.screenshot({ path: out });
+await browser.close();
+server.close();
+console.log(`preview at route metre ${frame[21].toFixed(0)}: ${out}`);

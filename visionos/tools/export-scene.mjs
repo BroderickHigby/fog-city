@@ -1,0 +1,535 @@
+// Export what the visionOS app draws for a slice, from the game's own files: the city tiles the
+// web game streams (public/tiles/sf/t*.glb: ground, roads, buildings with their facade codes),
+// the landmark models it places (public/models, placed by the slice), the open-top cab it drives
+// (waterfront/assets/cab/cab-open.glb) and the clear-weather atmosphere preset. Nothing is drawn
+// by hand; run this again after the game's assets change (visionos/tests/scene.spec-node.mjs).
+//
+//   node visionos/tools/export-scene.mjs           write visionos/FogCityVision/Resources/Scene/
+//   node visionos/tools/export-scene.mjs --check   exit 1 if the committed scene is stale
+//
+// The web renderer shades buildings with a procedural facade shader (src/render/materials.ts)
+// fed by each wall's _FACADE code. RealityKit has no vertex colours or custom shaders on
+// visionOS, so walls become a handful of materials: the tile colours clustered, times a
+// window-cell texture per glazing class drawn from the game's own facadeGrid() layout, with the
+// wall uvs rescaled from metres to window cells.
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { facadeGrid } from '../../src/render/tile-geometry.ts';
+import { PRESETS } from '../../waterfront/art/presets.js';
+import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
+import { SLICE_FILE } from './export-slice.mjs';
+import { restoreWorld } from '../core/slice-world.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
+
+const root = new URL('../../', import.meta.url);
+export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
+export const SCENE_FORMAT = 'fog-city-vision-scene';
+export const SCENE_FORMAT_VERSION = 1;
+const CAB_MODEL = 'waterfront/assets/cab/cab-open.glb';
+/** The game's clear-weather sky, baked from its sky shader by ios/Tools/marina-sky.mjs (Apple packaging, reused by reference). */
+const SKY_IMAGE = 'ios/FogCity/Assets/MarinaSky.png';
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+let io;
+async function reader() {
+  if (io) return io;
+  await MeshoptDecoder.ready;
+  io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  return io;
+}
+
+// ---------- small maths ----------
+const mat4Mul = (a, b) => {
+  const o = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+  return o;
+};
+const xfPoint = (m, x, y, z) => [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+const xfDir = (m, x, y, z) => {
+  // inverse-transpose of the 3x3 (adjugate is enough before normalising)
+  const a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], i = m[10];
+  const n = [(e * i - f * h) * x + (f * g - d * i) * y + (d * h - e * g) * z,
+    (c * h - b * i) * x + (a * i - c * g) * y + (b * g - a * h) * z,
+    (b * f - c * e) * x + (c * d - a * f) * y + (a * e - b * d) * z];
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  const l = Math.hypot(...n) || 1;
+  return n.map((v) => (v / l) * Math.sign(det || 1));
+};
+const round = (v, d = 6) => Math.round(v * 10 ** d) / 10 ** d;
+const append = (to, from) => { for (let i = 0; i < from.length; i++) to.push(from[i]); };
+
+/** Deterministic k-means over weighted linear colours. */
+function cluster(colors, k) {
+  const entries = [...colors.entries()].map(([key, w]) => ({ c: key.split(',').map(Number), w })).sort((a, b) => b.w - a.w);
+  if (entries.length <= k) return { centres: entries.map((e) => e.c), of: (c) => nearest(entries.map((e) => e.c), c) };
+  // seed: heaviest colour, then farthest-point
+  const centres = [entries[0].c.slice()];
+  while (centres.length < k) {
+    let best = null, bestD = -1;
+    for (const e of entries) { const d = Math.min(...centres.map((c) => dist2(c, e.c))) * Math.sqrt(e.w); if (d > bestD) { bestD = d; best = e; } }
+    centres.push(best.c.slice());
+  }
+  for (let it = 0; it < 30; it++) {
+    const sum = centres.map(() => [0, 0, 0, 0]);
+    for (const e of entries) { const j = nearest(centres, e.c); for (let q = 0; q < 3; q++) sum[j][q] += e.c[q] * e.w; sum[j][3] += e.w; }
+    centres.forEach((c, j) => { if (sum[j][3] > 0) for (let q = 0; q < 3; q++) c[q] = sum[j][q] / sum[j][3]; });
+  }
+  return { centres, of: (c) => nearest(centres, c) };
+}
+const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+function nearest(centres, c) { let j = 0, d = Infinity; centres.forEach((m, i) => { const e = dist2(m, c); if (e < d) { d = e; j = i; } }); return j; }
+
+// ---------- generated textures ----------
+function hash2(x, y, seed) { let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+/** Tileable value noise, 0..1. */
+function noise(size, cells, seed) {
+  const out = new Float32Array(size * size);
+  for (let octave = 0, amp = 0.5, c = cells; octave < 4; octave++, amp *= 0.5, c *= 2) {
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const fx = (x / size) * c, fy = (y / size) * c, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+      const v = (i, j) => hash2(((x0 + i) % c + c) % c, ((y0 + j) % c + c) % c, seed + octave);
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      out[y * size + x] += amp * ((v(0, 0) * (1 - sx) + v(1, 0) * sx) * (1 - sy) + (v(0, 1) * (1 - sx) + v(1, 1) * sx) * sy);
+    }
+  }
+  return out;
+}
+function greyTexture(size, cells, seed, lo, hi) {
+  const n = noise(size, cells, seed), px = new Uint8Array(size * size * 3);
+  for (let i = 0; i < n.length; i++) { const v = Math.round(lo + (hi - lo) * n[i] / 0.9375); px[i * 3] = px[i * 3 + 1] = px[i * 3 + 2] = Math.max(0, Math.min(255, v)); }
+  return encodePNG(size, size, 3, px);
+}
+/** One window cell of a glazing class (facadeGrid's layout), sRGB albedo to be tinted by the wall colour, and its roughness. */
+function windowTextures(glazing, size = 128) {
+  const grid = facadeGrid(3.6, glazing);
+  const [x0, x1, y0, y1] = grid.win;
+  const n = noise(size, 4, 11 + Math.round(glazing * 100));
+  const albedo = new Uint8Array(size * size * 3), rough = new Uint8Array(size * size);
+  const frame = 2.5 / size * (grid.colW / 1.7);
+  for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
+    const u = (px + 0.5) / size, v = 1 - (py + 0.5) / size; // image row 0 is the top of the cell
+    const i = py * size + px;
+    const inWin = u > x0 && u < x1 && v > y0 && v < y1;
+    const inFrame = !inWin && u > x0 - frame && u < x1 + frame && v > y0 - frame * 1.6 && v < y1 + frame;
+    let rgb, r;
+    if (inWin) {
+      const sheen = 0.85 + 0.3 * (v - y0) / (y1 - y0);
+      rgb = [58 * sheen, 70 * sheen, 82 * sheen]; r = 22;
+    } else if (inFrame) { rgb = [208, 206, 200]; r = 120; } else {
+      const w = 226 + 26 * (n[i] - 0.47); rgb = [w, w, w]; r = 215;
+    }
+    albedo[i * 3] = rgb[0]; albedo[i * 3 + 1] = rgb[1]; albedo[i * 3 + 2] = rgb[2]; rough[i] = r;
+  }
+  return { albedo: encodePNG(size, size, 3, albedo), roughness: encodePNG(size, size, 1, rough), colW: grid.colW };
+}
+
+/** Glazing classes: blank walls, then three window layouts. The class's own glazing picks the cell texture. */
+const GLAZING = [{ id: 'blank', max: 0.2, g: 0 }, { id: 'low', max: 0.5, g: 0.35 }, { id: 'mid', max: 0.75, g: 0.62 }, { id: 'high', max: 1.01, g: 0.86 }];
+const glazingClass = (g) => GLAZING.findIndex((c) => g < c.max);
+
+// ---------- city tiles ----------
+const tileXY = (name) => name.slice(1).split('_').map(Number);
+
+async function readTile(name) {
+  const doc = await (await reader()).read(fileURLToPath(new URL(`public/tiles/sf/${name}.glb`, root)));
+  const out = {};
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const m = node.getWorldMatrix();
+    for (const prim of mesh.listPrimitives()) {
+      const get = (attr, size) => {
+        const a = prim.getAttribute(attr);
+        if (!a) return null;
+        const n = a.getCount(), arr = new Float64Array(n * size), e = [];
+        for (let i = 0; i < n; i++) { a.getElement(i, e); for (let k = 0; k < size; k++) arr[i * size + k] = e[k]; }
+        return arr;
+      };
+      const pos = get('POSITION', 3);
+      for (let i = 0; i < pos.length; i += 3) { const p = xfPoint(m, pos[i], pos[i + 1], pos[i + 2]); pos[i] = p[0]; pos[i + 1] = p[1]; pos[i + 2] = p[2]; }
+      const nrm = get('NORMAL', 3);
+      if (nrm) for (let i = 0; i < nrm.length; i += 3) { const d = xfDir(m, nrm[i], nrm[i + 1], nrm[i + 2]); nrm[i] = d[0]; nrm[i + 1] = d[1]; nrm[i + 2] = d[2]; }
+      const idx = prim.getIndices();
+      const indices = idx ? Array.from(idx.getArray()) : Array.from({ length: pos.length / 3 }, (_, i) => i);
+      out[node.getName()] = { pos, nrm, col: get('COLOR_0', 4) ?? get('COLOR_0', 3), uv: get('TEXCOORD_0', 2), facade: get('_FACADE', 4), indices, extras: node.getExtras() };
+    }
+  }
+  return out;
+}
+
+/** Smooth normals from triangles (roads carry none). */
+function smoothNormals(pos, indices) {
+  const n = new Float64Array(pos.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]];
+    const e1 = [0, 1, 2].map((k) => pos[b * 3 + k] - pos[a * 3 + k]), e2 = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]);
+    const f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) n[v * 3 + k] += f[k];
+  }
+  for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; if (!Number.isFinite(n[i + 1])) { n[i] = 0; n[i + 1] = 1; n[i + 2] = 0; } }
+  return n;
+}
+
+/** Collect a part's triangles into compact vertex arrays (positions, normals, planar or given uvs). */
+function gather(src, tris, { uv = null } = {}) {
+  const map = new Map(), P = [], N = [], U = [], I = [];
+  for (const t of tris) for (let k = 0; k < 3; k++) {
+    const v = src.indices[t * 3 + k];
+    let j = map.get(v);
+    if (j === undefined) {
+      j = P.length / 3; map.set(v, j);
+      P.push(round(src.pos[v * 3], 4), round(src.pos[v * 3 + 1], 4), round(src.pos[v * 3 + 2], 4));
+      N.push(round(src.nrm[v * 3], 5), round(src.nrm[v * 3 + 1], 5), round(src.nrm[v * 3 + 2], 5));
+      const [u, w] = uv(v);
+      U.push(round(u, 5), round(w, 5));
+    }
+    I.push(j);
+  }
+  return { positions: P, normals: N, uvs: U, indices: I };
+}
+
+async function exportCity(slice) {
+  const tiles = slice.render.tiles;
+  const replaced = new Set(slice.landmarks.flatMap((l) => l.replaces ?? []));
+  const data = [];
+  for (const name of tiles) data.push({ name, ...(await readTile(name)) });
+  // colours across the whole slice
+  const key = (col, v) => [col[v * 4], col[v * 4 + 1], col[v * 4 + 2]].map((c) => round(c, 4)).join(',');
+  const groundColors = new Map(), buildingColors = new Map(), roadColors = new Map();
+  for (const t of data) {
+    for (const [name, map] of [['ground', groundColors], ['roads', roadColors], ['freeways', roadColors], ['buildings', buildingColors]]) {
+      const m = t[name]; if (!m) continue;
+      for (let i = 0; i < m.indices.length; i += 3) { const k = key(m.col, m.indices[i]); map.set(k, (map.get(k) ?? 0) + 1); }
+    }
+  }
+  const groundK = cluster(groundColors, 8), roadK = cluster(roadColors, 8), buildingK = cluster(buildingColors, 14);
+  const images = [], materials = [], matIndex = new Map();
+  const image = (name, bytes) => { images.push({ name, bytes, mime: 'image/png' }); return images.length - 1; };
+  const groundTex = image('ground-detail', greyTexture(256, 8, 3, 196, 255));
+  const roadTex = image('asphalt', greyTexture(256, 32, 5, 200, 255));
+  const wallPlain = image('wall-plain', greyTexture(128, 4, 7, 214, 250));
+  const windowSets = GLAZING.map((c) => (c.g > 0 ? windowTextures(c.g) : null));
+  const windowTex = windowSets.map((w, i) => (w ? { albedo: image(`windows-${GLAZING[i].id}`, w.albedo), rough: image(`windows-${GLAZING[i].id}-roughness`, w.roughness) } : null));
+  const isWater = (c) => c[2] > c[0] * 1.6 && c[2] > c[1] * 1.08;
+  function material(id, make) {
+    if (!matIndex.has(id)) { materials.push({ name: id, ...make() }); matIndex.set(id, materials.length - 1); }
+    return matIndex.get(id);
+  }
+  const base = (c) => [round(c[0], 5), round(c[1], 5), round(c[2], 5), 1];
+  const matGround = (j) => material(`ground-${j}`, () => {
+    const c = groundK.centres[j];
+    return isWater(c) ? { base: base(c), roughness: 0.12, metallic: 0, baseTex: null, water: true }
+      : { base: base(c), roughness: 0.95, metallic: 0, baseTex: groundTex, uvScale: 1 };
+  });
+  const matRoad = (j) => material(`road-${j}`, () => ({ base: base(roadK.centres[j]), roughness: 0.88, metallic: 0, baseTex: roadTex }));
+  const matRoof = (j) => material(`roof-${j}`, () => ({ base: base(buildingK.centres[j].map((v) => v * 0.9)), roughness: 0.9, metallic: 0, baseTex: wallPlain }));
+  const matWall = (j, g) => material(`wall-${j}-${GLAZING[g].id}`, () => windowTex[g]
+    ? { base: base(buildingK.centres[j]), roughness: 1, metallic: 0, baseTex: windowTex[g].albedo, roughnessTex: windowTex[g].rough }
+    : { base: base(buildingK.centres[j]), roughness: 0.9, metallic: 0, baseTex: wallPlain });
+
+  // chunks of 2 x 2 tiles
+  const chunks = new Map();
+  for (const t of data) {
+    const [i, j] = tileXY(t.name);
+    const id = `chunk_${Math.floor(i / 2)}_${Math.floor(j / 2)}`;
+    if (!chunks.has(id)) chunks.set(id, new Map());
+    const parts = chunks.get(id);
+    const add = (mat, part) => {
+      if (!part.indices.length) return;
+      const p = parts.get(mat) ?? { positions: [], normals: [], uvs: [], indices: [] };
+      const off = p.positions.length / 3;
+      append(p.positions, part.positions); append(p.normals, part.normals); append(p.uvs, part.uvs);
+      for (const x of part.indices) p.indices.push(x + off);
+      parts.set(mat, p);
+    };
+    // ground: provided normals, colour per triangle, planar detail uvs
+    if (t.ground) {
+      const byMat = new Map();
+      for (let f = 0; f < t.ground.indices.length / 3; f++) {
+        const mat = matGround(groundK.of(key(t.ground.col, t.ground.indices[f * 3]).split(',').map(Number)));
+        (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
+      }
+      for (const [mat, tris] of byMat) add(mat, gather(t.ground, tris, { uv: (v) => [t.ground.pos[v * 3] / 6, -t.ground.pos[v * 3 + 2] / 6] }));
+    }
+    for (const name of ['roads', 'freeways']) {
+      const m = t[name]; if (!m) continue;
+      m.nrm = smoothNormals(m.pos, m.indices);
+      const byMat = new Map();
+      for (let f = 0; f < m.indices.length / 3; f++) {
+        const mat = matRoad(roadK.of(key(m.col, m.indices[f * 3]).split(',').map(Number)));
+        (byMat.get(mat) ?? byMat.set(mat, []).get(mat)).push(f);
+      }
+      for (const [mat, tris] of byMat) add(mat, gather(m, tris, { uv: (v) => [m.pos[v * 3] / 3, -m.pos[v * 3 + 2] / 3] }));
+    }
+    if (t.buildings) {
+      const b = t.buildings;
+      const hidden = new Set();
+      for (const [id, first, count] of b.extras?.buildings ?? []) if (replaced.has(id)) for (let i = first; i < first + count; i += 3) hidden.add(i / 3);
+      const byMat = new Map();
+      for (let f = 0; f < b.indices.length / 3; f++) {
+        if (hidden.has(f)) continue;
+        const v = b.indices[f * 3];
+        const colour = buildingK.of(key(b.col, v).split(',').map(Number));
+        const roof = b.facade[v * 4 + 3] > 0.5;
+        const g = roof ? -1 : glazingClass(b.facade[v * 4 + 1]);
+        const mat = roof ? matRoof(colour) : matWall(colour, g);
+        (byMat.get(mat) ?? byMat.set(mat, { g, tris: [] }).get(mat)).tris.push(f);
+      }
+      for (const [mat, { g, tris }] of byMat) {
+        // walls: uv in window cells (facadeGrid of the class's glazing, the wall's own storey height)
+        const P = [], U = [], I = [];
+        for (const f of tris) for (let k = 0; k < 3; k++) {
+          const v = b.indices[f * 3 + k];
+          P.push(b.pos[v * 3], b.pos[v * 3 + 1], b.pos[v * 3 + 2]);
+          if (g < 0) U.push(b.pos[v * 3] / 4, -b.pos[v * 3 + 2] / 4);
+          else if (g === 0) U.push(b.uv[v * 2] / 4, b.uv[v * 2 + 1] / 4);
+          else {
+            const cell = facadeGrid(b.facade[v * 4] * 8, GLAZING[g].g);
+            U.push(b.uv[v * 2] / cell.colW, b.uv[v * 2 + 1] / cell.floorH);
+          }
+          I.push(I.length);
+        }
+        const w = weldFlat(P.map((x) => round(x, 4)), U.map((x) => round(x, 5)), I);
+        add(mat, { positions: w.positions, normals: w.normals.map((x) => round(x, 5)), uvs: w.uvs, indices: w.indices });
+      }
+    }
+  }
+  const nodes = [...chunks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, parts]) => ({
+    name,
+    parts: [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p })),
+  }));
+  return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId } }), materials: materials.length, chunks: nodes.length };
+}
+
+// ---------- glTF models (landmarks, cab) ----------
+const LIGHT_MATERIAL = /^light_/; // lit by the web game at dusk and night only (the clear afternoon has them off)
+
+async function readModel(path, { keepNodes = false } = {}) {
+  const doc = await (await reader()).read(fileURLToPath(new URL(path, root)));
+  const images = [], imageOf = new Map(), materials = [], matOf = new Map();
+  const tex = (texture, info) => {
+    if (!texture) return null;
+    if (!imageOf.has(texture)) { images.push({ name: texture.getName() || texture.getURI() || `image${images.length}`, bytes: texture.getImage(), mime: texture.getMimeType() }); imageOf.set(texture, images.length - 1); }
+    return { image: imageOf.get(texture), texCoord: info?.getTexCoord() ?? 0, wrap: info?.getWrapS() === 33071 ? 'clamp' : 'repeat' };
+  };
+  function material(m) {
+    if (!m) return -1;
+    if (matOf.has(m)) return matOf.get(m);
+    const name = m.getName();
+    const base = tex(m.getBaseColorTexture(), m.getBaseColorTextureInfo());
+    const mr = tex(m.getMetallicRoughnessTexture(), m.getMetallicRoughnessTextureInfo());
+    const normal = tex(m.getNormalTexture(), m.getNormalTextureInfo());
+    const occ = tex(m.getOcclusionTexture(), m.getOcclusionTextureInfo());
+    const emis = tex(m.getEmissiveTexture(), m.getEmissiveTextureInfo());
+    const uvSet = base?.texCoord ?? normal?.texCoord ?? mr?.texCoord ?? 0;
+    const same = (t) => (t && t.texCoord === uvSet ? t : null);
+    const strength = m.getExtension('KHR_materials_emissive_strength')?.getEmissiveStrength() ?? 1;
+    const clearcoat = m.getExtension('KHR_materials_clearcoat');
+    const lit = !LIGHT_MATERIAL.test(name);
+    const out = {
+      name,
+      base: m.getBaseColorFactor().map((v) => round(v, 5)),
+      baseTex: same(base)?.image ?? null,
+      metallic: round(m.getMetallicFactor(), 4),
+      roughness: round(m.getRoughnessFactor(), 4),
+      mrTex: same(mr)?.image ?? null,
+      normalTex: same(normal)?.image ?? null,
+      normalScale: round(m.getNormalScale(), 4),
+      occlusionTex: same(occ)?.image ?? null,
+      emissive: lit ? m.getEmissiveFactor().map((v) => round(v * strength, 5)) : [0, 0, 0],
+      emissiveTex: lit ? same(emis)?.image ?? null : null,
+      alpha: m.getAlphaMode().toLowerCase(),
+      cutoff: round(m.getAlphaCutoff(), 4),
+      doubleSided: m.getDoubleSided(),
+      clearcoat: clearcoat ? round(clearcoat.getClearcoatFactor(), 4) : 0,
+      clearcoatRoughness: clearcoat ? round(clearcoat.getClearcoatRoughnessFactor(), 4) : 0,
+      wrap: same(base)?.wrap ?? 'repeat',
+      uvSet,
+    };
+    materials.push(out); matOf.set(m, materials.length - 1);
+    return materials.length - 1;
+  }
+  function primitiveData(prim, m) {
+    if (prim.getMode() !== 4) return null; // triangles only
+    const mat = material(prim.getMaterial());
+    const uvSet = mat >= 0 ? materials[mat].uvSet : 0;
+    const read = (name, size) => {
+      const a = prim.getAttribute(name); if (!a) return null;
+      const n = a.getCount(), out = new Float64Array(n * size), e = [];
+      for (let i = 0; i < n; i++) { a.getElement(i, e); for (let k = 0; k < size; k++) out[i * size + k] = e[k]; }
+      return out;
+    };
+    const pos = read('POSITION', 3);
+    const idx = prim.getIndices();
+    const indices = idx ? Array.from(idx.getArray()) : Array.from({ length: pos.length / 3 }, (_, i) => i);
+    let nrm = read('NORMAL', 3);
+    if (!nrm) nrm = smoothNormals(pos, indices);
+    const uv = read(`TEXCOORD_${uvSet}`, 2) ?? read('TEXCOORD_0', 2);
+    const P = [], N = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const p = m ? xfPoint(m, pos[i], pos[i + 1], pos[i + 2]) : [pos[i], pos[i + 1], pos[i + 2]];
+      const d = m ? xfDir(m, nrm[i], nrm[i + 1], nrm[i + 2]) : [nrm[i], nrm[i + 1], nrm[i + 2]];
+      P.push(round(p[0], 5), round(p[1], 5), round(p[2], 5)); N.push(round(d[0], 5), round(d[1], 5), round(d[2], 5));
+    }
+    // glTF uv origin is top-left; FCMesh's is bottom-left
+    const U = uv ? Array.from({ length: uv.length }, (_, i) => round(i % 2 ? 1 - uv[i] : uv[i], 6)) : null;
+    const det = m ? m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) : 1;
+    const I = det < 0 ? indices.flatMap((_, i) => (i % 3 === 0 ? [indices[i], indices[i + 2], indices[i + 1]] : [])) : indices;
+    return { material: mat, positions: P, normals: N, uvs: U, indices: I };
+  }
+  const merge = (parts) => {
+    const byMat = new Map();
+    for (const p of parts) {
+      if (!p) continue;
+      const key = `${p.material}:${p.uvs ? 1 : 0}`;
+      const q = byMat.get(key) ?? { material: p.material, positions: [], normals: [], uvs: p.uvs ? [] : null, indices: [] };
+      const off = q.positions.length / 3;
+      append(q.positions, p.positions); append(q.normals, p.normals); if (q.uvs) append(q.uvs, p.uvs);
+      for (const x of p.indices) q.indices.push(x + off);
+      byMat.set(key, q);
+    }
+    return [...byMat.values()].map((q) => {
+      const mat = materials[q.material];
+      if (q.uvs && mat?.normalTex != null) q.tangents = Array.from(computeTangents(q.positions, q.normals, q.uvs, q.indices), (v) => round(v, 5));
+      if (q.material < 0) q.material = material(null);
+      return q;
+    });
+  };
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  if (!keepNodes) {
+    const parts = [];
+    scene.traverse((node) => { const mesh = node.getMesh(); if (mesh) for (const prim of mesh.listPrimitives()) parts.push(primitiveData(prim, node.getWorldMatrix())); });
+    return { images, materials, nodes: [{ name: 'model', parts: merge(parts) }] };
+  }
+  // keep the node tree (local matrices), for parts the app moves (wheels, steering wheel)
+  const nodes = [], index = new Map();
+  scene.traverse((node) => {
+    const parent = node.getParentNode();
+    index.set(node, nodes.length);
+    const parts = [];
+    const mesh = node.getMesh();
+    if (mesh) for (const prim of mesh.listPrimitives()) parts.push(primitiveData(prim, null));
+    nodes.push({ name: node.getName(), parent: parent ? index.get(parent) : -1, matrix: node.getMatrix().map((v) => round(v, 7)), extras: Object.keys(node.getExtras()).length ? node.getExtras() : null, parts: merge(parts) });
+  });
+  return { images, materials, nodes };
+}
+
+function placement(l) {
+  const c = Math.cos(l.rotationY), s = Math.sin(l.rotationY), k = l.scale ?? 1;
+  // translate * rotateY * scale, column-major
+  return [c * k, 0, -s * k, 0, 0, k, 0, 0, s * k, 0, c * k, 0, round(l.x, 4), round(l.y, 4), round(l.z, 4), 1].map((v) => round(v, 7));
+}
+
+/** The driver's eye in the cab's model frame, from the model's own seat data (cab.extras.cabin). */
+function driverEye(cabin) {
+  const head = cabin.driver.headrest.centre;
+  // the back of the head rests on the headrest's front; the eyes sit about 0.2 m ahead of it and a little below its centre
+  return [cabin.driver.seatX, round(head[1] - 0.03, 4), round(head[2] - 0.21, 4)];
+}
+
+export async function exportScene(id = 'embarcadero') {
+  const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
+  const files = new Map();
+  const city = await exportCity(slice);
+  files.set('city.fcm', city.file);
+  const landmarks = [];
+  for (const l of slice.landmarks) {
+    const model = await readModel(`public/${l.model}`);
+    const file = `landmark-${l.id}.fcm`;
+    files.set(file, writeFCMesh({ ...model, meta: { kind: 'landmark', id: l.id } }));
+    landmarks.push({ id: l.id, file, matrix: placement(l), source: `public/${l.model}` });
+  }
+  const cab = await readModel(CAB_MODEL, { keepNodes: true });
+  files.set('cab.fcm', writeFCMesh({ ...cab, meta: { kind: 'cab' } }));
+  const cabNode = cab.nodes.find((n) => n.name === 'cab');
+  const wheelNode = (n) => ({ node: n.name, ...n.extras });
+  // Bay FM and the city guide (waterfront/radio.js, bay-fm): the slice's playlist and the guide's
+  // lines for the places along it, both hosts; copied so the app bundle carries only these.
+  const audio = { radio: [], guide: {} };
+  for (const t of slice.audio.bayFm.playlist) {
+    const src = new URL(t.file, root);
+    if (!existsSync(src)) continue;
+    const file = `audio/radio/${t.file.split('/').pop()}`;
+    files.set(file, readFileSync(src));
+    audio.radio.push({ title: t.title, file });
+  }
+  for (const host of slice.audio.bayFm.hosts) {
+    audio.guide[host.id] = {};
+    for (const place of slice.audio.guidePlaces) {
+      const src = new URL(`waterfront/assets/radio/guide/${host.id}/${place.id}.mp3`, root);
+      if (!existsSync(src)) continue;
+      const file = `audio/guide/${host.id}/${place.id}.mp3`;
+      files.set(file, readFileSync(src));
+      audio.guide[host.id][place.id] = file;
+    }
+  }
+  // Street props (the core's obstacles, which it may topple) on the game's ground
+  const world = restoreWorld(slice);
+  const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
+  const preset = PRESETS.clear;
+  const hashes = Object.fromEntries([...files.entries()].map(([name, bytes]) => [name, sha256(bytes)]));
+  const scene = {
+    format: SCENE_FORMAT,
+    formatVersion: SCENE_FORMAT_VERSION,
+    slice: { id: slice.sliceId, version: slice.sliceVersion },
+    sceneVersion: sha256(JSON.stringify(hashes)).slice(0, 16),
+    exporter: 'visionos/tools/export-scene.mjs',
+    city: { file: 'city.fcm', materials: city.materials, chunks: city.chunks },
+    landmarks,
+    cab: {
+      file: 'cab.fcm', source: CAB_MODEL,
+      eye: driverEye(cabNode.extras.cabin),
+      cabin: cabNode.extras.cabin,
+      lengthM: cabNode.extras.lengthM, wheelbaseM: cabNode.extras.wheelbaseM,
+      steeringWheel: cab.nodes.find((n) => n.name === 'steering_wheel')?.extras ?? null,
+      wheels: cab.nodes.filter((n) => /^wheel_/.test(n.name)).map(wheelNode),
+    },
+    atmosphere: {
+      weather: 'clear', source: 'waterfront/art/presets.js',
+      sun: preset.sun, hemi: preset.hemi, envIntensity: preset.envIntensity,
+      water: preset.water, fog: preset.fog,
+      sky: { image: SKY_IMAGE, sha256: sha256(readFileSync(fileURLToPath(new URL(SKY_IMAGE, root)))) },
+    },
+    audio,
+    props,
+    files: hashes,
+  };
+  return { scene, files };
+}
+
+export async function writeScene(id = 'embarcadero') {
+  const { scene, files } = await exportScene(id);
+  const dir = SCENE_DIR(id);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const [name, bytes] of files) {
+    mkdirSync(new URL('.', new URL(name, dir)), { recursive: true });
+    writeFileSync(new URL(name, dir), bytes);
+  }
+  writeFileSync(new URL('scene.json', dir), JSON.stringify(scene, null, 1) + '\n');
+  return scene;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const id = process.argv.find((a) => !a.startsWith('-') && a !== process.argv[0] && a !== process.argv[1]) ?? 'embarcadero';
+  if (process.argv.includes('--check')) {
+    const { scene } = await exportScene(id);
+    const file = new URL('scene.json', SCENE_DIR(id));
+    const committed = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    if (committed?.sceneVersion !== scene.sceneVersion) {
+      console.error(`scene ${id} is stale: committed ${committed?.sceneVersion ?? 'none'}, fresh ${scene.sceneVersion}. Run node visionos/tools/export-scene.mjs`);
+      process.exit(1);
+    }
+    console.log(`scene up to date ${scene.sceneVersion}`);
+  } else {
+    const t0 = Date.now();
+    const scene = await writeScene(id);
+    console.log(`wrote ${fileURLToPath(SCENE_DIR(id))} ${scene.sceneVersion} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    for (const [name] of Object.entries(scene.files)) if (!name.startsWith('audio/')) console.log(' ', name, (readFileSync(new URL(name, SCENE_DIR(id))).length / 1e6).toFixed(2), 'MB');
+    console.log('  audio', Object.keys(scene.files).filter((n) => n.startsWith('audio/')).length, 'files');
+  }
+}

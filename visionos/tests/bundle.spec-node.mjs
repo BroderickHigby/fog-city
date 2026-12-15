@@ -73,3 +73,22 @@ test('without a JIT, a tick of the bundle stays well inside a 90 Hz frame', () =
   assert.ok(out.p99 < 6, `p99 tick ${out.p99} ms`);
   assert.ok(out.init < 15000, `init ${out.init} ms`);
 });
+
+test('the bridge DriveCore.swift calls drives the same as the core methods, and its replay fixture is fresh', async () => {
+  const { exportReference, REFERENCE_FILE, bridgeCall } = await import('../tools/export-reference.mjs');
+  const { context } = bareCore();
+  const bridge = vm.runInContext('FogCityDriveCore.createBridge(sliceText)', context);
+  const module = createDriveCore(json);
+  const pack = (f) => FRAME_FIELDS.map((k) => (Number.isFinite(f[k]) ? f[k] : 0));
+  let n = 0;
+  for (const [seconds, method, input] of DRIVE.slice(0, 9)) {
+    const call = bridgeCall(method, input);
+    for (let i = 0; i < Math.round(seconds * 60); i++, n++) {
+      assert.deepEqual([...bridge.tick(...call)], pack(module[method](input)), `tick ${n} (${method})`);
+      assert.deepEqual(JSON.parse(bridge.events()), module.takeEvents(), `events at tick ${n}`);
+    }
+    assert.deepEqual([...bridge.pose(0.5, 1 / 90)], module.renderPacked(0.5, 1 / 90), `pose after tick ${n}`);
+  }
+  const fresh = JSON.stringify(exportReference()) + '\n';
+  assert.equal(readFileSync(REFERENCE_FILE, 'utf8'), fresh, 'stale fixture: run node visionos/tools/export-reference.mjs');
+});

@@ -1,0 +1,76 @@
+import Foundation
+
+/// How the player drives.
+public enum ControlMode: String, Codable, CaseIterable, Identifiable {
+    /// A game controller (the web game's controller mapping).
+    case controller
+    /// Look at a pedal or a steering button and pinch to hold it.
+    case gazePinch
+    /// The Ride Along driver steers and holds the lane; the player only sets the pace (one pinch, or a trigger).
+    case assisted
+    public var id: String { rawValue }
+}
+
+/// A controller's state in the standard gamepad layout the web game reads (main.js manualInput).
+public struct PadState: Equatable {
+    public var stickX: Double = 0
+    public var stickY: Double = 0
+    public var rightTrigger: Double = 0
+    public var leftTrigger: Double = 0
+    public var rightShoulder: Double = 0
+    public var leftShoulder: Double = 0
+    public var rightStickClick = false
+    public var a = false, b = false, x = false, y = false
+    public var menu = false, options = false
+    public var dpadLeft = false, dpadRight = false, dpadUp = false, dpadDown = false
+    public init() {}
+}
+
+/// The held buttons of the gaze-and-pinch panel.
+public struct TouchState: Equatable {
+    public var gas = false, brake = false, left = false, right = false, handbrake = false
+    public init() {}
+}
+
+/// Assisted driving's pace and lane, changed by taps.
+public struct AssistState: Equatable {
+    /// Cruise speeds the player steps through (m/s): 20, 30 and 40 mph.
+    public static let paces: [Double] = [8.94, 13.41, 17.88]
+    public var moving = false
+    public var pace = 1
+    public var lane: Double = 0
+    public init() {}
+    public var cruise: Double { moving ? AssistState.paces[min(max(pace, 0), AssistState.paces.count - 1)] : 0 }
+    public mutating func shiftLane(_ by: Double) { lane = min(max(lane + by, -3.5), 3.5) }
+}
+
+/// One tick's input from whichever controls are in use. The controller always works, whatever the mode,
+/// so a player who picks up a controller mid-drive can just drive.
+public struct DriveControls {
+    public init() {}
+
+    public func input(mode: ControlMode, pad: PadState?, touch: TouchState, assist: AssistState, keys: DigitalKeys = []) -> DriveInput {
+        if mode == .assisted {
+            // a trigger or a held pedal on the panel overrides the cruise: right trigger for more, left to slow
+            let gas = max(pad?.rightTrigger ?? 0, touch.gas ? 1 : 0)
+            let brake = max(pad?.leftTrigger ?? 0, touch.brake ? 1 : 0)
+            let laneNudge = (pad.map { abs($0.stickX) > 0.4 ? $0.stickX * 1.5 : 0 } ?? 0)
+            if gas > 0.05 || brake > 0.05 { return .assist(cruise: 0, gas: gas, brake: brake, lane: assist.lane + laneNudge) }
+            return .assist(cruise: assist.cruise, gas: 0, brake: assist.moving ? 0 : 0.6, lane: assist.lane + laneNudge)
+        }
+        if !keys.isEmpty { return .digital(keys) }
+        if let pad, mode == .controller || pad.isActive { return .pad(stickX: pad.stickX, rt: pad.rightTrigger, lt: pad.leftTrigger, rb: pad.rightShoulder, rs: pad.rightStickClick) }
+        var held: DigitalKeys = []
+        if touch.gas { held.insert(.gas) }
+        if touch.brake { held.insert(.reverse) }
+        if touch.left { held.insert(.left) }
+        if touch.right { held.insert(.right) }
+        if touch.handbrake { held.insert(.handbrake) }
+        return .digital(held)
+    }
+}
+
+public extension PadState {
+    /// Any driving control off its rest position.
+    var isActive: Bool { abs(stickX) > 0.1 || rightTrigger > 0.02 || leftTrigger > 0.02 || rightShoulder > 0.02 || rightStickClick }
+}

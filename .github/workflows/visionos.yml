@@ -1,0 +1,145 @@
+name: visionOS drive
+# The native Apple Vision Pro drive (visionos/). Node checks keep it one source of truth with the
+# web game; a hosted Mac builds the Swift kit and the app, runs their tests on the visionOS
+# simulator and launches an unattended drive. No signing, no release.
+on:
+  push:
+    branches: [claude/project-thread-0ql1ah]
+    paths: ['visionos/**', '.github/workflows/visionos.yml', 'waterfront/**', 'src/sim/**', 'ios/FogCity/Assets/MarinaSky.png']
+  workflow_dispatch:
+
+concurrency:
+  group: visionos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  node:
+    name: One source of truth (Node)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Slice, bundle, reference drive and scene are fresh exports of the game
+        run: |
+          node visionos/tools/export-slice.mjs --check
+          node visionos/tools/build-core.mjs --check
+          node visionos/tools/export-reference.mjs --check
+          node visionos/tools/export-scene.mjs --check
+      - name: Representative drive, bundle, scene and grounding tests
+        run: pnpm test:visionos
+
+  apple:
+    name: Build and test on the visionOS simulator
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Export the Embarcadero scene from the game
+        run: node visionos/tools/export-scene.mjs
+      - name: Pick the newest Xcode with the visionOS SDK
+        run: |
+          for app in $(ls -d /Applications/Xcode*.app | sort -rV); do
+            if DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | grep -q xrsimulator; then
+              sudo xcode-select -s "$app"; break
+            fi
+          done
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i -E "xr|vision" || true
+          xcrun simctl list runtimes | grep -i -E "vision|xros" || echo "no visionOS simulator runtime yet"
+          sw_vers
+      - name: Swift drive kit tests (macOS host, the game's code under JavaScriptCore)
+        run: swift test --package-path visionos/FogCityDriveKit 2>&1 | tee "$RUNNER_TEMP/kit-tests.log"
+      - name: Tick timing with JavaScriptCore's JIT off (the headset runs JSC without JIT in apps)
+        if: ${{ !cancelled() }}
+        env:
+          JSC_useJIT: "false"
+        run: swift test --package-path visionos/FogCityDriveKit --filter DriveCoreTests/testATickFitsWellInsideAFrame 2>&1 | grep -E "JSC tick|passed|failed" || true
+      - name: Generate the Xcode project
+        if: ${{ !cancelled() }}
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          cd visionos/FogCityVision && xcodegen
+      - name: Make sure a visionOS simulator runtime is installed
+        if: ${{ !cancelled() }}
+        run: |
+          if ! xcrun simctl list runtimes | grep -q -i "visionOS"; then
+            xcodebuild -downloadPlatform visionOS
+          fi
+          xcrun simctl list runtimes | grep -i visionOS
+          xcrun simctl list devicetypes | grep -i vision
+      - name: Build the app for the visionOS simulator
+        if: ${{ !cancelled() }}
+        run: |
+          cd visionos/FogCityVision
+          status=0
+          xcodebuild build-for-testing -project FogCityVision.xcodeproj -scheme FogCityVision \
+            -destination 'generic/platform=visionOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          grep -E "error:|warning: .*/visionos/|\*\* BUILD" "$RUNNER_TEMP/build.log" | head -300 || true
+          exit $status
+      - name: Boot an Apple Vision Pro simulator
+        if: ${{ !cancelled() }}
+        run: |
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['runtimes'] if 'visionOS' in x['name'] and x['isAvailable']]; print(r[-1]['identifier'])")
+          TYPE=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; t=[x for x in json.load(sys.stdin)['devicetypes'] if 'Vision' in x['name']]; print(t[-1]['identifier'])")
+          UDID=$(xcrun simctl create "Fog City Vision" "$TYPE" "$RUNTIME")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: App tests on the simulator (bundle, drive in the app's JavaScriptCore, RealityKit build)
+        if: ${{ !cancelled() && env.UDID != '' }}
+        run: |
+          cd visionos/FogCityVision
+          status=0
+          xcodebuild test-without-building -project FogCityVision.xcodeproj -scheme FogCityVision \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/app-tests.log" 2>&1 || status=$?
+          grep -E "Test Case|error:|simulator JSC|visionOS built|\*\* TEST" "$RUNNER_TEMP/app-tests.log" | head -200 || true
+          exit $status
+      - name: Unattended drive on the simulator, with a screenshot
+        if: ${{ !cancelled() && env.UDID != '' }}
+        run: |
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name "FogCityVision.app" -path "*xrsimulator*" | head -1)
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/app.out" --stderr="$RUNNER_TEMP/app.err" "$UDID" fun.fogcity.vision -autostart YES -autodrive YES
+          for shot in 1 2 3; do
+            sleep 30
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/drive-$shot.png" || true
+          done
+          echo "---- app log ----"; cat "$RUNNER_TEMP/app.err" "$RUNNER_TEMP/app.out" | tail -60
+          for shot in 1 3; do
+            if [ -f "$RUNNER_TEMP/drive-$shot.png" ]; then
+              sips -Z 480 -s format jpeg -s formatOptions 70 "$RUNNER_TEMP/drive-$shot.png" --out "$RUNNER_TEMP/drive-$shot.jpg" >/dev/null
+              echo "---- BEGIN drive-$shot.jpg base64 ----"; base64 -i "$RUNNER_TEMP/drive-$shot.jpg"; echo "---- END drive-$shot.jpg ----"
+            fi
+          done
+          grep -q "FogCityVision: loaded" "$RUNNER_TEMP/app.err"
+          grep -q "FogCityVision: t .*driving" "$RUNNER_TEMP/app.err"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: visionos-logs-and-screens
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/app.*
+            ${{ runner.temp }}/drive-*.png
+          if-no-files-found: ignore

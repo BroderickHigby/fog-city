@@ -22,6 +22,10 @@ import { restingSuspension, wheelSupports } from '../../waterfront/suspension.mj
 import { collisionJolt } from '../../waterfront/contact-effects/jolt.mjs';
 import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
+import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
+import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
+import { vehiclePose } from '../../waterfront/vehicle-ground.mjs';
+import { crossingBlend } from '../../waterfront/soma-streets/crossing.mjs';
 import { keyboardSteering } from '../../waterfront/keyboard-steering.mjs';
 import { tourInput } from '../../waterfront/journey.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -59,6 +63,20 @@ export const FRAME_FIELDS = Object.freeze([
   'wheel0', 'wheel1', 'wheel2', 'wheel3',
   'routeS', 'routeD', 'routeDist', 'best', 'finished', 'wrongWay', 'offer', 'rejoinIn', 'recoveries',
   'toppled', 'hitSpeed', 'kerb', 'soft', 'tumble', 'throttle', 'steerInput',
+  'torque', 'humHz', 'humGain', 'tyreGain', 'tyreCutoff', 'toneCutoff',
+]);
+
+/** The drive hum's chord (waterfront/drive-sound.mjs): [frequency ratio, level] over humHz. */
+export const HUM_CHORD = CHORD;
+
+/**
+ * Fields of a packed render pose (renderPacked), as waterfront/vehicle.js places the cab: the chassis
+ * at (x, y, z) turned YXZ by (pitch, -heading, -roll), the sprung body inside it raised by
+ * springOffset and turned XYZ by (springPitch, 0, springRoll). wheel0..3: hub travel (m, FL FR RL RR).
+ */
+export const POSE_FIELDS = Object.freeze([
+  'x', 'y', 'z', 'heading', 'pitch', 'roll', 'springOffset', 'springPitch', 'springRoll',
+  'steer', 'speed', 'grounded', 'wheel0', 'wheel1', 'wheel2', 'wheel3', 'tumble',
 ]);
 const OFFERS = { off: 1, stuck: 2 };
 
@@ -118,6 +136,7 @@ export function createDriveCore(source, options = {}) {
 
   let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
   let lastInput = { throttle: 0, steer: 0, brake: 0, actions: 0 };
+  let engine = null, hum = driveMix(0, 0);
   let speedHistory = [];
   let hitSpeed = 0;
   const bodyFilter = createBodyFilter();
@@ -142,6 +161,8 @@ export function createDriveCore(source, options = {}) {
     breakables.reset();
     progress = createProgress(def.start);
     help = createHelp();
+    engine = null;
+    hum = driveMix(0, 0);
     place(startPose());
     hitSpeed = 0;
   }
@@ -183,6 +204,14 @@ export function createDriveCore(source, options = {}) {
     car = result.car;
     suspension = collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     breakables.update(contacts);
+    // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
+    const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
+    engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
+      wetness, soft: roadFeel.soft,
+      load: car.grounded ? (suspension.normalLoad ?? [1, 1, 1, 1]).reduce((sum, n) => sum + Math.min(1, n), 0) / 4 : 0,
+      boost: limits.race?.thrust > 0 ? 1 : 0, drift: limits.race?.drift && !limits.race.drift.exit ? 1 : 0,
+    }, Boolean(limits.kickdown));
+    hum = driveMix(engine.speed, engine.torque ?? engine.throttle ?? 0);
     hitSpeed = hitClosing(before, result.advanced, contacts);
     if (hitSpeed > 0.5) events.push({ type: 'hit', speed: hitSpeed, x: car.x, z: car.z, wall: contacts.length === 0 });
     if (result.advanced.grounded && before.grounded === false && (result.advanced.landingSpeed ?? 0) > 2)
@@ -251,6 +280,17 @@ export function createDriveCore(source, options = {}) {
     return { car: p.car, suspension: body };
   }
 
+  /** renderPose as the cab is drawn (vehicle.js update: placeVehicle with the crossing drop), in POSE_FIELDS order. */
+  function renderPacked(alpha = 1, dt = DT) {
+    const { car: c, suspension: springs } = renderPose(alpha, dt);
+    const lift = 0.205 - 0.172 * crossingBlend(c.x, c.z);
+    const p = vehiclePose(c, springs, null, lift);
+    const s = p.springs ?? springs;
+    return [c.x, p.y, c.z, c.heading, p.pitch, p.roll, s.offset ?? 0, s.pitch ?? 0, s.roll ?? 0,
+      c.steer ?? 0, c.speed ?? 0, c.grounded === false ? 0 : 1,
+      s.wheels?.[0] ?? 0, s.wheels?.[1] ?? 0, s.wheels?.[2] ?? 0, s.wheels?.[3] ?? 0, s.tumble ? 1 : 0].map((v) => finite(v));
+  }
+
   function frame() {
     const near = route.nearest(car.x, car.z);
     const kerb = [0, 1, 2, 3].some((i) => (suspension.wheels?.[i] ?? 0) > CURB_HEIGHT * 0.5);
@@ -266,6 +306,8 @@ export function createDriveCore(source, options = {}) {
       offer: OFFERS[help.offer] ?? 0, rejoinIn: help.rejoinIn ?? -1, recoveries,
       toppled, hitSpeed, kerb: kerb ? 1 : 0, soft: roadFeel.soft, tumble: suspension.tumble ? 1 : 0,
       throttle: lastInput.throttle, steerInput: lastInput.steer,
+      torque: engine?.torque ?? 0, humHz: hum.rootHz, humGain: hum.tone, tyreGain: hum.tyre,
+      tyreCutoff: hum.tyreCutoff, toneCutoff: hum.toneCutoff,
     };
   }
 
@@ -289,7 +331,7 @@ export function createDriveCore(source, options = {}) {
       grace: RESPAWN.graceTicks, onRoute: COURSE.onRoute, maxSpeed: CAR.maxSpeed, source: slice.source,
     }),
     world, route, curbs, surface, tireHeight,
-    reset, recover, step, stepDigital, stepPad, stepAssist, assistInput, renderPose, frame, packed, takeEvents,
+    reset, recover, step, stepDigital, stepPad, stepAssist, assistInput, renderPose, renderPacked, frame, packed, takeEvents,
     get car() { return car; },
     get suspension() { return suspension; },
     get progress() { return progress; },

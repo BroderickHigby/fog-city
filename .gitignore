@@ -22,3 +22,9 @@ __pycache__/
 # Local leaderboard database
 /server/leaderboard/data/
 .wrangler/
+
+# visionOS: the scene is generated from the game's assets (node visionos/tools/export-scene.mjs); scene.json is kept
+/visionos/FogCityVision/Resources/Scene/*/*
+!/visionos/FogCityVision/Resources/Scene/*/scene.json
+/visionos/FogCityVision/*.xcodeproj/
+/visionos/FogCityDriveKit/.build/

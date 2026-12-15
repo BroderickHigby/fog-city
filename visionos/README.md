@@ -2,59 +2,153 @@
 
 A native visionOS drive: you sit in the open-top taxi at the Ferry Building and drive The
 Embarcadero to Pier 39 in a full immersive space, looking anywhere (behind the cab too) while the
-road and the city stay level and still.
+road and the city stay level and still. Looking never steers.
 
 ## One source of truth
 
-The visionOS app does not carry its own copy of the city or of the driving rules.
+The visionOS app does not carry its own copy of the city, the driving rules or the art.
 
 - **Rules.** `tools/build-core.mjs` bundles the web game's own driving modules (the car body
   step, surface and kerb contact, grounding, suspension, collisions and jolts, knockable props,
-  race progress, respawn and stuck help, the Ride Along driver used for assisted driving) into
-  one plain script, `FogCityVision/Resources/DriveCore.js`. The app runs it in JavaScriptCore at
-  the game's fixed 60 Hz. `core/drive-core.mjs` is only glue: it wires those modules together
-  the way `waterfront/main.js` does and adds no rule of its own.
-- **City.** `tools/export-slice.mjs` loads the full game world (`waterfront/world.mjs`) and cuts
-  the strip along the game's own north route: terrain and water tiles, buildings, kerb walls,
-  street props, road graph, lawns, the opening grid pose, landmark placements, gameplay
+  race progress, respawn and stuck help, the Ride Along driver used for assisted driving, the
+  cab's render pose and body filter, the electric powertrain and its hum mix) into one plain
+  script, `FogCityVision/Resources/DriveCore.js`. The app runs it in JavaScriptCore at the
+  game's fixed 60 Hz through `core/bridge.mjs` (flat number arrays, no per-tick JSON).
+  `core/drive-core.mjs` is only glue: it wires those modules together the way
+  `waterfront/main.js` and `waterfront/vehicle.js` do and adds no rule of its own.
+- **City data.** `tools/export-slice.mjs` loads the full game world (`waterfront/world.mjs`) and
+  cuts the strip along the game's own north route: terrain and water tiles, buildings, kerb
+  walls, street props, road graph, lawns, the opening grid pose, landmark placements, gameplay
   constants and audio ids. It writes `FogCityVision/Resources/embarcadero.slice.json` with a
   content hash (`sliceVersion`) and hashes of every source file it read.
+- **What you see and hear.** `tools/export-scene.mjs` turns the game's own files into what
+  RealityKit draws: the SF tiles (`public/tiles/sf`, ground, roads, buildings with the game's
+  `facadeGrid()` window layout), the landmark models at the game's placements, the taxi with its
+  rig (steering wheel, wheels, driver's eye from the cabin data), the clear-weather sun, water
+  and sky (`ios/FogCity/Assets/MarinaSky.png`, read by reference), Bay FM's playlist and guide
+  clips, and the props grounded with the game's `meshGroundHeight`. Output goes to
+  `FogCityVision/Resources/Scene/embarcadero/` (about 120 MB, not committed; `scene.json` with
+  its `sceneVersion` hash is).
 - **Input.** The same pad mapping as the web game's `manualInput` (stick dead zone, RT/LT,
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
+- **Preferences.** Bay FM uses the web game's keys and values (`bayFmOn`, `bayFmVoice`,
+  `bayFmHost`, `"1"`/`"0"`, music off by default, voice on).
 
 Only rendering, head tracking, comfort and native input live in Swift.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `core/` | glue over the game's modules, the bridge, the bundle entry |
+| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the reference drive for Swift, a desk preview |
+| `tests/` | Node checks (below) |
+| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
+| `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
+
+## The drive
+
+- **Seat and look.** The player's head is the driver's eye in the taxi at world scale. The
+  world moves around the head by the taxi's position and heading only: pitch, roll and the
+  suspension move the cab body around you, never the horizon. Head tracking is RealityKit's
+  own, so 360° look-around, including over the shoulder behind the cab, costs nothing extra.
+  The cockpit recenters on the first head pose and on Recenter.
+- **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
+  you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
+  dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
+  pauses, Options recenters, Y puts the taxi back. A keyboard drives as in the browser.
+- **Comfort.** Reduce Motion (follows the system setting, can be forced) keeps the view level
+  even in a crash and removes suspension heave; an optional vignette narrows the view in hard
+  turns and braking. A crash fades rather than tumbling the view. Nothing moves your head.
+- **Pause and exit.** Pause card with Resume, Drive again, Recenter and End drive; the Digital
+  Crown also leaves the immersive space.
+- **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
+  Bay FM's playlist through a light car-radio filter, and the guide's landmark lines.
 
 ## Commands
 
 ```sh
+pnpm install
 node visionos/tools/export-slice.mjs          # re-export the slice after a game change
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
-pnpm test:visionos                            # all checks below
+node visionos/tools/export-reference.mjs      # re-record the reference drive the Swift tests replay
+node visionos/tools/export-scene.mjs          # export the scene the app draws (about 4 s)
+pnpm test:visionos                            # Node checks
+node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
 ```
 
-`--check` on either tool fails when the committed file is out of date.
+`--check` on any exporter fails when the committed file is out of date.
 
-## Automated checks (run in the cloud, no Apple hardware)
+On a Mac with Xcode 26 and the visionOS SDK:
 
-- `tests/slice.spec-node.mjs`
-  - the committed slice equals a fresh export from the current game;
+```sh
+swift test --package-path visionos/FogCityDriveKit
+brew install xcodegen && (cd visionos/FogCityVision && xcodegen) && open visionos/FogCityVision/FogCityVision.xcodeproj
+```
+
+The app's pre-build script exports the scene when it is missing. Launch arguments
+`-autostart YES -autodrive YES` start the drive at once and drive it with the assisted driver.
+
+## Automated checks
+
+Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
+
+- **Node** (`tests/*.spec-node.mjs`)
+  - the committed slice, bundle, reference drive and scene equal fresh exports from the game;
   - the start is on the Ferry Building grid, the finish is at the North piers, the route is The
     Embarcadero all the way, and the skyline includes the Ferry Building and Bay Bridge;
   - static parity: every 3 m along the slice at 11 lateral offsets, ground height, surface
     height, building and wall blocking, nearby props and wall segments match the full city;
   - a representative drive (pad, keyboard and assisted driving, kerb strikes, a knocked tree,
     a hard crash, reversing, a recovery, the finish) gives identical positions, grounding,
-    wheel contact, collisions and events tick for tick on the full city and on the slice.
-- `tests/bundle.spec-node.mjs`: the committed bundle equals a fresh build and holds no three.js;
-  the bundle, in a bare script context like JavaScriptCore's, drives identically to the source
-  modules; interpreter-only (no JIT) timing stays within budget.
-- `tests/drift-guard.spec-node.mjs`: the mirrored input mapping and contact wiring still match
-  `waterfront/main.js`.
+    wheel contact, collisions and events tick for tick on the full city and on the slice;
+  - the bundle, in a bare script context like JavaScriptCore's, drives identically to the
+    source modules, through the same bridge calls the Swift code makes; interpreter-only
+    (no JIT) timing stays within budget;
+  - every exported mesh reads back whole, the cab is rigged, the sky is the game's;
+  - the taxi's rendered tyre contact sits on the roads the app draws all the way up the
+    Embarcadero;
+  - the mirrored input mapping and contact wiring still match `waterfront/main.js`.
+- **Hosted Mac** (macOS 26 runner, no signing)
+  - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
+    against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
+    and RealityKit building the cab, the Ferry Building and the city;
+  - the app built for the visionOS simulator;
+  - app tests on an Apple Vision Pro simulator: the bundle carries the game, the drive runs in
+    the app's JavaScriptCore, RealityKit builds the cab and city on visionOS;
+  - an unattended assisted drive in the simulator with progress and frame-time lines in the
+    log and screenshots (printed as base64 in the log and kept as a run artifact).
+
+## Needs Apple hardware (for whoever has the headset)
+
+The cloud cannot measure or judge these:
+
+1. **Frame timing on device**: 90 Hz with both eyes, the city and landmarks in view; watch the
+   five-second `FogCityVision: t …` lines in the Xcode console (median, p95 and worst dt), and
+   RealityKit Trace in Instruments. Simulator frame times say nothing about the headset.
+2. **JavaScriptCore without JIT on device**: the `JSC tick` line from the app tests on the
+   headset (the budget is a 60 Hz tick well inside a 90 Hz frame).
+3. **Stereo look**: scale of the cab and city, sky and image-based light, shadows, window
+   textures at distance, aliasing on facades, the water.
+4. **Head-tracked look-around**: turning to look behind the cab, the horizon staying level over
+   kerbs and in a crash, recenter from a different seated position.
+5. **Comfort**: assisted driving at 40 mph, the vignette levels, Reduce Motion on and off,
+   crash fade.
+6. **Input**: a paired game controller (PS5/Xbox), look and pinch on the dashboard panels,
+   the Digital Crown exit, pause from the controller's Menu button.
+7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking.
+8. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
+   (the cloud run only drives unattended).
 
 ## Known gaps in this first slice
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
-apron's tyre height, pier decks, side-street kerbs off the route, knockable lamp posts and
-street furniture along the route, traffic, parked cars and people, and driving into the water.
+apron's tyre height, pier decks and pier sheds, side-street kerbs off the route, knockable lamp
+posts and street furniture along the route, traffic, parked cars and people, driving into the
+water, road markings, night lighting, and the city beyond about 1.1 km of the route (only the
+landmarks stand out there). The web game's street detail layer draws junction surfaces the tile
+export lacks: at two crossings the tyres pass about 24 cm over the bare tile ground. Street
+props are simple stand-ins at the game's positions. The desk preview's sky is rotated (preview
+only).
