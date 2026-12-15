@@ -312,7 +312,7 @@ export class Session {
   report(extra = {}) {
     const failed = this.steps.filter((s) => !s.ok);
     return {
-      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, address: this.address ?? null, revision: this.revision ?? null,
+      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
       result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name),
       bootSeconds: this.bootSeconds ?? null, simSeconds: +(this.last?.t ?? 0).toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
       steps: this.steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,

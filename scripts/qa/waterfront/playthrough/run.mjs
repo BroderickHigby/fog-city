@@ -31,7 +31,8 @@ function options(argv) {
   const o = { url: null, dist: null, out: path.join(os.tmpdir(), 'playthrough-report'), scenario: null, seeds: [1, 2], skill: null, workers: 1, slice: .1, maxSpeed: 4, draw: false, gpu: false, headed: false, list: false, json: false,
     minutes: null, shard: null, merge: null };
   for (let i = 0; i < argv.length; i++) {
-    const [flag, inline] = argv[i].split('=', 2);
+    // (split at the first '=' only: --url=http://host/?view=marina keeps its own '=')
+    const eq = argv[i].indexOf('='), flag = eq < 0 ? argv[i] : argv[i].slice(0, eq), inline = eq < 0 ? undefined : argv[i].slice(eq + 1);
     const value = () => inline ?? argv[++i];
     if (flag === '--url') o.url = value();
     else if (flag === '--dist') o.dist = value();
@@ -41,7 +42,7 @@ function options(argv) {
     else if (flag === '--seed') o.seeds = [Number(value())];
     else if (flag === '--skill') o.skill = value();
     else if (flag === '--workers') o.workers = Number(value());
-    else if (flag === '--slice') o.slice = Number(value());
+    else if (flag === '--slice') { o.slice = Number(value()); if (!(o.slice > 0)) throw new Error('--slice must be a number of seconds above 0 (the game steps that much a frame)'); }
     else if (flag === '--max-speed') o.maxSpeed = Number(value());
     else if (flag === '--minutes') o.minutes = Number(value());
     else if (flag === '--draw') o.draw = true;
@@ -116,7 +117,7 @@ function merge(o) {
     if (existsSync(pictures)) for (const file of readdirSync(pictures)) copyFileSync(path.join(pictures, file), path.join(o.out, 'pictures', file));
   }
   runs.sort((a, b) => a.name.localeCompare(b.name));
-  const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs[0]?.slice ?? null } });
+  const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs[0]?.slice ?? null, draw: runs.some((r) => r.draw) } });
   writeFileSync(path.join(o.out, 'report.json'), JSON.stringify(summary, null, 1));
   writeFileSync(path.join(o.out, 'REPORT.md'), markdown(summary));
   console.log(`${summary.passed} of ${summary.runs.length} runs passed; ${summary.findings} findings at ${summary.places.length} places; report: ${path.join(o.out, 'REPORT.md')}`);
