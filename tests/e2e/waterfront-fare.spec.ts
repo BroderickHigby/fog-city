@@ -12,7 +12,7 @@ type Info = {
   mode: string; simTick: number; phase?: string; tripId?: string;
   fareQuote?: number; fareValue?: number;
   earnings: Wallet;
-  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean } | null;
+  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean; damage: number; late: number } | null;
   passenger?: { state: string } | null;
   booking: { pickup: string; drop: string; pickupPoint: Stop; dropPoint: Stop } | null;
   car: { x: number; z: number; speed: number };
@@ -84,7 +84,7 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
     const i = w.info();
     return { receipt: i.lastReceipt, phase: i.phase, tripId: i.tripId };
   });
-  expect(receipt).toEqual({ receipt: { amount: quote, quote, metres: expect.any(Number), depleted: false }, phase: "complete", tripId });
+  expect(receipt).toEqual({ receipt: { amount: quote, quote, metres: expect.any(Number), depleted: false, damage: 0, late: 0 }, phase: "complete", tripId });
   expect(receipt.receipt!.metres).toBeLessThan(20);
 
   // ---- Payout: the fare is in the wallet under the booking's id, and it is one ride.

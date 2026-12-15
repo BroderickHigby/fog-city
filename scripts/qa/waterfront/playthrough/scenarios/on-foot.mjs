@@ -6,6 +6,7 @@
 // Test hooks are used to look, and `placeCar` puts the cab at the start of a water or reset test (the
 // subject of that test starts there, as the brief allows). Nothing else calls the game's own functions.
 import { StepFailed } from '../session.mjs';
+import { whatTook } from './fares.mjs';
 
 const PAGE = new URL('../on-foot.page.js', import.meta.url);
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -132,7 +133,7 @@ async function takeRider(s) {
 async function finishFare(s, trip) {
   if (s.last.fare.tripId === trip && s.last.fare.phase === 'complete' || (s.last.receipt && s.last.fare.tripId !== trip && !s.last.fare.target)) {
     const r = s.last.receipt;
-    throw new StepFailed(`The fare ended before the drop-off and paid ${dollars(r?.amount ?? 0)} of ${dollars(r?.quote ?? 0)}${r?.depleted ? ': its damage took all of it' : ''}`, { receipt: r });
+    throw new StepFailed(`The fare ended before the drop-off and paid ${dollars(r?.amount ?? 0)} of ${dollars(r?.quote ?? 0)}${r?.depleted ? ': ' + whatTook(r) : ''}`, { receipt: r });
   }
   const target = s.last.fare.target, from = s.last.route.s;
   await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
