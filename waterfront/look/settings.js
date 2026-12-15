@@ -72,12 +72,22 @@ const WEATHER = {
 // lacks), and `sun` keeps the sunlit faces about as bright as before (clear: the street; dusk: a front facing the sun,
 // but the dusk sun stays dimmer than the morning's, as golden light has it, so that front loses a fifth of a stop).
 // Clear: sunlit to shaded street 2.1:1 -> 3.6:1, a wall facing the sun 2.2:1 -> 3.7:1. Dusk: a front facing the sun
-// 2.9:1 -> 5.3:1 (golden light's 4:1 of sun over fill). The morning already counts its sky about once and a half (a
-// weak hemisphere, a map at the sky's own level): unchanged. Blue hour, night and fog: unchanged.
+// 2.9:1 -> 5.3:1 (golden light's 4:1 of sun over fill; dusk-exposure later set 2.8:1, below). The morning already
+// counts its sky about once and a half (a weak hemisphere, a map at the sky's own level): unchanged. Blue hour, night
+// and fog: unchanged.
 const SKY_WEATHER = {
   ...WEATHER,
   clear: { sun: 1.44, hemi: 0.93, env: 0.62, haze: 1.2, skyCut: 0.55 },
-  dusk: { sun: 1.15, hemi: 0.8, env: 0.35, haze: 1.6, skyCut: 0.42 },
+  // (dusk-exposure 2026-12-15; look/sky-fill.spec-node.mjs) Dusk's dome is the art's deep blue, so the map, held to
+  // it, gave open ground in shade a quarter of the sun's light (4.2:1, a magenta 8800 K): lawns, roads and cars went
+  // near black. With the sun 2.4 degrees up a clear sky gives the ground about half the sun's light (about 2:1 in the
+  // light the eye sees: the beam has 4.4 times the sky's power, but reddened to about 55 lm/W against the sky's 130).
+  // So the hemisphere carries the rest of the twilight sky's light: twice Low's, blue-violet on open ground (13400 K),
+  // the city's colour on walls (a small cut keeps that, and gives materials without the map about the same sky); the
+  // map and its mirrors are unchanged. Open ground in shade gains 0.8 of a stop (sun to it 2.25:1); a front facing the
+  // sun keeps its light (the sun gives back what the fill adds; sun to fill 2.8:1 there). The dome, clouds and water
+  // do not read these multipliers.
+  dusk: { sun: 1.04, hemi: 1.6, env: 0.35, haze: 1.6, skyCut: 0.1 },
 };
 
 /** The weather table of a level: Low the tuned one (street HDR), every other level the sky light's. */
