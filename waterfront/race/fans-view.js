@@ -6,7 +6,7 @@ import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
 import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 import { castFans, outfitsToLoad } from './fan-cast.mjs';
-import { drawFan } from './fan-figure.js';
+import { detailCount, dressFigures, drawFan } from './fan-figure.js';
 
 const PAPER = ['#ffe065', '#fc9882', '#80e2d1', '#fff1d7'];
 
@@ -55,6 +55,9 @@ function member(f, outfit) {
   return m;
 }
 
+// The nearest stand-in figures get their shoulder lines and sleeve and shorts hems inside this distance.
+const DETAIL_M = 32;
+
 export function createFans(scene, camera, course, world, junctions, { segments, floor, low }) {
   const fans = planFans(course, segments, fanObstacles(course, world, junctions));
   fans.forEach((f, slot) => { f.slot = slot; });
@@ -63,7 +66,8 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const root = new T.Group();
   root.name = 'Ferry Building to Marina Boulevard fans';
   scene.add(root);
-  const figures = new Figures(budget), shadows = new ContactShadows(budget);
+  const figures = dressFigures(new Figures(budget)), shadows = new ContactShadows(budget);
+  const detailed = detailCount(budget);
   root.add(figures.group, shadows.mesh);
   const bodies = light ? 4 : 10, outfits = CROWD_FILES.length;
   const near = createNearBodies(root, bodies, { shoeContact: true });
@@ -123,12 +127,13 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
     }
     figures.begin(); shadows.begin(); near.begin();
     for (const card of cards.values()) card.visible = false;
+    let plain = 0;
     for (const f of visible) {
       const { m, x, z, heading } = f;
       const joints = solvePose(m.d, f.pose);
       shadows.add(x, f.wy, z, heading, .5, .44);
       if (skinned.has(f)) f.wy += near.draw(f, joints);
-      else drawFan(figures, [x, f.wy, z], heading, joints, m.d, m.look);
+      else drawFan(figures, [x, f.wy, z], heading, joints, m.d, m.look, plain++ < detailed && f.distance < DETAIL_M);
       if (!f.sign) continue;
       if (!cards.has(f.sign)) {
         const card = makeCard(f.sign);
