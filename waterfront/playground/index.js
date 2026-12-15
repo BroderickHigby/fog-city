@@ -19,15 +19,13 @@
 //   driveToWaypoint()     "Drive me there": the cab drives itself to the waypoint (waterfront/autopilot.mjs); { ok, message }.
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
-import { groundWater } from '../../src/sim/world.ts';
-import { buildCourse } from '../race/courses.mjs';
 import { createStuntCourse } from '../stunts/course.mjs';
-import { CHALLENGES, DISTRICTS, KINDS, LANDMARKS, RULES, resolveChallenge, districtOf } from './challenges.mjs';
+import { ALL_CHALLENGES, ALL_DISTRICTS, KINDS, LANDMARKS, RULES, resolveChallenge, districtOf } from './challenges.mjs';
 import { createRun } from './runs.mjs';
 import { createBests } from './bests.mjs';
-import { pickDrops } from './drops.mjs';
-import { trialPar, clock, MPH } from './score.mjs';
+import { clock } from './score.mjs';
 import { createPlaygroundView } from './view.js';
+import { createKindView } from './kinds/views.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn, metres } from './waypoint.mjs';
@@ -58,6 +56,9 @@ const CSS = `
 #pg-run .name{font:700 16px system-ui;margin:1px 0 4px}#pg-run .clock{font:700 32px/1 ui-monospace,Menlo,monospace}
 #pg-run .clock.urgent{color:#ff7a62}#pg-run .lines{margin-top:6px;font-size:13px;color:#e9dcc0;white-space:pre-line}
 #pg-run .bar{height:4px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:8px}#pg-run .bar i{display:block;height:100%;background:var(--k);border-radius:2px}
+#pg-run .meter{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12px;color:#d9e0dc}#pg-run .meter span{flex:none;min-width:64px}
+#pg-run .meter .mbar{flex:1;height:8px;background:rgba(255,255,255,.14);border-radius:4px;overflow:hidden}#pg-run .meter .mbar i{display:block;height:100%;background:#96f3d1;border-radius:4px}
+#pg-run .meter.hot{color:#ff8a6b;font-weight:700}#pg-run .meter.hot .mbar i{background:#ff7a62}
 #pg-run .quit{margin-top:8px;font-size:12px!important;padding:4px 10px!important;border-color:#64706d!important}
 #pg-arrow{position:absolute;left:50%;top:150px;width:56px;height:56px;margin-left:-28px}
 #pg-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
@@ -77,6 +78,13 @@ const CSS = `
 ` + MAP_CSS;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+// A kind's gauge under the run box's lines (`hud.meter`, kinds/shared.mjs makeRun): a label and a bar, red from `warn` on.
+function meterLine(m) {
+  if (!m) return '';
+  const v = Math.max(0, Math.min(1, Number(m.value) || 0)), hot = v >= (m.warn ?? 0.75);
+  return el('div', { className: 'meter' + (hot ? ' hot' : '') }, el('span', { textContent: m.label ?? '' }),
+    el('div', { className: 'mbar' }, el('i', { style: `width:${Math.round(v * 100)}%` + (m.tone && !hot ? `;background:${m.tone}` : '') })));
+}
 const dot = (medal) => el('span', { className: 'pg-dot', style: `background:${medal ? MEDAL_COLOUR[medal] : 'transparent'};${medal ? '' : 'border:1px solid #64706d'}` });
 
 export function attachPlayground(ctx) {
@@ -91,14 +99,10 @@ export function attachPlayground(ctx) {
   let trucks = null;
   try { trucks = createStuntCourse(ground).trucks; } catch { /* no ramp trucks: their jumps are left out */ }
   const list = [];
-  for (const c of CHALLENGES) {
+  for (const c of ALL_CHALLENGES) {
     try {
-      let r = resolveChallenge(c, { trucks });
+      const r = resolveChallenge(c, { trucks, roads, world, ground });
       if (!r) continue;
-      if (c.kind === 'trial') {
-        const course = buildCourse(roads, { id: c.id, name: c.name, stops: c.stops, start: 15, runOut: 20 });
-        r = { ...r, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };
-      }
       list.push(r);
     } catch (error) { console.warn('Playground: ' + c.id + ' left out', error); }
   }
@@ -127,6 +131,8 @@ export function attachPlayground(ctx) {
   // ------------------------------------------------------------ the state
   // phase: 'free' (markers out), 'intro' (a card), 'count' (3, 2, 1), 'run', 'result'
   let phase = 'free', current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null, lastFrame = performance.now();
+  let part = null; // (the running kind's own drawing, kinds/views.js: there from the countdown to the result)
+  const dropPart = () => { try { part?.dispose(); } catch (error) { console.warn('playground view part', error); } part = null; };
   const viewDir = new T.Vector3();
 
   // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
@@ -143,10 +149,7 @@ export function attachPlayground(ctx) {
     phase = 'intro'; current = c; clearCard();
     const k = KINDS[c.kind], best = bests.get(c.id), d = districtOf(c.district);
     const meta = el('div', { className: 'meta' });
-    const goal = c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`
-      : c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`
-        : c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min · photo key K`;
-    meta.append(el('span', { textContent: d?.name ?? '' }), el('span', { textContent: goal }));
+    meta.append(el('span', { textContent: d?.name ?? '' }), el('span', { textContent: k.goal(c, 'card') }));
     const bestLine = el('span');
     if (best) bestLine.append('Best ', dot(best.medal), el('b', { textContent: String(best.score) }));
     else bestLine.textContent = 'Not tried yet';
@@ -166,13 +169,11 @@ export function attachPlayground(ctx) {
     if (!c) return false;
     clearCard(); closeMap();
     current = c;
-    const extra = {};
-    if (c.kind === 'trial') extra.course = c.course;
-    if (c.kind === 'delivery') extra.drops = c.drops ??= pickDrops(roads, c.id, c.start, { ok: world ? (x, z) => !groundWater(world, x, z) : null });
-    run = createRun(c, extra);
-    // (a jump, a trial and a trap start from their own line: the car is put there, standing)
-    if (c.start.heading !== undefined && (c.kind === 'jump' || c.kind === 'trial' || c.kind === 'trap')) act.place({ x: c.start.x, z: c.start.z, heading: c.start.heading });
-    view.setZone(c.kind === 'drift' ? c.center : null, c.radius ?? 0, KINDS.drift.colour);
+    run = createRun(c, { roads, world, ground, trucks });
+    // (a kind that starts from its own line, `placed`: the car is put there, standing)
+    if (c.start.heading !== undefined && KINDS[c.kind].placed) act.place({ x: c.start.x, z: c.start.z, heading: c.start.heading });
+    dropPart();
+    try { part = createKindView(c, { scene, ground, camera, view, get }); } catch (error) { console.warn('playground view part', error); }
     phase = 'count'; countLeft = RULES.countdown; runT = 0; lastResult = null;
     runBox.style.setProperty('--k', KINDS[c.kind].colour);
     emit({ type: 'start', id: c.id, kind: c.kind });
@@ -180,7 +181,7 @@ export function attachPlayground(ctx) {
   }
 
   function end(out) {
-    view.setZone(null);
+    dropPart();
     runBox.hidden = true; arrow.hidden = true; count.hidden = true;
     const c = current;
     phase = 'result'; clearCard();
@@ -298,11 +299,9 @@ export function attachPlayground(ctx) {
   }
 
   // ------------------------------------------------------------ the map (L)
-  const describe = (c) => (c.kind === 'jump' ? `Gold: ${c.par} m, clean` : c.kind === 'trial' ? `Par ${clock(c.par)} · ${(c.course.length / 1000).toFixed(1)} km`
-    : c.kind === 'delivery' ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === 'drift' ? `${RULES.drift.seconds} s in the ring`
-      : c.kind === 'trap' ? 'Gold: 72 mph' : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min`);
+  const describe = (c) => KINDS[c.kind].goal(c, 'map');
   const cityMap = createCityMap({
-    host: layer, geography, list, kinds: KINDS, districts: DISTRICTS, landmarks: LANDMARKS, bests, describe,
+    host: layer, geography, list, kinds: KINDS, districts: ALL_DISTRICTS, landmarks: LANDMARKS, bests, describe,
     player: () => { const g = get(), me = playerPos(g); return me ? { x: me.x, z: me.z, heading: (g.walking ? me : g.car)?.heading ?? 0 } : null; },
     waypoint: () => waypoint,
     pick: (target) => setWaypoint(target),
@@ -331,7 +330,7 @@ export function attachPlayground(ctx) {
       else if (phase === 'run' || phase === 'count') quit('You stopped the run.');
       return;
     }
-    if (key === 'k' && phase === 'run' && current?.kind === 'photo') snapAsked = 'key';
+    if (key === 'k' && phase === 'run' && current && KINDS[current.kind].snaps) snapAsked = 'key';
   });
 
   // ------------------------------------------------------------ the minimap overlay
@@ -394,10 +393,10 @@ export function attachPlayground(ctx) {
   function hud(h, g) {
     const c = current;
     runBox.hidden = false;
-    const urgent = c.kind !== 'trial' && h.clock < 10;
+    const urgent = !KINDS[c.kind].countsUp && h.clock < 10;
     runBox.replaceChildren(el('small', { textContent: KINDS[c.kind].label }), el('div', { className: 'name', textContent: c.name }),
       el('div', { className: 'clock' + (urgent ? ' urgent' : ''), textContent: clock(h.clock) }),
-      el('div', { className: 'lines', textContent: h.lines.join('\n') }), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));
+      el('div', { className: 'lines', textContent: h.lines.join('\n') }), meterLine(h.meter), el('div', { className: 'bar' }, el('i', { style: `width:${Math.round(100 * Math.max(0, Math.min(1, h.progress)))}%` })));
     const q = el('button', { className: 'quit' }); q.append('Stop', el('kbd', { textContent: 'X' })); q.onclick = () => quit('You stopped the run.');
     runBox.append(q);
     const me = playerPos(g);
@@ -410,15 +409,16 @@ export function attachPlayground(ctx) {
   }
 
   function onEvents(events, g) {
+    // (what a run's event shows is the kind's own: notify(event, challenge) -> { toast?, seconds?, album?, emit? })
     for (const e of events) {
-      if (e.type === 'photo') {
-        toast('Got it: ' + e.target.name);
-        const shot = { id: e.target.id, name: e.target.name, lat: e.target.lat, lon: e.target.lon, x: e.target.x, z: e.target.z, source: 'playground', challenge: current.id, at: Date.now() };
+      const n = KINDS[current.kind].notify?.(e, current);
+      if (!n) continue;
+      if (n.toast) toast(n.toast, n.seconds);
+      if (n.album) {
+        const shot = { ...n.album, source: 'playground', challenge: current.id, at: Date.now() };
         try { globalThis.__fogAlbum?.capture?.(shot); } catch (err) { console.warn('album capture', err); }
-        emit({ type: 'photo', id: current.id, kind: 'photo', sight: e.target.id });
-      } else if (e.type === 'miss') toast(e.hint);
-      else if (e.type === 'drop') toast(`Drop ${e.n} delivered · ${e.street}`);
-      else if (e.type === 'takeoff') toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, 1.2);
+      }
+      if (n.emit) { const { type, ...rest } = n.emit; emit({ type, id: current.id, kind: current.kind, ...rest }); }
     }
     void g;
   }
@@ -486,6 +486,7 @@ export function attachPlayground(ctx) {
       arrow.querySelector('span').textContent = `${waypoint.name} · ${metres(waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : Math.hypot(waypoint.x - me.x, waypoint.z - me.z))}`;
     } else arrow.classList.remove('way');
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
+    if (part && run) { try { part.update(run.state, dt); } catch (error) { console.warn('playground view part', error); dropPart(); } }
     view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null,
       quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });
     drawMini(g);
@@ -499,7 +500,7 @@ export function attachPlayground(ctx) {
         .sort((a, b) => a.d - b.d).slice(0, n);
     },
     photoTaken(pose = null) {
-      if (phase !== 'run' || current?.kind !== 'photo') return false;
+      if (phase !== 'run' || !current || !KINDS[current.kind].snaps) return false;
       snapAsked = pose && pose.x !== undefined ? { x: pose.x, z: pose.z, fx: pose.fx, fz: pose.fz } : 'album';
       return true;
     },
