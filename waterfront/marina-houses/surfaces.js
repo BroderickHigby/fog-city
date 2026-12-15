@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder } from '../marina-landmarks/geometry.js';
 
 // Textured residential surfaces (roof tile, slate, garage doors).
@@ -106,7 +107,7 @@ export function surfaceMaterials(keys = Object.keys(SURFACES)) {
     if (!browser) continue;
     const [albedoUrl, normalUrl, ormUrl] = URLS[s.set];
     Promise.all([albedoUrl, normalUrl, ormUrl].map((u) => loader.loadAsync(u.href))).then(([albedo, normal, orm]) => {
-      for (const t of [albedo, normal, orm]) { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; }
+      for (const t of [albedo, normal, orm]) { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = roleAnisotropy('facade',8); }
       albedo.colorSpace = T.SRGBColorSpace;
       Object.assign(m, { map: albedo, normalMap: normal, roughnessMap: orm, metalnessMap: orm, aoMap: orm, roughness: 1, metalness: 1 });
       m.color.setRGB(...s.gain);

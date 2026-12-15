@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { masonryTextures } from '../ballpark/materials.js';
 import { AGRICULTURE } from './agriculture-site.mjs';
@@ -83,7 +84,7 @@ function makeFinishes() {
     stone.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     stone.map.colorSpace=THREE.SRGBColorSpace;
     for(const tex of [stone.map,stone.normalMap]){
-      tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=8;textures.push(tex);
+      tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=roleAnisotropy('facade',8);textures.push(tex);
     }
     stone.normalScale.set(.48,.48);
   }

@@ -6,6 +6,7 @@
 // The platform joins the streetcars' own boarding-island contact, so tyres and feet climb it.
 // ?row2=0 leaves the stop out.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {SITE,canopySegments,roofHeight,columnAs,segmentSpan,platformContact,platformTop,rampFactor} from './site.mjs';
 
 // Brown pavers behind a pale granite band (r03); cream and bronze roof bands with a pale underside (L-7508, r01, r09, r11).
@@ -178,7 +179,7 @@ function signTexture(kind){
     g.fillText('Market &',122,316);g.fillText('Wharves',122,346);
     g.font='22px Helvetica, Arial, sans-serif';g.fillText('Ferry Building',30,440);
   }
-  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('sign',4);return t;
 }
 
 export function addStreetRow2(scene,{streetcars,ground,low=false,params=null}={}){

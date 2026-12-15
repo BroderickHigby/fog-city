@@ -3,6 +3,7 @@
 // The brick, windows and public-door materials use photographs by NPS/C. Fenton
 // and NPS at https://www.nps.gov/safr/planyourvisit/the-visitor-center.htm.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {WAREHOUSE,TOWER,location,rectangle,width,depth,well,roofY} from './visitor-site.mjs';
 
@@ -34,7 +35,7 @@ function makeLayer(d,mat){
 function surface(url,boost){
  const mat=new T.MeshStandardMaterial({color:new T.Color(boost,boost,boost),roughness:.87,side:T.DoubleSide});
  if(typeof document!=='undefined'){
-  const t=new T.TextureLoader().load(url,tex=>{tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;mat.map=tex;mat.needsUpdate=true;});
+  const t=new T.TextureLoader().load(url,tex=>{tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('facade',8);mat.map=tex;mat.needsUpdate=true;});
   mat.addEventListener('dispose',()=>t.dispose());
  }
  return mat;

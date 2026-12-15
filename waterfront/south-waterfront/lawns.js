@@ -1,5 +1,6 @@
 // Surveyed lawn outlines in sites.mjs and metre-aligned NAIP colour share the same frame.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 export function lawnHeight(bed, x, z) {
   if (bed.id !== 'rincon-oval') return bed.top;
@@ -50,9 +51,9 @@ export function lawnMaterial(base, disposables, onPhoto) {
   if (typeof document === 'undefined' || !document.createElementNS) return material;
   const loader = new T.TextureLoader();
   const aerial = loader.load(new URL('./waterfront-lawns.webp',import.meta.url).href, texture=>onPhoto(texture.image));
-  aerial.colorSpace = T.SRGBColorSpace; aerial.anisotropy = 8;
+  aerial.colorSpace = T.SRGBColorSpace; aerial.anisotropy = roleAnisotropy('ground',8);
   const blades = loader.load(new URL('../landscape/turf-detail.webp',import.meta.url).href);
-  blades.wrapS = blades.wrapT = T.RepeatWrapping; blades.anisotropy = 8;
+  blades.wrapS = blades.wrapT = T.RepeatWrapping; blades.anisotropy = roleAnisotropy('ground',8);
   disposables.push(aerial,blades);
   material.onBeforeCompile = shader => {
     shader.uniforms.lawnAerial = {value:aerial}; shader.uniforms.lawnBlades = {value:blades};

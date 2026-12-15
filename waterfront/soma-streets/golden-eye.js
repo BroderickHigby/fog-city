@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder } from '../south-waterfront/models.js';
 import { streetXZ } from './grade.mjs';
 
@@ -123,7 +124,7 @@ export function addGoldenEye(root, shell) {
   const material=new T.MeshStandardMaterial({name:'Golden Eye shop signs',side:T.DoubleSide,roughness:.69});
   if(typeof document!=='undefined'){
     material.map=new T.TextureLoader().load(new URL('./golden-eye-signs.webp',import.meta.url).href);
-    material.map.colorSpace=T.SRGBColorSpace;material.map.anisotropy=4;
+    material.map.colorSpace=T.SRGBColorSpace;material.map.anisotropy=roleAnisotropy('sign',4);
   }
   const signs=new T.Mesh(geom,material);signs.name='311 Third fascia and projecting sign';
   root.add(signs);

@@ -2,6 +2,7 @@
 // https://bcvarch.com/projects/commercial-community/marketplaces/the-ferry-building-marketplace/
 // The bay rhythm and stall depths are approximations, not survey measurements.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from './models.js';
@@ -417,7 +418,7 @@ function* lettering(sheet) {
     labels.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
     labels.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     const map=new T.CanvasTexture(sheet);
-    map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('sign',4);
     return new T.Mesh(labels,new T.MeshBasicMaterial({map,alphaTest:.5}));
   }
   return {label,shelf,menu,finish};

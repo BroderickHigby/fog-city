@@ -2,6 +2,7 @@
 // park's own signs (owner's ruling of 2026-11-30: real names and marks are allowed). The team band
 // under it, the tower letters and the roof sign are in the landmark model (public/models/oracle-park.glb).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 export const DEFAULT_SIGN_TEXT = 'ORACLE PARK';
 
@@ -25,7 +26,7 @@ export function signTexture(text = DEFAULT_SIGN_TEXT) {
   g.fillStyle = '#e84a1c'; g.fillText(label, w / 2, h / 2 + 6);
   const t = new T.CanvasTexture(canvas);
   t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = roleAnisotropy('sign',8);
   t.name = 'ballpark-sign';
   return t;
 }

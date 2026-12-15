@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {planting} from './vegetation.js';
@@ -18,10 +19,10 @@ function mesh(kit,mat=standard){
 }
 function textured(kit,url,uv,repeat,normalUrl){
   const texture=typeof document==='undefined'?null:new T.TextureLoader().load(url);
-  if(texture){texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
+  if(texture){texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=roleAnisotropy('ground',8);
     if(repeat)texture.wrapS=texture.wrapT=T.RepeatWrapping;}
   const normal=normalUrl&&typeof document!=='undefined'?new T.TextureLoader().load(normalUrl):null;
-  if(normal){normal.anisotropy=8;if(repeat)normal.wrapS=normal.wrapT=T.RepeatWrapping;}
+  if(normal){normal.anisotropy=roleAnisotropy('ground',8);if(repeat)normal.wrapS=normal.wrapT=T.RepeatWrapping;}
   const result=mesh(kit,new T.MeshStandardMaterial({map:texture,roughness:.96,color:normal?0xc4bcae:0xffffff,...(normal?{normalMap:normal,normalScale:new T.Vector2(1.4,1.4)}:{})}));
   const g=result.geometry,p=g.attributes.position,coords=[];
   for(let i=0;i<p.count;i++)coords.push(...uv(p.getX(i),p.getZ(i)));

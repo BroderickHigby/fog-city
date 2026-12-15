@@ -1,6 +1,7 @@
 // The seven-suite rotunda at Mission and The Embarcadero, from Heller Manus's
 // plan and LDA's two-street photograph. Only the curved corner is in this model.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { agricultureKit as facadeGeometry } from './agriculture-materials.js';
 import { masonryTextures } from '../ballpark/materials.js';
 
@@ -52,7 +53,7 @@ function finishes(bayWidth) {
     stone.map.colorSpace=THREE.SRGBColorSpace;
     for(const texture of [stone.map,stone.normalMap]) {
       texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-      texture.anisotropy=8; textures.push(texture);
+      texture.anisotropy=roleAnisotropy('facade',8); textures.push(texture);
     }
   }
   const materials={brick,stone,

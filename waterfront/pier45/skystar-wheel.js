@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {addCabins} from './skystar-cabins.js';
 
@@ -10,7 +11,7 @@ const radial=(a,r,z,offset=0)=>[Math.sin(a)*r+Math.cos(a)*offset, axleY+Math.cos
 function texture(url){
   if(typeof document==='undefined')return null;
   const t=new T.TextureLoader().load(url);
-  t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
+  t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('prop',8);return t;
 }
 export function wheelMaterials(){
   const lights=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,toneMapped:false,side:T.DoubleSide,forceSinglePass:true});

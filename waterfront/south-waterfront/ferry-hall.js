@@ -2,6 +2,7 @@
 // interior (assets/blender/lib/ferry_west_portico.py) for a full-size market.
 // Coordinates are metres in the authored, tower-centred glTF frame.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { addNave, marketLight } from './ferry-hall-nave.js';
 import { crossAisle, frontLobby, near } from './ferry-hall-plan.mjs';
 import { passage } from './ferry-passage.js';
@@ -111,7 +112,7 @@ export function marketHall({ deferNave = false } = {}) {
     ctx.font='bold 65px Georgia, serif'; ctx.fillText('THE EMBARCADERO',512,464);
     directory(ctx);
     const map=new T.CanvasTexture(canvas);
-    map.anisotropy=4;
+    map.anisotropy=roleAnisotropy('sign',4);
     map.colorSpace=T.SRGBColorSpace;
     const material=new T.MeshBasicMaterial({map});
     // Inside, the transom stiles frame the central three metres of the board.

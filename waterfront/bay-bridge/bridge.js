@@ -1,6 +1,7 @@
 // Caltrans / USCG west span elevation, HAER CA-32 and USDA NAIP. Stations in metres
 // follow the imported west span's own heading, increasing toward Yerba Buena Island.
 import * as T from 'three';
+import { applyTextureRole } from '../look/texture-roles.mjs';
 import { buildBayApproach } from './approach-render.js';
 import { TOWER_STATIONS, ANCHORAGE_STATION, drawTower, drawTowerFar, drawAnchorage } from './towers.js';
 import { Builder } from '../south-waterfront/models.js';
@@ -611,7 +612,7 @@ function addNecklace(model, cableMeshes) {
         a = Math.max(0, Math.min(1, r < 0.3 ? 1 : 0.55 * (1 - r) ** 2 / 0.49));
       data.set([255, 255, 255, Math.round(255 * a)], (y * n + x) * 4);
     }
-  const halo = new T.DataTexture(data, n, n);
+  const halo = applyTextureRole(new T.DataTexture(data, n, n), 'sprite'); // (a DataTexture is nearest-filtered without mipmaps: a 16 px halo drawn 7 px wide sparkled)
   halo.needsUpdate = true;
   const points = new T.Points(
     g,

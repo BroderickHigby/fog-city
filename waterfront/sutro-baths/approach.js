@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { noise2 } from '../art/noise.js';
 import { stream } from '../park-life/rig.mjs';
 import { CLIFF, PORCH, X, Y, Z } from './site.mjs';
@@ -132,7 +133,7 @@ export function addApproach(root,ground,low) {
       const t=loader.load(url.href);
       t.colorSpace=space;
       t.wrapS=t.wrapT=T.RepeatWrapping;
-      t.anisotropy=low?2:8;
+      t.anisotropy=roleAnisotropy('ground',low?2:8);
       return t;
     }
     tiled.map=tile(new URL('../hyde-pier/cobblestones.webp',import.meta.url),T.SRGBColorSpace);

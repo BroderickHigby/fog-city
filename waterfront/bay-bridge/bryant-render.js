@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { heightOnField } from '../../src/sim/world.ts';
 import { regradeGround, regradePavement } from '../marine-drive/render.js';
 import { Builder } from '../south-waterfront/models.js';
@@ -50,7 +51,7 @@ function plantedBank(ground) {
   g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);
   g.computeVertexNormals();g.computeBoundingSphere();
   const map=new T.TextureLoader().load(new URL('./bryant-bank.webp',import.meta.url).href);
-  map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
+  map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('ground',8);
   const mat=new T.MeshStandardMaterial({name:'Bryant planted highway cut',map,alphaTest:.5,roughness:1,vertexColors:true,side:T.DoubleSide});
   mat.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 bankMetres;')

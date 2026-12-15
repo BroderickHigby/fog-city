@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../../look/texture-roles.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import facadeUrl from './104-street.webp?url';
 import westUrl from './104-west.webp?url';
@@ -19,7 +20,7 @@ function label(text,fg,bg,ratio) {
   ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle=fg;ctx.font='500 '+Math.round(canvas.height*.79)+'px Arial';
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,160,canvas.height*.53);
-  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('sign',8);
   return new T.MeshBasicMaterial({map});
 }
 
@@ -151,7 +152,7 @@ export function buildUnionIronWorks() {
     if(mat===face || mat===westFace)mesh.onBeforeRender=()=>{
       mesh.onBeforeRender=()=>{};
       new T.TextureLoader().load(mat===westFace ? westUrl : facadeUrl,map=>{
-        map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
+        map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('facade',8);
         mat.map=map;mat.emissiveMap=map;mat.emissive.setHex(0xffffff);mat.emissiveIntensity=.16;mat.needsUpdate=true;
       });
     };

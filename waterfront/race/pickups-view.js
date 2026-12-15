@@ -13,6 +13,7 @@
 // A cell floats and turns slowly. A collected cell shoots up, spins and shrinks away in 0.3 s (fx.js
 // adds the flash, the sparks and the vapour), and comes back with a short pop when it respawns.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { PICKUPS } from './pickups.mjs';
@@ -93,7 +94,7 @@ function atlas(kind) {
   g.strokeStyle = '#e8202a'; g.lineWidth = 7; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(-.5) * 40, Math.sin(-.5) * 40); g.stroke();
   g.restore();
   const map = new T.CanvasTexture(c);
-  map.colorSpace = T.SRGBColorSpace; map.anisotropy = 4;
+  map.colorSpace = T.SRGBColorSpace; map.anisotropy = roleAnisotropy('prop',4);
   const ormMap = new T.CanvasTexture(o); // (linear data: green roughness, blue metal)
   return { map, orm: ormMap };
 }

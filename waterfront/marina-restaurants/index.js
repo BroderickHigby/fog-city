@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { buildingRecordMap } from '../city/building-records.mjs';
 import { Kit, rgb, triangulate } from '../marina-landmarks/geometry.js';
 import { masonryTextures } from '../ballpark/materials.js';
@@ -31,7 +32,7 @@ function stroke(batch,f,pts,r,color){ for(let i=1;i<pts.length;i++)batch.rod(f.p
 function sign(group,ctx,f,l,r,b,t,d,art){
   const canvas=document.createElement('canvas');canvas.width=art.w??512;canvas.height=art.h??256;
   const g=canvas.getContext('2d');art.paint(g,canvas.width,canvas.height);
-  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=Math.max(tex.anisotropy,4);ctx.textures.push(tex);
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=roleAnisotropy('sign',4);ctx.textures.push(tex);
   const m=new T.MeshStandardMaterial({map:tex,emissiveMap:tex,emissive:0xffffff,emissiveIntensity:art.lit?.2:.02,roughness:.65,side:T.DoubleSide,transparent:!art.back,alphaTest:art.back?0:.18});
   ctx.signs.push([m,Boolean(art.lit)]);
   // Keep the texture legible from the sidewalk regardless of its edge winding.

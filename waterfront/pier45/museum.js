@@ -1,6 +1,7 @@
 // Exterior of the Pampanito museum at Pier 45 East. The hull ends, beam, gangway
 // and quay attachment are traced from SF's 2025 8 cm orthophoto. +Z is forward.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { wallsNear } from '../../src/sim/boundary.ts';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 
@@ -510,7 +511,7 @@ export function addPier45Museum(scene, waterY = 0) {
   if (typeof document !== 'undefined') {
     const texture = new T.TextureLoader().load(new URL('./museum-paint.webp', import.meta.url).href);
     texture.colorSpace = T.SRGBColorSpace;
-    texture.anisotropy = 4;
+    texture.anisotropy = roleAnisotropy('facade',4);
     mat.map = texture;
     mat.addEventListener('dispose', () => texture.dispose());
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import bookstoreImage from './city-lights.webp';
 import cafeImage from './vesuvio.webp';
 import corniceImage from './vesuvio-cornice.webp';
@@ -47,7 +48,7 @@ export function addNorthBeachFronts(scene) {
     root.userData.attribution=sources.filter(source=>source.asset===b.asset);
     const map=new THREE.TextureLoader().load(b.image);
     map.colorSpace=THREE.SRGBColorSpace;
-    map.anisotropy=8;
+    map.anisotropy=roleAnisotropy('facade',8);
     const face=new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.21,roughness:.83});
     const edge=new THREE.MeshStandardMaterial({color:b.edge,roughness:.89,side:THREE.DoubleSide});
     const sections=b.bay ? [[0,0],[.30,0],[.36,.38],[.48,.38],[.54,0],[1,0]] : [[0,0],[1,0]];
@@ -72,7 +73,7 @@ export function addNorthBeachFronts(scene) {
 function addCafeCornice(root,width,b,edge) {
   const map=new THREE.TextureLoader().load(corniceImage);
   map.colorSpace=THREE.SRGBColorSpace;
-  map.anisotropy=8;
+  map.anisotropy=roleAnisotropy('facade',8);
   const face=new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,emissiveIntensity:.21,roughness:.85});
   const front=[], roofs=[], uvs=[],indices=[];
   for(let i=1;i<corniceProfile.length;i++) {

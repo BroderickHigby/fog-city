@@ -3,7 +3,7 @@
 // renderer's maximum respected, colour against data, and the city's loaders reading the running level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as T from 'three';
 import { LOOK_LEVELS, lookSettings } from './settings.js';
 import { TEXTURE_ROLES, LOW_SURFACE_ANISOTROPY, textureRole, useTextureLevel, roleAnisotropy, applyTextureRole } from './texture-roles.mjs';
@@ -131,4 +131,121 @@ test('the window atlas takes the facade role and its loader lets 16 through to t
   const atlas = source('../../src/render/window-atlas.ts');
   assert.match(atlas, /const anisotropy = Math\.max\(1, Math\.min\(16, Math\.floor\(options\.anisotropy/);
   assert.match(atlas, /texture\.anisotropy = colour \? anisotropy : 1;/, 'the depth sheet (data read several times per pixel) stays 1x');
+});
+
+// ---- Static audit of the city's texture sites (waterfront/**/*.js|mjs, specs aside) -------------------------
+// A site hard-codes anisotropy when it assigns `anisotropy` a value with a number in it that is not a role call
+// (`t.anisotropy = 8`, `anisotropy: 4`, `anisotropy = Math.min(8, max)`, `low ? 4 : 8`). The renderer's own
+// maximum (`getMaxAnisotropy()`) is not a hard-coded number. New code takes a role from look/texture-roles.mjs;
+// the files below keep theirs on purpose, at most this many each. Lower a count when a site moves to a role.
+const ALLOWED_HARD_CODED = {
+  // foliage cards and sprays (alpha-tested; more taps would sharpen the cut-out edges into shimmer and add cost
+  // where overdraw is highest): left as tuned
+  'alamo-square/park.js': 2, 'city-hall/plaza.js': 1, 'embarcadero/pier-wing-materials.js': 1, 'golden-gate-park/groves.js': 1,
+  'hyde-pier/vegetation.js': 1, 'palace/close-leaves.js': 1, 'palace/grove.js': 2, 'panhandle/index.js': 1,
+  'pier45/skystar-planes.js': 1, 'soma-streets/magnolia.js': 1, 'street-canopy/tree-crowns.js': 1, 'sutro-baths/heights.js': 1,
+  // camera-facing or not a surface: tyre smoke sprite, a 1 px white placeholder, a reflection probe read by direction,
+  // the far skyline's mask (seen face on from kilometres away)
+  'race/tyre-smoke-view.js': 1, 'bay-water/index.js': 1, 'city-facades/saigonese.js': 1, 'far-city/index.js': 1,
+  // water and cloud noise: default parameters; atmosphere.js passes its own (a hot file tonight: see below)
+  'art/noise.js': 2,
+  // other owners' files tonight (open PRs, hands-off files, other areas): follow-ups, one token each
+  'atmosphere.js': 1, 'landscape/ground.js': 1, 'marina-landmarks/index.js': 1, 'city-surfaces/road-paint.js': 1,
+  'street-repairs/wear.mjs': 1, 'roadside.js': 2, 'street-furniture-kit/index.js': 1, 'street-furniture-layer.js': 1,
+};
+const WATERFRONT = new URL('../', import.meta.url);
+function cityFiles(dir = WATERFRONT, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    const url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+    if (entry.isDirectory()) cityFiles(url, out);
+    else if (/\.(js|mjs)$/.test(entry.name) && !/\.spec-node\.mjs$/.test(entry.name)) out.push(url);
+  }
+  return out;
+}
+const relative = (url) => url.href.slice(WATERFRONT.href.length);
+function hardCodedSites(text) {
+  const sites = [];
+  for (const line of text.split('\n')) for (const m of line.matchAll(/\banisotropy\s*(?:=(?!=)|:)\s*([^;\n]*)/g)) {
+    const value = m[1].trim();
+    if (/^(roleAnisotropy|textureRole)\(/.test(value) || /^[\w?.]*getMaxAnisotropy/.test(value) || !/\d/.test(value)) continue;
+    sites.push(line.trim());
+  }
+  return sites;
+}
+
+test('audit: no new hard-coded anisotropy in the city; every role call names a role and keeps Low', () => {
+  const found = {}, roleCalls = [];
+  for (const url of cityFiles()) {
+    const file = relative(url);
+    if (file === 'look/texture-roles.mjs' || file === 'look/settings.js') continue; // (the role table and the level table)
+    const text = readFileSync(url, 'utf8');
+    const sites = hardCodedSites(text);
+    if (sites.length) found[file] = sites;
+    for (const m of text.matchAll(/roleAnisotropy\(\s*([^,)]*?)\s*(?:,\s*([^)]*?))?\s*\)/g)) roleCalls.push({ file, role: m[1], before: m[2] });
+  }
+  for (const [file, sites] of Object.entries(found))
+    assert.ok(sites.length <= (ALLOWED_HARD_CODED[file] ?? 0),
+      `${file} hard-codes anisotropy (${sites.length}, allowed ${ALLOWED_HARD_CODED[file] ?? 0}): use roleAnisotropy(role, old number) from look/texture-roles.mjs\n  ${sites.join('\n  ')}`);
+  const total = Object.values(found).reduce((n, s) => n + s.length, 0);
+  assert.ok(total <= 29, `hard-coded anisotropy sites: ${total} (29 after the role pass)`);
+  // Every role named in a call is a real role (a typo would silently be a sprite, 1x), and every literal number
+  // passed as `before` comes back unchanged on Low.
+  assert.ok(roleCalls.length >= 130, `role calls: ${roleCalls.length}`);
+  for (const { file, role, before } of roleCalls) {
+    // (a choice `k==='paving'?'ground':'facade'` names its roles after the `?`)
+    const names = (role.slice(role.indexOf('?') + 1).match(/'([^']*)'/g) ?? []).map((s) => s.slice(1, -1));
+    assert.ok(names.length || /^\w+$/.test(role), `${file}: roleAnisotropy(${role}): name the role`);
+    for (const name of names) assert.ok(TEXTURE_ROLES.includes(name), `${file}: unknown role '${name}'`);
+    const n = Number(before);
+    if (before !== undefined && Number.isInteger(n)) {
+      for (const r of names) {
+        assert.equal(textureRole(r, { level: 'low', anisotropy: 4, maxAnisotropy: 16, before: n }).anisotropy, n, `${file}: ${r} ${n} on Low`);
+        assert.ok(textureRole(r, { level: 'medium', anisotropy: 8, maxAnisotropy: 16, before: n }).anisotropy >= n, `${file}: ${r} ${n} on Medium`);
+      }
+    }
+  }
+});
+
+test('audit: grazing sites seen while driving take the ground or facade role', () => {
+  const uses = (file, pattern) => assert.match(source(`../${file}`), pattern, file);
+  uses('embarcadero/plaza-paving.js', /texture\.anisotropy=roleAnisotropy\('ground',4\)/);
+  uses('pier41/plaza.js', /roleAnisotropy\('ground',4\)/);
+  uses('pier45/skystar-boarding.js', /roleAnisotropy\('ground',4\)/);
+  uses('hyde-pier/pier.js', /roleAnisotropy\('ground',8\)/);
+  uses('crossings/view.js', /grid\.anisotropy=roleAnisotropy\('ground',4\)/);
+  uses('soma-streets/transit-lane.js', /letters\.anisotropy=roleAnisotropy\('ground',4\)/);
+  uses('drift-visuals/skid-marks-view.js', /roleAnisotropy\('ground',4\)/);
+  uses('embarcadero/pier-seventeen.js', /roleAnisotropy\(t===tin\|\|t===paint\?'facade':'ground',6\)/);
+  uses('embarcadero/pier-fifteen.js', /roleAnisotropy\(mat===paving\?'ground':'facade',8\)/);
+  uses('embarcadero/pier-nine-south.js', /roleAnisotropy\(name==='paving'\?'ground':'facade',8\)/);
+  uses('pier45/sheds.js', /roleAnisotropy\('facade',8\)/);
+  uses('embarcadero/ferry-lamps.js', /roleAnisotropy\('sign',4\)/);
+  uses('promenade/ferry-stalls.js', /roleAnisotropy\('sign',4\)/);
+  uses('city.js', /grassDetail\.anisotropy=roleAnisotropy\('ground',8\)/);
+});
+
+// Colour canvases must be sRGB (as linear data they read washed out); these draw white shapes read for their alpha,
+// or linear data, or live in a hot file tonight (progress/index.js: the garage tag, a follow-up).
+const CANVAS_WITHOUT_COLOUR_SPACE = {
+  'drift-visuals/skid-marks-view.js': 1, 'race/pickups-view.js': 2, 'race/fx.js': 1, 'roadside.js': 1, 'tire-trails.js': 1,
+  'south-waterfront/ferry-gable.js': 1, 'soma-streets/transit-lane.js': 1, 'progress/index.js': 1,
+};
+// A DataTexture is nearest-filtered without mipmaps unless told otherwise: it shimmers and steps at a distance.
+// These are 1 px placeholders, or in a hot file tonight.
+const DATA_WITHOUT_FILTER = { 'far-city/index.js': 1, 'landscape/ground.js': 1, 'bay-water/index.js': 1 };
+
+test('audit: colour canvases are sRGB and data textures are filtered, apart from the listed ones', () => {
+  const canvas = {}, data = {};
+  for (const url of cityFiles()) {
+    const file = relative(url), lines = readFileSync(url, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      const near = lines.slice(i, i + 6).join('\n');
+      if (/new (?:T\.|THREE\.)?CanvasTexture\(/.test(line) && !/colorSpace|applyTextureRole/.test(near)) canvas[file] = (canvas[file] ?? 0) + 1;
+      if (/new (?:T\.|THREE\.)?DataTexture\(/.test(line) && !/minFilter|applyTextureRole/.test(lines.slice(i, i + 8).join('\n'))) data[file] = (data[file] ?? 0) + 1;
+    });
+  }
+  for (const [file, n] of Object.entries(canvas)) assert.ok(n <= (CANVAS_WITHOUT_COLOUR_SPACE[file] ?? 0), `${file}: CanvasTexture without a colour space (${n}): colour is SRGBColorSpace`);
+  for (const [file, n] of Object.entries(data)) assert.ok(n <= (DATA_WITHOUT_FILTER[file] ?? 0), `${file}: DataTexture without a min filter (${n}): LinearMipmapLinearFilter, or applyTextureRole`);
+  assert.match(source('../bay-bridge/bridge.js'), /applyTextureRole\(new T\.DataTexture\(data, n, n\), 'sprite'\)/, 'the Bay Bridge lamp halo is mipmapped');
 });

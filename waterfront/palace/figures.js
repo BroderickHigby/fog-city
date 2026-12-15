@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import figureUrl from './sculptures.glb?url';
 import planterUrl from './planter.webp?url';
@@ -54,7 +55,7 @@ export async function addPalaceFigures(model,isDisposed) {
   if(isDisposed()){figures.scene.traverse(o=>o.geometry?.dispose());return;}
   const group=new T.Group();group.name='Panama-Pacific Palace sculptures';
   const stone=new T.MeshStandardMaterial({color:0xc4a173,roughness:.94});
-  const planter=new T.TextureLoader().load(planterUrl);planter.colorSpace=T.SRGBColorSpace;planter.anisotropy=4;
+  const planter=new T.TextureLoader().load(planterUrl);planter.colorSpace=T.SRGBColorSpace;planter.anisotropy=roleAnisotropy('facade',4);
   const weeping=[],panels=[],piers=[],friezes=[[],[]];
   for(const [x,y] of pylons) {
     // On opposing planter faces a pair stands on the deepened entablature (21.6 m) and rests
@@ -78,7 +79,7 @@ export async function addPalaceFigures(model,isDisposed) {
   instances(figures.scene.getObjectByName('WeepingWoman').geometry,stone,weeping,'Ellerhusen weeping women',group);
   instances(new T.PlaneGeometry(1,1),new T.MeshStandardMaterial({map:planter,roughness:.92}),panels,'Photographed planter carvings',group);
   [reliefA,reliefB].forEach((url,i)=>{
-    const texture=new T.TextureLoader().load(url);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
+    const texture=new T.TextureLoader().load(url);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=roleAnisotropy('facade',8);
     instances(new T.PlaneGeometry(1,1),new T.MeshStandardMaterial({map:texture,roughness:.91}),friezes[i],'Rotunda sculptural relief',group);
   });
   // The Corinthian order is drawn once, in palace-of-fine-arts.glb (instancing order.glb over it z-fought).

@@ -2,6 +2,7 @@
 // light column with a ring where it ends. Purple: no other marker in the game is (fares are green and gold, the
 // playground's own kinds have their colours).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
 
 const COLOUR = '#a56bff', STEP = 3, HALF = 1.15, AHEAD = 420, BEHIND = 6, COLUMN_H = 80;
@@ -15,7 +16,7 @@ function chevrons() {
   // (v runs along the way: the point of each chevron is toward the waypoint)
   for (const y of [0, 64]) { g.beginPath(); g.moveTo(6, y + 40); g.lineTo(32, y + 8); g.lineTo(58, y + 40); g.lineTo(58, y + 58); g.lineTo(32, y + 26); g.lineTo(6, y + 58); g.closePath(); g.fill(); }
   const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace; tex.wrapT = T.RepeatWrapping; tex.anisotropy = 4;
+  tex.colorSpace = T.SRGBColorSpace; tex.wrapT = T.RepeatWrapping; tex.anisotropy = roleAnisotropy('ground',4);
   return tex;
 }
 

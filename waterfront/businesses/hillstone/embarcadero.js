@@ -1,5 +1,6 @@
 // The long northeast return is separate from the signed southwest dining court.
 import { Color, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2 } from 'three';
+import { roleAnisotropy } from '../../look/texture-roles.mjs';
 const color = value => new Color(value).toArray();
 const frame = color(0x454e47), bronze = color(0x6c6658), brick = color(0xc6b6ad);
 const walnut = color(0x947051), woodEdge = color(0x71553e), ceiling = color(0x75634d);
@@ -23,7 +24,7 @@ export function diningFinish(kind) {
   for (const map of maps) {
     map.wrapS = map.wrapT = RepeatWrapping;
     map.repeat.setScalar(metal ? .96 : .8);
-    map.anisotropy = 8;
+    map.anisotropy = roleAnisotropy('facade',8);
   }
   return new MeshStandardMaterial({
     name: metal ? 'restaurant:painted window frames' : 'restaurant:joinery',

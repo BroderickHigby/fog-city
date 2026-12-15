@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
 import {pier17 as s,drift,sideAt,metalRoof,canopyRoof,bayDepths,pier17Ground} from './pier-seventeen-site.mjs';
@@ -167,7 +168,7 @@ function finishes(sky){
     const paint=loader.load(new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url).href);
     const stone=loader.load(new URL('../deck-surfaces/marine-concrete_albedo.webp',import.meta.url).href);
     for(const t of [paint,stone])t.colorSpace=T.SRGBColorSpace;
-    for(const t of [tin,cement,paint,stone]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=6;textures.push(t);}
+    for(const t of [tin,cement,paint,stone]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy(t===tin||t===paint?'facade':'ground',6);textures.push(t);}
     for(const mat of [materials.roof,materials.clad,materials.pale,materials.paving]){
       const metal=mat===materials.roof||mat===materials.clad;
       mat.normalMap=metal?tin:cement;mat.normalScale.setScalar(metal?.14:.25);mat.map=metal?paint:stone;

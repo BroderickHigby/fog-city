@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { fcUniforms } from '../../src/render/materials.ts';
@@ -22,7 +23,7 @@ function stoneMaterial() {
   if(typeof document!=='undefined') {
     const loader=new T.TextureLoader(), surface=url=>{
       const map=loader.load(url.href);
-      map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;return map;
+      map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=roleAnisotropy('facade',4);return map;
     };
     material.map=surface(new URL('./precast-color.webp',import.meta.url));
     material.map.colorSpace=T.SRGBColorSpace;
@@ -69,7 +70,7 @@ function windowMaterial() {
   function texture(bytes) {
     const t=new T.DataTexture(bytes,size,size,T.RGBAFormat);
     t.colorSpace=T.SRGBColorSpace;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;
-    t.magFilter=T.LinearFilter;t.anisotropy=4;t.needsUpdate=true;return t;
+    t.magFilter=T.LinearFilter;t.anisotropy=roleAnisotropy('facade',4);t.needsUpdate=true;return t;
   }
   const material=new T.MeshStandardMaterial({name:'Museum Parc residential glazing',vertexColors:true,map:texture(image),
     emissiveMap:texture(lamps),emissive:0xffffff,roughness:.38,metalness:.12,side:T.DoubleSide});
@@ -338,7 +339,7 @@ const shellUrl=new URL('./museum-parc.glb',import.meta.url);
 // gives its emissive level; without it the level is 0 by day and the NightLights level at night.
 // Nodes with extras nightLight fade out by day.
 function shellMaterial(material,nightOnly) {
-  for(const key of ['map','normalMap','roughnessMap','aoMap','emissiveMap'])if(material[key])material[key].anisotropy=8;
+  for(const key of ['map','normalMap','roughnessMap','aoMap','emissiveMap'])if(material[key])material[key].anisotropy=roleAnisotropy('facade',8);
   const glow=material.emissive&&material.emissive.r+material.emissive.g+material.emissive.b>0;
   if(!isLightMaterial(material.name)||!glow)return;
   const [day,night]=Array.isArray(material.userData.fcLight)?material.userData.fcLight:[0,lightIntensity(material.name,1)];

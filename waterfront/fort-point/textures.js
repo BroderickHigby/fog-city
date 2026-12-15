@@ -5,6 +5,7 @@
 // stretchers, each header centred over the stretcher below). One tile covers 2.54 m x 2.336 m:
 // a 0.3175 m stretcher-and-header period and 0.073 m courses.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 /** World size (metres) one texture tile covers; materials set repeat = 1 / size. */
 export const TILE_M = Object.freeze({
@@ -41,7 +42,7 @@ function valueNoise(x, y, p, seed) {
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
-function dataTexture(data, size, { srgb = true, repeat = [1, 1], anisotropy = 8 } = {}) {
+function dataTexture(data, size, { srgb = true, repeat = [1, 1], anisotropy = roleAnisotropy('facade',8) } = {}) {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.LinearFilter;
@@ -189,7 +190,7 @@ export function railTexture() {
       data[i + 3] = 255;
     }
   }
-  const tex = dataTexture(data, size, { srgb: false, repeat: TILE_M.rail, anisotropy: 4 });
+  const tex = dataTexture(data, size, { srgb: false, repeat: TILE_M.rail, anisotropy: roleAnisotropy('prop',4) });
   tex.repeat.set(1 / TILE_M.rail[0], 1 / TILE_M.rail[1]);
   return tex;
 }

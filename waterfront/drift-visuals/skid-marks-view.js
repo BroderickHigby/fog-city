@@ -8,6 +8,7 @@
 // meet then cover their overlap with exactly the darkness of one (the shares add to 1), so a line has no
 // darker seam and no gap at its joints, and its first and last ends come in soft (vehicle-effects, 2026-12-15).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { cullStaticInstances } from '../../src/render/pass-cull.ts';
 import { SKID, demoDrift } from './skid-marks.mjs';
 
@@ -28,7 +29,7 @@ export function markTexture() {
   }
   g.putImageData(img, 0, 0);
   const t = new T.CanvasTexture(c);
-  t.anisotropy = 4;
+  t.anisotropy = roleAnisotropy('ground',4);
   return t;
 }
 

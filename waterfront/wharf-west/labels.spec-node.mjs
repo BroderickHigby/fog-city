@@ -2,8 +2,9 @@
 // a painted relief inside their own cell, and only board letters (not hull names) cast a shadow.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as T from 'three';
 import {LABELS, Labels, boardRelief} from './labels.js';
+import {lookSettings} from '../look/settings.js';
+import {useTextureLevel} from '../look/texture-roles.mjs';
 
 function paint() {
   const words = [], rects = [];
@@ -40,11 +41,11 @@ test('board relief stays inside each painted board and the paint follows the lev
       assert.match(tint, /^#(ffffff|000000)[0-9a-f]{2}$/);
     }
   }
-  const before = T.Texture.DEFAULT_ANISOTROPY;
+  // (the sign role of look/texture-roles.mjs, at least the 8 it had: High 16, Low 8)
   try {
-    T.Texture.DEFAULT_ANISOTROPY = 16;
+    useTextureLevel(lookSettings('high'), 16);
     assert.equal(paint().map.anisotropy, 16);
-    T.Texture.DEFAULT_ANISOTROPY = 1;
+    useTextureLevel(lookSettings('low'), 16);
     assert.equal(paint().map.anisotropy, 8);
-  } finally { T.Texture.DEFAULT_ANISOTROPY = before; }
+  } finally { useTextureLevel(lookSettings('low'), 16); }
 });

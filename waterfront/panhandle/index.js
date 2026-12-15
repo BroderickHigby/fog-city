@@ -6,6 +6,7 @@
 // BUILD_M, so the Ferry Building start pays nothing; trees and furniture change level of detail
 // by distance; lamps light at dusk, at night and in fog.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import turfDetail from '../landscape/turf-detail.webp?url';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -113,7 +114,7 @@ export function createPanhandle(scene, ground) {
     c.globalCompositeOperation = 'destination-out'; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#000';
     for (const r of DATA.roads) { c.lineWidth = (r.half + r.walk * 0.55) * 2 * PX; c.beginPath(); r.points.forEach(([x, z], i) => (i ? c.lineTo(...P(x, z)) : c.moveTo(...P(x, z)))); c.stroke(); }
     const texture = new T.CanvasTexture(canvas);
-    texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 8;
+    texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = roleAnisotropy('ground',8);
     const detail = textureLoader.load(turfDetail); detail.wrapS = detail.wrapT = T.RepeatWrapping;
     const mat = new T.MeshStandardMaterial({ map: texture, roughness: 1, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     mat.onBeforeCompile = (s) => {
@@ -217,7 +218,7 @@ export function createPanhandle(scene, ground) {
         c.beginPath(); c.arc((Wd / 2) * s, (y0 + dir * 1.575) * s, Math.min(6.75, Wd / 2 - 0.5) * s, e ? Math.PI * 1.05 : 0.05 * Math.PI, e ? Math.PI * 1.95 : 0.95 * Math.PI); c.stroke();
       }
       if (court.full) { c.beginPath(); c.moveTo(0.3 * s, (L / 2) * s); c.lineTo((Wd - 0.3) * s, (L / 2) * s); c.stroke(); c.beginPath(); c.arc((Wd / 2) * s, (L / 2) * s, 1.8 * s, 0, Math.PI * 2); c.stroke(); }
-      const tx = new T.CanvasTexture(canvas); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
+      const tx = new T.CanvasTexture(canvas); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = roleAnisotropy('ground',8);
       // a rectangle draped on the terrain, its length along the court heading
       const g = new T.PlaneGeometry(Wd + 1.2, L + 1.2, Math.ceil(Wd), Math.ceil(L)); g.rotateX(-Math.PI / 2);
       g.rotateY(-court.heading); g.translate(court.x, 0, court.z);

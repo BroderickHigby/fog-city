@@ -1,6 +1,7 @@
 // Seat axes digitised from the 2025 San Francisco 8 cm orthophoto. The tapered
 // concrete bases and pale backrests are visible in the March 2026 terminal photo.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import paving from './plaza-paving.json' with {type:'json'};
 import seats from './plaza-seats.json' with {type:'json'};
@@ -44,7 +45,7 @@ export function addPier41Plaza(scene,ground){
   surface.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   const pavingMat=new T.MeshStandardMaterial({roughness:.96,color:0x777773,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3});
   if(typeof document!=='undefined')new T.TextureLoader().load(new URL('./plaza-pavement.webp',import.meta.url).href,t=>{
-    t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('ground',4);
     pavingMat.color.set(0xffffff);pavingMat.map=t;pavingMat.needsUpdate=true;
   });
   const plaza=new T.Mesh(surface,pavingMat);plaza.name='West Park paved plaza';plaza.receiveShadow=true;scene.add(plaza);

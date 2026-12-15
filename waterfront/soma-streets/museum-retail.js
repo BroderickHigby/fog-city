@@ -1,6 +1,7 @@
 // Third Street frontage. DPI Retail's frontal and oblique photographs and its
 // leasing plan place Chaat Corner beside the folded Crunch Fitness canopy.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from '../south-waterfront/models.js';
 import { streetXZ, thirdSurface } from './grade.mjs';
@@ -15,7 +16,7 @@ export function museumShopSigns() {
   const material=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.61});
   if(typeof document!=='undefined') {
     const map=new T.TextureLoader().load(new URL('./museum-shop-signs.webp',import.meta.url).href);
-    map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;material.map=material.emissiveMap=map;
+    map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('sign',8);material.map=material.emissiveMap=map;
     material.emissive.setScalar(.12);
   }
   return material;

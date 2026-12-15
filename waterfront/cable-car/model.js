@@ -8,6 +8,7 @@
 //   buildCablecarParts() -> { paint, metal, glass, boards (geometry with uv), far, triangles }
 //   personParts()        -> { clothes, skin } (one standing and one seated figure)
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 
 const maroon = rgb('#6e1f26'), maroonDark = rgb('#4f161b'), cream = rgb('#e6d6b0'), creamShade = rgb('#cbb98f');
@@ -211,7 +212,7 @@ export function boardTexture(number = 0, inbound = false) {
   });
   const t = new T.CanvasTexture(c);
   t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = roleAnisotropy('prop',4);
   return t;
 }
 

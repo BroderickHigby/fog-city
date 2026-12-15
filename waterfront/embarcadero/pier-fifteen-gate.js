@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
 import {gate,doors,crest,shoulder,gateGrade} from './pier-fifteen-gate-site.mjs';
@@ -318,7 +319,7 @@ function materials(){
     for(const [material,urls] of [[mats.stone,pierNineStoneMaps],[mats.pavement,pavement]]){
       [material.map,material.normalMap]=urls.map(u=>loader.load(u.href));
       material.map.colorSpace=T.SRGBColorSpace;material.normalScale.setScalar(material===mats.stone?.36:.32);
-      for(const t of [material.map,material.normalMap]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;maps.push(t);}
+      for(const t of [material.map,material.normalMap]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy(material===mats.pavement?'ground':'facade',8);maps.push(t);}
     }
   }
   return {mats,maps,night};

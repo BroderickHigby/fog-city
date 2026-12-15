@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { agricultureKit } from './agriculture-materials.js';
 import { triangulate } from '../marina-landmarks/geometry.js';
 import { axis, length, point, shell, entry, awnings, roofFaces, roofBreaks, roofPlant, mainY, awningY } from './battery-restaurant-site.mjs';
@@ -154,7 +155,7 @@ function buildMaterials(){
       ['canvas',new URL('../marina-houses/textures/canvas-plain_albedo.webp',import.meta.url),new URL('../marina-houses/textures/canvas-plain_normal.webp',import.meta.url),.15]];
     for(const [name,albedo,normal,strength]of sets){
       const pair=[albedo,normal].map(url=>loader.load(url.href));
-      for(const texture of pair){texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=4;textures.push(texture);}
+      for(const texture of pair){texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=roleAnisotropy('facade',4);textures.push(texture);}
       pair[0].colorSpace=T.SRGBColorSpace;[m[name].map,m[name].normalMap]=pair;m[name].normalScale.setScalar(strength);
     }
   }

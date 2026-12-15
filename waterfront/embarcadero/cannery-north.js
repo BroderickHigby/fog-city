@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {agricultureKit} from './agriculture-materials.js';
 import {masonryTextures} from '../ballpark/materials.js';
 import {cannery as s,canneryXY} from './cannery-north-site.mjs';
@@ -176,7 +177,7 @@ function finishes(){
       ['metal',[new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url),new URL('../marina-houses/textures/steel-painted_normal.webp',import.meta.url)]],
       ['interior',[new URL('../marina-houses/textures/garage-wood_albedo-tint.webp',import.meta.url),new URL('../marina-houses/textures/garage-wood_normal.webp',import.meta.url)]]]){
       const maps=urls.map(url=>loader.load(url.href));
-      for(const t of maps){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;textures.push(t);}
+      for(const t of maps){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=roleAnisotropy('facade',4);textures.push(t);}
       maps[0].colorSpace=T.SRGBColorSpace;[m[id].map,m[id].normalMap]=maps;m[id].normalScale.setScalar(id==='interior'?.10:.19);
     }
   }

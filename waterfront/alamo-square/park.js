@@ -4,6 +4,7 @@
 // the sidewalk, the grand stair at Fulton and Steiner, the playground, the restroom, the tennis court, the flower
 // bed, park lamps, benches and bins. Also the round street trees in front of Postcard Row.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import survey from './park-survey.json' with { type: 'json' };
@@ -159,7 +160,7 @@ function createGround(terrain, renderer) {
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(index);
   geo.computeVertexNormals(); geo.computeBoundingSphere();
-  const anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() ?? 4);
+  const anisotropy = roleAnisotropy('ground',8);
   const mat = new T.MeshStandardMaterial({ name: 'alamo:park-ground', roughness: 0.97, metalness: 0, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, envMapIntensity: 0.3 });
   // Until the distance field arrives, a one-pixel field 'far from any path' keeps the ground lawn.
   const noPaths = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); noPaths.needsUpdate = true;

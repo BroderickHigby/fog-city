@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { buildingRecordMap } from '../city/building-records.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LOTS } from './lots.mjs';
@@ -141,7 +142,7 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
       const id=texture.name+':'+(texture.image?.width||0)+':'+texture.colorSpace+':'+texture.channel;
       const kept=heroTextures.get(id);
       if(kept&&kept!==texture){texture.dispose();material[key]=kept;}
-      else{heroTextures.set(id,texture);texture.anisotropy=8;}
+      else{heroTextures.set(id,texture);texture.anisotropy=roleAnisotropy('facade',8);}
     }
   }
   function placeHero(batch,gltf,slot){

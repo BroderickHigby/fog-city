@@ -3,6 +3,7 @@
 // Blue & Gold operates its separate box office at the West Marina near gates 3/4:
 // https://www.blueandgoldfleet.com/visitor-information/
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb,ringArea,triangulate} from '../marina-landmarks/geometry.js';
 import {TERMINAL,SERVICE,terminalPoint,ticketPoint,outline,ticketRing,boothFloor,arcadeSoffit,terminalEave,roofDeck,serviceCap,towerCap} from './building-records.mjs';
 
@@ -240,7 +241,7 @@ function mapped(data,url,repeat){
   const mesh=new T.Mesh(g,m);mesh.receiveShadow=true;mesh.visible=repeat;
   if(typeof document!=='undefined'&&document.createElementNS){
     const texture=new T.TextureLoader().load(url,t=>{
-      t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;
+      t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('facade',8);
       if(repeat)t.wrapS=T.RepeatWrapping;
       if(repeat&&url!==bandsURL)t.wrapT=T.RepeatWrapping;
       m.map=t;m.color.set(0xffffff);m.needsUpdate=true;mesh.visible=true;

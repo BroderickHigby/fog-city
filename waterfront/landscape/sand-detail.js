@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 const url = new URL('./coast-sand.webp', import.meta.url).href;
 let texture;
@@ -6,7 +7,7 @@ export function beachSandTexture() {
   if (!texture) {
     texture = new T.TextureLoader().load(url);
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
-    texture.anisotropy = 8;
+    texture.anisotropy = roleAnisotropy('ground',8);
   }
   return texture;
 }

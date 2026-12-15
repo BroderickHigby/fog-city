@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {skyStarTreeWells} from './skystar-planes.js';
 import {PIER45_PLAZA_TREES} from './plaza-site.mjs';
@@ -23,7 +24,7 @@ function addPlazaLamp(parent, x, base, z) {
   mesh.receiveShadow=mesh.castShadow=true; parent.add(mesh);
   const face = new T.MeshStandardMaterial({color:0xffffff,roughness:.83,side:T.DoubleSide,alphaTest:.49,visible:false});
   if (typeof document !== 'undefined') new T.TextureLoader().load(new URL('./plaza-wayfinding.webp',import.meta.url).href,texture=>{
-    texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+    texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=roleAnisotropy('sign',4);
     face.map=texture;face.visible=true;face.needsUpdate=true;
   });
   const signs = new T.Mesh(new T.PlaneGeometry(.57,.99),face);

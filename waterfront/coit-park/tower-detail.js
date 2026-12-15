@@ -6,6 +6,7 @@
 // The tower's materials are found by their colour map (texture name coit-board-formed-*), so the
 // other light_tower_flood materials in the city (City Hall, the bridge) are never touched.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 export const DETAIL_SIZE = 256;
 /** Detail tiles across the model's UVs (u = angle round the tower, v = height / 64 m): one tile per
@@ -65,7 +66,7 @@ export function detailTexture() {
   const tex = new T.DataTexture(data, n, n, T.RGBAFormat);
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.magFilter = T.LinearFilter; tex.minFilter = T.LinearMipmapLinearFilter; tex.generateMipmaps = true;
-  tex.anisotropy = 8; tex.needsUpdate = true; tex.name = 'coit-concrete-detail';
+  tex.anisotropy = roleAnisotropy('facade',8); tex.needsUpdate = true; tex.name = 'coit-concrete-detail';
   return tex;
 }
 

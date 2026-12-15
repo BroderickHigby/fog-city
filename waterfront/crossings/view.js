@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { deckStations, deckXZ, keeperHouses, keeperRing, ODOUL_HALF_WIDTH, ODOUL_HEIGHT } from './streets.mjs';
 
@@ -131,7 +132,7 @@ export function createStreetCrossings(scene, ground, shadows) {
   }
   const grid = new THREE.DataTexture(tile,32,32);
   grid.colorSpace = THREE.SRGBColorSpace; grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
-  grid.magFilter = THREE.LinearFilter; grid.minFilter = THREE.LinearMipmapLinearFilter; grid.generateMipmaps = true; grid.anisotropy=4; grid.needsUpdate = true;
+  grid.magFilter = THREE.LinearFilter; grid.minFilter = THREE.LinearMipmapLinearFilter; grid.generateMipmaps = true; grid.anisotropy=roleAnisotropy('ground',4); grid.needsUpdate = true;
   const grateMesh = add(grating,'Lefty O’Doul Bridge · grated southbound lane',{map:grid,metalness:.2});
   const pos=grateMesh.geometry.attributes.position,uv=[];
   const theta=Math.atan2(33.45,56.41), nx=Math.cos(theta), nz=-Math.sin(theta);

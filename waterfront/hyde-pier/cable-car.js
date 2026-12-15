@@ -1,6 +1,7 @@
 // Single-ended Powell car. Local -z is the open grip end. Geometry is original. Car 23
 // uses rectified 2025 panels credited in the in-game photo credits.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 
 const walnut=rgb('#765235'),oak=rgb('#b7844a'),lightOak=rgb('#c39558'),cream=rgb('#e0cb9f');
@@ -12,7 +13,7 @@ let lettering,photographed;
 function letterMaterial(){
   if(!lettering){
     const map=typeof document==='undefined'?null:new T.TextureLoader().load(new URL('./car-boards.webp',import.meta.url).href);
-    if(map){map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;}
+    if(map){map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('prop',8);}
     lettering=new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:.82});
   }
   return lettering;
@@ -140,7 +141,7 @@ export function cableCar(number,detailed){
   if(photoVertices.length){
     if(!photographed){
       const map=typeof document==='undefined'?null:new T.TextureLoader().load(new URL('./powell-23.webp',import.meta.url).href);
-      if(map){map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;}
+      if(map){map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('prop',8);}
       photographed=new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:.85});
     }
     const body=new T.BufferGeometry();body.setAttribute('position',new T.Float32BufferAttribute(photoVertices,3));body.setAttribute('uv',new T.Float32BufferAttribute(photoUV,2));body.computeVertexNormals();

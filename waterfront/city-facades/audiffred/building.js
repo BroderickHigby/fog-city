@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roleAnisotropy } from '../../look/texture-roles.mjs';
 const elevationURL = new URL('./elevations.webp', import.meta.url).href;
 
 // Surveyed 1 Mission Street parcel. The city uses these original elevations
@@ -218,7 +219,7 @@ export function audiffredGeometry() {
 
 export function addAudiffred(parent) {
   const texture = new THREE.TextureLoader().load(elevationURL);
-  texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=8;
+  texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=roleAnisotropy('facade',8);
   const material = new THREE.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.82,side:THREE.DoubleSide});
   const mesh = new THREE.Mesh(audiffredGeometry(),material);
   mesh.name='Audiffred Building · 1 Mission Street';

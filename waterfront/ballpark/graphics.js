@@ -1,5 +1,6 @@
 // One original painted atlas supplies close-range wayfinding and the large baseball display.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 
 const TILE = 512;
 const COLS = 4;
@@ -69,5 +70,5 @@ export function ballparkGraphics() {
     }
     g.restore();
   }
-  const texture = new T.CanvasTexture(canvas); texture.colorSpace=T.SRGBColorSpace; texture.anisotropy=8;return texture;
+  const texture = new T.CanvasTexture(canvas); texture.colorSpace=T.SRGBColorSpace; texture.anisotropy=roleAnisotropy('sign',8);return texture;
 }

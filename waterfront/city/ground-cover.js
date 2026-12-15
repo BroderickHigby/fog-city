@@ -15,6 +15,7 @@
 // Cost: one pass over each tile's ground vertices when it loads (the same work as the park tint);
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
@@ -189,7 +190,7 @@ function coverTextures() {
   const scrub = loader.load(new URL('../art/land-scrub.webp', import.meta.url).href, queue);
   const blades = loader.load(new URL('../landscape/turf-detail.webp', import.meta.url).href, queue);
   scrub.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [scrub, blades]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  for (const t of [scrub, blades]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = roleAnisotropy('ground',8); }
   scans = { scrub, blades };
   return scans;
 }

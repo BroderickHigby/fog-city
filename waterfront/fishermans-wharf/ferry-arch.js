@@ -1,6 +1,7 @@
 // Pier 43 headhouse. Architectural survey and restoration description:
 // https://www.sfport.com/files/2022-12/EmbarcaderoRegisterNominationSec7.pdf (section 7, p. 93).
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {archPoint as point,archHalfWidth as half,boreRadius as radius,springY,archDepth,apronY} from './ferry-arch-site.mjs';
 
@@ -143,7 +144,7 @@ export function addFerryArch(scene,world){
   const finish=material.clone();
   if(typeof document!=='undefined')new T.TextureLoader().load(new URL('./painted-timber.webp',import.meta.url).href,texture=>{
     texture.colorSpace=T.SRGBColorSpace;texture.wrapS=texture.wrapT=T.RepeatWrapping;
-    texture.anisotropy=4;finish.map=texture;finish.needsUpdate=true;
+    texture.anisotropy=roleAnisotropy('facade',4);finish.map=texture;finish.needsUpdate=true;
   });
   const levels=[true,false].map(detail=>{
     const b=new Builder();addArch(b,detail);

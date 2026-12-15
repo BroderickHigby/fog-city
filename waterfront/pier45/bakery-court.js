@@ -2,6 +2,7 @@
 // occupancy are in bakery-court-site.mjs. Original outdoor furniture is an
 // approximation beneath the photographed canopies. https://boudinbakery.com/location/boudin-bakery-bakers-hall/
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,pointInRing,rgb} from '../marina-landmarks/geometry.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {streetVehicles} from '../street-vehicles.mjs';
@@ -28,7 +29,7 @@ function aggregateTexture(){
   }
   const t=new T.DataTexture(pixels,size,size,T.RGBAFormat);
   t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;
-  t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;
+  t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=roleAnisotropy('ground',8);t.needsUpdate=true;
   return t;
 }
 const APRON_LIFT = .043;

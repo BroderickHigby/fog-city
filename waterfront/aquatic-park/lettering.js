@@ -5,6 +5,7 @@
 //   import { museumLettering } from '../aquatic-park/lettering.js';
 //   const mesh = museumLettering(); if (mesh) siteGroup.add(mesh);
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { museumPoint, SHOREFRONT_Y } from './site.mjs';
 import { SIGN } from './backdrop.js';
 import { followNight } from './surface.js';
@@ -111,7 +112,7 @@ export function museumLettering({ fill = '#3d494d', signFill = '#f6efdc' } = {})
   geometry.computeVertexNormals();
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = roleAnisotropy('sign',8);
   // The sign's letters glow at night (bulbs); the museum's dark letters stay dark against its lit walls.
   const material = new T.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, alphaTest: 0.3, roughness: 0.72, metalness: 0.15, side: T.DoubleSide });
   followNight(material, 1.25);

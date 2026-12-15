@@ -13,6 +13,7 @@
 // The bed sits inside the park's path polygon (turnaround-site.mjs parkPaths), 0.12 m short of its
 // east edge, so the Hyde Street sidewalk, its curb and the hotel sign keep their clearance.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import { rgb } from '../marina-landmarks/geometry.js';
 
 export const PARK_SIGN = Object.freeze({
@@ -67,7 +68,7 @@ function panelTexture(s) {
   ctx.fillText(s.name[0], w / 2, mid - size * 0.18);
   ctx.fillText(s.name[1], w / 2, mid + size * 0.98);
   const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 8;
+  texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = roleAnisotropy('sign',8);
   return texture;
 }
 

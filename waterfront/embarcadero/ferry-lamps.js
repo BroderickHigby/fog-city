@@ -4,6 +4,7 @@
 // https://commons.wikimedia.org/wiki/File:Ferry_building,_San_Francisco,_South_view_20110804_1.jpg
 // https://kartaview.org/details/12017/2253/track
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder} from '../south-waterfront/models.js';
 import {createFallingLamps} from '../falling-lamps.js';
 
@@ -71,7 +72,7 @@ function bannerMap() {
   ctx.textAlign='center';ctx.fillStyle='#fff6db';ctx.font='bold 54px Georgia,serif';
   ctx.fillText('FERRY',128,435);ctx.font='bold 35px Georgia,serif';ctx.fillText('BUILDING',128,483);
   ctx.font='bold 18px Arial,sans-serif';ctx.fillText('SAN FRANCISCO',128,561);
-  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=roleAnisotropy('sign',4);
   return map;
 }
 

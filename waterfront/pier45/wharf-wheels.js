@@ -1,6 +1,7 @@
 // Centres and axes from San Francisco's 2025 8 cm orthophoto. The March 2026
 // Jefferson/Taylor photograph shows both landmarks on the same street sightline.
 import * as T from 'three';
+import { roleAnisotropy } from '../look/texture-roles.mjs';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {observationWheel,wheelMaterials} from './skystar-wheel.js';
 
@@ -19,7 +20,7 @@ function texture(material,url) {
   if(material.transparent)material.visible=false;
   if(typeof document==='undefined')return;
   new T.TextureLoader().load(url,t=>{
-    t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;
+    t.colorSpace=T.SRGBColorSpace;t.anisotropy=roleAnisotropy('prop',8);
     material.map=t;material.visible=true;material.needsUpdate=true;
   });
 }

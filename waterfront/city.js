@@ -281,7 +281,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const passCull = scene.isScene ? passCullFor(scene, { detail: true }) : null;
   if(foliage && passCull) foliage.usePassCull(passCull);
   const grassDetail=foliage && new THREE.TextureLoader().load(new URL('./landscape/turf-detail.webp',import.meta.url).href);
-  if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=8; }
+  if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=roleAnisotropy('ground',8); }
   // Signal poles, mast arms, heads and backplates from public/models/street/signal-kit.glb. The cells
   // built after this resolve use it; on a slow or failed load the procedural signals stay.
   if (foliage) await Promise.race([signalKit, sleep(4000)]);
