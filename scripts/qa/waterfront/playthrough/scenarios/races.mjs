@@ -21,6 +21,8 @@ export const COURSES = {
   ggp: { start: 'inner-sunset', name: 'Golden Gate Park loop' },
   alamo: { start: 'hayes-valley', name: 'Alamo Square and the Panhandle' },
   hills: { start: 'filbert-crest', name: 'Russian Hill' },
+  ocean: { start: 'inner-sunset', name: 'Ocean Beach circuit' },
+  'south-beach': { start: 'south-beach', name: 'South Beach sprint' },
 };
 
 /**
@@ -111,8 +113,10 @@ export async function raceOnce(s, label, { north = false } = {}) {
 /** After the card: the purse must not be paid again; the race must let go (`race.locked` false). */
 async function paidOnce(s, label) {
   return s.step(`${label}: paid once, the race lets go`, async () => {
-    const before = s.last.earnings.cents;
+    // (count from the end of the race: a race that ends late books its stake then, and that is no second payment)
     const v = await s.until('the race to end', (v) => v.race.phase === 'idle', { sim: 20 });
+    const settled = await s.pass(2);
+    const before = settled.earnings.cents;
     const later = await s.pass(8);
     if (later.earnings.cents !== before) throw new StepFailed(`The meter changed by ${dollars(later.earnings.cents - before)} after the result card`, { before, after: later.earnings.cents });
     if (later.race.locked) throw new StepFailed('race.locked stays true after the race ended');
@@ -123,11 +127,14 @@ async function paidOnce(s, label) {
 /** A fare after the race: X on the pad asks for a rider; the bot drives 200 m of its route. */
 export async function fareAfter(s) {
   const booked = await s.step('Book a fare after the race', async () => {
-    await s.goal({ kind: 'brake' });
+    // (X books a person who stands on the sidewalk ahead: on a quiet street a player drives on and asks again)
+    await s.goal({ kind: 'route' });
     let asked = -100;
-    const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 45,
+    const t0 = s.last.t;
+    const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 150,
       fail: (v) => { if (v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
-    return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, route: Math.round(v.route.length) };
+    await s.goal({ kind: 'brake' });
+    return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, route: Math.round(v.route.length), askedFor: +(v.t - t0).toFixed(1) };
   });
   if (!booked.ok) return;
   await s.step('Drive the fare for 200 m', async () => {
