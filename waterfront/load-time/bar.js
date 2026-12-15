@@ -3,6 +3,11 @@
 // page can measure and draws it. It runs with the first small script of the page
 // (waterfront/menu-starts/index.js), seconds before the game module.
 //
+// A web visit can wait at the platform choice (menu-starts/online.js): the city's files are asked
+// for only at Play Online, when online.js calls window.__fcStartPacks (build.mjs). The bar starts
+// then, and its clock counts from that moment (onlineStartMs; 0 when the city is asked for as the
+// page opens). Files that were in before it (the menu's own script and style) are no part of the wait.
+//
 // What it measures:
 //   the street pack       its bytes, counted as they arrive by the page's first script (build.mjs)
 //   the start's files     the build's list with sizes (window.__fcOpeningPlan, ./opening-plan.mjs):
@@ -16,6 +21,7 @@
 // the main thread is busy. ?loadBar=0 turns the bar off.
 import { createLoadProgress, DEFAULT_RATE, STAGES, WEBKIT } from './progress.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
+import { onlineStartMs } from '../menu-starts/online.js';
 
 const STORE = 'fogCityLoadBar';
 /** Bodies of the plan's files of this size or more are counted as they arrive. */
@@ -55,9 +61,23 @@ export function remember(result, before) {
 }
 
 function install() {
+  if (new URLSearchParams(location.search).get('loadBar') === '0') return;
+  const startPacks = window.__fcStartPacks;
+  if (!document.getElementById('play-assets') || typeof startPacks !== 'function') { begin(); return; }
+  // The city waits for Play Online (or a direct start a moment from now): begin with its request.
+  window.__fcStartPacks = (...args) => {
+    window.__fcStartPacks = startPacks;
+    const out = startPacks(...args); // (first: begin() reads the pack fetch it starts)
+    try { begin(); } catch { /* the game starts the same without the bar */ }
+    return out;
+  };
+}
+
+function begin() {
   const status = document.getElementById('load-status');
-  const params = new URLSearchParams(location.search);
-  if (!status || document.getElementById('load-bar') || document.body.classList.contains('city-ready') || params.get('loadBar') === '0') return;
+  if (!status || document.getElementById('load-bar') || document.body.classList.contains('city-ready')) return;
+  /** The page's clock (ms) when the city was asked for: the bar's time 0. */
+  const origin = onlineStartMs;
 
   // ---------------------------------------------------------------- the bar itself
   const bar = document.createElement('div');
@@ -77,11 +97,6 @@ function install() {
   for (const table of [plan?.first, plan?.late]) {
     for (const [file, size] of Object.entries(table ?? {})) sizes.set(file, [wire(size), whole(size)]);
   }
-  const sum = (table) => Object.values(table ?? {}).reduce((a, size) => a + wire(size), 0);
-  // (a browser without DecompressionStream reads the plain pack later, through the gate: its bytes are not seen)
-  const packBytes = plan?.pack && window.__fcOpeningPack ? plan.pack[1] : 0;
-  const first = packBytes + sum(plan?.first), late = sum(plan?.late);
-  const scripts = [...sizes.keys()].filter((file) => /\.(js|css)$/.test(file) && file in (plan?.first ?? {}));
   const base = new URL('.', document.baseURI).pathname;
   const fileOf = (url) => {
     try {
@@ -90,6 +105,18 @@ function install() {
       return file && sizes.has(file) ? file : null;
     } catch { return null; }
   };
+  // Files in before the city was asked for are not part of the wait.
+  if (origin > 0) {
+    for (const entry of performance.getEntriesByType?.('resource') ?? []) {
+      const file = fileOf(entry.name);
+      if (file && entry.responseEnd > 0 && entry.responseEnd <= origin) sizes.delete(file);
+    }
+  }
+  const sum = (table) => Object.keys(table ?? {}).reduce((a, file) => a + (sizes.get(file)?.[0] ?? 0), 0);
+  // (a browser without DecompressionStream reads the plain pack later, through the gate: its bytes are not seen)
+  const packBytes = plan?.pack && window.__fcOpeningPack ? plan.pack[1] : 0;
+  const first = packBytes + sum(plan?.first), late = sum(plan?.late);
+  const scripts = [...sizes.keys()].filter((file) => /\.(js|css)$/.test(file) && file in (plan?.first ?? {}));
   const finished = new Set();
   let watch = null;
   try {
@@ -128,7 +155,8 @@ function install() {
   });
 
   // ---------------------------------------------------------------- drawing
-  const seconds = () => performance.now() / 1000;
+  /** The bar's clock: seconds since the city was asked for. */
+  const seconds = (at = performance.now()) => Math.max(0, at - origin) / 1000;
   let running = null, shownPercent = -1, over = false, wasHidden = document.hidden;
   /** path: [[seconds from t, share], ...] (progress.mjs aim). */
   function draw(path, t) {
@@ -139,7 +167,7 @@ function install() {
     // A mark comes in the middle of a long task, and the browser shows the new animation only when
     // that task ends. Pin its start to the clock, so the fill is then where the path says, not back
     // where it was when the task began.
-    try { next.startTime = t * 1000; } catch { /* it starts at the next frame */ }
+    try { next.startTime = origin + t * 1000; } catch { /* it starts at the next frame */ }
     running?.cancel();
     running = next;
   }
@@ -171,7 +199,7 @@ function install() {
       stopPulse();
       if (!wasHidden && !document.hidden && task > 0.06) model.prepared(task);
     }
-    model.mark(name, at / 1000);
+    model.mark(name, seconds(at));
     // The world is built: a file of the first part that has not come was not needed for it (the sky
     // module at low quality). Do not wait for its bytes.
     if (name === 'world') for (const file of Object.keys(plan?.first ?? {})) if (!streamed(file)) finished.add(file);
@@ -210,8 +238,14 @@ function install() {
   });
   seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   if (recovery) seen.observe(recovery, { attributes: true, attributeFilter: ['open'] });
-  // (the repo's checks read the model here; `at`: seconds since the page opened, default now)
-  window.__fcLoadBar = { info: (at = seconds()) => ({ ...model.info(at), shown: model.shown(at), eta: model.eta(at), first, late, learned: saved, over }) };
+  // (the repo's checks read the model here; `at`: seconds since the page opened, default now;
+  // `origin`: seconds since the page opened when the city was asked for, the bar's time 0)
+  window.__fcLoadBar = {
+    info(at = performance.now() / 1000) {
+      const t = seconds(at * 1000);
+      return { ...model.info(t), shown: model.shown(t), eta: model.eta(t), first, late, learned: saved, over, origin: origin / 1000 };
+    },
+  };
 }
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {

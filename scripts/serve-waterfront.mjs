@@ -52,7 +52,16 @@ export function serveDir(dir, port, { gzip = true, compress = TEXT } = {}) {
       res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': z.byteLength, vary: 'accept-encoding' });
       return res.end(z);
     }
-    res.writeHead(200, { ...headers, 'content-length': statSync(file).size });
+    // A file sent as it is answers a range request, as the host does (the radio asks for its first 32 s so).
+    const size = st.size, range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+      res.writeHead(206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+      return createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...headers, 'accept-ranges': 'bytes', 'content-length': size });
     createReadStream(file).pipe(res);
   });
   return new Promise((done) => server.listen(port, '127.0.0.1', () => done(server)));

@@ -4,7 +4,8 @@
 // game cold and reads the fill's position in every animation frame.
 //
 // It prints, for each visit:
-//   first frame      seconds from navigation to body.city-ready
+//   first frame      seconds from Play Online to body.city-ready (from navigation on a direct start or an
+//                    older build without the platform choice); all times below count from that moment
 //   stage times      seconds to the 'world' mark and for each stage after it. On the reference Mac,
 //                    on a fast connection, these are REFERENCE in waterfront/load-time/progress.mjs:
 //                    measure them again after a change to the start.
@@ -118,6 +119,11 @@ try {
     }
     await page.goto(base + (query ? (base.includes('?') ? '&' : '?') + query : ''), { waitUntil: 'commit' });
     try {
+      // A web visit waits at the platform choice (menu-starts/online.js): press Play Online at once, as a
+      // visitor does. A direct start (or a build before the choice) asks for the city as the page opens.
+      const way = await (await page.waitForFunction(() => (document.querySelector('#intro.choosing #early-race') ? 'choose'
+        : !document.getElementById('play-assets') && document.readyState !== 'loading' ? 'direct' : null), null, { timeout: 120_000 })).jsonValue();
+      if (way === 'choose') await page.evaluate(() => document.querySelector('#intro.choosing #early-race').click());
       await page.waitForFunction(() => document.body?.classList.contains('city-ready'));
     } catch (e) {
       // No first frame: say where the start stopped, so a failed run on a busy machine can be read.
@@ -152,9 +158,11 @@ try {
     }));
     await page.close();
 
-    const frame = got.readyAt;
-    const marks = Object.fromEntries(got.marks);
-    const before = got.samples.filter(([ms]) => ms <= frame);
+    // (the bar's time 0: when the city was asked for, at Play Online; 0 on a direct start)
+    const origin = (got.bar?.origin ?? 0) * 1000;
+    const frame = got.readyAt - origin;
+    const marks = Object.fromEntries(got.marks.map(([name, at]) => [name, at - origin]));
+    const before = got.samples.map(([ms, ...rest]) => [ms - origin, ...rest]).filter(([ms]) => ms >= 0 && ms <= frame);
     // The line is judged by the model's own value (the fill follows it between frames, also while the
     // page is busy); the fill on screen is checked against the model, and must never go back.
     let worst = 0, worstAt = 0, wentBack = 0, top = 0, stop = 0, movedAt = before[0]?.[0] ?? 0, apart = 0;
@@ -173,17 +181,17 @@ try {
     if (shownFrom / frame > Math.abs(worst)) { worst = -shownFrom / frame; worstAt = shownFrom; }
     const s = (ms) => (ms === undefined ? null : +(ms / 1000).toFixed(2));
     const run = {
-      visit, firstFrameS: s(frame), samples: before.length,
+      visit, firstFrameS: s(frame), playOnlineAtS: origin ? s(origin) : null, samples: before.length,
       stageTimesS: { first: s(marks.world), streets: s(marks.streets - marks.world), city: s(marks.city - marks.streets), built: s(marks.built - marks.city), playable: s(frame - marks.built) },
       device: got.bar ? { cpu: got.bar.cpu, bytesPerSecond: got.bar.best, learned: got.bar.learned } : null,
       shownFromS: s(shownFrom), worstGapPoints: +(worst * 100).toFixed(1), worstAtS: s(worstAt), wentBack, longestStopS: s(stop),
       fillFromModelPoints: +(apart * 100).toFixed(1), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
       removedAfter: !got.barLeft && got.percentLeft === null, stored: got.stored,
       heldUntilFrame: got.gate?.later ?? 0,
-      heldInAfterFrameS: got.gate?.later ? s(Math.max(...got.fetched.filter(([name]) => AFTER_FRAME.some((file) => name.split('?')[0].endsWith('/' + file))).map(([, end]) => end)) - frame) : null,
+      heldInAfterFrameS: got.gate?.later ? s(Math.max(...got.fetched.filter(([name]) => AFTER_FRAME.some((file) => name.split('?')[0].endsWith('/' + file))).map(([, end]) => end)) - got.readyAt) : null,
     };
     runs.push({ ...run, raw: got.samples });
-    console.log(`visit ${visit}: first frame ${run.firstFrameS} s; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
+    console.log(`visit ${visit}: first frame ${run.firstFrameS} s${origin ? ` after Play Online (pressed ${run.playOnlineAtS} s after the page opened)` : ''}; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
     console.log(`  stage times (s): ${JSON.stringify(run.stageTimesS)}; device ${JSON.stringify(run.device)}`);
     console.log(`  stored for the next visit: ${got.stored}`);
     // (a negative time is no fault: the hold lets its files go before the frame when the line is free, IDLE_RELEASE_MS)

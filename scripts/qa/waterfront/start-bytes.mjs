@@ -2,6 +2,8 @@
 // What the start of the waterfront game downloads before its first frame, and when. Loads a build
 // cold (no cache) in Chromium, optionally at a limited speed, and prints:
 //   - the time of each start-up mark (waterfront/load-time/timings.js) and of the first frame
+//   - on a build with the platform choice (menu-starts/online.js): what came before Play Online,
+//     which it presses as soon as it can, and the time from it to the first frame
 //   - bytes on the wire that arrived before the 'world' mark, before the 'city' mark and before
 //     the first frame (body.city-ready), and the files that arrived after it
 //   - the largest files of each part
@@ -60,6 +62,15 @@ const server = http.createServer((req, res) => {
     body = gzipped.get(file);
     headers['content-encoding'] = 'gzip';
   }
+  // A file sent as it is answers a range request, as the host does (the radio asks for its first 32 s so).
+  const range = !headers['content-encoding'] && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  if (range && (range[1] || range[2])) {
+    const size = body.length, start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }).end(); return; }
+    res.writeHead(206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 }).end(body.subarray(start, end + 1));
+    return;
+  }
   headers['content-length'] = body.length;
   res.writeHead(200, headers).end(body);
 });
@@ -103,10 +114,15 @@ const keep = (request, failed) => {
 page.on('requestfinished', (request) => keep(request, false));
 page.on('requestfailed', (request) => keep(request, true));
 await page.goto(base + (opt('query') ? '?' + opt('query') : ''), { waitUntil: 'commit' });
+// A web visit waits at the platform choice: press Play Online at once. (a direct start, or a build
+// before the choice, asks for the city as the page opens)
+const way = await (await page.waitForFunction(() => (document.querySelector('#intro.choosing #early-race') ? 'choose'
+  : !document.getElementById('play-assets') && document.readyState !== 'loading' ? 'direct' : null), null, { timeout: 120_000 })).jsonValue();
+if (way === 'choose') await page.evaluate(() => { window.__startBytesPlay = performance.now(); document.querySelector('#intro.choosing #early-race').click(); });
 await page.waitForFunction(() => window.__startBytesFrame);
 await page.waitForTimeout(after * 1000);
 const got = await page.evaluate(() => ({
-  frame: window.__startBytesFrame, origin: performance.timeOrigin,
+  frame: window.__startBytesFrame, origin: performance.timeOrigin, play: window.__startBytesPlay ?? null,
   marks: window.__fcLoad?.info().detail.marks ?? [],
 }));
 await Promise.allSettled(sizing);
@@ -121,7 +137,9 @@ const shift = doc ? doc.start : t0;
 const ms = (s) => (s - shift) * 1000;
 const marks = Object.fromEntries(got.marks.map(([name, at]) => [name, at]));
 const frame = got.frame;
-const parts = [['before world', marks.world ?? frame], ['world to city', marks.city ?? frame], ['city to first frame', frame], ['after the first frame', Infinity]];
+const play = got.play;
+const parts = [...(play !== null ? [['before Play Online', play]] : []),
+  ['before world', marks.world ?? frame], ['world to city', marks.city ?? frame], ['city to first frame', frame], ['after the first frame', Infinity]];
 const files = [...wire.values()].filter((r) => r.end !== null && r.url.startsWith(base)).map((r) => {
   const end = ms(r.end);
   const part = parts.findIndex(([, until]) => end <= until);
@@ -139,16 +157,17 @@ for (const r of fromPlaywright) {
 }
 const mb = (b) => (b / 1e6).toFixed(2) + ' MB';
 const s = (t) => (t / 1000).toFixed(2) + ' s';
-console.log(`first frame ${s(frame)}${mbps ? ` at ${mbps} Mbit/s` : ''}; marks: ${got.marks.map(([n, at]) => `${n} ${s(at)}`).join(', ') || 'none (no load marks in this build)'}`);
-let running = 0;
+console.log(`first frame ${s(frame)}${play !== null ? ` (${s(frame - play)} after Play Online, pressed at ${s(play)})` : ''}${mbps ? ` at ${mbps} Mbit/s` : ''}; marks: ${got.marks.map(([n, at]) => `${n} ${s(at)}`).join(', ') || 'none (no load marks in this build)'}`);
+let running = 0, sincePlay = 0;
+const last = parts.length - 1; // (the part after the first frame)
 for (let i = 0; i < parts.length; i++) {
   const list = files.filter((f) => f.part === i).sort((a, b) => b.bytes - a.bytes);
   const bytes = list.reduce((a, f) => a + f.bytes, 0);
-  if (i < 3) running += bytes;
-  console.log(`\n${parts[i][0]}: ${mb(bytes)} in ${list.length} files${i < 3 ? ` (${mb(running)} so far)` : ` (recorded for ${after} s)`}`);
+  if (i < last) { running += bytes; if (play === null || i > 0) sincePlay += bytes; }
+  console.log(`\n${parts[i][0]}: ${mb(bytes)} in ${list.length} files${i < last ? ` (${mb(running)} so far)` : ` (recorded for ${after} s)`}`);
   for (const f of list.slice(0, top)) console.log(`  ${mb(f.bytes).padStart(9)}  ${s(f.start).padStart(8)} to ${s(f.end).padStart(8)}  ${f.file}${f.worker ? ' (worker)' : ''}${f.failed ? ' (failed)' : ''}`);
 }
-console.log(`\nbefore the first frame: ${mb(running)}`);
+console.log(`\nbefore the first frame: ${mb(running)}${play !== null ? ` (after Play Online: ${mb(sincePlay)})` : ''}`);
 if (errors.length) console.log('page errors:\n  ' + errors.join('\n  '));
-if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify({ mbps, frame, marks: got.marks, files, errors }, null, 1));
+if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify({ mbps, frame, play, marks: got.marks, files, errors }, null, 1));
 process.exit(errors.length ? 1 : 0);
