@@ -221,6 +221,44 @@ public struct RaceText: Decodable, Equatable {
     /// "0:48.3 · 1.2 km": the race clock and the way to the line.
     public var clock: String
     public var rows: [Row]
+    /// The NOS hint showing now, or nil ("Grab the NOS · …", "NOS ready · …": waterfront/race/nos-hint.mjs).
+    public var hint: Hint?
+    /// "Get ready", while the 3, 2, 1 count-in after a pause runs.
+    public var ready: String?
+
+    /// The hint as the game words it for each control: "Shift to use it", "tap Boost", "LB to use it".
+    public struct Hint: Decodable, Equatable {
+        public var keys: String
+        public var touch: String
+        public var pad: String
+        public func line(for device: HintDevice) -> String {
+            switch device {
+            case .keys: return keys
+            case .touch: return touch
+            case .pad: return pad
+            }
+        }
+    }
+}
+
+/// The control the NOS hint names. The web game picks it by the device (race/nos-hint-view.js
+/// hintDevice: a gamepad in use, a touch screen, else the keyboard); here it is the control the
+/// player last used: a keyboard, the panel's look-and-pinch buttons, or a controller.
+public enum HintDevice: Equatable {
+    case keys, touch, pad
+}
+
+/// A race held by the web game's own pause rule (waterfront/race/pause.mjs, through the core).
+public enum RaceHold: Equatable {
+    /// The ticks run.
+    case running
+    /// Held: the pause menu is open, or the app was away.
+    case held
+    /// Held for the count-in after a pause in a race: 3, 2, 1, half a second each.
+    case countIn(Int)
+
+    /// No tick runs this frame.
+    public var holdsSim: Bool { self != .running }
 }
 
 /// What the core says about itself and its slice (core.info()).

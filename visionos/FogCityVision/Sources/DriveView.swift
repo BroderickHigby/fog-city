@@ -7,6 +7,7 @@ struct DriveView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var session: DriveSession?
     @State private var updates: EventSubscription?
 
@@ -32,6 +33,10 @@ struct DriveView: View {
         }
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, now in model.systemReduceMotion = now }
+        // Out of sight (the Home view, the headset taken off): the drive pauses, and a race counts in when it resumes.
+        .onChange(of: scenePhase) { _, now in
+            if now != .active, model.phase == .driving, !model.autodrive { model.send(.pause) }
+        }
         .onDisappear {
             updates?.cancel()
             session?.stop()

@@ -200,7 +200,7 @@ export function createDriveCore(source, options = {}) {
   /**
    * The opening race from its grid (the slice's `race` block): the count, then the race to the
    * slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
-   * seed, paceBase }. reset() goes back to a free drive.
+   * seed, paceBase, kept (what the device remembers between races) }. reset() goes back to a free drive.
    */
   function startRace(raceOptions = {}) {
     if (!slice.race) throw Error('this slice has no race');
@@ -251,10 +251,11 @@ export function createDriveCore(source, options = {}) {
 
   /**
    * `driver()`, when given, reads the controls after the race has moved this tick (the rivals, the
-   * cells and the line), as the game's test drivers read them (race/field-race.mjs).
+   * cells and the line), as the game's test drivers read them (race/field-race.mjs). `auto`: the
+   * pedal in `raw` is automatic gas (race-session.mjs before).
    */
-  function advance(raw, driver) {
-    if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1));
+  function advance(raw, driver, auto = false) {
+    if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
     if (driver) raw = driver();
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
     const raceTune = Boolean(race?.keyMap());
@@ -383,7 +384,8 @@ export function createDriveCore(source, options = {}) {
       handbrake: 0,
     };
   }
-  const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options));
+  // (assisted driving's pace is automatic gas to the race's launch: held through the count it is no wheelspin)
+  const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);
 
   /** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
   const stepRaceDriver = (options) => advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })));
@@ -477,6 +479,11 @@ export function createDriveCore(source, options = {}) {
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
     raceText: () => (race ? race.text(car) : null),
+    /**
+     * Once per drawn frame, before its ticks: the game's race pause (race-session.mjs pauseFrame).
+     * Returns { paused, digit }; a free drive is never held by it.
+     */
+    racePause: (stop, dt) => (race ? race.pauseFrame(stop, dt) : { paused: false, digit: null }),
     get race() { return race; },
     get car() { return car; },
     get suspension() { return suspension; },

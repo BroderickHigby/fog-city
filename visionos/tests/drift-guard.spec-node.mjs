@@ -81,6 +81,34 @@ test('the race HUD\'s words are still waterfront/race/index.js', async () => {
   assert.ok(game.includes('const ordinal = ' + rule) && protocol.includes('export const ordinal = ' + rule), 'one ordinal rule');
 });
 
+test('the race\'s pause and its NOS hint are still wired as waterfront/race/index.js wires them', async () => {
+  const { HUD_WORDS } = await import('../core/race-session.mjs');
+  const index = read('waterfront/race/index.js');
+  // The pause: one check per drawn frame before the sim steps, the countdown started again, then the frame's tickPause.
+  assert.ok(index.includes('const r = checkPause(pause, { stop: menuOpen || tabHidden, phase: state.phase });'), 'the check');
+  assert.ok(index.includes('if (r.restart) { const q = restartCountdown(state); state = q.state; handle(q.events, null); }'), 'a pause in the count starts it again');
+  assert.ok(index.includes("case 'restart': count = null; launch = createLaunch(); break;"), 'the restarted count: its label goes and the launch starts over');
+  assert.ok(index.includes('pause = tickPause(pause, dt);'), 'the count-in runs on drawn-frame time');
+  assert.ok(index.includes('const digit = countInDigit(pause);'), 'the digit drawn');
+  assert.ok(index.includes(`if (countInDigit(pause)) return '${HUD_WORDS.ready}';`), 'the line under the count-in');
+  // The NOS hint: what the game's view feeds the rule, and that it stores each change.
+  assert.ok(index.includes("nosHint.update(dt, { racing: state.phase === 'racing' && tuneOn, at: you.best, cells, taken: pickups.taken.player ?? 0, bursts: b.bursts });"), 'what the hint reads');
+  assert.ok(index.includes('const b = car3.boost;'), 'bursts are the boost meter\'s own count');
+  const view = read('waterfront/race/nos-hint-view.js');
+  assert.ok(view.includes('let hint = createHint(readHint(storage));'), 'the record is read at the start');
+  assert.ok(view.includes('if (cells !== firstFor) { firstFor = cells; first = firstCellMetre(cells); }'), 'the first row');
+  assert.ok(view.includes('const r = stepHint(hint, { racing, at, first, taken, bursts, dt });'), 'the rule');
+  assert.ok(view.includes('if (r.save) writeHint(storage, r.save);'), 'each change is stored');
+  assert.ok(view.includes('const text = r.show ? hintText(r.show, device) : null;'), 'worded for the device');
+  // The app's touch buttons carry the names the hint uses ("tap Boost"): the game's own touch buttons.
+  const page = read('waterfront/index.html');
+  assert.ok(page.includes('<button data-key="shift" aria-label="Boost">Boost</button>'), 'the Boost button');
+  assert.ok(page.includes('aria-label="Drift"'), 'the Drift button');
+  const panels = read('visionos/FogCityVision/Sources/Panels.swift');
+  assert.ok(panels.includes('HoldButton(title: "Boost"') && !panels.includes('"NOS boost"'), 'the app\'s button is named as the hint names it');
+  assert.ok(panels.includes('HoldButton(title: "Drift"'));
+});
+
 test('the race as drawn is still the web game\'s: rival cars, the NOS bottle and the finish gate', async () => {
   const { RIVAL_VIEW, CELL_VIEW, GATE_VIEW } = await import('../tools/export-scene.mjs');
   const game = read('waterfront/race/field-game.js');

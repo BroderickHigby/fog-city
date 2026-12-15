@@ -146,7 +146,7 @@ final class DriveSession {
             root.addChild(headAnchor)
             vignetteEntity = ring
             fadeEntity = fade
-            let loop = DriveLoop(core: core, slice: slice, eye: manifest.eye, plan: model.nextPlan())
+            let loop = DriveLoop(core: core, slice: slice, eye: manifest.eye, plan: model.nextPlan(), kept: model.raceKept)
             loop.autodrive = model.autodrive
             self.loop = loop
             setUpRace()
@@ -354,6 +354,7 @@ final class DriveSession {
             case "topple": topple(event)
             case "count": audio?.playChime(event.n ?? 1)
             case "go": audio?.playChime(0)
+            case "store": model.raceKept = loop.kept
             default: break
             }
         }
@@ -368,7 +369,8 @@ final class DriveSession {
             }
             showPauseCard(out.phase != .driving)
         }
-        let running = out.phase == .driving
+        // (held by the race's own pause, the 3, 2, 1 before it runs again, nothing moves or sounds)
+        let running = out.phase == .driving && !out.hold.holdsSim
 
         world.transform = Transform(matrix: out.rig.world)
         chassis.transform = Transform(matrix: out.rig.chassis)

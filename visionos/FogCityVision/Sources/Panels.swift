@@ -42,10 +42,10 @@ struct ControlPanel: View {
                     HoldButton(title: "Accelerate", systemImage: "plus", held: $model.touch.gas, tint: .green)
                 }
                 if model.racing {
-                    // the race's two extra buttons (the web game's Space and Shift)
+                    // the race's two extra buttons, named as the web game's touch buttons (its Space and Shift)
                     HStack(spacing: 14) {
                         HoldButton(title: "Drift", systemImage: "arrow.triangle.turn.up.right.circle", held: $model.touch.handbrake, tint: .yellow)
-                        HoldButton(title: "NOS boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
+                        HoldButton(title: "Boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
                     }
                 }
             case .assisted:
@@ -69,7 +69,7 @@ struct ControlPanel: View {
                     Button { model.assist.shiftLane(1.5) } label: { Label("Lane right", systemImage: "arrow.right.to.line").frame(width: 160, height: 56) }
                     HoldButton(title: "Brake", systemImage: "minus", held: $model.touch.brake, tint: .orange)
                     if model.racing {
-                        HoldButton(title: "NOS boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
+                        HoldButton(title: "Boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
                     }
                 }
             case .controller:
@@ -137,6 +137,10 @@ struct RaceStatus: View {
             if !race.gap.isEmpty {
                 Text(race.gap).font(.title3).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
             }
+            if let hint = race.hint {
+                // the game's first-race hint: where the NOS is and which control fires it
+                Label(hint, systemImage: "bolt.fill").font(.title3.bold()).foregroundStyle(.yellow)
+            }
             if let note = race.note {
                 Text(note).font(.title3.bold()).foregroundStyle(.cyan)
             }
@@ -183,7 +187,7 @@ struct RaceOverlay: View {
             if let count = race?.count {
                 Text(count)
                     .font(.system(size: 150, weight: .heavy, design: .rounded))
-                    .foregroundStyle(race?.phase == .countdown ? Color.white : Color.green)
+                    .foregroundStyle(race?.go == true ? Color.green : Color.white)
                     .shadow(color: .black.opacity(0.6), radius: 8)
                     .accessibilityAddTraits(.updatesFrequently)
             } else if let banner = race?.banner {

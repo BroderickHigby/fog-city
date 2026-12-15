@@ -305,6 +305,179 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(out.frame.speed, 13.3, accuracy: 0.6, "and the sightseeing drive cruises again")
     }
 
+    /// The web game's pause rule (waterfront/race/pause.mjs) through the loop: a pause in the start
+    /// count begins that count again; a pause after Go counts 3, 2, 1 in 1.5 s before the race runs on.
+    func testAPausedRaceCountsInBeforeItRunsAgain() throws {
+        let loop = try makeLoop(.race(rivals: 3, seed: 7))
+        var inputs = DriveLoop.Inputs()
+        inputs.mode = .controller
+        var pad = PadState()
+        pad.rightTrigger = 1
+        inputs.pad = pad
+        var labels: [String] = []
+        for _ in 0..<135 {
+            let out = loop.update(dt: Self.display, inputs: inputs)
+            XCTAssertEqual(out.hold, .running)
+            for e in out.events where e.type == "count" { labels.append(e.label ?? "?") }
+        }
+        XCTAssertEqual(labels, ["3", "2"], "a second and a half into the start count")
+        // paused in the count
+        var out = loop.update(dt: Self.display, inputs: inputs, commands: [.togglePause])
+        XCTAssertEqual(out.phase, .paused)
+        XCTAssertEqual(out.hold, .held)
+        let held = loop.core.frame
+        for _ in 0..<90 { XCTAssertEqual(loop.update(dt: Self.display, inputs: inputs).ticks, 0) }
+        XCTAssertEqual(loop.core.frame, held)
+        // resumed: no count-in before Go, the whole start count again
+        out = loop.update(dt: Self.display, inputs: inputs, commands: [.resume])
+        XCTAssertEqual(out.phase, .driving)
+        XCTAssertEqual(out.hold, .running)
+        XCTAssertTrue(out.events.contains { $0.type == "count-restart" })
+        XCTAssertNotNil(out.hud, "the dashboard is drawn again at once")
+        XCTAssertNil(out.hud?.race?.count, "the old label goes")
+        labels = []
+        var ticksToGo = out.ticks
+        var launch: String?
+        var went = false
+        for _ in 0..<600 where !went {
+            let next = loop.update(dt: Self.display, inputs: inputs)
+            ticksToGo += next.ticks
+            for e in next.events {
+                if e.type == "count" || e.type == "go" { labels.append(e.label ?? "?") }
+                if e.type == "go" { went = true }
+                if e.type == "launch" { launch = e.kind }
+            }
+        }
+        XCTAssertEqual(labels, ["3", "2", "1", "Go"])
+        XCTAssertEqual(ticksToGo, loop.core.race?.timing.goTicks, "a second's lead, three notes a second apart, then Go")
+        XCTAssertEqual(launch, "wheelspin", "the launch started over with the count: the pedal was held through all of it")
+
+        // five seconds of racing, then the app goes out of sight
+        for _ in 0..<450 { out = loop.update(dt: Self.display, inputs: inputs) }
+        XCTAssertEqual(out.frame.racePhase, .racing)
+        XCTAssertGreaterThan(out.frame.speed, 15)
+        let clock = loop.core.frame[.raceClock]
+        out = loop.update(dt: Self.display, inputs: inputs, commands: [.pause])
+        XCTAssertEqual(out.phase, .paused)
+        XCTAssertTrue(out.phaseChanged)
+        XCTAssertEqual(out.hold, .held)
+        for _ in 0..<45 { XCTAssertEqual(loop.update(dt: Self.display, inputs: inputs).ticks, 0) }
+        // resumed: 3, 2, 1 for half a second each, the race held, "Get ready"
+        out = loop.update(dt: Self.display, inputs: inputs, commands: [.resume])
+        XCTAssertEqual(out.phase, .driving)
+        XCTAssertEqual(out.hold, .countIn(3))
+        XCTAssertEqual(out.ticks, 0)
+        XCTAssertEqual(out.hud?.race?.count, "3")
+        XCTAssertEqual(out.hud?.race?.go, false)
+        XCTAssertEqual(out.hud?.race?.note, "Get ready")
+        var shown = ["3"]
+        var heldFrames = 1
+        while heldFrames < 1000 {
+            out = loop.update(dt: Self.display, inputs: inputs)
+            if !out.hold.holdsSim { break }
+            heldFrames += 1
+            XCTAssertEqual(out.ticks, 0)
+            if let c = out.hud?.race?.count, shown.last != c { shown.append(c) }
+        }
+        XCTAssertEqual(shown, ["3", "2", "1"])
+        XCTAssertEqual(heldFrames, 135, "a second and a half at 90 frames a second")
+        XCTAssertEqual(out.frame[.raceClock], clock + Double(out.ticks) / 60, accuracy: 1e-9, "the race clock stood still")
+        XCTAssertNotEqual(out.hud?.race?.note, "Get ready")
+        XCTAssertNil(out.hud?.race?.count)
+
+        // the app was away (a long gap between frames, as the web game's hidden tab): the same count-in
+        for _ in 0..<30 { _ = loop.update(dt: Self.display, inputs: inputs) }
+        out = loop.update(dt: 2.5, inputs: inputs)
+        XCTAssertEqual(out.phase, .driving)
+        XCTAssertEqual(out.hold, .held)
+        XCTAssertEqual(out.ticks, 0)
+        XCTAssertEqual(loop.update(dt: Self.display, inputs: inputs).hold, .countIn(3))
+        // the unattended drive is never held for a slow frame, and nor is the sightseeing drive
+        let unattended = try makeLoop(.race(rivals: 1, seed: 3))
+        unattended.autodrive = true
+        out = unattended.update(dt: 2.5, inputs: DriveLoop.Inputs())
+        XCTAssertEqual(out.hold, .running)
+        XCTAssertGreaterThan(out.ticks, 0)
+        let street = try makeLoop(.cruise)
+        out = street.update(dt: 2.5, inputs: DriveLoopTests.cruising())
+        XCTAssertEqual(out.hold, .running)
+        XCTAssertGreaterThan(out.ticks, 0)
+        XCTAssertEqual(street.core.racePause(stop: true, dt: Self.display), .running, "no race, nothing to hold")
+    }
+
+    /// The web game's first-race NOS hint (waterfront/race/nos-hint.mjs): shown on the way to the first
+    /// bottles, worded for the control in use, kept between races so it shows once, and gone for good
+    /// after the first burst.
+    func testTheNOSHintNamesTheControlInUseAndIsRemembered() throws {
+        let slice = try SliceData.load(Paths.slice)
+        let record = "fogcity.race.nosHint"
+        let loop = DriveLoop(core: try makeCore(), slice: slice, eye: Self.eye, plan: .race(rivals: 3, seed: 7))
+        XCTAssertEqual(loop.kept, [:])
+        var inputs = DriveLoop.Inputs()
+        inputs.mode = .assisted
+        inputs.assist.moving = true
+        inputs.assist.pace = 2
+        var first: String?
+        var stored: [String] = []
+        var launches = 0
+        for _ in 0..<Int(30.0 / Self.display) where first == nil {
+            let out = loop.update(dt: Self.display, inputs: inputs)
+            for e in out.events where e.type == "store" { stored.append((e.key ?? "?") + " " + (e.text ?? "?")) }
+            for e in out.events where e.type == "launch" { launches += 1 }
+            first = out.hud?.race?.hint
+        }
+        XCTAssertEqual(first, "Grab the NOS · tap Boost", "look and pinch: the panel's Boost button")
+        XCTAssertEqual(stored, [record + " {\"approached\":true,\"used\":false}"])
+        XCTAssertEqual(loop.kept, [record: "{\"approached\":true,\"used\":false}"])
+        XCTAssertEqual(launches, 0, "assisted driving's pace is automatic gas: no wheelspin at the start")
+        // a keyboard, then a controller: the hint names the control last used
+        func hint(after change: (inout DriveLoop.Inputs) -> Void) -> String? {
+            change(&inputs)
+            var seen: String?
+            for _ in 0..<20 {
+                if let race = loop.update(dt: Self.display, inputs: inputs).hud?.race { seen = race.hint }
+            }
+            return seen
+        }
+        let withKeys = hint(after: { $0.keys = [.left] })
+        XCTAssertEqual(withKeys, "Grab the NOS · Shift to use it")
+        var trigger = PadState()
+        trigger.rightTrigger = 0.9
+        let withPad = hint(after: { $0.keys = []; $0.pad = trigger })
+        XCTAssertEqual(withPad, "Grab the NOS · LB to use it")
+        // it shows for five seconds
+        var gone = false
+        for _ in 0..<Int(6.0 / Self.display) where !gone {
+            if let race = loop.update(dt: Self.display, inputs: inputs).hud?.race, race.hint == nil { gone = true }
+        }
+        XCTAssertTrue(gone)
+
+        // the next race on this device: no "Grab the NOS" on the way past the first bottles
+        let again = DriveLoop(core: try makeCore(), slice: slice, eye: Self.eye, plan: .race(rivals: 3, seed: 7), kept: loop.kept)
+        inputs = DriveLoop.Inputs()
+        inputs.mode = .assisted
+        inputs.assist.moving = true
+        inputs.assist.pace = 2
+        var hints = Set<String>()
+        for _ in 0..<Int(20.0 / Self.display) {
+            let out = again.update(dt: Self.display, inputs: inputs)
+            if let h = out.hud?.race?.hint { hints.insert(h) }
+            XCTAssertFalse(out.events.contains { $0.type == "store" })
+        }
+        XCTAssertTrue(hints.isEmpty, "shown in the first race only: \(hints)")
+        XCTAssertGreaterThan(again.core.frame[.best], 400, "past the first row of bottles")
+
+        // a burst is remembered at once (the game's test driver fires its launch bonus early)
+        let fired = DriveLoop(core: try makeCore(), slice: slice, eye: Self.eye, plan: .race(rivals: 3, seed: 7))
+        fired.autodrive = true
+        for _ in 0..<Int(10.0 / Self.display) { _ = fired.update(dt: Self.display, inputs: DriveLoop.Inputs()) }
+        XCTAssertEqual(fired.kept, [record: "{\"approached\":false,\"used\":true}"])
+        // and a record that cannot be read is no record
+        let core = try makeCore()
+        try core.startRace(rivals: 1, seed: 1, kept: [record: "{broken"])
+        XCTAssertEqual(core.frame.racePhase, .countdown)
+    }
+
     /// A race tick costs more than a street tick: every rival runs the game's full race driver. The
     /// headset has no JIT for an app's JavaScriptCore, so the JIT-off line is the one to read.
     func testARaceTickTiming() throws {

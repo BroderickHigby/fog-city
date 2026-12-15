@@ -294,6 +294,22 @@ test('assisted racing finishes the race: the game\'s cautious new player holds t
   assert.equal(s.cents, OPENING_REWARD_CENTS);
   assert.ok(top <= 36 + 1.5, `the novice's top speed (${top.toFixed(1)} m/s)`);
   assert.equal(recoveries, 0, 'never off the course');
+  // The pace is automatic gas, as the game's touch panel's (race/boost.mjs LAUNCH): held through the
+  // count it is no wheelspin and no bonus; set going just as Go sounds it earns the launch bonus; and
+  // a real pedal held through the count is still a wheelspin.
+  assert.equal(s.launched, null, 'automatic gas never spins the wheels');
+  const launchOf = (step) => {
+    const c = createDriveCore(json);
+    c.startRace({ rivals: 1, seed: 3 });
+    const got = [];
+    for (let t = 0; t < 60 * 5; t++) { step(c, t); got.push(...c.takeEvents().filter((e) => e.type === 'launch').map((e) => e.kind)); }
+    return [got, c.race.summary().launched];
+  };
+  const go = GO_TICK - TIMING.countIn; // (the tick of Go from a staged start)
+  assert.deepEqual(launchOf((c) => c.stepAssist({ gas: 1 })), [[], null]);
+  assert.deepEqual(launchOf((c, t) => c.stepAssist({ gas: t >= go - 5 ? 1 : 0 })), [['bonus'], 'bonus']);
+  assert.deepEqual(launchOf((c) => c.stepDigital({ gas: true })), [['wheelspin'], 'wheelspin']);
+  assert.deepEqual(launchOf((c, t) => c.stepDigital({ gas: t >= go - 5 })), [['bonus'], 'bonus']);
   // (half pace is slower; the brake stops the car)
   const slow = createDriveCore(json);
   slow.startRace({ rivals: 0 });
@@ -398,4 +414,177 @@ test('the app shows the game\'s own words: count labels, the place line, standin
     assert.ok(got.every((v) => Number.isFinite(v) && Math.abs(v) <= 1));
   }
   assert.ok(bridge.chime(0, 48000).length > bridge.chime(1, 48000).length, 'Go rings longer than a count note');
+});
+
+test('a paused race resumes as the game does: 3, 2, 1 in 1.5 s after Go, and the three-chime count again before it', async () => {
+  const { COUNT_IN, PAUSABLE } = await import('../../waterfront/race/pause.mjs');
+  const { HUD_WORDS } = await import('../core/race-session.mjs');
+  const frameDt = 1 / 90;
+  // A free drive is never held by the race's pause.
+  const free = createDriveCore(json);
+  assert.deepEqual(free.racePause(true, frameDt), { paused: false, digit: null });
+  const core = createDriveCore(json);
+  core.startRace({ rivals: 3, seed: 7 });
+  const tick = () => core.stepDigital({ gas: true });
+  const events = [];
+  const drain = () => { const got = core.takeEvents(); events.push(...got); return got; };
+  // In the count (the first chime has sounded; the second comes 60 ticks on): stop for a while.
+  for (let i = 0; i < 90; i++) tick();
+  drain();
+  assert.deepEqual(events.filter((e) => e.type === 'count').map((e) => e.n), [1, 2]);
+  assert.ok(core.race.summary().launched === 'wheelspin' || core.frame().goIn < 2, 'the throttle was held through the count');
+  const held = core.frame();
+  for (let i = 0; i < 200; i++) assert.deepEqual(core.racePause(true, frameDt), { paused: true, digit: null });
+  assert.deepEqual(core.frame(), held, 'nothing moves while the menu is open');
+  assert.equal(core.raceText().ready, null);
+  // The menu closes: no count-in, the three-chime count starts again, and so does the launch.
+  assert.deepEqual(core.racePause(false, frameDt), { paused: false, digit: null });
+  const again = drain();
+  assert.deepEqual(again.map((e) => e.type), ['count-restart']);
+  assert.equal(core.frame().goIn, GO_TICK / 60);
+  assert.equal(core.frame().chimes, 0);
+  assert.equal(core.race.summary().launched, null);
+  assert.ok(core.race.held(), 'the brakes are held again');
+  events.length = 0;
+  let ticks = 0;
+  while (core.frame().racePhase === RACE_PHASES.countdown && ticks < 600) {
+    assert.deepEqual(core.racePause(false, frameDt), { paused: false, digit: null });
+    core.stepDigital({});
+    for (const e of drain()) e.tick = ticks;
+    ticks++;
+  }
+  assert.equal(ticks, GO_TICK, 'the whole count again');
+  assert.deepEqual(events.filter((e) => e.type === 'count').map((e) => [e.n, e.tick]), [0, 1, 2].map((n) => [n + 1, TIMING.countIn + n * TIMING.honkGap - 1]));
+  assert.equal(events.filter((e) => e.type === 'go').length, 1);
+  assert.equal(Math.abs(core.car.speed) < 0.2, true, 'held on the grid until Go');
+  // After Go: five seconds of racing, then a stop.
+  for (let i = 0; i < 300; i++) tick();
+  drain();
+  const racing = core.frame(), rivals = core.rivalsPacked(1);
+  assert.equal(racing.racePhase, RACE_PHASES.racing);
+  assert.ok(racing.speed > 10);
+  for (let i = 0; i < 50; i++) assert.deepEqual(core.racePause(true, frameDt), { paused: true, digit: null });
+  // The menu closes: 3, 2, 1 for half a second each on drawn-frame time, the sim held, "Get ready".
+  const digits = [];
+  let frames = 0;
+  for (;;) {
+    const r = core.racePause(false, frameDt);
+    if (!r.paused) break;
+    digits.push(r.digit);
+    assert.equal(core.raceText().ready, r.digit ? HUD_WORDS.ready : null);
+    frames++;
+    assert.ok(frames < 1000);
+  }
+  assert.equal(frames, Math.round(COUNT_IN / frameDt));
+  assert.deepEqual([...new Set(digits.slice(0, -1))], ['3', '2', '1']);
+  assert.equal(digits.at(-1), null, 'the last held frame ends the count-in');
+  for (const d of ['3', '2', '1']) assert.ok(Math.abs(digits.filter((x) => x === d).length - 45) <= 1, `${d} for half a second`);
+  assert.deepEqual(core.frame(), racing, 'the race clock and every car stood still');
+  assert.deepEqual(core.rivalsPacked(1), rivals);
+  assert.deepEqual(drain(), [], 'a count-in makes no race events');
+  // A slow frame cannot skip the hold (the count-in runs on the frames drawn, as the game's).
+  assert.deepEqual(core.racePause(true, frameDt), { paused: true, digit: null });
+  assert.deepEqual(core.racePause(false, 0.5), { paused: true, digit: '2' });
+  assert.deepEqual(core.racePause(false, 2), { paused: true, digit: null });
+  assert.deepEqual(core.racePause(false, frameDt), { paused: false, digit: null });
+  tick();
+  assert.equal(core.frame().raceClock, racing.raceClock + 1 / 60);
+  // The bridge says it in one number: -1 held, the digit, 0 run.
+  const context = vm.createContext(Object.create(null));
+  vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
+  context.sliceText = json;
+  const bridge = vm.runInContext('FogCityDriveCore.createBridge(sliceText)', context);
+  const modes = vm.runInContext('FogCityDriveCore.MODES', context);
+  assert.equal(bridge.racePause(1, frameDt), 0, 'no race, no hold');
+  bridge.startRace(3, 7);
+  while (bridge.tick(modes.digital, 0)[FRAME_FIELDS.indexOf('racePhase')] !== RACE_PHASES.racing);
+  assert.equal(bridge.racePause(0, frameDt), 0);
+  assert.equal(bridge.racePause(1, frameDt), -1);
+  const seen = [];
+  for (let v = bridge.racePause(0, frameDt); v !== 0; v = bridge.racePause(0, frameDt)) seen.push(v);
+  assert.equal(seen.length, 135);
+  assert.deepEqual([...new Set(seen)], [3, 2, 1, -1]);
+  assert.equal(JSON.parse(bridge.raceText()).ready, null);
+  // The game pauses a race from the grid to the line, and only there.
+  assert.deepEqual([...PAUSABLE], ['grid', 'countdown', 'racing']);
+  let f;
+  do f = bridge.tick(modes.driver, 1); while (f[FRAME_FIELDS.indexOf('racePhase')] < RACE_PHASES.banner);
+  assert.equal(bridge.racePause(1, frameDt), 0, 'past the line the race itself holds nothing (the app\'s own pause still stops the frame loop)');
+});
+
+test('the first race shows the game\'s NOS hint, and firing a burst ends it for good', async () => {
+  const { NOS_HINT, hintText, firstCellMetre } = await import('../../waterfront/race/nos-hint.mjs');
+  const first = firstCellMetre(R.cells);
+  assert.ok(first > R.start + 50 && first < R.finish, `the first bottles stand at ${first} m`);
+  const run = (kept, { boost, until }) => {
+    const core = createDriveCore(json);
+    core.startRace({ rivals: 3, seed: 7, kept });
+    const log = [];
+    let t = 0, f;
+    do {
+      f = core.stepRaceDriver({ boost });
+      for (const e of core.takeEvents()) if (e.type === 'hint' || e.type === 'store' || e.type === 'cell' || e.type === 'boost') log.push({ ...e, tick: t, at: core.race.progress.best, shown: core.raceText().hint });
+      t++;
+    } while (!until(f, log, core) && t < 60 * 120);
+    return { core, log, kept: core.race.kept() };
+  };
+  // The first race on this device, keeping the NOS: "Grab the NOS" on the way to the first row.
+  const a = run({}, { boost: false, until: (f) => f.racePhase >= RACE_PHASES.banner });
+  const hints = a.log.filter((e) => e.type === 'hint');
+  assert.deepEqual(hints.map((e) => e.kind).slice(0, 2), ['grab', null]);
+  const grab = hints[0];
+  assert.ok(grab.at >= first - NOS_HINT.ahead && grab.at < first - NOS_HINT.ahead + 2, `shown ${(first - grab.at).toFixed(1)} m before the row`);
+  assert.deepEqual(grab.shown, { keys: 'Grab the NOS · Shift to use it', touch: 'Grab the NOS · tap Boost', pad: 'Grab the NOS · LB to use it' });
+  assert.deepEqual(grab.shown, { keys: hintText('grab', 'keys'), touch: hintText('grab', 'touch'), pad: hintText('grab', 'pad') });
+  const stores = a.log.filter((e) => e.type === 'store');
+  assert.deepEqual(stores.map((e) => [e.key, e.text, e.tick]), [[NOS_HINT.key, JSON.stringify({ approached: true, used: false }), grab.tick]]);
+  // It goes after five seconds or at the first bottle, whichever is first; the bottle brings "NOS ready" 1.2 s later.
+  const cell = a.log.find((e) => e.type === 'cell');
+  assert.ok(cell, 'the driver took a bottle');
+  // (the hint's clock adds a tick's seconds each tick, so a time can land one tick late)
+  const within = (got, want, what) => assert.ok(got - want >= 0 && got - want <= 1, `${what}: tick ${got}, expected ${want}`);
+  within(hints[1].tick, Math.min(cell.tick, grab.tick + NOS_HINT.show * 60), 'the approach hint goes');
+  assert.equal(hints[1].shown, null);
+  const ready = hints[2];
+  assert.equal(ready.kind, 'ready');
+  within(ready.tick, cell.tick + NOS_HINT.afterPickup * 60, 'NOS ready shows');
+  assert.deepEqual(ready.shown, { keys: 'NOS ready · Shift to use it', touch: 'NOS ready · tap Boost', pad: 'NOS ready · LB to use it' });
+  assert.equal(hints[3].kind, null);
+  within(hints[3].tick, ready.tick + NOS_HINT.afterShow * 60, 'NOS ready goes');
+  assert.equal(hints.length, 4, 'once in a race');
+  assert.deepEqual(a.kept, { [NOS_HINT.key]: JSON.stringify({ approached: true, used: false }) });
+  assert.deepEqual(a.core.race.hint().saved, { approached: true, used: false });
+  // The next race remembers: no "Grab the NOS"; "NOS ready" once more, and a burst ends it at once and for good.
+  const b = run(a.kept, { boost: true, until: (f) => f.racePhase >= RACE_PHASES.banner });
+  const second = b.log.filter((e) => e.type === 'hint');
+  assert.ok(second.every((e) => e.kind !== 'grab'), 'the approach hint is shown in the first race only');
+  const fired = b.log.find((e) => e.type === 'boost');
+  assert.ok(fired, 'the driver fired a burst');
+  const used = b.log.filter((e) => e.type === 'store');
+  assert.deepEqual(used.map((e) => [e.key, e.text]), [[NOS_HINT.key, JSON.stringify({ approached: true, used: true })]]);
+  assert.ok(used[0].tick - fired.tick >= 0 && used[0].tick - fired.tick <= 1, 'remembered as the burst fires');
+  assert.ok(second.every((e) => e.tick <= used[0].tick), 'nothing after the burst');
+  if (second.length) assert.equal(second.at(-1).kind, null);
+  // And a third race says nothing.
+  const c = run(b.kept, { boost: false, until: (f) => f.racePhase >= RACE_PHASES.banner });
+  assert.deepEqual(c.log.filter((e) => e.type === 'hint' || e.type === 'store'), []);
+  assert.equal(c.core.raceText().hint, null);
+  // A record that cannot be read is no record (the game's readHint), through the bridge's JSON too.
+  const context = vm.createContext(Object.create(null));
+  vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
+  context.sliceText = json;
+  const bridge = vm.runInContext('FogCityDriveCore.createBridge(sliceText)', context);
+  const modes = vm.runInContext('FogCityDriveCore.MODES', context);
+  for (const [kept, want] of [['not json', true], ['', true], [JSON.stringify({ [NOS_HINT.key]: '{broken' }), true], [JSON.stringify(b.kept), false]]) {
+    bridge.startRace(3, 7, kept);
+    const seen = [];
+    for (let t = 0; t < 60 * 25; t++) { bridge.tick(modes.driver, 0); seen.push(...JSON.parse(bridge.events()).filter((e) => e.type === 'hint')); }
+    assert.equal(seen.some((e) => e.kind === 'grab'), want, JSON.stringify(kept));
+  }
+  // The game's headless race (the harness) has no hint.
+  const bare = createDriveCore(json, { harness: true });
+  bare.startRace({ rivals: 3, seed: 7 });
+  const quiet = [];
+  for (let t = 0; t < 60 * 25; t++) { bare.stepRaceDriver({ boost: false }); quiet.push(...bare.takeEvents().filter((e) => e.type === 'hint' || e.type === 'store')); }
+  assert.deepEqual(quiet, []);
 });

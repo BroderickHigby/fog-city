@@ -129,11 +129,13 @@ public final class DriveCore {
     }
 
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
-    /// of its grid draw. The count begins on the next tick.
+    /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
+    /// races (the web game's localStorage: the NOS hint's record); a "store" event carries each change.
     @discardableResult
-    public func startRace(rivals: Int, seed: Int = 1) throws -> RaceInfo {
+    public func startRace(rivals: Int, seed: Int = 1, kept: [String: String] = [:]) throws -> RaceInfo {
         lastScriptError = nil
-        let text = bridge.invokeMethod("startRace", withArguments: [rivals, seed])?.toString() ?? ""
+        let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let text = bridge.invokeMethod("startRace", withArguments: [rivals, seed, saved])?.toString() ?? ""
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(RaceInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the race (this slice has none)") }
         race = info
@@ -154,6 +156,17 @@ public final class DriveCore {
     public func raceText() -> RaceText? {
         guard race != nil, let text = bridge.invokeMethod("raceText", withArguments: [])?.toString(), text != "null" else { return nil }
         return try? JSONDecoder().decode(RaceText.self, from: Data(text.utf8))
+    }
+
+    /// Once per drawn frame in a race, before its ticks: the web game's race pause. `stop`: the pause
+    /// menu is open, or the app was away since the last frame; `dt`: the frame's seconds. A race stopped
+    /// after Go counts 3, 2, 1 in 1.5 s before it runs again; one stopped in the start count begins
+    /// that count again. A free drive is never held by it.
+    public func racePause(stop: Bool, dt: Double) -> RaceHold {
+        guard race != nil else { return .running }
+        let value = bridge.invokeMethod("racePause", withArguments: [stop ? 1 : 0, dt])?.toDouble() ?? 0
+        if value > 0.5 { return .countIn(Int(value.rounded())) }
+        return value < -0.5 ? .held : .running
     }
 
     /// The game's start chime as samples at `rate` Hz: the count's nth note (1...3) or, for 0, Go.

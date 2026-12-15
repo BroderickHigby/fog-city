@@ -75,6 +75,9 @@ final class AppModel {
         // (the web game's localStorage keys, waterfront/radio.js, as exported in the slice's audio.bayFm.preferences)
         static let music = "bayFmOn", voice = "bayFmVoice", host = "bayFmHost"
         static let controls = "visionControls", comfort = "visionComfort", race = "visionRace", rivals = "visionRivals"
+        /// What the race asks the device to keep between races, by the web game's own localStorage keys
+        /// (the NOS hint's record, "fogcity.race.nosHint": shown once, gone for good after the first burst).
+        static let raceKept = "visionRaceKept"
     }
 
     init() {
@@ -91,6 +94,12 @@ final class AppModel {
         let saved = d.integer(forKey: Keys.rivals)
         rivalCount = AppModel.fields.contains(saved) ? saved : 3
         if autodrive { controlMode = .assisted; assist.moving = true; raceOn = true; rivalCount = 3 }
+    }
+
+    /// What the race kept (DriveLoop.kept), from the last launch and for the next.
+    var raceKept: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: Keys.raceKept) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Keys.raceKept) }
     }
 
     func send(_ command: Command) { commands.append(command) }

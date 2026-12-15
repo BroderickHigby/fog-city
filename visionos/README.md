@@ -85,7 +85,21 @@ Only rendering, head tracking, comfort and native input live in Swift.
   click of the right stick fires NOS; look and pinch gains Drift and NOS buttons; assisted
   racing has the game's careful race driver hold the race line while you choose Easy, Quick or
   Flat out, brake, change lanes and fire NOS. Y (or the panel) puts the car back on the course
-  rolling, as the game's R does.
+  rolling, as the game's R does. Assisted racing's pace is automatic gas to the game's launch
+  rule, as its touch panel's gas is: held through the count it is no wheelspin, and setting off
+  just as Go sounds still earns the bonus.
+- **Pausing a race.** The game's own rule (`race/pause.mjs`), run once a drawn frame: a race
+  paused after Go counts 3, 2, 1 over the bonnet for a second and a half, with "Get ready" on
+  the dashboard, before the cars move again; a race paused during the start count begins that
+  count again. Leaving the app's view (the Home view, the headset taken off) pauses the drive,
+  and a gap of over a second between frames counts as having been away, as the game treats a
+  hidden tab.
+- **The NOS hint.** The game's first-race hint (`race/nos-hint.mjs`): "Grab the NOS" 140 m
+  before the first row of bottles, "NOS ready" after the first bottle if it is still unused,
+  and nothing once a burst has been fired. It names the control last used: "tap Boost" for
+  look and pinch (the panel's race buttons are named Boost and Drift, as the game's touch
+  buttons), "LB to use it" for a controller, "Shift to use it" for a keyboard. The record is
+  kept on the device under the game's own key, so the hint shows once.
 - **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
   you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
   dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
@@ -156,7 +170,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and chime samples through the bridge are the game's; the exported rival cars stand on the
     ground in their paint with four wheels to turn, the bottle and the gate are in place, the
     bottle carries the game's atlas and the banner reads FINISH facing the cars that come up
-    the course; the committed race art is still what the game's drawing code makes.
+    the course; the committed race art is still what the game's drawing code makes; a pause in
+    the start count restarts it and a pause after Go holds every car and the race clock through
+    a 3, 2, 1 of 135 frames at 90 Hz; the NOS hint shows 140 m before the first bottles, in the
+    game's words for each control, once per device, and never after a burst; assisted pace held
+    through the count is no wheelspin while a held pedal still is.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
@@ -167,8 +185,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   tests replay the reference race in Apple's JavaScriptCore against Node's frames, run the
   loop through a whole unattended race (count labels, places, NOS meter, banner, result,
   the next race), hold the car through the count under a floored controller, switch between
-  the race and the sightseeing drive, and time a race tick with 1, 3 and 7 rivals (also with
-  the JIT off).
+  the race and the sightseeing drive, pause in the start count and after Go (the restarted
+  count, the 3, 2, 1 on the dashboard, the race clock standing still, a long gap between
+  frames), show the NOS hint for look and pinch, a keyboard and a controller and keep its
+  record for the next race, and time a race tick with 1, 3 and 7 rivals (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -182,7 +202,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 36 of 36 pass with the opening race in; every export is fresh.
+- Node checks: 41 of 41 pass with the opening race, its pause and its NOS hint in; every
+  export is fresh.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7): the Swift kit's 20 tests pass (RealityKit tests
   skipped there: RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in
   Apple's JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same
@@ -221,7 +242,10 @@ The cloud cannot measure or judge these:
    sim moved off the main thread); the count and banner over the bonnet (2 m ahead, readable,
    not in the way); the rival cars' paint and dark glass up close on the grid; the bottles'
    glow and size; the chimes' level against the hum; Drift and NOS by look and pinch while
-   steering, and on a controller; whether assisted Easy, Quick and Flat out feel right.
+   steering, and on a controller; whether assisted Easy, Quick and Flat out feel right; the
+   3, 2, 1 after Resume, and that pressing the Digital Crown or taking the headset off
+   mid-race pauses it (the app reads SwiftUI's scene phase for that, which only the headset
+   can confirm); the NOS hint's line on the dashboard on the way to the first bottles.
 9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended).
 
@@ -261,9 +285,10 @@ The race: the web race runs on to Marina Boulevard (4.8 km); this slice's line i
 (2.1 km), where the scenery and tiles end. The bottle's label and the banner's word were captured
 on Linux, so their typeface is that machine's stand-in for the "Arial Black" the game names
 (re-run `capture-race-art.mjs` on a Mac for the Mac's own). The bottles have no far-off beam and
-road ring (the game draws those with a custom shader). There are no race sounds beyond
-the start chimes (no NOS burst, drift or contact sounds), no checkpoint arrows over the road, no
-crowd, and no best-time ghost or leaderboard post. The rivals are the fleet's mid-detail models
+road ring (the game draws those with a custom shader). The start chimes are the race's only
+sound, as in the web game (it has no NOS burst, drift or contact sounds either); Dax's recorded
+voice lines are not carried, only their captions. There are no checkpoint arrows over the road,
+no crowd, and no best-time ghost or leaderboard post. The rivals are the fleet's mid-detail models
 without head or brake lights.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does

@@ -43,9 +43,25 @@ export function createBridge(sliceText, options = {}) {
     reset: () => { core.reset(); return pack(core.frame()); },
     /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
-     * Returns the race as JSON text (race-session.mjs info: the rivals in the order of rivals(), the cells).
+     * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
+     * 'store' events say what to keep). Returns the race as JSON text (race-session.mjs info: the
+     * rivals in the order of rivals(), the cells).
      */
-    startRace: (rivals, seed) => { core.startRace({ rivals, seed }); return JSON.stringify(core.raceInfo()); },
+    startRace: (rivals, seed, kept = '') => {
+      let saved = {};
+      try { saved = JSON.parse(kept || '{}') ?? {}; } catch { /* (an unreadable record is no record) */ }
+      core.startRace({ rivals, seed, kept: saved });
+      return JSON.stringify(core.raceInfo());
+    },
+    /**
+     * Once per drawn frame in a race, before its ticks (the game's race/pause.mjs): `stop` 1 while the
+     * pause menu is open or after the app was away, `dt` the frame's seconds. Returns 0: run the
+     * ticks; 3, 2 or 1: the count-in's digit, run none; -1: held, run none.
+     */
+    racePause: (stop, dt) => {
+      const r = core.racePause(stop > 0.5, dt);
+      return r.paused ? (r.digit ? Number(r.digit) : -1) : 0;
+    },
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */

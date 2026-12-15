@@ -2,8 +2,9 @@
 // is glue only. Every rule comes from the game's modules: the count, the race and its result
 // (waterfront/race/state.mjs), the field and its drivers (race/field.mjs, rival-driver.mjs), the
 // race tune, the drift and the NOS meter (race/tune.mjs, race-car.mjs, boost.mjs), the cells
-// (race/pickups.mjs), the gates and the line (race/course.mjs), the race key map (race/input.mjs)
-// and the race's test driver (race/autopilot.mjs).
+// (race/pickups.mjs), the gates and the line (race/course.mjs), the race key map (race/input.mjs),
+// the race's test driver (race/autopilot.mjs), the pause and its 3, 2, 1 count-in (race/pause.mjs)
+// and the first-race NOS hint (race/nos-hint.mjs).
 //
 // A tick runs in the game's order (race/index.js tick, then main.js step, then impacts; the same
 // order as the game's headless race, race/field-race.mjs runFieldRace): the rivals step (each meets
@@ -13,7 +14,7 @@
 //
 // Pure: no three.js, no DOM, no clock, no Math.random.
 import { DT } from '../../src/sim/contract.ts';
-import { createRaceState, stepRace, startNow, locked, brakesHeld, racing, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
+import { createRaceState, stepRace, startNow, restartCountdown, locked, brakesHeld, racing, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
 import { createField, stepRivals, gridSlots, orderFor, standings, carView, FIELD } from '../../waterfront/race/field.mjs';
 import { receiveHit, daxCircles, daxBody, daxGain, readyCells, daxPoseAt } from '../../waterfront/race/rival-driver.mjs';
 import { activeTune } from '../../waterfront/race/tune.mjs';
@@ -26,6 +27,8 @@ import { COURSE, createProgress, advanceProgress, crossed, respawnPose, rejoinPr
 import { ordinal } from '../../waterfront/multiplayer/protocol.mjs';
 import { raceAutopilot } from '../../waterfront/race/autopilot.mjs';
 import { raceKeys, createRaceKeysState } from '../../waterfront/race/input.mjs';
+import { createPause, checkPause, tickPause, countInDigit } from '../../waterfront/race/pause.mjs';
+import { NOS_HINT, createHint, stepHint, hintText, readHint, writeHint, firstCellMetre } from '../../waterfront/race/nos-hint.mjs';
 
 /** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
 export const RACE_PHASES = Object.freeze({ none: 0, countdown: 1, racing: 2, banner: 3, result: 4, over: 5 });
@@ -48,6 +51,8 @@ export const HUD_WORDS = Object.freeze({
   // (the notes beside the NOS meter, race/index.js pay())
   cell: 'NOS +25', gold: 'Gold NOS · meter full', near: 'Near miss +5', slip: 'Slipstream +5/s', slipEvery: 4,
   launch: 'Launch +25', wheelspin: 'Wheelspin · too early', boost: 'Boost',
+  // (race/index.js notice(), while the 3, 2, 1 count-in runs after a pause)
+  ready: 'Get ready',
   drift: (level, kick) => 'Drift ' + level + ' · +' + kick.toFixed(1) + ' m/s',
 });
 
@@ -68,7 +73,9 @@ export function courseOf(def, route) {
  * A race from the grid. `env`: { def (slice.race), route, world, ground(x, z), tireHeight(x, z),
  * feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
  * solid things round a rival, or null), harness (as the game's headless race: no count and no
- * launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase }.
+ * launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
+ * the device remembers between races: { [key]: text }, as the game's localStorage; the NOS hint's
+ * record is in it, and a 'store' event carries each change for the app to keep) }.
  */
 export function createRaceSession(env, options = {}) {
   const { def, world, ground, tireHeight, feel = null, street = null, harness = false } = env;
@@ -93,6 +100,14 @@ export function createRaceSession(env, options = {}) {
   let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = new Map(), nearCount = 0;
   let events = [];
   let stats = { bursts: 0, drifts: 0, cells: 0, hits: 0, rivalHits: 0 };
+  // The pause and its count-in (race/pause.mjs), once per drawn frame through pauseFrame().
+  let pause = createPause();
+  // The NOS hint (race/nos-hint.mjs; race/nos-hint-view.js createNosHint keeps it for the game): what
+  // was shown and used is remembered between races, in the app's own store.
+  const kept = { ...(options.kept ?? {}) };
+  const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  const firstCell = firstCellMetre(cells);
+  let hint = createHint(readHint(storage)), hintShown = null;
 
   // The start: the player already looks at the grid, so the count begins at once (state.mjs startNow,
   // staged, the opening run: $1,000 for finishing in any place).
@@ -127,8 +142,27 @@ export function createRaceSession(env, options = {}) {
           first: first === 'player' ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
           // (race/index.js banner and the result's title and time)
           banner: e.deltaCents > 0 ? HUD_WORDS.earned : HUD_WORDS.unfinished, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds) });
+      } else if (e.type === 'restart') {
+        // (race/index.js handle: the count's label goes and the launch starts over)
+        launch = createLaunch(); launched = null; chimes = 0;
+        events.push({ type: 'count-restart' });
       } else if (e.type === 'result' || e.type === 'end') events.push({ type: 'race-' + e.type });
     }
+  }
+
+  /**
+   * Once per drawn frame, before the ticks (race/index.js paused(), then its frame's tickPause).
+   * `stop`: the pause menu is open, or the app was away since the last frame; `dt`: the drawn frame's
+   * seconds. A race stopped after Go counts 3, 2, 1 in 1.5 s before the sim runs again; one stopped
+   * in the three-chime count starts that count again. Returns { paused (run no tick this frame),
+   * digit ('3' | '2' | '1' while the count-in shows, else null) }.
+   */
+  function pauseFrame(stop = false, dt = 0) {
+    const r = checkPause(pause, { stop: Boolean(stop), phase: state.phase });
+    pause = r.pause;
+    if (r.restart) { const q = restartCountdown(state); state = q.state; handle(q.events); }
+    pause = tickPause(pause, dt);
+    return { paused: r.paused, digit: countInDigit(pause) };
   }
 
   /** The rivals' tick (race/index.js fieldStep): racing, held on the grid, or rolling to a stop after the line. */
@@ -152,9 +186,11 @@ export function createRaceSession(env, options = {}) {
 
   /**
    * Before the player's car steps. `car`: the car as it stands; `throttle`: the player's own pedal
-   * (the launch reads it through the count). Returns the race's phase.
+   * (the launch reads it through the count); `auto`: the pedal is automatic gas (assisted driving's
+   * pace, as the game's touch panel's gas: race/boost.mjs LAUNCH, never a wheelspin, and a press in
+   * the launch window still earns the bonus). Returns the race's phase.
    */
-  function before(car, throttle = 0) {
+  function before(car, throttle = 0, auto = false) {
     const input = {};
     slip = false;
     if (state.phase === 'racing') {
@@ -200,12 +236,20 @@ export function createRaceSession(env, options = {}) {
     // The launch (race/boost.mjs): the throttle from the count into the first ticks after Go.
     const rel = state.phase === 'countdown' ? state.t - GO_TICK : state.phase === 'racing' ? state.tick - state.startTick : null;
     if (!harness && rel !== null && (rel <= LAUNCH.after + 1 || launch.spinLeft > 1e-9)) {
-      const l = stepLaunch(launch, { rel, throttle, touch: false }, DT);
+      const l = stepLaunch(launch, { rel, throttle, touch: Boolean(auto) }, DT);
       launch = l.launch;
       for (const e of l.events) {
         if (e.type === 'bonus') { gain(BOOST.gains.launch, 'launch'); launched = 'bonus'; events.push({ type: 'launch', kind: 'bonus', units: BOOST.gains.launch, note: HUD_WORDS.launch }); }
         if (e.type === 'spin') { launched = 'wheelspin'; events.push({ type: 'launch', kind: 'wheelspin', note: HUD_WORDS.wheelspin }); }
       }
+    }
+    // The NOS hint (race/nos-hint-view.js update, which the game steps each drawn frame: here each
+    // tick, so a held race holds its hint too). The headless race has none.
+    if (!harness) {
+      const h = stepHint(hint, { racing: state.phase === 'racing', at: you.best, first: firstCell, taken: pickups.taken.player ?? 0, bursts: rc.boost.bursts ?? 0, dt: DT });
+      hint = h.hint;
+      if (h.save) writeHint(storage, h.save);
+      if (h.show !== hintShown) { hintShown = h.show; events.push({ type: 'hint', kind: h.show }); }
     }
     return state.phase;
   }
@@ -343,6 +387,10 @@ export function createRaceSession(env, options = {}) {
       gap: rows.length < 2 ? '' : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : HUD_WORDS.leading, behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '),
       clock: raceClock(seconds()) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km',
       rows: rows.map((r) => ({ name: r.name, colour: r.colour, player: r.player, done: r.done, gap: r.gapS === null ? '' : '+' + r.gapS.toFixed(1) })),
+      // (race/nos-hint.mjs hintText: the hint showing now, worded for a keyboard, a touch button and a controller)
+      hint: hintShown ? { keys: hintText(hintShown, 'keys'), touch: hintText(hintShown, 'touch'), pad: hintText(hintShown, 'pad') } : null,
+      // (race/index.js notice: the line under the 3, 2, 1 count-in)
+      ready: countInDigit(pause) ? HUD_WORDS.ready : null,
     };
   }
 
@@ -354,7 +402,10 @@ export function createRaceSession(env, options = {}) {
 
   return {
     course, cells, grid, entries,
-    before, tune, obstacles, impacts, respawn, keys, testDriver, assist, frame, text, takeEvents,
+    before, tune, obstacles, impacts, respawn, keys, testDriver, assist, frame, text, takeEvents, pauseFrame,
+    /** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
+    kept: () => ({ ...kept }),
+    hint: () => ({ shown: hintShown, first: firstCell, saved: { ...hint.saved }, key: NOS_HINT.key }),
     get state() { return state; },
     get progress() { return you; },
     get rivals() { return rivals; },

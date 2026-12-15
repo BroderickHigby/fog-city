@@ -20,17 +20,22 @@ public enum DrivePlan: Equatable {
 }
 
 /// What the player asked for since the last frame (panels, controller buttons, keys).
-/// `restart` begins the loop's plan again; `start` changes the plan and begins it.
+/// `restart` begins the loop's plan again; `start` changes the plan and begins it; `pause` pauses a
+/// drive that is running (the app went out of sight).
 public enum DriveCommand: Equatable {
-    case recenter, recover, restart, togglePause, resume
+    case recenter, recover, restart, togglePause, resume, pause
     case start(DrivePlan)
 }
 
 /// The race's part of the dashboard, in the web game's own words (DriveCore.raceText and the race's events).
 public struct RaceHUD: Equatable {
     public var phase: RacePhase = .none
-    /// The count's label ("3", "2", "1") or "Go", while it shows.
+    /// The count's label ("3", "2", "1") or "Go", while it shows: the start count, or the count-in after a pause.
     public var count: String?
+    /// The count shows Go.
+    public var go = false
+    /// The NOS hint for the control in use ("Grab the NOS · tap Boost"), while it shows.
+    public var hint: String?
     /// "2nd of 4"
     public var place = ""
     /// "▲ Dax 0.4 s · ▼ Priya Okonjo 1.2 s"
@@ -131,7 +136,16 @@ public final class DriveLoop {
         public var hud: DriveHUD?
         /// The race's other cars between their last two ticks, in the order of core.race.rivals (none in a free drive).
         public var rivals: [DrivePose]
+        /// The race's own pause: held, or counting 3, 2, 1 before it runs again.
+        public var hold: RaceHold
     }
+
+    /// Events the dashboard shows at once, not at its next tenth of a second.
+    private static let prompt: Set<String> = ["count", "go", "finish", "count-restart", "hint"]
+
+    /// A gap this long between drawn frames means the app was away (the web game's hidden tab): a race
+    /// after Go counts in again. Not in the unattended drive, whose frames may be slow.
+    public static let awayAfter: Double = 1
 
     public let core: DriveCore
     public let slice: SliceData
@@ -148,6 +162,11 @@ public final class DriveLoop {
     public private(set) var plan: DrivePlan
     /// How the race ended, from the line until the next start.
     public private(set) var result: RaceResult?
+    /// What the device keeps between races (the web game's localStorage: the NOS hint's record). The
+    /// race's "store" events update it; the app saves it and hands it back at the next launch.
+    public private(set) var kept: [String: String]
+    /// The race's own pause this frame.
+    public private(set) var hold: RaceHold = .running
 
     private let controls = DriveControls()
     private var clock = FixedStepClock()
@@ -161,15 +180,19 @@ public final class DriveLoop {
     /// Seconds driven (not paused): the race's labels run on it.
     private var driven: Double = 0
     private var rivals: [DrivePose] = []
-    private var count: (label: String, until: Double)?
+    private var count: (label: String, go: Bool, until: Double)?
+    /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
+    private var usedDevice: HintDevice?
+    private var device: HintDevice = .touch
     private var note: (text: String, until: Double)?
     private var caption: (text: String, until: Double)?
     private var banner: String?
 
-    public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise) {
+    public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise, kept: [String: String] = [:]) {
         self.core = core
         self.slice = slice
         self.plan = plan
+        self.kept = kept
         rig = CockpitRig(eye: eye)
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
         if plan.isRace {
@@ -188,9 +211,10 @@ public final class DriveLoop {
         caption = nil
         banner = nil
         rivals = []
+        hold = .running
         if case let .race(field, seed) = plan {
             do {
-                try core.startRace(rivals: field, seed: seed)
+                try core.startRace(rivals: field, seed: seed, kept: kept)
                 rivals = core.rivalPoses(alpha: 1)
                 return
             } catch {
@@ -246,26 +270,49 @@ public final class DriveLoop {
                 if phase == .driving { phase = .paused } else if phase == .paused { phase = .driving; clock.reset() }
             case .resume:
                 if phase == .paused { phase = .driving; clock.reset() }
+            case .pause:
+                if phase == .driving { phase = .paused }
             }
         }
         rig.settings = RigSettings(reduceMotion: inputs.reduceMotion)
         vignette.settings = inputs.comfort
         vignette.reduceMotion = inputs.reduceMotion
 
+        // The control in use, for the NOS hint's wording.
+        if !inputs.keys.isEmpty { usedDevice = .keys } else if inputs.pad?.isActive == true { usedDevice = .pad } else if inputs.touch != TouchState() { usedDevice = .touch }
+        device = usedDevice ?? (inputs.mode == .controller && inputs.pad != nil ? .pad : .touch)
+
         var frame = core.frame
         var events: [DriveEvent] = []
         var ticks = 0
+        // The race's own pause (the web game's race/pause.mjs, through the core), once per drawn frame
+        // before the ticks: stopped after Go it counts 3, 2, 1 before the race runs again; stopped in
+        // the start count, that count begins again.
+        let heldBefore = hold
+        if core.race != nil, phase != .finished {
+            let away = !autodrive && rawDt > DriveLoop.awayAfter
+            hold = core.racePause(stop: phase == .paused || away, dt: dt)
+        } else {
+            hold = .running
+        }
         if phase == .driving {
-            driven += dt
-            let (steps, alpha) = clock.advance(by: dt)
-            for _ in 0..<steps {
-                frame = core.step(input(inputs, after: frame))
-                events += core.takeEvents()
+            if hold.holdsSim {
+                // (no tick runs, and the fixed-step clock starts afresh for the first frame after it)
+                clock.reset()
+            } else {
+                driven += dt
+                let (steps, alpha) = clock.advance(by: dt)
+                for _ in 0..<steps {
+                    frame = core.step(input(inputs, after: frame))
+                    events += core.takeEvents()
+                }
+                // (a count begun again says so before its first tick)
+                if steps == 0, core.race != nil { events += core.takeEvents() }
+                ticks = steps
+                pose = core.pose(alpha: alpha, dt: dt)
+                if core.race != nil { rivals = core.rivalPoses(alpha: alpha) }
+                if frame.finished && abs(frame.speed) < 0.5 { phase = .finished; finishedAt = time }
             }
-            ticks = steps
-            pose = core.pose(alpha: alpha, dt: dt)
-            if core.race != nil { rivals = core.rivalPoses(alpha: alpha) }
-            if frame.finished && abs(frame.speed) < 0.5 { phase = .finished; finishedAt = time }
         }
         for event in events {
             switch event.type {
@@ -275,7 +322,13 @@ public final class DriveLoop {
                 rig.snap()
             case "count", "go":
                 // (the game shows a count's label until the next and Go for a second)
-                if let label = event.label { count = (label, driven + 1) }
+                if let label = event.label { count = (label, event.type == "go", driven + 1) }
+            case "count-restart":
+                count = nil
+            case "store":
+                if let key = event.key, let text = event.text { kept[key] = text }
+            case "hint":
+                break
             case "caption":
                 if let text = event.text { caption = ((event.who.map { $0 + ": " } ?? "") + text, driven + (event.seconds ?? 4)) }
             case "finish":
@@ -303,12 +356,12 @@ public final class DriveLoop {
         }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || cue != nil || restarted || events.contains(where: { $0.type == "count" || $0.type == "go" || $0.type == "finish" }) {
+        if hudClock > 0.1 || cue != nil || restarted || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) }) {
             hudClock = 0
             hud = makeHUD(frame)
         }
         return Output(rig: out, pose: pose, frame: frame, ticks: ticks, events: events, vignette: strength, fade: fade,
-                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud, rivals: rivals)
+                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud, rivals: rivals, hold: hold)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the
@@ -335,7 +388,12 @@ public final class DriveLoop {
         if let info = core.race, frame.inRace, frame.racePhase != .over {
             var race = RaceHUD()
             race.phase = frame.racePhase
-            if let c = count, driven < c.until { race.count = c.label }
+            if case let .countIn(digit) = hold {
+                race.count = String(digit)
+            } else if let c = count, driven < c.until {
+                race.count = c.label
+                race.go = c.go
+            }
             if let n = note, driven < n.until { race.note = n.text }
             if let c = caption, driven < c.until { race.caption = c.text }
             race.banner = banner
@@ -344,6 +402,9 @@ public final class DriveLoop {
                 race.gap = text.gap
                 race.clock = text.clock
                 race.rows = text.rows
+                race.hint = text.hint?.line(for: device)
+                // ("Get ready" under the count-in, where the game's notice shows it)
+                if let ready = text.ready { race.note = ready }
             }
             race.pips = frame.pips
             race.maxPips = info.boost.pips

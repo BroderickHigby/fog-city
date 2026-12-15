@@ -13100,6 +13100,17 @@ var FogCityDriveCore = (function(exports) {
 			events
 		};
 	}
+	/** A pause during the three-honk countdown (waterfront/race/pause.mjs): the countdown starts again. */
+	function restartCountdown(state) {
+		if (state.phase !== "countdown") return {
+			state,
+			events: []
+		};
+		return {
+			state: to(state, "countdown"),
+			events: [{ type: "restart" }]
+		};
+	}
 	Object.freeze([
 		"#e7e9eb",
 		"#384452",
@@ -16557,6 +16568,221 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/race/pause.mjs
+	var COUNT_IN = 1.5;
+	var PAUSABLE = Object.freeze([
+		"grid",
+		"countdown",
+		"racing"
+	]);
+	function createPause() {
+		return {
+			held: false,
+			countIn: 0
+		};
+	}
+	/**
+	* One check per drawn frame, before the sim steps. `stop`: the menu is open or the tab was
+	* hidden since the last frame; `phase`: the race phase. Returns { pause, paused, restart }:
+	* `paused` holds the sim this frame, `restart` asks for the three-honk countdown to start again.
+	*/
+	function checkPause(p, { stop = false, phase = "idle" } = {}) {
+		if (!PAUSABLE.includes(phase)) return {
+			pause: createPause(),
+			paused: false,
+			restart: false
+		};
+		if (stop) return {
+			pause: {
+				held: true,
+				countIn: 0
+			},
+			paused: true,
+			restart: false
+		};
+		if (p.held) {
+			if (phase === "racing") return {
+				pause: {
+					held: false,
+					countIn: COUNT_IN
+				},
+				paused: true,
+				restart: false
+			};
+			return {
+				pause: {
+					held: false,
+					countIn: 0
+				},
+				paused: false,
+				restart: phase === "countdown"
+			};
+		}
+		return {
+			pause: p,
+			paused: p.countIn > 0,
+			restart: false
+		};
+	}
+	/** The count-in's clock: drawn-frame seconds. */
+	function tickPause(p, dt) {
+		if (!(p.countIn > 0)) return p;
+		const left = p.countIn - Math.max(0, dt);
+		return {
+			...p,
+			countIn: left > 1e-6 ? left : 0
+		};
+	}
+	/** "3", "2" or "1" while the count-in runs, else null. */
+	function countInDigit(p) {
+		if (!(p.countIn > 0)) return null;
+		return String(Math.max(1, Math.min(3, Math.ceil(p.countIn / (COUNT_IN / 3) - 1e-9))));
+	}
+	//#endregion
+	//#region waterfront/race/nos-hint.mjs
+	var NOS_HINT = Object.freeze({
+		key: "fogcity.race.nosHint",
+		ahead: 140,
+		past: 30,
+		show: 5,
+		afterPickup: 1.2,
+		afterShow: 4.5
+	});
+	/** The hint's words for `kind` ('grab' | 'ready') on `device` ('keys' | 'touch' | 'pad'). */
+	function hintText(kind, device = "keys") {
+		const head = kind === "ready" ? "NOS ready" : "Grab the NOS";
+		const use = device === "touch" ? "tap Boost" : device === "pad" ? "LB to use it" : "Shift to use it";
+		return head + " · " + use;
+	}
+	/** What this browser remembers: { approached (the first-race hint was shown), used (boost was fired) }. */
+	function readHint(storage) {
+		try {
+			const v = JSON.parse(storage?.getItem?.(NOS_HINT.key) ?? "null");
+			return {
+				approached: Boolean(v?.approached),
+				used: Boolean(v?.used)
+			};
+		} catch {
+			return {
+				approached: false,
+				used: false
+			};
+		}
+	}
+	function writeHint(storage, saved) {
+		try {
+			storage?.setItem?.(NOS_HINT.key, JSON.stringify({
+				approached: saved.approached,
+				used: saved.used
+			}));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+	function createHint(saved = {
+		approached: false,
+		used: false
+	}) {
+		return {
+			saved: { ...saved },
+			racing: false,
+			clock: 0,
+			kind: null,
+			until: 0,
+			pickedAt: null,
+			afterDone: false,
+			taken: 0
+		};
+	}
+	/**
+	* One drawn frame. s: { racing (the race runs, after Go), at (the player's course metre), first (the
+	* metre of the course's first bottle, or null), taken (bottles the player took this race), bursts
+	* (boost bursts fired this race, or ever with ?tune), dt }. Returns { hint, show ('grab' | 'ready' |
+	* null), save (the record to store, when it changed, else null) }.
+	*/
+	function stepHint(h, { racing = false, at = 0, first = null, taken = 0, bursts = 0, dt = 0 } = {}) {
+		let saved = h.saved, save = null;
+		const clock = h.clock + dt;
+		if (bursts > 0 && !saved.used) {
+			saved = {
+				...saved,
+				used: true
+			};
+			save = saved;
+		}
+		if (saved.used) return {
+			hint: {
+				...h,
+				saved,
+				clock,
+				racing,
+				kind: null,
+				until: 0
+			},
+			show: null,
+			save
+		};
+		let { kind, until, pickedAt, afterDone } = h;
+		if (racing && !h.racing) {
+			pickedAt = null;
+			afterDone = false;
+			kind = null;
+		}
+		if (!racing) return {
+			hint: {
+				...h,
+				saved,
+				clock,
+				racing,
+				kind: null,
+				until: 0,
+				taken: 0
+			},
+			show: null,
+			save
+		};
+		if (!saved.approached && first !== null && at >= first - NOS_HINT.ahead && at <= first + NOS_HINT.past && taken === 0) {
+			saved = {
+				...saved,
+				approached: true
+			};
+			save = saved;
+			kind = "grab";
+			until = clock + NOS_HINT.show;
+		}
+		if (taken > 0 && h.taken === 0 && pickedAt === null) {
+			pickedAt = clock;
+			if (kind === "grab") kind = null;
+		}
+		if (pickedAt !== null && !afterDone && clock - pickedAt >= NOS_HINT.afterPickup) {
+			afterDone = true;
+			kind = "ready";
+			until = clock + NOS_HINT.afterShow;
+		}
+		if (kind && clock >= until) kind = null;
+		return {
+			hint: {
+				saved,
+				racing,
+				clock,
+				kind,
+				until,
+				pickedAt,
+				afterDone,
+				taken
+			},
+			show: kind,
+			save
+		};
+	}
+	/** The metre of the first bottle on a course: the least `s` of its cells (null when there are none). */
+	function firstCellMetre(cells) {
+		let s = null;
+		for (const c of cells ?? []) if (c.type === "boost" && (s === null || c.s < s)) s = c.s;
+		return s;
+	}
+	//#endregion
 	//#region visionos/core/race-session.mjs
 	/** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
 	var RACE_PHASES = Object.freeze({
@@ -16602,6 +16828,7 @@ var FogCityDriveCore = (function(exports) {
 		launch: "Launch +25",
 		wheelspin: "Wheelspin · too early",
 		boost: "Boost",
+		ready: "Get ready",
 		drift: (level, kick) => "Drift " + level + " · +" + kick.toFixed(1) + " m/s"
 	});
 	/**
@@ -16630,7 +16857,9 @@ var FogCityDriveCore = (function(exports) {
 	* A race from the grid. `env`: { def (slice.race), route, world, ground(x, z), tireHeight(x, z),
 	* feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
 	* solid things round a rival, or null), harness (as the game's headless race: no count and no
-	* launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase }.
+	* launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
+	* the device remembers between races: { [key]: text }, as the game's localStorage; the NOS hint's
+	* record is in it, and a 'store' event carries each change for the app to keep) }.
 	*/
 	function createRaceSession(env, options = {}) {
 		const { def, world, ground, tireHeight, feel = null, street = null, harness = false } = env;
@@ -16665,6 +16894,21 @@ var FogCityDriveCore = (function(exports) {
 			hits: 0,
 			rivalHits: 0
 		};
+		let pause = createPause();
+		const kept = { ...options.kept ?? {} };
+		const storage = {
+			getItem: (k) => kept[k] ?? null,
+			setItem: (k, text) => {
+				kept[k] = text;
+				events.push({
+					type: "store",
+					key: k,
+					text
+				});
+			}
+		};
+		const firstCell = firstCellMetre(cells);
+		let hint = createHint(readHint(storage)), hintShown = null;
 		const cues = def.cues ?? {
 			countdown: [],
 			go: {}
@@ -16737,7 +16981,36 @@ var FogCityDriveCore = (function(exports) {
 					title: ordinal(place) + " of " + (rivals.length + 1),
 					clock: raceClock(e.seconds)
 				});
+			} else if (e.type === "restart") {
+				launch = createLaunch();
+				launched = null;
+				chimes = 0;
+				events.push({ type: "count-restart" });
 			} else if (e.type === "result" || e.type === "end") events.push({ type: "race-" + e.type });
+		}
+		/**
+		* Once per drawn frame, before the ticks (race/index.js paused(), then its frame's tickPause).
+		* `stop`: the pause menu is open, or the app was away since the last frame; `dt`: the drawn frame's
+		* seconds. A race stopped after Go counts 3, 2, 1 in 1.5 s before the sim runs again; one stopped
+		* in the three-chime count starts that count again. Returns { paused (run no tick this frame),
+		* digit ('3' | '2' | '1' while the count-in shows, else null) }.
+		*/
+		function pauseFrame(stop = false, dt = 0) {
+			const r = checkPause(pause, {
+				stop: Boolean(stop),
+				phase: state.phase
+			});
+			pause = r.pause;
+			if (r.restart) {
+				const q = restartCountdown(state);
+				state = q.state;
+				handle(q.events);
+			}
+			pause = tickPause(pause, dt);
+			return {
+				paused: r.paused,
+				digit: countInDigit(pause)
+			};
 		}
 		/** The rivals' tick (race/index.js fieldStep): racing, held on the grid, or rolling to a stop after the line. */
 		function stepField(car, near) {
@@ -16777,9 +17050,11 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/**
 		* Before the player's car steps. `car`: the car as it stands; `throttle`: the player's own pedal
-		* (the launch reads it through the count). Returns the race's phase.
+		* (the launch reads it through the count); `auto`: the pedal is automatic gas (assisted driving's
+		* pace, as the game's touch panel's gas: race/boost.mjs LAUNCH, never a wheelspin, and a press in
+		* the launch window still earns the bonus). Returns the race's phase.
 		*/
-		function before(car, throttle = 0) {
+		function before(car, throttle = 0, auto = false) {
 			const input = {};
 			slip = false;
 			if (state.phase === "racing") {
@@ -16878,7 +17153,7 @@ var FogCityDriveCore = (function(exports) {
 				const l = stepLaunch(launch, {
 					rel,
 					throttle,
-					touch: false
+					touch: Boolean(auto)
 				}, DT);
 				launch = l.launch;
 				for (const e of l.events) {
@@ -16900,6 +17175,25 @@ var FogCityDriveCore = (function(exports) {
 							note: HUD_WORDS.wheelspin
 						});
 					}
+				}
+			}
+			if (!harness) {
+				const h = stepHint(hint, {
+					racing: state.phase === "racing",
+					at: you.best,
+					first: firstCell,
+					taken: pickups.taken.player ?? 0,
+					bursts: rc.boost.bursts ?? 0,
+					dt: DT
+				});
+				hint = h.hint;
+				if (h.save) writeHint(storage, h.save);
+				if (h.show !== hintShown) {
+					hintShown = h.show;
+					events.push({
+						type: "hint",
+						kind: h.show
+					});
 				}
 			}
 			return state.phase;
@@ -17113,7 +17407,13 @@ var FogCityDriveCore = (function(exports) {
 					player: r.player,
 					done: r.done,
 					gap: r.gapS === null ? "" : "+" + r.gapS.toFixed(1)
-				}))
+				})),
+				hint: hintShown ? {
+					keys: hintText(hintShown, "keys"),
+					touch: hintText(hintShown, "touch"),
+					pad: hintText(hintShown, "pad")
+				} : null,
+				ready: countInDigit(pause) ? HUD_WORDS.ready : null
 			};
 		}
 		function takeEvents() {
@@ -17137,6 +17437,15 @@ var FogCityDriveCore = (function(exports) {
 			frame,
 			text,
 			takeEvents,
+			pauseFrame,
+			/** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
+			kept: () => ({ ...kept }),
+			hint: () => ({
+				shown: hintShown,
+				first: firstCell,
+				saved: { ...hint.saved },
+				key: NOS_HINT.key
+			}),
 			get state() {
 				return state;
 			},
@@ -17495,7 +17804,7 @@ var FogCityDriveCore = (function(exports) {
 		/**
 		* The opening race from its grid (the slice's `race` block): the count, then the race to the
 		* slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
-		* seed, paceBase }. reset() goes back to a free drive.
+		* seed, paceBase, kept (what the device remembers between races) }. reset() goes back to a free drive.
 		*/
 		function startRace(raceOptions = {}) {
 			if (!slice.race) throw Error("this slice has no race");
@@ -17560,10 +17869,11 @@ var FogCityDriveCore = (function(exports) {
 		const step = (raw = {}) => advance(raw, null);
 		/**
 		* `driver()`, when given, reads the controls after the race has moved this tick (the rivals, the
-		* cells and the line), as the game's test drivers read them (race/field-race.mjs).
+		* cells and the line), as the game's test drivers read them (race/field-race.mjs). `auto`: the
+		* pedal in `raw` is automatic gas (race-session.mjs before).
 		*/
-		function advance(raw, driver) {
-			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1));
+		function advance(raw, driver, auto = false) {
+			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
 			if (driver) raw = driver();
 			const handbrake = clamp(finite(raw.handbrake), 0, 1);
 			const raceTune = Boolean(race?.keyMap());
@@ -17755,7 +18065,7 @@ var FogCityDriveCore = (function(exports) {
 				handbrake: 0
 			};
 		}
-		const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options));
+		const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options), true);
 		/** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
 		const stepRaceDriver = (options) => advance({ throttle: 0 }, () => race ? race.testDriver(car, options) : assistInput({ gas: 1 }));
 		/** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
@@ -17930,6 +18240,14 @@ var FogCityDriveCore = (function(exports) {
 			raceInfo: () => race ? race.info() : null,
 			/** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
 			raceText: () => race ? race.text(car) : null,
+			/**
+			* Once per drawn frame, before its ticks: the game's race pause (race-session.mjs pauseFrame).
+			* Returns { paused, digit }; a free drive is never held by it.
+			*/
+			racePause: (stop, dt) => race ? race.pauseFrame(stop, dt) : {
+				paused: false,
+				digit: null
+			},
 			get race() {
 				return race;
 			},
@@ -18054,14 +18372,30 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
-			* Returns the race as JSON text (race-session.mjs info: the rivals in the order of rivals(), the cells).
+			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
+			* 'store' events say what to keep). Returns the race as JSON text (race-session.mjs info: the
+			* rivals in the order of rivals(), the cells).
 			*/
-			startRace: (rivals, seed) => {
+			startRace: (rivals, seed, kept = "") => {
+				let saved = {};
+				try {
+					saved = JSON.parse(kept || "{}") ?? {};
+				} catch {}
 				core.startRace({
 					rivals,
-					seed
+					seed,
+					kept: saved
 				});
 				return JSON.stringify(core.raceInfo());
+			},
+			/**
+			* Once per drawn frame in a race, before its ticks (the game's race/pause.mjs): `stop` 1 while the
+			* pause menu is open or after the app was away, `dt` the frame's seconds. Returns 0: run the
+			* ticks; 3, 2 or 1: the count-in's digit, run none; -1: held, run none.
+			*/
+			racePause: (stop, dt) => {
+				const r = core.racePause(stop > .5, dt);
+				return r.paused ? r.digit ? Number(r.digit) : -1 : 0;
 			},
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
