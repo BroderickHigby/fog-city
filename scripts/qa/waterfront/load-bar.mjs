@@ -143,7 +143,8 @@ try {
       break;
     }
     await page.waitForTimeout(2000);
-    // (the files a slow start holds until the frame: give them time to come in)
+    // (the files a slow start holds until the frame: give them time to come in; the run names those
+    // that did not come in this time)
     await page.waitForFunction((files) => {
       const names = performance.getEntriesByType('resource').map((r) => r.name.split('?')[0]);
       return !window.__loadGate?.stats().later || files.every((file) => names.some((name) => name.endsWith('/' + file)));
@@ -180,6 +181,9 @@ try {
     const shownFrom = before[0]?.[0] ?? frame;
     if (shownFrom / frame > Math.abs(worst)) { worst = -shownFrom / frame; worstAt = shownFrom; }
     const s = (ms) => (ms === undefined ? null : +(ms / 1000).toFixed(2));
+    const isHeld = (name, file) => name.split('?')[0].endsWith('/' + file);
+    const heldIn = got.fetched.filter(([name]) => AFTER_FRAME.some((file) => isHeld(name, file)));
+    const heldMissing = got.gate?.later ? AFTER_FRAME.filter((file) => !heldIn.some(([name]) => isHeld(name, file))) : [];
     const run = {
       visit, firstFrameS: s(frame), playOnlineAtS: origin ? s(origin) : null, samples: before.length,
       stageTimesS: { first: s(marks.world), streets: s(marks.streets - marks.world), city: s(marks.city - marks.streets), built: s(marks.built - marks.city), playable: s(frame - marks.built) },
@@ -188,16 +192,20 @@ try {
       fillFromModelPoints: +(apart * 100).toFixed(1), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
       removedAfter: !got.barLeft && got.percentLeft === null, stored: got.stored,
       heldUntilFrame: got.gate?.later ?? 0,
-      heldInAfterFrameS: got.gate?.later ? s(Math.max(...got.fetched.filter(([name]) => AFTER_FRAME.some((file) => name.split('?')[0].endsWith('/' + file))).map(([, end]) => end)) - got.readyAt) : null,
+      // (when the last of them was in, against the frame: only when all of them came)
+      heldInAfterFrameS: got.gate?.later && !heldMissing.length ? s(Math.max(...heldIn.map(([, end]) => end)) - got.readyAt) : null,
+      heldMissing,
     };
     runs.push({ ...run, raw: got.samples });
     console.log(`visit ${visit}: first frame ${run.firstFrameS} s${origin ? ` after Play Online (pressed ${run.playOnlineAtS} s after the page opened)` : ''}; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
     console.log(`  stage times (s): ${JSON.stringify(run.stageTimesS)}; device ${JSON.stringify(run.device)}`);
     console.log(`  stored for the next visit: ${got.stored}`);
     // (a negative time is no fault: the hold lets its files go before the frame when the line is free, IDLE_RELEASE_MS)
-    const heldLine = run.heldInAfterFrameS === null || run.heldInAfterFrameS > 0
-      ? `all in ${run.heldInAfterFrameS} s after it`
-      : `all in ${-run.heldInAfterFrameS} s before it (the line was free, so the hold let them go early)`;
+    const heldLine = heldMissing.length
+      ? `${AFTER_FRAME.length - heldMissing.length} of the ${AFTER_FRAME.length} files in 32 s after it, not in: ${heldMissing.join(', ')}`
+      : run.heldInAfterFrameS > 0
+        ? `all in ${run.heldInAfterFrameS} s after it`
+        : `all in ${-run.heldInAfterFrameS} s before it (the line was free, so the hold let them go early)`;
     console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}` : '  held until the first frame: nothing (not a slow start)');
     if (!before.length) errors.push(`visit ${visit}: no loading bar on the page`);
     if (wentBack) errors.push(`visit ${visit}: the bar went back ${wentBack} times`);
@@ -209,10 +217,12 @@ try {
       if (got.plan.pack) planned.set(got.plan.pack[0], 'first');
       const notWaitedFor = new Set(AFTER_FRAME.map((key) => 'city-assets/' + key)); // (asked for at the start, never waited for)
       // What the start waited for: in before the 'world' mark (first), or between it and 'city' (late).
+      // (the marks count from Play Online: so does `at`; a file in before it is the menu's own, first)
       const inTime = new Map(); // file -> [part, bytes]
       for (const [name, end, bytes] of got.fetched) {
-        if (!name.startsWith(got.base) || !(end > 0) || end > marks.built) continue;
-        inTime.set(name.slice(got.base.length).split('?')[0], [end <= marks.world ? 'first' : end <= marks.city ? 'late' : 'after', bytes]);
+        const at = end - origin;
+        if (!name.startsWith(got.base) || !(end > 0) || at > marks.built) continue;
+        inTime.set(name.slice(got.base.length).split('?')[0], [at <= marks.world ? 'first' : at <= marks.city ? 'late' : 'after', bytes]);
       }
       planReport = {
         listedNotFetched: [...planned.keys()].filter((file) => !inTime.has(file)),

@@ -38,6 +38,8 @@ const TAIL_S = 0.7;
 const STAGE_FLOOR = 0.15;
 /** A 'world' mark within this many times the device's own time for it: the downloads did not hold the start up. */
 const FAST_WITHIN = 1.4;
+/** This share of the plan's bytes in hand is all of them (bar.js counts a file still arriving at 98 % at most). */
+const ALL_IN = 0.98;
 /**
  * Past the moment the next mark is due, the path goes on at this share of its speed. While one long
  * task runs, nothing aims the bar again and the compositor moves it along the last path: on a device
@@ -70,6 +72,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   const reached = new Map(); // mark -> time
   let got = 0, k = cpu, timed = false, done = null; // timed: k is this device's measured speed
   let since = null, base = 0, best = 0; // the connection: watched since, bytes in hand then, its best average
+  let allIn = null; // when every byte of the plan was in hand
   let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
   /** Seconds a stage takes on this device. */
   const takes = (stage) => (learned?.[stage] > 0 ? learned[stage] : k * ref[stage]);
@@ -151,6 +154,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     bytes(total, t) {
       if (since === null) { since = t; base = total; }
       if (total > got) got = total;
+      if (allIn === null && first + late > 0 && got >= ALL_IN * (first + late)) allIn = t;
       best = Math.max(best, measured(t) ?? 0);
     },
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
@@ -163,21 +167,27 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     },
     eta, shown, aim,
     /**
-     * After the first frame: seconds each stage took, for `learned` on the next visit. `fast` says the
-     * 'world' mark came about when this device alone would reach it, so the stage times are the
-     * device's own and not the downloads'.
+     * After the first frame: seconds each stage took, for `learned` on the next visit. `own` names the
+     * stages whose time is the device's own and not the downloads'. `fast` says the 'world' mark came
+     * about when this device alone would reach it: then the first part and the streets are the
+     * device's own. The city waits for the street's own files (tiles, cars, people): it is the
+     * device's own only if every file of the plan was in when it began. The last two stages run with
+     * every file in hand.
      */
     result() {
       if (done === null || !reached.has('world')) return null;
-      const out = { first: reached.get('world') };
+      const fast = timed && reached.get('world') <= FAST_WITHIN * k * ref.first;
+      const out = { first: reached.get('world') }, own = fast ? ['first'] : [];
       let from = reached.get('world');
       for (const stage of STAGES.slice(1)) {
         const at = stage === 'playable' ? done : reached.get(stage);
         if (!(at >= from)) return null;
         out[stage] = at - from;
+        const filesIn = stage !== 'city' || (allIn !== null && allIn <= from);
+        if (stage === 'built' || stage === 'playable' || (fast && filesIn)) own.push(stage);
         from = at;
       }
-      return { ...out, fast: timed && reached.get('world') <= FAST_WITHIN * k * ref.first };
+      return { ...out, fast, own };
     },
     info: (t = done ?? 0) => ({ got, cpu: +k.toFixed(2), rate: Math.round(speed(t)), best: Math.round(best), done, reached: Object.fromEntries(reached) }),
   };

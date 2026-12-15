@@ -55,12 +55,23 @@ export function wireSize(name, bytes) {
 const hashed = (pattern) => new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('*', '[A-Za-z0-9_-]{8,16}') + '$');
 
 /**
+ * The names in a folder, the last written first. A local build keeps the files of earlier builds in
+ * its assets/ folder (a page that is still open may ask for them): the build's own copy of a file is
+ * the one written last.
+ */
+async function newestFirst(dir) {
+  const names = await fs.readdir(dir).catch(() => []);
+  const written = await Promise.all(names.map((name) => fs.stat(path.join(dir, name)).then((stat) => stat.mtimeMs, () => 0)));
+  return names.map((name, i) => [name, written[i]]).sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
+
+/**
  * Size the opening for one build.
  *   bundle      the build's own files: [{ fileName, bytes }] (the hashed assets and script chunks)
  *   scripts     the fileNames of the script and style files the page loads at once
  *   cityRoots   folders to look for a `city-assets/...` file in, first match wins
  *   assetDir    the build's assets/ folder: files build.mjs writes there itself (the data packs,
- *               the opening cab, the grid fleet) are not in the bundle
+ *               the opening cab, the grid fleet) are not in the bundle (of two copies, the newer)
  *   pack        { name, bytes }: the street pack as the page fetches it
  * Returns { pack: [name, bytes], got: 0, first: { file: size }, late: { file: size } }, sizes as wireSize.
  */
@@ -78,7 +89,7 @@ export async function sizeOpeningPlan({ bundle = [], scripts = [], cityRoots = [
       const file = bundle.find((f) => test.test(f.fileName));
       if (file) return [file.fileName, wireSize(file.fileName, file.bytes)];
       if (assetDir && pattern.startsWith('assets/')) {
-        written ??= await fs.readdir(assetDir).catch(() => []);
+        written ??= await newestFirst(assetDir);
         const name = written.find((n) => test.test('assets/' + n));
         if (name) return ['assets/' + name, wireSize('assets/' + name, await fs.readFile(path.join(assetDir, name)))];
       }

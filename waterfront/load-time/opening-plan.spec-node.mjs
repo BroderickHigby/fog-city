@@ -78,6 +78,19 @@ test('the build sizes the plan: bytes on the wire for what the host compresses, 
   assert.deepEqual(JSON.parse(JSON.stringify(plan)), plan);
 });
 
+test('a file the build writes into assets/ is sized from this build, not from an earlier one there', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opening-plan-assets-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // A local build keeps the files of earlier builds: the pack of the build before, then this build's.
+  fs.writeFileSync(path.join(dir, 'walk-0-0000aaaa.bin'), Buffer.alloc(3000, 1));
+  fs.utimesSync(path.join(dir, 'walk-0-0000aaaa.bin'), new Date(Date.now() - 3600e3), new Date(Date.now() - 3600e3));
+  fs.writeFileSync(path.join(dir, 'walk-0-ffff0000.bin'), Buffer.alloc(2000, 2));
+  const { plan, missing } = await sizeOpeningPlan({ assetDir: dir, lists: { first: ['assets/walk-0-*.bin', 'assets/walk-1-*.bin'], late: [] } });
+  assert.deepEqual(Object.keys(plan.first), ['assets/walk-0-ffff0000.bin']);
+  assert.equal(plan.first['assets/walk-0-ffff0000.bin'][1], 2000);
+  assert.deepEqual(missing, ['assets/walk-1-*.bin']);
+});
+
 test('the sizes follow what the public host compresses', () => {
   for (const name of ['a.js', 'a.css', 'tiles/roads.json', 'cab.glb', 'vat.bin', 'index.html', 'mark.svg']) assert.ok(HOST_COMPRESSES.test(name), name);
   for (const name of ['sky.hdr', 'shadow.png', 'wall.webp', 'song.mp3', 'film.mp4', 'tile.ktx2']) assert.ok(!HOST_COMPRESSES.test(name), name);

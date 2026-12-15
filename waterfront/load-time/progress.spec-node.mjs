@@ -174,7 +174,7 @@ test('the result of a load gives the stage times, and says if the downloads held
   const slow = replay(load('mac-chrome-12mbps')).result;
   assert.deepEqual(
     Object.fromEntries(Object.entries(slow).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 1000) : v])),
-    { first: 13578, streets: 1693, city: 2330, built: 732, playable: 729, fast: false },
+    { first: 13578, streets: 1693, city: 2330, built: 732, playable: 729, fast: false, own: ['built', 'playable'] },
   );
   // A device half as fast again as the reference reaches the world at 3 s with every file long in hand.
   const run = (prepare) => {
@@ -186,11 +186,35 @@ test('the result of a load gives the stage times, and says if the downloads held
     model.finish(6.5);
     return model.result();
   };
-  assert.deepEqual(run(1.2), { first: 3, streets: 1, city: 1, built: 0.5, playable: 1, fast: true });
+  assert.deepEqual(run(1.2), { first: 3, streets: 1, city: 1, built: 0.5, playable: 1, fast: true, own: ['first', ...STAGES.slice(1)] });
   assert.equal(run(0.6).fast, false, 'a faster device would have had the world sooner: it waited for files');
+  assert.deepEqual(run(0.6).own, ['built', 'playable']);
   assert.equal(run(0).fast, false, 'the speed of the device was not measured');
-  assert.equal(replay(load('mac-chrome-fast')).result.fast, true);
-  assert.equal(replay(load('mac-safari-fast')).result.fast, true);
+  for (const name of ['mac-chrome-fast', 'mac-safari-fast']) {
+    const { result } = replay(load(name));
+    assert.equal(result.fast, true, name);
+    assert.deepEqual(result.own, ['first', ...STAGES.slice(1)], `${name}: every file was in before the city stage began`);
+  }
+});
+
+test('a stage that waited for a download is not taken as the device\'s own time', () => {
+  // The world comes when this device would have it, but the street's people and cars come ten seconds
+  // after the city stage began: that stage waited for them.
+  const model = createLoadProgress({ first: 10e6, late: 4e6 });
+  model.bytes(0, 0.1);
+  model.bytes(10e6, 0.7);
+  model.prepared(1.2);
+  for (const [name, t] of [['world', 3], ['streets', 4]]) { model.mark(name, t); model.bytes(10.5e6, t); }
+  model.bytes(14e6, 13.6);
+  for (const [name, t] of [['city', 14], ['built', 14.5]]) model.mark(name, t);
+  model.finish(15.5);
+  const result = model.result();
+  assert.equal(result.fast, true);
+  assert.deepEqual(result.own, ['first', 'streets', 'built', 'playable']);
+  assert.equal(result.city, 10);
+  // The next visit keeps the city time it had, or has none (the bar then takes the device's measured speed).
+  assert.deepEqual(remember(result, { city: 1.1 }), { v: 1, first: 3, streets: 1, city: 1.1, built: 0.5, playable: 1 });
+  assert.equal(remember(result, null).city, undefined);
 });
 
 test('on the second visit the bar goes by the times this device showed', () => {
@@ -206,10 +230,10 @@ test('on the second visit the bar goes by the times this device showed', () => {
 });
 
 test('what the bar keeps between visits: device times only, half way to each new load', () => {
-  const fast = { first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9, fast: true };
+  const fast = { first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9, fast: true, own: ['first', ...STAGES.slice(1)] };
   assert.deepEqual(remember(fast, null), { v: 1, first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9 });
   // On a slow connection the early stages wait for files: only the last two are the device's own.
-  const slow = { first: 13.5, streets: 1.7, city: 2.3, built: 0.7, playable: 2.9, fast: false };
+  const slow = { first: 13.5, streets: 1.7, city: 2.3, built: 0.7, playable: 2.9, fast: false, own: ['built', 'playable'] };
   assert.deepEqual(remember(slow, null), { v: 1, built: 0.7, playable: 2.9 });
   assert.deepEqual(remember(slow, { first: 1.7, streets: 1.1, city: 1, built: 0.6, playable: 0.9 }),
     { v: 1, first: 1.7, streets: 1.1, city: 1, built: 0.65, playable: 1.9 });

@@ -4,8 +4,9 @@
 //   - the time of each start-up mark (waterfront/load-time/timings.js) and of the first frame
 //   - on a build with the platform choice (menu-starts/online.js): what came before Play Online,
 //     which it presses as soon as it can, and the time from it to the first frame
-//   - bytes on the wire that arrived before the 'world' mark, before the 'city' mark and before
-//     the first frame (body.city-ready), and the files that arrived after it
+//   - bytes on the wire of the files that were in before the 'world' mark, before the 'city' mark and
+//     before the first frame (body.city-ready), and of the files that came in after it. A file counts
+//     whole in the part where its download ended (a large file still arriving at a mark counts after it).
 //   - the largest files of each part
 // Downloads made by the page's workers count too, marked "(worker)". The page's DevTools session does
 // not see them, so they come from Playwright's network events. A dedicated worker shares the page's
@@ -52,7 +53,7 @@ const root = path.resolve(dist);
 const gzipped = new Map();
 const server = http.createServer((req, res) => {
   let file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
+  if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
   try { if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html'); } catch { res.writeHead(404).end(); return; }
   let body;
   try { body = fs.readFileSync(file); } catch { res.writeHead(404).end(); return; }
@@ -158,6 +159,7 @@ for (const r of fromPlaywright) {
 const mb = (b) => (b / 1e6).toFixed(2) + ' MB';
 const s = (t) => (t / 1000).toFixed(2) + ' s';
 console.log(`first frame ${s(frame)}${play !== null ? ` (${s(frame - play)} after Play Online, pressed at ${s(play)})` : ''}${mbps ? ` at ${mbps} Mbit/s` : ''}; marks: ${got.marks.map(([n, at]) => `${n} ${s(at)}`).join(', ') || 'none (no load marks in this build)'}`);
+console.log('(a file counts whole in the part where its download ended)');
 let running = 0, sincePlay = 0;
 const last = parts.length - 1; // (the part after the first frame)
 for (let i = 0; i < parts.length; i++) {

@@ -106,12 +106,16 @@ const held = []; // { url, kind, place, release }
 let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, early: 0, later: 0 };
 // On a slow start, what the first frame does not wait for comes after it (./after-frame.mjs).
-// The line is busy while a large file still arrives: the street pack, and the bodies the bar counts.
+// The line is busy while a large file still arrives: the street pack and the data packs the page
+// fetches itself (build.mjs counts their bytes in the plan: the gate does not see those requests), and
+// the bodies the bar counts or the gate watches (./signals.mjs).
 let packGot = 0, packAt = 0;
 const later = createLaterHold({
   busy: () => inflight,
   idleFor: () => {
-    const now = performance.now(), got = window.__fcOpeningPlan?.got ?? 0;
+    const now = performance.now(), plan = window.__fcOpeningPlan;
+    let got = plan?.got ?? 0;
+    for (const bytes of Object.values(plan?.seen ?? {})) got += bytes;
     if (got !== packGot) { packGot = got; packAt = now; }
     return now - Math.max(lastMove, packAt, loadSignals.streamedAt());
   },
@@ -186,7 +190,8 @@ if (ON || LEARN) {
         }).catch(() => fetch0(input, init)), turn?.near === true);
       }
       const p = track(fetch0(input, init), turn?.near === true);
-      if (!playable) p.then((r) => countBody(url, r), () => {}); // (the loading bar counts the start's large files as they arrive)
+      // (the loading bar counts the start's large files as they arrive; the hold above watches the models and pictures)
+      if (!playable) p.then((r) => countBody(url, r, HEAVY.test(url)), () => {});
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
       return p;
     };

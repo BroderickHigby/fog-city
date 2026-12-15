@@ -65,6 +65,25 @@ test('the body of a file the bar asked for is counted as it arrives; the game re
   assert.equal(loadSignals.streamed('assets/cab.glb'), 0);
 });
 
+test('the gate watches its own large files arrive, whether the bar counts them or not', async () => {
+  // No bar (?loadBar=0, or before it starts), or a file below the bar's size: the body still tells the
+  // gate that the line is busy, and the game reads it whole.
+  countStreams(null);
+  const from = performance.now();
+  const crowd = inParts([800, 900]);
+  countBody('https://example.test/game/city-assets/models/humanoid-crowd.glb', crowd, true);
+  assert.equal((await crowd.arrayBuffer()).byteLength, 1700);
+  await settle();
+  assert.ok(loadSignals.streamedAt() >= from, 'a watched body moves the gate\'s clock');
+  assert.equal(loadSignals.streamed('city-assets/models/humanoid-crowd.glb'), 0, 'the bar counts only what it asked for');
+  // With the bar on, a watched file it does not count is not counted either.
+  countStreams((url) => (url.endsWith('/cab.glb') ? 'assets/cab.glb' : null));
+  countBody('https://example.test/game/city-assets/models/humanoid-crowd.glb', inParts([300]), true);
+  await settle();
+  assert.equal(loadSignals.streamed('city-assets/models/humanoid-crowd.glb'), 0);
+  countStreams(null);
+});
+
 test('a body that was read already is only not counted', async () => {
   countStreams(() => 'assets/used.bin');
   const used = inParts([100]);

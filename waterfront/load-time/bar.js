@@ -50,8 +50,8 @@ export function recall(text) {
 export function remember(result, before) {
   if (!result) return null;
   const out = { v: 1 };
-  // The last two stages run with every file in hand. The earlier ones are the device's own only on a fast connection.
-  const keys = result.fast ? ['first', ...STAGES.slice(1)] : ['built', 'playable'];
+  // Only the stages whose time was the device's own and not the downloads' (progress.mjs result).
+  const keys = result.own ?? ['built', 'playable'];
   for (const key of ['first', ...STAGES.slice(1)]) {
     const old = before?.[key], now = keys.includes(key) ? result[key] : undefined;
     const value = now > 0 && old > 0 ? old + (now - old) * LEARN : now > 0 ? now : old;
