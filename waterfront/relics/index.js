@@ -83,5 +83,7 @@ export function attachRelics(ctx) {
     }],
     list: () => hunt.list(),
     nearest: (x, z) => hunt.nearest(x, z),
+    /** The hunt's status (the same object every frame; read only): waterfront/loop-sounds paces the radar's ping by its band and distance. */
+    radar: () => hunt.status,
   };
 }
