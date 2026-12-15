@@ -1,0 +1,170 @@
+// LC_ALL=C node --test waterfront/career/rewards.spec-node.mjs
+// The career's prizes: which item at which rank, relic set and city step; back pay for an old save; a reload
+// grants nothing twice (the real progress store on a fake storage); none is for sale; the words.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PRIZES, prizeAtRank, rankPrizes, nextRankPrize, relicSets, holds, earnedBy, toGrant, prizeName, whereText, rankLine, prizeNote, nextPrizeText, prizeRows } from './rewards.mjs';
+import { RANKS, MAX_RANK, standing } from './ranks.mjs';
+import { RELICS, SETS } from '../relics/relics.mjs';
+import { CITY_STEPS } from '../streets-driven/rules.mjs';
+import { EARNED, forSale, itemOf } from '../progress/catalog.mjs';
+import { HORN_SOUNDS } from '../progress/horns.mjs';
+import { createProgressStore } from '../progress/store.mjs';
+import { canBuy } from '../progress/shop.mjs';
+import { memoryStorage } from '../progress/test-helpers.mjs';
+
+const ids = (list) => list.map((it) => it.id);
+const setIds = (set) => RELICS.filter((r) => r.set === set).map((r) => r.id);
+const quiet = { warn: () => {} };
+
+test('ten rank prizes, every third rank from 3 to 30: the first in the first session, the best at the top', () => {
+  const ranks = PRIZES.filter((it) => it.earn.by === 'rank').map((it) => it.earn.rank);
+  assert.deepEqual(ranks, [3, 6, 9, 12, 15, 18, 21, 24, 27, 30]);
+  assert.equal(RANKS[3 - 1].xp, 250, 'rank 3 is a few fares away');
+  assert.equal(Math.max(...ranks), MAX_RANK);
+  assert.equal(prizeAtRank(3).id, 'curb-scrape-silver');
+  assert.equal(prizeAtRank(6).id, 'marine-layer-pearl');
+  assert.equal(prizeAtRank(30).id, 'medallion-gold');
+  assert.equal(prizeAtRank(4), null);
+  // (the early ones are paints: a new driver sees the prize on the cab)
+  assert.deepEqual([3, 6, 9].map((n) => prizeAtRank(n).kind), ['paint', 'paint', 'paint']);
+});
+
+test('one prize for each relic set, of its era, and one for all fifty; the names are the relic sets\' own', () => {
+  for (const s of SETS) {
+    const mine = PRIZES.filter((it) => it.earn.by === 'relic-set' && it.earn.set === s.id);
+    assert.equal(mine.length, 1, s.id);
+    assert.equal(mine[0].earn.name, s.name, s.id);
+  }
+  assert.equal(PRIZES.filter((it) => it.earn.by === 'relic-set').length, SETS.length);
+  const all = PRIZES.filter((it) => it.earn.by === 'relic-all');
+  assert.equal(all.length, 1);
+  assert.equal(all[0].earn.count, RELICS.length);
+});
+
+test('the city prizes sit on the streets module\'s own city milestones: 10% and 25%', () => {
+  const steps = PRIZES.filter((it) => it.earn.by === 'city').map((it) => it.earn.percent);
+  assert.deepEqual(steps, [10, 25]);
+  for (const p of steps) assert.ok(CITY_STEPS.includes(p), String(p));
+});
+
+test('cosmetic only and never sold: paints and horns, no price, no purchase, every horn synthesized', () => {
+  assert.equal(PRIZES.length, EARNED.length);
+  const sale = new Set(forSale().map((it) => it.kind + ':' + it.id));
+  for (const it of PRIZES) {
+    assert.ok(it.kind === 'paint' || it.kind === 'horn', it.id);
+    assert.equal(it.price, null, it.id);
+    assert.ok(!sale.has(it.kind + ':' + it.id), it.id);
+    assert.equal(canBuy(it, 1e9, { paint: [], horn: [], upgrade: [], car: [] }).ok, false, it.id);
+    assert.equal(itemOf(it.kind, it.id), it, it.id);
+    if (it.kind === 'horn') assert.ok(HORN_SOUNDS[it.id], it.id);
+  }
+});
+
+test('rankPrizes and nextRankPrize: several ranks at once, the next one to aim for', () => {
+  assert.deepEqual(ids(rankPrizes(1, 12)), ['curb-scrape-silver', 'marine-layer-pearl', 'graveyard-navy', 'tip-jar']);
+  assert.deepEqual(ids(rankPrizes(2, 3)), ['curb-scrape-silver']);
+  assert.deepEqual(rankPrizes(3, 5), []);
+  assert.deepEqual(rankPrizes(12, 12), []);
+  assert.equal(nextRankPrize(1).rank, 3);
+  assert.equal(nextRankPrize(3).rank, 6, 'rank 3 reached: the next prize is at 6');
+  assert.equal(nextRankPrize(29).item.id, 'medallion-gold');
+  assert.equal(nextRankPrize(30), null);
+  assert.equal(nextPrizeText(7), 'Rank 9 prize: Graveyard shift navy paint');
+  assert.equal(nextPrizeText(30), null);
+});
+
+test('a relic set is done when every relic of it is found; all fifty is the whole collection', () => {
+  assert.deepEqual([...relicSets([]).sets], []);
+  assert.equal(relicSets([]).all, false);
+  const dotcom = setIds('dotcom');
+  assert.equal(dotcom.length, 10);
+  assert.deepEqual([...relicSets(dotcom).sets], ['dotcom']);
+  assert.deepEqual([...relicSets(dotcom.slice(1)).sets], [], 'nine of ten is not the set');
+  assert.deepEqual([...relicSets([...dotcom, ...setIds('ai'), 'no-such-relic']).sets].sort(), ['ai', 'dotcom']);
+  const every = relicSets(RELICS.map((r) => r.id));
+  assert.equal(every.sets.size, SETS.length);
+  assert.equal(every.all, true);
+  assert.equal(holds(itemOf('paint', 'boom-and-bust'), { relics: RELICS.map((r) => r.id) }), true);
+  assert.equal(holds(itemOf('horn', 'dial-up'), { relics: new Set(dotcom) }), true);
+});
+
+test('back pay: a save at rank 12 with the Dot-com set and 12% of the city gets exactly what it earned', () => {
+  const facts = { rank: 12, relics: setIds('dotcom'), city: 12.4 };
+  assert.deepEqual(ids(earnedBy(facts)), ['curb-scrape-silver', 'marine-layer-pearl', 'graveyard-navy', 'tip-jar', 'street-sign-green', 'dial-up']);
+  assert.deepEqual(ids(toGrant({ rank: 1 })), []);
+  assert.deepEqual(ids(toGrant({ rank: 2, city: null })), [], 'no rank 3 yet, the city not known yet');
+  assert.deepEqual(ids(toGrant({ rank: 30, city: 100, relics: RELICS.map((r) => r.id) })), ids(PRIZES), 'everything at the very end');
+  // (what the store owns is not granted again)
+  assert.deepEqual(ids(toGrant(facts, (kind, id) => id === 'tip-jar' || id === 'dial-up')), ['curb-scrape-silver', 'marine-layer-pearl', 'graveyard-navy', 'street-sign-green']);
+  // (an owns() that throws grants rather than loses: the store's own grant is idempotent)
+  assert.equal(toGrant({ rank: 3 }, () => { throw new Error('x'); }).length, 1);
+});
+
+test('idempotent across reloads: the progress store grants each prize once, and says so', () => {
+  const storage = memoryStorage();
+  const facts = { rank: 12, relics: setIds('apps'), city: 26 };
+  const first = createProgressStore(storage, quiet);
+  const want = toGrant(facts, first.owns);
+  assert.equal(want.length, 4 + 1 + 2);
+  for (const it of want) assert.equal(first.grant(it.kind, it.id, 'career'), true, it.id);
+  for (const it of want) assert.equal(first.grant(it.kind, it.id, 'career'), false, it.id + ' twice');
+  // (a reload: a new store on the same storage)
+  const again = createProgressStore(storage, quiet);
+  assert.deepEqual(toGrant(facts, again.owns), []);
+  for (const it of want) {
+    assert.equal(again.grant(it.kind, it.id, 'career'), false, it.id + ' after a reload');
+    assert.equal(again.get().grants[it.kind + ':' + it.id], 'career');
+  }
+  assert.equal(again.get().owned.paint.filter((id) => id === 'curb-scrape-silver').length, 1);
+  // (the next rank prize comes on its own)
+  assert.deepEqual(ids(toGrant({ ...facts, rank: 15 }, again.owns)), ['robot-small-talk']);
+  // (an earned paint can be chosen like any owned one)
+  assert.equal(again.choose('paint', 'marine-layer-pearl'), true);
+  assert.equal(createProgressStore(storage, quiet).get().chosen.paint, 'marine-layer-pearl');
+});
+
+test('the words: the note names the prize and where it is; short enough for the HUD card', () => {
+  const pearl = itemOf('paint', 'marine-layer-pearl'), dial = itemOf('horn', 'dial-up');
+  assert.equal(prizeName(pearl), 'Marine layer pearl paint');
+  assert.equal(whereText(dial), 'In the garage, Horn');
+  assert.equal(rankLine([pearl]), 'Prize: Marine layer pearl paint · in the garage');
+  assert.equal(rankLine([pearl, dial]), 'Prizes: Marine layer pearl and Dial-up · in the garage');
+  assert.equal(rankLine(rankPrizes(1, 12)), '4 prizes · in the garage');
+  assert.equal(rankLine([]), null);
+  assert.deepEqual(prizeNote([dial], { by: 'relic-set', name: 'Dot-com' }), { label: 'Dot-com set · prize', title: 'Dial-up horn is yours', line: 'In the garage, Horn' });
+  assert.deepEqual(prizeNote([itemOf('paint', 'street-sign-green')], { by: 'city', percent: 10 }), { label: '10% of the city · prize', title: 'Street sign green paint is yours', line: 'In the garage, Paint' });
+  assert.equal(prizeNote(rankPrizes(1, 9)).title, '3 prizes are yours');
+  assert.equal(prizeNote(rankPrizes(1, 9)).line, 'For what you have done so far · in the garage');
+  assert.equal(prizeNote([]), null);
+  for (const it of PRIZES) {
+    assert.ok(prizeName(it).length <= 28, prizeName(it));
+    assert.ok(rankLine([it]).length <= 52, rankLine([it]));
+    assert.ok(prizeNote([it]).title.length <= 36, prizeNote([it]).title);
+  }
+});
+
+test('the taste rules a list can check: invented names, US spelling, nothing touchy', () => {
+  const brands = /\b(uber|lyft|waymo|cruise|tesla|google|apple|iphone|android|muni|bart|aol|netscape|yahoo|bitcoin|ethereum|openai|chatgpt|gpt|nvidia|pets\.com|webvan|twitter|facebook|myspace|flickr|digg|instagram|tinder|captcha|recaptcha|windows|nokia|starbucks)\b/i;
+  const british = /\b(colour|grey|kerb|tyre|centre|metre|neighbour|favourite)\b/i;
+  const touchy = /\b(poor|poverty|crime|criminal|homeless|evict\w*|gentrif\w*|drugs?|gun|shoot\w*|kill\w*)\b/i;
+  for (const it of PRIZES) for (const text of [it.name, it.about]) {
+    assert.ok(!brands.test(text), it.id + ': ' + text);
+    assert.ok(!british.test(text), it.id + ': ' + text);
+    assert.ok(!touchy.test(text), it.id + ': ' + text);
+  }
+});
+
+test('prizeRows: what the Career page shows, with the garage and without it', () => {
+  const s = standing(5_300); // rank 9
+  const rows = prizeRows({ rank: s.rank, relics: [], city: 3 }, null);
+  assert.equal(rows.length, PRIZES.length);
+  assert.deepEqual(rows.filter((r) => r.earned).map((r) => r.item.id), ['curb-scrape-silver', 'marine-layer-pearl', 'graveyard-navy']);
+  assert.ok(rows.every((r) => !r.owned && !r.inUse));
+  assert.equal(rows.find((r) => r.item.id === 'tip-jar').label, 'Rank 12');
+  const data = { owned: { paint: ['taxi-yellow', 'curb-scrape-silver'], horn: ['stock'] }, chosen: { paint: 'curb-scrape-silver', horn: 'stock' } };
+  const withGarage = prizeRows({ rank: 3 }, data);
+  const silver = withGarage.find((r) => r.item.id === 'curb-scrape-silver');
+  assert.deepEqual([silver.earned, silver.owned, silver.inUse], [true, true, true]);
+  assert.equal(withGarage.find((r) => r.item.id === 'marine-layer-pearl').earned, false);
+});

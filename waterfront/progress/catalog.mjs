@@ -48,7 +48,7 @@ export const PAINTS = Object.freeze([
   paint('painted-lady', 'Painted lady', 'Lavender body, cream roof. Very Alamo Square.', 60000, '#8b77b8', { finish: 'two-tone', top: '#f3ead8' }),
   // (earned, never sold: a career rank, a relic set, all the relics, a share of the city driven)
   paint('curb-scrape-silver', 'Curb-scrape silver', 'A silver that hides the scrapes from every curb you hug.', null, '#b9c0c6', { earn: byRank(3) }),
-  paint('marine-layer-pearl', 'Marine layer pearl', 'A soft grey pearl that rolls in like the fog at four o\'clock.', null, '#a3aeb7', { finish: 'pearl', earn: byRank(6) }),
+  paint('marine-layer-pearl', 'Marine layer pearl', 'A soft gray pearl that rolls in like the fog at four o\'clock.', null, '#a3aeb7', { finish: 'pearl', earn: byRank(6) }),
   paint('graveyard-navy', 'Graveyard shift navy', 'A blue so dark it is nearly 3 a.m.', null, '#16213f', { earn: byRank(9) }),
   paint('presto-plum', 'Hey presto plum', 'Now you see the traffic jam. Now you do not.', null, '#5b2552', { earn: byRank(18) }),
   paint('motorcade-black', 'Motorcade black', 'Black below, silver on top. The motorcade is just you.', null, '#121418', { finish: 'two-tone', top: '#c3c9cf', earn: byRank(24) }),
