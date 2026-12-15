@@ -70,27 +70,27 @@ jobs:
           xcrun simctl list runtimes | grep -i -E "vision|xros" || echo "no visionOS simulator runtime yet"
           sw_vers; uname -m
       - name: Swift drive kit tests (macOS host, the game's code under JavaScriptCore)
+        env:
+          FOGCITY_SKIP_REALITYKIT: "1"
         run: swift test --package-path visionos/FogCityDriveKit 2>&1 | tee "$RUNNER_TEMP/kit-tests.log"
       - name: Tick timing with JavaScriptCore's JIT off (the headset runs JSC without JIT in apps)
         if: ${{ !cancelled() }}
         env:
           JSC_useJIT: "false"
         run: swift test --package-path visionos/FogCityDriveKit --filter DriveCoreTests/testATickFitsWellInsideAFrame 2>&1 | grep -E "JSC tick|passed|failed" || true
-      - name: Compile the app for visionOS (device SDK, unsigned)
+      - name: Type-check the kit and the app against the visionOS SDK
+        # The Intel image lists the visionOS SDK but has no visionOS destination, so compile with
+        # swiftc directly: the kit as a module, then every app source against it.
         if: ${{ !cancelled() }}
         run: |
-          if ! xcodebuild -showsdks | grep -q xros; then echo "::warning::no visionOS SDK on this image; app compile left to the arm64 job"; exit 0; fi
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
-            && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg" && XG="$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" \
-            || { brew install xcodegen && XG=xcodegen; }
-          (cd visionos/FogCityVision && "$XG")
-          cd visionos/FogCityVision
-          status=0
-          xcodebuild build -project FogCityVision.xcodeproj -scheme FogCityVision \
-            -destination 'generic/platform=visionOS' -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build-device.log" 2>&1 || status=$?
-          grep -E "error:|warning: .*/visionos/|\*\* BUILD" "$RUNNER_TEMP/build-device.log" | head -300 || true
-          exit $status
+          if ! xcodebuild -showsdks | grep -q xros; then echo "::warning::no visionOS SDK on this image"; exit 0; fi
+          SDK=$(xcrun --sdk xros --show-sdk-path)
+          MODS="$RUNNER_TEMP/xros-modules"; mkdir -p "$MODS"
+          xcrun --sdk xros swiftc -parse-as-library -module-name FogCityDriveKit -target arm64-apple-xros2.0 -sdk "$SDK" -swift-version 5 \
+            -emit-module -emit-module-path "$MODS/FogCityDriveKit.swiftmodule" visionos/FogCityDriveKit/Sources/FogCityDriveKit/*.swift
+          xcrun --sdk xros swiftc -typecheck -parse-as-library -module-name FogCityVision -target arm64-apple-xros2.0 -sdk "$SDK" -swift-version 5 \
+            -I "$MODS" visionos/FogCityVision/Sources/*.swift
+          echo "visionOS type-check passed"
       - if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -123,6 +123,8 @@ jobs:
           xcodebuild -showsdks | grep -i -E "xr|vision" || echo "no visionOS SDK in this image"
           xcrun simctl list runtimes | grep -i -E "vision|xros" || echo "no visionOS simulator runtime yet"
           sw_vers; uname -m
+      - name: Swift drive kit tests on Apple silicon (RealityKit builds the cab, landmarks and city)
+        run: swift test --package-path visionos/FogCityDriveKit 2>&1 | tee "$RUNNER_TEMP/kit-tests-arm64.log"
       - name: Generate the Xcode project
         if: ${{ !cancelled() }}
         run: |

@@ -3,6 +3,7 @@ import simd
 @testable import FogCityDriveKit
 #if canImport(RealityKit)
 import RealityKit
+import Metal
 #endif
 
 /// The exported scene (node visionos/tools/export-scene.mjs) reads and builds.
@@ -50,8 +51,16 @@ final class SceneTests: XCTestCase {
     }
 
     #if canImport(RealityKit)
+    /// RealityKit needs a working Metal device: hosted Intel Mac VMs crash inside it (signal 8), so
+    /// that job sets FOGCITY_SKIP_REALITYKIT and leaves these to the Apple silicon job.
+    func requireRealityKit() throws {
+        if ProcessInfo.processInfo.environment["FOGCITY_SKIP_REALITYKIT"] != nil { throw XCTSkip("RealityKit skipped on this host (FOGCITY_SKIP_REALITYKIT)") }
+        if MTLCreateSystemDefaultDevice() == nil { throw XCTSkip("no Metal device") }
+    }
+
     @MainActor
     func testRealityKitBuildsTheCabAndTheFerryBuilding() throws {
+        try requireRealityKit()
         let scene = try manifest()
         let builder = FCMeshBuilder()
         let cab = try builder.entity(for: FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.cab.file)), name: "cab")
@@ -65,6 +74,7 @@ final class SceneTests: XCTestCase {
 
     @MainActor
     func testRealityKitBuildsTheCity() throws {
+        try requireRealityKit()
         let scene = try manifest()
         let builder = FCMeshBuilder()
         let t0 = Date()
