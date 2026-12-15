@@ -21,8 +21,13 @@
 //             `maxDistance`; `mapSize` texels, `radius` filter softness in texels, `edge` share of the map
 //             over which the shadow fades out at its border.
 //   anisotropy  texture filtering at grazing angles (the renderer's maximum caps it); mipBias < 0 is sharper.
-//   sharpen   contrast-adaptive sharpening of the finished picture, 0 (off) to 1.
-//   grade     display-space finish: contrast around mid grey, saturation.
+//   sharpen   contrast-adaptive sharpening of the finished picture, 0 (off) to 1; an edge never grows a
+//             rim brighter or darker than its neighbours (look/grade.mjs).
+//   grade     display finish (look/grade.mjs), on the picture three tone mapped once (ACES, exposure 1.0):
+//             `contrast` on the brightness only, around the 18 % grey card (which stays at display 0.5),
+//             through the film curve's own shoulder, so hues stay as rendered; `saturation` (1 as
+//             rendered); `rolloff` the tint a highlight whose every channel is bright loses toward white
+//             (0 none); `dither` codes of fixed noise before the 8-bit screen (0 off).
 //   weather   per weather id: sun, sky-light (hemisphere) and reflection (scene.environmentIntensity)
 //             multipliers, the haze (scene fog density) multiplier, and optionally shadowReach (a
 //             multiplier on the shadow's reach: moonlight shadows need not reach far). These change the light itself, so they apply on every level that has a sun.
@@ -99,6 +104,13 @@ const CINEMA = {
   lights: { pools: 1.9, heads: 1.6, floods: 1.0, coit: 1.2, coitCrown: 0.8 },
 };
 
+// The display finish of Medium, High and Ultra (grade-tonemap 2026-12-15). Before: contrast 1.12 on each channel
+// and saturation 1.05, which also pushed the mid-tone blues and greens (sky, bay, lawns) away from grey,
+// past the colours the sky presets ask for. Now the contrast acts on brightness alone, stronger above mid grey
+// (sunlit surfaces gain range up the film shoulder; shade about as deep as before), the colours stay as
+// rendered, pale highlights go toward white, and the 8-bit screen gets a code of dither.
+const GRADE = Object.freeze({ contrast: 1.2, saturation: 1, rolloff: 0.35, dither: 1 });
+
 const TABLE = {
   low: {
     post: false, msaa: 0,
@@ -106,7 +118,7 @@ const TABLE = {
     shadow: { on: false, mapSize: 1024, distance: 60, heightGain: 0, maxDistance: 60, radius: 1, edge: 0.05, intensity: 0.7 },
     anisotropy: 4, mipBias: 0,
     sharpen: 0,
-    grade: { contrast: 1, saturation: 1 },
+    grade: { contrast: 1, saturation: 1, rolloff: 0, dither: 0 },
     cinema: CINEMA_OFF,
   },
   // (?quality=medium, the level a MacBook Air gets: air-perf 2026-12-01. High's light, shade and grade, with
@@ -118,7 +130,7 @@ const TABLE = {
     shadow: { on: true, mapSize: 3072, distance: 80, heightGain: 2.2, maxDistance: 450, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 8, mipBias: -0.2,
     sharpen: 0.3,
-    grade: { contrast: 1.12, saturation: 1.05 },
+    grade: GRADE,
     cinema: CINEMA_OFF,
   },
   high: {
@@ -127,7 +139,7 @@ const TABLE = {
     shadow: { on: true, mapSize: 3072, distance: 80, heightGain: 2.2, maxDistance: 450, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 16, mipBias: -0.2,
     sharpen: 0.3,
-    grade: { contrast: 1.12, saturation: 1.05 },
+    grade: GRADE,
     cinema: CINEMA_OFF,
   },
   ultra: {
@@ -136,7 +148,7 @@ const TABLE = {
     shadow: { on: true, mapSize: 4096, distance: 150, heightGain: 4, maxDistance: 1000, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 16, mipBias: -0.3,
     sharpen: 0.35,
-    grade: { contrast: 1.12, saturation: 1.05 },
+    grade: GRADE,
     cinema: CINEMA_OFF,
   },
   // the trailer level: ultra's light and shade, a finer picture, and the cinema finish
@@ -148,7 +160,7 @@ const TABLE = {
     // dark towers, which shimmer and look noisy close up at a negative bias; trailer review 2026-12-01)
     anisotropy: 16, mipBias: 0.25,
     sharpen: 0.1,
-    grade: { contrast: 1.1, saturation: 1.04 },
+    grade: { contrast: 1.1, saturation: 1.04, rolloff: 0, dither: 0 },
     cinema: CINEMA,
   },
 };
