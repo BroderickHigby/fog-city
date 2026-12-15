@@ -30,12 +30,41 @@ import { createDriveCore } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
+import { Color, CylinderGeometry, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { bottleGeometry, BOTTLE, BOTTLE_LIGHT } from '../../waterfront/race/pickups-view.js';
+import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
 export const SCENE_FORMAT = 'fog-city-vision-scene';
 export const SCENE_FORMAT_VERSION = 1;
 const CAB_MODEL = 'waterfront/assets/cab/cab-open.glb';
+/**
+ * A rival's car as the web game draws the race's field (waterfront/race/field-game.js, a browser file:
+ * the drift guard test reads these lines there): the street fleet's model of its family (the taxi
+ * sedan is the sedan), and with no seated driver the glass goes dark.
+ */
+/**
+ * A NOS cell as waterfront/race/pickups-view.js draws it: the game's own bottle (bottleGeometry) over
+ * the road, floating and turning. Its metal finish and these numbers are not exported there (the
+ * drift guard test reads their lines). The bottle's label atlas is a canvas the browser draws, so
+ * until it is captured from the running game the bottle takes its cell colour from the slice.
+ */
+export const CELL_VIEW = Object.freeze({ hover: .9, bob: .05, spin: Object.freeze({ boost: .75, gold: 1.05 }), metalness: .9, roughness: .25 });
+/**
+ * The finish gate as waterfront/race/index.js finishGate builds it: two posts and a chequered banner
+ * across the road, facing the road's way over ±`span` m. The web's banner also carries the word
+ * FINISH, which the browser's canvas draws; the chequer and the block behind the word are here.
+ */
+export const GATE_VIEW = Object.freeze({
+  margin: .6, span: 15,
+  post: Object.freeze({ top: .16, bottom: .2, height: 6.2, sides: 10, colour: '#2a2f33', roughness: .6, metalness: .4 }),
+  banner: Object.freeze({ height: 1.1, lift: 5.4, size: [512, 64], check: 16, light: '#f4f1e8', dark: '#16181a', block: [176, 8, 160, 48], blockColour: '#d4127a' }),
+});
+export const RIVAL_VIEW = Object.freeze({
+  model: (id) => `public/models/waterfront-fleet/${id === 'taxi-sedan' ? 'sedan' : id}.glb`,
+  darkGlass: Object.freeze({ color: '#0d1014', opacity: .92 }),
+});
 /** The game's clear-weather sky, baked from its sky shader by ios/Tools/marina-sky.mjs (Apple packaging, reused by reference). */
 const SKY_IMAGE = 'ios/FogCity/Assets/MarinaSky.png';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -520,6 +549,73 @@ async function readModel(path, { keepNodes = false } = {}) {
   return { images, materials, nodes };
 }
 
+/** A three.js geometry as one FCMesh part (three's uvs are bottom-left, as FCMesh's), moved by (dx, dy, dz) after a turn of `yaw` about +y. */
+function geometryPart(geo, material, { dx = 0, dy = 0, dz = 0, yaw = 0 } = {}) {
+  const pos = geo.attributes.position, nrm = geo.attributes.normal, uv = geo.attributes.uv;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const positions = [], normals = [], uvs = uv ? [] : null;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
+    positions.push(round(c * x + s * z + dx, 5), round(y + dy, 5), round(-s * x + c * z + dz, 5));
+    normals.push(round(c * nx + s * nz, 5), round(ny, 5), round(-s * nx + c * nz, 5));
+    if (uvs) uvs.push(round(uv.getX(i), 6), round(uv.getY(i), 6));
+  }
+  const indices = geo.index ? Array.from(geo.index.array) : Array.from({ length: pos.count }, (_, i) => i);
+  return { material, positions, normals, uvs, indices };
+}
+const linear = (hex) => { const c = new Color().set(hex); return [round(c.r, 5), round(c.g, 5), round(c.b, 5)]; };
+const plainMaterial = (name, base, extra = {}) => ({
+  name, base: [...base, 1], baseTex: null, metallic: 0, roughness: 1, mrTex: null, normalTex: null, normalScale: 1, occlusionTex: null,
+  emissive: [0, 0, 0], emissiveTex: null, alpha: 'opaque', cutoff: .5, doubleSided: false, clearcoat: 0, clearcoatRoughness: 0, wrap: 'repeat', uvSet: 0, ...extra,
+});
+
+/** The race's NOS bottles: the game's bottle, one node for each type of cell in its colour. */
+function exportCells(def) {
+  const types = Object.entries(def.cell.types);
+  const materials = types.map(([type, t]) => {
+    const base = linear(t.colour);
+    return plainMaterial(`nos-${type}`, base, { metallic: CELL_VIEW.metalness, roughness: CELL_VIEW.roughness, emissive: base.map((v) => round(v * BOTTLE_LIGHT.emissive, 5)), doubleSided: true });
+  });
+  const bottle = bottleGeometry();
+  const nodes = types.map(([type], i) => ({ name: type, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: [geometryPart(bottle, i)] }));
+  return {
+    file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'race-cells' } }),
+    view: { file: 'race-cell.fcm', types: types.map(([type]) => type), hover: CELL_VIEW.hover, bob: CELL_VIEW.bob, spin: CELL_VIEW.spin, radius: def.cell.radius, top: round(BOTTLE.foot + BOTTLE.top, 4), triangles: (bottle.index?.count ?? bottle.attributes.position.count) / 3 },
+  };
+}
+
+/** The finish gate at the race's line, in the game's coordinates. */
+function exportGate(def, core) {
+  const G = GATE_VIEW, route = core.route, s = def.finish;
+  const p = route.at(s), half = route.street(s).width / 2 + G.margin;
+  const pa = route.at(s - G.span), pb = route.at(s + G.span);
+  const heading = Math.atan2(pb.x - pa.x, -(pb.z - pa.z));
+  const y = core.ground(p.x, p.z);
+  const [w, h] = G.banner.size, px = new Uint8Array(w * h * 3);
+  const rgb = (hex) => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+  const light = rgb(G.banner.light), dark = rgb(G.banner.dark), block = rgb(G.banner.blockColour), [bx, by, bw, bh] = G.banner.block;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const c = i >= bx && i < bx + bw && j >= by && j < by + bh ? block : (Math.floor(i / G.banner.check) + Math.floor(j / G.banner.check)) % 2 ? light : dark;
+    px.set(c, (j * w + i) * 3);
+  }
+  const images = [{ name: 'finish-banner', bytes: encodePNG(w, h, 3, px), mime: 'image/png' }];
+  const materials = [
+    plainMaterial('gate-post', linear(G.post.colour), { metallic: G.post.metalness, roughness: G.post.roughness }),
+    // (the web's banner is unlit, MeshBasicMaterial: here its picture is its own light)
+    plainMaterial('gate-banner', [0, 0, 0], { baseTex: 0, emissive: [1, 1, 1], emissiveTex: 0, doubleSided: true, wrap: 'clamp' }),
+  ];
+  const parts = [];
+  for (const side of [-1, 1]) {
+    const q = route.at(s, side * half);
+    parts.push(geometryPart(new CylinderGeometry(G.post.top, G.post.bottom, G.post.height, G.post.sides), 0, { dx: q.x, dy: core.ground(q.x, q.z) + G.post.height / 2, dz: q.z }));
+  }
+  parts.push(geometryPart(new PlaneGeometry(2 * half, G.banner.height), 1, { dx: p.x, dy: y + G.banner.lift, dz: p.z, yaw: -heading }));
+  return {
+    file: writeFCMesh({ materials, images, nodes: [{ name: 'finish-gate', parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts }], meta: { kind: 'race-gate' } }),
+    view: { file: 'race-gate.fcm', s, x: round(p.x, 3), y: round(y, 3), z: round(p.z, 3), heading: round(heading, 5), width: round(2 * half, 3) },
+  };
+}
+
 function placement(l) {
   const c = Math.cos(l.rotationY), s = Math.sin(l.rotationY), k = l.scale ?? 1;
   // translate * rotateY * scale, column-major
@@ -549,6 +645,41 @@ export async function exportScene(id = 'embarcadero') {
   files.set('cab.fcm', writeFCMesh({ ...cab, meta: { kind: 'cab' } }));
   const cabNode = cab.nodes.find((n) => n.name === 'cab');
   const wheelNode = (n) => ({ node: n.name, ...n.extras });
+  // The race's field (slice.race.field, the game's own): each rival's car is the fleet's mid model
+  // of its family (the tier the game draws from 32 m to 120 m; the headset's budget for up to seven
+  // cars) in the driver's paint, with the game's paint finish (taxi-lighting/fleet-materials.js
+  // fleetPaint) and dark glass. Wheels stay nodes, so the app turns them.
+  const rivals = [];
+  for (const entry of slice.race?.field ?? []) {
+    const source = RIVAL_VIEW.model(entry.model);
+    const model = await readModel(source, { keepNodes: true });
+    for (const m of model.materials) {
+      if (m.name === 'paint') {
+        const map = m.mrTex != null ? new Texture() : null;
+        const finish = fleetPaint(new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness }));
+        const c = new Color().set(entry.paint);
+        Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), 1], roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4) });
+      } else if (/glass/.test(m.name)) {
+        const c = new Color().set(RIVAL_VIEW.darkGlass.color);
+        Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), RIVAL_VIEW.darkGlass.opacity], baseTex: null, alpha: 'blend' });
+      }
+    }
+    const file = `rival-${entry.id}.fcm`;
+    files.set(file, writeFCMesh({ ...model, meta: { kind: 'rival', id: entry.id } }));
+    rivals.push({
+      id: entry.id, key: entry.key, name: entry.name, file, source, paint: entry.paint,
+      wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
+      triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+    });
+  }
+  // The race's NOS bottles and the gate at its line
+  let raceView = null;
+  if (slice.race) {
+    const cells = exportCells(slice.race), gate = exportGate(slice.race, createDriveCore(slice));
+    files.set(cells.view.file, cells.file);
+    files.set(gate.view.file, gate.file);
+    raceView = { rivals, cell: cells.view, gate: gate.view };
+  }
   // Bay FM and the city guide (waterfront/radio.js, bay-fm): the slice's playlist and the guide's
   // lines for the places along it, both hosts; copied so the app bundle carries only these.
   const audio = { radio: [], guide: {} };
@@ -598,6 +729,7 @@ export async function exportScene(id = 'embarcadero') {
     },
     audio,
     props,
+    race: raceView,
     files: hashes,
   };
   return { scene, files };

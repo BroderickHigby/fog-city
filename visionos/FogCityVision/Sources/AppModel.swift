@@ -19,6 +19,9 @@ final class AppModel {
         var name = ""
         var finishName = ""
     }
+    /// How many of the game's field of seven race. Three is the default: every rival runs the game's
+    /// full race driver each tick, and the full field still needs a frame-time check on the headset.
+    static let fields = [1, 3, 7]
 
     var phase: Phase = .launcher
     let drive: Drive
@@ -30,6 +33,14 @@ final class AppModel {
     var systemReduceMotion = false
     /// A controller is connected (the panel then says which buttons do what).
     var controllerConnected = false
+
+    /// The web game's opening race (the default, as the web game opens on its grid) or the sightseeing drive.
+    var raceOn: Bool
+    var rivalCount: Int
+    /// The race's key map is on (from the count to the line): the panel shows Drift and NOS.
+    var racing = false
+    /// How the race ended, for the finish card.
+    var raceResult: RaceResult?
 
     var controlMode: ControlMode
     var comfort: ComfortSettings
@@ -45,6 +56,13 @@ final class AppModel {
         d.set(bayFmOn ? "1" : "0", forKey: Keys.music)
         d.set(bayFmVoice ? "1" : "0", forKey: Keys.voice)
         d.set(bayFmHost, forKey: Keys.host)
+        d.set(raceOn ? "1" : "0", forKey: Keys.race)
+        d.set(rivalCount, forKey: Keys.rivals)
+    }
+
+    /// The next drive: the race from its grid (a fresh grid draw each time; the unattended run's is fixed) or the sightseeing drive.
+    func nextPlan() -> DrivePlan {
+        raceOn ? .race(rivals: rivalCount, seed: autodrive ? 1 : Int.random(in: 1...9_999)) : .cruise
     }
 
     /// Launch arguments for unattended runs (the cloud simulator check): -autostart YES -autodrive YES.
@@ -56,7 +74,7 @@ final class AppModel {
     enum Keys {
         // (the web game's localStorage keys, waterfront/radio.js, as exported in the slice's audio.bayFm.preferences)
         static let music = "bayFmOn", voice = "bayFmVoice", host = "bayFmHost"
-        static let controls = "visionControls", comfort = "visionComfort"
+        static let controls = "visionControls", comfort = "visionComfort", race = "visionRace", rivals = "visionRivals"
     }
 
     init() {
@@ -69,7 +87,10 @@ final class AppModel {
         bayFmOn = d.string(forKey: Keys.music) == "1"
         bayFmVoice = (d.string(forKey: Keys.voice) ?? "1") == "1"
         bayFmHost = d.string(forKey: Keys.host) ?? "a"
-        if autodrive { controlMode = .assisted; assist.moving = true }
+        raceOn = (d.string(forKey: Keys.race) ?? "1") == "1"
+        let saved = d.integer(forKey: Keys.rivals)
+        rivalCount = AppModel.fields.contains(saved) ? saved : 3
+        if autodrive { controlMode = .assisted; assist.moving = true; raceOn = true; rivalCount = 3 }
     }
 
     func send(_ command: Command) { commands.append(command) }

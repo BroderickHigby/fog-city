@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { bake, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT } from '../tools/capture-scenery.mjs';
+import { bake, corridorKey, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
@@ -19,7 +19,8 @@ const slice = JSON.parse(sliceText);
 
 test('the committed scenery record is a whole-route capture from the current game files', () => {
   assert.equal(manifest.format, SCENERY_FORMAT);
-  assert.equal(manifest.slice.version, slice.sliceVersion);
+  assert.equal(manifest.slice.id, slice.sliceId);
+  assert.equal(manifest.slice.corridor, corridorKey(slice), 'captured along the route the slice drives');
   assert.ok(manifest.capture.complete, 'every station of the route');
   assert.deepEqual(manifest.capturedFrom, inputTrees(), 'stale: run node visionos/tools/capture-scenery.mjs');
   const out = execFileSync(process.execPath, [fileURLToPath(new URL('../tools/capture-scenery.mjs', import.meta.url)), '--check'], { encoding: 'utf8' });

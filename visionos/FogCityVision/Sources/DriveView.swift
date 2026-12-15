@@ -16,7 +16,8 @@ struct DriveView: View {
             self.session = session
             content.add(session.root)
             session.attach(controlPanel: attachments.entity(for: "controls"), hud: attachments.entity(for: "hud"),
-                           pause: attachments.entity(for: "pause"), loading: attachments.entity(for: "loading"))
+                           pause: attachments.entity(for: "pause"), loading: attachments.entity(for: "loading"),
+                           race: attachments.entity(for: "race"))
             updates = content.subscribe(to: SceneEvents.Update.self) { event in
                 session.update(dt: event.deltaTime)
             }
@@ -27,6 +28,7 @@ struct DriveView: View {
             Attachment(id: "hud") { HUDView().environment(model) }
             Attachment(id: "pause") { PauseMenu().environment(model) }
             Attachment(id: "loading") { LoadingCard().environment(model) }
+            Attachment(id: "race") { RaceOverlay().environment(model) }
         }
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, now in model.systemReduceMotion = now }

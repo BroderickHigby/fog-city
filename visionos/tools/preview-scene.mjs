@@ -4,6 +4,7 @@
 // are right before they reach RealityKit.
 //
 //   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--chase]
+//   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,17 @@ const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const bridge = createBridge(sliceText);
 const target = opt('s', 0);
 let frame = bridge.frame();
-for (let i = 0; i < 60 * 400 && frame[21] < target; i++) frame = bridge.tick(MODES.assist, 14, 0, 0, 0);
+let rivals = [], cells = [];
+if (args.includes('--race')) {
+  // the opening race from its grid, the game's test driver at the wheel for --t seconds
+  const info = JSON.parse(bridge.startRace(opt('rivals', 3), 1));
+  for (let i = 0; i < 60 * opt('t', 0); i++) frame = bridge.tick(MODES.driver, 1);
+  const packed = bridge.rivals(1), n = POSE_FIELDS.length;
+  rivals = info.rivals.map((r, i) => ({ id: r.id, ...Object.fromEntries(POSE_FIELDS.map((k, j) => [k, packed[i * n + j]])) }));
+  cells = info.cells;
+} else {
+  for (let i = 0; i < 60 * 400 && frame[21] < target; i++) frame = bridge.tick(MODES.assist, 14, 0, 0, 0);
+}
 const pose = Object.fromEntries(bridge.pose(1, 1 / 60).map((v, i) => [POSE_FIELDS[i], v]));
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.fcm': 'application/octet-stream' };
@@ -31,7 +42,7 @@ const page = `<!doctype html><html><body style="margin:0;background:#000">
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
 <script type="module">
 import * as T from 'three';
-const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase};
+const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
 const scene = JSON.parse(await (await fetch(dir + 'scene.json')).text());
 const renderer = new T.WebGLRenderer({ antialias: true });
@@ -91,6 +102,25 @@ const chassis = new T.Group(), body = new T.Group(); world.add(chassis); chassis
 for (const o of cabRoots) if (o.parent === world) body.add(o);
 chassis.position.set(pose.x, pose.y, pose.z); chassis.rotation.set(pose.pitch, -pose.heading, -pose.roll, 'YXZ');
 body.position.y = pose.springOffset; body.rotation.set(pose.springPitch, 0, pose.springRoll);
+// the race's other cars, placed as the cab is (the web game's placeVehicle)
+for (const r of rivals) {
+  const entry = scene.race.rivals.find((x) => x.id === r.id);
+  const roots = await loadFCM(entry.file);
+  const ch = new T.Group(), bd = new T.Group(); world.add(ch); ch.add(bd);
+  for (const o of roots) if (o.parent === world) bd.add(o);
+  ch.position.set(r.x, r.y, r.z); ch.rotation.set(r.pitch, -r.heading, -r.roll, 'YXZ');
+  bd.position.y = r.springOffset; bd.rotation.set(r.springPitch, 0, r.springRoll);
+}
+// the race's NOS bottles over the road and the gate at its line
+if (cells.length && scene.race?.cell) {
+  const view = scene.race.cell, bottles = Object.fromEntries((await loadFCM(view.file)).map((o) => [o.name, o]));
+  for (const o of Object.values(bottles)) o.removeFromParent();
+  for (const c of cells) {
+    const b = bottles[c.kind].clone(); b.matrixAutoUpdate = true;
+    b.position.set(c.x, c.y + view.hover, c.z); b.rotation.y = c.id; world.add(b);
+  }
+  await loadFCM(scene.race.gate.file);
+}
 world.updateMatrixWorld(true);
 const camera = new T.PerspectiveCamera(chase ? 60 : 90, 1280 / 800, 0.05, 20000);
 const eye = new T.Vector3(...scene.cab.eye);

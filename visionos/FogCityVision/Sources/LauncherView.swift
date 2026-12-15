@@ -13,7 +13,7 @@ struct LauncherView: View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Fog City").font(.extraLargeTitle)
-                Text("\(model.drive.name), in the open-top taxi.")
+                Text(model.raceOn ? "The opening race: \(model.drive.name), in the open-top taxi." : "\(model.drive.name), in the open-top taxi.")
                     .font(.title3).foregroundStyle(.secondary)
             }
             SettingsForm()
@@ -21,7 +21,7 @@ struct LauncherView: View {
                 Button {
                     Task { await start() }
                 } label: {
-                    Label(model.phase == .loading ? "Loading the waterfront…" : "Start the drive", systemImage: "car.side.fill")
+                    Label(model.phase == .loading ? "Loading the waterfront…" : (model.raceOn ? "Start the race" : "Start the drive"), systemImage: "car.side.fill")
                         .frame(minWidth: 260)
                 }
                 .buttonStyle(.borderedProminent)
@@ -65,6 +65,21 @@ struct SettingsForm: View {
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 14) {
+            Picker("Drive", selection: $model.raceOn) {
+                Text("Opening race").tag(true)
+                Text("Sightseeing drive").tag(false)
+            }
+            .pickerStyle(.segmented)
+            if model.raceOn {
+                Picker("Rivals", selection: $model.rivalCount) {
+                    ForEach(AppModel.fields, id: \.self) { n in
+                        Text(n == 7 ? "7 rivals (full field)" : n == 1 ? "1 rival" : "\(n) rivals").tag(n)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("Race the web game's field, \(model.drive.name), for $1,000 at the line. Take the blue NOS bottles, drift the corners, tuck in behind a car for a tow. The choice applies from the next start.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Picker("Controls", selection: $model.controlMode) {
                 Text("Assisted").tag(ControlMode.assisted)
                 Text("Look and pinch").tag(ControlMode.gazePinch)
@@ -87,6 +102,8 @@ struct SettingsForm: View {
             }
         }
         .onChange(of: model.controlMode) { _, _ in model.savePreferences() }
+        .onChange(of: model.raceOn) { _, _ in model.savePreferences() }
+        .onChange(of: model.rivalCount) { _, _ in model.savePreferences() }
         .onChange(of: model.comfort) { _, _ in model.savePreferences() }
         .onChange(of: model.bayFmOn) { _, _ in model.savePreferences() }
         .onChange(of: model.bayFmVoice) { _, _ in model.savePreferences() }
@@ -95,11 +112,17 @@ struct SettingsForm: View {
     private var controlsHelp: String {
         switch model.controlMode {
         case .assisted:
-            return "The taxi's Ride Along driver steers and keeps the lane. Pinch Go to roll, choose the pace, change lanes. A controller's triggers also work."
+            return model.raceOn
+                ? "The game's careful race driver steers the race line. Choose the pace, change lanes, brake, and hold NOS for a burst. A controller's triggers also work."
+                : "The taxi's Ride Along driver steers and keeps the lane. Pinch Go to roll, choose the pace, change lanes. A controller's triggers also work."
         case .gazePinch:
-            return "Look at a pedal or steering button on the dashboard panel and pinch and hold it."
+            return model.raceOn
+                ? "Look at a pedal or steering button on the dashboard panel and pinch and hold it. In the race the panel adds Drift and NOS."
+                : "Look at a pedal or steering button on the dashboard panel and pinch and hold it."
         case .controller:
-            return "Left stick steers, right trigger accelerates, left trigger brakes and reverses, right bumper is the hand brake. Menu pauses, Y puts the car back on the road, View recenters."
+            return model.raceOn
+                ? "Left stick steers, right trigger accelerates, left trigger brakes. In the race the right bumper drifts and the left bumper or a click of the right stick fires NOS. Menu pauses, Y puts the car back on the road, View recenters."
+                : "Left stick steers, right trigger accelerates, left trigger brakes and reverses, right bumper is the hand brake. Menu pauses, Y puts the car back on the road, View recenters."
         }
     }
 }

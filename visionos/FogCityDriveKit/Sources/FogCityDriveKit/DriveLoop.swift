@@ -6,9 +6,68 @@ public enum DrivePhase: Equatable {
     case driving, paused, finished
 }
 
+/// What a drive is.
+public enum DrivePlan: Equatable {
+    /// The sightseeing drive: the street's taxi from the Ferry Building, no clock.
+    case cruise
+    /// The web game's opening race from its grid, against `rivals` of the game's field (0...7, in its order).
+    case race(rivals: Int, seed: Int)
+
+    public var isRace: Bool {
+        if case .race = self { return true }
+        return false
+    }
+}
+
 /// What the player asked for since the last frame (panels, controller buttons, keys).
+/// `restart` begins the loop's plan again; `start` changes the plan and begins it.
 public enum DriveCommand: Equatable {
     case recenter, recover, restart, togglePause, resume
+    case start(DrivePlan)
+}
+
+/// The race's part of the dashboard, in the web game's own words (DriveCore.raceText and the race's events).
+public struct RaceHUD: Equatable {
+    public var phase: RacePhase = .none
+    /// The count's label ("3", "2", "1") or "Go", while it shows.
+    public var count: String?
+    /// "2nd of 4"
+    public var place = ""
+    /// "▲ Dax 0.4 s · ▼ Priya Okonjo 1.2 s"
+    public var gap = ""
+    /// "0:48.3 · 1.2 km"
+    public var clock = ""
+    public var rows: [RaceText.Row] = []
+    /// NOS: whole bursts ready of `maxPips`, the meter 0...1, a burst firing now.
+    public var pips = 0
+    public var maxPips = 4
+    public var meter: Double = 0
+    public var firing = false
+    public var drifting = false
+    public var slipstream = false
+    /// The line beside the meter for what just happened ("NOS +25", "Near miss +5", "Launch +25").
+    public var note: String?
+    /// A rival's line ("Dax: …").
+    public var caption: String?
+    /// At the line ("You earned $1,000").
+    public var banner: String?
+    public init() {}
+}
+
+/// How a race ended, for the finish card.
+public struct RaceResult: Equatable {
+    /// "1st of 4"
+    public var title: String
+    /// "0:48.4"
+    public var clock: String
+    /// "You earned $1,000"
+    public var banner: String
+    public var place: Int
+    public var of: Int
+    public var seconds: Double
+    public var cents: Double
+    /// Who crossed first ("You", or a rival's name).
+    public var first: String?
 }
 
 /// The numbers and lines the dashboard shows.
@@ -19,6 +78,8 @@ public struct DriveHUD: Equatable {
     public var sight: String?
     public var sightLine: String?
     public var guide: String?
+    /// The race, from its count to the end of its result; nil in a free drive.
+    public var race: RaceHUD?
     public init() {}
 }
 
@@ -68,6 +129,8 @@ public final class DriveLoop {
         public var guide: GuideCue?
         /// A fresh dashboard, at 10 Hz.
         public var hud: DriveHUD?
+        /// The race's other cars between their last two ticks, in the order of core.race.rivals (none in a free drive).
+        public var rivals: [DrivePose]
     }
 
     public let core: DriveCore
@@ -77,9 +140,14 @@ public final class DriveLoop {
     public private(set) var phase: DrivePhase = .driving
     public private(set) var time: Double = 0
     public private(set) var guidePlayed: Set<String> = []
-    /// Finished drives start again by themselves (the unattended simulator run).
+    /// Finished drives start again by themselves, and a race is driven by the game's race test driver
+    /// (the unattended simulator run).
     public var autodrive = false
     public var recentered = false
+    /// What `restart` begins. A race the slice cannot run falls back to the free drive.
+    public private(set) var plan: DrivePlan
+    /// How the race ended, from the line until the next start.
+    public private(set) var result: RaceResult?
 
     private let controls = DriveControls()
     private var clock = FixedStepClock()
@@ -90,12 +158,52 @@ public final class DriveLoop {
     private var lastGuide: Double = -100
     private var guideLine: String?
     private var finishedAt: Double?
+    /// Seconds driven (not paused): the race's labels run on it.
+    private var driven: Double = 0
+    private var rivals: [DrivePose] = []
+    private var count: (label: String, until: Double)?
+    private var note: (text: String, until: Double)?
+    private var caption: (text: String, until: Double)?
+    private var banner: String?
 
-    public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>) {
+    public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise) {
         self.core = core
         self.slice = slice
+        self.plan = plan
         rig = CockpitRig(eye: eye)
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
+        if plan.isRace {
+            begin()
+            pose = core.pose(alpha: 1, dt: 1.0 / 90)
+            rig.snap()
+        }
+    }
+
+    /// Put the car at the plan's start: the race's grid with its count about to begin, or the free drive's start.
+    private func begin() {
+        _ = core.takeEvents()
+        result = nil
+        count = nil
+        note = nil
+        caption = nil
+        banner = nil
+        rivals = []
+        if case let .race(field, seed) = plan {
+            do {
+                try core.startRace(rivals: field, seed: seed)
+                rivals = core.rivalPoses(alpha: 1)
+                return
+            } catch {
+                plan = .cruise
+            }
+        }
+        core.reset()
+    }
+
+    /// The race's key map drives the car (from the count to the end of the banner at the line).
+    private func raceKeys(_ frame: DriveFrame) -> Bool {
+        guard core.race != nil else { return false }
+        return frame.racePhase == .countdown || frame.racePhase == .racing || frame.racePhase == .banner
     }
 
     public var calibration: RigCalibration {
@@ -119,9 +227,9 @@ public final class DriveLoop {
                 guard phase == .driving else { break }
                 fade = max(fade, 0.6)
                 core.recover()
-            case .restart:
-                core.reset()
-                _ = core.takeEvents()
+            case .restart, .start:
+                if case let .start(next) = command { plan = next }
+                begin()
                 clock.reset()
                 rig.snap()
                 vignette.reset()
@@ -148,20 +256,38 @@ public final class DriveLoop {
         var events: [DriveEvent] = []
         var ticks = 0
         if phase == .driving {
+            driven += dt
             let (steps, alpha) = clock.advance(by: dt)
-            let input = controls.input(mode: inputs.mode, pad: inputs.pad, touch: inputs.touch, assist: inputs.assist, keys: inputs.keys)
             for _ in 0..<steps {
-                frame = core.step(input)
+                frame = core.step(input(inputs, after: frame))
                 events += core.takeEvents()
             }
             ticks = steps
             pose = core.pose(alpha: alpha, dt: dt)
+            if core.race != nil { rivals = core.rivalPoses(alpha: alpha) }
             if frame.finished && abs(frame.speed) < 0.5 { phase = .finished; finishedAt = time }
         }
-        for event in events where event.type == "recover" {
-            fade = max(fade, 1)
-            fadeHold = 0.12
-            rig.snap()
+        for event in events {
+            switch event.type {
+            case "recover":
+                fade = max(fade, 1)
+                fadeHold = 0.12
+                rig.snap()
+            case "count", "go":
+                // (the game shows a count's label until the next and Go for a second)
+                if let label = event.label { count = (label, driven + 1) }
+            case "caption":
+                if let text = event.text { caption = ((event.who.map { $0 + ": " } ?? "") + text, driven + (event.seconds ?? 4)) }
+            case "finish":
+                banner = event.banner
+                result = RaceResult(title: event.title ?? "", clock: event.clock ?? "", banner: event.banner ?? "",
+                                    place: event.place ?? 0, of: event.of ?? 0, seconds: event.seconds ?? 0,
+                                    cents: event.cents ?? 0, first: event.first)
+            case "race-result":
+                banner = nil
+            default:
+                if let text = event.note { note = (text, driven + 1.6) }
+            }
         }
         let out = rig.update(pose: pose, dt: dt)
         let strength = phase == .driving ? vignette.update(frame: frame, dt: dt) : 0
@@ -177,12 +303,22 @@ public final class DriveLoop {
         }
         var hud: DriveHUD?
         hudClock += dt
-        if hudClock > 0.1 || cue != nil || restarted {
+        if hudClock > 0.1 || cue != nil || restarted || events.contains(where: { $0.type == "count" || $0.type == "go" || $0.type == "finish" }) {
             hudClock = 0
             hud = makeHUD(frame)
         }
         return Output(rig: out, pose: pose, frame: frame, ticks: ticks, events: events, vignette: strength, fade: fade,
-                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud)
+                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud, rivals: rivals)
+    }
+
+    /// This tick's controls. In a race: the game's race test driver when unattended, and after the
+    /// line the game's driver brings the car to a stop whatever the controls (the slice ends just past it).
+    private func input(_ inputs: Inputs, after frame: DriveFrame) -> DriveInput {
+        if core.race != nil {
+            if frame.finished { return .assist(cruise: 0, gas: 0, brake: 1, lane: 0) }
+            if autodrive { return .driver(boost: true) }
+        }
+        return controls.input(mode: inputs.mode, pad: inputs.pad, touch: inputs.touch, assist: inputs.assist, keys: inputs.keys, racing: raceKeys(frame))
     }
 
     private func makeHUD(_ frame: DriveFrame) -> DriveHUD {
@@ -196,6 +332,27 @@ public final class DriveLoop {
             hud.sightLine = sight.line
         }
         hud.guide = guideLine
+        if let info = core.race, frame.inRace, frame.racePhase != .over {
+            var race = RaceHUD()
+            race.phase = frame.racePhase
+            if let c = count, driven < c.until { race.count = c.label }
+            if let n = note, driven < n.until { race.note = n.text }
+            if let c = caption, driven < c.until { race.caption = c.text }
+            race.banner = banner
+            if let text = core.raceText() {
+                race.place = text.place
+                race.gap = text.gap
+                race.clock = text.clock
+                race.rows = text.rows
+            }
+            race.pips = frame.pips
+            race.maxPips = info.boost.pips
+            race.meter = info.boost.max > 0 ? min(1, max(0, frame[.boost] / info.boost.max)) : 0
+            race.firing = frame.boostFiring
+            race.drifting = frame.drifting
+            race.slipstream = frame.slipstream
+            hud.race = race
+        }
         return hud
     }
 }

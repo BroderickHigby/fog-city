@@ -3,9 +3,9 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "0a58b6ae3d16fba7"
+  "version": "0b507cf202012ef5"
  },
- "sceneVersion": "57fccac9310c8d73",
+ "sceneVersion": "48f354e6e9125e26",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -7155,6 +7155,252 @@
    "z": -1358.21
   }
  ],
+ "race": {
+  "rivals": [
+   {
+    "id": "dax",
+    "key": "race:dax",
+    "name": "Dax",
+    "file": "rival-dax.fcm",
+    "source": "public/models/waterfront-fleet/riptide-spider.glb",
+    "paint": "#d4127a",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.335,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.335,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.355,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.355,
+      "steer": false
+     }
+    ],
+    "triangles": 6759
+   },
+   {
+    "id": "priya",
+    "key": "race:priya",
+    "name": "Priya Okonjo",
+    "file": "rival-priya.fcm",
+    "source": "public/models/waterfront-fleet/longshore-roadster.glb",
+    "paint": "#159994",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.34,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.34,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.35,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.35,
+      "steer": false
+     }
+    ],
+    "triangles": 6810
+   },
+   {
+    "id": "moss",
+    "key": "race:moss",
+    "name": "Moss Calder",
+    "file": "rival-moss.fcm",
+    "source": "public/models/waterfront-fleet/sedan.glb",
+    "paint": "#30333b",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.34,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.34,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.34,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.34,
+      "steer": false
+     }
+    ],
+    "triangles": 6474
+   },
+   {
+    "id": "juno",
+    "key": "race:juno",
+    "name": "Juno Reyes",
+    "file": "rival-juno.fcm",
+    "source": "public/models/waterfront-fleet/compact-hatch.glb",
+    "paint": "#9bc544",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.3,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.3,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.3,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.3,
+      "steer": false
+     }
+    ],
+    "triangles": 6482
+   },
+   {
+    "id": "tobias",
+    "key": "race:tobias",
+    "name": "Tobias Wren",
+    "file": "rival-tobias.fcm",
+    "source": "public/models/waterfront-fleet/utility-suv.glb",
+    "paint": "#507191",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.365,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.365,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.365,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.365,
+      "steer": false
+     }
+    ],
+    "triangles": 6528
+   },
+   {
+    "id": "lark",
+    "key": "race:lark",
+    "name": "Lark Ainsley",
+    "file": "rival-lark.fcm",
+    "source": "public/models/waterfront-fleet/sedan.glb",
+    "paint": "#e57731",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.34,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.34,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.34,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.34,
+      "steer": false
+     }
+    ],
+    "triangles": 6474
+   },
+   {
+    "id": "wes",
+    "key": "race:wes",
+    "name": "Wes Pemberton",
+    "file": "rival-wes.fcm",
+    "source": "public/models/waterfront-fleet/short-pickup.glb",
+    "paint": "#b52735",
+    "wheels": [
+     {
+      "node": "wheel_FL",
+      "radius": 0.355,
+      "steer": true
+     },
+     {
+      "node": "wheel_FR",
+      "radius": 0.355,
+      "steer": true
+     },
+     {
+      "node": "wheel_RL",
+      "radius": 0.355,
+      "steer": false
+     },
+     {
+      "node": "wheel_RR",
+      "radius": 0.355,
+      "steer": false
+     }
+    ],
+    "triangles": 6534
+   }
+  ],
+  "cell": {
+   "file": "race-cell.fcm",
+   "types": [
+    "boost",
+    "gold"
+   ],
+   "hover": 0.9,
+   "bob": 0.05,
+   "spin": {
+    "boost": 0.75,
+    "gold": 1.05
+   },
+   "radius": 2.2,
+   "top": 0.67,
+   "triangles": 890
+  },
+  "gate": {
+   "file": "race-gate.fcm",
+   "s": 2190,
+   "x": -1342.091,
+   "y": 3.59,
+   "z": -1401.044,
+   "heading": -1.53662,
+   "width": 9
+  }
+ },
  "files": {
   "city.fcm": "e78a4d279fe1081f8b172febdb8cd802cc734d1680f95d19f858674442c766c1",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
@@ -7170,6 +7416,15 @@
   "landmark-pier39-garage.fcm": "887b9da28c91f8b37c561ef2b155b57b31b567447be38ce3e523042a86a6b555",
   "landmark-oracle-park.fcm": "54f7c6a1acfa487d725956f4208b60a7fee3890918e6154386ee35e689d4a083",
   "cab.fcm": "2874d3671a3b5fcf9b07f5de4b08fc41096a9ff291ffbe71eaa50158824384e3",
+  "rival-dax.fcm": "a9918beeb689547a0cf6ee37e79eb211effc620d507efc901ada4ff8685cf301",
+  "rival-priya.fcm": "de6d28856b767b0cc67614eb226459cc3ad132594e64552c7f1901a1536f4ecd",
+  "rival-moss.fcm": "1eeb4734682883605888c22927eb9f502194cb82782aac2b9f18d8a5324ea8be",
+  "rival-juno.fcm": "52a862a2e592b5af41ccb6d6748fe8f4eb7813f8704e0b24521ee4502beab9b1",
+  "rival-tobias.fcm": "a53b8b60334b8a7384bcb2e7a9513f1c5b90f6780bfe09d3b093734402724ec9",
+  "rival-lark.fcm": "0cbc1d004c13ef0f02ef05736140e5af0bbdda9bd617ffc30ae898c7d27bf4d5",
+  "rival-wes.fcm": "8dac5eb80f2827f8b3e2931d415d407318edcba5bfc2e9a1d7431dc6f7aec57b",
+  "race-cell.fcm": "72b0938a981f752ac65f3ad565d21e43aecda6c508fd3f38c2c9db59de74af76",
+  "race-gate.fcm": "54a3b74e2ddc32f5826e2751520cb0b23c37b94b9b99b144acdfc7fbdd4fa88a",
   "audio/radio/all-i-want-is-tonight.mp3": "af86563c13585811638538c51792c11421e26349ba88e51964ab0612520f6aaa",
   "audio/radio/dream-killer.mp3": "80f5cf92d2d9faf4682486307b269d28a27610df155b373543e64f725ca254e7",
   "audio/radio/dancing-all-night.mp3": "7b505bb59b82b2792181c583ae1ec1b7b171d83f37719ce5ff9388994e23ea75",

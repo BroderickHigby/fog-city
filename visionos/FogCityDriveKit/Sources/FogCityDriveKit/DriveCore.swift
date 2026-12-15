@@ -13,27 +13,34 @@ public struct DigitalKeys: OptionSet, Hashable {
     public static let kickdown = DigitalKeys(rawValue: 32)
 }
 
-/// One tick's controls, as the web game's own control paths take them.
+/// One tick's controls, as the web game's own control paths take them. In a race the game's race key
+/// map reads them (waterfront/race/input.mjs): the hand brake is the drift button, kickdown and the
+/// left shoulder fire a NOS burst.
 public enum DriveInput: Equatable {
-    /// A controller in the standard gamepad layout: left stick x, right and left triggers, right shoulder (hand brake), right stick click (kickdown).
-    case pad(stickX: Double, rt: Double, lt: Double, rb: Double, rs: Bool)
+    /// A controller in the standard gamepad layout: left stick x, right and left triggers, right shoulder
+    /// (hand brake; the drift button in a race), right stick click (kickdown; NOS in a race), left shoulder (NOS in a race).
+    case pad(stickX: Double, rt: Double, lt: Double, rb: Double, rs: Bool, lb: Bool = false)
     /// Digital pedals and steering (keyboard; gaze-and-pinch buttons).
     case digital(DigitalKeys)
     /// Assisted driving: the game's Ride Along driver steers and holds the lane; the player sets the pace.
     /// `cruise` m/s, or `gas` 0...1 lets the driver go as fast as the road allows; `brake` 0...1; `lane` shifts the lane (m, + right).
-    case assist(cruise: Double, gas: Double, brake: Double, lane: Double)
-    /// The car's own controls: throttle -1...1 (below 0 brakes, then reverses), steer -1...1, hand brake 0...1.
-    case raw(throttle: Double, steer: Double, handbrake: Double, kickdown: Bool)
+    /// In a race the game's cautious new player holds the race line: `gas` is the share of its top speed, `boost` fires a NOS burst.
+    case assist(cruise: Double, gas: Double, brake: Double, lane: Double, boost: Bool = false)
+    /// The car's own controls: throttle -1...1 (below 0 brakes, then reverses), steer -1...1, hand brake 0...1; `brake` 0...1 is the race's brake pedal.
+    case raw(throttle: Double, steer: Double, handbrake: Double, kickdown: Bool, brake: Double = 0)
+    /// The game's race test driver at the wheel (the unattended drive); `boost`: it fires its NOS.
+    case driver(boost: Bool = true)
 
     public static let idle = DriveInput.raw(throttle: 0, steer: 0, handbrake: 0, kickdown: false)
 
-    /// The bridge's tick(mode, a, b, c, d, e).
+    /// The bridge's tick(mode, a, b, c, d, e, f).
     var call: [Double] {
         switch self {
-        case let .pad(x, rt, lt, rb, rs): return [0, x, rt, lt, rb, rs ? 1 : 0]
-        case let .digital(keys): return [1, Double(keys.rawValue), 0, 0, 0, 0]
-        case let .assist(cruise, gas, brake, lane): return [2, cruise, gas, brake, lane, 0]
-        case let .raw(throttle, steer, handbrake, kickdown): return [3, throttle, steer, handbrake, kickdown ? 1 : 0, 0]
+        case let .pad(x, rt, lt, rb, rs, lb): return [0, x, rt, lt, rb, rs ? 1 : 0, lb ? 1 : 0]
+        case let .digital(keys): return [1, Double(keys.rawValue), 0, 0, 0, 0, 0]
+        case let .assist(cruise, gas, brake, lane, boost): return [2, cruise, gas, brake, lane, boost ? 1 : 0, 0]
+        case let .raw(throttle, steer, handbrake, kickdown, brake): return [3, throttle, steer, handbrake, kickdown ? 1 : 0, brake, 0]
+        case let .driver(boost): return [4, boost ? 1 : 0, 0, 0, 0, 0, 0]
         }
     }
 }
@@ -61,6 +68,8 @@ public final class DriveCore {
     public let humChord: [(ratio: Double, level: Double)]
     public private(set) var frame: DriveFrame
     public private(set) var lastScriptError: String?
+    /// The race on now (startRace), or nil in a free drive (reset).
+    public private(set) var race: RaceInfo?
 
     public init(bundleSource: String, sliceText: String, virtualMachine: JSVirtualMachine? = nil) throws {
         let made: JSContext? = virtualMachine.flatMap { JSContext(virtualMachine: $0) } ?? JSContext()
@@ -113,9 +122,44 @@ public final class DriveCore {
         return (try? JSONDecoder().decode([DriveEvent].self, from: Data(text.utf8))) ?? []
     }
 
-    /// Back to the start grid.
+    /// Back to the start as a free drive.
     public func reset() {
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("reset", withArguments: [])))
+        race = nil
+    }
+
+    /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
+    /// of its grid draw. The count begins on the next tick.
+    @discardableResult
+    public func startRace(rivals: Int, seed: Int = 1) throws -> RaceInfo {
+        lastScriptError = nil
+        let text = bridge.invokeMethod("startRace", withArguments: [rivals, seed])?.toString() ?? ""
+        if let error = lastScriptError { throw DriveCoreError.script(error) }
+        guard let info = try? JSONDecoder().decode(RaceInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the race (this slice has none)") }
+        race = info
+        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        return info
+    }
+
+    /// The rivals between their last two ticks (alpha 0...1), in the order of `race.rivals`; none in a free drive.
+    public func rivalPoses(alpha: Double) -> [DrivePose] {
+        guard let race, !race.rivals.isEmpty else { return [] }
+        let values = DriveCore.doubles(bridge.invokeMethod("rivals", withArguments: [alpha]))
+        let width = PoseField.allCases.count
+        guard values.count >= width * race.rivals.count else { return [] }
+        return (0..<race.rivals.count).map { DrivePose(values: Array(values[($0 * width)..<(($0 + 1) * width)])) }
+    }
+
+    /// The race HUD's lines as the game words them; nil in a free drive.
+    public func raceText() -> RaceText? {
+        guard race != nil, let text = bridge.invokeMethod("raceText", withArguments: [])?.toString(), text != "null" else { return nil }
+        return try? JSONDecoder().decode(RaceText.self, from: Data(text.utf8))
+    }
+
+    /// The game's start chime as samples at `rate` Hz: the count's nth note (1...3) or, for 0, Go.
+    public func chime(count n: Int, rate: Double) -> [Float] {
+        let samples = bridge.invokeMethod("chime", withArguments: [n, rate])?.toArray() as? [NSNumber]
+        return samples?.map { $0.floatValue } ?? []
     }
 
     /// Put the car back on the course, rolling (the race's R).

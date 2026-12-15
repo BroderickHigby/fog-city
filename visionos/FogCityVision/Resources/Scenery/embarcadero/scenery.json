@@ -3,7 +3,7 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "0a58b6ae3d16fba7"
+  "corridor": "6f557a97d1e12b4e"
  },
  "capturedFrom": {
   "waterfront": "a487262daaee4c451d1a98172801038af5397b59",
@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "3e3587ad5dc30fdff6e37051a4dc67ac417bdd5b",
+  "visionos/tools/capture-scenery.mjs": "2c5d0e0741b6939e43bddbe80eb6bf8a32bef0b6",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -29,8 +29,8 @@
  "chunks": 36,
  "materials": 842,
  "images": 185,
- "triangles": 1183684,
- "instances": 2146,
+ "triangles": 1184818,
+ "instances": 2147,
  "kinds": {
   "waterfront-city/street-detail": [
    652,
@@ -38,7 +38,7 @@
   ],
   "waterfront-city/building-character-details": [
    24,
-   192194
+   192976
   ],
   "waterfront-city/sf:foliage": [
    550,
@@ -221,8 +221,8 @@
    1490
   ],
   "promenade/market canvas totes": [
-   3,
-   1056
+   4,
+   1408
   ],
   "Neighborhood lane markings": [
    9,

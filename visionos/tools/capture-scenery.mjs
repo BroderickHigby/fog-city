@@ -573,6 +573,17 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
 // ---------------------------------------------------------------------------------------------
 // The capture run.
 
+/**
+ * What a capture reads from a slice: its stretch of the route (where the stations stand and what is
+ * within reach of the road). A slice's other parts (its race, audio, landmarks) leave a capture current.
+ */
+export function corridorKey(slice) {
+  const core = createDriveCore(slice);
+  const hash = createHash('sha256').update(JSON.stringify([slice.sliceId, slice.drive.start, slice.drive.to]));
+  for (let s = 0; s <= slice.drive.to; s += 2.5) { const p = core.route.at(s, 0); hash.update(`${p.x.toFixed(3)},${p.z.toFixed(3)},${core.route.lane(s).toFixed(3)};`); }
+  return hash.digest('hex').slice(0, 16);
+}
+
 /** Within reach of the drive's road (a 5 m grid of the cells near the route). */
 export function corridorOf(core, slice, reach = REACH_M) {
   const cell = 5, cells = new Set();
@@ -685,7 +696,7 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
   writeFileSync(new URL('scenery.fcm', dir), file);
   const manifest = {
     format: SCENERY_FORMAT, formatVersion: SCENERY_FORMAT_VERSION,
-    slice: { id: slice.sliceId, version: slice.sliceVersion },
+    slice: { id: slice.sliceId, corridor: corridorKey(slice) },
     capturedFrom: inputTrees(),
     capture: { stationM: STATION_M, reachM: REACH_M, chunkM: CHUNK_M, maxTexture: MAX_TEXTURE, weather: 'clear', complete: !Number.isFinite(options.limit ?? Infinity) },
     file: 'scenery.fcm', drawM: DRAW_M,
@@ -706,7 +717,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
     const stale = !committed ? ['scenery.json missing'] : [
       ...Object.keys(now).filter((k) => committed.capturedFrom?.[k] !== now[k]).map((k) => `${k} changed`),
-      ...(committed.slice?.version !== slice.sliceVersion ? ['slice changed'] : []),
+      ...(committed.slice?.corridor !== corridorKey(slice) ? ['the slice\'s route changed'] : []),
       ...(committed.capture?.complete ? [] : ['partial capture']),
     ];
     if (stale.length) { console.error(`scenery ${id} is stale (${stale.join(', ')}): run node visionos/tools/capture-scenery.mjs`); process.exit(1); }

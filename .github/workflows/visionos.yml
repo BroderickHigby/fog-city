@@ -33,14 +33,14 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Slice, bundle, reference drive and scene are fresh exports of the game
+      - name: Slice, bundle, reference drive and race, and scene are fresh exports of the game
         run: |
           node visionos/tools/export-slice.mjs --check
           node visionos/tools/build-core.mjs --check
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/export-scene.mjs --check
           node visionos/tools/capture-scenery.mjs --check
-      - name: Representative drive, bundle, scene and grounding tests
+      - name: Representative drive, opening race, bundle, scene and grounding tests
         run: pnpm test:visionos
 
   scenery:
@@ -110,7 +110,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter DriveCoreTests/testATickFitsWellInsideAFrame 2>&1 | grep -E "JSC tick|passed|failed" || true
+        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming" 2>&1 | grep -E "JSC tick|JSC race tick|passed|failed" || true
       - name: Type-check the kit and the app against the visionOS SDK
         # The Intel image lists the visionOS SDK but has no visionOS destination, so compile with
         # swiftc directly: the kit as a module, then every app source against it.

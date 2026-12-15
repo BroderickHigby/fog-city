@@ -13,13 +13,15 @@ import { fileURLToPath } from 'node:url';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildItinerary, makeRoute } from '../../waterfront/route.mjs';
 import { extendItinerary } from '../../waterfront/presidio/mason.mjs';
-import { buildCourse } from '../../waterfront/race/courses.mjs';
-import { gridSlots, OPENING_SLOT } from '../../waterfront/race/field.mjs';
+import { buildCourse, courseCells, courseBoostSpots, COURSE_RULES } from '../../waterfront/race/courses.mjs';
+import { gridSlots, OPENING_SLOT, FIELD, GRID } from '../../waterfront/race/field.mjs';
+import { layoutPickups, crosswalksNear, PICKUPS } from '../../waterfront/race/pickups.mjs';
+import { OPENING_REWARD_CENTS } from '../../waterfront/race/state.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { COURSE, RESPAWN, HELP } from '../../waterfront/race/course.mjs';
 import { CAR } from '../../src/sim/car.ts';
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
-import { meshGroundHeight } from '../../src/sim/world.ts';
+import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
 import { placeLandmark } from '../../src/render/landmarks.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
@@ -92,6 +94,45 @@ function rectDistance(points, x0, z0, x1, z1) {
   for (const [x, z] of points) best = Math.min(best, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
   return best;
 }
+/**
+ * The opening race on this stretch: the web game's opening course (waterfront/sticky/opening-course.mjs
+ * built by race/courses.mjs buildCourse) from its own grid to the slice's finish, with the gates, the
+ * rivals' burst metres and the NOS cells the game lays on it (race/index.js kitOf: courseCells,
+ * layoutPickups about the real crosswalks and colliders). The drive core races it with the game's own
+ * modules on the slice's route, so the course must be that route street by street: checked here.
+ */
+function openingRace(def, { roads, route, world, junctions }) {
+  const course = buildCourse(roads, OPENING_COURSE);
+  for (let s = 0; s <= def.to + 200; s += 2) {
+    const a = route.at(s), b = course.route.at(s), sa = route.street(s), sb = course.route.street(s);
+    if (a.x !== b.x || a.z !== b.z || a.heading !== b.heading || route.lane(s) !== course.route.lane(s) || sa.width !== sb.width || Boolean(sa.oneway) !== Boolean(sb.oneway))
+      throw Error(`the opening course leaves the north route at metre ${s}: the slice cannot race it on its own route`);
+  }
+  if (def.finish >= course.finish) throw Error('the slice ends past the opening course');
+  const { rows, gold } = courseCells(course);
+  const cells = layoutPickups(course.route, crosswalksNear(course.route, junctions, course.start, course.finish),
+    { rows, gold, blocked: (x, z) => circleBlocked(world, x, z, 1.2) });
+  // (the cells before the slice's line; the game lays the rows first, so their ids stay the game's own)
+  const kept = cells.filter((c) => c.s < def.finish);
+  if (kept.some((c, i) => c.id !== i)) throw Error('the cells before the finish are not the first of the layout');
+  return {
+    course: course.id, name: course.name,
+    start: course.start, finish: def.finish, pace: course.pace ?? 1,
+    // (a gate counts up to 100 m before a course's line: courses.mjs buildCourse)
+    gates: course.gates.filter((g) => g < def.finish - 100),
+    boostSpots: [...courseBoostSpots(course.route, course.start, def.finish)],
+    cells: kept,
+    grid: { ...GRID, playerSlot: OPENING_SLOT, slots: gridSlots(course).map((p) => ({ i: p.i, s: p.s, offset: p.offset, x: p.x, z: p.z, heading: p.heading })) },
+    // (who races: the game's field, its cars and paints; the core drives them with the game's own drivers)
+    field: FIELD.map((f) => ({ id: f.id, key: 'race:' + f.id, name: f.name, style: f.style, model: f.model, paint: f.paint })),
+    rewardCents: OPENING_REWARD_CENTS,
+    cell: { radius: PICKUPS.radius, types: PICKUPS.types },
+    cues: JSON.parse(readFileSync(new URL('waterfront/race/start-cues.json', root), 'utf8')),
+    // (the web game's own line, at Marina Boulevard: this slice stops the race at its own finish)
+    web: { finish: course.finish, gates: [...course.gates], gateEvery: COURSE_RULES.gateEvery },
+  };
+}
+
 const pointDistance = (points, x, z) => points.reduce((b, [px, pz]) => Math.min(b, Math.hypot(px - x, pz - z)), Infinity);
 
 function typed(v) {
@@ -201,7 +242,8 @@ export async function exportSlice(id = 'embarcadero') {
     return best <= reach;
   });
 
-  const grid = gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT];
+  const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
+  const grid = race.grid.slots[OPENING_SLOT];
   const ground = (x, z) => meshGroundHeight(world, x, z);
   const landmarksDoc = JSON.parse(readFileSync(new URL('content/landmarks.json', root), 'utf8'));
   const landmarks = landmarksDoc.landmarks
@@ -242,6 +284,7 @@ export async function exportSlice(id = 'embarcadero') {
       car: { ...CAR }, course: { start: COURSE.start, onRoute: COURSE.onRoute, jump: COURSE.jump, wrongWay: COURSE.wrongWay, slot: COURSE.slot },
       respawn: { ...RESPAWN }, help: { ...HELP }, curb: { height: CURB_HEIGHT, baseLift: CURB_BASE_LIFT },
     },
+    race,
     itinerary: { edges: itinerary.edges, districts: itinerary.districts },
     tiles,
     walls: { segments, cells },

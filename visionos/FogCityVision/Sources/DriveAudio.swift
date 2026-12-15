@@ -3,7 +3,8 @@ import FogCityDriveKit
 
 /// The cab's sound: the taxi's soft electric drive hum and tyre bed as the web game plays it
 /// (waterfront/drive-sound.mjs, its levels computed by the game's code in the drive core each
-/// tick), Bay FM through a light car-radio filter, and the city guide's line for each place.
+/// tick), Bay FM through a light car-radio filter, the city guide's line for each place, and the
+/// race's start chimes (the game's own notes, rendered by its code in the drive core).
 @MainActor
 final class DriveAudio {
     /// Shared with the render thread: target hum Hz, tone gain, tyre gain, tyre cutoff, tone cutoff, master.
@@ -11,6 +12,9 @@ final class DriveAudio {
     private let engine = AVAudioEngine()
     private let music = AVAudioPlayerNode()
     private let voice = AVAudioPlayerNode()
+    private let chime = AVAudioPlayerNode()
+    private var chimeFormat: AVAudioFormat?
+    private var chimes: [Int: AVAudioPCMBuffer] = [:]
     private let radioFilter = AVAudioUnitEQ(numberOfBands: 2)
     private var hum: AVAudioSourceNode?
     private let tracks: [URL]
@@ -47,8 +51,30 @@ final class DriveAudio {
         engine.connect(music, to: radioFilter, format: nil)
         engine.connect(radioFilter, to: engine.mainMixerNode, format: nil)
         engine.connect(voice, to: engine.mainMixerNode, format: nil)
+        engine.attach(chime)
+        engine.connect(chime, to: engine.mainMixerNode, format: mono)
+        chimeFormat = mono
         music.volume = 0.55
         voice.volume = 1
+    }
+
+    /// The rate the chimes are rendered at.
+    var sampleRate: Double { chimeFormat?.sampleRate ?? 48_000 }
+
+    /// A start chime's samples (DriveCore.chime): the count's nth note (1...3) or, for 0, Go.
+    func setChime(_ n: Int, samples: [Float]) {
+        guard let format = chimeFormat, !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        for (i, v) in samples.enumerated() { channel[i] = v }
+        chimes[n] = buffer
+    }
+
+    func playChime(_ n: Int) {
+        guard started, let buffer = chimes[n] else { return }
+        chime.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)
+        chime.play()
     }
 
     deinit { params.deallocate() }
@@ -68,6 +94,7 @@ final class DriveAudio {
     func stop() {
         music.stop()
         voice.stop()
+        chime.stop()
         engine.stop()
         started = false
     }

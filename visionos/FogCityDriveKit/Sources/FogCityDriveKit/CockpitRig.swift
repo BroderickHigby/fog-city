@@ -100,6 +100,18 @@ public struct CockpitRig {
     }
 }
 
+public extension DrivePose {
+    /// A car's chassis in the game's coordinates as the web game places it (vehicle.js: YXZ by pitch,
+    /// -heading, -roll): the race's other cars, which are drawn in the world, not around the player.
+    var chassisMatrix: simd_float4x4 {
+        translation(self[.x], self[.y], self[.z]) * rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll])
+    }
+    /// The sprung body inside the chassis.
+    var bodyMatrix: simd_float4x4 {
+        translation(0, self[.springOffset], 0) * rotationX(self[.springPitch]) * rotationZ(self[.springRoll])
+    }
+}
+
 // Column-major 4x4 helpers (right-handed, y up), in Double then narrowed: positions are city-sized.
 func translation(_ x: Double, _ y: Double, _ z: Double) -> simd_float4x4 {
     var m = matrix_identity_float4x4

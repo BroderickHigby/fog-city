@@ -41,6 +41,13 @@ struct ControlPanel: View {
                     HoldButton(title: "Brake and reverse", systemImage: "minus", held: $model.touch.brake, tint: .orange)
                     HoldButton(title: "Accelerate", systemImage: "plus", held: $model.touch.gas, tint: .green)
                 }
+                if model.racing {
+                    // the race's two extra buttons (the web game's Space and Shift)
+                    HStack(spacing: 14) {
+                        HoldButton(title: "Drift", systemImage: "arrow.triangle.turn.up.right.circle", held: $model.touch.handbrake, tint: .yellow)
+                        HoldButton(title: "NOS boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
+                    }
+                }
             case .assisted:
                 HStack(spacing: 14) {
                     Button { model.assist.moving.toggle() } label: {
@@ -49,9 +56,10 @@ struct ControlPanel: View {
                     }
                     .tint(model.assist.moving ? .orange : .green)
                     Picker("Pace", selection: $model.assist.pace) {
-                        Text("20 mph").tag(0)
-                        Text("30 mph").tag(1)
-                        Text("40 mph").tag(2)
+                        // (a race's paces are shares of the game's cautious race driver's speed)
+                        Text(model.racing ? "Easy" : "20 mph").tag(0)
+                        Text(model.racing ? "Quick" : "30 mph").tag(1)
+                        Text(model.racing ? "Flat out" : "40 mph").tag(2)
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 300)
@@ -60,9 +68,14 @@ struct ControlPanel: View {
                     Button { model.assist.shiftLane(-1.5) } label: { Label("Lane left", systemImage: "arrow.left.to.line").frame(width: 160, height: 56) }
                     Button { model.assist.shiftLane(1.5) } label: { Label("Lane right", systemImage: "arrow.right.to.line").frame(width: 160, height: 56) }
                     HoldButton(title: "Brake", systemImage: "minus", held: $model.touch.brake, tint: .orange)
+                    if model.racing {
+                        HoldButton(title: "NOS boost", systemImage: "bolt.fill", held: $model.touch.boost, tint: .cyan)
+                    }
                 }
             case .controller:
-                Text(model.controllerConnected ? "Controller connected" : "Connect a game controller, or pick other controls in the pause menu.")
+                Text(model.controllerConnected
+                     ? (model.racing ? "Right bumper drifts. Left bumper or a click of the right stick fires NOS." : "Controller connected")
+                     : "Connect a game controller, or pick other controls in the pause menu.")
                     .font(.title3).multilineTextAlignment(.center).frame(width: 470)
             }
             HStack(spacing: 14) {
@@ -96,13 +109,91 @@ struct HUDView: View {
                     if let line = model.hud.sightLine { Text(line).font(.title3).foregroundStyle(.secondary) }
                 }
             }
-            if let guide = model.hud.guide {
+            if let race = model.hud.race {
+                RaceStatus(race: race)
+            } else if let guide = model.hud.guide {
                 Text(guide).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
             }
         }
         .padding(.horizontal, 26).padding(.vertical, 14)
         .frame(width: 560)
         .glassBackgroundEffect()
+    }
+}
+
+/// The race on the dashboard, in the web game's words: the place, the clock and the way to the line,
+/// the cars ahead and behind, the NOS meter with its note, and a rival's line.
+struct RaceStatus: View {
+    let race: RaceHUD
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 14) {
+                Text(race.place).font(.title.bold())
+                Text(race.clock).font(.title3).monospacedDigit().foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                NOSMeter(pips: race.pips, maxPips: race.maxPips, meter: race.meter, firing: race.firing)
+            }
+            if !race.gap.isEmpty {
+                Text(race.gap).font(.title3).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            if let note = race.note {
+                Text(note).font(.title3.bold()).foregroundStyle(.cyan)
+            }
+            if let caption = race.caption {
+                Text(caption).font(.callout).italic().multilineTextAlignment(.center).lineLimit(3)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The NOS meter: one bar for each burst, filling as the meter does.
+struct NOSMeter: View {
+    let pips: Int
+    let maxPips: Int
+    let meter: Double
+    let firing: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "bolt.fill").foregroundStyle(firing ? Color.orange : Color.cyan)
+            ForEach(0..<max(maxPips, 1), id: \.self) { i in
+                let fill = min(1, max(0, meter * Double(max(maxPips, 1)) - Double(i)))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.18))
+                    Capsule().fill(firing ? Color.orange : Color.cyan).frame(width: 34 * fill)
+                }
+                .frame(width: 34, height: 12)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("NOS")
+        .accessibilityValue("\(pips) of \(maxPips) bursts ready")
+    }
+}
+
+/// Over the bonnet, ahead of the driver: the count, Go, and the banner at the line.
+struct RaceOverlay: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let race = model.hud.race
+        ZStack {
+            if let count = race?.count {
+                Text(count)
+                    .font(.system(size: 150, weight: .heavy, design: .rounded))
+                    .foregroundStyle(race?.phase == .countdown ? Color.white : Color.green)
+                    .shadow(color: .black.opacity(0.6), radius: 8)
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else if let banner = race?.banner {
+                Text(banner)
+                    .font(.system(size: 54, weight: .bold, design: .rounded))
+                    .padding(.horizontal, 30).padding(.vertical, 16)
+                    .glassBackgroundEffect()
+            }
+        }
+        .frame(width: 720, height: 220)
     }
 }
 
@@ -114,16 +205,28 @@ struct PauseMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(model.phase == .finished ? model.drive.finishName : "Paused").font(.extraLargeTitle2)
-            if model.phase == .finished {
-                Text("Drive complete: \(model.drive.name).").font(.title3).foregroundStyle(.secondary)
+            if model.phase == .finished, let result = model.raceResult {
+                // the race's result, in the web game's words
+                Text(result.title).font(.extraLargeTitle2)
+                Text([result.clock, result.banner].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.title3).foregroundStyle(.secondary)
+                if let rows = model.hud.race?.rows, !rows.isEmpty {
+                    Standings(rows: rows)
+                }
+            } else {
+                Text(model.phase == .finished ? model.drive.finishName : "Paused").font(.extraLargeTitle2)
+                if model.phase == .finished {
+                    Text("Drive complete: \(model.drive.name).").font(.title3).foregroundStyle(.secondary)
+                }
             }
             HStack(spacing: 14) {
                 if model.phase != .finished {
                     Button { model.send(.resume) } label: { Label("Resume", systemImage: "play.fill").frame(minWidth: 150) }
                         .buttonStyle(.borderedProminent)
                 }
-                Button { model.send(.restart) } label: { Label("Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150) }
+                Button { model.send(.start(model.nextPlan())) } label: {
+                    Label(model.raceOn ? "Race from the grid" : "Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
+                }
                 Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(minWidth: 130) }
                 Button(role: .destructive) {
                     Task {
@@ -138,6 +241,36 @@ struct PauseMenu: View {
         .padding(32)
         .frame(width: 820)
         .glassBackgroundEffect()
+    }
+}
+
+/// The field's order at the line: place, the driver's colour and name, and the gap to the leader.
+struct Standings: View {
+    let rows: [RaceText.Row]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                HStack(spacing: 10) {
+                    Text("\(i + 1)").monospacedDigit().frame(width: 24, alignment: .trailing)
+                    RoundedRectangle(cornerRadius: 3).fill(Color(hex: row.colour)).frame(width: 12, height: 12)
+                    Text(row.name + (row.done ? " ✓" : "")).fontWeight(row.player ? .bold : .regular)
+                    Spacer(minLength: 20)
+                    Text(row.gap).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .foregroundStyle(row.player ? Color.yellow : Color.primary)
+            }
+        }
+        .font(.title3)
+        .frame(width: 360)
+    }
+}
+
+extension Color {
+    /// "#rrggbb" as the web game writes colours.
+    init(hex: String) {
+        let v = UInt32(hex.dropFirst(hex.hasPrefix("#") ? 1 : 0), radix: 16) ?? 0xffffff
+        self.init(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
     }
 }
 

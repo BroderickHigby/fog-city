@@ -144,3 +144,83 @@ test('the taxi the game drives sits on the roads the app draws, the whole way up
   // (at Washington St and Broadway only the junction patches cover the median the tiles leave open)
   assert.ok(Math.abs(worst) < 0.16, `worst gap ${worst.toFixed(3)} m`);
 });
+
+test("the race's cars, bottles and gate are the game's: the field's fleet models in their paint, the NOS bottle, a gate on the line", async () => {
+  const { FIELD } = await import('../../waterfront/race/field.mjs');
+  const { BOTTLE } = await import('../../waterfront/race/pickups-view.js');
+  const { createDriveCore } = await import('../core/drive-core.mjs');
+  const slice = JSON.parse(sliceText), race = fresh.scene.race;
+  assert.ok(race, 'a race block in the scene');
+  // One car for each of the field, in the field's order, from the fleet model the game gives it.
+  assert.deepEqual(race.rivals.map((r) => [r.id, r.name, r.paint]), FIELD.map((f) => [f.id, f.name, f.paint]));
+  assert.deepEqual(race.rivals.map((r) => r.key), slice.race.field.map((f) => f.key));
+  for (const r of race.rivals) {
+    assert.ok(existsSync(new URL(r.source, root)), r.source);
+    const mesh = readFCMesh(fresh.files.get(r.file));
+    const names = mesh.header.nodes.map((n) => n.name);
+    // (the app turns and steers these four; rim and tyre nodes ride under them)
+    assert.deepEqual(r.wheels.map((w) => w.node).sort(), ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']);
+    for (const w of r.wheels) {
+      assert.ok(names.includes(w.node), `${r.id} ${w.node}`);
+      assert.ok(w.radius > 0.25 && w.radius < 0.45, `${r.id} ${w.node} radius ${w.radius}`);
+      assert.equal(w.steer, /^wheel_F/.test(w.node));
+    }
+    const paint = mesh.header.materials.find((m) => m.name === 'paint');
+    assert.ok(paint, `${r.id} has the fleet's paint material`);
+    // (the paint is the field entry's colour in linear light, as three's Color reads it)
+    const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+    assert.equal('#' + paint.base.slice(0, 3).map((v) => srgb(v).toString(16).padStart(2, '0')).join(''), r.paint);
+    const glass = mesh.header.materials.filter((m) => /glass/.test(m.name));
+    assert.ok(glass.length > 0 && glass.every((m) => m.alpha === 'blend' && m.base[3] > 0.85), `${r.id} glass is dark`);
+    // the car stands on its wheels: nothing below the ground, a car's length and height
+    let lo = Infinity, hi = -Infinity, back = -Infinity, front = Infinity;
+    const world = (i) => { let m = mesh.header.nodes[i].matrix, p = mesh.header.nodes[i].parent; const chain = [m]; while (p >= 0) { chain.push(mesh.header.nodes[p].matrix); p = mesh.header.nodes[p].parent; } return chain; };
+    mesh.header.nodes.forEach((node, i) => {
+      const chain = world(i);
+      for (const p of node.parts) {
+        const P = mesh.part(p).positions;
+        for (let k = 0; k < P.length; k += 3) {
+          let v = [P[k], P[k + 1], P[k + 2]];
+          for (const m of chain) v = [m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12], m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13], m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]];
+          lo = Math.min(lo, v[1]); hi = Math.max(hi, v[1]); back = Math.max(back, v[2]); front = Math.min(front, v[2]);
+        }
+      }
+    });
+    assert.ok(lo > -0.05 && lo < 0.05, `${r.id} stands on the ground (${lo.toFixed(3)})`);
+    assert.ok(hi > 1 && hi < 2.2 && back - front > 3.4 && back - front < 5.6, `${r.id} is ${(back - front).toFixed(2)} m long, ${hi.toFixed(2)} m tall`);
+    assert.ok(r.triangles > 3000 && r.triangles < 9000, `${r.id} ${r.triangles} triangles for a headset`);
+  }
+  // The bottle: the game's geometry, a node for each cell type in the slice's colour.
+  const cells = readFCMesh(fresh.files.get(race.cell.file));
+  assert.deepEqual(cells.header.nodes.map((n) => n.name), Object.keys(slice.race.cell.types));
+  assert.deepEqual(race.cell.types, Object.keys(slice.race.cell.types));
+  assert.equal(race.cell.radius, slice.race.cell.radius);
+  assert.ok(Math.abs(race.cell.top - (BOTTLE.foot + BOTTLE.top)) < 1e-3);
+  assert.ok(race.cell.hover > 0.5 && race.cell.hover < 1.5 && race.cell.bob < 0.2);
+  for (const type of race.cell.types) assert.ok(race.cell.spin[type] > 0, `${type} spins`);
+  cells.header.nodes.forEach((node) => {
+    const P = cells.part(node.parts[0]).positions;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 1; k < P.length; k += 3) { lo = Math.min(lo, P[k]); hi = Math.max(hi, P[k]); }
+    assert.ok(hi - lo > 0.4 && hi - lo < 1.6, `a bottle ${(hi - lo).toFixed(2)} m tall`);
+  });
+  // The gate: across the road at the slice's line, its posts on the ground either side.
+  const core = createDriveCore(slice);
+  const at = core.route.at(slice.race.finish);
+  assert.equal(race.gate.s, slice.race.finish);
+  assert.ok(Math.hypot(race.gate.x - at.x, race.gate.z - at.z) < 0.01);
+  assert.ok(race.gate.width > core.route.street(slice.race.finish).width, 'wider than the road');
+  const gate = readFCMesh(fresh.files.get(race.gate.file));
+  const parts = gate.header.nodes[0].parts;
+  assert.equal(parts.length, 3, 'two posts and the banner');
+  const centre = (p) => { const P = gate.part(p).positions; let x = 0, z = 0, lo = Infinity, hi = -Infinity; for (let k = 0; k < P.length; k += 3) { x += P[k]; z += P[k + 2]; lo = Math.min(lo, P[k + 1]); hi = Math.max(hi, P[k + 1]); } return { x: x / (P.length / 3), z: z / (P.length / 3), lo, hi }; };
+  const [a, b, banner] = parts.map(centre);
+  assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - race.gate.width) < 0.05, 'the posts stand the gate\'s width apart');
+  for (const post of [a, b]) {
+    assert.ok(Math.abs(post.lo - core.ground(post.x, post.z)) < 0.05, 'a post stands on the ground');
+    assert.ok(core.route.nearest(post.x, post.z).dist > core.route.street(slice.race.finish).width / 2, 'a post stands off the road');
+  }
+  assert.ok(banner.lo - race.gate.y > 4.2, `a taxi passes under the banner (${(banner.lo - race.gate.y).toFixed(2)} m clear)`);
+  assert.equal(gate.header.images.length, 1);
+  assert.equal(gate.image(0).toString('latin1', 1, 4), 'PNG');
+});

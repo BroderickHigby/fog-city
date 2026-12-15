@@ -2,7 +2,10 @@
 
 A native visionOS drive: you sit in the open-top taxi at the Ferry Building and drive The
 Embarcadero to Pier 39 in a full immersive space, looking anywhere (behind the cab too) while the
-road and the city stay level and still. Looking never steers.
+road and the city stay level and still. Looking never steers. It opens, as the web game does, on
+the grid of the opening race: three chimes and Go, the game's rivals in their own cars, NOS
+bottles, drifts, a gate at the line and $1,000 for finishing. A sightseeing drive of the same
+road without the race is the other choice on the launcher.
 
 ## One source of truth
 
@@ -29,6 +32,20 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   clips, and the props grounded with the game's `meshGroundHeight`. Output goes to
   `FogCityVision/Resources/Scene/embarcadero/` (about 120 MB, not committed; `scene.json` with
   its `sceneVersion` hash is).
+- **The race.** `core/race-session.mjs` runs the web game's own race modules around the same
+  car: the race reducer and its timing (`race/state.mjs`), the field of seven and the grid draw
+  (`race/field.mjs`), the rivals' driver (`race/rival-driver.mjs`), the race tune, NOS meter,
+  drift, launch, slipstream and near-miss rules, the NOS cells and their respawn
+  (`race/pickups.mjs`), car-to-car contact, and the cautious new-player driver that assisted
+  racing uses. It is glue only, as `main.js` and `race/index.js` wire them; beside the game's own
+  headless race (`race/field-race.mjs`) every car is in the same place tick for tick. The slice
+  carries the opening course cut at the slice's line (grid, gates, 15 cells, the field, the
+  reward, the start cues). The dashboard's words are the game's: count labels, "2nd of 4", the
+  gaps in seconds, "NOS +25", "Near miss +5", the banner, with the game's own `ordinal` and
+  `raceClock`; the start chimes are the samples `race/start-chime.mjs` renders. The rival cars are
+  the fleet's models (`public/models/waterfront-fleet`) in their drivers' paint through
+  `fleetPaint`, the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
+  `race/index.js` `finishGate`. Drift guards fail when those browser-only files change.
 - **Input.** The same pad mapping as the web game's `manualInput` (stick dead zone, RT/LT,
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
@@ -42,7 +59,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 | Path | What |
 |---|---|
 | `core/` | glue over the game's modules, the bridge, the bundle entry |
-| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the street scenery captured from the running web game, the reference drive for Swift, a desk preview |
+| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the street scenery captured from the running web game, the reference drive and reference race for Swift, a desk preview (`--race` draws the grid, the bottles and the gate) |
 | `tests/` | Node checks (below) |
 | `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the per-frame drive loop (pause, finish, restart, recoveries, guide cues, dashboard), scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
 | `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
@@ -54,6 +71,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   suspension move the cab body around you, never the horizon. Head tracking is RealityKit's
   own, so 360° look-around, including over the shoulder behind the cab, costs nothing extra.
   The cockpit recenters on the first head pose and on Recenter.
+- **The opening race.** The launcher's default. The count holds the brakes (holding the
+  throttle through it is the game's wheelspin start; pressing it just as Go sounds is its launch
+  bonus), then the race runs to the gate at Pier 39. After the line the game's driver brings the taxi to a
+  stop and the finish card shows the place, the time, the standings and the reward; nothing
+  blocks the view at the line itself, only a banner over the bonnet. One, three (default) or
+  all seven rivals. In the race the controller's right bumper drifts and its left bumper or a
+  click of the right stick fires NOS; look and pinch gains Drift and NOS buttons; assisted
+  racing has the game's careful race driver hold the race line while you choose Easy, Quick or
+  Flat out, brake, change lanes and fire NOS. Y (or the panel) puts the car back on the course
+  rolling, as the game's R does.
 - **Controls.** Assisted (default): the game's Ride Along driver steers and keeps to the lane;
   you pick 20/30/40 mph, go/stop and lane changes by look and pinch. Look and pinch: hold the
   dashboard's gas, brake, left and right. Game controller: the web game's pad mapping; Menu
@@ -72,10 +99,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
 pnpm install
 node visionos/tools/export-slice.mjs          # re-export the slice after a game change
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
-node visionos/tools/export-reference.mjs      # re-record the reference drive the Swift tests replay
+node visionos/tools/export-reference.mjs      # re-record the reference drive and race the Swift tests replay
 node visionos/tools/export-scene.mjs          # export the scene the app draws (about 4 s)
 pnpm test:visionos                            # Node checks
 node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
+node visionos/tools/preview-scene.mjs --race --rivals=3 --t=6   # the same with the race drawn, 6 s in
 ```
 
 `--check` on any exporter fails when the committed file is out of date.
@@ -88,7 +116,8 @@ brew install xcodegen && (cd visionos/FogCityVision && xcodegen) && open visiono
 ```
 
 The app's pre-build script exports the scene when it is missing. Launch arguments
-`-autostart YES -autodrive YES` start the drive at once and drive it with the assisted driver.
+`-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
+the game's race test driver at the wheel, again and again.
 
 ## Automated checks
 
@@ -109,27 +138,41 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - every exported mesh reads back whole, the cab is rigged, the sky is the game's;
   - the taxi's rendered tyre contact sits on the roads the app draws all the way up the
     Embarcadero (within 16 cm everywhere, junction patches included);
-  - the mirrored input mapping and contact wiring still match `waterfront/main.js`.
+  - the mirrored input mapping and contact wiring still match `waterfront/main.js`;
+  - the race: the slice's course, grid, field and cells are the game's; the core's race tick
+    beside the game's headless `runFieldRace` puts 8 cars (and 4, another seed) in the same
+    place tick for tick; a representative race (the count, a launch, a drift, a crash and a
+    put-back, the line) is identical on the slice and on the whole city; the count, cells that
+    come back after 8 s, the phases to the result card; assisted racing finishes with no
+    put-back; the bundle races identically in a bare script context; the HUD's words, events
+    and chime samples through the bridge are the game's; the exported rival cars stand on the
+    ground in their paint with four wheels to turn, the bottle and the gate are in place.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
   display frames run the game's 60 Hz tick, looking around never changes a frame, the horizon
   stays level (with and without Reduce Motion), recenter, pause and resume without a catch-up
   burst, recoveries behind a fade, the whole assisted drive to the finish and the unattended
-  restart, Bay FM guide lines once each and 20 s apart, and the dashboard's text.
+  restart, Bay FM guide lines once each and 20 s apart, and the dashboard's text. The race
+  tests replay the reference race in Apple's JavaScriptCore against Node's frames, run the
+  loop through a whole unattended race (count labels, places, NOS meter, banner, result,
+  the next race), hold the car through the count under a floored controller, switch between
+  the race and the sightseeing drive, and time a race tick with 1, 3 and 7 rivals (also with
+  the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
     and RealityKit building the cab, the Ferry Building and the city;
   - the app built for the visionOS simulator;
-  - app tests on an Apple Vision Pro simulator: the bundle carries the game, the drive runs in
-    the app's JavaScriptCore, RealityKit builds the cab and city on visionOS;
-  - an unattended assisted drive in the simulator with progress and frame-time lines in the
+  - app tests on an Apple Vision Pro simulator: the bundle carries the game, the drive and the
+    race run in the app's JavaScriptCore, RealityKit builds the cab, the city, the seven rival
+    cars, the bottles and the gate on visionOS;
+  - an unattended opening race in the simulator with progress and frame-time lines in the
     log and screenshots (printed as base64 in the log and kept as a run artifact).
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 17 of 17 pass; every export is fresh.
+- Node checks: 36 of 36 pass with the opening race in; every export is fresh.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7): the Swift kit's 20 tests pass (RealityKit tests
   skipped there: RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in
   Apple's JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same
@@ -162,7 +205,14 @@ The cloud cannot measure or judge these:
 6. **Input**: a paired game controller (PS5/Xbox), look and pinch on the dashboard panels,
    the Digital Crown exit, pause from the controller's Menu button.
 7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking.
-8. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
+8. **The race**: frame time during the race with three rivals and with all seven (every
+   rival runs the game's full race driver each tick: in Node without a JIT a tick is about
+   5 ms with three rivals and 17 ms with seven, against a 16.7 ms tick, so seven may need the
+   sim moved off the main thread); the count and banner over the bonnet (2 m ahead, readable,
+   not in the way); the rival cars' paint and dark glass up close on the grid; the bottles'
+   glow and size; the chimes' level against the hum; Drift and NOS by look and pinch while
+   steering, and on a controller; whether assisted Easy, Quick and Flat out feel right.
+9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended).
 
 ## Street scenery from the running game
@@ -196,6 +246,13 @@ drive under 1.2 M scenery triangles and 900 parts at once. Whether that keeps 90
 eyes is for the headset to say (item 3 above).
 
 ## Known gaps in this first slice
+
+The race: the web race runs on to Marina Boulevard (4.8 km); this slice's line is at Pier 39
+(2.1 km), where the scenery and tiles end. The NOS bottle has no label and the gate no FINISH
+lettering yet (both are drawn on a browser canvas at run time). There are no race sounds beyond
+the start chimes (no NOS burst, drift or contact sounds), no checkpoint arrows over the road, no
+crowd, and no best-time ghost or leaderboard post. The rivals are the fleet's mid-detail models
+without head or brake lights.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt

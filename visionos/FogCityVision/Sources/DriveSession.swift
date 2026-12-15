@@ -9,6 +9,7 @@ import FogCityDriveKit
 /// the cockpit rig, comfort and Bay FM's guide cues) and applies what it says: the world placed
 /// around the seated player (the world turns about the vertical and slides; the horizon stays
 /// level), the cab and its wheels, the props the car knocks over, the overlays and the sound.
+/// In the opening race it also draws the other cars, the NOS bottles and the gate at the line.
 @MainActor
 final class DriveSession {
     let model: AppModel
@@ -28,6 +29,22 @@ final class DriveSession {
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
     private var loadingCard: Entity?
+    private var skyLight: Entity?
+
+    /// One of the race's other cars: the game's fleet model in its driver's paint, placed in the world as the cab is.
+    private struct RivalCar {
+        let chassis: Entity
+        let body: Entity
+        var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)]
+    }
+    /// The cars loaded so far, by the rival's id, and the ids racing now in the order of the core's poses.
+    private var rivalCars: [String: RivalCar] = [:]
+    private var racing: [String] = []
+    /// The NOS bottle for each type of cell, and one bottle over each of the race's cells (in the core's order).
+    private var bottles: [String: Entity] = [:]
+    private var cells: [(entity: Entity, base: SIMD3<Float>, spin: Float)] = []
+    private var cellClock: Float = 0
+    private var gate: Entity?
 
     private var loop: DriveLoop?
     private var manifest: SceneManifest?
@@ -129,14 +146,19 @@ final class DriveSession {
             root.addChild(headAnchor)
             vignetteEntity = ring
             fadeEntity = fade
-            let loop = DriveLoop(core: core, slice: slice, eye: manifest.eye)
+            let loop = DriveLoop(core: core, slice: slice, eye: manifest.eye, plan: model.nextPlan())
             loop.autodrive = model.autodrive
             self.loop = loop
+            setUpRace()
+            await Task.yield()
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
             let sound = DriveAudio(chord: core.humChord, tracks: tracks)
+            // the race's start chimes: the count's three notes and Go, rendered by the game's own code
+            for n in 0...3 { sound.setChime(n, samples: core.chime(count: n, rate: sound.sampleRate)) }
             sound.start()
             sound.setMusic(model.bayFmOn)
             audio = sound
+            if loop.plan.isRace { model.assist.moving = true }
             loaded = true
             model.phase = .driving
             model.status = ""
@@ -154,13 +176,114 @@ final class DriveSession {
         light.name = "sky-light"
         light.components.set(ImageBasedLightComponent(source: .single(environment), intensityExponent: 0.4))
         skyAnchor.addChild(light)
-        for receiver in [world, body] {
-            receiver.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light))
-            receiver.forEachModel { $0.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light)) }
+        skyLight = light
+        for receiver in [world, body] { lightFromSky(receiver) }
+    }
+
+    /// Light an entity and its models from the sky (things added after the scene loaded: the race's cars and bottles).
+    private func lightFromSky(_ entity: Entity) {
+        guard let light = skyLight else { return }
+        entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light))
+        entity.forEachModel { $0.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light)) }
+    }
+
+    // MARK: the race's cars, bottles and gate
+
+    /// A rival's car, loaded when first needed (scene.json race.rivals: export-scene.mjs).
+    private func rivalCar(_ id: String) -> RivalCar? {
+        if let car = rivalCars[id] { return car }
+        guard let dir = sceneDir, let entry = manifest?.race?.rivals.first(where: { $0.id == id }),
+              let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(entry.file)),
+              let model = try? FCMeshBuilder().entity(for: file, name: "rival:\(id)") else {
+            say("no car for the rival \(id)")
+            return nil
+        }
+        let chassis = Entity(), body = Entity()
+        chassis.name = "rival-chassis:\(id)"
+        body.addChild(model)
+        chassis.addChild(body)
+        chassis.isEnabled = false
+        model.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
+        lightFromSky(chassis)
+        world.addChild(chassis)
+        var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
+        for w in entry.wheels {
+            if let e = model.findEntity(named: w.node) { wheels.append((e, e.transform, Float(w.radius), w.steer, 0)) }
+        }
+        let car = RivalCar(chassis: chassis, body: body, wheels: wheels)
+        rivalCars[id] = car
+        return car
+    }
+
+    /// Show what the core's race needs (its rivals, a bottle over each cell, the gate) and hide the rest; a free drive shows none.
+    private func setUpRace() {
+        for car in rivalCars.values { car.chassis.isEnabled = false }
+        for cell in cells { cell.entity.removeFromParent() }
+        cells.removeAll()
+        racing = []
+        gate?.isEnabled = false
+        guard let loop, let race = loop.core.race, let dir = sceneDir else { return }
+        racing = race.rivals.map(\.id)
+        for (i, id) in racing.enumerated() {
+            guard let car = rivalCar(id) else { continue }
+            car.chassis.isEnabled = true
+            let poses = loop.core.rivalPoses(alpha: 1)
+            if i < poses.count { place(id, poses[i], dt: 0) }
+        }
+        if let view = manifest?.race?.cell {
+            if bottles.isEmpty, let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)),
+               let model = try? FCMeshBuilder().entity(for: file, name: "nos-bottles") {
+                for type in view.types { if let e = model.findEntity(named: type) { bottles[type] = e } }
+            }
+            for cell in race.cells {
+                let entity = bottles[cell.kind]?.clone(recursive: true) ?? Entity()
+                let base = SIMD3<Float>(Float(cell.x), Float(cell.y + view.hover), Float(cell.z))
+                entity.name = "nos:\(cell.id)"
+                entity.position = base
+                lightFromSky(entity)
+                world.addChild(entity)
+                cells.append((entity, base, Float(view.spin[cell.kind] ?? 0.75)))
+            }
+        }
+        if gate == nil, let view = manifest?.race?.gate, let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)),
+           let model = try? FCMeshBuilder().entity(for: file, name: "finish-gate") {
+            lightFromSky(model)
+            world.addChild(model)
+            gate = model
+        }
+        gate?.isEnabled = true
+    }
+
+    private func place(_ id: String, _ pose: DrivePose, dt: Double) {
+        guard var car = rivalCars[id] else { return }
+        car.chassis.transform = Transform(matrix: pose.chassisMatrix)
+        car.body.transform = Transform(matrix: pose.bodyMatrix)
+        let steer = Float(pose[.steer])
+        for i in car.wheels.indices {
+            car.wheels[i].spin += Float(pose[.speed] * dt) / max(car.wheels[i].radius, 0.1)
+            var t = car.wheels[i].rest
+            let yaw = simd_quatf(angle: car.wheels[i].steer ? -steer * 0.45 : 0, axis: SIMD3(0, 1, 0))
+            t.rotation = yaw * car.wheels[i].rest.rotation * simd_quatf(angle: -car.wheels[i].spin, axis: SIMD3(1, 0, 0))
+            car.wheels[i].entity.transform = t
+        }
+        rivalCars[id] = car
+    }
+
+    /// The bottles float and turn; a taken one is gone until the game brings it back.
+    private func animateCells(frame: DriveFrame, dt: Double) {
+        guard !cells.isEmpty, let view = manifest?.race?.cell else { return }
+        cellClock += Float(dt)
+        let showing = frame.racePhase == .countdown || frame.racePhase == .racing
+        for (i, cell) in cells.enumerated() {
+            let on = showing && frame.cellReady(i)
+            if cell.entity.isEnabled != on { cell.entity.isEnabled = on }
+            guard on else { continue }
+            cell.entity.position = cell.base + SIMD3<Float>(0, Float(view.bob) * sin(cellClock * 1.6 + Float(i)), 0)
+            cell.entity.orientation = simd_quatf(angle: cellClock * cell.spin + Float(i), axis: SIMD3(0, 1, 0))
         }
     }
 
-    func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?) {
+    func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?, race: Entity? = nil) {
         let eye = manifest.map { SIMD3<Float>($0.eye) } ?? SIMD3<Float>(-0.37, 1.155, 0.855)
         func face(_ e: Entity, at p: SIMD3<Float>) {
             e.position = p
@@ -174,6 +297,12 @@ final class DriveSession {
         if let hud {
             body.addChild(hud)
             face(hud, at: SIMD3(-0.22, 1.07, -0.42))
+        }
+        if let race {
+            // the count and the line's banner: over the bonnet, two metres ahead of the driver's eyes
+            body.addChild(race)
+            face(race, at: SIMD3(eye.x, eye.y + 0.28, eye.z - 2))
+            race.scale = SIMD3(repeating: 2)
         }
         if let pause {
             root.addChild(pause)
@@ -216,9 +345,21 @@ final class DriveSession {
         if out.restarted {
             for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
             falls.removeAll()
-            model.assist.moving = model.autodrive
+            setUpRace()
+            // a race rolls at Go by itself in assisted driving; the sightseeing drive waits for the player
+            model.assist.moving = model.autodrive || loop.plan.isRace
         }
-        for event in out.events where event.type == "topple" { topple(event) }
+        for event in out.events {
+            switch event.type {
+            case "topple": topple(event)
+            case "count": audio?.playChime(event.n ?? 1)
+            case "go": audio?.playChime(0)
+            default: break
+            }
+        }
+        let keys = out.frame.racePhase == .countdown || out.frame.racePhase == .racing || out.frame.racePhase == .banner
+        if model.racing != keys { model.racing = keys }
+        if model.raceResult != loop.result { model.raceResult = loop.result }
         if out.phaseChanged {
             switch out.phase {
             case .driving: model.phase = .driving
@@ -245,6 +386,8 @@ final class DriveSession {
             }
         }
         animateFalls(dt: dt)
+        for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0) }
+        animateCells(frame: out.frame, dt: running ? dt : 0)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
         fadeEntity?.components.set(OpacityComponent(opacity: Float(out.fade)))
         fadeEntity?.isEnabled = out.fade > 0.001
@@ -269,7 +412,8 @@ final class DriveSession {
             frameTimes.removeAll(keepingCapacity: true)
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
             let f = out.frame
-            say("t \(String(format: "%.0f", loop.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms")
+            let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s" : ""
+            say("t \(String(format: "%.0f", loop.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries]))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms")
         }
     }
 

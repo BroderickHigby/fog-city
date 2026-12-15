@@ -102,6 +102,35 @@ public struct SceneManifest: Decodable {
         /// host id -> guide place id -> file
         public var guide: [String: [String: String]]
     }
+    /// The race as drawn (export-scene.mjs): the field's cars from the game's fleet models in their
+    /// drivers' paint, the game's NOS bottle and the gate at the line.
+    public struct Race: Decodable {
+        public struct Rival: Decodable {
+            public var id: String
+            public var key: String
+            public var name: String
+            public var file: String
+            public var paint: String
+            public var wheels: [Cab.Wheel]
+        }
+        public struct Cell: Decodable {
+            public var file: String
+            /// The bottle's node for each type of cell ("boost", "gold").
+            public var types: [String]
+            /// The bottle's origin over the road (m), its slow float (m) and turn (rad/s by type).
+            public var hover: Double
+            public var bob: Double
+            public var spin: [String: Double]
+        }
+        public struct Gate: Decodable {
+            public var file: String
+            public var s: Double
+        }
+        public var rivals: [Rival]
+        public var cell: Cell?
+        public var gate: Gate?
+    }
+    public var race: Race?
     public var format: String
     public var formatVersion: Int
     public var sceneVersion: String
@@ -130,7 +159,8 @@ public struct SceneManifest: Decodable {
 /// (trees, palms, signals, lamps, furniture, facades), baked to world space in square chunks.
 public struct SceneryManifest: Decodable {
     public struct Capture: Decodable { public var stationM: Double; public var reachM: Double; public var chunkM: Double; public var complete: Bool }
-    public struct Slice: Decodable { public var id: String; public var version: String }
+    /// `corridor`: the stretch of the route the capture ran along (visionos/tools/capture-scenery.mjs corridorKey).
+    public struct Slice: Decodable { public var id: String; public var corridor: String }
     public var format: String
     public var formatVersion: Int
     public var slice: Slice

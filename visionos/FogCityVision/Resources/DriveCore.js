@@ -61,11 +61,11 @@ var FogCityDriveCore = (function(exports) {
 		if (y < 0) return -1.5707963267948966;
 		return 0;
 	}
-	function clamp$3(v, lo, hi) {
+	function clamp$7(v, lo, hi) {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 	/** Move v toward target by at most maxDelta. */
-	function approach(v, target, maxDelta) {
+	function approach$1(v, target, maxDelta) {
 		if (v < target) return v + maxDelta > target ? target : v + maxDelta;
 		return v - maxDelta < target ? target : v - maxDelta;
 	}
@@ -127,7 +127,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepReferenceDriving(c, input, traction = 1, gravityX = 0, gravityZ = 0, version = 19, contact) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$3(traction, 0, 1), drift = version >= 24;
+		const mu = clamp$7(traction, 0, 1), drift = version >= 24;
 		const arcade = contact?.arcadeCab === true;
 		const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
 		const rear = contact ? contact.capacity[2] + contact.capacity[3] : 0;
@@ -146,7 +146,7 @@ var FogCityDriveCore = (function(exports) {
 			const recovery = arcade && !handbrake ? Math.max(slipDemand, .87 * reverseSteer) : 0;
 			const longitudinalLimit = recovery > 0 ? tireLimit * Math.sqrt(1 - recovery * recovery) : tireLimit;
 			if (Math.abs(tireAcceleration) > longitudinalLimit) {
-				tireAcceleration = clamp$3(tireAcceleration, -longitudinalLimit, longitudinalLimit);
+				tireAcceleration = clamp$7(tireAcceleration, -longitudinalLimit, longitudinalLimit);
 				next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H$1;
 			}
 			if (contact && (pedal > 0 || forward * input.throttle < 0) && forward * tireAcceleration < 0) {
@@ -179,20 +179,20 @@ var FogCityDriveCore = (function(exports) {
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE$1 * (arcade ? 1.85 : 1);
 			const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
 			const yawLimit = (arcade && !handbrake ? Math.min(steeringGrip * cornerGain, lateralGrip * (.94 - .4 * slipRatio)) : steeringGrip * (arcade ? 1.38 : 1)) / Math.max(2, Math.abs(next));
-			const targetYaw = clamp$3(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$7(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, REFERENCE_DRIVE.handbrakeKick);
 			}
 			const yawStep = steeringGrip * .65 * H$1;
-			yawRate += clamp$3((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
+			yawRate += clamp$7((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
 			heading = wrapAngle(heading + yawRate * H$1);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
 			const slip = worldX * nrx + worldZ * nrz;
 			const response = arcade && !handbrake ? TIRE_RESPONSE$1 * 3.2 : TIRE_RESPONSE$1;
-			lateral = slip + clamp$3(-slip * response, -lateralGrip * H$1, lateralGrip * H$1);
+			lateral = slip + clamp$7(-slip * response, -lateralGrip * H$1, lateralGrip * H$1);
 			const vx = nfx * speed + nrx * lateral + gravityX * H$1, vz = nfz * speed + nrz * lateral + gravityZ * H$1;
 			speed = vx * nfx + vz * nfz;
 			lateral = vx * nrx + vz * nrz;
@@ -276,7 +276,7 @@ var FogCityDriveCore = (function(exports) {
 	function stepRaceDriving(c, input, traction, gravityX, gravityZ, contact, race) {
 		if (race.drift && c.speed >= RACE_DRIFT.minSpeed) return stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, race.drift);
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$3(traction, 0, 1);
+		const mu = clamp$7(traction, 0, 1);
 		const cap = contact.capacity;
 		const front = cap[0] + cap[1], rear = cap[2] + cap[3], total = front + rear;
 		const staticAxle = REFERENCE_DRIVE.grip / 2;
@@ -326,14 +326,14 @@ var FogCityDriveCore = (function(exports) {
 			const lock = datan(turn / Math.max(next * next, turn / dtan(REFERENCE_DRIVE.steerLock)));
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE * race.steer;
 			const yawLimit = Math.min(race.maxYaw, available * frontShare / Math.max(2, Math.abs(next)));
-			const targetYaw = clamp$3(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$7(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, HANDBRAKE_KICK);
 			}
 			const yawStep = race.yawAccel * frontShare * H;
-			yawRate += clamp$3((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
-			if (!handbrake) yawRate = clamp$3(yawRate, -race.maxYaw, race.maxYaw);
+			yawRate += clamp$7((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
+			if (!handbrake) yawRate = clamp$7(yawRate, -race.maxYaw, race.maxYaw);
 			heading = wrapAngle(heading + yawRate * H);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
@@ -341,7 +341,7 @@ var FogCityDriveCore = (function(exports) {
 			const slip = worldX * nrx + worldZ * nrz;
 			const hold = available * RACE_LATERAL_MARGIN * (.55 + .45 * grip) * rearShare;
 			const pathCap = Math.min(hold, Math.max(2.4, Math.sqrt(speed * speed + slip * slip) * race.maxYaw));
-			lateral = slip + clamp$3(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
+			lateral = slip + clamp$7(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
 			const v0x = fx * forward + rx * sideways, v0z = fz * forward + rz * sideways;
 			const v1x = nfx * speed + nrx * lateral, v1z = nfz * speed + nrz * lateral;
 			const w0 = v0x * v0x + v0z * v0z, w1 = v1x * v1x + v1z * v1z;
@@ -399,13 +399,13 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, drift) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$3(traction, 0, 1);
+		const mu = clamp$7(traction, 0, 1);
 		const cap = contact.capacity;
 		const load = Math.min(1, mu / AXLE_FULL, (cap[0] + cap[1] + cap[2] + cap[3]) / (AXLE_FULL * REFERENCE_DRIVE.grip));
 		const brakeLimit = race.brake * load;
 		const driveLimit = (race.drive ?? race.brake) * load;
 		const side = drift.side < 0 ? -1 : 1;
-		const throttle = clamp$3(input.throttle, 0, 1);
+		const throttle = clamp$7(input.throttle, 0, 1);
 		const bite = Math.min(1, load / .5);
 		for (let i = 0; i < 2; i++) {
 			const v0 = Math.sqrt(speed * speed + lateral * lateral);
@@ -415,18 +415,18 @@ var FogCityDriveCore = (function(exports) {
 			const age = drift.age + (i + 1) * H;
 			let along = throttle * RACE_DRIFT.holdAccel + (1 - throttle) * RACE_DRIFT.coastAccel;
 			if (!drift.exit) along -= RACE_DRIFT.deepScrub * Math.max(0, beta - RACE_DRIFT.centred);
-			if (input.brake > 0) along -= clamp$3(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
+			if (input.brake > 0) along -= clamp$7(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
 			along += gravityX * cx + gravityZ * cz;
 			let v = Math.max(0, v0 + along * H);
 			if (input.brake <= 0 && input.throttle >= 0) v = pushed(v, 0, driveLimit, race);
 			v = Math.min(race.maxSpeed, v);
 			const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
-			const aLat = Math.min(21.56, latLimit * clamp$3(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
+			const aLat = Math.min(21.56, latLimit * clamp$7(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
 			const sideways = gravityX * -cz + gravityZ * cx;
 			const chiRate = (side * aLat + sideways) / Math.max(2, v);
 			const target = drift.exit ? 0 : drift.slip;
 			const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
-			const rate = clamp$3((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
+			const rate = clamp$7((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
 			const betaNext = beta + rate * H;
 			const chiNext = wrapAngle(chi + chiRate * H);
 			heading = wrapAngle(chiNext + side * betaNext);
@@ -436,7 +436,7 @@ var FogCityDriveCore = (function(exports) {
 			dx += dsin(chiNext) * v * H;
 			dz += -dcos(chiNext) * v * H;
 			const lock = REFERENCE_DRIVE.steerLock;
-			const want = clamp$3(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
+			const want = clamp$7(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
 			steer += (want - steer) * STEER_RESPONSE * race.steer;
 			grip = Math.min(1, grip + 3.2 * H);
 		}
@@ -1232,7 +1232,7 @@ var FogCityDriveCore = (function(exports) {
 			tx: 0,
 			tz: -1
 		};
-		const t = clamp$3(s, 0, p.len);
+		const t = clamp$7(s, 0, p.len);
 		let lo = 0;
 		let hi = n - 1;
 		while (hi - lo > 1) {
@@ -1266,7 +1266,7 @@ var FogCityDriveCore = (function(exports) {
 			const ez = p.zs[i + 1] - az;
 			const l2 = ex * ex + ez * ez;
 			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
-			t = clamp$3(t, 0, 1);
+			t = clamp$7(t, 0, 1);
 			const px = ax + ex * t;
 			const pz = az + ez * t;
 			const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
@@ -1351,13 +1351,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The part of a path between arc lengths s0 and s1 (kept at least minLen long, centred, when it would vanish). */
 	function subPath(p, s0, s1, minLen = .3) {
-		let a = clamp$3(s0, 0, p.len);
-		let b = clamp$3(s1, 0, p.len);
+		let a = clamp$7(s0, 0, p.len);
+		let b = clamp$7(s1, 0, p.len);
 		if (b - a < minLen) {
-			const mid = clamp$3((a + b) / 2, 0, p.len);
+			const mid = clamp$7((a + b) / 2, 0, p.len);
 			const h = Math.min(minLen, p.len) / 2;
-			a = clamp$3(mid - h, 0, p.len);
-			b = clamp$3(mid + h, 0, p.len);
+			a = clamp$7(mid - h, 0, p.len);
+			b = clamp$7(mid + h, 0, p.len);
 		}
 		const xs = [];
 		const zs = [];
@@ -1514,7 +1514,7 @@ var FogCityDriveCore = (function(exports) {
 			n.bearings = dirs.map(([dx, dz]) => datan2(dx, -dz));
 			if (inc.length >= 3) {
 				n.radius = Math.min(15, halfW + 1.5);
-				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$3(sharp, 1, 1.5) + 1;
+				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$7(sharp, 1, 1.5) + 1;
 			} else if (inc.length === 2) {
 				const [ax, az] = dirs[0];
 				const [bx, bz] = dirs[1];
@@ -2691,7 +2691,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$3(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
+		const jt = clamp$7(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const px = circle.x + nx * circle.r;
@@ -2735,7 +2735,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$3(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
+		const jt = clamp$7(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const kick = spinKick(self.mass, self.k2, g.x - self.x, g.z - self.z, jx, jz);
@@ -2773,7 +2773,33 @@ var FogCityDriveCore = (function(exports) {
 	* gives it (a point's velocity from yaw rate w is w * (-oz, ox)), scaled by CAR.spinGain and capped.
 	*/
 	function spinKick(mass, k2, ox, oz, jx, jz) {
-		return clamp$3(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
+		return clamp$7(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
+	}
+	/** Three circles covering the car, for other bodies that treat it as an obstacle. */
+	function carCircles(c) {
+		const fx = dsin(c.heading);
+		const fz = -dcos(c.heading);
+		const o = CAR.halfLength - CAR.halfWidth;
+		return [
+			{
+				x: c.x - fx * o,
+				z: c.z - fz * o,
+				r: CAR.halfWidth,
+				person: false
+			},
+			{
+				x: c.x,
+				z: c.z,
+				r: CAR.halfWidth,
+				person: false
+			},
+			{
+				x: c.x + fx * o,
+				z: c.z + fz * o,
+				r: CAR.halfWidth,
+				person: false
+			}
+		];
 	}
 	/**
 	* Mean surface height under the four wheel positions and the slopes (rise per metre) forward
@@ -2830,7 +2856,7 @@ var FogCityDriveCore = (function(exports) {
 			const absV = speed < 0 ? -speed : speed;
 			const steerIn = input.steer < 0 ? -input.steer : input.steer;
 			const steerLimit = CAR.maxSteer / (1 + absV / CAR.steerSpeedRef);
-			steer = approach(c.steer, input.steer * steerLimit, CAR.steerRate / (1 + absV / CAR.steerRateRef) * DT);
+			steer = approach$1(c.steer, input.steer * steerLimit, CAR.steerRate / (1 + absV / CAR.steerRateRef) * DT);
 			const muG = CAR.tyreMu * G * mu;
 			const thr0 = input.throttle;
 			const wantBrake = thr0 > 0 && speed < -.1 || thr0 < 0 && speed > .1 ? thr0 < 0 ? -thr0 : thr0 : 0;
@@ -2838,7 +2864,7 @@ var FogCityDriveCore = (function(exports) {
 			const drive = thr0 > 0 && speed >= -.1 ? thr0 * Math.min(CAR.accel, CAR.powerPerKg / Math.max(absV, 1)) : 0;
 			const longUse = Math.min(muG, Math.max(pedal * CAR.brakeDecel, drive));
 			const latBudget = Math.sqrt(Math.max(0, muG * muG - longUse * longUse));
-			const transfer = clamp$3(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
+			const transfer = clamp$7(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
 			const frontGrip = latBudget * (1 + transfer);
 			const rearGrip = latBudget * (1 - transfer);
 			let drifting = false;
@@ -2859,7 +2885,7 @@ var FogCityDriveCore = (function(exports) {
 				const want = kin * (1 + CAR.driftYawBoost * slip);
 				const wantAbs = want < 0 ? -want : want;
 				scrub = wantAbs > lim ? CAR.understeerScrub * (wantAbs - lim) / wantAbs : 0;
-				let target = clamp$3(want, -lim, lim);
+				let target = clamp$7(want, -lim, lim);
 				if (speed > 1 && slip > 0) target += CAR.stability * slip * datan2(lateral, speed);
 				yawRate += (target - yawRate) * Math.min(1, CAR.yawResponse * DT);
 			} else yawRate -= yawRate * .5 * DT;
@@ -2877,17 +2903,17 @@ var FogCityDriveCore = (function(exports) {
 				let engine = 0;
 				const brake = Math.min(muG, pedal * CAR.brakeDecel) + (drifting ? CAR.handbrakeDecel * input.brake * mu : 0);
 				if (thr > 0 && speed >= -.1) engine += Math.min(drive, muG);
-				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$3((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
+				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$7((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
 				const sF = g0.slopeF;
 				const gravF = -G * sF / Math.sqrt(1 + sF * sF);
 				speed += (engine + gravF) * DT;
-				speed = approach(speed, 0, (brake + CAR.rolling + scrub) * DT);
+				speed = approach$1(speed, 0, (brake + CAR.rolling + scrub) * DT);
 				speed -= CAR.aero * speed * (speed < 0 ? -speed : speed) * DT;
 				const sR = g0.slopeR;
 				lateral += -G * sR / Math.sqrt(1 + sR * sR) * DT;
 				const v2 = speed * speed + lateral * lateral;
 				const latCap = CAR.driftGripAccel * mu + (rearGrip * 1.5 - CAR.driftGripAccel * mu) * grip;
-				const newLat = approach(lateral, 0, latCap * DT);
+				const newLat = approach$1(lateral, 0, latCap * DT);
 				if (grip < 1 && speed > 1) {
 					const keep = Math.sqrt(Math.max(0, v2 - newLat * newLat));
 					speed += (keep - speed) * CAR.driftConserve;
@@ -2903,14 +2929,14 @@ var FogCityDriveCore = (function(exports) {
 				lateral -= CAR.aero * lateral * (lateral < 0 ? -lateral : lateral) * DT;
 			}
 		}
-		speed = clamp$3(speed, -15, CAR.speedCap);
+		speed = clamp$7(speed, -15, CAR.speedCap);
 		let x = c.x;
 		let z = c.z;
 		vx = speed * fx + lateral * rx;
 		vz = speed * fz + lateral * rz;
 		const moveVx = reference ? reference.dx / DT : vx, moveVz = reference ? reference.dz / DT : vz;
 		const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-		const n = clamp$3(Math.ceil(travel / .3), 1, 6);
+		const n = clamp$7(Math.ceil(travel / .3), 1, 6);
 		const colY = c.y + ROOF_STEP_M;
 		const topY = c.y + dimensions.bodyHeight;
 		const ref = {
@@ -3028,7 +3054,7 @@ var FogCityDriveCore = (function(exports) {
 							const most = RACE_CONTACT.propLoss * Math.sqrt(vx * vx + vz * vz), k = dv > most ? most / dv : 1;
 							vx += dvx * k;
 							vz += dvz * k;
-							yawRate += clamp$3(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
+							yawRate += clamp$7(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
 						} else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
 							const k = Math.min(1, RACE_CONTACT.rearPass * -vn * body.mass / h.contact.j);
 							vx += (h.vx - vx) * k;
@@ -3041,7 +3067,7 @@ var FogCityDriveCore = (function(exports) {
 						} else {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += race ? clamp$3(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
+							yawRate += race ? clamp$7(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
 						}
 						contacts.push(box ? {
 							...h.contact,
@@ -3077,7 +3103,7 @@ var FogCityDriveCore = (function(exports) {
 			if (Math.sqrt(vx * vx + vz * vz) > 1 && vx * fx + vz * fz > 0) {
 				const delta = wrapAngle(datan2(vx, -vz) - heading);
 				const turnBy = race && impactSin < RACE_CONTACT.glancingSin ? delta * Math.min(1, DT / RACE_CONTACT.alignSeconds) : delta;
-				const aligned = wrapAngle(heading + clamp$3(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
+				const aligned = wrapAngle(heading + clamp$7(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
 				if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, {
 					x,
 					z,
@@ -3097,7 +3123,7 @@ var FogCityDriveCore = (function(exports) {
 		lateral = vx * rx + vz * rz;
 		const base1 = sampleGround(world, x, z, heading, c.y);
 		const g1 = rideSurface ? rideSurface(base1, x, z, heading, c.y) : base1;
-		const vyB = (scrape > 0 ? approach(c.vy, 0, CAR.wallFriction * scrape) : c.vy) - G * DT;
+		const vyB = (scrape > 0 ? approach$1(c.vy, 0, CAR.wallFriction * scrape) : c.vy) - G * DT;
 		const yB = c.y + vyB * DT;
 		let y;
 		let vy;
@@ -5854,7 +5880,7 @@ var FogCityDriveCore = (function(exports) {
 	var rollArm = .45;
 	var pitchArm = .5;
 	var limitAcceleration = (value) => Math.max(-1.6 * gravity, Math.min(1.6 * gravity, value));
-	var clamp$2 = (value, limit) => Math.max(-limit, Math.min(limit, value));
+	var clamp$6 = (value, limit) => Math.max(-limit, Math.min(limit, value));
 	var planeLimit = [
 		4,
 		2,
@@ -5875,9 +5901,9 @@ var FogCityDriveCore = (function(exports) {
 	function planeRate(car, before, dt) {
 		if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
 		return [
-			clamp$2((car.y - before.y) / dt, planeLimit[0]),
-			clamp$2((car.pitch - before.pitch) / dt, planeLimit[1]),
-			clamp$2((before.roll - car.roll) / dt, planeLimit[2])
+			clamp$6((car.y - before.y) / dt, planeLimit[0]),
+			clamp$6((car.pitch - before.pitch) / dt, planeLimit[1]),
+			clamp$6((before.roll - car.roll) / dt, planeLimit[2])
 		];
 	}
 	var terrainLag = (t, k) => -(t[3 * k + 1] + 3 * follow * t[3 * k]);
@@ -10596,14 +10622,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/journey.mjs
-	var clamp$1 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var angle$1 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 	function advanceCab(world, car, input, obstacles = [], contacts = [], traction = 1, dimensions, tireContact, rideSurface) {
 		return stepCar(world, car, input, obstacles, traction, contacts, dimensions, 28, tireContact, rideSurface);
 	}
 	function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
 		const s = projection.s, velocity = Math.max(0, car.speed);
-		const look = clamp$1(4 + velocity * .62, 4, 16);
+		const look = clamp$5(4 + velocity * .62, 4, 16);
 		let speedLimit = cruiseSpeed;
 		for (const distance of [
 			4,
@@ -10614,7 +10640,7 @@ var FogCityDriveCore = (function(exports) {
 		]) {
 			const turn = Math.abs(angle$1(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
 			if (turn > .2) {
-				const cornerSpeed = clamp$1(7 / Math.sqrt(turn + .12), 3.5, 15);
+				const cornerSpeed = clamp$5(7 / Math.sqrt(turn + .12), 3.5, 15);
 				speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
 			}
 		}
@@ -10622,7 +10648,7 @@ var FogCityDriveCore = (function(exports) {
 		const remaining = destination.s - s;
 		const lane = laneOffset ?? route.lane(s);
 		const curb = route.nearest(destination.x, destination.z).d;
-		const near = clamp$1(1 - remaining / 34, 0, 1);
+		const near = clamp$5(1 - remaining / 34, 0, 1);
 		const offset = lane + (curb - lane) * near;
 		const bend = angle$1(route.at(s + look + 4).heading - route.at(s).heading);
 		const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
@@ -10630,7 +10656,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = target.x - car.x, dz = target.z - car.z;
 		const bearing = Math.atan2(dx, -dz);
 		const error = angle$1(bearing - car.heading);
-		const steer = clamp$1(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
+		const steer = clamp$5(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
 		const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
 		if (remaining < 50) speedLimit = Math.min(speedLimit, Math.sqrt(4.2 * Math.max(0, distance - 1)));
 		if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 && dx * Math.sin(car.heading) - dz * Math.cos(car.heading) < -1) {
@@ -10638,15 +10664,15 @@ var FogCityDriveCore = (function(exports) {
 			return {
 				throttle: car.speed > -1.55 ? -.45 : 0,
 				brake: car.speed > .7 ? 1 : 0,
-				steer: clamp$1(-reverseError * 1.6, -1, 1),
+				steer: clamp$5(-reverseError * 1.6, -1, 1),
 				actions: 0
 			};
 		}
 		if (distance < 1.8 || remaining < -.8) speedLimit = 0;
 		if (Math.abs(error) > .85) speedLimit = Math.min(speedLimit, 4);
 		return {
-			throttle: clamp$1((speedLimit - velocity) * .55, 0, 1),
-			brake: speedLimit === 0 ? 1 : clamp$1((velocity - speedLimit) * .32, 0, 1),
+			throttle: clamp$5((speedLimit - velocity) * .55, 0, 1),
+			brake: speedLimit === 0 ? 1 : clamp$5((velocity - speedLimit) * .32, 0, 1),
 			steer,
 			actions: 0
 		};
@@ -12471,6 +12497,8 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	var wrongWay = (p) => p.back > COURSE.wrongWay;
+	/** True once the car has passed every gate and the finish metre. */
+	var crossed = (p, finish = COURSE.finish, gates = COURSE.gates) => p.gate >= gates.length && p.best >= finish;
 	/**
 	* The race R key: the last counted metre less 15 m, in the start lane's line, facing along the route.
 	* Never in a sharp turn: a car put back rolling at a street corner's apex faces the street it came
@@ -12547,6 +12575,12 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** True unless the car's roll or pitch is past HELP.tipped (rad). */
 	var upright = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;
+	/** "1:02.4" */
+	function raceClock(seconds) {
+		const whole = Math.max(0, seconds);
+		const m = Math.floor(whole / 60), rest = whole - m * 60;
+		return m + ":" + rest.toFixed(1).padStart(4, "0");
+	}
 	//#endregion
 	//#region waterfront/race/crash-view.js
 	/** True when a tumbling car is due to be put back: a race car 2 s at rest on its side or roof, or any car not righted in TUMBLE.most s (suspension.mjs). */
@@ -12647,9 +12681,4556 @@ var FogCityDriveCore = (function(exports) {
 		propIndex(world);
 		return world;
 	}
+	var start_cues_default = {
+		intervalMs: 1e3,
+		goDelayMs: 600,
+		countdown: [
+			{
+				"cue": 3,
+				"label": "3",
+				"pitchHz": 392
+			},
+			{
+				"cue": 2,
+				"label": "2",
+				"pitchHz": 466.16
+			},
+			{
+				"cue": 1,
+				"label": "1",
+				"pitchHz": 587.33
+			}
+		],
+		go: {
+			"cue": "go",
+			"label": "Go",
+			"pitchHz": 784
+		}
+	};
+	var STAKE_CENTS = 1e5;
+	var OPENING_REWARD_CENTS = 1e5;
+	var TIMING = Object.freeze({
+		narrateAfter: Math.round(150),
+		notice: 2700,
+		offer: 480,
+		cooldown: 1200,
+		fareLine: 1800,
+		fade: Math.round(24),
+		countIn: 60,
+		honkGap: Math.round(start_cues_default.intervalMs * 60 / 1e3),
+		honks: Object.freeze([
+			.3,
+			.3,
+			start_cues_default.goDelayMs / 1e3
+		]),
+		banner: 180,
+		result: 600,
+		leadHold: 120,
+		lineGap: 480,
+		limit: 43200
+	});
+	/** The distinct Go cue follows the third chime by 0.6 s. */
+	var GO_TICK = TIMING.countIn + (start_cues_default.countdown.length - 1) * TIMING.honkGap + Math.round(start_cues_default.goDelayMs * 60 / 1e3);
+	var LINES = Object.freeze({
+		narrator: ["Bay FM traffic. A hot pink Spider wants a race. Honk if you dare."],
+		challenge: [
+			"Was that a honk or a cry for help? Want to race?",
+			"Want to race? A thousand bucks. You can keep the meter running.",
+			"You, me, the Marina. I'm pre-revenue, so I need this.",
+			"Nice cab. Does it come in fast? One thousand says no.",
+			"A honk! Finally, some inbound interest. Want to race?"
+		],
+		daxOffers: ["Ferry Building to the Marina. Loser pays a grand. Honk if you're funded."],
+		menuOffer: ["This is Dax. Pink Spider, Ferry Building, extremely bored. Want to race?"],
+		fare: ["Drop your customer first. I don't race with witnesses.", "Finish your fare. I can wait. I'm between ventures."],
+		decline: [
+			"Thought so.",
+			"Smart. Protect your downside.",
+			"No? Fine. I'll go disrupt someone else."
+		],
+		countdown: [
+			"Three chimes, then Go. Try to keep up.",
+			"Wait for Go, cabbie. Three chimes first.",
+			"Three chimes. We launch on Go.",
+			"Eyes up, cabbie. Three chimes, then Go."
+		],
+		heLeads: [
+			"This view of you in my mirror? Ten out of ten.",
+			"I'm not ahead. I'm early. Like every great founder.",
+			"Don't worry. Second place is a learning opportunity.",
+			"You're a fast follower. Emphasis on follower.",
+			"First-mover advantage. Look it up later. You have time."
+		],
+		youLead: [
+			"I'm not behind. I'm in stealth mode.",
+			"Fine. I'm letting you lead. It's called servant leadership.",
+			"Okay, that pass was rude. I respect it. I hate it.",
+			"Enjoy the lead. It's a beta. It has bugs.",
+			"Okay, who gave the taxi a growth plan?"
+		],
+		heWins: [
+			"You're a thousand down. I'd call it tuition.",
+			"And that's the exit. One thousand, please. I accept all forms of regret.",
+			"A grand in the hole, cabbie. Honk when you want to make it two.",
+			"That's a thousand. You can earn it back, one fare at a time."
+		],
+		youWin: [
+			"That didn't count. My tires were cold. My heart was cold.",
+			"A thousand dollars. Fine. Do you take equity?",
+			"I let you win. It's a retention strategy.",
+			"One thousand. I'm wiring it. Allow three to five business years."
+		],
+		forfeit: ["Leaving early? I'll take that as a thousand."],
+		cancel: ["Race off. Nobody saw that."]
+	});
+	var pick = (list, n) => list[(n % list.length + list.length) % list.length];
+	/** The phases from the offer to the result card in which F, E, fares and ride-along are locked. */
+	var LOCKED = Object.freeze([
+		"grid",
+		"countdown",
+		"racing",
+		"banner"
+	]);
+	function createRaceState() {
+		return {
+			phase: "idle",
+			t: 0,
+			tick: 0,
+			firstInputAt: null,
+			narrated: false,
+			noticeUntil: -1,
+			daxOffered: false,
+			cooldownUntil: 0,
+			fareLineAt: -Infinity,
+			offerCount: 0,
+			declines: 0,
+			raceId: 0,
+			openingRun: false,
+			races: 0,
+			wins: 0,
+			losses: 0,
+			startTick: 0,
+			leader: null,
+			pendingLeader: null,
+			pendingSince: 0,
+			leadChanges: 0,
+			lineAt: -Infinity,
+			used: [],
+			winner: null,
+			raceTicks: 0,
+			gapM: 0,
+			deltaCents: 0,
+			how: null
+		};
+	}
+	var locked = (s) => LOCKED.includes(s.phase);
+	var brakesHeld = (s) => s.phase === "grid" || s.phase === "countdown";
+	var racing = (s) => s.phase === "racing";
+	function line(events, who, list, n) {
+		events.push({
+			type: "caption",
+			who,
+			text: pick(list, n)
+		});
+	}
+	function to(s, phase) {
+		return {
+			...s,
+			phase,
+			t: 0
+		};
+	}
+	function raceLine(s, events, list, n, force = false) {
+		if (!force && s.tick - s.lineAt < TIMING.lineGap) return s;
+		for (let k = 0; k < list.length; k++) {
+			const text = pick(list, n + k);
+			if (s.used.includes(text)) continue;
+			events.push({
+				type: "caption",
+				who: "Dax",
+				text
+			});
+			return {
+				...s,
+				lineAt: s.tick,
+				used: [...s.used, text]
+			};
+		}
+		return s;
+	}
+	/**
+	* One sim tick. `input`:
+	*  driving   the player is in driver mode with a driving input this tick (starts the narrator clock)
+	*  horn      true on the tick the horn goes down (a rising edge)
+	*  blocked   null, or why no race can start now: 'fare' | 'foot' | 'mode' | 'busy'
+	*  player, dax  race progress in route metres (from course.mjs), during the race
+	*  finished  null | 'player' | 'dax' (course.mjs says who crossed the line first)
+	*  gapM      the gap in metres between the cars
+	* Returns { state, events }.
+	*/
+	function stepRace(state, input = {}) {
+		const events = [];
+		let s = {
+			...state,
+			tick: state.tick + 1,
+			t: state.t + 1
+		};
+		const { driving = false, horn = false, blocked = null } = input;
+		if (s.firstInputAt === null && driving && !blocked) s.firstInputAt = s.tick;
+		switch (s.phase) {
+			case "idle":
+				if (!s.narrated && s.firstInputAt !== null && s.tick - s.firstInputAt >= TIMING.narrateAfter && !blocked) {
+					s = {
+						...s,
+						narrated: true,
+						noticeUntil: s.tick + TIMING.notice
+					};
+					line(events, "Bay FM", LINES.narrator, 0);
+					events.push({ type: "notice" });
+				}
+				if (horn && s.tick < s.noticeUntil) {
+					if (blocked === "fare") {
+						if (s.tick - s.fareLineAt >= TIMING.fareLine) {
+							line(events, "Dax", LINES.fare, s.offerCount);
+							s.fareLineAt = s.tick;
+						}
+					} else if (!blocked && s.tick >= s.cooldownUntil) {
+						s = {
+							...to(s, "offered"),
+							offerCount: s.offerCount + 1
+						};
+						line(events, "Dax", LINES.challenge, s.offerCount - 1);
+						events.push({
+							type: "offer",
+							by: "honk"
+						});
+					}
+				} else if (s.narrated && !s.daxOffered && s.races === 0 && s.tick >= s.noticeUntil && !blocked) {
+					s = {
+						...to(s, "offered"),
+						daxOffered: true,
+						offerCount: s.offerCount + 1
+					};
+					line(events, "Dax", LINES.daxOffers, 0);
+					events.push({
+						type: "offer",
+						by: "dax"
+					});
+				}
+				break;
+			case "offered":
+				if (blocked) {
+					s = to(s, "idle");
+					events.push({
+						type: "withdrawn",
+						reason: blocked
+					});
+					break;
+				}
+				if (horn && s.t > 1) {
+					s = accept(s, events);
+					break;
+				}
+				if (s.t >= TIMING.offer) {
+					s = {
+						...to(s, "idle"),
+						cooldownUntil: s.tick + TIMING.cooldown,
+						declines: s.declines + 1
+					};
+					line(events, "Dax", LINES.decline, s.declines - 1);
+					events.push({ type: "declined" });
+				}
+				break;
+			case "grid":
+				if (s.t === TIMING.fade) events.push({ type: "grid" });
+				if (s.t >= 2 * TIMING.fade && input.gridReady !== false) {
+					s = to(s, "countdown");
+					s = raceLine(s, events, LINES.countdown, s.raceId - 1, true);
+				}
+				break;
+			case "countdown":
+				for (let n = 0; n < start_cues_default.countdown.length; n++) if (s.t === TIMING.countIn + n * TIMING.honkGap) events.push({
+					type: "honk",
+					n: n + 1,
+					seconds: TIMING.honks[n]
+				});
+				if (s.t >= GO_TICK) {
+					s = {
+						...to(s, "racing"),
+						startTick: s.tick,
+						leader: null,
+						pendingLeader: null
+					};
+					events.push({ type: "go" });
+				}
+				break;
+			case "racing": {
+				const { player = 0, dax = 0, finished = null, gapM = 0 } = input;
+				s.gapM = gapM;
+				const now = player > dax + 2 ? "player" : dax > player + 2 ? "dax" : s.leader ?? s.pendingLeader;
+				if (now !== s.pendingLeader) s = {
+					...s,
+					pendingLeader: now,
+					pendingSince: s.tick
+				};
+				if (now && now !== s.leader && s.tick - s.pendingSince >= TIMING.leadHold) {
+					const first = s.leader === null;
+					s = {
+						...s,
+						leader: now,
+						leadChanges: s.leadChanges + (first ? 0 : 1)
+					};
+					if (!first) events.push({
+						type: "lead",
+						leader: now
+					});
+					s = raceLine(s, events, now === "dax" ? LINES.heLeads : LINES.youLead, s.leadChanges + s.raceId);
+				}
+				const timedOut = s.tick - s.startTick >= TIMING.limit;
+				if (finished || timedOut) s = finish(s, events, finished ?? "dax", timedOut ? "time" : "line");
+				break;
+			}
+			case "banner":
+				if (s.t >= TIMING.banner) {
+					s = to(s, "result");
+					events.push({ type: "result" });
+				}
+				break;
+			case "result":
+				if (horn && !blocked) {
+					s = accept(s, events, true);
+					break;
+				}
+				if (s.t >= TIMING.result) {
+					s = {
+						...to(s, "idle"),
+						cooldownUntil: s.tick + 60
+					};
+					events.push({ type: "end" });
+				}
+		}
+		return {
+			state: s,
+			events
+		};
+	}
+	function accept(s, events, rematch = false) {
+		const next = {
+			...to(s, "grid"),
+			raceId: s.raceId + 1,
+			openingRun: false,
+			used: [],
+			lineAt: -Infinity,
+			winner: null,
+			how: null,
+			deltaCents: 0,
+			leadChanges: 0,
+			gapM: 0
+		};
+		events.push({
+			type: "accept",
+			rematch,
+			raceId: next.raceId
+		});
+		return next;
+	}
+	function finish(s, events, winner, how) {
+		const deltaCents = s.openingRun ? how === "line" ? OPENING_REWARD_CENTS : 0 : winner === "player" ? STAKE_CENTS : -1e5;
+		const next = {
+			...to(s, "banner"),
+			winner,
+			how,
+			deltaCents,
+			raceTicks: s.tick - s.startTick,
+			races: s.races + 1,
+			wins: s.wins + (winner === "player" ? 1 : 0),
+			losses: s.losses + (winner === "dax" ? 1 : 0)
+		};
+		events.push({
+			type: "finish",
+			winner,
+			how,
+			deltaCents,
+			raceId: s.raceId,
+			seconds: next.raceTicks / 60
+		});
+		if (s.openingRun) return next;
+		return raceLine(next, events, how === "forfeit" ? LINES.forfeit : winner === "player" ? LINES.youWin : LINES.heWins, s.raceId - 1, true);
+	}
+	/**
+	* The "Start race" button (owner, 2026-11-29, item 11): one press, no offer card, no second honk.
+	* From idle or an open offer straight to the grid; blocked (a fare, on foot) nothing happens but the
+	* fare line. The grid then waits for Dax's arrival (stepRace input gridReady) before the countdown.
+	*/
+	function startNow(state, blocked = null, staged = false, openingRun = false) {
+		const events = [];
+		if (state.phase !== "idle" && state.phase !== "offered") return {
+			state,
+			events
+		};
+		if (blocked) {
+			if (blocked === "fare") line(events, "Dax", LINES.fare, state.offerCount);
+			return {
+				state,
+				events
+			};
+		}
+		const s = accept({
+			...state,
+			offerCount: state.offerCount + 1
+		}, events);
+		s.openingRun = openingRun;
+		events.at(-1).by = "button";
+		if (staged) {
+			events.push({ type: "grid" }, {
+				type: "honk",
+				n: 1,
+				seconds: TIMING.honks[0]
+			});
+			return {
+				state: {
+					...to(s, "countdown"),
+					t: TIMING.countIn
+				},
+				events
+			};
+		}
+		return {
+			state: s,
+			events
+		};
+	}
+	Object.freeze([
+		"#e7e9eb",
+		"#384452",
+		"#9ca9b2",
+		"#8c3543",
+		"#dad5cb",
+		"#345e73",
+		"#282b30",
+		"#c8cdd0",
+		"#567365",
+		"#767e84",
+		"#f0ede6",
+		"#283e5c",
+		"#a2998c",
+		"#4e535b",
+		"#b96540",
+		"#b5c0c7",
+		"#37373b",
+		"#376d8e",
+		"#e1e4e1"
+	]);
+	var RIVAL_COLORS = Object.freeze({
+		dax: "#d4127a",
+		priya: "#159994",
+		moss: "#30333b",
+		juno: "#9bc544",
+		tobias: "#507191",
+		lark: "#e57731",
+		wes: "#b52735"
+	});
+	Object.freeze({
+		/** Standard gauge, as on every Muni rail line except the cable cars. */
+		gauge: 1.435,
+		/** Distance between the two track centres: an approximation (11 ft 2 in), see README. */
+		trackCentres: 3.4,
+		/** The trackway slab reaches just under the northbound median curb strip. */
+		slabEast: -9.6,
+		/** Rail top above the drawn ground: the asphalt ribbon is 0.20 above it (src/render/tile-geometry.ts ROAD_LIFT). */
+		railLift: .209,
+		/** The concrete trackway slab sits just under the rail heads. */
+		slabLift: .205,
+		/**
+		* Proportions of Muni's own double-ended PCC cars ("Big Ten" class, St. Louis Car Co. 1948,
+		* car 1006): 50 ft 5 in long, 9 ft 0 in wide, 10 ft 1 in high, 40,140 lb empty, St. Louis
+		* B-3 trucks (Market Street Railway fleet page). Truck centres, wheelbase and floor height
+		* are approximations for that body.
+		*/
+		car: Object.freeze({
+			length: 15.37,
+			width: 2.74,
+			/** Rail to roof crown (without poles). */
+			height: 3.07,
+			truckCentres: 7.3,
+			wheelbase: 1.93,
+			wheelDiameter: .66,
+			floor: .85,
+			/** 18.2 t empty plus a light load, kg (the brief asks for 19 to 21 metric tons). */
+			mass: 2e4
+		})
+	});
+	var LAYOUT = Object.freeze({
+		/** Reference line: the northbound carriageway the cab drives (DataSF 3psu-pn9h). */
+		edge: "c12553201",
+		/**
+		* Fillet radius used to round the reference polyline's 3.9 degree bend at a = 117. Small
+		* enough that the fillet moves the tracks under 6 cm from the curb strip's polyline.
+		*/
+		fillet: 120,
+		/**
+		* Track centres. The northbound median curb strip ends 9.70 m left of the centreline
+		* (half of the 14.7 m carriageway plus the 2.35 m strip, waterfront/curbs.mjs). The
+		* northbound car body then clears the strip's face by 33 cm on the straight and by at
+		* least 8 cm where its rear end swings out at the start of a crossover.
+		*/
+		nb: -11.4,
+		sb: -14.8,
+		/**
+		* Track ends (bumpers). South: 2.5 m clear of the Don Chee Way junction patch
+		* (street-markings.json n54151000). North: 3 m before the northbound median curb strip
+		* swings across the median into the Washington St node (route metre 393), and 7 m before
+		* the cab's guide line leaves the carriageway for that node (route metre 397).
+		*/
+		south: 86,
+		north: 390,
+		/** Each crossover is a cosine S-curve over this length (minimum radius 77 m). */
+		crossoverLength: 36,
+		/** Crossover start (south end, on the northbound track); both slope from nb (south) to sb (north). */
+		crossovers: Object.freeze({
+			south: 166,
+			north: 325
+		}),
+		/**
+		* Stub terminals, car centre positions. Each car arrives over the crossover onto the
+		* departure track, stops at the platform, changes ends and leaves the other way.
+		* South: the northbound track beside the median curb strip, at the Ferry Building
+		* (SFMTA stops s7283 and s4513, "The Embarcadero", a = 163 and 157).
+		* North: the southbound track at the Washington St southbound stop (SFMTA s4534, a = 373).
+		*/
+		terminals: Object.freeze({
+			south: Object.freeze({
+				a: 150,
+				stops: Object.freeze(["s7283", "s4513"]),
+				name: "Ferry Building",
+				platform: "curb"
+			}),
+			north: Object.freeze({
+				a: 372,
+				stops: Object.freeze(["s4534"]),
+				name: "Washington St",
+				platform: "island"
+			})
+		}),
+		/** The Washington St boarding island, west of the southbound track. */
+		island: Object.freeze({
+			a0: 363,
+			a1: 383,
+			inner: -16.25,
+			outer: -18.75,
+			height: .16
+		}),
+		/**
+		* Overhead: bracket-arm poles west of the southbound track, outside every drivable lane.
+		* Spaced about 30 m, moved where a street tree stands within 4.5 m (street-trees.json rows
+		* at a = 116 to 160 and 247 to 300, d = -20 to -23). The pole at a = 368.5 stands on the
+		* boarding island's back edge.
+		*/
+		poles: Object.freeze({
+			offset: -18.05,
+			at: Object.freeze([
+				94,
+				129,
+				155,
+				185.5,
+				216,
+				251.5,
+				277.6,
+				307.5,
+				338,
+				368.5
+			]),
+			wire: 5.6,
+			arm: 6.25
+		})
+	});
+	Object.freeze({
+		/** About 25 mph: an approximation for a historic car in a reserved median. */
+		lineSpeed: 11.2,
+		/** Through a crossover (trailing or facing), about 10 mph. */
+		crossoverSpeed: 4.5,
+		accel: 1.3,
+		/** Service braking plan, and the most the controller may use (track brakes). */
+		brake: 1.2,
+		emergency: 3,
+		/** Terminal dwell after the doors open, and door travel time, seconds. */
+		dwell: 17,
+		doorTime: 1.6,
+		/** Opening state: both cars stand at their terminals with this much dwell left. */
+		firstDeparture: 5,
+		/** Stand-off kept from anything ahead on the active rails. */
+		standoff: 2,
+		/** A vehicle's predicted position counts this far ahead in time, seconds. */
+		lookahead: Object.freeze([
+			0,
+			.8,
+			1.6,
+			2.4
+		])
+	});
+	Object.freeze([
+		"Track route and direction: SFMTA Muni Simple Routes F-in / F-out via DataSF 9exe-acju (public/tiles/sf/muni.json), ODC PDDL 1.0.",
+		"Stops: SFMTA Muni Stops via DataSF i28k-bkz6 (muni.json stops s7283, s4513, s4534), ODC PDDL 1.0.",
+		"Median and carriageways: DataSF street centrelines 3psu-pn9h (roads.json), as drawn by the game (curbs.mjs, neighborhood-curbs.mjs, street-markings.json).",
+		"Lateral check: USDA FSA NAIP orthophoto from the USGS National Map ImageServer USGSNAIPImagery, public domain (not shipped).",
+		"Car proportions: Market Street Railway, Muni car 1006 specifications (streetcar.org), read 2026-11-26. The geometry is original."
+	]);
+	//#endregion
+	//#region waterfront/race/autopilot.mjs
+	var wrap$2 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var clamp$4 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var AUTOPILOT = Object.freeze({
+		grip: .78,
+		driftGrip: .9,
+		brake: 7.5,
+		lookMin: 7,
+		lookMax: 26,
+		lookPerMps: .5,
+		driftTurn: .85,
+		driftSpeed: 14.5,
+		window: 24,
+		straight: .18,
+		straightLength: 160,
+		boostSpeed: 18
+	});
+	/** The turn of the route between s+a and s+b (rad, signed). */
+	var turnBetween = (route, a, b) => wrap$2(route.at(b).heading - route.at(a).heading);
+	/**
+	* One tick. ctx: { lateral (the car's lateral limit, m/s^2), cruise (top speed wanted), lane
+	* (offset, or null for the route's lane), drift (use it), boost (use it), pips (boost pips
+	* ready), firing (a burst fires), drifting (the drift holds), driftSpeed (m/s: a drift starts above it;
+	* Dax's driver passes his own), lookMin (m: the nearest look-ahead; Dax's driver shortens it to go
+	* round a car at a crawl), brakePlan (m/s^2 the speed plan brakes at: a late braker plans harder), grip
+	* (the share of the lateral limit the plan corners at) }. Returns
+	* { throttle, steer, brake, drift, boost, actions: 0 }.
+	*/
+	function raceAutopilot(route, car, near, ctx = {}) {
+		const { lateral = 16, cruise = 60, lane = null, drift: useDrift = true, boost: useBoost = true, pips = 0, firing = false, drifting = false, driftSpeed = AUTOPILOT.driftSpeed, lookMin = AUTOPILOT.lookMin, brakePlan = AUTOPILOT.brake, grip = AUTOPILOT.grip } = ctx;
+		const s = near.s;
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
+		const vx = fx * car.speed + rx * (car.lateral ?? 0), vz = fz * car.speed + rz * (car.lateral ?? 0);
+		const v = Math.max(0, Math.hypot(vx, vz));
+		const chi = Math.atan2(vx, -vz);
+		const turnAhead = turnBetween(route, s + 2, s + 45);
+		const cornerSide = Math.sign(turnAhead);
+		const wantDrift = useDrift && v > driftSpeed && Math.abs(turnAhead) > AUTOPILOT.driftTurn && Math.abs(turnBetween(route, s - 4, s + 14)) > .22;
+		const keepDrift = useDrift && drifting && Math.abs(turnBetween(route, s, s + 16)) > .14 && v > 12;
+		const holdDrift = wantDrift || keepDrift;
+		const share = holdDrift ? AUTOPILOT.driftGrip : grip;
+		let limit = cruise;
+		for (let d = 4; d <= 140; d += 4) {
+			const k = Math.abs(turnBetween(route, s + d - AUTOPILOT.window / 2, s + d + AUTOPILOT.window / 2)) / AUTOPILOT.window;
+			if (k < 1e-4) continue;
+			const corner = Math.sqrt(share * lateral / k);
+			limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * Math.max(0, d - 6)));
+		}
+		const look = clamp$4(lookMin + AUTOPILOT.lookPerMps * v, lookMin, AUTOPILOT.lookMax);
+		const target = route.at(s + look, lane ?? route.lane(s + look));
+		let steer = clamp$4(wrap$2(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22), -1, 1);
+		if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
+		const over = v - limit;
+		const throttle = over > 0 ? 0 : clamp$4(-over * .8, 0, 1);
+		const brake = over > 0 ? clamp$4(over * .35, 0, drifting || holdDrift ? .45 : 1) : 0;
+		const straight = Math.abs(turnBetween(route, s, s + AUTOPILOT.straightLength)) < AUTOPILOT.straight && Math.abs(turnBetween(route, s, s + AUTOPILOT.straightLength / 2)) < AUTOPILOT.straight;
+		const boost = useBoost && pips >= 1 && !firing && straight && v > AUTOPILOT.boostSpeed && over < 0;
+		return {
+			throttle: brake > 0 ? 0 : throttle,
+			steer,
+			brake,
+			drift: holdDrift,
+			boost,
+			actions: 0
+		};
+	}
+	//#endregion
+	//#region waterfront/race/boost.mjs
+	var BOOST = Object.freeze({
+		pip: 25,
+		pips: 4,
+		max: 100,
+		burstSeconds: 1,
+		thrust: 14,
+		punch: 32,
+		punchSeconds: .3,
+		lateralScale: .92,
+		fullDriveSpeed: 36,
+		gains: Object.freeze({
+			cell: 25,
+			gold: 100,
+			driftPerS: 10,
+			slipPerS: 5,
+			nearMiss: 5,
+			launch: 25
+		}),
+		ceiling: Object.freeze({
+			taxi: 60,
+			longshore: 61,
+			riptide: 62
+		})
+	});
+	function createBoost(units = 0) {
+		return {
+			units: Math.min(BOOST.max, Math.max(0, units)),
+			t: -1,
+			reserve: 0,
+			queued: false,
+			fresh: false,
+			held: false,
+			bursts: 0,
+			spent: 0,
+			gained: Object.freeze({})
+		};
+	}
+	var firing = (b) => b.t >= 0;
+	/** Whole pips ready to fire. */
+	var pipsReady = (b) => Math.floor((b.units - b.reserve + 1e-9) / BOOST.pip);
+	/** Units into the meter from a source ('cell', 'gold', 'drift', 'slip', 'nearMiss', 'launch'). */
+	function gainBoost(b, units, source = "other") {
+		if (!(units > 0)) return b;
+		const room = (b.cap ?? BOOST.max) - b.units, add = Math.min(room, units);
+		return {
+			...b,
+			units: b.units + add,
+			gained: Object.freeze({
+				...b.gained,
+				[source]: (b.gained[source] ?? 0) + add
+			})
+		};
+	}
+	function start(b, fresh) {
+		return {
+			...b,
+			t: 0,
+			reserve: BOOST.pip,
+			fresh,
+			bursts: b.bursts + 1
+		};
+	}
+	/**
+	* One tick. `pressed`: the boost button is down this tick (Shift, gamepad LB or R3, touch Boost).
+	* Returns { boost, thrust (m/s^2), lateralScale, events }.
+	*/
+	function stepBoost(b, pressed, dt) {
+		const events = [];
+		let s = {
+			...b,
+			held: Boolean(pressed)
+		};
+		if (Boolean(pressed) && !b.held) {
+			if (firing(s)) {
+				if (!s.queued && s.units - s.reserve >= BOOST.pip - 1e-9) {
+					s.queued = true;
+					events.push({ type: "queue" });
+				}
+			} else if (s.units >= BOOST.pip - 1e-9) {
+				s = start(s, true);
+				events.push({
+					type: "fire",
+					fresh: true
+				});
+			} else events.push({ type: "empty" });
+		}
+		let thrust = 0, lateralScale = 1;
+		if (firing(s)) {
+			thrust = s.fresh && s.t < BOOST.punchSeconds - 1e-9 ? BOOST.punch : BOOST.thrust;
+			lateralScale = BOOST.lateralScale;
+			const drain = Math.min(s.reserve, BOOST.pip / BOOST.burstSeconds * dt);
+			s.units = Math.max(0, s.units - drain);
+			s.reserve -= drain;
+			s.spent += drain;
+			s.t += dt;
+			if (s.t >= BOOST.burstSeconds - 1e-9) {
+				s.units = Math.max(0, s.units - s.reserve);
+				s.spent += s.reserve;
+				s.reserve = 0;
+				if (s.queued && s.units >= BOOST.pip - 1e-9) {
+					s = {
+						...start(s, false),
+						queued: false
+					};
+					events.push({
+						type: "fire",
+						fresh: false
+					});
+				} else {
+					s = {
+						...s,
+						t: -1,
+						queued: false,
+						fresh: false
+					};
+					events.push({ type: "done" });
+				}
+			}
+		}
+		return {
+			boost: s,
+			thrust,
+			lateralScale,
+			events
+		};
+	}
+	/**
+	* The launch: a throttle press in the window from 0.25 s before "Go" to 0.15 s after it gives one
+	* pip (+25). Full throttle held for more than 1.0 s before "Go" gives 0.5 s of wheelspin (power
+	* x0.5) and no pip. The touch panel's automatic gas never counts as held: a touch player launches by
+	* letting go of Brake in the window.
+	*/
+	var LAUNCH = Object.freeze({
+		before: 15,
+		after: 9,
+		holdTicks: 60,
+		spin: .5,
+		spinPower: .5,
+		on: .5
+	});
+	function createLaunch() {
+		return {
+			down: false,
+			downAt: null,
+			done: false,
+			spinLeft: 0,
+			bonus: false,
+			spun: false
+		};
+	}
+	/** One tick. `rel`: ticks from the "Go" tick (negative before it). Returns { launch, events, powerScale }. */
+	function stepLaunch(l, { rel, throttle = 0, touch = false }, dt = 1 / 60) {
+		const events = [];
+		let s = { ...l };
+		const down = throttle >= LAUNCH.on;
+		if (down && !s.down) s.downAt = rel;
+		if (!down) s.downAt = null;
+		s.down = down;
+		if (!s.done) {
+			if (rel === 0 && down && !touch && s.downAt !== null && s.downAt <= -LAUNCH.holdTicks) {
+				s = {
+					...s,
+					done: true,
+					spinLeft: LAUNCH.spin,
+					spun: true
+				};
+				events.push({ type: "spin" });
+			} else if (down && s.downAt !== null && s.downAt >= -LAUNCH.before && s.downAt <= LAUNCH.after && rel >= 0) {
+				s = {
+					...s,
+					done: true,
+					bonus: true
+				};
+				events.push({ type: "bonus" });
+			} else if (rel > LAUNCH.after) s = {
+				...s,
+				done: true
+			};
+		}
+		let powerScale = 1;
+		if (s.spinLeft > 1e-9) {
+			powerScale = LAUNCH.spinPower;
+			s.spinLeft = Math.max(0, s.spinLeft - dt);
+		}
+		return {
+			launch: s,
+			events,
+			powerScale
+		};
+	}
+	/** In another car's draft: 0 to 25 m behind it along the route and within 2 m sideways. */
+	function inSlipstream(follower, leader) {
+		if (!follower || !leader) return false;
+		const behind = leader.s - follower.s;
+		return behind > 0 && behind <= 25 && Math.abs(leader.d - follower.d) <= 2;
+	}
+	var NEAR_MISS = Object.freeze({
+		clearance: .9,
+		minSpeed: 15,
+		relSpeed: 8,
+		every: 240,
+		contactQuiet: 60
+	});
+	/**
+	* Near misses this tick: a vehicle body (traffic, a parked car, a streetcar, Dax) that the car passes
+	* with under 0.9 m between the bodies, no contact, at 15 m/s or more and 8 m/s or more faster than it.
+	* Each vehicle counts once in 4 s. `car` is { x, z, heading, speed, lateral, sinceContact } with its
+	* half length and width; `bodies` are { key, x, z, heading, hl, hw, vx, vz }. `memory` maps a key to
+	* the tick it last counted. Returns { memory, keys }.
+	*/
+	function nearMisses(car, bodies, memory, tick, hl = 2.36, hw = .95) {
+		const keys = [];
+		if (car.speed < NEAR_MISS.minSpeed || (car.sinceContact ?? 99) < NEAR_MISS.contactQuiet) return {
+			memory,
+			keys
+		};
+		let next = memory;
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		const vx = fx * car.speed + Math.cos(car.heading) * (car.lateral ?? 0), vz = fz * car.speed + Math.sin(car.heading) * (car.lateral ?? 0);
+		for (const b of bodies) {
+			if (!b?.key || (next.get?.(b.key) ?? -Infinity) > tick - NEAR_MISS.every) continue;
+			if (Math.hypot(vx - (b.vx ?? 0), vz - (b.vz ?? 0)) < NEAR_MISS.relSpeed) continue;
+			const gap = boxGap(car.x, car.z, car.heading, hl, hw, b.x, b.z, b.heading ?? 0, b.hl ?? 2.3, b.hw ?? .95);
+			if (gap > 0 && gap <= NEAR_MISS.clearance) {
+				if ((b.x - car.x) * fx + (b.z - car.z) * fz > hl) continue;
+				if (next === memory) next = new Map(memory);
+				next.set(b.key, tick);
+				keys.push(b.key);
+			}
+		}
+		return {
+			memory: next,
+			keys
+		};
+	}
+	/** The gap between two boxes (separating axis, approximate: the larger axis gap, 0 if they overlap). */
+	function boxGap(ax, az, ah, ahl, ahw, bx, bz, bh, bhl, bhw) {
+		let worst = -Infinity;
+		for (const h of [
+			ah,
+			ah + Math.PI / 2,
+			bh,
+			bh + Math.PI / 2
+		]) {
+			const ux = Math.sin(h), uz = -Math.cos(h);
+			const proj = (cx, cz, hh, l, w) => {
+				const c = cx * ux + cz * uz;
+				const r = l * Math.abs(Math.sin(hh) * ux - Math.cos(hh) * uz) + w * Math.abs(Math.cos(hh) * ux + Math.sin(hh) * uz);
+				return [c - r, c + r];
+			};
+			const [a0, a1] = proj(ax, az, ah, ahl, ahw), [b0, b1] = proj(bx, bz, bh, bhl, bhw);
+			worst = Math.max(worst, Math.max(b0 - a1, a0 - b1));
+		}
+		return Math.max(0, worst);
+	}
+	//#endregion
+	//#region waterfront/race/tune.mjs
+	/** One tune: see the fields of RaceTune in src/sim/race-driving.ts. */
+	var base = Object.freeze({
+		power: 1.72,
+		brake: 10.4,
+		lateral: 17,
+		steer: 3.2,
+		yaw: 3.6,
+		yawAccel: 11,
+		tire: 5.2,
+		trail: .55,
+		overdrive: 1.15,
+		maxYaw: 1.2,
+		maxSpeed: 54,
+		boostCeiling: 48
+	});
+	/**
+	* ?tune=current: the race tunes as they were before the physics pass (2026-11-30), kept so the owner
+	* can drive them beside the new ones: brakes at 10.4 to 12.3 m/s^2, a flat side grip above 24 m/s,
+	* and the short drift exit kick (+1.5 to +4.5 m/s in 0.5 s, then power x1.25).
+	*/
+	var CURRENT_TUNES = Object.freeze({
+		taxi: base,
+		longshore: Object.freeze({
+			...base,
+			power: 1.95,
+			brake: 11.4,
+			lateral: 18,
+			steer: 3.35,
+			yaw: 3.8,
+			yawAccel: 12,
+			boostCeiling: 51
+		}),
+		riptide: Object.freeze({
+			...base,
+			power: 2.15,
+			brake: 12.3,
+			lateral: 19,
+			steer: 3.5,
+			yaw: 4,
+			yawAccel: 13,
+			boostCeiling: 52
+		})
+	});
+	var physics = Object.freeze({
+		aero: .006,
+		driftReward: "push",
+		maxSpeed: BOOST.ceiling.riptide
+	});
+	var RACE_TUNES = Object.freeze({
+		taxi: Object.freeze({
+			...CURRENT_TUNES.taxi,
+			...physics,
+			brake: 16.5,
+			drive: CURRENT_TUNES.taxi.brake,
+			boostCeiling: BOOST.ceiling.taxi
+		}),
+		longshore: Object.freeze({
+			...CURRENT_TUNES.longshore,
+			...physics,
+			brake: 16.8,
+			drive: CURRENT_TUNES.longshore.brake,
+			boostCeiling: BOOST.ceiling.longshore
+		}),
+		riptide: Object.freeze({
+			...CURRENT_TUNES.riptide,
+			...physics,
+			brake: 17,
+			drive: CURRENT_TUNES.riptide.brake,
+			boostCeiling: BOOST.ceiling.riptide
+		})
+	});
+	/**
+	* ?tune=hot: a sharper tune on any car (more grip, harder brakes, quicker turn-in). Inside the 22 m/s^2
+	* cap: its side grip is already near the cap, so the speed rise gives it at most +3.8% (to 20.75 m/s^2).
+	*/
+	var HOT_TUNE = Object.freeze({
+		...base,
+		...physics,
+		power: 2.15,
+		brake: 19.5,
+		drive: 12.8,
+		lateral: 20,
+		steer: 3.6,
+		yaw: 4.2,
+		yawAccel: 14,
+		tire: 5.6,
+		boostCeiling: BOOST.ceiling.riptide
+	});
+	/** The race key map (race plan 2.4): pedal and keyboard steering rates in race states. */
+	var RACE_KEYS = Object.freeze({
+		brakeRamp: 20,
+		throttleRamp: 5.5,
+		reverseAfter: .3,
+		standstill: .5,
+		wind: 10.5,
+		windDrop: .5,
+		unwind: 16
+	});
+	Object.freeze([
+		"today",
+		"current",
+		"race",
+		"hot"
+	]);
+	/** The car class of a vehicle id: 'riptide' or 'longshore' for the two sports cars, else 'taxi'. */
+	function carClass(vehicleId) {
+		if (vehicleId === "riptide-spider") return "riptide";
+		if (vehicleId === "longshore-roadster") return "longshore";
+		return "taxi";
+	}
+	/**
+	* The race tune for this tick, or null for today's handling.
+	* `switch`: the ?tune value (or null); `raceState`: the race is between the grid and the line.
+	*/
+	function activeTune(switchValue, raceState, vehicleId) {
+		if (switchValue === "today") return null;
+		if (switchValue === "hot") return HOT_TUNE;
+		if (switchValue === "current") return CURRENT_TUNES[carClass(vehicleId)];
+		if (switchValue === "race" || raceState) return RACE_TUNES[carClass(vehicleId)];
+		return null;
+	}
+	//#endregion
+	//#region waterfront/race/drift.mjs
+	var DEG = Math.PI / 180;
+	var DRIFT = Object.freeze({
+		minSpeed: 14,
+		minSteer: .5,
+		endSpeed: 10,
+		slip: 28 * DEG,
+		slipIn: 40 * DEG,
+		slipOut: 18 * DEG,
+		lineIn: 1.3,
+		lineOut: .7,
+		brakeEnd: .3,
+		brakeOn: .5,
+		wallSin: Math.sin(20 * DEG),
+		exitSlip: 5 * DEG,
+		exitMost: .45,
+		linkWindow: .6,
+		levels: Object.freeze([
+			Object.freeze({
+				at: .6,
+				kick: 1.5,
+				power: .4,
+				colour: "#62b8ff"
+			}),
+			Object.freeze({
+				at: 1.1,
+				kick: 3,
+				power: .8,
+				colour: "#ff9a3c"
+			}),
+			Object.freeze({
+				at: 1.7,
+				kick: 4.5,
+				power: 1.2,
+				colour: "#ff5fb4"
+			})
+		]),
+		powerScale: 1.25,
+		kickRate: 9,
+		meterPerS: 10,
+		push: Object.freeze({
+			least: 4,
+			most: 6.5,
+			from: .6,
+			full: 2,
+			seconds: 1.5,
+			secondsMost: 2.5
+		})
+	});
+	/** The push a drift of `seconds` pays (physics pass): { gain (m/s), seconds (paid over) }; none under level 1. */
+	function driftPush(seconds) {
+		const P = DRIFT.push;
+		if (seconds < P.from - 1e-9) return {
+			gain: 0,
+			seconds: 0
+		};
+		const k = Math.max(0, Math.min(1, (seconds - P.from) / (P.full - P.from)));
+		return {
+			gain: P.least + (P.most - P.least) * k,
+			seconds: P.seconds + (P.secondsMost - P.seconds) * k
+		};
+	}
+	function createDrift() {
+		return {
+			phase: "off",
+			side: 0,
+			age: 0,
+			time: 0,
+			level: 0,
+			brake: 0,
+			exitAge: 0,
+			kickLeft: 0,
+			kickRate: 0,
+			powerLeft: 0,
+			paid: 0,
+			sinceKick: Infinity,
+			total: 0,
+			best: 0,
+			count: 0
+		};
+	}
+	/** The level reached after `seconds` of drift (0 to 3). */
+	function driftLevel(seconds) {
+		let n = 0;
+		for (const l of DRIFT.levels) if (seconds >= l.at - 1e-9) n++;
+		return n;
+	}
+	/** The current slip angle of a car toward `side` (rad, positive: the nose inside the turn). */
+	function slipOf(car, side) {
+		return Math.atan2(-(side || 1) * (car.lateral ?? 0), Math.max(1e-6, car.speed));
+	}
+	Object.freeze({
+		lineOut: 0,
+		lineIn: 1.1,
+		line: .3,
+		slip: 30 * DEG,
+		slipIn: 36 * DEG,
+		slipOut: 25 * DEG
+	});
+	/** Slip target and path share for a steer value, seen from the drift's side (+1 in, -1 out); `stunt`: the trailer's stunt tune. */
+	function driftHold(steerIn, stunt = null) {
+		const k = Math.max(-1, Math.min(1, steerIn));
+		const D = stunt ? {
+			...DRIFT,
+			...stunt
+		} : DRIFT, mid = stunt?.line ?? 1;
+		return {
+			slip: k >= 0 ? D.slip + (D.slipIn - D.slip) * k : D.slip + (D.slip - D.slipOut) * k,
+			line: k >= 0 ? mid + (D.lineIn - mid) * k : mid + (mid - D.lineOut) * k
+		};
+	}
+	/**
+	* One tick. `c`: { held (the drift button), steer (-1..1), throttle, brake, speed (forward m/s),
+	* car (for the slip), wallSin (sine of this tick's hardest wall hit, or 0), reward ('kick', the default,
+	* or 'push'), stunt (the trailer's stunt tune, STUNT, or none) }.
+	* Returns { drift, cmd (the RaceDrift for the sim, or null), kick (m/s^2 this tick),
+	* powerScale, gain (boost units this tick), events }.
+	*/
+	function stepDrift(d, c, dt) {
+		const events = [];
+		let s = {
+			...d,
+			sinceKick: d.sinceKick + dt
+		};
+		const held = Boolean(c.held), speed = c.speed ?? 0, steer = c.steer ?? 0;
+		const brakeHeld = (c.brake ?? 0) > DRIFT.brakeOn;
+		const startable = held && Math.abs(steer) > DRIFT.minSteer && speed > DRIFT.minSpeed;
+		if ((s.phase === "off" || s.phase === "exit") && startable) {
+			const linked = s.sinceKick <= DRIFT.linkWindow;
+			s = {
+				...s,
+				phase: "drift",
+				side: Math.sign(steer),
+				age: 0,
+				brake: 0,
+				exitAge: 0,
+				time: linked ? s.time : 0,
+				level: linked ? s.level : 0,
+				paid: linked ? s.paid : 0,
+				count: s.count + 1
+			};
+			events.push({
+				type: "start",
+				side: s.side,
+				linked
+			});
+		}
+		let cmd = null, gain = 0;
+		if (s.phase === "drift") {
+			s.brake = brakeHeld ? s.brake + dt : 0;
+			const wall = (c.wallSin ?? 0) > DRIFT.wallSin;
+			const end = !held ? "release" : s.brake >= DRIFT.brakeEnd - 1e-9 ? "brake" : speed < DRIFT.endSpeed ? "slow" : wall ? "wall" : null;
+			if (end) {
+				const kicked = end === "release" && s.level > 0;
+				if (kicked && c.reward === "push") {
+					const p = driftPush(s.time);
+					s.kickLeft += Math.max(0, p.gain - s.paid);
+					s.kickRate = p.gain / p.seconds;
+					s.paid = Math.max(s.paid, p.gain);
+					s.sinceKick = 0;
+					events.push({
+						type: "kick",
+						level: s.level,
+						kick: p.gain,
+						seconds: s.time,
+						push: p.seconds
+					});
+				} else if (kicked) {
+					const lv = DRIFT.levels[s.level - 1];
+					s.kickLeft += Math.max(0, lv.kick - s.paid);
+					s.kickRate = DRIFT.kickRate;
+					s.powerLeft = Math.max(s.powerLeft, lv.power);
+					s.paid = lv.kick;
+					s.sinceKick = 0;
+					events.push({
+						type: "kick",
+						level: s.level,
+						kick: lv.kick,
+						seconds: s.time
+					});
+				} else {
+					s.sinceKick = Infinity;
+					events.push({
+						type: "cancel",
+						reason: end,
+						level: s.level,
+						seconds: s.time
+					});
+				}
+				s.best = Math.max(s.best, s.level);
+				s = {
+					...s,
+					phase: "exit",
+					exitAge: 0
+				};
+			} else {
+				s.age += dt;
+				s.time += dt;
+				s.total += dt;
+				gain = DRIFT.meterPerS * dt;
+				const level = driftLevel(s.time);
+				if (level > s.level) {
+					s.level = level;
+					events.push({
+						type: "level",
+						level
+					});
+				}
+				const { slip, line } = driftHold(steer * s.side, c.stunt ?? null);
+				cmd = {
+					side: s.side,
+					slip,
+					line,
+					age: s.age - dt,
+					exit: false
+				};
+			}
+		}
+		if (s.phase === "exit") {
+			const slip = Math.abs(slipOf(c.car ?? {
+				speed: 1,
+				lateral: 0
+			}, s.side));
+			if (s.exitAge > 0 && slip < DRIFT.exitSlip || s.exitAge >= DRIFT.exitMost || speed < 2) {
+				s = {
+					...s,
+					phase: "off",
+					side: 0,
+					age: 0
+				};
+				if (!(s.sinceKick <= DRIFT.linkWindow)) s = {
+					...s,
+					time: 0,
+					level: 0,
+					paid: 0
+				};
+			} else {
+				cmd = {
+					side: s.side,
+					slip: 0,
+					line: 1,
+					age: s.age,
+					exit: true
+				};
+				s.exitAge += dt;
+			}
+		}
+		if (s.phase === "off" && s.sinceKick > DRIFT.linkWindow && s.level) s = {
+			...s,
+			time: 0,
+			level: 0,
+			paid: 0
+		};
+		let kick = 0;
+		if (s.kickLeft > 1e-9) {
+			kick = Math.min(s.kickRate || DRIFT.kickRate, s.kickLeft / dt);
+			s.kickLeft = Math.max(0, s.kickLeft - kick * dt);
+		}
+		let powerScale = 1;
+		if (s.powerLeft > 1e-9) {
+			powerScale = DRIFT.powerScale;
+			s.powerLeft = Math.max(0, s.powerLeft - dt);
+		}
+		return {
+			drift: s,
+			cmd,
+			kick,
+			powerScale,
+			gain,
+			events
+		};
+	}
+	//#endregion
+	//#region waterfront/race/race-car.mjs
+	function createRaceCar(units = 0) {
+		return {
+			drift: createDrift(),
+			boost: createBoost(units),
+			powerScale: 1
+		};
+	}
+	/** Sine of this tick's hardest wall hit against the car's speed (the drift ends over 20 degrees), or 0. */
+	function wallSinOf(car) {
+		const v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
+		return car.sinceContact === 0 && v > 1 ? Math.min(1, (car.impactSpeed ?? 0) / v) : 0;
+	}
+	/**
+	* One tick. `controls`: { drift (the drift button held), boost (the boost button down), steer,
+	* throttle, brake } as the car drives them; `car` is the car before the step; `extraPower` a power
+	* multiple from outside (the launch wheelspin). Returns { raceCar, tune (with this tick's thrust,
+	* kick, power and lateral scale and drift), events } where events are the drift's and the boost's.
+	*/
+	function stepRaceCar(rc, tune, controls, car, dt, extraPower = 1) {
+		const d = stepDrift(rc.drift, {
+			held: controls.drift,
+			steer: controls.steer ?? 0,
+			throttle: controls.throttle ?? 0,
+			brake: controls.brake ?? 0,
+			speed: car.speed ?? 0,
+			car,
+			wallSin: wallSinOf(car),
+			reward: tune?.driftReward ?? "kick",
+			stunt: tune?.stunt ?? null
+		}, dt);
+		let boost = tune?.boostCap && rc.boost.cap !== tune.boostCap ? {
+			...rc.boost,
+			cap: tune.boostCap
+		} : rc.boost;
+		boost = gainBoost(boost, tune?.driftGainScale ? d.gain * tune.driftGainScale : d.gain, "drift");
+		const b = stepBoost(boost, Boolean(controls.boost), dt);
+		boost = b.boost;
+		const powerScale = d.powerScale * extraPower;
+		const next = {
+			drift: d.drift,
+			boost,
+			powerScale
+		};
+		const composed = {
+			...tune,
+			thrust: b.thrust,
+			kick: d.kick,
+			powerScale,
+			lateralScale: b.lateralScale,
+			drift: d.cmd
+		};
+		if (b.thrust > 0 && tune?.drive != null) {
+			const share = Math.min(1, Math.max(0, car.speed) / BOOST.fullDriveSpeed);
+			composed.drive += (BOOST.punch - tune.drive) * share;
+		}
+		return {
+			raceCar: next,
+			tune: composed,
+			events: [...d.events.map((e) => ({
+				...e,
+				from: "drift"
+			})), ...b.events.map((e) => ({
+				...e,
+				from: "boost"
+			}))]
+		};
+	}
+	/** Stop any drift or burst (the tune switched off, a respawn). The meter keeps its units, the drift its totals. */
+	function settleRaceCar(rc) {
+		if (rc.drift.phase === "off" && !firing(rc.boost)) return rc;
+		const { total, best, count } = rc.drift;
+		return {
+			drift: {
+				...createDrift(),
+				total,
+				best,
+				count
+			},
+			boost: {
+				...rc.boost,
+				t: -1,
+				reserve: 0,
+				queued: false,
+				fresh: false
+			},
+			powerScale: 1
+		};
+	}
+	Object.freeze({
+		top: 43,
+		lateral: 16,
+		accel: 4.6,
+		brake: 6,
+		step: 5,
+		laneShift: 1.5
+	});
+	/** Dax's pace multiplier from his lead in seconds: a light rubber band, off near the finish. */
+	function bandPace(base, leadS, remainingM) {
+		if (remainingM < 500) return base;
+		return base * Math.min(1.05, Math.max(.88, 1 - .03 * (leadS - 1)));
+	}
+	/**
+	* Milestone M3: Dax's scripted boost bursts (race plan 2.3 and the script: "Dax boosts at the top"
+	* of Bay St, and on the long straights). He fires one burst at each of these route metres when his
+	* own meter holds a pip; he fills it as the player does (cells he drives through, and +10 per s
+	* through the corners where M4 has him drift). The rubber band never gives him boost.
+	*/
+	var DAX_BOOST = Object.freeze({
+		at: Object.freeze([
+			450,
+			700,
+			1250,
+			2460,
+			3150,
+			3460,
+			3720,
+			3980,
+			4220,
+			5380,
+			5820
+		]),
+		driftCorners: Object.freeze([
+			950,
+			1594,
+			2638,
+			2848,
+			4460,
+			4678,
+			4830
+		]),
+		driftZone: 22,
+		ceiling: 52,
+		decay: .8
+	});
+	//#endregion
+	//#region waterfront/race/missed-turn.mjs
+	var MISSED_TURN = Object.freeze({
+		/** A corner: the course turns at least this much (rad) between `span` m before and after his metre. */
+		turn: .6,
+		span: 15,
+		/** Past the kerb by this much (m), moving away from the course, nose along the street he came by (rad) and still
+		* this far from the street he should be on (rad): a car sliding wide out of a drift has turned already, and is no missed turn. */
+		past: 3,
+		away: .3,
+		along: .75,
+		notTurned: .9,
+		most: 24,
+		/** Braking, then reversing at up to `backSpeed` m/s toward a point `aimBack` m before the corner. */
+		stopped: .6,
+		backSpeed: 4.5,
+		aimBack: 8,
+		steer: 1.6,
+		/** Back on the carriageway this far inside the kerb (m), or `margin` m past where he left it: done. */
+		inside: .8,
+		margin: 4,
+		reverseMost: 9,
+		/** Not again for this long (s) after one ends. */
+		again: 4
+	});
+	var wrap$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var clamp$3 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	/**
+	* Did he run on past a corner? ctx: { route, near (route.nearest of his car), car, v (his speed),
+	* halfRoad (half the street's width there) }. Returns the corner's metre or null.
+	*/
+	function missedCorner({ route, near, car, v, halfRoad }) {
+		const M = MISSED_TURN;
+		if (near.dist < halfRoad + M.past || v > M.most) return null;
+		const before = route.at(Math.max(0, near.s - M.span)).heading, after = route.at(near.s + M.span).heading;
+		const turn = wrap$1(after - before);
+		if (Math.abs(turn) < M.turn) return null;
+		if (near.d * Math.sign(turn) > halfRoad) return null;
+		const p = route.at(near.s), fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		const ux = (car.x - p.x) / near.dist, uz = (car.z - p.z) / near.dist;
+		if (fx * ux + fz * uz < M.away || car.speed < -.5) return null;
+		if (Math.abs(wrap$1(car.heading - before)) > M.along) return null;
+		if (Math.abs(wrap$1(car.heading - after)) < M.notTurned) return null;
+		return near.s;
+	}
+	/**
+	* One tick of the manoeuvre. `miss`: null or { phase: 'brake' | 'reverse', t, s (the corner's metre),
+	* leftAt (his distance from the course when it began) }. ctx: missedCorner's and { dt, clock, lane,
+	* againAt }. Returns { miss, input (null: the driver drives), event (null | 'missed-turn' | 'turned') }.
+	*/
+	function stepMissedTurn(miss, ctx) {
+		const M = MISSED_TURN;
+		const { route, near, car, dt, halfRoad, clock = 0, againAt = -Infinity, lane = 0 } = ctx;
+		if (!miss) {
+			if (clock < againAt) return {
+				miss: null,
+				input: null,
+				event: null
+			};
+			const s = missedCorner(ctx);
+			if (s === null) return {
+				miss: null,
+				input: null,
+				event: null
+			};
+			miss = {
+				phase: "brake",
+				t: 0,
+				s,
+				leftAt: near.dist
+			};
+			return {
+				miss,
+				input: {
+					throttle: 0,
+					brake: 1,
+					steer: 0,
+					drift: false,
+					boost: false,
+					actions: 0
+				},
+				event: "missed-turn"
+			};
+		}
+		const m = {
+			...miss,
+			t: miss.t + dt
+		};
+		if (m.phase === "brake") {
+			if (Math.abs(car.speed) < M.stopped || m.t > 3) {
+				m.phase = "reverse";
+				m.t = 0;
+			}
+			return {
+				miss: m,
+				input: {
+					throttle: 0,
+					brake: 1,
+					steer: 0,
+					drift: false,
+					boost: false,
+					actions: 0
+				},
+				event: null
+			};
+		}
+		if (near.dist < halfRoad - M.inside && near.s <= m.s + M.margin || m.t > M.reverseMost) return {
+			miss: null,
+			input: null,
+			event: "turned"
+		};
+		const q = route.at(Math.max(0, m.s - M.aimBack), lane);
+		const rear = car.heading + Math.PI;
+		const err = wrap$1(Math.atan2(q.x - car.x, -(q.z - car.z)) - rear);
+		return {
+			miss: m,
+			input: {
+				throttle: car.speed > -M.backSpeed ? -.55 : 0,
+				brake: car.speed < -M.backSpeed - .8 ? .3 : 0,
+				steer: clamp$3(-err * M.steer, -1, 1),
+				drift: false,
+				boost: false,
+				actions: 0
+			},
+			event: null
+		};
+	}
+	//#endregion
+	//#region waterfront/race/rival-driver.mjs
+	var DAX_DRIVE = Object.freeze({
+		/** His car's race tune: the Riptide Spider (tune.mjs). In the player's taxi: the taxi's. */
+		tune: RACE_TUNES.riptide,
+		/** The speed plan at pace 1: top speed on a straight (m/s) and the lateral limit it corners at
+		* (m/s^2, the test driver takes 0.78 of it). Pace scales the top, pace squared the corners. */
+		top: 45,
+		lateral: 18,
+		/** He drifts the tight corners from this speed up (m/s; the test driver from 14.5). */
+		driftSpeed: 11,
+		/** Lanes: a step to the side to go round the player, and the room kept from each kerb (m). */
+		laneStep: 3.2,
+		edge: 1.8,
+		/** The player counts as in his way within this many metres ahead and this far to the side. */
+		look: 32,
+		side: 2.3,
+		/** Behind the player in his line: the gap kept, 2 m and this many seconds; braking at this (m/s^2). */
+		follow: .3,
+		stopBrake: 8,
+		/** Spun out: a hit closing at this many m/s or more, on his rear half (the contact this far behind
+		* his centre), that shoves him sideways by this many m/s (a push from behind only pushes him on). */
+		spin: Object.freeze({
+			closing: 3.5,
+			behind: .35,
+			acrossDv: 1.2,
+			yaw: 3,
+			yawMost: 4,
+			rise: .25,
+			seconds: 1.05,
+			perMps: .025,
+			most: 1.6,
+			regrip: .5
+		}),
+		/** He drives on once slower than this (m/s) after a spin, or at once facing the course; backwards:
+		* the nose this far off the course (rad). */
+		gather: 6,
+		backwards: 1.9,
+		/** Back onto his line after a spin: nose at a point this far ahead (m, and m per m/s), under this
+		* speed (m/s), until the nose is this near the course (rad) and he this near his line (m), at most this long (s;
+		* `mostOff` while off the road). It starts too when he is `offRoad` m past the kerb, or faces `facing` rad from the course at a crawl. */
+		rejoin: Object.freeze({
+			lookMin: 9,
+			lookPerMps: .5,
+			speed: 22,
+			aligned: .25,
+			onLine: 2.5,
+			most: 4,
+			mostOff: 14,
+			offRoad: 4,
+			facing: .6,
+			behind: 1.6
+		}),
+		/** Stuck: under this speed (m/s) for this long (s) while trying: back up for `reverse` s; after
+		* `reset` s stuck he is put back on the course like the player's R key (the last resort). */
+		stuck: Object.freeze({
+			speed: 1,
+			seconds: .35,
+			reverse: 1.2,
+			reset: 6
+		}),
+		/** No progress: under `metres` of counted progress in `seconds` while racing and not held (circling off
+		* the course after a spin, lost on a lawn): he is put back on the course as by the stuck rule; never
+		* within `view` m of the player (ctx.viewer), where he goes on recovering in sight instead. */
+		watch: Object.freeze({
+			seconds: 6,
+			onRoad: 8,
+			metres: 4,
+			view: 45,
+			holds: 1,
+			past: 10
+		}),
+		/** People: he stops this far short of a person in his path (m), the path this wide each side of
+		* his line (m), braking at this (m/s^2); slow, he holds still with a person this near his body. */
+		person: Object.freeze({
+			short: 4,
+			half: 2.2,
+			brake: 7,
+			hold: 3.2,
+			slow: 3
+		}),
+		/** Seeded mistakes (race plan 2.3): one each 25 to 40 s (sooner leading by over 3 s), none in the last 600 m. */
+		mistakes: Object.freeze({
+			every: Object.freeze([25, 40]),
+			leadS: 3,
+			leadEvery: .6,
+			quiet: 600,
+			late: .25,
+			lift: .8,
+			liftThrottle: .5
+		}),
+		/**
+		* Going round. The path ahead is checked over `ahead` m (and his stopping distance plus `extra`) in
+		* steps of `step` m; his car keeps `clear` m from another car (and `corner` m more for a box's corners
+		* past its circles; `carClear` from a racing car he is not fighting; `wall` m from a wall; `tight` beside the player in a fight
+		* for a corner: a touch of paint), `person` m from a person; his line leaves the carriageway by at
+		* most `offRoad` m (a kerb, a plaza), at `offCost` per m; he moves across at `rate` m/s at most
+		* (`alongside` toward a car beside him). Boxed in: he backs up at `backSpeed` m/s, the nose swung
+		* `backAngle` rad toward the way round, for at most `reverseS` s or `backMost` m.
+		*/
+		path: Object.freeze({
+			step: 2.5,
+			ahead: 30,
+			extra: 14,
+			clear: .35,
+			carClear: .15,
+			corner: .4,
+			wall: .55,
+			tight: .05,
+			person: 2.4,
+			offRoad: 3.2,
+			offCost: 3,
+			stepAcross: .6,
+			rate: 2.2,
+			alongside: .8,
+			turnRadius: 5.5,
+			reverseS: 2.6,
+			reverseMin: .6,
+			backLeast: 1.5,
+			backMost: 4.5,
+			commit: 1.2,
+			slowTry: 8,
+			lookClose: 3.5,
+			rampLock: 1.4,
+			backSpeed: 2.5,
+			backAngle: .45,
+			boxed: 9
+		}),
+		/** Racing the player (race plan 2.3: "It never yields to the player. It covers the inside one time per straight"). */
+		race: Object.freeze({
+			/** Cover the inside: the player this far behind (m) and `across` m to one side, a move of at most `move` m
+			* inside his room, held `hold` s, once a straight (again after the next corner). */
+			defend: Object.freeze({
+				behind: 15,
+				move: 1.4,
+				hold: 3,
+				across: .8
+			}),
+			/** Take the inside: the player ahead within `ahead` m, a corner within `corner` m, wide by `wide` m: his line `shift` m to the inside. */
+			inside: Object.freeze({
+				ahead: 30,
+				corner: 90,
+				shift: 2.4,
+				wide: .6
+			}),
+			/** The slipstream: 0 to 25 m behind the player within 2 m (as the player's, boost.mjs); he tucks in
+			* from `tuck` m behind on a straight and pulls out at `pullOut` m to pass. */
+			slip: Object.freeze({
+				tuck: 45,
+				pullOut: 10
+			}),
+			/** Boost: to pass (the player ahead within `pass` m, a straight of `straight` m), to answer a pass (within
+			* `answer` s), or the player closing within `defend` m behind on a straight. */
+			boost: Object.freeze({
+				pass: 35,
+				answer: 2.5,
+				defend: 10,
+				straight: 110
+			}),
+			/** Cells: a row within `ahead` m that he can reach (at most `reach` m across per m ahead); a gold cell within `gold` m of his line. */
+			cells: Object.freeze({
+				ahead: 85,
+				reach: .12,
+				near: 12,
+				gold: 2.5
+			}),
+			/** After a spin, a hit or a box: this long (s) a little harder, pace + `pace`, never over `most` (the plan's band). */
+			push: Object.freeze({
+				seconds: 7,
+				hit: 4,
+				pace: .05,
+				most: 1.05
+			})
+		})
+	});
+	/**
+	* The spin-out tune: the tyres let go (a low lateral limit), the yaw is the driver model's own
+	* (no yaw response), and the brake share scrubs the slide. Only while he is loose after a hit.
+	*/
+	var spinTuneOf = (tune) => Object.freeze({
+		...tune,
+		lateral: 8,
+		brake: 9,
+		yaw: 0,
+		yawAccel: 0,
+		maxYaw: DAX_DRIVE.spin.yawMost,
+		trail: 0,
+		drift: null,
+		thrust: 0,
+		kick: 0
+	});
+	var SPIN_TUNE = spinTuneOf(DAX_DRIVE.tune);
+	var SPIN_TUNES = /* @__PURE__ */ new Map([[DAX_DRIVE.tune, SPIN_TUNE]]);
+	var spinFor = (tune) => {
+		if (!SPIN_TUNES.has(tune)) SPIN_TUNES.set(tune, spinTuneOf(tune));
+		return SPIN_TUNES.get(tune);
+	};
+	/** A small seeded generator (mulberry32): the same race id gives the same mistakes. */
+	function seeded(seed) {
+		let a = seed >>> 0;
+		return () => {
+			a = a + 1831565813 >>> 0;
+			let t = Math.imul(a ^ a >>> 15, 1 | a);
+			t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+			return ((t ^ t >>> 14) >>> 0) / 4294967296;
+		};
+	}
+	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var clamp$2 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	/**
+	* Dax on the grid at route metre `s`, offset `offset`, at rest. `ground(x, z)`: the road height;
+	* `tireHeight(x, z)`: the tyres' contact over it (main.js), for his springs. In a car that is
+	* already there (the player's taxi after a swap): `car` (its state), `tune` (its race tune) and
+	* `progress` (his counted progress so far); `units` his boost meter.
+	*/
+	function createDax(route, { s, offset, seed = 1, ground = () => 0, tireHeight = () => 0, units = 0, car = null, tune = DAX_DRIVE.tune, progress = null, style = null, heading = null, avoidRailMedian = false, boostBelow = null }) {
+		const p = car ? null : route.at(s, offset);
+		const c = car ? { ...car } : makeCar(p.x, p.z, p.heading, ground(p.x, p.z));
+		const at = car ? route.nearest(c.x, c.z, progress?.s).s : s;
+		const random = seeded(seed), first = random();
+		return {
+			car: c,
+			prev: c,
+			susp: restingSuspension(wheelSupports(c, tireHeight)),
+			tune,
+			style,
+			avoidRailMedian,
+			rc: createRaceCar(units),
+			progress: progress ? {
+				...progress,
+				s: at
+			} : createProgress(s),
+			offset,
+			next: DAX_BOOST.at.findIndex((m) => m > at + 1) < 0 ? DAX_BOOST.at.length : DAX_BOOST.at.findIndex((m) => m > at + 1),
+			press: false,
+			lane: offset ?? 0,
+			laneNow: null,
+			seed,
+			drawn: boostBelow === null ? 2 : 1,
+			boostBelow: boostBelow ?? 35 + 15 * random(),
+			mistake: null,
+			nextMistake: (style?.mistakes ?? DAX_DRIVE.mistakes.every)[0] + first * ((style?.mistakes ?? DAX_DRIVE.mistakes.every)[1] - (style?.mistakes ?? DAX_DRIVE.mistakes.every)[0]),
+			skipBoost: false,
+			clock: 0,
+			loose: null,
+			stuck: 0,
+			reverse: 0,
+			back: null,
+			held: "none",
+			push: 0,
+			defended: -Infinity,
+			defend: null,
+			leadWas: null,
+			passedAt: -Infinity,
+			hits: 0,
+			spins: 0,
+			resets: 0,
+			watchResets: 0,
+			mistakes: [],
+			bursts: 0,
+			cells: 0,
+			lastHit: null,
+			grace: 0,
+			tactics: {
+				cells: 0,
+				slip: 0,
+				pass: 0,
+				answer: 0,
+				defend: 0,
+				inside: 0,
+				round: 0,
+				reverse: 0,
+				push: 0,
+				boostPass: 0,
+				boostAnswer: 0,
+				boostDefend: 0
+			}
+		};
+	}
+	/** The next number of his seeded sequence (and the state that has drawn it). */
+	function nextRandom(d) {
+		const r = seeded(d.seed);
+		let v = 0;
+		for (let i = 0; i <= d.drawn; i++) v = r();
+		return {
+			value: v,
+			dax: {
+				...d,
+				drawn: d.drawn + 1
+			}
+		};
+	}
+	var tally = (d, key) => {
+		d.tactics = {
+			...d.tactics,
+			[key]: (d.tactics?.[key] ?? 0) + 1
+		};
+	};
+	/**
+	* How fast he really moves (m/s): the lesser of his car's speed and the metres between his last two
+	* ticks over dt. Two cars wedged in a corner each meet the other as a body moving at its own stale
+	* speed (src/sim/car.ts: a car only stops closing on a body), so both read 9 to 12 m/s and stand
+	* still (PR 194, the first race's first corner); the speed alone kept the stuck rule waiting.
+	*/
+	function movedSpeed(d, dt) {
+		const c = d.car, p = d.prev, v = Math.hypot(c.speed ?? 0, c.lateral ?? 0);
+		if (!p || p === c || !(dt > 0)) return v;
+		return Math.min(v, Math.hypot(c.x - p.x, c.z - p.z) / dt);
+	}
+	/** His body for another car's step (an ImpactBody on each of his contact circles) and for a walker (a top). */
+	function daxBody(d, key = "race:dax", height = 1.25) {
+		const c = d.car, s = Math.sin(c.heading), co = Math.cos(c.heading);
+		return {
+			key,
+			mass: CAR.mass,
+			x: c.x,
+			z: c.z,
+			y: c.y,
+			vx: s * c.speed + co * (c.lateral ?? 0),
+			vz: -co * c.speed + s * (c.lateral ?? 0),
+			box: {
+				heading: c.heading,
+				hl: CAR.halfLength,
+				hw: CAR.halfWidth
+			},
+			kind: "sports",
+			height
+		};
+	}
+	function daxCircles(d, key, height) {
+		const body = daxBody(d, key, height);
+		return carCircles(d.car).map((c) => ({
+			...c,
+			body,
+			dax: true
+		}));
+	}
+	var WALLS = /* @__PURE__ */ new WeakMap();
+	function wallAt(world, route, s, off) {
+		if (!world) return false;
+		let byWorld = WALLS.get(route);
+		if (!byWorld) {
+			byWorld = /* @__PURE__ */ new WeakMap();
+			WALLS.set(route, byWorld);
+		}
+		let m = byWorld.get(world);
+		if (!m) {
+			m = /* @__PURE__ */ new Map();
+			byWorld.set(world, m);
+		}
+		const key = Math.round(s) * 512 + Math.round(off * 4) + 256;
+		let v = m.get(key);
+		if (v === void 0) {
+			const p = route.at(Math.round(s), Math.round(off * 4) / 4);
+			v = circleBlocked(world, p.x, p.z, CAR.halfWidth + DAX_DRIVE.path.wall);
+			m.set(key, v);
+		}
+		return v;
+	}
+	/** The cars around him for the path and the speed caps: ctx.cars (the others in the race), or the player alone. */
+	function carsOf(ctx) {
+		if (ctx.cars) return ctx.cars;
+		return ctx.player ? [ctx.player] : [];
+	}
+	/** The car he races: of `cars`, the nearest along the course from 15 m behind him to 60 m ahead (or null). */
+	function focusOf(cars, s) {
+		let best = null, bd = Infinity;
+		for (const q of cars) {
+			const r = q.s - s;
+			if (r < -15 || r > 60) continue;
+			const w = Math.abs(r) * (r < 0 ? 1.5 : 1);
+			if (w < bd) {
+				bd = w;
+				best = q;
+			}
+		}
+		return best;
+	}
+	/** The player's car as the path test sees it: its three circles and its velocity. */
+	function playerShape(P) {
+		if (!P || P.x === void 0) return null;
+		const fx = Math.sin(P.heading), fz = -Math.cos(P.heading), rx = -fz, rz = fx;
+		return {
+			circles: carCircles(P),
+			vx: fx * (P.speed ?? 0) + rx * (P.lateral ?? 0),
+			vz: fz * (P.speed ?? 0) + rz * (P.lateral ?? 0)
+		};
+	}
+	/**
+	* How far his car can drive (m) from where it is (route metre near.s, offset near.d) moving over to
+	* offset `to`: the first metre where it would meet a wall, the player's car (where that car will be
+	* by then), another car or prop, or come near a person; Infinity when the whole stretch is clear.
+	*/
+	var o = CAR.halfLength - CAR.halfWidth;
+	/** How fast his line moves across at speed v (m/s): the path test and the line itself use the same. */
+	var acrossRate = (v) => Math.max(DAX_DRIVE.path.rate, .1 * v);
+	function pathRoom(ctx, near, v, to, length, shapes, margin, slope = 0) {
+		const { route, world } = ctx, W = DAX_DRIVE.path, from = near.d, delta = Math.abs(to - from), half = route.street(near.s).width / 2;
+		const ramp = Math.max(W.lookClose, W.rampLock * Math.sqrt(2 * W.turnRadius * delta), delta * Math.max(v, 4) / acrossRate(v));
+		const others = ctx.obstacles ?? [], people = ctx.people ?? [];
+		for (let ds = 1; ds <= length; ds += W.step) {
+			const t = Math.min(1, ds / ramp), off = from + (to - from) * (1 - (1 - t) * (1 - t)) + slope * ds * (1 - t) * (1 - t);
+			if (wallAt(world, route, near.s + ds, off) || wallAt(world, route, near.s + ds - o, off) || wallAt(world, route, near.s + ds + o, off)) return ds;
+			if (!shapes?.length && !others.length && !people.length) continue;
+			const p = route.at(near.s + ds, off), fx = Math.sin(p.heading), fz = -Math.cos(p.heading), tau = ds / Math.max(v, 4);
+			for (const a of [
+				-o,
+				0,
+				o
+			]) {
+				const cx = p.x + fx * a, cz = p.z + fz * a;
+				if (shapes) for (const shape of shapes) for (const c of shape.circles) {
+					const x = c.x + shape.vx * tau, z = c.z + shape.vz * tau;
+					if (Math.hypot(cx - x, cz - z) < 2 * CAR.halfWidth + (shape.focus ? margin : W.carClear) + (shape.focus && margin <= W.tight ? 0 : W.corner / 2)) return ds;
+				}
+				for (const q of others) if (!q.person && !q.dax && Math.hypot(cx - q.x, cz - q.z) < CAR.halfWidth + q.r + W.clear + W.corner) return ds;
+				if (Math.abs(off) > half - .3) {
+					for (const q of people) if (Math.hypot(cx - q.x, cz - q.z) < CAR.halfWidth + (q.r ?? .3) + W.person) return ds;
+				}
+			}
+		}
+		return Infinity;
+	}
+	/** The turn of the route from s+a to s+b (rad, + right). */
+	var turnOf = (route, s, a, b) => wrap(route.at(s + b).heading - route.at(s + a).heading);
+	/** Has the course turned a corner (over 0.45 rad in 40 m) between route metres a and b? (a cover is once a straight) */
+	function cornerSince(route, a, b) {
+		if (!Number.isFinite(a)) return true;
+		for (let s = a; s < b; s += 10) if (Math.abs(turnOf(route, s, 0, 40)) > .45) return true;
+		return false;
+	}
+	/**
+	* His line this tick: what he wants (the race line, a cell, the slipstream, the inside, a cover),
+	* then the nearest line whose path is clear. Returns { lane, block (the player's car when he can only
+	* follow it), boxed ({ side, room } when nothing ahead is clear and it is close), slip (in the draft) }.
+	*/
+	function chooseLine(d, near, v, ctx) {
+		const { route } = ctx, R = DAX_DRIVE.race, W = DAX_DRIVE.path;
+		const st = route.street(near.s), half = st.width / 2, room = Math.max(0, half - DAX_DRIVE.edge);
+		const base = ctx.targetOffset(near.s);
+		let want = clamp$2(base, -room, room);
+		const P = ctx.player, rel = P ? P.s - near.s : null;
+		const shape = [];
+		let slip = false;
+		for (const q of carsOf(ctx)) {
+			if (inSlipstream(near, q)) slip = true;
+			const r = q.s - near.s;
+			if (r <= -(2 * CAR.halfLength - .5) || r > 150) continue;
+			const sh = playerShape(q);
+			if (sh) shape.push({
+				...sh,
+				focus: q === P
+			});
+		}
+		const straight = Math.abs(turnOf(route, near.s, 0, R.boost.straight)) < .2;
+		const turn = turnOf(route, near.s, 10, R.inside.corner), side = Math.sign(turn);
+		let why = "line";
+		const cells = ctx.cells ?? [];
+		let cell = null;
+		for (const c of cells) {
+			const ahead = c.s - near.s;
+			if (ahead < R.cells.near || ahead > R.cells.ahead || Math.abs(c.offset) > room) continue;
+			if (Math.abs(c.offset - near.d) > 1 + R.cells.reach * ahead) continue;
+			if (P && Math.abs(c.s - P.s) < 12 && Math.abs(c.offset - P.d) < 2.2) continue;
+			if (c.type === "gold" && Math.abs(c.offset - base) > R.cells.gold) continue;
+			if (!cell || c.s < cell.s - 5 || Math.abs(c.s - cell.s) <= 5 && Math.abs(c.offset - near.d) < Math.abs(cell.offset - near.d)) cell = c;
+		}
+		if (cell) {
+			want = clamp$2(cell.offset, -room, room);
+			why = "cell";
+		}
+		if (P && rel !== null) {
+			if (straight && rel > R.slip.pullOut && rel < R.slip.tuck && why !== "cell" && Math.abs(P.d) <= room) {
+				want = P.d;
+				why = "slip";
+			} else if (rel > -2 && rel <= R.slip.pullOut + 4 && Math.abs(P.d - want) < 2 * CAR.halfWidth + .6) {
+				const sides = [P.d + DAX_DRIVE.laneStep, P.d - DAX_DRIVE.laneStep].filter((o) => Math.abs(o) <= room + .2);
+				sides.sort((a, b) => (Math.sign(b - P.d) === side ? 1 : 0) - (Math.sign(a - P.d) === side ? 1 : 0) || Math.abs(a - want) - Math.abs(b - want));
+				if (sides.length) {
+					want = clamp$2(sides[0], -room, room);
+					why = "pass";
+				}
+			}
+			if (rel > 0 && rel < R.inside.ahead && Math.abs(turn) > .5 && (P.d - base) * side < -R.inside.wide) {
+				want = clamp$2(base + side * R.inside.shift, -room, room);
+				why = "inside";
+			}
+			const behind = -rel;
+			if (behind > 2 * CAR.halfLength - .5 && behind < R.defend.behind && straight && Math.abs(P.d - near.d) > R.defend.across && !d.defend && cornerSince(route, d.defended, near.s)) {
+				const dir = Math.sign(P.d - near.d), st = d.style ?? {};
+				d.defend = {
+					until: d.clock + (st.defendHold ?? R.defend.hold),
+					to: clamp$2(near.d + dir * Math.min(st.defendMove ?? R.defend.move, 2), -room, room)
+				};
+				d.defended = near.s;
+				tally(d, "defend");
+			}
+		}
+		if (d.defend) {
+			if (d.clock > d.defend.until || P && rel !== null && rel > -(2 * CAR.halfLength - .3)) d.defend = null;
+			else {
+				want = d.defend.to;
+				why = "defend";
+			}
+		}
+		const margin = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4 ? W.tight : W.clear;
+		const length = Math.max(W.ahead, v * v / (2 * DAX_DRIVE.stopBrake) + W.extra);
+		const c = d.car, going = v > 3 ? Math.atan2(Math.sin(c.heading) * c.speed + Math.cos(c.heading) * (c.lateral ?? 0), -(-Math.cos(c.heading) * c.speed + Math.sin(c.heading) * (c.lateral ?? 0))) : c.heading;
+		const slope = Math.tan(clamp$2(wrap(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
+		const room0 = (o) => pathRoom(ctx, near, v, o, length, shape, margin, slope);
+		if (room0(want) === Infinity) {
+			d.commit = null;
+			return {
+				lane: want,
+				why,
+				block: null,
+				boxed: null,
+				slip
+			};
+		}
+		const railMedian = d.avoidRailMedian && st.id === LAYOUT.edge;
+		if (d.commit && (!railMedian || d.commit.lane >= -room) && d.clock < d.commit.until && c.sinceContact !== 0) {
+			const r = room0(d.commit.lane);
+			if (r === Infinity || v < 6 && r > W.lookClose) return {
+				lane: d.commit.lane,
+				why: "round",
+				block: null,
+				boxed: null,
+				slip
+			};
+			if (v > W.slowTry && !(P && (P.speed ?? 0) > 3) && pathRoom(ctx, near, W.slowTry, d.commit.lane, W.ahead + W.extra, shape, margin, slope) === Infinity) return {
+				lane: d.commit.lane,
+				why: "round",
+				block: {
+					s: near.s + Math.max(0, r),
+					d: want,
+					speed: W.slowTry
+				},
+				boxed: null,
+				slip
+			};
+		}
+		const reach = half + W.offRoad, options = [];
+		for (let o = -reach; o <= reach + 1e-9; o += W.stepAcross) if (!railMedian || o >= -room) options.push(o);
+		const cost = (o) => Math.abs(o - want) + W.offCost * Math.max(0, Math.abs(o) - room) + .3 * Math.abs(o - near.d);
+		options.sort((a, b) => cost(a) - cost(b));
+		let best = null, bestRoom = -1;
+		for (const o of options) {
+			const r = room0(o);
+			if (r === Infinity) {
+				if (why === "line" || why === "cell") tally(d, "round");
+				d.commit = {
+					lane: o,
+					until: d.clock + W.commit
+				};
+				return {
+					lane: o,
+					why: "round",
+					block: null,
+					boxed: null,
+					slip
+				};
+			}
+			if (r > bestRoom) {
+				bestRoom = r;
+				best = o;
+			}
+		}
+		const movingCar = P && (P.speed ?? 0) > 3 && rel !== null && rel > -(2 * CAR.halfLength) && rel < length + 5;
+		if (v > W.slowTry && !movingCar) {
+			const slow = (o) => pathRoom(ctx, near, W.slowTry, o, Math.max(W.ahead, W.slowTry * W.slowTry / (2 * DAX_DRIVE.stopBrake) + W.extra), shape, margin, slope);
+			for (const o of options) if (slow(o) === Infinity) {
+				d.commit = {
+					lane: o,
+					until: d.clock + W.commit
+				};
+				return {
+					lane: o,
+					why: "round",
+					block: {
+						s: near.s + Math.max(0, bestRoom),
+						d: want,
+						speed: W.slowTry
+					},
+					boxed: null,
+					slip
+				};
+			}
+		}
+		if (P && (P.speed ?? 0) > 3 && rel !== null && rel > -(2 * CAR.halfLength) && rel < length + 5) return {
+			lane: rel > 2 * CAR.halfLength ? want : d.laneNow ?? near.d,
+			why: rel > 2 * CAR.halfLength ? "follow" : "door",
+			block: rel > 2 * CAR.halfLength ? P : null,
+			boxed: null,
+			slip
+		};
+		let boxed = null;
+		if (bestRoom < W.boxed) {
+			const back = {
+				s: near.s - 4,
+				d: near.d
+			};
+			let side = Math.sign((best ?? want) - near.d) || 1, room = -1;
+			for (const o of options) {
+				if (Math.abs(o - near.d) < 1) continue;
+				const r = pathRoom(ctx, back, 4, o, length + 4, shape, margin);
+				if (r > room) {
+					room = r;
+					side = Math.sign(o - near.d);
+				}
+				if (r === Infinity) break;
+			}
+			boxed = {
+				side,
+				room: bestRoom
+			};
+		}
+		return {
+			lane: best ?? want,
+			why: "blocked",
+			block: {
+				s: near.s + bestRoom + 2 * CAR.halfLength,
+				d: best ?? want,
+				speed: 0
+			},
+			boxed,
+			slip
+		};
+	}
+	/** The speed he may drive with a car in his way (follow, or stop short of it) and with people ahead (stop short). */
+	function speedCaps(d, near, ctx, block, v, round = false) {
+		let cap = Infinity, hold = null;
+		if (!round) for (const P of carsOf(ctx)) {
+			if (!(P.s > near.s && P.s - near.s < 120 && Math.abs(P.d - near.d) < 2 * CAR.halfWidth + .25)) continue;
+			const gap = P.s - near.s - 2 * CAR.halfLength, bv = Math.max(0, P.speed ?? 0);
+			cap = Math.min(cap, Math.max(0, bv + 1.5 * (gap - 1.5 - DAX_DRIVE.follow * Math.max(0, v - bv))), Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5)));
+		}
+		if (block) {
+			const gap = block.s - near.s - 2 * CAR.halfLength, bv = Math.max(0, block.speed ?? 0);
+			const want = 2 + DAX_DRIVE.follow * v;
+			cap = Math.min(cap, Math.max(0, bv + 1.2 * (gap - want)), Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 2)));
+			if (gap < 4 && v < 1) hold = "blocked";
+		}
+		const c = d.car, fx = Math.sin(c.heading), fz = -Math.cos(c.heading), rx = -fz, rz = fx;
+		for (const q of ctx.people ?? []) {
+			const ox = q.x - c.x, oz = q.z - c.z, along = ox * fx + oz * fz, across = ox * rx + oz * rz;
+			if (Math.hypot(ox, oz) < DAX_DRIVE.person.hold + CAR.halfLength && v < DAX_DRIVE.person.slow) hold = "person";
+			if (along < -1 || along > Math.max(60, v * v / (2 * DAX_DRIVE.person.brake) + 15) || Math.abs(across) > DAX_DRIVE.person.half + CAR.halfWidth) continue;
+			cap = Math.min(cap, Math.sqrt(2 * DAX_DRIVE.person.brake * Math.max(0, along - CAR.halfLength - DAX_DRIVE.person.short)));
+		}
+		return {
+			cap,
+			hold
+		};
+	}
+	/** Does he fire a burst now? { press, why } from the race around him (a missed boost skips one). */
+	function boostCall(d, near, v, ctx) {
+		const R = DAX_DRIVE.race.boost, b = d.rc.boost, P = ctx.player;
+		const pips = pipsReady(b);
+		let spot = false;
+		const spots = ctx.boostSpots ?? DAX_BOOST.at;
+		while (d.next < spots.length && near.s >= spots[d.next]) {
+			spot = true;
+			d.next++;
+		}
+		if (spot) d.spot = d.clock;
+		if (pips < 1 || firing(b) || v < 15) return {
+			press: false,
+			why: null
+		};
+		const st = d.style ?? {};
+		if (st.hoard && pips < BOOST.pips && (ctx.finish ?? Infinity) - near.s > st.hoard && !(P && P.s - near.s > 3 && P.s - near.s < 15)) return {
+			press: false,
+			why: null
+		};
+		if (pips >= BOOST.pips && Math.abs(turnOf(ctx.route, near.s, 0, 60)) < .2) return {
+			press: true,
+			why: "boostFull"
+		};
+		if (!(Math.abs(turnOf(ctx.route, near.s, 0, R.straight)) < .18 && Math.abs(turnOf(ctx.route, near.s, 0, R.straight / 2)) < .18)) return {
+			press: false,
+			why: null
+		};
+		const rel = P ? P.s - near.s : null;
+		if (P && rel > 3 && rel < R.pass) return {
+			press: true,
+			why: "boostPass"
+		};
+		if (P && d.clock - d.passedAt < R.answer && rel > -3 && rel < 25) return {
+			press: true,
+			why: "boostAnswer"
+		};
+		if (P && rel < -2 * CAR.halfLength && rel > -R.defend && (P.speed ?? 0) > v + .5 && pips >= 2) return {
+			press: true,
+			why: "boostDefend"
+		};
+		if (d.push > d.clock) return {
+			press: true,
+			why: "boostPush"
+		};
+		if (d.clock - (d.spot ?? -Infinity) < 1 && (pips >= 2 || !P || Math.abs(rel) > 60)) {
+			d.spot = -Infinity;
+			return {
+				press: true,
+				why: "boostSpot"
+			};
+		}
+		if (v < d.boostBelow) return {
+			press: true,
+			why: "boostStraight"
+		};
+		return {
+			press: false,
+			why: null
+		};
+	}
+	/**
+	* What Dax does this tick: { input (throttle, steer, brake, drift, boost, actions), tune (the tune
+	* the car steps with, before his drift and boost), dax (his driver memory), events, slip }.
+	* ctx: { route, world, dt, racing (the race runs: he races; else he rolls to a stop), hold (the
+	* countdown holds the brakes), pace (his band pace), finish (route metre), leadS (his lead in s, +
+	* ahead), player ({ s, d, speed, lateral, heading, x, z }: the player's car, or null), people
+	* ([{ x, z }]), obstacles (circles: the street's cars and props), cells (readyCells()), targetOffset(s) }.
+	*/
+	function daxDrive(d0, ctx) {
+		const { route, dt, racing = true, hold = false, finish = Infinity, leadS = 0 } = ctx;
+		let d = { ...d0 };
+		const events = [];
+		const tune = d.tune ?? DAX_DRIVE.tune;
+		const c = d.car, near = route.nearest(c.x, c.z, d.progress?.s);
+		if (ctx.cars && ctx.player === void 0) ctx = {
+			...ctx,
+			player: focusOf(ctx.cars, near.s)
+		};
+		const st = d.style ?? {};
+		const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), rx = -fz, rz = fx;
+		const vx = fx * c.speed + rx * (c.lateral ?? 0), vz = fz * c.speed + rz * (c.lateral ?? 0), v = Math.hypot(vx, vz);
+		const moving = movedSpeed(d, dt);
+		const stop = {
+			throttle: 0,
+			steer: 0,
+			brake: 1,
+			drift: false,
+			boost: false,
+			actions: 0
+		};
+		if (hold) return {
+			input: stop,
+			tune,
+			dax: d,
+			events
+		};
+		const off = wrap(route.at(near.s).heading - c.heading);
+		if (d.loose) {
+			const L = d.loose, t = L.t + dt;
+			if (t < L.seconds || v > DAX_DRIVE.gather * 2.5 && Math.abs(off) > 1 && t < L.seconds + DAX_DRIVE.spin.regrip) {
+				d.loose = {
+					...L,
+					t
+				};
+				return {
+					input: {
+						...stop,
+						brake: t < L.seconds ? .6 : 1
+					},
+					tune: spinFor(tune),
+					dax: d,
+					events,
+					spin: L.side * L.yaw * (t < L.rise ? t / L.rise : Math.max(0, 1 - (t - L.rise) / Math.max(.2, L.seconds - L.rise)))
+				};
+			}
+			d.loose = null;
+			d.rejoin = 0;
+			d.push = d.clock + DAX_DRIVE.race.push.seconds;
+			tally(d, "push");
+			events.push({ type: "gathered" });
+		}
+		if (!racing) return {
+			input: {
+				...raceAutopilot(route, c, near, {
+					lateral: DAX_DRIVE.lateral,
+					cruise: 0,
+					lane: d.lane || ctx.targetOffset(near.s),
+					drift: false,
+					boost: false
+				}),
+				throttle: 0,
+				brake: v > .3 ? .5 : 1,
+				drift: false,
+				boost: false
+			},
+			tune,
+			dax: d,
+			events
+		};
+		d.clock += dt;
+		const remaining = finish - near.s;
+		if (d.mistake && d.clock >= d.mistake.until) d.mistake = null;
+		if (!d.mistake && d.clock >= d.nextMistake) {
+			if (remaining > DAX_DRIVE.mistakes.quiet) {
+				let r = nextRandom(d);
+				d = r.dax;
+				const kind = r.value < .4 ? "late" : r.value < .75 ? "lift" : "missed-boost";
+				d.mistake = {
+					kind,
+					at: d.clock,
+					until: d.clock + (kind === "late" ? DAX_DRIVE.mistakes.late : kind === "lift" ? DAX_DRIVE.mistakes.lift : 0)
+				};
+				if (kind === "missed-boost") d.skipBoost = true;
+				d.mistakes = [...d.mistakes, {
+					kind,
+					s: Math.round(near.s),
+					t: +d.clock.toFixed(2)
+				}];
+				events.push({
+					type: "mistake",
+					kind
+				});
+				r = nextRandom(d);
+				d = r.dax;
+				const [lo, hi] = st.mistakes ?? DAX_DRIVE.mistakes.every;
+				d.nextMistake = d.clock + (lo + r.value * (hi - lo)) * (leadS > DAX_DRIVE.mistakes.leadS ? DAX_DRIVE.mistakes.leadEvery : 1);
+			} else d.nextMistake = Infinity;
+		}
+		const P = ctx.player, rel = P ? P.s - near.s : null;
+		if (P) {
+			const lead = rel > 0 ? "player" : "dax";
+			if (d.leadWas === "dax" && lead === "player") d.passedAt = d.clock;
+			d.leadWas = lead;
+		}
+		const line = chooseLine(d, near, v, ctx);
+		if (line.why !== d.why && [
+			"cell",
+			"slip",
+			"pass",
+			"inside"
+		].includes(line.why)) tally(d, line.why);
+		d.why = line.why;
+		const W = DAX_DRIVE.path;
+		const rate = (P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + .5 && Math.sign(line.lane - (d.laneNow ?? near.d)) === Math.sign(P.d - (d.laneNow ?? near.d)) ? W.alongside : acrossRate(v)) * dt;
+		const from = d.laneNow ?? near.d;
+		d.laneNow = line.why === "round" || line.why === "blocked" ? line.lane : from + clamp$2(line.lane - from, -rate, rate);
+		d.lane = d.laneNow;
+		const P0 = DAX_DRIVE.race.push;
+		const pace0 = (ctx.pace ?? 1) * (st.pace ?? 1);
+		const pace = d.push > d.clock ? Math.max(pace0, Math.min(P0.most * (st.pace ?? 1), pace0 + P0.pace)) : pace0;
+		const b = d.rc.boost;
+		const target = DAX_DRIVE.top * pace;
+		const cruise = firing(b) || v > target + .5 ? tune.boostCeiling : target;
+		const a = raceAutopilot(route, c, near, {
+			lateral: DAX_DRIVE.lateral * pace * pace,
+			cruise,
+			lane: d.lane,
+			drift: true,
+			boost: false,
+			pips: pipsReady(b),
+			firing: firing(b),
+			drifting: d.rc.drift.phase === "drift",
+			driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
+			brakePlan: st.brake,
+			grip: st.grip,
+			lookMin: line.why === "round" && v < 10 ? W.lookClose : void 0
+		});
+		let input = {
+			...a,
+			boost: false
+		};
+		const call = boostCall(d, near, v, ctx);
+		let press = call.press && a.brake === 0;
+		if (press && d.skipBoost) {
+			d.skipBoost = false;
+			press = false;
+		}
+		input.boost = press && !d.press;
+		if (input.boost && call.why) tally(d, call.why);
+		d.press = press;
+		const caps = speedCaps(d, near, ctx, line.block, v, line.why === "round");
+		if (v > caps.cap) {
+			const over = v - caps.cap;
+			input = {
+				...input,
+				throttle: 0,
+				brake: clamp$2(over * .5, .2, 1),
+				drift: false,
+				boost: false
+			};
+		}
+		d.held = caps.hold ?? "none";
+		d.cap = Number.isFinite(caps.cap) ? +caps.cap.toFixed(2) : null;
+		d.block = line.block ? {
+			s: +line.block.s.toFixed(1),
+			d: +line.block.d.toFixed(2)
+		} : null;
+		d.boxed = line.boxed;
+		if (caps.hold) input = {
+			...input,
+			throttle: 0,
+			brake: 1,
+			drift: false,
+			boost: false
+		};
+		if (d.mistake?.kind === "late" && !caps.hold && caps.cap === Infinity) input = {
+			...input,
+			throttle: 1,
+			brake: 0
+		};
+		if (d.mistake?.kind === "lift") input = {
+			...input,
+			throttle: input.throttle * DAX_DRIVE.mistakes.liftThrottle
+		};
+		const halfRoad = route.street(near.s).width / 2;
+		if ((d.rejoin === void 0 || d.rejoin === null) && !d.loose && !d.back && (near.dist > halfRoad + DAX_DRIVE.rejoin.offRoad || Math.abs(off) > DAX_DRIVE.rejoin.facing && v < 12)) d.rejoin = 0;
+		if (d.rejoin !== void 0 && d.rejoin !== null) {
+			d.rejoin += dt;
+			const R = DAX_DRIVE.rejoin, look = Math.max(R.lookMin, R.lookPerMps * v + 6);
+			const q = route.at(near.s + look, d.lane), aimErr = wrap(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
+			if (Math.abs(off) < R.aligned && Math.abs(near.d - d.lane) < R.onLine || d.rejoin > (near.dist > halfRoad ? R.mostOff : R.most)) {
+				d.rejoin = null;
+				d.turn = 0;
+			} else if (!caps.hold) {
+				if (Math.abs(aimErr) > R.behind) d.turn = d.turn || Math.sign(aimErr) || 1;
+				else if (Math.abs(aimErr) < 1) d.turn = 0;
+				const fast = v > R.speed, steer = d.turn ? d.turn : clamp$2(aimErr * 2.2 - (c.yawRate ?? 0) * .25, -1, 1);
+				input = {
+					throttle: fast ? 0 : Math.abs(aimErr) > .6 ? .6 : 1,
+					steer,
+					brake: fast ? .4 : 0,
+					drift: false,
+					boost: false,
+					actions: 0
+				};
+			}
+		}
+		const backUp = (bk) => {
+			const ahead = c.speed;
+			wrap(c.heading - route.at(near.s).heading) * bk.side;
+			return {
+				throttle: ahead > -W.backSpeed ? -.45 : 0,
+				brake: ahead < -W.backSpeed - .5 ? .4 : 0,
+				steer: 0,
+				drift: false,
+				boost: false,
+				actions: 0
+			};
+		};
+		if (d.back) {
+			d.back = {
+				...d.back,
+				t: d.back.t + dt
+			};
+			const clearNow = !line.boxed && line.why !== "blocked";
+			const backed = d.back.s - near.s;
+			if (clearNow && d.back.t >= W.reverseMin && backed >= W.backLeast || d.back.t >= W.reverseS || backed >= W.backMost || caps.hold === "person") {
+				d.back = null;
+				d.push = Math.max(d.push, d.clock + DAX_DRIVE.race.push.hit);
+			} else input = backUp(d.back);
+		} else if (line.boxed && moving < 3 && caps.hold !== "person") {
+			d.back = {
+				t: 0,
+				side: line.boxed.side,
+				s: near.s
+			};
+			tally(d, "reverse");
+			events.push({
+				type: "reverse",
+				why: "boxed"
+			});
+			input = backUp(d.back);
+		} else if (d.reverse > 0) {
+			d.reverse = Math.max(0, d.reverse - dt);
+			const q = route.at(near.s + 10, d.lane), aim = wrap(Math.atan2(q.x - c.x, -(q.z - c.z)) - c.heading);
+			input = {
+				throttle: c.speed > -DAX_DRIVE.path.backSpeed ? -.55 : 0,
+				steer: -Math.sign(aim || off || 1) * .8,
+				brake: 0,
+				drift: false,
+				boost: false,
+				actions: 0
+			};
+		} else if (Math.abs(off) > DAX_DRIVE.backwards && (d.rejoin === void 0 || d.rejoin === null)) input = {
+			throttle: .55,
+			steer: clamp$2(off * 2, -1, 1),
+			brake: 0,
+			drift: false,
+			boost: false,
+			actions: 0
+		};
+		if (!d.loose && !d.back && !caps.hold) {
+			const mt = stepMissedTurn(d.miss ?? null, {
+				route,
+				near,
+				car: c,
+				v,
+				dt,
+				halfRoad,
+				clock: d.clock,
+				againAt: d.missAgain ?? -Infinity,
+				lane: d.lane
+			});
+			if (mt.event === "missed-turn") {
+				d.missedTurns = (d.missedTurns ?? 0) + 1;
+				events.push({
+					type: "missed-turn",
+					s: Math.round(mt.miss.s)
+				});
+			}
+			if (mt.event === "turned") {
+				d.missAgain = d.clock + MISSED_TURN.again;
+				d.rejoin = 0;
+				events.push({ type: "turned" });
+			}
+			d.miss = mt.miss;
+			if (mt.input) {
+				input = mt.input;
+				d.rejoin = null;
+				d.reverse = 0;
+				d.stuck = 0;
+				d.watch = {
+					best: d.progress?.best ?? near.s,
+					t: d.clock
+				};
+			}
+		}
+		const trying = input.throttle > .3 && !caps.hold && caps.cap > 2 && !d.back;
+		d.stuck = trying && moving < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
+		if (d.stuck > DAX_DRIVE.stuck.seconds && d.reverse <= 0 && d.stuck < DAX_DRIVE.stuck.reset) {
+			d.reverse = DAX_DRIVE.stuck.reverse;
+			d.stuck = 0;
+			d.stuckTimes = (d.stuckTimes ?? 0) + 1;
+			events.push({ type: "reverse" });
+		}
+		if ((d.stuckTimes ?? 0) >= 5 && d.stuck > DAX_DRIVE.stuck.seconds) {
+			const V = ctx.viewer;
+			if (V && Math.hypot(c.x - V.x, c.z - V.z) < DAX_DRIVE.watch.view && (d.watchHeld ?? 0) < DAX_DRIVE.watch.holds) {
+				d.stuckTimes = 0;
+				d.rejoin = d.rejoin ?? 0;
+				d.watchHeld = (d.watchHeld ?? 0) + 1;
+			} else events.push({ type: "reset" });
+		}
+		if (moving > 4) d.stuckTimes = 0;
+		const Wd = DAX_DRIVE.watch, best = d.progress?.best ?? near.s;
+		if (!d.watch || caps.hold === "person" || d.loose) d.watch = {
+			best,
+			t: d.clock
+		};
+		else if (d.clock - d.watch.t >= (near.dist <= halfRoad + 2 ? Wd.onRoad : Wd.seconds)) {
+			const V = ctx.viewer, back = route.at(Math.max(0, best - 8));
+			const seen = V && (Math.hypot(c.x - V.x, c.z - V.z) < Wd.view || Math.hypot(back.x - V.x, back.z - V.z) < Wd.view);
+			if (best - d.watch.best < Wd.metres && !events.some((e) => e.type === "reset")) {
+				if (seen && (d.watchHeld ?? 0) < Wd.holds) {
+					d.rejoin = d.rejoin ?? 0;
+					d.watchHeld = (d.watchHeld ?? 0) + 1;
+				} else events.push({
+					type: "reset",
+					why: "no progress"
+				});
+			} else if (best - d.watch.best >= Wd.metres) d.watchHeld = 0;
+			d.watch = {
+				best,
+				t: d.clock
+			};
+		}
+		for (const e of events) if (e.type === "reset") e.at = {
+			s: Math.round(near.s),
+			best: Math.round(d.progress?.best ?? near.s),
+			d: +near.d.toFixed(1),
+			dist: +near.dist.toFixed(1),
+			v: +v.toFixed(1),
+			off: +off.toFixed(2),
+			line: line.why,
+			held: caps.hold ?? null,
+			back: Boolean(d.back),
+			rejoin: d.rejoin ?? null,
+			stuck: +d.stuck.toFixed(2),
+			street: route.street(near.s)?.name ?? null
+		};
+		return {
+			input,
+			tune,
+			dax: d,
+			events,
+			slip: line.slip
+		};
+	}
+	/**
+	* One tick of Dax: drive, the race car's drift and boost, the car step and the springs.
+	* ctx: daxDrive's, and { world, obstacles (circles his car meets this tick: the street's, and the
+	* player's parked car), feel(car, susp) (the road under each wheel: main.js surface.sample),
+	* tireHeight(x, z), ground(x, z), dt }. Returns { dax, events, input, slip }.
+	*/
+	function stepDax(d0, ctx) {
+		const { dt, world, obstacles = [], feel = null, tireHeight = () => 0, ground = () => 0, route } = ctx;
+		const drive = daxDrive(d0, ctx);
+		let d = drive.dax;
+		const events = [...drive.events];
+		let input = drive.input;
+		const tune = drive.tune;
+		if (d0.susp?.tumble?.reset && !events.some((e) => e.type === "reset")) events.push({
+			type: "reset",
+			why: "flip"
+		});
+		if (events.some((e) => e.type === "reset")) {
+			const why = events.find((e) => e.type === "reset").why;
+			const s = Math.max(24, d.progress.best + (why === "flip" ? -8 : DAX_DRIVE.watch.past)), p = route.at(s, ctx.targetOffset(s));
+			const car = {
+				...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)),
+				speed: 8
+			};
+			d = {
+				...d,
+				car,
+				prev: car,
+				susp: restingSuspension(wheelSupports(car, tireHeight)),
+				stuck: 0,
+				stuckTimes: 0,
+				reverse: 0,
+				back: null,
+				loose: null,
+				rejoin: null,
+				watch: null,
+				watchHeld: 0,
+				resets: d.resets + 1,
+				watchResets: (d.watchResets ?? 0) + (why === "no progress" ? 1 : 0),
+				grace: 1.5,
+				laneNow: null,
+				rc: settleRaceCar(d.rc),
+				progress: {
+					...d.progress,
+					s
+				}
+			};
+			return {
+				dax: d,
+				events,
+				input,
+				slip: false
+			};
+		}
+		if (drive.slip) d.rc = {
+			...d.rc,
+			boost: gainBoost(d.rc.boost, BOOST.gains.slipPerS * dt, "slip")
+		};
+		let raceTune = tune;
+		if (drive.spin === void 0) {
+			const controls = {
+				drift: Boolean(input.drift),
+				boost: Boolean(input.boost),
+				steer: input.steer ?? 0,
+				throttle: input.throttle ?? 0,
+				brake: input.brake ?? 0
+			};
+			const r = stepRaceCar(d.rc, tune, controls, d.car, dt);
+			d.rc = r.raceCar;
+			raceTune = r.tune;
+			for (const e of r.events) if (e.from === "boost" && e.type === "fire") {
+				d.bursts++;
+				events.push({ type: "burst" });
+			}
+		} else d.rc = settleRaceCar(d.rc);
+		let car = d.car;
+		if (drive.spin !== void 0) car = {
+			...car,
+			yawRate: drive.spin
+		};
+		const roadFeel = feel ? feel(car, d.susp) : {
+			grip: 1,
+			drag: 0,
+			dragRight: 0,
+			dragRear: 0,
+			soft: 0,
+			wheels: [
+				"pavement",
+				"pavement",
+				"pavement",
+				"pavement"
+			]
+		};
+		const limits = carLimits(car, d.susp, roadFeel.wheels, 0, {
+			manual: true,
+			tune: raceTune
+		});
+		const contacts = [];
+		const stepped = stepCarBody({
+			world,
+			car,
+			input: {
+				throttle: input.throttle,
+				steer: input.steer,
+				brake: input.brake,
+				actions: 0
+			},
+			obstacles,
+			contacts,
+			suspension: d.susp,
+			limits,
+			roadFeel,
+			tireHeight,
+			dt
+		});
+		const near = route.nearest(stepped.car.x, stepped.car.z, d.progress?.s);
+		d = {
+			...d,
+			prev: d.car,
+			car: stepped.car,
+			susp: stepped.suspension,
+			progress: advanceProgress(d.progress, near, ctx.gates ?? void 0),
+			grace: Math.max(0, d.grace - dt),
+			lastBrake: input.brake ?? 0
+		};
+		if (stepped.car.sinceContact === 0 && (stepped.car.impactSpeed ?? 0) > 3) events.push({
+			type: "wall",
+			speed: stepped.car.impactSpeed
+		});
+		return {
+			dax: d,
+			events,
+			input,
+			slip: Boolean(drive.slip),
+			contacts
+		};
+	}
+	/**
+	* The player's car met Dax (a contact keyed to his body from the player's car step, src/sim/car.ts:
+	* the race contact rules already applied there). He takes the opposite impulse: his velocity
+	* changes, his yaw by at most RACE_CONTACT.bodyKick, his grip drops by the angle of the hit as a
+	* race car's does; a hit closing at DAX_DRIVE.spin.closing or more on his rear half that shoves him
+	* sideways by DAX_DRIVE.spin.acrossDv or more spins him out (a push from behind does not). A hit
+	* makes him push a little harder for a few seconds. `spin: false`: a push and a turn only (one rival
+	* into another: only the player's car spins a rival out). Returns { dax, spun }.
+	*/
+	function receiveHit(d, k, { spin = true } = {}) {
+		const body = daxBody(d), c = d.car;
+		const after = bodyAfter(body, k);
+		const s = Math.sin(c.heading), co = Math.cos(c.heading);
+		const jx = (after.vx - body.vx) * body.mass, jz = (after.vz - body.vz) * body.mass;
+		const kick = clamp$2(spinKick(body.mass, CAR.yawK2, k.x - c.x, k.z - c.z, jx, jz), -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick);
+		const v0 = Math.hypot(body.vx, body.vz), dv = Math.hypot(after.vx - body.vx, after.vz - body.vz);
+		const sinIn = v0 > 1 ? Math.min(1, dv / Math.max(1e-6, v0 + dv)) : 1;
+		const floor = sinIn < RACE_CONTACT.glancingSin ? RACE_CONTACT.glancingGrip : sinIn < RACE_CONTACT.steepSin ? RACE_CONTACT.middleGrip : CAR.impactGrip;
+		const car = {
+			...c,
+			speed: s * after.vx - co * after.vz,
+			lateral: co * after.vx + s * after.vz,
+			yawRate: (c.yawRate ?? 0) + kick,
+			grip: k.speed > CAR.impactLoose ? Math.min(c.grip ?? 1, floor) : c.grip
+		};
+		const hard = k.speed >= 2;
+		let next = {
+			...d,
+			car,
+			hits: d.hits + (hard ? 1 : 0),
+			lastHit: {
+				speed: +k.speed.toFixed(2),
+				kick: +kick.toFixed(3)
+			},
+			push: hard ? Math.max(d.push ?? 0, (d.clock ?? 0) + DAX_DRIVE.race.push.hit) : d.push
+		};
+		const fx = s, fz = -co, rx = -fz, rz = fx;
+		const along = (k.x - c.x) * fx + (k.z - c.z) * fz;
+		const acrossDv = Math.abs(jx * rx + jz * rz) / body.mass;
+		const S = DAX_DRIVE.spin;
+		const spun = spin && !d.loose && k.speed >= S.closing && along < -S.behind && acrossDv >= S.acrossDv && Math.hypot(car.speed, car.lateral) > 6;
+		if (spun) {
+			const side = jx * rx + jz * rz > 0 ? -1 : 1;
+			const yaw = Math.min(S.yawMost, S.yaw + .12 * (acrossDv - S.acrossDv) + .04 * (k.speed - S.closing));
+			next = {
+				...next,
+				loose: {
+					t: 0,
+					side,
+					yaw,
+					rise: S.rise,
+					seconds: Math.min(S.most, S.seconds + S.perMps * k.speed)
+				},
+				spins: d.spins + 1,
+				rc: settleRaceCar(d.rc)
+			};
+		}
+		const tumble = hitTumble(k.speed, (jx * fx + jz * fz) / body.mass, (jx * rx + jz * rz) / body.mass);
+		if (tumble && !next.susp?.tumble) next = {
+			...next,
+			susp: startTumble(next.susp, {
+				...tumble,
+				angle: tumble.axis === "roll" ? next.susp.roll : next.susp.pitch
+			}),
+			loose: null,
+			flips: (d.flips ?? 0) + 1
+		};
+		return {
+			dax: next,
+			spun
+		};
+	}
+	/** Dax's car pose between two ticks (alpha 0..1) for drawing. */
+	function daxPoseAt(d, alpha = 1) {
+		const a = d.prev ?? d.car, b = d.car, t = clamp$2(alpha, 0, 1);
+		return {
+			...b,
+			x: a.x + (b.x - a.x) * t,
+			y: a.y + (b.y - a.y) * t,
+			z: a.z + (b.z - a.z) * t,
+			heading: a.heading + wrap(b.heading - a.heading) * t,
+			speed: a.speed + (b.speed - a.speed) * t
+		};
+	}
+	/** Points he gains from a cell he drives through (index.js pickups). */
+	function daxGain(d, units, type) {
+		return {
+			...d,
+			rc: {
+				...d.rc,
+				boost: gainBoost(d.rc.boost, units, type)
+			},
+			cells: d.cells + 1
+		};
+	}
+	/** The cells Dax can see: ready (taken cells respawn), from 5 m behind to 90 m ahead of route metre s. */
+	function readyCells(cells, pickups, tick, s, ahead = 90) {
+		const out = [];
+		for (let i = 0; i < cells.length; i++) {
+			const c = cells[i];
+			if (c.s < s - 5 || c.s > s + ahead || pickups.ready[i] > tick) continue;
+			out.push({
+				s: c.s,
+				offset: c.offset,
+				x: c.x,
+				z: c.z,
+				type: c.type
+			});
+		}
+		return out;
+	}
+	//#endregion
+	//#region waterfront/race/field.mjs
+	/** A family car or the taxi races on the taxi's race tune, with its boost ceiling. */
+	var TAXI = Object.freeze({
+		...RACE_TUNES.taxi,
+		boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi
+	});
+	/**
+	* The seven rivals (invented people; the cars are the game's own models, in their own paint).
+	* `drive` is the style the driver model reads (rival-driver.mjs d.style): pace (a share of the band
+	* pace), mistakes (seconds between them), brake (m/s^2 the speed plan brakes at: a late braker plans
+	* harder), grip (the share of the lateral limit the plan corners at), driftSpeed (m/s a drift starts
+	* from), defendMove and defendHold (a cover's size and length), hoard (metres from the line inside
+	* which a boost hoarder lets his meter go).
+	*/
+	var FIELD = Object.freeze([
+		Object.freeze({
+			id: "dax",
+			name: "Dax",
+			style: "the loud favourite",
+			model: "riptide-spider",
+			paint: RIVAL_COLORS.dax,
+			tune: RACE_TUNES.riptide,
+			drive: Object.freeze({})
+		}),
+		Object.freeze({
+			id: "priya",
+			name: "Priya Okonjo",
+			style: "clean and fast",
+			model: "longshore-roadster",
+			paint: RIVAL_COLORS.priya,
+			tune: RACE_TUNES.longshore,
+			drive: Object.freeze({
+				pace: 1.02,
+				mistakes: Object.freeze([45, 70])
+			})
+		}),
+		Object.freeze({
+			id: "moss",
+			name: "Moss Calder",
+			style: "brakes late",
+			model: "taxi-sedan",
+			paint: RIVAL_COLORS.moss,
+			tune: TAXI,
+			drive: Object.freeze({
+				pace: 1.06,
+				brake: 10.5,
+				grip: .82,
+				mistakes: Object.freeze([20, 32])
+			})
+		}),
+		Object.freeze({
+			id: "juno",
+			name: "Juno Reyes",
+			style: "drifts everything",
+			model: "compact-hatch",
+			paint: RIVAL_COLORS.juno,
+			tune: TAXI,
+			drive: Object.freeze({
+				pace: 1.06,
+				driftSpeed: 7,
+				grip: .8
+			})
+		}),
+		Object.freeze({
+			id: "tobias",
+			name: "Tobias Wren",
+			style: "the blocker",
+			model: "utility-suv",
+			paint: RIVAL_COLORS.tobias,
+			tune: TAXI,
+			drive: Object.freeze({
+				pace: 1.08,
+				defendMove: 2,
+				defendHold: 4.5
+			})
+		}),
+		Object.freeze({
+			id: "lark",
+			name: "Lark Ainsley",
+			style: "hoards boost",
+			model: "sedan",
+			paint: RIVAL_COLORS.lark,
+			tune: TAXI,
+			drive: Object.freeze({
+				pace: 1.06,
+				hoard: 700
+			})
+		}),
+		Object.freeze({
+			id: "wes",
+			name: "Wes Pemberton",
+			style: "nervous, makes mistakes",
+			model: "short-pickup",
+			paint: RIVAL_COLORS.wes,
+			tune: TAXI,
+			drive: Object.freeze({
+				pace: 1.11,
+				mistakes: Object.freeze([14, 22])
+			})
+		})
+	]);
+	/** The grid: 2 columns 3.6 m apart, rows 8 m apart, the front row 4 m behind the start line. */
+	var GRID = Object.freeze({
+		rows: 4,
+		across: 3.6,
+		apart: 8,
+		front: 4
+	});
+	/**
+	* The eight grid slots of a course (front row first, left then right): [{ i, row, col, s, offset, x,
+	* z, heading }]. `lane` (the start lane's centre offset) is the course's own (route.lane at the start).
+	*/
+	function gridSlots(course) {
+		const route = course.route, out = [];
+		for (let row = 0; row < GRID.rows; row++) {
+			const s = course.start - GRID.front - row * GRID.apart, lane = route.lane(s);
+			const half = route.street(s).width / 2, lo = -half + CAR.halfWidth + .3 + GRID.across / 2, hi = half - CAR.halfWidth - .3 - GRID.across / 2;
+			const centre = lo > hi ? 0 : Math.max(lo, Math.min(hi, lane));
+			for (const col of [0, 1]) {
+				const offset = centre + (col ? 1 : -1) * GRID.across / 2;
+				const p = route.at(s, offset);
+				out.push({
+					i: out.length,
+					row,
+					col,
+					s,
+					offset,
+					x: p.x,
+					z: p.z,
+					heading: p.heading
+				});
+			}
+		}
+		return out;
+	}
+	/** Who stands where: the player's slot drawn from the middle rows (slots 2 to 5), the rivals in a seeded order in the rest. */
+	function gridOrder(seed, n = FIELD.length, fixed = null) {
+		const r = seeded(seed >>> 0);
+		const drawn = 2 + Math.floor(r() * 4), player = fixed ?? drawn;
+		const rest = [];
+		for (let i = 0; i < n + 1; i++) if (i !== player) rest.push(i);
+		for (let i = rest.length - 1; i > 0; i--) {
+			const j = Math.floor(r() * (i + 1));
+			[rest[i], rest[j]] = [rest[j], rest[i]];
+		}
+		return {
+			player,
+			rivals: rest.slice(0, n)
+		};
+	}
+	/** The grid order of a race on `course`: the opening race's player at OPENING_SLOT, any other's drawn. */
+	var orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, course?.opening ? 3 : null);
+	/**
+	* The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].
+	* `order` is gridOrder(); `ground`, `tireHeight` as createDax.
+	*/
+	function createField(course, { seed = 1, order = gridOrder(seed), ground = () => 0, tireHeight = () => 0, entries = FIELD } = {}) {
+		const slots = gridSlots(course);
+		return entries.map((entry, i) => {
+			const slot = slots[order.rivals[i]];
+			const d = createDax(course.route, {
+				s: slot.s,
+				offset: slot.offset,
+				seed: seed + 7919 * (i + 1) >>> 0,
+				ground,
+				tireHeight,
+				tune: entry.tune,
+				style: entry.drive,
+				boostBelow: entry.id === "dax" ? null : 50,
+				avoidRailMedian: Boolean(course.opening),
+				progress: {
+					s: slot.s,
+					best: slot.s,
+					gate: 0,
+					back: 0,
+					dist: 0
+				}
+			});
+			return {
+				key: "race:" + entry.id,
+				entry,
+				slot: slot.i,
+				d
+			};
+		});
+	}
+	/** A car as the drivers see it: { key, s (its counted metre), d, speed, lateral, heading, x, z }. `moving`
+	* (m/s, rival-driver.mjs movedSpeed): how fast it really goes; a car wedged in a corner reads its stale
+	* speed and stands still, and the others see it standing (and go round it) rather than follow it. */
+	function carView(key, car, near, moving = null) {
+		const v = Math.hypot(car.speed, car.lateral ?? 0), k = moving !== null && v > moving ? moving / v : 1;
+		return {
+			key,
+			s: near.s,
+			d: near.d,
+			speed: car.speed * k,
+			lateral: (car.lateral ?? 0) * k,
+			heading: car.heading,
+			x: car.x,
+			z: car.z
+		};
+	}
+	var viewOf = (it, ctx) => carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s), movedSpeed(it.d, ctx.dt));
+	/**
+	* One tick of every rival in `list`, in order: each sees the others (and the player, `ctx.player` a
+	* carView or null) as cars, their circles among its obstacles; a contact on another rival's body is
+	* that rival's (receiveHit). ctx: stepDax's (route, world, dt, racing, hold, finish, targetOffset, feel,
+	* tireHeight, ground, boostSpots), people (a list, or people(point): the people round a rival) and
+	* obstacles(point) (the street's), done(item) (in at the line), viewer ({ x, z }: the player, whom a reset is never shown to), pace(item)
+	* and leadS(item) (the band), cells(item) (readyCells). Returns { list, events: [{ key, ...event }], hits: [{ by, on, speed }] }.
+	*/
+	function stepRivals(list0, ctx) {
+		const list = list0.map((it) => ({ ...it }));
+		const events = [], hits = [];
+		const views = list.map((it) => viewOf(it, ctx));
+		for (let i = 0; i < list.length; i++) {
+			const it = list[i];
+			if (it.out) continue;
+			const cars = [];
+			if (ctx.player) cars.push(ctx.player);
+			const obstacles = [...ctx.obstacles?.({
+				x: it.d.car.x,
+				z: it.d.car.z
+			}) ?? []];
+			for (let j = 0; j < list.length; j++) {
+				if (j === i || list[j].out) continue;
+				cars.push(views[j]);
+				const o = list[j].d.car;
+				if (Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
+			}
+			const people = typeof ctx.people === "function" ? ctx.people({
+				x: it.d.car.x,
+				z: it.d.car.z
+			}) : ctx.people ?? [];
+			const r = stepDax(it.d, {
+				...ctx,
+				racing: ctx.racing && !ctx.done?.(it),
+				cars,
+				player: void 0,
+				obstacles,
+				people,
+				pace: ctx.pace?.(it) ?? 1,
+				leadS: ctx.leadS?.(it) ?? 0,
+				cells: ctx.cells?.(it) ?? []
+			});
+			it.d = r.dax;
+			views[i] = viewOf(it, ctx);
+			for (const e of r.events) events.push({
+				key: it.key,
+				...e
+			});
+			for (const k of r.contacts ?? []) {
+				const j = list.findIndex((o) => o.key === k.key);
+				if (j < 0 || j === i) continue;
+				const got = receiveHit(list[j].d, k, { spin: false });
+				list[j].d = got.dax;
+				if (k.speed >= 2) hits.push({
+					by: it.key,
+					on: list[j].key,
+					speed: k.speed,
+					spun: got.spun
+				});
+			}
+		}
+		unjam(list, ctx.dt);
+		return {
+			list,
+			events,
+			hits
+		};
+	}
+	/**
+	* Two rivals locked together (the Alamo course's first corner, resets 2026-11-29): one backs up to get
+	* off a kerb or a wall and cannot, because the other stands at its tail waiting for it. Once a backing
+	* car has not moved for JAM.still s, a stopped car within JAM.reach m of its tail backs up too.
+	*/
+	var JAM = Object.freeze({
+		still: 1,
+		reach: 4.5,
+		slow: .6
+	});
+	function unjam(list, dt) {
+		for (const it of list) {
+			const d = it.d, v = movedSpeed(d, dt);
+			d.jam = d.back && v < JAM.slow ? (d.jam ?? 0) + dt : 0;
+			if (d.jam < JAM.still) continue;
+			const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading);
+			for (const o of list) {
+				if (o === it || o.out || o.d.back) continue;
+				const ox = o.d.car.x - d.car.x, oz = o.d.car.z - d.car.z, along = ox * fx + oz * fz, across = Math.abs(ox * -fz + oz * fx);
+				if (along < 0 && along > -JAM.reach - 4.4 && across < 2.4 && movedSpeed(o.d, dt) < JAM.slow) o.d = {
+					...o.d,
+					back: {
+						t: 0,
+						side: 0,
+						s: o.d.progress?.s ?? 0
+					}
+				};
+			}
+		}
+	}
+	/**
+	* The order of the race: cars = [{ key, best (counted metre), at (the tick it crossed the line, or
+	* null) }]. Crossed cars first by their tick, then the rest by their counted metre. Returns the keys in order.
+	*/
+	function standings(cars) {
+		return [...cars].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || b.best - a.best).map((c) => c.key);
+	}
+	Object.freeze([
+		5e4,
+		25e3,
+		1e4,
+		5e3,
+		0,
+		0,
+		0,
+		0
+	]);
+	//#endregion
+	//#region waterfront/race/pickups.mjs
+	var PICKUPS = Object.freeze({
+		radius: 2.2,
+		types: Object.freeze({
+			boost: Object.freeze({
+				units: 25,
+				respawn: 480,
+				colour: "#5ad1ff"
+			}),
+			gold: Object.freeze({
+				units: 100,
+				respawn: 1200,
+				colour: "#ffcf3a"
+			})
+		}),
+		rows: Object.freeze([
+			420,
+			800,
+			1240,
+			1730,
+			2097,
+			2427,
+			2737,
+			3027,
+			3497,
+			3877,
+			4277,
+			4577,
+			4977,
+			5377,
+			5777
+		]),
+		offsets: Object.freeze([
+			-3.2,
+			0,
+			3.2
+		]),
+		gold: Object.freeze([
+			1580,
+			3288,
+			4807
+		]),
+		kerb: 1.2,
+		crosswalk: 6,
+		cell: .6,
+		goldReach: 5.5,
+		slide: 45
+	});
+	function createPickups(cells) {
+		return {
+			cells,
+			ready: cells.map(() => 0),
+			taken: {
+				player: 0,
+				dax: 0
+			},
+			gold: {
+				player: 0,
+				dax: 0
+			}
+		};
+	}
+	/**
+	* One tick. `cars`: [{ who, x, z }] in priority order (the player first). Returns { pickups, taken }
+	* where taken is [{ id, type, who, units, x, z }].
+	*/
+	function stepPickups(p, cars, tick) {
+		let ready = p.ready, counts = p.taken, golds = p.gold;
+		const taken = [];
+		const r2 = PICKUPS.radius * PICKUPS.radius;
+		for (const car of cars) {
+			if (!car) continue;
+			for (let i = 0; i < p.cells.length; i++) {
+				const c = p.cells[i];
+				if (ready[i] > tick) continue;
+				const dx = c.x - car.x, dz = c.z - car.z;
+				if (dx * dx + dz * dz > r2) continue;
+				if (ready === p.ready) ready = p.ready.slice();
+				const type = PICKUPS.types[c.type];
+				ready[i] = tick + type.respawn;
+				counts = {
+					...counts,
+					[car.who]: (counts[car.who] ?? 0) + 1
+				};
+				if (c.type === "gold") golds = {
+					...golds,
+					[car.who]: (golds[car.who] ?? 0) + 1
+				};
+				taken.push({
+					id: c.id,
+					type: c.type,
+					who: car.who,
+					units: type.units,
+					x: c.x,
+					z: c.z
+				});
+			}
+		}
+		return {
+			pickups: ready === p.ready && counts === p.taken ? p : {
+				...p,
+				ready,
+				taken: counts,
+				gold: golds
+			},
+			taken
+		};
+	}
+	//#endregion
+	//#region waterfront/race/hills.mjs
+	var HILLS_GRADE = Object.freeze({
+		kerb: 5,
+		kerbSpan: Object.freeze([1250, 2320]),
+		crests: Object.freeze([Object.freeze([
+			1600,
+			1640,
+			12
+		])]),
+		tables: Object.freeze([Object.freeze([
+			1699,
+			6,
+			25
+		]), Object.freeze([
+			2097,
+			9,
+			12
+		])])
+	});
+	/** The jumps of the lap, by lap metre (the lip): for the specs, the pictures and the race test driver. */
+	var HILLS_JUMPS = Object.freeze([
+		Object.freeze({
+			s: 290,
+			name: "Bay St at Leavenworth St"
+		}),
+		Object.freeze({
+			s: 1618,
+			name: "Filbert St over Hyde St"
+		}),
+		Object.freeze({
+			s: 1705,
+			name: "Filbert St at Leavenworth St"
+		}),
+		Object.freeze({
+			s: 2106,
+			name: "Taylor St at Greenwich St"
+		})
+	]);
+	var OPENING_COURSE = Object.freeze({
+		id: "opening",
+		name: "Ferry Building to Marina Boulevard",
+		short: "Ferry Building · Pier 39 · Marina Blvd",
+		laps: 1,
+		start: 60,
+		runOut: 347,
+		pace: 1,
+		opening: true,
+		stops: Object.freeze([
+			["n24550000", "Ferry Building"],
+			["n25475000", "Pier 39"],
+			["n26759000", "Fort Mason"],
+			["n26791000", "Marina Blvd"]
+		])
+	});
+	Object.freeze([
+		{
+			id: "ferry-building",
+			name: "Ferry Building",
+			line: "Clock tower on the right",
+			lat: 37.7954097,
+			lon: -122.3936604,
+			s: 209
+		},
+		{
+			id: "pier1",
+			name: "Pier 1",
+			line: "The long transit shed on the right",
+			lat: 37.79676,
+			lon: -122.39498,
+			s: 399
+		},
+		{
+			id: "pier7",
+			name: "Pier 7",
+			line: "Fishing pier on the right",
+			lat: 37.7991,
+			lon: -122.3966,
+			s: 694
+		},
+		{
+			id: "exploratorium",
+			name: "Exploratorium",
+			line: "Pier 15 on the right",
+			lat: 37.8016,
+			lon: -122.3976,
+			s: 971
+		},
+		{
+			id: "levis-plaza",
+			name: "Levi's Plaza",
+			line: "Gardens on the left",
+			lat: 37.8019,
+			lon: -122.4015,
+			s: 1197
+		},
+		{
+			id: "coit-tower",
+			name: "Coit Tower",
+			line: "Telegraph Hill on the left",
+			lat: 37.8024296,
+			lon: -122.4058474,
+			s: 1381
+		},
+		{
+			id: "cruise-terminal",
+			name: "Cruise Terminal",
+			line: "Pier 27 on the right",
+			lat: 37.8054,
+			lon: -122.4023,
+			s: 1541
+		},
+		{
+			id: "alcatraz-landing",
+			name: "Alcatraz Landing",
+			line: "Pier 33 on the right",
+			lat: 37.8066,
+			lon: -122.404,
+			s: 1740
+		},
+		{
+			id: "pier39",
+			name: "Pier 39",
+			line: "Wharf entrance on the right",
+			lat: 37.808357,
+			lon: -122.41064,
+			s: 2334
+		},
+		{
+			id: "pier41",
+			name: "Pier 41",
+			line: "Ferry terminal to the right",
+			lat: 37.8090595,
+			lon: -122.4121954,
+			s: 2458
+		},
+		{
+			id: "fishermans-wharf",
+			name: "Fisherman's Wharf",
+			line: "Crab stands to the right",
+			lat: 37.8083297,
+			lon: -122.4157038,
+			s: 2639
+		},
+		{
+			id: "hyde-beach-turnaround",
+			name: "Hyde Street",
+			line: "Cable car turnaround to the right",
+			lat: 37.8069873,
+			lon: -122.4209266,
+			s: 3458
+		},
+		{
+			id: "ghirardelli",
+			name: "Ghirardelli Square",
+			line: "Chocolate factory to the right",
+			lat: 37.8059,
+			lon: -122.4229,
+			s: 3652
+		},
+		{
+			id: "fort-mason",
+			name: "Fort Mason",
+			line: "The old piers to the right",
+			lat: 37.8063,
+			lon: -122.431,
+			s: 4680
+		}
+	].map(Object.freeze));
+	Object.freeze({
+		lead: 90,
+		seconds: 3.2
+	});
+	Object.freeze([
+		Object.freeze({
+			id: "north",
+			name: "Ferry Building to the Marina",
+			short: "Embarcadero · Beach · Bay · Marina",
+			laps: 1,
+			north: true
+		}),
+		OPENING_COURSE,
+		Object.freeze({
+			id: "wharf",
+			name: "Fisherman's Wharf sprint",
+			short: "Pier 39 · Jefferson · Aquatic Park · Bay",
+			laps: 1,
+			start: 50,
+			runOut: 150,
+			pace: .99,
+			stops: Object.freeze([
+				["n25475000", "Pier 39"],
+				["n25484000", "Jefferson St"],
+				["n25486000", "Jefferson St"],
+				["n25594000", "Jefferson St"],
+				["n25596000", "Jefferson St"],
+				["n35066000", "Jefferson St"],
+				["n25599000", "Jefferson St"],
+				["n25600000", "Aquatic Park"],
+				["n30766000", "Beach St"],
+				["n26703000", "Polk St"],
+				["n26701000", "Bay St"],
+				["n25583000", "Bay St at Larkin St"],
+				["n25589000", "North Point St"],
+				["n25574000", "North Point St at Hyde St"],
+				["n25592000", "North Point St"],
+				["n25480000", "North Point St at Powell St"],
+				["n25478000", "North Point St at Stockton St"]
+			])
+		}),
+		Object.freeze({
+			id: "ggp",
+			name: "Golden Gate Park loop",
+			short: "JFK Drive · de Young · Music Concourse · MLK Drive",
+			laps: 2,
+			closed: true,
+			start: 40,
+			runOut: 180,
+			pace: .99,
+			stops: Object.freeze([
+				["n27188000", "John F. Kennedy Dr"],
+				["n27257000", "John F. Kennedy Dr"],
+				["n27260000", "de Young"],
+				["n27256000", "Hagiwara Tea Garden Dr"],
+				["n27265000", "Music Concourse"],
+				["n27254000", "Martin Luther King Jr Dr"],
+				["n27189000", "Nancy Pelosi Dr"],
+				["n27188000", "John F. Kennedy Dr"]
+			])
+		}),
+		Object.freeze({
+			id: "alamo",
+			name: "Alamo Square and the Panhandle",
+			short: "Painted Ladies · Steiner · Fell · Panhandle · Oak",
+			laps: 1,
+			closed: true,
+			start: 40,
+			runOut: 180,
+			stops: Object.freeze([
+				["n26326000", "Oak St"],
+				["n26327000", "Oak St"],
+				["n26319000", "Oak St"],
+				["n26036000", "Oak St"],
+				["n26031000", "Oak St"],
+				["n26027000", "Oak St at Scott St"],
+				["n26030000", "Scott St"],
+				["n26052000", "Scott St"],
+				["n26051000", "Scott St"],
+				["n26055000", "Fulton St"],
+				["n26042000", "Steiner St"],
+				["n26040000", "Steiner St"],
+				["n26041000", "Painted Ladies"],
+				["n26038000", "Fell St"],
+				["n26039000", "Fell St"],
+				["n26030000", "Fell St"],
+				["n26050000", "Fell St"],
+				["n26058000", "The Panhandle"],
+				["n26350000", "The Panhandle"],
+				["n26354000", "The Panhandle"],
+				["n26349000", "The Panhandle"],
+				["n26347000", "Masonic Ave"],
+				["n26345000", "Oak St"],
+				["n26326000", "Oak St"]
+			])
+		}),
+		Object.freeze({
+			id: "hills",
+			name: "Russian Hill",
+			short: "Bay · Polk · Filbert over Hyde · Taylor",
+			laps: 1,
+			closed: true,
+			start: 40,
+			runOut: 180,
+			grade: HILLS_GRADE,
+			jumps: HILLS_JUMPS,
+			stops: Object.freeze([
+				["n25524000", "Bay St at Taylor St"],
+				["n25535000", "Bay St"],
+				["n25536000", "Bay St"],
+				["n25577000", "Bay St at Hyde St"],
+				["n25583000", "Bay St"],
+				["n26701000", "Polk St"],
+				["n26702000", "Polk St"],
+				["n26690000", "Polk St"],
+				["n26691000", "Polk St"],
+				["n26688000", "Polk St"],
+				["n25564000", "Filbert St"],
+				["n25561000", "Filbert St"],
+				["n25553000", "Filbert St at Hyde St"],
+				["n25517000", "Filbert St"],
+				["n25493000", "Filbert St"],
+				["n25494000", "Taylor St"],
+				["n25498000", "Taylor St"],
+				["n25520000", "Taylor St"],
+				["n25468000", "Taylor St"],
+				["n25523000", "Taylor St"],
+				["n25524000", "Bay St at Taylor St"]
+			])
+		}),
+		Object.freeze({
+			id: "ocean",
+			name: "Ocean Beach circuit",
+			short: "Irving · Great Highway · Kirkham · 41st",
+			laps: 1,
+			closed: true,
+			start: 48,
+			runOut: 180,
+			bounds: Object.freeze([
+				-10600,
+				-8700,
+				3200,
+				4300
+			]),
+			stops: Object.freeze([
+				["n27798000", "Irving St"],
+				["n27962000", "Great Hwy"],
+				["n27945000", "Kirkham St"],
+				["n27795000", "41st Ave"],
+				["n27798000", "Irving St"]
+			])
+		}),
+		Object.freeze({
+			id: "south-beach",
+			name: "South Beach sprint",
+			short: "Embarcadero · Ballpark · 3rd · Folsom",
+			laps: 1,
+			start: 50,
+			runOut: 150,
+			bounds: Object.freeze([
+				-800,
+				1e3,
+				0,
+				2400
+			]),
+			stops: Object.freeze([
+				["n23597000", "The Embarcadero at Brannan St"],
+				["n23592000", "King St"],
+				["n23799000", "Ballpark"],
+				["n24583000", "3rd St at Folsom St"],
+				["n24545000", "Folsom St"]
+			])
+		})
+	]);
+	/**
+	* The nearest point of `path` (route.path: xs, zs, cum) to (x, z) among its segments from metre s0 to
+	* s1: { s, d (+ right of travel), dist }. A car's own place on the course: a hairpin's other leg, or
+	* the same street on the next lap, lies outside its window.
+	*/
+	function projectWindow(path, x, z, s0, s1) {
+		const { xs, zs, cum } = path, n = xs.length;
+		let lo = 0, hi = n - 2;
+		while (lo < hi) {
+			const m = lo + hi + 1 >> 1;
+			if (cum[m] <= s0) lo = m;
+			else hi = m - 1;
+		}
+		let best = {
+			s: Math.max(0, s0),
+			d: 0,
+			dist: Infinity
+		};
+		for (let i = Math.max(0, lo); i + 1 < n && cum[i] <= s1; i++) {
+			const ax = xs[i], az = zs[i], ex = xs[i + 1] - ax, ez = zs[i + 1] - az, l2 = ex * ex + ez * ez;
+			const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / l2)) : 0;
+			const px = ax + ex * t, pz = az + ez * t, dist = Math.hypot(x - px, z - pz);
+			if (dist < best.dist) {
+				const l = Math.sqrt(l2);
+				best = {
+					s: cum[i] + t * l,
+					d: l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0,
+					dist
+				};
+			}
+		}
+		return best;
+	}
+	/** A car's window on the course: from this far behind its counted metre to this far ahead (m). */
+	var WINDOW = Object.freeze({
+		back: 40,
+		ahead: 160
+	});
+	/** `route` with nearest(x, z, hint): in the car's window about `hint` when given, else as the route's own. */
+	function windowedRoute(route, base = route.nearest) {
+		return {
+			...route,
+			nearest: (x, z, hint) => Number.isFinite(hint) ? projectWindow(route.path, x, z, hint - WINDOW.back, hint + WINDOW.ahead) : base(x, z)
+		};
+	}
+	Object.freeze({
+		gateEvery: 700,
+		gateFirst: 400,
+		bounds: Object.freeze([
+			-9e3,
+			2e3,
+			-2500,
+			4e3
+		]),
+		cellEvery: 380,
+		cellFirst: 300,
+		cellLast: 220
+	});
+	Object.freeze({
+		straight: 200,
+		turn: .15,
+		apart: 300,
+		first: 150,
+		last: 150,
+		step: 10
+	});
+	Object.freeze({
+		version: 1,
+		maxPlayers: 8,
+		/** The lobby (the open rooms, OPEN1, OPEN2, ...: everyone joins one when they start driving) holds more. */
+		lobbyPlayers: 24,
+		/** Car poses a second in the lobby: fewer, so a full lobby stays inside the hosting's free daily limits. */
+		lobbyPoseHz: 6,
+		/** Car poses a second from each player. */
+		poseHz: 15,
+		/** The longest message the room reads (bytes of text). */
+		maxBytes: 1200,
+		/** The longest message the game reads (bytes of text): a full lobby's welcome is far longer than a player's message. */
+		receiveBytes: 64e3,
+		/** Messages a second a player may send (a bucket of `burst`). */
+		rate: 40,
+		burst: 90,
+		/** A player the room has not heard from for this long is gone (ms). */
+		idleMs: 3e4,
+		/** The game pings this often (ms): the room's clock for the race start, and the sign of life. */
+		pingMs: 4e3,
+		/** A new connection says hello within this (ms). */
+		helloMs: 1e4
+	});
+	Object.freeze({
+		/** Everyone answers "in" or "out" within this; the race goes on with those who are in. */
+		gatherMs: 15e3,
+		/** The cars are put on the grid: the countdown starts when all are ready, at most this later. */
+		gridMs: 25e3,
+		/** From "all ready" to the green light. */
+		countdownMs: 5e3,
+		/** The race ends this long after the first car is in; a car not in by then is placed by its metre. */
+		dnfMs: 6e4,
+		/** The most cars in one race (the grid's places); in a big lobby the first who say "in" race. */
+		most: 8,
+		/** No race is longer than this. */
+		maxMs: 9e5,
+		/** The result stays up this long, then the room is free again. */
+		resultMs: 2e4,
+		/** No course is driven faster than this. */
+		floorMs: 15e3,
+		/** A finish time may differ from the room's own clock by this much (ms): else the room's clock counts. */
+		slackMs: 4e3
+	});
+	Object.freeze({
+		brake: 1,
+		foot: 2,
+		air: 4,
+		lamps: 8,
+		away: 16
+	});
+	var ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : [
+		"th",
+		"st",
+		"nd",
+		"rd"
+	][n % 10] ?? "th");
+	Object.freeze({
+		/** How often the game says where it is (ms). */
+		everyMs: 3e3,
+		/** A player not heard from for this long is off the map (ms). */
+		staleMs: 12e3,
+		/** The most places in one answer (the nearest ones are kept). */
+		max: 150,
+		/** The farthest a place may be from the Ferry Building (m): the city with room to spare. */
+		reach: 4e4
+	});
+	//#endregion
+	//#region waterfront/race/input.mjs
+	var clamp$1 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var approach = (v, target, step) => v + clamp$1(target - v, -step, step);
+	/** The stick after the race filter: inner deadzone 0.1, outer 0.95, response exponent 1.5. */
+	function raceStick(axis) {
+		const a = Math.abs(axis);
+		if (a <= .1) return 0;
+		const t = clamp$1((a - .1) / .85, 0, 1);
+		return Math.sign(axis) * t * Math.sqrt(t);
+	}
+	/** A trigger after the race filter: deadzone 0.05. */
+	var trigger = (value) => value > .05 ? (value - .05) / .95 : 0;
+	function createRaceKeysState() {
+		return {
+			steer: 0,
+			gas: 0,
+			brake: 0,
+			still: 0,
+			reversing: false
+		};
+	}
+	/**
+	* One tick of the race key map. `held`: { left, right, gas, brake, handbrake (Space: the drift
+	* button), boost (Shift) } (keyboard keys), `pad`: a Gamepad or null, `speed`: the car's forward
+	* speed, `dt` seconds. Returns { input: { throttle, steer, brake, kickdown: false, handbrake: false,
+	* drift, boost, actions: 0 }, state }. `drift` and `boost` are button states (held this tick):
+	* waterfront/race/drift.mjs and boost.mjs turn them into a drift and a burst.
+	*/
+	function raceKeys(state, held, pad, speed, dt) {
+		const turn = Number(Boolean(held.right)) - Number(Boolean(held.left));
+		const steerKeys = keyboardSteering(state.steer, turn, speed, dt, RACE_KEYS);
+		const eased = steerKeys * (.62 + .38 * Math.abs(steerKeys));
+		const stick = raceStick(pad?.axes?.[0] ?? 0);
+		const rt = trigger(pad?.buttons?.[7]?.value ?? 0), lt = trigger(pad?.buttons?.[6]?.value ?? 0);
+		const drift = Boolean(held.handbrake) || (pad?.buttons?.[5]?.value ?? 0) > .5;
+		const boost = Boolean(held.boost) || Boolean(pad?.buttons?.[4]?.pressed) || Boolean(pad?.buttons?.[11]?.pressed);
+		const brakeWant = held.brake ? 1 : lt;
+		const still = brakeWant > 0 && Math.abs(speed) < RACE_KEYS.standstill ? state.still + dt : 0;
+		const reversing = brakeWant > 0 && (state.reversing || still >= RACE_KEYS.reverseAfter);
+		const gasWant = reversing ? 0 : held.gas ? 1 : rt;
+		const gas = brakeWant > 0 && !reversing ? 0 : held.gas ? approach(state.gas, gasWant, RACE_KEYS.throttleRamp * dt) : gasWant;
+		const brake = reversing ? 0 : held.brake ? approach(state.brake, 1, RACE_KEYS.brakeRamp * dt) : lt;
+		return {
+			input: {
+				throttle: reversing ? -(held.brake ? 1 : lt) : gas,
+				steer: stick || eased,
+				brake,
+				kickdown: false,
+				handbrake: false,
+				drift,
+				boost,
+				actions: 0
+			},
+			state: {
+				steer: steerKeys,
+				gas: held.gas ? gas : 0,
+				brake: held.brake ? brake : 0,
+				still,
+				reversing
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/race-session.mjs
+	/** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
+	var RACE_PHASES = Object.freeze({
+		none: 0,
+		countdown: 1,
+		racing: 2,
+		banner: 3,
+		result: 4,
+		over: 5
+	});
+	/** The game's race test driver, as the headless race drives it (race/field-race.mjs). */
+	var TEST_DRIVER = Object.freeze({
+		lateral: 17,
+		cruise: 60
+	});
+	/**
+	* The game's cautious new player (waterfront/sticky/novice-race.mjs NOVICE: its top speed, the share
+	* of grip it corners at and the braking it plans; no drift). Mirrored because that file is a command
+	* line tool with Node at its top level; visionos/tests/drift-guard.spec-node.mjs fails when it changes.
+	*/
+	var NOVICE = Object.freeze({
+		cruise: 36,
+		grip: .6,
+		brake: 6
+	});
+	/**
+	* How the game's race HUD words things (waterfront/race/index.js, a three.js file this cannot import;
+	* the drift guard test reads these lines there): the player's row, the banner at the line of the
+	* opening run and how long a caption stays (seconds: base and per character).
+	*/
+	var HUD_WORDS = Object.freeze({
+		you: "You",
+		youColour: "#ffd23a",
+		earned: "You earned $1,000",
+		unfinished: "Race unfinished",
+		leading: "Leading",
+		caption: [2.6, .045],
+		cell: "NOS +25",
+		gold: "Gold NOS · meter full",
+		near: "Near miss +5",
+		slip: "Slipstream +5/s",
+		slipEvery: 4,
+		launch: "Launch +25",
+		wheelspin: "Wheelspin · too early",
+		boost: "Boost",
+		drift: (level, kick) => "Drift " + level + " · +" + kick.toFixed(1) + " m/s"
+	});
+	/**
+	* The course the game's race modules read, from a slice's `race` block (visionos/tools/export-slice.mjs
+	* openingRace) on `route` (the game's north route; a race car's nearest point is windowed about its
+	* own counted metre, as race/courses.mjs builds every course).
+	*/
+	function courseOf(def, route) {
+		return {
+			id: def.course,
+			name: def.name,
+			opening: true,
+			closed: false,
+			laps: 1,
+			pace: def.pace ?? 1,
+			route: windowedRoute(route),
+			start: def.start,
+			finish: def.finish,
+			gates: def.gates,
+			length: def.finish - def.start,
+			lapLength: def.finish - def.start,
+			boostSpots: def.boostSpots ?? []
+		};
+	}
+	/**
+	* A race from the grid. `env`: { def (slice.race), route, world, ground(x, z), tireHeight(x, z),
+	* feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
+	* solid things round a rival, or null), harness (as the game's headless race: no count and no
+	* launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase }.
+	*/
+	function createRaceSession(env, options = {}) {
+		const { def, world, ground, tireHeight, feel = null, street = null, harness = false } = env;
+		const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
+		const cells = def.cells ?? [];
+		const count = Math.max(0, Math.min(FIELD.length, Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD.length)));
+		const entries = FIELD.slice(0, count);
+		const seed = (Number.isFinite(options.seed) ? options.seed : 1) >>> 0;
+		const paceBase = Number.isFinite(options.paceBase) ? options.paceBase : 1;
+		const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? COURSE.slot : 2.4);
+		const order = orderFor(course, seed, entries.length);
+		const grid = gridSlots(course)[order.player];
+		let rivals = createField(course, {
+			seed,
+			order,
+			ground,
+			tireHeight,
+			entries
+		});
+		let you = createProgress(grid.s);
+		let rc = createRaceCar(0), tuneOn = false;
+		let launch = createLaunch(), launched = null;
+		let pickups = createPickups(cells);
+		let keyState = createRaceKeysState();
+		const crossedAt = /* @__PURE__ */ new Map(), hitQuiet = /* @__PURE__ */ new Map();
+		let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = /* @__PURE__ */ new Map(), nearCount = 0;
+		let events = [];
+		let stats = {
+			bursts: 0,
+			drifts: 0,
+			cells: 0,
+			hits: 0,
+			rivalHits: 0
+		};
+		const cues = def.cues ?? {
+			countdown: [],
+			go: {}
+		};
+		const countEvent = (n) => ({
+			type: "count",
+			n,
+			of: 3,
+			label: cues.countdown[n - 1]?.label ?? String(4 - n),
+			hz: cues.countdown[n - 1]?.pitchHz ?? 0
+		});
+		let state = startNow(createRaceState(), null, true, true).state;
+		chimes = 1;
+		if (harness) {
+			while (state.phase !== "racing") state = stepRace(state, {}).state;
+			launch = {
+				...launch,
+				done: true
+			};
+			chimes = 3;
+		} else events.push(countEvent(1));
+		const seconds = () => state.phase === "racing" ? (state.tick - state.startTick) / 60 : crossedAt.get("player") ?? state.raceTicks / 60;
+		const cars = () => [{
+			key: "player",
+			best: you.best,
+			at: crossedAt.get("player") ?? null
+		}, ...rivals.map((it) => ({
+			key: it.key,
+			best: it.d.progress.best,
+			at: crossedAt.get(it.key) ?? null
+		}))];
+		const placeOf = () => standings(cars()).indexOf("player") + 1;
+		const gain = (units, source) => {
+			rc = {
+				...rc,
+				boost: gainBoost(rc.boost, units, source)
+			};
+		};
+		function handle(list) {
+			for (const e of list) if (e.type === "honk") {
+				chimes = e.n;
+				events.push(countEvent(e.n));
+			} else if (e.type === "go") events.push({
+				type: "go",
+				label: cues.go?.label ?? "Go",
+				hz: cues.go?.pitchHz ?? 0
+			});
+			else if (e.type === "lead") events.push({
+				type: "lead",
+				leader: e.leader
+			});
+			else if (e.type === "caption") events.push({
+				type: "caption",
+				who: e.who,
+				text: e.text,
+				seconds: HUD_WORDS.caption[0] + e.text.length * HUD_WORDS.caption[1]
+			});
+			else if (e.type === "finish") {
+				const keys = standings(cars()), first = keys[0];
+				const place = keys.indexOf("player") + 1;
+				events.push({
+					type: "finish",
+					place,
+					of: rivals.length + 1,
+					seconds: e.seconds,
+					cents: e.deltaCents,
+					how: e.how,
+					first: first === "player" ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
+					banner: e.deltaCents > 0 ? HUD_WORDS.earned : HUD_WORDS.unfinished,
+					title: ordinal(place) + " of " + (rivals.length + 1),
+					clock: raceClock(e.seconds)
+				});
+			} else if (e.type === "result" || e.type === "end") events.push({ type: "race-" + e.type });
+		}
+		/** The rivals' tick (race/index.js fieldStep): racing, held on the grid, or rolling to a stop after the line. */
+		function stepField(car, near) {
+			if (!rivals.length) return;
+			const phase = state.phase;
+			const r = stepRivals(rivals, {
+				route,
+				world,
+				dt: DT,
+				racing: phase === "racing",
+				hold: phase === "grid" || phase === "countdown",
+				finish,
+				gates,
+				targetOffset,
+				done: (it) => crossedAt.has(it.key),
+				viewer: {
+					x: car.x,
+					z: car.z
+				},
+				boostSpots: course.boostSpots,
+				tireHeight,
+				ground,
+				...feel ? { feel } : {},
+				player: phase === "racing" && near && !crossedAt.has("player") ? carView("player", car, near) : null,
+				people: [],
+				...street ? { obstacles: street } : {},
+				pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
+				leadS: (it) => (it.d.progress.best - you.best) / 20,
+				cells: (it) => phase === "racing" ? readyCells(cells, pickups, state.tick, it.d.progress.s) : []
+			});
+			rivals = r.list;
+			stats.rivalHits += r.hits.length;
+			for (const e of r.events) if (e.type === "burst" && phase === "racing") events.push({
+				type: "rival-boost",
+				key: e.key
+			});
+		}
+		/**
+		* Before the player's car steps. `car`: the car as it stands; `throttle`: the player's own pedal
+		* (the launch reads it through the count). Returns the race's phase.
+		*/
+		function before(car, throttle = 0) {
+			const input = {};
+			slip = false;
+			if (state.phase === "racing") {
+				const near = route.nearest(car.x, car.z, you.s);
+				you = advanceProgress(you, near, gates);
+				stepField(car, near);
+				const pk = stepPickups(pickups, [{
+					who: "player",
+					x: car.x,
+					z: car.z
+				}, ...rivals.map((it) => ({
+					who: it.key,
+					x: it.d.car.x,
+					z: it.d.car.z
+				}))], state.tick);
+				pickups = pk.pickups;
+				for (const c of pk.taken) if (c.who === "player") {
+					gain(c.units, c.type === "gold" ? "gold" : "cell");
+					stats.cells++;
+					events.push({
+						type: "cell",
+						cell: c.id,
+						kind: c.type,
+						units: c.units,
+						note: c.type === "gold" ? HUD_WORDS.gold : HUD_WORDS.cell
+					});
+				} else {
+					const i = rivals.findIndex((it) => it.key === c.who);
+					rivals[i] = {
+						...rivals[i],
+						d: daxGain(rivals[i].d, c.units, c.type)
+					};
+				}
+				for (const it of rivals) {
+					const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s);
+					if (inSlipstream({
+						s: near.s,
+						d: near.d
+					}, {
+						s: n.s,
+						d: n.d
+					})) {
+						gain(BOOST.gains.slipPerS * DT, "slip");
+						slip = true;
+						if (!harness && state.tick - slipNoticeAt > HUD_WORDS.slipEvery * 60) {
+							slipNoticeAt = state.tick;
+							events.push({
+								type: "slipstream",
+								note: HUD_WORDS.slip
+							});
+						}
+						break;
+					}
+				}
+				if (!harness && state.tick >= graceUntil) {
+					const nm = nearMisses(car, rivals.map((it) => {
+						const b = daxBody(it.d, it.key);
+						return {
+							key: b.key,
+							x: b.x,
+							z: b.z,
+							heading: b.box.heading,
+							hl: b.box.hl,
+							hw: b.box.hw,
+							vx: b.vx,
+							vz: b.vz
+						};
+					}), nearMemory, state.tick);
+					nearMemory = nm.memory;
+					for (const key of nm.keys) {
+						nearCount++;
+						gain(BOOST.gains.nearMiss, "nearMiss");
+						events.push({
+							type: "near-miss",
+							key,
+							note: HUD_WORDS.near
+						});
+					}
+				}
+				const t = (state.tick - state.startTick) / 60;
+				if (!crossedAt.has("player") && crossed(you, finish, gates)) crossedAt.set("player", t);
+				for (const it of rivals) if (!crossedAt.has(it.key) && crossed(it.d.progress, finish, gates)) crossedAt.set(it.key, t);
+				const dax = rivals.find((it) => it.key === "race:dax");
+				const daxNow = dax ? dax.d.progress.best : course.start;
+				const youIn = crossedAt.has("player"), daxIn = crossedAt.has("race:dax");
+				input.player = you.best;
+				input.dax = daxNow;
+				input.gapM = Math.abs(you.best - daxNow);
+				input.finished = youIn ? daxIn && crossedAt.get("race:dax") < crossedAt.get("player") ? "dax" : "player" : null;
+			} else stepField(car, null);
+			const r = stepRace(state, input);
+			state = r.state;
+			handle(r.events);
+			const rel = state.phase === "countdown" ? state.t - GO_TICK : state.phase === "racing" ? state.tick - state.startTick : null;
+			if (!harness && rel !== null && (rel <= LAUNCH.after + 1 || launch.spinLeft > 1e-9)) {
+				const l = stepLaunch(launch, {
+					rel,
+					throttle,
+					touch: false
+				}, DT);
+				launch = l.launch;
+				for (const e of l.events) {
+					if (e.type === "bonus") {
+						gain(BOOST.gains.launch, "launch");
+						launched = "bonus";
+						events.push({
+							type: "launch",
+							kind: "bonus",
+							units: BOOST.gains.launch,
+							note: HUD_WORDS.launch
+						});
+					}
+					if (e.type === "spin") {
+						launched = "wheelspin";
+						events.push({
+							type: "launch",
+							kind: "wheelspin",
+							note: HUD_WORDS.wheelspin
+						});
+					}
+				}
+			}
+			return state.phase;
+		}
+		/**
+		* This tick's race tune for the car step (race/index.js drive): the race tune from the grid to
+		* the banner with this tick's drift, burst, exit push and launch wheelspin; null after it.
+		*/
+		function tune(controls, car) {
+			const base = activeTune(null, locked(state), "taxi");
+			if (!base) {
+				if (tuneOn) rc = settleRaceCar(rc);
+				tuneOn = false;
+				return null;
+			}
+			tuneOn = true;
+			const spin = launch.spinLeft > 1e-9 ? LAUNCH.spinPower : 1;
+			const r = stepRaceCar(rc, {
+				...base,
+				boostCeiling: base.boostCeiling ?? BOOST.ceiling.taxi
+			}, {
+				drift: Boolean(controls.drift),
+				boost: Boolean(controls.boost),
+				steer: controls.steer ?? 0,
+				throttle: controls.throttle ?? 0,
+				brake: controls.brake ?? 0
+			}, car, DT, spin);
+			rc = r.raceCar;
+			for (const e of r.events) {
+				if (e.from === "boost" && e.type === "fire") {
+					stats.bursts++;
+					if (e.fresh) events.push({
+						type: "boost",
+						note: HUD_WORDS.boost
+					});
+				}
+				if (e.from === "boost" && e.type === "empty") events.push({ type: "boost-empty" });
+				if (e.from === "drift" && e.type === "kick") {
+					stats.drifts++;
+					events.push({
+						type: "drift",
+						level: e.level,
+						kick: e.kick,
+						note: HUD_WORDS.drift(e.level, e.kick)
+					});
+				}
+			}
+			return r.tune;
+		}
+		/** The rivals' bodies round the player's car (race/index.js obstacles): none while a put-back's grace runs. */
+		function obstacles(car) {
+			if (state.tick < graceUntil) return [];
+			const out = [];
+			for (const it of rivals) if (Math.abs(it.d.car.x - car.x) < 14 && Math.abs(it.d.car.z - car.z) < 14 && it.d.grace <= 0) out.push(...daxCircles(it.d, it.key, 1.4));
+			return out;
+		}
+		/** After the player's car step (race/index.js impacts): its contacts on a rival push, turn and can spin it. */
+		function impacts(contacts) {
+			for (const k of contacts) {
+				const i = rivals.findIndex((it) => it.key === k.key);
+				if (i < 0) continue;
+				const got = receiveHit(rivals[i].d, k);
+				rivals[i] = {
+					...rivals[i],
+					d: got.dax
+				};
+				if (k.speed >= 2 && state.tick >= (hitQuiet.get(k.key) ?? 0)) {
+					stats.hits++;
+					hitQuiet.set(k.key, state.tick + 30);
+					events.push({
+						type: "rival-hit",
+						key: k.key,
+						speed: k.speed,
+						spun: Boolean(got.spun)
+					});
+				}
+			}
+		}
+		/** The race's put-back (race/index.js respawn): behind the last counted metre, rolling, no car contact for 1.5 s. */
+		function respawn(speedOneSecondBefore) {
+			const pose = respawnPose(route, you);
+			you = rejoinProgress(you, pose);
+			graceUntil = state.tick + RESPAWN.graceTicks;
+			respawns++;
+			rc = settleRaceCar(rc);
+			return {
+				pose,
+				speed: respawnSpeed(speedOneSecondBefore)
+			};
+		}
+		/** The race key map (race/input.mjs raceKeys): keys held and a controller in the standard layout. */
+		function keys(held, pad, speed) {
+			const r = raceKeys(keyState, held ?? {}, pad ?? null, speed, DT);
+			keyState = r.state;
+			return r.input;
+		}
+		/**
+		* The game's race test driver at the wheel (race/autopilot.mjs, as race/field-race.mjs drives it:
+		* drift and NOS). After the line it rolls to a stop.
+		*/
+		function testDriver(car, { boost = true } = {}) {
+			if (crossedAt.has("player") || !racing(state)) return {
+				throttle: 0,
+				steer: 0,
+				brake: .6,
+				drift: false,
+				boost: false
+			};
+			const pos = route.nearest(car.x, car.z, you.s);
+			return raceAutopilot(route, car, pos, {
+				...TEST_DRIVER,
+				drift: true,
+				boost,
+				pips: pipsReady(rc.boost),
+				firing: firing(rc.boost),
+				drifting: rc.drift.phase === "drift"
+			});
+		}
+		/**
+		* Assisted racing (accessibility): the game's cautious new player (sticky/novice-race.mjs NOVICE:
+		* no drift, careful corners) holds the line and the player sets the pace: `gas` 0..1 of the
+		* novice's top speed (or `cruise` m/s), `brake` 0..1, `lane` m from the race line, `boost` a burst.
+		*/
+		function assist(car, { cruise = 0, gas = 0, brake = 0, lane = 0, boost = false } = {}) {
+			const pos = route.nearest(car.x, car.z, you.s);
+			const pace = cruise > 0 ? Math.min(cruise, TEST_DRIVER.cruise) : NOVICE.cruise * Math.min(1, Math.max(0, gas));
+			const width = route.street(pos.s).width;
+			const line = Math.min(width / 2 - 1.4, Math.max(-width / 2 + 1.4, route.lane(pos.s) + lane));
+			const a = raceAutopilot(route, car, pos, {
+				lateral: TEST_DRIVER.lateral,
+				cruise: pace,
+				lane: lane ? line : null,
+				drift: false,
+				boost: false,
+				grip: NOVICE.grip,
+				brakePlan: NOVICE.brake
+			});
+			const slow = Math.min(1, Math.max(0, brake));
+			if (slow > 0 || crossedAt.has("player")) return {
+				throttle: 0,
+				steer: a.steer,
+				brake: crossedAt.has("player") ? Math.max(.6, slow) : slow,
+				drift: false,
+				boost: false
+			};
+			return {
+				throttle: a.throttle,
+				steer: a.steer,
+				brake: a.brake,
+				drift: false,
+				boost: Boolean(boost)
+			};
+		}
+		/** The numbers a frame carries (drive-core.mjs FRAME_FIELDS). */
+		function frame(car) {
+			const list = cars(), keysNow = standings(list), at = keysNow.indexOf("player");
+			const byKey = new Map(list.map((c) => [c.key, c]));
+			const v = Math.max(8, Math.hypot(car.speed ?? 0, car.lateral ?? 0));
+			const gap = (k) => k ? Math.abs(byKey.get(k).best - you.best) / v : -1;
+			let ready = 0;
+			for (let i = 0; i < cells.length && i < 52; i++) if (pickups.ready[i] <= state.tick) ready += 2 ** i;
+			return {
+				racePhase: RACE_PHASES[state.phase] ?? RACE_PHASES.over,
+				goIn: state.phase === "countdown" ? Math.max(0, (GO_TICK - state.t) / 60) : -1,
+				chimes: state.phase === "countdown" ? chimes : 3,
+				raceClock: seconds(),
+				place: at + 1,
+				fieldSize: list.length,
+				gapAhead: gap(keysNow[at - 1]),
+				gapBehind: gap(keysNow[at + 1]),
+				boost: rc.boost.units,
+				pips: pipsReady(rc.boost),
+				boostFiring: firing(rc.boost) ? 1 : 0,
+				drifting: rc.drift.phase === "drift" ? 1 : 0,
+				slip: slip ? 1 : 0,
+				gate: you.gate,
+				cellsReady: ready,
+				rewardCents: Math.max(0, state.deltaCents ?? 0),
+				raceGrace: state.tick < graceUntil ? 1 : 0
+			};
+		}
+		/**
+		* The race HUD's lines as the game words them (race/index.js hud and standingRows, race/field-game.js
+		* createStandingsHud): the place, the cars ahead and behind in seconds, the clock and the way to
+		* the line, and the standings' rows.
+		*/
+		function text(car) {
+			const list = cars(), keysNow = standings(list), byKey = new Map(list.map((c) => [c.key, c])), lead = byKey.get(keysNow[0]);
+			const v = Math.max(8, Math.hypot(car.speed ?? 20, car.lateral ?? 0));
+			const rows = keysNow.map((k, i) => {
+				const c = byKey.get(k), entry = rivals.find((it) => it.key === k)?.entry;
+				const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);
+				return {
+					key: k,
+					name: entry ? entry.name : HUD_WORDS.you,
+					colour: entry ? entry.paint : HUD_WORDS.youColour,
+					player: !entry,
+					gapS,
+					done: c.at !== null
+				};
+			});
+			const me = rows.findIndex((r) => r.player), ahead = me > 0 ? rows[me - 1] : null, behind = me < rows.length - 1 ? rows[me + 1] : null;
+			const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + "\xA0s";
+			return {
+				place: ordinal(me + 1) + " of " + rows.length,
+				gap: rows.length < 2 ? "" : [ahead ? "▲ " + ahead.name + " " + sec(ahead, rows[me]) : HUD_WORDS.leading, behind ? "▼ " + behind.name + " " + sec(behind, rows[me]) : ""].filter(Boolean).join(" · "),
+				clock: raceClock(seconds()) + " · " + (Math.max(0, finish - you.best) / 1e3).toFixed(1) + " km",
+				rows: rows.map((r) => ({
+					name: r.name,
+					colour: r.colour,
+					player: r.player,
+					done: r.done,
+					gap: r.gapS === null ? "" : "+" + r.gapS.toFixed(1)
+				}))
+			};
+		}
+		function takeEvents() {
+			const out = events;
+			events = [];
+			return out;
+		}
+		return {
+			course,
+			cells,
+			grid,
+			entries,
+			before,
+			tune,
+			obstacles,
+			impacts,
+			respawn,
+			keys,
+			testDriver,
+			assist,
+			frame,
+			text,
+			takeEvents,
+			get state() {
+				return state;
+			},
+			get progress() {
+				return you;
+			},
+			get rivals() {
+				return rivals;
+			},
+			get raceCar() {
+				return rc;
+			},
+			get pickups() {
+				return pickups;
+			},
+			held: () => brakesHeld(state),
+			racing: () => racing(state),
+			/** The race key map drives the car while the race tune does (main.js tuneNow). */
+			keyMap: () => locked(state),
+			crossed: () => crossedAt.has("player"),
+			crossedAt: (key) => crossedAt.get(key) ?? null,
+			standings: () => standings(cars()),
+			place: placeOf,
+			/** A rival's car between its last two ticks (alpha 0..1) and its springs, for drawing. */
+			rivalPose: (i, alpha = 1) => ({
+				car: daxPoseAt(rivals[i].d, alpha),
+				springs: rivals[i].d.susp
+			}),
+			info: () => ({
+				course: course.id,
+				name: course.name,
+				start: course.start,
+				finish,
+				gates: [...gates],
+				seed,
+				paceBase,
+				playerSlot: order.player,
+				grid: {
+					x: grid.x,
+					z: grid.z,
+					heading: grid.heading,
+					s: grid.s
+				},
+				rivals: rivals.map((it) => ({
+					key: it.key,
+					id: it.entry.id,
+					name: it.entry.name,
+					style: it.entry.style,
+					model: it.entry.model,
+					paint: it.entry.paint,
+					slot: it.slot
+				})),
+				cells: cells.map((c) => ({
+					id: c.id,
+					kind: c.type,
+					x: c.x,
+					y: ground(c.x, c.z),
+					z: c.z,
+					heading: c.heading,
+					s: c.s
+				})),
+				timing: {
+					goTicks: GO_TICK,
+					chimeTicks: TIMING.honkGap,
+					bannerTicks: TIMING.banner,
+					resultTicks: TIMING.result
+				},
+				boost: {
+					pip: BOOST.pip,
+					pips: BOOST.pips,
+					max: BOOST.max
+				}
+			}),
+			summary: () => ({
+				phase: state.phase,
+				place: placeOf(),
+				of: rivals.length + 1,
+				seconds: seconds(),
+				cents: state.deltaCents,
+				how: state.how,
+				launched,
+				respawns,
+				nearMisses: nearCount,
+				...stats,
+				order: standings(cars()).map((k) => ({
+					key: k,
+					at: crossedAt.get(k) ?? null
+				}))
+			})
+		};
+	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 1;
+	var CORE_VERSION = 2;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -12713,8 +17294,58 @@ var FogCityDriveCore = (function(exports) {
 		"humGain",
 		"tyreGain",
 		"tyreCutoff",
-		"toneCutoff"
+		"toneCutoff",
+		"racePhase",
+		"goIn",
+		"chimes",
+		"raceClock",
+		"place",
+		"fieldSize",
+		"gapAhead",
+		"gapBehind",
+		"boost",
+		"pips",
+		"boostFiring",
+		"drifting",
+		"slip",
+		"gate",
+		"cellsReady",
+		"rewardCents",
+		"raceGrace"
 	]);
+	var NO_RACE = Object.freeze({
+		racePhase: RACE_PHASES.none,
+		goIn: -1,
+		chimes: 0,
+		raceClock: 0,
+		place: 0,
+		fieldSize: 0,
+		gapAhead: -1,
+		gapBehind: -1,
+		boost: 0,
+		pips: 0,
+		boostFiring: 0,
+		drifting: 0,
+		slip: 0,
+		gate: 0,
+		cellsReady: 0,
+		rewardCents: 0,
+		raceGrace: 0
+	});
+	/** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
+	var PAVEMENT = Object.freeze({
+		grip: 1,
+		drag: 0,
+		dragRight: 0,
+		dragRear: 0,
+		soft: 0,
+		wheels: Object.freeze([
+			"pavement",
+			"pavement",
+			"pavement",
+			"pavement"
+		])
+	});
 	/** The drive hum's chord (waterfront/drive-sound.mjs): [frequency ratio, level] over humHz. */
 	var HUM_CHORD = CHORD;
 	/**
@@ -12748,8 +17379,10 @@ var FogCityDriveCore = (function(exports) {
 	var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var finite = (v, fallback = 0) => Number.isFinite(v) ? v : fallback;
 	/**
-	* `source`: a slice (object or JSON text). `options.context` ({ world, roads, route, lawns, curbs }),
-	* for tests: drive the same slice's course on the game's whole loaded city instead.
+	* `source`: a slice (object or JSON text). For tests: `options.context` ({ world, roads, route, lawns,
+	* curbs }) drives the same slice's course on the game's whole loaded city instead, and
+	* `options.harness` drives as the game's headless race does (race/field-race.mjs: flat pavement under
+	* every wheel, no street props, the race's contact rules on the player's car, no count before Go).
 	*/
 	function createDriveCore(source, options = {}) {
 		const slice = checkSlice(typeof source === "string" ? JSON.parse(source) : source);
@@ -12765,6 +17398,9 @@ var FogCityDriveCore = (function(exports) {
 		const surface = createDrivingSurface(roads, context?.lawns ?? slice.lawns);
 		const tireHeight = (x, z) => curbs.contact(x, z) || surface.height(x, z);
 		const wetness = finite(options.wetness, 0);
+		const harness = Boolean(options.harness);
+		const tyre = harness ? () => 0 : tireHeight;
+		const ground = (x, z) => roadGround(world, x, z);
 		let events = [];
 		let toppled = 0;
 		const fallView = {
@@ -12794,6 +17430,18 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		}
+		const STANDING = Object.freeze({
+			speed: 0,
+			lateral: 0
+		});
+		function streetNear(point) {
+			const out = [];
+			for (const prop of propsNear(world, point.x, point.z, 9)) {
+				const obstacle = breakables.obstacle(prop, STANDING);
+				if (obstacle) out.push(obstacle);
+			}
+			return out;
+		}
 		const startPose = () => def.grid ?? route.at(def.start, route.lane(def.start) + def.slot);
 		const finishStop = (() => {
 			const p = route.at(def.finish + 5, route.lane(def.finish + 5) + 1.6);
@@ -12805,6 +17453,8 @@ var FogCityDriveCore = (function(exports) {
 			};
 		})();
 		let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
+		/** The race round the car (race-session.mjs), or null in a free drive. */
+		let race = null;
 		let lastInput = {
 			throttle: 0,
 			steer: 0,
@@ -12817,15 +17467,16 @@ var FogCityDriveCore = (function(exports) {
 		const bodyFilter = createBodyFilter();
 		function place(pose, speed = 0) {
 			car = {
-				...makeCar(pose.x, pose.z, pose.heading, roadGround(world, pose.x, pose.z)),
+				...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)),
 				speed
 			};
 			previousCar = car;
-			suspension = restingSuspension(wheelSupports(car, tireHeight));
+			suspension = restingSuspension(wheelSupports(car, tyre));
 			previousSuspension = suspension;
 			bodyFilter.reset();
 		}
 		function reset() {
+			race = null;
 			tick = 0;
 			recoveries = 0;
 			keySteer = 0;
@@ -12841,12 +17492,53 @@ var FogCityDriveCore = (function(exports) {
 			place(startPose());
 			hitSpeed = 0;
 		}
-		/** Put the car back on the course (the race's R: course.mjs respawnPose), rolling. */
+		/**
+		* The opening race from its grid (the slice's `race` block): the count, then the race to the
+		* slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
+		* seed, paceBase }. reset() goes back to a free drive.
+		*/
+		function startRace(raceOptions = {}) {
+			if (!slice.race) throw Error("this slice has no race");
+			reset();
+			race = createRaceSession({
+				def: slice.race,
+				route,
+				world,
+				ground,
+				tireHeight: tyre,
+				harness,
+				feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
+				street: harness ? null : streetNear
+			}, raceOptions);
+			place(race.grid);
+			return frame();
+		}
+		/**
+		* Put the car back on the course, rolling: the race's R (course.mjs respawnPose; in a race
+		* race/index.js respawn, with its 1.5 s without car contact). Through the count it is the grid slot.
+		*/
 		function recover(rolling = true) {
-			const pose = respawnPose(route, progress);
-			const speed = rolling ? respawnSpeed(speedHistory[0] ?? car.speed) : 0;
-			place(pose, Math.min(speed, 12));
-			progress = rejoinProgress(progress, pose);
+			if (race?.held()) {
+				place(race.grid);
+				help = createHelp();
+				speedHistory = [];
+				events.push({
+					type: "recover",
+					x: car.x,
+					z: car.z,
+					heading: car.heading,
+					s: race.grid.s
+				});
+				return;
+			}
+			let pose, speed;
+			if (race) ({pose, speed} = race.respawn(speedHistory[0] ?? car.speed));
+			else {
+				pose = respawnPose(route, progress);
+				speed = respawnSpeed(speedHistory[0] ?? car.speed);
+				progress = rejoinProgress(progress, pose);
+			}
+			place(pose, rolling ? Math.min(speed, 12) : 0);
 			help = createHelp();
 			recoveries++;
 			speedHistory = [];
@@ -12858,28 +17550,56 @@ var FogCityDriveCore = (function(exports) {
 				s: pose.s
 			});
 		}
-		/** One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then reverses), steer -1..1, handbrake 0..1. */
-		function step(raw = {}) {
+		/**
+		* One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then
+		* reverses), steer -1..1, handbrake 0..1, kickdown. While the race tune drives the car (the grid
+		* to the banner) the controls are the race key map's (race/input.mjs): throttle, steer, brake 0..1
+		* (the pedal), drift and boost (buttons held); the hand brake is then the drift button and
+		* kickdown the boost button, as Space, RB, Shift and R3 are in the game.
+		*/
+		const step = (raw = {}) => advance(raw, null);
+		/**
+		* `driver()`, when given, reads the controls after the race has moved this tick (the rivals, the
+		* cells and the line), as the game's test drivers read them (race/field-race.mjs).
+		*/
+		function advance(raw, driver) {
+			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1));
+			if (driver) raw = driver();
 			const handbrake = clamp(finite(raw.handbrake), 0, 1);
-			const input = {
+			const raceTune = Boolean(race?.keyMap());
+			let input = {
 				throttle: clamp(finite(raw.throttle), -1, 1),
 				steer: clamp(finite(raw.steer), -1, 1),
-				brake: handbrake,
+				brake: raceTune ? clamp(finite(raw.brake), 0, 1) : handbrake,
 				actions: 0,
-				...raw.kickdown ? { kickdown: true } : {}
+				...raw.kickdown && !raceTune ? { kickdown: true } : {}
+			};
+			const held = Boolean(race?.held());
+			if (held) input = {
+				throttle: 0,
+				steer: input.steer,
+				brake: 1,
+				actions: 0
 			};
 			lastInput = input;
 			const before = car;
 			previousCar = car;
 			previousSuspension = suspension;
-			const roadFeel = surface.sample(car, suspension, curbs.contact);
+			const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, curbs.contact);
+			const tune = race ? race.tune({
+				...input,
+				drift: !held && (Boolean(raw.drift) || handbrake > MANUAL.handbrakeOn),
+				boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown))
+			}, car) : null;
 			const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
 				manual: true,
 				handbrake: handbrake > MANUAL.handbrakeOn,
-				kickdown: Boolean(input.kickdown)
+				kickdown: Boolean(input.kickdown),
+				tune
 			});
 			const contacts = [];
-			const obstacles = obstaclesNear(car);
+			const obstacles = harness ? [] : obstaclesNear(car);
+			if (race) obstacles.push(...race.obstacles(car));
 			const result = stepCarBody({
 				world,
 				car,
@@ -12889,13 +17609,14 @@ var FogCityDriveCore = (function(exports) {
 				suspension,
 				limits,
 				roadFeel,
-				tireHeight,
+				tireHeight: tyre,
 				dt: DT,
-				player: true
+				player: !harness
 			});
 			car = result.car;
-			suspension = collisionJolt(result.suspension, before, result.advanced, contacts, DT);
+			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
+			race?.impacts(contacts);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
 			engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
 				wetness,
@@ -12925,19 +17646,59 @@ var FogCityDriveCore = (function(exports) {
 			tick++;
 			speedHistory.push(car.speed);
 			if (speedHistory.length > 60) speedHistory.shift();
-			const near = route.nearest(car.x, car.z);
-			progress = advanceProgress(progress, near, []);
 			const up = upright(suspension);
-			help = stepHelp(help, {
-				speed: up ? Infinity : 0,
-				dist: near.dist,
-				upright: up
-			}, DT);
-			if (help.auto || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
+			let near;
+			if (race) {
+				near = race.course.route.nearest(car.x, car.z, race.progress.s);
+				const moving = race.racing() && !race.crossed() ? Math.hypot(car.speed, car.lateral ?? 0) : Infinity;
+				help = stepHelp(help, {
+					speed: up ? moving : 0,
+					dist: near.dist,
+					upright: up
+				}, DT);
+			} else {
+				near = route.nearest(car.x, car.z);
+				progress = advanceProgress(progress, near, []);
+				help = stepHelp(help, {
+					speed: up ? Infinity : 0,
+					dist: near.dist,
+					upright: up
+				}, DT);
+			}
+			if (help.auto && (help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
 			return frame();
 		}
-		/** The keyboard's digital controls (main.js manualInput): gas, reverse, left, right as booleans. */
+		/** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
+		const padOf = (pad) => ({
+			axes: [finite(pad.stickX)],
+			buttons: Object.assign([], {
+				4: {
+					pressed: Boolean(pad.lb),
+					value: Number(Boolean(pad.lb))
+				},
+				5: { value: finite(pad.rb) },
+				6: { value: finite(pad.lt) },
+				7: { value: finite(pad.rt) },
+				11: {
+					pressed: Boolean(pad.rs),
+					value: Number(Boolean(pad.rs))
+				}
+			})
+		});
+		/**
+		* The keyboard's digital controls (main.js manualInput): gas, reverse, left, right as booleans.
+		* In a race the race key map (race/input.mjs): reverse is the brake (and reverses from a
+		* standstill), handbrake the drift button, kickdown the boost button.
+		*/
 		function stepDigital(keys = {}) {
+			if (race?.keyMap()) return advance(race.keys({
+				left: keys.left,
+				right: keys.right,
+				gas: keys.gas,
+				brake: keys.reverse,
+				handbrake: keys.handbrake,
+				boost: keys.kickdown || keys.boost
+			}, null, car.speed), null);
 			const turn = Number(Boolean(keys.right)) - Number(Boolean(keys.left));
 			keySteer = keyboardSteering(keySteer, turn, car.speed, DT);
 			const pedalTarget = keys.reverse ? -1 : Number(Boolean(keys.gas));
@@ -12953,9 +17714,11 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/**
 		* A controller in the standard gamepad layout (main.js manualInput): stickX is axes[0], rt and lt
-		* buttons[7] and [6], rb buttons[5] (the hand brake), rs buttons[11] (kickdown).
+		* buttons[7] and [6], rb buttons[5] (the hand brake), rs buttons[11] (kickdown). In a race the
+		* race key map (race/input.mjs): rb holds a drift, lb (buttons[4]) or rs fires a burst.
 		*/
 		function stepPad(pad = {}) {
+			if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
 			const axis = finite(pad.stickX);
 			const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone) / (1 - MANUAL.stickDeadZone) : 0;
 			return step({
@@ -12969,8 +17732,17 @@ var FogCityDriveCore = (function(exports) {
 		* Assisted driving (accessibility): Ride Along's driver (journey.mjs tourInput) holds the lane and
 		* takes corners; the player sets the pace. `cruise` m/s when cruising, else `gas` 0..1 lets the
 		* driver go as fast as the road allows and `brake` 0..1 slows. `lane` shifts the lane (m, + right).
+		* In a race the game's cautious new player holds the race line instead (race-session.mjs assist)
+		* and `boost` fires a burst.
 		*/
-		function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0 } = {}) {
+		function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0, boost = false } = {}) {
+			if (race?.keyMap()) return race.assist(car, {
+				cruise: finite(cruise),
+				gas: finite(gas),
+				brake: finite(brake),
+				lane: finite(lane),
+				boost
+			});
 			const near = route.nearest(car.x, car.z);
 			const width = route.street(near.s).width;
 			const offset = clamp(route.lane(near.s) + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
@@ -12983,7 +17755,9 @@ var FogCityDriveCore = (function(exports) {
 				handbrake: 0
 			};
 		}
-		const stepAssist = (options) => step(assistInput(options));
+		const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options));
+		/** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
+		const stepRaceDriver = (options) => advance({ throttle: 0 }, () => race ? race.testDriver(car, options) : assistInput({ gas: 1 }));
 		/** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
 		function renderPose(alpha = 1, dt = DT) {
 			const a = clamp(finite(alpha, 1), 0, 1);
@@ -13019,8 +17793,25 @@ var FogCityDriveCore = (function(exports) {
 				s.tumble ? 1 : 0
 			].map((v) => finite(v));
 		}
+		/**
+		* The rivals between their last two ticks as the game draws them (race/field-game.js: placeVehicle on
+		* the street's draw lift): POSE_FIELDS for each, one after another in the order of raceInfo().rivals.
+		*/
+		function rivalsPacked(alpha = 1) {
+			const out = [];
+			if (!race) return out;
+			const a = clamp(finite(alpha, 1), 0, 1);
+			for (let i = 0; i < race.rivals.length; i++) {
+				const { car: c, springs } = race.rivalPose(i, a);
+				const p = vehiclePose(c, springs, null, fleetDrawLift(c.x, c.z));
+				const s = p.springs ?? springs;
+				out.push(c.x, p.y, c.z, c.heading, p.pitch, p.roll, s.offset ?? 0, s.pitch ?? 0, s.roll ?? 0, c.steer ?? 0, c.speed ?? 0, c.grounded === false ? 0 : 1, s.wheels?.[0] ?? 0, s.wheels?.[1] ?? 0, s.wheels?.[2] ?? 0, s.wheels?.[3] ?? 0, s.tumble ? 1 : 0);
+			}
+			return out.map((v) => finite(v));
+		}
 		function frame() {
 			const near = route.nearest(car.x, car.z);
+			const counted = race ? race.progress : progress;
 			const kerb = [
 				0,
 				1,
@@ -13053,9 +17844,9 @@ var FogCityDriveCore = (function(exports) {
 				routeS: near.s,
 				routeD: near.d,
 				routeDist: near.dist,
-				best: progress.best,
-				finished: progress.best >= def.finish ? 1 : 0,
-				wrongWay: wrongWay(progress) ? 1 : 0,
+				best: counted.best,
+				finished: (race ? race.crossed() : progress.best >= def.finish) ? 1 : 0,
+				wrongWay: wrongWay(counted) ? 1 : 0,
 				offer: OFFERS[help.offer] ?? 0,
 				rejoinIn: help.rejoinIn ?? -1,
 				recoveries,
@@ -13071,7 +17862,8 @@ var FogCityDriveCore = (function(exports) {
 				humGain: hum.tone,
 				tyreGain: hum.tyre,
 				tyreCutoff: hum.tyreCutoff,
-				toneCutoff: hum.toneCutoff
+				toneCutoff: hum.toneCutoff,
+				...race ? race.frame(car) : NO_RACE
 			};
 		}
 		/** A frame as numbers in FRAME_FIELDS order (cheap to read from Swift). */
@@ -13079,15 +17871,16 @@ var FogCityDriveCore = (function(exports) {
 			const f = frame();
 			return FRAME_FIELDS.map((k) => finite(f[k]));
 		}
+		/** Events since the last call: the car's (hit, land, topple, recover) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
 		function takeEvents() {
-			const out = events;
+			const out = race ? [...events, ...race.takeEvents()] : events;
 			events = [];
 			return out;
 		}
 		reset();
 		return {
 			info: () => ({
-				coreVersion: 1,
+				coreVersion: 2,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -13100,25 +17893,46 @@ var FogCityDriveCore = (function(exports) {
 				grace: RESPAWN.graceTicks,
 				onRoute: COURSE.onRoute,
 				maxSpeed: CAR.maxSpeed,
-				source: slice.source
+				source: slice.source,
+				race: slice.race ? {
+					course: slice.race.course,
+					name: slice.race.name,
+					start: slice.race.start,
+					finish: slice.race.finish,
+					rewardCents: slice.race.rewardCents,
+					field: slice.race.field,
+					cells: slice.race.cells.length,
+					cues: slice.race.cues
+				} : null
 			}),
 			world,
 			route,
 			curbs,
 			surface,
 			tireHeight,
+			ground,
 			reset,
+			startRace,
 			recover,
 			step,
 			stepDigital,
 			stepPad,
 			stepAssist,
+			stepRaceDriver,
 			assistInput,
 			renderPose,
 			renderPacked,
+			rivalsPacked,
 			frame,
 			packed,
 			takeEvents,
+			/** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
+			raceInfo: () => race ? race.info() : null,
+			/** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
+			raceText: () => race ? race.text(car) : null,
+			get race() {
+				return race;
+			},
 			get car() {
 				return car;
 			},
@@ -13126,7 +17940,7 @@ var FogCityDriveCore = (function(exports) {
 				return suspension;
 			},
 			get progress() {
-				return progress;
+				return race ? race.progress : progress;
 			},
 			placeCar(state) {
 				car = {
@@ -13140,15 +17954,39 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/race/start-chime.mjs
+	var tones = Object.fromEntries([...start_cues_default.countdown, start_cues_default.go].map(({ cue, pitchHz }) => [cue, pitchHz]));
+	function startChime(cue, rate) {
+		const go = cue === start_cues_default.go.cue;
+		const samples = new Float32Array(Math.ceil((go ? .58 : .26) * rate));
+		function bell(hz, delay, duration, level) {
+			const start = Math.round(delay * rate);
+			const length = Math.floor(duration * rate);
+			for (let i = 0; i < length; i++) {
+				const t = i / rate;
+				const angle = 2 * Math.PI * hz * (t - .0018 * (1 - Math.exp(-70 * t)));
+				const env = Math.min(1, t / .005, (length - 1 - i) / (.018 * rate)) * Math.exp(-3.7 * t / duration);
+				samples[start + i] += level * env * (Math.sin(angle) + .38 * Math.sin(angle / 2) + .33 * Math.exp(-21 * t) * Math.sin(2.01 * angle));
+			}
+		}
+		bell(tones[cue], 0, go ? .43 : .26, .23);
+		if (go) {
+			bell(1174.66, .066, .31, .14);
+			bell(1568, .132, .44, .105);
+		}
+		return samples;
+	}
+	//#endregion
 	//#region visionos/core/bridge.mjs
-	/** tick() modes. */
+	/** tick() modes. `driver`: the game's race test driver at the wheel (the unattended drive). */
 	var MODES = Object.freeze({
 		pad: 0,
 		digital: 1,
 		assist: 2,
-		raw: 3
+		raw: 3,
+		driver: 4
 	});
-	/** Bits of a digital tick's first argument. */
+	/** Bits of a digital tick's first argument. In a race `reverse` is the brake, `handbrake` the drift button and `kickdown` the boost button. */
 	var KEYS = Object.freeze({
 		gas: 1,
 		reverse: 2,
@@ -13164,16 +18002,18 @@ var FogCityDriveCore = (function(exports) {
 			core,
 			info: () => JSON.stringify(core.info()),
 			/**
-			* One 60 Hz tick. pad: (stickX, rt, lt, rb, rs); digital: (key bits); assist: (cruise m/s, gas,
-			* brake, lane m); raw: (throttle, steer, handbrake, kickdown). Returns the frame in FRAME_FIELDS order.
+			* One 60 Hz tick. pad: (stickX, rt, lt, rb, rs, lb); digital: (key bits); assist: (cruise m/s, gas,
+			* brake, lane m, boost); raw: (throttle, steer, handbrake, kickdown, brake); driver: (boost: 0 to
+			* keep the NOS). Returns the frame in FRAME_FIELDS order.
 			*/
-			tick(mode, a = 0, b = 0, c = 0, d = 0, e = 0) {
+			tick(mode, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0) {
 				if (mode === MODES.pad) return pack(core.stepPad({
 					stickX: a,
 					rt: b,
 					lt: c,
 					rb: d,
-					rs: e > .5
+					rs: e > .5,
+					lb: f > .5
 				}));
 				if (mode === MODES.digital) {
 					const k = a | 0;
@@ -13190,13 +18030,16 @@ var FogCityDriveCore = (function(exports) {
 					cruise: a,
 					gas: b,
 					brake: c,
-					lane: d
+					lane: d,
+					boost: e > .5
 				}));
+				if (mode === MODES.driver) return pack(core.stepRaceDriver({ boost: a !== 0 }));
 				return pack(core.step({
 					throttle: a,
 					steer: b,
 					handbrake: c,
-					kickdown: d > .5
+					kickdown: d > .5,
+					brake: e
 				}));
 			},
 			/** The cab between the last two ticks (alpha 0..1) through the game's body filter, POSE_FIELDS order. */
@@ -13204,10 +18047,31 @@ var FogCityDriveCore = (function(exports) {
 			frame: () => pack(core.frame()),
 			/** Events since the last call, as JSON text: [{ type: 'hit' | 'land' | 'topple' | 'recover', ... }]. */
 			events: () => JSON.stringify(core.takeEvents()),
+			/** Back to the start as a free drive. */
 			reset: () => {
 				core.reset();
 				return pack(core.frame());
 			},
+			/**
+			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
+			* Returns the race as JSON text (race-session.mjs info: the rivals in the order of rivals(), the cells).
+			*/
+			startRace: (rivals, seed) => {
+				core.startRace({
+					rivals,
+					seed
+				});
+				return JSON.stringify(core.raceInfo());
+			},
+			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
+			rivals: (alpha) => core.rivalsPacked(alpha),
+			/** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */
+			raceText: () => JSON.stringify(core.raceText()),
+			/**
+			* The game's start chime (race/start-chime.mjs) as samples at `rate` Hz: the count's nth note
+			* (n 1..3, as a count event's n) or Go (n 0).
+			*/
+			chime: (n, rate) => Array.from(startChime(n > 0 ? start_cues_default.countdown[Math.min(n, start_cues_default.countdown.length) - 1].cue : start_cues_default.go.cue, rate)),
 			recover: () => {
 				core.recover(true);
 				return pack(core.frame());
@@ -13222,6 +18086,7 @@ var FogCityDriveCore = (function(exports) {
 	exports.MANUAL = MANUAL;
 	exports.MODES = MODES;
 	exports.POSE_FIELDS = POSE_FIELDS;
+	exports.RACE_PHASES = RACE_PHASES;
 	exports.SLICE_FORMAT = SLICE_FORMAT;
 	exports.SLICE_FORMAT_VERSION = SLICE_FORMAT_VERSION;
 	exports.createBridge = createBridge;

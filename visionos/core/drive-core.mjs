@@ -5,7 +5,8 @@
 // the driving surface (waterfront/landscape/driving-surface.mjs), the knock-over props
 // (waterfront/breakable-props.mjs), the course progress and put-back (waterfront/race/course.mjs),
 // keyboard steering (waterfront/keyboard-steering.mjs), the Ride Along driver (waterfront/journey.mjs
-// tourInput) and the body pose (waterfront/driving-pose.mjs).
+// tourInput) and the body pose (waterfront/driving-pose.mjs). The opening race around the car (the
+// count, the rivals, the race tune, drift, NOS and the line) is race-session.mjs, the same way.
 //
 // It runs unchanged in Node (visionos/tests) and, bundled by visionos/tools/build-core.mjs, in
 // JavaScriptCore inside the visionOS app (visionos/FogCityVision/DriveCore.swift). Pure: no
@@ -24,7 +25,7 @@ import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
 import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
 import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
-import { vehiclePose } from '../../waterfront/vehicle-ground.mjs';
+import { vehiclePose, fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 import { crossingBlend } from '../../waterfront/soma-streets/crossing.mjs';
 import { keyboardSteering } from '../../waterfront/keyboard-steering.mjs';
 import { tourInput } from '../../waterfront/journey.mjs';
@@ -33,8 +34,9 @@ import { COURSE, createProgress, advanceProgress, wrongWay, respawnPose, rejoinP
 import { crashReset } from '../../waterfront/race/crash-view.js';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
+import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 1;
+export const CORE_VERSION = 2;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -64,7 +66,17 @@ export const FRAME_FIELDS = Object.freeze([
   'routeS', 'routeD', 'routeDist', 'best', 'finished', 'wrongWay', 'offer', 'rejoinIn', 'recoveries',
   'toppled', 'hitSpeed', 'kerb', 'soft', 'tumble', 'throttle', 'steerInput',
   'torque', 'humHz', 'humGain', 'tyreGain', 'tyreCutoff', 'toneCutoff',
+  // The race (race-session.mjs RACE_PHASES; all zero in a free drive): seconds to Go (-1 outside the
+  // count), chimes sounded, the race clock, the place of fieldSize, seconds to the cars ahead and
+  // behind (-1: none), the NOS meter (units of 100, whole pips, a burst firing), a drift held, in a
+  // slipstream, gates passed, the cells standing (bit i: cell i), the reward, the put-back's grace.
+  'racePhase', 'goIn', 'chimes', 'raceClock', 'place', 'fieldSize', 'gapAhead', 'gapBehind',
+  'boost', 'pips', 'boostFiring', 'drifting', 'slip', 'gate', 'cellsReady', 'rewardCents', 'raceGrace',
 ]);
+const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
+  boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0 });
+/** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
+const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
 
 /** The drive hum's chord (waterfront/drive-sound.mjs): [frequency ratio, level] over humHz. */
 export const HUM_CHORD = CHORD;
@@ -84,8 +96,10 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
 /**
- * `source`: a slice (object or JSON text). `options.context` ({ world, roads, route, lawns, curbs }),
- * for tests: drive the same slice's course on the game's whole loaded city instead.
+ * `source`: a slice (object or JSON text). For tests: `options.context` ({ world, roads, route, lawns,
+ * curbs }) drives the same slice's course on the game's whole loaded city instead, and
+ * `options.harness` drives as the game's headless race does (race/field-race.mjs: flat pavement under
+ * every wheel, no street props, the race's contact rules on the player's car, no count before Go).
  */
 export function createDriveCore(source, options = {}) {
   const slice = checkSlice(typeof source === 'string' ? JSON.parse(source) : source);
@@ -101,6 +115,9 @@ export function createDriveCore(source, options = {}) {
   // The tyre's height over the ground (main.js tireHeight, its street branch): a kerb, else the surface.
   const tireHeight = (x, z) => curbs.contact(x, z) || surface.height(x, z);
   const wetness = finite(options.wetness, 0);
+  const harness = Boolean(options.harness);
+  const tyre = harness ? () => 0 : tireHeight;
+  const ground = (x, z) => roadGround(world, x, z);
 
   // Knock-over props: the game's rules; the app draws the fall (events).
   let events = [];
@@ -125,6 +142,16 @@ export function createDriveCore(source, options = {}) {
     }
     return out;
   }
+  // (what a rival meets on the street: the props still standing, each solid; only the player's car knocks one over)
+  const STANDING = Object.freeze({ speed: 0, lateral: 0 });
+  function streetNear(point) {
+    const out = [];
+    for (const prop of propsNear(world, point.x, point.z, 9)) {
+      const obstacle = breakables.obstacle(prop, STANDING);
+      if (obstacle) out.push(obstacle);
+    }
+    return out;
+  }
 
   // The opening race's grid slot (exported from waterfront/sticky openingGrid), else the course's start lane.
   const startPose = () => def.grid ?? route.at(def.start, route.lane(def.start) + def.slot);
@@ -135,6 +162,8 @@ export function createDriveCore(source, options = {}) {
   })();
 
   let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
+  /** The race round the car (race-session.mjs), or null in a free drive. */
+  let race = null;
   let lastInput = { throttle: 0, steer: 0, brake: 0, actions: 0 };
   let engine = null, hum = driveMix(0, 0);
   let speedHistory = [];
@@ -143,14 +172,15 @@ export function createDriveCore(source, options = {}) {
 
   function place(pose, speed = 0) {
     // (main.js: makeCar on the road's ground, journey.mjs spawnCab and roadGround)
-    car = { ...makeCar(pose.x, pose.z, pose.heading, roadGround(world, pose.x, pose.z)), speed };
+    car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };
     previousCar = car;
-    suspension = restingSuspension(wheelSupports(car, tireHeight));
+    suspension = restingSuspension(wheelSupports(car, tyre));
     previousSuspension = suspension;
     bodyFilter.reset();
   }
 
   function reset() {
+    race = null;
     tick = 0;
     recoveries = 0;
     keySteer = 0;
@@ -167,43 +197,96 @@ export function createDriveCore(source, options = {}) {
     hitSpeed = 0;
   }
 
-  /** Put the car back on the course (the race's R: course.mjs respawnPose), rolling. */
+  /**
+   * The opening race from its grid (the slice's `race` block): the count, then the race to the
+   * slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
+   * seed, paceBase }. reset() goes back to a free drive.
+   */
+  function startRace(raceOptions = {}) {
+    if (!slice.race) throw Error('this slice has no race');
+    reset();
+    race = createRaceSession({
+      def: slice.race, route, world, ground, tireHeight: tyre, harness,
+      feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
+      street: harness ? null : streetNear,
+    }, raceOptions);
+    place(race.grid);
+    return frame();
+  }
+
+  /**
+   * Put the car back on the course, rolling: the race's R (course.mjs respawnPose; in a race
+   * race/index.js respawn, with its 1.5 s without car contact). Through the count it is the grid slot.
+   */
   function recover(rolling = true) {
-    const pose = respawnPose(route, progress);
-    const speed = rolling ? respawnSpeed(speedHistory[0] ?? car.speed) : 0;
-    place(pose, Math.min(speed, 12));
-    progress = rejoinProgress(progress, pose);
+    if (race?.held()) {
+      place(race.grid);
+      help = createHelp();
+      speedHistory = [];
+      events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: race.grid.s });
+      return;
+    }
+    let pose, speed;
+    if (race) ({ pose, speed } = race.respawn(speedHistory[0] ?? car.speed));
+    else {
+      pose = respawnPose(route, progress);
+      speed = respawnSpeed(speedHistory[0] ?? car.speed);
+      progress = rejoinProgress(progress, pose);
+    }
+    place(pose, rolling ? Math.min(speed, 12) : 0);
     help = createHelp();
     recoveries++;
     speedHistory = [];
     events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: pose.s });
   }
 
-  /** One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then reverses), steer -1..1, handbrake 0..1. */
-  function step(raw = {}) {
+  /**
+   * One sim tick (DT) with the game's manual controls: throttle -1..1 (below 0 brakes, then
+   * reverses), steer -1..1, handbrake 0..1, kickdown. While the race tune drives the car (the grid
+   * to the banner) the controls are the race key map's (race/input.mjs): throttle, steer, brake 0..1
+   * (the pedal), drift and boost (buttons held); the hand brake is then the drift button and
+   * kickdown the boost button, as Space, RB, Shift and R3 are in the game.
+   */
+  const step = (raw = {}) => advance(raw, null);
+
+  /**
+   * `driver()`, when given, reads the controls after the race has moved this tick (the rivals, the
+   * cells and the line), as the game's test drivers read them (race/field-race.mjs).
+   */
+  function advance(raw, driver) {
+    if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1));
+    if (driver) raw = driver();
     const handbrake = clamp(finite(raw.handbrake), 0, 1);
-    const input = {
+    const raceTune = Boolean(race?.keyMap());
+    let input = {
       throttle: clamp(finite(raw.throttle), -1, 1),
       steer: clamp(finite(raw.steer), -1, 1),
-      brake: handbrake,
+      brake: raceTune ? clamp(finite(raw.brake), 0, 1) : handbrake,
       actions: 0,
-      ...(raw.kickdown ? { kickdown: true } : {}),
+      ...(raw.kickdown && !raceTune ? { kickdown: true } : {}),
     };
+    // (main.js step: the count holds the brakes; the wheel still turns)
+    const held = Boolean(race?.held());
+    if (held) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };
     lastInput = input;
     const before = car;
     previousCar = car;
     previousSuspension = suspension;
     // (main.js step: the road feel, the tyre limits, the car body, the collision jolt)
-    const roadFeel = surface.sample(car, suspension, curbs.contact);
+    const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, curbs.contact);
+    const tune = race ? race.tune({ ...input,
+      drift: !held && (Boolean(raw.drift) || handbrake > MANUAL.handbrakeOn), boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown)) }, car) : null;
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
-      manual: true, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown),
+      manual: true, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
     });
     const contacts = [];
-    const obstacles = obstaclesNear(car);
-    const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight, dt: DT, player: true });
+    const obstacles = harness ? [] : obstaclesNear(car);
+    if (race) obstacles.push(...race.obstacles(car));
+    const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness });
     car = result.car;
-    suspension = collisionJolt(result.suspension, before, result.advanced, contacts, DT);
+    suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     breakables.update(contacts);
+    race?.impacts(contacts);
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -220,19 +303,44 @@ export function createDriveCore(source, options = {}) {
     speedHistory.push(car.speed);
     if (speedHistory.length > 60) speedHistory.shift();
     // The course: progress, then the race's help: put back after 3 s off the course, or 3.5 s on
-    // its side or roof. (A free drive is never put back for standing still: the race's "stuck"
-    // counts only a car that is not upright here.)
-    const near = route.nearest(car.x, car.z);
-    progress = advanceProgress(progress, near, []);
+    // its side or roof. (A seated player is never put back for standing still: the race's "stuck"
+    // only offers the way back here, and puts back by itself only a car that is not upright.)
     const up = upright(suspension);
-    help = stepHelp(help, { speed: up ? Infinity : 0, dist: near.dist, upright: up }, DT);
+    let near;
+    if (race) {
+      // (the race counts its own progress, gate by gate, at the start of its next tick)
+      near = race.course.route.nearest(car.x, car.z, race.progress.s);
+      const moving = race.racing() && !race.crossed() ? Math.hypot(car.speed, car.lateral ?? 0) : Infinity;
+      help = stepHelp(help, { speed: up ? moving : 0, dist: near.dist, upright: up }, DT);
+    } else {
+      near = route.nearest(car.x, car.z);
+      progress = advanceProgress(progress, near, []);
+      help = stepHelp(help, { speed: up ? Infinity : 0, dist: near.dist, upright: up }, DT);
+    }
+    const putBack = help.auto && (help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
-    if (help.auto || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
+    if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
     return frame();
   }
 
-  /** The keyboard's digital controls (main.js manualInput): gas, reverse, left, right as booleans. */
+  /** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
+  const padOf = (pad) => ({
+    axes: [finite(pad.stickX)],
+    buttons: Object.assign([], {
+      4: { pressed: Boolean(pad.lb), value: Number(Boolean(pad.lb)) }, 5: { value: finite(pad.rb) }, 6: { value: finite(pad.lt) },
+      7: { value: finite(pad.rt) }, 11: { pressed: Boolean(pad.rs), value: Number(Boolean(pad.rs)) },
+    }),
+  });
+
+  /**
+   * The keyboard's digital controls (main.js manualInput): gas, reverse, left, right as booleans.
+   * In a race the race key map (race/input.mjs): reverse is the brake (and reverses from a
+   * standstill), handbrake the drift button, kickdown the boost button.
+   */
   function stepDigital(keys = {}) {
+    if (race?.keyMap()) {
+      return advance(race.keys({ left: keys.left, right: keys.right, gas: keys.gas, brake: keys.reverse, handbrake: keys.handbrake, boost: keys.kickdown || keys.boost }, null, car.speed), null);
+    }
     const turn = Number(Boolean(keys.right)) - Number(Boolean(keys.left));
     keySteer = keyboardSteering(keySteer, turn, car.speed, DT);
     const pedalTarget = keys.reverse ? -1 : Number(Boolean(keys.gas));
@@ -244,9 +352,11 @@ export function createDriveCore(source, options = {}) {
 
   /**
    * A controller in the standard gamepad layout (main.js manualInput): stickX is axes[0], rt and lt
-   * buttons[7] and [6], rb buttons[5] (the hand brake), rs buttons[11] (kickdown).
+   * buttons[7] and [6], rb buttons[5] (the hand brake), rs buttons[11] (kickdown). In a race the
+   * race key map (race/input.mjs): rb holds a drift, lb (buttons[4]) or rs fires a burst.
    */
   function stepPad(pad = {}) {
+    if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
     const axis = finite(pad.stickX);
     const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? (Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone)) / (1 - MANUAL.stickDeadZone) : 0;
     return step({ throttle: finite(pad.rt) - finite(pad.lt), steer: wheel, handbrake: finite(pad.rb), kickdown: Boolean(pad.rs) });
@@ -256,8 +366,11 @@ export function createDriveCore(source, options = {}) {
    * Assisted driving (accessibility): Ride Along's driver (journey.mjs tourInput) holds the lane and
    * takes corners; the player sets the pace. `cruise` m/s when cruising, else `gas` 0..1 lets the
    * driver go as fast as the road allows and `brake` 0..1 slows. `lane` shifts the lane (m, + right).
+   * In a race the game's cautious new player holds the race line instead (race-session.mjs assist)
+   * and `boost` fires a burst.
    */
-  function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0 } = {}) {
+  function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0, boost = false } = {}) {
+    if (race?.keyMap()) return race.assist(car, { cruise: finite(cruise), gas: finite(gas), brake: finite(brake), lane: finite(lane), boost });
     const near = route.nearest(car.x, car.z);
     const width = route.street(near.s).width;
     const offset = clamp(route.lane(near.s) + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
@@ -270,7 +383,10 @@ export function createDriveCore(source, options = {}) {
       handbrake: 0,
     };
   }
-  const stepAssist = (options) => step(assistInput(options));
+  const stepAssist = (options) => advance({ throttle: clamp(finite(options?.gas), 0, 1) }, () => assistInput(options));
+
+  /** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
+  const stepRaceDriver = (options) => advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })));
 
   /** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
   function renderPose(alpha = 1, dt = DT) {
@@ -291,8 +407,28 @@ export function createDriveCore(source, options = {}) {
       s.wheels?.[0] ?? 0, s.wheels?.[1] ?? 0, s.wheels?.[2] ?? 0, s.wheels?.[3] ?? 0, s.tumble ? 1 : 0].map((v) => finite(v));
   }
 
+  /**
+   * The rivals between their last two ticks as the game draws them (race/field-game.js: placeVehicle on
+   * the street's draw lift): POSE_FIELDS for each, one after another in the order of raceInfo().rivals.
+   */
+  function rivalsPacked(alpha = 1) {
+    const out = [];
+    if (!race) return out;
+    const a = clamp(finite(alpha, 1), 0, 1);
+    for (let i = 0; i < race.rivals.length; i++) {
+      const { car: c, springs } = race.rivalPose(i, a);
+      const p = vehiclePose(c, springs, null, fleetDrawLift(c.x, c.z));
+      const s = p.springs ?? springs;
+      out.push(c.x, p.y, c.z, c.heading, p.pitch, p.roll, s.offset ?? 0, s.pitch ?? 0, s.roll ?? 0,
+        c.steer ?? 0, c.speed ?? 0, c.grounded === false ? 0 : 1,
+        s.wheels?.[0] ?? 0, s.wheels?.[1] ?? 0, s.wheels?.[2] ?? 0, s.wheels?.[3] ?? 0, s.tumble ? 1 : 0);
+    }
+    return out.map((v) => finite(v));
+  }
+
   function frame() {
     const near = route.nearest(car.x, car.z);
+    const counted = race ? race.progress : progress;
     const kerb = [0, 1, 2, 3].some((i) => (suspension.wheels?.[i] ?? 0) > CURB_HEIGHT * 0.5);
     const roadFeel = surface.sample(car, suspension, curbs.contact);
     return {
@@ -301,13 +437,14 @@ export function createDriveCore(source, options = {}) {
       grounded: car.grounded ? 1 : 0, hits: car.hits, impactSpeed: car.impactSpeed,
       bodyOffset: suspension.offset, bodyPitch: suspension.pitch, bodyRoll: suspension.roll,
       wheel0: suspension.wheels[0], wheel1: suspension.wheels[1], wheel2: suspension.wheels[2], wheel3: suspension.wheels[3],
-      routeS: near.s, routeD: near.d, routeDist: near.dist, best: progress.best,
-      finished: progress.best >= def.finish ? 1 : 0, wrongWay: wrongWay(progress) ? 1 : 0,
+      routeS: near.s, routeD: near.d, routeDist: near.dist, best: counted.best,
+      finished: (race ? race.crossed() : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
       offer: OFFERS[help.offer] ?? 0, rejoinIn: help.rejoinIn ?? -1, recoveries,
       toppled, hitSpeed, kerb: kerb ? 1 : 0, soft: roadFeel.soft, tumble: suspension.tumble ? 1 : 0,
       throttle: lastInput.throttle, steerInput: lastInput.steer,
       torque: engine?.torque ?? 0, humHz: hum.rootHz, humGain: hum.tone, tyreGain: hum.tyre,
       tyreCutoff: hum.tyreCutoff, toneCutoff: hum.toneCutoff,
+      ...(race ? race.frame(car) : NO_RACE),
     };
   }
 
@@ -317,8 +454,9 @@ export function createDriveCore(source, options = {}) {
     return FRAME_FIELDS.map((k) => finite(f[k]));
   }
 
+  /** Events since the last call: the car's (hit, land, topple, recover) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
   function takeEvents() {
-    const out = events;
+    const out = race ? [...events, ...race.takeEvents()] : events;
     events = [];
     return out;
   }
@@ -329,12 +467,20 @@ export function createDriveCore(source, options = {}) {
       coreVersion: CORE_VERSION, simVersion: SIM_VERSION, dt: DT, slice: slice.sliceId, sliceVersion: slice.sliceVersion,
       name: def.name, start: def.start, finish: def.finish, finishName: def.finishName, to: def.to,
       grace: RESPAWN.graceTicks, onRoute: COURSE.onRoute, maxSpeed: CAR.maxSpeed, source: slice.source,
+      // (the race this slice can run: its course and who may be on the grid; startRace picks how many)
+      race: slice.race ? { course: slice.race.course, name: slice.race.name, start: slice.race.start, finish: slice.race.finish, rewardCents: slice.race.rewardCents,
+        field: slice.race.field, cells: slice.race.cells.length, cues: slice.race.cues } : null,
     }),
-    world, route, curbs, surface, tireHeight,
-    reset, recover, step, stepDigital, stepPad, stepAssist, assistInput, renderPose, renderPacked, frame, packed, takeEvents,
+    world, route, curbs, surface, tireHeight, ground,
+    reset, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
+    raceInfo: () => (race ? race.info() : null),
+    /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
+    raceText: () => (race ? race.text(car) : null),
+    get race() { return race; },
     get car() { return car; },
     get suspension() { return suspension; },
-    get progress() { return progress; },
+    get progress() { return race ? race.progress : progress; },
     // (a car placed by a test: the same pose as spawnCab would give, or any CarState)
     placeCar(state) { car = { ...makeCar(state.x, state.z, state.heading, state.y ?? 0), ...state }; previousCar = car; suspension = restingSuspension(wheelSupports(car, tireHeight)); previousSuspension = suspension; },
   };

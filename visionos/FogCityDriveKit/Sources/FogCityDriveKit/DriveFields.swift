@@ -9,8 +9,17 @@ public enum FrameField: Int, CaseIterable {
     case routeS, routeD, routeDist, best, finished, wrongWay, offer, rejoinIn, recoveries
     case toppled, hitSpeed, kerb, soft, tumble, throttle, steerInput
     case torque, humHz, humGain, tyreGain, tyreCutoff, toneCutoff
+    // the opening race (visionos/core/race-session.mjs frame): zeros and -1 in a free drive
+    case racePhase, goIn, chimes, raceClock, place, fieldSize, gapAhead, gapBehind
+    case boost, pips, boostFiring, drifting, slip, gate, cellsReady, rewardCents, raceGrace
 
     public static var names: [String] { allCases.map { "\($0)" } }
+}
+
+/// Where the race is (RACE_PHASES in visionos/core/race-session.mjs; DriveCoreTests checks the numbers
+/// against the bundle). `over`: the result has gone by and the car is the street's again.
+public enum RacePhase: Int, CaseIterable {
+    case none, countdown, racing, banner, result, over
 }
 
 /// Fields of a packed render pose, in the order of POSE_FIELDS in visionos/core/drive-core.mjs.
@@ -39,6 +48,23 @@ public struct DriveFrame: Equatable {
     public var tumble: Bool { self[.tumble] > 0.5 }
     /// 0 none, 1 off the course, 2 stuck (the race's help offer).
     public var offer: Int { Int(self[.offer]) }
+
+    public var racePhase: RacePhase { RacePhase(rawValue: Int(self[.racePhase])) ?? .none }
+    /// A race is on this drive (from its count to the end of its result).
+    public var inRace: Bool { racePhase != .none }
+    /// The player's place (1 is first) of `fieldSize` cars; 0 in a free drive.
+    public var place: Int { Int(self[.place]) }
+    public var fieldSize: Int { Int(self[.fieldSize]) }
+    /// Whole NOS bursts ready to fire.
+    public var pips: Int { Int(self[.pips]) }
+    public var boostFiring: Bool { self[.boostFiring] > 0.5 }
+    public var drifting: Bool { self[.drifting] > 0.5 }
+    public var slipstream: Bool { self[.slip] > 0.5 }
+    /// A NOS cell is there to take (cell `index` of RaceInfo.cells; a taken cell comes back after a few seconds).
+    public func cellReady(_ index: Int) -> Bool {
+        guard index >= 0, index < 52 else { return false }
+        return (UInt64(min(max(0, self[.cellsReady]), 4_503_599_627_370_495)) >> UInt64(index)) & 1 == 1
+    }
 }
 
 /// The cab as the web game draws it between two ticks: the chassis at (x, y, z) turned YXZ by
@@ -57,7 +83,11 @@ public struct DrivePose: Equatable {
     }
 }
 
-/// Something that happened during a tick (visionos/core/drive-core.mjs events).
+/// Something that happened during a tick (visionos/core/drive-core.mjs and race-session.mjs events).
+/// The drive: hit, land, topple, recover. The race: count (n of 3, its label and chime pitch), go,
+/// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
+/// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),
+/// finish (place, of, seconds, cents, how, first, banner, title, clock), race-result, race-end.
 public struct DriveEvent: Decodable, Equatable {
     public var type: String
     public var speed: Double?
@@ -70,6 +100,127 @@ public struct DriveEvent: Decodable, Equatable {
     public var nx: Double?
     public var nz: Double?
     public var wall: Bool?
+    public var n: Int?
+    public var of: Int?
+    public var label: String?
+    public var hz: Double?
+    public var who: String?
+    public var text: String?
+    public var seconds: Double?
+    public var place: Int?
+    public var cents: Double?
+    public var how: String?
+    public var first: String?
+    public var banner: String?
+    public var title: String?
+    public var clock: String?
+    public var cell: Int?
+    public var units: Double?
+    public var level: Double?
+    public var kick: Double?
+    public var key: String?
+    public var spun: Bool?
+    public var leader: String?
+    /// The line the game shows beside the NOS meter for this event ("NOS +25", "Near miss +5", "Launch +25").
+    public var note: String?
+
+    public init(type: String) { self.type = type }
+
+    enum CodingKeys: String, CodingKey {
+        case type, speed, x, z, heading, s, id, kind, nx, nz, wall, n, of, label, hz, who, text, seconds, place, cents, how, first, banner, title, clock, cell, units, level, kick, key, spun, leader, note
+    }
+
+    /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = try c.decode(String.self, forKey: .type)
+        func number(_ k: CodingKeys) -> Double? { try? c.decodeIfPresent(Double.self, forKey: k) }
+        func whole(_ k: CodingKeys) -> Int? { number(k).flatMap { $0.isFinite ? Int($0.rounded()) : nil } }
+        func string(_ k: CodingKeys) -> String? { try? c.decodeIfPresent(String.self, forKey: k) }
+        func flag(_ k: CodingKeys) -> Bool? { try? c.decodeIfPresent(Bool.self, forKey: k) }
+        speed = number(.speed); x = number(.x); z = number(.z); heading = number(.heading); s = number(.s)
+        id = string(.id); kind = string(.kind); nx = number(.nx); nz = number(.nz); wall = flag(.wall)
+        n = whole(.n); of = whole(.of); label = string(.label); hz = number(.hz)
+        who = string(.who); text = string(.text); seconds = number(.seconds)
+        place = whole(.place); cents = number(.cents); how = string(.how); first = string(.first)
+        banner = string(.banner); title = string(.title); clock = string(.clock)
+        cell = whole(.cell); units = number(.units); level = number(.level); kick = number(.kick)
+        key = string(.key); spun = flag(.spun); leader = string(.leader); note = string(.note)
+    }
+}
+
+/// The opening race as the core set it up (race-session.mjs info): the rivals in the order of
+/// DriveCore.rivalPoses(), the NOS cells in the order of DriveFrame.cellReady(), and the count's timing.
+public struct RaceInfo: Decodable, Equatable {
+    public struct Rival: Decodable, Equatable {
+        public var key: String
+        public var id: String
+        public var name: String
+        public var style: String
+        /// The game's car model id (waterfront car catalogue) and paint (#rrggbb).
+        public var model: String
+        public var paint: String
+        public var slot: Int
+    }
+    public struct Cell: Decodable, Equatable {
+        public var id: Int
+        /// "boost" or "gold" (slice.race.cell.types has their units and colours).
+        public var kind: String
+        public var x: Double
+        public var y: Double
+        public var z: Double
+        public var heading: Double
+        public var s: Double
+    }
+    public struct Grid: Decodable, Equatable {
+        public var x: Double
+        public var z: Double
+        public var heading: Double
+        public var s: Double
+    }
+    public struct Timing: Decodable, Equatable {
+        public var goTicks: Int
+        public var chimeTicks: Int
+        public var bannerTicks: Int
+        public var resultTicks: Int
+    }
+    /// The NOS meter: `pips` bursts of `pip` units each.
+    public struct Boost: Decodable, Equatable {
+        public var pip: Double
+        public var pips: Int
+        public var max: Double
+    }
+    public var course: String
+    public var name: String
+    public var start: Double
+    public var finish: Double
+    public var gates: [Double]
+    public var seed: Double
+    public var playerSlot: Int
+    public var grid: Grid
+    public var rivals: [Rival]
+    public var cells: [Cell]
+    public var timing: Timing
+    public var boost: Boost
+}
+
+/// The race HUD's lines as the web game words them (race-session.mjs text).
+public struct RaceText: Decodable, Equatable {
+    public struct Row: Decodable, Equatable {
+        public var name: String
+        public var colour: String
+        public var player: Bool
+        public var done: Bool
+        /// Seconds behind the leader ("+1.2"); empty for the leader.
+        public var gap: String
+    }
+    /// "2nd of 4"
+    public var place: String
+    /// "▲ Dax 0.4 s · ▼ Priya Okonjo 1.2 s", or "Leading · …".
+    public var gap: String
+    /// "0:48.3 · 1.2 km": the race clock and the way to the line.
+    public var clock: String
+    public var rows: [Row]
 }
 
 /// What the core says about itself and its slice (core.info()).

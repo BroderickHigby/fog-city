@@ -35,6 +35,67 @@ final class FogCityVisionTests: XCTestCase {
         XCTAssertEqual(core.frame[.grounded], 1, "the taxi sits on the road")
     }
 
+    /// The web game's opening race in the app's own JavaScriptCore: the count, the race to the line
+    /// with the game's race test driver, the result in the game's words, and what a race tick costs here.
+    func testTheRaceRunsInTheAppsJavaScriptCore() throws {
+        let core = try DriveCore(bundleURL: Bundle.main.url(forResource: "DriveCore", withExtension: "js")!,
+                                 sliceURL: Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json")!)
+        let info = try core.startRace(rivals: 3, seed: 1)
+        XCTAssertEqual(info.rivals.map(\.id), ["dax", "priya", "moss"], "the first three of the game's field")
+        XCTAssertEqual(core.frame.racePhase, .countdown)
+        XCTAssertEqual(core.raceText()?.rows.count, 4)
+        for n in 0...3 { XCTAssertGreaterThan(core.chime(count: n, rate: 48_000).count, 4_800, "start chime \(n)") }
+        var labels: [String] = [], finish: DriveEvent?
+        var times: [Double] = []
+        var frame = core.frame
+        for _ in 0..<(60 * 100) {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            frame = core.step(frame.finished ? .assist(cruise: 0, gas: 0, brake: 1, lane: 0) : .driver())
+            _ = core.rivalPoses(alpha: 0.5)
+            let events = core.takeEvents()
+            if frame.racePhase == .racing { times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6) }
+            for e in events {
+                if e.type == "count" || e.type == "go", let label = e.label { labels.append(label) }
+                if e.type == "finish" { finish = e }
+            }
+            if frame.finished && abs(frame.speed) < 0.5 { break }
+        }
+        XCTAssertEqual(labels, ["3", "2", "1", "Go"])
+        let line = try XCTUnwrap(finish, "the race reaches the line")
+        XCTAssertEqual(line.banner, "You earned $1,000")
+        XCTAssertEqual(line.of, 4)
+        XCTAssertEqual(core.raceText()?.rows.first(where: { $0.player })?.done, true)
+        times.sort()
+        XCTAssertFalse(times.isEmpty)
+        let median = times.isEmpty ? 0 : times[times.count / 2], p99 = times.isEmpty ? 0 : times[times.count * 99 / 100]
+        let title = line.title ?? "?", clock = line.clock ?? "?"
+        print("visionOS simulator JSC race tick, 3 rivals: median \(String(format: "%.3f", median)) ms, p99 \(String(format: "%.3f", p99)) ms; finished \(title) in \(clock) (simulator timing; the headset needs its own measurement)")
+    }
+
+    /// The race's cars, NOS bottles and finish gate (exported from the game's fleet models and race view) build in RealityKit.
+    @MainActor
+    func testTheRaceCarsBottlesAndGateBuildOnVisionOS() throws {
+        let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))
+        let race = try XCTUnwrap(manifest.race, "scene.json carries the race")
+        XCTAssertEqual(race.rivals.count, 7, "the game's field of seven")
+        let builder = FCMeshBuilder()
+        for rival in race.rivals {
+            let car = try builder.entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(rival.file)), name: "rival:\(rival.id)")
+            XCTAssertEqual(rival.wheels.count, 4, rival.id)
+            for wheel in rival.wheels { XCTAssertNotNil(car.findEntity(named: wheel.node), "\(rival.id) \(wheel.node)") }
+            let bounds = car.visualBounds(relativeTo: nil)
+            XCTAssertGreaterThan(bounds.extents.z, 3.4, "\(rival.id) is a car's length")
+            XCTAssertLessThan(abs(bounds.min.y), 0.06, "\(rival.id) stands on the ground")
+        }
+        let cell = try XCTUnwrap(race.cell)
+        let bottles = try builder.entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(cell.file)), name: "nos-bottles")
+        for type in cell.types { XCTAssertNotNil(bottles.findEntity(named: type), "a bottle for \(type) cells") }
+        let gate = try XCTUnwrap(race.gate)
+        let entity = try builder.entity(for: FCMeshFile(contentsOf: scene.appendingPathComponent(gate.file)), name: "finish-gate")
+        XCTAssertGreaterThan(entity.visualBounds(relativeTo: nil).extents.y, 5, "the gate stands over the road")
+        print("visionOS built the race: \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures")
+    }
+
     @MainActor
     func testTheCabAndCityBuildOnVisionOS() throws {
         let manifest = try SceneManifest.load(scene.appendingPathComponent("scene.json"))
