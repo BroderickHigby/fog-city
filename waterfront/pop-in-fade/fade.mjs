@@ -173,8 +173,9 @@ const VERTEX_MAIN = (cls, dist) => `{
 ${cls}
   vec4 fcPopB = fcPopBands[ fcPopC ];
   bool fcPopRise = fcPopB.y > fcPopB.x, fcPopFall = fcPopB.w > fcPopB.z;
-  float fcPopS = ( fcPopRise ? clamp( ( fcPopD - fcPopB.x ) / ( fcPopB.y - fcPopB.x ), 0.0, 1.0 ) : 1.0 )
-    * ( fcPopFall ? clamp( ( fcPopB.w - fcPopD ) / ( fcPopB.w - fcPopB.z ), 0.0, 1.0 ) : 1.0 );
+  // (a GPU may evaluate both sides of ?:, so no side divides by zero: a band that does not rise or fall spans 0)
+  float fcPopS = ( fcPopRise ? clamp( ( fcPopD - fcPopB.x ) / max( fcPopB.y - fcPopB.x, 0.01 ), 0.0, 1.0 ) : 1.0 )
+    * ( fcPopFall ? clamp( ( fcPopB.w - fcPopD ) / max( fcPopB.w - fcPopB.z, 0.01 ), 0.0, 1.0 ) : 1.0 );
   if ( fcPopFreeze >= 0.0 && ( fcPopRise || fcPopFall ) ) fcPopS = fcPopFreeze;
   vFcPop = vec2( fcPopS, fcPopRise ? 1.0 : 0.0 );
 }`;

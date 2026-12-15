@@ -162,6 +162,10 @@ test('the shader patch: one flat varying, one discard, no derivatives or loops; 
   assert.ok(shader.fragmentShader.indexOf('vFcPop.x < 1.0') < shader.fragmentShader.indexOf('#include <map_fragment>'));
   const count = (src, re) => (src.match(re) ?? []).length;
   assert.equal(count(shader.fragmentShader, /discard/g) - count(fs0, /discard/g), 1);
+  // No NaN or Inf source: its two divisions are by at least 0.01 (a GPU may evaluate both sides of ?:).
+  assert.equal(count(shader.vertexShader, / \/ /g) - count(vs0, / \/ /g), 2);
+  assert.equal(count(shader.vertexShader, / \/ max\( fcPopB\.(y - fcPopB\.x|w - fcPopB\.z), 0\.01 \)/g), 2);
+  assert.equal(count(shader.fragmentShader, / \/ /g), count(fs0, / \/ /g));
   for (const re of [/dFdx|dFdy|fwidth/g, /\bfor\s*\(|\bwhile\b/g]) {
     assert.equal(count(shader.vertexShader, re), count(vs0, re), 'no derivatives or loops added');
     assert.equal(count(shader.fragmentShader, re), count(fs0, re), 'no derivatives or loops added');
