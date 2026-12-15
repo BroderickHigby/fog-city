@@ -76,3 +76,9 @@ test('one thumb: gentle gas with no pedal, and the wheel follows the street whil
   // (a car turned across the street, into a side street: no pull back)
   assert.equal(thumbHelp({ steer: 0, throttle: 0, brake: 0 }, { speed: 8, heading: 1.5, road, thumb: 0 }).steer, 0);
 });
+
+test('one thumb: the drive stick pulled down at a stop reverses; the help gas does not turn it into forward gas', () => {
+  // (touch-driving.mjs: a pull at a standstill gives brake 0 and a negative throttle, which is reverse)
+  const back = thumbHelp({ steer: 0, throttle: -.4, brake: 0 }, { speed: 0, heading: 0, road: null, thumb: 0 });
+  assert.equal(back.throttle, -.4);
+});
