@@ -4,6 +4,14 @@
 import { StepFailed } from '../session.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
+/** What took a fare's money, from its receipt: damage (crash hits) and lateness (the game's priceFare). */
+export function whatTook(receipt) {
+  const parts = [];
+  if (receipt?.damage > 0) parts.push(`damage ${dollars(receipt.damage)}`);
+  if (receipt?.late > 0) parts.push(`lateness ${dollars(receipt.late)}`);
+  if (parts.length) return `${parts.join(' and ')} took it`;
+  return receipt && 'damage' in receipt ? 'nothing took it' : 'damage or lateness took it';
+}
 const STARTS = {
   marina: 'Marina Green', ferry: 'Ferry Building', wharf: 'Fisherman’s Wharf', fort: 'Fort Mason', crissy: 'Crissy Field',
   'south-beach': 'South Beach', ballpark: 'Oracle Park', 'chestnut-shops': 'Chestnut Street', 'filbert-crest': 'Filbert Street',
@@ -46,7 +54,7 @@ export function dropOff(s, n) {
       (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
         fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
     const r = await s.until('the receipt', (v) => v.receipt, { sim: 60 });
-    if (r.receipt.depleted || r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)} after ${Math.round(v.route.s - from)} of ${Math.round(target.s - from)} m: its damage took all of it`, { receipt: r.receipt });
+    if (r.receipt.depleted || r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)} after ${Math.round(v.route.s - from)} of ${Math.round(target.s - from)} m: ${whatTook(r.receipt)}`, { receipt: r.receipt });
     return { metres: Math.round(target.s - from), amount: r.receipt.amount, quote: r.receipt.quote, secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left) };
   });
 }
