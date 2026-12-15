@@ -16,11 +16,17 @@
 // Budget: 7 draw calls at most (4 instanced boat meshes, 2 dock meshes, 1 instanced pile mesh) plus
 // 2 shadow draws; no textures, no lights, no render targets, no per-boat CPU work per frame. Boats
 // bob, roll, pitch and yaw in the vertex shader (motion.mjs); the CPU only re-sorts boats between
-// the near and far meshes when the car has moved REBUCKET_M metres.
+// the near and far meshes when the car has moved REBUCKET_M metres. Each surface shades with its
+// own roughness and metalness, and on Medium and High the hulls take the sunlight the water
+// reflects onto them (hull-light.mjs), in the same program.
 import * as T from 'three';
 import { planHarbor, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
 import { createBoatGeometries, createDockGeometry, createPileGeometry, REF, triangles } from './models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from './motion.mjs';
+import {
+  BOUNCE, ripplePhases, HULL_LIGHT_VERTEX_PARS, HULL_LIGHT_VERTEX_SURFACE, HULL_LIGHT_VERTEX_WORLD,
+  hullLightFragmentPars, HULL_LIGHT_ROUGHNESS, HULL_LIGHT_METALNESS, HULL_LIGHT_BOUNCE,
+} from './hull-light.mjs';
 import { PRESETS } from '../art/presets.js';
 import { deckAxis, deckUVs, useDeckMaps } from '../deck-surfaces/index.js';
 
@@ -42,26 +48,31 @@ const LOW = Object.freeze({ ...BUDGET, nearRadius: 80, nearLeave: 92, nearMax: 6
 
 function linearColor(hex) { return new T.Color(hex); }
 
-function boatMaterial(uniforms, depth, maps = null) {
+// The code-built boats (no maps) shade each surface from its aSurface roughness and metalness, and
+// on Medium and High (bounce) receive the sunlight the water reflects onto them (hull-light.mjs).
+function boatMaterial(uniforms, depth, maps = null, bounce = true) {
   const textured = maps ? { map: maps.map, aoMap: maps.orm, roughnessMap: maps.orm, metalnessMap: maps.orm, roughness: 1, metalness: 1 } : {};
   const m = depth
     ? new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
     : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, envMapIntensity: 0.7, ...textured });
   m.name = depth ? 'harbor-boat-depth' : maps ? 'harbor-boat-craft' : 'harbor-boat';
+  const surfaces = !depth && !maps, lit = surfaces && bounce;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uHarborTime = uniforms.uHarborTime;
     shader.uniforms.uHarborWave = uniforms.uHarborWave;
+    if (surfaces) shader.uniforms.uHarborWaterY = uniforms.uHarborWaterY;
+    if (lit) { shader.uniforms.uHarborRipple = uniforms.uHarborRipple; shader.uniforms.uHarborBounce = uniforms.uHarborBounce; }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float aPart;
 attribute vec3 aHull;
 attribute vec3 aCanvas;
-${MOTION_GLSL}`)
+${MOTION_GLSL}${surfaces ? HULL_LIGHT_VERTEX_PARS : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${depth ? 'harborSetup();' : ''}
 transformed = harborMove(transformed);
 // The optional flybridge drops under the water on boats without one.
-if (aPart > 2.5 && aMotion.w < 0.5) transformed = vec3(0.0, -6.0, 0.0);`);
+if (aPart > 2.5 && aMotion.w < 0.5) transformed = vec3(0.0, -6.0, 0.0);${surfaces ? HULL_LIGHT_VERTEX_SURFACE : ''}`);
     if (!depth) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -71,8 +82,19 @@ objectNormal = harborTurn(objectNormal);`)
 if (aPart > 0.5 && aPart < 1.5) vColor.rgb *= aHull;
 else if ((aPart > 1.5 && aPart < 2.5) || aPart > 3.5) vColor.rgb *= aCanvas;`);
     }
+    if (surfaces) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <project_vertex>', `#include <project_vertex>${HULL_LIGHT_VERTEX_WORLD}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>${hullLightFragmentPars(lit)}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${HULL_LIGHT_ROUGHNESS}`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>${HULL_LIGHT_METALNESS}`);
+      if (lit) shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>${HULL_LIGHT_BOUNCE}`);
+    }
   };
-  m.customProgramCacheKey = () => m.name;
+  // One program per variant; Medium and High keep the 'harbor-boat' key. Low draws no bounce.
+  m.customProgramCacheKey = () => (surfaces && !bounce ? m.name + '-low' : m.name);
   return m;
 }
 
@@ -120,8 +142,13 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
   scene.add(group);
 
   // Boats.
-  const uniforms = { uHarborTime: { value: 0 }, uHarborWave: { value: waveFactor(PRESETS.dusk.water.waves) } };
-  const material = boatMaterial(uniforms, false), depthMaterial = boatMaterial(uniforms, true);
+  const uniforms = {
+    uHarborTime: { value: 0 }, uHarborWave: { value: waveFactor(PRESETS.dusk.water.waves) },
+    uHarborWaterY: { value: waterY }, uHarborRipple: { value: new T.Vector4(...ripplePhases(0)) },
+    uHarborBounce: { value: new T.Vector2(BOUNCE.strength, BOUNCE.clutter) },
+  };
+  const bounce = quality !== 'low';
+  const material = boatMaterial(uniforms, false, null, bounce), depthMaterial = boatMaterial(uniforms, true);
   const geometries = createBoatGeometries();
   const boats = plan.boats;
   const byKind = { sail: boats.filter((b) => b.kind === 'sail'), motor: boats.filter((b) => b.kind === 'motor') };
@@ -250,7 +277,10 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
     /** Once per frame: car {x, z} (or anything with x, z); seconds: the drive's clock. */
     update(car, seconds) {
       if (disposed) return;
-      if (Number.isFinite(seconds)) uniforms.uHarborTime.value = ((seconds % PERIOD) + PERIOD) % PERIOD;
+      if (Number.isFinite(seconds)) {
+        uniforms.uHarborTime.value = ((seconds % PERIOD) + PERIOD) % PERIOD;
+        if (bounce) ripplePhases(seconds, uniforms.uHarborRipple.value);
+      }
       const x = car?.x, z = car?.z;
       if (!Number.isFinite(x) || !Number.isFinite(z)) { if (!sorts) sort(0, 0); return; }
       if (!sorts || Math.hypot(x - lastX, z - lastZ) >= budget.rebucketM) sort(x, z);

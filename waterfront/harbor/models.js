@@ -8,9 +8,10 @@
 // Model space: metres, waterline at y = 0, bow toward -z, starboard +x; an instance scales the
 // model to its hull's length and beam and turns it to its heading (rotation.y = -heading).
 //
-// Vertex attributes: position, normal, color, aPart. aPart: 0 fixed colour, 1 hull paint (takes
-// the boat's hull colour), 2 canvas (takes its canvas colour), 3 the optional flybridge (dropped
-// below the water unless the boat has one).
+// Vertex attributes: position, normal, color, aPart, and on the boats aSurface. aPart: 0 fixed
+// colour, 1 hull paint (takes the boat's hull colour), 2 canvas (takes its canvas colour), 3 the
+// optional flybridge (dropped below the water unless the boat has one). aSurface: the surface's
+// roughness and metalness (SURFACES), read by the harbor's boat material (hull-light.mjs).
 import * as T from 'three';
 
 export const REF = Object.freeze({ sail: { length: 10, beam: 3.3 }, motor: { length: 11, beam: 3.9 } });
@@ -21,11 +22,35 @@ const DECK = C(0xd9d7cf), NONSKID = C(0xc9c6bb), TEAK = C(0x7a6249);
 const BOOT = C(0x1a2433), ANTIFOUL = C(0x4a1f1c), WINDOW = C(0x294454), ALUMINIUM = C(0xb9bec2);
 const RIGGING = C(0x6f7478), STAINLESS = C(0xc7cbce), BLACK = C(0x202224), CABIN = C(0xeceae3);
 
-/** Collects indexed triangles with per-vertex normal, colour and part. */
+/**
+ * Roughness and metalness of each boat surface (aSurface). Polished gelcoat and gloss paint are
+ * smooth dielectrics, glass smoother still; masts are anodised aluminium, rails stainless steel;
+ * canvas, bottom paint and weathered teak are matte. The material adds a little per-boat spread to
+ * the hull paint and rougher gloss with distance.
+ */
+export const SURFACES = Object.freeze({
+  gelcoat: Object.freeze([0.2, 0]), cabin: Object.freeze([0.28, 0]), paint: Object.freeze([0.24, 0]),
+  deck: Object.freeze([0.55, 0]), nonskid: Object.freeze([0.7, 0]), teak: Object.freeze([0.72, 0]),
+  antifoul: Object.freeze([0.88, 0]), glass: Object.freeze([0.05, 0]), plastic: Object.freeze([0.45, 0]),
+  canvas: Object.freeze([0.86, 0]), aluminium: Object.freeze([0.36, 0.7]), rigging: Object.freeze([0.45, 0.65]),
+  stainless: Object.freeze([0.24, 0.9]), fallback: Object.freeze([0.42, 0]),
+});
+const SURFACE_OF = new Map([
+  [WHITE, 'gelcoat'], [CABIN, 'cabin'], [DECK, 'deck'], [NONSKID, 'nonskid'], [TEAK, 'teak'],
+  [BOOT, 'paint'], [ANTIFOUL, 'antifoul'], [WINDOW, 'glass'], [ALUMINIUM, 'aluminium'],
+  [RIGGING, 'rigging'], [STAINLESS, 'stainless'], [BLACK, 'plastic'],
+]);
+/** The surface of a vertex from its colour constant and part: canvas parts (and the bimini) are canvas. */
+export function surfaceFor(color, part) {
+  if (part === 2 || part === 4 || (part === 3 && color === WHITE)) return SURFACES.canvas;
+  return SURFACES[SURFACE_OF.get(color)] ?? SURFACES.fallback;
+}
+
+/** Collects indexed triangles with per-vertex normal, colour and part (and surface, for boats). */
 class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.k = []; this.i = []; }
+  constructor(surfaces = false) { this.p = []; this.n = []; this.c = []; this.k = []; this.i = []; this.s = surfaces ? [] : null; }
   get count() { return this.p.length / 3; }
-  vertex(p, n, c, part) { this.p.push(...p); this.n.push(...n); this.c.push(...c); this.k.push(part); return this.count - 1; }
+  vertex(p, n, c, part) { this.p.push(...p); this.n.push(...n); this.c.push(...c); this.k.push(part); this.s?.push(...surfaceFor(c, part)); return this.count - 1; }
   /** A flat quad a b c d (counter-clockwise seen from outside). */
   quad(a, b, c, d, color, part = 0) {
     const n = faceNormal(a, b, c);
@@ -91,6 +116,7 @@ class Builder {
     g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
     g.setAttribute('aPart', new T.Float32BufferAttribute(this.k, 1));
+    if (this.s) g.setAttribute('aSurface', new T.Float32BufferAttribute(this.s, 2));
     g.setIndex(this.count > 65535 ? new T.Uint32BufferAttribute(this.i, 1) : new T.Uint16BufferAttribute(this.i, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -152,7 +178,7 @@ function sailCover(b,z0,z1,y){
 }
 
 function sailboat(detail) {
-  const b = new Builder();
+  const b = new Builder(true);
   const L = REF.sail.length, B = REF.sail.beam, near = detail === 'near';
   const half = (u) => (u < 0.58 ? Math.pow(Math.sin((Math.PI / 2) * (u / 0.58)), 0.7) : 1 - 0.24 * ((u - 0.58) / 0.42) ** 1.6) * (B / 2);
   const sheer = (u) => 0.88 + 0.26 * Math.pow(1 - u, 2.4) + 0.05 * u * u;
@@ -215,7 +241,7 @@ function sailboat(detail) {
 }
 
 function motorboat(detail) {
-  const b = new Builder();
+  const b = new Builder(true);
   const L = REF.motor.length, B = REF.motor.beam, near = detail === 'near';
   const half = (u) => (u < 0.42 ? Math.pow(Math.sin((Math.PI / 2) * (u / 0.42)), 0.5) : 1 - 0.06 * ((u - 0.42) / 0.58)) * (B / 2);
   const sheer = (u) => 1.18 + 0.3 * Math.pow(1 - u, 2.2);
