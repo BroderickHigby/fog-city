@@ -96,7 +96,7 @@ export const east = Object.freeze({
     { id: 'trap-folsom', kind: 'trap', district: 'south-of-market', name: 'Folsom Street speed trap',
       line: 'Up Folsom past forty startup lofts, as fast as the taxi goes.', gate: { lat: 37.77658, lon: -122.40805 }, heading: 0.788, runUp: 320 },
     { id: 'deliver-catering', kind: 'delivery', district: 'south-of-market', name: 'Catered lunch run',
-      line: 'Five trays for five startups building the same app. Stop at each door.', at: { lat: 37.77641, lon: -122.41136 } },
+      line: 'Five trays for five startups building the same app. Stop at each door.', at: { lat: 37.78169, lon: -122.40469 } },
     { id: 'tt-soma-depot', kind: 'trial', district: 'south-of-market', name: 'Last train to the valley',
       line: 'Harrison, Bryant, 8th St and Townsend to the 4th St depot before the founders\' train leaves.',
       stops: [['n24209000', 'Harrison St at 9th St'], ['n23871000', 'Townsend St at 8th St'], ['n23821000', 'The 4th St depot']], bounds: [-1650, 0, 1950, 2950] },
