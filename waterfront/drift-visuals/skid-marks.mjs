@@ -15,8 +15,15 @@ export const SKID = Object.freeze({
   count: 6144,
   /** s: a mark keeps its full strength for `hold`, then fades out by `life` (smoothstep). */
   hold: 6, life: 60,
-  /** m: a mark is laid when its wheel has come at least `min` (at most `max`: a jump or a reset breaks the line). */
-  min: .6, max: 2.4, overlap: .03,
+  /** m: a mark is laid when its wheel has come at least `min` (at most `max`: a jump or a reset breaks the line).
+   * Each mark runs `overlap` m longer than its step (half at each end) and its ends fade over that length
+   * (skid-marks-view.js), so where two marks meet the two fades add up to the mark's own darkness: no darker
+   * band and no gap at every joint (vehicle-effects, 2026-12-15: 0.03 m of plain overlap drew a dark seam
+   * across the line every 0.6 to 2.4 m), and a line starts and ends soft. */
+  min: .6, max: 2.4, overlap: .16,
+  /** m: a fresh line darkens over its first `onset` m (from `onsetFrom` of its strength), as the rubber
+   * builds up while a slide begins. */
+  onset: 1.5, onsetFrom: .35,
   /** m over ground(x, z): the drawn asphalt stands about 0.15 m over it and junctions about 0.22 (src/render/tile-geometry.ts
    * ROAD_LIFT); the view also pulls each mark `pull` m toward the camera, so it wins over junctions and paint. */
   lift: .18, pull: .3,
@@ -87,17 +94,44 @@ export function layMarks(sk, key, car, { drifting = false, level = 0, wet = 0, n
     if (strength <= 0 || !onRoad) { if (!onRoad) sk.refused++; sk.last.delete(id); continue; }
     const y = (ground ? ground(x, z) : car.y ?? 0) + SKID.lift;
     const last = sk.last.get(id);
-    if (!last) { sk.last.set(id, { x, y, z, strength }); continue; }
+    if (!last) { sk.last.set(id, { x, y, z, strength, run: 0 }); continue; }
     const dx = x - last.x, dy = y - last.y, dz = z - last.z, flat = Math.hypot(dx, dz);
     if (flat < SKID.min) continue;
+    let run = 0;
     if (flat <= SKID.max) {
       const len = Math.hypot(dx, dy, dz);
+      run = (last.run ?? 0) + len;
+      const onset = SKID.onsetFrom + (1 - SKID.onsetFrom) * smooth(0, SKID.onset, (last.run ?? 0) + len / 2);
       out.push({ x: (x + last.x) / 2, y: (y + last.y) / 2, z: (z + last.z) / 2, ax: dx / len, ay: dy / len, az: dz / len,
         // (a little patchiness from mark to mark, as rubber goes down unevenly: +-12 %)
-        len: len + SKID.overlap, width: markWidth(slip), strength: Math.min(1, (strength + last.strength) / 2 * (.88 + .24 * jitter(sk.laid))), born: now });
+        len: len + SKID.overlap, width: markWidth(slip), strength: Math.min(1, (strength + last.strength) / 2 * onset * (.88 + .24 * jitter(sk.laid))), born: now });
       sk.laid++;
     }
-    sk.last.set(id, { x, y, z, strength });
+    sk.last.set(id, { x, y, z, strength, run });
+  }
+  return out;
+}
+
+/**
+ * The review hook (?perf&skidDemo=x,y,z,heading[,gx,gz]): the marks of a drift laid at once for a still
+ * camera (skid-marks-view.js), or []. A car at 17 m/s held at 0.5 rad of slip round a 15 m bend to the left,
+ * from (x, z) on the road at height y (rising gx and gz m a metre east and south), travelling along
+ * `heading` at first.
+ */
+export function demoDrift(search) {
+  if (typeof search !== 'string' || !search) return [];
+  const q = new URLSearchParams(search);
+  if (!q.has('perf') || !q.has('skidDemo')) return [];
+  const v = q.get('skidDemo').split(',').map(Number);
+  if (v.length < 4 || !v.every(Number.isFinite)) return [];
+  const [x0, y, z0, h0, gx = 0, gz = 0] = v, sk = createSkids(), out = [], speed = 17, slip = .5, radius = 15, dt = 1 / 60;
+  const ground = (px, pz) => y + gx * (px - x0) + gz * (pz - z0);
+  let x = x0, z = z0, way = h0;
+  for (let t = 0; t < 1.3; t += dt) {
+    // (the nose points into the bend by the slip angle; the car moves along its path)
+    out.push(...layMarks(sk, 'demo', { x, z, heading: way - slip, speed: speed * Math.cos(slip), lateral: speed * Math.sin(slip) }, { drifting: true, level: 2, now: 0, ground }));
+    x += Math.sin(way) * speed * dt; z -= Math.cos(way) * speed * dt;
+    way -= speed * dt / radius;
   }
   return out;
 }

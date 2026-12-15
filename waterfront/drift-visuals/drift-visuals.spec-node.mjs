@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKID, markAlpha, markStrength, markWidth, createSkids, layMarks } from './skid-marks.mjs';
+import { SKID, markAlpha, markStrength, markWidth, createSkids, layMarks, demoDrift } from './skid-marks.mjs';
 import { DRIFT_CAMERA, createDriftCamera, stepDriftCamera } from './camera.mjs';
 import { squealCents } from './squeal.mjs';
 import { windAt, smokeHardness, TYRE_SMOKE, createSmoke, emitTyres, stepSmoke } from '../race/tyre-smoke.mjs';
@@ -51,7 +51,8 @@ test('a held drift lays two dark rear lines with no gaps; none on grass', () => 
   const sk = createSkids();
   const road = drive(sk, 'p', 120);
   assert.ok(road.length > 60, `${road.length} marks in 2 s`);
-  for (const m of road) { assert.ok(m.len >= SKID.min && m.len <= SKID.max + SKID.overlap + .05); assert.ok(m.strength > .25); assert.equal(m.born >= 0, true); }
+  // (past a line's first SKID.onset m, where it darkens in: x from 0, 22 m/s)
+  for (const m of road) { assert.ok(m.len >= SKID.min && m.len <= SKID.max + SKID.overlap + .05); assert.ok(m.strength > (m.x > SKID.onset + 1 ? .25 : .1)); assert.equal(m.born >= 0, true); }
   assert.ok(Math.max(...road.map((m) => m.strength)) > .85, 'the rears are dark');
   // (a grass verge from x 10 to 25: nothing laid on it, and no mark bridges it)
   const sk2 = createSkids();
@@ -141,4 +142,52 @@ test('street lamps light the smoke under them and not between far lamps', () => 
   assert.ok(under > beside && beside > 0, `${under} ${beside}`);
   assert.equal(far, 0);
   assert.equal(lampLight(new Map(), 0, 0, 0), 0);
+});
+
+// (vehicle-effects, 2026-12-15) The joints: each mark's ends fade in its optical depth over SKID.overlap, the
+// length by which it overlaps the next mark, so two marks that meet add up to the darkness of one.
+/** The alpha the shader draws at `d` m from a mark's nearer end (skid-marks-view.js, the same formula). */
+const endAlpha = (a, d) => { const t = Math.min(1, Math.max(0, d / SKID.overlap)), w = t * t * (3 - 2 * t); return 1 - Math.pow(Math.max(1 - a, 1e-4), w); };
+
+test('consecutive marks overlap by SKID.overlap and their joint is as dark as the mark: no seam, no gap', () => {
+  const sk = createSkids();
+  // (under SKID.strength.frontSlip only the rears mark: z < 0 is the left rear wheel's line)
+  const marks = drive(sk, 'p', 90, { slip: .4 }).filter((m) => m.z < 0);
+  marks.sort((a, b) => a.x - b.x);
+  for (let i = 1; i < marks.length; i++) {
+    const a = marks[i - 1], b = marks[i];
+    const overlap = (a.x + a.len / 2) - (b.x - b.len / 2);
+    assert.ok(Math.abs(overlap - SKID.overlap) < 1e-6, `overlap ${overlap}`);
+  }
+  // (across the overlap: A's tail and B's head blend to the alpha of one mark, for any darkness)
+  for (const a of [.1, .3, .5, .72, .9, .99]) {
+    for (let x = 0; x <= SKID.overlap + 1e-9; x += SKID.overlap / 20) {
+      const tail = endAlpha(a, SKID.overlap - x), head = endAlpha(a, x), both = 1 - (1 - tail) * (1 - head);
+      assert.ok(Math.abs(both - a) < 1e-3, `a ${a} at ${x.toFixed(3)}: ${both}`);
+    }
+  }
+  // (the plain overlap it replaces drew the joint up to 40 % darker than the mark)
+  assert.ok(1 - (1 - .6) ** 2 > .6 * 1.39);
+  assert.ok(SKID.overlap >= .1 && SKID.overlap * 2 < SKID.min, 'both fades fit in the shortest mark');
+});
+
+test('a fresh line darkens over its first metre and a half, then holds; a broken line starts afresh', () => {
+  const sk = createSkids();
+  const line = drive(sk, 'p', 60, { slip: .4 }).filter((m) => m.z < 0).sort((a, b) => a.x - b.x);
+  assert.ok(line[0].strength < .6 * line.at(-1).strength, `${line[0].strength} vs ${line.at(-1).strength}`);
+  const settled = line.filter((m) => m.x > SKID.onset + 1).map((m) => m.strength);
+  assert.ok(Math.min(...settled) > .75 * Math.max(...settled), 'only the +-12 % patchiness past the onset');
+  // (deterministic: the same drive lays the same marks)
+  assert.deepEqual(drive(createSkids(), 'p', 60, { slip: .55 }), drive(createSkids(), 'p', 60, { slip: .55 }));
+});
+
+test('the skid review hook lays a left-hand drift only with ?perf and skidDemo, on a sloped road', () => {
+  assert.deepEqual(demoDrift(''), []);
+  assert.deepEqual(demoDrift('?skidDemo=0,3,0,0'), []);
+  assert.deepEqual(demoDrift('?perf=1&skidDemo=0,3,nope,0'), []);
+  const marks = demoDrift('?perf=1&skidDemo=10,3,20,0,.1,0');
+  assert.ok(marks.length > 60, `${marks.length}`);
+  for (const m of marks) assert.ok(Math.abs(m.y - (3 + .1 * (m.x - 10) + SKID.lift)) < .02);
+  // (heading north, turning left: it ends up west of where it started)
+  assert.ok(Math.min(...marks.map((m) => m.x)) < 0);
 });

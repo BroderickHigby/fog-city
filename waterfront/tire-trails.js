@@ -1,11 +1,15 @@
 import * as T from 'three';
 import { createSoil } from './contact-effects/soil.mjs';
 import { createSoilView } from './contact-effects/soil-view.js';
+import { createSprayView } from './contact-effects/spray-view.js';
+import { dropletParticle } from './contact-effects/spray.mjs';
 
 const SEGMENTS = 1280,
   DROPS = 96,
   LIFETIME = 32;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+// (the six vertices of a segment's two triangles, corners 0 1 2 0 2 3: which lie at its start)
+const START = [true, true, false, true, false, false];
 
 export function createTireTrails(scene, ground, curbs) {
   const geometry = new T.BufferGeometry();
@@ -53,44 +57,21 @@ export function createTireTrails(scene, ground, curbs) {
   streaks.frustumCulled = false;
   streaks.renderOrder = 1;
   scene.add(streaks);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext('2d'),
-    mist = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  mist.addColorStop(0, 'rgba(255,255,255,.8)');
-  mist.addColorStop(0.45, 'rgba(255,255,255,.38)');
-  mist.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = mist;
-  ctx.fillRect(0, 0, 32, 32);
-  const sprite = new T.CanvasTexture(canvas);
-  const dropsGeo = new T.BufferGeometry();
-  const dropsPos = new T.Float32BufferAttribute(new Float32Array(DROPS * 3), 3).setUsage(
-    T.DynamicDrawUsage,
-  );
-  dropsGeo.setAttribute('position', dropsPos);
-  dropsGeo.setDrawRange(0, 0);
-  const droplets = new T.Points(
-    dropsGeo,
-    new T.PointsMaterial({
-      map: sprite,
-      color: 0xadb6ba,
-      size: 0.145,
-      opacity: 0.37,
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  droplets.name = 'Water displaced by tyres';
-  droplets.frustumCulled = false;
-  scene.add(droplets);
+  // The water the tyres throw off a wet road: small streaks along their flight, lit by the scene's sun
+  // and sky (contact-effects/spray-view.js; they were unlit grey points, bright specks in a wet dusk).
+  const droplets = createSprayView(scene, { capacity: DROPS, name: 'Water displaced by tyres' }),
+    sprayed = [];
   // Turf, sand and marsh that the tyres lift, measured per wheel.
   const soil = createSoil(ground),
     soilView = createSoilView(scene, soil);
   const last = Array(4).fill(null),
     parts = Array(DROPS).fill(null),
     emission = [0, 0, 0, 0];
+  // (each segment's alpha at its start and its end: a line darkens and lightens smoothly from one
+  // segment to the next, and comes in from nothing where it starts, instead of a step at every joint)
   const born = new Float64Array(SEGMENTS).fill(-Infinity),
-    strength = new Float32Array(SEGMENTS);
+    strength = new Float32Array(SEGMENTS),
+    strengthStart = new Float32Array(SEGMENTS);
   let segment = 0,
     used = 0,
     drop = 0,
@@ -120,15 +101,18 @@ export function createTireTrails(scene, ground, curbs) {
     ];
     const surface = end.surface,
       color = colors[surface],
-      alpha = opacity[surface] * intensity;
+      alpha = opacity[surface] * intensity,
+      from = start.alpha ?? 0;
+    end.alpha = alpha;
     let index = 6 * segment;
     for (const point of [0, 1, 2, 0, 2, 3]) {
       position.setXYZ(index, ...corners[point]);
-      tint.setXYZW(index, color.r, color.g, color.b, alpha);
+      tint.setXYZW(index, color.r, color.g, color.b, point < 2 ? from : alpha);
       index++;
     }
     born[segment] = lastMark = time;
     strength[segment] = alpha;
+    strengthStart[segment] = from;
     if (surface !== 'pavement') softSegments++;
     segment = (segment + 1) % SEGMENTS;
     used = Math.min(SEGMENTS, used + 1);
@@ -169,6 +153,8 @@ export function createTireTrails(scene, ground, curbs) {
         parts[drop] = {
           x: p.x - (0.23 * p.vx) / speed,
           y: y + 0.04,
+          floor: y - 0.03,
+          seed: rand(),
           z: p.z - (0.23 * p.vz) / speed,
           vx: p.vx * 0.38 - (p.vz / speed) * side,
           vz: p.vz * 0.38 + (p.vx / speed) * side,
@@ -184,9 +170,9 @@ export function createTireTrails(scene, ground, curbs) {
       for (let i = 0; i < used; i++) {
         const age = time - born[i];
         if (age < LIFETIME - 5 || born[i] === -Infinity) continue;
-        const alpha = strength[i] * clamp((LIFETIME - age) / 5, 0, 1);
-        for (let j = i * 6; j < i * 6 + 6; j++) tint.setW(j, alpha);
-        if (!alpha) born[i] = -Infinity;
+        const fade = clamp((LIFETIME - age) / 5, 0, 1);
+        for (let j = 0; j < 6; j++) tint.setW(i * 6 + j, (START[j] ? strengthStart[i] : strength[i]) * fade);
+        if (!fade) born[i] = -Infinity;
         tint.needsUpdate = true;
       }
     }
@@ -205,11 +191,10 @@ export function createTireTrails(scene, ground, curbs) {
       part.x += part.vx * dt;
       part.z += part.vz * dt;
       part.y += part.vy * dt;
-      dropsPos.setXYZ(n++, part.x, part.y, part.z);
+      sprayed[n] = dropletParticle(part, part.floor, sprayed[n]);
+      n++;
     }
-    dropsGeo.setDrawRange(0, n);
-    droplets.visible = n > 0;
-    if (n) dropsPos.needsUpdate = true;
+    droplets.write(sprayed, n);
     streaks.visible = time - lastMark < LIFETIME;
   }
   function reset() {
@@ -220,8 +205,8 @@ export function createTireTrails(scene, ground, curbs) {
     used = segment = drop = softSegments = 0;
     lastMark = -Infinity;
     geometry.setDrawRange(0, 0);
-    dropsGeo.setDrawRange(0, 0);
-    streaks.visible = droplets.visible = false;
+    droplets.write(null);
+    streaks.visible = false;
     soil.reset();
     soilView.update();
   }
@@ -229,6 +214,6 @@ export function createTireTrails(scene, ground, curbs) {
   return {
     tick,
     reset,
-    info: () => ({ softSegments, segments: used, drops: dropsGeo.drawRange.count, soil: soil.info() }),
+    info: () => ({ softSegments, segments: used, drops: droplets.info().shown, soil: soil.info() }),
   };
 }
