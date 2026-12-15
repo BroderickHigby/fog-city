@@ -28,7 +28,8 @@
 //             run       the Playground run in progress: { id, kind } or null
 //             fare      'pickup' (on the way to a rider) or 'drop' (a rider on board), else null
 //             shift     a fare shift or the daily shift is on (their own combo scores the driving)
-//             onFoot, menu, intro, hold (true: nothing new on the HUD now) }
+//             map       the city map (L) is open: it covers the HUD
+//             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open) }
 //   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
 //   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
 //              render(host) fills the empty host element each time the page is shown and may return a function
@@ -45,7 +46,7 @@
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, note, notes } from '../hud-notes/index.js';
-import { loopState } from './state.mjs';
+import { loopState, readPlayground } from './state.mjs';
 import { createHud } from './hud.js';
 import { addStyle, PANEL_BLOCKS_CSS } from './ui.js';
 import { attachCareer } from '../career/index.js';
@@ -79,29 +80,22 @@ export function attachLoops(main) {
   const { race, get } = main;
   const playground = () => globalThis.__fogPlayground ?? null;
   let kinds = null; // (challenge id to kind, read once from the Playground's list)
-  // The Playground's phase and challenge this frame. Its phase() and currentId() build nothing; an older
-  // Playground has only state(), which builds a whole object.
-  let pgPhase = null, pgId = null, run = null;
-  const readPlayground = () => {
-    try {
-      const p = playground();
-      if (p?.phase) { pgPhase = p.phase(); pgId = p.currentId?.() ?? null; }
-      else { const s = p?.state?.(); pgPhase = s?.phase ?? null; pgId = s?.id ?? null; }
-    } catch { pgPhase = null; pgId = null; }
-  };
+  // The Playground's phase, challenge and map this frame (state.mjs readPlayground: one object, filled again each frame).
+  const pg = { phase: null, id: null, map: false };
+  let run = null;
   const runNow = () => {
-    if (!RUN_PHASES.has(pgPhase) || !pgId) return (run = null);
-    if (run?.id === pgId) return run;
+    if (!RUN_PHASES.has(pg.phase) || !pg.id) return (run = null);
+    if (run?.id === pg.id) return run;
     try {
-      if (!kinds?.has(pgId)) kinds = new Map(playground().list().map((c) => [c.id, c.kind]));
-      return (run = { id: pgId, kind: kinds.get(pgId) ?? null });
+      if (!kinds?.has(pg.id)) kinds = new Map(playground().list().map((c) => [c.id, c.kind]));
+      return (run = { id: pg.id, kind: kinds.get(pg.id) ?? null });
     } catch { return (run = null); }
   };
   // (a fare shift or the daily shift is on: their own combo scores the driving)
   const shiftOn = () => { const c = document.body.classList; return c.contains('sticky-shift') || c.contains('daily-on'); };
   const look = (g) => {
-    readPlayground();
-    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pgPhase) });
+    readPlayground(playground(), pg);
+    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map });
   };
   let state = look(get());
   const hud = createHud({ $: main.$, perf: params.has('perf') });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loopState } from './state.mjs';
+import { loopState, readPlayground } from './state.mjs';
+import { createNoteQueue, NOTE_MS } from '../hud-notes/queue.mjs';
 
 const car = { x: 0, z: 0, speed: 10 };
 const driving = { mode: 'driver', car, walking: null, riding: null, fare: null, menuOpen: false, autopilot: false };
@@ -70,4 +71,40 @@ test('on foot, on a streetcar, riding along and flying are not driving', () => {
   assert.equal(loopState({ ...driving, riding: 'car' }).free, true, 'another car taken from the street is still driving');
   assert.equal(loopState({ ...driving, mode: 'tour' }).driving, false);
   assert.equal(loopState({ ...driving, mode: 'flight' }).free, false);
+});
+
+test('the city map open holds the HUD (the notes wait) and keeps free roam', () => {
+  const s = loopState(driving, { map: true });
+  assert.equal(s.map, true);
+  assert.equal(s.hold, true, 'the map covers the notes: a note shown under it would run out unseen');
+  assert.equal(s.free, true, 'the map does not stop the game: the car is still the player\'s');
+  assert.equal(s.roam, true);
+  assert.equal(s.card, false);
+  assert.equal(loopState(driving).map, false);
+  assert.equal(loopState(driving).hold, false);
+});
+
+test('a note that comes while the map is open waits, and shows once the map is shut', () => {
+  const q = createNoteQueue();
+  const hold = (map) => loopState(driving, { map }).hold;
+  q.push({ title: 'Relic found', priority: 2 }, 0);
+  assert.equal(q.tick(10, { hold: hold(true) }), null, 'not under the map');
+  assert.equal(q.tick(30_000, { hold: hold(true) }), null, 'a big note waits as long as the map is open');
+  assert.equal(q.tick(30_001, { hold: hold(false) }).title, 'Relic found');
+  assert.equal(q.tick(30_001 + NOTE_MS[2] - 1, { hold: hold(false) }).title, 'Relic found', 'its whole time, from when it shows');
+});
+
+test('the Playground hook read each frame: phase, challenge and map, and nothing from a broken or missing one', () => {
+  const out = { phase: null, id: null, map: false };
+  let open = false;
+  const hook = { phase: () => 'free', currentId: () => null, mapOpen: () => open, state: () => { throw new Error('not read: it builds a whole object'); } };
+  assert.equal(readPlayground(hook, out), out, 'one object, filled again');
+  assert.deepEqual(out, { phase: 'free', id: null, map: false });
+  open = true;
+  assert.deepEqual(readPlayground(hook, out), { phase: 'free', id: null, map: true });
+  assert.deepEqual(readPlayground({ phase: () => 'run', currentId: () => 'jump-x' }), { phase: 'run', id: 'jump-x', map: false }, 'a hook without mapOpen(): no map');
+  assert.deepEqual(readPlayground({ state: () => ({ phase: 'intro', id: 'trial-y', mapOpen: true }) }), { phase: 'intro', id: 'trial-y', map: true }, 'an older hook: state() only');
+  assert.deepEqual(readPlayground({ phase: () => { throw new Error('broken'); } }, out), { phase: null, id: null, map: false });
+  assert.deepEqual(readPlayground(null), { phase: null, id: null, map: false });
+  assert.deepEqual(readPlayground(undefined), { phase: null, id: null, map: false });
 });

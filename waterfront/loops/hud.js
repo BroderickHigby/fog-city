@@ -37,6 +37,12 @@ const CSS = `
 #loops-hud .loops-col>*{max-width:100%}
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
+/* Every touch screen (a tablet too): the street card with its small map and "Find a fare" sits under the place name, so the
+   left column starts under the card, never over it (the gig tracker is a button: it would take the card's taps). The
+   phone places below win on a phone. (--pad-top and --map-height are the game's touch layout, style.css, on body.) */
+@media (pointer:coarse){
+  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + var(--map-height,74px) + 158px);left:var(--pad-left,16px)}
+}
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
    middle; the right column is under the Menu, Photo and Playground buttons. Portrait: under the street card. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
