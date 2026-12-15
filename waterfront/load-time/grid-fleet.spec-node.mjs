@@ -11,7 +11,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { loadGridFleet, loadedFamily, vehicleFamily, vehicleFamilyFar, vehicleFamilyTiers } from '../family-models.js';
 import { createGridBody } from '../race/field-game.js';
-import { GRID_FAMILIES, gridFleetBytes } from './grid-fleet.mjs';
+import { GRID_FAMILIES, gridFleetBytes, plateOf, toSheet } from './grid-fleet.mjs';
+
+// (the starters carry one small picture, their plate sheet: Node has no picture decoder)
+globalThis.self ??= globalThis;
+globalThis.createImageBitmap ??= async () => ({ width: 384, height: 192, close() {} });
 
 const source = fileURLToPath(new URL('../../public/', import.meta.url));
 const fleet = join(source, 'models/waterfront-fleet');
@@ -65,7 +69,78 @@ test('one smaller grid download retains the mid silhouettes, wheels and separate
     assert.ok(roles.get('rear_lens').emissive.r > .3, id + ' rear lights');
     assert.equal(roles.size, 4, id + ' batches trim and wheels');
     assert.equal(roles.get('trim').color.getHexString(), 'ffffff', id);
+    assert.ok(roles.get('trim').map, id + ' plate sheet');
     body.release();
+  }
+});
+
+test('a plate triangle is one whose corners all lie in a plate box, and it lands in that plate\'s cell', () => {
+  const plate = { from: [.2, .4, .4, .5], to: [.5, 0, 1, .5] }, other = { from: [.6, .6, .7, .7], to: [0, 0, .5, .5] };
+  assert.equal(plateOf([[.2, .4], [.4, .4], [.4, .5]], [other, plate]), plate);
+  assert.equal(plateOf([[.199, .4], [.4, .501], [.3, .45]], [plate]), plate, 'a corner may lie two texels out');
+  assert.equal(plateOf([[.2, .4], [.4, .4], [.45, .5]], [plate]), null, 'a body triangle that only touches the plate');
+  assert.equal(plateOf([[.2, .4], [.4, .4], [.65, .65]], [plate, other]), null, 'corners in two plates');
+  assert.deepEqual(toSheet([.2, .4], plate), [.5, 0]);
+  assert.deepEqual(toSheet([.3, .5], plate), [.75, .5]);
+  assert.deepEqual(toSheet([.41, .39], plate), [1, 0], 'never outside its cell: the next cell is another car\'s plate');
+});
+
+test('each starter shows its own number plates front and rear and keeps its trim colours', async () => {
+  const table = JSON.parse(await readFile(new URL('./grid-plates/plates.json', import.meta.url), 'utf8'));
+  const bytes = await gridFleetBytes(source);
+  const { scene } = await createTileLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+  const inside = ([u, v], [u0, v0, u1, v1], e = 1e-4) => u >= u0 - e && u <= u1 + e && v >= v0 - e && v <= v1 + e;
+  for (const cells of Object.values(table.plates)) for (const { to } of cells) {
+    assert.ok(to.every(n => n >= 0 && n <= 1));
+    assert.ok(!inside(table.white, to, .02), 'the white spot lies clear of every plate');
+  }
+  const maps = new Set();
+  for (const id of GRID_FAMILIES) {
+    const meshes = scene.getObjectByName(id).getObjectsByProperty('isMesh', true);
+    for (const o of meshes) assert.equal(!!o.material.map, o.material.name === 'trim', id + ' ' + o.material.name);
+    const trim = meshes.find(o => o.material.name === 'trim'), rear = meshes.find(o => o.material.name === 'rear_lens');
+    maps.add(trim.material.map);
+    const { position, uv, color } = trim.geometry.attributes, index = trim.geometry.index;
+    const point = new Vector3(), ends = new Set(), cells = table.plates[id];
+    let shown = 0;
+    for (let i = 0; i < index.count; i += 3) {
+      const corners = [0, 1, 2].map(k => index.getX(i + k));
+      const uvs = corners.map(v => [uv.getX(v), uv.getY(v)]);
+      const cell = cells.find(({ to }) => uvs.every(c => inside(c, to)));
+      if (!cell) {
+        for (const c of uvs) assert.ok(Math.hypot(c[0] - table.white[0], c[1] - table.white[1]) < 1e-4, id + ' trim away from a plate samples white');
+        continue;
+      }
+      shown++;
+      // (a plate shows its whole picture, not a sliver of it, in its own colours)
+      assert.ok(Math.max(...uvs.map(c => c[0])) - Math.min(...uvs.map(c => c[0])) > .9 * (cell.to[2] - cell.to[0]), id + ' plate width');
+      assert.ok(Math.max(...uvs.map(c => c[1])) - Math.min(...uvs.map(c => c[1])) > .9 * (cell.to[3] - cell.to[1]), id + ' plate height');
+      for (const v of corners) {
+        assert.deepEqual([color.getX(v), color.getY(v), color.getZ(v)], [1, 1, 1], id + ' plate colour');
+        point.fromBufferAttribute(position, v).applyMatrix4(trim.matrixWorld);
+        assert.ok(Math.abs(point.x) < .3 && point.y > .2 && point.y < 1.2, id + ' plate on the centre line');
+        ends.add(Math.sign(point.z));
+      }
+    }
+    assert.equal(shown, 2 * cells.length, id + ' plate triangles');
+    const lamps = new Box3().setFromObject(rear, true);
+    assert.ok(ends.has(Math.sign(lamps.min.z + lamps.max.z)), id + ' rear plate');
+  }
+  assert.equal(maps.size, 1, 'one plate sheet for the six starters');
+  assert.equal([...maps][0].colorSpace, 'srgb');
+});
+
+test('a plate sheet that cannot be decoded leaves the starters whole, with plain plates', async t => {
+  t.mock.method(globalThis, 'createImageBitmap', async () => { throw Error('no picture'); });
+  t.mock.method(console, 'error', () => {});
+  const bytes = await gridFleetBytes(source);
+  const { scene } = await createTileLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+  for (const id of GRID_FAMILIES) {
+    const meshes = scene.getObjectByName(id).getObjectsByProperty('isMesh', true);
+    assert.deepEqual(meshes.map(o => o.material.name).sort(), ['fleet_glass', 'paint', 'rear_lens', 'trim'], id);
+    const trim = meshes.find(o => o.material.name === 'trim');
+    assert.equal(trim.material.map, null, id);
+    assert.ok(trim.material.vertexColors, id + ' keeps its trim colours');
   }
 });
 
