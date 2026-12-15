@@ -238,6 +238,8 @@ export function attachHappenings(ctx) {
     },
     /** Set the waypoint to the live happening (the card's click). */
     waypoint: go,
+    /** The live slow zone's or convoy's points, [[x, z], ...] (tests: drive along them). */
+    zonePoints() { const h = hap.live(); const w = h?.zone ?? h?.way; return w ? w.points.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]) : null; },
     summary() {
       const t = hap.totals();
       const missed = t.missed ? t.missed + ' missed' : null;
