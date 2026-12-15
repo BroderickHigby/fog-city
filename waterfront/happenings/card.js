@@ -23,7 +23,7 @@ const CSS = `
 #hap-card .hc-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #hap-card .hc-meta{flex:none;color:#d9e0dc;font-weight:600;font-variant-numeric:tabular-nums}
 #hap-card .hc-clock{color:var(--t);font-weight:800}
-#hap-card.late .hc-clock{color:#ff8a6b}
+#hap-card.late .hc-clock{color:#ff5a4f;text-shadow:0 0 6px rgba(255,90,79,.45)}
 #hap-card .hc-sub{display:flex;gap:6px;margin-top:1px;color:#a9b8b4;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hap-card .hc-kind{color:var(--t);font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;line-height:16px}
 #hap-card .hc-ask{min-width:0;overflow:hidden;text-overflow:ellipsis}

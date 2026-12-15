@@ -30,11 +30,11 @@ test('the street index: the main piece holds nearly every node; the slices build
   assert.ok(info.ready && info.corners > 7000, JSON.stringify(info));
   assert.ok(info.main > 0.9 * info.nodes, 'the main piece: ' + info.main + ' of ' + info.nodes);
   const sliced = createStreets(roads);
-  let slices = 0, worst = 0;
-  while (!sliced.ready()) { const t0 = performance.now(); sliced.build(2500); worst = Math.max(worst, performance.now() - t0); slices++; }
+  // (the time a slice takes is measured in the game, __fogLoops.info().perf: a spec never reads the clock)
+  let slices = 0;
+  while (!sliced.ready()) { sliced.build(2500); slices++; }
   assert.deepEqual([...sliced.corners()], [...all]);
   assert.ok(slices >= 6 && slices <= 8, slices + ' slices');
-  assert.ok(worst < 12, 'the worst slice took ' + worst.toFixed(1) + ' ms in Node');
 });
 
 test('a corner is dry, on a named street of the main piece, 500 to 1,800 m from the cab', () => {

@@ -27,7 +27,7 @@ export const PHOTO_SKIP = Object.freeze(new Set(['salesforce', 'oracle', 'transa
 /** Every place is this far from the cab (m). */
 export const RING = Object.freeze({ min: 500, max: 1800 });
 /** A hot spot's challenge starts this far from the cab (m). */
-export const HOT_RING = Object.freeze({ min: 300, max: 1800 });
+export const HOT_RING = Object.freeze({ min: 500, max: 1800 });
 
 const TONE = Object.freeze({ coral: '#ff8a6b', blue: '#62b8ff', violet: '#b99bff', pink: '#ff5fb4', gold: '#f7c774', mint: '#96f3d1' });
 
@@ -80,7 +80,7 @@ export const KINDS = Object.freeze({
     ],
   },
   hotspot: {
-    id: 'hotspot', toneName: 'gold', label: 'Hot spot', ask: 'Double XP', glyph: '2', tone: TONE.gold, weight: 2,
+    id: 'hotspot', toneName: 'gold', label: 'Hot spot', ask: 'Double XP', glyph: '×2', tone: TONE.gold, weight: 2,
     lines: [
       ['Hot spot: {challenge}', '{challenge} is trending on a leaderboard app with no other features. Double XP for a run in {clock}.'],
       ['Hot spot: {challenge}', 'A scout from a self-driving startup is watching {challenge}. Double XP for a run in {clock}.'],
