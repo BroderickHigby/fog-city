@@ -121,6 +121,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
 - **Comfort.** Reduce Motion (follows the system setting, can be forced) keeps the view level
   even in a crash and removes suspension heave; an optional vignette narrows the view in hard
   turns and braking. A crash fades rather than tumbling the view. Nothing moves your head.
+- **VoiceOver.** With VoiceOver on, the race is announced: the count and Go, the 3, 2, 1 after
+  a pause, the turn line once when it first shows and again if it calls for the brakes ("Left,
+  170 m"), the way back to the course, the NOS hint, and the result at the line ("2nd of 4,
+  48.4 seconds, You earned $1,000"). The panel's hold buttons carry their names as labels.
 - **Pause and exit.** Pause card with Resume, Drive again, Recenter and End drive; the Digital
   Crown also leaves the immersive space.
 - **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
@@ -209,8 +213,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   count, the 3, 2, 1 on the dashboard, the race clock standing still, a long gap between
   frames), show the NOS hint for look and pinch, a keyboard and a controller and keep its
   record for the next race, follow the arrows up the course (ten gates each bright in turn, the
-  bend called "Left" from four seconds out down to 10 m, the board's shrink rule), and time a
-  race tick with 1, 3 and 7 rivals (also with the JIT off).
+  bend called "Left" from four seconds out down to 10 m, the board's shrink rule), list what
+  VoiceOver is told through a paused and resumed race, and time a race tick with 1, 3 and 7
+  rivals (also with the JIT off).
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -224,8 +229,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 41 of 41 pass with the opening race, its pause and its NOS hint in; every
-  export is fresh.
+- Node checks: 46 of 46 pass with the opening race, its pause, its NOS hint and its floating
+  arrows in; every export is fresh.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7): the Swift kit's 20 tests pass (RealityKit tests
   skipped there: RealityKit crashes in the Intel VM). The 10,164-tick reference drive replays in
   Apple's JavaScriptCore identical to Node's V8: worst position difference 0.6 nm, the same
@@ -270,7 +275,8 @@ The cloud cannot measure or judge these:
    can confirm); the NOS hint's line on the dashboard on the way to the first bottles; the
    arrows (the gates readable from the seat at 200 m and not in the way overhead, their clear
    parts truly clear, the bend's chevrons pointing left and shrinking away as the cab passes
-   under them, the turn line's arrow on the dashboard).
+   under them, the turn line's arrow on the dashboard); with VoiceOver on, that the race's
+   announcements are heard over the hum and do not talk over each other.
 9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended).
 

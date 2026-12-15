@@ -141,6 +141,10 @@ public final class DriveLoop {
         public var rivals: [DrivePose]
         /// The race's own pause: held, or counting 3, 2, 1 before it runs again.
         public var hold: RaceHold
+        /// Lines for VoiceOver, to announce now: the count and Go, the 3, 2, 1 after a pause, the turn
+        /// line when it first shows and when it calls for the brakes, the way back to the course,
+        /// the NOS hint, and the result at the line.
+        public var spoken: [String]
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -190,6 +194,15 @@ public final class DriveLoop {
     private var note: (text: String, until: Double)?
     private var caption: (text: String, until: Double)?
     private var banner: String?
+    /// What VoiceOver was last told: when the turn line last showed (on the clock of seconds driven)
+    /// and whether its brake call was said, the way back showing, and the NOS hint's line.
+    private var turnSeen: Double?
+    private var saidBrake = false
+    private var saidBack = false
+    private var saidHint: String?
+
+    /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
+    public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
 
     public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise, kept: [String: String] = [:]) {
         self.core = core
@@ -215,6 +228,10 @@ public final class DriveLoop {
         banner = nil
         rivals = []
         hold = .running
+        turnSeen = nil
+        saidBrake = false
+        saidBack = false
+        saidHint = nil
         if case let .race(field, seed) = plan {
             do {
                 try core.startRace(rivals: field, seed: seed, kept: kept)
@@ -287,6 +304,7 @@ public final class DriveLoop {
 
         var frame = core.frame
         var events: [DriveEvent] = []
+        var spoken: [String] = []
         var ticks = 0
         // The race's own pause (the web game's race/pause.mjs, through the core), once per drawn frame
         // before the ticks: stopped after Go it counts 3, 2, 1 before the race runs again; stopped in
@@ -298,6 +316,7 @@ public final class DriveLoop {
         } else {
             hold = .running
         }
+        if case let .countIn(digit) = hold, hold != heldBefore { spoken.append(String(digit)) }
         if phase == .driving {
             if hold.holdsSim {
                 // (no tick runs, and the fixed-step clock starts afresh for the first frame after it)
@@ -325,7 +344,7 @@ public final class DriveLoop {
                 rig.snap()
             case "count", "go":
                 // (the game shows a count's label until the next and Go for a second)
-                if let label = event.label { count = (label, event.type == "go", driven + 1) }
+                if let label = event.label { count = (label, event.type == "go", driven + 1); spoken.append(label) }
             case "count-restart":
                 count = nil
             case "store":
@@ -339,6 +358,8 @@ public final class DriveLoop {
                 result = RaceResult(title: event.title ?? "", clock: event.clock ?? "", banner: event.banner ?? "",
                                     place: event.place ?? 0, of: event.of ?? 0, seconds: event.seconds ?? 0,
                                     cents: event.cents ?? 0, first: event.first)
+                let time = event.seconds.map { String(format: "%.1f seconds", $0) }
+                spoken.append([event.title, time, event.banner].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             case "race-result":
                 banner = nil
             default:
@@ -361,10 +382,31 @@ public final class DriveLoop {
         hudClock += dt
         if hudClock > 0.1 || cue != nil || restarted || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) }) {
             hudClock = 0
-            hud = makeHUD(frame)
+            let fresh = makeHUD(frame)
+            hud = fresh
+            // What VoiceOver hears of the dashboard: a line when it first shows, not each time it counts down.
+            if let turn = fresh.race?.turn {
+                // (a new turn's line, or the same one back after more than two seconds away; and its brake call)
+                let new = turnSeen.map { driven - $0 > 2 } ?? true
+                if new || (turn.brake && !saidBrake) { spoken.append(DriveLoop.speech(turn.text)) }
+                saidBrake = turn.brake
+                turnSeen = driven
+            }
+            if let back = fresh.race?.back {
+                if !saidBack { spoken.append(DriveLoop.speech(back.text)) }
+                saidBack = true
+            } else {
+                saidBack = false
+            }
+            if let hint = fresh.race?.hint {
+                if saidHint != hint { spoken.append(DriveLoop.speech(hint)) }
+                saidHint = hint
+            } else {
+                saidHint = nil
+            }
         }
         return Output(rig: out, pose: pose, frame: frame, ticks: ticks, events: events, vignette: strength, fade: fade,
-                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud, rivals: rivals, hold: hold)
+                      phase: phase, phaseChanged: phase != before, restarted: restarted, guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the

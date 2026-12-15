@@ -416,6 +416,10 @@ final class DriveSession {
             default: break
             }
         }
+        // VoiceOver hears the race: the count, the turn ahead, the way back to the course, the result.
+        if !out.spoken.isEmpty, UIAccessibility.isVoiceOverRunning {
+            for line in out.spoken { UIAccessibility.post(notification: .announcement, argument: line) }
+        }
         let keys = out.frame.racePhase == .countdown || out.frame.racePhase == .racing || out.frame.racePhase == .banner
         if model.racing != keys { model.racing = keys }
         if model.raceResult != loop.result { model.raceResult = loop.result }

@@ -296,6 +296,36 @@ final class RaceTests: XCTestCase {
         print("arrows: gates \(nexts), the turn line \(lines.first ?? "none") to \(lines.last ?? "none")")
     }
 
+    /// What VoiceOver is told through a race: the count and Go, the 3, 2, 1 after a pause, the bend
+    /// once when its line first shows (not at every ten metres), and the result at the line.
+    func testWhatVoiceOverIsTold() throws {
+        XCTAssertEqual(DriveLoop.speech("Left · 170 m"), "Left, 170 m")
+        XCTAssertEqual(DriveLoop.speech("Grab the NOS · tap Boost"), "Grab the NOS, tap Boost")
+        let loop = try makeLoop(.race(rivals: 3, seed: 7))
+        loop.autodrive = true
+        let inputs = DriveLoop.Inputs()
+        var spoken: [String] = []
+        // the count, Go and ten seconds of the race
+        for _ in 0..<Int(13.0 / Self.display) { spoken += loop.update(dt: Self.display, inputs: inputs).spoken }
+        XCTAssertEqual(spoken, ["3", "2", "1", "Go"])
+        // paused and resumed: the game's count-in, a digit each half second
+        spoken += loop.update(dt: Self.display, inputs: inputs, commands: [.pause]).spoken
+        spoken += loop.update(dt: Self.display, inputs: inputs, commands: [.resume]).spoken
+        for _ in 0..<180 { spoken += loop.update(dt: Self.display, inputs: inputs).spoken }
+        XCTAssertEqual(spoken, ["3", "2", "1", "Go", "3", "2", "1"])
+        // on to the line
+        var result: RaceResult?
+        for _ in 0..<Int(90.0 / Self.display) {
+            let out = loop.update(dt: Self.display, inputs: inputs)
+            spoken += out.spoken
+            if out.phase == .finished { result = loop.result; break }
+        }
+        let line = try XCTUnwrap(result)
+        XCTAssertEqual(spoken.count, 9, "\(spoken)")
+        XCTAssertTrue(["Left, 180 m", "Left, 170 m", "Left, 160 m", "Left, 150 m"].contains(spoken[7]), "the bend, once: \(spoken)")
+        XCTAssertEqual(spoken[8], "\(line.title), \(String(format: "%.1f seconds", line.seconds)), You earned $1,000")
+    }
+
     func testTheCountHoldsTheCarAndAControllerRaces() throws {
         let loop = try makeLoop(.race(rivals: 1, seed: 3))
         var inputs = DriveLoop.Inputs()
