@@ -49,6 +49,7 @@ import { clipStripes } from './embarcadero/markings.js';
 import { CURB_BASE_LIFT } from './curbs.mjs';
 import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
+import { skyLightTarget } from './look/sky-light.js'; // (env-reflections: the sky's own light in place of the street HDR, above Low)
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
@@ -376,7 +377,7 @@ async function start() {
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
       loadWorld(fetch, openingPack, extras?.tables).then(r => (markLoad('got-world'), r)),
       loadCab(openTop, null, openingCab).then(r => (markLoad('got-cab'), r)),
-      addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
+      (low ? addReflection(renderer) : Promise.resolve(skyLightTarget() ?? addReflection(renderer))).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance({ ferryStart: startPick?.opening }),
     ]);
   const streetFirst = prioritizeStreet();
@@ -386,7 +387,7 @@ async function start() {
   walkingModels.catch(() => {});
   const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
-    surveyedIsland: true, environment: false, shadows: !low,
+    surveyedIsland: true, environment: false, shadows: !low, skyLight: env,
     everyFrameReflections: () => cinemaFrames,
   });
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
@@ -1457,7 +1458,7 @@ async function start() {
     if (instant) rideLight = rideLightTarget;
     cab.setWeather(lamps, weather, {instant});
     for (const pending of rideViews.values()) pending.then(view => view.setWeather(lamps, weather, {instant}));
-    // The route uses a sunset HDR. Reduce its fill as the sky fades to night.
+    // The route's environment map (the sky light above Low, a street HDR on Low). Reduce its fill as the sky fades to night.
     reflectionIntensity = weather === 'night' ? PRESETS.night.envIntensity : 0.34;
     if (instant) scene.environmentIntensity = reflectionIntensity;
     sky.setWeather(weather, { instant });
