@@ -14,7 +14,7 @@
 // a Playground run), with the driving HUD itself, in photo mode and in trailer shots; the notes stay (they
 // hold their own queue). A slot child with data-hold="keep" stays shown in a hold. Nothing in the columns
 // takes a click unless it sets pointer-events:auto itself. With ?perf=1 the test line sits where the left
-// column begins, so the column starts lower.
+// column begins, so the column starts lower (on a desktop only: the phone places win over it).
 import { addStyle, el } from './ui.js';
 
 const CSS = `
@@ -31,11 +31,11 @@ const CSS = `
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
    middle; the right column is under the Menu, Photo and Playground buttons. Portrait: under the street card. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
-  #loops-hud .loops-col[data-slot=left]{top:8px;left:50%;transform:translateX(-50%);width:min(270px,38vw);align-items:center}
+  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:50%;transform:translateX(-50%);width:min(270px,38vw);align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
 }
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
-  #loops-hud .loops-col[data-slot=left]{top:232px;left:10px;width:min(250px,calc(100vw - 20px))}
+  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:232px;left:10px;width:min(250px,calc(100vw - 20px))}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:10px;width:min(190px,calc(50vw - 14px))}
 }
 `;
