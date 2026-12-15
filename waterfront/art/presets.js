@@ -24,9 +24,14 @@ export const PRESETS = {
     sun: { azimuth: 296, elevation: 2.4, color: '#ffa450', intensity: 4.6, disc: 22, radius: 0.42 },
     hemi: { sky: '#7c94d0', ground: '#55443b', intensity: 1.45 },
     envIntensity: 0.55,
+    // (dusk horizon, 2026-12-15; art/sky.spec-node.mjs) the stops were set for a blend in linear light, where the
+    // bright peach of the low sky carried most of the way up to the mid stop. In OkLab it greyed out above 8 degrees, so
+    // the haze and mid stops sit higher (5 and 25 degrees, were 4 and 20) and their two colours are refitted so the sky
+    // away from the sun keeps its look (0.011 rms OkLab); the haze toward the sun is a deeper peach (was #f1c99f), so
+    // 6 to 13 degrees up it has the colour strength the linear blend gave it (OkLab chroma 0.04 to 0.055), now amber
     sky: {
-      zenith: '#162b62', mid: '#4b67a3', horizon: '#7b7f9d', horizonSun: '#f2a271',
-      haze: '#ad97ae', hazeSun: '#f1c99f', warmPow: 2.6, stops: [4, 20],
+      zenith: '#162b62', mid: '#395b9c', horizon: '#7b7f9d', horizonSun: '#f2a271',
+      haze: '#a494af', hazeSun: '#f3c293', warmPow: 2.6, stops: [5, 25],
       glow: { tint: '#ffb27a', wide: 0.55, mid: 0.9, tight: 4.5 },
       band: [0, 1.2], ground: '#20232c',
     },

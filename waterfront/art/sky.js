@@ -15,7 +15,11 @@ import { STARLIGHT } from './starlight.js';
 //                  optical depth that dims it for a low sun: exp(-broadHaze / sin(sun elevation))
 //   liftPower      the glow's tint high in the sky is the sun tint to this power (less air, less reddening),
 //                  reached liftTop (sin elevation) above the horizon; the horizon keeps the preset's tint
-export const SKY_GLOW = Object.freeze({ aureole: 0.012, core: 0.0003, broad: 0.064, broadGain: 5, broadHaze: 0.3, liftPower: 0.3, liftTop: 0.25 });
+//   liftAir        (dusk-horizon 2026-12-15) the air mass of the view path that reddens the horizon glow. Looking up
+//                  shortens only that path; the sunlight crosses its own air mass m (Kasten-Young) whatever the
+//                  view, so the power is m / (m + liftAir): a high sun (m 1.7) keeps liftPower, a setting one
+//                  (m 17 at 2.4 degrees) about 0.8, and its glow stays amber above the horizon (glowLiftPower)
+export const SKY_GLOW = Object.freeze({ aureole: 0.012, core: 0.0003, broad: 0.064, broadGain: 5, broadHaze: 0.3, liftPower: 0.3, liftTop: 0.25, liftAir: 4 });
 /** A number as a GLSL float literal. */
 const glf = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
@@ -420,13 +424,28 @@ export const fromSkyQ = (q) => mul3(LMS_RGB, q.map((v) => v * v * v)).map((v) =>
 /** HG phase normalised to 1 toward the sun (fcLobe); om = 1 - cos(angle to the sun). */
 export const skyLobe = (k, om) => { const x = k / (k + om); return x * Math.sqrt(x); };
 
+/** Relative air mass toward a body sin(elevation) `y` up (Kasten-Young 1989; the horizon's 38 below it). */
+export function airMass(y) {
+  const e = Math.asin(Math.min(1, Math.max(0, y))) * (180 / Math.PI);
+  return 1 / (Math.sin(e * (Math.PI / 180)) + 0.50572 * (e + 6.07995) ** -1.6364);
+}
+/**
+ * The power that takes the glow's horizon tint to its tint high in the sky, for a sun sin(elevation) `y` up: the
+ * share of the horizon glow's reddening that the sunlight's own path makes, m / (m + liftAir), never below liftPower.
+ */
+export function glowLiftPower(y) {
+  const m = airMass(y);
+  return Math.max(SKY_GLOW.liftPower, m / (m + SKY_GLOW.liftAir));
+}
+
 const gradients = new WeakMap();
 /** The values setSkyGradient uploads for a resolved preset state: { q: six stops, mie: [r, g, b, gain] }. */
 export function skyGradient(s) {
   let g = gradients.get(s);
   if (!g) {
     const q = [s.horizon, s.horizonSun, s.haze, s.hazeSun, s.mid, s.zenith].map(toSkyQ);
-    const lift = s.sunTint.map((v) => Math.max(v, 1e-4) ** SKY_GLOW.liftPower);
+    const power = glowLiftPower(s.sunDir[1]);
+    const lift = s.sunTint.map((v) => Math.max(v, 1e-4) ** power);
     const gain = s.glowMid * SKY_GLOW.broadGain * Math.exp(-SKY_GLOW.broadHaze / Math.max(s.sunDir[1], 0.02));
     g = { q, mie: [...lift, gain] };
     gradients.set(s, g);

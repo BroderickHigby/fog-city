@@ -9,7 +9,7 @@ import { resolvePreset } from '../atmosphere.js';
 import { acesFilmic, linearToSrgb } from './tonemap.js';
 import {
   SKY_PARS, SKY_FUNCS, SKY_GLOW, createSkyUniforms, createSkyMaterial, toSkyQ, fromSkyQ, skyGradient,
-  setSkyGradient, skyRadiance, horizonRadiance, skyLobe,
+  setSkyGradient, skyRadiance, horizonRadiance, skyLobe, airMass, glowLiftPower,
 } from './sky.js';
 
 const RAD = Math.PI / 180;
@@ -77,10 +77,52 @@ test('dusk above the sun runs peach, pale gold, pale grey, blue: never mauve', (
   for (let el = 3; el <= 30; el += 1) {
     const rgb = display(skyRadiance(s, dir(az, Math.sin(el * RAD)))), [a, b] = oklab(rgb);
     const hue = Math.atan2(b, a) / RAD, chroma = Math.hypot(a, b);
-    // mauve and pink hues (OkLab -55 to 20 degrees; violet is -33) may only be a near-grey there
-    // (the old RGB blend reached 199,164,179: chroma 0.046)
-    if (hue > -55 && hue < 20) assert.ok(chroma < 0.025, `${el} degrees: ${rgb.map(Math.round)} chroma ${chroma.toFixed(3)}`);
+    // mauve and pink hues (OkLab -45 to 20 degrees; violet is -33) may only be a pale tint there (the old RGB blend
+    // reached 199,164,179: chroma 0.046). (dusk horizon 2026-12-15: was -55 to 20 and 0.025. The amber glow now
+    // reaches 15 degrees, so the turn to blue just above it passes a pale rose-grey, about 0.032; the blue-violet
+    // from -55 to -45 degrees is the blue sky beginning, at 19 degrees.)
+    if (hue > -45 && hue < 20) assert.ok(chroma < 0.035, `${el} degrees: ${rgb.map(Math.round)} chroma ${chroma.toFixed(3)}`);
+    // up to 12 degrees the glow is amber and plainly coloured, not the pale grey the OkLab blend made of it
+    if (el >= 5 && el <= 12) assert.ok(hue > 40 && hue < 85 && chroma > 0.03, `${el} degrees amber: ${rgb.map(Math.round)} hue ${hue.toFixed(0)} chroma ${chroma.toFixed(3)}`);
   }
+});
+
+test('dusk: warm toward the sun up to the mid sky, while the side away from it keeps its colours', () => {
+  // The dusk stops before they moved (4 and 20 degrees; haze #ad97ae, hazeSun #f1c99f, mid #4b67a3) and with the old
+  // glow lift (0.3): the integration head's look (95c6a86), against which the new stops were fitted away from the sun.
+  const old = resolvePreset({ ...PRESETS.dusk, sky: { ...PRESETS.dusk.sky, haze: '#ad97ae', hazeSun: '#f1c99f', mid: '#4b67a3', stops: [4, 20] } });
+  const g = skyGradient(old);
+  g.mie = [...old.sunTint.map((v) => Math.max(v, 1e-4) ** SKY_GLOW.liftPower), g.mie[3]];
+  const s = states.dusk, az = sunAz(s);
+  const lab = (rgb) => toSkyQ(rgb.map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }));
+  // (OkLab distance from the cube-root LMS: the same linear map toSkyQ's stops go through)
+  const okl = (q) => [0.2104542553 * q[0] + 0.7936177850 * q[1] - 0.0040720468 * q[2], 1.9779984951 * q[0] - 2.4285922050 * q[1] + 0.4505937099 * q[2], 0.0259040371 * q[0] + 0.7827717662 * q[1] - 0.8086757660 * q[2]];
+  const dE = (x, y) => { const p = okl(lab(x)), q = okl(lab(y)); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+  let sum = 0, n = 0;
+  for (let off = 90; off <= 180; off += 15) for (let el = 0; el <= 40; el += 2) {
+    const d = dir(az + off * RAD, Math.sin(el * RAD)), e = dE(display(skyRadiance(s, d)), display(skyRadiance(old, d)));
+    assert.ok(e < 0.03, `away from the sun ${off}/${el}: dE ${e.toFixed(3)}`);
+    sum += e * e; n++;
+  }
+  assert.ok(Math.sqrt(sum / n) < 0.013, `rms ${Math.sqrt(sum / n).toFixed(4)}`);
+  // toward the sun, 8 to 16 degrees up and up to 30 degrees aside: warmer (red over blue) by at least 8 codes
+  for (const off of [0, 15, 30]) for (const el of [8, 12, 16]) {
+    const d = dir(az + off * RAD, Math.sin(el * RAD)), a = display(skyRadiance(s, d)), b = display(skyRadiance(old, d));
+    assert.ok((a[0] - a[2]) - (b[0] - b[2]) >= 8, `${off}/${el}: ${a.map(Math.round)} vs ${b.map(Math.round)}`);
+  }
+  // 6 to 13 degrees up, 0 to 45 degrees aside: the colour strength the old RGB blend had there (OkLab chroma 0.04 to
+  // 0.056, the integration head 0.019 to 0.036)
+  const chroma = (rgb) => { const p = okl(lab(rgb)); return Math.hypot(p[1], p[2]); };
+  for (const off of [0, 15, 30, 45]) {
+    let c = 0, c0 = 0;
+    for (let el = 6; el <= 13; el++) {
+      const d = dir(az + off * RAD, Math.sin(el * RAD));
+      c += chroma(display(skyRadiance(s, d))) / 8; c0 += chroma(display(skyRadiance(old, d))) / 8;
+    }
+    assert.ok(c > 0.038 && c > c0 + 0.008, `${off} degrees aside: chroma ${c.toFixed(3)} (was ${c0.toFixed(3)})`);
+  }
+  // the horizon itself, which the scene fog, the far land and the bay's haze follow, does not move
+  for (let off = 0; off < 360; off += 30) close(skyRadiance(s, dir(az + off * RAD, 0)), skyRadiance(old, dir(az + off * RAD, 0)), 1e-9, `horizon ${off}`);
 });
 
 test('the horizon colour the scene fog follows is the sky at elevation 0', () => {
@@ -112,10 +154,35 @@ test('forward scattering: a high sun brightens its side of the sky in its own hu
   assert.ok(skyLobe(SKY_GLOW.broad, 1 - Math.cos(30 * RAD)) < 0.5);
 });
 
-test('the glow is reddened on the horizon and yellower high in the sky', () => {
+test('the glow is reddened on the horizon and yellower high in the sky, less so the lower the sun', () => {
+  // the lifted tint is the horizon tint to the power glowLiftPower gives for the sun's elevation
+  for (const [id, s] of Object.entries(states)) {
+    const { mie } = skyGradient(s);
+    assert.deepEqual(mie.slice(0, 3), s.sunTint.map((v) => Math.max(v, 1e-4) ** glowLiftPower(s.sunDir[1])), id);
+    // a warm glow (the sun's, not the moon's blue-white) is never redder up high than on the horizon
+    if (s.sunTint[0] >= s.sunTint[2]) assert.ok(mie[1] / mie[0] >= s.sunTint[1] / s.sunTint[0] - 1e-12, `${id}: never redder than the horizon`);
+  }
+  // Kasten-Young: 1 at the zenith, 38 on the horizon (and below it), 17.5 for the dusk sun 2.4 degrees up
+  assert.ok(Math.abs(airMass(1) - 1) < 2e-3 && Math.abs(airMass(0) - 37.92) < 0.05 && airMass(-0.07) === airMass(0));
+  assert.ok(Math.abs(airMass(Math.sin(2.4 * RAD)) - 17.5) < 0.1);
+  // a high sun lifts as before (clear: the tuned 0.3, so the afternoon sky is unchanged), a setting one barely:
+  // its light crossed some 17 air masses to reach the haze, looking up only shortens the view's 4
+  assert.equal(glowLiftPower(states.clear.sunDir[1]), SKY_GLOW.liftPower);
+  const dusk = glowLiftPower(states.dusk.sunDir[1]);
+  assert.ok(dusk > 0.78 && dusk < 0.85, `dusk ${dusk}`);
+  let last = 0;
+  for (let e = 90; e >= -6; e -= 1) {
+    const p = glowLiftPower(Math.sin(e * RAD));
+    assert.ok(p >= last - 1e-12 && p <= 1, `lower sun, less lift: ${e} degrees ${p}`);
+    last = p;
+  }
   const s = states.dusk, { mie } = skyGradient(s);
-  assert.ok(mie[1] / mie[0] > s.sunTint[1] / s.sunTint[0] + 0.2, 'lifted tint has more green');
-  assert.deepEqual(mie.slice(0, 3), s.sunTint.map((v) => Math.max(v, 1e-4) ** SKY_GLOW.liftPower));
+  assert.ok(mie[1] / mie[0] > s.sunTint[1] / s.sunTint[0] + 0.05, 'still a little yellower high up');
+});
+
+test('the clear afternoon sky is exactly as before (the glow lift keeps its tuned power for a high sun)', () => {
+  const s = states.clear, { mie } = skyGradient(s);
+  assert.deepEqual(mie.slice(0, 3), s.sunTint.map((v) => Math.max(v, 1e-4) ** 0.3));
 });
 
 test('setSkyGradient uploads six OkLab stops and the scatter values', () => {
