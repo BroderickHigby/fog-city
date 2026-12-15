@@ -10,19 +10,36 @@
 // View culling (src/render/pass-cull.ts, when the scene has a screen render): the far batch keeps its
 // instance indices for every reader and writer (getMatrixAt and setMatrixAt address a source copy by
 // lamp index), but at each screen render it draws only the lamps in view that are not in the near
-// batch, and the near batch only its lamps in view. The lamps cast no shadow, so the colour view is
+// batch, and the near batch only its lamps in view. Neither batch casts a shadow, so the colour view is
 // the only test (without its top plane on a wet road), with a size rule: a lamp under half a pixel on
 // screen is left out (the night glare sprites still mark far lamps).
+//
+// Sun shadows: frames and lenses of both batches receive the sun's shadow (a pole in a building's shade
+// is not sunlit; receiveShadow is a uniform). A third, shadow-only batch (waterfront-<style>-shadow)
+// casts: the LOD1 frame (pole, arm and head, about 550 triangles) of each lamp that can shade the view,
+// in the sun's shadow pass only (splitCounts: no instance in any other pass, where three issues no
+// draw for none; while it holds no lamp it is no shadow caster at all). It shares the far frames'
+// geometry, material and instance colour (white), so its colour program is theirs and its shadow
+// program is three's instanced depth one with an instance colour and a map, which the furniture kit's
+// tinted props and the painted cars already use: no program of its own. Cost: at most one shadow draw
+// a style while such lamps are in the sun's light box, none without shadows (Low). With view culling
+// it holds the SHADOW_LAMPS nearest lamps in the light box whose shadow is at least INSTANCE_PX on
+// screen (pass-cull.ts shadowPx); without, the SHADOW_LAMPS nearest within SHADOW_RANGE_M. It copies
+// the far frames' poses, so a fallen lamp's shadow lies with it.
 //
 // Night glare: a flat LED lens seen edge-on from the road is one pixel tall, so each lamp also gets a
 // camera-facing additive point sprite at its lens (one THREE.Points per style, named
 // waterfront-<style>-glare). It follows the emitter instance, so a fallen lamp loses it.
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { INSTANCE_GLOW_PX, colorInside, markRange, passCullFor, screenPx } from '../src/render/pass-cull.ts';
+import { INSTANCE_GLOW_PX, INSTANCE_PX, colorInside, markRange, passCullFor, screenPx, shadowInside, shadowPx, splitCounts } from '../src/render/pass-cull.ts';
 
 export const LAMP_MODELS = { mast: 'models/street/lamp-cobra', lantern: 'models/street/lamp-marina-lantern' };
 const NEAR = 10, NEAR_RANGE = 140;
+/** At most this many lamps of a style cast the sun's shadow at once (the sun's light box holds 10 to 30). */
+export const SHADOW_LAMPS = 48;
+/** Without view culling, the lamps this near the camera cast (the light box reaches about 100 m). */
+export const SHADOW_RANGE_M = 130;
 const LENS_GLOW = { clear: 0, fog: 0.55, dusk: 1.0 };
 const GLARE = { clear: 0, fog: 0.5, dusk: 0.8 }, GLARE_NIGHT = 0.95;
 // sprite size in metres, colour, and how far below the lens centre the sprite sits
@@ -106,6 +123,55 @@ function hideable(material) {
   return material;
 }
 
+/**
+ * Of `n` candidate lamps (indices in `list`, squared distances by lamp index in `d2`), the `cap` nearest,
+ * moved to the front of `list` (in place); returns how many cast. Pure, for the spec.
+ */
+export function nearestLamps(list, n, d2, cap) {
+  if (n <= cap) return n;
+  list.subarray(0, n).sort((a, b) => d2[a] - d2[b]);
+  return cap;
+}
+
+// The shadow-only batch (see the header). `far` is the far frames' batch, `lamps` its number of lamps:
+// the caster shares its geometry, material and (with a white instance colour) its shader program.
+function shadowCaster(scene, style, far, lamps) {
+  const cap = Math.max(1, Math.min(SHADOW_LAMPS, lamps));
+  const mesh = new T.InstancedMesh(far.geometry, far.material, cap);
+  mesh.name = `waterfront-${style}-shadow`;
+  // castShadow only while it holds lamps: with none it stays out of the shadow pass altogether
+  mesh.castShadow = false;
+  // as the far frames (the colour pass binds their program with no instance: no uniform to switch back)
+  mesh.receiveShadow = true;
+  // the lamps it holds are chosen for the sun's light box below; three's own test would use their union
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  const white = new T.Color(1, 1, 1);
+  for (let i = 0; i < cap; i++) mesh.setColorAt(i, white);
+  mesh.count = 0;
+  let casting = 0;
+  splitCounts(mesh, () => 0, () => casting);
+  scene.add(mesh);
+  const list = new Int32Array(Math.max(1, lamps)), d2 = new Float64Array(Math.max(1, lamps)), matrix = new T.Matrix4();
+  return {
+    mesh, list, d2,
+    /** Cast for the first `n` lamps of `list` (the nearest `cap` of them), in their far-batch poses. */
+    cast(n) {
+      const k = nearestLamps(list, n, d2, cap), dst = mesh.instanceMatrix.array;
+      let changed = k !== casting;
+      for (let p = 0; p < k; p++) {
+        far.getMatrixAt(list[p], matrix);
+        const e = matrix.elements;
+        for (let j = 0; j < 16; j++) if (dst[p * 16 + j] !== e[j]) { changed = true; dst[p * 16 + j] = e[j]; }
+      }
+      if (changed && k) markRange(mesh.instanceMatrix, 0, k * 16);
+      casting = k;
+      mesh.castShadow = k > 0;
+      return k;
+    },
+  };
+}
+
 function swap(mesh, geometry, material) {
   mesh.geometry = geometry;
   if (material) mesh.material = material;
@@ -142,10 +208,12 @@ function install(scene, style, batch, hi, lo, state) {
     mesh.name = `waterfront-${style}-${part}-near`;
     mesh.count = 0;
     mesh.frustumCulled = false;
+    mesh.receiveShadow = part !== 'emitters';
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     scene.add(mesh);
     return mesh;
   });
+  pole.receiveShadow = head.receiveShadow = true;
   const glare = glareSprites(scene, style, pole.count, lo.lens.geometry);
   const eye = new T.Vector3(), matrix = new T.Matrix4();
   // A small per-lamp tint (a stable hash of the lamp index): a row of lamps 29 m apart then does not read
@@ -157,6 +225,8 @@ function install(scene, style, batch, hi, lo, state) {
   };
   for (let i = 0; i < pole.count; i++) pole.setColorAt(i, tintOf(i));
   if (pole.instanceColor) pole.instanceColor.needsUpdate = true;
+  // (after the tint: the caster's program is the far frames' one, with an instance colour)
+  const shadow = shadowCaster(scene, style, pole, points.length);
   let chosen = [];
   // The nearest lamps to the camera move to LOD0. Without view culling their LOD1 copies hide
   // (lampHide, by lamp index); with it they are left out of the far list instead.
@@ -192,6 +262,13 @@ function install(scene, style, batch, hi, lo, state) {
     if (culling) return;
     if (selectNear(camera)) hide.needsUpdate = true;
     writeNear(chosen);
+    // Without view culling the nearest lamps cast (for the next shadow pass: this one has run).
+    let n = 0;
+    for (let i = 0; i < points.length; i++) {
+      const d = (points[i].x - eye.x) ** 2 + (points[i].z - eye.z) ** 2;
+      if (d < SHADOW_RANGE_M * SHADOW_RANGE_M) { shadow.list[n++] = i; shadow.d2[i] = d; }
+    }
+    shadow.cast(n);
     if (glare.visible) glare.follow(emitter);
   };
   const passCull = scene.isScene ? passCullFor(scene) : null;
@@ -254,6 +331,17 @@ function install(scene, style, batch, hi, lo, state) {
         heldCount = n;
       }
       for (const mesh of far) mesh.count = n;
+      // The casters: lamps in the sun's light box whose shadow is big enough to see (none without shadows).
+      let s = 0;
+      if (views.shadowMode !== 'none') for (let i = 0; i < count; i++) {
+        matrix.fromArray(source[0], i * 16);
+        centre.copy(foot.center).applyMatrix4(matrix);
+        const r = reach * matrix.getMaxScaleOnAxis();
+        if (shadowInside(views, centre.x, centre.y, centre.z, r) === 0 || shadowPx(views, centre.x, centre.y, centre.z, r) < INSTANCE_PX) continue;
+        shadow.list[s++] = i;
+        shadow.d2[i] = centre.distanceToSquared(views.eye);
+      }
+      shadow.cast(s);
       if (glare.visible) glare.follow(emitter);
     } });
   }

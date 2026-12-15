@@ -148,6 +148,9 @@ export function createRoadside(scene, route, world, curbs, roads) {
       mesh.setMatrixAt(i, arm.matrix);
     });
     mesh.computeBoundingSphere();
+    // Poles, pendants and stones take the sun's shadow: a lamp in a building's or a palm's shade is not
+    // sunlit (a uniform, no program of its own). Cobra and lantern shadows: street-lamp-models.js.
+    mesh.receiveShadow = true;
     scene.add(mesh);
     return mesh;
   }
