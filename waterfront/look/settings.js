@@ -12,7 +12,10 @@
 //   ao        screen-space ambient occlusion from the depth buffer: `scale` is its resolution against
 //             the screen, `samples` taps a pixel, `radius` metres at the camera, growing by `radiusPerMetre`
 //             of distance up to `maxRadius` (so a street corner and a whole block both get shade),
-//             `intensity` and `power` its strength, `fade` the distance (m) where it has gone.
+//             `intensity` and `power` its strength, `fade` the distance (m) where it has gone. It is sky
+//             occlusion (look/post.js): `direct` is the share of it still applied to direct sunlight (0: the
+//             sun's share of a sunlit face is left alone, as in a modern engine; 1: every light dimmed alike),
+//             `bounce` 1 lets a crevice pass its own colour on (bright surfaces less black), 0 grey.
 //   shadow    the sun's one shadow map, fitted to what the camera sees: `distance` metres ahead at street
 //             level, plus `heightGain` metres for each metre the camera is above the ground, at most
 //             `maxDistance`; `mapSize` texels, `radius` filter softness in texels, `edge` share of the map
@@ -94,7 +97,7 @@ const CINEMA = {
 const TABLE = {
   low: {
     post: false, msaa: 0,
-    ao: { on: false, scale: 0.5, samples: 0, radius: 0.6, radiusPerMetre: 0.012, maxRadius: 8, intensity: 0, power: 1, bias: 0.02, fade: 1600 },
+    ao: { on: false, scale: 0.5, samples: 0, radius: 0.6, radiusPerMetre: 0.012, maxRadius: 8, intensity: 0, power: 1, bias: 0.02, fade: 1600, direct: 0.25, bounce: 1 },
     shadow: { on: false, mapSize: 1024, distance: 60, heightGain: 0, maxDistance: 60, radius: 1, edge: 0.05, intensity: 0.7 },
     anisotropy: 4, mipBias: 0,
     sharpen: 0,
@@ -106,7 +109,7 @@ const TABLE = {
   // a car beside the camera was smeared bands, and Safari runs every Mac at this level)
   medium: {
     post: true, msaa: 2,
-    ao: { on: true, scale: 0.5, samples: 8, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.12, fade: 2200 },
+    ao: { on: true, scale: 0.5, samples: 8, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.12, fade: 2200, direct: 0.25, bounce: 1 },
     shadow: { on: true, mapSize: 3072, distance: 80, heightGain: 2.2, maxDistance: 450, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 8, mipBias: -0.2,
     sharpen: 0.3,
@@ -115,7 +118,7 @@ const TABLE = {
   },
   high: {
     post: true, msaa: 4,
-    ao: { on: true, scale: 0.5, samples: 12, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.12, fade: 2200 },
+    ao: { on: true, scale: 0.5, samples: 12, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.12, fade: 2200, direct: 0.25, bounce: 1 },
     shadow: { on: true, mapSize: 3072, distance: 80, heightGain: 2.2, maxDistance: 450, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 16, mipBias: -0.2,
     sharpen: 0.3,
@@ -124,7 +127,7 @@ const TABLE = {
   },
   ultra: {
     post: true, msaa: 4,
-    ao: { on: true, scale: 1, samples: 16, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.1, fade: 2600 },
+    ao: { on: true, scale: 1, samples: 16, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.1, fade: 2600, direct: 0.25, bounce: 1 },
     shadow: { on: true, mapSize: 4096, distance: 150, heightGain: 4, maxDistance: 1000, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 16, mipBias: -0.3,
     sharpen: 0.35,
@@ -134,7 +137,7 @@ const TABLE = {
   // the trailer level: ultra's light and shade, a finer picture, and the cinema finish
   cinema: {
     post: true, msaa: 4,
-    ao: { on: true, scale: 1, samples: 16, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.1, fade: 2600 },
+    ao: { on: true, scale: 1, samples: 16, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.1, fade: 2600, direct: 0.25, bounce: 1 },
     shadow: { on: true, mapSize: 4096, distance: 150, heightGain: 4, maxDistance: 1000, radius: 2.5, edge: 0.06, intensity: 1 },
     // (mip bias +0.25 and a light sharpen: the trailer's frames are still pictures of fine window grids on
     // dark towers, which shimmer and look noisy close up at a negative bias; trailer review 2026-12-01)

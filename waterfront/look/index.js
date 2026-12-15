@@ -198,6 +198,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     scene.environmentIntensity = envBefore;
     const { calls, triangles, points, lines } = renderer.info.render;
     const fogDensity = scene.fog?.isFogExp2 ? scene.fog.density : 0;
+    // (the occlusion leaves the sun's share of a sunlit face alone: look/post.js)
+    post.setLight(sun, hemi, scene.environment ? envBefore * (weatherLook(s, sky?.weather).env ?? 1) : 0);
     if (cinema && s.cinema?.on) {
       if (!lights) lights = cinemaLights(scene, s.cinema.lights);
       lights.tick();
