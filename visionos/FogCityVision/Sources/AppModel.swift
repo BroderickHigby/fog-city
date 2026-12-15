@@ -25,6 +25,8 @@ final class AppModel {
 
     var phase: Phase = .launcher
     let drive: Drive
+    /// The game's credits (the slice's: the web game's own list and pages), for the launcher.
+    let credits: Credits?
     var status = ""
     var hud = HUD()
     var commands: [Command] = []
@@ -96,6 +98,7 @@ final class AppModel {
         let d = UserDefaults.standard
         let slice = Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json").flatMap { try? SliceData.load($0) }
         drive = Drive(name: slice?.drive.name ?? "", finishName: slice?.drive.finishName ?? "")
+        credits = slice?.credits
         controlMode = ControlMode(rawValue: d.string(forKey: Keys.controls) ?? "") ?? .assisted
         comfort = (d.data(forKey: Keys.comfort)).flatMap { try? JSONDecoder().decode(ComfortSettings.self, from: $0) } ?? ComfortSettings()
         // radio.js: music off unless chosen, the host's voice on, host A by default

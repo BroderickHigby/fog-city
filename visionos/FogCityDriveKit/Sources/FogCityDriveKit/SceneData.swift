@@ -55,9 +55,50 @@ public struct SliceData: Decodable {
     public var drive: Drive
     public var props: [Prop]
     public var audio: Audio
+    /// The game's credits, for the launcher.
+    public var credits: Credits?
 
     public static func load(_ url: URL) throws -> SliceData {
         try JSONDecoder().decode(SliceData.self, from: Data(contentsOf: url))
+    }
+}
+
+/// The game's credits as the slice carries them (visionos/tools/credits.mjs): the list the web
+/// game's menu shows, built by the game's own renderer, then the pages that list links to (the
+/// storefront photographs, the Bay FM music). A line is runs of text, some of them links.
+public struct Credits: Decodable, Equatable {
+    public struct Run: Decodable, Equatable {
+        public var text: String
+        public var url: String?
+        public init(text: String, url: String? = nil) {
+            self.text = text
+            self.url = url
+        }
+    }
+    public struct Section: Decodable, Equatable {
+        public var title: String
+        /// 1: one of the game's groups, or a linked page's own heading; 2: a heading within a page.
+        public var level: Int
+        public var lines: [[Run]]
+    }
+    /// The list's name in the game's menu ("Credits").
+    public var title: String
+    /// The notice the game's menu always shows: "Map data © OpenStreetMap contributors (ODbL)".
+    public var mapNotice: [Run]
+    public var sections: [Section]
+
+    /// A line's words alone.
+    public static func plain(_ line: [Run]) -> String { line.map(\.text).joined() }
+
+    /// A line as text whose linked runs open their pages.
+    public static func attributed(_ line: [Run]) -> AttributedString {
+        var out = AttributedString()
+        for run in line {
+            var part = AttributedString(run.text)
+            if let address = run.url, let url = URL(string: address) { part.link = url }
+            out.append(part)
+        }
+        return out
     }
 }
 

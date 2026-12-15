@@ -328,3 +328,28 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   assert.ok(core.includes('const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);'));
   assert.ok(core.includes('scrapeLoop = underbodyLoop(heard.scrape);'));
 });
+
+test('the credits are still laid out and wired as the game\'s menu does it (waterfront/credits)', async () => {
+  // (the map notice the menu always shows, which visionos/tools/credits.mjs words the same way)
+  const index = read('waterfront/credits/index.js');
+  assert.ok(index.includes('const entry = GAME_CREDITS[0].entries[0];'), 'the notice is the list\'s first entry');
+  assert.ok(index.includes("a.href = entry.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = entry.who;"), 'its name is the link');
+  assert.ok(index.includes("osm.append(doc.createTextNode('Map data '), a, doc.createTextNode(' (ODbL)'));"), 'worded "Map data … (ODbL)"');
+  assert.ok(index.includes("import radioCredits from '../assets/radio/credits.html?url&no-inline';"), 'the Bay FM page');
+  assert.ok(index.includes('const panel = renderGameCredits(doc, GAME_CREDITS, { radio: radioCredits });'), 'handed to the renderer as "radio"');
+  const tool = read('visionos/tools/credits.mjs');
+  assert.ok(tool.includes("const mapNotice = tidy([{ text: 'Map data ' }, { text: osm.who, url: osm.url }, { text: ' (ODbL)' }]);"));
+  assert.ok(tool.includes('const osm = GAME_CREDITS[0].entries[0];'));
+  // (the renderer is the game's own; the exporter reads what it builds: a summary, then a heading,
+  // an optional note and a list for each group, a "more" link as a list item holding one link)
+  const render = read('waterfront/credits/render.mjs');
+  assert.ok(render.includes("const summary = doc.createElement('summary'); summary.textContent = 'Credits';"));
+  assert.ok(render.includes("const title = doc.createElement('h3'); title.textContent = group.title;"));
+  assert.ok(render.includes("if (note) { const p = doc.createElement('p'); p.className = 'fc-credit-note'; p.textContent = note; root.append(p); }"));
+  assert.ok(render.includes('item.append(link(hrefs[more.href] || more.href, more.label));'));
+  assert.ok(tool.includes("import { renderGameCredits } from '../../waterfront/credits/render.mjs';"), 'the exporter runs the game\'s renderer');
+  // (and the app shows what the slice carries, not a list of its own)
+  const launcher = read('visionos/FogCityVision/Sources/LauncherView.swift');
+  assert.ok(launcher.includes('Text(Credits.attributed(credits.mapNotice))') && launcher.includes('ForEach(Array(credits.sections.enumerated()), id: \\.offset)'));
+  assert.ok(read('visionos/FogCityVision/Sources/AppModel.swift').includes('credits = slice?.credits'));
+});

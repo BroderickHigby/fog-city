@@ -50,6 +50,57 @@ final class SceneTests: XCTestCase {
         XCTAssertFalse(scene.files.isEmpty)
     }
 
+    /// The launcher's credits are the game's own (visionos/tools/credits.mjs; the Node check
+    /// credits.spec-node.mjs holds them to the game's list and pages): they decode, every link is
+    /// an address the system can open, and a line's words and links are all in what is shown.
+    func testTheSliceCarriesTheGamesCredits() throws {
+        let slice = try SliceData.load(Paths.slice)
+        let credits = try XCTUnwrap(slice.credits, "the slice has no credits: run node visionos/tools/export-slice.mjs")
+        XCTAssertEqual(credits.title, "Credits")
+        XCTAssertEqual(Credits.plain(credits.mapNotice), "Map data © OpenStreetMap contributors (ODbL)")
+        XCTAssertEqual(credits.mapNotice.compactMap(\.url), ["https://www.openstreetmap.org/copyright"])
+        XCTAssertEqual(Array(credits.sections.prefix(4).map(\.title)), ["Map data", "Models", "Photograph textures", "Sound"])
+        XCTAssertTrue(credits.sections.contains { $0.title == "Storefront sources" && $0.level == 1 })
+        XCTAssertTrue(credits.sections.contains { $0.title == "Bay FM music credits" && $0.level == 1 })
+        var lines = 0, links = 0
+        for section in credits.sections {
+            XCTAssertFalse(section.title.isEmpty)
+            XCTAssertTrue(section.level == 1 || section.level == 2, section.title)
+            for line in section.lines {
+                lines += 1
+                let words = Credits.plain(line)
+                XCTAssertFalse(words.trimmingCharacters(in: .whitespaces).isEmpty, section.title)
+                let shown = Credits.attributed(line)
+                XCTAssertEqual(String(shown.characters), words)
+                let addresses = line.compactMap(\.url)
+                links += addresses.count
+                for address in addresses {
+                    let url = try XCTUnwrap(URL(string: address), address)
+                    XCTAssertTrue(url.scheme == "https" || url.scheme == "http", address)
+                    XCTAssertNotNil(url.host, address)
+                }
+                XCTAssertEqual(shown.runs.filter { $0.link != nil }.count, addresses.count, words)
+            }
+        }
+        // (on Dec 15 2026: 18 sections, 73 lines, 121 links; the game's list may grow)
+        XCTAssertGreaterThanOrEqual(credits.sections.count, 6)
+        XCTAssertGreaterThanOrEqual(lines, 40)
+        XCTAssertGreaterThanOrEqual(links, 60)
+        // the kerb recording under CC BY, which the app plays, keeps its credit and its licence link
+        let sound = try XCTUnwrap(credits.sections.first { $0.title == "Sound" })
+        let kerb = try XCTUnwrap(sound.lines.first { Credits.plain($0).hasPrefix("Kerb sounds: a car landing hit") })
+        XCTAssertTrue(kerb.contains(Credits.Run(text: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/")))
+        XCTAssertTrue(Credits.plain(kerb).contains("JustInvoke (Freesound)"))
+        // a line with no link is plain text, and one with a link carries it on those words alone
+        XCTAssertEqual(Credits.attributed([Credits.Run(text: "by hand")]).runs.filter { $0.link != nil }.count, 0)
+        let mixed = Credits.attributed([Credits.Run(text: "see "), Credits.Run(text: "here", url: "https://example.org/a")])
+        XCTAssertEqual(String(mixed.characters), "see here")
+        let linked = mixed.runs.filter { $0.link != nil }
+        XCTAssertEqual(linked.count, 1)
+        XCTAssertEqual(linked.first.map { String(mixed[$0.range].characters) }, "here")
+        XCTAssertEqual(linked.first?.link, URL(string: "https://example.org/a"))
+    }
+
     /// The city is drawn by distance: every node of city.fcm lies in a square the app can place,
     /// the blocks are drawn further off than the road layers over them, and the cab has its own
     /// square's blocks and roads around it at either end of the drive.

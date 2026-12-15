@@ -26,7 +26,7 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   cuts the strip along the game's own opening course (`sticky/opening-course.mjs`, from its grid
   to 160 m past its own line): terrain and water tiles, buildings, kerb
   walls, street props, road graph, lawns, the opening grid pose, landmark placements, gameplay
-  constants and audio ids. It writes `FogCityVision/Resources/embarcadero.slice.json` with a
+  constants, audio ids and the game's credits. It writes `FogCityVision/Resources/embarcadero.slice.json` with a
   content hash (`sliceVersion`) and hashes of every source file it read.
 - **What you see and hear.** `tools/export-scene.mjs` turns the game's own files into what
   RealityKit draws: the SF tiles (`public/tiles/sf`, ground, roads, buildings with the game's
@@ -184,6 +184,13 @@ Only rendering, head tracking, comfort and native input live in Swift.
   kerb is heard at that wheel and a wall at the bumper that met it, and it stays there when
   the head turns. The floor sliding on a kerb is the game's recorded loop under the cab.
   Launch option `-contactGainDb -6` plays all of it that much quieter.
+- **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
+  © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
+  own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
+  game's list (`credits-data.mjs`) and reads the two pages that list links to, the storefront
+  photographs and the Bay FM music, as text and links (18 sections, 73 lines, 121 links on
+  Dec 15). It travels in the slice, so the slice's check fails when the game's credits change.
+  Links open their pages; a link that only works on the web site stays as words.
 
 ## Commands
 
@@ -257,6 +264,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     a pole's knock; a race repeats note for note after a reset; the scene carries all twelve
     recordings byte for byte; and the few lines mirrored from `voices.js` and
     `street-audio.js` are still theirs;
+  - the credits: the slice's are the game's as they stand now; every entry of the game's list
+    is there, worded and linked as the menu shows it; the storefront and Bay FM pages are there
+    whole (every word in order, every link, checked against the pages read a second way);
+    every Bay FM track the app plays, the kerb and crash recordings, the engine and the map
+    sources are credited; no link is a web-site-only address; the page reader stops on a tag
+    or entity it does not know instead of dropping words;
   - the race: the slice's course, grid, field and cells are the game's; the core's race tick
     beside the game's headless `runFieldRace` puts 8 cars (and 4, another seed) in the same
     place tick for tick; a representative race (the count, a launch, a drift, a crash and a
@@ -323,7 +336,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 60 of 60 pass with the whole opening course and the contact sounds in; every
+- Node checks: 67 of 67 pass with the whole opening course, the contact sounds and the credits
+  in; every
   export is fresh. On the
   whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
   game's own headless race is equal on every one of 6,824 ticks with eight cars, and the
@@ -416,7 +430,8 @@ The cloud cannot measure or judge these:
    under them, the turn line's arrow on the dashboard); with VoiceOver on, that the race's
    announcements are heard over the hum and do not talk over each other.
 9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
-   (the cloud run only drives unattended).
+   (the cloud run only drives unattended). The Credits sheet has never been seen: its length
+   and type size in the window, that it scrolls, and that a link opens its page in Safari.
 
 ## Street scenery from the running game
 

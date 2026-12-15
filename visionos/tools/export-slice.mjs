@@ -1,7 +1,7 @@
 // Export a drive slice for the visionOS app from the web game itself: the game's own world load
 // (waterfront/world.mjs loadWorld, every correction and grade it applies), its north route, the
 // opening race's grid, its landmarks (content/landmarks.json through src/render/landmarks.ts),
-// gameplay constants and audio IDs. Nothing is written by hand: run this again after the game
+// gameplay constants, audio IDs and credits. Nothing is written by hand: run this again after the game
 // changes and commit the result (visionos/tests/slice.spec-node.mjs fails while it is stale).
 //
 //   node visionos/tools/export-slice.mjs            write visionos/FogCityVision/Resources/embarcadero.slice.json
@@ -29,6 +29,7 @@ import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS } from '../core/slice-world.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
+import { gameCredits } from './credits.mjs';
 
 const root = new URL('../../', import.meta.url);
 const tilesDir = new URL('public/tiles/sf/', root);
@@ -342,6 +343,8 @@ export async function exportSlice(id = 'embarcadero') {
       ...audio,
       guidePlaces: audio.guidePlaces.filter((p) => pointDistance(points, p.x, p.z) <= p.radius + 150),
     },
+    // The game's credits (its menu's list and the pages that list links to), for the launcher.
+    credits: gameCredits(),
   };
   // (the version is the content's own hash, so the app and the tests can tell two exports apart)
   slice.sliceVersion = sha256(json({ ...slice, source: { ...slice.source, commit: null } })).slice(0, 16);

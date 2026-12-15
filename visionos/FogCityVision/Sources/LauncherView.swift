@@ -7,6 +7,7 @@ struct LauncherView: View {
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingCredits = false
 
     var body: some View {
         @Bindable var model = model
@@ -31,8 +32,19 @@ struct LauncherView: View {
             }
             Text("You sit in the driver's seat. Look anywhere, including behind you: looking never steers. Pause any time with the Menu button or the pause button on the dashboard panel; End drive or the Digital Crown takes you out.")
                 .font(.callout).foregroundStyle(.secondary)
+            if let credits = model.credits {
+                // as the web game's menu: the map notice always in view, the whole list a press away
+                HStack(spacing: 16) {
+                    Text(Credits.attributed(credits.mapNotice)).font(.footnote)
+                    Spacer()
+                    Button(credits.title) { showingCredits = true }
+                }
+            }
         }
         .padding(36)
+        .sheet(isPresented: $showingCredits) {
+            if let credits = model.credits { CreditsView(credits: credits) }
+        }
         .onAppear { model.systemReduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { _, now in model.systemReduceMotion = now }
         .task {
@@ -124,5 +136,42 @@ struct SettingsForm: View {
                 ? "Left stick steers, right trigger accelerates, left trigger brakes. In the race the right bumper drifts and the left bumper or a click of the right stick fires NOS. Menu pauses, Y puts the car back on the road, View recenters."
                 : "Left stick steers, right trigger accelerates, left trigger brakes and reverses, right bumper is the hand brake. Menu pauses, Y puts the car back on the road, View recenters."
         }
+    }
+}
+
+/// The game's credits, as its menu lists them: every source whose licence asks for a credit, the
+/// storefront photographs and the Bay FM music. Links open their pages.
+struct CreditsView: View {
+    let credits: Credits
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(credits.sections.enumerated()), id: \.offset) { _, section in
+                        Text(section.title)
+                            .font(section.level == 1 ? .title2 : .headline)
+                            .padding(.top, section.level == 1 ? 18 : 8)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(Array(section.lines.enumerated()), id: \.offset) { _, line in
+                            Text(Credits.attributed(line))
+                                .font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 36)
+                .padding(.bottom, 36)
+            }
+            .navigationTitle(credits.title)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .frame(minWidth: 720, minHeight: 620)
     }
 }
