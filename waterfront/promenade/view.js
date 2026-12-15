@@ -34,6 +34,8 @@ import {DT} from '../../src/sim/contract.ts';
 import {createHumanoidVat,addVatAttributes,setVatInstance} from '../../assets/blender/runtime/humanoid-vat-three.ts';
 import {eagerHail} from '../lively-fares/pace.mjs';
 import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runners/index.js';
+import {applyPeopleLook,addPersonAo} from './people-look.mjs';
+import vatAo from './vat-ao.json' with {type:'json'};
 
 /** Skinned bodies at once (draw calls), the passenger included. */
 export const NEAR_CAP=14;
@@ -162,7 +164,11 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const vats=['0','1'].map((lod,i)=>{
     const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
     const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;
+    // Baked occlusion, matte cloth and real albedos in the same program (people-look.mjs).
+    addPersonAo(geo,vatAo,'adult_lod'+lod);applyPeopleLook(vat.material,meta.slots);
     const mesh=new T.InstancedMesh(geo,vat.material,i?LOD1_CAP:LOD0_CAP);
+    // In the stalls' and trees' shade like the skinned people (a uniform: no new program).
+    mesh.receiveShadow=true;
     addVatAttributes(mesh);mesh.count=0;mesh.frustumCulled=false;mesh.name='promenade:vat-lod'+lod;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);group.add(mesh);
     return {vat,mesh,lod};
