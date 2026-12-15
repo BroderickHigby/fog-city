@@ -12,7 +12,6 @@
 //    the meter's quote (taximeter.mjs quoteRide: $12.50 and 1.25 cents a metre).
 import { isDispatchStreet } from '../city-dispatch.mjs';
 import { MOODS, fareClock } from '../sticky/fare-run.mjs';
-import { COURSES } from '../race/courses.mjs';
 import { gridOrder } from '../race/field.mjs';
 
 /** Bump when the fare rules below change; the candidate set's own fingerprint is added to it. */
@@ -39,8 +38,9 @@ export const DAILY = Object.freeze({
   // the dispatcher's junction rules (city-dispatch.mjs)
   junctionGap: 18, sharpest: 2.2,
 });
-/** The courses a daily race may use: every course in courses.mjs but the north route (its finish starts the Presidio chase). */
-export const DAILY_COURSES = Object.freeze(COURSES.map((c) => c.id).filter((id) => id !== 'north').sort());
+// Keep the daily-1 rotation stable across installed games. Adding a menu race
+// must not give two players different races for the same date and seed.
+export const DAILY_COURSES = Object.freeze(['alamo', 'ggp', 'hills', 'opening', 'wharf']);
 
 /** The day rules: what changes, the words on the card. */
 export const DAY_RULES = Object.freeze({
