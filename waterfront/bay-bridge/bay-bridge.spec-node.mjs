@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { correctBayBridge, westPoint, W1, EAST_TOWER, BAY_BRIDGE_LOOK, WEST_SPAN_GREY, tameSteelSheen } from './bridge.js';
+import { correctBayBridge, westPoint, W1, EAST_TOWER, BAY_BRIDGE_LOOK, WEST_SPAN_GREY, tameSteelSheen, DECK_SHADE, deckShadeGlsl, applyDeckShade } from './bridge.js';
 import { TOWER_STATIONS, TOWER, ANCHORAGE_STATION, towerLevels, lacedBar, TOWER_DETAIL } from './towers.js';
 import { Builder } from '../south-waterfront/models.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './rincon-restaurants.js';
@@ -316,4 +316,63 @@ test('ferry-bridge-look: the Bay Lights wash only the suspenders; the main cable
   mat.onBeforeCompile(shader);
   assert.match(shader.fragmentShader, /radiance \*= 0\.350;/);
   assert.match(mat.customProgramCacheKey(), /bb-steel-env/);
+});
+
+// The bridge material's onBeforeCompile loads the concrete scan through an <img>; node has none.
+function withImageStub(run) {
+  const had = 'document' in globalThis, before = globalThis.document;
+  if (!had) globalThis.document = { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) };
+  try { return run(); } finally { if (!had) delete globalThis.document; else globalThis.document = before; }
+}
+const physicalShader = () => ({ vertexShader: T.ShaderLib.physical.vertexShader, fragmentShader: T.ShaderLib.physical.fragmentShader, uniforms: T.UniformsUtils.clone(T.ShaderLib.physical.uniforms) });
+
+test('landmarks-east: the deck shades what lies under it past the sun shadow map, in the one bridge program', async () => {
+  const m = await glb('models/bay-bridge-west.glb');
+  m.name = 'landmark:bay-bridge-west'; m.position.set(...westPoint(0, 0)); m.rotation.y = -40.38 * Math.PI / 180; m.updateMatrixWorld(true);
+  correctBayBridge(m);
+  const material = m.getObjectByName('Bay Bridge approaches and tunnel').material;
+  // Truss, towers, east crossing and the west batch still share one material, so one program.
+  const kinds = new Set();
+  m.traverse((n) => { if (n.isMesh && n.material === material) kinds.add(n.name.replace(/[ _]\d+.*$/, '').replace(/ (near|far)$/, '')); });
+  assert.deepEqual([...kinds].sort(), ['Bay Bridge approaches and tunnel', 'Bay Bridge east crossing', 'Bay Bridge stiffening truss', 'towers']);
+  assert.equal(material.customProgramCacheKey(), 'wf:bay-bridge-weathered:v1|deck-shade:v1:bb-steel-env:' + BAY_BRIDGE_LOOK.steelEnv);
+
+  const shader = physicalShader(), before = Object.keys(shader.uniforms);
+  withImageStub(() => material.onBeforeCompile(shader, {}));
+  const v = shader.vertexShader, f = shader.fragmentShader;
+  // No uniform beyond the weathering's concrete scan: the frame and the soffit table are constants.
+  assert.deepEqual(Object.keys(shader.uniforms).filter((k) => !before.includes(k)), ['bbScan']);
+  const declared = (src) => (src.match(/^\s*uniform\s/gm) ?? []).length;
+  assert.equal(declared(v), declared(T.ShaderLib.physical.vertexShader));
+  assert.equal(declared(f), declared(T.ShaderLib.physical.fragmentShader) + 1);
+  // The soffit varying: a constant-bound loop over the table, filled after the world position.
+  assert.match(v, /const float BB_SOFFIT\[ 59 \] = float\[ 59 \]\(/);
+  assert.match(v, /for \( int i = 0; i < 58; i \+\+ \)/);
+  assert.ok(v.indexOf('vBbSoffit = bbSoffitAt(') > v.indexOf('vBbWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;'));
+  // The table follows the GLB's own deck: 36 m at the SF end, crowns of 58 m mid-span, 48 m at the island.
+  const table = v.match(/float\[ 59 \]\( ([^)]*) \)/)[1].split(', ').map(Number);
+  assert.equal(table.length, DECK_SHADE.count);
+  for (const [t, y] of [[-2200, 36.0], [-1450, 58.0], [-750, 52.0], [0, 58.0], [700, 48.0]]) {
+    const got = table[Math.round((t - DECK_SHADE.table0) / DECK_SHADE.step)];
+    assert.ok(Math.abs(got - y) < 0.6, `soffit ${got} at station ${t}`);
+  }
+  // The sun line sits in the directional-light loop after its colour is read, gated to levels with sun shadows.
+  assert.ok(!f.includes('#include <lights_fragment_begin>') && f.includes('getHemisphereLightIrradiance'));
+  assert.match(f, /getDirectionalLightInfo\( directionalLight, directLight \);\s*#ifdef USE_SHADOWMAP\s*directLight\.color \*= bbDeckSun\( directLight\.direction \);\s*#endif/);
+  assert.equal(f.split('bbDeckSun( directLight.direction )').length, 2);
+  // The sky block follows the image-based light and scales all three indirect terms, also gated.
+  const sky = f.slice(f.indexOf('#include <lights_fragment_maps>'));
+  assert.match(sky, /^#include <lights_fragment_maps>[\s\S]*?#ifdef USE_SHADOWMAP\s*\{\s*float bbSky = bbDeckSky\( geometryNormal \);\s*irradiance \*= bbSky;\s*iblIrradiance \*= bbSky;\s*radiance \*= bbSky;/);
+  // Declarations come after the weathering's varyings (vBbWorld is used in them) and before main.
+  assert.ok(f.indexOf('varying vec3 vBbWorld;') < f.indexOf('float bbDeckSun(') && f.indexOf('float bbDeckSun(') < f.indexOf('void main()'));
+  // WebKit-safe: no discard, the only derivative is fwidth of the world position, every division has a floor.
+  assert.ok(!/discard/.test(f));
+  const fns = f.slice(f.indexOf('float bbSlabSun('), f.indexOf('void main()'));
+  assert.deepEqual(fns.match(/fwidth\([^)]*\)/g), ['fwidth( vBbWorld )']);
+  assert.ok(/float up = step\( 0\.02, L\.y \);\s*L\.y = max\( L\.y, 0\.02 \);/.test(fns) && /max\( above, 0\.05 \)/.test(fns));
+  // A missing anchor leaves the shader as it was.
+  const plain = { vertexShader: 'void main() {}', fragmentShader: 'void main() {}' };
+  assert.equal(applyDeckShade(plain, deckShadeGlsl(table), T.ShaderChunk.lights_fragment_begin), false);
+  assert.equal(plain.vertexShader, 'void main() {}');
+  assert.throws(() => deckShadeGlsl(table.slice(1)));
 });

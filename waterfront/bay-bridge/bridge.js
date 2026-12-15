@@ -664,10 +664,152 @@ function soffitProfile(meshes) {
   };
 }
 
+/**
+ * Deck shade (landmarks-east). The sun's shadow map reaches about 90 m past the camera on Medium and High, so the
+ * bridge, seen from 300 m to 3 km in nearly every view, had no shadows at all: the floor system, the far truss and
+ * the legs and bracing below the deck were sunlit through the two solid decks and saw the whole sky. Its shader
+ * now traces the deck section itself: a ray from each point toward the sun is tested against the two deck slabs
+ * (the lower deck's underside at the soffit, the upper deck's `upper` metres above it, both `halfWidth` either side
+ * of the axis, from station t0 to t1), with a soft edge as wide as the sun's disc and a pixel; and the sky light and
+ * its reflection lose the share of the sky the nearest slab overhead hides (`sky` of it), in the section across the
+ * bridge, weighted by where the surface faces. Only on levels with sun shadows (all of it inside USE_SHADOWMAP): Low's program is unchanged.
+ * No uniform, texture or program is added; the soffit height comes from a table of `step` metres in the vertex shader.
+ */
+export const DECK_SHADE = Object.freeze({ on: true, halfWidth: 10.6, upper: 9.3, t0: -2203, t1: 717, table0: -2200, step: 50, count: 59, sky: 0.75 });
+
+const glslFloat = (v) => {
+  const s = (Math.round(v * 1e4) / 1e4).toString();
+  return s.includes('.') || s.includes('e') ? s : s + '.0';
+};
+
+/** The lower deck's underside every DECK_SHADE.step metres from table0, from the GLB's own soffit (bottomAt). */
+export function deckSoffitTable(bottomAt, d = DECK_SHADE) {
+  return Array.from({ length: d.count }, (_, i) => Math.round(bottomAt(d.table0 + i * d.step) * 100) / 100);
+}
+
+/**
+ * The deck shade's GLSL, pure (tested in node). table: deckSoffitTable(). Returns the vertex declarations and the
+ * line that fills the soffit varying (after vBbWorld is set), the fragment declarations, the line for the sun loop
+ * and the block that scales the sky light. Constant loop bounds, no derivative in a branch, no division by ~0.
+ */
+export function deckShadeGlsl(table, d = DECK_SHADE) {
+  if (!Array.isArray(table) || table.length !== d.count || !table.every(Number.isFinite)) throw new Error('deck soffit table');
+  const o = westPoint(0, 0);
+  const frame = `const vec2 BB_ORIGIN = vec2( ${glslFloat(o[0])}, ${glslFloat(o[2])} );
+const vec2 BB_ALONG = vec2( ${glslFloat(sn)}, ${glslFloat(-cs)} );
+const vec2 BB_ACROSS = vec2( ${glslFloat(cs)}, ${glslFloat(sn)} );
+const float BB_HALF = ${glslFloat(d.halfWidth)};
+const float BB_UPPER = ${glslFloat(d.upper)};
+const float BB_T0 = ${glslFloat(d.t0)};
+const float BB_T1 = ${glslFloat(d.t1)};`;
+  const vertexPars = `#ifdef USE_SHADOWMAP
+varying float vBbSoffit;
+${frame}
+const float BB_SOFFIT[ ${d.count} ] = float[ ${d.count} ]( ${table.map(glslFloat).join(', ')} );
+// The lower deck's underside at station t: piecewise linear through the table, as a sum of clamped ramps.
+float bbSoffitAt( float t ) {
+  float x = clamp( ( t - ${glslFloat(d.table0)} ) / ${glslFloat(d.step)}, 0.0, ${glslFloat(d.count - 1)} );
+  float y = BB_SOFFIT[ 0 ];
+  for ( int i = 0; i < ${d.count - 1}; i ++ ) y += ( BB_SOFFIT[ i + 1 ] - BB_SOFFIT[ i ] ) * clamp( x - float( i ), 0.0, 1.0 );
+  return y;
+}
+#endif`;
+  const vertexMain = `#ifdef USE_SHADOWMAP
+  vBbSoffit = bbSoffitAt( dot( vBbWorld.xz - BB_ORIGIN, BB_ALONG ) );
+  #endif`;
+  const fragmentPars = `#ifdef USE_SHADOWMAP
+varying float vBbSoffit;
+${frame}
+const float BB_SKY = ${glslFloat(d.sky)};
+// 1 where the ray toward the sun clears the deck slab \`above\` metres overhead, 0 where the slab stops it.
+float bbSlabSun( float t, float s, float above, vec3 L, float lt, float ls, float soft ) {
+  float u = max( above, 0.0 ) / L.y;
+  float sh = abs( s + ls * u ), th = t + lt * u;
+  float pen = soft + 0.0093 * u;
+  float under = 1.0 - smoothstep( BB_HALF - pen, BB_HALF + pen, sh );
+  return 1.0 - under * step( BB_T0, th ) * step( th, BB_T1 ) * step( 0.0, above );
+}
+// The sun's share that reaches this point past both decks (dirView: the light's direction in view space).
+float bbDeckSun( vec3 dirView ) {
+  vec3 L = transformDirectionByInverseViewMatrix( dirView, viewMatrix );
+  float up = step( 0.02, L.y );
+  L.y = max( L.y, 0.02 );
+  vec2 d = vBbWorld.xz - BB_ORIGIN;
+  float t = dot( d, BB_ALONG ), s = dot( d, BB_ACROSS );
+  float lt = dot( L.xz, BB_ALONG ), ls = dot( L.xz, BB_ACROSS );
+  float above = vBbSoffit - vBbWorld.y;
+  float soft = 0.2 + 0.5 * length( fwidth( vBbWorld ) );
+  float vis = bbSlabSun( t, s, above, L, lt, ls, soft ) * bbSlabSun( t, s, above + BB_UPPER, L, lt, ls, soft );
+  return mix( 1.0, vis, up );
+}
+// The share of the sky (cosine weighted, in the section across the bridge) that a slab \`above\` metres overhead
+// hides from a surface at side s facing n (n.x across the bridge, n.y up; unit length).
+float bbSlabSky( float s, float above, vec2 n ) {
+  float y = max( above, 0.05 );
+  float a1 = atan( - BB_HALF - s, y ), a2 = atan( BB_HALF - s, y );
+  float phi = atan( n.x, n.y );
+  float b1 = clamp( a1, phi - PI_HALF, phi + PI_HALF ), b2 = clamp( a2, phi - PI_HALF, phi + PI_HALF );
+  return 0.5 * ( sin( b2 - phi ) - sin( b1 - phi ) ) * step( 0.0, above );
+}
+// The sky light's share left past the nearest deck slab overhead, for the shading normal (view space).
+float bbDeckSky( vec3 normalView ) {
+  vec3 nw = transformNormalByInverseViewMatrix( normalView, viewMatrix );
+  vec2 d = vBbWorld.xz - BB_ORIGIN;
+  float t = dot( d, BB_ALONG ), s = dot( d, BB_ACROSS );
+  vec2 n = vec2( dot( nw.xz, BB_ACROSS ), nw.y );
+  float k = length( n );
+  n = k > 0.001 ? n / k : vec2( 0.0, 1.0 );
+  float above = vBbSoffit - vBbWorld.y;
+  float slab = above > 0.0 ? above : above + BB_UPPER;
+  float hidden = bbSlabSky( s, slab, n ) * mix( 0.5, 1.0, k ) * step( BB_T0, t ) * step( t, BB_T1 );
+  return 1.0 - BB_SKY * hidden;
+}
+#endif`;
+  const sun = `#ifdef USE_SHADOWMAP
+		directLight.color *= bbDeckSun( directLight.direction );
+		#endif`;
+  const sky = `#ifdef USE_SHADOWMAP
+  {
+    float bbSky = bbDeckSky( geometryNormal );
+    irradiance *= bbSky;
+    iblIrradiance *= bbSky;
+    radiance *= bbSky;
+  }
+#endif`;
+  return { vertexPars, vertexMain, fragmentPars, sun, sky };
+}
+const SUN_ANCHOR = 'getDirectionalLightInfo( directionalLight, directLight );';
+
+/**
+ * Apply the deck shade to a shader at onBeforeCompile (after the weathering edit, which declares vBbWorld). lightsChunk
+ * is three's lights_fragment_begin source: the sun line goes into the directional-light loop. Returns false (shader
+ * untouched) when an anchor is missing.
+ */
+export function applyDeckShade(shader, glsl, lightsChunk) {
+  const v = shader.vertexShader,
+    f = shader.fragmentShader,
+    vWorld = 'vBbWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
+    vPars = '#include <clipping_planes_pars_vertex>',
+    fPars = '#include <clipping_planes_pars_fragment>';
+  if (!glsl || typeof lightsChunk !== 'string' || !lightsChunk.includes(SUN_ANCHOR)) return false;
+  if (!v.includes(vPars) || !v.includes(vWorld) || !f.includes('varying vec3 vBbWorld;')) return false;
+  if (!f.includes(fPars) || !f.includes('#include <lights_fragment_begin>') || !f.includes('#include <lights_fragment_maps>')) return false;
+  // Declarations go after the last pars include, so the weathering's varyings come first.
+  shader.vertexShader = v
+    .replace(vPars, `${vPars}\n${glsl.vertexPars}`)
+    .replace(vWorld, `${vWorld}\n  ${glsl.vertexMain}`);
+  shader.fragmentShader = f
+    .replace(fPars, `${fPars}\n${glsl.fragmentPars}`)
+    .replace('#include <lights_fragment_begin>', lightsChunk.replace(SUN_ANCHOR, `${SUN_ANCHOR}\n\t\t${glsl.sun}`))
+    .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${glsl.sky}`);
+  return true;
+}
+
 // Weathered concrete and painted steel: the game's concrete scan in world space (triplanar), relative
 // to its mean so the vertex colours stay authoritative, plus run-off streaks on the concrete.
+// deck: deckShadeGlsl() output, or null for no deck shade.
 let bridgeScan = null;
-function weatherBridge(material) {
+function weatherBridge(material, deck = null) {
   material.onBeforeCompile = (shader) => {
     bridgeScan ??= new T.TextureLoader().load(CITY_ASSET_ROOT + 'textures/surfaces/concrete_albedo.webp', (t) => { t.needsUpdate = true; });
     bridgeScan.colorSpace = T.SRGBColorSpace;
@@ -701,8 +843,9 @@ float bbNoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0
     float streak = bbNoise( vec2( dot( vBbWorld.xz, vec2( 0.7071 ) ) * 1.7, vBbWorld.y * 0.06 ) );
     diffuseColor.rgb *= 1.0 - wall * grey * ( 0.16 * smoothstep( 0.45, 0.95, streak ) * concreteLike + 0.06 * bbNoise( vBbWorld.xz * 0.3 + vBbWorld.y * 0.2 ) );
   }`);
+    if (deck && !applyDeckShade(shader, deck, T.ShaderChunk.lights_fragment_begin)) console.warn('[bay-bridge] deck shade anchor not found; left out');
   };
-  material.customProgramCacheKey = () => 'wf:bay-bridge-weathered:v1';
+  material.customProgramCacheKey = () => (deck ? 'wf:bay-bridge-weathered:v1|deck-shade:v1' : 'wf:bay-bridge-weathered:v1');
 }
 
 /**
@@ -807,7 +950,7 @@ export function correctBayBridge(model) {
     drawAnchorage(batch, (dt, y, side) => westPoint(ANCHORAGE_STATION + dt, y, side), bottomAt(ANCHORAGE_STATION), pierConcrete);
   const geometry = batch.geometry().applyMatrix4(model.matrix.clone().invert());
   const material = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.83 });
-  weatherBridge(material);
+  weatherBridge(material, DECK_SHADE.on && bottomAt ? deckShadeGlsl(deckSoffitTable(bottomAt)) : null);
   tameSteelSheen(material);
   let truss = { near: 0, far: 0, segments: 0 },
     towers = { near: 0, far: 0, count: 0 };
