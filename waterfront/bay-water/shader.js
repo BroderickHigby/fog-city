@@ -6,8 +6,28 @@
 //   BAY_BODY   the body colour by depth (distance from the shore stands in for depth: green-grey
 //              over the shallows, blue-grey offshore) and by view angle.
 //   BAY_FOAM   the surf line along the shore (stronger toward the ocean) and the wakes' foam.
+//   BAY_FILTER filtered waves: the wave slope a pixel is too coarse to resolve becomes roughness
+//              (the sun's glint widens instead of sparkling) and tilts the facets the viewer sees
+//              toward the viewer (far water reflects the sky a few degrees up and less of it, so it
+//              reads as wind-roughened water, not a pale mirror of the horizon). No texture taps.
 // uBayMix 0 turns every part off (the Palace lagoon shares these uniforms).
 export const BAY_BOATS = 26; // gg-air: 23 boats and the ferries module's 2 catamarans (was 12)
+
+// The four slope tiles of the water (art/water.js and BAY_WAVES): swell 190 m, s1 63 m, chop 17 m,
+// ripple 4.6 m; their weight^2 in the summed slope (s0 0.5 * 0.55, s1 0.5 with its cross-faded twin,
+// s2 0.34, s3 0.24); the per-component variance of a tile's slopes (art/noise.js, 256 px fBm);
+// LOST_GAIN: share of a tile's slope variance its mip chain has averaged away at footprint f metres,
+// clamp(log2(f * LOST_GAIN / tile) / LOST_OCTAVES, 0, 1) (the fBm's five octaves, fitted to the mips).
+export const WAVE_FILTER = Object.freeze({
+  tiles: Object.freeze([190, 63, 17, 4.6]),
+  weight2: Object.freeze([0.0756, 0.27, 0.1156, 0.0576]),
+  texVar: 0.065,
+  lostGain: 128,
+  lostOctaves: 5,
+  aniso: 8,          // the slope texture's anisotropic filter (atmosphere.js caps it at 8)
+});
+
+const glslVec4 = (a) => `vec4(${a.map((v) => Number(v).toFixed(4)).join(', ')})`;
 
 export const BAY_PARS = /* glsl */ `
 #define BAY_BOATS ${BAY_BOATS}
@@ -81,6 +101,41 @@ export const BAY_WAVES = /* glsl */ `
     bayWakeSlope += ba.zw * cos(back * 6.2832 / lam) * wedge * 0.05 * bb.w * fade * sp;
   }
   bayWake *= uBayMix;
+`;
+
+// After N (art/water.js), before the reflection. In uniform control flow (no branch encloses it), so
+// the derivatives are defined. Defines bayLost (slope variance per axis the pixel cannot resolve),
+// bayA2 (the sun's GGX alpha^2 floor from it) and bayNr (the normal the reflection and Fresnel use).
+export const BAY_FILTER = /* glsl */ `
+  float bayLost = 0.0;
+  float bayA2 = pow(uWater.y, 4.0);
+  vec3 bayNr = N;
+  {
+    // The pixel's footprint on the water (m): the geometric mean of its two axes, and at least the
+    // long axis over the anisotropic filter's reach. Grows with distance and toward grazing.
+    vec2 fdx = dFdx(p), fdy = dFdy(p);
+    float fArea = abs(fdx.x * fdy.y - fdx.y * fdy.x);
+    float fLong = sqrt(max(dot(fdx, fdx), dot(fdy, fdy)));
+    float foot = max(max(sqrt(fArea), fLong * ${(1 / WAVE_FILTER.aniso).toFixed(4)}), 1e-4);
+    // Share of each tile's slope variance the texture filter has averaged away at this footprint.
+    vec4 lost = clamp(log2(foot * ${WAVE_FILTER.lostGain.toFixed(1)} / ${glslVec4(WAVE_FILTER.tiles)}) * ${(1 / WAVE_FILTER.lostOctaves).toFixed(4)}, 0.0, 1.0);
+    // What the pixel still draws: the mips' share, the ripple's own distance fade, the far flattening.
+    vec4 w2 = ${glslVec4(WAVE_FILTER.weight2)};
+    vec4 keep = (1.0 - lost) * vec4(1.0, 1.0, 1.0, (1.0 - far) * (1.0 - far));
+    float flat2 = (1.0 - 0.55 * far) * (1.0 - 0.55 * far);
+    float k = 0.16 * uWater.x * bayRough * (1.0 + 0.85 * gate);
+    bayLost = max(k * k * ${WAVE_FILTER.texVar.toFixed(4)} * (dot(w2, vec4(1.0)) - dot(w2, keep) * flat2), 0.0) * uBayMix;
+    // Toksvig: unresolved slope variance widens the GGX lobe (alpha^2 = 2 sigma^2).
+    bayA2 += 2.0 * bayLost;
+    // The facets a low viewer sees lean toward it (projected area; the far sides are hidden): mean
+    // slope sigma^2 / (tan e + 0.8 sigma), from sigma^2 / tan e when looking down to 1.25 sigma at
+    // grazing. sigma^2: the unresolved slope, at least the sun's own tuned roughness.
+    float rough0 = mix(uWater.y, uWater.z, far) * mix(0.85, 1.15, bayPatch);
+    float s2u = 0.5 * max(rough0 * rough0 * rough0 * rough0, bayA2) * uBayMix;
+    float hl = length(V.xz);
+    float lean = s2u / (max(V.y, 0.0) / max(hl, 1e-3) + 0.8 * sqrt(s2u) + 1e-4);
+    bayNr = normalize(N + vec3(V.x, 0.0, V.z) / max(hl, 1e-3) * lean);
+  }
 `;
 
 export const BAY_BODY = /* glsl */ `

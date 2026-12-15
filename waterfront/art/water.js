@@ -5,7 +5,7 @@
 // path toward the low sun. Terrain above sea level hides the disc everywhere on land.
 import * as T from 'three';
 import { SKY_PARS, SKY_FUNCS, fogUniforms } from './sky.js';
-import { BAY_PARS, BAY_WAVES, BAY_BODY, BAY_FOAM } from '../bay-water/shader.js';
+import { BAY_PARS, BAY_WAVES, BAY_FILTER, BAY_BODY, BAY_FOAM } from '../bay-water/shader.js';
 import { bayWaterUniforms, attachBayWater } from '../bay-water/index.js';
 
 const VERTEX = /* glsl */ `
@@ -64,8 +64,8 @@ ${BAY_WAVES}
   vec2 slope = (s1 * 0.5 + s2 * 0.34 + s3 * 0.24 * (1.0 - far)) * (0.16 * uWater.x * bayRough) * (1.0 + 0.85 * gate) + bayWakeSlope;
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), far * 0.55));
-
-  vec3 R = reflect(-V, N);
+${BAY_FILTER}
+  vec3 R = reflect(-V, bayNr);
   R.y = abs(R.y) + 0.004;
   R = normalize(R);
   vec3 refl = fcSkyBase(R);
@@ -88,7 +88,7 @@ ${BAY_WAVES}
     }
   }
 
-  float NdV = clamp(dot(N, V), 0.0, 1.0);
+  float NdV = clamp(dot(bayNr, V), 0.0, 1.0);
   float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
   // Cool body colour shows through steep views. Windward wave faces catch diffuse skylight
   // beneath the narrow sun highlight, keeping the basin legible away from the sun.
@@ -108,7 +108,7 @@ ${BAY_FOAM}
   vec3 H = normalize(V + L);
   float NdH = clamp(dot(N, H), 0.0, 1.0);
   float rough = mix(uWater.y, uWater.z, far) * mix(1.0, mix(0.85, 1.15, bayPatch), uBayMix);
-  float a2 = pow(rough, 4.0);
+  float a2 = max(pow(rough, 4.0), bayA2);
   float dd = NdH * NdH * (a2 - 1.0) + 1.0;
   float D = a2 / (PI * dd * dd);
   float Fs = 0.02 + 0.98 * pow(1.0 - clamp(dot(H, V), 0.0, 1.0), 5.0);
