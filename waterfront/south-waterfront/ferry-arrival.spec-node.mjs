@@ -5,6 +5,7 @@ import {BufferGeometry, Group, Raycaster, ShaderLib, Vector3} from 'three';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {fcUniforms} from '../../src/render/materials.ts';
 import {ferryArrival} from './ferry-arrival.js';
+import {FERRY_STONE, FERRY_STONE_KEY} from './ferry-stone.mjs';
 import {floor} from './ferry-hall-plan.mjs';
 import {ferryTransform} from './plan.mjs';
 import doc from '../../content/landmarks.json' with {type:'json'};
@@ -29,21 +30,23 @@ function materialsBefore(scene) {
 }
 
 function assertTowerDaylight(materials) {
-  for (const name of ['tower_sandstone_shade', 'sandstone', 'sandstone_trim', 'light_clock_face']) {
+  // The wings' photographic ashlar is the reference the stone is calibrated to; shade colours stay authored.
+  for (const name of ['tower_sandstone_shade', 'south_market_gray_ashlar', 'sandstone_shade', 'light_clock_face']) {
     const {mesh, source, hook} = materials.get(name);
     assert.equal(mesh.material, source, name);
     assert.equal(source.onBeforeCompile, hook, name);
   }
-  for (const name of ['tower_sandstone', 'tower_sandstone_trim', 'clock-surround', 'tower-arcade-band']) {
+  for (const name of Object.keys(FERRY_STONE)) {
     const {mesh, source, hook} = materials.get(name);
     assert.equal(source.onBeforeCompile, hook, name);
     assert.notEqual(mesh.material, source, name);
     assert.equal(mesh.material.map, source.map, name);
-    assert.notEqual(mesh.material.customProgramCacheKey(), source.customProgramCacheKey(), name);
+    assert.equal(mesh.material.customProgramCacheKey(), FERRY_STONE_KEY, name);
     const shader = {...ShaderLib.standard, uniforms:{}};
     mesh.material.onBeforeCompile(shader);
     assert.equal(shader.uniforms.fcNight, fcUniforms.fcNight, name);
     assert.match(shader.fragmentShader, /void main.*\bfcNight\b/s, name);
+    assert.equal(shader.uniforms.fcStoneFill.value, FERRY_STONE[name].fill, name);
   }
 }
 
