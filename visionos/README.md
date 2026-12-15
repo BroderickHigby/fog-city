@@ -45,7 +45,12 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `raceClock`; the start chimes are the samples `race/start-chime.mjs` renders. The rival cars are
   the fleet's models (`public/models/waterfront-fleet`) in their drivers' paint through
   `fleetPaint`, the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
-  `race/index.js` `finishGate`. Drift guards fail when those browser-only files change.
+  `race/index.js` `finishGate`. The pictures the game paints on a canvas at run time (the
+  bottle's atlas with its "NOS" label, gauge, chrome and brass, its roughness and metal map, and
+  the gate's chequered FINISH banner) are taken from the game's own drawing code in a browser by
+  `tools/capture-race-art.mjs` and committed in `FogCityVision/Resources/RaceArt/` (five PNGs,
+  51 KB) with a record of the source they came from. Drift guards fail when those browser-only
+  files change.
 - **Input.** The same pad mapping as the web game's `manualInput` (stick dead zone, RT/LT,
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
@@ -100,6 +105,7 @@ pnpm install
 node visionos/tools/export-slice.mjs          # re-export the slice after a game change
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
 node visionos/tools/export-reference.mjs      # re-record the reference drive and race the Swift tests replay
+node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/export-scene.mjs          # export the scene the app draws (about 4 s)
 pnpm test:visionos                            # Node checks
 node visionos/tools/preview-scene.mjs         # desk preview PNG from the driver's eye (headless Chromium)
@@ -115,7 +121,9 @@ swift test --package-path visionos/FogCityDriveKit
 brew install xcodegen && (cd visionos/FogCityVision && xcodegen) && open visionos/FogCityVision/FogCityVision.xcodeproj
 ```
 
-The app's pre-build script exports the scene when it is missing. Launch arguments
+The app's pre-build script exports the scene whenever the files on disk are not the ones
+`scene.json` records (`export-scene.mjs --on-disk`), so a pull that brings new scene content, such
+as the race's cars, is picked up by the next build. Launch arguments
 `-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
 the game's race test driver at the wheel, again and again.
 
@@ -146,7 +154,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     come back after 8 s, the phases to the result card; assisted racing finishes with no
     put-back; the bundle races identically in a bare script context; the HUD's words, events
     and chime samples through the bridge are the game's; the exported rival cars stand on the
-    ground in their paint with four wheels to turn, the bottle and the gate are in place.
+    ground in their paint with four wheels to turn, the bottle and the gate are in place, the
+    bottle carries the game's atlas and the banner reads FINISH facing the cars that come up
+    the course; the committed race art is still what the game's drawing code makes.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
   kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
@@ -248,8 +258,10 @@ eyes is for the headset to say (item 3 above).
 ## Known gaps in this first slice
 
 The race: the web race runs on to Marina Boulevard (4.8 km); this slice's line is at Pier 39
-(2.1 km), where the scenery and tiles end. The NOS bottle has no label and the gate no FINISH
-lettering yet (both are drawn on a browser canvas at run time). There are no race sounds beyond
+(2.1 km), where the scenery and tiles end. The bottle's label and the banner's word were captured
+on Linux, so their typeface is that machine's stand-in for the "Arial Black" the game names
+(re-run `capture-race-art.mjs` on a Mac for the Mac's own). The bottles have no far-off beam and
+road ring (the game draws those with a custom shader). There are no race sounds beyond
 the start chimes (no NOS burst, drift or contact sounds), no checkpoint arrows over the road, no
 crowd, and no best-time ghost or leaderboard post. The rivals are the fleet's mid-detail models
 without head or brake lights.

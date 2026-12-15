@@ -198,11 +198,25 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   assert.ok(Math.abs(race.cell.top - (BOTTLE.foot + BOTTLE.top)) < 1e-3);
   assert.ok(race.cell.hover > 0.5 && race.cell.hover < 1.5 && race.cell.bob < 0.2);
   for (const type of race.cell.types) assert.ok(race.cell.spin[type] > 0, `${type} spins`);
-  cells.header.nodes.forEach((node) => {
-    const P = cells.part(node.parts[0]).positions;
+  // (its pictures are the game's own, captured from its drawing code: capture-race-art.mjs)
+  const { readRaceArt } = await import('../tools/capture-race-art.mjs');
+  const art = readRaceArt();
+  assert.equal(cells.header.images.length, 2 * race.cell.types.length, 'an atlas and a roughness and metal map for each type');
+  cells.header.nodes.forEach((node, i) => {
+    const part = cells.part(node.parts[0]), P = part.positions, U = part.uvs;
     let lo = Infinity, hi = -Infinity;
     for (let k = 1; k < P.length; k += 3) { lo = Math.min(lo, P[k]); hi = Math.max(hi, P[k]); }
     assert.ok(hi - lo > 0.4 && hi - lo < 1.6, `a bottle ${(hi - lo).toFixed(2)} m tall`);
+    const m = cells.header.materials[node.parts[0].material];
+    assert.deepEqual([m.name, m.baseTex, m.mrTex, m.emissiveTex, m.doubleSided], [`nos-${node.name}`, 2 * i, 2 * i + 1, 2 * i, true]);
+    assert.ok(cells.image(m.baseTex).equals(art.files.get(`nos-${node.name}.png`)), `${node.name}: the game's atlas`);
+    assert.ok(cells.image(m.mrTex).equals(art.files.get(`nos-${node.name}-orm.png`)), `${node.name}: the game's roughness and metal map`);
+    assert.deepEqual(m.emissive, [1, 1, 1].map(() => art.record.bottle[node.name].emissiveIntensity), 'its picture glows as much as the game\'s does');
+    // the bottle's own atlas coordinates: the body wraps the label band (v .25 to 1), the swatches sit under it
+    assert.ok(U && U.length === node.parts[0].vertexCount * 2);
+    let u0 = 1, u1 = 0, v0 = 1, v1 = 0;
+    for (let k = 0; k < U.length; k += 2) { u0 = Math.min(u0, U[k]); u1 = Math.max(u1, U[k]); v0 = Math.min(v0, U[k + 1]); v1 = Math.max(v1, U[k + 1]); }
+    assert.ok(u0 >= 0 && u1 <= 1 && v0 >= 0 && v1 <= 1 && u1 - u0 > .95 && v1 > .95 && v0 < .1, `atlas coordinates span the atlas (${u0}..${u1}, ${v0}..${v1})`);
   });
   // The gate: across the road at the slice's line, its posts on the ground either side.
   const core = createDriveCore(slice);
@@ -222,5 +236,19 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   }
   assert.ok(banner.lo - race.gate.y > 4.2, `a taxi passes under the banner (${(banner.lo - race.gate.y).toFixed(2)} m clear)`);
   assert.equal(gate.header.images.length, 1);
-  assert.equal(gate.image(0).toString('latin1', 1, 4), 'PNG');
+  assert.ok(gate.image(0).equals(art.files.get('finish-banner.png')), 'the banner is the picture the game paints: the chequer and FINISH');
+  const bannerLook = gate.header.materials[parts[2].material];
+  assert.deepEqual([bannerLook.baseTex, bannerLook.emissiveTex, bannerLook.doubleSided, bannerLook.wrap], [0, 0, true, 'clamp']);
+  // the word reads left to right for a car coming up the course: the banner's left edge (u 0) is on the driver's left
+  const B = gate.part(parts[2]), before = core.route.at(slice.race.finish - 20);
+  const ahead = [at.x - before.x, at.z - before.z];
+  let left = null, right = null;
+  for (let k = 0; k < B.uvs.length / 2; k++) {
+    const p = [B.positions[k * 3], B.positions[k * 3 + 2]];
+    if (B.uvs[k * 2] < .01) left = p;
+    if (B.uvs[k * 2] > .99) right = p;
+  }
+  // (z points south and x east: for a car heading `ahead`, its right is the cross product pointing down)
+  const side = (p) => ahead[0] * (p[1] - at.z) - ahead[1] * (p[0] - at.x);
+  assert.ok(side(left) < 0 && side(right) > 0, 'the banner faces the cars that come up the course');
 });

@@ -94,7 +94,6 @@ test('the race as drawn is still the web game\'s: rival cars, the NOS bottle and
   assert.ok(cells.includes(`const HOVER = .9;`) && CELL_VIEW.hover === .9, 'the bottle\'s height over the road');
   assert.ok(cells.includes(`const BOB = .05;`) && CELL_VIEW.bob === .05, 'its float');
   assert.ok(cells.includes('const SPIN = Object.freeze({ boost: .75, gold: 1.05 });') && CELL_VIEW.spin.boost === .75 && CELL_VIEW.spin.gold === 1.05, 'its turn');
-  assert.ok(cells.includes('(MeshStandardMaterial, metalness 0.9, roughness 0.25; the label is matt)') && CELL_VIEW.metalness === .9 && CELL_VIEW.roughness === .25, 'its metal');
   const index = read('waterfront/race/index.js'), G = GATE_VIEW;
   const gate = index.slice(index.indexOf('function finishGate(route, s, ground)'), index.indexOf('group.visible = false;', index.indexOf('function finishGate(route, s, ground)')));
   assert.ok(gate.length > 400, 'finishGate found');
@@ -103,11 +102,6 @@ test('the race as drawn is still the web game\'s: rival cars, the NOS bottle and
   assert.ok(gate.includes('new T.MeshStandardMaterial({ color: 0x2a2f33, roughness: 0.6, metalness: 0.4 })') && G.post.colour === '#2a2f33' && G.post.roughness === .6 && G.post.metalness === .4, 'the posts\' metal');
   assert.ok(gate.includes('new T.CylinderGeometry(0.16, 0.2, 6.2, 10)') && G.post.top === .16 && G.post.bottom === .2 && G.post.height === 6.2 && G.post.sides === 10, 'the posts');
   assert.ok(gate.includes('m.position.set(q.x, ground(q.x, q.z) + 3.1, q.z);'), 'the posts stand on the ground');
-  assert.ok(gate.includes('canvas.width = 512; canvas.height = 64;') && G.banner.size[0] === 512 && G.banner.size[1] === 64, 'the banner\'s picture');
-  assert.ok(gate.includes("for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#f4f1e8' : '#16181a'; g.fillRect(i * 16, j * 16, 16, 16); }")
-    && G.banner.check === 16 && G.banner.light === '#f4f1e8' && G.banner.dark === '#16181a', 'the chequer');
-  assert.ok(gate.includes('g.fillStyle = DAX_PAINT; g.fillRect(176, 8, 160, 48);') && index.includes(`export const DAX_PAINT = '${G.banner.blockColour}';`)
-    && G.banner.block.join() === '176,8,160,48', 'the block behind the word');
   assert.ok(gate.includes('new T.PlaneGeometry(2 * half, 1.1)') && gate.includes('banner.position.set(p.x, y + 5.4, p.z);') && gate.includes('banner.rotation.y = -p.heading;')
     && G.banner.height === 1.1 && G.banner.lift === 5.4, 'the banner over the road');
 });

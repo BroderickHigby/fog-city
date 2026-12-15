@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "0b507cf202012ef5"
  },
- "sceneVersion": "48f354e6e9125e26",
+ "sceneVersion": "96e3539dc7b8012a",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -7423,8 +7423,8 @@
   "rival-tobias.fcm": "a53b8b60334b8a7384bcb2e7a9513f1c5b90f6780bfe09d3b093734402724ec9",
   "rival-lark.fcm": "0cbc1d004c13ef0f02ef05736140e5af0bbdda9bd617ffc30ae898c7d27bf4d5",
   "rival-wes.fcm": "8dac5eb80f2827f8b3e2931d415d407318edcba5bfc2e9a1d7431dc6f7aec57b",
-  "race-cell.fcm": "72b0938a981f752ac65f3ad565d21e43aecda6c508fd3f38c2c9db59de74af76",
-  "race-gate.fcm": "54a3b74e2ddc32f5826e2751520cb0b23c37b94b9b99b144acdfc7fbdd4fa88a",
+  "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
+  "race-gate.fcm": "6d11d8d4135b45f07fd67f741e656c19f7a253506bf2a0e079923140b8293cca",
   "audio/radio/all-i-want-is-tonight.mp3": "af86563c13585811638538c51792c11421e26349ba88e51964ab0612520f6aaa",
   "audio/radio/dream-killer.mp3": "80f5cf92d2d9faf4682486307b269d28a27610df155b373543e64f725ca254e7",
   "audio/radio/dancing-all-night.mp3": "7b505bb59b82b2792181c583ae1ec1b7b171d83f37719ce5ff9388994e23ea75",

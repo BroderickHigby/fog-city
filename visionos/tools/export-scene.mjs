@@ -6,6 +6,8 @@
 //
 //   node visionos/tools/export-scene.mjs           write visionos/FogCityVision/Resources/Scene/
 //   node visionos/tools/export-scene.mjs --check   exit 1 if the committed scene is stale
+//   node visionos/tools/export-scene.mjs --on-disk exit 1 unless every file scene.json names is on disk as recorded
+//                                                  (the Xcode pre-build step exports again when it is not)
 //
 // The web renderer shades buildings with a procedural facade shader (src/render/materials.ts)
 // fed by each wall's _FACADE code. RealityKit has no vertex colours or custom shaders on
@@ -31,7 +33,8 @@ import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { Color, CylinderGeometry, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
-import { bottleGeometry, BOTTLE, BOTTLE_LIGHT } from '../../waterfront/race/pickups-view.js';
+import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
+import { readRaceArt } from './capture-race-art.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 
 const root = new URL('../../', import.meta.url);
@@ -46,20 +49,20 @@ const CAB_MODEL = 'waterfront/assets/cab/cab-open.glb';
  */
 /**
  * A NOS cell as waterfront/race/pickups-view.js draws it: the game's own bottle (bottleGeometry) over
- * the road, floating and turning. Its metal finish and these numbers are not exported there (the
- * drift guard test reads their lines). The bottle's label atlas is a canvas the browser draws, so
- * until it is captured from the running game the bottle takes its cell colour from the slice.
+ * the road, floating and turning. These numbers are not exported there (the drift guard test reads
+ * their lines). The bottle's material and its pictures are the game's own, captured from its code
+ * in a browser (capture-race-art.mjs).
  */
-export const CELL_VIEW = Object.freeze({ hover: .9, bob: .05, spin: Object.freeze({ boost: .75, gold: 1.05 }), metalness: .9, roughness: .25 });
+export const CELL_VIEW = Object.freeze({ hover: .9, bob: .05, spin: Object.freeze({ boost: .75, gold: 1.05 }) });
 /**
  * The finish gate as waterfront/race/index.js finishGate builds it: two posts and a chequered banner
- * across the road, facing the road's way over ±`span` m. The web's banner also carries the word
- * FINISH, which the browser's canvas draws; the chequer and the block behind the word are here.
+ * across the road, facing the road's way over ±`span` m. The banner's picture (the chequer and
+ * FINISH on Dax's paint) is the one the game's own code paints: capture-race-art.mjs.
  */
 export const GATE_VIEW = Object.freeze({
   margin: .6, span: 15,
   post: Object.freeze({ top: .16, bottom: .2, height: 6.2, sides: 10, colour: '#2a2f33', roughness: .6, metalness: .4 }),
-  banner: Object.freeze({ height: 1.1, lift: 5.4, size: [512, 64], check: 16, light: '#f4f1e8', dark: '#16181a', block: [176, 8, 160, 48], blockColour: '#d4127a' }),
+  banner: Object.freeze({ height: 1.1, lift: 5.4 }),
 });
 export const RIVAL_VIEW = Object.freeze({
   model: (id) => `public/models/waterfront-fleet/${id === 'taxi-sedan' ? 'sedan' : id}.glb`,
@@ -569,36 +572,41 @@ const plainMaterial = (name, base, extra = {}) => ({
   emissive: [0, 0, 0], emissiveTex: null, alpha: 'opaque', cutoff: .5, doubleSided: false, clearcoat: 0, clearcoatRoughness: 0, wrap: 'repeat', uvSet: 0, ...extra,
 });
 
-/** The race's NOS bottles: the game's bottle, one node for each type of cell in its colour. */
-function exportCells(def) {
-  const types = Object.entries(def.cell.types);
-  const materials = types.map(([type, t]) => {
-    const base = linear(t.colour);
-    return plainMaterial(`nos-${type}`, base, { metallic: CELL_VIEW.metalness, roughness: CELL_VIEW.roughness, emissive: base.map((v) => round(v * BOTTLE_LIGHT.emissive, 5)), doubleSided: true });
-  });
+/**
+ * The race's NOS bottles: the game's bottle, one node for each type of cell, in the game's own
+ * material: its colour atlas (body, "NOS" label, gauge, chrome, brass) and roughness and metal map
+ * as the game paints them (capture-race-art.mjs), the label lit a little by itself as the game's is.
+ */
+function exportCells(def, art) {
+  const types = Object.keys(def.cell.types);
+  const images = [], materials = [];
+  for (const type of types) {
+    const look = art.record.bottle[type], atlas = art.files.get(`nos-${type}.png`), orm = art.files.get(`nos-${type}-orm.png`);
+    if (!look || !atlas || !orm) throw new Error(`no race art for the ${type} cell: run node visionos/tools/capture-race-art.mjs`);
+    const at = images.length;
+    images.push({ name: `nos-${type}`, bytes: atlas, mime: 'image/png' }, { name: `nos-${type}-orm`, bytes: orm, mime: 'image/png' });
+    const glow = linear(look.emissive).map((v) => round(v * look.emissiveIntensity, 5));
+    // (the map packs roughness in green and metal in blue, as glTF does: FCMesh's mrTex)
+    materials.push(plainMaterial(`nos-${type}`, linear(look.colour), { baseTex: at, mrTex: at + 1, metallic: look.metalness, roughness: look.roughness, emissive: glow, emissiveTex: at, doubleSided: look.doubleSided }));
+  }
   const bottle = bottleGeometry();
-  const nodes = types.map(([type], i) => ({ name: type, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: [geometryPart(bottle, i)] }));
+  const nodes = types.map((type, i) => ({ name: type, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts: [geometryPart(bottle, i)] }));
   return {
-    file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'race-cells' } }),
-    view: { file: 'race-cell.fcm', types: types.map(([type]) => type), hover: CELL_VIEW.hover, bob: CELL_VIEW.bob, spin: CELL_VIEW.spin, radius: def.cell.radius, top: round(BOTTLE.foot + BOTTLE.top, 4), triangles: (bottle.index?.count ?? bottle.attributes.position.count) / 3 },
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'race-cells' } }),
+    view: { file: 'race-cell.fcm', types, hover: CELL_VIEW.hover, bob: CELL_VIEW.bob, spin: CELL_VIEW.spin, radius: def.cell.radius, top: round(BOTTLE.foot + BOTTLE.top, 4), triangles: (bottle.index?.count ?? bottle.attributes.position.count) / 3 },
   };
 }
 
-/** The finish gate at the race's line, in the game's coordinates. */
-function exportGate(def, core) {
+/** The finish gate at the race's line, in the game's coordinates; its banner is the picture the game paints (capture-race-art.mjs). */
+function exportGate(def, core, art) {
   const G = GATE_VIEW, route = core.route, s = def.finish;
   const p = route.at(s), half = route.street(s).width / 2 + G.margin;
   const pa = route.at(s - G.span), pb = route.at(s + G.span);
   const heading = Math.atan2(pb.x - pa.x, -(pb.z - pa.z));
   const y = core.ground(p.x, p.z);
-  const [w, h] = G.banner.size, px = new Uint8Array(w * h * 3);
-  const rgb = (hex) => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
-  const light = rgb(G.banner.light), dark = rgb(G.banner.dark), block = rgb(G.banner.blockColour), [bx, by, bw, bh] = G.banner.block;
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const c = i >= bx && i < bx + bw && j >= by && j < by + bh ? block : (Math.floor(i / G.banner.check) + Math.floor(j / G.banner.check)) % 2 ? light : dark;
-    px.set(c, (j * w + i) * 3);
-  }
-  const images = [{ name: 'finish-banner', bytes: encodePNG(w, h, 3, px), mime: 'image/png' }];
+  const picture = art.files.get('finish-banner.png');
+  if (!picture) throw new Error('no race art for the finish banner: run node visionos/tools/capture-race-art.mjs');
+  const images = [{ name: 'finish-banner', bytes: picture, mime: 'image/png' }];
   const materials = [
     plainMaterial('gate-post', linear(G.post.colour), { metallic: G.post.metalness, roughness: G.post.roughness }),
     // (the web's banner is unlit, MeshBasicMaterial: here its picture is its own light)
@@ -675,7 +683,9 @@ export async function exportScene(id = 'embarcadero') {
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
-    const cells = exportCells(slice.race), gate = exportGate(slice.race, createDriveCore(slice));
+    const art = readRaceArt();
+    if (!art) throw new Error('no race art: run node visionos/tools/capture-race-art.mjs');
+    const cells = exportCells(slice.race, art), gate = exportGate(slice.race, createDriveCore(slice), art);
     files.set(cells.view.file, cells.file);
     files.set(gate.view.file, gate.file);
     raceView = { rivals, cell: cells.view, gate: gate.view };
@@ -735,6 +745,15 @@ export async function exportScene(id = 'embarcadero') {
   return { scene, files };
 }
 
+/** Whether the scene on disk is the one scene.json records: every file it names, with its hash. */
+export function sceneOnDisk(id = 'embarcadero') {
+  const dir = SCENE_DIR(id), file = new URL('scene.json', dir);
+  if (!existsSync(file)) return false;
+  const scene = JSON.parse(readFileSync(file, 'utf8'));
+  if (scene.format !== SCENE_FORMAT) return false;
+  return Object.entries(scene.files).every(([name, hash]) => { const url = new URL(name, dir); return existsSync(url) && sha256(readFileSync(url)) === hash; });
+}
+
 export async function writeScene(id = 'embarcadero') {
   const { scene, files } = await exportScene(id);
   const dir = SCENE_DIR(id);
@@ -750,7 +769,11 @@ export async function writeScene(id = 'embarcadero') {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const id = process.argv.find((a) => !a.startsWith('-') && a !== process.argv[0] && a !== process.argv[1]) ?? 'embarcadero';
-  if (process.argv.includes('--check')) {
+  if (process.argv.includes('--on-disk')) {
+    const whole = sceneOnDisk(id);
+    console.log(whole ? `scene ${id} is on disk as recorded` : `scene ${id} is not on disk as scene.json records it: run node visionos/tools/export-scene.mjs`);
+    process.exit(whole ? 0 : 1);
+  } else if (process.argv.includes('--check')) {
     const { scene } = await exportScene(id);
     const file = new URL('scene.json', SCENE_DIR(id));
     const committed = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;

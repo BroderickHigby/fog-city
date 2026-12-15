@@ -4,7 +4,9 @@
 #
 # The scene under Resources/Scene is generated from the game's own files by
 # `node visionos/tools/export-scene.mjs` (run from the repo root after `pnpm install`). The
-# pre-build script below runs it when the folder is missing. Resources/Scenery holds the street
+# pre-build script below runs it when the files on disk are not the ones scene.json records.
+# Resources/RaceArt holds the race's pictures the game paints at run time (committed; they go into
+# the scene's files, not into the app by themselves). Resources/Scenery holds the street
 # scenery captured from the running web game by `node visionos/tools/capture-scenery.mjs`
 # (scenery.json is committed, scenery.fcm is not; the second pre-build script captures it).
 name: FogCityVision
@@ -46,20 +48,23 @@ targets:
       - name: Export the Embarcadero scene from the game
         basedOnDependencyAnalysis: false
         script: |
+          # Exports again whenever the files on disk are not the ones scene.json records (a pull that
+          # brought new scene content, such as the race's cars), not only when the folder is empty.
           set -e
           SCENE="$SRCROOT/Resources/Scene/embarcadero"
-          if [ -f "$SCENE/city.fcm" ] && [ -f "$SCENE/cab.fcm" ]; then exit 0; fi
+          HAVE=no
+          if [ -f "$SCENE/city.fcm" ] && [ -f "$SCENE/cab.fcm" ]; then HAVE=yes; fi
           export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.nvm/versions/node/current/bin:$PATH"
-          if ! command -v node >/dev/null; then
-            echo "error: Fog City's scene is not exported and node is not on PATH. From the repo root run: pnpm install && node visionos/tools/export-scene.mjs"
-            exit 1
-          fi
           cd "$SRCROOT/../.."
-          if [ ! -d node_modules/@gltf-transform ]; then
-            echo "error: run pnpm install in the repo root first, then build again."
+          if ! command -v node >/dev/null || [ ! -d node_modules/@gltf-transform ]; then
+            if [ "$HAVE" = yes ]; then
+              echo "warning: the exported scene was not checked against scene.json (node or node_modules missing). From the repo root run: pnpm install && node visionos/tools/export-scene.mjs"
+              exit 0
+            fi
+            echo "error: Fog City's scene is not exported. From the repo root run: pnpm install && node visionos/tools/export-scene.mjs (node must be on PATH)"
             exit 1
           fi
-          node visionos/tools/export-scene.mjs
+          node visionos/tools/export-scene.mjs --on-disk || node visionos/tools/export-scene.mjs
       - name: Capture the street scenery from the web game
         basedOnDependencyAnalysis: false
         script: |
