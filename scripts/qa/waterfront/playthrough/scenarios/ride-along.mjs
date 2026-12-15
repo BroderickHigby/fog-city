@@ -1,6 +1,7 @@
 // Ride along from one of the game's starts: the game's own driver takes fares for ten minutes of game
-// time and the player only watches. The bot's pad is at rest. What counts: the car keeps moving, fares
-// are paid, and the game does not have to rescue its own driver.
+// time and the player only watches. The bot's pad is at rest. What counts: the car keeps moving and fares
+// are paid. Each time the game has to rescue its own driver is a finding ("moved"), and the step's result
+// counts the rescues; a rescue alone does not fail the run.
 import { StepFailed } from '../session.mjs';
 
 const STARTS = {
