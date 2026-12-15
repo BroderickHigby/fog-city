@@ -6,18 +6,19 @@
 
 /**
  * The city's hilltops a car can reach: the highest point of road on each hill (the ground under the road, from the
- * game's own terrain). `r` is the reach in metres; a hill counts once the car drives within it.
+ * game's own terrain; on Nob Hill the top of a through street, Jones St at Sacramento St, 3 m under an alley behind
+ * it). `r` is the reach in metres; a hill counts once the car drives within it.
  * (Mount Davidson, Lone Mountain and Buena Vista have no road to the top, so they are not on the list.)
  */
 export const HILLTOPS = Object.freeze([
   { id: 'twin-peaks', name: 'Twin Peaks', where: 'Christmas Tree Point Rd', x: -4691.6, z: 4504.1, r: 45 },
-  { id: 'telegraph', name: 'Telegraph Hill', where: 'the Coit Tower loop', x: -1064.3, z: -800.9, r: 40 },
-  { id: 'nob', name: 'Nob Hill', where: 'Jones St at Clay St', x: -1927.2, z: 221.7, r: 45 },
-  { id: 'russian', name: 'Russian Hill', where: 'Vallejo St above Jones St', x: -1821.4, z: -263.8, r: 40 },
+  { id: 'telegraph', name: 'Telegraph Hill', where: 'Telegraph Hill Blvd at Coit Tower', x: -1064.3, z: -800.9, r: 40 },
+  { id: 'nob', name: 'Nob Hill', where: 'Jones St at Sacramento St', x: -1813.8, z: 350.4, r: 40 },
+  { id: 'russian', name: 'Russian Hill', where: 'Vallejo St at Florence St', x: -1821.4, z: -263.8, r: 40 },
   { id: 'bernal', name: 'Bernal Heights', where: 'Bernal Heights Blvd', x: -1947.8, z: 5924.1, r: 45 },
-  { id: 'potrero', name: 'Potrero Hill', where: 'Carolina St at 22nd St', x: -537.0, z: 4286.8, r: 40 },
+  { id: 'potrero', name: 'Potrero Hill', where: '22nd St at Carolina St', x: -537.0, z: 4286.8, r: 40 },
   { id: 'olympus', name: 'Mount Olympus', where: 'Upper Ter', x: -4555.9, z: 3556.8, r: 40 },
-  { id: 'alamo', name: 'Alamo Square', where: 'Hayes St at Steiner St', x: -3562.9, z: 2224.4, r: 40 },
+  { id: 'alamo', name: 'Alamo Square', where: 'Hayes St at Pierce St', x: -3562.9, z: 2224.4, r: 40 },
 ].map((h) => Object.freeze(h)));
 
 /**
