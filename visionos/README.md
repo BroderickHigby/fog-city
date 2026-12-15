@@ -163,7 +163,7 @@ These are wired in the web game's scene code rather than in shared modules, so t
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
 apron's tyre height, pier decks and pier sheds, side-street kerbs off the route, knockable lamp
 posts and street furniture along the route, traffic, parked cars and people, driving into the
-water, lane stripes, night lighting, and the city beyond about 1.1 km of the route (only the
+water, night lighting, and the city beyond about 1.1 km of the route (only the
 landmarks stand out there). Street props are simple stand-ins at the game's positions. The desk
 preview's sky is rotated (preview only).
 
@@ -172,4 +172,5 @@ each junction box, crosswalks and stop bars, built by `src/render/street-marking
 corrected junction records the slice carries. At Washington St and Broadway those patches are
 what covers the median the tile ribbons leave open. The route's kerbs and sidewalk slabs are
 `waterfront/curbs.mjs` `curbGeometry` over the same curb segments the core's tyres touch (the
-web game's sidewalk finishes are not carried over yet); side-street kerbs are not drawn.
+web game's sidewalk finishes are not carried over yet); side-street kerbs are not drawn. Lane
+stripes are main.js's `addRoadMarkings` over the route, clipped at the corrected junctions.

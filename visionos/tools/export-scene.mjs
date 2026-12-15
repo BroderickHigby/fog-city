@@ -27,6 +27,9 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
+import { addRoadMarkings } from '../../waterfront/markings.js';
+import { clipStripes } from '../../waterfront/embarcadero/markings.js';
+import { roadGround } from '../../waterfront/crossings/streets.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -336,32 +339,70 @@ async function exportCity(slice) {
 
   // The route's kerbs and sidewalk slabs, as the web game draws them (waterfront/roadside.js:
   // curbGeometry over the route's curb segments), from the very segments the core's tyres touch.
-  const segments = createDriveCore(slice).curbs.segments ?? [];
+  const core = createDriveCore(slice);
+  const segments = core.curbs.segments ?? [];
   if (segments.length) {
     const g = curbGeometry(segments);
-    const src = { pos: g.positions, nrm: smoothNormals(g.positions, g.indices), indices: Array.from(g.indices) };
+    // curbGeometry: 12 vertices per segment, the 6-point profile (inner foot, inner top, top
+    // inner edge, top outer edge, outer top, outer foot) at each end; quads inner face, top,
+    // outer face. The web draws it with computed normals; its winding flips with the side of the
+    // road, so here each face is wound and lit by its own outward direction (RealityKit culls).
     const lin = (hex) => { const v = parseInt(hex.slice(1), 16); return [16, 8, 0].map((k) => ((v >> k) & 255) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); };
     const stone = Object.fromEntries(Object.entries(CURB_COLORS).map(([k, hex]) => [k, lin(hex)]));
-    const kindOf = (v) => {
-      const c = [g.colors[v * 3], g.colors[v * 3 + 1], g.colors[v * 3 + 2]];
-      let best = 'side', d = Infinity;
-      for (const [k, s] of Object.entries(stone)) { const e = Math.hypot(c[0] - s[0], c[1] - s[1], c[2] - s[2]); if (e < d) { d = e; best = k; } }
-      return best;
+    const isSeam = (v) => { const c = [0, 1, 2].map((k) => g.colors[v * 3 + k]); return Math.hypot(c[0] - stone.seam[0], c[1] - stone.seam[1], c[2] - stone.seam[2]) < Math.hypot(c[0] - stone.top[0], c[1] - stone.top[1], c[2] - stone.top[2]); };
+    const nrm = new Float32Array(g.positions.length);
+    const facing = (v) => {
+      const seg = segments[Math.floor(v / 12)], q = (v % 12) % 6;
+      return q === 2 || q === 3 ? [0, 1, 0] : q < 2 ? [-seg.a.nx, 0, -seg.a.nz] : [seg.a.nx, 0, seg.a.nz];
     };
+    for (let v = 0; v < g.positions.length / 3; v++) nrm.set(facing(v), v * 3);
+    const P = g.positions, indices = Array.from(g.indices);
+    for (let f = 0; f < indices.length; f += 3) {
+      const [a, b, c] = [indices[f], indices[f + 1], indices[f + 2]];
+      const e1 = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]), e2 = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
+      const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const want = facing(a);
+      if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) { indices[f + 1] = c; indices[f + 2] = b; }
+    }
+    const src = { pos: P, nrm, indices };
     const mats = {
       top: material('curb-top', () => ({ base: base(stone.top), roughness: 0.92, metallic: 0, baseTex: groundTex })),
       seam: material('curb-seam', () => ({ base: base(stone.seam), roughness: 0.92, metallic: 0, baseTex: groundTex })),
       side: material('curb-side', () => ({ base: base(stone.side), roughness: 0.95, metallic: 0, baseTex: null })),
     };
     const byMat = new Map();
-    for (let f = 0; f < src.indices.length / 3; f++) {
-      const kinds = [0, 1, 2].map((k) => kindOf(src.indices[f * 3 + k]));
-      const kind = kinds.includes('seam') ? 'seam' : kinds.includes('top') && src.nrm[src.indices[f * 3] * 3 + 1] > 0.7 ? 'top' : 'side';
+    for (let f = 0; f < indices.length / 3; f++) {
+      const vs = [indices[f * 3], indices[f * 3 + 1], indices[f * 3 + 2]];
+      const q = (vs[0] % 12) % 6;
+      const kind = q === 2 || q === 3 ? (vs.some(isSeam) ? 'seam' : 'top') : 'side';
       (byMat.get(mats[kind]) ?? byMat.set(mats[kind], []).get(mats[kind])).push(f);
     }
-    const parts = [...byMat.entries()].sort(([a], [b]) => a - b)
-      .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [src.pos[v * 3] / 2, -src.pos[v * 3 + 2] / 2] }) }));
+    const parts = [...byMat.entries()].sort(([x], [y]) => x - y)
+      .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [P[v * 3] / 2, -P[v * 3 + 2] / 2] }) }));
     nodes.push({ name: 'curbs', parts });
+  }
+
+  // The route's lane stripes (white lane lines, the gold centre pair), as main.js paints them:
+  // addRoadMarkings over the route on the road's ground, clipped at the corrected junctions.
+  {
+    const g = addRoadMarkings({ add() {} }, core.route, slice.roads, (x, z) => roadGround(core.world, x, z));
+    clipStripes(g);
+    const pos = g.getAttribute('position'), col = g.getAttribute('color'), index = g.getIndex();
+    const inSlice = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
+    const parts = new Map();
+    for (let i = 0; i < index.count; i += 6) {
+      const first = index.getX(i), corners = [0, 1, 2, 3].map((k) => first + k);
+      if (!corners.every((v) => Number.isFinite(pos.getY(v)) && inSlice.has(`${Math.floor(pos.getX(v) / 500)},${Math.floor(pos.getZ(v) / 500)}`))) continue;
+      // (main.js paints with two colours: '#eceada' lane lines and '#e9b649' centre pair, linear here)
+      const rgb = [col.getX(first), col.getY(first), col.getZ(first)];
+      const mat = material(rgb[0] > rgb[2] * 2 ? 'lane-gold' : 'lane-white', () => ({ base: base(rgb), roughness: 0.7, metallic: 0, baseTex: null }));
+      if (!parts.has(mat)) parts.set(mat, { positions: [], normals: [], uvs: [], indices: [] });
+      const p = parts.get(mat), off = p.positions.length / 3;
+      for (const v of corners) { p.positions.push(round(pos.getX(v), 4), round(pos.getY(v), 4), round(pos.getZ(v), 4)); p.normals.push(0, 1, 0); p.uvs.push(0, 0); }
+      for (let k = 0; k < 6; k++) p.indices.push(index.getX(i + k) - first + off);
+    }
+    const list = [...parts.entries()].filter(([, p]) => p.indices.length).map(([material, p]) => ({ material, ...p }));
+    if (list.length) nodes.push({ name: 'lanes', parts: list });
   }
   return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId } }), materials: materials.length, chunks: nodes.length };
 }

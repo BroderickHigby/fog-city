@@ -23,7 +23,7 @@ test('the committed scene.json is what the exporter makes from the game files no
   assert.deepEqual(Object.keys(committed.files).sort(), [...fresh.files.keys()].sort());
 });
 
-test("junctions carry the web game's asphalt patch, crosswalks and stop bars, and the route its kerbs", () => {
+test("junctions carry the web game's asphalt patch, crosswalks and stop bars; the route its kerbs and lane stripes", () => {
   const city = readFCMesh(fresh.files.get('city.fcm'));
   const node = city.header.nodes.find((n) => n.name === 'junctions');
   assert.ok(node, 'a junctions node');
@@ -33,6 +33,18 @@ test("junctions carry the web game's asphalt patch, crosswalks and stop bars, an
   const curbs = city.header.nodes.find((n) => n.name === 'curbs');
   assert.ok(curbs, "the route's kerbs and sidewalk slabs");
   assert.deepEqual([...new Set(curbs.parts.map((p) => city.header.materials[p.material].name.replace(/-.*/, '')))], ['curb']);
+  // RealityKit culls back faces: every kerb face is wound the way its normal points
+  for (const p of curbs.parts) {
+    const { positions: P, normals: N, indices: I } = city.part(p);
+    for (let i = 0; i < I.length; i += 3) {
+      const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3];
+      const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+      const f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      assert.ok(f[0] * N[a] + f[1] * N[a + 1] + f[2] * N[a + 2] >= 0, 'kerb face wound against its normal');
+    }
+  }
+  const lanes = city.header.nodes.find((n) => n.name === 'lanes');
+  assert.deepEqual(lanes.parts.map((p) => city.header.materials[p.material].name).sort(), ['lane-gold', 'lane-white']);
   const slice = JSON.parse(sliceText);
   for (const id of ['n24572000', 'n24570000']) assert.ok(slice.markings.junctions.some((j) => j.id === id), `${id} (Washington St, Broadway) corrected junction`);
 });
