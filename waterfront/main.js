@@ -1560,6 +1560,8 @@ async function start() {
       if (b) menu(false);
       return true;
     }
+    // (a playground card: A starts it, B closes it; the buttons stay latched so B does not get out, A does not honk)
+    if ((a || b) && mode === 'driver' && globalThis.__fogPlayground?.padCard?.({ a, b })) { menuPadLatched = true; return true; }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;

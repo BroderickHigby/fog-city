@@ -32,6 +32,7 @@ import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn, metres } from './waypoint.mjs';
 import { cardAllowed, jumpRefusal, jumpTarget } from './travel.mjs';
+import { cardPadAction } from './pad.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
@@ -146,8 +147,8 @@ export function attachPlayground(ctx) {
     if (best) bestLine.append('Best ', dot(best.medal), el('b', { textContent: String(best.score) }));
     else bestLine.textContent = 'Not tried yet';
     meta.append(bestLine);
-    const start = el('button', { className: 'go' }); start.append('Start', el('kbd', { textContent: 'Y' }));
-    const later = el('button'); later.append('Not now', el('kbd', { textContent: 'X' }));
+    const start = el('button', { className: 'go' }); start.append('Start', el('kbd', { textContent: 'Y · A' }));
+    const later = el('button'); later.append('Not now', el('kbd', { textContent: 'X · B' }));
     start.onclick = () => begin(c.id);
     later.onclick = () => { dismissed = c.id; phase = 'free'; current = null; clearCard(); };
     card = el('div', { className: 'pg-card', role: 'dialog', ariaLabel: c.name });
@@ -183,8 +184,8 @@ export function attachPlayground(ctx) {
     card = el('div', { className: 'pg-card pg-result', role: 'dialog' });
     card.style.setProperty('--k', k.colour);
     card.append(el('div', { className: 'kick', textContent: k.label + ' · ' + c.name }));
-    const retry = el('button', { className: 'go' }); retry.append('Retry', el('kbd', { textContent: 'Y' }));
-    const close = el('button'); close.append('Drive on', el('kbd', { textContent: 'X' }));
+    const retry = el('button', { className: 'go' }); retry.append('Retry', el('kbd', { textContent: 'Y · A' }));
+    const close = el('button'); close.append('Drive on', el('kbd', { textContent: 'X · B' }));
     retry.onclick = () => begin(c.id);
     close.onclick = () => finishResult();
     if (out.status === 'done') {
@@ -499,6 +500,15 @@ export function attachPlayground(ctx) {
       return true;
     },
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** main.js's menu pad: new presses of A and B. True when a card took them (Start or Retry, Not now or Drive on). */
+    padCard({ a = false, b = false } = {}) {
+      const act = cardPadAction(phase, { a, b });
+      if (!act || !current) return false;
+      if (act === 'start') begin(current.id);
+      else if (phase === 'intro') { dismissed = current.id; phase = 'free'; current = null; clearCard(); }
+      else finishResult();
+      return true;
+    },
     // (tests and pictures)
     list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start }, crest: c.crest, gate: c.gate, par: c.par ?? null, course: c.course ? { length: c.course.length, start: c.course.start, finish: c.course.finish } : null })),
     start: (id) => begin(id),
