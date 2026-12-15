@@ -34,7 +34,12 @@ describe("legible traffic signal furniture", () => {
       expect(plateSize.x).toBeGreaterThan(headSize.x); expect(plateSize.y).toBeGreaterThan(headSize.y);
       expect(head.geometry.boundingBox!.min.z).toBeLessThan(-.30);
       expect((plate.material as THREE.MeshStandardMaterial).metalness).toBe(0);
-      expect((lens.material as THREE.MeshBasicMaterial).toneMapped).toBe(false);
+      // The lens is lit glass (signal-finish.ts): film-curved like the street, with the old unlit disc kept for WebGPU.
+      const glass = lens.material as THREE.MeshStandardMaterial;
+      expect(glass.isMeshStandardMaterial).toBe(true);
+      expect(glass.toneMapped).toBe(true);
+      expect((glass.userData.fcGpuStandIn as THREE.MeshBasicMaterial).toneMapped).toBe(false);
+      expect(lens.castShadow).toBe(false); expect(lens.receiveShadow).toBe(true);
       const lensMatrix = new THREE.Matrix4(), headMatrix = new THREE.Matrix4();
       lens.getMatrixAt(0, lensMatrix); head.getMatrixAt(0, headMatrix);
       const face = new THREE.Vector3().fromBufferAttribute(lens.geometry.getAttribute("normal"), 0)

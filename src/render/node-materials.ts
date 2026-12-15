@@ -636,6 +636,8 @@ export function prepareGpuScene(root: THREE.Object3D, _options: GpuSceneOptions 
     interleaveGpuPackedGeometry(geo);
     const convert = (source: THREE.Material): THREE.Material => {
       if ((source as { isNodeMaterial?: boolean }).isNodeMaterial || source.userData.skipGpuAdapter) return source;
+      // A WebGL-only shader hook (signal-finish.ts) names the material to draw in its place here.
+      if (source.userData.fcGpuStandIn) return convert(source.userData.fcGpuStandIn as THREE.Material);
       const name = source.name ?? "", tagged = source.userData.fcGpuKind as string | undefined;
       const kind = /^fc:building/.test(name) ? "building" : name === "fc:road-paint" ? "road-paint" : /^fc:(road|freeway)/.test(name) ? "road" : name === "fc:ground" ? "ground" : tagged ?? name;
       if (kind === "building" || kind === "road" || kind === "ground") {
