@@ -401,13 +401,13 @@ scenarios.push({
       await s.goal({ kind: 'brake' });
       await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15, every: 150 });
       await s.goal({ kind: 'idle' });
-      await s.tap(8, 8);
+      await s.tap(8, 40); // (View is read once a drawn frame, not once a sim step: hold it for several frames)
       const v = await s.until('the course list', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
       // (a pad player tries to move to row 2: d-pad down, button 13)
-      await s.tap(13, 8);
-      await s.pass(.5);
+      await s.tap(13, 40);
+      await s.pass(1.5); // (both taps let go before the next View press: the game acts on a new press)
       await s.quiet('moved', 15);
-      await s.tap(8, 8);
+      await s.tap(8, 40); // (View is read once a drawn frame, not once a sim step: hold it for several frames)
       const g = await s.until('the race to start', (v) => RACING.includes(v.race.phase), { sim: 10, wall: 60 });
       return { rows: v.race.menu?.map((r) => r.id), course: g.race.course, row2: v.race.menu?.[1]?.id ?? null, gotRow2: g.race.course === v.race.menu?.[1]?.id };
     });
@@ -415,7 +415,7 @@ scenarios.push({
     const r = await raceOnce(s, 'Race');
     if (!r.ok) return;
     await s.step('B on the result card', async () => {
-      await s.tap(1, 8);
+      await s.tap(1, 40);
       const v = await s.pass(1.5);
       return { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
     });
