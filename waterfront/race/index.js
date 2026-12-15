@@ -1306,7 +1306,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,
       winner: state.winner, how: state.how, deltaCents: state.deltaCents, leader: state.leader, leadChanges: state.leadChanges,
       raceSeconds: state.phase === 'racing' ? (state.tick - state.startTick) / HZ : state.raceTicks / HZ,
-      worldHold: { waiting: worldWait, heldTicks: worldHeldTicks }, locked: locked(state), brakesHeld: brakesHeld(state), noticeOpen: noticeOpen(state), narrated: state.narrated,
+      worldHold: { waiting: worldWait, heldTicks: worldHeldTicks }, locked: locked(state), brakesHeld: brakesHeld(state), noticeOpen: noticeOpen(state, lastBlocked), narrated: state.narrated,
       player: { ...you }, dax: dax && { s: dax.progress.best, v: daxSpeed(), offset: dax.lane, pose: { x: dax.car.x, z: dax.car.z, heading: dax.car.heading, y: dax.car.y },
         car: { speed: dax.car.speed, lateral: dax.car.lateral, yawRate: dax.car.yawRate, grip: dax.car.grip, roll: dax.susp?.roll ?? 0 },
         loose: dax.loose && { ...dax.loose }, held: dax.held, cap: dax.cap ?? null, block: dax.block ?? null, hits: dax.hits, spins: dax.spins, resets: dax.resets, watchResets: dax.watchResets ?? 0, mistakes: dax.mistakes, lastHit: dax.lastHit,
