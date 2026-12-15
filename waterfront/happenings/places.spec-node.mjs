@@ -8,7 +8,7 @@ import { groundWater } from '../../src/sim/world.ts';
 import { prepareWorld } from '../world.mjs';
 import { SIGHT } from '../playground/kinds/photo.mjs';
 import { local } from '../playground/kinds/shared.mjs';
-import { KIND_IDS, makeHappening } from './kinds.mjs';
+import { KIND_IDS, PHOTO_SKIP, makeHappening } from './kinds.mjs';
 import { buildStreets, createStreets, districtAt, photoSights, pickCorner, streetAt, walkStreets } from './places.mjs';
 import { roll } from './rules.mjs';
 
@@ -122,6 +122,7 @@ test('every kind made on the real city from cabs all over it: dry, filled, its c
       if (t && !t.id) assert.equal(water(t.x, t.z), false, kind + ' target in the water');
       if (kind !== 'photo' && kind !== 'hotspot') assert.equal(water(h.x, h.z), false, kind + ' in the water');
       if (h.stops) for (const s of h.stops) assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z));
+      if (h.sight) assert.ok(!PHOTO_SKIP.has(h.sight.id), 'a photo op named ' + h.sight.name);
     }
   }
   for (const kind of KIND_IDS) assert.ok(made[kind] > 0, kind + ' was never made: ' + JSON.stringify(made));

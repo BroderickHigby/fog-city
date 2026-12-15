@@ -8,6 +8,7 @@
 //   rules.mjs   the gate, the time to the next one, the clock, each kind's judge, the record 'fog-city-happenings.v1'
 //   card.js     the card on the driving HUD (left column, order 15) while one is live: a click sets the waypoint
 //   layer.js    the ring and the clock on the city map (__fogPlayground.addMapLayer)
+//   page.js     the Happenings page of the Career panel: the one live now, done and missed by kind, the last few
 //
 // This file is the join: it reads the game each frame, asks the rules, books the pay, tells the game (event, notes),
 // watches the album for a photo op's photo, and gives tests __fogLoops.module('happenings').startNow(kind) and info().
@@ -19,6 +20,7 @@ import { createStreets, photoSights } from './places.mjs';
 import { createHappenings, gateOf } from './rules.mjs';
 import { createCard } from './card.js';
 import { createLayer } from './layer.js';
+import { createPage } from './page.js';
 
 /** The record is written this long (s) after a change at the latest, and this often while only the time to the next one moved. */
 const WRITE_S = 2, IDLE_WRITE_S = 30;
@@ -88,6 +90,7 @@ export function attachHappenings(ctx) {
   const card = createCard({ go });
   ctx.hud?.slot?.('left', card.node, { order: 15 });
   const layer = createLayer({ live: () => hap.live(), pick: target, touch });
+  const page = createPage({ live: () => hap.live(), totals: () => hap.totals(), go });
   let layerAdded = false, nextTry = 0;
 
   // ---------------------------------------------------------------- pay
@@ -240,6 +243,7 @@ export function attachHappenings(ctx) {
     waypoint: go,
     /** The live slow zone's or convoy's points, [[x, z], ...] (tests: drive along them). */
     zonePoints() { const h = hap.live(); const w = h?.zone ?? h?.way; return w ? w.points.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]) : null; },
+    sections: [{ id: 'happenings', title: 'Happenings', order: 40, badge: page.badge, render: page.render }],
     summary() {
       const t = hap.totals();
       const missed = t.missed ? t.missed + ' missed' : null;

@@ -22,6 +22,8 @@ export const REACH_M = 30;
 export const RUSH_M = 800;
 /** A photo op's sight must be photographed from this near at most (m; nearer when the sight's own range is smaller). */
 export const PHOTO_M = 450;
+/** The photo hunt's sights a photo op never names: their names are a company's (the game keeps no brand in its own lines). */
+export const PHOTO_SKIP = Object.freeze(new Set(['salesforce', 'oracle', 'transamerica']));
 /** Every place is this far from the cab (m). */
 export const RING = Object.freeze({ min: 500, max: 1800 });
 /** A hot spot's challenge starts this far from the cab (m). */
@@ -49,7 +51,7 @@ export const KINDS = Object.freeze({
   slow: {
     id: 'slow', toneName: 'blue', label: 'Slow zone', ask: 'Under 15 mph', glyph: 'S', tone: TONE.blue, weight: 2,
     lines: [
-      ['Launch line', 'The line for the Halo Ring 2 (the Halo Ring 1, in beige) runs down {street}. Drive the blocks under 15 mph, no bumps.'],
+      ['Launch line', 'The line for the Orbly Ring 2 (the Orbly Ring 1, in beige) runs down {street}. Drive the blocks under 15 mph, no bumps.'],
       ['Street fair', 'A street fair on {street}: kettle corn, vinyl and a booth selling a subscription to the kettle corn. Under 15 mph through it.'],
       ['Walking meeting', 'A Series B walking meeting fills {street}. They are "aligning". Creep past under 15 mph, no bumps.'],
       ['Delivery-bot parade', 'Sixty delivery bots on a team-building walk down {street}. Under 15 mph the whole way, no bumps.'],
@@ -186,6 +188,7 @@ export function makeHappening(kind, env, rand) {
     case 'photo': {
       if (!env.photo) return null;
       const ring = (env.sights ?? []).filter((s) => {
+        if (PHOTO_SKIP.has(s.id)) return false;
         const d = Math.hypot(s.x - here.x, s.z - here.z);
         return d >= RING.min && d <= RING.max && !(env.avoid ?? []).some((p) => p && Math.hypot(p.x - s.x, p.z - s.z) < 250);
       });

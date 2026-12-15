@@ -11,7 +11,6 @@
 //   - a live happening's clock runs only while nothing else owns the player: not in a hold (start screen, menu,
 //     race, Playground run or card), not in a shift, not with a fare booked or aboard (a rush's clock runs on the way
 //     to a rider: that rider is the point of it). A place is judged only while the player is at the wheel.
-import { progressOn } from '../playground/waypoint.mjs';
 import { KINDS, KIND_IDS, REACH_M, RUSH_M, SLOW_MPS, runXp } from './kinds.mjs';
 
 export const STORE_KEY = 'fog-city-happenings.v1';
@@ -116,8 +115,23 @@ function judgePlace(h, look) {
   return Math.hypot(c.x - h.x, c.z - h.z) <= REACH_M ? [{ type: 'done' }] : null;
 }
 
+/** Where a point lies along a way ({ points, cum }): fills out.s (metres from its start) and out.d (metres off it). */
+export function along(way, x, z, out = { s: 0, d: 0 }) {
+  const { points, cum } = way;
+  let bs = 0, bd = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const ax = points[i - 1][0], az = points[i - 1][1], dx = points[i][0] - ax, dz = points[i][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(ax + t * dx - x, az + t * dz - z);
+    if (d < bd) { bd = d; bs = cum[i - 1] + t * (cum[i] - cum[i - 1]); }
+  }
+  out.s = bs; out.d = bd;
+  return out;
+}
+const SPOT = { s: 0, d: 0 };
+
 function judgeSlow(h, look) {
-  const c = look.car, p = progressOn(h.zone, c.x, c.z);
+  const c = look.car, p = along(h.zone, c.x, c.z, SPOT);
   h.off = p.d;
   const speed = Math.abs(num(c.speed)), hits = int(c.hits);
   if (!h.pass) {

@@ -85,6 +85,8 @@ export function createCard({ go = () => false } = {}) {
     if (shown?.state === 'live') go();
   });
   let shown = null, n = -1, texts = { title: '', meta: '', clock: '', kind: '', ask: '', cls: '' };
+  // (what the card showed last, as numbers: a frame where none moved builds no string)
+  const last = { state: '', sec: -1, away: -2, share: -1, mph: -1, paused: false, next: -1, aboard: null };
   const put = (key, nodeOf, text) => { if (texts[key] !== text) { texts[key] = text; nodeOf.textContent = text; } };
 
   function frame(h, car, paused) {
@@ -100,13 +102,17 @@ export function createCard({ go = () => false } = {}) {
       if (!still) try { node.animate?.(IN, { duration: 320, easing: 'ease-out' }); } catch { /* an old browser: no slide */ }
     }
     shown = h;
+    const awayNow = h.state === 'live' ? awayOf(h, car) : null;
+    const sec = Math.ceil(h.left / 60), away = awayNow === null ? -1 : Math.round(awayNow / 10), share = Math.round((h.share ?? 0) * 100);
+    const mph = h.kind === 'slow' && car ? Math.round(Math.abs(car.speed ?? 0) * MPH) : 0;
+    if (h.state === last.state && sec === last.sec && away === last.away && share === last.share && mph === last.mph && Boolean(paused) === last.paused && (h.next ?? 0) === last.next && (h.aboard ?? null) === last.aboard && texts.title === h.title) return;
+    last.state = h.state; last.sec = sec; last.away = away; last.share = share; last.mph = mph; last.paused = Boolean(paused); last.next = h.next ?? 0; last.aboard = h.aboard ?? null;
     put('title', title, h.title);
     put('kind', kind, KINDS[h.kind]?.label ?? '');
     put('ask', ask, askText(h, car, paused));
-    const away = h.state === 'live' ? awayOf(h, car) : null;
     // (in a slow zone's pass the share driven stands where the distance was: on a phone it is the one line)
     const inPass = h.state === 'live' && h.kind === 'slow' && h.pass;
-    put('meta', meta, inPass ? Math.round((h.share ?? 0) * 100) + '% · ' : away === null ? '' : distanceText(away) + ' · ');
+    put('meta', meta, inPass ? share + '% · ' : awayNow === null ? '' : distanceText(awayNow) + ' · ');
     put('clock', clock, h.state === 'live' ? (h.kind === 'rush' && h.aboard ? '' : clockText(h.left)) : '');
     const cls = h.state + (h.state === 'live' && h.left <= LATE_TICKS ? ' late' : '') + (h.state === 'live' ? '' : ' over');
     if (cls !== texts.cls) {
