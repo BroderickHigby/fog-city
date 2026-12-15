@@ -11,7 +11,7 @@
 // Returns { info(), dispose() }. Data and pure rules: ./plan.mjs (spec: plan.spec-node.mjs).
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, lampPlan, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
+import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, lampPlan, nightLevel, duskShare, DUSK_HAZE, HEAD_HALO, LAMP_SOURCES, sourceColors } from './plan.mjs';
 import { LETTER_ENDS, LETTERING, endPoint } from '../aquatic-park/lettering.js';
 import { SHOREFRONT_Y } from '../aquatic-park/site.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
@@ -189,32 +189,53 @@ function poolMaterial(shared) {
   });
 }
 
-function headMaterial(shared) {
+export function headMaterial(shared) {
+  const colors = sourceColors().map((c) => new T.Vector3(...c));
   return new T.ShaderMaterial({
     name: 'night-street-heads',
-    uniforms: { uColor: { value: lin('#ffdcaa') }, uLevel: shared.level, uFog: shared.fog, uScale: shared.pixelScale },
+    // (dusk-lamps-windows: each street's own source colour, LAMP_SOURCES, and a soft halo round the core, HEAD_HALO)
+    // (uColor stays: a strength the cinema level scales, look/cinema-lights.js)
+    uniforms: { uColor: { value: new T.Color(1, 1, 1) }, uColors: { value: colors }, uLevel: shared.level, uFog: shared.fog, uScale: shared.pixelScale,
+      uHalo: { value: new T.Vector4(HEAD_HALO.angle, HEAD_HALO.lens, HEAD_HALO.scatter, HEAD_HALO.falloff) } },
     vertexShader: /* glsl */ `
-      uniform float uScale; varying float vFade; varying float vFar; varying vec3 vWorld;
+      attribute float source;
+      uniform float uScale; uniform vec4 uHalo; uniform vec3 uColors[3];
+      varying float vFar; varying vec3 vWorld; varying vec3 vColor; varying float vCore;
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz;
+        vColor = source < 0.25 ? uColors[0] : (source < 0.75 ? uColors[1] : uColors[2]);
+        vCore = 1.0;
         #ifdef NL_CUT
           // (one draw for every lamp head: a head past the cells' range leaves the picture, as its cell did)
           if (length(w.xz - cameraPosition.xz) > NL_CUT) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 0.0; vFar = 0.0; return; }
         #endif
         vec4 mv = viewMatrix * w;
         float d = max(-mv.z, 0.1);
-        gl_PointSize = clamp(1.4 * uScale / d, 2.2, 28.0);
+        // the lens and its glare (the old head, in pixels), inside a sprite wide enough for the halo's fixed angle
+        // (half that angle for the far heads, whose halo is faint: an air view draws thousands of them)
         vFar = smoothstep(150.0, 900.0, d);
+        float core = clamp(1.4 * uScale / d, 2.2, 28.0);
+        float size = max(core, min(2.0 * uHalo.x * uScale * (1.0 - 0.5 * vFar), ${HEAD_HALO.maxPx.toFixed(1)}));
+        gl_PointSize = size;
+        vCore = size / core;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: FADE + /* glsl */ `
-      uniform vec3 uColor; uniform float uLevel; varying float vFar; varying vec3 vWorld;
+      uniform vec3 uColor; uniform float uLevel; uniform vec4 uHalo; varying float vFar; varying vec3 vWorld; varying vec3 vColor; varying float vCore;
       void main() {
-        vec2 c = gl_PointCoord * 2.0 - 1.0; float r = dot(c, c);
-        float a = exp(-r * 9.0) + 0.25 * exp(-r * 2.5);
+        vec2 c = gl_PointCoord * 2.0 - 1.0; float q = dot(c, c);
+        // nothing reaches the sprite's edge: no disc, no square
+        float edge = 1.0 - smoothstep(0.55, 1.0, q);
+        float r = q * vCore * vCore;   // in the old head's radius: its hot core keeps its size and level
+        float a = (exp(-r * 9.0) + 0.25 * exp(-r * 2.5)) * edge;
+        float dist = distance(vWorld, cameraPosition);
+        float tau = dist * uFog; tau *= tau;
+        float t = exp(-tau), seen = max(t, 0.15);
+        // the halo: the eye's glare plus the light the air scatters once on the way (tau * t: none in clear air)
+        float halo = (uHalo.y * seen + uHalo.z * tau * t) * exp(-sqrt(q) * uHalo.w) * edge;
         // far heads stay dimmer per point: many of them make the city's glow
-        float k = mix(1.3, 0.75, vFar) * smoothstep(160.,280.,distance(vWorld,cameraPosition));
-        gl_FragColor = vec4(uColor * (a * k * uLevel * max(nlFade(vWorld), 0.15)), 1.0);
+        float k = mix(1.3, 0.75, vFar) * smoothstep(160.,280.,dist);
+        gl_FragColor = vec4(uColor * vColor * ((a * seen + halo * mix(1.0, 0.55, vFar)) * k * uLevel), 1.0);
         ${OUT}
       }`,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false,
@@ -284,6 +305,9 @@ function lampCell(lamps, poolMat, headMat, ground = null) {
   const R = POOL_RADIUS, per = 12; // vertices per lamp: the pool's 4, two cone cards' 8
   const pos = new Float32Array(lamps.length * per * 3), corner = new Float32Array(lamps.length * per * 3), index = [];
   const heads = new Float32Array(lamps.length * 3);
+  // each head's LAMP_SOURCES index as 0, 0.5, 1 (one byte a lamp)
+  const sources = new Uint8Array(lamps.length);
+  lamps.forEach((l, i) => { sources[i] = Math.round((255 * (l.source ?? 0)) / Math.max(1, LAMP_SOURCES.length - 1)); });
   // `fit`: the road's own height and slopes under each pool (ground(x, z)), read the first time the cell is shown.
   // Without it the height runs straight between the street's end nodes: on a hill street whose profile bends, or one
   // with a cross fall, the pool hung in the air as a bright sheet.
@@ -327,7 +351,7 @@ function lampCell(lamps, poolMat, headMat, ground = null) {
   g.setIndex(index); g.computeBoundingSphere();
   const pools = new T.Mesh(g, poolMat);
   const hg = new T.BufferGeometry();
-  hg.setAttribute('position', new T.BufferAttribute(heads, 3)); hg.computeBoundingSphere();
+  hg.setAttribute('position', new T.BufferAttribute(heads, 3)); hg.setAttribute('source', new T.BufferAttribute(sources, 1, true)); hg.computeBoundingSphere();
   const points = new T.Points(hg, headMat);
   for (const o of [pools, points]) { o.matrixAutoUpdate = false; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 4; o.userData.passCullSafe = true; }
   pools.name = 'night-street-pools'; points.name = 'night-street-heads';
@@ -426,10 +450,14 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     // decide what is shown: the shader drops heads past the cells' range (NL_CUT).
     if (AIR_LITE && cells.length) {
       const all = new Float32Array(cells.reduce((n, c) => n + c.points.geometry.attributes.position.array.length, 0));
+      const kinds = new Uint8Array(all.length / 3);
       let at = 0;
-      for (const c of cells) { all.set(c.points.geometry.attributes.position.array, at); at += c.points.geometry.attributes.position.array.length; }
+      for (const c of cells) {
+        const g = c.points.geometry.attributes;
+        all.set(g.position.array, at); kinds.set(g.source.array, at / 3); at += g.position.array.length;
+      }
       const hg = new T.BufferGeometry();
-      hg.setAttribute('position', new T.BufferAttribute(all, 3)); hg.computeBoundingSphere();
+      hg.setAttribute('position', new T.BufferAttribute(all, 3)); hg.setAttribute('source', new T.BufferAttribute(kinds, 1, true)); hg.computeBoundingSphere();
       heads = new T.Points(hg, headMat);
       heads.matrixAutoUpdate = false; heads.renderOrder = 4; heads.userData.passCullSafe = true; heads.name = 'night-street-heads';
       heads.frustumCulled = false; heads.visible = false;

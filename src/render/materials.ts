@@ -12,6 +12,7 @@
 
 import * as THREE from "three";
 import { WINDOW_PROFILE_GLSL } from "./building-window-profile.ts";
+import { WINDOW_LIGHT_GLSL, WINDOW_LIT_MEAN_GLSL, WINDOW_TURN_ON_GLSL } from "./window-night.ts";
 
 export interface FogSettings {
   /** Base density at ground level (1/m). */
@@ -278,11 +279,11 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float cluster = fcHash( floor( id / suite ) + 7.3 + fcSeed * 43.0 );
     float litFrac = shop ? 0.75 : grid.z * ( 0.2 + 0.9 * cluster );
     if ( office ) litFrac = mix( 0.03, 0.82, step( 1.0 - grid.z * 0.7, cluster ) );
-    float litLevel = step( 1.0 - litFrac, h ) * mix( 0.4, 1.0, fract( h * 13.7 ) ) * ( office ? 0.47 : 1.0 );
-    fcLit = mix( litLevel, ( shop ? 0.6 : grid.z ) * 0.14, far ) * w;
+    float litLevel = step( 1.0 - litFrac, h ) * mix( 0.4, 1.0, fract( h * 13.7 ) ) * ( office ? 0.47 : 1.0 );${WINDOW_TURN_ON_GLSL}
+    fcLit = mix( litLevel, ${WINDOW_LIT_MEAN_GLSL}, far ) * w;
     float tone = fcHash( id * 1.7 + 3.1 + fcSeed * 29.0 );
     fcGlassVariation = tone;
-    fcLightCol = tone > 0.82 ? vec3( 0.75, 0.86, 1.0 ) : ( tone > 0.55 ? vec3( 1.0, 0.85, 0.6 ) : vec3( 1.0, 0.7, 0.4 ) );
+    fcLightCol = ${WINDOW_LIGHT_GLSL};
     if ( shop ) fcLightCol = vec3( 1.0, 0.82, 0.55 );
 
     // Narrow frames and stone sills read at street distance, then fade to a smooth average.
