@@ -187,3 +187,68 @@ export function auditStartWorld(world, area = START_AREA) {
   watch('boxes', world.cellBoxes, 50);
   return () => [...misses.values()];
 }
+
+// Street tables (load-time/street-tables.mjs) split the same way: the records
+// within TABLE_MARGIN_M of the start area come first, the others after the
+// first frame.
+export const TABLE_MARGIN_M = 100;
+/** [table, list, bounds of a record [x0, z0, x1, z1]] */
+export const TABLE_SPLITS = [
+  ['street-markings.json', 'junctions', r => [r.x, r.z, r.x, r.z]],
+  ['street-furniture.json', 'signals', r => [r.x, r.z, r.x, r.z]],
+  ['street-furniture.json', 'stopSigns', r => [r.x, r.z, r.x, r.z]],
+  ['street-trees.json', 'trees', r => [r[1], r[2], r[1], r[2]]],
+  ['street-signs.json', 'corners', r => [r.x, r.z, r.x, r.z]],
+  ['street-signs.json', 'curb', r => [r.x, r.z, r.x, r.z]],
+];
+// (lawns stay whole: 0.3 MB, and the grass layer and the driving surface index them citywide at start)
+function reaches([x0, z0, x1, z1], area = START_AREA, m = TABLE_MARGIN_M) {
+  return x1 >= area.ix0 * 500 - m && x0 <= (area.ix1 + 1) * 500 + m && z1 >= area.iz0 * 500 - m && z0 <= (area.iz1 + 1) * 500 + m;
+}
+
+/**
+ * Split the parsed street tables ({ file: table }) into start tables (same
+ * shape, only the records near the start area) and the rest: { runs, records }.
+ * runs[file][list] are run lengths, start records first, then rest records, and
+ * so on, so mergeTables puts every record back in its place.
+ */
+export function splitTables(tables, area = START_AREA) {
+  const start = { ...tables }, rest = { runs: {}, records: {} };
+  for (const [file, list, bounds] of TABLE_SPLITS) {
+    const table = tables[file], items = table?.[list];
+    if (!Array.isArray(items)) continue;
+    const kept = [], others = [], runs = [];
+    let first = true, run = 0;
+    for (const item of items) {
+      const near = reaches(bounds(item), area);
+      if (near !== first) { runs.push(run); run = 0; first = near; }
+      run++;
+      (near ? kept : others).push(item);
+    }
+    runs.push(run);
+    start[file] = { ...(start[file] === table ? table : start[file]), [list]: kept };
+    (rest.runs[file] ??= {})[list] = runs;
+    (rest.records[file] ??= {})[list] = others;
+  }
+  return { start, rest };
+}
+
+/** The citywide tables again from the start tables and the rest (splitTables). */
+export function mergeTables(start, rest) {
+  const out = { ...start };
+  for (const [file, lists] of Object.entries(rest.runs)) {
+    const table = { ...out[file] };
+    for (const [list, runs] of Object.entries(lists)) {
+      const near = table[list], far = rest.records[file][list], items = [];
+      let a = 0, b = 0;
+      runs.forEach((run, i) => {
+        const from = i % 2 ? far : near;
+        for (let k = 0; k < run; k++) items.push(i % 2 ? from[b++] : from[a++]);
+      });
+      if (a !== near.length || b !== far.length) throw Error('Street table ' + file + ' ' + list + ' does not match its rest');
+      table[list] = items;
+    }
+    out[file] = table;
+  }
+  return out;
+}

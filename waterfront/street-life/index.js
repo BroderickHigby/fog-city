@@ -121,8 +121,10 @@ export function createStreetLife(parent, options = {}) {
   const data = { ready: false, district: null, shops: new Map(), hydrants: null, noPark: null, trees: null, rules: new Map() };
   const json = options.streetJson ?? null;
   const load = (f) => (json ? Promise.resolve(json(f)).catch(() => null) : Promise.resolve(null));
-  const loading = Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
+  // (again with refreshData: the citywide street tables after the start-area ones, load-time/start-area.mjs)
+  const readData = () => Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
     .then(([districts, storefronts, hydrants, signs, trees, parking]) => {
+      data.shops.clear(); data.rules.clear();
       data.district = districtLookup(districts);
       for (const s of storefronts?.storefronts ?? []) {
         if (!s.buildingId || EXCLUDED_IDS.has(s.buildingId)) continue;
@@ -140,6 +142,7 @@ export function createStreetLife(parent, options = {}) {
       data.ready = true;
     })
     .catch((err) => console.warn('[street-life] data', err));
+  const loading = readData();
 
   const tiles = new Map(); // tileId -> { group, ids:Set, records:Map, wall:Map, planned, pieces, cars, trees, garages }
   const byGroup = new Map();
@@ -531,6 +534,7 @@ export function createStreetLife(parent, options = {}) {
       return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size, clearwayLeftOut, clearwayKeptInView };
     },
     loaded: loading,
+    refreshData: readData,
     dispose() {
       foliage?.removePlacements?.('street-life');
       for (const set of [near, far]) { set.mesh.removeFromParent(); set.mesh.dispose(); }

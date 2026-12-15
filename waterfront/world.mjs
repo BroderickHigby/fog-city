@@ -63,7 +63,7 @@ import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
 import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
 import { decodeStreetPack } from './load-time/street-pack.mjs';
-import { adopt, mergeTiles } from './load-time/start-area.mjs';
+import { adopt, mergeTiles, mergeTables } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
@@ -221,13 +221,26 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     return response[format]();
   }
   const cache = new Map();
+  const tableArea = startArea; // (startArea turns null when the street pack comes whole)
   const restPack = () => Promise.resolve().then(() => startArea.rest())
     .then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes))).catch(() => null);
   const restNow = startArea?.now ? restPack() : null;
+  // With startArea, the opening tables hold only the records near the start
+  // (splitTables) and startArea.restTables() the others.
+  const restTables = () => Promise.resolve().then(() => (startArea ?? tableArea).restTables?.())
+    .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes)))).catch(() => null);
+  let partTables = null; // the start tables while the rest is still to come
   if (openingTables) {
+    const restNow = tableArea?.now ? restTables() : null;
     const tables = Promise.resolve(openingTables)
       .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes))))
-      .catch(() => null);
+      .catch(() => null)
+      .then(async data => {
+        if (!data || !tableArea) return data;
+        if (!tableArea.now) return (partTables = data);
+        const rest = await restNow;
+        return rest ? mergeTables(data, rest) : null; // no rest: every table from its own file
+      });
     for (const file of STREET_TABLES)
       cache.set(file, tables.then(data => data?.[file] ?? read(file, 'json')));
   }
@@ -236,7 +249,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     if (!cache.has(file)) cache.set(file, read(file, 'json'));
     return cache.get(file);
   }
-  const [
+  let [
     pack,
     roads,
     shore,
@@ -272,8 +285,16 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     streetJson('street-grass.json'),
     streetJson('districts.json'),
   ]);
-  const lawns = addPlazaLawns(rawLawns);
   if (Array.isArray(pack)) startArea = null;
+  if (partTables && !startArea) {
+    // The street pack came whole after all: so do the tables, before the start.
+    const rest = await restTables();
+    const all = rest ? mergeTables(partTables, rest)
+      : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
+    ({ 'street-markings.json': rawMarkings, 'street-furniture.json': rawFurniture, 'street-trees.json': streetTrees,
+      'street-signs.json': rawSigns, 'street-grass.json': rawLawns } = all);
+    partTables = null;
+  }
   const result = prepareWorld(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore);
   let full = null;
   // Decode again: the world-level grades write into the heights of their tiles.
@@ -292,12 +313,60 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     adopt(result.world, whole.world);
     adopt(result.gates, whole.gates);
     adopt(result.replacedPortBuildings, whole.replacedPortBuildings);
+    if (partTables) {
+      // The citywide tables, prepared again and moved into the objects the game already holds.
+      await pause();
+      const rest = await restTables();
+      const all = rest ? mergeTables(partTables, rest)
+        : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
+      await pause();
+      const whole = prepareTables({ streetTrees: all['street-trees.json'], rawMarkings: all['street-markings.json'],
+        rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads);
+      await pause();
+      for (const key of ['lawns', 'trees', 'markings', 'furniture', 'signs']) adopt(tables[key], whole[key]);
+      adopt(result.world.props, whole.props);
+      // The props index is kept per world object: build the citywide one and move it into the kept one.
+      adopt(propIndex(result.world), propIndex(Object.assign(Object.create(Object.getPrototypeOf(result.world)), result.world, { props: whole.props })));
+      tables.intersections.forRoute = whole.intersections.forRoute;
+      partTables = null;
+    }
     delete result.world.startArea;
     return result.world;
   };
   // Non-enumerable, so the full world has exactly today's keys once it is in.
   if (startArea) Object.defineProperty(result.world, 'startArea', { value: startArea.area ?? true, configurable: true, writable: true, enumerable: false });
   const fullWorld = () => full ??= startArea ? upgrade() : Promise.resolve(result.world);
+  const raw = { streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals };
+  const tables = prepareTables(raw, result.roads);
+  const { lawns, markings, intersections } = tables;
+  for (const [file, value] of Object.entries({
+    'roads.json': result.roads,
+    'street-grass.json': lawns,
+    'street-trees.json': tables.trees,
+    'street-markings.json': markings,
+    'street-furniture.json': tables.furniture,
+    'street-signs.json': tables.signs,
+  })) {
+    cache.set(file, Promise.resolve(value));
+  }
+  result.world.props = tables.props;
+  propIndex(result.world);
+  return {
+    ...result,
+    full: fullWorld,
+    streetJson,
+    parking,
+    lawns,
+    districts,
+    intersections,
+  };
+}
+
+// The street tables as the game uses them: corrected, with the extra trees and
+// lawns, the props and the junction rules. Run once on the start tables and
+// again on the citywide tables (load-time/start-area.mjs).
+function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads) {
+  const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
   const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMissionPalms(streetTrees)));
   const fanClass = wharfTrees.classes.length;
@@ -319,25 +388,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     furniture: rawFurniture,
     signs: rawSigns,
   });
-  for (const [file, value] of Object.entries({
-    'roads.json': result.roads,
-    'street-grass.json': lawns,
-    'street-trees.json': trees,
-    'street-markings.json': markings,
-    'street-furniture.json': furniture,
-    'street-signs.json': signs,
-  })) {
-    cache.set(file, Promise.resolve(value));
-  }
-  result.world.props = propsFromStreetDetail({ furniture, trees, signs });
-  propIndex(result.world);
-  return {
-    ...result,
-    full: fullWorld,
-    streetJson,
-    parking,
-    lawns,
-    districts,
-    intersections: makeIntersections(result.roads, signals, markings, furniture),
-  };
+  const props = propsFromStreetDetail({ furniture, trees, signs });
+  return { lawns, trees, markings, furniture, signs, props, intersections: makeIntersections(roads, signals, markings, furniture) };
 }
+

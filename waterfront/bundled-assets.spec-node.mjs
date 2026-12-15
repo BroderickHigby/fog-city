@@ -87,8 +87,13 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     assert.ok(fs.statSync(path.join(out, scripts[0])).size < 200000, 'keep the first control independent of the renderer');
     const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\)/);
     assert.ok(earlyPack, 'start fetching the compressed start-area pack while the game module loads');
-    const restPack = entry.match(/'\.\/(assets\/streets-rest-[a-f0-9]{16}\.bin)'/);
-    assert.ok(restPack, 'name the rest of the street pack');
+    // (the rest packs are fetched by name from ./assets/ after the first frame)
+    const restName = entry.match(/'(streets-rest-[a-f0-9]{16}\.bin)'/);
+    assert.ok(restName, 'name the rest of the street pack');
+    const restPack = [restName[0], 'assets/' + restName[1]];
+    assert.ok(fs.existsSync(path.join(out, restPack[1])), 'ship the rest of the street pack');
+    const restTables = entry.match(/'(street-tables-rest-[a-f0-9]{16}\.bin)'/);
+    assert.ok(restTables && fs.existsSync(path.join(out, 'assets', restTables[1])), 'name and ship the rest of the street tables');
     assert.ok(!entry.includes('world.colliders.bin'), 'do not preload the raw copy as well');
     const pack = file => decodeColliderPack(decodeStreetPack(gunzipSync(fs.readFileSync(path.join(out, file))))).tiles;
     const source = decodeColliderPack(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'))).tiles;

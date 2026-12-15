@@ -377,7 +377,8 @@ async function start() {
   const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && openingWanted(params) &&
     deferStartAllowed(params) && params.get('startArea') !== '0';
   let restPack = null; // (asked for once: at the 'built' mark on the staged start, at once otherwise)
-  const startArea = extras?.rest ? { rest: () => restPack ??= extras.rest(), now: !stagedStart, pause: nextTask } : null;
+  let restTables = null;
+  const startArea = extras?.rest ? { rest: () => restPack ??= extras.rest(), restTables: () => restTables ??= extras.restTables?.() ?? null, now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
     await Promise.all([
@@ -3121,12 +3122,16 @@ async function start() {
     await nextTask();
     instruments.refreshWorld();
     race?.worldChanged();
+    // The citywide street tables (when they came after the start-area ones): the layers that read them read again.
+    curbs.stream.refreshMarkings?.();
+    await city?.streetLife?.refreshData?.();
+    await city?.reloadStreetDetail?.();
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea), tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
   // The first frame's files are in: the rest of the street tiles take the line now (built at the first frame).
-  if (world.startArea) startArea.rest();
+  if (world.startArea) { startArea.rest(); startArea.restTables(); }
   startDone = true;
   startQueue.started();
   previous = performance.now();

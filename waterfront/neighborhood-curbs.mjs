@@ -290,12 +290,19 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   const opts={...NEIGHBORHOOD_DEFAULTS,...options};
   const t0=performance.now();
   const routeIds=new Set((opts.route?.streets??[]).map(s=>s.id));
-  const index=indexStreets(roads,routeIds,opts.markings);
+  let index=indexStreets(roads,routeIds,opts.markings);
   const indexMs=performance.now()-t0;
   const height=curbGround(world);
   const live=new Map(),cells=new Map();
   let liveSegments=0,saturated=false,disposed=false,mark=0;
-  const P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  let P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  // The citywide junction paint after the start-area records (load-time/start-area.mjs): chunks planned
+  // so far lie in the start area, where the records were already complete, so they stay as they are.
+  function refreshMarkings(markings=opts.markings){
+    index=indexStreets(roads,routeIds,markings);
+    P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
+    paths.clear();plannedChunks.clear();
+  }
   // Edge paths are built on first use and kept for the PATH_CACHE most recent edges.
   const paths=new Map();
   function pathOf(e){
@@ -551,7 +558,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     return height;
   }
   return {
-    update,prime,reset,dispose,contact,ready,plannedContact,
+    update,prime,reset,dispose,contact,ready,plannedContact,refreshMarkings,
     stoneTop:(x,z)=>stoneTopIn(cells.get(curbCellKey(x,z)),x,z),
     /** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
     contactWith:routeContact=>(x,z)=>Math.max(routeContact(x,z),contact(x,z)),

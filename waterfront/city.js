@@ -640,6 +640,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
     streetLife: life,
+    /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
+    reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0, walker = null) {
       if (disposed || !position) return;
