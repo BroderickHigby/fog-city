@@ -4,13 +4,27 @@
 import type * as THREE from "three";
 import { injectUniforms } from "./materials.ts";
 
+// Name boards (storefront-lettering.ts) share this program: a material whose emissive colour is
+// not black is a board. Its map is the plain paint, and that colour is the shop's sign lamp, which
+// lights the paint from dusk on (light letters and light-box faces most). No uniform or program is added.
+const boardFragment = /* glsl */ `
+    #include <map_fragment>
+    float boardLamp = smoothstep(.3, 1., fcNight);
+    float paintLight = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+    totalEmissiveRadiance = diffuseColor.rgb * emissive * boardLamp * (.3 + .7 * paintLight);
+`;
+
 const roomFragment = /* glsl */ `
+  float pane = 0.;
+  if (emissive.r + emissive.g + emissive.b > 0.) {
+  ${boardFragment}
+  } else {
   vec2 address = vMapUv * vec2(3., 12.);
   vec2 tile = floor(address);
   vec2 uvRoom = fract(address);
   vec2 style = vec2(tile.x, mod(tile.y, 2.));
   vec4 frame = shopLayer(style, uvRoom);
-  float pane = 1.0 - frame.a;
+  pane = 1.0 - frame.a;
   diffuseColor.rgb *= frame.rgb * frame.a;
 
   // Measure travel to the first side wall, floor, ceiling or rear wall.
@@ -47,6 +61,7 @@ const roomFragment = /* glsl */ `
   float sky = smoothstep(-.25,.28,-normalize(vShopEye).y);
   vec3 reflected = vec3(.06,.09,.125) * (.18 + sky + fresnel) * (1.-fcNight);
   totalEmissiveRadiance += pane * (reflected + room * (1.-.85*fresnel) * mix(.35,.63,fcNight));
+  }
 `;
 
 export function patchStorefront(shader: THREE.WebGLProgramParametersWithUniforms): void {
