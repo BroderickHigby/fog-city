@@ -104,6 +104,33 @@ test('a fare a minute past its clock leaves the shift unpaid, so a stuck ride ne
   assert.equal(tickShift(s, 300).done, true);
 });
 
+test('in Ride along the shift card waits until the rider is out: the game drives, a late ride is not the player\'s', () => {
+  // (a playthrough bot found this: in an hour of Ride along, 3 of 9 shift cards came up over a rider aboard)
+  let s = boarded(tickShift(startShift(), 250), { tripId: 'r', metres: 600 });
+  s = tickShift(s, s.current.clock + SHIFT.giveUp + 120, { tour: true });
+  assert.equal(s.current?.tripId, 'r', 'still aboard far past the limit');
+  assert.equal(s.done, false, 'no card over the rider');
+  assert.equal(s.gaveUp, 0);
+  // the rider is out: the card comes (the 5 minutes are gone), and a late ride still has no tip
+  const paid = settleFare(s, 'r', 1500);
+  assert.equal(paid.shift.done, true);
+  assert.equal(paid.pay.late, true);
+  // the player takes the wheel during a late ride: the full minute from then
+  let d = tickShift(boarded(startShift(), { tripId: 'd', metres: 600 }), 400, { tour: true });
+  d = tickShift(d, SHIFT.giveUp - 1);
+  assert.equal(d.current?.tripId, 'd', 'just under the limit after the take-over');
+  d = tickShift(d, 2);
+  assert.equal(d.current, null); assert.equal(d.gaveUp, 1);
+  // a booked rider in Ride along: the game drives to the curb, and the shift waits for it
+  let b = bookedFare(tickShift(startShift(), 250), 'curb');
+  b = tickShift(b, 50 + SHIFT.giveUp + 200, { tour: true });
+  assert.equal(b.booked?.tripId, 'curb'); assert.equal(b.done, false);
+  // the player takes the wheel: `giveUp` s from then
+  b = tickShift(b, SHIFT.giveUp - 1);
+  assert.equal(b.done, false);
+  assert.equal(tickShift(b, 2).done, true);
+});
+
 test('a passenger booked before the 5 minutes end is the last fare: the shift waits, and the fare counts', () => {
   // (a playthrough bot found this: the rider was booked at 4:46, the card came at 5:00 over the pick-up
   // with "3 fares", and the fourth fare was paid on the meter with no tip and no place in the shift)

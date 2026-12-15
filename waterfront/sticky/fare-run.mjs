@@ -47,18 +47,27 @@ export function createShift() {
 /** A shift starts (the first fare, Take fares, Again). */
 export const startShift = (best = 0) => ({ ...createShift(), on: true, best });
 
-/** The shift clock and the fare clock run while the shift is on (the frame's dt, s). */
-export function tickShift(shift, dt) {
+/**
+ * The shift clock and the fare clock run while the shift is on (the frame's dt, s).
+ * tour: Ride along (the game drives): a late ride or a late pick-up is not the player's, so neither ends
+ * the shift; the shift waits until the rider is out. A player who takes the wheel gets the full `giveUp`
+ * from then.
+ */
+export function tickShift(shift, dt, { tour = false } = {}) {
   if (!shift.on || shift.done) return shift;
   let current = shift.current && { ...shift.current, left: shift.current.left - dt };
   // (a fare `giveUp` s past its clock leaves the shift unpaid and ends the chain: a stuck ride never holds
-  // the shift open; the game's own fare may still finish, its pay is the meter's alone)
-  const gaveUp = Boolean(current && current.left < -SHIFT.giveUp);
+  // the shift open; the game's own fare may still finish, its pay is the meter's alone. `overdue` counts
+  // only the player's own late seconds: it is the time past the clock when the player drove all the way)
+  if (current && current.left < 0) current.overdue = tour ? 0 : (current.overdue ?? 0) + Math.min(dt, -current.left);
+  const gaveUp = Boolean(current && current.overdue > SHIFT.giveUp);
   if (gaveUp) current = null;
   const t = shift.t + dt;
   // (a booked passenger who is not aboard `giveUp` s after the 5 minutes, or after the booking if that came
-  // later, no longer holds the shift open: a player who drives away from the pick-up still gets the card)
-  const booked = shift.booked && t - Math.max(SHIFT.seconds, shift.booked.at) > SHIFT.giveUp ? null : shift.booked ?? null;
+  // later, no longer holds the shift open: a player who drives away from the pick-up still gets the card.
+  // In Ride along the wait counts from the time the player takes the wheel)
+  const held = shift.booked && tour ? { ...shift.booked, at: t } : shift.booked;
+  const booked = held && t - Math.max(SHIFT.seconds, held.at) > SHIFT.giveUp ? null : held ?? null;
   const s = { ...shift, t, current, booked, chain: gaveUp ? 0 : shift.chain, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
   return { ...s, done: shiftOver(s) };
 }
