@@ -100,9 +100,11 @@ export async function raceOnce(s, label, { north = false } = {}) {
     if (!v.extra.raceUi.actions) throw new StepFailed('The result card has no Rematch and Back buttons', { ui: v.extra.raceUi });
     const r = v.race.result;
     // (the meter is paid through a promise: give it a moment)
-    const paid = await s.until('the money on the meter', (w) => w.earnings.cents !== before, { sim: 4 }).catch(() => s.last);
+    // (the stake and the purse are two meter adjustments, each paid through a promise: wait until the sum is right, 4 s at most)
+    const check = (w) => purseCheck({ gained: w.earnings.cents - before, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north });
+    const paid = await s.until('the money on the meter', (w) => !check(w), { sim: 4 }).catch(() => s.last);
     const gained = paid.earnings.cents - before;
-    const why = purseCheck({ gained, deltaCents: v.race.deltaCents ?? 0, position: r?.position, how: v.race.how, north });
+    const why = check(paid);
     const out = { place: r?.position, of: r?.order?.length, how: v.race.how, winner: v.race.winner, purse: r?.purse ?? null, stake: v.race.deltaCents, gained, title: card.title };
     if (why) throw new StepFailed(`The purse is wrong: ${why}`, out);
     return out;
@@ -271,6 +273,7 @@ scenarios.push({
       const counted = c.extra.raceUi.count;
       const d = await s.pass(3);
       if (held > 3) throw new StepFailed(`The race ran ${held} ticks with the menu open`);
+      if (!counted) throw new StepFailed('No 3, 2, 1 count-in after the menu closed', { ui: c.extra.raceUi });
       if (d.race.phase !== 'racing') throw new StepFailed(`After the pause the race is "${d.race.phase}"`);
       return { ticksWithMenu: held, countIn: counted, phase: d.race.phase };
     });
