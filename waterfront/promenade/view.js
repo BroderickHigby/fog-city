@@ -166,8 +166,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const vats=['0','1'].map((lod,i)=>{
     const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);
     const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;
-    // Baked occlusion, matte cloth and real albedos in the same program (people-look.mjs).
-    addPersonAo(geo,vatAo,'adult_lod'+lod);applyPeopleLook(vat.material,meta.slots);
+    // Baked occlusion, matte cloth, real albedos, soft skin and (not on Low) cloth sheen in the same program (people-look.mjs).
+    addPersonAo(geo,vatAo,'adult_lod'+lod);applyPeopleLook(vat.material,meta.slots,{sheen:!low});
     const mesh=new T.InstancedMesh(geo,vat.material,i?LOD1_CAP:LOD0_CAP);
     // In the stalls' and trees' shade like the skinned people (a uniform: no new program).
     mesh.receiveShadow=true;
