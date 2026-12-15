@@ -7,6 +7,7 @@ import { useDeckMaps } from '../deck-surfaces/index.js';
 import { upgradeCabMaps } from '../load-time/cab-detail.js';
 import { vehicleFamilyFar } from '../family-models.js';
 import { createFieldViews } from '../race/field-game.js';
+import { loadRoadPaintTextures } from '../city-surfaces/road-paint.js';
 import { installTextureGate, PLAY_FRAME_MS, waitForSurfaceMaps } from './texture-gate.js';
 
 // Exercise the real upload queue with decoded 1K pictures, without a network or GPU.
@@ -176,4 +177,78 @@ test('the opening cab keeps its wheel map until the real upload queue releases i
   assert.equal(wheel.roughnessMap, wheel.aoMap);
   draw(wheel);
   assert.equal(stats.skippedDraws, 0);
+});
+
+// Lane paint multiplies its colour by a paint film kept in the shader's own uniforms: no mesh slot asks
+// the gate for it. `ready` turning 1 while a film was still held drew the paint black (crosswalks at a cold start).
+const paintMaps = paint => [paint.film, paint.normal, paint.orm, paint.busLane].map(uniform => uniform.value);
+
+test('worn road paint stays plain while the gate holds its four maps, then turns on with all of them drawable', async t => {
+  const { stats, frame } = openCity(t);
+  await frame();
+  const paint = loadRoadPaintTextures();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(paintMaps(paint).length, 4);
+  assert.ok(paintMaps(paint).every(map => map?.isTexture), 'all four files arrived');
+  assert.equal(stats.held, 4);
+  assert.ok(paintMaps(paint).every(map => map.version === 0), 'held: none is drawable yet');
+  assert.equal(paint.ready.value, 0, 'held maps must not switch the worn paint on');
+  let released = false;
+  for (let i = 0; i < 20 && !released; i++) {
+    await frame();
+    const drawable = paintMaps(paint).filter(map => map.version > 0).length;
+    // One upload a frame here: every in-between state is seen, and none of them is ready.
+    if (drawable < 4) assert.equal(paint.ready.value, 0, `${drawable} of 4 maps drawable`);
+    released = paint.ready.value === 1;
+  }
+  assert.ok(released, 'released: the worn paint turns on');
+  assert.ok(paintMaps(paint).every(map => map.version > 0));
+  assert.equal(stats.uploaded, 4);
+});
+
+test('worn road paint stays plain when a file is missing or a held picture is lost', async t => {
+  const { frame } = openCity(t);
+  await frame();
+  const warn = t.mock.method(console, 'warn', () => {});
+  const load = TextureLoader.prototype.load;
+  t.mock.method(TextureLoader.prototype, 'load', function (url, loaded, progress, failed) {
+    if (url.endsWith('road-paint_orm.webp')) { queueMicrotask(() => failed(new Error('404'))); return new Texture(); }
+    return load.call(this, url, loaded, progress, failed);
+  });
+  const missing = loadRoadPaintTextures();
+  for (let i = 0; i < 12; i++) await frame();
+  assert.equal(missing.orm.value, null);
+  assert.equal(missing.ready.value, 0, 'missing file: plain paint');
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /road-paint_orm\.webp did not load; paint stays plain/);
+
+  // A picture closed while it waits never becomes drawable: the handoff fails and the paint stays plain.
+  TextureLoader.prototype.load.mock.restore();
+  const lost = loadRoadPaintTextures();
+  await new Promise(resolve => setImmediate(resolve));
+  lost.normal.value.image.close();
+  for (let i = 0; i < 12; i++) await frame();
+  assert.equal(lost.normal.value.version, 0);
+  assert.equal(lost.ready.value, 0, 'lost picture: plain paint');
+  assert.equal(warn.mock.callCount(), 2);
+  assert.match(warn.mock.calls[1].arguments[0], /paint film not drawable; paint stays plain/);
+});
+
+test('worn road paint turns on as soon as its files load when the gate is off', async t => {
+  for (const key of ['document']) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; });
+  }
+  globalThis.document = {};
+  assert.equal(Texture.prototype.__fcTextureGate, undefined, 'no gate installed');
+  t.mock.method(TextureLoader.prototype, 'load', (url, loaded) => {
+    const map = new Texture({ width: 4, height: 4 });
+    queueMicrotask(() => { map.needsUpdate = true; loaded(map); });
+    return map;
+  });
+  const paint = loadRoadPaintTextures();
+  assert.equal(paint.ready.value, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(paintMaps(paint).every(map => map.version > 0));
+  assert.equal(paint.ready.value, 1);
 });

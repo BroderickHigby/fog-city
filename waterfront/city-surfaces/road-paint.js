@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { BEAM_KEY, softBeam } from '../night-lights/beam-response.mjs';
 
 // Worn road paint: lane stripes (markings.js), crosswalk bars and stop bars (fc:road-paint via
@@ -20,23 +21,37 @@ const FILES = [
 ];
 let shared = null;
 
-/** The shared texture uniforms ({value}), loaded once. `ready.value` turns 1 when all four load. */
-export function roadPaintTextures() {
-  if (shared) return shared;
-  shared = { film: { value: null }, normal: { value: null }, orm: { value: null }, busLane: { value: null }, ready: { value: 0 } };
-  if (typeof document === 'undefined') return shared;
+/**
+ * Load the four paint maps into new uniforms ({value}). `ready.value` turns 1 only when all four have
+ * loaded and can be sampled. The maps live in the shader's own uniforms, so no mesh slot asks the texture
+ * gate (air-perf/texture-gate.js) for them: a loaded map can still be held there, not yet on the GPU, and a
+ * held map samples black. `ready` used to turn 1 on load alone, and a cold start could draw crosswalks
+ * black until the gate let the film through. A missing file or a lost picture leaves the paint plain.
+ */
+export function loadRoadPaintTextures() {
+  const maps = { film: { value: null }, normal: { value: null }, orm: { value: null }, busLane: { value: null }, ready: { value: 0 } };
+  if (typeof document === 'undefined') return maps;
   const loader = new T.TextureLoader();
-  let left = FILES.length;
+  const loaded = [];
   for (const [key, file, colorSpace] of FILES) {
-    loader.load(`${CITY_ASSET_ROOT}textures/surfaces/${file}`, (texture) => {
+    loader.load(`${CITY_ASSET_ROOT}textures/surfaces/${file}`, async (texture) => {
       texture.colorSpace = colorSpace;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.anisotropy = 8;
-      shared[key].value = texture;
-      if (--left === 0) shared.ready.value = 1;
+      maps[key].value = texture;
+      if (loaded.push(texture) < FILES.length) return;
+      let drawable = false;
+      try { drawable = await waitForSurfaceMaps(loaded); } catch { /* plain paint */ }
+      if (drawable) maps.ready.value = 1;
+      else console.warn('[road-paint] paint film not drawable; paint stays plain');
     }, undefined, () => console.warn(`[road-paint] ${file} did not load; paint stays plain`));
   }
-  return shared;
+  return maps;
+}
+
+/** The shared texture uniforms ({value}), loaded once. */
+export function roadPaintTextures() {
+  return shared ??= loadRoadPaintTextures();
 }
 
 const NOISE = `
