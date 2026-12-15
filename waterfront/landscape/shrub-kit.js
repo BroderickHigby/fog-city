@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {bendShrub,dressShrubMaterial} from './shrub-look.js';
 
 // Shrub and planting kit: card-built shrubs that replace the icosahedron `ball()` shrubs.
 // Each kind ships three GLBs in ./shrubs/: <kind>.glb (near), <kind>_lod1.glb (mid) and
@@ -32,6 +33,8 @@ export function createShrubKit({near=28,mid=90,far=260}={}) {
         }
         // leaf cards: alpha cut-out, both faces, coverage-friendly edges
         m.side=T.DoubleSide;m.alphaTest=Math.max(m.alphaTest||0,.45);m.forceSinglePass=true;
+        // one lit volume per plant, light through the leaves, a per-plant colour (shrub-look.js)
+        dressShrubMaterial(m);bendShrub(src.geometry,kind);
         const mesh=new T.InstancedMesh(src.geometry,m,k.placements.length);
         mesh.name=`${kind} lod${lod}`;mesh.count=0;mesh.castShadow=lod<2;mesh.receiveShadow=true;
         mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:m.map,alphaTest:m.alphaTest});

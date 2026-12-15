@@ -2,6 +2,7 @@
 // in the gutter; and the lawn for the verges and shoulders (the park ground material).
 import * as T from 'three';
 import { createParkGroundMaterial, groundTextures, GROUND_GLSL, LAWN_GLSL } from './ground-material.js';
+import { CANOPY_SKY, SKY_VIEW_PARS, SKY_VIEW_LIGHT } from './sky-view.mjs';
 import { MASK } from './mask-codec.mjs';
 import { KERB } from './walk-profile.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -33,7 +34,7 @@ function walkMaterial(renderer, free = false) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 ggWalk; varying vec4 vGgWalk; varying vec3 vGgWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGgWalk = ggWalk; vGgWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec4 vGgWalk; varying vec3 vGgWorld; uniform sampler2D ggConcrete;
+      varying vec4 vGgWalk; varying vec3 vGgWorld; uniform sampler2D ggConcrete; ${free ? '' : SKY_VIEW_PARS}
       ${GROUND_GLSL}
       ${LAWN_GLSL}`).replace('#include <map_fragment>', `#include <map_fragment>
       {
@@ -72,6 +73,7 @@ function walkMaterial(renderer, free = false) {
         walk *= 1.0 - 0.1 * (1.0 - smoothstep(0.15, 0.35, t));
         // leaves and dirt under the trees: drifts toward the back and the kerb, single leaves on the open walk
         float under = smoothstep(0.08, 0.7, m.z);
+        ${free ? '' : `ggSkyView = 1.0 - ${CANOPY_SKY.toFixed(2)} * m.z;`}
         float cell = ggNoise(xz * 7.0 + 11.0), drift = smoothstep(0.45, 0.85, ggFbm(xz * 1.7) + 0.35 * back + 0.25 * kerbBand);
         float leaves = under * max(drift * 0.8, smoothstep(0.86, 0.94, cell) * fine);
         vec3 leaf = mix(vec3(0.16, 0.085, 0.035), vec3(0.3, 0.2, 0.07), ggNoise(xz * 13.0));
@@ -89,9 +91,9 @@ function walkMaterial(renderer, free = false) {
         vec3 face = vec3(0.19, 0.186, 0.175) * (0.94 + 0.1 * n1) * (1.0 - 0.3 * (1.0 - smoothstep(0.0, lineW + 0.003, kj)) * fine);
         face = mix(face, vec3(0.1, 0.09, 0.075), (1.0 - smoothstep(0.0, 0.09, t)) * 0.0);
         diffuseColor.rgb = kind > 1.5 ? mix(face * 0.62, face, smoothstep(0.0, 0.16, width)) : top;
-      }`);
+      }`).replace('#include <aomap_fragment>', free ? '#include <aomap_fragment>' : SKY_VIEW_LIGHT);
   };
-  mat.customProgramCacheKey = () => (free ? 'ggp-walk-v1-free' : 'ggp-walk-v1');
+  mat.customProgramCacheKey = () => (free ? 'ggp-walk-v1-free' : 'ggp-walk-v2');
   return mat;
 }
 function gutterMaterial() {

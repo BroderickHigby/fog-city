@@ -15,6 +15,7 @@ import overviewUrl from '../golden-gate-park/overview.webp?url';
 import maskUrl from './mask.png?url';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { MASK, DIST_SCALE, KEEP_BELOW, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
+import { CANOPY_SKY, SKY_VIEW_PARS, SKY_VIEW_LIGHT } from './sky-view.mjs';
 
 /** Distance (m) over which the aerial gives way to the drawn lawn: [all lawn, all aerial]. */
 export const NEAR_LAWN = Object.freeze([170, 520]);
@@ -159,7 +160,7 @@ export function createParkGroundMaterial(renderer, { map = null, alphaTest = 0.1
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 ggXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nggXZ = (modelMatrix * vec4(position, 1.0)).xz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 ggXZ; uniform vec2 ggNear; float ggPathShare;
+      varying vec2 ggXZ; uniform vec2 ggNear; float ggPathShare; ${SKY_VIEW_PARS}
       ${GROUND_GLSL}
       ${LAWN_GLSL}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
@@ -183,12 +184,13 @@ export function createParkGroundMaterial(renderer, { map = null, alphaTest = 0.1
         float veg = 1.0 - m.w;
         vec4 lawn = ggLawn(ggXZ, low, m, fine, aerial);
         ggPathShare = lawn.a;
+        ggSkyView = 1.0 - ${CANOPY_SKY.toFixed(2)} * m.z * near;
         vec3 far = ggGrade(aerial);
         far = mix(far, lawn.rgb, lawn.a * (1.0 - m.w));
         vec3 drawn = mix(far, lawn.rgb, max(veg, lawn.a * (1.0 - m.w)));
         diffuseColor.rgb = mix(far, drawn, near);
-      }`);
+      }`).replace('#include <aomap_fragment>', SKY_VIEW_LIGHT);
   };
-  mat.customProgramCacheKey = () => 'ggp-ground-v3' + (map ? '-map' : '-nomap');
+  mat.customProgramCacheKey = () => 'ggp-ground-v4' + (map ? '-map' : '-nomap');
   return mat;
 }
