@@ -19,8 +19,10 @@ export const PRESETS = {
   // Marin Headlands just right of the Golden Gate. Peach low sky in the NW, rich blue overhead, a
   // marine layer waits on the horizon outside the Gate, the East Bay hills catch the last light.
   dusk: {
-    sun: { azimuth: 296, elevation: 2.4, color: '#ffae74', intensity: 3.0, disc: 22, radius: 0.42 },
-    hemi: { sky: '#7d93c8', ground: '#3d3330', intensity: 1.45 },
+    // (golden light, 2026-12-15; look/golden-light.spec-node.mjs) the amber of sunlight 2.4 degrees up, and a key to
+    // fill of about 4:1 on a wall facing it; a deep blue sky fill and a warm bounce off the sunlit fronts
+    sun: { azimuth: 296, elevation: 2.4, color: '#ffa450', intensity: 4.6, disc: 22, radius: 0.42 },
+    hemi: { sky: '#7c94d0', ground: '#55443b', intensity: 1.45 },
     envIntensity: 0.55,
     sky: {
       zenith: '#162b62', mid: '#4b67a3', horizon: '#7b7f9d', horizonSun: '#f2a271',
@@ -91,8 +93,10 @@ export const PRESETS = {
 // shadow direction and keep enough cool skylight to show north-facing stucco colours.
 PRESETS.morning = {
   ...PRESETS.clear,
-  sun: { azimuth: 82, elevation: 17, color: '#ffe1b0', intensity: 2.75, disc: 32, radius: .36 },
-  hemi: { sky: '#b6cce1', ground: '#948368', intensity: 1.55 },
+  // (golden light, 2026-12-15; look/golden-light.spec-node.mjs) the sun keeps the colour of 17 degree sunlight and gets
+  // about 4:1 over the fill on a wall facing it; the skylight is bluer, the bounce off the street dimmer and less orange
+  sun: { azimuth: 82, elevation: 17, color: '#ffe1b0', intensity: 3.2, disc: 32, radius: .36 },
+  hemi: { sky: '#a0bcec', ground: '#7e7466', intensity: 1.05 },
   envIntensity: .49,
   sky: {
     zenith: '#4d78ac', mid: '#81a8cc', horizon: '#b4c2c6', horizonSun: '#edd4ad',
