@@ -12,6 +12,7 @@ import { TICK_HZ } from "../sim/contract.ts";
 import { signalPhase, type TrafficSignalControls } from "../sim/traffic-signals.ts";
 import { LocalInstances, type InstanceBlock, type InstanceSink } from "./instance-pool.ts";
 import { createGltfLoader } from "./gltf-loader.ts";
+import { domeLensNormals, LENS, signalPartMaterial } from "./signal-finish.ts";
 
 export interface SignalRecord {
   id: string;
@@ -124,15 +125,20 @@ interface Protos {
   metal: THREE.MeshStandardMaterial;
   housing: THREE.MeshStandardMaterial;
   border: THREE.MeshStandardMaterial;
-  lensMat: THREE.MeshBasicMaterial;
+  /** The lens glass and lamp (signal-finish.ts); `lensBasic` is the unlit disc the WebGPU path keeps. */
+  lensMat: THREE.Material;
+  lensBasic: THREE.MeshBasicMaterial;
   stopFace: THREE.MeshStandardMaterial;
   stopBack: THREE.MeshStandardMaterial;
   plaqueMat: THREE.MeshStandardMaterial;
-  /** Poles, mast poles and arms; heads; backplates (the signal kit's atlas once it loads). */
+  /** Poles and mast poles; arms; heads; backplates (the signal kit's atlas once it loads). */
   frame: THREE.Material;
+  armMat: THREE.Material;
   headMat: THREE.Material;
   backMat: THREE.Material;
   darkBackMat: THREE.Material;
+  /** The frame materials are signal-finish parts: they share the lens's program, so they carry (white) instance colours too. */
+  tinted: boolean;
 }
 
 let protos: Protos | null = null;
@@ -168,25 +174,35 @@ function kitPart(root: THREE.Object3D, name: string): { geometry: THREE.BufferGe
 export async function loadSignalKit(url: string): Promise<boolean> {
   try {
     const gltf = await createGltfLoader().loadAsync(url);
-    const want = { pole: "pole", armPole: "arm_pole", arm: "arm", head: "head", backplate: "backplate" } as const;
-    const found = Object.fromEntries(Object.entries(want).map(([key, node]) => [key, kitPart(gltf.scene, node)]));
-    const head = found.head;
-    if (!head || Object.values(found).some((f) => !f) || !(head.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return false;
-    const material = head.material as THREE.MeshStandardMaterial;
-    kit = { pole: found.pole!.geometry, armPole: found.armPole!.geometry, arm: found.arm!.geometry, head: head.geometry, backplate: found.backplate!.geometry, material };
-    if (protos) applyKit(protos);
-    return true;
+    return useSignalKit(gltf.scene);
   } catch (error) {
     console.warn("signal kit: " + url + " did not load (" + (error as Error).message + ")");
     return false;
   }
 }
 
+/** Use a loaded signal kit's scene (nodes pole, arm_pole, arm, head, backplate on one atlas material). */
+export function useSignalKit(root: THREE.Object3D): boolean {
+  const want = { pole: "pole", armPole: "arm_pole", arm: "arm", head: "head", backplate: "backplate" } as const;
+  const found = Object.fromEntries(Object.entries(want).map(([key, node]) => [key, kitPart(root, node)]));
+  const head = found.head;
+  if (!head || Object.values(found).some((f) => !f) || !(head.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return false;
+  const material = head.material as THREE.MeshStandardMaterial;
+  kit = { pole: found.pole!.geometry, armPole: found.armPole!.geometry, arm: found.arm!.geometry, head: head.geometry, backplate: found.backplate!.geometry, material };
+  if (protos) applyKit(protos);
+  return true;
+}
+
 function applyKit(p: Protos): void {
   if (!kit) return;
-  // One atlas material carries the galvanised pole, the black housing and the backplate border.
+  // One atlas material carries the galvanised pole, the black housing and the backplate border. Its
+  // clones (signal-finish.ts) add the pole foot, thin-part coverage and the lens glass in one program.
+  const plain = signalPartMaterial(kit.material, "plain", "fc:signal-head");
+  const lensMat = signalPartMaterial(kit.material, "lens", "fc:signal-lens");
+  lensMat.userData.fcGpuStandIn = p.lensBasic;
   Object.assign(p, { pole: kit.pole, armPole: kit.armPole, arm: kit.arm, head: kit.head, backplate: kit.backplate,
-    frame: kit.material, headMat: kit.material, backMat: kit.material, darkBackMat: kit.material });
+    frame: signalPartMaterial(kit.material, "pole", "fc:signal-pole"), armMat: signalPartMaterial(kit.material, "arm", "fc:signal-arm"),
+    headMat: plain, backMat: plain, darkBackMat: plain, lensMat, tinted: true });
 }
 
 function textTexture(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, w: number, h: number): THREE.Texture | null {
@@ -270,7 +286,11 @@ function getProtos(): Protos {
     ctx.textBaseline = "middle";
     ctx.fillText("ALL WAY", w / 2, h / 2 + 2);
   }, 256, 80);
-  const lens = new THREE.CircleGeometry(.15, 16).rotateY(Math.PI);
+  const lens = domeLensNormals(new THREE.CircleGeometry(.15, 16).rotateY(Math.PI));
+  const lensBasic = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, name: "fc:signal-lens" });
+  // Without the kit: the same glass and lamp on an untextured base (its own program, as the unlit disc had).
+  const lensMat = signalPartMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: LENS.roughness, metalness: 0 }), "lens", "fc:signal-lens");
+  lensMat.userData.fcGpuStandIn = lensBasic;
   const base = {
     pole: new THREE.CylinderGeometry(0.08, 0.11, POLE_H, 8).translate(0, POLE_H / 2, 0),
     head: vehicleHead(),
@@ -286,17 +306,22 @@ function getProtos(): Protos {
     metal: new THREE.MeshStandardMaterial({ color: 0x4a4f4c, roughness: 0.55, metalness: 0.6, name: "fc:signal-pole" }),
     housing: new THREE.MeshStandardMaterial({ color: 0x1e211f, roughness: 0.7, metalness: 0.2, name: "fc:signal-head" }),
     border: new THREE.MeshStandardMaterial({ color: 0xe1bd48, roughness: .85, metalness: 0, name: "fc:signal-backplate" }),
-    lensMat: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, name: "fc:signal-lens" }),
+    lensMat,
+    lensBasic,
     stopFace: new THREE.MeshStandardMaterial({ color: stopTex ? 0xffffff : 0xb5121b, map: stopTex, roughness: 0.5, name: "fc:stop-sign" }),
     stopBack: new THREE.MeshStandardMaterial({ color: 0x9a9d9a, roughness: 0.6, metalness: 0.5, name: "fc:sign-back" }),
     plaqueMat: new THREE.MeshStandardMaterial({ color: plaqueTex ? 0xffffff : 0xb5121b, map: plaqueTex, roughness: 0.5, name: "fc:stop-plaque" }),
   };
-  protos = { ...base, frame: base.metal, headMat: base.housing, backMat: base.border, darkBackMat: base.housing };
+  protos = { ...base, frame: base.metal, armMat: base.metal, headMat: base.housing, backMat: base.border, darkBackMat: base.housing, tinted: false };
   applyKit(protos);
   return protos;
 }
 
-/** Lamp colours, lit and dark (linear). */
+/**
+ * Lamp colours, lit and dark (linear), written as instance colours. The lens shader (signal-finish.ts)
+ * takes its glass tint from the colour's hue and lights the lamp only when its brightest channel is
+ * well above DARK, so a dark lamp is tinted glass, not a dim glow.
+ */
 const LAMP = {
   red: new THREE.Color(1.0, 0.025, 0.012),
   yellow: new THREE.Color(1.0, 0.65, 0.015),
@@ -356,6 +381,14 @@ export class FurnitureCell {
       if (block) this.blocks.push(block);
       return block;
     };
+    // A signal-finish frame part: white instance colours (see Protos.tinted).
+    const white = new THREE.Color(1, 1, 1);
+    const frame = (geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], name: string): void => {
+      const block = inst(geo, mat, mats, name, true, p.tinted);
+      if (!block || !p.tinted) return;
+      for (let i = 0; i < block.count; i++) block.setColorAt(i, white);
+      block.commitColors();
+    };
 
     const poles: THREE.Matrix4[] = [], armPoles: THREE.Matrix4[] = [], arms: THREE.Matrix4[] = [];
     const heads: THREE.Matrix4[] = [], yellowBacks: THREE.Matrix4[] = [], darkBacks: THREE.Matrix4[] = [], pedHeads: THREE.Matrix4[] = [], lenses: THREE.Matrix4[] = [];
@@ -392,12 +425,12 @@ export class FurnitureCell {
         this.lamps.push({ index: lenses.length - 1, node: sig.node, group: sig.group, edge: sig.approach ?? sig.id.slice(`sig:${sig.node}:`.length), signalId: sig.id, kind: "ped" });
       }
     }
-    inst(p.pole, p.frame, poles, "signal poles");
-    inst(p.armPole, p.frame, armPoles, "signal mast poles");
-    inst(p.arm, p.frame, arms, "signal mast arms");
-    inst(p.head, p.headMat, heads, "signal heads");
-    inst(p.backplate, p.backMat, yellowBacks, "signal backplates");
-    inst(p.backplate, p.darkBackMat, darkBacks, "dark signal backplates");
+    frame(p.pole, p.frame, poles, "signal poles");
+    frame(p.armPole, p.frame, armPoles, "signal mast poles");
+    frame(p.arm, p.armMat, arms, "signal mast arms");
+    frame(p.head, p.headMat, heads, "signal heads");
+    frame(p.backplate, p.backMat, yellowBacks, "signal backplates");
+    frame(p.backplate, p.darkBackMat, darkBacks, "dark signal backplates");
     inst(p.pedHead, p.housing, pedHeads, "pedestrian heads");
     this.lenses = inst(p.lens, p.lensMat, lenses, "signal lenses", false, true);
 
