@@ -26,7 +26,7 @@ export function attachFeats(ctx) {
   const store = createFeatStore(ctx.storage ?? null);
   const rec = store.data;
   const districts = ctx.geography?.districts?.districts ?? [];
-  const judge = createJudge({ districts });
+  const judge = createJudge({ districts, inline: false });
   const totals = createTotals({ cityDistricts: districts.map((d) => d.id) });
   const out = [];
   const setOf = new Map();
@@ -104,8 +104,16 @@ export function attachFeats(ctx) {
     if (out.length) finish(out);
     if (judge.changed()) store.touch();
     if (judge.soft()) store.soft();
-    store.tick(performance.now());
+    if (judge.wantsLook() && !looking) { looking = true; idle(look); }
+    if (store.due(performance.now()) && !saving) { saving = true; idle(save); }
   }
+
+  // The rare heavy work leaves the frame: a district's outline (up to 3,000 points) and the record's write wait for an
+  // idle moment (at most about a second).
+  const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 50));
+  let looking = false, saving = false;
+  function look() { looking = false; finish(judge.lookNow(rec, totals, out)); if (judge.changed()) store.touch(); }
+  function save() { saving = false; store.tick(performance.now()); }
 
   addEventListener('pagehide', () => store.flush());
 

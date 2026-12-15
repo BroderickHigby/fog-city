@@ -85,6 +85,8 @@ export function createFeatStore(storage, { now = Date.now } = {}) {
       if (soft && ms - last >= SAVE.soft) { save(ms); return true; }
       return false;
     },
+    /** Is a write due at this time (ms)? (the game then writes in an idle moment: tick()) */
+    due: (ms) => (dirty && ms - last >= SAVE.change) || (soft && ms - last >= SAVE.soft),
     /** Write now if anything waits (pagehide). */
     flush() { if (dirty || soft) save(); },
     count: (ids) => { let n = 0; for (const id of ids) if (rec.done[id]) n++; return n; },

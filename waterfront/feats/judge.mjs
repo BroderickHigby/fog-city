@@ -127,17 +127,18 @@ const SIGHT_FEAT = Object.freeze({ coit: 'sky-coit-night', 'gg-south': 'sky-gg-d
 const BEACH = ROUTES.find((r) => r.id === 'great-hwy');
 
 /**
- * A judge. `districts`: the city's districts ([{ id, bbox, polygons }]: ctx.geography.districts.districts) or empty.
- * The lists are the game's (places.mjs); a test may hand in its own.
+ * A judge. `districts`: the city's districts ([{ id, bbox, polygons }]: ctx.geography.districts.districts) or empty;
+ * `inline`: look them up in step() (true), or leave it to lookNow() when wantsLook() (the game does it in an idle
+ * slice: a district's outline is up to 3,000 points). The lists are the game's (places.mjs); a test may hand in its own.
  */
-export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS, districts = [] } = {}) {
+export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS, districts = [], inline = true } = {}) {
   const s = {
     fresh: true, tick: 0, x: 0, z: 0, v: 0, hits: 0, people: 0,
     since: 0, clean: 0,
     air: 0, airDead: false, takeX: 0, takeZ: 0, gx: 0, gz: 0, stickWait: 0,
     jumpsAt: [-1e9, -1e9],
     routes: routes.map(() => ({ dir: 0, next: 0, idle: 0 })),
-    slow: 0, district: -1,
+    slow: 0, district: -1, want: false, wantX: 0, wantZ: 0,
     shiftOn: false, shiftFares: 0, shiftClean: true,
     nightRelics: 0, lastWeather: null,
     changed: false, soft: false,
@@ -276,10 +277,9 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
       if (s.air === 0 || a < s.air) { s.takeX = s.gx; s.takeZ = s.gz; s.airDead = false; }
       s.air = a;
       if (hit) s.airDead = true;
-      if (!s.airDead) {
-        if (s.air >= RULES.lift) push(rec, out, 'air-1s');
-        if (s.air >= RULES.hang) push(rec, out, 'air-2s');
-      }
+      // (time in the air is time in the air, a mirror clipped on the way or not; the jump itself needs a clean flight)
+      if (s.air >= RULES.lift) push(rec, out, 'air-1s');
+      if (s.air >= RULES.hang) push(rec, out, 'air-2s');
     } else {
       if (s.air > 0) land(car, v, hit, rec, totals, out);
       else if (hit) s.jumpsAt[0] = s.jumpsAt[1] = -1e9;
@@ -294,7 +294,10 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
 
     if ((s.slow += ticks) >= RULES.districtEvery) {
       s.slow = 0;
-      if (districts.length && s.since >= RULES.since) lookDistrict(car.x, car.z, rec, totals, out);
+      if (districts.length && s.since >= RULES.since) {
+        if (inline) lookDistrict(car.x, car.z, rec, totals, out);
+        else { s.want = true; s.wantX = car.x; s.wantZ = car.z; }
+      }
     }
     baseline(car, v);
     return out;
@@ -354,6 +357,9 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
 
   return {
     step, event, drop,
+    /** With `inline: false`: a district look is due (the place is kept); lookNow() does it, outside the frame. */
+    wantsLook: () => s.want,
+    lookNow(rec, totals, out) { if (s.want) { s.want = false; lookDistrict(s.wantX, s.wantZ, rec, totals, out); } return out; },
     /** The judge's own state (tests and pictures): the tries in progress. */
     info: () => ({
       since: Math.round(s.since), clean: Math.round(s.clean), air: s.air, jumps: s.jumpsAt.filter((t) => t > -1e9).length,
