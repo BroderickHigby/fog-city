@@ -34,6 +34,30 @@ uniform vec4 uWindHigh;   // wrapped offsets (tile units): high xy; bank drift z
 uniform sampler2D tCloud;
 `;
 
+// Cloud shape constants, shared by the GLSL below and its CPU mirror (lowCloudDepth, for the specs).
+// The means are those of the noise texture's channels (art/noise.js), so each added term is zero-mean
+// and a preset's cover keeps meaning the share of sky covered.
+export const LOW_CLOUD = Object.freeze({
+  mid: 0.8, midMean: 0.402,     // the bank tile's own 2 km billows (B) and 1 km wisps (A): cells within a bank
+  erode: 1.8, puffMean: 0.395,  // 400 m billows, 800 m lumps, 200 m wisps that wear the margins into puffs
+  add: 0.5,                     // share of that detail that may add to a bank (the rest only cuts into it)
+  fine: 0.25, billowMean: 0.339, // the 1600 m tile's billows, overhead
+  bias: -0.11,                  // keeps every preset's cover where it was with the old field
+  opacity: 2.2,                 // Beer: opacity per softness unit of depth
+  maxAdd: 0.71,                 // the most erosion and fine wear can add: 1.8 * 0.605 * 0.5 + 0.25 * 0.661
+});
+export const HIGH_CLOUD = Object.freeze({ fibre: 0.25, wispMean: 0.497, opacity: 1.4 });
+const glf = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
+
+/** CPU mirror of the low banks' depth in softness units (0 at the margin). a, b, fine: RGBA 0..1 of the three fetches. */
+export function lowCloudDepth(a, b, fine, cover, softness, overhead = 1) {
+  const C = LOW_CLOUD;
+  const bank = 0.5 + (a[0] * 0.6 + a[1] * 0.4 - 0.5) * 3 + (a[2] * 0.6 + a[3] * 0.4 - C.midMean) * C.mid + C.bias - (1 - cover);
+  const x = b[2] * 0.55 + b[1] * 0.3 + b[3] * 0.15 - C.puffMean;
+  const wear = C.erode * (x < 0 ? x : x * C.add) + (fine[2] - C.billowMean) * C.fine * overhead;
+  return Math.max(bank + wear, 0) / Math.max(softness, 0.02);
+}
+
 export const SKY_FUNCS = /* glsl */ `
 vec2 fcFlat(vec2 v) { float l = length(v); return l > 1e-4 ? v / l : vec2(0.0, -1.0); }
 
@@ -70,43 +94,69 @@ vec3 fcAir(vec3 d) {
   return c + uSunTint * (uGlow.x * 0.5 * pow(mu, 3.0));
 }
 
-// Low banks (stratocumulus). detail < 0: one fetch, for reflections.
+// Low banks (stratocumulus, fair-weather cumulus) as a slab with depth. The bank field (8 km and 4 km
+// cells, as before) carries its own 2 km billows and 1 km wisps, so a bank breaks into cells. 400 m
+// billows erode the margins into rounded puffs: they cut into a bank more than they add to it, so no
+// specks appear in clear sky. Opacity grows with depth (Beer), so a margin thins out instead of ending
+// on a hard line. Light: one tap toward the sun reads how much cloud the sunlight crosses to reach this
+// point (self-shadow: sunlit flanks, grey middles and bases), thin cloud toward the sun glows (silver
+// lining), and distance fades a bank into the horizon air. detail < 0: one fetch, for reflections.
+float fcLowBank(vec4 a) {
+  return (a.r * 0.6 + a.g * 0.4 - 0.5) * 3.0 + (a.b * 0.6 + a.a * 0.4 - ${glf(LOW_CLOUD.midMean)}) * ${glf(LOW_CLOUD.mid)} - ${glf(-LOW_CLOUD.bias)};
+}
+float fcLowErode(vec4 b) {
+  float x = b.b * 0.55 + b.g * 0.3 + b.a * 0.15 - ${glf(LOW_CLOUD.puffMean)};
+  return ${glf(LOW_CLOUD.erode)} * (x < 0.0 ? x : x * ${glf(LOW_CLOUD.add)});
+}
 vec4 fcLowClouds(vec3 d, float detail) {
   if (uLow.x <= 0.001 || d.y < 0.008) return vec4(0.0);
   float dist = uLow.y / d.y;
   vec2 p = d.xz * dist;
   float range = 1.0 - smoothstep(24000.0, 72000.0, dist);
+  float k = max(detail, 0.0);
   vec4 a = texture2D(tCloud, (p + uWindLow.xy) * (1.0 / 32000.0));
-  // fBm sums bunch around 0.5; stretch them so cover reads as the share of sky covered
-  float shape = 0.5 + (a.r * 0.6 + a.g * 0.4 - 0.5) * 3.0;
-  float dens = shape;
+  // fBm sums bunch around 0.5; the stretch in fcLowBank makes cover read as the share of sky covered
+  float bank = 0.5 + fcLowBank(a) - (1.0 - uLow.x);
+  // the most the detail below can add: where even that stays short of the edge, skip its fetches
+  if (bank + ${glf(LOW_CLOUD.maxAdd)} * k <= 0.0) return vec4(0.0);
+  float wear = 0.0;
   if (detail > 0.0) {
-    vec4 b = texture2D(tCloud, (p + uWindLow.zw) * (1.0 / 6400.0));
-    dens += (b.g * 0.42 + b.b * 0.38 + b.a * 0.2 - 0.5) * 1.1 * detail;
-    // overhead the banks are close: erode their edges with a finer scale (1600 m tile)
-    float overhead = smoothstep(0.15, 0.45, d.y);
-    if (overhead > 0.0) dens += (texture2D(tCloud, (p + uWindLow.zw) * (1.0 / 1600.0)).b - 0.5) * 0.2 * overhead;
+    wear = fcLowErode(texture2D(tCloud, (p + uWindLow.zw) * (1.0 / 6400.0))) * k;
+    // overhead the banks are close: a finer scale (1600 m tile) keeps their margins billowy
+    float overhead = smoothstep(0.15, 0.45, d.y) * k;
+    if (overhead > 0.0) wear += (texture2D(tCloud, (p + uWindLow.zw) * (1.0 / 1600.0)).b - ${glf(LOW_CLOUD.billowMean)}) * ${glf(LOW_CLOUD.fine)} * overhead;
   }
-  float c0 = 1.0 - uLow.x;
-  float alpha = smoothstep(c0, c0 + uLow.z, dens) * uLow.w * range;
+  float soft = max(uLow.z, 0.02);
+  float depth = max(bank + wear, 0.0) / soft;
+  float alpha = (1.0 - exp(-${glf(LOW_CLOUD.opacity)} * depth)) * uLow.w * range;
   if (alpha <= 0.002) return vec4(0.0);
-  float core = smoothstep(c0, c0 + uLow.z * 3.0, dens);
-  float rim = 0.5;
+  vec2 sunFlat = fcFlat(uSunDir.xz);
+  // self-shadow: the bank a shadow length toward the sun (a cloud's depth over tan(elevation))
+  float sunEl = max(uSunDir.y, 0.03);
+  float toSun = depth * 0.5;
   if (detail >= 0.0) {
-    vec2 toSun = fcFlat(uSunDir.xz) * 1500.0;
-    vec4 s = texture2D(tCloud, (p + toSun + uWindLow.xy) * (1.0 / 32000.0));
-    rim = clamp(0.55 + (shape - (0.5 + (s.r * 0.6 + s.g * 0.4 - 0.5) * 3.0)) * 1.8, 0.0, 1.0);
+    float reach = clamp(400.0 * sqrt(max(1.0 - sunEl * sunEl, 0.0)) / sunEl, 150.0, 1500.0);
+    vec4 s = texture2D(tCloud, (p + sunFlat * reach + uWindLow.xy) * (1.0 / 32000.0));
+    toSun = max(0.5 + fcLowBank(s) - (1.0 - uLow.x) + wear * 0.5, 0.0) / soft;
   }
-  float side = clamp(0.5 + 0.5 * dot(fcFlat(d.xz), fcFlat(uSunDir.xz)), 0.0, 1.0);
-  float light = clamp(rim * 0.5 + pow(side, 2.2) * 0.62 - core * 0.38, 0.0, 1.0);
-  vec3 col = mix(uLowShade, uLowLit, light);
+  // light through the cloud toward the sun and, with the sun high, through the column above the base
+  // we see from below. Diffusion, not Beer: even a thick middle keeps a tenth of the light.
+  float light = 1.0 / (1.0 + 4.0 * toSun + 2.0 * depth * max(uSunDir.y, 0.0));
+  // low in the sky we see the clouds' sides: with the sun behind us the side facing us is the sunlit
+  // one, with the sun behind the clouds it is the shaded one
+  float facing = 0.5 - 0.5 * clamp(dot(fcFlat(d.xz), sunFlat), -1.0, 1.0);
+  float sides = 1.0 - smoothstep(0.06, 0.4, d.y);
+  light = mix(light * mix(1.0, mix(0.7, 1.0, facing), sides), sqrt(light), facing * sides);
+  vec3 col = mix(uLowShade, uLowLit, pow(clamp(light, 0.0001, 1.0), 1.4));
   float mu = max(dot(d, uSunDir), 0.0);
-  col += uSunTint * (uGlow.y * 0.07 * pow(mu, 10.0) * (1.0 - core));
-  col = mix(col, fcSkyBase(normalize(vec3(d.x, 0.02, d.z))), smoothstep(6000.0, 52000.0, dist) * 0.82);
+  col += uSunTint * (uGlow.y * 1.2 * pow(mu, 5.0) * exp(-1.5 * depth));
+  col = mix(col, fcSkyBase(normalize(vec3(d.x, 0.02, d.z))), (1.0 - exp(-dist * (1.0 / 34000.0))) * 0.9);
   return vec4(col, alpha);
 }
 
-// High streaks (cirrus, altocumulus), stretched along the upper wind.
+// High streaks (cirrus, altocumulus), stretched along the upper wind. Fibres from the finest channel
+// of the detail fetch; opacity grows with thickness (Beer) instead of rising to a flat plateau; thick
+// patches shade their own undersides.
 vec4 fcHighClouds(vec3 d) {
   if (uHigh.x <= 0.001 || d.y < 0.02) return vec4(0.0);
   float dist = uHigh.y / d.y;
@@ -114,14 +164,14 @@ vec4 fcHighClouds(vec3 d) {
   vec2 q = vec2(dot(p, uHighDir), dot(p, vec2(-uHighDir.y, uHighDir.x)) * 2.2) * (1.0 / 52000.0) + uWindHigh.xy;
   vec4 a = texture2D(tCloud, q);
   vec4 b = texture2D(tCloud, q * 3.0 + vec2(0.37, 0.11));
-  float dens = 0.5 + (a.r * 0.42 + a.g * 0.38 + b.g * 0.2 - 0.5) * 2.6;
-  float c0 = 1.0 - uHigh.x;
-  float alpha = smoothstep(c0, c0 + uHigh.z, dens) * uHigh.w * (1.0 - smoothstep(50000.0, 170000.0, dist));
+  float dens = 0.5 + (a.r * 0.42 + a.g * 0.38 + b.g * 0.2 - 0.5) * 2.6 + (b.a - ${glf(HIGH_CLOUD.wispMean)}) * ${glf(HIGH_CLOUD.fibre)};
+  float depth = max(dens - (1.0 - uHigh.x), 0.0) / max(uHigh.z, 0.02);
+  float alpha = (1.0 - exp(-${glf(HIGH_CLOUD.opacity)} * depth)) * uHigh.w * (1.0 - smoothstep(50000.0, 170000.0, dist));
   if (alpha <= 0.002) return vec4(0.0);
   float side = clamp(0.5 + 0.5 * dot(fcFlat(d.xz), fcFlat(uSunDir.xz)), 0.0, 1.0);
-  vec3 col = mix(uHighShade, uHighLit, pow(side, 1.6));
+  vec3 col = mix(uHighShade, uHighLit, pow(side, 1.6) * mix(1.0, 0.6, clamp(depth * 0.5, 0.0, 1.0)));
   float mu = max(dot(d, uSunDir), 0.0);
-  col += uSunTint * (uGlow.y * 0.12 * pow(mu, 8.0));
+  col += uSunTint * (uGlow.y * 0.25 * pow(mu, 6.0) * exp(-0.7 * depth));
   col = mix(col, fcSkyBase(normalize(vec3(d.x, 0.03, d.z))), smoothstep(22000.0, 130000.0, dist) * 0.7);
   return vec4(col, alpha);
 }
