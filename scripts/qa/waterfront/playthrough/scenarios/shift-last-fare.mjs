@@ -50,7 +50,7 @@ export const scenario = {
     let paid = 0, held = null;
     for (let n = 1; n <= 6 && !s.last.sticky?.card; n++) {
       const booked = await bookFare(s, n);
-      if (!booked.ok) break;
+      if (!booked.ok || booked.result.card) break;
       // The first rider booked in the second half of the shift, with room to stand short of the pickup.
       if (!held && booked.result.shiftSeconds >= LATE_FROM && booked.result.shiftSeconds < SHIFT_SECONDS && booked.result.toPickup > SHORT + 15) {
         held = await standShort(s, n, booked);

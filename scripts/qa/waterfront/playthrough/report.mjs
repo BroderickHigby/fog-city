@@ -27,13 +27,19 @@ const CELL = 40; // metres: findings this near to each other are one place
 
 /** The findings of all runs, gathered by kind and place. */
 export function places(runs) {
-  const byKey = new Map();
+  // (a finding joins the nearest place of its kind whose middle is within CELL m, else it starts a place: a grid
+  // split two findings 2 m apart when a cell edge ran between them, CodeRabbit on PR 249)
+  const list = [];
   for (const run of runs) {
     for (const f of run.findings ?? []) {
       if (!Number.isFinite(f.x) || !Number.isFinite(f.z)) continue;
-      const key = `${f.type}:${Math.round(f.x / CELL)}:${Math.round(f.z / CELL)}`;
-      let p = byKey.get(key);
-      if (!p) byKey.set(key, p = { type: f.type, count: 0, runs: new Set(), x: 0, z: 0, streets: new Map(), steps: new Set(), pictures: [], modes: new Set(), examples: [] });
+      let p = null, best = CELL;
+      for (const q of list) {
+        if (q.type !== f.type) continue;
+        const d = Math.hypot(q.x / q.count - f.x, q.z / q.count - f.z);
+        if (d <= best) { best = d; p = q; }
+      }
+      if (!p) list.push(p = { type: f.type, count: 0, runs: new Set(), x: 0, z: 0, streets: new Map(), steps: new Set(), pictures: [], modes: new Set(), examples: [] });
       p.count++; p.runs.add(run.name); p.x += f.x; p.z += f.z;
       if (f.street) p.streets.set(f.street, (p.streets.get(f.street) ?? 0) + 1);
       if (f.step) p.steps.add(`${run.scenario}: ${f.step}`);
@@ -42,7 +48,7 @@ export function places(runs) {
       if (p.examples.length < 3) p.examples.push({ run: run.name, t: f.t, speed: f.speed, racePhase: f.racePhase, farePhase: f.farePhase, routeMetres: f.routeMetres, contact: f.contact ?? undefined, plan: f.plan ?? undefined, lead: f.lead ?? undefined, why: f.why ?? undefined, for: f.for ?? undefined });
     }
   }
-  return [...byKey.values()].map((p) => ({
+  return list.map((p) => ({
     type: p.type, severity: SEVERITY[p.type] ?? 4, count: p.count, runs: p.runs.size, runNames: [...p.runs].slice(0, 6), x: +(p.x / p.count).toFixed(1), z: +(p.z / p.count).toFixed(1),
     street: [...p.streets].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null, steps: [...p.steps].slice(0, 4), pictures: p.pictures.slice(0, 3), examples: p.examples,
   })).sort((a, b) => a.severity - b.severity || b.runs - a.runs || b.count - a.count);

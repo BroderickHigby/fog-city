@@ -64,6 +64,13 @@ test('things on the road are measured along the path, round a bend too', () => {
   assert.ok(Math.abs(b.vl) > 2.9 && Math.abs(b.va) < .1, 'and it moves across it');
 });
 
+test('the planner keeps an old offset inside the bounds', () => {
+  // (a wide thing blocks every offset from -2.5 to 2.5; the last offset, -4 m, is free, but out of the bounds now)
+  const things = alongPath(straight, [thing({ x: 0, z: -25, r: 2 })], 60);
+  const plan = planAround(car({ speed: 12 }), things, { top: 16, min: -2.5, max: 2.5, now: -4 });
+  assert.ok(plan.offset >= -2.5 && plan.offset <= 2.5, `offset ${plan.offset}`);
+});
+
 test('a parked car in the lane: the driver goes to its side, and is across before it gets there', () => {
   const things = alongPath(straight, [thing({ x: 1.2, z: -25 })], 60);
   const plan = planAround(car({ speed: 12 }), things, { top: 16, min: -4, max: 2 });
@@ -196,6 +203,9 @@ test('the report gathers findings by place and failed steps by name', () => {
   assert.match(text, /1 of 2 runs passed/);
   assert.match(text, /\| softlock \| Marina \(x 101, z 201\) \| 1 \| 1 \|/);
   assert.match(text, /fares-marina: Drive \(1 of 2 runs\)/);
+  // (two findings 2 m apart are one place, also where a 40 m grid line runs between them)
+  const edge = places([run('c', [at('stuck', 19, 0), at('stuck', 21, 0), at('stuck', 75, 0)])]);
+  assert.deepEqual(edge.map((x) => x.count), [2, 1]);
 });
 
 test('the browser reaches the game\'s own host and this machine only', async () => {
