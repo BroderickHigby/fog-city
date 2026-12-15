@@ -191,6 +191,9 @@ import { installAirPerf, airWetPavement } from './air-perf/governor.js'; // (Air
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { onlineStartMs } from './menu-starts/online.js';
+import { pageQuality } from './load-time/quality.js';
+import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
@@ -312,6 +315,7 @@ addEventListener('unhandledrejection', (event) => {
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   const low = params.get('quality') === 'low';
+  const budget = browserFrame(onlineStartMs, pageQuality, navigator);
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
@@ -346,7 +350,10 @@ async function start() {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     // CSS fits the canvas to the screen. A stale inline pixel width can zoom out the HUD on rotation.
-    renderer.setSize(width, height, false);
+    if (budget) {
+      const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.steps.includes('pixel-ratio'));
+      renderer.setDrawingBufferSize(width, height, ratio);
+    } else renderer.setSize(width, height, false);
   }
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
@@ -674,7 +681,9 @@ async function start() {
       vaultExit: cab.vaultExit,
       riderReady: cab.boarding.ready,
       initialFocus: startupFocus,
-      density: low ? 0.62 : 1,
+      // Quality limits detailed bodies in the view. The same people can
+      // hail the cab and affect traffic at every rendering resolution.
+      density: 1,
       areas: south ? southWalks(route) : undefined,
       low,
     }).catch((error) => {
@@ -721,7 +730,7 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
-  const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
+  const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],

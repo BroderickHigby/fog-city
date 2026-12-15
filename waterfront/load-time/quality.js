@@ -13,14 +13,15 @@
 //   large textures     full size             full size              half size (air-perf/texture-gate.js)
 //   sky and water      full atmosphere       full atmosphere        light sky (low-sky.js)
 //   wet road mirror    on (auto)             on (auto)              off
-//   pedestrians        all                   all                    62 %
+//   pedestrians        all                   all                    all (fewer detailed bodies)
 //   draw distance      14 km, whole skyline  same                   same
 //   tree density       all trees             same                   same
+// Play Online also caps the automatic 3D buffer in air-perf/browser-frame.js.
 // Medium is High with the first rows lowered: main.js reads only "low", so Medium runs the
 // High path and this module lowers anti-aliasing at context creation; the look's own Medium row
 // (look/settings.js) lowers the picture's MSAA and ambient occlusion. Pixel ratio, shadow map and
 // texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
-// High and Cinematic (?quality=cinema) keep every setting they had.
+// Explicit High and Cinematic (?quality=cinema) keep their full resolution.
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
 /** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
@@ -75,6 +76,9 @@ export function gpuName(search = typeof location === 'undefined' ? '' : location
 /** How the page's level was chosen: 'flag' | 'saved' | 'auto'. */
 export function qualitySource(search = typeof location === 'undefined' ? '' : location.search) {
   const flag = new URLSearchParams(search).get('quality');
+  // A reload of our own automatic URL should keep the browser pixel budget.
+  // Opening the same URL in a new tab is an explicit choice.
+  if (LEVELS.includes(flag) && globalThis.history?.state?.fcAutoQuality === flag && !LEVELS.includes(stored())) return 'auto';
   if (LEVELS.includes(flag) || flag === 'cinema') return 'flag';
   return LEVELS.includes(stored()) ? 'saved' : 'auto';
 }
@@ -105,7 +109,8 @@ if (typeof window !== 'undefined') {
   const params = new URLSearchParams(location.search);
   if (!params.has('quality') && level !== 'high') {
     params.set('quality', level);
-    history.replaceState(history.state, '', `${location.pathname}?${params}${location.hash}`);
+    const state = source === 'auto' ? { ...history.state, fcAutoQuality: level } : history.state;
+    history.replaceState(state, '', `${location.pathname}?${params}${location.hash}`);
   }
   if (level === 'medium') {
     const getContext = HTMLCanvasElement.prototype.getContext;
