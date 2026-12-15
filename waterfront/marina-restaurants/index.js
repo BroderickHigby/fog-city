@@ -31,7 +31,7 @@ function stroke(batch,f,pts,r,color){ for(let i=1;i<pts.length;i++)batch.rod(f.p
 function sign(group,ctx,f,l,r,b,t,d,art){
   const canvas=document.createElement('canvas');canvas.width=art.w??512;canvas.height=art.h??256;
   const g=canvas.getContext('2d');art.paint(g,canvas.width,canvas.height);
-  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;ctx.textures.push(tex);
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=Math.max(tex.anisotropy,4);ctx.textures.push(tex);
   const m=new T.MeshStandardMaterial({map:tex,emissiveMap:tex,emissive:0xffffff,emissiveIntensity:art.lit?.2:.02,roughness:.65,side:T.DoubleSide,transparent:!art.back,alphaTest:art.back?0:.18});
   ctx.signs.push([m,Boolean(art.lit)]);
   // Keep the texture legible from the sidewalk regardless of its edge winding.
@@ -167,6 +167,17 @@ function mamanoko(kit,group,ctx,f,left,right){
   }
   sign(group,ctx,f,door-1.48,door-1.18,.66,2.66,.055,textArt('mamanoko',{w:90,h:460,vertical:true,fg:'#373632'}));
 }
+// The round sign is a can: two painted faces 0.17 m apart, closed by a gilded band round the rim
+// (in the metal batch, so no extra draw). Centre and radius in the blade frame match roundJoes's disc.
+export const JOES_SIGN=Object.freeze({u:.25,y:4.65,radius:.75,half:.085,segments:40});
+export function signBand(batch,f,{u,y,radius,half,segments},color){
+  const at=(a,d)=>f.point(u+radius*Math.cos(a),y+radius*Math.sin(a),d);
+  for(let i=0;i<segments;i++){
+    const a0=2*Math.PI*i/segments,a1=2*Math.PI*(i+1)/segments,mid=(a0+a1)/2;
+    const o=f.point(u,y,0),p=at(mid,0),out=[p[0]-o[0],p[1]-o[1],p[2]-o[2]];
+    batch.quadFacing(at(a0,-half),at(a1,-half),at(a1,half),at(a0,half),color,out);
+  }
+}
 function joes(kit,group,ctx,f,side=false){
   const end=Math.min(side?10.35:14.6,f.width);
   const bottom=.40,top=3.63,roof=6.77;
@@ -201,6 +212,7 @@ function joes(kit,group,ctx,f,side=false){
     stroke(kit.metal,f,[[.20,4.63,.03],[.20,4.63,1.16]],.061,c.nero);
     const blade=face([center[0],center[2]],[back[0],back[2]],f.point(0,0)[1],[f.point(4,0)[0],f.point(4,0)[2]]);
     for(const off of [-.085,.085])sign(group,ctx,off>0?blade:{...blade,normal:blade.normal.map(x=>-x)},-.55,1.05,3.85,5.45,off,{w:320,h:320,lit:true,paint:roundJoes});
+    signBand(kit.metal,blade,JOES_SIGN,c.gold);
   }
   const next=side?f.width:Math.min(f.width,21.55);
   if(!side){
@@ -324,6 +336,14 @@ function colorMaterials(textures){
     glass:standard(0xd3dcd6,{transparent:true,opacity:.24,depthWrite:false,roughness:.16,metalness:.16}),
     lamp:standard(0xffffff,{emissive:0xffc281,emissiveIntensity:.43})};
 }
+// How far each weather is into the evening: 0 keeps the day values, 1 the night values. At dusk (the
+// owner's favourite time) the lit signs, lamps and dining rooms are on while daylight still holds the
+// street; they used to stay at their noon values until blue hour.
+export const EVENING=Object.freeze({clear:0,morning:0,fog:.3,dusk:.72,'blue-hour':1,night:1});
+export function restaurantGlow(id){
+  const t=EVENING[id]??0,mix=(day,night)=>day+(night-day)*t;
+  return {litSign:mix(.28,1),sign:mix(.055,.25),lamp:mix(.45,1.6),interiors:mix(.26,.9)};
+}
 export function createMarinaRestaurants(scene,world,{quality='high'}={}){
   const records=buildingRecordMap(world.tiles, RESTAURANT_SITES.flatMap(s => [s.building, s.building+'-tower']));
   const root=new T.Group(),ctx={textures:masonryTextures(),signs:[]},materials=colorMaterials(ctx.textures), sites=[];
@@ -362,7 +382,7 @@ export function createMarinaRestaurants(scene,world,{quality='high'}={}){
     sites.push({id:spec.id,group,center,tris});
   }
   return {replacedIds,update(p){for(const s of sites)s.group.visible=Math.hypot(s.center[0]-p.x,s.center[1]-p.z)<2000;},
-    setWeather(id){const night=id==='night'||id==='blue-hour';for(const [m,bright] of ctx.signs)m.emissiveIntensity=bright?(night?1.0:.28):night?.25:.055;materials.lamp.emissiveIntensity=night?1.6:.45;materials.interiors.emissiveIntensity=night?.90:.26;},
+    setWeather(id){const glow=restaurantGlow(id);for(const [m,bright] of ctx.signs)m.emissiveIntensity=bright?glow.litSign:glow.sign;materials.lamp.emissiveIntensity=glow.lamp;materials.interiors.emissiveIntensity=glow.interiors;},
     info(){return {sites:sites.map(s=>s.id),triangles:sites.reduce((sum,s)=>sum+s.tris,0),meshes:root.children.reduce((sum,g)=>sum+g.children.length,0)};},
     dispose(){root.traverse(o=>o.geometry?.dispose());root.removeFromParent();for(const m of Object.values(materials))m.dispose();for(const [m] of ctx.signs)m.dispose();for(const t of ctx.textures)t.dispose();}};
 }
