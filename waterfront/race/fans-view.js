@@ -5,6 +5,8 @@ import { Figures, lookFor } from '../park-life/figures.js';
 import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
 import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
+import { castFans, nextOutfit } from './fan-cast.mjs';
+import { drawFan } from './fan-figure.js';
 
 const PAPER = ['#ffe065', '#fc9882', '#80e2d1', '#fff1d7'];
 
@@ -41,12 +43,13 @@ function holdCard(card, e, { wrL: l, wrR: r }) {
   card.visible = true;
 }
 
-function member(f) {
+// A fan in one of the cast's outfits: their own (dealt along the street in the same shuffled blocks
+// as the city walkers) or one borrowed while their own loads. Height, build and pose stay the fan's.
+function member(f, outfit) {
   const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';
-  const d = bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 });
-  // Deal the skinned cast along the street in the same shuffled blocks as
-  // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
-  const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
+  const d = f.d ??= bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 });
+  // near-bodies picks its GLB from (seed >>> 3) % length.
+  const seed = f.seed + 8 * (outfit - (f.seed >>> 3) % CROWD_FILES.length);
   const m = { kind: 'adult', role, seed, d };
   m.look = lookFor(m, parkPrint(m));
   return m;
@@ -62,11 +65,13 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   scene.add(root);
   const figures = new Figures(budget), shadows = new ContactShadows(budget);
   root.add(figures.group, shadows.mesh);
-  const near = createNearBodies(root, light ? 4 : 10, { shoeContact: true });
+  const bodies = light ? 4 : 10, outfits = CROWD_FILES.length;
+  const near = createNearBodies(root, bodies, { shoeContact: true });
   const cards = new Map(), sphere = new T.Sphere(new T.Vector3(), 2.6);
   const frustum = new T.Frustum(), clip = new T.Matrix4();
-  const stats = { total: fans.length, budget, drawn: 0, skinned: 0, signs: 0 };
-  let time = 0;
+  const stats = { total: fans.length, budget, bodies, drawn: 0, skinned: 0, borrowed: 0, loaded: 0, signs: 0 };
+  const outfitState = (i) => near.state(CROWD_FILES[i]), outfitReady = (i) => outfitState(i) === 'ready';
+  let time = 0, frames = 0, loading = 0;
 
   let lastFurniture, occupied;
   function frame(dt, viewer, active, furniture) {
@@ -96,21 +101,41 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
     }
     visible.sort((a, b) => a.distance - b.distance);
     if (visible.length > budget) visible.length = budget;
+    frames++;
     for (const f of visible) {
-      f.m ??= member(f);
+      f.own ??= characterFor(f.slot);
+      // Out of view since the last frame: back to their own outfit, with no body held.
+      if (f.seen !== frames - 1) { f.cast = undefined; f.held = false; }
+      f.seen = frames;
+    }
+    // The outfits load in the background three at a time, the nearest fans' first, as soon as their
+    // fans are in view (before: up to ten at once, and only once a fan stood within 25 m). The first
+    // ones are then in memory early and are lent out below; the rest follow without piling onto a frame.
+    while (loading < 3) {
+      const next = nextOutfit(visible, outfitState);
+      if (next < 0) break;
+      loading++;
+      near.warm(CROWD_FILES[next]).finally(() => { loading--; });
+    }
+    const skinned = castFans(visible, bodies, outfitReady, outfits);
+    for (const f of visible) {
+      const outfit = skinned.get(f);
+      f.held = outfit !== undefined;
+      if (f.held) f.cast = outfit;
+      f.m = (f.members ??= new Map()).get(f.cast ?? f.own);
+      if (!f.m) f.members.set(f.cast ?? f.own, f.m = member(f, f.cast ?? f.own));
       f.pose = fanPose(f, f.m.d, time, viewer);
       f.wx = f.x; f.wz = f.z; f.wh = f.heading;
       f.wy = floor(f.x, f.z, f.y) ?? f.y;
     }
     figures.begin(); shadows.begin(); near.begin();
-    const skinned = near.choose(visible.filter(f => f.distance < 25));
     for (const card of cards.values()) card.visible = false;
     for (const f of visible) {
       const { m, x, z, heading } = f;
       const joints = solvePose(m.d, f.pose);
       shadows.add(x, f.wy, z, heading, .5, .44);
       if (skinned.has(f)) f.wy += near.draw(f, joints);
-      else figures.person([x, f.wy, z], heading, joints, m.d, m.look);
+      else drawFan(figures, [x, f.wy, z], heading, joints, m.d, m.look);
       if (!f.sign) continue;
       if (!cards.has(f.sign)) {
         const card = makeCard(f.sign);
@@ -122,6 +147,10 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
     figures.end(); shadows.end(); near.end(dt);
     stats.drawn = visible.length;
     stats.skinned = skinned.size;
+    stats.borrowed = 0;
+    for (const [f, outfit] of skinned) if (outfit !== f.own) stats.borrowed++;
+    stats.loaded = 0;
+    for (let i = 0; i < outfits; i++) if (outfitReady(i)) stats.loaded++;
   }
 
   return { frame, info: () => ({ ...stats }) };

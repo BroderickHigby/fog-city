@@ -27,10 +27,14 @@ export function parkPrint(m) {
   return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
 }
 
+// One parsed, compacted prototype per outfit for the whole page: every near-body set (parks, baths,
+// race fans) clones from it, so a body another set already holds needs no second fetch or parse.
+const TEMPLATES = new Map();
+
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
   const wardrobe = discoWardrobe(), dancers = discoWardrobe();
   const loader = createGltfLoader();
-  const templates = new Map(); // url -> { state, gltf, height }
+  const templates = TEMPLATES; // url -> { state, gltf, height }
   const pool = [];
   const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
   const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();
@@ -41,7 +45,7 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     if (templates.has(url)) return templates.get(url);
     const rec = { state: 'loading' };
     templates.set(url, rec);
-    loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
+    rec.done = loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
       try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
       const box = new T.Box3().setFromObject(gltf.scene);
       rec.gltf = gltf; rec.height = box.max.y - box.min.y;
@@ -197,6 +201,10 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       }
       return chosen;
     },
+    /** 'loading' | 'ready' | 'failed', or undefined when nobody has asked for this outfit. Never starts a load. */
+    state: (url) => templates.get(url)?.state,
+    /** Start loading an outfit in the background (once); resolves when it is ready or has failed. */
+    warm: (url) => request(url).done,
     begin() { for (const b of pool) b.used = false; },
     draw(e, j) {
       const url = outfitOf(e.m), print = e.m.look?.print, phones = !!e.m.phones;
