@@ -67,3 +67,12 @@ test('padsPressed', () => {
   assert.equal(padsPressed([{ connected: false, buttons: [{ pressed: true }] }]), false);
   assert.equal(padsPressed(null), false);
 });
+
+test('a pedal held down (the brake trigger) does not keep the pad from the game', () => {
+  const { pad, nav, hold } = rig();
+  hold.hide();
+  pad.buttons[6].pressed = true; pad.buttons[6].value = 1;
+  hold.release();
+  assert.equal(gamePads(nav), 1, 'the pad goes back at once: the game reads the pedal as a level');
+  assert.equal(padsPressed([{ connected: true, buttons: [{}, {}, {}, {}, {}, {}, { pressed: true }, { pressed: true }] }]), false);
+});
