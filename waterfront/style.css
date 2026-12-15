@@ -1285,6 +1285,24 @@ body:has(#script-help) #intro { display: none; }
       min-width: 0; max-width: none; white-space: nowrap;
     }
     & #race-gap { overflow: hidden; text-overflow: ellipsis; }
+    /* Races already have rival captions. Use the same optional Bay FM
+       transcript as touch, between the map and speedometer. */
+    &:not(.launching) #hud-messages:has(#caption-toggle:not([hidden])) {
+      position: absolute; bottom: 20px; inset-inline: 220px; margin: auto; max-width: 560px;
+      display: flex; flex-direction: column-reverse; align-items: center; gap: 6px;
+      & #caption-toggle {
+        display: block; color: var(--ink); background: var(--panel);
+        border: 1px solid #d9d9c45c; border-radius: 18px; padding: 7px 14px;
+        font: 600 12px/1.3 system-ui, sans-serif;
+      }
+      & #caption-toggle::after { content: " ⌃"; color: var(--gold); }
+      & #caption-toggle[aria-expanded="true"]::after { content: " ⌄"; }
+      & #caption-toggle[aria-expanded="false"] + #bayfm-line { display: none; }
+      & :is(#bayfm-line, #notice) { position: static; transform: none; max-width: 100%; }
+      & #bayfm-line {
+        max-height: max(66px, 24vh - 68px); overflow-y: auto; pointer-events: auto;
+      }
+    }
     @media (max-width: 999px) {
       & > header { margin-left: 12px; }
       & #place { font-size: 20px; }
@@ -1305,6 +1323,35 @@ body:has(#script-help) #intro { display: none; }
 }
 @media (pointer: fine) and (min-width: 641px) {
   #hud #race-pay { bottom: 154px; }
+}
+
+/* Keep the boost tip above the meter and out of the chase camera's center. */
+@media (pointer: fine) and (min-width: 600px) {
+  body #race-nos-hint {
+    bottom: 188px;
+    display: grid; grid-template-columns: auto auto 1fr; gap: 3px 6px;
+    padding: 6px 10px; font-size: 13px;
+    & .can { grid-row: span 2; }
+    & span:nth-child(2), & em { grid-column: span 2; }
+    & span:nth-child(3) { display: none; }
+    & kbd { font-size: 12px; }
+    @media (min-height: 420px) { left: auto; right: 24px; transform: none; }
+  }
+  @media (max-height: 540px) {
+    body:has(#race-status:not([hidden])) #sticky-toast {
+      padding-block: 4px;
+      /* The description is a text node after the bold landmark name. */
+      @media (max-height: 459px) {
+        font-size: 0;
+        & small { display: none; }
+        & b { font-size: 14px; }
+      }
+    }
+  }
+  @media (max-height: 419px) {
+    /* Below the Mac window minimum, the landmark and tip cannot stack. */
+    body:has(#notice[hidden]) #race-nos-hint { bottom: 134px; }
+  }
 }
 
 /* The start line is the driving camera. Keep the road clear between the four corners. */
@@ -1623,8 +1670,12 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   border-radius: 12px; width: min(340px, 90vw); max-height: 88dvh; }
 #phone-play::backdrop { background: #020e19ba; }
 #phone-play button { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; font-size: 26px; background: transparent; border: none; }
+#phone-play button:focus-visible { outline: 2px solid var(--gold); outline-offset: -5px; border-radius: 50%; }
 #phone-play h2 { font: normal 30px/1.1 Baskerville, Georgia, serif; margin: 0 0 18px; }
-#phone-play img { border-radius: 6px; }
+#phone-play img { display: block; margin: 0 auto 16px; border-radius: 6px; }
+#phone-play .beta { display: grid; place-items: center; min-height: 48px; margin-bottom: 14px; border-radius: 7px;
+  color: #0d2029; background: var(--gold); font-size: 16px; font-weight: 700; text-decoration: none; }
+#phone-play .beta:is(:hover,:focus-visible) { background: #ffe5b2; }
 #phone-play small { font: 13px/1.3 'Avenir Next',sans-serif; color: #bbccd1; }
 #intro #early-race.waiting::before { content: ''; width: 17px; height: 17px; border-radius: 50%; border: 2px solid #ffffff4d;
   border-top-color: var(--gold); animation: city-loading 1s linear infinite; }
