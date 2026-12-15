@@ -6,6 +6,10 @@
 import * as T from 'three';
 import {Builder} from '../south-waterfront/models.js';
 import {createFallingLamps} from '../falling-lamps.js';
+import {lampLight,lampsNight} from '../lamp-glare/plan.mjs';
+
+/** The two globes' centres in a pendant's own frame (the glass runs 6.04 to 6.46 m up, 1.18 m either side). */
+export const FERRY_GLOBES = Object.freeze([Object.freeze([-1.18,6.22,0]),Object.freeze([1.18,6.22,0])]);
 
 export function ferryLampGeometry() {
   const pole = new Builder(), glass = new Builder();
@@ -89,8 +93,10 @@ export function ferryLamps(points,batch,lightWash) {
   });
   pole.name='Ferry Building twin pendants';bulbs.name='Embarcadero glass';
   pole.castShadow=true;
-  return {...createFallingLamps(points,[pole,bulbs],[pool]),
-    setWeather(id){glass.emissiveIntensity=id==='clear'?0:id==='fog'?.48:2.4;}};
+  // (the glass's turn-on is the roadside lamps' eased one, lamp-glare/plan.mjs; the globes carry its glare: roadside.js)
+  const setLight=(light)=>{glass.emissiveIntensity=light.ferryGlass;};
+  return {...createFallingLamps(points,[pole,bulbs],[pool]),globes:{bulbs,pool,offsets:FERRY_GLOBES},
+    setLight,setWeather(id){setLight(lampLight(lampsNight(id)));}};
 }
 
 // Round granite bollards at the tower crossing (https://youtu.be/v-zt_wuySss?t=550).

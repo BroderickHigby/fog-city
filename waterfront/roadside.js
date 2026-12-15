@@ -18,6 +18,7 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { createLampModels } from './street-lamp-models.js';
+import { createLampGlare } from './lamp-glare/index.js';
 import { dressParkWalks } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = []) {
@@ -195,8 +196,34 @@ export function createRoadside(scene, route, world, curbs, roads) {
     graniteBollards(stones,batch);
     fixtures.push(...stones);
   }
+  // The lamps' glare (one draw for every style, the Ferry pendants' two globes included) and their light, eased by
+  // the dusk (lamp-glare/): set here each render from the night uniform, and at once by setWeather.
+  const glare = createLampGlare(scene, { mast: lamps.mast.length, lantern: lamps.lantern.length, ferry: 2 * lamps.ferry.length });
+  glare.onLight((light) => {
+    lightWash.opacity = light.wash;
+    lightWash.visible = light.wash > 1e-3;
+    emitters.mast.opacity = light.emitMast;
+    emitters.lantern.opacity = light.emitLantern;
+    for (const material of Object.values(emitters)) material.visible = material.opacity > 1e-3;
+    fallViews.ferry?.setLight(light);
+  });
+  if (fallViews.ferry) {
+    // each pendant's globes, while the lamp stands (a fall scales its pool to zero)
+    const { bulbs, pool, offsets } = fallViews.ferry.globes, m = new T.Matrix4(), at = new T.Vector3();
+    glare.follow('ferry', (slot) => {
+      for (let i = 0; i < lamps.ferry.length; i++) {
+        pool.getMatrixAt(i, m);
+        const standing = m.elements[0] !== 0 || m.elements[1] !== 0 || m.elements[2] !== 0;
+        if (standing) bulbs.getMatrixAt(i, m);
+        offsets.forEach((o, j) => {
+          if (!standing) slot.hide(2 * i + j);
+          else { at.fromArray(o).applyMatrix4(m); slot.set(2 * i + j, at.x, at.y, at.z); }
+        });
+      }
+    });
+  }
   // Textured cobra-head and Marina lantern models replace the procedural fixtures once they load.
-  const lampModels = createLampModels(scene, CITY_ASSET_ROOT, lampBatches);
+  createLampModels(scene, CITY_ASSET_ROOT, lampBatches, { glare });
   for (const item of fixtures) {
     const key = Math.floor(item.x / 24) + ',' + Math.floor(item.z / 24);
     if (!bySegment.has(key)) bySegment.set(key, []);
@@ -396,13 +423,10 @@ export function createRoadside(scene, route, world, curbs, roads) {
         tilt: c.tilt,
         mass: c.body.mass,
       })),
+    // (at once; each render after this the levels ease with the night uniform: lamp-glare/)
     setWeather(id) {
-      lightWash.opacity = id === 'clear' ? 0 : id === 'fog' ? .23 : .4;
-      emitters.mast.opacity = id === 'clear' ? 0 : id==='fog' ? .55 : .94;
-      emitters.lantern.opacity = id === 'clear' ? 0 : id==='fog' ? .42 : .86;
-      for(const material of Object.values(emitters))material.visible=material.opacity>0;
-      fallViews.ferry?.setWeather(id);
-      lampModels.setWeather(id);
+      glare.setWeather(id);
     },
+    glare,
   };
 }
