@@ -16,7 +16,7 @@ function fakePage(fails) {
   const pt = {
     held: 0, drawn: false, found: [],
     hold(on) { this.held = Math.max(0, this.held + (on ? 1 : -1)); }, drawing() { return this.drawn; }, draw(on) { this.drawn = on; }, frames: () => Promise.resolve(),
-    view: () => ({ ready: true, t: 1 }), takeFindings() { const f = this.found; this.found = []; return f; }, takeTrace: () => [],
+    t: 1, view() { return { ready: true, t: this.t }; }, takeFindings() { const f = this.found; this.found = []; return f; }, takeTrace: () => [],
   };
   let n = 0;
   return {
@@ -85,4 +85,21 @@ test('the last look at close keeps the findings but takes no pictures', async ()
   assert.equal(s.findings[1].picture, undefined);
   assert.deepEqual(page.calls, ['evaluate'], 'one look, no picture');
   assert.equal(s.closed, 1);
+});
+
+test('game time adds up over page loads: a reload starts the page clock at 0, the run and step times go on', async () => {
+  const page = fakePage(() => false);
+  const s = session(page);
+  page.pt.t = 10; await s.view();
+  const step = await s.step('a step over a reload', async () => {
+    page.pt.t = 20; await s.view();
+    page.pt.t = 2; await s.view(); // (the new page)
+    page.pt.t = 5; await s.view();
+  });
+  assert.equal(s.simNow(), 25);
+  assert.equal(step.simSeconds, 15, '10 s before the reload and 5 after');
+  assert.equal(step.simStart, 10, 'simStart stays on the page clock (scenarios compare it with view.t)');
+  assert.equal(s.report().simSeconds, 25);
+  page.pt.t = 4.5; await s.view(); // (half a second back is not a new page)
+  assert.equal(s.simNow(), 24.5);
 });

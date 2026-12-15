@@ -83,7 +83,13 @@ export class Session {
     this.last = null;
     this.stopped = null; // (why the page was given up: every later call fails at once with it)
     this.closing = false;
+    // (the game time of the whole run: a reload or a new page starts the game's own clock at 0 again)
+    this.simBefore = 0;
+    this.docT = 0;
   }
+
+  /** Game seconds of the whole run so far, over every page load (scenario waits keep the page's own clock, view.t). */
+  simNow() { return this.simBefore + this.docT; }
 
   log(...words) { this.o.log(`[${this.o.name}]`, ...words); }
 
@@ -178,6 +184,10 @@ export class Session {
     });
     this.trace.push(...got.trace);
     this.last = got.view;
+    if (got.view.ready && Number.isFinite(got.view.t)) {
+      if (got.view.t < this.docT - 1) this.simBefore += this.docT; // (a new page: its clock began at 0)
+      this.docT = got.view.t;
+    }
     // (memory, twice a minute: a game that grows without end is a finding of its own)
     if (got.view.ready && got.view.memory && Date.now() - this.memoryAt > 30000) {
       this.memoryAt = Date.now();
@@ -278,7 +288,8 @@ export class Session {
 
   /** One named step of a scenario. A step that throws is a failed step with a picture; the scenario decides whether to go on. */
   async step(name, fn) {
-    const entry = { name, ok: false, simStart: this.last?.t ?? 0, wallStart: Date.now() };
+    // (simStart: the page's own clock, which scenarios compare with view.t; the step's length is run time)
+    const entry = { name, ok: false, simStart: this.last?.t ?? 0, wallStart: Date.now() }, runStart = this.simNow();
     this.steps.push(entry);
     this.stepName = name;
     if (this.page) await this.call((n) => { window.__pt.stepName = n; }, name).catch(() => {});
@@ -294,7 +305,7 @@ export class Session {
       entry.picture = await this.picture(`${this.steps.length}-${slug(name)}`).catch(() => null);
       this.log('FAILED', name, '·', entry.error);
     }
-    entry.simSeconds = +((this.last?.t ?? 0) - entry.simStart).toFixed(1);
+    entry.simSeconds = +(this.simNow() - runStart).toFixed(1);
     entry.wallSeconds = +((Date.now() - entry.wallStart) / 1000).toFixed(1);
     delete entry.wallStart;
     return entry;
@@ -325,7 +336,7 @@ export class Session {
     return {
       name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
       result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name),
-      bootSeconds: this.bootSeconds ?? null, simSeconds: +(this.last?.t ?? 0).toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
+      bootSeconds: this.bootSeconds ?? null, simSeconds: +this.simNow().toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
       steps: this.steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,
       earnings: this.last?.earnings ?? null, memory: this.memory, crashed: this.crashed, blockedHosts: [...this.blocked].sort(), trace: this.trace, ...extra,
     };

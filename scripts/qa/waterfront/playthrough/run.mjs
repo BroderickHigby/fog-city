@@ -102,10 +102,21 @@ async function playOne(job, o, url, log) {
   return session.report({ title: job.scenario.title });
 }
 
+/**
+ * The runs/ directory of a report, empty: --merge reads every run file in it, so files of an earlier run in the
+ * same --out would come into the next merged report. Such a directory is refused.
+ */
+export function freshRuns(out) {
+  const runs = path.join(out, 'runs');
+  if (existsSync(runs) && readdirSync(runs).some((f) => f.endsWith('.json'))) throw new Error(`${runs} already has the run files of an earlier run: give a new --out directory`);
+  mkdirSync(runs, { recursive: true });
+  return runs;
+}
+
 /** --merge: the runs of several report directories as one report (the pictures are copied beside it). */
 function merge(o) {
   const runs = [];
-  mkdirSync(path.join(o.out, 'runs'), { recursive: true });
+  freshRuns(o.out);
   mkdirSync(path.join(o.out, 'pictures'), { recursive: true });
   for (const dir of o.merge) {
     const from = path.join(dir, 'runs');
@@ -138,7 +149,7 @@ async function main() {
   const seeds = o.seeds;
   if (!seeds.length || seeds.some((n) => !Number.isInteger(n) || n < 0)) throw new Error('--seeds takes a count (6) or a list (3,7,11)');
   if (!o.url && !o.dist) throw new Error('Give --url ADDRESS or --dist DIR');
-  mkdirSync(path.join(o.out, 'runs'), { recursive: true });
+  freshRuns(o.out);
 
   let server = null, url = o.url;
   if (o.dist) {
