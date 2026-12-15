@@ -8,7 +8,8 @@
 // Extras (optional): setWeather(id, { instant: true }), atmosphere.weather (current id),
 // atmosphere.sunDirection (unit Vector3 toward the sun), atmosphere.dispose().
 // createAtmosphere(scene, renderer, { landforms: false, environment: false }) drops the far land
-// or the environment map (e.g. when the route streams its own far terrain).
+// or the environment map (e.g. when the route streams its own far terrain). With { skyLight: target }
+// (a look/sky-light.js skyLightTarget()) it repaints that target from this sky on each weather change.
 //
 // The opening screen and driving HUD select these presets. A waterfront URL can share
 // one directly (for example ?view=marina&weather=blue-hour). Tests without a GPU:
@@ -48,6 +49,7 @@ import { createSkyUniforms, createSkyMaterial, createSkyMesh, horizonRadiance } 
 import { createHarborReflection } from './art/harbor-reflection.js';
 import { createWater, createLagoonMaterial } from './art/water.js';
 import { createLandforms } from './art/landforms.js';
+import { createSkyLight } from './look/sky-light.js';
 
 export { WEATHER_IDS };
 
@@ -161,6 +163,9 @@ export function createAtmosphere(scene, renderer, options = {}) {
   const envSky = createSkyMesh(createSkyMaterial(U, { env: true, reversedDepth }));
   envScene.add(envSky);
   const envTargets = new Map();
+  // Or the route's own target, repainted in place for each weather (look/sky-light.js).
+  const skyLight = options.skyLight ? createSkyLight(renderer, U, options.skyLight) : null;
+  let skyLightId = DEFAULT_WEATHER;
 
   const resolved = Object.fromEntries(WEATHER_IDS.map((id) => [id, resolvePreset(PRESETS[id])]));
   let current = resolved[DEFAULT_WEATHER], from = current, to = current, progress = 1;
@@ -227,7 +232,15 @@ export function createAtmosphere(scene, renderer, options = {}) {
     return envTargets.get(id).texture;
   }
 
+  // Paint the sky light for the weather it should show (with that weather's numbers), if not done yet.
+  function paintSkyLight() {
+    if (!skyLight?.needs(skyLightId)) return;
+    apply(resolved[skyLightId]);
+    try { skyLight.bake(resolved[skyLightId], skyLightId); } finally { apply(current); }
+  }
+
   function setEnvironment(id) {
+    skyLightId = id;
     if (!pmrem || envId === id) return;
     scene.environment = environmentFor(id);
     envId = id;
@@ -283,7 +296,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     from = current;
     to = resolved[id];
     progress = instant ? 1 : 0;
-    if (instant) { current = to; apply(current); setEnvironment(id); }
+    if (instant) { current = to; apply(current); setEnvironment(id); paintSkyLight(); }
     return true;
   }
 
@@ -295,6 +308,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
       apply(current);
       if (t >= 0.5) setEnvironment(weatherId);
     }
+    paintSkyLight();
     const now = Number.isFinite(seconds) ? seconds : (lastSeconds ?? 0) + (dt || 0);
     const ds = lastSeconds === null ? 0 : Math.min(0.25, Math.max(0, now - lastSeconds));
     lastSeconds = now;
@@ -326,6 +340,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     cloudTex.dispose(); slopeTex.dispose();
     for (const rt of envTargets.values()) rt.dispose();
     pmrem?.dispose();
+    skyLight?.dispose();
     if (scene.fog === fog) scene.fog = null;
     if (scene.background === fog.color) scene.background = null;
     if (envId) scene.environment = null;
