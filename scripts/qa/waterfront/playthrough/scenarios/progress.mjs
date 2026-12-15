@@ -258,7 +258,7 @@ function rematchScenario(rival, home) {
       });
       if (!card.ok) return;
       let won = false;
-      for (let attempt = 1; attempt <= 3 && !won; attempt++) {
+      for (let attempt = 1; attempt <= 4 && !won; attempt++) {
         const race = await s.step(`Rematch ${attempt}: race it to the end`, async () => {
           if (attempt === 1) await press(s, `.pg-rival[data-rival="${rival}"] [data-action="rematch"]`);
           else {
@@ -278,7 +278,13 @@ function rematchScenario(rival, home) {
         });
         if (!race.ok) return;
       }
-      if (!won) { await s.step('Win the rematch', async () => { throw new StepFailed(`The bot lost three rematches against ${rival} (bot skill, not a game fault, unless the order shows otherwise)`); }); return; }
+      // (a bot that loses every try is the bot's skill: the game's parts of the story (the button, the retry from
+      // the result card, the count of tries) are checked above; the won car is played by progress-won-car-*)
+      if (!won) { await s.step('Not won: the story keeps the offer open', async () => {
+        const g = P(await s.view()), r = g.store.rivals[rival];
+        if (r.step !== 2 || r.rematch === 'won' || r.tries < 1) throw new StepFailed(`After lost rematches the story is ${JSON.stringify(r)}: the offer must stay open`);
+        return { tries: r.tries, note: 'the bot lost every try (bot skill); the won car is played by progress-won-car-*' };
+      }); return; }
       const car = `${rival}-` ;
       const owned = await s.step('The rival\'s car is in the garage', async () => {
         const v = await s.view(), g = P(v), id = g.store.owned.car.find((c) => c.startsWith(car));
@@ -286,21 +292,7 @@ function rematchScenario(rival, home) {
         return { car: id, grant: g.store.grants['car:' + id] };
       });
       if (!owned.ok) return;
-      await s.step('Garage: park the car by the taxi, then drive it with E', async () => {
-        await s.until('the race to end', (v) => v.race.phase === 'idle', { sim: 40 }).catch(() => null);
-        if ((await s.view()).race.phase !== 'idle') await s.key('Escape');
-        await s.until('the taxi to stop', (v) => Math.abs(v.car.speed) < .5, { sim: 20 });
-        await openFromMenu(s);
-        const id = owned.result.car;
-        await press(s, `.pg-cars [data-car="${id}"]`);
-        const g = P(await s.view());
-        if (!g.park) return { park: false, detail: g.detail };
-        await press(s, '[data-action="park"]');
-        const v = await s.until('the garage to close', (v) => !P(v).open, { sim: 10 });
-        const parked = P(v).parkedWon;
-        if (!parked.length) throw new StepFailed('"Park it by your taxi" closed the garage, but no won car is parked near the taxi');
-        return { parked, vehicle: v.vehicle };
-      });
+      await parkAndDrive(s, owned.result.car);
     },
   };
   return sc;
@@ -325,8 +317,10 @@ async function parkAndDrive(s, id) {
   await s.step('Get out (B), walk to the won car, get in (B), and drive it', async () => {
     const won = P(await s.view()).parkedWon[0];
     if (!won) throw new StepFailed('No won car to walk to');
-    await s.tap(1, 6);
-    await s.until('the player on foot', (v) => v.onFoot, { sim: 15 });
+    await s.goal({ kind: 'idle' });
+    let tapped = -100;
+    await s.until('the player on foot', (v) => v.onFoot, { sim: 15,
+      fail: (v) => { if (!v.onFoot && v.t - tapped > 3) { tapped = v.t; s.tap(1, 6).catch(() => {}); } return null; } });
     await s.goal({ kind: 'walk', to: { x: won.x, z: won.z }, within: 2.6 });
     await s.until('the player beside the car', (v) => v.onFoot && Math.hypot(v.onFoot.x - won.x, v.onFoot.z - won.z) < 3.2, { sim: 40 });
     await s.goal({ kind: 'idle' });
