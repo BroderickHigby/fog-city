@@ -89,7 +89,8 @@ pt.touchWait = (want, ms = 1500) => new Promise((done) => {
     const got = read();
     if (ok(got)) { finish(true, got); return; }
     if (pt.realNow() - t0 > ms) { finish(false, got); return; }
-    requestAnimationFrame(check);
+    // (the real frame: in a quiet hold the game's own frames wait, and this look must not wait with them)
+    pt.frames(1).then(check);
   };
   const onMove = () => queueMicrotask(() => { const got = read(); if (ok(got)) finish(true, got); });
   let over = false;

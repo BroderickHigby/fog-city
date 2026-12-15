@@ -132,10 +132,15 @@ export class TouchPlayer {
 
   /** Lift every finger (before a tap, as a player takes a thumb off a stick to press a button). */
   async lift() {
-    const had = this.held.size;
-    for (const [name, p] of [...this.held]) { await this.send('touchEnd', [[name, p]]); this.held.delete(name); }
-    // (the page sends a new input only when it changes: with the thumbs off, the next look must place them again)
-    if (had && !this.stopped) await this.s.eval(() => window.__pt.touchAgain()).catch(() => {});
+    // (not in the middle of a placing: that one would wait for sticks whose fingers are gone)
+    this.busy++;
+    try {
+      while (this.pumping) await sleep(5);
+      const had = this.held.size;
+      for (const [name, p] of [...this.held]) { await this.send('touchEnd', [[name, p]]); this.held.delete(name); }
+      // (the page sends a new input only when it changes: with the thumbs off, the next look must place them again)
+      if (had && !this.stopped) await this.s.eval(() => window.__pt.touchAgain()).catch(() => {});
+    } finally { this.busy--; }
   }
 
   /**
@@ -159,15 +164,31 @@ export class TouchPlayer {
         return { state: el.disabled ? 'disabled' : 'ok', x, y, covered, rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } };
       }, [selector, text]);
       let look = await measure();
+      // (a panel that opens on the next frame: a player looks again for a moment)
+      for (let k = 0; k < 3 && (look.state === 'hidden' || look.state === 'disabled') && must; k++) { await sleep(350); look = await measure(); }
       // (a panel that slides in or scrolls: look again once it stands still)
       if (look.covered) { await sleep(350); look = { ...(await measure()), firstLook: look.covered }; }
+      // (a control that still moves, as the start menu's More list slides in: the thumb waits until it stands, or
+      // the tap lands on its neighbour; "Ride along" became "QA ride" so)
+      for (let k = 0; k < 8 && look.state === 'ok'; k++) {
+        await sleep(150);
+        const again = await measure();
+        const still = again.state === 'ok' && Math.abs(again.x - look.x) < 2 && Math.abs(again.y - look.y) < 2;
+        look = { ...again, ...(look.firstLook ? { firstLook: look.firstLook } : {}) };
+        if (still) break;
+      }
       const entry = { selector, text, t: this.s.last?.t ?? null, ...look };
       this.taps.push(entry);
       if (look.state === 'ok' && look.covered === 'off the screen') look.state = 'off-screen'; // (a touch there is lost)
       if (look.state === 'ok') {
+        // (a second tap near the first within the double-tap time is a double tap to the browser, and its click is
+        // lost: a player's next tap comes later. On iPad "‹ Back" and "Back to grid" sit at the same spot.)
+        const last = this.lastTap, gap = last && Math.hypot(look.x - last.x, look.y - last.y) < 40 ? 450 - (Date.now() - last.at) : 0;
+        if (gap > 0) await sleep(gap);
         await this.send('touchStart', [['tap', look]]);
         await sleep(hold);
         await this.send('touchEnd', [['tap', look]]);
+        this.lastTap = { x: look.x, y: look.y, at: Date.now() };
         await sleep(120); // (the click comes after the tap gesture)
       }
       if (look.covered && look.state === 'ok') await this.s.eval(([sel, cover]) => window.__pt.finding('touch-covered', { control: sel, cover }), [selector + (text ? ` "${text}"` : ''), look.covered]);
