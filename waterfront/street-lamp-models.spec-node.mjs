@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createLampModels } from './street-lamp-models.js';
+import { createLampModels, nearestLamps, SHADOW_LAMPS, SHADOW_RANGE_M } from './street-lamp-models.js';
 import { createFallingLamps } from './falling-lamps.js';
 
 // A stand-in for the GLB: meshes named foot and lens, LOD0 with more triangles than LOD1.
@@ -123,4 +123,103 @@ test('lamp models: at a screen render the far batch draws only lamps in view, an
   registry.disabled = true;
   registry.run({ shadowMap: { enabled: false }, domElement: { height: 660 } }, scene, camera);
   assert.equal(pole.count + near.count, 30);
+});
+
+// Sun shadows: both batches receive, and a shadow-only LOD1 batch casts.
+const lampRow = (scene) => {
+  const points = Array.from({ length: 30 }, (_, i) => ({ x: i * 29, y: 0.38, z: 0, heading: 0 }));
+  const batch = (material, name) => {
+    const mesh = new T.InstancedMesh(new T.BoxGeometry(.2, 7, .2), material, points.length);
+    const o = new T.Object3D();
+    points.forEach((p, i) => { o.position.set(p.x, p.y, p.z); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); });
+    mesh.name = name; scene.add(mesh); return mesh;
+  };
+  const pole = batch(new T.MeshStandardMaterial(), 'waterfront-mast-frames');
+  const head = batch(new T.MeshStandardMaterial(), 'waterfront-mast-lenses');
+  const emitter = batch(new T.MeshBasicMaterial({ transparent: true, opacity: 0 }), 'waterfront-mast-emitters');
+  const pool = batch(new T.MeshBasicMaterial(), 'pool');
+  const falls = createFallingLamps(points, [pole, head], [pool, emitter]);
+  const models = createLampModels(scene, '/root/', { mast: { pole, head, emitter, points } }, { load: async (url) => fakeModel(url.includes('_lod1') ? 6 : 32) });
+  return { points, pole, head, emitter, falls, models };
+};
+
+test('lamp shadows: frames and lenses receive; the caster draws LOD1 frames in the shadow pass only, with the far program', async () => {
+  const scene = new T.Group();   // no screen render: the nearest lamps cast
+  const { points, pole, head, falls, models } = lampRow(scene);
+  assert.deepEqual(await models.ready, [true]);
+  for (const name of ['waterfront-mast-frames-near', 'waterfront-mast-lenses-near']) assert.equal(scene.getObjectByName(name).receiveShadow, true, name);
+  assert.equal(scene.getObjectByName('waterfront-mast-emitters-near').receiveShadow, false);
+  assert.ok(pole.receiveShadow && head.receiveShadow && !pole.castShadow && !head.castShadow, 'the drawn batches receive and do not cast');
+  const caster = scene.getObjectByName('waterfront-mast-shadow');
+  assert.ok(caster?.isInstancedMesh && !caster.frustumCulled);
+  assert.equal(caster.castShadow, false, 'holding no lamp, it stays out of the shadow pass');
+  // same geometry, material and instance-colour variant as the far frames: no shader program of its own
+  assert.equal(caster.geometry, pole.geometry);
+  assert.equal(caster.material, pole.material);
+  assert.ok(caster.instanceColor && pole.instanceColor);
+  const camera = new T.PerspectiveCamera();
+  camera.position.set(3 * 29 + 4, 1.6, 6); camera.updateMatrixWorld();
+  pole.onBeforeRender(null, scene, camera);
+  assert.equal(caster.castShadow, true);
+  const within = points.filter((p) => Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < SHADOW_RANGE_M).length;
+  caster.onBeforeShadow(null, caster, camera, camera, caster.geometry, null, null);
+  assert.equal(caster.count, within, 'the lamps within SHADOW_RANGE_M cast');
+  caster.onBeforeRender(null, scene, camera, caster.geometry, caster.material, null);
+  assert.equal(caster.count, 0, 'and draw nothing in any other pass');
+  // a fallen lamp's shadow lies with it
+  assert.ok(falls.topple({ index: 3 }, 1, 0));
+  falls.update(.7);
+  pole.onBeforeRender(null, scene, camera);
+  const m = new T.Matrix4(), f = new T.Matrix4();
+  pole.getMatrixAt(3, f);
+  const slot = [...Array(within).keys()].find((p) => { caster.getMatrixAt(p, m); return m.equals(f); });
+  assert.ok(slot !== undefined, 'the caster holds lamp 3 in its fallen pose');
+});
+
+test('lamp shadows: at a screen render the lamps in the sun box whose shadow reaches the view cast, also from behind the camera', async () => {
+  const { passCullFor } = await import('../src/render/pass-cull.ts');
+  const scene = new T.Scene();
+  const { pole, models } = lampRow(scene);
+  assert.deepEqual(await models.ready, [true]);
+  const camera = new T.PerspectiveCamera(50, 1, 0.15, 3000);
+  camera.position.set(10 * 29 - 5, 1.6, 0); camera.lookAt(20 * 29, 1.6, 0); scene.add(camera);
+  // a low sun behind the camera (west of it): shadows fall ahead, along +x; a 104 m box round the camera
+  const sun = new T.DirectionalLight(0xffffff, 1);
+  sun.castShadow = true;
+  sun.position.set(camera.position.x - 300, 300, 0); sun.target.position.set(camera.position.x, 0, 0);
+  Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 1, far: 900 });
+  sun.shadow.camera.updateProjectionMatrix();
+  scene.add(sun, sun.target);
+  scene.updateMatrixWorld(true);
+  const registry = passCullFor(scene);
+  const caster = scene.getObjectByName('waterfront-mast-shadow');
+  const shadowCount = () => { caster.onBeforeShadow(); return caster.count; };
+  registry.run({ shadowMap: { enabled: true }, domElement: { height: 660 } }, scene, camera);
+  const xs = Array.from({ length: shadowCount() }, (_, p) => caster.instanceMatrix.array[p * 16 + 12] / 29).sort((a, b) => a - b);
+  assert.ok(xs.length >= 3 && xs.length <= 10, 'a few lamps in the box: ' + xs);
+  assert.ok(xs.includes(9), 'lamp 9 (behind the camera, its shadow falls ahead into view) casts');
+  // (the box's 104 m side across a 45 degree sun covers about 147 m of ground along x, lamps 7 to 12)
+  assert.ok(xs.every((i) => i >= 6 && i <= 13), 'only lamps in the light box cast: ' + xs);
+  assert.ok(pole.count > 0, 'the far batch still draws its lamps in view');
+  // no shadow map (Low): nothing casts
+  registry.run({ shadowMap: { enabled: false }, domElement: { height: 660 } }, scene, camera);
+  assert.equal(shadowCount(), 0);
+  assert.equal(caster.castShadow, false, 'and it is no shadow caster');
+  // the sun's box away from the lamps: none cast
+  registry.run({ shadowMap: { enabled: true }, domElement: { height: 660 } }, scene, camera);
+  assert.equal(caster.castShadow, true);
+  sun.position.z = sun.target.position.z = 400; sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+  registry.run({ shadowMap: { enabled: true }, domElement: { height: 660 } }, scene, camera);
+  assert.equal(shadowCount(), 0);
+  assert.equal(caster.castShadow, false);
+});
+
+test('nearestLamps keeps the cap nearest, in place', () => {
+  const list = Int32Array.from([5, 1, 9, 3, 7]), d2 = new Float64Array(10);
+  for (let i = 0; i < 10; i++) d2[i] = (i - 4) ** 2;
+  assert.equal(nearestLamps(list, 5, d2, 8), 5, 'under the cap: all, untouched');
+  assert.deepEqual([...list], [5, 1, 9, 3, 7]);
+  assert.equal(nearestLamps(list, 5, d2, 2), 2);
+  assert.deepEqual([...list.subarray(0, 2)].sort(), [3, 5]);
+  assert.equal(SHADOW_LAMPS >= 30, true, 'room for a light box of lamps');
 });
