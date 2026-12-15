@@ -134,13 +134,13 @@ function bank(m) {
 function gig(big) {
   const parts = [...mallet(0, hz('A4'), 0.85, 0.3), ...mallet(0.15, hz('D5'), 1, 0.6)];
   if (big) parts.push({ at: 0.15, wave: 'triangle', hz: hz('D4'), gain: 0.45, attack: 0.004, hold: 0.02, release: 0.6 });
-  return score('gig', big, 0.131, parts);
+  return score('gig', big, 0.12, parts);
 }
 
 /** A rank-up: two short brass stabs on A and a held D chord over a low D, the filter opening, glass on top. */
 function rank() {
-  const stab = (at) => brass(at, [hz('A4'), hz('C#5'), hz('E5')], 0.36, { unison: 0 });
-  return score('rank', 0, 0.085, [
+  const stab = (at) => brass(at, [hz('A4'), hz('C#5'), hz('E5')], 0.62, { unison: 0, open: 3000 });
+  return score('rank', 0, 0.095, [
     stab(0), stab(0.13),
     brass(0.26, [hz('D5'), hz('F#5'), hz('A5')], 0.4, { attack: 0.02, hold: 0.36, release: 0.34, open: 3400 }),
     { at: 0.26, wave: 'triangle', hz: hz('D4'), gain: 0.42, attack: 0.02, hold: 0.36, release: 0.32 },
