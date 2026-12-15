@@ -18579,7 +18579,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 4;
+	var CORE_VERSION = 5;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -18621,6 +18621,23 @@ var FogCityDriveCore = (function(exports) {
 		inCarPan: .6
 	});
 	Object.freeze([...KERB_CLIPS, ...CRASH_CLIPS]);
+	/**
+	* The one kind of strike the game has no recording for: a light thing going over (a street sign,
+	* a cone), which voices.js synthesises alone (RECIPES.cone). Its sound changes with the speed of
+	* the strike in `steps` steps, `Math.round(4 * s)` with `s = clamp01(e.speed / 12)` (the count of
+	* its skitter grains); visionos/tools/capture-contact-synth.mjs renders the game's own recipe
+	* once for each step, and a 'sound' event names the step's clip.
+	*/
+	var SYNTH_SPEED = 12;
+	var SYNTH_STEPS = 4;
+	var CONTACT_SYNTH = Object.freeze({
+		kind: "cone",
+		speed: SYNTH_SPEED,
+		steps: SYNTH_STEPS,
+		step: (speed) => Math.round(SYNTH_STEPS * clamp((speed ?? 0) / SYNTH_SPEED, 0, 1)),
+		clip: (step) => `sign-knock-${step}`
+	});
+	Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
 	/**
 	* Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
 	* the Swift file). Angles in radians, compass headings (clockwise from north, -z), metres, m/s.
@@ -18879,13 +18896,25 @@ var FogCityDriveCore = (function(exports) {
 		/**
 		* One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
 		* the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain the listener hears
-		* before the master. A kind with no recording (a cone) has no layers: the game synthesises it.
+		* before the master. The kind with no recording (a sign or a cone going over) plays the game's
+		* synthesised recipe as rendered for the strike's speed (CONTACT_SYNTH), at the voice's level.
 		*/
 		function contactSound(event) {
 			const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);
 			if (plan) strikes++;
 			const kindGain = CONTACT_VOICE.kindGain[event.kind] ?? CONTACT_VOICE.otherGain;
 			const heard = clamp(event.gain ?? event.level, 0, 1);
+			const layers = plan ? plan.layers.map((l) => ({
+				clip: l.clip,
+				gain: l.gain / Math.max(CONTACT_VOICE.minLevel, heard) * heard * kindGain,
+				rate: l.rate,
+				delay: l.delay
+			})) : event.kind === CONTACT_SYNTH.kind && heard > 0 ? [{
+				clip: CONTACT_SYNTH.clip(CONTACT_SYNTH.step(event.speed)),
+				gain: heard * kindGain,
+				rate: 1,
+				delay: 0
+			}] : [];
 			return {
 				type: "sound",
 				kind: event.kind,
@@ -18897,12 +18926,7 @@ var FogCityDriveCore = (function(exports) {
 				z: event.z,
 				pan: (event.pan ?? 0) * CONTACT_VOICE.inCarPan,
 				behind: Boolean(event.behind),
-				layers: (plan?.layers ?? []).map((l) => ({
-					clip: l.clip,
-					gain: l.gain / Math.max(CONTACT_VOICE.minLevel, heard) * heard * kindGain,
-					rate: l.rate,
-					delay: l.delay
-				}))
+				layers
 			};
 		}
 		/**
@@ -19322,7 +19346,7 @@ var FogCityDriveCore = (function(exports) {
 		reset();
 		return {
 			info: () => ({
-				coreVersion: 4,
+				coreVersion: 5,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

@@ -8,6 +8,8 @@
 //  - a representative drive sounds as it should: tyres on the promenade kerb on the side they strike,
 //    the wall as the full crash, a palm as a crunch, and nothing while the car drives clean;
 //  - a rival's panel is a car hit; a palm that stands is a pole; a drive repeats note for note after a reset;
+//  - a street sign going over, which the game has no recording for and synthesises, plays that
+//    recipe as rendered from the game's own voices (visionos/tools/capture-contact-synth.mjs);
 //  - the scene carries every clip the core can name, byte for byte the game's.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +21,8 @@ import { KERB_CLIPS, underbodyLoop, KERB_SOUND } from '../../waterfront/contact-
 import { CRASH_CLIPS, CRASH_SOUND } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { propsNear } from '../../src/sim/props.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER } from '../tools/capture-contact-synth.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { runDrive } from './representative-drive.mjs';
@@ -222,6 +225,97 @@ test('a palm struck too slowly to fall is a pole: a light, higher knock, from th
   assert.ok(tried >= 2, `palms with a clear run-up: ${tried}`);
 });
 
+test('a street sign going over is the game\'s synthesised knock, the clip rendered for the strike\'s speed at the voice\'s level', () => {
+  const core = createDriveCore(json);
+  const { ctx, started } = recordingContext();
+  const voices = createImpactVoices(ctx, {}, { samples: new Map(CONTACT_CLIPS.map((clip) => [clip, { clip, duration: 0.5 }])) });
+  const start = core.frame();
+  const signs = propsNear(core.world, start.x, start.z, 600).filter((p) => p.kind === 'sign').sort((a, b) => (a.id < b.id ? -1 : 1));
+  assert.ok(signs.length >= 20, `${signs.length} signs near the grid`);
+  const heardSteps = {};
+  let tried = 0, when = 0;
+  for (const sign of signs) {
+    if (tried >= 3) break;
+    assert.ok(sign.mass < 60 && sign.breakSpeed <= 2, 'a sign is light and goes over at a touch');
+    for (let dir = 0; dir < 8; dir++) {
+      const heading = (dir * Math.PI) / 4, hx = Math.sin(heading), hz = -Math.cos(heading);
+      let clear = true;
+      for (let d = 2; d <= 9; d += 0.5) {
+        const x = sign.x - hx * d, z = sign.z - hz * d;
+        if (circleBlocked(core.world, x, z, 1.2) || propsNear(core.world, x, z, 1.6).some((q) => q.id !== sign.id)) clear = false;
+      }
+      if (!clear) continue;
+      tried++;
+      for (const [speed, throttle] of [[3, 0.15], [5, 0.1], [8, 0.2], [11, 0.4]]) {
+        core.reset();
+        core.placeCar({ x: sign.x - hx * 8, z: sign.z - hz * 8, heading, y: core.ground(sign.x - hx * 8, sign.z - hz * 8), speed });
+        let e = null, toppled = 0;
+        for (let t = 0; t < 240 && !e; t++) {
+          core.step({ throttle, steer: 0 });
+          when += 1 / 60;
+          for (const event of core.takeEvents()) { if (event.type === 'topple') toppled++; if (event.type === 'sound' && event.kind !== 'curb' && !e) e = event; }
+        }
+        assert.equal(e?.kind, 'cone', `${sign.id} from ${speed} m/s: a sign is a light thing going over`);
+        assert.equal(toppled, 1, 'and it goes over');
+        const step = Math.round(4 * Math.min(1, e.speed / 12));
+        assert.equal(CONTACT_SYNTH.step(e.speed), step);
+        assert.deepEqual(e.layers.map((l) => [l.clip, l.rate, l.delay]), [[`sign-knock-${step}`, 1, 0]], `struck at ${e.speed.toFixed(1)} m/s`);
+        assert.ok(SYNTH_CLIPS.includes(e.layers[0].clip));
+        // the game's own voice for the same event: no recording, its recipe alone, at this level
+        const placed = placeSound(e.x, e.z, core.car, null, true);
+        const from = started.length, before = voices.info();
+        const voice = voices.hit({ kind: e.kind, level: e.level, gain: e.gain, speed: e.speed, pan: placed.pan, behind: placed.behind }, when, { inCar: true });
+        const sources = started.slice(from).map((s) => s.source);
+        assert.ok(sources.length && sources.every((source) => !source.buffer?.clip), 'the game plays no recording for it');
+        assert.deepEqual(voices.info().recorded, before.recorded, 'and counts none');
+        // (RECIPES.cone: two bands of noise and 2 + Math.round(4 * s) skitter grains, each a noise source)
+        assert.equal(sources.length - 4, step, 'the clip is the one rendered with the grains the game\'s voice starts at this speed');
+        near(e.layers[0].gain, voice.level, 1e-12, 'the voice\'s level');
+        near(e.layers[0].gain, Math.min(1, e.gain ?? e.level) * CONTACT_VOICE.kindGain.cone, 1e-12, 'the level heard');
+        assert.ok(e.layers[0].gain > 0.3 && e.layers[0].gain <= 1);
+        near(e.pan, placed.pan * CONTACT_VOICE.inCarPan, 1e-12, 'its pan');
+        heardSteps[step] = (heardSteps[step] ?? 0) + 1;
+      }
+      break;
+    }
+  }
+  assert.equal(tried, 3, 'three signs with a clear run-up');
+  assert.deepEqual(Object.keys(heardSteps), ['1', '2', '3', '4'], `a touch to a full strike (${JSON.stringify(heardSteps)})`);
+  console.log(`signs knocked over: ${Object.entries(heardSteps).map(([step, n]) => `${n} as sign-knock-${step}`).join(', ')}`);
+});
+
+test('the rendered knock is the game\'s voices as they are now, and sounds like one: a hollow knock, then the skitter', () => {
+  assert.equal(contactSynthStale(), null, 'run node visionos/tools/capture-contact-synth.mjs');
+  const { record, files } = readContactSynth();
+  assert.deepEqual(record.inputs, synthInputs());
+  assert.deepEqual(Object.keys(record.clips), [...SYNTH_CLIPS]);
+  assert.deepEqual(SYNTH_CLIPS, ['sign-knock-0', 'sign-knock-1', 'sign-knock-2', 'sign-knock-3', 'sign-knock-4']);
+  // (at the voice's full level, outside the cab's muffling as the app plays the recordings, the master at 1)
+  assert.deepEqual(RENDER, { level: 1, inCar: false, makeup: 1 });
+  assert.deepEqual(record.rendered, { ...RENDER, channels: 'mono, before the pan' });
+  const skitter = [];
+  SYNTH_CLIPS.forEach((clip, step) => {
+    const info = record.clips[clip], audio = samplesOf(files.get(clip)), m = measure(audio);
+    assert.equal(info.step, step);
+    assert.equal(info.speed, stepSpeed(step));
+    assert.equal(CONTACT_SYNTH.step(info.speed), step, 'rendered at a speed that names it');
+    assert.equal(audio.rate, SAMPLE_RATE);
+    assert.equal(files.get(clip).length, 44 + 2 * audio.samples.length, 'a whole WAV file');
+    assert.ok(m.seconds > 0.35 && m.seconds < 0.9, `${clip}: ${m.seconds.toFixed(2)} s`);
+    // (at full level the recipe peaks near a quarter of full scale: never clipped, never faint)
+    assert.ok(m.peak > 0.15 && m.peak < 0.35, `${clip}: peak ${m.peak.toFixed(3)}`);
+    assert.ok(m.knockShare > 0.6, `${clip}: most of it is the knock (${m.knockShare.toFixed(2)})`);
+    assert.ok(m.skitterShare > 0.03, `${clip}: and the sign skitters after (${m.skitterShare.toFixed(3)})`);
+    assert.ok(m.knockHz > 300 && m.knockHz < 800, `${clip}: a hollow knock (${Math.round(m.knockHz)} Hz)`);
+    // it starts at once and ends in silence
+    const head = audio.samples.slice(0, Math.round(0.01 * audio.rate)), tail = audio.samples.slice(-Math.round(0.015 * audio.rate));
+    assert.ok(Math.max(...head.map(Math.abs)) > 0.02, `${clip}: no dead air before the knock`);
+    assert.ok(Math.max(...tail.map(Math.abs)) < 0.001, `${clip}: silent at its end`);
+    skitter.push(m.skitterShare);
+  });
+  assert.ok(skitter[4] > skitter[0] * 1.5, `a harder strike skitters more (${skitter.map((v) => v.toFixed(3)).join(', ')})`);
+});
+
 test('the floor on a kerb plays the game\'s underbody loop: its gain and rate come from kerb-sounds.mjs', () => {
   assert.deepEqual(FRAME_FIELDS.slice(-2), ['scrapeGain', 'scrapeRate']);
   // (the loop the frame carries is underbodyLoop of the tracker's scrape: only the floor on stone, from 0.6 m/s)
@@ -234,7 +328,7 @@ test('the floor on a kerb plays the game\'s underbody loop: its gain and rate co
 test('the scene carries every clip the core can name, byte for byte the game\'s', () => {
   assert.deepEqual([...CONTACT_CLIPS], [...KERB_CLIPS, ...CRASH_CLIPS]);
   const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
-  assert.deepEqual(Object.keys(scene.audio.contact).sort(), [...CONTACT_CLIPS].sort());
+  assert.deepEqual(Object.keys(scene.audio.contact).sort(), [...CONTACT_CLIPS, ...SYNTH_CLIPS].sort());
   for (const clip of CONTACT_CLIPS) {
     const source = new URL(`public/audio/${clip}.mp3`, root);
     assert.ok(existsSync(source), `public/audio/${clip}.mp3`);
@@ -242,4 +336,13 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(file, `audio/contact/${clip}.mp3`);
     assert.equal(scene.files[file], createHash('sha256').update(readFileSync(source)).digest('hex'), `${clip}: the game's own recording`);
   }
+  // (and the sign's knock as rendered from the game's voices: the committed clips, whole)
+  const synth = readContactSynth();
+  for (const clip of SYNTH_CLIPS) {
+    const file = scene.audio.contact[clip];
+    assert.equal(file, `audio/contact/${clip}.wav`);
+    assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: the rendered clip`);
+    assert.equal(createHash('sha256').update(readFileSync(new URL(file, SCENE_DIR('embarcadero')))).digest('hex'), synth.record.clips[clip].sha256, `${clip}: on disk`);
+  }
+  assert.equal(Object.keys(scene.audio.contact).length, 17);
 });

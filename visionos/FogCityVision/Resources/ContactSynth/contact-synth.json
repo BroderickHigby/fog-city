@@ -1,0 +1,93 @@
+{
+ "format": "fog-city-vision-contact-synth",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/contact-effects/voices.js": "74e1e161bc0f19e7304fa4fb1caac9bc5aef57df3f1b1aa62f849e7fd1b8a711",
+  "steps": "6b160f236ffa4d04df974be37c71920f822091a80361b56f40f02338254bd121",
+  "visionos/tools/capture-contact-synth.mjs": "2d5fd511653b1c49f6763ea12210485ea8894a173a678402fd69f0fd3753e938",
+  "visionos/tools/contact-synth-entry.mjs": "eff7844460f9d3993849746c6c56a2ff12e0a70622b79fb4327c55aee16050e5"
+ },
+ "kind": "cone",
+ "rendered": {
+  "level": 1,
+  "inCar": false,
+  "makeup": 1,
+  "channels": "mono, before the pan"
+ },
+ "clips": {
+  "sign-knock-0": {
+   "file": "sign-knock-0.wav",
+   "step": 0,
+   "speed": 0,
+   "sha256": "ce5429d57237960928ccaa22817e015276cb962f1a2b4f874a4db622dffe1f25",
+   "bytes": 42920,
+   "rate": 48000,
+   "seconds": 0.44662,
+   "peak": 0.24259,
+   "rms": 0.0268,
+   "knockShare": 0.8914,
+   "skitterShare": 0.1086,
+   "knockHz": 435
+  },
+  "sign-knock-1": {
+   "file": "sign-knock-1.wav",
+   "step": 1,
+   "speed": 3,
+   "sha256": "4579fc0b9ee68e2eb192fb7deaa9d5dfb20be143669fd273e33b4ea8eaa32672",
+   "bytes": 44708,
+   "rate": 48000,
+   "seconds": 0.46525,
+   "peak": 0.23814,
+   "rms": 0.02472,
+   "knockShare": 0.8513,
+   "skitterShare": 0.1487,
+   "knockHz": 510
+  },
+  "sign-knock-2": {
+   "file": "sign-knock-2.wav",
+   "step": 2,
+   "speed": 6,
+   "sha256": "d7e7245c19dfb1edd312f84ce29b4ba18e87ae23c3ec51152dc6c8cba623d955",
+   "bytes": 50518,
+   "rate": 48000,
+   "seconds": 0.52577,
+   "peak": 0.22315,
+   "rms": 0.02581,
+   "knockShare": 0.81692,
+   "skitterShare": 0.18308,
+   "knockHz": 505
+  },
+  "sign-knock-3": {
+   "file": "sign-knock-3.wav",
+   "step": 3,
+   "speed": 9,
+   "sha256": "e8c94252f06f694714709fd219f78f9c15a4988d46db02d3e7fc23b516245338",
+   "bytes": 56560,
+   "rate": 48000,
+   "seconds": 0.58871,
+   "peak": 0.22898,
+   "rms": 0.0249,
+   "knockShare": 0.79765,
+   "skitterShare": 0.20235,
+   "knockHz": 535
+  },
+  "sign-knock-4": {
+   "file": "sign-knock-4.wav",
+   "step": 4,
+   "speed": 12,
+   "sha256": "1a27e6d51d3856af29c09de66d4548c4d61cb7bb2f89f30a8e85c852e7112190",
+   "bytes": 51694,
+   "rate": 48000,
+   "seconds": 0.53802,
+   "peak": 0.25431,
+   "rms": 0.02889,
+   "knockShare": 0.68695,
+   "skitterShare": 0.31305,
+   "knockHz": 545
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

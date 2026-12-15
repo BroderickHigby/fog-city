@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore, CONTACT_CLIPS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -37,6 +37,7 @@ import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Matrix4, Mesh
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
+import { readContactSynth } from './capture-contact-synth.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 
 const root = new URL('../../', import.meta.url);
@@ -940,6 +941,16 @@ export async function exportScene(id = 'embarcadero') {
     if (!existsSync(src)) throw new Error(`no recording public/audio/${clip}.mp3 for the contact sound ${clip}`);
     const file = `audio/contact/${clip}.mp3`;
     files.set(file, readFileSync(src));
+    audio.contact[clip] = file;
+  }
+  // A sign or a cone going over, which the game synthesises: its own recipe as rendered from its
+  // code (capture-contact-synth.mjs), one clip for each step of the strike's speed.
+  const synth = readContactSynth();
+  for (const clip of SYNTH_CLIPS) {
+    const bytes = synth?.files.get(clip);
+    if (!bytes) throw new Error(`no rendered clip for the contact sound ${clip}: run node visionos/tools/capture-contact-synth.mjs`);
+    const file = `audio/contact/${synth.record.clips[clip].file}`;
+    files.set(file, bytes);
     audio.contact[clip] = file;
   }
   // Street props (the core's obstacles, which it may topple) on the game's ground

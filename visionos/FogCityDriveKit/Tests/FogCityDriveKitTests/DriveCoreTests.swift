@@ -103,8 +103,10 @@ final class DriveCoreTests: XCTestCase {
         let core = try makeCore()
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let files = try XCTUnwrap(manifest.audio.contact, "the scene carries the contact clips")
-        XCTAssertEqual(files.count, 12)
+        // (the twelve recordings, and the sign's knock as rendered from the game's voices: one clip a step of the strike's speed)
+        XCTAssertEqual(files.count, 17)
         XCTAssertNotNil(files[ContactSound.scrapeClip], "the underbody loop")
+        for step in 0...4 { XCTAssertEqual(files["sign-knock-\(step)"], "audio/contact/sign-knock-\(step).wav") }
         var sounds: [(tick: Int, event: DriveEvent)] = []
         var carY = 0.0, scraped: [Int] = []
         for tick in 0..<1050 {
@@ -178,6 +180,41 @@ final class DriveCoreTests: XCTestCase {
         XCTAssertEqual(bumper.x, wall.x)
         XCTAssertEqual(bumper.z, wall.z)
         XCTAssertNil(ContactSound.place(of: DriveEvent(type: "sound"), carY: 0))
+    }
+
+    /// A street sign going over has no recording in the web game, which synthesises that knock; the
+    /// core names the game's recipe as rendered from its own code (visionos/tools/
+    /// capture-contact-synth.mjs), the clip for the strike's speed, at the voice's level. Here:
+    /// off the Embarcadero to the left at 21 m/s, over the kerb and through three signs, as Node
+    /// hears it (ticks 670, 675 and 676).
+    func testASignGoingOverNamesTheGamesRenderedKnock() throws {
+        let core = try makeCore()
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let files = try XCTUnwrap(manifest.audio.contact, "the scene carries the contact clips")
+        var knocks: [(tick: Int, event: DriveEvent)] = [], toppled: [Int] = []
+        var carY = 0.0
+        for tick in 0..<720 {
+            let frame = core.step(tick < 540 ? .assist(cruise: 0, gas: 1, brake: 0, lane: 0) : .pad(stickX: -0.3, rt: 0.5, lt: 0, rb: 0, rs: false))
+            carY = frame[.y]
+            for event in core.takeEvents() {
+                if event.type == "topple" && event.kind == "sign" { toppled.append(tick) }
+                if event.type == "sound" && event.kind == "cone" { knocks.append((tick, event)) }
+            }
+        }
+        print("signs knocked: " + knocks.map { DriveCoreTests.line($0.tick, "cone", $0.event.layers) }.joined(separator: " "))
+        XCTAssertEqual(knocks.count, 3)
+        XCTAssertTrue(knocks.allSatisfy { $0.tick > 655 && $0.tick < 690 }, "\(knocks.map(\.tick))")
+        XCTAssertEqual(toppled, knocks.map(\.tick), "each sign that goes over is heard on its tick")
+        for (_, event) in knocks {
+            XCTAssertGreaterThan(event.speed ?? 0, 19)
+            XCTAssertEqual(event.layers, [SoundLayer(clip: "sign-knock-4", gain: 1, rate: 1, delay: 0)], "a full strike: the clip with the most skitter, at the voice's level")
+            XCTAssertNotNil(files["sign-knock-4"])
+            XCTAssertLessThanOrEqual(abs(event.pan ?? 9), 0.6)
+            XCTAssertEqual(event.behind, false, "ahead of the driver")
+            let place = try XCTUnwrap(ContactSound.place(of: event, carY: carY))
+            XCTAssertEqual(place.y, carY + 0.5, accuracy: 1e-12)
+        }
+        XCTAssertEqual(ContactSound.decibels(1), 0)
     }
 
     func testATickFitsWellInsideAFrame() throws {

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "72d89e3fe69aa8f4"
  },
- "sceneVersion": "2930a93d7ab73e4b",
+ "sceneVersion": "36ed16d2af2c5311",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -658,7 +658,12 @@
    "crash-crunch-1": "audio/contact/crash-crunch-1.mp3",
    "crash-crunch-2": "audio/contact/crash-crunch-2.mp3",
    "crash-heavy": "audio/contact/crash-heavy.mp3",
-   "crash-glass": "audio/contact/crash-glass.mp3"
+   "crash-glass": "audio/contact/crash-glass.mp3",
+   "sign-knock-0": "audio/contact/sign-knock-0.wav",
+   "sign-knock-1": "audio/contact/sign-knock-1.wav",
+   "sign-knock-2": "audio/contact/sign-knock-2.wav",
+   "sign-knock-3": "audio/contact/sign-knock-3.wav",
+   "sign-knock-4": "audio/contact/sign-knock-4.wav"
   }
  },
  "props": [
@@ -17484,6 +17489,11 @@
   "audio/contact/crash-crunch-1.mp3": "66ecb2da8c0b73439c1dad495ab572e37c394fcfe8d72c7f4be13833688e8edb",
   "audio/contact/crash-crunch-2.mp3": "ad39b24e60e83f652bb66b0a8f51367a44aa90dd5c0b76152d2e9d3fff803a05",
   "audio/contact/crash-heavy.mp3": "08861abb8a773657b3eb5475275b58a45d5deddd2e9eecf8d8f106b3c1471f04",
-  "audio/contact/crash-glass.mp3": "04d83cd41c537b8fa1674d076ddb0f499045d1147f021a35b0dd89581524751a"
+  "audio/contact/crash-glass.mp3": "04d83cd41c537b8fa1674d076ddb0f499045d1147f021a35b0dd89581524751a",
+  "audio/contact/sign-knock-0.wav": "ce5429d57237960928ccaa22817e015276cb962f1a2b4f874a4db622dffe1f25",
+  "audio/contact/sign-knock-1.wav": "4579fc0b9ee68e2eb192fb7deaa9d5dfb20be143669fd273e33b4ea8eaa32672",
+  "audio/contact/sign-knock-2.wav": "d7e7245c19dfb1edd312f84ce29b4ba18e87ae23c3ec51152dc6c8cba623d955",
+  "audio/contact/sign-knock-3.wav": "e8c94252f06f694714709fd219f78f9c15a4988d46db02d3e7fc23b516245338",
+  "audio/contact/sign-knock-4.wav": "1a27e6d51d3856af29c09de66d4548c4d61cb7bb2f89f30a8e85c852e7112190"
  }
 }

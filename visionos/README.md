@@ -183,6 +183,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   that to the app, which starts the clips where the strike was, in the world: a tyre on the
   kerb is heard at that wheel and a wall at the bumper that met it, and it stays there when
   the head turns. The floor sliding on a kerb is the game's recorded loop under the cab.
+  A street sign going over is the one strike the game has no recording for: it synthesises
+  that knock in Web Audio, which JavaScriptCore does not have. `tools/capture-contact-synth.mjs`
+  plays the game's own recipe (`voices.js`) into an offline audio context in headless Chromium,
+  once for each of the five steps of the strike's speed the recipe hears, and the clips are
+  committed in `FogCityVision/Resources/ContactSynth/`; the core names the one for the speed.
   Launch option `-contactGainDb -6` plays all of it that much quieter.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
@@ -200,6 +205,7 @@ node visionos/tools/export-slice.mjs          # re-export the slice after a game
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
 node visionos/tools/export-reference.mjs      # re-record the reference drive and race the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
+node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws (about 16 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -261,8 +267,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     gain, rate, delay and pan; the kerb is heard under the tyre that struck it, the wall at
     15 m/s is the full crash with its crunch a moment later, a clean road is silent; a rival's
     panel is a car hit with glass when it is hard and fast; a palm struck too slowly to fall is
-    a pole's knock; a race repeats note for note after a reset; the scene carries all twelve
-    recordings byte for byte; and the few lines mirrored from `voices.js` and
+    a pole's knock; a race repeats note for note after a reset; a street sign going over (three
+    signs at four speeds) names the clip rendered for its speed at the level of the game's own
+    voice, which starts no recording for it and exactly that clip's number of skitter grains;
+    the rendered clips are from the game's voices as they are now and measure as a hollow
+    knock and a skitter that grows with the strike; the scene carries all twelve recordings
+    and the five rendered clips byte for byte; and the few lines mirrored from `voices.js` and
     `street-audio.js` are still theirs;
   - the credits: the slice's are the game's as they stand now; every entry of the game's list
     is there, worded and linked as the menu shows it; the storefront and Bay FM pages are there
@@ -312,8 +322,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   bend called "Left" from four seconds out down to 10 m, each of the five corners with its
   brake call and its arrow's lean, the board's shrink rule), list what VoiceOver is told
   through a paused and resumed race (each turn's side once, every corner's brake call), hear
-  the kerb and the wall of the reference drive's opening as the same clips Node hears, and
-  time a race tick with 1, 3 and 7
+  the kerb and the wall of the reference drive's opening as the same clips Node hears and
+  three signs going over as the rendered knock, read the game's credits from the slice (every
+  link an address the system takes), and time a race tick with 1, 3 and 7
   rivals (also with the JIT off). The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
   loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
@@ -336,8 +347,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 67 of 67 pass with the whole opening course, the contact sounds and the credits
-  in; every
+- Node checks: 69 of 69 pass with the whole opening course, the contact sounds, the sign's
+  knock and the credits in; every
   export is fresh. On the
   whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
   game's own headless race is equal on every one of 6,824 ticks with eight cars, and the
@@ -414,7 +425,8 @@ The cloud cannot measure or judge these:
    (`-contactGainDb`; the web game lifts its impacts 2.2 times into a limiter, the app plays
    them as its plans set them), that RealityKit plays them from the wheel or bumper that
    struck, and whether the cab's interior should muffle them as the web game's 3 kHz filter
-   does.
+   does. The sign's knock (rendered outside the cab's muffling, like the recordings as played)
+   against a kerb strike.
 8. **The race**: the tick's cost during the race with three rivals and with all seven (every
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
@@ -472,12 +484,13 @@ The bottle's label and the banner's word were captured on Linux, so their typefa
 machine's stand-in for the "Arial Black" the game names (re-run `capture-race-art.mjs` on a Mac
 for the Mac's own). The bottles have no far-off beam and
 road ring (the game draws those with a custom shader). The start chimes are the race's own
-sound, as in the web game (it has no NOS burst or drift sounds either); Dax's recorded
-voice lines are not carried, only their captions. Of the contact sounds the recordings are
-carried and the game's synthesised layers are not: the quiet thump it keeps under each
-recording, the grind of a wall or a panel scraped along, and the knock of a street sign going
-over, which the game synthesises alone (a sign falls silently here). The cab's interior does
-not muffle them. There is no crowd, and no best-time ghost or
+sound, as in the web game (it has no NOS burst or drift sounds either); Dax's lines are
+captions only, as in the web game: none of his 110 lines has a recording yet
+(`waterfront/voices/VOICES.md`), and the app has no player for them when they come. Of the contact sounds the recordings
+and the sign's rendered knock are carried and the game's other synthesised layers are not: the
+quiet thump it keeps under each recording, and the grind of a wall or a panel scraped along.
+The sign's knock is one of five rendered takes, so two signs struck at the same speed sound
+alike where the game varies each a little. The cab's interior does not muffle any of them. There is no crowd, and no best-time ghost or
 leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
 every frame. The rivals are the fleet's mid-detail models
 without head or brake lights.

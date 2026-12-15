@@ -327,6 +327,21 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   assert.ok(core.includes('impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });'));
   assert.ok(core.includes('const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);'));
   assert.ok(core.includes('scrapeLoop = underbodyLoop(heard.scrape);'));
+  // (the one kind with no recording: voices.js synthesises a light thing going over, and its sound
+  // steps with the strike's speed as the core's CONTACT_SYNTH says)
+  const { CONTACT_SYNTH, SYNTH_CLIPS } = await import('../core/drive-core.mjs');
+  const { CRASH_SOUND } = await import('../../waterfront/contact-effects/crash-sounds.mjs');
+  const { IMPACT_KINDS, bodyKind } = await import('../../waterfront/contact-effects/impacts.mjs');
+  assert.deepEqual(IMPACT_KINDS.filter((kind) => !(kind in CRASH_SOUND.kinds) && kind !== 'curb' && kind !== 'landing'), [CONTACT_SYNTH.kind], 'only a cone has no recording');
+  assert.equal(bodyKind(25), CONTACT_SYNTH.kind, 'a 25 kg street sign is one');
+  const cone = voices.slice(voices.indexOf('  cone(k, t, e) {'), voices.indexOf('  curb(k, t, e, inCar) {'));
+  assert.ok(cone.includes(`const s = clamp01(e.speed / ${CONTACT_SYNTH.speed});`), 'the recipe hears the speed up to 12 m/s');
+  assert.ok(cone.includes(`k.grains(t, 2 + Math.round(${CONTACT_SYNTH.steps} * s), 0.45, 850, 2600, 3, 0.012, 0.32, 0.11);`), 'in four steps of skitter grains');
+  assert.ok(cone.includes('k.noise(t, \'bandpass\', 420 + 60 * s, 6, 0.06, 0.8);'), 'and a band that rises a little with it');
+  assert.equal(SYNTH_CLIPS.length, CONTACT_SYNTH.steps + 1);
+  assert.deepEqual([0, 1.4, 1.6, 4.4, 4.6, 7.4, 7.6, 10.4, 10.6, 12, 30].map(CONTACT_SYNTH.step), [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4]);
+  assert.ok(voices.includes('export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2, samples = null } = {}) {'), 'the capture renders it with the master at 1');
+  assert.ok(core.includes('? [{ clip: CONTACT_SYNTH.clip(CONTACT_SYNTH.step(event.speed)), gain: heard * kindGain, rate: 1, delay: 0 }]'));
 });
 
 test('the credits are still laid out and wired as the game\'s menu does it (waterfront/credits)', async () => {
