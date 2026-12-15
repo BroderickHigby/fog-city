@@ -22,6 +22,7 @@ import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
 import { filterDepthComparisons } from './depth-filter.js';
+import { patchCoverage } from './coverage.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
 import { cinemaLights } from './cinema-lights.js';
@@ -69,6 +70,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
   installSoftShadow(s.shadowTaps);
   patchChunks(s.mipBias, s.shadow.edge, manualShadows);
+  patchCoverage(T.ShaderChunk, s.post && s.msaa > 0); // cut-out edges centred on the cut-off (look/coverage.js)
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
   const post = createPost(renderer, () => s);

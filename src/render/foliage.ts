@@ -330,8 +330,9 @@ export function createFoliagePrototype(species: Species, far: boolean, form?: St
 }
 
 /** Alpha lost to box-filtered mip levels is restored in the shader (about +22 % per level), so a
- * file-loaded leaf map keeps its coverage at distance like foliageMipmaps() does for generated ones. */
-const KEEP_COVERAGE = `#if defined( USE_MAP ) && defined( FC_KEEP_COVERAGE )
+ * file-loaded leaf map keeps its coverage at distance like foliageMipmaps() does for generated ones.
+ * Not where the look centres the coverage ramp on the cut-off (FC_COVERAGE_CENTRED, waterfront/look/coverage.js). */
+const KEEP_COVERAGE = `#if defined( USE_MAP ) && defined( FC_KEEP_COVERAGE ) && !defined( FC_COVERAGE_CENTRED )
   vec2 fcTexel = vMapUv * vec2( textureSize( map, 0 ) );
   vec2 fcDx = dFdx( fcTexel ), fcDy = dFdy( fcTexel );
   diffuseColor.a *= 1.0 + 0.22 * max( 0.0, 0.5 * log2( max( dot( fcDx, fcDx ), dot( fcDy, fcDy ) ) ) );
