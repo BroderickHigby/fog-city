@@ -376,11 +376,20 @@ async function start() {
   // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
   const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && openingWanted(params) &&
     deferStartAllowed(params) && params.get('startArea') !== '0';
-  let restPack = null; // (asked for once: at the 'built' mark on the staged start, at once otherwise)
-  let restTables = null;
-  const startArea = extras?.rest ? { rest: () => restPack ??= extras.rest(), restTables: () => restTables ??= extras.restTables?.() ?? null, now: !stagedStart, pause: nextTask } : null;
+  // The rest of the street tiles and records: asked for once, at the 'city' mark on the staged start and at
+  // once otherwise; asked again after a failure.
+  const later = (load, name) => {
+    let asked = null;
+    return () => asked ??= (() => {
+      const request = Promise.resolve(load());
+      request.then(bytes => { markLoad(bytes ? name + '-in' : name + '-failed'); if (!bytes && asked === request) asked = null; },
+        () => { if (asked === request) asked = null; });
+      return request;
+    })();
+  };
+  const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart, pause: nextTask } : null;
   markLoad('start');
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
       loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r)),
@@ -576,7 +585,7 @@ async function start() {
     routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,
   });
   const surface = createDrivingSurface(roads, lawns);
-  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer);
+  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   southWaterfront.registerGrass(groundCover);
   const muni = await streetJson('muni.json');
   const metro = createEmbarcaderoMetro(scene, muni, ground);
@@ -687,7 +696,7 @@ async function start() {
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, () => createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('marina-houses', LATE_SITES.marina, () => createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('prado-frontages', LATE_SITES.marina, () => createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
-  startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround }), r => { alamoSquare = r; }, hideLate);
+  startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, () => createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
@@ -706,7 +715,7 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, buildingCells: world.cells, intersections, breakables:street.breakables,
+    streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
     replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
@@ -717,6 +726,11 @@ async function start() {
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   markLoad('city');
+  // The first frame's files are in, and the line is idle while the rest of the start is built and the first
+  // frame is drawn (2 to 3 s): the rest of the street tiles take the line now (load-time/start-area.mjs).
+  // A request that begins at the first frame waits behind every file the game then asks for: at 12 Mbit/s
+  // the full world then came 38 s after the first frame, and 9 s after it with the request made here.
+  if (world.startArea) { startArea.rest(); startArea.restTables(); }
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
     apronHeight: forecourt.height,
@@ -2778,7 +2792,7 @@ async function start() {
         finished,
         rider?.state, lastReceipt, signalWait, race.openingActive(),
       );
-      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
+      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
@@ -3106,9 +3120,11 @@ async function start() {
       await afterFullWorld();
       markLoad('full-world-done');
     }, error => {
+      // Without the rest there are no buildings to hit outside the start area, and no far districts:
+      // keep trying while the page is open (2 s, 4 s, ... then every 30 s).
       console.warn('The rest of the city could not load', error);
       worldUpgrade = null;
-      if (++upgradeTries < 5) setTimeout(upgradeWorld, 2000 * upgradeTries);
+      setTimeout(upgradeWorld, Math.min(30000, 2000 * ++upgradeTries));
     });
     return worldUpgrade;
   }
@@ -3130,8 +3146,6 @@ async function start() {
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea), tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   await firstPeople(promenade?.openingPeople, streetFirst ? 0 : undefined);
   markLoad('built');
-  // The first frame's files are in: the rest of the street tiles take the line now (built at the first frame).
-  if (world.startArea) { startArea.rest(); startArea.restTables(); }
   startDone = true;
   startQueue.started();
   previous = performance.now();

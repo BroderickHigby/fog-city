@@ -204,6 +204,7 @@ export function createStreetLife(parent, options = {}) {
     const { cars, trees } = planKerb(box, {
       roads, rules: data.rules, degree, ground, hydrants: data.hydrants, noPark: data.noPark,
       garages: pointGrid(garages), trees: data.trees, occupied, district: data.district, buildings, water,
+      clearTreeSite: options.clearTreeSite,
       skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
     });
     t.cars = withoutTaken(cars, taken);

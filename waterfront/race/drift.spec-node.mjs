@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { DRIFT, createDrift, stepDrift, driftLevel, driftHold, slipOf, driftPush } from './drift.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { RACE_TUNES } from './tune.mjs';
+import { BOOST } from './boost.mjs';
 
 const dt = 1 / 60;
 const DEG = Math.PI / 180;
@@ -102,7 +103,7 @@ test('race-car: the composed tune carries the drift, the kick, the thrust and th
   const tune = RACE_TUNES.taxi;
   let r = stepRaceCar(rc, tune, { drift: true, boost: true, steer: 1, throttle: 1 }, { speed: 22, lateral: 0, sinceContact: 600 }, dt);
   assert.equal(r.tune.drift.side, 1);
-  assert.equal(r.tune.thrust, 12);
+  assert.equal(r.tune.thrust, BOOST.punch);
   assert.equal(r.tune.lateralScale, .92);
   assert.equal(r.tune.power, tune.power, 'the tune itself is unchanged');
   assert.equal(slipOf({ speed: 1, lateral: -1 }, 1) > 0, true);

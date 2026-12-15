@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { cutColliderPack, mergeTiles, inStartArea, START_AREA, adopt, splitTables, mergeTables } from './start-area.mjs';
+import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, splitTables, mergeTables } from './start-area.mjs';
 import { STREET_TABLES, encodeTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
@@ -11,6 +11,9 @@ import { loadWorld } from '../world.mjs';
 import { groundHeight, groundWater, circleBlocked } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { createParked } from '../parked.mjs';
+import { buildingRecords } from '../city/building-records.mjs';
+import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, PIERS } from '../south-waterfront/sites.mjs';
+import { steinerParkedCars } from '../alamo-square/steiner-parked.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const pack = readFileSync(new URL('world.colliders.bin', dir));
@@ -48,12 +51,17 @@ function digest(value) {
 }
 
 test('the start and rest packs hold every tile of the citywide pack, record for record', () => {
-  const [start, rest] = cutColliderPack(pack, inStartArea);
+  const [start, rest] = cutColliderPack(pack, inStartPack);
   const whole = decodeColliderPack(pack);
   const a = decodeColliderPack(start), b = decodeColliderPack(rest);
   assert.equal(a.tiles.length, whole.tiles.length);
-  assert.ok(b.tiles.length > 400 && b.tiles.every(t => !inStartArea(t.ix, t.iz)));
-  assert.ok(a.tiles.every(t => inStartArea(t.ix, t.iz) || !t.buildings.length));
+  assert.ok(b.tiles.length > 400 && b.tiles.every(t => !inStartPack(t.ix, t.iz)));
+  assert.ok(a.tiles.every(t => inStartPack(t.ix, t.iz) || !t.buildings.length));
+  // The extra tiles are real tiles outside the area, and the start pack has their buildings.
+  for (const id of START_EXTRA_TILES) {
+    const tile = a.tiles.find(t => t.tileId === id);
+    assert.ok(tile && !inStartArea(tile.ix, tile.iz) && tile.buildings.length, id);
+  }
   assert.deepEqual(a.tiles.map(t => t.ground), whole.tiles.map(t => t.ground));
   const merged = mergeTiles(a.tiles, b.tiles);
   assert.deepEqual(merged, whole.tiles);
@@ -83,7 +91,7 @@ test('adopt keeps container identity', () => {
 
 test('the start world answers like the full world inside the start area, and becomes the full world', { timeout: 600_000 }, async () => {
   const today = await loadWorld(fakeFetch);
-  const [start, rest] = cutColliderPack(pack, inStartArea);
+  const [start, rest] = cutColliderPack(pack, inStartPack);
   let restAsked = 0;
   let tablesAsked = 0;
   const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
@@ -118,6 +126,26 @@ test('the start world answers like the full world inside the start area, and bec
   }
   assert.deepEqual(bad.slice(0, 20), []);
 
+  // (c) What the start reads once, from tiles or by id, and never reads again (START_EXTRA_TILES).
+  // The surveyed buildings the city hides under its models:
+  assert.deepEqual(staged.replacedPortBuildings.map(b => b.id), today.replacedPortBuildings.map(b => b.id));
+  // The surveyed records the models are built from (museumSource, hydePierSources, ...):
+  const sources = w => w.tiles.flatMap(t => Object.keys(t).filter(k => !['tileId', 'ix', 'iz', 'buildings', 'ground'].includes(k))
+    .map(k => [t.tileId, k, digest(t[k])]));
+  assert.deepEqual(sources(world), sources(today.world));
+  // Every building id that a source file names and the start reads by id (Museum Parc's podium, the piers):
+  const named = ['soma-square-third-podium', PIER_SEVEN.id, PIER_ONE.building, ...CENTRAL_BULKHEADS, ...PIERS.map(p => p.building)];
+  const find = (w, id) => w.tiles.flatMap(t => t.buildings.filter(b => b.id === id).map(b => [t.tileId, digest(b)]));
+  for (const id of named) {
+    assert.ok(find(today.world, id).length, id + ' is a building of the city');
+    assert.deepEqual(find(world, id), find(today.world, id), id);
+  }
+  // The parked cars at Alamo Square are placed at the start, against far buildings: no slot there is blocked by one.
+  assert.deepEqual(steinerParkedCars(world).map(v => v.id), steinerParkedCars(today.world).map(v => v.id));
+  // A lookup that misses before the upgrade (a far building) hits after it: the tile list is the same array.
+  const far = today.world.tiles.find(t => !inStartPack(t.ix, t.iz) && t.buildings.length).buildings[0].id;
+  assert.equal(buildingRecords(tiles, [far]).length, 0);
+
   // Parked cars on far avenues were checked against start-area buildings only.
   const parked = createParked(world, staged.roads, staged.route, staged.parking);
   const todayParked = createParked(today.world, today.roads, today.route, today.parking).cars.map(v => v.id);
@@ -131,6 +159,8 @@ test('the start world answers like the full world inside the start area, and bec
   assert.equal(world.startArea, undefined);
   assert.equal(world.cells, cells);
   assert.equal(world.tiles, tiles);
+  assert.deepEqual(buildingRecords(tiles, [far]).map(b => b.id), buildingRecords(today.world.tiles, [far]).map(b => b.id));
+  assert.ok(buildingRecords(tiles, [far]).length);
   assert.equal(digest(world), digest(today.world));
   // The tables: the same objects as before, now citywide; props and junction rules as today.
   assert.equal(tablesAsked, 1);
@@ -149,7 +179,7 @@ test('the start world answers like the full world inside the start area, and bec
 });
 
 test('a failed rest pack falls back to the citywide file', { timeout: 600_000 }, async () => {
-  const [start] = cutColliderPack(pack, inStartArea);
+  const [start] = cutColliderPack(pack, inStartPack);
   const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
     { rest: async () => { throw Error('offline'); }, restTables: async () => null });
   await staged.full();
@@ -157,8 +187,33 @@ test('a failed rest pack falls back to the citywide file', { timeout: 600_000 },
   assert.equal(digest(await staged.streetJson('street-signs.json')), digest(await (await loadWorld(fakeFetch)).streetJson('street-signs.json')));
 });
 
+test('a failed upgrade leaves the start world as it was, and the next try reads the files again', { timeout: 600_000 }, async () => {
+  const [start, rest] = cutColliderPack(pack, inStartPack);
+  let online = true, restAsked = 0, cityAsked = 0;
+  const fetchAsset = async url => {
+    if (String(url).endsWith('world.colliders.bin')) {
+      cityAsked++;
+      if (!online) return { ok: false, status: 503 };
+    }
+    return fakeFetch(url);
+  };
+  const staged = await loadWorld(fetchAsset, Promise.resolve(buffer(encodeStreetPack(start))), null,
+    { rest: async () => { restAsked++; return online ? buffer(encodeStreetPack(rest)) : null; } });
+  const before = digest(staged.world);
+  online = false;
+  await assert.rejects(staged.full());
+  assert.deepEqual([restAsked, cityAsked], [1, 1]);
+  assert.ok(staged.world.startArea);
+  assert.equal(digest(staged.world), before);
+  online = true;
+  assert.equal(await staged.full(), staged.world);
+  assert.deepEqual([restAsked, cityAsked], [2, 1]);
+  assert.equal(staged.world.startArea, undefined);
+  assert.equal(staged.world.tiles.length, decodeColliderPack(pack).tiles.length);
+});
+
 test('a start away from the Ferry Building gets the full world before it begins', { timeout: 600_000 }, async () => {
-  const [start, rest] = cutColliderPack(pack, inStartArea);
+  const [start, rest] = cutColliderPack(pack, inStartPack);
   const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
     { now: true, rest: async () => buffer(encodeStreetPack(rest)), restTables: async () => tableBytes(tableParts.rest) });
   const today = await loadWorld(fakeFetch);

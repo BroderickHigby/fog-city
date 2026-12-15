@@ -265,8 +265,7 @@ export { ordinal };
 
 /**
  * The standings: rows [{ key, name, colour, player, gapS (s behind the leader; null for the leader),
- * done }] in order. A small fixed list at the left under the shift meter; index.js writes the big
- * position into its own status line.
+ * done }] in order. The position button opens the full field on demand. Start each race closed.
  */
 export function createStandingsHud() {
   const doc = globalThis.document;
@@ -274,19 +273,43 @@ export function createStandingsHud() {
   const el = doc.createElement('div');
   el.id = 'race-standings'; el.hidden = true; el.setAttribute('role', 'status');
   el.style.cssText = 'position:fixed;left:16px;top:112px;z-index:20;min-width:186px;padding:6px 8px;border-radius:6px;background:rgba(16,20,26,.78);color:#e8ecf1;font:600 12px/1.45 system-ui,sans-serif;pointer-events:none';
-  doc.body.append(el);
+  (doc.getElementById?.('hud') ?? doc.body).append(el);
+  const toggle = doc.getElementById?.('race-status');
+  function expand(open) {
+    el.hidden = !open;
+    toggle?.setAttribute('aria-expanded', String(open));
+  }
+  if (toggle) {
+    // A second finger gets pointerup but no click while the first steers.
+    // Some browsers also send a compatibility click after a touch release.
+    let handledTouch = false;
+    toggle.onpointerdown = () => { handledTouch = false; };
+    toggle.onpointerup = (event) => {
+      if (event.pointerType !== 'touch' || toggle.disabled) return;
+      handledTouch = true;
+      if (toggle.contains(doc.elementFromPoint(event.clientX, event.clientY))) expand(el.hidden);
+    };
+    toggle.onclick = (event) => {
+      if (toggle.disabled) return;
+      if (!handledTouch || event.detail === 0) expand(el.hidden);
+      // After a click or tap, Space should drift. Keyboard users keep focus.
+      if (event.detail > 0) toggle.blur();
+    };
+  }
   let last = '';
   return {
     update(rows) {
+      if (toggle?.disabled) toggle.disabled = false;
       const text = rows.map((r) => r.key + (r.gapS === null ? '' : r.gapS.toFixed(1)) + (r.done ? 'd' : '')).join('|');
-      if (el.hidden) el.hidden = false;
       if (text === last) return;
       last = text;
       el.innerHTML = rows.map((r, i) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${i + 1}</span>`
         + `<span style="width:8px;height:8px;border-radius:2px;background:${r.colour}"></span><span style="flex:1">${r.name}${r.done ? ' ✓' : ''}</span>`
         + `<span style="opacity:.8">${r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
     },
-    hide() { if (!el.hidden) { el.hidden = true; last = ''; } },
+    hide() {
+      if (toggle && !toggle.disabled) { toggle.disabled = true; expand(false); }
+    },
     info: () => (el.hidden ? null : el.textContent),
   };
 }

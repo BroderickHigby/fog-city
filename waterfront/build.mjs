@@ -8,7 +8,7 @@ import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
-import { cutColliderPack, inStartArea, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
+import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -68,7 +68,7 @@ async function writePack(name, bytes) {
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
 // The start-area tiles come first; the page fetches the rest after the first
 // frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
-const [startColliders, restColliders] = cutColliderPack(colliders, inStartArea);
+const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
 const packName = await writePack('streets-start', encodeStreetPack(startColliders));
 const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
 const tables = await Promise.all(STREET_TABLES.map(file =>
@@ -117,31 +117,43 @@ await build({
               return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
             window.__fcOpeningPack = inflate(fetch('./assets/${packName}'), ${startColliders.length});
-            // In a worker: a main thread busy with the first frame must not hold the stream and the line.
-            // A page without workers reads it here.
-            const late = (file, size) => new Promise(resolve => {
+            // The other street tiles and records, in a worker: a main thread busy with the first frame must not
+            // hold the stream and the line (a page without workers reads them here). Each worker starts now,
+            // while the page waits for its files: a worker made at the busy end of the start runs only when
+            // the main thread is free again, and its request would begin that late. (one that fails before
+            // it is used is dropped: the request then makes a new one)
+            const late = (file, size) => {
               const url = new URL('./assets/' + file, location.href).href;
-              const here = () => resolve(inflate(get(url, {priority: 'high'}), size));
-              try {
-                const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
-                  'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();' +
-                  'postMessage(b,[b])}catch{postMessage(null)}}';
+              const job = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});' +
+                'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();' +
+                'postMessage(b,[b])}catch{postMessage(null)}}';
+              const spawn = () => {
                 const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
                 const worker = new Worker(source);
                 URL.revokeObjectURL(source);
-                worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
-                worker.onerror = () => { worker.terminate(); here(); };
-                worker.postMessage(url);
-              } catch { here(); }
-            });
+                return worker;
+              };
+              let waiting = null;
+              try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
+              return () => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url, {priority: 'high'}), size));
+                try {
+                  const worker = waiting ?? spawn();
+                  waiting = null;
+                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                  worker.onerror = () => { worker.terminate(); here(); };
+                  worker.postMessage(url);
+                } catch { here(); }
+              });
+            };
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
             window.__fcOpeningExtras = () => ({
               tables: inflate(get('./assets/${tableName}'), ${encoded.length}),
               // The other street tiles and records: asked for at the built mark, or at once by starts away from the Ferry Building.
-              rest: () => late('${restName}', ${restColliders.length}),
-              restTables: () => late('${restTableName}', ${restTables.length}),
+              rest: late('${restName}', ${restColliders.length}),
+              restTables: late('${restTableName}', ${restTables.length}),
               walks: ${JSON.stringify(walks)}.map(({file, size}) =>
                 inflate(get('./assets/' + file, {priority: 'low'}), size))
             });

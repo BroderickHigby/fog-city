@@ -48,6 +48,8 @@ import { RAINBOW_TREES } from './public-art/pond-site.mjs';
 import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:'json'};
 import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
 import {registerStreetCrowns} from './street-canopy/inventory.mjs';
+import { createTreeClearance } from './street-canopy/clearance.mjs';
+import { clearStreetTree } from './street-canopy/trunks.mjs';
 import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
 import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
 import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
@@ -68,7 +70,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
-import { buildWorld, groundWater, heightOnField } from '../src/sim/world.ts';
+import { buildWorld, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
@@ -297,6 +299,8 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   }
   const result = prepareWorld(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore);
   let full = null;
+  let clearTrees = null;
+  const clearTreeSite = (...args) => clearTrees(...args);
   // Decode again: the world-level grades write into the heights of their tiles.
   const upgrade = async () => {
     const pause = startArea.pause ?? (() => new Promise(resolve => setTimeout(resolve, 0)));
@@ -321,13 +325,14 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
         : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
       await pause();
       const whole = prepareTables({ streetTrees: all['street-trees.json'], rawMarkings: all['street-markings.json'],
-        rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads);
+        rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads, result.world);
       await pause();
       for (const key of ['lawns', 'trees', 'markings', 'furniture', 'signs']) adopt(tables[key], whole[key]);
       adopt(result.world.props, whole.props);
       // The props index is kept per world object: build the citywide one and move it into the kept one.
       adopt(propIndex(result.world), propIndex(Object.assign(Object.create(Object.getPrototypeOf(result.world)), result.world, { props: whole.props })));
       tables.intersections.forRoute = whole.intersections.forRoute;
+      clearTrees = whole.clearTreeSite;
       partTables = null;
     }
     delete result.world.startArea;
@@ -335,9 +340,14 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   };
   // Non-enumerable, so the full world has exactly today's keys once it is in.
   if (startArea) Object.defineProperty(result.world, 'startArea', { value: startArea.area ?? true, configurable: true, writable: true, enumerable: false });
-  const fullWorld = () => full ??= startArea ? upgrade() : Promise.resolve(result.world);
+  // (a failed upgrade is forgotten, so the next call reads the files again)
+  const fullWorld = () => full ??= startArea
+    ? upgrade().catch(error => { full = null; throw error; })
+    : Promise.resolve(result.world);
   const raw = { streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals };
-  const tables = prepareTables(raw, result.roads);
+  const tables = prepareTables(raw, result.roads, result.world);
+  // The tree clearance knows the junction paint it was made with: the citywide one replaces it at the upgrade.
+  clearTrees = tables.clearTreeSite;
   const { lawns, markings, intersections } = tables;
   for (const [file, value] of Object.entries({
     'roads.json': result.roads,
@@ -354,6 +364,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   return {
     ...result,
     full: fullWorld,
+    clearTreeSite,
     streetJson,
     parking,
     lawns,
@@ -365,7 +376,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
 // The street tables as the game uses them: corrected, with the extra trees and
 // lawns, the props and the junction rules. Run once on the start tables and
 // again on the citywide tables (load-time/start-area.mjs).
-function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads) {
+function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, world) {
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
   const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMissionPalms(streetTrees)));
@@ -388,7 +399,10 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  // Filter after local additions and corrections, before both rendering and collision indexing.
+  const clearTreeSite = createTreeClearance(roads, markings, (x, z) => meshGroundHeight(world, x, z));
+  trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
   const props = propsFromStreetDetail({ furniture, trees, signs });
-  return { lawns, trees, markings, furniture, signs, props, intersections: makeIntersections(roads, signals, markings, furniture) };
+  return { lawns, trees, markings, furniture, signs, props, clearTreeSite, intersections: makeIntersections(roads, signals, markings, furniture) };
 }
 

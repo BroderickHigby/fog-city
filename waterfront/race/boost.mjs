@@ -5,18 +5,18 @@
 // units over 1.0 s. A press during a burst queues one more. A held button does not chain bursts,
 // so a player who holds Shift as the gas spends one pip, not the meter. With an empty meter the
 // button does nothing more (Shift is still full gas in the race key map).
-// Effect (src/sim/race-driving.ts): a flat thrust of +6 m/s^2, +12 for the first 0.3 s of a fresh
-// burst, inside the car's drive limit, fading over the last 2 m/s under the car's boost ceiling;
-// the lateral limit is 8% lower during a burst.
+// The first 0.3 s hits hardest. Race-car raises the drive limit with road speed so a burst can
+// still overtake at 102 mph. Thrust fades in the last 2 m/s and lateral grip drops 8% while firing.
 // Gains: boost cell +25, gold cell fills the meter, drift +10 per s, slipstream +5 per s (within
-// 25 m behind Dax and 2 m sideways), a near miss +5, a good launch +25.
+// 25 m behind another car and 2 m sideways), a near miss +5, a good launch +25.
 
 export const BOOST = Object.freeze({
   pip: 25, pips: 4, max: 100,
-  burstSeconds: 1, thrust: 6, punch: 12, punchSeconds: .3, lateralScale: .92,
+  burstSeconds: 1, thrust: 14, punch: 32, punchSeconds: .3, lateralScale: .92,
+  fullDriveSpeed: 36, // m/s. Ease into the extra drive off the line.
   gains: Object.freeze({ cell: 25, gold: 100, driftPerS: 10, slipPerS: 5, nearMiss: 5, launch: 25 }),
-  // Boost ceilings per car class (race plan 2.4 per-car table).
-  ceiling: Object.freeze({ taxi: 48, longshore: 51, riptide: 52 }),
+  // m/s, all within CAR.speedCap. The taxi reaches 134 mph, the Spider 139.
+  ceiling: Object.freeze({ taxi: 60, longshore: 61, riptide: 62 }),
 });
 
 export function createBoost(units = 0) {
@@ -106,11 +106,11 @@ export function stepLaunch(l, { rel, throttle = 0, touch = false }, dt = 1 / 60)
 
 // ------------------------------------------------------------------ slipstream and near misses
 
-/** In Dax's draft: 0 to 25 m behind him along the route and within 2 m sideways. */
-export function inSlipstream(player, dax) {
-  if (!player || !dax) return false;
-  const behind = dax.s - player.s;
-  return behind > 0 && behind <= 25 && Math.abs(dax.d - player.d) <= 2;
+/** In another car's draft: 0 to 25 m behind it along the route and within 2 m sideways. */
+export function inSlipstream(follower, leader) {
+  if (!follower || !leader) return false;
+  const behind = leader.s - follower.s;
+  return behind > 0 && behind <= 25 && Math.abs(leader.d - follower.d) <= 2;
 }
 
 export const NEAR_MISS = Object.freeze({ clearance: .9, minSpeed: 15, relSpeed: 8, every: 4 * 60, contactQuiet: 60 });

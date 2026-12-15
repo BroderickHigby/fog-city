@@ -8,7 +8,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { loadRaceCity } from './field-table.mjs';
 import { HILLS_JUMPS, HILLS_GRADE } from './hills.mjs';
-import { makeCar } from '../../src/sim/car.ts';
+import { CAR, CAR_MAX_DV_PER_S, makeCar } from '../../src/sim/car.ts';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { raceAutopilot } from './autopilot.mjs';
@@ -102,8 +102,7 @@ test('each jump throws the race taxi at race pace and lands it on the street, up
 test('cable cars held for the race: a car on the course drives out of it, none stands in it when the field arrives, and none enters it', () => {
   const ground0 = (x, z) => meshGroundHeight(world, x, z);
   const cable = buildCableRoute(roads, ground0, site), held = railHoldFor(hills);
-  // the field's earliest arrival at a held cell on the cable line: the countdown, then a car from the line
-  // at 8 m/s^2 to the top speed of the race tunes (54 m/s), no sooner
+  // Bound the earliest arrival even with full NOS acceleration from the line.
   let first = Infinity;
   for (let k = 0; k < cable.length; k += 1) {
     const p = poseAt(cable, k);
@@ -111,7 +110,7 @@ test('cable cars held for the race: a car on the course drives out of it, none s
     const n = hills.route.lap.nearest(p.x, p.z);
     if (n.dist < 30) first = Math.min(first, n.s);
   }
-  const d = first - hills.start, vTop = 54, aMax = 8, tTop = vTop / aMax, dTop = vTop * tTop / 2;
+  const d = first - hills.start, vTop = CAR.speedCap, aMax = CAR_MAX_DV_PER_S, tTop = vTop / aMax, dTop = vTop * tTop / 2;
   const arrive = GO_TICK / 60 + (d <= dTop ? Math.sqrt(2 * d / aMax) : tTop + (d - dTop) / vTop);
   assert.ok(Number.isFinite(first) && first > hills.start && arrive > 10, 'first held cell at metre ' + first.toFixed(0) + ', the field there after ' + arrive.toFixed(1) + ' s');
   let worst = 0, waits = 0;

@@ -11,6 +11,10 @@ import * as T from 'three';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 
 const REF_H = 18, REF_R = 10.5;
+// Radius of each reference model's lower wood, including leaning trunks.
+const TRUNK = { cypress: 1.22, pine: 1.07, ficus: 1.12, broad: 1.05, willow: 2.30 };
+const widthScale = t => (t.crown / 2) / REF_R;
+export const squareTrunkRadius = t => TRUNK[t.form] * widthScale(t);
 const seeded = (seed) => { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); };
 function noise3(x, y, z) {
   const s = Math.sin(x * 1.7 + y * 3.1) * Math.cos(z * 2.3 - x * 0.9) + Math.sin(y * 4.3 + z * 1.3) * 0.5 + Math.sin(x * 5.1 - z * 4.7 + y) * 0.25;
@@ -250,7 +254,7 @@ export function createConifers(trees, { shadows = true, textures = {}, passCull 
       for (const t of set.list) {
         const d = Math.hypot(t.x - eye.x, t.y + t.height * 0.5 - eye.y, t.z - eye.z);
         if (d > FAR_M) continue;
-        const s = t.height / REF_H, wd = (t.crown / 2) / REF_R;
+        const s = t.height / REF_H, wd = widthScale(t);
         o.position.set(t.x, t.y, t.z); o.rotation.set(0, t.turn, 0); o.scale.set(wd, s, wd); o.updateMatrix();
         const near = d < nearFor(set.kind), target = near ? set.nearMeshes : set.farMeshes, at = near ? n++ : f++;
         for (const m of target) m.setMatrixAt(at, o.matrix);
