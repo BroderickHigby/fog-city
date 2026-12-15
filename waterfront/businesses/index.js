@@ -13,7 +13,7 @@ function fascia(site) {
   const title=rh?'RH':site.name, center=512;
   ctx.font=(rh?'500 ':'bold ')+Math.round(H*(rh?.90:.57))+'px '+(rh || site.id==='green-apple-books' || site.id==='dandelion-chocolate'?'Georgia':'Arial');
   ctx.fillText(title,center,H*.53,1024-58);
-  const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
+  const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=Math.max(texture.anisotropy,8);
   const fixture=new T.Group(), back=new T.Mesh(new T.BoxGeometry(width,h,.13),new T.MeshStandardMaterial({color:base,roughness:.73}));
   fixture.add(back);
   const face=new T.Mesh(new T.PlaneGeometry(width,h),new T.MeshStandardMaterial({map:texture,roughness:.77,emissiveMap:texture,emissive:0xffffff,emissiveIntensity:.14}));
