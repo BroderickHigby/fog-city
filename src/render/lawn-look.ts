@@ -44,9 +44,9 @@ export const LAWN_SUN = Object.freeze({ hot: 0.32, hotWidth: 9, shade: 0.12, glo
  * there, as for the tuft scale). There the sky is counted once (look/sky-fill.js), the clear sun is stronger and
  * warmer against the fill and the grade keeps hues, so LAWN_PATCH's olive and its straw spots read
  * yellow-brown by day, and the shaded lawn at dusk sinks to brown-black in the film curve's toe. Here:
- *  - `green`, on the vertex green: an irrigated park lawn (displayed about sRGB 100, 137, 63 in the clear
- *    afternoon sun at the Ferry Building, CIELAB hue about 126 and chroma about 42: between the olive of before
- *    and the old saturated 2.3:1 green), fuller in green and lower in red;
+ *  - `green`, on the vertex green: an irrigated park lawn, fuller in green and lower in red (modelled through
+ *    ACES and the grade at about sRGB 109, 146, 75 in the clear afternoon sun at the Ferry Building: CIELAB hue
+ *    128 and chroma 42, between the olive of before, 119 and 35, and the old saturated 2.3:1 green, 131 and 47);
  *  - patches as in LAWN_PATCH (same noise and shares), gentler: damp ground a deeper green, dry spots a lighter
  *    yellow-green rather than straw, the growth mottle a few percent of fuller and thinner turf.
  * Low keeps LAWN_PATCH and the vertex green as they are.
@@ -68,9 +68,10 @@ export const LAWN_SKY = Object.freeze({
  * `white`. `volume` is the volume share against the isotropic one (f_vol / f_iso: about 0.6 for grassland in
  * green light, more for upright turf). The response, normalised so the lawn's albedo stays its mean over every
  * view, scales the sky's diffuse light (hemisphere and environment) only: 0.87 seen from above, 1.0 at 54 degrees,
- * 1.36 at 80, 1.8 at the horizon. The sun's direct light keeps its own response (LAWN_SUN).
+ * 1.36 at 80, held at 1.49 from 84 degrees to the horizon (`muMin`: the turbid-layer model is extrapolated there,
+ * and measured lawns stop brightening as the blades shade one another). The sun keeps its own response (LAWN_SUN).
  */
-export const LAWN_CANOPY = Object.freeze({ volume: 0.7, fit: Object.freeze([-0.458, 0.5756, 0.296] as const), white: 0.1892 });
+export const LAWN_CANOPY = Object.freeze({ volume: 0.7, fit: Object.freeze([-0.458, 0.5756, 0.296] as const), white: 0.1892, muMin: 0.1 });
 
 /** Blade-scan scales (texture repeats per metre) and how far their detail reaches (pixel footprint in metres). */
 export const LAWN_SCAN = Object.freeze({
@@ -130,7 +131,7 @@ export function lawnCanopyKernel(mu: number): number {
 /** The multiplier on the lawn's diffuse sky light at mu (LAWN_CANOPY), as the shader computes it. */
 export function lawnCanopySky(mu: number): number {
   const v = LAWN_CANOPY.volume;
-  return (1 + v * lawnCanopyKernel(mu)) / (1 + v * LAWN_CANOPY.white);
+  return (1 + v * lawnCanopyKernel(Math.max(LAWN_CANOPY.muMin, Math.abs(mu)))) / (1 + v * LAWN_CANOPY.white);
 }
 
 /**
@@ -179,7 +180,7 @@ export const LAWN_CANOPY_GLSL = (() => {
 {
   // Seen low across the lawn the eye meets lit blade sides, not the gaps between them (Ross-Thick, lawn-look.ts).
   vec3 lawnUpCanopy = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
-  float lawnMu = min( abs( dot( lawnUpCanopy, geometryViewDir ) ), 1.0 );
+  float lawnMu = clamp( abs( dot( lawnUpCanopy, geometryViewDir ) ), ${f(LAWN_CANOPY.muMin)}, 1.0 );
   reflectedLight.indirectDiffuse *= ${f((1 + v * a) / n)} + ${f((v * b) / n)} / ( lawnMu + ${f(c)} );
 }
 #endif

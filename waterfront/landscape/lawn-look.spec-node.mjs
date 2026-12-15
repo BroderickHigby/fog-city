@@ -268,14 +268,16 @@ test('the canopy sky light: the Ross-Thick kernel under a uniform sky, normalise
   assert.ok(at(80) > 1.3 && at(80) < 1.45, 'at 80 degrees ' + at(80));
   assert.ok(LAWN_CANOPY.volume >= 0.5 && LAWN_CANOPY.volume <= 0.9, 'grassland to upright turf');
   let prev = Infinity;
-  for (let mu = 0; mu <= 1.0001; mu += 0.01) { const v = lawnCanopySky(mu); assert.ok(Number.isFinite(v) && v > 0.8 && v < 1.85 && v <= prev, String(mu)); prev = v; }
+  for (let mu = 0; mu <= 1.0001; mu += 0.01) { const v = lawnCanopySky(mu); assert.ok(Number.isFinite(v) && v > 0.8 && v < 1.55 && v <= prev, String(mu)); prev = v; }
+  assert.equal(lawnCanopySky(0), lawnCanopySky(LAWN_CANOPY.muMin), 'held near the horizon, where the model is extrapolated');
   assert.equal(lawnCanopySky(-0.3), lawnCanopySky(0.3), 'either side of the lawn');
 });
 
 test('the canopy chunk is the mirror\'s formula, sky light only, on the levels with sun shadows', () => {
   const m = LAWN_CANOPY_GLSL.match(/indirectDiffuse \*= ([\d.]+) \+ ([\d.]+) \/ \( lawnMu \+ ([\d.]+) \);/);
   assert.ok(m, LAWN_CANOPY_GLSL);
-  for (const mu of [0, 0.1, 0.3, 0.6, 1]) assert.ok(Math.abs(+m[1] + +m[2] / (mu + +m[3]) - lawnCanopySky(mu)) < 1e-4, String(mu));
+  assert.match(LAWN_CANOPY_GLSL, new RegExp(`float lawnMu = clamp\\( abs\\( dot\\( lawnUpCanopy, geometryViewDir \\) \\), ${LAWN_CANOPY.muMin}, 1\\.0 \\);`));
+  for (const mu of [0.1, 0.3, 0.6, 1]) assert.ok(Math.abs(+m[1] + +m[2] / (mu + +m[3]) - lawnCanopySky(mu)) < 1e-4, String(mu));
   assert.ok(!/directDiffuse|\bdiscard\b|dFdx|dFdy|texture|\bfor\s*\(/.test(LAWN_CANOPY_GLSL.replace(/indirectDiffuse/g, '')));
   assert.equal(resolveShadows(LAWN_CANOPY_GLSL, false).trim(), '', 'nothing on Low');
 });
