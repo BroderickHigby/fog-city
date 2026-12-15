@@ -1,52 +1,28 @@
 // Broadway fishing pier. The footprint is surveyed. The lamp and bench rhythm,
 // ironwork and cross-laid planks follow Michael Rowe's view from the bay end.
-import * as T from 'three';
-import { Builder } from './models.js';
+import { createDeckTop, tintOf } from '../deck-surfaces/index.js';
 
 const heading = 53.78 * Math.PI / 180, sin = Math.sin(heading), cos = Math.cos(heading);
 const anchorX = -266.15, anchorZ = -358.04;
 const iron = [.025,.082,.068], timber = [.19,.135,.094];
+/** Linear mean of the generated board texture the deck had before the scanned set (sRGB hex). */
+export const DECK_MEAN = '#7f705c';
 function point(along, across, y) {
   return [anchorX + along * sin + across * cos, y, anchorZ - along * cos + across * sin];
 }
 
-function boardTexture() {
-  const size = 512, data = new Uint8Array(size * size * 4);
-  const wave = a => Math.sin(a * Math.PI * 2);
-  for (let y=0; y<size; y++) {
-    const board = Math.floor(y/32), row = y%32;
-    for (let x=0; x<size; x++) {
-      const u = x / size, v = y / size;
-      const grain = row*.28 + .24*wave(u*2+board*.31) + .15*wave(u*7+v);
-      const seam = row===0 ? -40 : row===1 ? -15 : 0;
-      const nails = (x%128 < 3 && (row===6||row===25)) ? -42 : 0;
-      const weather = wave(u*2+v+wave(u*3)*.2) * wave(v*2-u+wave(u*5)*.11);
-      const variation = 6*wave(board*.47) + 9*wave(grain) + 4*wave(grain*3) + 4*wave(u*29+v*127) + 16*weather;
-      const tone = Math.round(variation+seam+nails), i=(y*size+x)*4;
-      data[i]=128+tone; data[i+1]=113+tone; data[i+2]=92+tone; data[i+3]=255;
-    }
-  }
-  const map=new T.DataTexture(data,size,size);
-  map.colorSpace=T.SRGBColorSpace;
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;map.anisotropy=4;
-  map.needsUpdate=true;
-  return map;
-}
-
 export function addPierSeven(record, zone, plan, waterY, disposables) {
-  const top = record.topY, polygon=record.footprint, deck=new Builder();
+  const top = record.topY, polygon=record.footprint, deck=createDeckTop('timber');
   plan.walkable.push({id:'pier-7',polygon,top});
-  deck.polygon(polygon,top,[1,1,1]);
-  const geometry=deck.geometry(), vertices=geometry.getAttribute('position'), uv=[];
-  for(let i=0;i<vertices.count;i++) {
-    const dx=vertices.getX(i)-anchorX, dz=vertices.getZ(i)-anchorZ;
-    uv.push((dx*cos+dz*sin)/4.8,(dx*sin-dz*cos)/3.2);
+  // The shared scanned timber set (../deck-surfaces): grain, board joints, normal and roughness,
+  // in the program Fisherman's Wharf's timber decks already use. The boards cross the pier; the
+  // tint keeps the old generated deck's mean colour.
+  deck.add(polygon,[],top,tintOf(DECK_MEAN,'timber'),[sin,-cos]);
+  const mesh=deck.mesh('pier-7-timber-deck');
+  if(mesh) {
+    mesh.geometry.computeBoundingBox();
+    zone.group.add(mesh);zone.meshes.push(mesh);disposables.push(mesh.geometry,mesh.material);
   }
-  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.computeBoundingBox();
-  const map=boardTexture(), material=new T.MeshStandardMaterial({map,roughness:.91});
-  const mesh=new T.Mesh(geometry,material);mesh.name='pier-7-timber-deck';mesh.receiveShadow=true;
-  zone.group.add(mesh);zone.meshes.push(mesh);disposables.push(geometry,material,map);
   for(let i=0;i<polygon.length;i++) {
     const [x,z]=polygon[i],[bx,bz]=polygon[(i+1)%polygon.length];
     zone.solid.quad([x,top,z],[bx,top,bz],[bx,top-.38,bz],[x,top-.38,z],timber);
