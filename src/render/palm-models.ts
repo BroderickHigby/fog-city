@@ -42,7 +42,8 @@ export const PALM_LEAF_U_MAX = 1792 / 2048;
  * Shading for the alpha-tested crown material, three edits in the fragment shader:
  * 1. Coverage. Thin leaflets average away in the mip chain, and alpha-to-coverage then draws them half clear,
  *    so a crown seen from the street turns into pale fuzz. Alpha is lifted by the mip level in use, so a frond
- *    keeps its outline with distance.
+ *    keeps its outline with distance. Not where the look centres the coverage ramp on the cut-off
+ *    (FC_COVERAGE_CENTRED, waterfront/look/coverage.js: Medium and High), which keeps the outline without it.
  * 2. Sky sheen. The default dielectric reflection (F0 0.04) of the sky on a rough leaf is as bright as the leaf
  *    itself and turns the crown milky grey-green. Leaf blades keep a quarter of it.
  * 3. Light through the leaf. A blade lit from behind glows yellow-green: albedo x light colour x
@@ -58,11 +59,13 @@ export function addLeafShading(m: THREE.Material, leafUMax = PALM_LEAF_U_MAX): v
 	float fcLeaf = 1.0;
 #ifdef USE_MAP
 	fcLeaf = step( vMapUv.x, ${leafUMax.toFixed(5)} );
+#ifndef FC_COVERAGE_CENTRED
 	{
 		vec2 fcTexel = vMapUv * vec2( textureSize( map, 0 ) );
 		float fcMip = clamp( 0.5 * log2( max( dot( dFdx( fcTexel ), dFdx( fcTexel ) ), dot( dFdy( fcTexel ), dFdy( fcTexel ) ) ) ), 0.0, 5.0 );
 		diffuseColor.a = min( 1.0, diffuseColor.a * ( 1.0 + 0.35 * fcMip ) );
 	}
+#endif
 #endif
 #include <alphatest_fragment>`).replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
 	reflectedLight.directSpecular *= mix( 1.0, 0.25, fcLeaf );
