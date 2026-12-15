@@ -21,7 +21,7 @@ type Info = {
   fareQuote?: number; fareValue?: number; fareAllowance?: number; remaining?: number;
   car: { x: number; z: number; hits: number; personBumps: number };
   earnings: { cents: number; rides: number; recent: Record<string, number> };
-  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean } | null;
+  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean; damage: number; late: number } | null;
   booking: { pickup: string; drop: string } | null;
   routeMetres: number;
   lastContact: { key?: string; x: number; z: number; speed: number; tick: number } | null;
@@ -117,7 +117,7 @@ test("Ride Along's first fare from the Marina start touches nothing on the way a
   expect(ride.receipt!.quote).toBe(ride.quote);
   expect(ride.receipt!.metres).toBeGreaterThan(200);
   expect(ride.least, `${ride.streets}: ${ride.seconds.toFixed(1)} s against ${ride.allowance} s`).toBeGreaterThan(0);
-  expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false });
+  expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false, damage: 0, late: 0 });
   // The fare is in the wallet under its booking.
   await expect.poll(() => page.evaluate((id) => (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings.recent[id], ride.tripId), { timeout: 60_000 }).toBe(ride.quote);
 });

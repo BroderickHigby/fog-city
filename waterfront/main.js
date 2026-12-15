@@ -2225,7 +2225,8 @@ async function start() {
         && (!promenade || ['alighting','walking-off','gone'].includes(promenade.passenger()?.state))) {
       fare.settled=true;
       nextDispatchTick=simTick+120;
-      lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted};
+      lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted,
+        damage:fare.damageCents??0,late:Math.floor((fare.overdue??0)*50+1e-7)}; // (what damage and lateness took: priceFare)
       track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }

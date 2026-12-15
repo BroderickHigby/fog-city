@@ -4,6 +4,14 @@
 import { StepFailed } from '../session.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
+/** What took a fare's money, from its receipt: damage (crash hits) and lateness (the game's priceFare). */
+export function whatTook(receipt) {
+  const parts = [];
+  if (receipt?.damage > 0) parts.push(`damage ${dollars(receipt.damage)}`);
+  if (receipt?.late > 0) parts.push(`lateness ${dollars(receipt.late)}`);
+  if (parts.length) return `${parts.join(' and ')} took it`;
+  return receipt && 'damage' in receipt ? 'nothing took it' : 'damage or lateness took it';
+}
 const STARTS = {
   marina: 'Marina Green', ferry: 'Ferry Building', wharf: 'Fisherman’s Wharf', fort: 'Fort Mason', crissy: 'Crissy Field',
   'south-beach': 'South Beach', ballpark: 'Oracle Park', 'chestnut-shops': 'Chestnut Street', 'filbert-crest': 'Filbert Street',
@@ -18,9 +26,15 @@ const STARTS = {
 export function bookFare(s, n, { ask = () => s.tap(2, 10) } = {}) {
   return s.step(`Fare ${n}: a rider is booked`, async () => {
     const before = s.last?.fare.phase === 'complete' ? s.last.fare.tripId : null;
+    const booked = (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before;
+    // (the shift's card can come up while the bot waits for a rider: a player reads it and asks for no one
+    // more. A rider asked for under the card is not in the shift, and its card and the meter then differ:
+    // damage-fares-fort and damage-fares-pacific-heights, run 49401693033)
+    const card = (v) => v.sticky?.card === 'sticky-shift-card';
     let asked = -100;
-    const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
-      fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
+    const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 45, every: 300,
+      fail: (v) => { if (!v.fare.target && !card(v) && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
+    if (!booked(v)) return { card: true, shiftSeconds: v.sticky.shift.t };
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, toPickup: Math.round(v.fare.target.s - v.route.s), route: Math.round(v.route.length), shiftSeconds: v.sticky?.shift.t ?? null };
   });
 }
@@ -46,14 +60,14 @@ export function dropOff(s, n) {
       (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
         fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
     const r = await s.until('the receipt', (v) => v.receipt, { sim: 60 });
-    if (r.receipt.depleted || r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)} after ${Math.round(v.route.s - from)} of ${Math.round(target.s - from)} m: its damage took all of it`, { receipt: r.receipt });
+    if (r.receipt.depleted || r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)} after ${Math.round(v.route.s - from)} of ${Math.round(target.s - from)} m: ${whatTook(r.receipt)}`, { receipt: r.receipt });
     return { metres: Math.round(target.s - from), amount: r.receipt.amount, quote: r.receipt.quote, secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left) };
   });
 }
 /** One fare, from the booking to the receipt. True when it was paid. `how.ask`: see bookFare. */
 export async function driveFare(s, n, how) {
   const booked = await bookFare(s, n, how);
-  if (!booked.ok) return false;
+  if (!booked.ok || booked.result.card) return false;
   if (!(await pickUp(s, n, booked)).ok) return false;
   return (await dropOff(s, n)).ok;
 }

@@ -300,9 +300,14 @@ export class Session {
     if (!this.o.out || !this.page || this.crashed) return null;
     mkdirSync(this.o.out, { recursive: true });
     const file = path.join(this.o.out, `${this.o.name}-${name}.jpg`);
-    await this.page.evaluate(async () => { const pt = window.__pt; pt.hold(true); pt.wasDrawing = pt.drawing(); pt.draw(true); await pt.frames(3); });
-    try { await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 }); }
-    finally { await this.page.evaluate(() => { const pt = window.__pt; pt.draw(pt.wasDrawing); pt.hold(false); }).catch(() => {}); }
+    // (through call(): a tab that hangs or crashes ends the picture with that reason, and the run records it. The
+    // game is let go in `finally` also when the hold itself timed out, so a slow page does not play on held)
+    try {
+      await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
+      await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 });
+    } finally {
+      await this.call(() => { const pt = window.__pt; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).catch(() => {});
+    }
     this.pictures.push(path.basename(file));
     return path.basename(file);
   }
@@ -311,7 +316,7 @@ export class Session {
   report(extra = {}) {
     const failed = this.steps.filter((s) => !s.ok);
     return {
-      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, address: this.address ?? null, revision: this.revision ?? null,
+      name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null,
       result: failed.length ? 'fail' : 'pass', failedSteps: failed.map((s) => s.name),
       bootSeconds: this.bootSeconds ?? null, simSeconds: +(this.last?.t ?? 0).toFixed(1), wallSeconds: +((Date.now() - this.started) / 1000).toFixed(1),
       steps: this.steps, findings: this.findings, errors: dedupe(this.errors), pictures: this.pictures,

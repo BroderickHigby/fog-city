@@ -179,8 +179,11 @@ export function planAround(car, things, opt = {}) {
       : pick.room !== Infinity && (room > pick.room + .5 || (Math.abs(room - pick.room) <= .5 && cost < pick.cost - 1e-9));
     if (better) pick = { c, room, cost, block: b };
   };
-  consider(base);
-  consider(now);
+  // (the lane and the last offset only inside the bounds: a road that narrows must not keep an old offset in the
+  // parked row or across the middle, CodeRabbit on PR 249)
+  const inside = (c) => Math.min(max, Math.max(min, c));
+  consider(inside(base));
+  consider(inside(now));
   for (let c = Math.ceil(min * 2) / 2; c <= max + 1e-6; c += .5) consider(c);
   let cap = top, lead = null, why = null;
   if (pick.room !== Infinity) {
