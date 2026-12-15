@@ -14,6 +14,8 @@ import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
+import { hashId } from '../city-air/roof-detail.mjs';
+import { installKerbPlates, plateSheet } from './kerb-plates.js';
 
 export const REAL_CAR_RANGE_M = 45;
 export const REAL_CAR_MAX = 12;
@@ -134,6 +136,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
   group.name = 'street-life:real-cars';
   parent.add(group);
   const shade = parkingShade(group, max);
+  let plates;
   let shown = 0, triangles = 0, disposed = false;
 
   function want(id) {
@@ -152,6 +155,10 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
         mesh.frustumCulled = false;
         mesh.userData.painted = key === 'paint';
         if (mesh.userData.painted) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+        if (key === 'parts') {
+          if (plates === undefined) plates = plateSheet();
+          if (plates) rec.plates = installKerbPlates(mesh, plates);
+        }
         group.add(mesh);
         return mesh;
       });
@@ -202,6 +209,10 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
         // Match the planned slot length (the kerb plan spaced the cars by it), within ±10 %.
         list.forEach((c, i) => {
           c.realSlot = { rec, i, show: showCount, shadow: shaded };
+          if (rec.plates) {
+            const id = hashId(c.id);
+            rec.plates.setXY(i, id & 63, (id >>> 6) & 63);
+          }
           compose(c, rec);
           shade.place(shaded++, m4, rec.width, rec.length);
           for (const mesh of rec.meshes) {
@@ -209,6 +220,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
             if (mesh.userData.painted) mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));
           }
         });
+        if (rec.plates && list.length) rec.plates.needsUpdate = true;
         for (const mesh of rec.meshes) {
           mesh.count = list.length;
           mesh.visible = list.length > 0;
@@ -223,6 +235,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
     dispose() {
       disposed = true;
       shade.dispose();
+      plates?.dispose();
       group.removeFromParent();
       for (const rec of models.values()) for (const mesh of rec.meshes) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
       models.clear();

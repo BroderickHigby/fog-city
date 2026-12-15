@@ -16,6 +16,7 @@
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
+import { GREAT_HIGHWAY_BANK_GLSL } from './great-highway-bank.mjs';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
@@ -270,20 +271,24 @@ export function installNearCover(material) {
     shader.uniforms.fcCoverBlades = { value: blades };
     Object.assign(shader.uniforms, sutroGroundUniforms());
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${COVER_PARS}\n${POINT_LOBOS_GLSL}`)
+      .replace('#include <common>', `#include <common>\n${COVER_PARS}\n${POINT_LOBOS_GLSL}\n${GREAT_HIGHWAY_BANK_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcBluff = fcPointLobos( vFcWorld.xz );
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), fcBluff );`)
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), fcBluff );
+  // The Great Highway's bank: dune grass, low scrub and thin sand (great-highway-bank.mjs).
+  float fcBank = fcGreatHighwayBank( vFcWorld.xz ), fcBankSand;
+  diffuseColor.rgb = fcBankGround( diffuseColor.rgb, vFcWorld.xz, fcBank, fcBankSand );`)
       .replace('#include <roughnessmap_fragment>', `{
     vec3 fcCoverN = ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz;
     if ( dot( fcCoverN, fcCoverN ) < 1e-6 ) fcCoverN = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );
     fcCoverN = normalize( fcCoverN );
     if ( fcCoverN.y < 0.0 ) fcCoverN = -fcCoverN;
     diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0, fcBluff );
+    diffuseColor.rgb = fcBankTone( diffuseColor.rgb, fcBank, fcBankSand );
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1|great-highway-bank:v2`;
   material.needsUpdate = true;
 }
 

@@ -85,6 +85,7 @@ import { addAudiffred, audiffredParcel, boulevardRegistration } from './city-fac
 import { openCoffeeFloor } from './city-facades/mira/floor-ground.js';
 import { addMira } from './city-facades/mira/index.js';
 import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site.mjs';
+import { createPacificaFacade } from './city-facades/pacifica.mjs';
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
@@ -344,6 +345,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
     });
     if (moved) { conformed.tiles++; conformed.vertices += moved; }
+    pacifica.mount(group);
     options.onTilePrepared?.(group);
     setShadows(group);
     agriculture.mount(group);
@@ -361,6 +363,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Past the streamed tiles: windows, tower finishes, roofs, streets, trees and shade on the far hulls (far-city/).
   const farCity = createFarCity({ software: Boolean(softwareBudget) });
   const facades = createPhotoFacades(root);
+  const pacifica = createPacificaFacade();
   const agriculture = createAgricultureTile(createAgricultureFront);
   agriculture.setNight(look.night);
   const hotelCorner = createHotelCornerTile(createHotelCornerFront);
@@ -410,6 +413,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     onReady: prepareTile,
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+      pacifica.prepare(id, geometry, matrix, group);
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);
       hotelCorner.prepare(id, geometry, matrix, group);

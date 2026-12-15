@@ -283,6 +283,18 @@ export function pointGrid(points, cell = 20) {
 
 // Convert once for the linear instance colours shared by the kerb and its far tier.
 const CAR_PAINT = STREET_COLORS.map(hex => lin(parseInt(hex.slice(1), 16)));
+// Compare the palette in display space so two very dark finishes can still be told apart.
+const carRGB = STREET_COLORS.map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+const similar = carRGB.map(a => carRGB.map(b => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 100));
+function kerbPaint(key, recent) {
+  // Prefer the original finish. Avoid a run of near-identical shades, even across different models.
+  let i = Math.floor(rand(key, 5) * CAR_PAINT.length);
+  for (let n = 0; n < CAR_PAINT.length && (recent.includes(i) || (recent.length && similar[i][recent[0]])); n++)
+    i = (i + 1) % CAR_PAINT.length;
+  recent.unshift(i);
+  if (recent.length > 5) recent.pop();
+  return CAR_PAINT[i];
+}
 const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
 function weighted(list, w, r) {
   const total = w.reduce((s, v) => s + v, 0);
@@ -514,6 +526,7 @@ export function planKerb(box, ctx) {
     for (const { side, fill } of kerbSides(e, ctx.rules)) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
+      const recent = [];
       let s = startGap + rand(seed, 1) * 3, slot = 0;
       while (s < total - endGap) {
         const key = seed + ':' + slot++;
@@ -523,6 +536,9 @@ export function planKerb(box, ctx) {
         if (mid + half > total - endGap) break;
         s += L + 0.7 + rand(key, 3) * 1.8;
         if (rand(key, 4) > fill) continue;
+        // Advance before tile bounds and occupancy checks: unloading a neighbour or driving
+        // off in one of these cars must never repaint the rest of the street.
+        const color = kerbPaint(key, recent);
         const p = at(mid);
         if (!p) break;
         const off = (e.widthM / 2 - type.W / 2 - 0.3) * dir;
@@ -547,7 +563,6 @@ export function planKerb(box, ctx) {
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
-        const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
       }
