@@ -39,6 +39,10 @@ export const east = Object.freeze({
     { id: 'photo-chinatown', kind: 'photo', district: 'chinatown', name: 'Chinatown postcards',
       line: 'The pagoda corners, the Dragon Gate and the Pyramid over the rooftops.', at: { lat: 37.79294, lon: -122.40604 },
       targets: [{ id: 'grantPagodas', name: 'Grant and California pagodas', lat: 37.79246, lon: -122.40604, range: 250 }, 'dragonGate', 'transamerica'] },
+    { id: 'tt-chinatown-hills', kind: 'trial', district: 'chinatown', name: 'Up Washington, down Clay',
+      line: 'Up Washington St, one block on the cable car line, then down Clay St to Kearny.',
+      stops: [['n24774000', 'Washington St at Kearny St'], ['n25048000', 'Washington St at Powell St'], ['n25014000', 'Clay St at Powell St'],
+        ['n24770000', 'Clay St at Kearny St']], bounds: [-1600, -850, -150, 300] },
     // ---------------- Excelsior (the streets named for the world's cities)
     { id: 'tt-excelsior-world', kind: 'trial', district: 'excelsior', name: 'Excelsior world tour',
       line: 'Paris, Geneva and Athens before lunch. No passport, no layover.',
@@ -55,6 +59,10 @@ export const east = Object.freeze({
       crest: { x: -3709.1, z: 6830.3 }, heading: -2.897, runUp: 99, par: 13 },
     { id: 'drift-diamond-heights', kind: 'drift', district: 'glen-park', name: 'Diamond Heights bend',
       line: 'The big bend above the canyon, sideways. Points only inside the ring.', at: { x: -3688.7, z: 6059.6 }, radius: 85 },
+    { id: 'tt-glen-park-village', kind: 'trial', district: 'glen-park', name: 'Down to Glen Park village',
+      line: 'From the top of Diamond Heights to the village: a hundred meters down, bends first.',
+      stops: [['n22036000', 'Diamond Heights Blvd at Gold Mine Dr'], ['n21994000', 'Diamond St'], ['n21940000', 'Glen Park village']],
+      bounds: [-4100, -3400, 5600, 7000] },
     // ---------------- McLaren Park (Mansell St over the hill)
     { id: 'trap-mansell', kind: 'trap', district: 'mclaren-park', name: 'Mansell Street speed trap',
       line: 'Across McLaren Park on the wide road, as fast as the taxi goes.', gate: { lat: 37.71908, lon: -122.41004 }, heading: 1.254, runUp: 395 },
@@ -88,6 +96,9 @@ export const east = Object.freeze({
     { id: 'jump-hamilton', kind: 'jump', district: 'portola', name: 'Hamilton Street jump', street: 'Hamilton St',
       line: 'South down Hamilton St, flat out over the crest. Land it straight.',
       crest: { x: -1441.0, z: 7561.0 }, heading: 2.825, runUp: 231, par: 17 },
+    { id: 'spill-dartmouth', kind: 'oranges', district: 'portola', name: 'Tomatoes down Dartmouth', street: 'Dartmouth St',
+      line: 'Catch the garden tomatoes before they reach Dwight St.', edge: 'c4600000', bottom: 'Dwight St', cargo: 'tomato',
+      crateAt: 18, startAt: 5, bursts: [[0, 6], [1.3, 6], [2.7, 6]], medals: [8, 12, 16], par: 13 },
     // ---------------- South of Market (Folsom, Howard, the 4th St depot)
     { id: 'trap-folsom', kind: 'trap', district: 'south-of-market', name: 'Folsom Street speed trap',
       line: 'Up Folsom past forty startup lofts, as fast as the taxi goes.', gate: { lat: 37.77658, lon: -122.40805 }, heading: 0.788, runUp: 320 },
