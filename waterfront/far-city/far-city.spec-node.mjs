@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { farHullAttributes, hullBox, hullSeed, FAR_EDGE_NONE, FAR_SKIRT_M, KIND_WALL, KIND_ROOF } from './hulls.mjs';
 import { MASK, encodeDistance, decodeDistance } from './mask-layout.mjs';
 import { FAR_CITY_ANCHORS, patchFarCityFragment, patchFarCityVertex, installFarCityShader, litRoomsTexture } from './shader.js';
+import { farCityOn } from './index.js';
 import { installFarAir } from '../city-air/shaders.js';
 import { FarLayer } from '../../src/render/far-layer.ts';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -160,4 +161,14 @@ test('the lit rooms pattern is fixed and about a third lit', () => {
   assert.ok(lit > 0.2 && lit < 0.42, `lit share ${lit}`);
   assert.ok([...a.image.data].every((v, i) => i % 2 === 0 || v === 0 || v === a.image.data[i - 1]), 'a cool room is as bright as its red channel');
   a.dispose(); b.dispose();
+});
+
+test('a software renderer gets the far city only when the page asks, and ?farCity=0 always wins', () => {
+  assert.equal(farCityOn(null, false), true);
+  assert.equal(farCityOn('1', false), true);
+  assert.equal(farCityOn('0', false), false);
+  assert.equal(farCityOn(null, true), false, 'a software renderer keeps its light far layer');
+  assert.equal(farCityOn('split', true), false);
+  assert.equal(farCityOn('1', true), true, 'review captures ask for it');
+  assert.equal(farCityOn('0', true), false);
 });

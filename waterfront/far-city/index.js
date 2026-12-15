@@ -6,20 +6,27 @@
 //   farCity.info(); farCity.dispose();
 // Cost: no triangle and no draw call. Three Int16 attributes on each far cell (24 bytes a
 // vertex, about 20 MB for the whole city), one 2048 x 2048 mask texture, one 64 x 64 pattern.
-// Switch it off with ?farCity=0 (the far layer then looks as it did). A software renderer never gets it:
+// Switch it off with ?farCity=0 (the far layer then looks as it did). A software renderer does not get it:
 // its far budget is small (city/far-budget.js) and this shader reads the mask ten times a pixel.
+// ?farCity=1 asks for it there too (review captures on a machine without a GPU: slow, but the same picture).
 import * as THREE from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { farHullAttributes } from './hulls.mjs';
 import { MASK } from './mask-layout.mjs';
 import { installFarCityShader, litRoomsTexture } from './shader.js';
 
-function enabled() {
-  try { return new URLSearchParams(globalThis.location?.search ?? '').get('farCity') !== '0'; } catch { return true; }
+/** The page's ?farCity= value (null without one or without a page). */
+function asked() {
+  try { return new URLSearchParams(globalThis.location?.search ?? '').get('farCity'); } catch { return null; }
+}
+/** Whether the far city is drawn: never with ?farCity=0; on a software renderer only when ?farCity=1 asks. Pure. */
+export function farCityOn(param, software) {
+  if (param === '0') return false;
+  return !software || param === '1';
 }
 
 export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } = {}) {
-  const on = enabled() && !software;
+  const on = farCityOn(asked(), software);
   // A 1 x 1 stand-in until the mask arrives: the shader reads fcFarMaskRect.w and paints nothing from it.
   const blank = new THREE.DataTexture(new Uint8Array([128, 255, 0, 255]), 1, 1, THREE.RGBAFormat);
   blank.needsUpdate = true;
