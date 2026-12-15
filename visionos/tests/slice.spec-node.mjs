@@ -12,8 +12,9 @@ import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { buildCourse } from '../../waterfront/race/courses.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
-import { exportSlice, SLICE_FILE } from '../tools/export-slice.mjs';
+import { exportSlice, SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { runDrive } from './representative-drive.mjs';
+import { namedParked, parkedIds } from './parked-events.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(json);
@@ -102,16 +103,20 @@ test('ground, roofs, buildings, walls and props in the slice answer as the whole
 
 test('a representative drive on the slice matches the game\'s whole city tick for tick', async () => {
   const { world, roads, route, lawns } = await full;
-  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs };
+  // (the whole city has the game's whole parked fleet; the cars the slice has are shown, hidden and met the same)
+  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: (await gameParked(await full)).fleet };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);
+  const mine = parkedIds(vision), named = { source: namedParked(source, mine), vision: namedParked(vision, mine) };
+  assert.ok(mine.size >= 200 && parkedIds(source).size > mine.size);
   const expected = [], expectedEvents = [];
-  runDrive(source, (f, e) => { expected.push(FRAME_FIELDS.map((k) => f[k])); expectedEvents.push(e); });
-  let kerb = 0, toppled = 0, hardest = 0, recoveries = 0, airborne = 0, climbed = -Infinity, reversed = false, last;
+  runDrive(source, (f, e) => { expected.push(FRAME_FIELDS.map((k) => f[k])); expectedEvents.push(named.source(e)); });
+  let kerb = 0, toppled = 0, hardest = 0, recoveries = 0, airborne = 0, climbed = -Infinity, reversed = false, last, views = 0;
   const ticks = runDrive(vision, (f, e, t) => {
     const want = expected[t];
     FRAME_FIELDS.forEach((k, i) => assert.equal(f[k], want[i], `tick ${t} (${(t / 60).toFixed(2)} s): ${k}`));
-    assert.deepEqual(e, expectedEvents[t], `tick ${t}: events`);
+    assert.deepEqual(named.vision(e), expectedEvents[t], `tick ${t}: events`);
+    views += e.filter((ev) => ev.type === 'parkedView').length;
     kerb += f.kerb;
     climbed = Math.max(climbed, f.y);
     airborne += f.grounded ? 0 : 1;
@@ -130,6 +135,7 @@ test('a representative drive on the slice matches the game\'s whole city tick fo
   assert.ok(hardest >= 5, `a hard hit (${hardest.toFixed(1)} m/s)`);
   assert.ok(reversed, 'reversed');
   assert.ok(recoveries >= 1, 'put back on the course');
+  assert.ok(views > 150, `parked cars came into view and left it (${views} changes)`);
   assert.equal(last.finished, 1, 'finished on Marina Boulevard');
   assert.ok(Math.abs(last.speed) < 0.5, 'pulled up');
   assert.ok(last.routeS > slice.drive.finish && last.routeS < slice.drive.finish + 30, `pulled up ${(last.routeS - slice.drive.finish).toFixed(1)} m past the line`);

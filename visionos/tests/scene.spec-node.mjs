@@ -391,3 +391,84 @@ test("the race's floating arrows are quads with the game's own pictures: the nex
   assert.equal(ARROW_VIEW.later, .42);
   assert.ok(fresh.files.get(view.file).length < 64 * 1024, 'small');
 });
+
+test("the parked cars' models are the game's fleet at its middle and far tiers, in the parked finish, and light enough at the busiest kerb", async () => {
+  const { createDriveCore, PARKED_VIEW } = await import('../core/drive-core.mjs');
+  const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
+  const { EV_BASES, FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
+  const { streetModel, sportsVehicles } = await import('../../waterfront/street-vehicles.mjs');
+  const parked = fresh.scene.parked;
+  const core = createDriveCore(sliceText);
+  const info = core.parkedInfo();
+  assert.equal(parked.cars, info.cars.length);
+  assert.deepEqual(parked.view, { drawM: PARKED_VIEW.drawM, stepM: PARKED_VIEW.stepM, shadeM: PARKED_VIEW.shadeM, edges: [...PARKED_VIEW.edges], hysteresis: [...PARKED_VIEW.hysteresis] });
+  assert.deepEqual(Object.keys(parked.models), [...new Set(info.cars.map((c) => c.model))].sort(), 'a model for every family parked along the drive');
+  // (family-models.js: which families have near and far files of their own; the exporter goes by the files)
+  const families = readFileSync(new URL('waterfront/family-models.js', root), 'utf8');
+  const listed = /const familiesWithTierFiles = new Set\(\[([^\]]+)\]\);/.exec(families)[1].match(/'[^']+'/g).map((t) => t.slice(1, -1));
+  assert.ok(families.includes('const base = EV_BASES.get(id) ?? id;') && families.includes('const distant = () => optionalFamily(base, FLEET_TIER_FILES[2]);'));
+  assert.ok(families.includes(".then(([near, mid, far]) => ({ near: near ?? mid, mid, far: far ?? mid }));"));
+  for (const [id, entry] of Object.entries(parked.models)) {
+    const model = streetModel(id) ?? sportsVehicles.find((m) => m.id === id);
+    assert.ok(model, id);
+    const base = EV_BASES.get(id) ?? id;
+    assert.equal(entry.mid.source, PARKED_MODELS.dir + id + FLEET_TIER_FILES[1]);
+    assert.equal(entry.far.source, listed.includes(base) ? PARKED_MODELS.dir + base + FLEET_TIER_FILES[2] : entry.mid.source, `${id}: the far file, as the game finds it`);
+    assert.equal(existsSync(new URL(PARKED_MODELS.dir + base + FLEET_TIER_FILES[2], root)), listed.includes(base));
+    for (const tier of [entry.mid, entry.far]) {
+      const mesh = readFCMesh(fresh.files.get(tier.file));
+      assert.equal(mesh.header.nodes.length, 1, 'one whole car');
+      const node = mesh.header.nodes[0];
+      assert.equal(tier.triangles, node.parts.reduce((t, p) => t + p.indexCount / 3, 0));
+      // the paint: white under each car's own tint, with the fleet's finish; and the parts that take the tint
+      assert.ok(tier.paint.length >= 1);
+      node.parts.forEach((p, i) => assert.equal(mesh.header.materials[p.material].name === 'paint', tier.paint.includes(i)));
+      for (const i of tier.paint) {
+        const m = mesh.header.materials[node.parts[i].material];
+        assert.deepEqual(m.base, [1, 1, 1, 1]);
+        assert.equal(m.clearcoatRoughness, 0.08);
+      }
+      for (const m of mesh.header.materials.filter((it) => it.name === 'fleet_glass')) {
+        assert.equal(m.alpha, 'blend');
+        assert.equal(m.base[3], 0.48);
+        assert.equal(m.roughness, 0.105);
+      }
+      for (const m of mesh.header.materials.filter((it) => it.name === 'interior')) assert.equal(m.metallic, 0);
+      // it stands on its wheels at the model's own size
+      let lo = Infinity, hi = -Infinity, back = -Infinity, front = Infinity, left = Infinity, right = -Infinity;
+      for (const p of node.parts) {
+        const P = mesh.part(p).positions;
+        for (let k = 0; k < P.length; k += 3) { left = Math.min(left, P[k]); right = Math.max(right, P[k]); lo = Math.min(lo, P[k + 1]); hi = Math.max(hi, P[k + 1]); front = Math.min(front, P[k + 2]); back = Math.max(back, P[k + 2]); }
+      }
+      assert.ok(lo > -0.05 && lo < 0.05, `${tier.file} stands on the ground (${lo.toFixed(3)})`);
+      assert.ok(Math.abs(back - front - model.lengthM) < 0.25, `${tier.file} is ${(back - front).toFixed(2)} m long (the model: ${model.lengthM})`);
+      assert.ok(Math.abs(hi - model.heightM) < 0.25 && right - left > model.bodyWidthM - 0.1 && right - left < model.bodyWidthM + 0.5, `${tier.file} ${(right - left).toFixed(2)} m wide, ${hi.toFixed(2)} m tall`);
+    }
+    assert.ok(entry.mid.triangles > 3000 && entry.mid.triangles < 9000 && entry.far.triangles <= entry.mid.triangles, `${id}: ${entry.mid.triangles} and ${entry.far.triangles} triangles`);
+  }
+  // The draw load: along the assisted drive, the triangles of the parked cars shown (the near tier draws the middle model).
+  const shown = new Map();
+  let most = 0, where = 0, cars = 0;
+  const count = (events, s) => {
+    let changed = false;
+    for (const e of events) {
+      if (e.type !== 'parkedView') continue;
+      changed = true;
+      if (e.reset) shown.clear();
+      for (let k = 0; k < e.show.length; k += 2) shown.set(e.show[k], e.show[k + 1]);
+      for (const i of e.hide) shown.delete(i);
+    }
+    if (!changed) return;
+    let triangles = 0;
+    for (const [i, tier] of shown) triangles += parked.models[info.cars[i].model][tier === 2 ? 'far' : 'mid'].triangles;
+    if (triangles > most) { most = triangles; where = s; cars = shown.size; }
+  };
+  count(core.takeEvents(), 0);
+  for (let t = 0; t < 60 * 600; t++) {
+    const f = core.stepAssist({ cruise: 13 });
+    count(core.takeEvents(), f.routeS);
+    if (f.finished && Math.abs(f.speed) < 0.05) break;
+  }
+  console.log(`# parked cars: at most ${most} triangles at once (${cars} cars, route metre ${Math.round(where)})`);
+  assert.ok(most > 20000 && most < 260000, `${most} triangles of parked cars at once`);
+});

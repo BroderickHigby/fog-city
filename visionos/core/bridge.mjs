@@ -68,6 +68,11 @@ export function createBridge(sliceText, options = {}) {
       const r = core.racePause(stop > 0.5, dt);
       return r.paused ? (r.digit ? Number(r.digit) : -1) : 0;
     },
+    /**
+     * The kerb-parked cars as JSON text ({ view, cars: [{ id, model, tint, x, y, z, heading, pitch, roll }] };
+     * drive-core.mjs parkedInfo), or "null": the order 'parkedView' and 'parked' events count them in.
+     */
+    parked: () => JSON.stringify(core.parkedInfo()),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */

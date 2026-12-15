@@ -62,7 +62,8 @@ public enum DriveCoreError: Error, CustomStringConvertible {
 /// Not thread-safe: call it from one thread (the app's update loop).
 public final class DriveCore {
     public let context: JSContext
-    private let bridge: JSValue
+    /// The bundle's bridge (visionos/core/bridge.mjs); the tests reach the drive core behind it to stand the cab somewhere.
+    let bridge: JSValue
     public let info: DriveInfo
     /// The drive hum's chord over FrameField.humHz: (frequency ratio, level), from waterfront/drive-sound.mjs.
     public let humChord: [(ratio: Double, level: Double)]
@@ -139,6 +140,15 @@ public final class DriveCore {
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
         race = nil
         return count.isFinite ? Int(count.rounded()) : 0
+    }
+
+    /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
+    /// events count them, with the numbers of the game's view; nil when the street has none. They
+    /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,
+    /// shoved by the cab with their parking brakes on, kept off the opening race's street.
+    public func parked() -> ParkedInfo? {
+        guard let text = bridge.invokeMethod("parked", withArguments: [])?.toString(), text != "null" else { return nil }
+        return try? JSONDecoder().decode(ParkedInfo.self, from: Data(text.utf8))
     }
 
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed

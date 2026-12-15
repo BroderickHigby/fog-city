@@ -83,10 +83,12 @@ public struct DrivePose: Equatable {
         self.values = values.count >= PoseField.allCases.count ? values : values + Array(repeating: 0, count: PoseField.allCases.count - values.count)
     }
     public subscript(_ field: PoseField) -> Double { values[field.rawValue] }
-    public static func standing(x: Double, y: Double, z: Double, heading: Double) -> DrivePose {
+    /// A car standing still at a place: on its wheels, its springs at rest (`pitch` and `roll`: the road's lie under it).
+    public static func standing(x: Double, y: Double, z: Double, heading: Double, pitch: Double = 0, roll: Double = 0) -> DrivePose {
         var v = Array(repeating: 0.0, count: PoseField.allCases.count)
         v[PoseField.x.rawValue] = x; v[PoseField.y.rawValue] = y; v[PoseField.z.rawValue] = z
         v[PoseField.heading.rawValue] = heading; v[PoseField.grounded.rawValue] = 1
+        v[PoseField.pitch.rawValue] = pitch; v[PoseField.roll.rawValue] = roll
         return DrivePose(values: v)
     }
 
@@ -183,7 +185,9 @@ public enum ContactSound {
 /// sliding: where it is now), recover, and sound (what the cab struck, for the ear: kind wall, post,
 /// vehicle, streetcar, cone, curb (sub climb or drop) or landing, its level and gain 0...1, its pan
 /// inside the cab, whether it is behind the driver, where it is, and the recorded clips to start;
-/// a kind the web game only synthesises has none). The race: count (n of 3, its label and chime pitch), go,
+/// a kind the web game only synthesises has none), parkedView (which kerb-parked cars are drawn now,
+/// and how finely) and parked (a parked car the cab shoved: where it is now; ParkedView reads both).
+/// The race: count (n of 3, its label and chime pitch), go,
 /// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
 /// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),
 /// finish (place, of, seconds, cents, how, first, banner, title, clock), race-result, race-end.
@@ -237,6 +241,19 @@ public struct DriveEvent: Decodable, Equatable {
     public var y: Double?
     public var tilt: Double?
     public var rest: Bool?
+    /// A "parked" event (a kerb-parked car the cab shoved; one a tick while it moves, the last with
+    /// `rest`): the car's place in DriveCore.parked().cars, and with x, y, z and heading how its
+    /// chassis lies, as DrivePose's pitch and roll.
+    public var index: Int?
+    public var pitch: Double?
+    public var roll: Double?
+    /// A "parkedView" event (the parked cars drawn changed): `show` is pairs of a car's place in
+    /// DriveCore.parked().cars and its distance tier (0 near, 1 middle, 2 far), for cars that come
+    /// into view or change tier; `hide` the cars that leave it. With `reset` (a new drive) every
+    /// car not in `show` is hidden, and every car stands at its kerb again.
+    public var reset: Bool?
+    public var show: [Int]?
+    public var hide: [Int]?
 
     public init(type: String) { self.type = type }
 
@@ -244,6 +261,7 @@ public struct DriveEvent: Decodable, Equatable {
         case type, speed, x, z, heading, s, id, kind, nx, nz, wall, n, of, label, hz, who, text, seconds, place, cents, how, first, banner, title, clock, cell, units, level, kick, key, spun, leader, note
         case sub, gain, pan, behind, layers
         case y, tilt, rest
+        case index, pitch, roll, reset, show, hide
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -265,6 +283,9 @@ public struct DriveEvent: Decodable, Equatable {
         sub = string(.sub); gain = number(.gain); pan = number(.pan); behind = flag(.behind)
         layers = try? c.decodeIfPresent([SoundLayer].self, forKey: .layers)
         y = number(.y); tilt = number(.tilt); rest = flag(.rest)
+        index = whole(.index); pitch = number(.pitch); roll = number(.roll); reset = flag(.reset)
+        show = try? c.decodeIfPresent([Int].self, forKey: .show)
+        hide = try? c.decodeIfPresent([Int].self, forKey: .hide)
     }
 }
 
@@ -443,4 +464,6 @@ public struct DriveInfo: Decodable {
     public var finishName: String
     public var to: Double
     public var maxSpeed: Double
+    /// How many kerb-parked cars the street has (DriveCore.parked() lists them); nil from a core without them.
+    public var parked: Int?
 }

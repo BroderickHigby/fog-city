@@ -3,9 +3,9 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "72d89e3fe69aa8f4"
+  "version": "bad8d9dfa643b24f"
  },
- "sceneVersion": "36ed16d2af2c5311",
+ "sceneVersion": "4c49e690bdc96d2c",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -17155,6 +17155,224 @@
    "z": -1072.68
   }
  ],
+ "parked": {
+  "cars": 237,
+  "view": {
+   "drawM": 175,
+   "stepM": 8,
+   "shadeM": 65,
+   "edges": [
+    25,
+    90
+   ],
+   "hysteresis": [
+    3,
+    6
+   ]
+  },
+  "models": {
+   "bay-crossover": {
+    "mid": {
+     "file": "parked-bay-crossover.fcm",
+     "source": "public/models/waterfront-fleet/bay-crossover.glb",
+     "triangles": 6634,
+     "paint": [
+      6,
+      10
+     ]
+    },
+    "far": {
+     "file": "parked-utility-suv-far.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
+     "triangles": 874,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "bay-fastback": {
+    "mid": {
+     "file": "parked-bay-fastback.fcm",
+     "source": "public/models/waterfront-fleet/bay-fastback.glb",
+     "triangles": 6636,
+     "paint": [
+      6,
+      10
+     ]
+    },
+    "far": {
+     "file": "parked-sedan-far.fcm",
+     "source": "public/models/waterfront-fleet/sedan.lod2.glb",
+     "triangles": 824,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "cargo-van": {
+    "mid": {
+     "file": "parked-cargo-van.fcm",
+     "source": "public/models/waterfront-fleet/cargo-van.glb",
+     "triangles": 5980,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-cargo-van-far.fcm",
+     "source": "public/models/waterfront-fleet/cargo-van.lod2.glb",
+     "triangles": 892,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "compact-hatch": {
+    "mid": {
+     "file": "parked-compact-hatch.fcm",
+     "source": "public/models/waterfront-fleet/compact-hatch.glb",
+     "triangles": 6482,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-compact-hatch-far.fcm",
+     "source": "public/models/waterfront-fleet/compact-hatch.lod2.glb",
+     "triangles": 896,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "longshore-roadster": {
+    "mid": {
+     "file": "parked-longshore-roadster.fcm",
+     "source": "public/models/waterfront-fleet/longshore-roadster.glb",
+     "triangles": 6810,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-longshore-roadster-far.fcm",
+     "source": "public/models/waterfront-fleet/longshore-roadster.lod2.glb",
+     "triangles": 848,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "riptide-spider": {
+    "mid": {
+     "file": "parked-riptide-spider.fcm",
+     "source": "public/models/waterfront-fleet/riptide-spider.glb",
+     "triangles": 6759,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-riptide-spider-far.fcm",
+     "source": "public/models/waterfront-fleet/riptide-spider.lod2.glb",
+     "triangles": 840,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "sedan": {
+    "mid": {
+     "file": "parked-sedan.fcm",
+     "source": "public/models/waterfront-fleet/sedan.glb",
+     "triangles": 6474,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-sedan-far.fcm",
+     "source": "public/models/waterfront-fleet/sedan.lod2.glb",
+     "triangles": 824,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "service-van": {
+    "mid": {
+     "file": "parked-service-van.fcm",
+     "source": "public/models/waterfront-fleet/service-van.glb",
+     "triangles": 6364,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-service-van.fcm",
+     "source": "public/models/waterfront-fleet/service-van.glb",
+     "triangles": 6364,
+     "paint": [
+      6
+     ]
+    }
+   },
+   "short-pickup": {
+    "mid": {
+     "file": "parked-short-pickup.fcm",
+     "source": "public/models/waterfront-fleet/short-pickup.glb",
+     "triangles": 6534,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-short-pickup-far.fcm",
+     "source": "public/models/waterfront-fleet/short-pickup.lod2.glb",
+     "triangles": 862,
+     "paint": [
+      0
+     ]
+    }
+   },
+   "surf-wagon": {
+    "mid": {
+     "file": "parked-surf-wagon.fcm",
+     "source": "public/models/waterfront-fleet/surf-wagon.glb",
+     "triangles": 6888,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-surf-wagon.fcm",
+     "source": "public/models/waterfront-fleet/surf-wagon.glb",
+     "triangles": 6888,
+     "paint": [
+      6
+     ]
+    }
+   },
+   "utility-suv": {
+    "mid": {
+     "file": "parked-utility-suv.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.glb",
+     "triangles": 6528,
+     "paint": [
+      6
+     ]
+    },
+    "far": {
+     "file": "parked-utility-suv-far.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
+     "triangles": 874,
+     "paint": [
+      0
+     ]
+    }
+   }
+  }
+ },
  "race": {
   "rivals": [
    {
@@ -17429,6 +17647,24 @@
   "rival-tobias.fcm": "a53b8b60334b8a7384bcb2e7a9513f1c5b90f6780bfe09d3b093734402724ec9",
   "rival-lark.fcm": "0cbc1d004c13ef0f02ef05736140e5af0bbdda9bd617ffc30ae898c7d27bf4d5",
   "rival-wes.fcm": "8dac5eb80f2827f8b3e2931d415d407318edcba5bfc2e9a1d7431dc6f7aec57b",
+  "parked-bay-crossover.fcm": "167eee38723ff9aa3aefa224c1fab727044fe29cf3b307a9caf945b3cf1c48c2",
+  "parked-utility-suv-far.fcm": "c6a9bf5cc00aedd29b89afc9f1dbc4b3c49742bd86098bdfeb378b352f433892",
+  "parked-bay-fastback.fcm": "784c768e55c65ecfef5ee604256d6afd2714dfe72af11a54fec30aa7eedc50d7",
+  "parked-sedan-far.fcm": "fa09c800a2f2f7d1c1c3a0a2d0593da13bc52306669ddd018d8559707c065b5a",
+  "parked-cargo-van.fcm": "71d8ffdaa0f66631520fa005078de41491c110ddf1a0a32a588279fda6bfeeae",
+  "parked-cargo-van-far.fcm": "9a55bab4c19abddce7c4a629ac02ca20c6c599463acb489534c88cd393f34b0a",
+  "parked-compact-hatch.fcm": "6be8084027432cf807ab22a8753e9c89a004435bc89d708842e0e7349a58cc6b",
+  "parked-compact-hatch-far.fcm": "bef6d7796873dfc002092ddccd342050d498da0b63428376f373bc6e74634a7f",
+  "parked-longshore-roadster.fcm": "4f3be2476801f14b79c601b6db7ad29c467073994d4d68840e70a865e4b104d3",
+  "parked-longshore-roadster-far.fcm": "0af3125a5f4645d3211fb098592a4abbf65a2ff21fae48d2e5b612e0bf6776a0",
+  "parked-riptide-spider.fcm": "8a6c7c8302cd1343e42b48677111cd9bb463d938540cf7f665e5ce1856beeb05",
+  "parked-riptide-spider-far.fcm": "5f68984889e5799333dab615bea6d0c54149c4d94805134e5053f9fc971ab681",
+  "parked-sedan.fcm": "072a764db7f24d68bfc212de08938a56cf88a39d1f0302f2fb33e41d27e4621b",
+  "parked-service-van.fcm": "8ef7e8d0bc3adc43f11d09f0165de52067e4d33f6c55253b41fd91d3efb57f03",
+  "parked-short-pickup.fcm": "7b836168750e263a17d5a0e35db53afd3320ee29bbc8e4c0ee815f75f0f2262c",
+  "parked-short-pickup-far.fcm": "24e377bf058f8416d35f68142f7296ec5396caaefa4bdafeb4a9057b3cf02186",
+  "parked-surf-wagon.fcm": "0610f94356b8041633b8077ef23e66440ce3a8bb3c9f73433a6a0df778246db4",
+  "parked-utility-suv.fcm": "13b9f27af8060a6fc132cb90574d7b666bf53016c2d44c677122abea782ca349",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",

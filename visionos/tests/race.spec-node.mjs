@@ -25,7 +25,8 @@ import { RESPAWN } from '../../waterfront/race/course.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { createDriveCore, FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
 import { RACE_PHASES } from '../core/race-session.mjs';
-import { SLICE_FILE } from '../tools/export-slice.mjs';
+import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
+import { namedParked, parkedIds } from './parked-events.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 
 const json = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -135,17 +136,19 @@ export function runRace(core, options, record) {
 }
 
 test('a representative race on the slice matches the game\'s whole city tick for tick', async () => {
-  const context = await city;
+  // (the whole city with the game's whole parked fleet; the opening race clears its street of them on both)
+  const context = { ...(await city), parked: (await gameParked(await full)).fleet };
   const options = { rivals: 7, seed: 7 };
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);
+  const mine = parkedIds(vision), named = { source: namedParked(source, mine), vision: namedParked(vision, mine) };
   const want = [];
-  runRace(source, options, (f, e) => want.push([FRAME_FIELDS.map((k) => f[k]), JSON.stringify(e), source.rivalsPacked(1)]));
+  runRace(source, options, (f, e) => want.push([FRAME_FIELDS.map((k) => f[k]), JSON.stringify(named.source(e)), source.rivalsPacked(1)]));
   const seen = { count: [], go: null, launch: null, finish: null, drift: 0, boost: 0, cell: 0, recover: 0, hit: 0, phases: new Set(), places: new Set(), moved: 0, captions: 0 };
   let last, goTick = null;
   const ticks = runRace(vision, options, (f, e, t) => {
     FRAME_FIELDS.forEach((k, i) => assert.equal(f[k], want[t][0][i], `tick ${t} (${(t / 60).toFixed(2)} s): ${k}`));
-    assert.equal(JSON.stringify(e), want[t][1], `tick ${t}: events`);
+    assert.equal(JSON.stringify(named.vision(e)), want[t][1], `tick ${t}: events`);
     assert.deepEqual(vision.rivalsPacked(1), want[t][2], `tick ${t}: the rivals as drawn`);
     seen.phases.add(f.racePhase);
     if (f.racePhase === RACE_PHASES.racing) seen.places.add(f.place);

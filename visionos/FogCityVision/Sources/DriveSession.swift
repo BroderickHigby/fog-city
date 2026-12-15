@@ -10,7 +10,7 @@ import FogCityDriveKit
 /// DriveLoop is that drive) and applies what it says: the world placed
 /// around the seated player (the world turns about the vertical and slides; the horizon stays
 /// level), the cab and its wheels, the props and lamp posts the car knocks over, the bins and
-/// benches it sends sliding, the overlays and the sound.
+/// benches it sends sliding, the cars parked at the kerbs (ParkedCars), the overlays and the sound.
 /// In the opening race it also draws the other cars, the NOS bottles and the gate at the line.
 @MainActor
 final class DriveSession {
@@ -41,6 +41,8 @@ final class DriveSession {
     /// The bins, benches and racks the cab sent sliding, lifted out of the scenery the same way:
     /// each is placed where the game's knock says it is, tick by tick, until it lies still.
     private var loose: [String: Entity] = [:]
+    /// The cars parked at the kerbs, drawn as the drive's events say.
+    private var parked: ParkedCars?
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -225,6 +227,18 @@ final class DriveSession {
             self.runner = runner
             setUpRace()
             await Task.yield()
+            // The kerb-parked cars: the drive lists them, the scene has each family's model. The
+            // drive's first tick says which are in view.
+            if let scene = manifest.parked, let listed = runner.sync({ $0.core.parked() }), let info = listed {
+                if info.cars.count == scene.cars {
+                    let cars = ParkedCars(info: info, scene: scene, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(cars.root)
+                    parked = cars
+                } else {
+                    say("the scene draws \(scene.cars) parked cars and the drive parks \(info.cars.count): export the scene again")
+                }
+                await Task.yield()
+            }
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
             let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
@@ -242,7 +256,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -485,6 +499,7 @@ final class DriveSession {
         }
         topple(out.events.filter { $0.type == "topple" })
         knock(out.events.filter { $0.type == "knock" })
+        parked?.apply(out.events)
         for event in out.events {
             switch event.type {
             case "count": audio?.playChime(event.n ?? 1)
@@ -565,7 +580,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(parked?.shown ?? 0) parked cars in view\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

@@ -3,7 +3,8 @@
 // (waterfront/race/car-step.mjs over src/sim/car.ts), the ground and collisions (src/sim/world.ts,
 // collide.ts), the route and its kerbs (waterfront/route.mjs, curbs.mjs, embarcadero/curbs.mjs),
 // the driving surface (waterfront/landscape/driving-surface.mjs), the knock-over props
-// (waterfront/breakable-props.mjs), the course progress and put-back (waterfront/race/course.mjs),
+// (waterfront/breakable-props.mjs), the kerb-parked cars (waterfront/parked.mjs), the course
+// progress and put-back (waterfront/race/course.mjs),
 // keyboard steering (waterfront/keyboard-steering.mjs), the Ride Along driver (waterfront/journey.mjs
 // tourInput) and the body pose (waterfront/driving-pose.mjs). What the cab strikes and which recorded
 // clip that plays (waterfront/contact-effects: impacts.mjs, kerb-sounds.mjs, crash-sounds.mjs). The
@@ -14,7 +15,7 @@
 // JavaScriptCore inside the visionOS app (visionos/FogCityVision/DriveCore.swift). Pure: no
 // three.js, no DOM, no clock, no Math.random.
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
-import { CAR } from '../../src/sim/car.ts';
+import { CAR, sampleGround } from '../../src/sim/car.ts';
 import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
 import { makeCurbs, CURB_HEIGHT } from '../../waterfront/curbs.mjs';
@@ -29,6 +30,12 @@ import { crashPlan, CRASH_CLIPS } from '../../waterfront/contact-effects/crash-s
 import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { createKnocks, knockMass } from '../../waterfront/knockables/knocks.mjs';
 import { FURNITURE_KINDS } from '../../waterfront/street-furniture-plan.mjs';
+import { createParked } from '../../waterfront/parked.mjs';
+import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
+import { parkedTint } from '../../waterfront/sports-cars.mjs';
+import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
+import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../waterfront/fleet-tiers.mjs';
+import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
 import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
 import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
@@ -43,7 +50,7 @@ import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 6;
+export const CORE_VERSION = 7;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -123,6 +130,26 @@ export const FURNISHINGS = Object.freeze({
 });
 
 /**
+ * Kerb-parked cars. Where they stand, which model each is, what a shove does to one and which the
+ * opening race keeps off its street are the game's own code (waterfront/parked.mjs createParked on
+ * the slice's streets with the slice's parking rules, street-vehicles.mjs, race/race-traffic.mjs
+ * courseKeepOut). Which of them are drawn, and each one's distance tier (fleet-tiers.mjs
+ * fleetTier), the game works out in its view (waterfront/parked-view.js render), with these
+ * numbers inline; visionos/tests/drift-guard.spec-node.mjs fails when that file changes them.
+ */
+export const PARKED_VIEW = Object.freeze({
+  /** A parked car is drawn within this of the cab (`v.drawRange ?? 175`). */
+  drawM: 175,
+  /** The drawn cars and their tiers are worked out again once the cab has moved this far (`< 8`), and all the while a shoved car moves. */
+  stepM: 8,
+  /** The game lays a contact shade under each car within this of the cab (`d2 < 65 ** 2`). */
+  shadeM: 65,
+  /** The tiers (fleet-tiers.mjs): 0 near, under edges[0] m; 1 middle; 2 far, past edges[1] m; a car changes tier only that much past an edge. */
+  edges: FLEET_TIER_EDGES_M,
+  hysteresis: FLEET_TIER_HYSTERESIS_M,
+});
+
+/**
  * Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
  * the Swift file). Angles in radians, compass headings (clockwise from north, -z), metres, m/s.
  */
@@ -170,7 +197,8 @@ const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
 /**
  * `source`: a slice (object or JSON text). For tests: `options.context` ({ world, roads, route, lawns,
- * curbs }) drives the same slice's course on the game's whole loaded city instead, and
+ * curbs, parked: the game's own parked fleet }) drives the same slice's course on the game's whole
+ * loaded city instead, and
  * `options.harness` drives as the game's headless race does (race/field-race.mjs: flat pavement under
  * every wheel, no street props, the race's contact rules on the player's car, no count before Go).
  */
@@ -221,6 +249,77 @@ export function createDriveCore(source, options = {}) {
       return out;
     },
   });
+  // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
+  // names as not the game's, then (main.js) the show cars the exporter found and every car's
+  // street variant. A test's whole city brings the game's own fleet.
+  const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
+  function parkedFleet(record) {
+    const made = createParked(world, roads, route, record);
+    const absent = new Set(record.absent ?? []);
+    for (let i = made.cars.length - 1; i >= 0; i--) if (absent.has(made.cars[i].id)) made.cars.splice(i, 1);
+    if (made.cars.length !== record.count) throw Error(`the slice parks ${record.count} cars; its streets gave ${made.cars.length}`);
+    for (const show of record.show ?? []) {
+      const v = made.cars.find((it) => it.id === show.id), model = sportsVehicles.find((m) => m.id === show.model);
+      if (!v || !model) throw Error('the slice names a show car its streets do not give: ' + show.id);
+      Object.assign(v, { model, mass: model.mass, tint: show.tint, show: true, occupied: Boolean(show.occupied) });
+    }
+    for (const v of made.cars) v.model = streetVariant(v.model, v.seed >>> 20);
+    return made;
+  }
+  // (main.js vehicleSurface, for a car at a kerb: the ground's plane under it; the decks it also
+  // answers for are piers and platforms, where the slice parks nothing)
+  const kerbSurface = Object.freeze({ deckAt: () => null, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });
+  /** A parked car as the game draws it (parked-view.js: placeVehicle with its rock), in the chassis's terms of POSE_FIELDS. */
+  function parkedPose(v, c = v.state) {
+    const p = vehiclePose(c, null, kerbSurface);
+    return { x: c.x, y: p.y, z: c.z, heading: c.heading, pitch: p.pitch + (v.rock?.pitch ?? 0), roll: p.roll - (v.rock?.roll ?? 0) };
+  }
+  // Which cars are drawn and at which tier (parked-view.js render), told to the app as they change.
+  let viewAt = null;
+  const viewTier = new Map(), stirred = new Set();
+  function parkedView(force = false) {
+    if (!fleet) return;
+    if (!force && viewAt && Math.hypot(car.x - viewAt.x, car.z - viewAt.z) < PARKED_VIEW.stepM && !stirred.size) return;
+    viewAt = { x: car.x, z: car.z };
+    if (force) viewTier.clear();
+    const show = [], hide = [];
+    for (let i = 0; i < fleet.cars.length; i++) {
+      const v = fleet.cars[i], c = v.state, was = viewTier.get(i);
+      const d2 = (c.x - car.x) ** 2 + (c.z - car.z) ** 2;
+      if (v.taken || d2 > (v.drawRange ?? PARKED_VIEW.drawM) ** 2) {
+        if (was !== undefined) { viewTier.delete(i); hide.push(i); }
+        continue;
+      }
+      const tier = fleetTier(Math.sqrt(d2), was);
+      if (tier !== was) { viewTier.set(i, tier); show.push(i, tier); }
+    }
+    // (`show`: pairs of a car's place in parkedInfo().cars and its tier; `reset`: every car not shown is hidden, and all stand where they were parked)
+    if (force || show.length || hide.length) events.push({ type: 'parkedView', reset: force, show, hide });
+  }
+  /** After the car's tick: the parked cars it struck are shoved (the game's parked.update), and each one moving is told to the app until it stands still. */
+  function shoveParked(contacts) {
+    if (!fleet) return;
+    // (main.js: a shoved car stops short of anyone near it; this street has no people yet)
+    fleet.update(contacts, () => []);
+    for (let i = 0; i < fleet.cars.length; i++) {
+      const v = fleet.cars[i];
+      if (!v.awake && !stirred.has(i)) continue;
+      events.push({ type: 'parked', index: i, id: v.id, ...parkedPose(v), rest: !v.awake });
+      if (v.awake) stirred.add(i); else stirred.delete(i);
+    }
+  }
+  /** The parked cars as they stand at the kerb, in the order 'parkedView' and 'parked' events count them, with the view's numbers; null when the street has none. */
+  function parkedInfo() {
+    if (!fleet) return null;
+    return {
+      view: { ...PARKED_VIEW, edges: [...PARKED_VIEW.edges], hysteresis: [...PARKED_VIEW.hysteresis] },
+      cars: fleet.cars.map((v) => ({
+        id: v.id, model: v.model.id, tint: parkedTint(v, STREET_COLORS), ...parkedPose({ rock: null }, v.home),
+        ...(v.drawRange ? { drawM: v.drawRange } : {}), ...(v.show ? { show: true } : {}),
+      })),
+    };
+  }
+
   /** The fixtures of the cell at (x, z) and the eight round it (roadside.js nearby). */
   function fixturesNear(x, z) {
     const out = [];
@@ -343,7 +442,7 @@ export function createDriveCore(source, options = {}) {
     bodyFilter.reset();
   }
 
-  function reset() {
+  function reset(view = true) {
     race = null;
     tick = 0;
     recoveries = 0;
@@ -355,6 +454,10 @@ export function createDriveCore(source, options = {}) {
     breakables.reset();
     knocks.reset();
     flung.clear();
+    // (the parked cars stand at their kerbs again, the race's street as any other: main.js parked.reset)
+    fleet?.reset();
+    fleet?.keepOut([]);
+    stirred.clear();
     progress = createProgress(def.start);
     help = createHelp();
     engine = null;
@@ -364,6 +467,7 @@ export function createDriveCore(source, options = {}) {
     impacts = createImpactTracker();
     strikes = 0;
     scrapeLoop = null;
+    if (view) parkedView(true);
   }
 
   /**
@@ -396,13 +500,17 @@ export function createDriveCore(source, options = {}) {
    */
   function startRace(raceOptions = {}) {
     if (!slice.race) throw Error('this slice has no race');
-    reset();
+    reset(false);
     race = createRaceSession({
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
-      street: harness ? null : streetNear,
+      // (main.js nearbyObjects: the roadside, then the parked cars)
+      street: harness ? null : fleet ? (point) => [...streetNear(point), ...fleet.nearby(point)] : streetNear,
     }, raceOptions);
+    // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars)
+    if (race.course.opening) fleet?.keepOut(courseKeepOut(race.course));
     place(race.grid);
+    parkedView(true);
     return frame();
   }
 
@@ -477,6 +585,7 @@ export function createDriveCore(source, options = {}) {
     });
     const contacts = [];
     const obstacles = harness ? [] : obstaclesNear(car);
+    if (fleet) obstacles.push(...fleet.nearby(car));
     if (race) obstacles.push(...race.obstacles(car));
     const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness });
     car = result.car;
@@ -484,6 +593,7 @@ export function createDriveCore(source, options = {}) {
     if (!harness) knockLight();
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     breakables.update(contacts);
+    shoveParked(contacts);
     race?.impacts(contacts);
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
@@ -522,6 +632,7 @@ export function createDriveCore(source, options = {}) {
     const putBack = help.auto && (help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
     if (putBack || crashReset(suspension) || near.dist > def.buffer * 0.7 || near.s > def.to - 20) recover(true);
+    parkedView();
     return frame();
   }
 
@@ -667,6 +778,8 @@ export function createDriveCore(source, options = {}) {
 
   reset();
   return {
+    /** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
+    fleet,
     info: () => ({
       coreVersion: CORE_VERSION, simVersion: SIM_VERSION, dt: DT, slice: slice.sliceId, sliceVersion: slice.sliceVersion,
       name: def.name, start: def.start, finish: def.finish, finishName: def.finishName, to: def.to,
@@ -674,9 +787,11 @@ export function createDriveCore(source, options = {}) {
       // (the race this slice can run: its course and who may be on the grid; startRace picks how many)
       race: slice.race ? { course: slice.race.course, name: slice.race.name, start: slice.race.start, finish: slice.race.finish, rewardCents: slice.race.rewardCents,
         field: slice.race.field, cells: slice.race.cells.length, cues: slice.race.cues } : null,
+      // (how many kerb-parked cars the street has: parkedInfo lists them)
+      parked: fleet?.cars.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    reset, furnish, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, parkedInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

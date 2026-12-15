@@ -508,3 +508,63 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
     assert.notEqual(row.from, row.to);
   }
 });
+
+test('the kerb-parked cars are still filled, drawn, met and shoved as main.js and parked-view.js do', async () => {
+  const { PARKED_VIEW } = await import('../core/drive-core.mjs');
+  const core = read('visionos/core/drive-core.mjs');
+  // -- which cars are drawn and at which tier, and the pose and paint of each (waterfront/parked-view.js render)
+  const view = read('waterfront/parked-view.js');
+  assert.ok(view.includes(`if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < ${PARKED_VIEW.stepM} && !parked.cars.some((v) => v.awake))`), 'looked at again every 8 m, or while a car moves');
+  assert.ok(view.includes('if (v.taken) { tierOf.delete(v); continue; }'), 'a car kept off the street is not drawn');
+  assert.ok(view.includes(`if (d2 > (v.drawRange ?? ${PARKED_VIEW.drawM}) ** 2) {`), 'the draw distance');
+  assert.ok(view.includes('const tier = fleetTier(Math.sqrt(d2), tierOf.get(v));'), 'the tier from the distance and the tier before');
+  assert.ok(view.includes(`if (d2 < ${PARKED_VIEW.shadeM} ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);`), 'the contact shade');
+  assert.ok(view.includes('placeVehicle(pose, null, c, null, vehicleSurface, undefined, v.rock);'));
+  assert.ok(view.includes('color.set(parkedTint(v, STREET_COLORS));'));
+  assert.ok(core.includes('if (v.taken || d2 > (v.drawRange ?? PARKED_VIEW.drawM) ** 2) {') && core.includes('const tier = fleetTier(Math.sqrt(d2), was);'));
+  assert.ok(core.includes('id: v.id, model: v.model.id, tint: parkedTint(v, STREET_COLORS),'));
+  const ground = read('waterfront/vehicle-ground.mjs');
+  assert.ok(ground.includes("chassis.rotation.set(p.pitch + (rock?.pitch ?? 0), -c.heading, -p.roll + (rock?.roll ?? 0), 'YXZ');"), 'the rock on top of the ground\'s pitch and roll');
+  assert.ok(core.includes('return { x: c.x, y: p.y, z: c.z, heading: c.heading, pitch: p.pitch + (v.rock?.pitch ?? 0), roll: p.roll - (v.rock?.roll ?? 0) };'));
+  // (what the view's surface answers at a kerb: the ground's plane; its decks are piers and platforms)
+  assert.ok(main.includes('deckAt: wheelDeck,') && main.includes('drawLift: bakeryDrawLift,') && main.includes('plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),'));
+  assert.ok(main.includes('return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);'));
+  assert.ok(core.includes('const kerbSurface = Object.freeze({ deckAt: () => null, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });'));
+  assert.ok(main.includes('showParked(sceneryViewer, parkedDirty);'));
+  // -- the fleet: the street variants after the show cars (the lots and the show cars' picking: export-slice.mjs gameParked reads those lines itself)
+  const show = main.indexOf('placeShowCars(parked.cars, ['), variant = main.indexOf('for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);');
+  assert.ok(show > 0 && variant > show);
+  assert.ok(core.indexOf('for (const v of made.cars) v.model = streetVariant(v.model, v.seed >>> 20);') > core.indexOf('Object.assign(v, { model, mass: model.mass, tint: show.tint, show: true, occupied: Boolean(show.occupied) });'));
+  const sports = read('waterfront/sports-cars.mjs');
+  assert.ok(sports.includes('Object.assign(v, { model, mass: model.mass, tint: a, show: true, occupied: i % 2 === 1 });'));
+  // -- met: among what the cab and the rivals meet, after the roadside (main.js nearbyObjects)
+  const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
+  assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
+  assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
+  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('const obstacles = harness ? [] : obstaclesNear(car);'));
+  assert.ok(core.includes('street: harness ? null : fleet ? (point) => [...streetNear(point), ...fleet.nearby(point)] : streetNear,'));
+  // -- shoved: after the roadside's props, before the race hears of the tick's contacts
+  const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
+  const mine = ['breakables.update(contacts);', 'shoveParked(contacts);', 'race?.impacts(contacts);'].map((line) => core.indexOf(line));
+  assert.ok(mine[0] > 0 && mine[0] < mine[1] && mine[1] < mine[2]);
+  // -- the opening race's street, and a new drive
+  assert.ok(main.includes('kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },'));
+  assert.ok(read('waterfront/race/index.js').includes('if (course.opening) body?.kerbCars?.(courseKeepOut(course));'));
+  assert.ok(core.includes('if (race.course.opening) fleet?.keepOut(courseKeepOut(race.course));'));
+  assert.ok(main.includes('    parked.reset();\n'));
+  assert.ok(core.includes('fleet?.reset();'));
+  // -- the app: a car's colour goes on the paint parts over their own, the chassis is placed as the
+  // game's, and the middle model stands in for the near one (the tiers' files: near, middle, far)
+  assert.ok(view.includes('if (paint) own.setColor(k, set.count, color);'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Parked.swift').includes('func part(_ i: Int) -> Float { srgbEncoded(t[i] * (i < base.count ? base[i] : 1)) }'));
+  const cars = read('visionos/FogCityVision/Sources/ParkedCars.swift');
+  assert.ok(cars.includes('let colour = ParkedPaint.tint(tint, over: paint.base)'));
+  assert.ok(cars.includes('car.entity.transform = Transform(matrix: view.pose(of: i).chassisMatrix * prototype.local)'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CockpitRig.swift').includes('translation(self[.x], self[.y], self[.z]) * rotationY(-self[.heading]) * rotationX(self[.pitch]) * rotationZ(-self[.roll])'));
+  const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
+  assert.deepEqual(FLEET_TIER_FILES, ['.lod0.glb', '.glb', '.lod2.glb']);
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }'));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("parked", withArguments: [])'));
+  assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('parked?.apply(out.events)'));
+});

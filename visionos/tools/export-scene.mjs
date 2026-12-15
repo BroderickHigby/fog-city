@@ -39,6 +39,8 @@ import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
+import { parkedFinish } from '../../waterfront/parked-detail.mjs';
+import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -78,6 +80,23 @@ export const ARROW_VIEW = Object.freeze({ later: .42 });
 export const RIVAL_VIEW = Object.freeze({
   model: (id) => `public/models/waterfront-fleet/${id === 'taxi-sedan' ? 'sedan' : id}.glb`,
   darkGlass: Object.freeze({ color: '#0d1014', opacity: .92 }),
+});
+/**
+ * The kerb-parked cars' models (the cars themselves are the core's: parkedInfo). The game draws a
+ * family at three tiers by distance (waterfront/family-models.js vehicleFamilyTiers, fleet-tiers.mjs):
+ * <id>.lod0.glb near, <id>.glb in the middle, and far the .lod2.glb of the family or, for an
+ * electric variant, of the family it is based on; a tier with no file of its own is the middle one.
+ * The near files (23,000 to 30,000 triangles a car) are left out for the headset: a car in the near
+ * tier draws its middle model.
+ */
+export const PARKED_MODELS = Object.freeze({
+  dir: 'public/models/waterfront-fleet/',
+  sources(id) {
+    const [, mid, far] = FLEET_TIER_FILES;
+    const own = this.dir + id + mid, distant = this.dir + (EV_BASES.get(id) ?? id) + far;
+    return { mid: own, far: existsSync(new URL(distant, root)) ? distant : own };
+  },
+  file: (source) => 'parked-' + source.split('/').pop().replace(/\.glb$/, '').replace('.lod2', '-far') + '.fcm',
 });
 /** The game's clear-weather sky, baked from its sky shader by ios/Tools/marina-sky.mjs (Apple packaging, reused by reference). */
 const SKY_IMAGE = 'ios/FogCity/Assets/MarinaSky.png';
@@ -898,6 +917,47 @@ export async function exportScene(id = 'embarcadero') {
       triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
     });
   }
+  // The kerb-parked cars: one file a model and tier, each material through the game's own parked
+  // finish (waterfront/parked-detail.mjs parkedFinish: the paint white under each car's own tint,
+  // the glass see-through, the cabin matt). The cars are whole here: nothing of a parked car turns.
+  let parked = null;
+  const fleet = createDriveCore(slice).parkedInfo();
+  if (fleet) {
+    const models = {}, made = new Map();
+    for (const id of [...new Set(fleet.cars.map((c) => c.model))].sort()) {
+      const sources = PARKED_MODELS.sources(id), entry = {};
+      for (const tier of ['mid', 'far']) {
+        const source = sources[tier];
+        if (!made.has(source)) {
+          const model = await readModel(source);
+          for (const m of model.materials) {
+            const map = m.mrTex != null ? new Texture() : null;
+            const from = new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness,
+              opacity: m.base[3], transparent: m.alpha === 'blend' });
+            from.name = m.name;
+            from.color.setRGB(m.base[0], m.base[1], m.base[2]);
+            const finish = parkedFinish(from);
+            if (finish === from) continue;
+            Object.assign(m, {
+              base: [round(finish.color.r, 5), round(finish.color.g, 5), round(finish.color.b, 5), round(finish.opacity, 4)],
+              roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4),
+              alpha: finish.transparent ? 'blend' : m.alpha,
+            });
+          }
+          const file = PARKED_MODELS.file(source), parts = model.nodes[0].parts;
+          files.set(file, writeFCMesh({ ...model, meta: { kind: 'parked', source } }));
+          made.set(source, {
+            file, source, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
+            // (the parts that take a car's tint: the node's parts whose material is the fleet's `paint`)
+            paint: parts.map((q, i) => (model.materials[q.material]?.name === 'paint' ? i : -1)).filter((i) => i >= 0),
+          });
+        }
+        entry[tier] = made.get(source);
+      }
+      models[id] = entry;
+    }
+    parked = { cars: fleet.cars.length, view: fleet.view, models };
+  }
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
@@ -982,6 +1042,7 @@ export async function exportScene(id = 'embarcadero') {
     },
     audio,
     props,
+    parked,
     race: raceView,
     files: hashes,
   };

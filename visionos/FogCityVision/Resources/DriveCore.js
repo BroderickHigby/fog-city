@@ -65,7 +65,7 @@ var FogCityDriveCore = (function(exports) {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 	/** Move v toward target by at most maxDelta. */
-	function approach$1(v, target, maxDelta) {
+	function approach$2(v, target, maxDelta) {
 		if (v < target) return v + maxDelta > target ? target : v + maxDelta;
 		return v - maxDelta < target ? target : v - maxDelta;
 	}
@@ -2035,6 +2035,29 @@ var FogCityDriveCore = (function(exports) {
 		return false;
 	}
 	/**
+	* Does a circle of radius r at (x, z) overlap a building that blocks a body whose collision band
+	* runs from `bottom` to `top` (blocksBand: its feet plus the step it can climb, to the top of
+	* its head)? The height-aware circleBlocked: a body on a roof is not blocked by that roof, nor
+	* by a low deck it can step onto, and passes under a high enough underside.
+	*/
+	function circleBlockedBand(world, x, z, r, bottom, top) {
+		const r2 = r * r;
+		for (let cx = Math.floor((x - r) / CELL$1); cx <= Math.floor((x + r) / CELL$1); cx++) for (let cz = Math.floor((z - r) / CELL$1); cz <= Math.floor((z + r) / CELL$1); cz++) {
+			const key = cellKey(cx, cz);
+			const list = world.cells.get(key);
+			if (!list) continue;
+			const bb = world.cellBoxes.get(key);
+			for (let i = 0, n = list.length; i < n; i++) {
+				const k = i * 4;
+				if (x + r < bb[k] || x - r > bb[k + 2] || z + r < bb[k + 1] || z - r > bb[k + 3]) continue;
+				const b = list[i];
+				if (!blocksBand(b, bottom, top)) continue;
+				if (circleTouchesPolygon(x, z, r2, b.footprint)) return true;
+			}
+		}
+		return false;
+	}
+	/**
 	* pointInPolygon(x, z, poly) || closestOnBoundary(x, z, poly).d2 < r2, in one pass over the
 	* edges with no allocation (the same arithmetic, so the same answer), stopping at the first
 	* edge closer than r. circleBlocked runs this for every building near every sample when the
@@ -2856,7 +2879,7 @@ var FogCityDriveCore = (function(exports) {
 			const absV = speed < 0 ? -speed : speed;
 			const steerIn = input.steer < 0 ? -input.steer : input.steer;
 			const steerLimit = CAR.maxSteer / (1 + absV / CAR.steerSpeedRef);
-			steer = approach$1(c.steer, input.steer * steerLimit, CAR.steerRate / (1 + absV / CAR.steerRateRef) * DT);
+			steer = approach$2(c.steer, input.steer * steerLimit, CAR.steerRate / (1 + absV / CAR.steerRateRef) * DT);
 			const muG = CAR.tyreMu * G * mu;
 			const thr0 = input.throttle;
 			const wantBrake = thr0 > 0 && speed < -.1 || thr0 < 0 && speed > .1 ? thr0 < 0 ? -thr0 : thr0 : 0;
@@ -2907,13 +2930,13 @@ var FogCityDriveCore = (function(exports) {
 				const sF = g0.slopeF;
 				const gravF = -G * sF / Math.sqrt(1 + sF * sF);
 				speed += (engine + gravF) * DT;
-				speed = approach$1(speed, 0, (brake + CAR.rolling + scrub) * DT);
+				speed = approach$2(speed, 0, (brake + CAR.rolling + scrub) * DT);
 				speed -= CAR.aero * speed * (speed < 0 ? -speed : speed) * DT;
 				const sR = g0.slopeR;
 				lateral += -G * sR / Math.sqrt(1 + sR * sR) * DT;
 				const v2 = speed * speed + lateral * lateral;
 				const latCap = CAR.driftGripAccel * mu + (rearGrip * 1.5 - CAR.driftGripAccel * mu) * grip;
-				const newLat = approach$1(lateral, 0, latCap * DT);
+				const newLat = approach$2(lateral, 0, latCap * DT);
 				if (grip < 1 && speed > 1) {
 					const keep = Math.sqrt(Math.max(0, v2 - newLat * newLat));
 					speed += (keep - speed) * CAR.driftConserve;
@@ -3123,7 +3146,7 @@ var FogCityDriveCore = (function(exports) {
 		lateral = vx * rx + vz * rz;
 		const base1 = sampleGround(world, x, z, heading, c.y);
 		const g1 = rideSurface ? rideSurface(base1, x, z, heading, c.y) : base1;
-		const vyB = (scrape > 0 ? approach$1(c.vy, 0, CAR.wallFriction * scrape) : c.vy) - G * DT;
+		const vyB = (scrape > 0 ? approach$2(c.vy, 0, CAR.wallFriction * scrape) : c.vy) - G * DT;
 		const yB = c.y + vyB * DT;
 		let y;
 		let vy;
@@ -3606,7 +3629,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var MARINA_WALK_WIDTH = 6.25;
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
-	var STEP = CURB_STEP;
+	var STEP$1 = CURB_STEP;
 	var WIDTH = CURB_WIDTH;
 	var CELL = 16;
 	var curbCellKey = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
@@ -3645,7 +3668,7 @@ var FogCityDriveCore = (function(exports) {
 	/** A strip between two kerb samples, or null when it is degenerate (too short, or folded at a bend). */
 	function curbSegment(a, b) {
 		const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
-		if (len < .1 || len > STEP * 2) return null;
+		if (len < .1 || len > STEP$1 * 2) return null;
 		return {
 			a,
 			b,
@@ -3728,8 +3751,8 @@ var FogCityDriveCore = (function(exports) {
 		for (const street of route.streets) {
 			const edge = edgeById.get(street.id), pts = edge.points;
 			const path = makePath(pts.map((p) => p[0]), pts.map((p) => p[1])), half = edge.widthM / 2;
-			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP) {
-				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP, path.len - 8), side, half, h, street.name);
+			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$1) {
+				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$1, path.len - 8), side, half, h, street.name);
 				const item = curbSegment(a, b);
 				if (!item) continue;
 				const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
@@ -11804,6 +11827,1689 @@ var FogCityDriveCore = (function(exports) {
 		clearM: 1.2
 	});
 	//#endregion
+	//#region waterfront/fleet-tiers.mjs
+	var EV_BASES = /* @__PURE__ */ new Map([["bay-fastback", "sedan"], ["bay-crossover", "utility-suv"]]);
+	var FLEET_TIER_EDGES_M = [25, 90];
+	var FLEET_TIER_HYSTERESIS_M = [3, 6];
+	var FLEET_TIER_OVERRIDE = { nearUnder: 0 };
+	/** Tier index for a car `distance` metres from the viewer: 0 near, 1 middle, 2 far. */
+	function fleetTier(distance, previous) {
+		if (FLEET_TIER_OVERRIDE.nearUnder > 0 && distance < FLEET_TIER_OVERRIDE.nearUnder) return 0;
+		const [near, far] = FLEET_TIER_EDGES_M;
+		const tier = distance < near ? 0 : distance < far ? 1 : 2;
+		if (previous === void 0 || previous === tier) return tier;
+		const edge = tier > previous ? previous : previous - 1;
+		return Math.abs(distance - FLEET_TIER_EDGES_M[edge]) > FLEET_TIER_HYSTERESIS_M[edge] ? tier : previous;
+	}
+	//#endregion
+	//#region src/render/vehicle-models.json
+	var vehicle_models_default = [
+		{
+			"id": "compact-hatch",
+			"sourceEntry": "Models/GLB format/hatchback-sports.glb",
+			"sourceSha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+			"url": "models/vehicles/compact-hatch.glb",
+			"sha256": "7c48455a7213ea743366d92f4d8915c5bfa2366368f3a85c11944219c889302a",
+			"bytes": 206092,
+			"triangles": 2088,
+			"lengthM": 3.78,
+			"bodyWidthM": 1.72,
+			"totalWidthM": 1.88,
+			"heightM": 1.49,
+			"wheelbaseM": 2.42,
+			"wheelRadiusM": .3,
+			"wheelWidthM": .18,
+			"trackM": 1.5,
+			"wheels": {
+				"wheel_FR": {
+					"radiusM": .3,
+					"widthM": .18,
+					"hub": [
+						.75,
+						.3,
+						-1.21
+					]
+				},
+				"wheel_FL": {
+					"radiusM": .3,
+					"widthM": .18,
+					"hub": [
+						-.75,
+						.3,
+						-1.21
+					]
+				},
+				"wheel_RR": {
+					"radiusM": .3,
+					"widthM": .18,
+					"hub": [
+						.75,
+						.3,
+						1.21
+					]
+				},
+				"wheel_RL": {
+					"radiusM": .3,
+					"widthM": .18,
+					"hub": [
+						-.75,
+						.3,
+						1.21
+					]
+				}
+			},
+			"audioProfile": "light-ice",
+			"paintMaterial": "paint",
+			"far": {
+				"method": "runtime-voxel",
+				"cellM": .2
+			},
+			"visualApproved": false
+		},
+		{
+			"id": "sedan",
+			"sourceEntry": "Models/GLB format/sedan.glb",
+			"sourceSha256": "b532ea7d2c59f7f6b22b138cf1955218a2c1898f1cea932af4d3fd563c3959b7",
+			"url": "models/vehicles/sedan.glb",
+			"sha256": "ddb121900c9f1472b218fb22109b7f0cd35e2efd1bd2ad1e0c068310e6dbfdbb",
+			"bytes": 206028,
+			"triangles": 2032,
+			"lengthM": 4.3,
+			"bodyWidthM": 1.8,
+			"totalWidthM": 1.96,
+			"heightM": 1.48,
+			"wheelbaseM": 2.66,
+			"wheelRadiusM": .34,
+			"wheelWidthM": .215,
+			"trackM": 1.545,
+			"wheels": {
+				"wheel_FR": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						.7725,
+						.34,
+						-1.33
+					]
+				},
+				"wheel_RL": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						-.7725,
+						.34,
+						1.33
+					]
+				},
+				"wheel_RR": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						.7725,
+						.34,
+						1.33
+					]
+				},
+				"wheel_FL": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						-.7725,
+						.34,
+						-1.33
+					]
+				}
+			},
+			"audioProfile": "light-ice",
+			"paintMaterial": "paint",
+			"far": {
+				"method": "runtime-voxel",
+				"cellM": .2
+			},
+			"visualApproved": false
+		},
+		{
+			"id": "utility-suv",
+			"sourceEntry": "Models/GLB format/suv.glb",
+			"sourceSha256": "9df31f6e89e927a8176fc792aa125f0b19dc1ba29d2025bfef7c4f4d6ab1778a",
+			"url": "models/vehicles/utility-suv.glb",
+			"sha256": "5eca2211e6f72d86d58909b4ded895c593169575cff8878f2042f667aa3ceed9",
+			"bytes": 248840,
+			"triangles": 2474,
+			"lengthM": 4.48,
+			"bodyWidthM": 1.88,
+			"totalWidthM": 1.98,
+			"heightM": 1.77,
+			"wheelbaseM": 2.76,
+			"wheelRadiusM": .365,
+			"wheelWidthM": .235,
+			"trackM": 1.605,
+			"wheels": {
+				"wheel_RL": {
+					"radiusM": .365,
+					"widthM": .235,
+					"hub": [
+						-.8025,
+						.365,
+						1.38
+					]
+				},
+				"wheel_RR": {
+					"radiusM": .365,
+					"widthM": .235,
+					"hub": [
+						.8025,
+						.365,
+						1.38
+					]
+				},
+				"wheel_FL": {
+					"radiusM": .365,
+					"widthM": .235,
+					"hub": [
+						-.8025,
+						.365,
+						-1.38
+					]
+				},
+				"wheel_FR": {
+					"radiusM": .365,
+					"widthM": .235,
+					"hub": [
+						.8025,
+						.365,
+						-1.38
+					]
+				}
+			},
+			"audioProfile": "utility-ice",
+			"paintMaterial": "paint",
+			"far": {
+				"method": "runtime-voxel",
+				"cellM": .2
+			},
+			"visualApproved": false
+		},
+		{
+			"id": "short-pickup",
+			"sourceEntry": "Models/GLB format/truck.glb",
+			"sourceSha256": "5e1bc66c343501dd7d5734b57e672dd949bf95d7abdce680c6508cef99d374f8",
+			"url": "models/vehicles/short-pickup.glb",
+			"sha256": "cf243a4f594174a96162609a0fba273a5c2ab93951fc915cb8063c18b257756b",
+			"bytes": 205740,
+			"triangles": 2082,
+			"lengthM": 4.58,
+			"bodyWidthM": 1.88,
+			"totalWidthM": 1.98,
+			"heightM": 1.72,
+			"wheelbaseM": 2.88,
+			"wheelRadiusM": .355,
+			"wheelWidthM": .225,
+			"trackM": 1.6149999999999998,
+			"wheels": {
+				"wheel_FR": {
+					"radiusM": .355,
+					"widthM": .225,
+					"hub": [
+						.8074999999999999,
+						.355,
+						-1.44
+					]
+				},
+				"wheel_FL": {
+					"radiusM": .355,
+					"widthM": .225,
+					"hub": [
+						-.8074999999999999,
+						.355,
+						-1.44
+					]
+				},
+				"wheel_RR": {
+					"radiusM": .355,
+					"widthM": .225,
+					"hub": [
+						.8074999999999999,
+						.355,
+						1.44
+					]
+				},
+				"wheel_RL": {
+					"radiusM": .355,
+					"widthM": .225,
+					"hub": [
+						-.8074999999999999,
+						.355,
+						1.44
+					]
+				}
+			},
+			"audioProfile": "utility-ice",
+			"paintMaterial": "paint",
+			"far": {
+				"method": "runtime-voxel",
+				"cellM": .2
+			},
+			"visualApproved": false
+		},
+		{
+			"id": "cargo-van",
+			"sourceEntry": "Models/GLB format/van.glb",
+			"sourceSha256": "ed4ed56e8e5ed98db050af09ed2062b3b6bb7b93eab1e563cb6774b387b233a1",
+			"url": "models/vehicles/cargo-van.glb",
+			"sha256": "9ad41964ac9553eee960bd7eb694b5c66e49ddd8aba0dc2fbecbb862f24fc6b0",
+			"bytes": 208872,
+			"triangles": 2082,
+			"lengthM": 4.58,
+			"bodyWidthM": 1.9,
+			"totalWidthM": 2,
+			"heightM": 2.06,
+			"wheelbaseM": 2.85,
+			"wheelRadiusM": .34,
+			"wheelWidthM": .215,
+			"trackM": 1.6449999999999998,
+			"wheels": {
+				"wheel_FR": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						.8224999999999999,
+						.34,
+						-1.425
+					]
+				},
+				"wheel_FL": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						-.8224999999999999,
+						.34,
+						-1.425
+					]
+				},
+				"wheel_RR": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						.8224999999999999,
+						.34,
+						1.425
+					]
+				},
+				"wheel_RL": {
+					"radiusM": .34,
+					"widthM": .215,
+					"hub": [
+						-.8224999999999999,
+						.34,
+						1.425
+					]
+				}
+			},
+			"audioProfile": "utility-ice",
+			"paintMaterial": "paint",
+			"far": {
+				"method": "runtime-voxel",
+				"cellM": .2
+			},
+			"visualApproved": false
+		}
+	];
+	//#endregion
+	//#region waterfront/sports-families.json
+	var sports_families_default = [{
+		"id": "riptide-spider",
+		"name": "Riptide Spider",
+		"url": "models/waterfront-fleet/riptide-spider.glb",
+		"lengthM": 4.527,
+		"bodyWidthM": 1.948,
+		"totalWidthM": 2.07,
+		"heightM": 1.235,
+		"wheelbaseM": 2.66,
+		"wheelRadiusM": .335,
+		"wheelWidthM": .245,
+		"trackM": 1.62,
+		"trackRearM": 1.6,
+		"mass": 1480,
+		"openTop": true,
+		"tints": [
+			"#8fd400",
+			"#ff5a1f",
+			"#ffd400",
+			"#d4127a",
+			"#f2f2ee",
+			"#00b8d9"
+		]
+	}, {
+		"id": "longshore-roadster",
+		"name": "Longshore GT Roadster",
+		"url": "models/waterfront-fleet/longshore-roadster.glb",
+		"lengthM": 4.444,
+		"bodyWidthM": 1.915,
+		"totalWidthM": 2.04,
+		"heightM": 1.295,
+		"wheelbaseM": 2.6,
+		"wheelRadiusM": .34,
+		"wheelWidthM": .245,
+		"trackM": 1.59,
+		"trackRearM": 1.6,
+		"mass": 1620,
+		"openTop": true,
+		"tints": [
+			"#1250c8",
+			"#c8141e",
+			"#0f4a2c",
+			"#b9bec4",
+			"#d9621a",
+			"#4a0e1c"
+		]
+	}];
+	//#endregion
+	//#region waterfront/street-vehicles.mjs
+	var curbMassKg = {
+		"compact-hatch": 1130,
+		sedan: 1480,
+		"utility-suv": 2050,
+		"short-pickup": 1940,
+		"cargo-van": 2270
+	};
+	var equippedModels = [{
+		id: "surf-wagon",
+		base: "utility-suv",
+		heightM: 2.033,
+		mass: 2075
+	}, {
+		id: "service-van",
+		base: "cargo-van",
+		heightM: 2.349,
+		mass: 2310
+	}].map(({ id, base, heightM, mass }) => {
+		return {
+			...vehicle_models_default.find((model) => model.id === base),
+			id,
+			heightM,
+			mass,
+			url: "models/waterfront-fleet/" + id + ".glb"
+		};
+	});
+	var withBody = (model) => ({
+		...model,
+		mass: model.mass ?? curbMassKg[model.id],
+		dimensions: {
+			halfLength: model.lengthM / 2,
+			halfWidth: model.bodyWidthM / 2,
+			bodyHeight: model.heightM
+		}
+	});
+	var streetVehicles = [...vehicle_models_default, ...equippedModels].map(withBody);
+	var electricVehicles = [...EV_BASES].map(([id, base]) => ({
+		...streetVehicles.find((model) => model.id === base),
+		id,
+		url: "models/waterfront-fleet/" + id + ".glb"
+	}));
+	var electricByBase = new Map(electricVehicles.map((model) => [EV_BASES.get(model.id), model]));
+	function streetVariant(model, cycle) {
+		return cycle % 3 === 0 ? electricByBase.get(model.id) ?? model : model;
+	}
+	var sportsVehicles = sports_families_default.map((model) => withBody({
+		...model,
+		sports: true
+	}));
+	function overlapsVehicleHeight(vehicle, cab) {
+		const roof = vehicle.state.y + vehicle.model.dimensions.bodyHeight;
+		return !(cab.y > roof + .08 || vehicle.state.y > cab.y + CAR.bodyHeight + .08);
+	}
+	function vehicleCircles(vehicle) {
+		const { x, z, heading } = vehicle.state;
+		const { halfLength, halfWidth: r } = vehicle.model.dimensions;
+		const along = halfLength - r, s = Math.sin(heading), c = Math.cos(heading);
+		return [
+			-along,
+			0,
+			along
+		].map((a) => ({
+			x: x + a * s,
+			z: z - a * c,
+			r,
+			person: false
+		}));
+	}
+	function vehicleBody(vehicle) {
+		const c = vehicle.state, s = Math.sin(c.heading), co = Math.cos(c.heading), d = vehicle.model.dimensions;
+		return {
+			key: vehicle.id,
+			mass: vehicle.model.mass,
+			x: c.x,
+			z: c.z,
+			vx: s * c.speed + co * c.lateral,
+			vz: -co * c.speed + s * c.lateral,
+			box: {
+				heading: c.heading,
+				hl: d.halfLength,
+				hw: d.halfWidth
+			},
+			y: c.y ?? 0,
+			kind: vehicle.model.sports ? "sports" : vehicle.model.id,
+			height: d.bodyHeight
+		};
+	}
+	function receiveVehicleImpulse(vehicle, hit) {
+		const c = vehicle.state, body = vehicle.body, after = bodyAfter(body, hit), s = Math.sin(c.heading), co = Math.cos(c.heading);
+		const jx = (after.vx - body.vx) * body.mass, jz = (after.vz - body.vz) * body.mass;
+		const inertia = (vehicle.model.lengthM ** 2 + vehicle.model.bodyWidthM ** 2) / 12;
+		return {
+			...c,
+			speed: s * after.vx - co * after.vz,
+			lateral: co * after.vx + s * after.vz,
+			yawRate: c.yawRate + spinKick(body.mass, inertia, hit.x - c.x, hit.z - c.z, jx, jz)
+		};
+	}
+	var ROCK = Object.freeze({
+		roll: .016,
+		pitch: .009,
+		hz: 1.6,
+		damping: .3,
+		most: .2,
+		rest: .002
+	});
+	var KEEP_CLEAR = .6;
+	/** The people (circles with `person`) as stops a shoved car halts short of. */
+	var keepClearOf = (people = []) => people.filter((o) => o.person).map((o) => ({
+		x: o.x,
+		z: o.z,
+		r: (o.r ?? .3) + KEEP_CLEAR,
+		person: true
+	}));
+	/** The rock a hit gives a struck car: `before` and `after` are its states either side of the impulse. */
+	function kickRock(rock, before, after) {
+		const s = Math.sin(before.heading), co = Math.cos(before.heading);
+		const vx = (c) => s * c.speed + co * (c.lateral ?? 0), vz = (c) => -co * c.speed + s * (c.lateral ?? 0);
+		const dx = vx(after) - vx(before), dz = vz(after) - vz(before);
+		const forward = dx * s - dz * co, right = dx * co + dz * s;
+		const r = rock ?? {
+			roll: 0,
+			pitch: 0,
+			rollRate: 0,
+			pitchRate: 0
+		};
+		const w = 2 * Math.PI * ROCK.hz;
+		return {
+			...r,
+			rollRate: r.rollRate - w * ROCK.roll * right,
+			pitchRate: r.pitchRate + w * ROCK.pitch * forward
+		};
+	}
+	/** One tick of a struck car's rock; null once it has rung down. */
+	function stepRock(rock, dt) {
+		if (!rock) return null;
+		const w = 2 * Math.PI * ROCK.hz, z = ROCK.damping;
+		const axis = (a, v) => {
+			v += (-w * w * a - 2 * z * w * v) * dt;
+			a = Math.max(-ROCK.most, Math.min(ROCK.most, a + v * dt));
+			return [a, v];
+		};
+		const [roll, rollRate] = axis(rock.roll, rock.rollRate), [pitch, pitchRate] = axis(rock.pitch, rock.pitchRate);
+		if (Math.abs(roll) + Math.abs(pitch) < ROCK.rest && Math.abs(rollRate) + Math.abs(pitchRate) < ROCK.rest * w) return null;
+		return {
+			roll,
+			pitch,
+			rollRate,
+			pitchRate
+		};
+	}
+	//#endregion
+	//#region waterfront/sports-cars.mjs
+	/** About one parked car in 25 is a sports car (bits independent of the slot skip and model pick). */
+	function parkedModel(h, specs, sports) {
+		return (h >>> 16) % 25 === 0 ? sports[(h >>> 9) % sports.length] : specs[(h >>> 5) % specs.length];
+	}
+	/** Keep a car's assigned paint. Otherwise draw from its sports tints or the street palette. */
+	function parkedTint(v, colors) {
+		if (v.paint != null) return v.paint;
+		const palette = v.model.tints ?? colors;
+		return palette[(v.tint ?? v.seed >>> 12) % palette.length];
+	}
+	//#endregion
+	//#region waterfront/street-life/keep-out.mjs
+	/** Is point c ({ x, z }) strictly inside circle k ({ x, z, r })? */
+	var inZone = (c, k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r;
+	var KEEP_OUT = Object.freeze({
+		cell: 32,
+		scanUpTo: 24
+	});
+	/**
+	* A lookup over the zones: `(point) => boolean`, true inside any zone. The zones are copied; `size` is their
+	* count. With more than `scanUpTo` zones each is filed under every `cell` m square its bounding box touches,
+	* and a point asks only its own square: the same answer as the scan, for any zones and any point.
+	*/
+	function keepOutLookup(zones = [], { cell = KEEP_OUT.cell, scanUpTo = KEEP_OUT.scanUpTo } = {}) {
+		const list = zones.filter((k) => Number.isFinite(k?.x) && Number.isFinite(k?.z) && k.r > 0).map(({ x, z, r }) => ({
+			x,
+			z,
+			r
+		}));
+		let inside;
+		if (list.length === 0) inside = () => false;
+		else if (list.length <= scanUpTo) inside = (c) => list.some((k) => inZone(c, k));
+		else {
+			const cells = /* @__PURE__ */ new Map();
+			for (const k of list) for (let i = Math.floor((k.x - k.r) / cell); i <= Math.floor((k.x + k.r) / cell); i++) for (let j = Math.floor((k.z - k.r) / cell); j <= Math.floor((k.z + k.r) / cell); j++) {
+				const key = i + "," + j, at = cells.get(key);
+				if (at) at.push(k);
+				else cells.set(key, [k]);
+			}
+			inside = (c) => cells.get(Math.floor(c.x / cell) + "," + Math.floor(c.z / cell))?.some((k) => inZone(c, k)) ?? false;
+		}
+		return Object.assign(inside, { size: list.length });
+	}
+	//#endregion
+	//#region waterfront/street-life/kit.mjs
+	var lin$1 = (hex) => {
+		const c = (v) => {
+			v /= 255;
+			return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+		};
+		return [
+			c(hex >> 16 & 255),
+			c(hex >> 8 & 255),
+			c(hex & 255)
+		];
+	};
+	lin$1(15657180);
+	lin$1(2896952);
+	lin$1(14275526);
+	lin$1(5920594);
+	lin$1(12170152);
+	lin$1(11117722);
+	lin$1(2829871);
+	lin$1(10638394);
+	lin$1(8010280);
+	lin$1(15195593);
+	lin$1(1842462);
+	lin$1(9278101);
+	lin$1(1909800);
+	lin$1(15263452);
+	lin$1(9181718);
+	lin$1(2763564);
+	Object.freeze({
+		width: 2.8,
+		depth: .75,
+		storey: 3.1,
+		base: .45,
+		cap: .5
+	});
+	Object.freeze({
+		width: 7.5,
+		height: .62,
+		depth: .55
+	});
+	Object.freeze({
+		width: 2.6,
+		height: 2.3
+	});
+	Object.freeze({
+		width: 1.1,
+		height: 2.4
+	});
+	Object.freeze({
+		width: 1.5,
+		steps: 8,
+		rise: .19,
+		run: .27
+	});
+	Object.freeze({
+		width: 3,
+		depth: 1.25,
+		drop: .55,
+		valance: .25
+	});
+	Object.freeze({
+		width: 4.2,
+		height: 3.1
+	});
+	Object.freeze({
+		width: 6,
+		depth: .7,
+		fall: .45,
+		pitch: .3
+	});
+	Object.freeze([
+		{
+			id: "sedan",
+			L: 4.75,
+			W: 1.82,
+			belt: .92,
+			roof: 1.48,
+			cab: [
+				.16,
+				.3,
+				.6,
+				.7
+			],
+			nose: .1,
+			tail: .08
+		},
+		{
+			id: "hatch",
+			L: 4.15,
+			W: 1.76,
+			belt: .92,
+			roof: 1.49,
+			cab: [
+				.04,
+				.1,
+				.56,
+				.68
+			],
+			nose: .12,
+			tail: .04
+		},
+		{
+			id: "suv",
+			L: 4.75,
+			W: 1.9,
+			belt: 1.05,
+			roof: 1.77,
+			cab: [
+				.04,
+				.08,
+				.62,
+				.72
+			],
+			nose: .08,
+			tail: .03
+		},
+		{
+			id: "pickup",
+			L: 5.35,
+			W: 2,
+			belt: 1.12,
+			roof: 1.72,
+			cab: [
+				.4,
+				.42,
+				.62,
+				.7
+			],
+			nose: .06,
+			tail: 0,
+			bed: true
+		},
+		{
+			id: "van",
+			L: 5,
+			W: 1.98,
+			belt: 1.05,
+			roof: 2.06,
+			cab: [
+				.02,
+				.03,
+				.8,
+				.88
+			],
+			nose: .06,
+			tail: .02
+		},
+		{
+			id: "wagon",
+			L: 4.6,
+			W: 1.8,
+			belt: 1.05,
+			roof: 2.033,
+			rack: 1.77,
+			cab: [
+				.05,
+				.1,
+				.6,
+				.7
+			],
+			nose: .1,
+			tail: .04
+		}
+	]);
+	//#endregion
+	//#region waterfront/city-air/roof-detail.mjs
+	var lin = (hex) => {
+		const c = (v) => {
+			v /= 255;
+			return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+		};
+		return [
+			c(hex >> 16 & 255),
+			c(hex >> 8 & 255),
+			c(hex & 255)
+		];
+	};
+	[
+		15130057,
+		14670026,
+		14142650,
+		15393751,
+		13419439,
+		14603973,
+		13223615,
+		12170410
+	].map(lin);
+	[
+		12105390,
+		10987684,
+		12894389,
+		10132376
+	].map(lin);
+	lin(7039333);
+	[
+		10133666,
+		9212822,
+		11777974,
+		8225670
+	].map(lin);
+	[
+		9413549,
+		11123135,
+		14672864
+	].map(lin);
+	lin(1973274);
+	[
+		9071180,
+		8019267,
+		10189656
+	].map(lin);
+	lin(1910067);
+	[
+		9062968,
+		8078902,
+		10119765
+	].map(lin);
+	[7300185, 9146255].map(lin);
+	new Map(Object.entries({
+		east: [
+			[19369e3, [
+				[-1128.04, 2496.8],
+				[-1127.03, 2443.96],
+				[-1107.3, 2370.77],
+				[-1082.57, 2317.08],
+				[-1051.82, 2262.25],
+				[-998.78, 2193.95],
+				[-928.37, 2118.01]
+			]],
+			[19368e3, [
+				[-928.37, 2118.01],
+				[-814.65, 2039.05],
+				[-726.95, 1983.67],
+				[-641.91, 1927.17]
+			]],
+			[19367e3, [[-641.91, 1927.17], [-373.34, 1652.18]]],
+			[19366e3, [
+				[-373.34, 1652.18],
+				[-216.17, 1491.26],
+				[-138.99, 1386.46],
+				[23.15, 1225.46]
+			]],
+			[19365e3, [[23.15, 1225.46], [167.97, 1121.37]]],
+			[19364e3, [
+				[167.97, 1121.37],
+				[234.07, 1073.87],
+				[489.78, 770]
+			]]
+		],
+		west: [
+			[19387e3, [
+				[-1152.74, 2541.8],
+				[-1155.3, 2449.2],
+				[-1149.82, 2388.8],
+				[-1131.93, 2321.02],
+				[-1108.98, 2273.5],
+				[-1087.07, 2240.13],
+				[-1046.78, 2189.79]
+			]],
+			[19386e3, [
+				[-1046.78, 2189.79],
+				[-1006.24, 2156.42],
+				[-901.87, 2076.41],
+				[-818.14, 2011.49],
+				[-746.48, 1950.57]
+			]],
+			[19385e3, [
+				[-746.48, 1950.57],
+				[-567.34, 1775.45],
+				[-441.46, 1664.71],
+				[-308.94, 1557.41]
+			]],
+			[19384e3, [
+				[-308.94, 1557.41],
+				[24.04, 1226.69],
+				[70.95, 1192.98]
+			]],
+			[19383e3, [[70.95, 1192.98], [154.99, 1132.58]]],
+			[19382e3, [
+				[154.99, 1132.58],
+				[235.11, 1074.99],
+				[490.95, 770.98]
+			]]
+		]
+	}).flatMap(([direction, edges]) => edges.map(([id]) => ["c" + id, direction])));
+	//#endregion
+	//#region waterfront/street-canopy/trunks.mjs
+	var TRUNK = Object.freeze({
+		round: .41,
+		spreading: .44,
+		upright: .33,
+		cypress: .48,
+		pine: .58
+	});
+	TRUNK.upright, TRUNK.spreading;
+	Object.freeze(["broadleaf", "conifer"]);
+	Object.freeze({
+		x0: -1760,
+		x1: -1e3,
+		z0: -980,
+		z1: -250
+	});
+	Object.freeze([
+		[-1364, -549],
+		[-1380, -652],
+		[-1525, -629],
+		[-1520, -592],
+		[-1454, -534]
+	]);
+	//#endregion
+	//#region waterfront/street-repairs/sites.mjs
+	/** NB Embarcadero carriageways, Mission Street to North Point, in travel order. */
+	var NB_EMBARCADERO = Object.freeze([
+		"c12553201",
+		"c12554201",
+		"c12555202",
+		"c12556202",
+		"c12557201",
+		"c12559201",
+		"c12560201"
+	]);
+	Object.freeze({
+		/** Paint keeps off the gutter seam by this much. */
+		gutter: .15,
+		/** Kerb-side white edge line, green width and the white line on its traffic side (Pier 5 frame). */
+		edge: .1,
+		green: 1.6,
+		line: .15,
+		/** Hatched buffer on the traffic side (two white lines, diagonal bars), the delineators stand in it. */
+		buffer: .6,
+		outer: .12,
+		hatchEvery: 3,
+		hatchWidth: .12,
+		/** Bike stencils: the first this far into a block, then every `every` metres. */
+		firstStencil: 7,
+		every: 70,
+		minBlock: 18,
+		/** White flexible delineators in the buffer: the first at 3.5 m into a block, then every `postEvery` metres. */
+		posts: Object.freeze([3.5]),
+		postEvery: 9,
+		/** Paint height above roadGround: under the game's lane lines (markings.js, +0.276). */
+		liftGreen: .271,
+		liftWhite: .274,
+		liftGlyph: .275,
+		/** Stop the green this far before the north end of the route (the one-lane Pier 39 stretch has none). */
+		northLimitX: -1196
+	});
+	Object.freeze({
+		edge: "c12553102",
+		/** Stations along the edge (it is 87 m long; the Mission crosswalk takes the last ~9 m). */
+		from: 26,
+		to: 76.5,
+		/** Lateral offsets right of the centreline (the curb is at +7.35): green 1.85 m, a white line each side. */
+		green: Object.freeze([2.05, 3.9]),
+		line: .12,
+		/** Arrows: through arrow in the lane left of the pocket, right-turn arrow in the curb lane. */
+		arrows: Object.freeze([{
+			s: 58,
+			lateral: -.15,
+			kind: "through"
+		}, {
+			s: 58,
+			lateral: 5.65,
+			kind: "right"
+		}]),
+		stencil: Object.freeze({
+			s: 44,
+			lateral: 2.98
+		})
+	});
+	Object.freeze({
+		edge: "c12560201",
+		at: Object.freeze([-1084.68, -1261.67]),
+		/** Bars: 0.61 m wide on 1.22 m centres across the road, 3.66 m long (12 ft crossing). */
+		bar: .61,
+		pitch: 1.22,
+		length: 3.66
+	});
+	Object.freeze({
+		gauge: 1.435,
+		head: .075,
+		groove: .045,
+		/** Each rail sits in a concrete strip with a patched asphalt seam outside it (2025-08-20 photograph). */
+		strip: .4,
+		seam: .22,
+		runs: Object.freeze([Object.freeze({
+			id: "aquatic-park-ramp",
+			edge: "c7460000",
+			from: 4,
+			to: 92,
+			lateral: 1.2
+		}), Object.freeze({
+			id: "embarcadero-north-point-beach",
+			edge: "c12561101",
+			from: 12,
+			to: 160,
+			lateral: .6
+		})]),
+		lift: .273
+	});
+	Object.freeze({
+		edge: "c12554101",
+		/** Stations along the southbound carriageway, Broadway (start) to Washington (end); 258 m long. */
+		from: 14,
+		to: 246,
+		/** Hedge line: this far landward of the kerb line (sidewalk 2.35 m, then the planting bed). */
+		setback: 3.05,
+		spacing: 1.45,
+		/** The kit's 1 m boxwood piece scaled to the photograph: 1.55 m a piece, 2.6 m high, 1.4 m deep, on the 0.3 m bed. */
+		scale: Object.freeze([
+			1.55,
+			2.6,
+			1.4
+		]),
+		lift: .3,
+		/** Leaf colour multiplier for this hedge's own material (the kit's leaf alone reads dark from the far kerb). */
+		tint: Object.freeze([
+			4,
+			3.2,
+			3.2
+		]),
+		/** Junction mouths (no hedge): within this distance of another street's centreline. */
+		junctionClear: 9
+	});
+	Object.freeze({
+		edges: Object.freeze([
+			...NB_EMBARCADERO,
+			"c12553102",
+			"c12554101",
+			"c12561101",
+			"c7455000",
+			"c7456000",
+			"c7457000"
+		]),
+		/** Lane width for oil lines; one oil line per lane, 0.9 m wide. */
+		lane: 3.3,
+		oilWidth: .9,
+		/** Mean spacing along each edge (metres) of patches, manholes and drain grates. */
+		patchEvery: 14,
+		manholeEvery: 55,
+		drainEvery: 48,
+		/** Red kerb: this long at each block corner, and one 6 m hydrant zone mid-block. */
+		redCorner: 7.5,
+		redHydrant: 6,
+		/** Stop line 1.2 m before the Pier 35 crosswalk, 0.45 m wide (SFMTA 18 in). */
+		stopGap: 1.2,
+		stopWidth: .45,
+		/** Faded old crosswalk bars: Pier 35 (shifted half a bar) and the east end of Jefferson at Powell. */
+		ghost: Object.freeze([Object.freeze({
+			edge: "c12560201",
+			at: Object.freeze([-1084.68, -1261.67]),
+			shift: .61,
+			along: .9
+		}), Object.freeze({
+			edge: "c7455000",
+			station: 4.5,
+			shift: .5,
+			along: 0
+		})])
+	});
+	Object.freeze({
+		edges: Object.freeze([
+			"c7455000",
+			"c7456000",
+			"c7457000"
+		]),
+		/** Keep clear of the crosswalks at each end. */
+		endClear: 9.5,
+		/** Lateral bands measured in from the kerb line: gutter 0.30 pale, setts to 2.70, pale band to 3.15. */
+		gutter: .3,
+		setts: 2.7,
+		band: 3.15,
+		lift: .271,
+		liftBand: .273
+	});
+	//#endregion
+	//#region waterfront/fleet-colors.mjs
+	var STREET_COLORS = Object.freeze([
+		"#e7e9eb",
+		"#384452",
+		"#9ca9b2",
+		"#8c3543",
+		"#dad5cb",
+		"#345e73",
+		"#282b30",
+		"#c8cdd0",
+		"#567365",
+		"#767e84",
+		"#f0ede6",
+		"#283e5c",
+		"#a2998c",
+		"#4e535b",
+		"#b96540",
+		"#b5c0c7",
+		"#37373b",
+		"#376d8e",
+		"#e1e4e1"
+	]);
+	var RIVAL_COLORS = Object.freeze({
+		dax: "#d4127a",
+		priya: "#159994",
+		moss: "#30333b",
+		juno: "#9bc544",
+		tobias: "#507191",
+		lark: "#e57731",
+		wes: "#b52735"
+	});
+	Object.freeze([
+		[
+			"ferry-front",
+			-125,
+			6,
+			17
+		],
+		[
+			"ferry-arcade-north",
+			-38.4,
+			5,
+			-33.7
+		],
+		[
+			"ferry-arcade-south",
+			15.8,
+			5,
+			50.6
+		],
+		[
+			"embarcadero-north-fog",
+			-112.5,
+			6,
+			-104.1
+		],
+		[
+			"bay-bridge-under",
+			330,
+			5.6,
+			470
+		],
+		[
+			"pier39-garage",
+			-1462,
+			5.7,
+			-1425
+		],
+		[
+			"jefferson-street",
+			-1997.9,
+			6,
+			-1403.2
+		],
+		[
+			"aquatic-park-fog",
+			-2590,
+			7.5,
+			-1276
+		],
+		[
+			"hyde-turnaround",
+			-2389.972,
+			11.79,
+			-1254.485
+		],
+		[
+			"cable-car-hill",
+			-2281,
+			88.2,
+			-714
+		],
+		[
+			"lombard",
+			-2276.19,
+			87.5,
+			-726.52
+		],
+		[
+			"lombard-bottom",
+			-2129.26,
+			54.66,
+			-740.41
+		],
+		[
+			"marina-blvd-west-dusk",
+			-3952,
+			13,
+			-1211
+		],
+		[
+			"yacht-harbor-air",
+			-4900,
+			450,
+			-1800
+		],
+		[
+			"palace-fine-arts",
+			-4707,
+			4.5,
+			-847
+		],
+		[
+			"crissy-to-bridge",
+			-6192,
+			6.2,
+			-943
+		],
+		[
+			"golden-gate-air-800",
+			-6450,
+			800,
+			-1050
+		],
+		[
+			"alcatraz-headlands",
+			-2420,
+			110,
+			-2850
+		],
+		[
+			"alcatraz-close",
+			-2368.9,
+			9,
+			-3645.6
+		],
+		[
+			"coit-north-beach",
+			-1450,
+			125,
+			-480
+		],
+		[
+			"coit-night",
+			-1470,
+			25.8,
+			-610
+		],
+		[
+			"downtown-air-800",
+			-1900,
+			800,
+			1900
+		],
+		[
+			"city-hall",
+			-2105,
+			21.5,
+			1795
+		],
+		[
+			"sutro-hill",
+			-4738,
+			276,
+			4506
+		],
+		[
+			"residential-dusk",
+			-2631.07,
+			24,
+			2074.3
+		],
+		[
+			"race-corner-mason",
+			-1738,
+			7.4,
+			-1335
+		],
+		[
+			"race-corner-bay",
+			-3298,
+			17,
+			-866
+		],
+		[
+			"ggp-de-young",
+			-6503.7,
+			76.8,
+			2660.3
+		],
+		[
+			"ggp-academy-100",
+			-6500,
+			110,
+			2700
+		],
+		[
+			"ggp-bandshell",
+			-6576,
+			74.2,
+			2827
+		],
+		[
+			"ggp-conservatory",
+			-5857,
+			73.9,
+			2612
+		],
+		[
+			"ggp-concourse-air",
+			-6575,
+			118,
+			2610
+		],
+		[
+			"alamo-postcard",
+			-3575,
+			81.5,
+			2185
+		],
+		[
+			"alamo-air-300",
+			-3610,
+			330,
+			2470
+		],
+		[
+			"panhandle-fell",
+			-4649.8,
+			73.08,
+			2517.2
+		],
+		[
+			"golden-gate-fort-point",
+			-7200,
+			7.6,
+			-1520
+		],
+		[
+			"golden-gate-full",
+			-6790,
+			8,
+			-1500
+		],
+		[
+			"marina-blvd-houses",
+			-3950,
+			6,
+			-1206.4
+		],
+		[
+			"oracle-park",
+			195.4,
+			6.6,
+			1942.2
+		],
+		[
+			"oracle-park-air",
+			640,
+			340,
+			2520
+		]
+	]);
+	//#endregion
+	//#region waterfront/street-life/plan.mjs
+	/** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
+	function roadIndex(roads, cell = 40) {
+		const grid = /* @__PURE__ */ new Map(), edges = roads?.edges ?? [];
+		const add = (k, s) => {
+			let l = grid.get(k);
+			if (!l) grid.set(k, l = []);
+			l.push(s);
+		};
+		edges.forEach((e, ei) => {
+			if (!Array.isArray(e.points) || !(e.widthM > 0) || e.kind === "freeway" || e.kind === "ramp") return;
+			for (let i = 0; i + 1 < e.points.length; i++) {
+				const [ax, az] = e.points[i], [bx, bz] = e.points[i + 1];
+				const s = [
+					ax,
+					az,
+					bx,
+					bz,
+					e.widthM / 2,
+					ei
+				];
+				const x0 = Math.floor((Math.min(ax, bx) - 12) / cell), x1 = Math.floor((Math.max(ax, bx) + 12) / cell);
+				const z0 = Math.floor((Math.min(az, bz) - 12) / cell), z1 = Math.floor((Math.max(az, bz) + 12) / cell);
+				for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) add(x + "," + z, s);
+			}
+		});
+		return {
+			cell,
+			grid,
+			edges
+		};
+	}
+	Object.freeze({
+		"Marina": "marina",
+		"Seacliff": "marina",
+		"Pacific Heights": "victorian",
+		"Presidio Heights": "edwardian",
+		"Western Addition": "victorian",
+		"Haight Ashbury": "victorian",
+		"Hayes Valley": "victorian",
+		"Japantown": "edwardian",
+		"Lone Mountain/USF": "edwardian",
+		"Castro/Upper Market": "victorian",
+		"Noe Valley": "victorian",
+		"Mission": "victorian",
+		"Bernal Heights": "edwardian",
+		"Potrero Hill": "edwardian",
+		"Glen Park": "edwardian",
+		"Russian Hill": "edwardian",
+		"Nob Hill": "edwardian",
+		"North Beach": "edwardian",
+		"Chinatown": "commercial",
+		"Tenderloin": "edwardian",
+		"Inner Richmond": "edwardian",
+		"Outer Richmond": "marina",
+		"Sunset/Parkside": "marina",
+		"Inner Sunset": "edwardian",
+		"Excelsior": "marina",
+		"Outer Mission": "marina",
+		"Oceanview/Merced/Ingleside": "marina",
+		"Portola": "marina",
+		"Visitacion Valley": "marina",
+		"West of Twin Peaks": "marina",
+		"Twin Peaks": "marina",
+		"Bayview Hunters Point": "marina",
+		"Lakeshore": "marina",
+		"South of Market": "edwardian",
+		"Financial District/South Beach": "commercial",
+		"Mission Bay": "modern",
+		"Treasure Island": "modern"
+	});
+	Object.freeze({
+		"Pacific Heights": .5,
+		"Presidio Heights": .55,
+		"Marina": .22,
+		"Western Addition": .45,
+		"Haight Ashbury": .45,
+		"Hayes Valley": .5,
+		"Japantown": .4,
+		"Castro/Upper Market": .5,
+		"Noe Valley": .5,
+		"Mission": .42,
+		"Bernal Heights": .35,
+		"Potrero Hill": .38,
+		"Glen Park": .4,
+		"Russian Hill": .32,
+		"Nob Hill": .28,
+		"Tenderloin": .3,
+		"Inner Richmond": .3,
+		"Outer Richmond": .22,
+		"Inner Sunset": .3,
+		"Sunset/Parkside": .16,
+		"South of Market": .3,
+		"Financial District/South Beach": .3,
+		"Lone Mountain/USF": .4,
+		"Chinatown": .08
+	});
+	[
+		9413542,
+		13220239,
+		10134922,
+		14207922,
+		8359836,
+		12098188,
+		15129798,
+		7307124,
+		13084538
+	].map(lin$1), [
+		15196628,
+		14275266,
+		13158077,
+		12568003,
+		14866109,
+		11121070,
+		14010286
+	].map(lin$1), [
+		15722195,
+		15326404,
+		15786710,
+		14996413,
+		14472904,
+		15920352,
+		15257788
+	].map(lin$1), [
+		14998991,
+		14209215,
+		13617596,
+		15261900
+	].map(lin$1), [
+		13223872,
+		11908013,
+		14605267
+	].map(lin$1), [
+		14209474,
+		12762025,
+		12038566
+	].map(lin$1);
+	[
+		2310447,
+		6037275,
+		1908514,
+		2042948,
+		6965806,
+		8022586
+	].map(lin$1);
+	[
+		15328732,
+		13617597,
+		8219221,
+		10132116,
+		5660778
+	].map(lin$1);
+	[
+		3103292,
+		7218212,
+		2042952,
+		1842206,
+		10849378,
+		10170146,
+		3828586
+	].map(lin$1);
+	STREET_COLORS.map((hex) => lin$1(parseInt(hex.slice(1), 16)));
+	var reserved = new Set(NB_EMBARCADERO);
+	var bothKerbsReserved = (edge) => reserved.has(edge.id);
+	var indexCache = /* @__PURE__ */ new WeakMap();
+	function sharedRoadIndex(roads) {
+		let index = indexCache.get(roads);
+		if (!index) indexCache.set(roads, index = roadIndex(roads));
+		return index;
+	}
+	/** Is the point more than `limit` m inside the carriageway of a road other than edge `own` (an index into roads.edges)? */
+	function insideAnotherRoad(index, own, x, z, limit = 2) {
+		for (const [ax, az, bx, bz, hw, ei] of index.grid.get(Math.floor(x / index.cell) + "," + Math.floor(z / index.cell)) ?? []) {
+			if (ei === own) continue;
+			const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+			if (l2 < .01) continue;
+			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+			if (hw - Math.hypot(ax + dx * t - x, az + dz * t - z) > limit) return true;
+		}
+		return false;
+	}
+	//#endregion
+	//#region waterfront/parked.mjs
+	var brake = {
+		throttle: 0,
+		brake: .78,
+		steer: 0,
+		actions: 0
+	};
+	function hash(text) {
+		let value = 2166136261;
+		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
+		return value >>> 0;
+	}
+	function createParked(world, roads, route, parking) {
+		const permissions = /* @__PURE__ */ new Map(), cars = [];
+		for (const rule of parking.rules) {
+			const key = rule.edge + "/" + rule.side;
+			if (!permissions.has(key)) permissions.set(key, /* @__PURE__ */ new Set());
+			permissions.get(key).add(rule.kind);
+		}
+		const stations = [];
+		for (let s = 0; s <= route.length; s += 90) stations.push(route.at(s));
+		const sx = stations.map((p) => p.x), sz = stations.map((p) => p.z);
+		const loX = Math.min(...sx) - 210, hiX = Math.max(...sx) + 210, loZ = Math.min(...sz) - 210, hiZ = Math.max(...sz) + 210;
+		const relevant = ([x, z]) => x >= loX && x <= hiX && z >= loZ && z <= hiZ && stations.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 ** 2);
+		const avenues = /* @__PURE__ */ new Set([
+			"Geary Blvd",
+			"Fulton St",
+			"Park Presidio Blvd",
+			"Clement St",
+			"Arguello Blvd",
+			"Castro St"
+		]);
+		const lanes = sharedRoadIndex(roads);
+		for (let ei = 0; ei < roads.edges.length; ei++) {
+			const edge = roads.edges[ei];
+			if (edge.widthM < 9.5 || bothKerbsReserved(edge) || ![
+				"arterial",
+				"residential",
+				"collector"
+			].includes(edge.kind) || !avenues.has(edge.name) && !edge.points.some(relevant)) continue;
+			const path = makePath(edge.points.map((p) => p[0]), edge.points.map((p) => p[1]));
+			for (const [side, direction] of [["R", 1], ["L", -1]]) {
+				const kinds = permissions.get(edge.id + "/" + side);
+				if (!kinds || ![...kinds].some((k) => k === "time-limited" || k === "pay-or-permit") || [...kinds].some((k) => [
+					"no-parking-any-time",
+					"no-stopping",
+					"government-permit",
+					"limited-no-parking"
+				].includes(k))) continue;
+				const seed = hash(edge.id + side);
+				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash(id);
+					if (h % 5 < 2) continue;
+					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
+					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
+					const x = p.x - p.tz * offset, z = p.z + p.tx * offset;
+					if (insideAnotherRoad(lanes, ei, x, z)) continue;
+					const heading = Math.atan2(p.tx, -p.tz) + (edge.oneway || direction > 0 ? 0 : Math.PI);
+					const y = meshGroundHeight(world, x, z), state = makeCar(x, z, heading, y);
+					const v = {
+						id,
+						model,
+						mass: model.mass,
+						home: state,
+						state,
+						seed: h,
+						awake: false
+					};
+					if (!vehicleCircles(v).some((c) => circleBlockedBand(world, c.x, c.z, c.r + .12, y + .3, y + 1.5) || propsNear(world, c.x, c.z, c.r + .6).some((o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + .1))) cars.push(v);
+				}
+			}
+		}
+		const mapped = cars.slice(), held = /* @__PURE__ */ new Set();
+		function keepOut(zones) {
+			for (const v of held) v.taken = false;
+			held.clear();
+			const inside = keepOutLookup(zones);
+			for (const v of mapped) {
+				if (v.taken || !inside(v.state)) continue;
+				v.taken = true;
+				held.add(v);
+			}
+		}
+		function nearby(car) {
+			const out = [];
+			for (const v of cars) {
+				const c = v.state;
+				if (v.taken || Math.abs(c.x - car.x) > 11 || Math.abs(c.z - car.z) > 11) continue;
+				if (!overlapsVehicleHeight(v, car)) continue;
+				v.body = vehicleBody(v);
+				for (const circle of vehicleCircles(v)) out.push({
+					...circle,
+					body: v.body
+				});
+			}
+			return out;
+		}
+		/** `people(point)`: the people near a point (circles with `person`); a shoved car stops short of them. */
+		function update(contacts, people = () => []) {
+			for (const v of cars) {
+				const hit = contacts.find((h) => h.key === v.id);
+				if (!v.awake && !hit && !v.rock) continue;
+				const c = hit && v.body ? receiveVehicleImpulse(v, hit) : v.state;
+				if (c !== v.state) v.rock = kickRock(v.rock, v.state, c);
+				v.rock = stepRock(v.rock, DT);
+				v.state = stepCar(world, c, brake, [...keepClearOf(people(c)), ...propsNear(world, c.x, c.z, 9).map((p) => ({
+					x: p.x,
+					z: p.z,
+					r: p.r,
+					person: false
+				}))], 1, [], v.model.dimensions, 28, void 0, v.rideSurface);
+				v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > .025 || Boolean(v.rock);
+			}
+		}
+		function open(x, z, clearance = 4.8) {
+			return !cars.some((v) => !v.taken && Math.abs(v.state.x - x) < clearance && Math.abs(v.state.z - z) < clearance && Math.hypot(v.state.x - x, v.state.z - z) < clearance);
+		}
+		return {
+			cars,
+			keepOut,
+			nearby,
+			update,
+			open,
+			reset() {
+				for (const v of cars) {
+					v.state = v.home;
+					v.rock = null;
+					v.awake = false;
+					v.body = null;
+				}
+			}
+		};
+	}
+	Object.freeze({
+		/** A traffic car this near the course's centre line (m) counts as on it. */
+		near: 30,
+		/** Kept clear: the start (from `gridBack` m before the line to `clearAfter` m after it) and the pinch (north course). */
+		gridBack: 60,
+		clearAfter: 150,
+		pinch: Object.freeze([1950, 2300]),
+		/** One car in `thin` stays. */
+		thin: 2,
+		/** A rival sees the street's cars out to this far (m); nearer than `inside` the street's own obstacles have them. */
+		see: 95,
+		inside: 13
+	});
+	/**
+	* The opening race's street, kept clear of kerb-parked cars (street-life keepOut zones): circles along
+	* the course from `back` m before the line to `after` m past the finish, each reaching `margin` m past the
+	* street's kerb, `step` m apart. A new player's first race meets no parked car in a junction or a lane.
+	* `margin` is a parked car's half length (2.4 m) and a little more: a car on a side street's kerb stands nose
+	* to the course, and with a 1.5 m margin and 6 m steps the browser test found four of them at 450 m with a
+	* bumper in the lane. With 3 m and 4 m steps no kerb car whose body could reach the road is left
+	* (sticky/first-race.spec-node.mjs checks the real city's plan).
+	*/
+	var COURSE_KEEP_OUT = Object.freeze({
+		back: 70,
+		after: 120,
+		step: 4,
+		margin: 3,
+		min: 7
+	});
+	function courseKeepOut(course, K = COURSE_KEEP_OUT) {
+		const zones = [], route = course.route, to = Math.min(route.length ?? course.finish + K.after, course.finish + K.after);
+		for (let s = Math.max(0, course.start - K.back); s <= to; s += K.step) {
+			const p = route.at(s, 0), w = route.street?.(s)?.width ?? 2 * K.min;
+			zones.push({
+				x: p.x,
+				z: p.z,
+				r: Math.max(K.min, w / 2 + K.margin)
+			});
+		}
+		return zones;
+	}
+	//#endregion
 	//#region waterfront/marine-drive/corridor.mjs
 	/** The DataSF records the correction was checked against, exactly as roads.json has them. */
 	var DATASF_LINES = Object.freeze({
@@ -13001,9 +14707,6 @@ var FogCityDriveCore = (function(exports) {
 			toneCutoff: 700 + 22 * Math.min(v, 44)
 		};
 	}
-	//#endregion
-	//#region waterfront/fleet-tiers.mjs
-	var EV_BASES = /* @__PURE__ */ new Map([["bay-fastback", "sedan"], ["bay-crossover", "utility-suv"]]);
 	typeof document === "undefined" || new URL(
 		/* @vite-ignore */
 		"../city-assets/",
@@ -14279,36 +15982,6 @@ var FogCityDriveCore = (function(exports) {
 			events: [{ type: "restart" }]
 		};
 	}
-	Object.freeze([
-		"#e7e9eb",
-		"#384452",
-		"#9ca9b2",
-		"#8c3543",
-		"#dad5cb",
-		"#345e73",
-		"#282b30",
-		"#c8cdd0",
-		"#567365",
-		"#767e84",
-		"#f0ede6",
-		"#283e5c",
-		"#a2998c",
-		"#4e535b",
-		"#b96540",
-		"#b5c0c7",
-		"#37373b",
-		"#376d8e",
-		"#e1e4e1"
-	]);
-	var RIVAL_COLORS = Object.freeze({
-		dax: "#d4127a",
-		priya: "#159994",
-		moss: "#30333b",
-		juno: "#9bc544",
-		tobias: "#507191",
-		lark: "#e57731",
-		wes: "#b52735"
-	});
 	Object.freeze({
 		/** Standard gauge, as on every Muni rail line except the cable cars. */
 		gauge: 1.435,
@@ -18865,7 +20538,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 6;
+	var CORE_VERSION = 7;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -18951,6 +20624,25 @@ var FogCityDriveCore = (function(exports) {
 		]),
 		/** A knocked thing lies this far over its half width (street-furniture-layer.js write: `+ 0.05`). */
 		lyingLift: .05
+	});
+	/**
+	* Kerb-parked cars. Where they stand, which model each is, what a shove does to one and which the
+	* opening race keeps off its street are the game's own code (waterfront/parked.mjs createParked on
+	* the slice's streets with the slice's parking rules, street-vehicles.mjs, race/race-traffic.mjs
+	* courseKeepOut). Which of them are drawn, and each one's distance tier (fleet-tiers.mjs
+	* fleetTier), the game works out in its view (waterfront/parked-view.js render), with these
+	* numbers inline; visionos/tests/drift-guard.spec-node.mjs fails when that file changes them.
+	*/
+	var PARKED_VIEW = Object.freeze({
+		/** A parked car is drawn within this of the cab (`v.drawRange ?? 175`). */
+		drawM: 175,
+		/** The drawn cars and their tiers are worked out again once the cab has moved this far (`< 8`), and all the while a shoved car moves. */
+		stepM: 8,
+		/** The game lays a contact shade under each car within this of the cab (`d2 < 65 ** 2`). */
+		shadeM: 65,
+		/** The tiers (fleet-tiers.mjs): 0 near, under edges[0] m; 1 middle; 2 far, past edges[1] m; a car changes tier only that much past an edge. */
+		edges: FLEET_TIER_EDGES_M,
+		hysteresis: FLEET_TIER_HYSTERESIS_M
 	});
 	/**
 	* Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
@@ -19091,7 +20783,8 @@ var FogCityDriveCore = (function(exports) {
 	var finite = (v, fallback = 0) => Number.isFinite(v) ? v : fallback;
 	/**
 	* `source`: a slice (object or JSON text). For tests: `options.context` ({ world, roads, route, lawns,
-	* curbs }) drives the same slice's course on the game's whole loaded city instead, and
+	* curbs, parked: the game's own parked fleet }) drives the same slice's course on the game's whole
+	* loaded city instead, and
 	* `options.harness` drives as the game's headless race does (race/field-race.mjs: flat pavement under
 	* every wheel, no street props, the race's contact rules on the player's car, no count before Go).
 	*/
@@ -19143,6 +20836,113 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		} });
+		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
+		function parkedFleet(record) {
+			const made = createParked(world, roads, route, record);
+			const absent = new Set(record.absent ?? []);
+			for (let i = made.cars.length - 1; i >= 0; i--) if (absent.has(made.cars[i].id)) made.cars.splice(i, 1);
+			if (made.cars.length !== record.count) throw Error(`the slice parks ${record.count} cars; its streets gave ${made.cars.length}`);
+			for (const show of record.show ?? []) {
+				const v = made.cars.find((it) => it.id === show.id), model = sportsVehicles.find((m) => m.id === show.model);
+				if (!v || !model) throw Error("the slice names a show car its streets do not give: " + show.id);
+				Object.assign(v, {
+					model,
+					mass: model.mass,
+					tint: show.tint,
+					show: true,
+					occupied: Boolean(show.occupied)
+				});
+			}
+			for (const v of made.cars) v.model = streetVariant(v.model, v.seed >>> 20);
+			return made;
+		}
+		const kerbSurface = Object.freeze({
+			deckAt: () => null,
+			plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y)
+		});
+		/** A parked car as the game draws it (parked-view.js: placeVehicle with its rock), in the chassis's terms of POSE_FIELDS. */
+		function parkedPose(v, c = v.state) {
+			const p = vehiclePose(c, null, kerbSurface);
+			return {
+				x: c.x,
+				y: p.y,
+				z: c.z,
+				heading: c.heading,
+				pitch: p.pitch + (v.rock?.pitch ?? 0),
+				roll: p.roll - (v.rock?.roll ?? 0)
+			};
+		}
+		let viewAt = null;
+		const viewTier = /* @__PURE__ */ new Map(), stirred = /* @__PURE__ */ new Set();
+		function parkedView(force = false) {
+			if (!fleet) return;
+			if (!force && viewAt && Math.hypot(car.x - viewAt.x, car.z - viewAt.z) < PARKED_VIEW.stepM && !stirred.size) return;
+			viewAt = {
+				x: car.x,
+				z: car.z
+			};
+			if (force) viewTier.clear();
+			const show = [], hide = [];
+			for (let i = 0; i < fleet.cars.length; i++) {
+				const v = fleet.cars[i], c = v.state, was = viewTier.get(i);
+				const d2 = (c.x - car.x) ** 2 + (c.z - car.z) ** 2;
+				if (v.taken || d2 > (v.drawRange ?? PARKED_VIEW.drawM) ** 2) {
+					if (was !== void 0) {
+						viewTier.delete(i);
+						hide.push(i);
+					}
+					continue;
+				}
+				const tier = fleetTier(Math.sqrt(d2), was);
+				if (tier !== was) {
+					viewTier.set(i, tier);
+					show.push(i, tier);
+				}
+			}
+			if (force || show.length || hide.length) events.push({
+				type: "parkedView",
+				reset: force,
+				show,
+				hide
+			});
+		}
+		/** After the car's tick: the parked cars it struck are shoved (the game's parked.update), and each one moving is told to the app until it stands still. */
+		function shoveParked(contacts) {
+			if (!fleet) return;
+			fleet.update(contacts, () => []);
+			for (let i = 0; i < fleet.cars.length; i++) {
+				const v = fleet.cars[i];
+				if (!v.awake && !stirred.has(i)) continue;
+				events.push({
+					type: "parked",
+					index: i,
+					id: v.id,
+					...parkedPose(v),
+					rest: !v.awake
+				});
+				if (v.awake) stirred.add(i);
+				else stirred.delete(i);
+			}
+		}
+		/** The parked cars as they stand at the kerb, in the order 'parkedView' and 'parked' events count them, with the view's numbers; null when the street has none. */
+		function parkedInfo() {
+			if (!fleet) return null;
+			return {
+				view: {
+					...PARKED_VIEW,
+					edges: [...PARKED_VIEW.edges],
+					hysteresis: [...PARKED_VIEW.hysteresis]
+				},
+				cars: fleet.cars.map((v) => ({
+					id: v.id,
+					model: v.model.id,
+					tint: parkedTint(v, STREET_COLORS),
+					...parkedPose({ rock: null }, v.home),
+					...v.drawRange ? { drawM: v.drawRange } : {},
+					...v.show ? { show: true } : {}
+				}))
+			};
+		}
 		/** The fixtures of the cell at (x, z) and the eight round it (roadside.js nearby). */
 		function fixturesNear(x, z) {
 			const out = [];
@@ -19310,7 +21110,7 @@ var FogCityDriveCore = (function(exports) {
 			previousSuspension = suspension;
 			bodyFilter.reset();
 		}
-		function reset() {
+		function reset(view = true) {
 			race = null;
 			tick = 0;
 			recoveries = 0;
@@ -19322,6 +21122,9 @@ var FogCityDriveCore = (function(exports) {
 			breakables.reset();
 			knocks.reset();
 			flung.clear();
+			fleet?.reset();
+			fleet?.keepOut([]);
+			stirred.clear();
 			progress = createProgress(def.start);
 			help = createHelp();
 			engine = null;
@@ -19331,6 +21134,7 @@ var FogCityDriveCore = (function(exports) {
 			impacts = createImpactTracker();
 			strikes = 0;
 			scrapeLoop = null;
+			if (view) parkedView(true);
 		}
 		/**
 		* One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
@@ -19375,7 +21179,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function startRace(raceOptions = {}) {
 			if (!slice.race) throw Error("this slice has no race");
-			reset();
+			reset(false);
 			race = createRaceSession({
 				def: slice.race,
 				route,
@@ -19384,9 +21188,11 @@ var FogCityDriveCore = (function(exports) {
 				tireHeight: tyre,
 				harness,
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
-				street: harness ? null : streetNear
+				street: harness ? null : fleet ? (point) => [...streetNear(point), ...fleet.nearby(point)] : streetNear
 			}, raceOptions);
+			if (race.course.opening) fleet?.keepOut(courseKeepOut(race.course));
 			place(race.grid);
+			parkedView(true);
 			return frame();
 		}
 		/**
@@ -19477,6 +21283,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 			const contacts = [];
 			const obstacles = harness ? [] : obstaclesNear(car);
+			if (fleet) obstacles.push(...fleet.nearby(car));
 			if (race) obstacles.push(...race.obstacles(car));
 			const result = stepCarBody({
 				world,
@@ -19495,6 +21302,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!harness) knockLight();
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
+			shoveParked(contacts);
 			race?.impacts(contacts);
 			const heard = impacts.update({
 				before,
@@ -19557,6 +21365,7 @@ var FogCityDriveCore = (function(exports) {
 				}, DT);
 			}
 			if (help.auto && (help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > def.to - 20) recover(true);
+			parkedView();
 			return frame();
 		}
 		/** A controller in the standard gamepad layout, as the Gamepad the game's race key map reads. */
@@ -19785,8 +21594,10 @@ var FogCityDriveCore = (function(exports) {
 		}
 		reset();
 		return {
+			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
+			fleet,
 			info: () => ({
-				coreVersion: 6,
+				coreVersion: 7,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -19809,7 +21620,8 @@ var FogCityDriveCore = (function(exports) {
 					field: slice.race.field,
 					cells: slice.race.cells.length,
 					cues: slice.race.cues
-				} : null
+				} : null,
+				parked: fleet?.cars.length ?? 0
 			}),
 			world,
 			route,
@@ -19817,8 +21629,9 @@ var FogCityDriveCore = (function(exports) {
 			surface,
 			tireHeight,
 			ground,
-			reset,
+			reset: () => reset(),
 			furnish,
+			parkedInfo,
 			startRace,
 			recover,
 			step,
@@ -20003,6 +21816,11 @@ var FogCityDriveCore = (function(exports) {
 				const r = core.racePause(stop > .5, dt);
 				return r.paused ? r.digit ? Number(r.digit) : -1 : 0;
 			},
+			/**
+			* The kerb-parked cars as JSON text ({ view, cars: [{ id, model, tint, x, y, z, heading, pitch, roll }] };
+			* drive-core.mjs parkedInfo), or "null": the order 'parkedView' and 'parked' events count them in.
+			*/
+			parked: () => JSON.stringify(core.parkedInfo()),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
 			/** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */
