@@ -14,6 +14,7 @@ import { renderClosed, actionFor, nextLine, shopClosed } from './shop-view.js';
 import { renderRivals, carSilhouette } from './story-view.js';
 import { signedDollars } from '../taximeter.mjs';
 import { menuItems, stepMenuFocus } from '../menu-nav.mjs';
+import { createPadHold } from './pad-hold.mjs';
 
 const TABS = Object.freeze([['paint', 'Paint'], ['horn', 'Horn'], ['upgrade', 'Upgrades'], ['rivals', 'Rivals']]);
 // (the measured change of each upgrade: the feel harness, waterfront/race/feel.mjs, race tune, sim time)
@@ -445,7 +446,14 @@ export function createGarage(ctx0) {
       if (it.model !== 'taxi-sedan') {
         const go = el('button', { className: 'pg-primary', textContent: 'Park it by your taxi' });
         go.dataset.action = 'park';
-        go.addEventListener('click', async () => { const ok = await ctx.park(it); say(ok ? 'Parked behind your taxi · press E beside it' : 'No room here'); if (ok) close(); });
+        // (ctx.park answers 'behind' or 'ahead', the side of the taxi that had room, or 'driving')
+        go.addEventListener('click', async () => {
+          let where = false;
+          try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
+          if (where === 'driving') { say('You are driving this car'); return; }
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your taxi · press E beside it' : 'No room here');
+          if (where) close();
+        });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);
       } else detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about + ' It stays in the garage: the street has no black sedan to drive yet.' }));
     }
@@ -501,9 +509,10 @@ export function createGarage(ctx0) {
   const onKeyUp = (e) => { if (!root.hidden) e.stopPropagation(); };
   function cycleTab(dir) { const i = TABS.findIndex(([id]) => id === tab); setTab(TABS[(i + dir + TABS.length) % TABS.length][0]); }
   const padHeld = new Map();
-  let realPads = null;
+  // (the game reads no gamepad while the garage is open, and gets it back once the closing press is up)
+  const padHold = createPadHold(navigator);
   function pollPad() {
-    const pad = Array.from(realPads?.() ?? []).find((p) => p?.connected);
+    const pad = Array.from(padHold.real()?.() ?? []).find((p) => p?.connected);
     if (!pad || performance.now() - openSince < 250) return;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = padHeld.get(i); padHeld.set(i, p); return p && !was; };
     if (edge(12) || edge(14)) stepMenuFocus(root, -1);
@@ -525,10 +534,10 @@ export function createGarage(ctx0) {
     addEventListener('keydown', onKey, true);
     addEventListener('keyup', onKeyUp, true);
     // (the game reads no gamepad while the garage is open: B would get out of the taxi, A would honk)
-    if (navigator.getGamepads && !realPads) {
-      realPads = navigator.getGamepads.bind(navigator);
-      for (const p of Array.from(realPads() ?? [])) if (p) p.buttons.forEach((b, i) => padHeld.set(i, b.pressed));
-      navigator.getGamepads = () => [];
+    if (navigator.getGamepads) {
+      const waiting = Boolean(padHold.real());
+      const pads = padHold.hide();
+      if (pads && !waiting) for (const p of Array.from(pads() ?? [])) if (p) p.buttons.forEach((b, i) => padHeld.set(i, b.pressed));
     }
     render();
     tabButtons.find((b) => b.dataset.tab === tab)?.focus({ preventScroll: true });
@@ -541,7 +550,7 @@ export function createGarage(ctx0) {
     cancelAnimationFrame(raf);
     removeEventListener('keydown', onKey, true);
     removeEventListener('keyup', onKeyUp, true);
-    if (realPads) { delete navigator.getGamepads; realPads = null; }
+    padHold.release();
     // (the turntable's renderer goes: one draw of it at a time, none while closed)
     table?.dispose(); table = null; loadedModel = null; shownKey = null; loadToken++;
     preview = null;

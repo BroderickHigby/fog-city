@@ -99,3 +99,25 @@ test('a guided pickup has room to pull over before the passenger and rejoin the 
   assert.ok(revised);
   assert.ok(Math.hypot(stop.x - revised.fare.pickup.x, stop.z - revised.fare.pickup.z) > 3);
 });
+
+test('no fare route drives the same block twice', () => {
+  // The cab's place on a route is the route's nearest point (route.mjs nearest). On a route that drives one block
+  // twice, a cab on the second pass is put back on the first: the arrows and the guided driver go round the loop
+  // again until the fare runs out. (2026-12-14 playthrough bots: Ride along from Lincoln Boulevard, third fare,
+  // Washington Blvd twice; the cab went round twice and the fare paid $0 to lateness.)
+  for (const id of ['lincoln-boulevard', 'marina', 'mission']) {
+    const start = neighborhoodStart(roads, id);
+    if (!start) continue;
+    let car = spawnCab(world, start.route, start.s);
+    const drops = [];
+    for (let sequence = 1; sequence <= 6; sequence++) {
+      const trip = dispatch.booking(car, sequence, () => true, null, false, drops);
+      if (!trip) break;
+      const ids = trip.route.streets.map((b) => b.id);
+      const twice = trip.route.streets.filter((b, k) => ids.indexOf(b.id) !== k).map((b) => b.name);
+      assert.deepEqual(twice, [], `${id}, fare ${sequence}: the route drives ${twice.join(', ')} twice`);
+      drops.push(trip.route.street(trip.fare.drop.s).name);
+      car = { ...trip.fare.drop, speed: 0 };
+    }
+  }
+});

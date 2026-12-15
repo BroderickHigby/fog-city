@@ -108,3 +108,12 @@ test('renameLocalRows touches only this player\'s rows', () => {
   const storage = memory({ [BOARD_KEY]: JSON.stringify({ a: [{ name: 'X Y', you: true }], b: [{ name: 'X Y', you: false }] }) });
   assert.equal(renameLocalRows(storage, 'X Y', 'Z Q'), 1);
 });
+
+test('the up and down arrows leave the pause menu\'s name row; letters stay in it', async () => {
+  const { PAUSE_NAME_PASS } = await import('./model.mjs');
+  for (const key of ['Escape', 'ArrowUp', 'ArrowDown']) assert.ok(PAUSE_NAME_PASS.includes(key), key);
+  for (const key of ['e', 'r', 't', 'w', ' ', 'ArrowLeft', 'Enter']) assert.ok(!PAUSE_NAME_PASS.includes(key), key);
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /quietKeys\(box, PAUSE_NAME_PASS\)/);
+});

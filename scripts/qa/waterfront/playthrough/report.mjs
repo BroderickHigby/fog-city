@@ -1,0 +1,148 @@
+// The report of a set of playthrough runs: which runs passed, which steps failed, and the findings
+// gathered by place ("12 players got stuck at this corner"), worst first.
+
+/** How bad a finding is: lower is worse. */
+export const SEVERITY = Object.freeze({
+  'not-a-number': 0, softlock: 0, 'fare-ended-unpaid': 1, 'fare-paid-nothing': 1, 'card-over-fare': 1, 'reset-pressed': 2, 'in-the-air': 2, 'long-wait': 2, 'traffic-jam': 2,
+  rolled: 3, water: 3, 'race-help-offered': 3, 'race-respawn': 3, stuck: 4, moved: 5,
+});
+export const MEANING = Object.freeze({
+  'not-a-number': 'The car left the world: a position that is not a number.',
+  softlock: 'The player pressed R three times in 90 seconds and was still stuck.',
+  'fare-ended-unpaid': 'A fare ended without pay.',
+  'fare-paid-nothing': 'A fare was driven to its end and paid $0.',
+  'card-over-fare': 'The shift card came up over a fare: a rider waited at the curb or was on board.',
+  'reset-pressed': 'The player backed off three times, was still stuck, and pressed R.',
+  'in-the-air': 'The car was off the ground for 6 seconds.',
+  'long-wait': 'The car waited 75 seconds at one traffic control.',
+  'traffic-jam': 'The car stood behind traffic that did not move for 60 seconds.',
+  rolled: 'The car rolled over.',
+  water: 'The car went into the water.',
+  'race-help-offered': 'The race saw the player stuck and offered a reset.',
+  'race-respawn': 'The race put the car back on the course.',
+  stuck: 'The car stood still for 1.5 seconds while the player held the gas.',
+  moved: 'The car was moved by the game (a rescue, a respawn).',
+});
+const CELL = 40; // metres: findings this near to each other are one place
+
+/** The findings of all runs, gathered by kind and place. */
+export function places(runs) {
+  const byKey = new Map();
+  for (const run of runs) {
+    for (const f of run.findings ?? []) {
+      if (!Number.isFinite(f.x) || !Number.isFinite(f.z)) continue;
+      const key = `${f.type}:${Math.round(f.x / CELL)}:${Math.round(f.z / CELL)}`;
+      let p = byKey.get(key);
+      if (!p) byKey.set(key, p = { type: f.type, count: 0, runs: new Set(), x: 0, z: 0, streets: new Map(), steps: new Set(), pictures: [], modes: new Set(), examples: [] });
+      p.count++; p.runs.add(run.name); p.x += f.x; p.z += f.z;
+      if (f.street) p.streets.set(f.street, (p.streets.get(f.street) ?? 0) + 1);
+      if (f.step) p.steps.add(`${run.scenario}: ${f.step}`);
+      if (f.picture) p.pictures.push(f.picture);
+      p.modes.add(f.mode);
+      if (p.examples.length < 3) p.examples.push({ run: run.name, t: f.t, speed: f.speed, racePhase: f.racePhase, farePhase: f.farePhase, routeMetres: f.routeMetres, contact: f.contact ?? undefined, plan: f.plan ?? undefined, lead: f.lead ?? undefined, why: f.why ?? undefined, for: f.for ?? undefined });
+    }
+  }
+  return [...byKey.values()].map((p) => ({
+    type: p.type, severity: SEVERITY[p.type] ?? 4, count: p.count, runs: p.runs.size, runNames: [...p.runs].slice(0, 6), x: +(p.x / p.count).toFixed(1), z: +(p.z / p.count).toFixed(1),
+    street: [...p.streets].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null, steps: [...p.steps].slice(0, 4), pictures: p.pictures.slice(0, 3), examples: p.examples,
+  })).sort((a, b) => a.severity - b.severity || b.runs - a.runs || b.count - a.count);
+}
+
+/** The same failed step in several runs, as one line. */
+export function failures(runs) {
+  const byStep = new Map();
+  for (const run of runs) {
+    for (const step of run.steps ?? []) {
+      if (step.ok) continue;
+      const key = `${run.scenario}: ${step.name}`;
+      let f = byStep.get(key);
+      if (!f) byStep.set(key, f = { scenario: run.scenario, step: step.name, runs: [], errors: new Map(), pictures: [] });
+      f.runs.push(run.name);
+      f.errors.set(step.error, (f.errors.get(step.error) ?? 0) + 1);
+      if (step.picture) f.pictures.push(step.picture);
+    }
+  }
+  return [...byStep.values()].map((f) => ({ ...f, errors: [...f.errors].sort((a, b) => b[1] - a[1]).map(([text, count]) => ({ text, count })), pictures: f.pictures.slice(0, 3) })).sort((a, b) => b.runs.length - a.runs.length);
+}
+
+/** Page errors of all runs, the same text once. */
+export function errors(runs) {
+  const byText = new Map();
+  for (const run of runs) for (const e of run.errors ?? []) {
+    const key = e.kind + ' ' + e.text;
+    let x = byText.get(key);
+    if (!x) byText.set(key, x = { kind: e.kind, text: e.text, count: 0, runs: new Set() });
+    x.count += e.count ?? 1; x.runs.add(run.name);
+  }
+  return [...byText.values()].map((e) => ({ ...e, runs: e.runs.size })).sort((a, b) => b.runs - a.runs || b.count - a.count);
+}
+
+export function summarize(runs, meta = {}) {
+  const light = runs.map(({ trace, ...run }) => ({ ...run, tracePoints: trace?.length ?? 0 }));
+  const sim = runs.reduce((n, r) => n + (r.simSeconds ?? 0), 0), wall = runs.reduce((n, r) => n + (r.wallSeconds ?? 0), 0);
+  const scenarios = new Map();
+  for (const r of runs) {
+    let s = scenarios.get(r.scenario);
+    if (!s) scenarios.set(r.scenario, s = { id: r.scenario, title: r.title ?? r.scenario, runs: 0, passed: 0, findings: 0 });
+    s.runs++; s.passed += r.result === 'pass' ? 1 : 0; s.findings += r.findings?.length ?? 0;
+  }
+  return {
+    when: new Date().toISOString(), ...meta, revision: runs.find((r) => r.revision)?.revision ?? null,
+    passed: runs.filter((r) => r.result === 'pass').length, failed: runs.filter((r) => r.result !== 'pass').length,
+    simSeconds: +sim.toFixed(0), runWallSeconds: +wall.toFixed(0), speed: wall ? +(sim / wall).toFixed(2) : null,
+    findings: runs.reduce((n, r) => n + (r.findings?.length ?? 0), 0),
+    scenarios: [...scenarios.values()], failures: failures(runs), places: places(runs), errors: errors(runs), runs: light,
+  };
+}
+
+const minutes = (s) => (s >= 90 ? (s / 60).toFixed(1) + ' min' : Math.round(s) + ' s');
+
+/** The report as Markdown, in short sentences. */
+export function markdown(summary) {
+  const out = [];
+  const total = summary.runs.length;
+  out.push('# Fog City playthrough report', '');
+  out.push(`${summary.passed} of ${total} runs passed. The bots played ${minutes(summary.simSeconds)} of game time and made ${summary.findings} findings at ${summary.places.length} places.`, '');
+  out.push(`- Game: ${summary.url ?? '?'}${summary.revision ? ` (revision ${summary.revision})` : ''}`);
+  out.push(`- When: ${summary.when}`);
+  out.push(`- Speed: ${summary.speed ?? '?'} times real time for each browser (frame slice ${summary.options?.slice ?? '?'} s${summary.options?.draw ? ', every frame drawn' : ', frames not drawn'})`, '');
+
+  out.push('## Scenarios', '', '| Scenario | Runs | Passed | Findings |', '|---|---|---|---|');
+  for (const s of summary.scenarios) out.push(`| ${s.title} | ${s.runs} | ${s.passed} | ${s.findings} |`);
+  out.push('');
+
+  if (summary.failures.length) {
+    out.push('## Steps that failed', '');
+    for (const f of summary.failures) {
+      out.push(`### ${f.scenario}: ${f.step} (${f.runs.length} of ${summary.runs.filter((r) => r.scenario === f.scenario).length} runs)`, '');
+      for (const e of f.errors.slice(0, 4)) out.push(`- ${e.count} x: ${e.text}`);
+      out.push(`- Runs: ${f.runs.slice(0, 8).join(', ')}${f.runs.length > 8 ? ', ...' : ''}`);
+      if (f.pictures.length) out.push(`- Pictures: ${f.pictures.map((p) => `[${p}](pictures/${p})`).join(', ')}`);
+      out.push('');
+    }
+  }
+
+  out.push('## What players hit', '');
+  if (!summary.places.length) out.push('No findings.', '');
+  else {
+    out.push('| Finding | Where | Times | Runs | Step |', '|---|---|---|---|---|');
+    for (const p of summary.places.slice(0, 60)) {
+      out.push(`| ${p.type} | ${p.street ?? 'no street name'} (x ${p.x}, z ${p.z}) | ${p.count} | ${p.runs} | ${p.steps[0] ?? ''}${p.pictures.length ? ` [picture](pictures/${p.pictures[0]})` : ''} |`);
+    }
+    if (summary.places.length > 60) out.push('', `(${summary.places.length - 60} more places are in report.json.)`);
+    out.push('', 'What each finding means:', '');
+    for (const type of [...new Set(summary.places.map((p) => p.type))]) out.push(`- ${type}: ${MEANING[type] ?? ''}`);
+    out.push('');
+  }
+
+  if (summary.errors.length) {
+    out.push('## Errors on the page', '', '| Kind | Runs | Times | Text |', '|---|---|---|---|');
+    for (const e of summary.errors.slice(0, 30)) out.push(`| ${e.kind} | ${e.runs} | ${e.count} | ${String(e.text).replace(/\|/g, '\\|').slice(0, 220)} |`);
+    out.push('');
+  }
+
+  out.push('## Runs', '', '| Run | Result | Game time | Real time | Findings | Failed step |', '|---|---|---|---|---|---|');
+  for (const r of summary.runs) out.push(`| ${r.name} | ${r.result} | ${minutes(r.simSeconds ?? 0)} | ${minutes(r.wallSeconds ?? 0)} | ${r.findings?.length ?? 0} | ${r.failedSteps?.join('; ') ?? ''} |`);
+  out.push('');
+  return out.join('\n');
+}

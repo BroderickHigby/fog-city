@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+// Play the waterfront game through, many players at once, and write down what they hit.
+//
+//   node scripts/qa/waterfront/playthrough/run.mjs --url http://127.0.0.1:5173/waterfront/ --out /tmp/playthrough
+//   node scripts/qa/waterfront/playthrough/run.mjs --dist ./dist-waterfront --scenario golden-path --seeds 6 --workers 3
+//
+// --url ADDRESS      the game (a dev server's /waterfront/, a built copy, a preview)
+// --dist DIR         a built game (pnpm build:waterfront DIR): served from this process on a free port
+// --out DIR          the report's directory (default: playthrough-report under the system's temporary directory)
+// --scenario A,B     the scenarios to play (default: all but those on request; --list names them)
+//                    A scenario with `onRequest: true` plays only when it is named here (the hour-long sessions).
+// --seeds N | A,B,C  N seeds from 1, or these seeds (--seed N: one): one player per scenario and seed (default 2)
+// --skill NAME       novice | average | expert for every player (default: by turns, from the seed)
+// --workers N        browsers at once (default 1: under the software renderer one game takes two processor
+//                    cores and 6 to 9 GB of memory; a machine with a GPU and memory to spare takes more)
+// --slice SECONDS    game time a drawn frame (default 0.1); --max-speed X: game time at most X times real time (4)
+// --draw             draw every frame (slow under the software renderer); --gpu: use the machine's GPU; --headed
+// --shard K/N        play every N-th run only, the K-th of them (N machines share one list of runs)
+// --merge DIR,DIR    no play: gather the runs of these report directories into one report in --out
+// Exit code 1 when a step of a scenario failed, 2 when the runner itself did.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Session, launchBrowser } from './session.mjs';
+import { summarize, markdown } from './report.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+function options(argv) {
+  const o = { url: null, dist: null, out: path.join(os.tmpdir(), 'playthrough-report'), scenario: null, seeds: [1, 2], skill: null, workers: 1, slice: .1, maxSpeed: 4, draw: false, gpu: false, headed: false, list: false, json: false,
+    minutes: null, shard: null, merge: null };
+  for (let i = 0; i < argv.length; i++) {
+    const [flag, inline] = argv[i].split('=', 2);
+    const value = () => inline ?? argv[++i];
+    if (flag === '--url') o.url = value();
+    else if (flag === '--dist') o.dist = value();
+    else if (flag === '--out') o.out = value();
+    else if (flag === '--scenario' || flag === '--scenarios') o.scenario = value();
+    else if (flag === '--seeds') { const v = value(); o.seeds = v.includes(',') ? v.split(',').map(Number) : Array.from({ length: Number(v) }, (_, k) => k + 1); }
+    else if (flag === '--seed') o.seeds = [Number(value())];
+    else if (flag === '--skill') o.skill = value();
+    else if (flag === '--workers') o.workers = Number(value());
+    else if (flag === '--slice') o.slice = Number(value());
+    else if (flag === '--max-speed') o.maxSpeed = Number(value());
+    else if (flag === '--minutes') o.minutes = Number(value());
+    else if (flag === '--draw') o.draw = true;
+    else if (flag === '--gpu') o.gpu = true;
+    else if (flag === '--headed') o.headed = true;
+    else if (flag === '--list') o.list = true;
+    else if (flag === '--json') o.json = true;
+    else if (flag === '--shard') { const [k, n] = value().split('/').map(Number); if (!(k >= 1 && n >= k)) throw new Error('--shard takes K/N, K from 1 to N'); o.shard = { k, n }; }
+    else if (flag === '--merge') o.merge = value().split(',').filter(Boolean);
+    else throw new Error('Unknown option ' + argv[i]);
+  }
+  return o;
+}
+
+/** Every scenario in scenarios/: { id, title, query, minutes, run(session, { seed, skill }) }. */
+export async function loadScenarios() {
+  const all = [];
+  for (const file of readdirSync(path.join(here, 'scenarios')).filter((f) => f.endsWith('.mjs') && !f.endsWith('.spec-node.mjs')).sort()) {
+    const module = await import(pathToFileURL(path.join(here, 'scenarios', file)).href);
+    for (const s of [module.scenario, ...(module.scenarios ?? [])]) if (s?.id && typeof s.run === 'function') all.push(s);
+  }
+  return all;
+}
+
+/**
+ * The scenarios a run plays when --scenario names none: all but those on request. A session of an hour and more
+ * does not fit a machine of the nightly workflow (its job ends after 120 minutes) and would take the runs that
+ * share its machine with it.
+ */
+export const defaultScenarios = (scenarios) => scenarios.filter((s) => !s.onRequest);
+
+const SKILLS = ['average', 'novice', 'expert'];
+const stamp = () => new Date().toISOString().slice(11, 19);
+
+async function playOne(job, o, url, log) {
+  const name = `${job.scenario.id}-s${job.seed}-${job.skill}`;
+  let browser = null, session = null, timer = null;
+  const started = Date.now();
+  try {
+    browser = await launchBrowser({ gpu: o.gpu, headless: !o.headed, url });
+    session = new Session(browser, { url, out: path.join(o.out, 'pictures'), name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, slice: o.slice, maxSpeed: o.maxSpeed, draw: o.draw, gpu: o.gpu, log,
+      ...(job.scenario.viewport ? { viewport: job.scenario.viewport } : {}), context: job.scenario.context, pageFiles: job.scenario.page });
+    const minutes = o.minutes ?? job.scenario.minutes ?? 30;
+    const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`The run took more than ${minutes} minutes of real time`)), minutes * 60000); });
+    await Promise.race([job.scenario.run(session, { seed: job.seed, skill: job.skill }), timeout]);
+  } catch (error) {
+    // (a fault of the run itself, outside any step: the browser died, the time ran out)
+    const entry = { name: 'The run itself', ok: false, error: String(error.message ?? error).split('\n')[0], stack: String(error.stack ?? '').split('\n').slice(0, 5).join(' | ') };
+    if (session) { entry.picture = await session.picture('run-fault').catch(() => null); session.steps.push(entry); }
+    else return { name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, result: 'fail', failedSteps: [entry.name], steps: [entry], findings: [], errors: [], pictures: [], trace: [], simSeconds: 0, wallSeconds: +((Date.now() - started) / 1000).toFixed(1) };
+  } finally {
+    clearTimeout(timer);
+    await session?.close().catch(() => {});
+    await browser?.close().catch(() => {});
+  }
+  return session.report({ title: job.scenario.title });
+}
+
+/** --merge: the runs of several report directories as one report (the pictures are copied beside it). */
+function merge(o) {
+  const runs = [];
+  mkdirSync(path.join(o.out, 'runs'), { recursive: true });
+  mkdirSync(path.join(o.out, 'pictures'), { recursive: true });
+  for (const dir of o.merge) {
+    const from = path.join(dir, 'runs');
+    if (!existsSync(from)) continue;
+    for (const file of readdirSync(from).filter((f) => f.endsWith('.json'))) {
+      runs.push(JSON.parse(readFileSync(path.join(from, file), 'utf8')));
+      copyFileSync(path.join(from, file), path.join(o.out, 'runs', file));
+    }
+    const pictures = path.join(dir, 'pictures');
+    if (existsSync(pictures)) for (const file of readdirSync(pictures)) copyFileSync(path.join(pictures, file), path.join(o.out, 'pictures', file));
+  }
+  runs.sort((a, b) => a.name.localeCompare(b.name));
+  const summary = summarize(runs, { url: runs.find((r) => r.address)?.address?.split('?')[0] ?? null, options: { slice: runs[0]?.slice ?? null } });
+  writeFileSync(path.join(o.out, 'report.json'), JSON.stringify(summary, null, 1));
+  writeFileSync(path.join(o.out, 'REPORT.md'), markdown(summary));
+  console.log(`${summary.passed} of ${summary.runs.length} runs passed; ${summary.findings} findings at ${summary.places.length} places; report: ${path.join(o.out, 'REPORT.md')}`);
+  return summary.failed ? 1 : 0;
+}
+
+async function main() {
+  const o = options(process.argv.slice(2));
+  const scenarios = await loadScenarios();
+  if (o.list) {
+    if (o.json) console.log(JSON.stringify(scenarios.map((s) => ({ id: s.id, title: s.title, minutes: s.minutes ?? 30, onRequest: Boolean(s.onRequest) }))));
+    else for (const s of scenarios) console.log(`${s.id.padEnd(24)} ${s.title}${s.onRequest ? ' (on request)' : ''}`);
+    return 0;
+  }
+  if (o.merge) return merge(o);
+  const wanted = o.scenario ? o.scenario.split(',').map((id) => { const s = scenarios.find((s) => s.id === id.trim()); if (!s) throw new Error(`No scenario "${id}" (--list names them)`); return s; }) : defaultScenarios(scenarios);
+  const seeds = o.seeds;
+  if (!seeds.length || seeds.some((n) => !Number.isInteger(n) || n < 0)) throw new Error('--seeds takes a count (6) or a list (3,7,11)');
+  if (!o.url && !o.dist) throw new Error('Give --url ADDRESS or --dist DIR');
+  mkdirSync(path.join(o.out, 'runs'), { recursive: true });
+
+  let server = null, url = o.url;
+  if (o.dist) {
+    const { serveDir } = await import(pathToFileURL(path.join(here, '../../../serve-waterfront.mjs')).href);
+    server = await serveDir(path.resolve(o.dist), 0);
+    url = `http://127.0.0.1:${server.address().port}/`;
+  }
+
+  let jobs = [];
+  for (const seed of seeds) for (const scenario of wanted) jobs.push({ scenario, seed, skill: o.skill ?? scenario.skill ?? SKILLS[(seed - 1) % SKILLS.length] });
+  if (o.shard) jobs = jobs.filter((_, k) => k % o.shard.n === o.shard.k - 1);
+  if (!jobs.length) { console.log('No runs for this shard.'); server?.close(); return 0; }
+  const log = (...words) => console.log(stamp(), ...words);
+  log(`${jobs.length} runs (${wanted.length} scenarios, seeds ${seeds.join(' ')}), ${Math.min(o.workers, jobs.length)} at once, on ${url}`);
+
+  const runs = [], started = Date.now();
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, jobs.length)) }, async () => {
+    for (;;) {
+      const job = jobs[next++];
+      if (!job) return;
+      const run = await playOne(job, o, url, log);
+      runs.push(run);
+      writeFileSync(path.join(o.out, 'runs', run.name + '.json'), JSON.stringify(run));
+      log(`${run.result === 'pass' ? 'PASS' : 'FAIL'} ${run.name}: ${run.simSeconds} s of game in ${run.wallSeconds} s, ${run.findings.length} findings${run.failedSteps.length ? ', failed: ' + run.failedSteps.join('; ') : ''}`);
+    }
+  }));
+  server?.close();
+
+  runs.sort((a, b) => a.name.localeCompare(b.name));
+  const summary = summarize(runs, { url, wallSeconds: +((Date.now() - started) / 1000).toFixed(0), options: { slice: o.slice, maxSpeed: o.maxSpeed, draw: o.draw, gpu: o.gpu, workers: o.workers } });
+  writeFileSync(path.join(o.out, 'report.json'), JSON.stringify(summary, null, 1));
+  writeFileSync(path.join(o.out, 'REPORT.md'), markdown(summary));
+  log(`${summary.passed} of ${summary.runs.length} runs passed; ${summary.findings} findings at ${summary.places.length} places; report: ${path.join(o.out, 'REPORT.md')}`);
+  return summary.failed ? 1 : 0;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main().then((code) => process.exit(code), (error) => { console.error(error.stack ?? error); process.exit(2); });
+}
