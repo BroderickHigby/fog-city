@@ -72,7 +72,7 @@ export class TouchPlayer {
     if (!got) return;
     if (got.pending) {
       const p = got.pending;
-      try { await this.place(fingersFor(p.want, got.rects, { speed: p.speed, race: p.race, tune: p.tune })); }
+      try { await this.place(fingersFor(p.want, got.rects, { speed: p.speed, race: p.race, tune: p.tune, starts: this.startsFor(got.starts) })); }
       finally { await this.s.page.evaluate((names) => window.__pt.touchRelease(names), [...this.held.keys()]); }
     } else if (got.held) await this.s.page.evaluate(() => window.__pt.touchRelease());
     return got.reset;
@@ -80,6 +80,12 @@ export class TouchPlayer {
 
   async send(type, points) {
     await this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([name, p]) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, id: IDS[name] ?? 20, radiusX: 8, radiusY: 8, force: 1 })) });
+  }
+  /** The game's landing points of the stick fingers that are still down (a lifted finger lands anew). */
+  startsFor(starts = {}) {
+    const out = {};
+    for (const name of ['steer', 'drive']) if (starts[name] && this.held.has(name)) out[name] = starts[name];
+    return out;
   }
   /** Put the fingers where `target` says: lift the ones not in it, land the new ones, move the rest. */
   async place(target) {
@@ -98,7 +104,12 @@ export class TouchPlayer {
       const h = this.held.get(name);
       if (Math.abs(h.x - p.x) > .05 || Math.abs(h.y - p.y) > .05) { this.held.set(name, { x: p.x, y: p.y }); moved = true; }
     }
-    if (moved) await this.send('touchMove', [...this.held]);
+    if (moved) {
+      await this.send('touchMove', [...this.held]);
+      // (Chromium hands a touch move to the page when the next input comes: a second move a tenth of a pixel on
+      // flushes the first one at once)
+      if (process.env.PT_FLUSH !== '0') await this.send('touchMove', [...this.held].map(([n, p]) => [n, { x: p.x + .1, y: p.y }]));
+    }
     if (moved || fresh.length) await this.confirm(target);
   }
   /**
@@ -109,6 +120,7 @@ export class TouchPlayer {
     const want = { steer: target.steer ? Math.round(target.steer.value * 100) : null, drive: target.drive ? Math.round(target.drive.value * 100) : null };
     const r = await this.s.page.evaluate((want) => window.__pt.touchWait(want, 1500), want);
     this.confirmMs = (this.confirmMs ?? 0) + r.ms;
+    if (!r.ok && process.env.PT_DEBUG) console.log('unconfirmed', JSON.stringify(want), JSON.stringify(r));
     if (!r.ok) { this.unconfirmed = (this.unconfirmed ?? 0) + 1; if (this.unconfirmed <= 5) this.errors.push(`stick did not follow: want ${JSON.stringify(want)}, game reads ${JSON.stringify(r.got)}`); }
     return r.ok;
   }

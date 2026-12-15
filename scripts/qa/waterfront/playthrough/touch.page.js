@@ -38,6 +38,14 @@ function keepFrames() { if (T.held) requestAnimationFrame(keepFrames); }
 /** A touch player has no R key: the Node side presses what the screen offers (the Reset button, or Menu > Return to route). */
 pt.onReset = (i) => { T.resetAsk = { tick: i?.simTick ?? 0, x: i?.car?.x ?? 0, z: i?.car?.z ?? 0 }; };
 
+// Where each stick's finger came down, as the game saw it (touch-driving.mjs takes its zero and its size there).
+T.starts = {};
+document.addEventListener('pointerdown', (e) => {
+  const pad = e.target?.closest?.('.thumbstick');
+  if (!pad || e.pointerType === 'mouse') return;
+  const r = pad.getBoundingClientRect(), name = pad.classList.contains('drive-stick') ? 'drive' : 'steer';
+  T.starts[name] = { x: e.clientX, y: e.clientY, size: name === 'drive' ? r.height : r.width, id: e.pointerId };
+}, true);
 function rectOf(el) {
   if (!el || el.hidden || !el.getClientRects().length) return null;
   const st = getComputedStyle(el);
@@ -54,7 +62,7 @@ function touchRects() {
 /** The Node side's look: what to touch now (and the boxes to touch), and a reset the bot asked for. */
 pt.touchTake = () => {
   const out = { pending: T.pending, reset: T.resetAsk, held: T.held };
-  if (T.pending) out.rects = touchRects();
+  if (T.pending) { out.rects = touchRects(); out.starts = { ...T.starts }; }
   T.pending = null;
   T.resetAsk = null;
   return out;
@@ -71,7 +79,7 @@ pt.touchRelease = (fingers = null) => {
  */
 pt.touchWait = (want, ms = 1500) => new Promise((done) => {
   const t0 = pt.realNow();
-  const read = () => [Number(document.getElementById('steering')?.value ?? 0), Number(document.getElementById('drive-stick')?.value ?? 0)];
+  const read = sticks;
   const ok = (got) => (want.steer === null || Math.abs(got[0] - want.steer) <= 3) && (want.drive === null || Math.abs(got[1] - want.drive) <= 3);
   const check = () => {
     const got = read();
@@ -92,7 +100,17 @@ pt.touchAgain = () => { T.key = ''; T.pedals = ''; return true; };
 // A stuck finding carries what the thumbs did: the fingers down and the sticks' values the game read.
 const takeFindings = pt.takeFindings;
 pt.takeFindings = () => takeFindings().map((f) => (f.type === 'stuck' || f.type === 'reset-pressed' ? { ...f, touch: { fingers: T.fingers ?? [],
-  steer: Number(document.getElementById('steering')?.value ?? 0), drive: Number(document.getElementById('drive-stick')?.value ?? 0), pedals: T.pedals ?? null } } : f));
+  steer: sticks()[0], drive: sticks()[1], pedals: T.pedals ?? null } } : f));
+
+/**
+ * The sticks' values as the game holds them, in percent. Not the range inputs' own value: a finger on a native
+ * range moves it too. The knob's --stick-offset is the game's value times 74 % (touch-driving.mjs display).
+ */
+function sticks() {
+  const off = (id, sign) => { const pad = document.getElementById(id)?.parentElement; const v = parseFloat(pad?.style.getPropertyValue('--stick-offset') || '0'); return Math.round(sign * v / .74) || 0; };
+  return [off('steering', 1), off('drive-stick', -1)];
+}
+pt.sticks = sticks;
 
 // ------------------------------------------------------------------ the layout look
 function visibleControl(el) {
@@ -157,7 +175,7 @@ pt.touchControls = () => {
 pt.views.touch = () => {
   const hint = document.getElementById('reset-hint');
   return {
-    steer: Number(document.getElementById('steering')?.value ?? 0), drive: Number(document.getElementById('drive-stick')?.value ?? 0),
+    steer: sticks()[0], drive: sticks()[1],
     resetHint: hint && !hint.hidden ? hint.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : null,
     interact: (() => { const b = document.getElementById('touch-interact'); return b && !b.hidden ? b.textContent.trim() : null; })(),
     holds: T.holds, changes: T.changes ?? 0, sent: T.sent, heldMs: Math.round(T.heldMs), scrollY, zoom: visualViewport ? +visualViewport.scale.toFixed(3) : 1,
