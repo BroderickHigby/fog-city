@@ -19,6 +19,8 @@
 // Cost: ALU only on Low (four value noises, a few dot products); one more texture read of the same 1 MB
 // scan on the levels with sun shadows. No new uniforms besides the city's fcNight, no new programs.
 // The coastal meadows (landscape/ground.js and blades.js) take the same sun response, weighted by turf cover.
+// On the levels with sun shadows the DataSF lawns also take LAWN_SKY (an irrigated green, gentler patches) and
+// LAWN_CANOPY (the canopy's reflection of the sky's light): ALU only; Low and the coastal meadows keep their look.
 
 /** Patch layout: noise wavelengths in metres, the noise bands of damp and dry ground, and their tints (linear RGB). */
 export const LAWN_PATCH = Object.freeze({
@@ -36,6 +38,40 @@ export const LAWN_PATCH = Object.freeze({
  * `glow` (linear RGB) the light the blades transmit when the eye looks toward the sun across them.
  */
 export const LAWN_SUN = Object.freeze({ hot: 0.32, hotWidth: 9, shade: 0.12, glow: Object.freeze([0.5, 0.8, 0.12]) });
+
+/**
+ * The DataSF lawns on the levels with the sky light and sun shadows (Medium and up; three defines USE_SHADOWMAP
+ * there, as for the tuft scale). There the sky is counted once (look/sky-fill.js), the clear sun is stronger and
+ * warmer against the fill and the grade keeps hues, so LAWN_PATCH's olive and its straw spots read
+ * yellow-brown by day, and the shaded lawn at dusk sinks to brown-black in the film curve's toe. Here:
+ *  - `green`, on the vertex green: an irrigated park lawn, fuller in green and lower in red (modelled through
+ *    ACES and the grade at about sRGB 109, 146, 75 in the clear afternoon sun at the Ferry Building: CIELAB hue
+ *    128 and chroma 42, between the olive of before, 119 and 35, and the old saturated 2.3:1 green, 131 and 47);
+ *  - patches as in LAWN_PATCH (same noise and shares), gentler: damp ground a deeper green, dry spots a lighter
+ *    yellow-green rather than straw, the growth mottle a few percent of fuller and thinner turf.
+ * Low keeps LAWN_PATCH and the vertex green as they are.
+ */
+export const LAWN_SKY = Object.freeze({
+  green: Object.freeze([0.84, 1.1, 0.96]),
+  damp: Object.freeze([0.8, 0.88, 0.87]),
+  dry: Object.freeze([1.32, 1.16, 1.04]),
+  sparse: Object.freeze([1.05, 0.94, 0.98]),
+  lush: Object.freeze([0.96, 1.06, 1.0]),
+});
+
+/**
+ * The canopy's reflection of the sky's light (same levels). A lawn is a layer of blades, not a matte plane: seen
+ * low across it, the eye meets the lit blade sides and none of the shaded gaps and thatch between them, so under
+ * diffuse light it is brighter than straight down (the "bowl" of measured grass BRDFs). The Ross-Thick volume
+ * kernel (the MODIS/Ross-Li canopy model), averaged over a uniform sky (cosine-weighted), is to within 0.012
+ * `fit[0] + fit[1] / (mu + fit[2])`, mu the cosine of the view against the vertical; its white-sky mean is
+ * `white`. `volume` is the volume share against the isotropic one (f_vol / f_iso: about 0.6 for grassland in
+ * green light, more for upright turf). The response, normalised so the lawn's albedo stays its mean over every
+ * view, scales the sky's diffuse light (hemisphere and environment) only: 0.87 seen from above, 1.0 at 54 degrees,
+ * 1.36 at 80, held at 1.49 from 84 degrees to the horizon (`muMin`: the turbid-layer model is extrapolated there,
+ * and measured lawns stop brightening as the blades shade one another). The sun keeps its own response (LAWN_SUN).
+ */
+export const LAWN_CANOPY = Object.freeze({ volume: 0.7, fit: Object.freeze([-0.458, 0.5756, 0.296] as const), white: 0.1892, muMin: 0.1 });
 
 /** Blade-scan scales (texture repeats per metre) and how far their detail reaches (pixel footprint in metres). */
 export const LAWN_SCAN = Object.freeze({
@@ -74,12 +110,28 @@ export function lawnPatches(x: number, z: number): { wide: number; mid: number; 
   return { wide, mid, small, damp, dry };
 }
 
-/** The lawn's patch tint at (x, z): a linear RGB multiplier, as the shaders compute it. */
-export function lawnPatchTint(x: number, z: number): [number, number, number] {
+/**
+ * The lawn's patch tint at (x, z): a linear RGB multiplier, as the shaders compute it. `sky`: the levels with the
+ * sky light (LAWN_SKY: its gentler patches and its green on the vertex colour).
+ */
+export function lawnPatchTint(x: number, z: number, sky = false): [number, number, number] {
   const { small, damp, dry } = lawnPatches(x, z);
+  const t = sky ? LAWN_SKY : { damp: LAWN_PATCH.damp.tint, dry: LAWN_PATCH.dry.tint, sparse: LAWN_PATCH.sparse, lush: LAWN_PATCH.lush, green: [1, 1, 1] };
   const out: [number, number, number] = [0, 0, 0];
-  for (let c = 0; c < 3; c++) out[c] = mix(1, LAWN_PATCH.damp.tint[c]!, damp) * mix(1, LAWN_PATCH.dry.tint[c]!, dry) * mix(LAWN_PATCH.sparse[c]!, LAWN_PATCH.lush[c]!, small);
+  for (let c = 0; c < 3; c++) out[c] = t.green[c]! * mix(1, t.damp[c]!, damp) * mix(1, t.dry[c]!, dry) * mix(t.sparse[c]!, t.lush[c]!, small);
   return out;
+}
+
+/** The diffuse-sky Ross-Thick kernel at mu = |cos| of the view against the vertical (LAWN_CANOPY.fit). */
+export function lawnCanopyKernel(mu: number): number {
+  const [a, b, c] = LAWN_CANOPY.fit;
+  return a + b / (clamp01(Math.abs(mu)) + c);
+}
+
+/** The multiplier on the lawn's diffuse sky light at mu (LAWN_CANOPY), as the shader computes it. */
+export function lawnCanopySky(mu: number): number {
+  const v = LAWN_CANOPY.volume;
+  return (1 + v * lawnCanopyKernel(Math.max(LAWN_CANOPY.muMin, Math.abs(mu)))) / (1 + v * LAWN_CANOPY.white);
 }
 
 /**
@@ -106,10 +158,34 @@ vec3 lawnPatchTint( vec2 p, out float small ) {
   small = lawnNoise( q * ${f(1 / LAWN_PATCH.smallM)} + 1.67 );
   float damp = 1.0 - smoothstep( ${f(LAWN_PATCH.damp.from)}, ${f(LAWN_PATCH.damp.to)}, wide * 0.7 + mid * 0.3 );
   float dry = smoothstep( ${f(LAWN_PATCH.dry.from)}, ${f(LAWN_PATCH.dry.to)}, mid * 0.65 + small * 0.2 + wide * 0.15 );
+  #ifdef USE_SHADOWMAP
+  // (LAWN_SKY) the levels with the sky light: an irrigated green, gentler patches
+  return ${v3(LAWN_SKY.green)} * mix( vec3( 1.0 ), ${v3(LAWN_SKY.damp)}, damp ) * mix( vec3( 1.0 ), ${v3(LAWN_SKY.dry)}, dry )
+    * mix( ${v3(LAWN_SKY.sparse)}, ${v3(LAWN_SKY.lush)}, small );
+  #else
   return mix( vec3( 1.0 ), ${v3(LAWN_PATCH.damp.tint)}, damp ) * mix( vec3( 1.0 ), ${v3(LAWN_PATCH.dry.tint)}, dry )
     * mix( ${v3(LAWN_PATCH.sparse)}, ${v3(LAWN_PATCH.lush)}, small );
+  #endif
 }
 `;
+
+/**
+ * After <lights_fragment_end> of the DataSF lawn surface and its blades (grass.ts; not the coastal meadows): the
+ * canopy's reflection of the sky's light (LAWN_CANOPY) on the levels with the sky light. ALU only.
+ */
+export const LAWN_CANOPY_GLSL = (() => {
+  const v = LAWN_CANOPY.volume, n = 1 + v * LAWN_CANOPY.white, [a, b, c] = LAWN_CANOPY.fit;
+  return /* glsl */ `
+#ifdef USE_SHADOWMAP
+{
+  // Seen low across the lawn the eye meets lit blade sides, not the gaps between them (Ross-Thick, lawn-look.ts).
+  vec3 lawnUpCanopy = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
+  float lawnMu = clamp( abs( dot( lawnUpCanopy, geometryViewDir ) ), ${f(LAWN_CANOPY.muMin)}, 1.0 );
+  reflectedLight.indirectDiffuse *= ${f((1 + v * a) / n)} + ${f((v * b) / n)} / ( lawnMu + ${f(c)} );
+}
+#endif
+`;
+})();
 
 /** The sun response (fragment shaders). Declares fcNight, which injectUniforms() supplies. */
 export const LAWN_SUN_GLSL = /* glsl */ `

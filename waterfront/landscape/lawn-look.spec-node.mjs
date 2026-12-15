@@ -179,3 +179,122 @@ test('the coastal blade and turf shaders compile as GLSL ES 3.00', { skip: !canC
     assert.equal(compile(patchTurfLight(patchCoastalGround(standardShader())), { shadows, color: false, doubleSided: false, map: true, alphaTest: true }), '', 'turf shadows=' + shadows);
   }
 });
+
+// ---------------------------------------------------------------- the levels with the sky light (r3-lawn 2026-12-15)
+// Medium and up (three defines USE_SHADOWMAP): LAWN_SKY's irrigated green and gentler patches, and the canopy's
+// reflection of the sky's light (LAWN_CANOPY). Low keeps LAWN_PATCH, the vertex green and plain Lambert sky light.
+import { LAWN_SKY, LAWN_CANOPY, LAWN_CANOPY_GLSL, LAWN_PATCH_GLSL, lawnCanopyKernel, lawnCanopySky } from '../../src/render/lawn-look.ts';
+
+/** CIELAB lightness, chroma and hue (degrees) of a linear sRGB colour (D65). */
+function lab([r, g, b]) {
+  const X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089;
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const L = 116 * f(Y) - 16, A = 500 * (f(X) - f(Y)), B = 200 * (f(Y) - f(Z));
+  return { L, C: Math.hypot(A, B), h: (Math.atan2(B, A) * 180) / Math.PI };
+}
+/** Keep the USE_SHADOWMAP side (`shadows`) or the other of every #ifdef USE_SHADOWMAP block; other blocks stay. */
+function resolveShadows(src, shadows) {
+  const out = [], stack = [];
+  for (const line of src.split('\n')) {
+    const t = line.trim();
+    if (/^#if/.test(t)) { const own = t === '#ifdef USE_SHADOWMAP'; stack.push({ own, on: own ? shadows : true }); if (own) continue; }
+    else if (t === '#else' && stack.at(-1)?.own) { stack.at(-1).on = !shadows; continue; }
+    else if (t === '#endif') { const top = stack.pop(); if (top?.own) continue; }
+    if (stack.every((s) => s.on)) out.push(line);
+  }
+  return out.join('\n');
+}
+const v3s = (c) => `vec3( ${c.map((v) => (Number.isInteger(v) ? v.toFixed(1) : String(v))).join(', ')} )`;
+
+test('Medium and up: an irrigated park green between the olive of before and the old saturated green', () => {
+  const olive = LAWN_GREEN.toArray(), green = olive.map((c, i) => c * LAWN_SKY.green[i]);
+  const old = new T.Color(0x496e34).toArray();   // the saturated 2.3:1 green the photographed olive replaced
+  const [o, g, s] = [olive, green, old].map(lab);
+  assert.ok(g.h > o.h + 4 && g.h < s.h, `hue ${o.h.toFixed(1)} -> ${g.h.toFixed(1)} (old ${s.h.toFixed(1)})`);
+  assert.ok(g.C > o.C && g.C < s.C, `chroma ${o.C.toFixed(1)} -> ${g.C.toFixed(1)} (old ${s.C.toFixed(1)})`);
+  assert.ok(g.L >= o.L && g.L < s.L, `lightness ${o.L.toFixed(1)} -> ${g.L.toFixed(1)} (old ${s.L.toFixed(1)})`);
+  // still a lawn's albedo: green channel about a tenth (measured turf 0.09 to 0.13), red well under it
+  assert.ok(green[1] > 0.1 && green[1] < 0.13 && green[1] / green[0] > 1.8 && green[1] / green[0] < 2.3, green.join(' '));
+});
+
+test('Medium and up: the same patches, gentler: deeper damp green, yellow-green dry spots, never straw', () => {
+  const base = LAWN_GREEN.toArray().map((c, i) => c * LAWN_SKY.green[i]);
+  let n = 0, lum = 0, lo = Infinity, hi = 0, worst = Infinity, spread = 0;
+  for (const [x, z] of ground(2.3)) {
+    const t = lawnPatchTint(x, z, true), c = t.map((v, i) => LAWN_GREEN.toArray()[i] * v), l = luminance(c) / luminance(base);
+    n++; lum += l; spread += (l - 1) ** 2; lo = Math.min(lo, l); hi = Math.max(hi, l);
+    worst = Math.min(worst, c[1] / Math.max(c[0], c[2]));
+  }
+  assert.ok(Math.abs(lum / n - 1) < 0.02, 'mean brightness kept: ' + lum / n);
+  const sd = Math.sqrt(spread / n);
+  assert.ok(sd > 0.035 && sd < 0.1, 'gentle but visible variation: ' + sd);
+  assert.ok(lo > 0.75 && hi < 1.3, `range ${lo.toFixed(2)}..${hi.toFixed(2)}`);
+  assert.ok(worst > 1.45, 'the driest spot stays green: G/R ' + worst);
+  const [dr, dg, db] = LAWN_SKY.dry, [wr, wg, wb] = LAWN_SKY.damp;
+  assert.ok(dr > dg && dg > db && db >= 1, 'dry: lighter, toward yellow-green');
+  assert.ok(wr < wg && wg < 1 && wb < 1 && wb <= wg, 'damp: darker, a deeper green (red falls most)');
+  assert.ok(LAWN_SKY.lush[1] > 1 && LAWN_SKY.lush[0] < 1 && LAWN_SKY.sparse[1] < 1 && LAWN_SKY.sparse[0] > 1, 'fuller turf greener, thin turf warmer');
+  // Low (no sun shadows) keeps the patches and green it had
+  for (const [x, z] of [[3, 4], [-120, 20], [907.5, -33]]) assert.deepEqual(lawnPatchTint(x, z), lawnPatchTint(x, z, false));
+});
+
+/** Ross-Thick volume kernel (Roujean 1992 / Ross-Li), its mean over a uniform sky (cosine-weighted), by quadrature. */
+function rossThickSky(mu) {
+  const tv = Math.acos(mu), N = 90, M = 72;
+  let s = 0, w = 0;
+  for (let i = 0; i < N; i++) {
+    const ti = ((i + 0.5) / N) * (Math.PI / 2), wi = Math.cos(ti) * Math.sin(ti);
+    for (let j = 0; j < M; j++) {
+      const phi = ((j + 0.5) / M) * 2 * Math.PI;
+      const cx = Math.cos(ti) * Math.cos(tv) + Math.sin(ti) * Math.sin(tv) * Math.cos(phi), xi = Math.acos(Math.min(1, Math.max(-1, cx)));
+      s += wi * (((Math.PI / 2 - xi) * Math.cos(xi) + Math.sin(xi)) / (Math.cos(ti) + Math.cos(tv)) - Math.PI / 4); w += wi;
+    }
+  }
+  return s / w;
+}
+
+test('the canopy sky light: the Ross-Thick kernel under a uniform sky, normalised to the lawn\'s albedo', () => {
+  for (const mu of [0.05, 0.12, 0.2, 0.35, 0.5, 0.7, 0.9, 1]) {
+    const exact = rossThickSky(mu);
+    assert.ok(Math.abs(lawnCanopyKernel(mu) - exact) < 0.02, `mu ${mu}: fit ${lawnCanopyKernel(mu).toFixed(3)} exact ${exact.toFixed(3)}`);
+  }
+  // The lawn's albedo is its mean over every view: the cosine-weighted mean of the response is 1.
+  let m = 0;
+  for (let i = 0; i < 2000; i++) { const mu = (i + 0.5) / 2000; m += lawnCanopySky(mu) * 2 * mu / 2000; }
+  assert.ok(Math.abs(m - 1) < 0.01, 'mean over views ' + m);
+  const at = (deg) => lawnCanopySky(Math.cos((deg * Math.PI) / 180));
+  assert.ok(at(0) > 0.85 && at(0) < 0.9, 'from above ' + at(0));
+  assert.ok(Math.abs(at(54) - 1) < 0.03, 'at 54 degrees ' + at(54));
+  assert.ok(at(80) > 1.3 && at(80) < 1.45, 'at 80 degrees ' + at(80));
+  assert.ok(LAWN_CANOPY.volume >= 0.5 && LAWN_CANOPY.volume <= 0.9, 'grassland to upright turf');
+  let prev = Infinity;
+  for (let mu = 0; mu <= 1.0001; mu += 0.01) { const v = lawnCanopySky(mu); assert.ok(Number.isFinite(v) && v > 0.8 && v < 1.55 && v <= prev, String(mu)); prev = v; }
+  assert.equal(lawnCanopySky(0), lawnCanopySky(LAWN_CANOPY.muMin), 'held near the horizon, where the model is extrapolated');
+  assert.equal(lawnCanopySky(-0.3), lawnCanopySky(0.3), 'either side of the lawn');
+});
+
+test('the canopy chunk is the mirror\'s formula, sky light only, on the levels with sun shadows', () => {
+  const m = LAWN_CANOPY_GLSL.match(/indirectDiffuse \*= ([\d.]+) \+ ([\d.]+) \/ \( lawnMu \+ ([\d.]+) \);/);
+  assert.ok(m, LAWN_CANOPY_GLSL);
+  assert.match(LAWN_CANOPY_GLSL, new RegExp(`float lawnMu = clamp\\( abs\\( dot\\( lawnUpCanopy, geometryViewDir \\) \\), ${LAWN_CANOPY.muMin}, 1\\.0 \\);`));
+  for (const mu of [0.1, 0.3, 0.6, 1]) assert.ok(Math.abs(+m[1] + +m[2] / (mu + +m[3]) - lawnCanopySky(mu)) < 1e-4, String(mu));
+  assert.ok(!/directDiffuse|\bdiscard\b|dFdx|dFdy|texture|\bfor\s*\(/.test(LAWN_CANOPY_GLSL.replace(/indirectDiffuse/g, '')));
+  assert.equal(resolveShadows(LAWN_CANOPY_GLSL, false).trim(), '', 'nothing on Low');
+});
+
+test('Low keeps its lawn shaders; Medium and up get the sky look; the coastal meadows neither', () => {
+  for (const name of ['grass-surface', 'grass-blades']) {
+    const s = patched(true, name);
+    const low = resolveShadows(s.vertexShader + s.fragmentShader, false), sky = resolveShadows(s.vertexShader + s.fragmentShader, true);
+    assert.ok(!low.includes('lawnMu') && !low.includes(v3s(LAWN_SKY.green)) && !low.includes(v3s(LAWN_SKY.dry)), name + ': Low has no sky look');
+    assert.ok(sky.includes('lawnMu') && sky.includes('indirectDiffuse *='), name + ': the canopy sky light');
+    assert.ok(sky.includes(v3s(LAWN_SKY.green)) && !sky.includes(v3s(LAWN_PATCH.dry.tint)), name + ': the sky patches');
+  }
+  // Low's patch function is LAWN_PATCH's, term for term
+  const lowPatch = resolveShadows(LAWN_PATCH_GLSL, false);
+  for (const c of [LAWN_PATCH.damp.tint, LAWN_PATCH.dry.tint, LAWN_PATCH.sparse, LAWN_PATCH.lush]) assert.ok(lowPatch.includes(v3s(c)));
+  assert.ok(!lowPatch.includes(v3s(LAWN_SKY.green)));
+  // Marina Green, Crissy Field, Fort Mason: their own turf and blades, untouched
+  const coastal = [patchBladeShader(standardShader()), patchTurfLight(patchCoastalGround(standardShader()))];
+  for (const s of coastal) assert.ok(!(s.vertexShader + s.fragmentShader).includes('lawnMu') && !(s.vertexShader + s.fragmentShader).includes(v3s(LAWN_SKY.green)));
+});
