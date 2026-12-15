@@ -32,7 +32,7 @@ import { ROOF_STEP_M, circleBlocked, circleBlockedBand, meshGroundHeight, surfac
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
-import { recoveryPose, clearTourLane, createTourStallMonitor } from './recovery.mjs';
+import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
 import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
 import { loadWorld, waterfrontCurbs } from './world.mjs';
 import {
@@ -767,7 +767,7 @@ async function start() {
   const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);
   const updateBusinesses=createBusinessFronts(scene);
   const passing = createTourPassing();
-  const tourStall = createTourStallMonitor();
+  const tourStall = createTourStallMonitor(), standoff = createStandoffMonitor();
   // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
   // (a stop whose kerb is not planned yet is booked only out of sight of the cab: its cars are planned round it unseen)
   const standingKerbCars = (box) => city?.streetLife?.standingCars?.(box) ?? [];
@@ -2302,7 +2302,9 @@ async function start() {
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
-    if (tourStall.step(car, tryingToDrive, DT)) {
+    // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
+    const standingOff = standoff.step(car, mode === 'tour' && !walking.player && !handlingDoor && !standStill ? waitingFor : null, waitingFor === 'traffic' && facedByTraffic(car, traffic.vehicles), DT);
+    if (tourStall.step(car, tryingToDrive, DT) || standingOff) {
       const people = [...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]
         .map(person => ({x:person.x, z:person.z, r:.35}));
       const open = clearTourLane(navigation, pos.s, stop, world, ground,
