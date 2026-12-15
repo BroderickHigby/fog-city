@@ -5,6 +5,7 @@
 //  - decalMaterial: one mesh of road wear (asphalt patches, manholes, drain grates, oil lines, faded old paint).
 //  - hedgeTexture: a leaf canvas for the Pier 5 hedge.
 import * as T from 'three';
+import { ROAD_OVERLAY_LIGHT_KEY, lightRoadOverlay } from '../night-lights/road-light.js';
 
 export const NOISE = `
 float srHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -58,8 +59,9 @@ export function greenLaneMaterial() {
   keep = mix(keep, smoothstep(0., .02, edge), far);
   diffuseColor.a *= keep * mix(.95, .9, bare);
 }`);
+    lightRoadOverlay(shader, 'vSrWorld'); // lit by the street lamps as the asphalt under it is
   };
-  m.customProgramCacheKey = () => 'fc-street-repairs-green-v2';
+  m.customProgramCacheKey = () => 'fc-street-repairs-green-v2' + ROAD_OVERLAY_LIGHT_KEY;
   return m;
 }
 
@@ -171,8 +173,9 @@ float srMetal = 0.;
   diffuseColor.a *= a;
 }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = max(metalnessFactor, srMetal);`);
+    lightRoadOverlay(shader, 'vSrWorld'); // a patch under a street lamp is lit as the asphalt round it is
   };
-  m.customProgramCacheKey = () => 'fc-street-repairs-wear-v1';
+  m.customProgramCacheKey = () => 'fc-street-repairs-wear-v1' + ROAD_OVERLAY_LIGHT_KEY;
   return m;
 }
 

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { ROAD_OVERLAY_LIGHT_KEY, lightRoadOverlay } from '../night-lights/road-light.js';
 
 // Worn road paint: lane stripes (markings.js), crosswalk bars and stop bars (fc:road-paint via
 // city.js paintForCell) and the Third Street red transit lane (soma-streets/transit-lane.js).
@@ -119,8 +120,10 @@ vec3 paintN = texture2D(paintNormal, paintUv).xyz * 2. - 1.;
 normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3(paintN.x, 0., paintN.y)));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
+    // Paint under a street lamp is lit as the asphalt round it is (night-lights/road-light.js).
+    lightRoadOverlay(shader, 'vPaintWorld');
   };
-  material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}`;
+  material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}${ROAD_OVERLAY_LIGHT_KEY}`;
   material.needsUpdate = true;
   return material;
 }
