@@ -120,6 +120,8 @@ public struct SceneManifest: Decodable {
         public var radio: [Track]
         /// host id -> guide place id -> file
         public var guide: [String: [String: String]]
+        /// The web game's recorded kerb and crash clips: clip id (a "sound" event's SoundLayer.clip) -> file.
+        public var contact: [String: String]?
     }
     /// The race as drawn (export-scene.mjs): the field's cars from the game's fleet models in their
     /// drivers' paint, the game's NOS bottle and the gate at the line.

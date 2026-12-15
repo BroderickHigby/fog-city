@@ -77,6 +77,10 @@ final class AppModel {
     /// -sceneryDrawM 300: the same for the street scenery's chunks (scenery.json drawM).
     let sceneryDrawM: Double? = UserDefaults.standard.object(forKey: "sceneryDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "sceneryDrawM")
 
+    /// -contactGainDb -6: the kerb and crash recordings this many decibels under their own level
+    /// (0, the default: as the game's plans set them), to balance against the cab's hum by ear on the headset.
+    let contactGainDb: Double = UserDefaults.standard.object(forKey: "contactGainDb") == nil ? 0 : UserDefaults.standard.double(forKey: "contactGainDb")
+
     var reduceMotion: Bool { comfort.reduceMotion(system: systemReduceMotion) }
 
     enum Keys {

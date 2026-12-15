@@ -5,8 +5,10 @@
 // the driving surface (waterfront/landscape/driving-surface.mjs), the knock-over props
 // (waterfront/breakable-props.mjs), the course progress and put-back (waterfront/race/course.mjs),
 // keyboard steering (waterfront/keyboard-steering.mjs), the Ride Along driver (waterfront/journey.mjs
-// tourInput) and the body pose (waterfront/driving-pose.mjs). The opening race around the car (the
-// count, the rivals, the race tune, drift, NOS and the line) is race-session.mjs, the same way.
+// tourInput) and the body pose (waterfront/driving-pose.mjs). What the cab strikes and which recorded
+// clip that plays (waterfront/contact-effects: impacts.mjs, kerb-sounds.mjs, crash-sounds.mjs). The
+// opening race around the car (the count, the rivals, the race tune, drift, NOS and the line) is
+// race-session.mjs, the same way.
 //
 // It runs unchanged in Node (visionos/tests) and, bundled by visionos/tools/build-core.mjs, in
 // JavaScriptCore inside the visionOS app (visionos/FogCityVision/DriveCore.swift). Pure: no
@@ -21,6 +23,9 @@ import { createDrivingSurface } from '../../waterfront/landscape/driving-surface
 import { carLimits, stepCarBody, hitClosing } from '../../waterfront/race/car-step.mjs';
 import { restingSuspension, wheelSupports } from '../../waterfront/suspension.mjs';
 import { collisionJolt } from '../../waterfront/contact-effects/jolt.mjs';
+import { createImpactTracker } from '../../waterfront/contact-effects/impacts.mjs';
+import { kerbPlan, underbodyLoop, KERB_CLIPS } from '../../waterfront/contact-effects/kerb-sounds.mjs';
+import { crashPlan, CRASH_CLIPS } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
 import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
@@ -36,7 +41,7 @@ import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 3;
+export const CORE_VERSION = 4;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -54,6 +59,25 @@ export const MANUAL = Object.freeze({
   /** A trigger counts as the hand brake above this (main.js: pad.buttons[5].value > .5). */
   handbrakeOn: 0.5,
 });
+
+/**
+ * How the game's impact voice plays a hit (waterfront/contact-effects/voices.js createImpactVoices,
+ * which needs a Web Audio context): each kind's level and the pan narrowed inside the cab.
+ * Mirrored here because voices.js keeps them inline;
+ * visionos/tests/drift-guard.spec-node.mjs fails when voices.js changes them, and
+ * visionos/tests/sounds.spec-node.mjs plays every impact of a drive through voices.js itself.
+ */
+export const CONTACT_VOICE = Object.freeze({
+  kindGain: Object.freeze({ wall: 0.9, post: 0.8, vehicle: 0.9, streetcar: 0.95, cone: 1, curb: 0.9, landing: 0.8 }),
+  /** A kind without a level of its own. */
+  otherGain: 0.8,
+  /** A clip's gain is over the voice's level, never under this share of it. */
+  minLevel: 0.05,
+  /** The pan inside the cab (the bonnet view: the seat this app drives from). */
+  inCarPan: 0.6,
+});
+/** The recorded clips a 'sound' event's layers name (the game's public/audio/<clip>.mp3). */
+export const CONTACT_CLIPS = Object.freeze([...KERB_CLIPS, ...CRASH_CLIPS]);
 
 /**
  * Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
@@ -75,6 +99,9 @@ export const FRAME_FIELDS = Object.freeze([
   // The waypoints: the next arrow gate ahead (its index in raceInfo().arrows.gates, -1: none), and
   // whether the gates and boards show (from the count to the line).
   'nextArrow', 'arrowsOn',
+  // The floor sliding on a kerb, heard under the cab (kerb-sounds.mjs underbodyLoop): the recorded
+  // loop's gain (0: silent) and its playback rate.
+  'scrapeGain', 'scrapeRate',
 ]);
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
@@ -171,6 +198,8 @@ export function createDriveCore(source, options = {}) {
   let engine = null, hum = driveMix(0, 0);
   let speedHistory = [];
   let hitSpeed = 0;
+  // What the cab strikes, for the ear (street-audio.js: its impact tracker and, in voices.js, the count of recorded strikes).
+  let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
   const bodyFilter = createBodyFilter();
 
   function place(pose, speed = 0) {
@@ -198,6 +227,26 @@ export function createDriveCore(source, options = {}) {
     hum = driveMix(0, 0);
     place(startPose());
     hitSpeed = 0;
+    impacts = createImpactTracker();
+    strikes = 0;
+    scrapeLoop = null;
+  }
+
+  /**
+   * One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
+   * the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain the listener hears
+   * before the master. A kind with no recording (a cone) has no layers: the game synthesises it.
+   */
+  function contactSound(event) {
+    const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);
+    if (plan) strikes++;
+    const kindGain = CONTACT_VOICE.kindGain[event.kind] ?? CONTACT_VOICE.otherGain;
+    const heard = clamp(event.gain ?? event.level, 0, 1);
+    return {
+      type: 'sound', kind: event.kind, ...(event.sub ? { sub: event.sub } : {}), level: event.level, gain: event.gain, speed: event.speed,
+      x: event.x, z: event.z, pan: (event.pan ?? 0) * CONTACT_VOICE.inCarPan, behind: Boolean(event.behind),
+      layers: (plan?.layers ?? []).map((l) => ({ clip: l.clip, gain: (l.gain / Math.max(CONTACT_VOICE.minLevel, heard)) * heard * kindGain, rate: l.rate, delay: l.delay })),
+    };
   }
 
   /**
@@ -294,6 +343,10 @@ export function createDriveCore(source, options = {}) {
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     breakables.update(contacts);
     race?.impacts(contacts);
+    // (main.js step: streetAudio.contact, heard from inside the cab)
+    const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
+    for (const event of heard.events) events.push(contactSound(event));
+    scrapeLoop = underbodyLoop(heard.scrape);
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -453,6 +506,7 @@ export function createDriveCore(source, options = {}) {
       torque: engine?.torque ?? 0, humHz: hum.rootHz, humGain: hum.tone, tyreGain: hum.tyre,
       tyreCutoff: hum.tyreCutoff, toneCutoff: hum.toneCutoff,
       ...(race ? race.frame(car) : NO_RACE),
+      scrapeGain: scrapeLoop?.gain ?? 0, scrapeRate: scrapeLoop?.rate ?? 1,
     };
   }
 
@@ -462,7 +516,7 @@ export function createDriveCore(source, options = {}) {
     return FRAME_FIELDS.map((k) => finite(f[k]));
   }
 
-  /** Events since the last call: the car's (hit, land, topple, recover) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
+  /** Events since the last call: the car's (hit, land, topple, recover, sound) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
   function takeEvents() {
     const out = race ? [...events, ...race.takeEvents()] : events;
     events = [];

@@ -16,7 +16,8 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
 - **Rules.** `tools/build-core.mjs` bundles the web game's own driving modules (the car body
   step, surface and kerb contact, grounding, suspension, collisions and jolts, knockable props,
   race progress, respawn and stuck help, the Ride Along driver used for assisted driving, the
-  cab's render pose and body filter, the electric powertrain and its hum mix) into one plain
+  cab's render pose and body filter, the electric powertrain and its hum mix, the impact
+  tracker and the plans that pick a recorded kerb or crash clip for each strike) into one plain
   script, `FogCityVision/Resources/DriveCore.js`. The app runs it in JavaScriptCore at the
   game's fixed 60 Hz through `core/bridge.mjs` (flat number arrays, no per-tick JSON).
   `core/drive-core.mjs` is only glue: it wires those modules together the way
@@ -173,6 +174,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Crown also leaves the immersive space.
 - **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
   Bay FM's playlist through a light car-radio filter, and the guide's landmark lines.
+- **What the cab strikes.** The web game's own recordings (`public/audio`: a tyre tapping,
+  climbing or dropping off a kerb, the suspension's clunk, a bumper's knock, sheet metal
+  folding, the full crash, glass, the floor scraping on stone). Each tick the core hears the
+  car's contacts with the game's impact tracker (`contact-effects/impacts.mjs`) and picks the
+  clips with the game's plans (`kerb-sounds.mjs`, `crash-sounds.mjs`): which recording, how
+  loud, at what pitch, and the clunk or the crunch a moment after. A "sound" event carries
+  that to the app, which starts the clips where the strike was, in the world: a tyre on the
+  kerb is heard at that wheel and a wall at the bumper that met it, and it stays there when
+  the head turns. The floor sliding on a kerb is the game's recorded loop under the cab.
+  Launch option `-contactGainDb -6` plays all of it that much quieter.
 
 ## Commands
 
@@ -237,6 +248,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the mirrored input mapping and contact wiring still match `waterfront/main.js`, and the
     ground conform and road drape still match `waterfront/city.js` and
     `src/render/tile-streamer.ts`;
+  - what the cab strikes: every impact of the representative drive (56 kerb strikes, two
+    walls, a palm) is played through the game's own Web Audio voice (`voices.js`, on a context
+    that records what it starts) and the core's "sound" event names the same clips at the same
+    gain, rate, delay and pan; the kerb is heard under the tyre that struck it, the wall at
+    15 m/s is the full crash with its crunch a moment later, a clean road is silent; a rival's
+    panel is a car hit with glass when it is hard and fast; a palm struck too slowly to fall is
+    a pole's knock; a race repeats note for note after a reset; the scene carries all twelve
+    recordings byte for byte; and the few lines mirrored from `voices.js` and
+    `street-audio.js` are still theirs;
   - the race: the slice's course, grid, field and cells are the game's; the core's race tick
     beside the game's headless `runFieldRace` puts 8 cars (and 4, another seed) in the same
     place tick for tick; a representative race (the count, a launch, a drift, a crash and a
@@ -278,7 +298,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   record for the next race, follow the arrows up the course (23 gates each bright in turn, the
   bend called "Left" from four seconds out down to 10 m, each of the five corners with its
   brake call and its arrow's lean, the board's shrink rule), list what VoiceOver is told
-  through a paused and resumed race (each turn's side once, every corner's brake call), and
+  through a paused and resumed race (each turn's side once, every corner's brake call), hear
+  the kerb and the wall of the reference drive's opening as the same clips Node hears, and
   time a race tick with 1, 3 and 7
   rivals (also with the JIT off). The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
@@ -302,7 +323,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 54 of 54 pass with the whole opening course in; every export is fresh. On the
+- Node checks: 60 of 60 pass with the whole opening course and the contact sounds in; every
+  export is fresh. On the
   whole course the game's test driver wins against three rivals in 1:54.7, the core beside the
   game's own headless race is equal on every one of 6,824 ticks with eight cars, and the
   assisted sightseeing drive reaches Marina Boulevard in 6:19 at 30 mph with no put-back.
@@ -373,7 +395,12 @@ The cloud cannot measure or judge these:
    crash fade.
 6. **Input**: a paired game controller (PS5/Xbox), look and pinch on the dashboard panels,
    the Digital Crown exit, pause from the controller's Menu button.
-7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking.
+7. **Audio**: hum and tyre level against Bay FM, spatial placement, guide ducking. The kerb
+   and crash recordings have never been heard from the app: their level against the hum
+   (`-contactGainDb`; the web game lifts its impacts 2.2 times into a limiter, the app plays
+   them as its plans set them), that RealityKit plays them from the wheel or bumper that
+   struck, and whether the cab's interior should muffle them as the web game's 3 kHz filter
+   does.
 8. **The race**: the tick's cost during the race with three rivals and with all seven (every
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
@@ -429,9 +456,13 @@ litter bins would be the first thing to make if it does not.
 The bottle's label and the banner's word were captured on Linux, so their typeface is that
 machine's stand-in for the "Arial Black" the game names (re-run `capture-race-art.mjs` on a Mac
 for the Mac's own). The bottles have no far-off beam and
-road ring (the game draws those with a custom shader). The start chimes are the race's only
-sound, as in the web game (it has no NOS burst, drift or contact sounds either); Dax's recorded
-voice lines are not carried, only their captions. There is no crowd, and no best-time ghost or
+road ring (the game draws those with a custom shader). The start chimes are the race's own
+sound, as in the web game (it has no NOS burst or drift sounds either); Dax's recorded
+voice lines are not carried, only their captions. Of the contact sounds the recordings are
+carried and the game's synthesised layers are not: the quiet thump it keeps under each
+recording, the grind of a wall or a panel scraped along, and the knock of a street sign going
+over, which the game synthesises alone (a sign falls silently here). The cab's interior does
+not muffle them. There is no crowd, and no best-time ghost or
 leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
 every frame. The rivals are the fleet's mid-detail models
 without head or brake lights.

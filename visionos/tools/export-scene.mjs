@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -931,6 +931,16 @@ export async function exportScene(id = 'embarcadero') {
       files.set(file, readFileSync(src));
       audio.guide[host.id][place.id] = file;
     }
+  }
+  // The recorded kerb and crash clips the core's 'sound' events name (waterfront/street-audio.js
+  // fetches them as audio/<clip>.mp3 from public/).
+  audio.contact = {};
+  for (const clip of CONTACT_CLIPS) {
+    const src = new URL(`public/audio/${clip}.mp3`, root);
+    if (!existsSync(src)) throw new Error(`no recording public/audio/${clip}.mp3 for the contact sound ${clip}`);
+    const file = `audio/contact/${clip}.mp3`;
+    files.set(file, readFileSync(src));
+    audio.contact[clip] = file;
   }
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);

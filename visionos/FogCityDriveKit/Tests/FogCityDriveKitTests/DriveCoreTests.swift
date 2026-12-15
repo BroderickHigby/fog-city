@@ -7,7 +7,13 @@ import XCTest
 final class DriveCoreTests: XCTestCase {
     struct Reference: Decodable {
         struct Step: Decodable { var ticks: Int; var call: [Double] }
-        struct Event: Decodable { var tick: Int; var type: String }
+        struct Event: Decodable {
+            var tick: Int
+            var type: String
+            var layers: [SoundLayer]?
+            /// The tick, the event and, for a sound, its clips.
+            var line: String { DriveCoreTests.line(tick, type, layers) }
+        }
         var fields: [String]
         var poseFields: [String]
         var every: Int
@@ -20,6 +26,10 @@ final class DriveCoreTests: XCTestCase {
     }
 
     func makeCore() throws -> DriveCore { try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice) }
+
+    static func line(_ tick: Int, _ type: String, _ layers: [SoundLayer]?) -> String {
+        "\(tick):\(type)" + (layers.map { ":" + $0.map(\.clip).joined(separator: "+") } ?? "")
+    }
 
     static func input(_ call: [Double]) -> DriveInput {
         let a = call[1], b = call[2], c = call[3], d = call[4], e = call[5]
@@ -54,7 +64,7 @@ final class DriveCoreTests: XCTestCase {
             let input = DriveCoreTests.input(step.call)
             for _ in 0..<step.ticks {
                 let frame = core.step(input)
-                events += core.takeEvents().map { "\(tick):\($0.type)" }
+                events += core.takeEvents().map { DriveCoreTests.line(tick, $0.type, $0.layers) }
                 if tick % ref.every == 0 {
                     let want = ref.frames[sample]
                     let pose = core.pose(alpha: 0.5, dt: 1.0 / 90.0)
@@ -69,7 +79,7 @@ final class DriveCoreTests: XCTestCase {
                 tick += 1
             }
         }
-        let wantEvents = ref.events.map { "\($0.tick):\($0.type)" }
+        let wantEvents = ref.events.map(\.line)
         print("JSC replay: \(tick) ticks; first divergence at tick \(firstDivergence.map(String.init) ?? "none"); worst position error \(worstPosition) m (first 10 s: \(worstEarly) m); events \(events) vs \(wantEvents)")
         XCTAssertEqual(tick, ref.ticks)
         XCTAssertLessThan(worstEarly, 1e-6, "the first ten seconds drive the same under JavaScriptCore")
@@ -83,6 +93,91 @@ final class DriveCoreTests: XCTestCase {
         } else {
             XCTAssertLessThan(worstPosition, 25, "a last-bit divergence stays a nudge, not a different route")
         }
+    }
+
+    /// What the cab strikes names the web game's own recordings (the clips, gains, rates and delays
+    /// its code picks): the representative drive's first seventeen seconds, Ride Along's driver and
+    /// then the controller onto the promenade kerb on the right and into the wall behind the palms,
+    /// as Node hears them (visionos/tests/sounds.spec-node.mjs).
+    func testAStrikeNamesTheGamesRecordings() throws {
+        let core = try makeCore()
+        let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
+        let files = try XCTUnwrap(manifest.audio.contact, "the scene carries the contact clips")
+        XCTAssertEqual(files.count, 12)
+        XCTAssertNotNil(files[ContactSound.scrapeClip], "the underbody loop")
+        var sounds: [(tick: Int, event: DriveEvent)] = []
+        var carY = 0.0, scraped: [Int] = []
+        for tick in 0..<1050 {
+            let input: DriveInput = tick < 840 ? .assist(cruise: 0, gas: 1, brake: 0, lane: 0)
+                : tick < 960 ? .pad(stickX: 0.85, rt: 0.8, lt: 0, rb: 0, rs: false) : .pad(stickX: 0, rt: 0, lt: 1, rb: 0, rs: false)
+            let frame = core.step(input)
+            carY = frame[.y]
+            if frame[.scrapeGain] > 0 {
+                // (the floor touches the kerb's edge as the body dips onto it: the recorded loop, for a tick)
+                scraped.append(tick)
+                XCTAssertTrue(frame[.scrapeGain] <= 0.62 && frame[.scrapeRate] >= 0.82 && frame[.scrapeRate] <= 1.27, "tick \(tick): \(frame[.scrapeGain]) \(frame[.scrapeRate])")
+            } else {
+                XCTAssertEqual(frame[.scrapeGain], 0)
+                XCTAssertEqual(frame[.scrapeRate], 1)
+            }
+            for event in core.takeEvents() where event.type == "sound" { sounds.append((tick, event)) }
+        }
+        print("contact sounds: " + sounds.map { DriveCoreTests.line($0.tick, $0.event.kind ?? "?", $0.event.layers) }.joined(separator: " "))
+        XCTAssertGreaterThanOrEqual(sounds.first?.tick ?? 0, 840, "a clean road is silent")
+        XCTAssertTrue(scraped.count <= 4 && scraped.allSatisfy { $0 > 900 && $0 < 960 }, "the floor scrapes only as the cab mounts the kerb: \(scraped)")
+        for (_, event) in sounds {
+            let layers = try XCTUnwrap(event.layers)
+            XCTAssertFalse(layers.isEmpty)
+            for layer in layers {
+                XCTAssertNotNil(files[layer.clip], "the scene has \(layer.clip)")
+                XCTAssertTrue(layer.gain > 0 && layer.gain <= 1 && layer.rate > 0.6 && layer.rate < 1.4 && layer.delay >= 0 && layer.delay < 0.05, "\(layer)")
+            }
+            XCTAssertLessThanOrEqual(abs(event.pan ?? 9), 0.6, "the pan inside the cab")
+        }
+        // the four tyres climb the kerb, the right front first: the strike and, a beat later, the suspension's clunk
+        let climbs = sounds.map(\.event).filter { $0.kind == "curb" && $0.sub == "climb" }
+        XCTAssertEqual(climbs.count, 4)
+        let first = try XCTUnwrap(climbs.first)
+        XCTAssertGreaterThan(first.pan ?? 0, 0.2)
+        XCTAssertEqual(first.behind, false)
+        let strike = try XCTUnwrap(first.layers)
+        XCTAssertEqual(strike.map(\.clip), ["kerb-climb-1", "kerb-clunk"])
+        XCTAssertEqual(strike.map(\.delay), [0, 0.015])
+        for (layer, want) in zip(strike, [(gain: 0.9, rate: 0.89), (gain: 0.54, rate: 0.89)]) {
+            XCTAssertEqual(layer.gain, want.gain, accuracy: 1e-9, layer.clip)
+            XCTAssertEqual(layer.rate, want.rate, accuracy: 1e-9, layer.clip)
+        }
+        XCTAssertTrue(climbs.contains { ($0.pan ?? 0) < -0.2 } && climbs.contains { $0.behind == true }, "the left and the rear tyres")
+        let drops = sounds.map(\.event).filter { $0.kind == "curb" && $0.sub == "drop" }
+        XCTAssertGreaterThanOrEqual(drops.count, 4)
+        XCTAssertTrue(drops.allSatisfy { $0.layers?.map(\.clip) == ["kerb-drop"] })
+        // the wall behind the palms at 15 m/s: the full crash and, a moment later, its crunch
+        let walls = sounds.map(\.event).filter { $0.kind == "wall" }
+        XCTAssertEqual(walls.count, 1)
+        let wall = try XCTUnwrap(walls.first)
+        XCTAssertGreaterThan(wall.speed ?? 0, 12)
+        XCTAssertEqual(wall.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1"])
+        XCTAssertEqual(wall.layers?.map(\.delay), [0, 0.035])
+        XCTAssertEqual(wall.layers?.first?.gain ?? 0, 0.9, accuracy: 1e-9)
+        XCTAssertEqual(wall.layers?.last?.gain ?? 0, 0.45, accuracy: 1e-9)
+        XCTAssertLessThan(wall.layers?.first?.rate ?? 9, 0.88, "masonry plays lower")
+        // how the app plays them: decibels, a rate a controller takes, and where
+        XCTAssertEqual(ContactSound.decibels(0.9), -0.9151, accuracy: 1e-3)
+        XCTAssertEqual(ContactSound.decibels(0.45), -6.9357, accuracy: 1e-3)
+        XCTAssertEqual(ContactSound.decibels(0), ContactSound.floorDecibels)
+        XCTAssertEqual(ContactSound.decibels(-1), ContactSound.floorDecibels)
+        XCTAssertEqual(ContactSound.decibels(.nan), ContactSound.floorDecibels)
+        XCTAssertEqual(ContactSound.decibels(2), 0)
+        XCTAssertEqual(ContactSound.speed(0.89), 0.89)
+        XCTAssertEqual(ContactSound.speed(0.1), 0.25)
+        XCTAssertEqual(ContactSound.speed(9), 4)
+        XCTAssertEqual(ContactSound.speed(.nan), 1)
+        let tyre = try XCTUnwrap(ContactSound.place(of: first, carY: carY)), bumper = try XCTUnwrap(ContactSound.place(of: wall, carY: carY))
+        XCTAssertEqual(tyre.y, carY + 0.15, accuracy: 1e-12)
+        XCTAssertEqual(bumper.y, carY + 0.5, accuracy: 1e-12)
+        XCTAssertEqual(bumper.x, wall.x)
+        XCTAssertEqual(bumper.z, wall.z)
+        XCTAssertNil(ContactSound.place(of: DriveEvent(type: "sound"), carY: 0))
     }
 
     func testATickFitsWellInsideAFrame() throws {

@@ -10679,8 +10679,415 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/contact-effects/impacts.mjs
+	var IMPACT_KINDS = [
+		"wall",
+		"post",
+		"vehicle",
+		"streetcar",
+		"cone",
+		"curb",
+		"landing"
+	];
 	var TIRE_DV = (REFERENCE_DRIVE.grip * 1.2 + 2.5) * DT;
-	CAR.mass;
+	var M = CAR.mass;
+	var HOLD = {
+		wall: .35,
+		post: .35,
+		vehicle: .25,
+		streetcar: .3,
+		cone: .3,
+		curb: .1,
+		landing: .4
+	};
+	var REPEAT_S = { curb: .25 };
+	var REPEAT_DEFAULT = .6;
+	var REPEAT_GAIN = .62;
+	var BURST = {
+		body: 5,
+		tyre: 8
+	};
+	var BURST_S = .4;
+	var AUDIBLE = .03;
+	var STRIKE_STEP = .25;
+	var STRIKE_MIN = .6;
+	var EPISODE_S = .35;
+	var SCRAPE_HOLD_S = .22;
+	var REHIT = 2.5;
+	var clamp01$2 = (v) => Math.max(0, Math.min(1, v));
+	var worldVelocity$1 = (c) => {
+		const s = Math.sin(c.heading), k = Math.cos(c.heading);
+		return [s * c.speed + k * c.lateral, -k * c.speed + s * c.lateral];
+	};
+	/** The mass of the other body (kg) from a contact's impulse; Infinity for a fixed one. */
+	function contactMass(contact, restitution = CAR.bodyRestitution) {
+		if (!(contact.speed > .02) || !(contact.j > 0)) return NaN;
+		const reduced = contact.j / ((1 + restitution) * contact.speed);
+		return reduced >= M * .985 ? Infinity : 1 / (1 / reduced - 1 / M);
+	}
+	function bodyKind(mass, key = "") {
+		if (/^cone/.test(key) || mass < 60) return "cone";
+		if (mass >= 6e3) return "streetcar";
+		return "vehicle";
+	}
+	/**
+	* Loudness 0..1 of a hit from the energy it dissipates (J), for its kind.
+	* Light bodies have their own scale: a cone never sounds like a car.
+	*/
+	function impactLevel(kind, energy, speed) {
+		if (kind === "cone") return clamp01$2(.2 + Math.log10(Math.max(1, energy) / 4) / 2.6);
+		if (kind === "curb") return clamp01$2(speed / 3.2);
+		if (kind === "landing") return clamp01$2(.15 + speed / 8);
+		return clamp01$2(.1 + .9 * Math.log10(Math.max(1, energy) / 500) / 2.4);
+	}
+	/**
+	* Where a world point sits for the listener: pan -1 (left) .. 1 (right),
+	* whether it is behind, and its distance. The listener is the camera
+	* ({ x, z, fx, fz }), or the cab's cabin when `inCar` or no camera is known.
+	*/
+	function placeSound(x, z, car, viewer, inCar) {
+		let lx, lz, fx, fz;
+		if (!inCar && viewer && Number.isFinite(viewer.x)) {
+			lx = viewer.x;
+			lz = viewer.z;
+			const f = Math.hypot(viewer.fx, viewer.fz) || 1;
+			fx = viewer.fx / f;
+			fz = viewer.fz / f;
+		} else {
+			lx = car.x;
+			lz = car.z;
+			fx = Math.sin(car.heading);
+			fz = -Math.cos(car.heading);
+		}
+		const dx = x - lx, dz = z - lz, distance = Math.hypot(dx, dz);
+		const reach = Math.max(distance, 1.1);
+		const pan = Math.max(-1, Math.min(1, (dx * -fz + dz * fx) / reach * .95));
+		const ahead = (dx * fx + dz * fz) / reach;
+		return {
+			pan,
+			front: ahead,
+			behind: ahead < -.3,
+			distance
+		};
+	}
+	/** The closest point of the cab's body box to (x, z), and the distance to it. */
+	function closestOnBody(car, x, z) {
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		const dx = x - car.x, dz = z - car.z;
+		const along = Math.max(-CAR.halfLength, Math.min(CAR.halfLength, dx * fx + dz * fz));
+		const across = Math.max(-CAR.halfWidth, Math.min(CAR.halfWidth, dx * -fz + dz * fx));
+		const px = car.x + fx * along - fz * across, pz = car.z + fz * along + fx * across;
+		return {
+			x: px,
+			z: pz,
+			distance: Math.hypot(x - px, z - pz)
+		};
+	}
+	/** Gain for distance from the listener: a chase camera sits about 6 m back. */
+	var distanceGain = (d) => 1 / (1 + Math.max(0, d - 3) / 10);
+	function createImpactTracker() {
+		const keys = /* @__PURE__ */ new Map();
+		const started = [];
+		const recent = [];
+		const counts = Object.fromEntries(IMPACT_KINDS.map((k) => [k, 0]));
+		const touching = /* @__PURE__ */ new Map();
+		const strikes = Array.from({ length: 4 }, () => ({
+			rise: 0,
+			climb: 0,
+			load: 0
+		}));
+		let suppressed = 0, time = 0;
+		function admit(event) {
+			const prior = keys.get(event.key);
+			let level = event.level;
+			if (prior && time - prior.time < HOLD[event.kind]) {
+				if (event.speed < 1.6 * prior.speed + .5) {
+					prior.time = time;
+					suppressed++;
+					return null;
+				}
+				level *= .7;
+			}
+			keys.set(event.key, {
+				time,
+				speed: event.speed
+			});
+			const group = event.kind === "curb" ? "tyre" : "body";
+			while (started.length && time - started[0].time > Math.max(REPEAT_DEFAULT, BURST_S)) started.shift();
+			const burst = started.filter((s) => s.group === group && time - s.time <= BURST_S).length;
+			const window = REPEAT_S[event.kind] ?? REPEAT_DEFAULT;
+			const again = started.filter((s) => s.key === event.key && time - s.time <= window).length;
+			level *= REPEAT_GAIN ** again;
+			if (burst >= BURST[group] && level < .85 || level < AUDIBLE) {
+				suppressed++;
+				return null;
+			}
+			started.push({
+				time,
+				key: event.key,
+				group
+			});
+			const out = {
+				...event,
+				level,
+				repeat: again,
+				time
+			};
+			counts[event.kind]++;
+			recent.push(out);
+			if (recent.length > 16) recent.shift();
+			return out;
+		}
+		/**
+		* One fixed tick. `before`/`car`: the cab at the start and end of the tick.
+		* `prevSusp`/`susp`: the chassis. `contacts`: advanceCab's contact list (or
+		* null). `obstacles`: the circles given to advanceCab (optional, for exact
+		* masses and fixed posts). `viewer`: the camera; `inCar`: bonnet view.
+		* Returns { events, scrape }.
+		*/
+		function update({ before, car, prevSusp, susp, contacts = null, obstacles = null, viewer = null, inCar = false, dt = DT }) {
+			time += dt;
+			const events = [];
+			const push = (e) => {
+				const placed = placeSound(e.x, e.z, car, viewer, inCar);
+				const admitted = admit({
+					...e,
+					...placed
+				});
+				if (admitted) {
+					admitted.gain = admitted.level * distanceGain(placed.distance);
+					events.push(admitted);
+				}
+			};
+			let scrape = null;
+			const offer = (s) => {
+				if (!scrape || s.speed * s.pressure > scrape.speed * scrape.pressure) scrape = s;
+			};
+			const bodyKeys = /* @__PURE__ */ new Set();
+			const bodies = /* @__PURE__ */ new Map();
+			if (obstacles) {
+				for (const o of obstacles) if (o.body) bodies.set(o.body.key, o.body);
+			}
+			const [vx, vz] = worldVelocity$1(car);
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+			const local = (x, z) => [(x - car.x) * fx + (z - car.z) * fz, (x - car.x) * -fz + (z - car.z) * fx];
+			for (const c of contacts ?? []) {
+				bodyKeys.add(c.key);
+				const known = bodies.get(c.key);
+				const mass = known?.breakSpeed !== void 0 && c.speed < known.breakSpeed ? Infinity : known?.mass ?? contactMass(c);
+				const kind = bodyKind(mass, c.key);
+				const reduced = Number.isFinite(mass) ? M * mass / (M + mass) : M;
+				const e = CAR.bodyRestitution;
+				const energy = .5 * reduced * c.speed * c.speed * (1 - e * e);
+				const was = touching.get(c.key);
+				const fresh = !was || time - was.time > EPISODE_S;
+				const sliding = Math.abs((vx - (known?.vx ?? 0)) * c.tx + (vz - (known?.vz ?? 0)) * c.tz);
+				const into = Math.abs(c.j) / M;
+				touching.set(c.key, {
+					time,
+					kind,
+					material: kind === "streetcar" ? "steel" : kind === "cone" ? null : "panel",
+					local: local(c.x, c.z),
+					n: [c.nx, c.nz],
+					body: known ?? null,
+					pressure: fresh ? clamp01$2(into / dt / 6) : was.pressure,
+					pulse: fresh ? 0 : into,
+					touch: was ? was.touch + 1 : 1
+				});
+				if (c.speed < (kind === "cone" ? .6 : .45)) continue;
+				if (!fresh && (c.speed < REHIT || sliding > 2 * c.speed)) continue;
+				push({
+					kind,
+					key: c.key,
+					speed: c.speed,
+					energy,
+					mass,
+					level: impactLevel(kind, energy, c.speed),
+					x: c.x,
+					z: c.z,
+					nx: c.nx,
+					nz: c.nz,
+					sliding
+				});
+			}
+			const touched = car.sinceContact === 0;
+			const person = car.personBumps > before.personBumps && car.hits === before.hits;
+			if (touched && !bodyKeys.size && !person) {
+				const [ax, az] = worldVelocity$1(before);
+				const dvx = vx - ax, dvz = vz - az, dv = Math.hypot(dvx, dvz);
+				const collision = Math.max(0, dv - TIRE_DV);
+				const was = touching.get("fixed");
+				const fresh = !was || time - was.time > EPISODE_S;
+				const counted = car.hits > before.hits;
+				let post = null;
+				for (const o of obstacles ?? []) {
+					if (o.body || o.person) continue;
+					const near = closestOnBody(car, o.x, o.z);
+					const gap = near.distance - o.r;
+					if (gap < .12 && (!post || gap < post.gap)) post = {
+						x: near.x,
+						z: near.z,
+						gap,
+						nx: (near.x - o.x) / (near.distance || 1),
+						nz: (near.z - o.z) / (near.distance || 1)
+					};
+				}
+				const going = Math.hypot(ax, az);
+				const n = post ? [post.nx, post.nz] : collision > .15 ? [dvx / dv, dvz / dv] : was?.n ?? (counted && going > .5 ? [-ax / going, -az / going] : null);
+				if (n) {
+					const [nx, nz] = n;
+					let px, pz;
+					if (post) {
+						px = post.x;
+						pz = post.z;
+					} else {
+						const reach = CAR.halfLength * Math.abs(nx * fx + nz * fz) + CAR.halfWidth * Math.abs(-nx * fz + nz * fx);
+						px = car.x - nx * reach;
+						pz = car.z - nz * reach;
+					}
+					let kind = post ? "post" : "wall";
+					if (contacts === null && counted && car.impactSpeed > 0) {
+						const share = dv / ((1 + CAR.bodyRestitution) * car.impactSpeed);
+						if (share < .66) kind = bodyKind(M * share / (1 - share));
+					}
+					const into = Math.max(0, dvx * nx + dvz * nz);
+					const normalSpeed = vx * nx + vz * nz;
+					const sliding = Math.hypot(vx - normalSpeed * nx, vz - normalSpeed * nz);
+					const speed = counted ? car.impactSpeed : collision;
+					touching.set("fixed", {
+						time,
+						kind,
+						material: kind === "post" ? "post" : kind === "wall" ? "concrete" : kind === "cone" ? null : "panel",
+						local: local(px, pz),
+						n,
+						body: null,
+						pressure: fresh ? clamp01$2(into / dt / 6) : was.pressure,
+						pulse: fresh ? 0 : into,
+						touch: was && !fresh ? was.touch + 1 : 1
+					});
+					const onset = before.sinceContact > 0;
+					if ((counted || onset && collision > .6) && (fresh || speed >= REHIT)) {
+						const fixed = kind === "wall" || kind === "post";
+						const share = fixed ? 1 : Math.min(.95, dv / ((1 + CAR.bodyRestitution) * speed));
+						const mass = fixed ? Infinity : M * share / (1 - share);
+						const e = fixed ? speed > CAR.restitutionMin ? CAR.restitution : 0 : CAR.bodyRestitution;
+						const energy = .5 * (fixed ? M : M * share) * speed * speed * (1 - e * e);
+						push({
+							kind,
+							key: "fixed",
+							speed,
+							energy,
+							mass,
+							level: impactLevel(kind, energy, speed),
+							x: px,
+							z: pz,
+							nx,
+							nz,
+							sliding
+						});
+					}
+				}
+			}
+			for (const [key, t] of touching) {
+				const age = time - t.time;
+				if (age > EPISODE_S) {
+					touching.delete(key);
+					continue;
+				}
+				if (!t.material || age > SCRAPE_HOLD_S) continue;
+				const [nx, nz] = t.n;
+				const rvx = vx - (t.body?.vx ?? 0), rvz = vz - (t.body?.vz ?? 0);
+				const across = rvx * nx + rvz * nz;
+				const sliding = Math.hypot(rvx - across * nx, rvz - across * nz);
+				if (sliding < .6) continue;
+				t.pressure += (clamp01$2(t.pulse / dt / 6) - t.pressure) * (1 - Math.exp(-dt / .12));
+				const x = car.x + fx * t.local[0] - fz * t.local[1], z = car.z + fz * t.local[0] + fx * t.local[1];
+				offer({
+					material: t.material,
+					key,
+					speed: sliding,
+					pressure: Math.max(.25, t.pressure),
+					pulse: t.pulse,
+					x,
+					z
+				});
+				t.pulse = 0;
+			}
+			const floor = susp.kerb?.floor ?? 0;
+			if (floor > 0 && (susp.kerb.slide ?? 0) >= .6) offer({
+				material: "concrete",
+				key: "floor",
+				speed: susp.kerb.slide,
+				pressure: Math.max(.25, clamp01$2(floor / (M * 9.81))),
+				pulse: 0,
+				x: car.x,
+				z: car.z
+			});
+			const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+			for (let i = 0; i < 4; i++) {
+				const jump = susp.wheelVelocity[i] - prevSusp.wheelVelocity[i];
+				const strike = strikes[i];
+				if (jump > STRIKE_STEP) {
+					strike.rise += jump;
+					strike.climb += susp.supports[i] - prevSusp.supports[i];
+					strike.load = Math.max(strike.load, susp.normalLoad[i]);
+					continue;
+				}
+				if (strike.rise >= STRIKE_MIN && strike.load > 1.25) {
+					const [right, rear] = wheelOffsets[i];
+					push({
+						kind: "curb",
+						key: "wheel-" + i,
+						wheel: i,
+						sub: strike.climb > .03 ? "climb" : "drop",
+						speed: strike.rise,
+						energy: 19 * strike.rise * strike.rise,
+						mass: 38,
+						level: impactLevel("curb", 0, strike.rise),
+						x: car.x + cos * right - sin * rear,
+						z: car.z + sin * right + cos * rear
+					});
+				}
+				strike.rise = strike.climb = strike.load = 0;
+			}
+			if (car.grounded && !before.grounded && car.landingSpeed > 1.2) push({
+				kind: "landing",
+				key: "landing",
+				speed: car.landingSpeed,
+				energy: .5 * M * car.landingSpeed ** 2,
+				mass: M,
+				level: impactLevel("landing", 0, car.landingSpeed),
+				x: car.x,
+				z: car.z
+			});
+			if (scrape) {
+				const placed = placeSound(scrape.x, scrape.z, car, viewer, inCar);
+				scrape = {
+					...scrape,
+					...placed,
+					gain: distanceGain(placed.distance)
+				};
+			}
+			return {
+				events,
+				scrape
+			};
+		}
+		function reset() {
+			keys.clear();
+			touching.clear();
+			started.length = recent.length = 0;
+			for (const s of strikes) s.rise = s.climb = s.load = 0;
+		}
+		return {
+			update,
+			reset,
+			info: () => ({
+				counts: { ...counts },
+				suppressed,
+				recent: recent.map((e) => ({ ...e }))
+			})
+		};
+	}
 	//#endregion
 	//#region waterfront/contact-effects/jolt.mjs
 	var SPRUNG_MASS = CAR.mass - 152;
@@ -10845,6 +11252,212 @@ var FogCityDriveCore = (function(exports) {
 			...tumble,
 			angle: tumble.axis === "roll" ? suspension.roll : suspension.pitch
 		}) : suspension;
+	}
+	//#endregion
+	//#region waterfront/contact-effects/kerb-sounds.mjs
+	var KERB_CLIPS = Object.freeze([
+		"kerb-tap",
+		"kerb-climb-1",
+		"kerb-climb-2",
+		"kerb-drop",
+		"kerb-clunk",
+		"underbody-scrape"
+	]);
+	var KERB_SOUND = Object.freeze({
+		/** A climb under this level is a tap; at or over `clunk` the suspension also bottoms out. */
+		tap: .35,
+		clunk: .7,
+		/** A landing (after a jump or a drop off a high step) at or over this level also clunks. */
+		landingClunk: .6,
+		/** The recorded clip's loudness: floor + (1 - floor) * level^curve, times the event's own gain. */
+		floor: .3,
+		curve: 1.2,
+		/** A harder strike plays a little lower: rate = 1 + pitch * (0.5 - level), +- jitter. */
+		pitch: .16,
+		jitter: .03,
+		/** The synthesised thump stays under the recording at this share (body weight, no click). */
+		synth: .35,
+		/** The floor scrape: from this slide speed (m/s; impacts.mjs offers it from 0.6). */
+		scrapeMin: .6
+	});
+	var clamp01$1 = (v) => Math.max(0, Math.min(1, v));
+	/**
+	* The recorded layers for one impact event (impacts.mjs) of kind 'curb' or 'landing', or null for any
+	* other kind. `n` counts the strikes so far (it picks the climb variant and the small pitch jitter).
+	* Returns { layers: [{ clip, gain, rate, delay }], synth } where synth is the share of the
+	* synthesised recipe still played under the recording.
+	*/
+	function kerbPlan(event, n = 0) {
+		if (!event || event.kind !== "curb" && event.kind !== "landing") return null;
+		const level = clamp01$1(event.level ?? 0);
+		const heard = clamp01$1(event.gain ?? event.level ?? 0);
+		if (!(heard > 0)) return null;
+		const k = KERB_SOUND;
+		const loud = (level > 0 ? clamp01$1(heard / level) : 1) * (k.floor + (1 - k.floor) * level ** k.curve);
+		const jitter = ((n * 2654435761 >>> 0) % 1e3 / 1e3 - .5) * 2 * k.jitter;
+		const rate = 1 + k.pitch * (.5 - level) + jitter;
+		const layers = [];
+		if (event.kind === "landing") {
+			layers.push({
+				clip: "kerb-drop",
+				gain: loud,
+				rate: rate - .06,
+				delay: 0
+			});
+			if (level >= k.landingClunk) layers.push({
+				clip: "kerb-clunk",
+				gain: loud * .7,
+				rate: rate - .04,
+				delay: .012
+			});
+		} else if (event.sub === "drop") {
+			layers.push({
+				clip: "kerb-drop",
+				gain: loud,
+				rate,
+				delay: 0
+			});
+			if (level >= k.clunk) layers.push({
+				clip: "kerb-clunk",
+				gain: loud * .55,
+				rate,
+				delay: .01
+			});
+		} else if (level < k.tap) layers.push({
+			clip: "kerb-tap",
+			gain: loud,
+			rate: rate + .04,
+			delay: 0
+		});
+		else {
+			layers.push({
+				clip: n % 2 ? "kerb-climb-2" : "kerb-climb-1",
+				gain: loud,
+				rate,
+				delay: 0
+			});
+			if (level >= k.clunk) layers.push({
+				clip: "kerb-clunk",
+				gain: loud * .6,
+				rate,
+				delay: .015
+			});
+		}
+		return {
+			layers,
+			synth: k.synth
+		};
+	}
+	/**
+	* The recorded underbody loop for a scrape state (impacts.mjs): only the floor or a bumper on a kerb
+	* (key 'floor'), from KERB_SOUND.scrapeMin m/s. Returns { gain, rate } or null (the synthesised
+	* scrape then sounds, as for walls and cars).
+	*/
+	function underbodyLoop(state) {
+		if (!state || state.key !== "floor" || !(state.speed >= KERB_SOUND.scrapeMin)) return null;
+		const speed = state.speed, pressure = clamp01$1(state.pressure ?? .25);
+		return {
+			gain: clamp01$1(state.gain ?? 1) * .62 * clamp01$1(.25 + speed / 10) * (.5 + .5 * pressure),
+			rate: .82 + Math.min(.45, speed / 14)
+		};
+	}
+	//#endregion
+	//#region waterfront/contact-effects/crash-sounds.mjs
+	var CRASH_CLIPS = Object.freeze([
+		"crash-bump-1",
+		"crash-bump-2",
+		"crash-crunch-1",
+		"crash-crunch-2",
+		"crash-heavy",
+		"crash-glass"
+	]);
+	var CRASH_SOUND = Object.freeze({
+		/** Under `crunch` a hit is a bump; from `heavy` it is the full crash. (Event level 0..1.) */
+		crunch: .32,
+		heavy: .72,
+		/** Glass breaks on a car hit from this level and closing speed (m/s). */
+		glassLevel: .6,
+		glassSpeed: 8,
+		/** The clip's loudness: floor + (1 - floor) * level^curve, times the event's own share. */
+		floor: .34,
+		curve: 1.1,
+		/** A harder hit plays a little lower; each strike a touch apart. */
+		pitch: .14,
+		jitter: .045,
+		/** What is struck: the clip's playback rate and the share of the synthesised recipe kept under it. */
+		kinds: Object.freeze({
+			vehicle: {
+				rate: 1,
+				synth: .14
+			},
+			wall: {
+				rate: .88,
+				synth: .3
+			},
+			streetcar: {
+				rate: .8,
+				synth: .45
+			},
+			post: {
+				rate: 1.22,
+				synth: .55
+			}
+		})
+	});
+	var clamp01 = (v) => Math.max(0, Math.min(1, v));
+	/**
+	* The recorded layers for one impact event (impacts.mjs) of kind 'vehicle', 'wall', 'streetcar' or
+	* 'post', or null for any other kind. `n` counts the strikes so far (it alternates the variants
+	* and gives the small pitch jitter). Returns { layers: [{ clip, gain, rate, delay }], synth }.
+	*/
+	function crashPlan(event, n = 0) {
+		const kind = event && CRASH_SOUND.kinds[event.kind];
+		if (!kind) return null;
+		const level = clamp01(event.level ?? 0);
+		const heard = clamp01(event.gain ?? event.level ?? 0);
+		if (!(heard > 0)) return null;
+		const c = CRASH_SOUND;
+		const loud = (level > 0 ? clamp01(heard / level) : 1) * (c.floor + (1 - c.floor) * level ** c.curve);
+		const jitter = ((n * 2654435761 >>> 0) % 1e3 / 1e3 - .5) * 2 * c.jitter;
+		const rate = kind.rate * (1 + c.pitch * (.5 - level) + jitter);
+		const variant = n % 2 + 1;
+		const layers = [];
+		if (level < c.crunch || event.kind === "post") layers.push({
+			clip: "crash-bump-" + variant,
+			gain: loud,
+			rate,
+			delay: 0
+		});
+		else if (level < c.heavy) layers.push({
+			clip: "crash-crunch-" + variant,
+			gain: loud,
+			rate,
+			delay: 0
+		});
+		else {
+			layers.push({
+				clip: "crash-heavy",
+				gain: loud,
+				rate,
+				delay: 0
+			});
+			layers.push({
+				clip: "crash-crunch-" + variant,
+				gain: loud * .5,
+				rate: rate * .94,
+				delay: .035
+			});
+		}
+		if (event.kind === "vehicle" && level >= c.glassLevel && (event.speed ?? 0) >= c.glassSpeed) layers.push({
+			clip: "crash-glass",
+			gain: loud * .6,
+			rate: 1 + jitter,
+			delay: .03
+		});
+		return {
+			layers,
+			synth: kind.synth
+		};
 	}
 	//#endregion
 	//#region waterfront/breakable-props.mjs
@@ -17966,7 +18579,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 3;
+	var CORE_VERSION = 4;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -17983,6 +18596,31 @@ var FogCityDriveCore = (function(exports) {
 		/** A trigger counts as the hand brake above this (main.js: pad.buttons[5].value > .5). */
 		handbrakeOn: .5
 	});
+	/**
+	* How the game's impact voice plays a hit (waterfront/contact-effects/voices.js createImpactVoices,
+	* which needs a Web Audio context): each kind's level and the pan narrowed inside the cab.
+	* Mirrored here because voices.js keeps them inline;
+	* visionos/tests/drift-guard.spec-node.mjs fails when voices.js changes them, and
+	* visionos/tests/sounds.spec-node.mjs plays every impact of a drive through voices.js itself.
+	*/
+	var CONTACT_VOICE = Object.freeze({
+		kindGain: Object.freeze({
+			wall: .9,
+			post: .8,
+			vehicle: .9,
+			streetcar: .95,
+			cone: 1,
+			curb: .9,
+			landing: .8
+		}),
+		/** A kind without a level of its own. */
+		otherGain: .8,
+		/** A clip's gain is over the voice's level, never under this share of it. */
+		minLevel: .05,
+		/** The pan inside the cab (the bonnet view: the seat this app drives from). */
+		inCarPan: .6
+	});
+	Object.freeze([...KERB_CLIPS, ...CRASH_CLIPS]);
 	/**
 	* Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
 	* the Swift file). Angles in radians, compass headings (clockwise from north, -z), metres, m/s.
@@ -18049,7 +18687,9 @@ var FogCityDriveCore = (function(exports) {
 		"rewardCents",
 		"raceGrace",
 		"nextArrow",
-		"arrowsOn"
+		"arrowsOn",
+		"scrapeGain",
+		"scrapeRate"
 	]);
 	var NO_RACE = Object.freeze({
 		racePhase: RACE_PHASES.none,
@@ -18204,6 +18844,7 @@ var FogCityDriveCore = (function(exports) {
 		let engine = null, hum = driveMix(0, 0);
 		let speedHistory = [];
 		let hitSpeed = 0;
+		let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
 		const bodyFilter = createBodyFilter();
 		function place(pose, speed = 0) {
 			car = {
@@ -18231,6 +18872,38 @@ var FogCityDriveCore = (function(exports) {
 			hum = driveMix(0, 0);
 			place(startPose());
 			hitSpeed = 0;
+			impacts = createImpactTracker();
+			strikes = 0;
+			scrapeLoop = null;
+		}
+		/**
+		* One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
+		* the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain the listener hears
+		* before the master. A kind with no recording (a cone) has no layers: the game synthesises it.
+		*/
+		function contactSound(event) {
+			const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);
+			if (plan) strikes++;
+			const kindGain = CONTACT_VOICE.kindGain[event.kind] ?? CONTACT_VOICE.otherGain;
+			const heard = clamp(event.gain ?? event.level, 0, 1);
+			return {
+				type: "sound",
+				kind: event.kind,
+				...event.sub ? { sub: event.sub } : {},
+				level: event.level,
+				gain: event.gain,
+				speed: event.speed,
+				x: event.x,
+				z: event.z,
+				pan: (event.pan ?? 0) * CONTACT_VOICE.inCarPan,
+				behind: Boolean(event.behind),
+				layers: (plan?.layers ?? []).map((l) => ({
+					clip: l.clip,
+					gain: l.gain / Math.max(CONTACT_VOICE.minLevel, heard) * heard * kindGain,
+					rate: l.rate,
+					delay: l.delay
+				}))
+			};
 		}
 		/**
 		* The opening race from its grid (the slice's `race` block): the count, then the race to the
@@ -18359,6 +19032,18 @@ var FogCityDriveCore = (function(exports) {
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
 			race?.impacts(contacts);
+			const heard = impacts.update({
+				before,
+				car,
+				prevSusp: previousSuspension,
+				susp: suspension,
+				contacts,
+				obstacles,
+				viewer: null,
+				inCar: true
+			});
+			for (const event of heard.events) events.push(contactSound(event));
+			scrapeLoop = underbodyLoop(heard.scrape);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
 			engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
 				wetness,
@@ -18618,7 +19303,9 @@ var FogCityDriveCore = (function(exports) {
 				tyreGain: hum.tyre,
 				tyreCutoff: hum.tyreCutoff,
 				toneCutoff: hum.toneCutoff,
-				...race ? race.frame(car) : NO_RACE
+				...race ? race.frame(car) : NO_RACE,
+				scrapeGain: scrapeLoop?.gain ?? 0,
+				scrapeRate: scrapeLoop?.rate ?? 1
 			};
 		}
 		/** A frame as numbers in FRAME_FIELDS order (cheap to read from Swift). */
@@ -18626,7 +19313,7 @@ var FogCityDriveCore = (function(exports) {
 			const f = frame();
 			return FRAME_FIELDS.map((k) => finite(f[k]));
 		}
-		/** Events since the last call: the car's (hit, land, topple, recover) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
+		/** Events since the last call: the car's (hit, land, topple, recover, sound) and the race's (count, go, cell, boost, drift, lead, caption, finish, ...). */
 		function takeEvents() {
 			const out = race ? [...events, ...race.takeEvents()] : events;
 			events = [];
@@ -18635,7 +19322,7 @@ var FogCityDriveCore = (function(exports) {
 		reset();
 		return {
 			info: () => ({
-				coreVersion: 3,
+				coreVersion: 4,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

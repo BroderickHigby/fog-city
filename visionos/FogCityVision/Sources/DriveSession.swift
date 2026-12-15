@@ -59,6 +59,8 @@ final class DriveSession {
     private let input = GameInput()
     let head = HeadTracking()
     private var audio: DriveAudio?
+    /// What the cab strikes, heard where it is struck (the web game's recorded kerb and crash clips).
+    private var contact: ContactAudio?
     /// The street scenery taken from the web game (Resources/Scenery), by chunk, and which to draw.
     private var sceneryChunks: [Entity] = []
     private var sceneryCulling: SceneryCulling?
@@ -190,12 +192,15 @@ final class DriveSession {
             sound.start()
             sound.setMusic(model.bayFmOn)
             audio = sound
+            if let files = manifest.audio.contact {
+                contact = ContactAudio(world: world, chassis: chassis, dir: dir, files: files, gainDb: model.contactGainDb)
+            }
             if runner.plan.isRace { model.assist.moving = true }
             loaded = true
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(props.count) props; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(props.count) props, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -404,6 +409,7 @@ final class DriveSession {
     func stop() {
         runner?.stop()
         audio?.stop()
+        contact?.stop()
         head.stop()
         loaded = false
     }
@@ -439,6 +445,7 @@ final class DriveSession {
             case "topple": topple(event)
             case "count": audio?.playChime(event.n ?? 1)
             case "go": audio?.playChime(0)
+            case "sound": contact?.play(event, carY: out.frame[.y])
             case "store": model.raceKept = runner.kept
             default: break
             }
@@ -495,6 +502,7 @@ final class DriveSession {
                 audio.playGuide(dir.appendingPathComponent(file))
             }
         }
+        contact?.update(frame: out.frame, running: running, dt: dt)
         if let hud = out.hud, hud != model.hud { model.hud = hud }
 
         frameTimes.append(rawDt)
@@ -512,7 +520,8 @@ final class DriveSession {
             let one = { (v: Double) in String(format: "%.1f", v) }
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries]))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

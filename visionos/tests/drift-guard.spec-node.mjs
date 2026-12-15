@@ -297,3 +297,34 @@ test('the drawn ground and road are still laid on the driven ground as city.js a
     }
   }
 });
+
+test('what the cab strikes is still heard as street-audio.js and voices.js play it', async () => {
+  const { CONTACT_VOICE, CONTACT_CLIPS } = await import('../core/drive-core.mjs');
+  // (main.js hands the tick's cars, springs, contacts and obstacles to the street audio, after the jolt)
+  assert.ok(main.includes('streetAudio?.contact(before, car, previousSuspension, suspension, contacts, obstacles, streetViewer);'), 'main.js: the contact call');
+  assert.ok(main.indexOf('suspension = collisionJolt(suspension, before, advanced, contacts, DT);') < main.indexOf('streetAudio?.contact(before, car, previousSuspension,'), 'with the springs after the collision jolt');
+  const street = read('waterfront/street-audio.js');
+  assert.ok(street.includes('const { events, scrape } = impacts.update({ before, car, prevSusp, susp, contacts, obstacles, viewer, inCar });'), 'street-audio.js: the tracker\'s tick');
+  assert.ok(street.includes('for (const event of events) voices.hit(event, ctx.currentTime, { inCar });'), 'every event to the voices');
+  assert.ok(street.includes('voices.scrape(scrape, ctx.currentTime, { inCar });'), 'and the scrape');
+  assert.ok(street.includes("inCar = cameraMode === 'bonnet';"), 'inside the cab is the bonnet view');
+  assert.ok(street.includes('for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])'), 'the clips the game loads');
+  assert.ok(street.includes("fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3'"), 'from audio/<clip>.mp3');
+  assert.equal(CONTACT_CLIPS.length, 12);
+  // (voices.js: a voice's level, its pan, the plan it plays and each clip's gain over that level)
+  const voices = read('waterfront/contact-effects/voices.js');
+  const gains = Object.entries(CONTACT_VOICE.kindGain).map(([kind, gain]) => `${kind}: ${gain}`).join(', ');
+  assert.ok(voices.includes(`const KIND_GAIN = { ${gains} };`), 'each kind\'s level');
+  assert.ok(voices.includes(`level.gain.value = clamp01(event.gain ?? event.level) * (KIND_GAIN[event.kind] ?? ${CONTACT_VOICE.otherGain});`), 'the voice\'s level');
+  assert.ok(voices.includes(`panner.pan.value = (event.pan ?? 0) * (inCar ? ${CONTACT_VOICE.inCarPan} : 1);`), 'the pan inside the cab');
+  assert.ok(voices.includes('if (!RECIPES[event.kind] || !(event.gain ?? event.level)) return null;'), 'a silent event starts nothing');
+  assert.ok(voices.includes('const plan = samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;'), 'the kerb plan, else the crash plan');
+  assert.ok(voices.includes('if (plan) strikes++;'), 'a strike counted for each plan');
+  assert.ok(voices.includes(`tools.sample(when + l.delay, samples.get(l.clip), l.gain / Math.max(${CONTACT_VOICE.minLevel}, level.gain.value / (KIND_GAIN[event.kind] ?? ${CONTACT_VOICE.otherGain})), l.rate);`), 'a clip\'s gain over the voice\'s level');
+  assert.ok(voices.includes("const loop = underbodyLoop(state), buffer = loop && samples?.get('underbody-scrape');"), 'the floor\'s recorded loop');
+  // (and the core calls them the same way)
+  const core = read('visionos/core/drive-core.mjs');
+  assert.ok(core.includes('impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });'));
+  assert.ok(core.includes('const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);'));
+  assert.ok(core.includes('scrapeLoop = underbodyLoop(heard.scrape);'));
+});

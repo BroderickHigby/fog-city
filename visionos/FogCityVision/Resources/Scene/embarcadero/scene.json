@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "7c93f39a1e709f58"
  },
- "sceneVersion": "51cc597fbc34c322",
+ "sceneVersion": "2930a93d7ab73e4b",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -645,6 +645,20 @@
     "fort-mason": "audio/guide/b/fort-mason.mp3",
     "marina-green": "audio/guide/b/marina-green.mp3"
    }
+  },
+  "contact": {
+   "kerb-tap": "audio/contact/kerb-tap.mp3",
+   "kerb-climb-1": "audio/contact/kerb-climb-1.mp3",
+   "kerb-climb-2": "audio/contact/kerb-climb-2.mp3",
+   "kerb-drop": "audio/contact/kerb-drop.mp3",
+   "kerb-clunk": "audio/contact/kerb-clunk.mp3",
+   "underbody-scrape": "audio/contact/underbody-scrape.mp3",
+   "crash-bump-1": "audio/contact/crash-bump-1.mp3",
+   "crash-bump-2": "audio/contact/crash-bump-2.mp3",
+   "crash-crunch-1": "audio/contact/crash-crunch-1.mp3",
+   "crash-crunch-2": "audio/contact/crash-crunch-2.mp3",
+   "crash-heavy": "audio/contact/crash-heavy.mp3",
+   "crash-glass": "audio/contact/crash-glass.mp3"
   }
  },
  "props": [
@@ -17458,6 +17472,18 @@
   "audio/guide/b/ghirardelli-square.mp3": "4be442c326ebf61037d2989f5a56d76a4057e386149bf14e321e0d4965b29cce",
   "audio/guide/b/alcatraz-occupation.mp3": "8d5a80ba9193b56b893494b1b6455420acb2403ebacdc6869a2284c135d9a8f4",
   "audio/guide/b/fort-mason.mp3": "c6453535460c3a7e5837c5a6d3d9c3d4643608acdd238818bbf59200aac7f603",
-  "audio/guide/b/marina-green.mp3": "c600a06849b56355953df2eae5a2b9090d2536085a05469bd815132fb29149ce"
+  "audio/guide/b/marina-green.mp3": "c600a06849b56355953df2eae5a2b9090d2536085a05469bd815132fb29149ce",
+  "audio/contact/kerb-tap.mp3": "8c9e82eb466303d830756959684abac14907205dd7cb66ba70f85f188a1e80d0",
+  "audio/contact/kerb-climb-1.mp3": "7d339abcf48b9193d51599d84f4e700912eaf481e80bd68df13bc35171bb38a0",
+  "audio/contact/kerb-climb-2.mp3": "e56b868f1c1cacb44164621804ae5d282abd265bb1f1bfbf5762f59913644948",
+  "audio/contact/kerb-drop.mp3": "40e096478fdb186393b7929c04eeaf8cd14fb8db36a81756d5ae7ddfd67beddc",
+  "audio/contact/kerb-clunk.mp3": "838415ac612a4bb5df1905c4ad03147d32f9fb6577498f5e02978766691bc39d",
+  "audio/contact/underbody-scrape.mp3": "439143aaae73cc351f60881adc073cc7a1440180c28c4528242bf1b7558aa65b",
+  "audio/contact/crash-bump-1.mp3": "e741bcc625c8958bbe84335a1444cbf6f2b3e2369aacdce7257e462699eacdaf",
+  "audio/contact/crash-bump-2.mp3": "73c09daaa33c72153378649d622f7f444f5198f7f7c59e49d359fbc7130480c8",
+  "audio/contact/crash-crunch-1.mp3": "66ecb2da8c0b73439c1dad495ab572e37c394fcfe8d72c7f4be13833688e8edb",
+  "audio/contact/crash-crunch-2.mp3": "ad39b24e60e83f652bb66b0a8f51367a44aa90dd5c0b76152d2e9d3fff803a05",
+  "audio/contact/crash-heavy.mp3": "08861abb8a773657b3eb5475275b58a45d5deddd2e9eecf8d8f106b3c1471f04",
+  "audio/contact/crash-glass.mp3": "04d83cd41c537b8fa1674d076ddb0f499045d1147f021a35b0dd89581524751a"
  }
 }

@@ -14,6 +14,8 @@ public enum FrameField: Int, CaseIterable {
     case boost, pips, boostFiring, drifting, slip, gate, cellsReady, rewardCents, raceGrace
     // the race's waypoints: the next arrow gate ahead (-1: none) and whether the arrows show
     case nextArrow, arrowsOn
+    // the floor sliding on a kerb: the web game's recorded underbody loop's gain (0: silent) and playback rate
+    case scrapeGain, scrapeRate
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -127,8 +129,60 @@ public struct DrivePose: Equatable {
     }
 }
 
+/// One recorded clip of a "sound" event (the web game's kerb-sounds.mjs and crash-sounds.mjs plans):
+/// the clip's id (SceneManifest.audio.contact has its file), the gain the listener hears it at
+/// (0...1, before any master level), its playback rate, and the seconds it starts after the event.
+public struct SoundLayer: Decodable, Equatable {
+    public var clip: String
+    public var gain: Double
+    public var rate: Double
+    public var delay: Double
+
+    public init(clip: String, gain: Double, rate: Double, delay: Double) {
+        self.clip = clip; self.gain = gain; self.rate = rate; self.delay = delay
+    }
+}
+
+/// How the app plays a "sound" event's clips: the numbers a playback controller takes, and where the
+/// sound is. No rule of the game is here: the clips, gains, rates and delays are the drive core's.
+public enum ContactSound {
+    /// The recorded loop the floor plays while it slides on a kerb (FrameField.scrapeGain, .scrapeRate).
+    public static let scrapeClip = "underbody-scrape"
+    /// Quieter than this is silence.
+    public static let floorDecibels = -80.0
+
+    /// A gain (1: the recording as it is) in decibels, never under `floorDecibels` nor over 0.
+    public static func decibels(_ gain: Double) -> Double {
+        guard gain.isFinite, gain > 0 else { return floorDecibels }
+        return min(0, max(floorDecibels, 20 * log10(gain)))
+    }
+
+    /// A playback rate a controller takes (0.25...4; 1 when the number is unusable).
+    public static func speed(_ rate: Double) -> Double {
+        guard rate.isFinite, rate > 0 else { return 1 }
+        return min(4, max(0.25, rate))
+    }
+
+    /// Where a "sound" event is heard, in the game's metres: the point the core names, at the height
+    /// of what struck there above the road under the car (`carY`): a tyre at the kerb's edge, the body
+    /// landing on its springs, else a bumper or a panel. Nil for an event without a place.
+    public static func place(of event: DriveEvent, carY: Double) -> SIMD3<Double>? {
+        guard let x = event.x, let z = event.z, x.isFinite, z.isFinite else { return nil }
+        let up: Double
+        switch event.kind ?? "" {
+        case "curb": up = 0.15
+        case "landing": up = 0.3
+        default: up = 0.5
+        }
+        return SIMD3(x, carY + up, z)
+    }
+}
+
 /// Something that happened during a tick (visionos/core/drive-core.mjs and race-session.mjs events).
-/// The drive: hit, land, topple, recover. The race: count (n of 3, its label and chime pitch), go,
+/// The drive: hit, land, topple, recover, and sound (what the cab struck, for the ear: kind wall, post,
+/// vehicle, streetcar, cone, curb (sub climb or drop) or landing, its level and gain 0...1, its pan
+/// inside the cab, whether it is behind the driver, where it is, and the recorded clips to start;
+/// a kind the web game only synthesises has none). The race: count (n of 3, its label and chime pitch), go,
 /// launch (kind bonus or wheelspin), boost, boost-empty, drift (level, kick), cell (cell, kind, units),
 /// near-miss, slipstream, rival-boost, rival-hit (key, speed, spun), lead (leader), caption (who, text, seconds),
 /// finish (place, of, seconds, cents, how, first, banner, title, clock), race-result, race-end.
@@ -167,11 +221,21 @@ public struct DriveEvent: Decodable, Equatable {
     public var leader: String?
     /// The line the game shows beside the NOS meter for this event ("NOS +25", "Near miss +5", "Launch +25").
     public var note: String?
+    /// A "sound" event: a kerb strike's "climb" or "drop".
+    public var sub: String?
+    /// A "sound" event: how loud the listener hears it (the level after distance and repeats), 0...1.
+    public var gain: Double?
+    /// A "sound" event: its pan inside the cab, -1 (left) ... 1 (right).
+    public var pan: Double?
+    public var behind: Bool?
+    /// A "sound" event: the recorded clips to start.
+    public var layers: [SoundLayer]?
 
     public init(type: String) { self.type = type }
 
     enum CodingKeys: String, CodingKey {
         case type, speed, x, z, heading, s, id, kind, nx, nz, wall, n, of, label, hz, who, text, seconds, place, cents, how, first, banner, title, clock, cell, units, level, kick, key, spun, leader, note
+        case sub, gain, pan, behind, layers
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
