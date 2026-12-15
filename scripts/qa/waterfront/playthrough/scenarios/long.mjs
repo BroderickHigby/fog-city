@@ -157,7 +157,7 @@ async function rideAlong(s, seconds, label) {
   await s.step(`${label}: Ride along from the menu`, async () => {
     // (the pad at rest first: a held brake or gas takes the wheel straight back from the game's driver)
     await s.goal({ kind: 'idle' });
-    await s.pass(1);
+    if (s.last?.mode !== 'intro') await s.pass(1); // (no game time passes on the start menu)
     const v0 = await s.view();
     if (v0.mode === 'intro') {
       if (!(await s.click('#tour', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#tour'); }
@@ -176,9 +176,19 @@ async function rideAlong(s, seconds, label) {
       throw new StepFailed(e.message, { ...e.detail, ui, race: s.last.race.phase, fare: s.last.fare.phase });
     });
     const r0 = v1.earnings.rides;
-    const v = await s.until(`${Math.round(seconds / 60)} minutes of ride along`, (v) => v.t >= v1.t + seconds || v.mode !== 'tour', { sim: seconds + 30, every: 1000 });
+    // (the shift's card comes up during the ride too, and holds the taxi until it is answered: a player who
+    // watches presses "Drive free" to ride on, as fares.mjs does after a shift)
+    let cards = 0, closing = false;
+    const v = await s.until(`${Math.round(seconds / 60)} minutes of ride along`, (v) => v.t >= v1.t + seconds || v.mode !== 'tour', { sim: seconds + 30, every: 1000,
+      fail: (v) => {
+        if (v.sticky?.card === 'sticky-shift-card' && !closing) {
+          closing = true; cards++;
+          s.eval(() => globalThis.__sticky.click('Drive free')).catch(() => {}).finally(() => { closing = false; });
+        }
+        return null;
+      } });
     if (v.mode !== 'tour') throw new StepFailed(`The ride ended by itself after ${Math.round(v.t - v1.t)} s (mode "${v.mode}")`);
-    return { seconds: Math.round(v.t - v1.t), rides: v.earnings.rides - r0, rescues: v.sticky?.stalls ?? null };
+    return { seconds: Math.round(v.t - v1.t), rides: v.earnings.rides - r0, rescues: v.sticky?.stalls ?? null, shiftCards: cards };
   });
   await s.step(`${label}: take the wheel`, async () => {
     await s.goal({ kind: 'route' });
