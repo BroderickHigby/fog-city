@@ -4,7 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 //  1. Ferry Building to Marina Boulevard, driven by the race's own test driver (race/autopilot.mjs) from the
 //     grid over every checkpoint to the line: the player wins the $1,000 stake from Dax and a purse.
 //  2. The Fisherman's Wharf sprint with the taxi left standing on the grid: the field finishes, the race
-//     ends 45 s after the first car in, the player is last and owes Dax the $1,000 stake, with no purse.
+//     ends 45 s after the first car in, the player is last: a ladder race (race/ladder.mjs) pays by place,
+//     and last place costs $1,000, with no Dax wager and no purse.
 // The sim is run by window.__waterfront.advance (the frame loop only draws), so a race takes seconds.
 
 const STAKE_CENTS = 100_000; // waterfront/race/state.mjs
@@ -137,19 +138,22 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   expect(Object.keys(r2.field.crossed).length, "cars of the field finished").toBeGreaterThan(0);
   expect(result2).toMatchObject({ position: FIELD, purse: 0 });
   expect(result2.order.at(-1)).toBe("player");
-  expect(r2.banner).toBe(`8th of ${FIELD}. Dax won. You lose $1,000.`);
+  // (a ladder race pays by place, race/ladder.mjs: last place costs $1,000, as the lost stake did)
+  expect(r2.banner).toBe(`8th of ${FIELD}. You pay $1,000.`);
   await expect(page.locator("#race-count")).toHaveText(r2.banner!, { timeout: 60_000 });
   await expect(page.locator("#race-count")).toHaveClass("banner lost");
 
-  // The result card: the place, who pays whom, the race money, the purse and the balance.
+  // The result card: the place, the ladder level, what the place costs and the balance.
   const wallet2 = wallet1 - STAKE_CENTS;
   await runUntil(page, ["result"], 10);
   await expect.poll(async () => (await snapshot(page)).wallet.cents, { timeout: 60_000 }).toBe(wallet2);
   await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#race-card-title")).toHaveText("8th OF 8");
-  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Dax beat you: you owe him $1,000.");
+  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 4. You pay $1,000.");
   const rows = await page.locator("#race-card-lines > div").evaluateAll((divs) => divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]));
-  expect(rows).toEqual(expect.arrayContaining([["Race", "−$1,000"], ["Purse", "$0"], ["Balance", walletText(wallet2)], ["8. You", expect.any(String)]]));
+  expect(rows).toEqual(expect.arrayContaining([["Prize", "−$1,000"], ["Balance", walletText(wallet2)], ["8. You", expect.any(String)]]));
+  expect(rows.map(([k]) => k), "a ladder race has no Dax wager row").not.toContain("Race");
+  expect(rows.map(([k]) => k), "a ladder race has no purse row").not.toContain("Purse");
 
   // The card goes by itself; the stake was taken once and nothing else moved.
   const after2 = await runUntil(page, ["idle"], 30);
