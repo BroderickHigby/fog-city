@@ -116,11 +116,14 @@ Only rendering, head tracking, comfort and native input live in Swift.
   a thread of its own, which makes the JavaScript context and ticks it every sixtieth of a
   second; the display's thread keeps the last ticks and draws a little behind the newest one,
   between the two ticks around that moment, so a tick that takes long is not seen as long as it
-  arrives within that margin. The margin follows what ticks have cost in the last five seconds
-  (4 ms to 33 ms). The rig, the vignette and the fade stay with the display at its own rate.
-  With no frame drawn for a tenth of a second (the app out of sight) the game waits. The
-  five-second log lines say what a tick cost, how many frames had no newer tick to draw toward,
-  and the margin. `-simThread NO` runs the game inside the frame instead, to compare.
+  arrives within that margin. The margin follows how long after their time ticks have come in
+  the last five seconds, what they cost and how late the thread woke for them together (4 ms to
+  33 ms). The rig, the vignette and the fade stay with the display at its own rate. With no
+  frame drawn for a tenth of a second (the app out of sight) the game waits, and a thread that
+  comes more than three ticks late drops the time instead of chasing it. The five-second log
+  lines say what a tick cost, how many frames had no newer tick to draw toward, the margin, how
+  late ticks came, and how often the game waited or dropped time. `-simThread NO` runs the game
+  inside the frame instead, to compare.
 - **Pausing a race.** The game's own rule (`race/pause.mjs`), run once a drawn frame: a race
   paused after Go counts 3, 2, 1 over the bonnet for a second and a half, with "Get ready" on
   the dashboard, before the cars move again; a race paused during the start count begins that
@@ -242,8 +245,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   rivals (also with the JIT off). The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
   loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
-  about sixty ticks a second, every frame shown a frame of the same race the loop runs alone,
-  the cab drawn on the way between two of its ticks); pause, resume, a new drive, recenter and
+  every frame shown a frame of the same race the loop runs alone, the cab drawn on the way
+  between two of its ticks; and, on a host that keeps time, sixty ticks a second with few
+  frames held: the test prints what the host kept); pause, resume, a new drive, recenter and
   a question between two ticks through the thread, and the game waiting while no frame is
   drawn; and what a drawn frame costs the drawing thread with the game inside the frame and on
   its own thread (also with the JIT off).
@@ -276,6 +280,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   fit a 16.7 ms tick there and seven may not (an estimate: only the headset can say), and
   either way a tick is too much to run inside a 90 Hz frame. That is why the game has its own
   thread.
+- The game's own thread, at commit 63f9d54 on the same Mac, three rivals. With the JIT off a
+  drawn frame's call took 14.6 ms median, 94 ms at p95 and 189 ms at worst with the game inside
+  the frame, and 0.2 ms median, 0.5 ms at p95 and 1.1 ms at worst with the game on its own
+  thread (a tick there took 8.4 ms median, 83 ms at worst). With the JIT: 2.8 ms median and
+  11.3 ms at p95 inside the frame, 0.2 ms and 0.3 ms on its own thread. The thread's Swift
+  compiled first time and 47 of the kit's 52 tests passed with 3 skipped; the 2 that failed
+  were real-time rate checks. On that shared VM the test's frames and the game's thread woke
+  tens of milliseconds late (about 35 frames a second drawn where 90 were asked for), so the
+  game counted fewer ticks than the checks wanted and 25 of 175 frames had no newer tick to
+  draw toward. Since then the margin follows how late ticks come, not only what they cost, the
+  tests pace their frames as a display does, and they print the waits, drops and lateness the
+  host caused and keep the rate checks for a host that keeps time.
 - The kit and every app source type-check against the visionOS 26.5 SDK.
 - Not yet run: GitHub's hosted Apple silicon Macs were not acquired for this repository on
   Dec 15 (each attempt dropped after 15 minutes in the queue, the same for the Safari smoke
@@ -290,9 +306,10 @@ The cloud cannot measure or judge these:
    five-second `FogCityVision: t …` lines in the Xcode console (median, p95 and worst dt), and
    RealityKit Trace in Instruments. Simulator frame times say nothing about the headset.
 2. **JavaScriptCore without JIT on device**: the same log lines say what a tick cost on the
-   game's thread (median, p95, worst), how many frames were held for want of a newer tick, and
-   how far behind the newest tick the display draws. A tick must stay under 16.7 ms for the
-   game to keep time; held frames should be rare. Compare with `-simThread NO` (the game inside
+   game's thread (median, p95, worst), how many frames were held for want of a newer tick, how
+   far behind the newest tick the display draws, how late ticks came, and how often the game
+   waited for frames or dropped time. A tick must stay under 16.7 ms for the game to keep
+   time; held frames, waits and drops should be rare. Compare with `-simThread NO` (the game inside
    the frame), and say whether the drawing margin (up to 33 ms) can be felt in the steering.
 3. **Stereo look**: scale of the cab and city, sky and image-based light, shadows, window
    textures at distance, aliasing on facades, the water; the captured street scenery (far-level

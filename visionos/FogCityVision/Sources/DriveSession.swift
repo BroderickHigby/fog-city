@@ -488,11 +488,12 @@ final class DriveSession {
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
             let f = out.frame
             let race = f.inRace ? ", race \(f.racePhase) place \(f.place) of \(f.fieldSize) at \(String(format: "%.1f", f[.raceClock])) s" : ""
-            // (what the game's ticks cost, and on its own thread how often the display had no newer tick to draw toward)
+            // (what the game's ticks cost, and on its own thread how often the display had no newer tick to draw
+            // toward, how late ticks came, and how often the game waited for frames or dropped time)
             let work = runner.takeStats()
             let one = { (v: Double) in String(format: "%.1f", v) }
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
-                + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind" : ", inside the frame")
+                + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries]))\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }

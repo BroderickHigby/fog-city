@@ -13,8 +13,9 @@ import simd
 /// display's thread keeps the last ticks and draws a little behind the newest one, at the pose
 /// between the two ticks around that moment (DrivePose.between: the mix the web game itself draws
 /// with), so a tick that takes long to work out is not seen as long as it arrives within that
-/// margin. The margin follows what ticks have cost lately (`lagRange`). The rig, the vignette and
-/// the fade (DrivePresenter) stay on the display's thread, at the display's rate.
+/// margin. The margin follows how long after their time ticks have come lately: what they cost
+/// and how late the thread woke for them (`lagRange`). The rig, the vignette and the fade
+/// (DrivePresenter) stay on the display's thread, at the display's rate.
 ///
 /// Which thread touches what: the loop and its JavaScript context belong to the game's thread
 /// (`sync` asks it something between two ticks); everything public here is for the display's
@@ -33,10 +34,17 @@ public final class DriveRunner: @unchecked Sendable {
         public var starved = 0
         /// How far behind the newest tick's moment the display draws now (milliseconds).
         public var lag = 0.0
+        /// The longest a tick came after the moment it was planned to start (milliseconds): what it
+        /// cost and how late the game's thread woke for it, together. The margin follows this.
+        public var late = 0.0
+        /// Times the game waited because no frame was being drawn (`stallAfter`), and times its
+        /// thread came so late that it dropped the time instead of chasing it (`dropAfter`).
+        public var stalls = 0
+        public var drops = 0
     }
 
-    /// The display draws this far behind the newest tick's moment (seconds): 1.25 times the dearest
-    /// of the last five seconds' ticks and 2 ms, kept within this range.
+    /// The display draws this far behind the newest tick's moment (seconds): 1.25 times the longest
+    /// any of the last five seconds' ticks came after its planned start, and 2 ms, kept within this range.
     public static let lagRange: ClosedRange<Double> = 0.004...(2.0 / 60)
     /// No frame asked for this long (the app is out of sight, the display's thread is stuck): the
     /// game waits, so it never runs on unseen for longer than this.
@@ -74,6 +82,8 @@ public final class DriveRunner: @unchecked Sendable {
         var cut: Bool
         /// Seconds the tick took to work out.
         var cost: Double
+        /// Seconds from the moment it was planned to start until it was worked out.
+        var late: Double
         var race: RaceInfo?
         var result: RaceResult?
         var kept: [String: String]
@@ -101,6 +111,8 @@ public final class DriveRunner: @unchecked Sendable {
     private var ready: [Tick] = []
     private var jobs: [(DriveLoop) -> Void] = []
     private var failure: Error?
+    private var stalls = 0
+    private var drops = 0
     private let finished = DispatchSemaphore(value: 0)
     private var joined = false
 
@@ -109,6 +121,7 @@ public final class DriveRunner: @unchecked Sendable {
     private var lag: Double = 1.0 / 60
     private var recent: [Double] = []
     private var costs: [Double] = []
+    private var lateWorst = 0.0
     private var frames = 0
     private var starved = 0
 
@@ -182,8 +195,8 @@ public final class DriveRunner: @unchecked Sendable {
 
     // MARK: the game's thread
 
-    private func snapshot(_ loop: DriveLoop, _ step: DriveLoop.Step, due: Double, cut: Bool, cost: Double) -> Tick {
-        Tick(step: step, due: due, cut: cut || step.restarted || step.events.contains { $0.type == "recover" }, cost: cost,
+    private func snapshot(_ loop: DriveLoop, _ step: DriveLoop.Step, due: Double, cut: Bool, cost: Double, late: Double = 0) -> Tick {
+        Tick(step: step, due: due, cut: cut || step.restarted || step.events.contains { $0.type == "recover" }, cost: cost, late: late,
              race: loop.core.race, result: loop.result, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
     }
 
@@ -226,7 +239,12 @@ public final class DriveRunner: @unchecked Sendable {
             let now = clock()
             if now - seen > DriveRunner.stallAfter {
                 // No frame is being drawn: the game waits where it is.
-                if idleSince == nil { idleSince = seen }
+                if idleSince == nil {
+                    idleSince = seen
+                    lock.lock()
+                    stalls += 1
+                    lock.unlock()
+                }
                 Thread.sleep(forTimeInterval: dt / 2)
                 continue
             }
@@ -234,7 +252,7 @@ public final class DriveRunner: @unchecked Sendable {
                 wait(min(planned - now, dt))
                 continue
             }
-            var cut = cutNext, away = false
+            var cut = cutNext, away = false, dropped = false
             cutNext = false
             if let since = idleSince {
                 // The frames are back: from now, and a race counts in again if they were gone for long.
@@ -245,14 +263,17 @@ public final class DriveRunner: @unchecked Sendable {
             } else if now - planned > DriveRunner.dropAfter * dt {
                 planned = now
                 cut = true
+                dropped = true
             }
             lock.lock()
             let inputs = self.inputs
             let commands = pending
             pending.removeAll()
+            if dropped { drops += 1 }
             lock.unlock()
             let step = loop.advance(dt: dt, inputs: inputs, commands: commands, pace: .tick(away: away))
-            let tick = snapshot(loop, step, due: planned + dt, cut: cut, cost: clock() - now)
+            let ended = clock()
+            let tick = snapshot(loop, step, due: planned + dt, cut: cut, cost: ended - now, late: ended - planned)
             lock.lock()
             ready.append(tick)
             lock.unlock()
@@ -323,7 +344,8 @@ public final class DriveRunner: @unchecked Sendable {
             if let fresher = tick.step.hud { hud = fresher }
             if tick.step.ticks > 0 {
                 costs.append(tick.cost)
-                recent.append(tick.cost)
+                recent.append(tick.late)
+                lateWorst = max(lateWorst, tick.late)
             }
         }
         buffer += fresh
@@ -331,8 +353,9 @@ public final class DriveRunner: @unchecked Sendable {
         let newest = buffer[buffer.count - 1]
         adopt(newest)
 
-        // The margin: toward what the dearest recent tick needs, widening quickly (a short slowing
-        // of the picture) and narrowing slowly.
+        // The margin: toward what the latest-come recent tick needs (a tick planned for one moment
+        // and worked out `late` after it is there to draw toward when the display is that far
+        // behind), widening quickly (a short slowing of the picture) and narrowing slowly.
         let want = min(max((recent.max() ?? 0) * 1.25 + 0.002, DriveRunner.lagRange.lowerBound), DriveRunner.lagRange.upperBound)
         lag += min(max(want - lag, -0.01 * dt), 0.25 * dt)
         let at = now - lag
@@ -375,7 +398,15 @@ public final class DriveRunner: @unchecked Sendable {
         stats.frames = frames
         stats.starved = starved
         stats.lag = threaded ? lag * 1000 : 0
+        stats.late = lateWorst * 1000
+        lock.lock()
+        stats.stalls = stalls
+        stats.drops = drops
+        stalls = 0
+        drops = 0
+        lock.unlock()
         costs.removeAll(keepingCapacity: true)
+        lateWorst = 0
         frames = 0
         starved = 0
         return stats
