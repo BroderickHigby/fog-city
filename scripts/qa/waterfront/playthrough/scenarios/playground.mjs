@@ -214,19 +214,25 @@ const fare = {
       await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
       return { at: { x: round(v.car.x), z: round(v.car.z) }, card: pg(w).card };
     });
-    await s.step('Pad Y on the card (the card says "Start Y")', async () => {
-      // (a pad player: X asks for a rider and Y jumps; the card's keys are the keyboard's)
-      const c = await challenge(s, 'jump-green');
+    await s.step('Pad B on a card closes it (the driver stays in), pad A on a card starts the run', async () => {
+      // (owner, 2026-12-14: A starts, B closes; the card keys Y and X are the keyboard's)
       await jumpThere(s, 'jump-taylor');
+      await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
+      await s.tap(1, 8);
+      const closed = await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 }).catch(() => null);
+      if (!closed) throw new StepFailed(`Pad B left the card open (playground "${pg(s.last).phase}")`);
+      await s.pass(1);
+      if (s.last.onFoot) throw new StepFailed('Pad B on the card also got the driver out of the cab');
       await jumpThere(s, 'jump-green');
       await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
-      await s.tap(3, 8);
-      await s.pass(2);
-      const phase = pg(s.last).phase;
-      await s.key('x');
-      await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 }).catch(() => null);
-      if (phase === 'intro' || phase === 'free') throw new StepFailed(`Pad Y on the card did not start the run (playground "${phase}"): a pad player cannot start a challenge from its card`, { c: c.id });
-      return { phase };
+      await s.tap(0, 8);
+      const started = await s.until('the count', (v) => ['count', 'run'].includes(pg(v).phase), { sim: 3, wall: 20 }).catch(() => null);
+      if (!started) throw new StepFailed(`Pad A on the card did not start the run (playground "${pg(s.last).phase}")`);
+      await s.key('x'); // (Stop)
+      await s.until('the result card', (v) => pg(v).phase === 'result', { sim: 5, wall: 20 });
+      await s.tap(1, 8);
+      await s.until('the result card to close (pad B)', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 });
+      return { closedBy: 'B', startedBy: 'A' };
     });
     const booked = await s.step('Book a fare, then L and "Jump there": refused', async () => {
       await jumpThere(s, 'jump-chestnut').catch(() => null);
@@ -305,6 +311,8 @@ function stuntScenario(site, name) {
             fail: (v) => { maxAir = Math.max(maxAir, pg(v).car.airTicks ?? 0); maxY = Math.max(maxY, v.car.y); topSpeed = Math.max(topSpeed, v.car.speed); if (pg(v).tumble && !rolled) rolled = { x: round(v.car.x), z: round(v.car.z) }; return null; } });
           await s.goal({ kind: 'brake' });
           const after = await settle(s, rolled);
+          // (flat out the cab must leave the deck's lip and fly: the deck rises 2.85 m)
+          if (top >= 20 && maxAir < 20) throw new StepFailed(`Flat out (${round(topSpeed)} m/s) the cab got ${maxAir} ticks of air: it did not fly off the ramp truck (max y ${round(maxY)})`);
           return { topSpeed: round(topSpeed), maxAirTicks: maxAir, maxY: round(maxY), landedAt: { x: round(v.car.x), z: round(v.car.z) }, after };
         });
         await s.step(`After ${label}: the car drives on`, () => driveOn(s, 10));
