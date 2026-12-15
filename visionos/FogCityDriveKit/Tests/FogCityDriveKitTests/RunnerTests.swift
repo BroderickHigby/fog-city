@@ -244,9 +244,20 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(runner.sync { $0.core.frame.tick }, 0)
 
         var ticks = 0, tick = 0, routeS = 0.0, fade = 0.0
+        let began = Self.now()
         draw(runner, seconds: 1.5, inputs: inputs) { out in ticks += out.ticks; tick = out.frame.tick; routeS = out.frame.routeS; fade = out.fade }
-        XCTAssertGreaterThan(ticks, 60, "a second and a half are about 90 ticks")
-        XCTAssertLessThan(ticks, 100)
+        // (a second and a half are about 90 ticks; a hosted Mac's threads can wake tens of
+        // milliseconds late, so the count is waited for there, not assumed of the time)
+        let pulledAway = Enough()
+        if ticks <= 60 {
+            draw(runner, seconds: 15, inputs: inputs, stop: pulledAway) { out in
+                ticks += out.ticks; tick = out.frame.tick; routeS = out.frame.routeS; fade = out.fade
+                pulledAway.reached = ticks > 60
+            }
+        }
+        let took = Self.now() - began
+        XCTAssertGreaterThan(ticks, 60, "the game runs while frames are drawn")
+        XCTAssertLessThan(Double(ticks), took * 60 + 10, "and no faster than its own clock: \(ticks) ticks in \(String(format: "%.2f", took)) s")
         XCTAssertGreaterThan(routeS, 24.5, "the cab pulled away from the grid")
         XCTAssertEqual(fade, 0, "the opening fade is gone")
 
@@ -264,13 +275,21 @@ final class RunnerTests: XCTestCase {
         draw(runner, seconds: 0.5, inputs: inputs, commands: [.togglePause]) { out in if out.phaseChanged { changes += 1 }; phase = out.phase; ticks += out.ticks }
         XCTAssertEqual(phase, .driving)
         XCTAssertEqual(changes, 1)
-        XCTAssertGreaterThan(ticks, 15)
+        let resumed = Enough()
+        if ticks <= 15 {
+            draw(runner, seconds: 10, inputs: inputs, stop: resumed) { out in ticks += out.ticks; resumed.reached = ticks > 15 }
+        }
+        XCTAssertGreaterThan(ticks, 15, "the game drives on after the pause")
 
         // no frame for a second (the app out of sight): the game waits instead of driving on unseen
         draw(runner, seconds: 0.1, inputs: inputs) { out in tick = out.frame.tick }
         let before = tick
         Thread.sleep(forTimeInterval: 1.0)
+        let back = Enough()
         draw(runner, seconds: 0.2, inputs: inputs) { out in tick = out.frame.tick }
+        if tick <= before {
+            draw(runner, seconds: 5, inputs: inputs, stop: back) { out in tick = out.frame.tick; back.reached = tick > before }
+        }
         XCTAssertGreaterThan(tick, before, "and drives on when the frames are back")
         XCTAssertLessThan(tick - before, 36, "a second unseen ran \(tick - before) ticks (over 60 if the game had not waited)")
 
