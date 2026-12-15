@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { heightOnField } from '../../src/sim/world.ts';
 import { gradedSource, gradeUnder } from './index.mjs';
 import { LAND_AIR } from '../art/air.js';
+import { AIR_GLSL } from '../look/haze.js';
 import { addBridgeDetail } from './bridge-detail.js';
 
 const COARSE_M = 10;
@@ -242,23 +243,30 @@ function bridgePaintMaps() {
 // pink. The marine fog weather keeps its full share (the land's share is 1 there), so the bridge
 // still goes into the fog. Without the far land (node tests, the bench, the low sky) the air
 // strength is zero, the fog share is one and nothing changes.
-// ggAir: visibility (m), air strength (0 or 1), share of the scene fog.
-const BRIDGE_AIR = { ggHorizon: { value: new THREE.Vector3() }, ggAir: { value: new THREE.Vector3(16000, 0, 1) } };
+// ggAir: visibility (m), air strength (0 or 1), share of the scene fog. ggLand: the land's air (uLandAir), which the
+// haze (Medium and up, look/haze.js AIR_GLSL) takes exactly as the hills and the far city do, along the haze layer.
+const BRIDGE_AIR = { ggHorizon: { value: new THREE.Vector3() }, ggAir: { value: new THREE.Vector3(16000, 0, 1) }, ggLand: { value: new THREE.Vector4(16000, 140, 1, 1) } };
 /** Copy the far land's air into the bridge's uniforms (every frame: the weather changes it). */
 export function syncBridgeAir(land = LAND_AIR.uniforms, out = BRIDGE_AIR) {
   if (land?.uHorizon?.value && land.uLandAir?.value) {
     const h = land.uHorizon.value;   // the sky keeps it as a vector (linear radiance)
     out.ggHorizon.value.set(h.x ?? h.r, h.y ?? h.g, h.z ?? h.b);
     out.ggAir.value.set(land.uLandAir.value.x, 1, Math.min(1, Math.max(0, land.uLandAir.value.w)));
+    out.ggLand?.value.copy(land.uLandAir.value);
   } else out.ggAir.value.set(16000, 0, 1);
   return out;
 }
 function airUniforms() {
   return syncBridgeAir();
 }
-const AIR_PARS = 'uniform vec3 ggHorizon;\nuniform vec3 ggAir;\n';
+const AIR_PARS = 'uniform vec3 ggHorizon;\nuniform vec3 ggAir;\nuniform vec4 ggLand;\n' + AIR_GLSL;
 const AIR_MIX = `#include <opaque_fragment>
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, ggHorizon, (1.0 - exp(-length(vViewPosition) / ggAir.x)) * ggAir.y);`;
+      #ifdef WF_HAZE
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, ggHorizon, wfAirAmount(length(vWfHazeRel), cameraPosition.y + vWfHazeRel.y,
+        wfHazeMean(cameraPosition.y, cameraPosition.y + vWfHazeRel.y), ggLand) * ggAir.y);
+      #else
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, ggHorizon, (1.0 - exp(-length(vViewPosition) / ggAir.x)) * ggAir.y);
+      #endif`;
 /** The scene fog of a bridge material, at the land's share of its density (three's own chunk, as patched by the look). */
 export function bridgeFog(fragmentShader, chunk = THREE.ShaderChunk.fog_fragment) {
   return fragmentShader.replace('#include <fog_fragment>', chunk.replace(/\bvFogDepth\b/g, '( vFogDepth * ggAir.z )'));

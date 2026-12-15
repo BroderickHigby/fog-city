@@ -19,7 +19,8 @@
 //    sky's horizon blend in OkLab, its forward scatter and broad glow, art/sky.js), added as a change from the averaged colour that
 //    averages to nothing across the view, so the tuned tint of each weather holds.
 // installHazeAir gives the sky's horizon band, the bay's far fog and the far land's fog the same colour (and the
-// water and land the same layer), so a fogged building, the water under it and the sky behind it meet without a
+// water and land the same layer, in their fog and in their own aerial perspective: AIR_GLSL, which the far city and
+// the Golden Gate Bridge share), so a fogged building, the water under it and the sky behind it meet without a
 // step. Numbers per weather: look/settings.js hazeLook. With the uniform at zero (a material compiled without it)
 // the chunks give three's fog by the ray: the plain colour and no layer.
 import * as T from 'three';
@@ -75,7 +76,8 @@ export function patchFogChunks(chunks) {
     fog_pars_vertex: `${chunks.fog_pars_vertex}\n#ifdef USE_FOG\n\tvarying vec3 vWfHazeRel;\n#endif\n`,
     // the camera-to-vertex offset in world space (the view rotation is orthonormal: its transpose undoes it)
     fog_vertex: `${chunks.fog_vertex}\n#ifdef USE_FOG\n\tvWfHazeRel = mvPosition.xyz * mat3( viewMatrix );\n#endif\n`,
-    fog_pars_fragment: `${chunks.fog_pars_fragment}\n#ifdef USE_FOG\n\tvarying vec3 vWfHazeRel;\n${HAZE_GLSL}#endif\n`,
+    // WF_HAZE: a material's own air (the far city, the bridge: AIR_GLSL) may read the layer and the varying
+    fog_pars_fragment: `${chunks.fog_pars_fragment}\n#ifdef USE_FOG\n\t#define WF_HAZE\n\tvarying vec3 vWfHazeRel;\n${HAZE_GLSL}#endif\n`,
     fog_fragment: frag.replace(FOG_OPEN, RAY)
       .replace(FOG_EXP2, 'float wfHazeD = fogDensity * vFogDepth * wfHazeRay * wfHazeLayer;\n\t\tfloat fogFactor = 1.0 - exp( - wfHazeD * wfHazeD );')
       .replace(FOG_LINEAR, 'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth * wfHazeRay * wfHazeLayer );')
@@ -205,12 +207,44 @@ export function hazeColour(u, rel, base) {
   return [0, 1, 2].map((i) => Math.min(1, Math.max(0, base[i] + u[4 + i] + c * (u[8 + i] + c * (u[12 + i] + c * u[16 + i])))));
 }
 
+// ------------------------------------------------------------------- one air for the custom shaders
+// (haze-seams) The far land's aerial perspective (art/landforms.js), which the far city (far-city/air.mjs) and the
+// Golden Gate Bridge (marine-drive/render.js) take too: past the first AIR_CLEAR_M metres of clear air the light is
+// lost to the colour of the air (Beer-Lambert over half the land's visibility), more in the low sea haze
+// (exp(-height / haze height)). Its optical depth follows the haze layer: `layer` is wfHazeMean along the ray, the
+// factor the scene fog, the bay and the land's share of the fog already take. A street view (the whole ray under
+// the layer's floor) is as it was; from Coit Tower, the bridges and the air, water, hills, far city and bridge thin
+// with the city instead of standing milky around it. land: uLandAir (visibility m, haze height m, low boost, -).
+export const AIR_CLEAR_M = 1400;
+export const AIR_GLSL = /* glsl */ `
+float wfAirAmount( float dist, float height, float layer, vec4 land ) {
+	float low = exp( - max( height, 0.0 ) / max( land.y, 1.0 ) );
+	float depth = max( dist - ${AIR_CLEAR_M.toFixed(1)}, 0.0 ) * layer / max( 0.5 * land.x, 1.0 );
+	return clamp( ( 1.0 - exp( - depth ) ) * ( 1.0 + land.z * low * smoothstep( 1200.0, 9000.0, dist ) ), 0.0, 1.0 );
+}
+`;
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** wfAirAmount in plain numbers: the air's share (0..1) at ray distance `dist` for a point `height` m up. land: [visibility, haze height, low boost, ...]. */
+export function airAmount(dist, height, land, layer = 1) {
+  const [visibility, hazeHeight, lowBoost] = land;
+  const low = Math.exp(-Math.max(height, 0) / Math.max(hazeHeight, 1));
+  const depth = (Math.max(dist - AIR_CLEAR_M, 0) * layer) / Math.max(0.5 * visibility, 1);
+  return Math.min(1, Math.max(0, (1 - Math.exp(-depth)) * (1 + lowBoost * low * sstep(1200, 9000, dist))));
+}
+/** The bay's own air (art/water.js): its share at ray distance `dist` over the water's haze distance, along the layer. */
+export const waterAirAmount = (dist, hazeM, layer = 1) => 1 - Math.exp(-(dist * layer) / Math.max(hazeM, 1));
+/** The scene fog's share as the patched chunk takes it (FogExp2 along the ray, the layer's mean density). */
+export const fogAmount = (density, dist, layer = 1) => 1 - Math.exp(-((density * dist * layer) ** 2));
+
 // ------------------------------------------------------------------- the atmosphere's own shaders
-// The sky's horizon band, the bay's far fog and the far land's fog take the same colour; water and land the layer.
+// The sky's horizon band, the bay's far fog and the far land's fog take the same colour; water and land the layer,
+// in the fog and in their own air before tone mapping (the bay's fcAir, the land's wfAirAmount).
 const FOG_UNIFORM = 'uniform vec3 fogColor;';
 const SKY_BAND = 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - smoothstep(uBand.x, uBand.y, d.y));';
+const WATER_AIR = 'col = mix(col, fcAir(-V), 1.0 - exp(-dist / uWater2.x));';
 const WATER_FOG = 'float fogF = 1.0 - exp(-fogDensity * fogDensity * dist * dist);';
 const WATER_MIX = 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, max(fogF, edge));';
+const LAND_AIR_AP = 'float ap = clamp((1.0 - exp(-max(dist - 1400.0, 0.0) / (uLandAir.x * .5))) * (1.0 + uLandAir.z * low * smoothstep(1200.0, 9000.0, dist)), 0.0, 1.0);';
 const LAND_FOG = 'float fd = fogDensity * uLandAir.w * dist;';
 const LAND_MIX = 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogF);';
 
@@ -226,10 +260,12 @@ const withFuncs = [FOG_UNIFORM, `${FOG_UNIFORM}\n${HAZE_GLSL}`];
 export const patchSkyHaze = (src) => swap(src, [withFuncs,
   [SKY_BAND, 'gl_FragColor.rgb = mix(gl_FragColor.rgb, wfHazeColour(d, fogColor), 1.0 - smoothstep(uBand.x, uBand.y, d.y));']]);
 export const patchWaterHaze = (src) => swap(src, [withFuncs,
-  [WATER_FOG, 'float wfHazeM = wfHazeMean(cameraPosition.y, vWorld.y);\n  float fogF = 1.0 - exp(-fogDensity * fogDensity * dist * dist * wfHazeM * wfHazeM);'],
+  [WATER_AIR, 'float wfHazeM = wfHazeMean(cameraPosition.y, vWorld.y);\n  col = mix(col, fcAir(-V), 1.0 - exp(-dist * wfHazeM / uWater2.x));'],
+  [WATER_FOG, 'float fogF = 1.0 - exp(-fogDensity * fogDensity * dist * dist * wfHazeM * wfHazeM);'],
   [WATER_MIX, 'gl_FragColor.rgb = mix(gl_FragColor.rgb, wfHazeColour(vWorld - cameraPosition, fogColor), max(fogF, edge));']]);
-export const patchLandHaze = (src) => swap(src, [withFuncs,
-  [LAND_FOG, 'float fd = fogDensity * uLandAir.w * dist * wfHazeMean(cameraPosition.y, cameraPosition.y + vRel.y);'],
+export const patchLandHaze = (src) => swap(src, [[FOG_UNIFORM, `${FOG_UNIFORM}\n${HAZE_GLSL}${AIR_GLSL}`],
+  [LAND_AIR_AP, 'float wfHazeM = wfHazeMean(cameraPosition.y, cameraPosition.y + vRel.y);\n  float ap = wfAirAmount(dist, vHeight, wfHazeM, uLandAir);'],
+  [LAND_FOG, 'float fd = fogDensity * uLandAir.w * dist * wfHazeM;'],
   [LAND_MIX, 'gl_FragColor.rgb = mix(gl_FragColor.rgb, wfHazeColour(vRel, fogColor), fogF);']]);
 
 const vec = (v) => [v.x, v.y, v.z];

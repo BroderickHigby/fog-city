@@ -16,25 +16,29 @@
 // the first KNEE_M of view depth keep the full scene fog. The near tiles reach about 1.4 km from the
 // camera (500 m tiles within 700 m), so a far hull and a near building at the same distance get the
 // same fog and the hand-over shows no seam; only the air beyond counts at the land's share.
+// (haze-seams) The air's amount is the shared one (look/haze.js AIR_GLSL, the land's and the bridge's too), its
+// optical depth along the haze layer; its colour is the sky's own fcAir (OkLab horizon blend, forward scatter), and
+// the low sea haze takes the haze's colour by direction, as the land's does.
 // Cost: Medium and High only (the full atmosphere's far land must exist when the far material compiles;
-// Low's light sky has none, and its program is the one it had). In that one far program: six uniforms,
-// about 40 ALU operations and two exp a pixel, no texture read, no draw, no render target.
+// Low's light sky has none, and its program is the one it had). In that one far program: eight uniforms,
+// about 60 ALU operations and three exp a pixel, no texture read, no draw, no render target.
 import * as T from 'three';
 import { LAND_AIR } from '../art/air.js';
+import { SKY_OKLAB, SKY_GLOW } from '../art/sky.js';
+import { AIR_CLEAR_M, AIR_GLSL, airAmount as sharedAir } from '../look/haze.js';
 
 /** View depth (m) up to which the far city keeps the scene fog exactly as the near tiles have it. */
 export const KNEE_M = 1500;
 /** The far land's clear first air (art/landforms.js): aerial perspective starts here. */
-export const CLEAR_M = 1400;
+export const CLEAR_M = AIR_CLEAR_M;
 
 // ------------------------------------------------------------------ the land's air in plain numbers (specs)
-/** Aerial perspective share (0..1) at `dist` metres for a point `height` metres up. land: [visibility, haze height, low boost, fog share]. */
-export function airAmount(dist, height, land) {
-  const [visibility, hazeHeight, lowBoost] = land;
-  const low = Math.exp(-Math.max(height, 0) / Math.max(hazeHeight, 1));
-  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const base = 1 - Math.exp(-Math.max(dist - CLEAR_M, 0) / Math.max(0.5 * visibility, 1));
-  return Math.min(1, Math.max(0, base * (1 + lowBoost * low * ss(1200, 9000, dist))));
+/**
+ * Aerial perspective share (0..1) at `dist` metres for a point `height` metres up. land: [visibility, haze height,
+ * low boost, fog share]; layer: the haze layer's mean density along the ray (look/haze.js hazeMean; 1 at street level).
+ */
+export function airAmount(dist, height, land, layer = 1) {
+  return sharedAir(dist, height, land, layer);
 }
 /** The share of the scene fog's depth the far city counts at radial distance `dist` (1 inside the knee). */
 export function fogDepthScale(dist, share) {
@@ -48,16 +52,16 @@ export function lowHaze(dist, height, land, scale = 1) {
   return low * t * t * (3 - 2 * t) * 0.7 * scale;
 }
 /** Total haze (0..1) of a far hull: the air, then the scene fog (exp2 of the scaled depth), then the low haze (the larger of it and the fog). */
-export function farHaze(dist, height, land, fogDensity, lowScale = 1) {
-  const ap = airAmount(dist, height, land);
-  const fd = fogDensity * dist * fogDepthScale(dist, land[3]);
+export function farHaze(dist, height, land, fogDensity, lowScale = 1, layer = 1) {
+  const ap = airAmount(dist, height, land, layer);
+  const fd = fogDensity * dist * fogDepthScale(dist, land[3]) * layer;
   const fog = Math.max(1 - Math.exp(-fd * fd), lowHaze(dist, height, land, lowScale));
   return 1 - (1 - ap) * (1 - fog);
 }
 /** The far land's own haze at the same distance (art/landforms.js), for comparison. */
-export function landHaze(dist, height, land, fogDensity, lowScale = 1) {
-  const ap = airAmount(dist, height, land);
-  const fd = fogDensity * land[3] * dist;
+export function landHaze(dist, height, land, fogDensity, lowScale = 1, layer = 1) {
+  const ap = airAmount(dist, height, land, layer);
+  const fd = fogDensity * land[3] * dist * layer;
   const fog = Math.max(1 - Math.exp(-fd * fd), lowHaze(dist, height, land, lowScale));
   return 1 - (1 - ap) * (1 - fog);
 }
@@ -73,7 +77,7 @@ export function sceneHaze(dist, fogDensity) {
  * atmosphere, is followed without a copy each frame). `source` returns LAND_AIR.uniforms or null.
  */
 export function farAirUniforms(source = () => LAND_AIR.uniforms) {
-  const zero = new T.Vector3(), a = new T.Vector4(16000, 140, 1, 1), b = new T.Vector4();
+  const zero = new T.Vector3(), zero4 = new T.Vector4(), a = new T.Vector4(16000, 140, 1, 1), b = new T.Vector4();
   const v3 = (key) => ({ get value() { return source()?.[key]?.value ?? zero; } });
   return {
     fcFarAirA: { get value() { const u = source(); return u?.uLandAir?.value ? a.copy(u.uLandAir.value) : a.set(16000, 140, 1, 1); } },
@@ -86,7 +90,10 @@ export function farAirUniforms(source = () => LAND_AIR.uniforms) {
       },
     },
     fcFarAirHorizon: v3('uHorizon'),
-    fcFarAirHorizonSun: v3('uHorizonSun'),
+    // the sky's two horizon stops in OkLab (art/sky.js uSkyQ) and its forward scatter (uSkyMie.w)
+    fcFarAirQ0: { get value() { return source()?.uSkyQ?.value?.[0] ?? zero; } },
+    fcFarAirQ1: { get value() { return source()?.uSkyQ?.value?.[1] ?? zero; } },
+    fcFarAirMie: { get value() { return source()?.uSkyMie?.value ?? zero4; } },
     fcFarAirSun: v3('uSunDir'),
     fcFarAirTint: v3('uSunTint'),
   };
@@ -108,18 +115,25 @@ const f1 = (v) => Number(v).toFixed(1);
 const AIR_PARS = /* glsl */ `
 uniform vec4 fcFarAirA;          // the far land's air (uLandAir): visibility m, haze height m, low haze boost, share of the scene fog
 uniform vec4 fcFarAirB;          // sky warm power, wide sun glow, low sea haze scale (look/air.js), 1 while the far land is there
-uniform vec3 fcFarAirHorizon;    // linear horizon radiance away from the sun, and under it (the sky's)
-uniform vec3 fcFarAirHorizonSun;
+uniform vec3 fcFarAirHorizon;    // linear horizon radiance away from the sun (the near air's colour, the sky's)
+uniform vec3 fcFarAirQ0;         // the sky's horizon stops away from and under the sun, in OkLab's cube-root LMS
+uniform vec3 fcFarAirQ1;
+uniform vec4 fcFarAirMie;        // w: the sky's broad forward-scatter gain
 uniform vec3 fcFarAirSun;        // toward the sun
 uniform vec3 fcFarAirTint;       // the sun's glow colour
+${SKY_OKLAB}
+${AIR_GLSL}
 // The colour of the air toward the horizon in direction d (art/sky.js fcAir, as the far land mixes it).
 vec3 fcFarAirColour( vec3 d, float dist ) {
   float hl = length( d.xz ), sl = length( fcFarAirSun.xz );
   vec2 h = hl > 1e-4 ? d.xz / hl : vec2( 0.0, -1.0 );
   vec2 s = sl > 1e-4 ? fcFarAirSun.xz / sl : vec2( 0.0, -1.0 );
   float side = 0.5 + 0.5 * clamp( dot( h, s ), -1.0, 1.0 );
-  vec3 c = mix( fcFarAirHorizon, fcFarAirHorizonSun, pow( max( side, 1e-5 ), max( fcFarAirB.x, 0.05 ) ) );
-  float mu = max( dot( normalize( vec3( d.x, 0.0, d.z ) + vec3( 0.0, 1e-4, 0.0 ) ), fcFarAirSun ), 0.0 );
+  vec3 c = fcSkyRgb( mix( fcFarAirQ0, fcFarAirQ1, pow( max( side, 1e-5 ), max( fcFarAirB.x, 0.05 ) ) ) );
+  float mu = dot( normalize( vec3( d.x, 0.0, d.z ) + vec3( 0.0, 1e-4, 0.0 ) ), fcFarAirSun );
+  float lobe = ${SKY_GLOW.broad} / ( ${SKY_GLOW.broad} + max( 1.0 - mu, 0.0 ) );
+  c *= 1.0 + fcFarAirMie.w * lobe * sqrt( lobe );
+  mu = max( mu, 0.0 );
   c += fcFarAirTint * ( fcFarAirB.y * 0.5 * mu * mu * mu );
   return mix( fcFarAirHorizon, c, smoothstep( 1500.0, 30000.0, dist ) );
 }
@@ -135,8 +149,11 @@ float fcFarLowHaze = 0.0, fcFarFogK = 1.0;
   float fcLow = exp( - max( vFarWorld.y, 0.0 ) / max( fcFarAirA.y, 1.0 ) );
   fcFarLowHaze = fcOn * fcLow * smoothstep( 1500.0, 26000.0, fcDist ) * 0.7 * fcFarAirB.z;
   fcFarFogK = 1.0 - fcOn * ( 1.0 - clamp( fcFarAirA.w, 0.0, 1.0 ) ) * max( 1.0 - ${f1(KNEE_M)} / max( fcDist, 1.0 ), 0.0 );
-  float fcAp = fcOn * clamp( ( 1.0 - exp( - max( fcDist - ${f1(CLEAR_M)}, 0.0 ) / max( 0.5 * fcFarAirA.x, 1.0 ) ) )
-    * ( 1.0 + fcFarAirA.z * fcLow * smoothstep( 1200.0, 9000.0, fcDist ) ), 0.0, 1.0 );
+  float fcLayer = 1.0;
+  #ifdef WF_HAZE
+  fcLayer = wfHazeMean( cameraPosition.y, vFarWorld.y );
+  #endif
+  float fcAp = fcOn * wfAirAmount( fcDist, vFarWorld.y, fcLayer, fcFarAirA );
   if ( fcAp > 0.0 ) gl_FragColor.rgb = mix( gl_FragColor.rgb, fcFarAirColour( fcRel / max( fcDist, 1e-3 ), fcDist ), fcAp );
 }
 `;
@@ -151,7 +168,12 @@ const LOW_HAZE = /* glsl */ `
   #else
     float fcFog = smoothstep( fogNear, fogFar, vFogDepth * fcFarFogK );
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, max( fcFarLowHaze - fcFog, 0.0 ) / max( 1.0 - fcFog, 1e-3 ) );
+  #ifdef WF_HAZE
+    vec3 fcLowColour = wfHazeColour( vFarWorld - cameraPosition, fogColor );
+  #else
+    vec3 fcLowColour = fogColor;
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fcLowColour, max( fcFarLowHaze - fcFog, 0.0 ) / max( 1.0 - fcFog, 1e-3 ) );
 }
 #endif
 `;

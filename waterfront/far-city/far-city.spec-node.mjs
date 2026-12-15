@@ -242,6 +242,13 @@ test('the air uniforms read the far land live, and are off without it', () => {
   assert.deepEqual(u.fcFarAirA.value.toArray(), [30000, 160, 0.8, 0.5], 'a weather change is followed');
   assert.equal(u.fcFarAirHorizon.value, land.uHorizon.value, 'the sky\'s own vectors, no copy');
   assert.equal(u.fcFarAirSun.value, land.uSunDir.value);
+  // (haze-seams) the sky's OkLab horizon stops and forward scatter, read live (zero without them)
+  assert.deepEqual(u.fcFarAirQ0.value.toArray(), [0, 0, 0]);
+  land.uSkyQ = { value: [new THREE.Vector3(0.7, 0.7, 0.7), new THREE.Vector3(0.8, 0.75, 0.7)] };
+  land.uSkyMie = { value: new THREE.Vector4(1, 1, 1, 0.86) };
+  assert.equal(u.fcFarAirQ0.value, land.uSkyQ.value[0]);
+  assert.equal(u.fcFarAirQ1.value, land.uSkyQ.value[1]);
+  assert.equal(u.fcFarAirMie.value.w, 0.86);
 });
 
 test('the air edit: before tone mapping, the scene fog at the land\'s share past the knee, and no edit without the far land', () => {
@@ -265,10 +272,16 @@ test('the air edit: before tone mapping, the scene fog at the land\'s share past
   assert.ok(!f.includes('#include <fog_fragment>'));
   assert.ok(f.includes('( vFogDepth * fcFarFogK )') && f.indexOf('fcFarLowHaze - fcFog') > f.indexOf('( vFogDepth * fcFarFogK )'));
   assert.equal(f.split('uniform vec4 fcFarAirA;').length, 2);
-  for (const name of ['fcFarAirA', 'fcFarAirB', 'fcFarAirHorizon', 'fcFarAirHorizonSun', 'fcFarAirSun', 'fcFarAirTint']) assert.ok(on.shader.uniforms[name], name);
+  for (const name of ['fcFarAirA', 'fcFarAirB', 'fcFarAirHorizon', 'fcFarAirQ0', 'fcFarAirQ1', 'fcFarAirMie', 'fcFarAirSun', 'fcFarAirTint']) assert.ok(on.shader.uniforms[name], name);
+  // (haze-seams) the air is the shared one (look/haze.js AIR_GLSL), along the haze layer where the look patched the fog
+  assert.equal(f.split('float wfAirAmount(').length, 2, 'declared once');
+  assert.ok(f.includes('wfAirAmount( fcDist, vFarWorld.y, fcLayer, fcFarAirA )'));
+  assert.match(f, /#ifdef WF_HAZE\s+fcLayer = wfHazeMean\( cameraPosition\.y, vFarWorld\.y \);\s+#endif/);
+  assert.match(f, /#ifdef WF_HAZE\s+vec3 fcLowColour = wfHazeColour\( vFarWorld - cameraPosition, fogColor \);/, 'the low haze takes the haze colour, as the land\'s does');
+  assert.ok(f.includes('fcSkyRgb( mix( fcFarAirQ0, fcFarAirQ1,'), 'the sky\'s OkLab horizon blend');
   for (const [open, close] of ['()', '{}']) assert.equal(f.split(open).length, f.split(close).length, `balanced ${open}${close}`);
   // No NaN: every division and pow is guarded.
-  for (const guard of ['/ max( fcFarAirA.y, 1.0 )', `${KNEE_M.toFixed(1)} / max( fcDist, 1.0 )`, '/ max( 0.5 * fcFarAirA.x, 1.0 )', '/ max( 1.0 - fcFog, 1e-3 )',
+  for (const guard of ['/ max( fcFarAirA.y, 1.0 )', `${KNEE_M.toFixed(1)} / max( fcDist, 1.0 )`, '/ max( 0.5 * land.x, 1.0 )', '/ max( land.y, 1.0 )', '/ max( 1.0 - fcFog, 1e-3 )',
     'fcRel / max( fcDist, 1e-3 )', 'pow( max( side, 1e-5 ), max( fcFarAirB.x, 0.05 ) )', 'hl > 1e-4 ? d.xz / hl', 'sl > 1e-4 ? fcFarAirSun.xz / sl'])
     assert.ok(f.includes(guard), guard);
   // Low (no far land): no air uniform, no air code; the fragment is the far city's alone.
