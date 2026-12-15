@@ -1,0 +1,43 @@
+// A normal web visit can stop at the platform choice. Bundled apps, game
+// invitations, direct camera / route links and explicit launches still boot.
+export function offerPlatforms(protocol, params, ua = '') {
+  if (/AppleWebKit/.test(ua) && /iPhone|iPad|Macintosh/.test(ua) && !/Safari|Chrome|CriOS|FxiOS/.test(ua)) return false;
+  if (protocol !== 'https:' && protocol !== 'http:') return false;
+  return [...params.keys()].every(k => k.startsWith('utm_') ||
+    ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality'].includes(k));
+}
+
+// Zero for direct starts, otherwise the first gesture that requests the 3D city.
+// Cancel or Back to grid must not reset the clock while a download is in flight.
+export let onlineStartMs = 0;
+export const cityLoadMs = (now = performance.now()) => now - onlineStartMs;
+
+export function prepareOnline($, eligible, cancel) {
+  const assets = $('play-assets');
+  if (!assets) return null; // Unbundled Vite serves main.js directly.
+  const intro = $('intro');
+  function load() {
+    if (!assets.isConnected) return;
+    assets.remove();
+    if (eligible) onlineStartMs = performance.now();
+    const graph = document.importNode(assets.content, true);
+    graph.querySelector('script').addEventListener('error', () => {
+      cancel();
+      window.__fcDownloadFailed();
+    });
+    window.__fcStartPacks();
+    document.head.append(graph);
+  }
+  if (!eligible) { load(); return null; }
+  const platforms = $('platforms');
+  $('play-iphone').onclick = () => $('phone-play').showModal();
+  $('start-options').addEventListener('click', load, { once: true });
+  return {
+    mount(box) { box.append(platforms); platforms.hidden = false; },
+    choose(choosing) {
+      intro.classList.toggle('choosing', choosing);
+      if (!choosing) load();
+    },
+    done() { intro.classList.remove('choosing'); },
+  };
+}
