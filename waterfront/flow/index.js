@@ -148,6 +148,8 @@ export function attachFlow(ctx) {
       ];
     },
     sections: [{ id: 'flow', title: 'Flow', order: 30, render(host) { renderFlowPage(host, record.data()); } }],
+    /** The live chain (the same object every frame; read only): waterfront/loop-sounds ticks with its moves and multiplier. */
+    chain: () => flow.chain,
     // For tests and for tuning against the real game:
     /** Run the rules now from the game's state (a test that steps the sim does not wait for a drawn frame). */
     poke() { run(ctx.get(), ctx.state()); return flow.chain.live; },

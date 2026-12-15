@@ -1,7 +1,7 @@
 // The loops' cues as notes: short, in key, each its own shape, and quieter than the race's own bells.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CUE_IDS, PINGS, SCORES, STEPS, envelopeAt, hz, partEnd, scoreOf } from './score.mjs';
+import { CUE_IDS, PINGS, SCORES, STEPS, envelopeAt, hz, partEnd, pitchesOf, scoreOf, voicesOf } from './score.mjs';
 import { startChime } from '../race/start-chime.mjs';
 import { HORN_SOUNDS } from '../progress/horns.mjs';
 import cues from '../race/start-cues.json' with { type: 'json' };
@@ -16,7 +16,7 @@ function peakBound(s) {
   let worst = 0;
   for (let t = 0; t < s.seconds; t += 0.0005) {
     let sum = 0;
-    for (const p of s.parts) sum += envelopeAt(p, t) * (p.unison ? 2 : 1);
+    for (const p of s.parts) sum += envelopeAt(p, t) * voicesOf(p);
     worst = Math.max(worst, sum);
   }
   return worst * s.level;
@@ -49,7 +49,7 @@ test('every cue is short and every voice in it is well formed', () => {
     for (const p of s.parts) {
       assert.ok(['sine', 'triangle', 'sawtooth', 'noise'].includes(p.wave), s.id + ' wave ' + p.wave);
       assert.ok(p.at >= 0 && p.attack > 0 && p.hold >= 0 && p.release > 0 && p.gain > 0 && p.gain <= 1, s.id + ' envelope');
-      assert.ok(p.hz >= 40 && p.hz * (p.wave === 'sine' ? 1 : 1) < 16_000, s.id + ' pitch ' + p.hz);
+      for (const f of pitchesOf(p)) assert.ok(f >= 40 && f < 16_000, s.id + ' pitch ' + f);
       if (p.glide) assert.ok(p.glide[0] >= 40 && p.glide[1] > 0 && p.glide[1] < s.seconds, s.id + ' glide');
       if (p.filter) assert.ok(['lowpass', 'bandpass', 'highpass'].includes(p.filter.type) && p.filter.hz > 100, s.id + ' filter');
     }
@@ -96,16 +96,16 @@ test('a lost chain is a short soft fall, never a buzzer', () => {
 
 test('the rank-up is a brass chord fanfare: not the race countdown bells and not the shop\'s Fanfare horn', () => {
   const r = SCORES.rank[0];
-  const first = r.parts.filter((p) => p.at === 0);
-  assert.ok(first.length >= 3 && new Set(first.map((p) => p.hz)).size >= 3, 'it opens on a chord');
+  const first = r.parts.filter((p) => p.at === 0), opening = first.flatMap(pitchesOf);
+  assert.ok(new Set(opening).size >= 3, 'it opens on a chord');
   assert.ok(first.every((p) => p.wave === 'sawtooth' && p.filter?.to > p.filter.hz), 'brass: a sawtooth whose filter opens');
   // (the race: one sine bell at a time, at its countdown pitches)
   const racePitches = [...cues.countdown.map((c) => c.pitchHz), cues.go.pitchHz];
-  assert.ok(!first.some((p) => racePitches.includes(p.hz)), 'its opening chord has none of the countdown pitches');
+  assert.ok(!opening.some((f) => racePitches.includes(f)), 'its opening chord has none of the countdown pitches');
   // (the shop's Fanfare: a square arpeggio, one note at a time)
   assert.ok(HORN_SOUNDS.fanfare.notes.every((n) => n.wave === 'square'));
   assert.ok(all().every((s) => s.parts.every((p) => p.wave !== 'square')), 'no cue uses a square wave');
-  const held = r.parts.filter((p) => p.hold >= 0.3);
+  const held = r.parts.filter((p) => p.hold >= 0.3).flatMap(pitchesOf);
   assert.ok(held.length >= 3, 'the final chord is held');
   assert.ok(r.seconds >= 0.8 && r.seconds <= 1.1);
 });
@@ -124,10 +124,11 @@ test('a gig is two marimba notes up to D; a district a soft chord; a relic a thu
   for (const c of [f, s, a]) {
     const low = c.parts[0];
     assert.ok(low.hz <= 200 && low.glide[0] < 70 && low.at === 0, c.id + ' starts with a falling thunk');
-    assert.ok(c.parts.filter((p) => p.hz > 1500).length >= 5, c.id + ' sparkles');
+    assert.ok(c.parts.flatMap(pitchesOf).filter((x) => x > 1500).length >= 5, c.id + ' sparkles');
   }
-  assert.ok(s.seconds > f.seconds + 0.3 && s.parts.length > f.parts.length, 'a set is a bigger find');
-  assert.ok(a.seconds > s.seconds && a.parts.length > s.parts.length, 'all fifty: bigger still');
+  const voices = (c) => c.parts.reduce((n, p) => n + voicesOf(p), 0);
+  assert.ok(s.seconds > f.seconds + 0.3 && voices(s) > voices(f), 'a set is a bigger find');
+  assert.ok(a.seconds > s.seconds && voices(a) > voices(s), 'all fifty: bigger still');
 });
 
 test('the radar pings a pure sine, a semitone higher for each warmer band, softest of all', () => {
