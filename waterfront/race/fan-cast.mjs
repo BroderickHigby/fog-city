@@ -4,8 +4,8 @@
 // Why it exists (owner's Mac, 2026-12-14): the bodies were asked for only once a fan stood within
 // 25 m, all at once, so the grid, the green light and the first seconds of the drive showed 60 jointed
 // figures and no people. Now a fan whose own outfit is still loading borrows one that is already in
-// memory, the outfits load one at a time from the nearest fan outwards, and a fan who has a body
-// keeps it until someone clearly nearer needs it.
+// memory, whichever came back first, and a fan who has a body keeps it until someone clearly nearer
+// needs it. What is asked for, and when, is as it was (outfitsToLoad).
 
 /** A fan this near (m from the eye) may take a body. */
 export const NEAR_M = 25;
@@ -13,8 +13,8 @@ export const NEAR_M = 25;
 export const KEEP_M = 30;
 /** A fan without a body must be this much nearer than one with a body to take it from them. */
 export const HOLD_M = 4;
-/** At most this many fans in view share a borrowed outfit. Their heights, builds and poses differ. */
-export const TWINS = 2;
+/** At most this many fans in view share a borrowed outfit. Their heights, builds and poses differ. Three, so the first file back already dresses the three largest fans. */
+export const TWINS = 3;
 
 /**
  * The fans to draw as skinned bodies, and the outfit index of each.
@@ -70,10 +70,25 @@ export function castFans(visible, max, ready, count) {
 }
 
 /**
- * The outfit to load next: the nearest fan in view whose own outfit nobody has asked for.
- * `state(index)` is undefined for an outfit never requested. Returns an index or -1.
+ * The outfits to ask for now: the own outfit of every fan inside the near ring, nearest first, that
+ * nobody has asked for, until `max` of those fans have their own in memory. All at once and in no
+ * queue, as the game did before borrowing: which file comes back first is not ours to know (one may
+ * already be in the browser's cache, another waits behind the city's own files), and the first one
+ * back, whichever it is, dresses the nearest fans. `state(index)` is undefined for an outfit never
+ * requested. Returns outfit indexes, each once.
+ *
+ * (2026-12-14, the first cut of borrowing loaded three at a time from the nearest fan. In the built
+ * game those three sat behind the start's other files for 12 to 15 s after the cars moved, nothing
+ * else was asked for meanwhile, and no fan had a body; before, one of ten came back within a second.)
  */
-export function nextOutfit(visible, state) {
-  for (const f of visible) if (state(f.own) === undefined) return f.own;
-  return -1;
+export function outfitsToLoad(visible, max, state) {
+  const ask = [];
+  let dressed = 0;
+  for (const f of visible) {
+    if (f.distance >= NEAR_M) continue;
+    const now = state(f.own);
+    if (now === 'ready') { if (++dressed >= max) break; continue; }
+    if (now === undefined && !ask.includes(f.own)) ask.push(f.own);
+  }
+  return ask;
 }

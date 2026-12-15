@@ -5,7 +5,7 @@ import { Figures, lookFor } from '../park-life/figures.js';
 import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
 import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
-import { castFans, nextOutfit } from './fan-cast.mjs';
+import { castFans, outfitsToLoad } from './fan-cast.mjs';
 import { drawFan } from './fan-figure.js';
 
 const PAPER = ['#ffe065', '#fc9882', '#80e2d1', '#fff1d7'];
@@ -71,7 +71,7 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const frustum = new T.Frustum(), clip = new T.Matrix4();
   const stats = { total: fans.length, budget, bodies, drawn: 0, skinned: 0, borrowed: 0, loaded: 0, signs: 0 };
   const outfitState = (i) => near.state(CROWD_FILES[i]), outfitReady = (i) => outfitState(i) === 'ready';
-  let time = 0, frames = 0, loading = 0;
+  let time = 0, frames = 0;
 
   let lastFurniture, occupied;
   function frame(dt, viewer, active, furniture) {
@@ -108,15 +108,8 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       if (f.seen !== frames - 1) { f.cast = undefined; f.held = false; }
       f.seen = frames;
     }
-    // The outfits load in the background three at a time, the nearest fans' first, as soon as their
-    // fans are in view (before: up to ten at once, and only once a fan stood within 25 m). The first
-    // ones are then in memory early and are lent out below; the rest follow without piling onto a frame.
-    while (loading < 3) {
-      const next = nextOutfit(visible, outfitState);
-      if (next < 0) break;
-      loading++;
-      near.warm(CROWD_FILES[next]).finally(() => { loading--; });
-    }
+    // Ask for the near fans' own outfits, all at once, as before (fan-cast.mjs outfitsToLoad).
+    for (const outfit of outfitsToLoad(visible, bodies, outfitState)) near.warm(CROWD_FILES[outfit]);
     const skinned = castFans(visible, bodies, outfitReady, outfits);
     for (const f of visible) {
       const outfit = skinned.get(f);

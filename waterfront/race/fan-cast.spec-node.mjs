@@ -1,28 +1,65 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { castFans, nextOutfit, NEAR_M, KEEP_M, HOLD_M, TWINS } from './fan-cast.mjs';
+import { castFans, outfitsToLoad, NEAR_M, KEEP_M, HOLD_M, TWINS } from './fan-cast.mjs';
 
 const COUNT = 14;
 const row = (n, step = 2, from = 3) => Array.from({ length: n }, (_, i) => ({ id: i, distance: from + i * step, own: i % COUNT, cast: undefined, held: false }));
 const only = (...loaded) => (i) => loaded.includes(i);
 const all = () => true;
 
-test('with no outfit loaded nobody is skinned, and the nearest fan names the first outfit to load', () => {
+test('with no outfit loaded nobody is skinned, and every near fan\'s outfit is asked for at once', () => {
   const fans = row(20);
   assert.equal(castFans(fans, 10, () => false, COUNT).size, 0);
-  assert.equal(nextOutfit(fans, () => undefined), fans[0].own);
-  // An outfit that is loading, ready or failed is not asked for again.
-  const asked = new Set([0, 1, 2]);
-  assert.equal(nextOutfit(fans, (i) => (asked.has(i) ? 'loading' : undefined)), 3);
-  assert.equal(nextOutfit(fans.slice(0, 3), (i) => (asked.has(i) ? 'failed' : undefined)), -1);
+  // Fans 0 to 10 stand inside the ring (3 m to 23 m): eleven outfits, nearest first, none held back.
+  assert.deepEqual(outfitsToLoad(fans, 10, () => undefined), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  // An outfit that is loading or has failed is not asked for again, and blocks nobody else's.
+  const stuck = new Set([0, 1, 2]);
+  assert.deepEqual(outfitsToLoad(fans, 10, (i) => (stuck.has(i) ? 'loading' : undefined)), [3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(outfitsToLoad(fans, 10, (i) => (stuck.has(i) ? 'failed' : i < 8 ? 'ready' : undefined)), [8, 9, 10]);
+  // Two fans in one outfit ask for it once; a fan past the ring asks for nothing.
+  assert.deepEqual(outfitsToLoad([{ distance: 4, own: 5 }, { distance: 6, own: 5 }, { distance: NEAR_M + 1, own: 7 }], 10, () => undefined), [5]);
 });
 
-test('one loaded outfit already puts people at the front: the nearest borrow it, never more than two alike', () => {
+test('the asking stops once the allowed bodies all wear their own outfit, as before', () => {
+  const fans = row(40, .5);
+  assert.deepEqual(outfitsToLoad(fans, 4, (i) => (i < 4 ? 'ready' : undefined)), []);
+  assert.deepEqual(outfitsToLoad(fans, 4, (i) => (i === 1 || i === 3 ? 'ready' : undefined)), [0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+});
+
+test('files that come back late and out of order: whichever is first dresses the nearest fans at once', () => {
+  const fans = row(20);
+  const state = new Map();
+  const ask = () => { for (const i of outfitsToLoad(fans, 10, (k) => state.get(k))) state.set(i, 'loading'); };
+  const frame = () => {
+    ask();
+    const cast = castFans(fans, 10, (i) => state.get(i) === 'ready', COUNT);
+    for (const f of fans) { f.held = cast.has(f); if (f.held) f.cast = cast.get(f); }
+    return cast;
+  };
+  assert.equal(frame().size, 0);
+  // The three nearest fans' files (0, 1, 2) never arrive. The file of the farthest fan in the ring does.
+  state.set(10, 'ready');
+  let cast = frame();
+  assert.deepEqual([...cast.keys()].map(f => f.id).sort((a, b) => a - b), [0, 1, 2, 10]);
+  assert.equal(cast.get(fans[0]), 10);
+  // Then two more, out of order: all ten bodies, the nearest fans first, nobody already dressed changes.
+  state.set(7, 'ready'); state.set(4, 'ready');
+  const before = new Map(cast);
+  cast = frame();
+  assert.equal(cast.size, 10);
+  for (const [f, outfit] of before) assert.equal(cast.get(f), outfit);
+  assert.deepEqual([...cast.keys()].map(f => f.id).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 10]);
+  // Never fewer bodies than the old rule (own outfit only) would show at the same moment.
+  const old = fans.filter(f => f.distance < NEAR_M && state.get(f.own) === 'ready').length;
+  assert.ok(cast.size >= old);
+});
+
+test('one loaded outfit already puts people at the front: the nearest borrow it, never more than three alike', () => {
   const fans = row(20);
   // (outfit 13's own fan stands past the ring)
   const cast = castFans(fans, 10, only(13), COUNT);
   assert.equal(cast.size, TWINS);
-  assert.deepEqual([...cast.keys()].map(f => f.id), [0, 1]);
+  assert.deepEqual([...cast.keys()].map(f => f.id), [0, 1, 2]);
   assert.ok([...cast.values()].every(i => i === 13));
 });
 
@@ -72,10 +109,10 @@ test('a fan with a body keeps it until another is clearly nearer, and out to the
   assert.equal(castFans([edge], 10, all, COUNT).size, 0);
 });
 
-test('a borrowed outfit that the near fans already wear twice passes the body to the next fan out who can wear one', () => {
+test('a borrowed outfit that the near fans already wear three times passes the body to the next fan out who can wear one', () => {
   const fans = row(6);
-  // Only outfit 4 is loaded: fans 0 and 1 borrow it, fans 2 and 3 may not make three, fan 4 owns it.
-  const cast = castFans(fans, 3, only(4), COUNT);
-  assert.deepEqual([...cast.keys()].map(f => f.id).sort(), [0, 1, 4]);
-  assert.equal(castFans(fans.slice(0, 4), 3, only(4), COUNT).size, TWINS);
+  // Only outfit 4 is loaded: fans 0, 1 and 2 borrow it, fan 3 may not make four, fan 4 owns it.
+  const cast = castFans(fans, 4, only(4), COUNT);
+  assert.deepEqual([...cast.keys()].map(f => f.id).sort(), [0, 1, 2, 4]);
+  assert.equal(castFans(fans.slice(0, 4), 4, only(4), COUNT).size, TWINS);
 });
