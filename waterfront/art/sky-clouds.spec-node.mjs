@@ -1,0 +1,146 @@
+// node --test waterfront/art/sky-clouds.spec-node.mjs
+// The cloud layers without a GPU: the shape constants against the noise texture they read, each
+// weather's cover against the field it replaced, and the shader source's cost and safety (texture
+// fetches, no loops or derivatives, no new uniforms, guarded pow, sqrt and division).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cloudNoiseTexture } from './noise.js';
+import { PRESETS } from './presets.js';
+import { SKY_PARS, SKY_FUNCS, LOW_CLOUD, HIGH_CLOUD, lowCloudDepth } from './sky.js';
+
+const S = 256;
+const D = cloudNoiseTexture(1, S).image.data;
+const wrap = (i) => ((i % S) + S) % S;
+/** Bilinear, repeating fetch like the GPU's: RGBA 0..1 at texture coordinate (u, v). */
+function fetch(u, v) {
+  const x = u * S - 0.5, y = v * S - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  const o = [0, 0, 0, 0];
+  for (let c = 0; c < 4; c++) {
+    const t = (i, j) => D[(wrap(j) * S + wrap(i)) * 4 + c];
+    const a = t(x0, y0), b = t(x0 + 1, y0), e = t(x0, y0 + 1), f = t(x0 + 1, y0 + 1);
+    o[c] = (a + (b - a) * fx + (e - a) * fy + (a - b - e + f) * fx * fy) / 255;
+  }
+  return o;
+}
+const smoothstep = (a, b, x) => { const q = Math.min(1, Math.max(0, (x - a) / (b - a))); return q * q * (3 - 2 * q); };
+const mean = [0, 1, 2, 3].map((c) => { let s = 0; for (let p = 0; p < S * S; p++) s += D[p * 4 + c]; return s / (S * S) / 255; });
+const max = [0, 1, 2, 3].map((c) => { let m = 0; for (let p = 0; p < S * S; p++) m = Math.max(m, D[p * 4 + c]); return m / 255; });
+
+/** One GLSL function's source, from its signature to its closing brace. */
+function body(name) {
+  const start = SKY_FUNCS.indexOf(`vec4 ${name}(`);
+  assert.ok(start >= 0, `${name} is in SKY_FUNCS`);
+  return SKY_FUNCS.slice(start, SKY_FUNCS.indexOf('\n}\n', start) + 2);
+}
+/** The cloud functions' code, comments removed. */
+const cloudSource = () => (['fcLowBank', 'fcLowErode'].map((n) => {
+  const start = SKY_FUNCS.indexOf(`float ${n}(`);
+  assert.ok(start >= 0, `${n} is in SKY_FUNCS`);
+  return SKY_FUNCS.slice(start, SKY_FUNCS.indexOf('\n}\n', start) + 2);
+}).join('') + body('fcLowClouds') + body('fcHighClouds')).replace(/\/\/.*$/gm, '');
+
+test('the shape constants are the noise channel means, so every added term is zero-mean', () => {
+  const near = (got, want, what) => assert.ok(Math.abs(got - want) < 0.004, `${what}: constant ${want}, texture ${got.toFixed(4)}`);
+  near(mean[2] * 0.6 + mean[3] * 0.4, LOW_CLOUD.midMean, 'bank-tile billows and wisps');
+  near(mean[2] * 0.55 + mean[1] * 0.3 + mean[3] * 0.15, LOW_CLOUD.puffMean, 'erosion mix');
+  near(mean[2], LOW_CLOUD.billowMean, 'fine billows');
+  near(mean[3], HIGH_CLOUD.wispMean, 'high fibres');
+});
+
+test('the early out never drops a cloud: maxAdd bounds what erosion and fine wear can add', () => {
+  const C = LOW_CLOUD;
+  const puffMax = max[2] * 0.55 + max[1] * 0.3 + max[3] * 0.15 - C.puffMean;
+  const most = C.erode * C.add * puffMax + C.fine * (max[2] - C.billowMean);
+  assert.ok(C.maxAdd >= most, `maxAdd ${C.maxAdd} < ${most}`);
+  const bound = C.erode * C.add * (1 - C.puffMean) + C.fine * (1 - C.billowMean);
+  assert.ok(C.maxAdd >= bound - 0.001 && C.maxAdd <= bound + 0.01, `maxAdd ${C.maxAdd} vs analytic bound ${bound}`);
+  // the GLSL early out uses this same constant
+  assert.ok(SKY_FUNCS.includes(`bank + ${C.maxAdd} * k <= 0.0`), 'fcLowClouds skips its detail with LOW_CLOUD.maxAdd');
+});
+
+test('each weather keeps the share of sky its low banks covered before', () => {
+  const N = 200;
+  const zero = [0, 0, 0, 0];
+  for (const [id, preset] of Object.entries(PRESETS)) {
+    const { cover, softness } = preset.clouds.low;
+    if (cover <= 0.001) continue;
+    let before = 0, after = 0;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const u = (i + 0.5) / N, v = (j + 0.5) / N;
+      const a = fetch(u, v), b = fetch(u * 5, v * 5); // the 32 km bank tile and the 6.4 km detail tile
+      const old = 0.5 + (a[0] * 0.6 + a[1] * 0.4 - 0.5) * 3 + (b[1] * 0.42 + b[2] * 0.38 + b[3] * 0.2 - 0.5) * 1.1;
+      if (smoothstep(1 - cover, 1 - cover + softness, old) > 0.5) before++;
+      if (1 - Math.exp(-LOW_CLOUD.opacity * lowCloudDepth(a, b, zero, cover, softness, 0)) > 0.5) after++;
+    }
+    before /= N * N; after /= N * N;
+    // fog's wide margin (softness .55) reads about an eighth more as covered: an overcast ceiling either way
+    assert.ok(Math.abs(after - before) <= Math.max(0.015, before * 0.15),
+      `${id}: ${(before * 100).toFixed(1)}% of sky covered before, ${(after * 100).toFixed(1)}% now`);
+  }
+});
+
+test('the high streaks keep their mean opacity', () => {
+  const N = 160;
+  for (const [id, preset] of Object.entries(PRESETS)) {
+    const { cover, softness } = preset.clouds.high;
+    if (cover <= 0.001) continue;
+    let before = 0, after = 0;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const u = (i + 0.5) / N, v = (j + 0.5) / N;
+      const a = fetch(u, v), b = fetch(u * 3 + 0.37, v * 3 + 0.11);
+      const dens = 0.5 + (a[0] * 0.42 + a[1] * 0.38 + b[1] * 0.2 - 0.5) * 2.6;
+      before += smoothstep(1 - cover, 1 - cover + softness, dens);
+      const depth = Math.max(dens + (b[3] - HIGH_CLOUD.wispMean) * HIGH_CLOUD.fibre - (1 - cover), 0) / softness;
+      after += 1 - Math.exp(-HIGH_CLOUD.opacity * depth);
+    }
+    before /= N * N; after /= N * N;
+    assert.ok(Math.abs(after - before) <= Math.max(0.01, before * 0.15), `${id}: mean opacity ${before.toFixed(3)} before, ${after.toFixed(3)} now`);
+  }
+});
+
+test('cloud depth grows with cover and fades to nothing at the margin', () => {
+  const a = fetch(0.31, 0.62), b = fetch(0.4, 0.9), c = fetch(0.7, 0.2);
+  let last = -1;
+  for (const cover of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+    const d = lowCloudDepth(a, b, c, cover, 0.24);
+    assert.ok(Number.isFinite(d) && d >= 0 && d >= last, `cover ${cover}: depth ${d}`);
+    last = d;
+  }
+  assert.ok(Number.isFinite(lowCloudDepth(a, b, c, 0.5, 0)), 'zero softness stays finite');
+});
+
+test('cost: no more texture fetches than before, no loops, derivatives or discards', () => {
+  const low = body('fcLowClouds'), high = body('fcHighClouds');
+  const fetches = (src) => (src.match(/texture2D\(/g) ?? []).length;
+  assert.equal(fetches(low), 4, 'low: bank, erosion, fine overhead, one toward the sun (as before)');
+  assert.equal(fetches(high), 2, 'high: shape and detail (as before)');
+  // the detail fetches sit behind the early out, which comes right after the first fetch
+  assert.ok(low.indexOf('return vec4(0.0);', low.indexOf('texture2D(')) < low.indexOf('texture2D(', low.indexOf('texture2D(') + 1));
+  const src = cloudSource();
+  for (const bad of [/\bfor\s*\(/, /\bwhile\s*\(/, /\bdiscard\b/, /\bdFd[xy]\b/, /\bfwidth\b/, /\bif\s*\(\s*\w+\s*==/]) {
+    assert.ok(!bad.test(src), `cloud shader has ${bad}`);
+  }
+});
+
+test('safe on every GPU: no new uniforms, float literals only, guarded pow, sqrt and division', () => {
+  const src = cloudSource();
+  assert.ok(!/\buniform\b/.test(SKY_FUNCS), 'no uniforms declared in SKY_FUNCS');
+  const used = new Set(src.match(/\bu[A-Z]\w*/g));
+  const before = ['uLow', 'uHigh', 'uWindLow', 'uWindHigh', 'uHighDir', 'uSunDir', 'uSunTint', 'uGlow', 'uLowLit', 'uLowShade', 'uHighLit', 'uHighShade'];
+  for (const u of used) {
+    assert.ok(before.includes(u), `${u}: the clouds read only the uniforms they read before`);
+    assert.match(SKY_PARS, new RegExp(`uniform \\w+ ${u};`), `${u} is declared in SKY_PARS`);
+  }
+  assert.ok(!/undefined|NaN|Infinity|\+ -|- -/.test(src), 'constants interpolate to plain GLSL numbers');
+  // GLSL ES 3.00 has no implicit int-to-float: every number is a float literal
+  const ints = src.replace(/\b[A-Za-z_]\w*/g, '').match(/(?<![\d.])\d+(?![\d.])/g);
+  assert.equal(ints, null, `integer literals: ${ints}`);
+  // pow only of non-negative bases, sqrt only of non-negative values
+  const allowedPow = new Set(['mu', 'side', 'clamp(light, 0.0001, 1.0)']);
+  for (const [, base] of src.matchAll(/pow\(((?:[^(),]|\([^()]*\))+),/g)) assert.ok(allowedPow.has(base.trim()), `pow base ${base}`);
+  const allowedSqrt = new Set(['max(1.0 - sunEl * sunEl, 0.0)', 'light']);
+  for (const [, arg] of src.matchAll(/sqrt\(((?:[^()]|\([^()]*\))+)\)/g)) assert.ok(allowedSqrt.has(arg.trim()), `sqrt of ${arg}`);
+  assert.ok(!/\/\s*u(Low|High)\.z\b/.test(src), 'softness is never divided by unguarded');
+  assert.match(src, /\/ sunEl/);
+  assert.match(src, /float sunEl = max\(uSunDir\.y, 0\.03\);/);
+});
