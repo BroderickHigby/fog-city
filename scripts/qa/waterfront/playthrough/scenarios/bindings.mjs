@@ -27,7 +27,9 @@ export async function stopRaceByKeys(s) {
   if (await s.eval(() => document.activeElement?.id) !== 'restart') throw new StepFailed('"Restart drive" could not take the focus');
   await tapKey(s, 'Enter'); await sleep(600);
   if (await open()) { await tapKey(s, 'Escape'); await sleep(600); }
-  return s.until('the race to stop', (v) => v.race.phase === 'idle' || v.race.phase === 'banner' || v.race.phase === 'result', { sim: 20 });
+  await s.until('the race to stop', (v) => v.race.phase === 'idle' || v.race.phase === 'banner' || v.race.phase === 'result', { sim: 20 });
+  // (a forfeit's banner and result card go by themselves; while they show, getting out and a fare wait)
+  return s.until('the race card to go', (v) => v.race.phase === 'idle', { sim: 40 });
 }
 
 /** The parts of the game a key changes, read in the page. */
@@ -130,7 +132,9 @@ export const scenario = {
 
     await s.step('H twice soon after the first drive: Dax takes the challenge', async () => {
       // (the first driving input opens the "Honk to race Dax" notice 2.5 s later, for 45 s: race/state.mjs)
-      await holdKey(s, 'w', 1.5);
+      // (a short touch of W, under 2.2 m/s: a stop after a faster run next to a waving rider books that rider,
+      // main.js pullOverArmed, and a booked fare blocks a race)
+      await holdKey(s, 'w', .35);
       await s.goal({ kind: 'brake' }); await s.eval(() => window.__pt.keys.start('wasd'));
       await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 15 });
       await s.eval(() => window.__pt.keys.stop()); await s.goal({ kind: 'idle' });
@@ -163,13 +167,6 @@ export const scenario = {
       if (!['offered', 'grid', 'countdown'].includes(v.race)) throw new StepFailed(`Two honks ${Math.round(v.t)} s into the game gave the race phase "${v.race}": the guide's "Challenge Dax: H twice" did nothing`, { a, v });
       await stopRace();
       return { race: v.race };
-    });
-
-    await s.step('E asks for a rider', async () => {
-      await tapKey(s, 'e'); await s.pass(2);
-      const v = await look(s);
-      if (v.fare !== 'pickup') throw new StepFailed(`E left the fare at "${v.fare}"`, { v });
-      return { fare: v.fare };
     });
 
     await s.step('R returns the car to the route', async () => {
@@ -254,5 +251,15 @@ export const scenario = {
       await s.goal({ kind: 'idle' });
       return { kickdown: a.kickdown, speed: b.car.speed };
     });
+
+    // (last: a rider who walks to the cab holds the driver in it, promenade holdCab, so F and the tap of S
+    // would wait on the rider)
+    await s.step('E asks for a rider', async () => {
+      await tapKey(s, 'e'); await s.pass(2);
+      const v = await look(s);
+      if (v.fare !== 'pickup') throw new StepFailed(`E left the fare at "${v.fare}"`, { v });
+      return { fare: v.fare };
+    });
+
   },
 };
