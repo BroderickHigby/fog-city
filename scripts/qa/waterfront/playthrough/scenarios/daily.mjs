@@ -11,6 +11,7 @@
 //                    keeps it, and a missed day ends the streak. In the time zones America/Los_Angeles and UTC.
 import { StepFailed } from '../session.mjs';
 import { loadRoads, streetGraph, planRoute, densify, sfTime, ROOT } from './street-plan.mjs';
+import { STAKE_WARNING, stakeText } from '../../../../../waterfront/daily/stake.mjs';
 
 const PAGE = new URL('../daily.page.js', import.meta.url);
 const DAY = '2026-12-14'; // a clear day; its race is the opening course
@@ -56,12 +57,13 @@ async function driveToSpot(s, spot, what, done, { sim = 360 } = {}) {
 const d = (v) => v.extra?.daily;
 
 /** Open "More" in the start menu and press the daily card's button. */
-async function startFromMenu(s) {
+async function startFromMenu(s, { picture = null } = {}) {
   const v0 = await s.view();
   if (!d(v0)?.card) throw new StepFailed('The start menu has no daily card');
   if (!d(v0).moreOpen) await s.click('.mc-more-btn');
   const v1 = await s.view();
   if (!d(v1).card.shown) throw new StepFailed(`The daily card is not shown after "More" (in More: ${d(v1).card.inMore})`);
+  if (picture) { await s.eval(() => document.querySelector('.daily-card .stake')?.scrollIntoView({ block: 'center' })); await s.picture(picture); }
   await s.click('.daily-card button.go');
   const v = await s.until('the shift to start', (v) => v.mode === 'driver' && d(v)?.run?.phase === 'pickup', { sim: 15, wall: 90 });
   return { v, card: d(v1).card };
@@ -134,10 +136,11 @@ export const scenarios = [
       });
       if (!open.ok) return;
       const start = await s.step('More, then "Start today\'s shift"', async () => {
-        const { v, card } = await startFromMenu(s);
+        const { v, card } = await startFromMenu(s, { picture: 'daily-start-card' });
         const at = Math.hypot(v.car.x - d(v).start.x, v.car.z - d(v).start.z);
         if (at > 6) throw new StepFailed(`The taxi starts ${at.toFixed(0)} m from the shift's start`);
         if (!d(v).beacon.visible && !d(v).hud) throw new StepFailed('No beacon and no shift HUD after the start');
+        if (!card.text.includes(STAKE_WARNING)) throw new StepFailed(`The start card does not warn about the $1,000 Dax stake: "${card.text}"`);
         return { card: card.text, attempt: d(v).run.attempt, hud: d(v).hud };
       });
       if (!start.ok) return;
@@ -150,7 +153,11 @@ export const scenarios = [
         if (result.streak !== 1) throw new StepFailed(`The streak after the first finish is ${result.streak}, not 1`);
         if (!result.isBest || result.best !== result.total) throw new StepFailed(`The first finish is not today's best (best ${dollars(result.best)}, total ${dollars(result.total)})`);
         if (!d(v).record.days[DAY]) throw new StepFailed(`The record has no entry for ${DAY}`, { record: d(v).record });
-        return { ...result, card: d(v).sheetText, focus: d(v).focus };
+        const line = stakeText(play.stake);
+        if ((d(v).result.stake ?? 0) !== play.stake) throw new StepFailed(`The end card has the stake ${dollars(d(v).result.stake ?? 0)}; the race settled ${dollars(play.stake)}`);
+        if (line && !d(v).sheetText.includes(line)) throw new StepFailed(`The end card does not show "${line}": "${d(v).sheetText}"`);
+        await s.picture('daily-end-card');
+        return { ...result, stakeLine: line, card: d(v).sheetText, focus: d(v).focus };
       });
       let cents2 = s.last.earnings.cents;
       const again = await s.step('Press "Again" on the end card: a second start on the same day', async () => {
