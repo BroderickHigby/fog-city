@@ -81,6 +81,8 @@ export class Session {
     this.crashed = false;
     this.findingShots = 0;
     this.last = null;
+    this.stopped = null; // (why the page was given up: every later call fails at once with it)
+    this.closing = false;
   }
 
   log(...words) { this.o.log(`[${this.o.name}]`, ...words); }
@@ -138,6 +140,7 @@ export class Session {
 
   /** Go to the game with these parameters and wait for its start menu. */
   async open(query, timeout) {
+    if (this.stopped) throw new StepFailed(this.stopped, { hang: true, stopped: true });
     const page = this.page;
     const url = new URL(this.o.url);
     // (?perf gives the test hooks; ?readyHold=1 keeps the wait for the city that players have, which ?perf turns off)
@@ -183,8 +186,9 @@ export class Session {
     for (const f of got.findings) {
       this.findings.push(f);
       this.log('finding', f.type, `at ${f.x}, ${f.z}`, f.street ?? '', f.step ? `(${f.step})` : '');
-      // A picture of the worst ones (a few a run: a picture takes seconds on the software renderer).
-      if (PICTURED.has(f.type) && this.findingShots < this.o.findingPictures) {
+      // A picture of the worst ones (a few a run: a picture takes seconds on the software renderer). None in the
+      // last look at close: the report is written after it, and a slow page would hold it for minutes.
+      if (PICTURED.has(f.type) && !this.closing && this.findingShots < this.o.findingPictures) {
         this.findingShots++;
         f.picture = await this.picture(`finding-${this.findings.length}-${f.type}`).catch(() => null);
       }
@@ -194,6 +198,7 @@ export class Session {
 
   /** Run `fn(arg)` in the page. Ends with the reason when the tab has crashed, and after a minute without an answer. */
   async call(fn, arg) {
+    if (this.stopped) throw new StepFailed(this.stopped, { hang: true, stopped: true });
     let timer = null;
     const slow = new Promise((_, no) => { timer = setTimeout(() => no(new StepFailed('The page did not answer for 60 s (it hangs, or it is out of memory)', { hang: true })), 60000); });
     try { return await Promise.race([this.page.evaluate(fn, arg), this.gone, slow]); }
@@ -276,7 +281,7 @@ export class Session {
     const entry = { name, ok: false, simStart: this.last?.t ?? 0, wallStart: Date.now() };
     this.steps.push(entry);
     this.stepName = name;
-    await this.page?.evaluate((n) => { window.__pt.stepName = n; }, name).catch(() => {});
+    if (this.page) await this.call((n) => { window.__pt.stepName = n; }, name).catch(() => {});
     this.log('step', name);
     try {
       const result = await fn();
@@ -297,16 +302,18 @@ export class Session {
 
   /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. */
   async picture(name) {
-    if (!this.o.out || !this.page || this.crashed) return null;
+    if (!this.o.out || !this.page || this.crashed || this.stopped) return null;
     mkdirSync(this.o.out, { recursive: true });
     const file = path.join(this.o.out, `${this.o.name}-${name}.jpg`);
     // (through call(): a tab that hangs or crashes ends the picture with that reason, and the run records it. The
-    // game is let go in `finally` also when the hold itself timed out, so a slow page does not play on held)
+    // game is let go in `finally` also when the hold itself timed out. When the page does not answer that either,
+    // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
     try {
       await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
       await this.page.screenshot({ path: file, type: 'jpeg', quality: 70, timeout: 30000 });
     } finally {
-      await this.call(() => { const pt = window.__pt; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).catch(() => {});
+      const freed = await this.call(() => { const pt = window.__pt; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
+      if (!freed && !this.crashed) await this.stop('The game is still held after a picture: the page did not answer when the runner let it go (it hangs, or it is out of memory)');
     }
     this.pictures.push(path.basename(file));
     return path.basename(file);
@@ -324,8 +331,23 @@ export class Session {
     };
   }
 
+  /**
+   * Give the page up: every later call fails at once with `reason`, and the browser context is closed (a page
+   * that hangs answers nothing; what the run has found so far is kept, and its report is still written).
+   */
+  async stop(reason) {
+    if (this.stopped) return;
+    this.stopped = reason;
+    this.log('STOPPED', '·', reason);
+    let timer = null;
+    await Promise.race([this.context?.close().catch(() => {}), new Promise((r) => { timer = setTimeout(r, 30000); })]);
+    clearTimeout(timer);
+  }
+
   async close() {
-    try { if (this.page) await this.view(); } catch { /* the page is gone */ }
+    // (the last look takes the findings since the one before, without pictures: see view())
+    this.closing = true;
+    try { if (this.page && !this.stopped) await this.view(); } catch { /* the page is gone */ }
     await this.context?.close().catch(() => {});
   }
 }
