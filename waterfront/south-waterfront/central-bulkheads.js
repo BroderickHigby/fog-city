@@ -12,7 +12,7 @@ import { addPierThreePair } from './pier-three-pair.js';
 import { addPierHalfPublicEntrance, addPierHalfRearOpening } from './pier-half-public-entrance.js';
 import { addPierHalfLobbyBar, lobbyBarBay } from './pier-one-half-west.js';
 import { addPierOneSouthWing } from './pier-one-south-wing.js';
-import { PANE, pierFinishCodes, pierFinishKey, pierFinishShader } from './pier-finish.mjs';
+import { PANE, pierFinishCodes, pierFinishKey, pierFinishShader, pierPartCodes } from './pier-finish.mjs';
 
 const stucco = [.67,.625,.53], trim = [.80,.755,.66], base = [.46,.445,.405];
 const reveal = [.40,.375,.32], glass = [.092,.143,.15], sash = [.15,.17,.16];
@@ -439,6 +439,13 @@ export function applyPierFinish(geometry, solid, {walls = [], waterY = 0} = {}) 
   const codes = pierFinishCodes(geometry.getAttribute('position').array, geometry.getAttribute('normal').array,
     geometry.getAttribute('color').array, {walls, waterY});
   return pierFinishMaterial(geometry, solid, codes, {weather: true, waterY});
+}
+
+// A zone's metal draw in the same program (Medium and High): its panes, railing bars, Pier 7's
+// pickets and the piles get their finishes from vertex ranges (pier-finish.mjs pierPartCodes).
+export function applyPierParts(geometry, metal, parts, {waterY = 0} = {}) {
+  const codes = pierPartCodes(geometry.getAttribute('position').array, parts);
+  return pierFinishMaterial(geometry, metal, codes, {weather: true, waterY});
 }
 
 function pierFinishMaterial(geometry, base, codes, finish) {
