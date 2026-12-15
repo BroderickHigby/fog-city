@@ -178,6 +178,15 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   function booking(car, sequence, canStop, hail, manual, previousNames = []) {
     const origin = locate(car);
     if (!origin) return null;
+    const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames);
+    if (ahead || canContinue(origin.dir)) return ahead;
+    // A cab that faces a dead end (Fort Point, at the end of Marine Dr) has no fare ahead of it: the fare is
+    // booked the other way along its street, and the arrows turn it round (playthrough bots, starts, Dec 14).
+    const back = origin.dir.forward ? origin.dir.street.reverse : origin.dir.street.forward;
+    if (!back) return null;
+    return bookFrom({ dir: back, s: origin.dir.street.path.len - origin.s }, car, sequence, canStop, hail, manual, previousNames);
+  }
+  function bookFrom(origin, car, sequence, canStop, hail, manual, previousNames) {
     const desired = firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
     const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
     const open = [first],
