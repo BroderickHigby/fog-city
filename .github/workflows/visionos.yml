@@ -56,8 +56,28 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      # The capture takes about 13 minutes and changes only when the game files it reads do, so a
+      # run reuses an earlier run's pack when that pack's own record still matches this checkout
+      # (capture-scenery.mjs --check on the restored scenery.json, with the pack beside it).
+      - name: An earlier run's capture of these game files, if there is one
+        id: pack
+        uses: actions/cache@v5
+        with:
+          path: visionos/FogCityVision/Resources/Scenery/embarcadero/
+          key: scenery-embarcadero-${{ hashFiles('visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.json') }}
+      - name: Is that capture still of these game files?
+        id: kept
+        run: |
+          if [ -s visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.fcm ] && node visionos/tools/capture-scenery.mjs --check; then
+            echo "fresh=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "fresh=no" >> "$GITHUB_OUTPUT"
+            git checkout -- visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.json
+          fi
+      - if: ${{ steps.kept.outputs.fresh != 'yes' }}
+        run: pnpm exec playwright install --with-deps chromium
       - name: Boot the game, drive the route's stations, bake what it draws along the road
+        if: ${{ steps.kept.outputs.fresh != 'yes' }}
         run: node visionos/tools/capture-scenery.mjs
       - name: The pack holds the street scenery along the route and nothing that moves
         run: node --test visionos/tests/scenery.spec-node.mjs
