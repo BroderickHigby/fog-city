@@ -1,8 +1,10 @@
 // The cinema finish of the shared look (level `cinema`, ?quality=cinema): the passes a trailer frame gets
 // after the look's own occlusion, sharpening and grade (look/post.js), all in WebGL 2 on three r186.
 //
-//   bloom        a six-level mip chain (down 13 taps, up tent) from the bright part of the picture:
-//                halos round lamp heads, lit windows, floodlit towers; strongest at night and in fog
+//   bloom        a six-level mip chain (down 13 taps, up tent) from the light the display clipped or nearly
+//                clipped, measured as scene light (the picture back through its ACES curve, capped), soft-kneed,
+//                Karis-averaged in the first downsample and added back before the curve: halos round lamp heads,
+//                clock faces, floodlit towers and sun glints, not round a lit stone front; strongest at night and in fog
 //   sun shafts   the bright sky round the sun, smeared toward the sun on screen (two radial passes), so
 //                buildings and trees cut rays into the fog or the low dusk sun
 //   depth of field  focus on the middle of the frame (the cab in a chase view), a
@@ -15,7 +17,8 @@
 //   film grade   split tone (cool shade, warm light), a lifted black, a soft shoulder, a light vignette,
 //                fine grain and a hint of lens fringe at the frame edge
 //
-// The picture coming in is display-referred (tone mapped, sRGB); light is added in linear and put back.
+// The picture coming in is display-referred (tone mapped, sRGB); light is added in linear and put back (the bloom in
+// scene light: through the inverse of the ACES curve and forward again).
 // Rules with numbers (bloom by night, shutter, focus blur, shaft fade) are in ./cinema-math.mjs.
 import * as T from 'three';
 import { bloomFor, dofShare, lensFor, shutterScale, shaftStrength } from './cinema-math.mjs';
@@ -29,6 +32,20 @@ varying vec2 vUv;
 vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 toDisp(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }`;
+
+// The film curve the picture came through (three's ACES fit) and its exact inverse (cinema-math.mjs acesFit,
+// acesFitInverse): display-linear light (0..1) to scene light and back. Safe at 0 and 1 (no division by ~0, no
+// negative root).
+const ACES = /* glsl */`
+vec3 acesFit(vec3 v) {
+  v = max(v, 0.0);
+  return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+}
+vec3 acesInv(vec3 y) {
+  y = clamp(y, 0.0, 1.0);
+  vec3 a = 1.0 - y * 0.983729, b = 0.0245786 - y * 0.4329510, c = -(0.000090537 + y * 0.238081);
+  return (-b + sqrt(max(b * b - 4.0 * a * c, 0.0))) / (2.0 * a);
+}`;
 
 const DEPTH = /* glsl */`
 uniform sampler2D tDepth;
@@ -84,27 +101,41 @@ void main() {
   gl_FragColor = vec4(f, f, f, 1.0);
 }`;
 
-const PREFILTER = COMMON + /* glsl */`
+// The first downsample, full size to half: 13 taps (each a bilinear 2 x 2 of the picture) in five boxes, as the later
+// levels (DOWN), but on scene light: each tap's colour back through the film curve (a lamp head at display white is
+// ten times a lit wall at display 0.93, not 1.1 times), capped, less a soft-kneed threshold (cinema-math.mjs bloomLight).
+// The boxes are Karis-averaged (karisAverage): a lone hot pixel weighs less, so a glint does not flash a halo.
+const PREFILTER = COMMON + ACES + /* glsl */`
 uniform sampler2D tColor;
 uniform sampler2D tDepth;
 uniform vec2 uTexel;     // one source texel
-uniform vec3 uBloom;     // threshold, knee, night
-void main() {
-  vec3 c = vec3(0.0);
-  float sky = 0.0;
-  for (int i = 0; i < 4; i++) {
-    vec2 o = vec2(i == 1 || i == 3 ? 0.5 : -0.5, i >= 2 ? 0.5 : -0.5) * uTexel;
-    c += texture2D(tColor, vUv + o).rgb;
-    sky += step(0.99999, texture2D(tDepth, vUv + o).x);
-  }
-  c *= 0.25; sky *= 0.25;
-  float br = max(c.r, max(c.g, c.b));
-  float rq = clamp(br - uBloom.x + uBloom.y, 0.0, 2.0 * uBloom.y);
+uniform vec4 uBloom;     // threshold, knee, cap (scene light), night
+uniform float uKaris;
+float skyKeep;
+vec3 tapLight(vec2 o) {
+  vec2 uv = vUv + o * uTexel;
+  vec3 lin = min(toLin(texture2D(tColor, uv).rgb), 1.0);
+  float m = max(lin.r, max(lin.g, lin.b));
+  float v = min(acesInv(vec3(m)).x, uBloom.z);
+  float rq = clamp(v - uBloom.x + uBloom.y, 0.0, 2.0 * uBloom.y);
   rq = rq * rq / (4.0 * uBloom.y + 1e-4);
-  float k = max(rq, br - uBloom.x) / max(br, 1e-4);
+  float e = max(rq, v - uBloom.x);
   // a bright day sky is not a light: keep its glow small by day, whole at night (the moon, the city glow)
-  k *= mix(1.0, mix(0.1, 0.5, smoothstep(0.9, 1.0, uBloom.z)), sky);
-  gl_FragColor = vec4(toLin(c) * k, 1.0);
+  float sky = step(0.99999, texture2D(tDepth, uv).x);
+  // (the display colour's hue at the light above the threshold: lin / m has a max channel of 1)
+  return lin * (e / max(m, 1e-4)) * mix(1.0, skyKeep, sky);
+}
+float karisW(vec3 l, float share) { return share / (1.0 + uKaris * luma(l)); }
+void main() {
+  skyKeep = mix(0.1, 0.5, smoothstep(0.9, 1.0, uBloom.w));
+  vec3 t0 = tapLight(vec2(-2.0, 2.0)), t1 = tapLight(vec2(0.0, 2.0)), t2 = tapLight(vec2(2.0, 2.0));
+  vec3 t3 = tapLight(vec2(-2.0, 0.0)), t4 = tapLight(vec2(0.0)), t5 = tapLight(vec2(2.0, 0.0));
+  vec3 t6 = tapLight(vec2(-2.0, -2.0)), t7 = tapLight(vec2(0.0, -2.0)), t8 = tapLight(vec2(2.0, -2.0));
+  vec3 t9 = tapLight(vec2(-1.0, 1.0)), t10 = tapLight(vec2(1.0, 1.0)), t11 = tapLight(vec2(-1.0, -1.0)), t12 = tapLight(vec2(1.0, -1.0));
+  vec3 b0 = (t9 + t10 + t11 + t12) * 0.25;
+  vec3 b1 = (t0 + t1 + t3 + t4) * 0.25, b2 = (t1 + t2 + t4 + t5) * 0.25, b3 = (t3 + t4 + t6 + t7) * 0.25, b4 = (t4 + t5 + t7 + t8) * 0.25;
+  float w0 = karisW(b0, 0.5), w1 = karisW(b1, 0.125), w2 = karisW(b2, 0.125), w3 = karisW(b3, 0.125), w4 = karisW(b4, 0.125);
+  gl_FragColor = vec4((b0 * w0 + b1 * w1 + b2 * w2 + b3 * w3 + b4 * w4) / (w0 + w1 + w2 + w3 + w4), 1.0);
 }`;
 
 const DOWN = /* glsl */`
@@ -213,7 +244,7 @@ varying vec2 vUv;
 uniform sampler2D tSrc;
 void main() { gl_FragColor = vec4(texture2D(tSrc, vUv).rgb, 1.0); }`;
 
-const FINAL = COMMON + DEPTH + /* glsl */`
+const FINAL = COMMON + ACES + DEPTH + /* glsl */`
 uniform sampler2D tColor;
 uniform sampler2D tDof;
 uniform sampler2D tBloom;
@@ -300,7 +331,9 @@ void main() {
     smokeA = sm.a;
   }
   vec3 l = toLin(c);
-  if (uBloomI.y > 0.5) l += texture2D(tBloom, vUv).rgb * uBloomI.x * (1.0 - 0.5 * smokeA);
+  // the bloom is scene light: added before the film curve, as a lens adds it before the film, so a halo over a bright
+  // front rolls off instead of washing it flat (no bloom: the curve and its inverse give the pixel back unchanged)
+  if (uBloomI.y > 0.5) l = acesFit(acesInv(l) + texture2D(tBloom, vUv).rgb * uBloomI.x * (1.0 - 0.5 * smokeA));
   if (uShaft.w > 0.0) l += texture2D(tShafts, vUv).r * uShaft.rgb;
   // a soft shoulder above 0.8 (added light rolls off instead of clipping flat)
   vec3 over = max(l - 0.8, 0.0);
@@ -344,7 +377,7 @@ export function createCinema(renderer, settings) {
   const c0 = () => settings().cinema;
   let graded = null, dofRt = null, halfRt = null, down = [], up = [], shaftA = null, shaftB = null, size = [0, 0], sizeHalf = false;
   const halve = pass(HALVE, { tSrc: { value: null } });
-  const prefilter = pass(PREFILTER, { tColor: { value: null }, tDepth: { value: null }, uTexel: { value: new T.Vector2() }, uBloom: { value: new T.Vector3() } });
+  const prefilter = pass(PREFILTER, { tColor: { value: null }, tDepth: { value: null }, uTexel: { value: new T.Vector2() }, uBloom: { value: new T.Vector4() }, uKaris: { value: 1 } });
   const downPass = pass(DOWN, { tSrc: { value: null }, uTexel: { value: new T.Vector2() } });
   const upPass = pass(UP, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new T.Vector2() }, uRadius: { value: 1 } });
   const focusPass = pass(FOCUS, { tDepth: { value: null }, tPrev: { value: null }, uClip: { value: new T.Vector2() }, uInvViewProj: { value: new T.Matrix4() },
@@ -421,10 +454,10 @@ export function createCinema(renderer, settings) {
     // bloom
     const b = bloomFor(c.bloom, frame.night, isFog);
     state.bloom = b.intensity;
-    if (b.intensity > 0.001) {
+    if (b.intensity > 1e-6) {
       const u = prefilter.material.uniforms;
       u.tColor.value = graded.texture; u.tDepth.value = depth;
-      u.uTexel.value.set(1 / w, 1 / h); u.uBloom.value.set(b.threshold, b.knee, frame.night);
+      u.uTexel.value.set(1 / w, 1 / h); u.uBloom.value.set(b.threshold, b.knee, b.cap, frame.night); u.uKaris.value = b.karis;
       draw(prefilter, down[0]);
       for (let i = 1; i < down.length; i++) {
         const d = downPass.material.uniforms;
@@ -500,7 +533,7 @@ export function createCinema(renderer, settings) {
     f.uInvViewProj.value.copy(invViewProj); f.uPrevViewProj.value.copy(prevViewProj);
     f.uMotion.value.set(shutter, c.motion.maxPx, c.motion.nearFrom, c.motion.nearTo);
     f.uPxScale.value = pxScale;
-    f.uBloomI.value.set(b.intensity, b.intensity > 0.001 ? 1 : 0);
+    f.uBloomI.value.set(b.intensity, b.intensity > 1e-6 ? 1 : 0);
     lin.copy(frame.sunColor ?? lin.setRGB(1, 0.85, 0.65));
     f.uShaft.value.set(lin.r * shaft, lin.g * shaft, lin.b * shaft, shaft > 0.001 ? 1 : 0);
     f.uFilm.value.set(c.film.vignette, c.film.grain, c.film.split, c.film.lift);

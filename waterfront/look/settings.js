@@ -78,11 +78,16 @@ const CINEMA_OFF = { on: false };
 const CINEMA = {
   on: true,
   pixelRatio: 2,
+  // (bloom-hdr, 2026-12-15: threshold, knee and cap are scene light, the picture taken back through the ACES curve
+  // (look/cinema-math.mjs): display white is 25.7, display 0.93 is 2.5. A lamp head or clock face keeps the halo it had
+  // with the old display-scale numbers; a lit stone front or pale smoke keeps a fifth of it or less)
   bloom: {
     levels: 6,
-    day: { threshold: 0.9, knee: 0.08, intensity: 0.12 },
-    night: { threshold: 0.72, knee: 0.25, intensity: 0.45 },
+    day: { threshold: 4, knee: 2, intensity: 0.0017 },
+    night: { threshold: 1, knee: 0.8, intensity: 0.0142 },
     fogBoost: 1.5,               // fog scatters lamp light: wider, stronger halos
+    cap: 12,                     // a clipped area gives no more light than a lamp head (display 0.99)
+    karis: 1,                    // the first downsample weighs each box by 1 / (1 + karis x its light): no flashing glints
   },
   shafts: { clear: 0.22, morning: 0.32, dusk: 0.3, 'blue-hour': 0.12, night: 0, fog: 0.55, samples: 40 },
   dof: { maxPx: 9, fNumber: 1.2, lowFrom: 2.5, lowTo: 9, minFocus: 3, taps: 32 },
