@@ -226,7 +226,8 @@ test('the weather tables: Low keeps the tuned balance; every level with the sky 
     assert.deepEqual(w, lookSettings('high').weather, level);
     for (const id of ['blue-hour', 'night', 'fog', 'morning']) assert.deepEqual(w[id], low[id], `${level} ${id}: unchanged`);
     for (const id of WEATHER_IDS) {
-      assert.equal(w[id].hemi, low[id].hemi, `${id}: the hemisphere light object keeps its strength (other code reads it as the sky)`);
+      // (dusk: the hemisphere also carries the twilight sky's light the deep dome lacks: 'dusk-exposure' below)
+      if (id !== 'dusk') assert.equal(w[id].hemi, low[id].hemi, `${id}: the hemisphere light object keeps its strength (other code reads it as the sky)`);
       assert.equal(w[id].haze, low[id].haze, `${id}: haze unchanged`);
       const cut = w[id].skyCut ?? 0;
       assert.ok(cut >= 0 && cut < 1, `${id}: skyCut ${cut}`);
@@ -250,7 +251,8 @@ test('one sky: the map shows the sky at its own brightness, the hemisphere adds 
   for (const id of ['clear', 'morning', 'dusk']) {
     const a = after(id);
     assert.ok(a.reflection > 0.9 && a.reflection < 1.15, `${id}: the map at ${a.reflection.toFixed(2)} x the sky`);
-    assert.ok(a.skies > 1.3 && a.skies < 1.7, `${id}: ${a.skies.toFixed(2)} skies on a roof`);
+    // (dusk's dome is the art's deep blue: its open ground takes the twilight sky's share of the sun, 'dusk-exposure')
+    if (id !== 'dusk') assert.ok(a.skies > 1.3 && a.skies < 1.7, `${id}: ${a.skies.toFixed(2)} skies on a roof`);
   }
 });
 
@@ -285,16 +287,18 @@ test('contrast: the sunlit face keeps its brightness, the shade loses the sky it
   assert.ok(ratio(cb, 'up') < 2.3 && ratio(c, 'up') > 3.2 && ratio(c, 'up') < 4.5, `clear street ${ratio(cb, 'up').toFixed(2)} -> ${ratio(c, 'up').toFixed(2)}`);
   assert.ok(ratio(c, 'toward') > 3.2 && ratio(c, 'toward') < 4.5, `clear wall ${ratio(c, 'toward').toFixed(2)}`);
   assert.ok(Math.abs(stops(lum(c.lit.toward), lum(cb.lit.toward))) < 0.15, 'a clear wall facing the sun stays about as bright');
-  // golden light (look/golden-light.spec-node.mjs): a front facing the low dusk sun gets 4 to 8 times its fill
+  // golden light (look/golden-light.spec-node.mjs): a front facing the low dusk sun gets 4 to 8 times its fill on Low;
+  // with the sky light, 2.5 to 4 (dusk-exposure: the shade takes the twilight sky's light, below)
   const d = after('dusk'), keyFill = lum(d.key.toward) / lum(d.shade.toward);
-  assert.ok(keyFill >= 4 && keyFill <= 8, `dusk key to fill ${keyFill.toFixed(2)}`);
+  assert.ok(keyFill >= 2.5 && keyFill <= 4, `dusk key to fill ${keyFill.toFixed(2)}`);
 });
 
 test('no recolour: roofs keep their colour; a shaded wall takes the city\'s at the same brightness, still cooler than the sunlit side', () => {
   for (const id of ['clear', 'morning', 'dusk']) {
     const a = after(id), b = before(id), sky = budget(id, weatherLook(lookSettings('high'), id), MAPS[id], 0);
     const k = cct(a.shade.up) / cct(b.shade.up);
-    assert.ok(Math.abs(k - 1) < 0.12, `${id} up: ${Math.round(cct(b.shade.up))} K -> ${Math.round(cct(a.shade.up))} K`);
+    // (dusk: open ground takes the twilight sky's blue-violet, 'dusk-exposure' below)
+    if (id !== 'dusk') assert.ok(Math.abs(k - 1) < 0.12, `${id} up: ${Math.round(cct(b.shade.up))} K -> ${Math.round(cct(a.shade.up))} K`);
     for (const face of ['up', 'down']) assert.deepEqual(a.shade[face], sky.shade[face], `${id} ${face}: the city share is a wall's only`);
     for (const face of ['toward', 'across', 'away']) {
       assert.ok(Math.abs(lum(a.shade[face]) / lum(sky.shade[face]) - 1) < 1e-9, `${id} ${face}: no light added or removed`);
@@ -307,6 +311,60 @@ test('no recolour: roofs keep their colour; a shaded wall takes the city\'s at t
   // a clear-day wall in shade stays a cool white (daylight shade), only less blue than the sky's
   const c = after('clear');
   for (const face of ['across', 'away']) assert.ok(cct(c.shade[face]) > 6800 && cct(c.shade[face]) < 9000, `clear ${face}: ${Math.round(cct(c.shade[face]))} K`);
+});
+
+// ------------------------------------------------------------------ dusk-exposure (2026-12-15)
+// Dusk's dome is the art's deep blue, so with the map held to it open ground in shade took a quarter of the sun's
+// light, in a magenta from the map's warm glow: lawns, roads and car roofs went near black. A clear sky gives the
+// ground about half the sun's light with the sun 2.4 degrees up, so the hemisphere carries the rest (look/settings.js).
+const DUSK_WAS = Object.freeze({ sun: 1.15, hemi: 0.8, env: 0.35, haze: 1.6, skyCut: 0.42 });   // env-balance's row
+const airMass = (el) => 1 / (Math.sin(el * Math.PI / 180) + 0.50572 * (el + 6.07995) ** -1.6364);  // Kasten and Young
+/**
+ * Beam over diffuse light on open ground under a clear sky with the sun `el` degrees up, in the light the eye sees: the
+ * ASHRAE 2013 clear-sky model (beam and diffuse optical depths of a June coastal sky) for the power, times each part's
+ * luminous efficacy (lm/W; the low beam is reddened to about 55, the blue sky gives about 130).
+ */
+function beamToSky(el, { tb = 0.39, td = 2.24, beam = 55, sky = 130 } = {}) {
+  const m = airMass(el), ab = 1.454 - 0.406 * tb - 0.268 * td + 0.021 * tb * td, ad = 0.507 + 0.205 * tb - 0.08 * td - 0.19 * tb * td;
+  return (Math.exp(-tb * m ** ab) / Math.exp(-td * m ** ad)) * (beam / sky);
+}
+
+test('dusk-exposure: open ground in shade takes the twilight sky\'s share of the sun, in blue-violet; the sunlit front, mirrors and Low keep theirs', async () => {
+  const { acesFilmic, linearToSrgb, hexToLinear } = await import('../art/tonemap.js');
+  const { gradeColor } = await import('./grade.mjs');
+  const w = weatherLook(lookSettings('high'), 'dusk'), now = after('dusk'), was = budget('dusk', DUSK_WAS), { s, elevation } = MAPS.dusk;
+  // the clear-sky ratio: power 4.4 to 1, light about 1.9 to 1
+  const physical = beamToSky(elevation);
+  assert.ok(Math.abs(beamToSky(elevation, { beam: 130 }) - 4.4) < 0.3 && physical > 1.6 && physical < 2.2, `clear sky ${physical.toFixed(2)}`);
+  const sunToGround = (row, b) => lum(s.sunLight) * row.sun / Math.PI / lum(b.shade.up);   // a face turned to the sun
+  assert.ok(sunToGround(DUSK_WAS, was) > 2 * physical, `before: ${sunToGround(DUSK_WAS, was).toFixed(2)} to 1, half the sky's share`);
+  const r = sunToGround(w, now);
+  assert.ok(r >= physical && r <= physical * 1.3, `now ${r.toFixed(2)} to 1 (the model ${physical.toFixed(2)}; dusk stays on the dim side)`);
+  // open ground gains most of a stop, a wall less (it sees half the sky), and every shade stays below the morning's
+  const gain = stops(lum(now.shade.up), lum(was.shade.up));
+  assert.ok(gain > 0.6 && gain < 1, `open ground +${gain.toFixed(2)} stops`);
+  for (const face of ['toward', 'across', 'away', 'down']) assert.ok(stops(lum(now.shade[face]), lum(was.shade[face])) < gain, face);
+  for (const face of ['up', 'toward', 'across', 'away']) assert.ok(lum(now.shade[face]) < lum(after('morning').shade[face]), `${face}: dimmer than the morning`);
+  // the sunlit front keeps its light (the sun gives back what the fill adds); mirrors still show the dome
+  assert.ok(Math.abs(stops(lum(now.lit.toward), lum(was.lit.toward))) < 0.03, `sunlit front ${stops(lum(now.lit.toward), lum(was.lit.toward)).toFixed(3)} stops`);
+  assert.equal(w.env, DUSK_WAS.env);
+  assert.equal(now.reflection, was.reflection);
+  // the colour: blue leads, red and green near even (blue-violet, 11000 K and up); it was magenta (red 1.4 x green)
+  const [ur, ug, ub] = now.shade.up;
+  assert.ok(ub > 1.6 * Math.max(ur, ug) && ur / ug > 0.95 && ur / ug < 1.2 && cct(now.shade.up) > 11000, `open ground ${now.shade.up.map((v) => v.toFixed(3))}`);
+  assert.ok(was.shade.up[0] / was.shade.up[1] > 1.3, 'before: magenta');
+  // what the screen shows (three's ACES, the look's grade): a mown lawn (src/render/grass.ts LAWN_GREEN times
+  // src/render/lawn-look.ts LAWN_SKY.green) and wet asphalt under the open sky, display codes
+  const show = (b, albedo) => gradeColor(acesFilmic(b.shade.up.map((v, i) => v * albedo[i])).map(linearToSrgb), lookSettings('high').grade).map((v) => Math.round(v * 255));
+  const lawn = hexToLinear('#4a5c2a').map((v, i) => v * [0.84, 1.1, 0.96][i]), asphalt = [0.07, 0.07, 0.07];
+  const [lw, ln, aw, an] = [show(was, lawn), show(now, lawn), show(was, asphalt), show(now, asphalt)];
+  assert.ok(ln[1] >= 1.5 * lw[1] && ln[1] >= 25 && ln[1] <= 50 && ln[1] > ln[0] && ln[1] > ln[2], `lawn ${lw} -> ${ln}: dark green, readable`);
+  assert.ok(Math.max(...an) >= 1.6 * Math.max(...aw) && Math.max(...an) <= 45, `asphalt ${aw} -> ${an}`);
+  // materials without the map get about the same sky; Low, the clear afternoon and the morning keep their rows
+  assert.ok(1 - w.skyCut >= 0.85 && w.skyCut > 0, 'a small cut: walls still take the city\'s colour (brick-tint)');
+  assert.deepEqual(weatherTable('low').dusk, { sun: 1.05, hemi: 0.8, env: 0.8, haze: 1.6 });
+  assert.deepEqual(lookSettings('high').weather.clear, { sun: 1.44, hemi: 0.93, env: 0.62, haze: 1.2, skyCut: 0.55 });
+  assert.deepEqual(lookSettings('high').weather.morning, weatherTable('low').morning);
 });
 
 // ------------------------------------------------------------------ the shader
