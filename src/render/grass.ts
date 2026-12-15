@@ -17,6 +17,7 @@ import { heightOnField, type Heightfield, type TileCollider } from "../sim/world
 import { hashString, mix32, unit } from "./hash.ts";
 import { noise2 } from "./road-water.ts";
 import { grassNoiseGLSL } from "./grass-noise.ts";
+import { LAWN_BLADE_TINT, LAWN_LIGHT_GLSL, LAWN_PATCH_GLSL, LAWN_SUN_GLSL, lawnSurfaceColor, lawnSurfacePars, lawnSurfaceRelief } from "./lawn-look.ts";
 import { roadHalfWidth, sidewalkWidth } from "./roads.ts";
 import { fcUniforms, injectUniforms } from "./materials.ts";
 import { createGpuGrassMaterial, isGpuMaterialsEnabled } from "./node-materials.ts";
@@ -275,7 +276,10 @@ function* terrainPieces(poly: P[], terrain: Terrain): Generator<P[]> {
   }
 }
 
-const GREEN = new THREE.Color(0x496e34), DRY = new THREE.Color(0x7c823e), DARK = new THREE.Color(0x334c24).toArray();
+// Photographed lawn greens (linear about 0.07, 0.11, 0.02: a mown lawn's albedo, olive rather than the
+// saturated 2.3:1 green of before); the shaders add the patches and the canopy's light (lawn-look.ts).
+export const LAWN_GREEN = new THREE.Color(0x4a5c2a), LAWN_DRY = new THREE.Color(0x6c7938);
+const GREEN = LAWN_GREEN, DRY = LAWN_DRY, DARK = new THREE.Color(0x30401c).toArray();
 const lawnHash = (x: number, z: number) => unit(mix32(mix32(13, x), z));
 /** The lawn colour at (x, z) into out[at..at+2], by the same operations as Color.lerp and multiplyScalar. */
 function lawnColor(x: number, z: number, out: number[], at: number): void {
@@ -401,6 +405,27 @@ function* buildTufts(lawn: Lawn, index: MaskIndex, terrain: Terrain, out: LawnCa
   out.tufts = new Float64Array(data);
 }
 
+function patch(source: string, target: string, add: string): string {
+  if (!source.includes(target)) throw new Error("lawn shader: " + target + " not found");
+  return source.replace(target, target + "\n" + add);
+}
+type ShaderSource = { vertexShader: string; fragmentShader: string };
+/** The lawn surface's MeshStandardMaterial patch (lawn-look.ts); `scan` when the blade scan is bound as fcTurfScan. */
+export function patchLawnSurfaceShader(shader: ShaderSource, scan: boolean): ShaderSource {
+  shader.vertexShader = patch(patch(shader.vertexShader, "#include <common>", "varying vec2 vGrassXZ;"), "#include <begin_vertex>", "vGrassXZ = position.xz;");
+  let f = patch(shader.fragmentShader, "#include <common>", grassNoiseGLSL("lawn") + lawnSurfacePars(scan));
+  f = patch(f, "#include <color_fragment>", lawnSurfaceColor(scan));
+  f = patch(f, "#include <normal_fragment_maps>", lawnSurfaceRelief(scan));
+  shader.fragmentShader = patch(f, "#include <lights_fragment_end>", LAWN_LIGHT_GLSL);
+  return shader;
+}
+/** The lawn blades' share of it: the turf's patch tint at their roots and the same sun response. */
+export function patchLawnBladeShader(shader: ShaderSource): ShaderSource {
+  shader.vertexShader = patch(patch(shader.vertexShader, "#include <common>", grassNoiseGLSL("lawn") + LAWN_PATCH_GLSL), "#include <color_vertex>", LAWN_BLADE_TINT);
+  shader.fragmentShader = patch(patch(shader.fragmentShader, "#include <common>", LAWN_SUN_GLSL), "#include <lights_fragment_end>", LAWN_LIGHT_GLSL);
+  return shader;
+}
+
 export class GrassLayer {
   readonly group = new THREE.Group();
   private readonly opts: GrassOptions;
@@ -434,21 +459,7 @@ export class GrassLayer {
     if (!isGpuMaterialsEnabled()) this.surfaceMaterial.onBeforeCompile = shader => {
       injectUniforms(shader);
       if(opts.grassDetail) shader.uniforms.fcTurfScan={value:opts.grassDetail};
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGrassXZ;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGrassXZ = position.xz;");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
-        varying vec2 vGrassXZ;
-        ${grassNoiseGLSL("lawn")}
-        ${opts.grassDetail ? "uniform sampler2D fcTurfScan;" : ""}`).replace("#include <color_fragment>", `#include <color_fragment>
-        float growth = lawnNoise(vGrassXZ * .53);
-        diffuseColor.rgb *= mix(vec3(.78,.84,.91), vec3(1.27,1.16,.97), growth);
-        ${opts.grassDetail ? `
-        // Different directions and scales prevent the scan lining up in rows.
-        vec2 field = mat2(.8,.6,-.6,.8) * vGrassXZ;
-        float blades = texture2D(fcTurfScan, vGrassXZ * .73 + growth * .3).b * 1.99;
-        float clumps = texture2D(fcTurfScan, field * .137).b * 1.99;
-        diffuseColor.rgb *= mix(1., clamp(blades,.5,1.6),.87) * mix(1., clamp(clumps,.7,1.35),.61);` : `
-        float pixel = max(length(dFdx(vGrassXZ)), length(dFdy(vGrassXZ)));
-        diffuseColor.rgb *= 1. + (lawnNoise(vGrassXZ * 24.) - .5) * .31 * (1. - smoothstep(.012,.05,pixel));`}`);
+      patchLawnSurfaceShader(shader, !!opts.grassDetail);
     };
     if (!isGpuMaterialsEnabled()) this.surfaceMaterial.customProgramCacheKey = () => opts.grassDetail ? "fc:grass-surface:scan" : "fc:grass-surface:v2";
     if (!isGpuMaterialsEnabled()) this.bladeMaterial.onBeforeCompile = shader => {
@@ -457,6 +468,7 @@ export class GrassLayer {
       // Thin leaves transmit skylight. A vertical blade otherwise turns black when viewed edge-on.
       shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
         normal = normalize(normal * .32 + mat3(viewMatrix) * vec3(0., 1., 0.));`);
+      patchLawnBladeShader(shader);
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float _grassRoot;\nuniform float fcGrassTime;")
         .replace("#include <begin_vertex>", `#include <begin_vertex>
           float grassDistance = length(position.xz - cameraPosition.xz);
