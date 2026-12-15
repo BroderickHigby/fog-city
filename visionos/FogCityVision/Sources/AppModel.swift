@@ -11,18 +11,17 @@ final class AppModel {
     static let driveID = "drive"
 
     enum Phase: Equatable { case launcher, loading, driving, paused, finished }
-    enum Command: Equatable { case recenter, recover, restart, togglePause, resume }
+    typealias Command = DriveCommand
+    typealias HUD = DriveHUD
 
-    struct HUD: Equatable {
-        var speedMph = 0
-        var toFinish = ""
-        var sight: String?
-        var sightLine: String?
-        var warning: String?
-        var guide: String?
+    /// The drive's names, from the exported slice (the game's course: start, finish and sights).
+    struct Drive: Equatable {
+        var name = ""
+        var finishName = ""
     }
 
     var phase: Phase = .launcher
+    let drive: Drive
     var status = ""
     var hud = HUD()
     var commands: [Command] = []
@@ -62,6 +61,8 @@ final class AppModel {
 
     init() {
         let d = UserDefaults.standard
+        let slice = Bundle.main.url(forResource: "embarcadero.slice", withExtension: "json").flatMap { try? SliceData.load($0) }
+        drive = Drive(name: slice?.drive.name ?? "", finishName: slice?.drive.finishName ?? "")
         controlMode = ControlMode(rawValue: d.string(forKey: Keys.controls) ?? "") ?? .assisted
         comfort = (d.data(forKey: Keys.comfort)).flatMap { try? JSONDecoder().decode(ComfortSettings.self, from: $0) } ?? ComfortSettings()
         // radio.js: music off unless chosen, the host's voice on, host A by default

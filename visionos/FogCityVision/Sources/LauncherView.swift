@@ -13,7 +13,7 @@ struct LauncherView: View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Fog City").font(.extraLargeTitle)
-                Text("Ferry Building to Pier 39 along The Embarcadero, in the open-top taxi.")
+                Text("\(model.drive.name), in the open-top taxi.")
                     .font(.title3).foregroundStyle(.secondary)
             }
             SettingsForm()

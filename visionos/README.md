@@ -44,7 +44,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 | `core/` | glue over the game's modules, the bridge, the bundle entry |
 | `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the reference drive for Swift, a desk preview |
 | `tests/` | Node checks (below) |
-| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
+| `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the per-frame drive loop (pause, finish, restart, recoveries, guide cues, dashboard), scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
 | `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
 
 ## The drive
@@ -111,7 +111,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     Embarcadero (within 16 cm everywhere, junction patches included);
   - the mirrored input mapping and contact wiring still match `waterfront/main.js`.
 - **Hosted Intel Mac** (macOS 26): `swift test` of FogCityDriveKit without RealityKit, a
-  JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK.
+  JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
+  kit's tests include the app's per-frame drive loop with the real core and slice: 90 Hz
+  display frames run the game's 60 Hz tick, looking around never changes a frame, the horizon
+  stays level (with and without Reduce Motion), recenter, pause and resume without a catch-up
+  burst, recoveries behind a fade, the whole assisted drive to the finish and the unattended
+  restart, Bay FM guide lines once each and 20 s apart, and the dashboard's text.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,

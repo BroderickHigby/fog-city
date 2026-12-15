@@ -4,10 +4,11 @@ import UIKit
 import simd
 import FogCityDriveKit
 
-/// One drive: loads the slice's scene, runs the game's driving code at its fixed 60 Hz with the
-/// player's controls, and each displayed frame places the world around the seated player
-/// (CockpitRig: the world turns about the vertical and slides; the horizon stays level), the cab
-/// and its wheels, the props the car knocks over, the comfort overlays and the sound.
+/// One drive: loads the slice's scene and, each displayed frame, runs the kit's DriveLoop (the
+/// game's driving code at its fixed 60 Hz with the player's controls, pause, finish, recoveries,
+/// the cockpit rig, comfort and Bay FM's guide cues) and applies what it says: the world placed
+/// around the seated player (the world turns about the vertical and slides; the horizon stays
+/// level), the cab and its wheels, the props the car knocks over, the overlays and the sound.
 @MainActor
 final class DriveSession {
     let model: AppModel
@@ -28,28 +29,15 @@ final class DriveSession {
     private var pauseCard: Entity?
     private var loadingCard: Entity?
 
-    private var core: DriveCore?
+    private var loop: DriveLoop?
     private var manifest: SceneManifest?
-    private var slice: SliceData?
     private var sceneDir: URL?
-    private var rig = CockpitRig(eye: SIMD3(-0.37, 1.155, 0.855))
-    private var clock = FixedStepClock()
-    private var vignette = ComfortVignette()
-    private let controls = DriveControls()
     private let input = GameInput()
     let head = HeadTracking()
     private var audio: DriveAudio?
-    private var lastPose: DrivePose?
-    private var fadeLevel: Float = 0
-    private var fadeHold: Float = 0
-    private var hudClock: Double = 0
     /// Unattended runs (the cloud simulator check) read a line every five seconds: progress and frame times.
     private var logClock: Double = 0
     private var frameTimes: [Double] = []
-    private var guidePlayed: Set<String> = []
-    private var lastGuide: Double = -100
-    private var time: Double = 0
-    private var recentered = false
     private(set) var loaded = false
 
     init(model: AppModel) {
@@ -77,8 +65,8 @@ final class DriveSession {
             sceneDir = dir
             let manifest = try SceneManifest.load(dir.appendingPathComponent("scene.json"))
             self.manifest = manifest
-            slice = try SliceData.load(sliceURL)
-            core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL)
+            let slice = try SliceData.load(sliceURL)
+            let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL)
             await Task.yield()
             let builder = FCMeshBuilder()
             let city = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file)), name: "city")
@@ -123,16 +111,14 @@ final class DriveSession {
             root.addChild(headAnchor)
             vignetteEntity = ring
             fadeEntity = fade
-            rig = CockpitRig(eye: manifest.eye, settings: RigSettings(reduceMotion: model.reduceMotion))
-            vignette = ComfortVignette(settings: model.comfort, reduceMotion: model.reduceMotion)
+            let loop = DriveLoop(core: core, slice: slice, eye: manifest.eye)
+            loop.autodrive = model.autodrive
+            self.loop = loop
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
-            let sound = DriveAudio(chord: core?.humChord ?? [], tracks: tracks)
+            let sound = DriveAudio(chord: core.humChord, tracks: tracks)
             sound.start()
             sound.setMusic(model.bayFmOn)
             audio = sound
-            lastPose = core?.pose(alpha: 1, dt: 1.0 / 90)
-            fadeLevel = 1
-            fadeHold = 0.2
             loaded = true
             model.phase = .driving
             model.status = ""
@@ -193,56 +179,63 @@ final class DriveSession {
     // MARK: the frame
 
     func update(dt rawDt: Double) {
-        guard loaded, let core else { return }
+        guard loaded, let loop, let manifest else { return }
         let dt = min(max(rawDt, 0), 0.1)
-        time += dt
-        if !recentered, let h = head.head() { recenter(h); recentered = true }
         let pad = input.pad()
         model.controllerConnected = pad != nil
-        var commands = model.takeCommands() + input.pressed(pad: pad)
-        if model.autodrive && model.phase == .finished && time > 1 { commands.append(.restart) }
-        for command in commands { handle(command) }
-        rig.settings = RigSettings(reduceMotion: model.reduceMotion)
-        vignette.settings = model.comfort
-        vignette.reduceMotion = model.reduceMotion
+        var inputs = DriveLoop.Inputs()
+        inputs.mode = model.controlMode
+        inputs.pad = pad
+        inputs.touch = model.touch
+        inputs.assist = model.assist
+        inputs.keys = input.keys()
+        inputs.reduceMotion = model.reduceMotion
+        inputs.comfort = model.comfort
+        inputs.head = head.head()
+        inputs.voiceBusy = audio?.isVoicePlaying ?? false
+        let out = loop.update(dt: rawDt, inputs: inputs, commands: model.takeCommands() + input.pressed(pad: pad))
 
-        let running = model.phase == .driving
-        var frame = core.frame
-        if running {
-            let (steps, alpha) = clock.advance(by: dt)
-            let drive = controls.input(mode: model.controlMode, pad: pad, touch: model.touch, assist: model.assist, keys: input.keys())
-            for _ in 0..<steps {
-                frame = core.step(drive)
-                for event in core.takeEvents() { handle(event) }
-            }
-            lastPose = core.pose(alpha: alpha, dt: dt)
-            if frame.finished && abs(frame.speed) < 0.5 { finish() }
+        if out.restarted {
+            for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
+            falls.removeAll()
+            model.assist.moving = model.autodrive
         }
-        guard let pose = lastPose else { return }
-        let out = rig.update(pose: pose, dt: dt)
-        world.transform = Transform(matrix: out.world)
-        chassis.transform = Transform(matrix: out.chassis)
-        body.transform = Transform(matrix: out.body)
-        let e = out.eyeInGame
+        for event in out.events where event.type == "topple" { topple(event) }
+        if out.phaseChanged {
+            switch out.phase {
+            case .driving: model.phase = .driving
+            case .paused: model.phase = .paused; model.touch = TouchState()
+            case .finished: model.phase = .finished; model.assist.moving = false
+            }
+            showPauseCard(out.phase != .driving)
+        }
+        let running = out.phase == .driving
+
+        world.transform = Transform(matrix: out.rig.world)
+        chassis.transform = Transform(matrix: out.rig.chassis)
+        body.transform = Transform(matrix: out.rig.body)
+        let e = out.rig.eyeInGame
         // the sky turns with the world but never comes closer
-        skyAnchor.transform = Transform(matrix: out.world * translationMatrix(SIMD3(Float(e.x), Float(e.y), Float(e.z))))
+        skyAnchor.transform = Transform(matrix: out.rig.world * translationMatrix(SIMD3(Float(e.x), Float(e.y), Float(e.z))))
         bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
-        poseCab(pose, dt: running ? dt : 0)
+        poseCab(out.pose, dt: running ? dt : 0)
         animateFalls(dt: dt)
-        let strength = running ? vignette.update(frame: frame, dt: dt) : 0
-        vignetteEntity?.components.set(OpacityComponent(opacity: Float(strength)))
-        updateFade(dt: dt)
+        vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
+        fadeEntity?.components.set(OpacityComponent(opacity: Float(out.fade)))
+        fadeEntity?.isEnabled = out.fade > 0.001
         if let audio {
-            audio.update(frame: frame)
+            audio.update(frame: out.frame)
             audio.setPaused(!running)
             audio.setMusic(model.bayFmOn)
+            // Bay FM's city guide: the host's line for a place the cab drives through (waterfront/radio.js
+            // plays it with or without the music)
+            if let cue = out.guide, model.bayFmVoice, let dir = sceneDir,
+               let file = manifest.audio.guide[model.bayFmHost]?[cue.id] ?? manifest.audio.guide["a"]?[cue.id] {
+                audio.playGuide(dir.appendingPathComponent(file))
+            }
         }
-        hudClock += dt
-        if hudClock > 0.1 {
-            hudClock = 0
-            updateHUD(frame)
-            guide(frame)
-        }
+        if let hud = out.hud, hud != model.hud { model.hud = hud }
+
         frameTimes.append(rawDt)
         logClock += dt
         if logClock >= 5 {
@@ -250,56 +243,9 @@ final class DriveSession {
             let times = frameTimes.sorted()
             frameTimes.removeAll(keepingCapacity: true)
             let ms = { (q: Double) in String(format: "%.1f", times[min(times.count - 1, Int(Double(times.count) * q))] * 1000) }
-            say("t \(String(format: "%.0f", time)) s, \(model.phase), route \(String(format: "%.0f", frame.routeS)) m, \(String(format: "%.1f", frame.speed)) m/s, recoveries \(Int(frame[.recoveries])); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms")
+            let f = out.frame
+            say("t \(String(format: "%.0f", loop.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms")
         }
-    }
-
-    private func handle(_ command: AppModel.Command) {
-        switch command {
-        case .recenter:
-            if let h = head.head() { recenter(h) } else { rig.calibration = .seated }
-        case .recover:
-            guard model.phase == .driving else { return }
-            fadeLevel = max(fadeLevel, 0.6)
-            core?.recover()
-        case .restart:
-            core?.reset()
-            _ = core?.takeEvents()
-            clock.reset()
-            rig.snap()
-            vignette.reset()
-            for (_, e) in props { e.orientation = simd_quatf(angle: 0, axis: [0, 1, 0]) }
-            falls.removeAll()
-            guidePlayed.removeAll()
-            model.assist.moving = model.autodrive
-            fadeLevel = 1
-            fadeHold = 0.15
-            lastPose = core?.pose(alpha: 1, dt: 1.0 / 90)
-            setPaused(false)
-        case .togglePause:
-            setPaused(model.phase == .driving)
-        case .resume:
-            setPaused(false)
-        }
-    }
-
-    private func setPaused(_ paused: Bool) {
-        if paused {
-            guard model.phase == .driving else { return }
-            model.phase = .paused
-            model.touch = TouchState()
-        } else {
-            model.phase = .driving
-            clock.reset()
-        }
-        showPauseCard(paused || model.phase == .finished)
-    }
-
-    private func finish() {
-        guard model.phase == .driving else { return }
-        model.phase = .finished
-        model.assist.moving = false
-        showPauseCard(true)
     }
 
     private func showPauseCard(_ show: Bool) {
@@ -307,7 +253,7 @@ final class DriveSession {
         card.isEnabled = show
         guard show else { return }
         // in front of the player, at head height, facing them
-        let c = rig.calibration
+        guard let c = loop?.calibration else { return }
         let ahead = SIMD3<Float>(-sin(c.yaw), 0, -cos(c.yaw))
         var position = c.head + ahead * 1.1
         if let h = head.head() {
@@ -322,25 +268,12 @@ final class DriveSession {
         card.position = position
     }
 
-    private func recenter(_ head: simd_float4x4) {
-        rig.calibration = RigCalibration.from(head: head)
-    }
-
-    private func handle(_ event: DriveEvent) {
-        switch event.type {
-        case "topple":
-            guard let id = event.id, let e = props[id] else { return }
-            let n = SIMD3<Float>(Float(event.nx ?? 1), 0, Float(event.nz ?? 0))
-            let dir = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
-            // falls away from the car: turn about the horizontal axis across the push
-            falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))
-        case "recover":
-            fadeLevel = max(fadeLevel, 1)
-            fadeHold = 0.12
-            rig.snap()
-        default:
-            break
-        }
+    /// A prop the car knocked: it falls away from the car, turning about the horizontal axis across the push.
+    private func topple(_ event: DriveEvent) {
+        guard let id = event.id, let e = props[id] else { return }
+        let n = SIMD3<Float>(Float(event.nx ?? 1), 0, Float(event.nz ?? 0))
+        let dir = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
+        falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))
     }
 
     private func animateFalls(dt: Double) {
@@ -350,12 +283,6 @@ final class DriveSession {
             let eased = falls[i].t * falls[i].t
             falls[i].entity.orientation = simd_quatf(angle: eased * 1.45, axis: falls[i].axis) * falls[i].rest
         }
-    }
-
-    private func updateFade(dt: Double) {
-        if fadeHold > 0 { fadeHold -= Float(dt) } else { fadeLevel = max(0, fadeLevel - Float(dt) * 2.5) }
-        fadeEntity?.components.set(OpacityComponent(opacity: fadeLevel))
-        fadeEntity?.isEnabled = fadeLevel > 0.001
     }
 
     private func poseCab(_ pose: DrivePose, dt: Double) {
@@ -372,36 +299,6 @@ final class DriveSession {
             let yaw = wheels[i].steer ? simd_quatf(angle: -steer * maxTurn, axis: SIMD3(0, 1, 0)) : simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
             t.rotation = yaw * wheels[i].rest.rotation * simd_quatf(angle: -wheels[i].spin, axis: SIMD3(1, 0, 0))
             wheels[i].entity.transform = t
-        }
-    }
-
-    private func updateHUD(_ frame: DriveFrame) {
-        guard let slice else { return }
-        var hud = AppModel.HUD()
-        hud.speedMph = Int((abs(frame.speed) * 2.236_94).rounded())
-        let left = max(0, slice.drive.finish - frame[.best])
-        hud.toFinish = left > 0 ? String(format: "%@ %.1f mi", slice.drive.finishName, left / 1609.344) : slice.drive.finishName
-        if frame.wrongWay { hud.warning = "Wrong way" } else if frame.offer == 1 { hud.warning = "Back to the road: putting you back" } else if frame.offer == 2 { hud.warning = "Stuck: putting you back" }
-        if let sight = slice.drive.sights?.first(where: { frame.routeS > $0.s - 160 && frame.routeS < $0.s + 40 }) {
-            hud.sight = sight.name
-            hud.sightLine = sight.line
-        }
-        hud.guide = model.hud.guide
-        if hud != model.hud { model.hud = hud }
-    }
-
-    /// Bay FM's city guide: the host's line for a place the cab drives through (waterfront/radio.js
-    /// plays it with or without the music; never twice in a drive, and lines are spaced apart).
-    private func guide(_ frame: DriveFrame) {
-        guard model.phase == .driving, let slice, let manifest, let dir = sceneDir, let audio else { return }
-        guard time - lastGuide > 20, !audio.isVoicePlaying else { return }
-        let x = frame[.x], z = frame[.z]
-        guard let place = slice.audio.guidePlaces.first(where: { !guidePlayed.contains($0.id) && hypot($0.x - x, $0.z - z) < $0.radius }) else { return }
-        guidePlayed.insert(place.id)
-        lastGuide = time
-        model.hud.guide = "\(place.place): \(place.text)"
-        if model.bayFmVoice, let file = manifest.audio.guide[model.bayFmHost]?[place.id] ?? manifest.audio.guide["a"]?[place.id] {
-            audio.playGuide(dir.appendingPathComponent(file))
         }
     }
 }

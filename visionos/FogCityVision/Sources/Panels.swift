@@ -76,7 +76,7 @@ struct ControlPanel: View {
     }
 }
 
-/// Speed, the way to Pier 39, the next sight and any warning, on the dashboard.
+/// Speed, the way to the finish, the next sight and any warning, on the dashboard.
 struct HUDView: View {
     @Environment(AppModel.self) private var model
 
@@ -114,9 +114,9 @@ struct PauseMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(model.phase == .finished ? "Pier 39" : "Paused").font(.extraLargeTitle2)
+            Text(model.phase == .finished ? model.drive.finishName : "Paused").font(.extraLargeTitle2)
             if model.phase == .finished {
-                Text("You drove The Embarcadero from the Ferry Building to Pier 39.").font(.title3).foregroundStyle(.secondary)
+                Text("Drive complete: \(model.drive.name).").font(.title3).foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
                 if model.phase != .finished {
