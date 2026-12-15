@@ -113,6 +113,19 @@ export function curbGeometry(segments){
   return {positions,colors,indices,vertexCount:n*12,byteLength:positions.byteLength+colors.byteLength+indices.byteLength};
 }
 
+/**
+ * Unfold one endpoint's kerb faces in a curb view's slab attribute (start: the endpoint's first of six
+ * vertices in curbGeometry's layout). The faces are laid out with slab.y 0 at the road face and width at
+ * the back face for both their top and bottom vertices; this runs slab.y on past each arris by the face
+ * height (-CURB_HEIGHT at the road face's foot), so the concrete shader knows the depth below the arris
+ * and the face's grain is not one row of the pattern smeared down it. The Ferry forecourt does the same
+ * with its taller faces (street-fixes/forecourt.mjs finishFerryCurb).
+ */
+export function unfoldCurbFaces(slab,start){
+  slab[start*2+1]-=CURB_HEIGHT;
+  slab[(start+5)*2+1]+=CURB_HEIGHT;
+}
+
 function roadSegments(roads,minX,minZ,maxX,maxZ){
   const grid=new Map();
   for(const e of roads.edges){

@@ -578,18 +578,26 @@ function patchGrainShader(amount: number, scale: number, road = false) {
   float fcPaved = 1.0 - smoothstep( 0.035, 0.12, fcRange );
   // Sunlit city concrete is a warm grey. Warm neutral pavement a few percent (luminance +1 %).
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.045, 1.005, 0.94 ), fcPaved );
-  vec2 slab = fcP / vec2( 1.5, 2.0 );
+  vec2 fcSlabSize = vec2( 1.5, 2.0 ), slab = fcP / fcSlabSize;
   slab.x += mod( floor( slab.y ), 2.0 ) * 0.5;
-  vec2 sf = fract( slab ), sa = max( fwidth( slab ), vec2( 0.0001 ) );
-  vec2 se = min( sf, 1.0 - sf );
-  float joint = 1.0 - smoothstep( 0.002, 0.004 + sa.x, se.x ) * smoothstep( 0.002, 0.004 + sa.y, se.y );
+  // Footprint from the unstaggered coordinate: the half-slab jump at each course is no footprint.
+  vec2 sf = fract( slab ), sa = max( fwidth( fcP / fcSlabSize ), vec2( 0.0001 ) );
+  // Joint distance and pixel footprint in metres, per axis. Each saw cut (4 mm half width) and its
+  // grime band (5 cm) is the share of the pixel it covers, so a joint running away from the eye
+  // stays a crisp line far across a plaza; once a pixel spans a fifth of a slab both fade to their
+  // mean share (no moire), as a mip-mapped, anisotropically filtered texture would.
+  vec2 se = min( sf, 1.0 - sf ) * fcSlabSize, fcSlabFoot = sa * fcSlabSize;
+  vec2 fcJointFar = smoothstep( vec2( 0.12 ), vec2( 0.3 ), sa );
+  vec2 fcGroove = mix( clamp( ( 0.004 + 0.5 * fcSlabFoot - se ) / fcSlabFoot, vec2( 0.0 ), min( vec2( 1.0 ), 0.008 / fcSlabFoot ) ), 0.008 / fcSlabSize, fcJointFar );
+  vec2 fcGrimeBand = mix( 0.05 / ( 0.05 + fcSlabFoot ) * ( 1.0 - smoothstep( vec2( 0.0 ), 0.05 + fcSlabFoot, se ) ), 0.05 / fcSlabSize, fcJointFar );
+  float joint = max( fcGroove.x, fcGroove.y ), fcGrime = max( fcGrimeBand.x, fcGrimeBand.y );
   float slabVisible = 1.0 - smoothstep( 0.15, 0.6, max( sa.x, sa.y ) );
-  float slabTone = ( fcRand( floor( slab ) ) - 0.5 ) * 0.07;
+  float slabTone = ( fcRand( floor( slab ) ) - 0.5 ) * 0.11;
   // The concrete scan is joint-free, so plazas, pier aprons and inner walks get their paving
   // joints here: 1.5 x 2.0 m running-bond slabs, each with its own tone and (surface-textures.ts)
   // its own patch of the scan, so no two neighbours repeat.
   float fcSlabJoints = 1.0;
-  diffuseColor.rgb *= 1.0 + fcPaved * slabVisible * fcSlabJoints * ( slabTone - joint * 0.12 ) + fcFine * 0.065 * fcFineVisible;
+  diffuseColor.rgb *= 1.0 + fcPaved * ( slabVisible * slabTone - fcSlabJoints * ( joint * 0.42 + fcGrime * 0.12 ) ) + fcFine * 0.065 * fcFineVisible;
   fcRelief += fcPaved * slabVisible * ( fcFine * 0.0007 - fcSlabJoints * joint * 0.003 );
   fcSurfaceRoughness = mix( 0.87, 0.98, fcN( fcP * 0.75 ) );
   `;

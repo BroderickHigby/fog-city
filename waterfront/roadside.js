@@ -11,7 +11,7 @@ import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
 import { bodyAfter } from '../src/sim/car.ts';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { MARINA_WALK_WIDTH, curbGeometry } from './curbs.mjs';
+import { MARINA_WALK_WIDTH, curbGeometry, unfoldCurbFaces } from './curbs.mjs';
 import { finishFerryCurb } from './street-fixes/forecourt.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
@@ -48,6 +48,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
         if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
+        else unfoldCurbFaces(slab, vertex - 6);
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
