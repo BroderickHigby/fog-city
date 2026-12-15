@@ -42,7 +42,7 @@ export const east = Object.freeze({
         ['n24770000', 'Clay St at Kearny St']], bounds: [-1600, -850, -150, 300] },
     // ---------------- Excelsior (the streets named for the world's cities)
     { id: 'tt-excelsior-world', kind: 'trial', district: 'excelsior', name: 'Excelsior world tour',
-      line: 'Paris, Geneva and Athens before lunch. No passport, no layover.',
+      line: 'Paris, Lisbon, Geneva and Athens before lunch. No passport, no layover.',
       stops: [['n21724000', 'Paris St at Persia Ave'], ['n21444000', 'Paris St at Geneva Ave'], ['n21405000', 'Athens St at Geneva Ave'],
         ['n21632000', 'Athens St at Persia Ave']], bounds: [-4150, -3050, 7950, 9250] },
     { id: 'deliver-excelsior', kind: 'delivery', district: 'excelsior', name: 'Birthday cake run',
@@ -98,7 +98,7 @@ export const east = Object.freeze({
     { id: 'deliver-catering', kind: 'delivery', district: 'south-of-market', name: 'Catered lunch run',
       line: 'Five trays for five startups building the same app. Stop at each door.', at: { lat: 37.77641, lon: -122.41136 } },
     { id: 'tt-soma-depot', kind: 'trial', district: 'south-of-market', name: 'Last train to the valley',
-      line: 'Down 9th St and Townsend to the 4th St depot before the founders\' train leaves.',
+      line: 'Harrison, Bryant, 8th St and Townsend to the 4th St depot before the founders\' train leaves.',
       stops: [['n24209000', 'Harrison St at 9th St'], ['n23871000', 'Townsend St at 8th St'], ['n23821000', 'The 4th St depot']], bounds: [-1650, 0, 1950, 2950] },
     // ---------------- Visitacion Valley (Leland Ave, Visitacion Ave)
     { id: 'deliver-leland', kind: 'delivery', district: 'visitacion-valley', name: 'Lost robot parcels',
