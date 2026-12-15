@@ -16,7 +16,7 @@
 //    upward with scale height `height`. The fog takes the mean density along the ray in closed form, so a street
 //    view keeps its haze while tower tops, hilltops and views from the air look through thinner air;
 //  - the colour of the horizon in the pixel's own compass direction: warm toward the sun, cool away from it (the
-//    sky's horizon blend and its broad glow, art/sky.js), added as a change from the averaged colour that
+//    sky's horizon blend in OkLab, its forward scatter and broad glow, art/sky.js), added as a change from the averaged colour that
 //    averages to nothing across the view, so the tuned tint of each weather holds.
 // installHazeAir gives the sky's horizon band, the bay's far fog and the far land's fog the same colour (and the
 // water and land the same layer), so a fogged building, the water under it and the sky behind it meet without a
@@ -24,6 +24,7 @@
 // the chunks give three's fog by the ray: the plain colour and no layer.
 import * as T from 'three';
 import { acesFilmic, linearToSrgb } from '../art/tonemap.js';
+import { toSkyQ, fromSkyQ, skyLobe, SKY_GLOW } from '../art/sky.js';
 import { hazeLook } from './settings.js';
 
 // wfHaze[0]: layer share (0: none), 1 / scale height (1/m), floor (m), unused.
@@ -103,16 +104,25 @@ export function installHaze({ chunks = T.ShaderChunk, shaderLib = T.ShaderLib, u
 
 // ------------------------------------------------------------------------- the colour, on the CPU
 /**
- * The display colour (sRGB 0..1) of the horizon at c, the cosine of the compass angle from the sun: the sky's
- * horizon blend and its broad glow (art/sky.js fcSkyBase at the horizon, without the sun's own halo, so a fogged
- * building against the sunset is not lit up by it). sky: linear { horizon, horizonSun, sunTint, sunDir, warmPow,
- * glowWide }.
+ * The linear radiance of the horizon at c, the cosine of the compass angle from the sun, as art/sky.js fcSkyBase
+ * draws it at the horizon: its two horizon stops blended in OkLab (uSkyQ), the broad forward scatter that lights
+ * the sun's side (uSkyMie.w) and the wide glow, without the sun's own halo (the aureole and core), so a fogged
+ * building against the sunset is not lit up by it. sky: linear { horizon, horizonSun, sunTint, sunDir, warmPow,
+ * glowWide, mie } (mie: the forward-scatter gain, 0 when left out).
  */
-export function horizonDisplay(sky, c, { exposure = 1, aces = true } = {}) {
+export function horizonLinear(sky, c) {
   const side = Math.min(1, Math.max(0, 0.5 + 0.5 * c));
   const w = side ** sky.warmPow;
-  const g = sky.glowWide * Math.max(c * Math.hypot(sky.sunDir[0], sky.sunDir[2]), 0) ** 3;
-  const lin = [0, 1, 2].map((i) => sky.horizon[i] + (sky.horizonSun[i] - sky.horizon[i]) * w + sky.sunTint[i] * g);
+  const q0 = toSkyQ(sky.horizon), q1 = toSkyQ(sky.horizonSun);
+  const mu = c * Math.hypot(sky.sunDir[0], sky.sunDir[2]);
+  const lit = 1 + (Number(sky.mie) || 0) * skyLobe(SKY_GLOW.broad, Math.max(1 - mu, 0));
+  const g = sky.glowWide * Math.max(mu, 0) ** 3;
+  return fromSkyQ(q0.map((v, i) => v + (q1[i] - v) * w)).map((v, i) => v * lit + sky.sunTint[i] * g);
+}
+
+/** The display colour (sRGB 0..1) of the horizon at c (horizonLinear, tone mapped as the scene is). */
+export function horizonDisplay(sky, c, { exposure = 1, aces = true } = {}) {
+  const lin = horizonLinear(sky, c);
   const disp = aces ? acesFilmic(lin, exposure) : lin.map((x) => Math.min(1, Math.max(0, x)));
   return disp.map(linearToSrgb);
 }
@@ -263,7 +273,7 @@ export function installHazeAir(scene, haze, renderer = null) {
       if (U?.uHorizon && camera?.getWorldDirection) {
         sky = {
           horizon: vec(U.uHorizon.value), horizonSun: vec(U.uHorizonSun.value), sunTint: vec(U.uSunTint.value),
-          sunDir: vec(U.uSunDir.value), warmPow: U.uSkyShape.value.x, glowWide: U.uGlow.value.x,
+          sunDir: vec(U.uSunDir.value), warmPow: U.uSkyShape.value.x, glowWide: U.uGlow.value.x, mie: U.uSkyMie?.value?.w ?? 0,
         };
         camera.getWorldDirection(dir);
         const vfov = ((camera.fov ?? 60) * Math.PI) / 180;

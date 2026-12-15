@@ -5,20 +5,21 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import * as T from 'three';
 import {
   patchFogChunks, installHaze, horizonDisplay, fitHorizon, cubic, viewAverage, writeHaze, hazeMean, hazeColour,
-  patchSkyHaze, patchWaterHaze, patchLandHaze, installHazeAir, HAZE_GLSL,
+  patchSkyHaze, patchWaterHaze, patchLandHaze, installHazeAir, HAZE_GLSL, horizonLinear,
 } from './haze.js';
 import { hazeLook, lookSettings, weatherLook } from './settings.js';
 import { lowFogGlsl } from './sunrise.js';
 import { bridgeFog } from '../marine-drive/render.js';
 import { PRESETS, WEATHER_IDS } from '../art/presets.js';
 import { resolvePreset } from '../atmosphere.js';
+import { skyGradient, skyRadiance, skyLobe, SKY_GLOW } from '../art/sky.js';
 
 // three's own chunks, before any test patches the global ones
 const THREE_FOG = Object.freeze(Object.fromEntries(['fog_pars_vertex', 'fog_vertex', 'fog_pars_fragment', 'fog_fragment'].map((k) => [k, T.ShaderChunk[k]])));
 const fogChunks = () => ({ ...THREE_FOG });
 const skyOf = (id) => {
   const p = resolvePreset(PRESETS[id]);
-  return { horizon: p.horizon, horizonSun: p.horizonSun, sunTint: p.sunTint, sunDir: p.sunDir, warmPow: p.warmPow, glowWide: p.glowWide };
+  return { horizon: p.horizon, horizonSun: p.horizonSun, sunTint: p.sunTint, sunDir: p.sunDir, warmPow: p.warmPow, glowWide: p.glowWide, mie: skyGradient(p).mie[3] };
 };
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 
@@ -134,12 +135,33 @@ test('the horizon colour: a close cubic in the angle from the sun, warm toward t
       const c = -1 + k / 100, want = horizonDisplay(sky, c), got = cubic(a, c);
       for (let i = 0; i < 3; i++) err = Math.max(err, Math.abs(want[i] - got[i]));
     }
-    assert.ok(err * 255 < 3, `${id}: within 3/255 of the sky (${(err * 255).toFixed(2)})`);
+    assert.ok(err * 255 < 5, `${id}: within 5/255 of the sky (${(err * 255).toFixed(2)})`);
   }
   for (const id of ['morning', 'dusk']) {
     const sky = skyOf(id), toward = horizonDisplay(sky, 1), away = horizonDisplay(sky, -1);
     assert.ok(toward[0] - toward[2] > away[0] - away[2] + 0.1, `${id}: warm toward the sun, cool away`);
   }
+});
+
+test('the haze colour is the sky\'s own horizon: its OkLab blend and forward scatter, without the sun\'s halo', () => {
+  // (haze-seams) the sky blends its stops in OkLab and lights the sun's side by forward scatter (art/sky.js): a
+  // fog colour fitted to a plain blend stood up to 13/255 off the sky above the band at dusk and 11/255 in the morning
+  for (const id of WEATHER_IDS) {
+    const p = resolvePreset(PRESETS[id]), sky = skyOf(id), sl = Math.hypot(p.sunDir[0], p.sunDir[2]);
+    if (sl < 1e-4) continue;
+    const az0 = Math.atan2(p.sunDir[0], -p.sunDir[2]);
+    for (const off of [0, 0.4, 1.3, 2.2, Math.PI]) {
+      const b = az0 + off, d = [Math.sin(b), 0, -Math.cos(b)];
+      const om = Math.max(1 - (d[0] * p.sunDir[0] + d[2] * p.sunDir[2]), 0);
+      const halo = p.glowMid * skyLobe(SKY_GLOW.aureole, om) + p.glowTight * skyLobe(SKY_GLOW.core, om);
+      const want = skyRadiance(p, d).map((v, i) => v - p.sunTint[i] * halo);
+      const got = horizonLinear(sky, Math.cos(off));
+      for (let i = 0; i < 3; i++) near(got[i], want[i], 1e-9 * Math.max(1, want[i]), `${id} ${off.toFixed(1)} rgb[${i}]`);
+    }
+  }
+  // the morning's forward scatter: toward the sun the horizon is a third brighter than the plain blend
+  const m = skyOf('morning');
+  assert.ok(horizonLinear(m, 1)[1] > 1.3 * horizonLinear({ ...m, mie: 0 }, 1)[1]);
 });
 
 test('the colour change averages to nothing across the view and is zero when off', () => {
