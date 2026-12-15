@@ -12,6 +12,7 @@ import { addPierThreePair } from './pier-three-pair.js';
 import { addPierHalfPublicEntrance, addPierHalfRearOpening } from './pier-half-public-entrance.js';
 import { addPierHalfLobbyBar, lobbyBarBay } from './pier-one-half-west.js';
 import { addPierOneSouthWing } from './pier-one-south-wing.js';
+import { PANE, pierFinishCodes, pierFinishKey, pierFinishShader } from './pier-finish.mjs';
 
 const stucco = [.67,.625,.53], trim = [.80,.755,.66], base = [.46,.445,.405];
 const reveal = [.40,.375,.32], glass = [.092,.143,.15], sash = [.15,.17,.16];
@@ -424,25 +425,26 @@ export function addCentralBulkheads(builder,records,grade,lighting,glazing=build
 
 // Glass and metal fittings share the ferry zone's existing draw. A per-vertex
 // flag applies the dielectric finish only to the 18 panes, before scene lighting.
-export function applyPierGlazing(geometry, metal, start, end) {
+// `finish` {weather, waterY} (pier-finish.mjs): with weather, the same program also
+// carries the weathered paint that the zone's pier fronts use (applyPierFinish).
+export function applyPierGlazing(geometry, metal, start, end, finish = {}) {
   const flags = new Uint8Array(geometry.getAttribute('position').count);
-  flags.fill(1, start, end);
-  geometry.setAttribute('pierPane', new Uint8BufferAttribute(flags, 1));
-  const material = metal.clone();
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = 'attribute float pierPane; varying float paneWeight;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\npaneWeight = pierPane;');
-    shader.fragmentShader = 'varying float paneWeight;\n' + shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
-      if (paneWeight > 0.5) {
-        float grazing = 1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
-        diffuseColor.rgb += vec3(.16,.18,.20) * pow(grazing, 2.5);
-        roughnessFactor = .24;
-        metalnessFactor = 0.0;
-      }
-      #include <lights_physical_fragment>
-    `);
-  };
+  flags.fill(PANE, start, end);
+  return pierFinishMaterial(geometry, metal, flags, finish);
+}
+
+// The ferry zone's solid draw in the same program: glass tones become panes and the
+// pier fronts' tall walls weather (codes from pierFinishCodes). Medium and High only.
+export function applyPierFinish(geometry, solid, {walls = [], waterY = 0} = {}) {
+  const codes = pierFinishCodes(geometry.getAttribute('position').array, geometry.getAttribute('normal').array,
+    geometry.getAttribute('color').array, {walls, waterY});
+  return pierFinishMaterial(geometry, solid, codes, {weather: true, waterY});
+}
+
+function pierFinishMaterial(geometry, base, codes, finish) {
+  geometry.setAttribute('pierPane', new Uint8BufferAttribute(codes, 1));
+  const material = base.clone();
+  material.onBeforeCompile = shader => { pierFinishShader(shader, finish); };
+  material.customProgramCacheKey = () => pierFinishKey(finish);
   return material;
 }
