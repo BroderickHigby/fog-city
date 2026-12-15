@@ -27,7 +27,7 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 2, "the pack names the props it draws and holds them under their chunks")
+        XCTAssertEqual(m.formatVersion, 3, "the pack names the props and the street's furnishings it draws and holds them under their chunks")
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -42,7 +42,7 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         XCTAssertEqual(file.header.uvOrigin, "bottom-left")
-        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0), "the chunks, and under some the parts that hold props")
+        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0), "the chunks, and under some the parts that hold props and furnishings")
         XCTAssertEqual(file.header.materials.count, m.materials)
         XCTAssertEqual(file.header.images.count, m.images)
         XCTAssertEqual(file.triangleCount, m.triangles)
@@ -94,8 +94,11 @@ final class SceneryTests: XCTestCase {
             XCTAssertTrue(props.drawn.contains { $0.hasPrefix(kind) }, "\(kind) props among them")
         }
 
+        // (the street's lamp posts, bins, benches and racks are held the same way, under their own names)
+        let street = try XCTUnwrap(m.furnishings, "captured with the street's furnishings named")
+        let furnishings = Set(street.lamps.map(\.id) + street.knockables.map(\.id))
         let file = try pack(m)
-        var liftable = 0, triangles = 0, holders = 0
+        var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0
         var seen = Set<String>(), kinds = Set<String>()
         for node in file.header.nodes where !node.held.isEmpty {
             holders += 1
@@ -104,10 +107,15 @@ final class SceneryTests: XCTestCase {
                 continue
             }
             for held in node.held {
-                liftable += 1
-                triangles += held.triangles
-                kinds.insert(String(held.id.prefix(while: { $0 != ":" })))
-                XCTAssertTrue(m.drawnProps.contains(held.id), "\(held.id) is one the pack draws")
+                if furnishings.contains(held.id) {
+                    furnished += 1
+                    furnishedTriangles += held.triangles
+                } else {
+                    liftable += 1
+                    triangles += held.triangles
+                    kinds.insert(String(held.id.prefix(while: { $0 != ":" })))
+                    XCTAssertTrue(m.drawnProps.contains(held.id), "\(held.id) is one the pack draws")
+                }
                 XCTAssertTrue(seen.insert(held.id).inserted, "\(held.id) is held once")
                 // in the chunk its foot stands in
                 XCTAssertEqual(held.foot.count, 3, held.id)
@@ -139,6 +147,7 @@ final class SceneryTests: XCTestCase {
                     XCTAssertLessThan(reach, 20, held.id)
                     XCTAssertGreaterThan(low, -3, held.id)
                     XCTAssertLessThan(high, 45, held.id)
+                    if furnishings.contains(held.id) { XCTAssertLessThan(high, 16, "\(held.id): a lamp post at the most") }
                 }
             }
         }
@@ -146,6 +155,8 @@ final class SceneryTests: XCTestCase {
         XCTAssertEqual(liftable, props.liftable)
         XCTAssertEqual(triangles, props.triangles)
         XCTAssertEqual(kinds, ["tree", "sig", "stop", "corner", "curb"], "every kind of prop can be knocked over")
+        XCTAssertEqual(furnished, street.liftable, "every lamp post, bin, bench and rack can be lifted out of its chunk")
+        XCTAssertEqual(furnishedTriangles, street.triangles)
     }
 
     /// Lifting a prop out of the mesh that holds it takes exactly its triangles, corner for corner
@@ -154,7 +165,7 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         var props = SceneryProps(nodes: file.header.nodes)
-        XCTAssertEqual(props.count, m.props?.liftable ?? 0)
+        XCTAssertEqual(props.count, (m.props?.liftable ?? 0) + (m.furnishings?.liftable ?? 0), "the props, and the street's lamp posts and light furniture")
         XCTAssertNil(props.standing("tree:not-one"))
         XCTAssertFalse(props.knock("tree:not-one"))
         // (every fifth of the nodes that hold two props or more)

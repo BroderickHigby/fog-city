@@ -408,13 +408,103 @@ test('a knocked prop is still built alone, kept and tipped over as src/render/st
   assert.ok(kit.includes('public static let seconds = 0.75') && kit.includes('return 1.49 * t * (0.35 + 0.65 * t)'));
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   // (the same axis: up crossed with the push is (dz, 0, -dx))
-  assert.ok(session.includes('falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))'));
-  assert.ok(session.includes('falls[i].t = min(1, falls[i].t + Float(dt / PropFall.seconds))'));
-  assert.ok(session.includes('simd_quatf(angle: Float(PropFall.angle(Double(falls[i].t))), axis: falls[i].axis) * falls[i].rest'));
+  assert.ok(session.includes('falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation, event.kind == "lamp"))'));
+  assert.ok(session.includes('falls[i].t = min(1, falls[i].t + Float(dt / (lamp ? LampFall.seconds : PropFall.seconds)))'));
+  assert.ok(session.includes('let angle = lamp ? LampFall.angle(Double(falls[i].t)) : PropFall.angle(Double(falls[i].t))'));
+  assert.ok(session.includes('simd_quatf(angle: Float(angle), axis: falls[i].axis) * falls[i].rest'));
   // (and the app draws a stand-in only where the pack does not draw the game's own)
   assert.ok(session.includes('let built = try SceneAssembly.props(manifest.props.filter { !drawnProps.contains($0.id) })'));
   // (the game's own is lifted out of its chunk when it is knocked, and stood up again by a new drive, as resetFallen does)
   assert.ok(session.includes('guard let id = event.id, let e = props[id] ?? models[id] else { continue }'));
   assert.ok(session.includes('let rest = try FCMeshBuilder.mesh(for: source, in: file, without: held.gone(from: node, with: Array(models.keys)))'));
   assert.ok(session.includes('falls.removeAll()\n            standScenery()'));
+});
+
+test('the street\'s furnishings are still stood, struck, thrown and drawn as the game\'s scene code does it', async () => {
+  // The lamp posts, bollards and light furniture are placed by the game's scene code, so the
+  // scenery capture reads where they stand (visionos/tools/capture-scenery.mjs `furnishings`) and
+  // the drive core runs the game's rules on them (drive-core.mjs furnish, FURNISHINGS). These are
+  // the lines of the game both lean on.
+  const { FURNISHINGS } = await import('../core/drive-core.mjs');
+  const core = read('visionos/core/drive-core.mjs');
+  const short = (n) => String(n).replace(/^0/, '');
+  // -- a lamp post: a prop of breakable-props.mjs with a lamp's mass and break speed, 0.16 m round
+  const roadside = read('waterfront/roadside.js');
+  assert.ok(roadside.includes(`fixtures.push({id,index,style,kind:'lamp',x:point.x,z:point.z,...PROP_SPECS.lamp,r:${short(FURNISHINGS.lampR)}});`), 'roadside.js addLamp');
+  assert.ok(core.includes("fix({ id: lamp.id, kind: 'lamp', x: lamp.x, z: lamp.z, ...PROP_SPECS.lamp, r: FURNISHINGS.lampR });"));
+  // -- the bollards: fixed circles, listed after the lamps
+  const ferry = read('waterfront/embarcadero/ferry-lamps.js');
+  assert.ok(ferry.includes(`sites.push({kind:'bollard',id:'ferry-stone:'+side+':'+i,x,z,y:ground(x,z),r:${short(FURNISHINGS.stoneR)}});`), 'ferry-lamps.js crossingStones');
+  assert.ok(roadside.includes('const stones=crossingStones(ferryTransform(),(x,z)=>meshGroundHeight(world,x,z));') && roadside.includes('fixtures.push(...stones);'));
+  // -- the roadside's grid: the car meets the fixtures of its cell and the eight round it, then the world's props within 9 m
+  assert.ok(roadside.includes(`const key = Math.floor(item.x / ${FURNISHINGS.cellM}) + ',' + Math.floor(item.z / ${FURNISHINGS.cellM});`));
+  assert.ok(roadside.includes(`const cx = Math.floor(car.x / ${FURNISHINGS.cellM}),`) && roadside.includes(`cz = Math.floor(car.z / ${FURNISHINGS.cellM}),`));
+  assert.ok(roadside.includes("for(const prop of bySegment.get(cx+dx+','+(cz+dz))??[]) {") && roadside.includes('const obstacle=breakables.obstacle(prop,car);'));
+  assert.ok(roadside.includes('for (const prop of propsNear(world, car.x, car.z, 9)) {'));
+  assert.ok(roadside.includes('const breakables=createBreakableProps(lampFalls);'));
+  // -- the light furniture: which kinds, and the item the layer hands the game's knockables
+  const layer = read('waterfront/street-furniture-layer.js');
+  assert.ok(layer.includes(`const KNOCKED_HERE = new Set([${FURNISHINGS.knocked.map((k) => `'${k}'`).join(', ')}]);`), 'street-furniture-layer.js KNOCKED_HERE');
+  assert.ok(layer.includes("out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw, r: Math.max(w, d) / 2, mass: knockMass(item.kind) });"));
+  assert.ok(layer.includes('if (!KNOCKED_HERE.has(item.kind) || Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1 || !kept(item)) continue;'));
+  assert.ok(core.includes('return { key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw), r: Math.max(w, d) / 2, mass: knockMass(k.kind) };'));
+  // (drawn knocked: the game's pose, lying half its width and a little above the ground)
+  assert.ok(layer.includes(`if (knocked) knockedMatrix(knocked, item.yaw, Math.min(FURNITURE_KINDS[item.kind].size[2], FURNITURE_KINDS[item.kind].size[0]) / 2 + ${FURNISHINGS.lyingLift}, matrix);`));
+  const pose = read('waterfront/knockables/pose.js');
+  assert.ok(pose.includes('tumble.setFromAxisAngle(axis.set(pose.ax, 0, pose.az).normalize(), pose.tilt);'));
+  assert.ok(pose.includes('at.set(pose.x, pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), pose.z);'));
+  assert.ok(pose.includes('return out.compose(at, tumble.multiply(turn), one);'), 'the thing\'s own turn first, then the tumble');
+  assert.ok(core.includes("events.push({ type: 'knock', id: key, kind: pose.kind, x: pose.x, y: pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), z: pose.z,"));
+  assert.ok(core.includes('nx: pose.ax, nz: pose.az, tilt: pose.tilt, rest: Boolean(pose.rest) });'));
+  // -- the tick: the car's body first, then the things it reached are thrown (the player's car only)
+  const main = read('waterfront/main.js');
+  assert.ok(main.includes('const knocks = createKnocks();'));
+  assert.ok(main.includes('if (!walking.player && !aboard) car = knocks.step(car, DT);'));
+  assert.ok(main.indexOf('if (!walking.player && !aboard) car = knocks.step(car, DT);') > main.indexOf('if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,'));
+  assert.ok(core.includes('car = knocks.step(car, DT);') && core.includes('if (!harness) knockLight();'));
+  // -- a broken lamp post's fall (waterfront/falling-lamps.js) and the kit's LampFall
+  const falling = read('waterfront/falling-lamps.js');
+  assert.ok(falling.includes('const restAngle = Math.PI * .49;'));
+  assert.ok(falling.includes('const angle = Math.min(restAngle, .60 * fall.age + 2.25 * fall.age ** 2);'));
+  assert.ok(falling.includes('const fall = { index, foot, originals, axis: new T.Vector3(dz, 0, -dx).normalize(), age: 0 };'));
+  assert.ok(falling.includes('pivot.makeTranslation(foot.x, foot.y, foot.z)'), 'about its foot');
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift');
+  assert.ok(kit.includes('public static let rate = 0.60') && kit.includes('public static let gather = 2.25') && kit.includes('public static let rest = Double.pi * 0.49'));
+  assert.ok(kit.includes('return min(rest, rate * age + gather * age * age)'));
+  // -- the app: the record goes to the core whole, before the drive is set up; a knocked thing is placed as the game's pose says
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  assert.ok(session.includes('if let street { core.furnish(scenery: street) }\n                let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)'));
+  assert.ok(session.includes('e.position = SIMD3(Float(x), Float(y), Float(z))'));
+  assert.ok(session.includes('simd_quatf(angle: tilt, axis: simd_normalize(axis))'));
+  assert.ok(read('visionos/core/bridge.mjs').includes("furnish: (text) => { const n = core.furnish(String(text ?? '')); return n.lamps + n.stones + n.knockables; },"));
+  assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('bridge.invokeMethod("furnish", withArguments: [text])'));
+  // -- the capture: the batches it names the furnishings by, and the game's near-model distances it serves changed
+  const tool = read('visionos/tools/capture-scenery.mjs');
+  assert.ok(roadside.includes("pole.name='waterfront-'+style+'-frames';") && roadside.includes("head.name='waterfront-'+style+'-lenses';"));
+  assert.ok(roadside.includes('const fixtures = [], lamps = { mast: [], lantern: [], ferry: [] };'), 'the three styles of lamp');
+  assert.ok(ferry.includes("pole.name='Ferry Building twin pendants';bulbs.name='Embarcadero glass';"));
+  assert.ok(ferry.includes("stones.name='Ferry Building granite bollards';"));
+  assert.ok(ferry.includes('o.position.set(p.x,p.y+.288,p.z);o.rotation.y=i*1.96;'), 'a stone is a ball with its middle 0.288 m over the ground');
+  assert.ok(layer.includes("group.name = 'street-furniture';"));
+  assert.ok(layer.includes("mesh.name = 'street-furniture-' + kind + (store === far ? '-lod1' : '') + (parts.length > 1 ? '-' + i : '');"));
+  for (const line of [
+    "'waterfront-mast-frames': 'mast', 'waterfront-mast-lenses': 'mast',",
+    "'waterfront-lantern-frames': 'lantern', 'waterfront-lantern-lenses': 'lantern',",
+    "'Ferry Building twin pendants': 'ferry', 'Embarcadero glass': 'ferry',",
+    "const STONE_BATCH = 'Ferry Building granite bollards';",
+    'const LIGHT_BATCH = /^street-furniture\\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\\d+)?$/;',
+  ]) assert.ok(tool.includes(line), line);
+  // (the lamps' close-up batch copies the far batch's nearest lamps and hides nothing of the far batch's places)
+  const lampModels = read('waterfront/street-lamp-models.js');
+  assert.ok(lampModels.includes('mesh.name = `waterfront-${style}-${part}-near`;') && tool.includes('const LAMP_NEAR = /^waterfront-.+-near$/;'));
+  assert.ok(lampModels.includes("if ( lampHide > 0.5 ) transformed = vec3( 0.0 );"), 'a far lamp with a close-up copy is hidden in the shader, not moved');
+  // (FAR_MODELS: each line the capture serves changed is in the game's file once, as the tool itself checks when it runs)
+  const table = tool.slice(tool.indexOf('const FAR_MODELS = ['), tool.indexOf('];', tool.indexOf('const FAR_MODELS = [')));
+  const rows = [...table.matchAll(/^\s*\['([^']+)', (['"])(.+?)\2, (['"])(.+?)\4\],$/gm)].map((m) => ({ path: m[1], from: m[3], to: m[5] }));
+  assert.equal(rows.length, 6, 'the six near-model distances');
+  for (const row of rows) {
+    const file = read(row.path.startsWith('/models/') ? 'public' + row.path : row.path.slice(1));
+    assert.equal(file.split(row.from).length - 1, 1, `${row.path} has \`${row.from}\` once`);
+    assert.notEqual(row.from, row.to);
+  }
 });

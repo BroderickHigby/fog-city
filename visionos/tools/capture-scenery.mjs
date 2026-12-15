@@ -9,6 +9,9 @@
 // Detail: the headset draws a long stretch of the drive at once, in both eyes, so repeated street
 // things come at the game's lighter tiers: street trees at their far level, furniture and bike
 // stations at LOD1, the roadside lamps without their close-up (LOD0) batch, palms at the middle tier.
+// The game swaps the furniture nearest its camera for close-up models, which the capture leaves
+// out, so it serves the game with those switch distances at nothing (FAR_MODELS): the bins and
+// benches beside a station are then the far set like the rest, and none is missing.
 //
 // Left out, because the scene exporter draws them from the same sources (and tests their grounding)
 // or because they move: the tile ground, roads and building blocks, the landmarks, the far city,
@@ -39,8 +42,12 @@ const root = new URL('../../', import.meta.url);
 const ROOT_PATH = fileURLToPath(root);
 export const SCENERY_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scenery/${id}/`, root);
 export const SCENERY_FORMAT = 'fog-city-vision-scenery';
-/** 2: the props the taxi can knock over are named, and held in a node under their chunk's. */
-export const SCENERY_FORMAT_VERSION = 2;
+/**
+ * 2: the props the taxi can knock over are named, and held in a node under their chunk's.
+ * 3: so are the street's lamp posts and light furniture (`furnishings`), and a props node holds
+ * the liftable things' triangles alone.
+ */
+export const SCENERY_FORMAT_VERSION = 3;
 /** What the capture reads: the game's code and assets, and this tool. */
 const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs'];
 const STATION_M = 100;
@@ -50,6 +57,14 @@ const MAX_TEXTURE = 1024;
 /** The app draws a chunk while its square is within this of the cab (FogCityDriveKit SceneryCulling). */
 const DRAW_M = 450;
 const MAX_COLOURS = 6;
+/**
+ * A tint is worth a draw part of its own only where it has triangles enough or no near tint to
+ * share: a part under COLOUR_TRIANGLES triangles joins the nearest tint of the same surface look in
+ * its chunk when that is within TINT_NEAR (sRGB, 0..1, straight-line distance). A row of street
+ * trees has a tint a tree and fifty triangles of trunk each; this keeps a light and a dark trunk
+ * apart and a red news rack red, and draws the row in a few parts instead of one a tree.
+ */
+const COLOUR_TRIANGLES = 400, TINT_NEAR = 0.2;
 /**
  * A street prop the car can knock over (a tree, a signal pole, a sign) stays part of its chunk's
  * mesh (a thing of its own would cost a draw for each of its materials, a dozen for one tree), and
@@ -61,6 +76,22 @@ const MAX_COLOURS = 6;
 const PROP_MATCH_M = 0.02;
 const STREET_DETAIL = 'waterfront-city/street-detail';
 const FOLIAGE = 'waterfront-city/sf:foliage';
+/**
+ * The street's furnishings, which the game stands in its scene code and the car can strike
+ * (visionos/core/drive-core.mjs FURNISHINGS): each is a captured thing known by the name the game
+ * gives its batch, and its pieces are the instances of those batches standing on one spot.
+ * The lamp posts (waterfront/roadside.js: the masts' and lanterns' frames and lenses;
+ * embarcadero/ferry-lamps.js: the Ferry Building's twin pendants and their glass) and the light
+ * furniture (street-furniture-layer.js: bins, benches, news and bike racks, in their far models)
+ * can be lifted out like the props; the Ferry Building's granite bollards stand fast.
+ */
+const LAMP_BATCHES = {
+  'waterfront-mast-frames': 'mast', 'waterfront-mast-lenses': 'mast',
+  'waterfront-lantern-frames': 'lantern', 'waterfront-lantern-lenses': 'lantern',
+  'Ferry Building twin pendants': 'ferry', 'Embarcadero glass': 'ferry',
+};
+const STONE_BATCH = 'Ferry Building granite bollards';
+const LIGHT_BATCH = /^street-furniture\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\d+)?$/;
 
 /** Git object ids of the inputs: the committed trees of the game's folders, and the tools' own files as they are. */
 export function inputTrees() {
@@ -89,6 +120,8 @@ function pageCapture({ station, reach }) {
   // ('hero', lod0) twins of furniture the far set also has
   const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian(?! heads)|:hero:|lod0\b|-lod0|:lod0/;
   const FURNITURE_LOD = /^(street-furniture|street-furniture-kit)$/;
+  // (the furniture layer's hydrant has one model and no far twin: public/models/street/furniture.json)
+  const FURNITURE_ONE = /^street-furniture-hydrant(-\d+)?$/;
   const EXCLUDE_CITY = /^(landmarks|far|street-life:real-cars|sf:sky|water)/;
   const TILE_BASE = /^t-?\d+_-?\d+$/;
   // the roadside lamps' close-up batch (LOD0) draws copies of the far batch's nearest lamps (waterfront/street-lamp-models.js)
@@ -111,7 +144,7 @@ function pageCapture({ station, reach }) {
     if (EXCLUDE_TOP.test(top) || LAMP_NEAR.test(top)) return false;
     if (names.some((n) => EXCLUDE_ANY.test(n)) || EXCLUDE_ANY.test(o.name)) return false;
     // street furniture comes in close and far sets; the far one (lod1) is plenty from the seat
-    if (FURNITURE_LOD.test(top) && !/lod1/.test(names.join('/') + o.name)) return false;
+    if (FURNITURE_LOD.test(top) && !/lod1/.test(names.join('/') + o.name) && !FURNITURE_ONE.test(o.name)) return false;
     // bike-share stations: the far model (*_lod1.glb, a third of the triangles; waterfront/bike-share-layer.js)
     if (top === 'bike-share') return /_lod1/.test(names.join('/') + '/' + o.name);
     if (top === 'streetcars') return /^streetcar-(track|overhead)/.test(names[1] ?? '');
@@ -506,16 +539,47 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
     P.drawn = whole && (!corridor || corridor(P.foot[0], P.foot[2]));
     if (got && !P.drawn) partial++;
   }
-  // (a number for each prop drawn: every baked triangle carries its prop's, or 0)
-  const liftable = asked.filter((P) => P.drawn).sort((a, b) => (a.id < b.id ? -1 : 1));
+  // ---- The street's furnishings within reach of the road (LAMP_BATCHES, STONE_BATCH, LIGHT_BATCH):
+  // one for each spot a batch's instance stands on, to the centimetre. Its place is the instance's
+  // own (a lamp turns about it as it falls: waterfront/falling-lamps.js; a bin's is its base), and
+  // its name says what it is and where, to the decimetre.
+  const furnished = new Map();
+  for (const o of objects) {
+    if (!o.instanced) continue;
+    const light = LIGHT_BATCH.exec(o.path)?.[1];
+    const what = LAMP_BATCHES[o.path] ? { list: 'lamps', name: 'lamp', style: LAMP_BATCHES[o.path], lift: true }
+      : o.path === STONE_BATCH ? { list: 'stones', name: 'stone', lift: false }
+        : light ? { list: 'knockables', name: light, kind: light, lift: true } : null;
+    if (!what) continue;
+    for (const inst of o.instances) {
+      const m = inst.m;
+      if (corridor && !corridor(m[12], m[14])) continue;
+      const key = `${what.name}|${Math.round(m[12] * 100)},${Math.round(m[13] * 100)},${Math.round(m[14] * 100)}`;
+      let F = furnished.get(key);
+      if (!F) {
+        F = { id: `${what.name}@${m[12].toFixed(1)},${m[14].toFixed(1)}`, foot: [m[12], m[13], m[14]], furnishing: what.list, style: what.style, kind: what.kind,
+          // (the turn about +y the game gave it: three.js makeRotationY, elements 0 and 8)
+          yaw: Math.atan2(m[8], m[0]), drawn: true, slot: 0, triangles: 0 };
+        furnished.set(key, F);
+      }
+      if (what.lift) inst.prop = F;
+    }
+  }
+  const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+  furnishings.forEach((F, i) => { if (i && furnishings[i - 1].id === F.id) throw new Error(`two furnishings named ${F.id}`); });
+  // (a number for each thing the app can lift out: every baked triangle carries its own's, or 0)
+  const liftable = [...asked.filter((P) => P.drawn), ...furnishings.filter((F) => F.furnishing !== 'stones')].sort((a, b) => (a.id < b.id ? -1 : 1));
   liftable.forEach((P, i) => { P.slot = i + 1; });
   let droppedTriangles = 0;
   const chunkOf = (x, z) => `${Math.floor(x / chunk)}_${Math.floor(z / chunk)}`;
-  // buckets: chunk -> material -> geometry streams (with a colour factor per vertex, and whose each triangle is)
+  // buckets: chunk -> material -> geometry streams (with a colour factor per vertex, and whose each
+  // triangle is). The triangles of things the app can lift out go in streams of their own (`held`),
+  // so the mesh it builds again after a knock holds nothing else.
   const buckets = new Map();
-  const bucket = (ck, mid) => {
+  const bucket = (ck, mid, held) => {
     let byMat = buckets.get(ck); if (!byMat) buckets.set(ck, (byMat = new Map()));
-    let b = byMat.get(mid); if (!b) byMat.set(mid, (b = { pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), own: new Grow(Uint32Array), hasUv: false }));
+    const key = held ? `${mid}|held` : mid;
+    let b = byMat.get(key); if (!b) byMat.set(key, (b = { mid, held, pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), own: new Grow(Uint32Array), hasUv: false }));
     return b;
   };
   let triangles = 0, instances = 0, skipped = 0;
@@ -552,11 +616,12 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
         const flip = tex ? tex.flipY === false : false;
         const flipWinding = (det < 0) !== (mat.side === 1);
         const end = Math.min(g.index.length, r.start + r.count);
-        // one vertex table per chunk this range lands in (an aggregate spreads over several)
+        // one vertex table per chunk this range lands in (an aggregate spreads over several), held or not
         const into = new Map();
-        const sink = (ck) => {
-          let s = into.get(ck);
-          if (!s) { const b = bucket(ck, mid); into.set(ck, (s = { b, remap: new Map(), base: b.pos.n / 3 })); }
+        const sink = (ck, held) => {
+          const key = held ? `${ck}|held` : ck;
+          let s = into.get(key);
+          if (!s) { const b = bucket(ck, mid, held); into.set(key, (s = { b, remap: new Map(), base: b.pos.n / 3 })); }
           return s;
         };
         const vert = (s, vi) => {
@@ -594,8 +659,9 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
             ck = chunkOf(wx, wz);
           }
           if (T) T.triangles++;
-          const s = sink(ck);
-          s.b.own.push((T ?? P)?.slot ?? 0);
+          const slot = (T ?? P)?.slot ?? 0;
+          const s = sink(ck, slot > 0);
+          s.b.own.push(slot);
           const i0 = vert(s, g.index[t]), i1 = vert(s, g.index[t + 1]), i2 = vert(s, g.index[t + 2]);
           if (flipWinding) s.b.idx.push(i0, i2, i1); else s.b.idx.push(i0, i1, i2);
           triangles++;
@@ -681,11 +747,56 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
     fcNames[index].add(m.name);
     return index;
   };
+  const lookKeys = new Map();
+  const lookOf = (index) => {
+    if (!lookKeys.has(index)) {
+      const { name, base, ...look } = fcMaterials[index];
+      // (the palette's colours are its texels, and a glowing material's glow follows its colour: both stay as they are)
+      lookKeys.set(index, look.filter === 'nearest' || look.emissive ? null : JSON.stringify(look) + '|' + base[3]);
+    }
+    return lookKeys.get(index);
+  };
+  /**
+   * Small parts of a chunk take a near tint's material (COLOUR_TRIANGLES, TINT_NEAR). Among the
+   * parts of one look, held or not, from the tint with the most triangles down: a small tint joins
+   * the nearest of the tints kept so far when one is near, and is kept itself when none is. So a
+   * tint that is kept keeps its colour, and one that joins is drawn in a near colour of more
+   * triangles than its own.
+   */
+  const shareTints = (parts) => {
+    const groups = new Map();
+    for (const p of parts) {
+      if (!p.indices.length) continue;
+      const look = lookOf(p.material);
+      if (look === null) continue;
+      const key = look + '|' + (p.held ? 1 : 0);
+      if (!groups.has(key)) groups.set(key, new Map());
+      const tints = groups.get(key);
+      if (!tints.has(p.material)) tints.set(p.material, { material: p.material, seen: fcMaterials[p.material].base.slice(0, 3).map((c) => linearToSrgb(Math.min(1, Math.max(0, c)))), triangles: 0, parts: [] });
+      const tint = tints.get(p.material);
+      tint.triangles += p.indices.length / 3;
+      tint.parts.push(p);
+    }
+    for (const tints of groups.values()) {
+      if (tints.size < 2) continue;
+      const kept = [];
+      for (const tint of [...tints.values()].sort((x, y) => y.triangles - x.triangles || x.material - y.material)) {
+        let near = null, least = TINT_NEAR;
+        if (tint.triangles < COLOUR_TRIANGLES) for (const k of kept) {
+          const d = Math.hypot(k.seen[0] - tint.seen[0], k.seen[1] - tint.seen[1], k.seen[2] - tint.seen[2]);
+          if (d < least) { least = d; near = k; }
+        }
+        if (!near) { kept.push(tint); continue; }
+        for (const p of tint.parts) p.material = near.material;
+      }
+    }
+  };
   /** One part per material in a chunk (`own`: whose each of a part's triangles is, in their order). */
   const mergeParts = (parts) => {
     const byMaterial = new Map();
-    for (const p of parts) { if (!p.indices.length) continue; const list = byMaterial.get(p.material) ?? []; list.push(p); byMaterial.set(p.material, list); }
-    return [...byMaterial.entries()].sort((a, b) => a[0] - b[0]).map(([material, list]) => {
+    for (const p of parts) { if (!p.indices.length) continue; const key = p.material * 2 + (p.held ? 1 : 0), list = byMaterial.get(key) ?? []; list.push(p); byMaterial.set(key, list); }
+    return [...byMaterial.entries()].sort((a, b) => a[0] - b[0]).map(([, list]) => {
+      const material = list[0].material;
       if (list.length === 1) return list[0];
       const uvs = list.some((p) => p.uvs);
       const pos = new Grow(), nrm = new Grow(), uv = new Grow(), idx = new Grow(Uint32Array), own = new Grow(Uint32Array);
@@ -697,14 +808,15 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
         for (const i of p.indices) idx.push(base + i);
         for (const w of p.own) own.push(w);
       }
-      return { material, positions: pos.array, normals: nrm.array, uvs: uvs ? uv.array : null, indices: idx.array, own: own.array };
+      return { material, held: list[0].held, positions: pos.array, normals: nrm.array, uvs: uvs ? uv.array : null, indices: idx.array, own: own.array };
     });
   };
   const nodes = [];
   let stretches = 0;
   for (const ck of [...buckets.keys()].sort()) {
     const parts = [];
-    for (const [mid, b] of [...buckets.get(ck).entries()].sort((a, b2) => (a[0] < b2[0] ? -1 : 1))) {
+    for (const [, b] of [...buckets.get(ck).entries()].sort((a, b2) => (a[0] < b2[0] ? -1 : 1))) {
+      const { mid, held } = b;
       const pos = b.pos.array, nrm = b.nrm.array, uv = b.uv.array, col = b.col.array, idx = b.idx.array, own = b.own.array;
       const source = materials.get(mid);
       if (paletteable(source)) {
@@ -722,14 +834,14 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
           }
         }
         // (a triangle in, a triangle out, in order: `own` holds as it is)
-        parts.push({ material: paletteMaterial(mid), positions: p.pos.array, normals: p.nrm.array, uvs: p.uv.array, indices: p.idx.array, own });
+        parts.push({ material: paletteMaterial(mid), held, positions: p.pos.array, normals: p.nrm.array, uvs: p.uv.array, indices: p.idx.array, own });
         continue;
       }
       const { centres: raw, label } = cluster(col, MAX_COLOURS);
       // (quantised, so chunks share materials: 1/32 steps in linear light)
       const centres = raw.map((c) => c.map((x) => Math.round(x * 32) / 32));
       if (centres.length <= 1) {
-        parts.push({ material: fcMaterial(mid, centres[0] ?? [1, 1, 1]), positions: pos, normals: nrm, uvs: b.hasUv ? uv : null, indices: idx, own });
+        parts.push({ material: fcMaterial(mid, centres[0] ?? [1, 1, 1]), held, positions: pos, normals: nrm, uvs: b.hasUv ? uv : null, indices: idx, own });
         continue;
       }
       // one part per colour: a triangle takes its first vertex's colour
@@ -744,10 +856,11 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
           p.idx.push(j);
         }
       }
-      per.forEach((p, j) => { if (p.idx.n) parts.push({ material: fcMaterial(mid, centres[j]), positions: p.pos.array, normals: p.nrm.array, uvs: b.hasUv ? p.uv.array : null, indices: p.idx.array, own: p.own.array }); });
+      per.forEach((p, j) => { if (p.idx.n) parts.push({ material: fcMaterial(mid, centres[j]), held, positions: p.pos.array, normals: p.nrm.array, uvs: b.hasUv ? p.uv.array : null, indices: p.idx.array, own: p.own.array }); });
     }
-    // The props of this chunk the app can lift out: each one's foot and, part by part, the
-    // stretches of indices ([part, first index, how many]) that are its own triangles.
+    // The props and furnishings of this chunk the app can lift out: each one's foot and, part by
+    // part, the stretches of indices ([part, first index, how many]) that are its own triangles.
+    shareTints(parts);
     const merged = mergeParts(parts), lifted = new Map();
     merged.forEach((part, k) => {
       const own = part.own;
@@ -759,10 +872,10 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
       }
     });
     if (!lifted.size) { nodes.push({ name: `scenery:${ck}`, parts: merged }); continue; }
-    // The parts that hold props (their materials are nearly all their own: sign faces, bark, a
-    // signal's kit) go in a node under the chunk's, so the mesh the app builds again when a prop
-    // is knocked out is the props' and not the whole street's. Nothing more to draw: each
-    // material is still one part of the chunk, in one node or the other.
+    // The parts that hold them (those triangles were kept apart: `held`) go in a node under the
+    // chunk's, so the mesh the app builds again when one is knocked out is theirs alone and not
+    // the whole street's. A material that both a liftable thing and the rest of the chunk wear
+    // is two parts to draw, one in each node.
     const touched = [...new Set([...lifted.values()].flatMap((ranges) => ranges.map((r) => r[0])))].sort((a, b) => a - b);
     const place = new Map(touched.map((k, i) => [k, i]));
     const held = [...lifted.entries()].sort((a, b) => (a[0].id < b[0].id ? -1 : 1))
@@ -771,6 +884,11 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
     nodes.push({ name: `scenery:${ck}:props`, parent: nodes.length - 1, parts: touched.map((k) => merged[k]), extras: { props: held } });
   }
   fcMaterials.forEach((m, i) => { m.name = (m.name === 'palette' ? 'palette: ' : '') + [...fcNames[i]].sort().join(', '); });
+  // (a tint that gave all its parts to a shared one is no longer drawn: the file lists the materials in use)
+  const inUse = [...new Set(nodes.flatMap((n) => n.parts.map((p) => p.material)))].sort((a, b) => a - b);
+  const renumbered = new Map(inUse.map((index, i) => [index, i]));
+  for (const n of nodes) for (const p of n.parts) p.material = renumbered.get(p.material);
+  const drawnMaterials = inUse.map((index) => fcMaterials[index]);
   if (palette.image >= 0) {
     const rgb = new Uint8Array(PALETTE * PALETTE * 3);
     for (const [key, i] of palette.colours) rgb.set([key >> 16, (key >> 8) & 255, key & 255], i * 3);
@@ -781,11 +899,21 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, props = [] } 
     asked: props.length, built: asked.length, drawn: drawn.map((P) => P.id).sort(),
     // (`liftable`: the app can lift them out of their chunk and tip them over; a prop that shares
     // every piece with another, two signs on one post, leaves them to that one)
-    liftable: liftable.filter((P) => P.triangles > 0).map((P) => P.id), stretches,
+    liftable: liftable.filter((P) => P.triangles > 0 && !P.furnishing).map((P) => P.id), stretches,
     triangles: drawn.reduce((n, P) => n + P.triangles, 0),
     partial, droppedTriangles, twice,
   };
-  return { materials: fcMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+  // What the drive core is told of the street (visionos/core/drive-core.mjs furnish): where each
+  // lamp post, bollard and light thing stands, and what kind of thing it is.
+  const of = (list) => furnishings.filter((F) => F.furnishing === list);
+  const at = (F) => ({ id: F.id, x: round6(F.foot[0]), y: round6(F.foot[1]), z: round6(F.foot[2]) });
+  const furnishingStats = {
+    lamps: of('lamps').map((F) => ({ ...at(F), style: F.style })),
+    stones: of('stones').map(at),
+    knockables: of('knockables').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
+    triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
+  };
+  return { materials: drawnMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, props: propStats, furnishings: furnishingStats, kinds: byTriangles(counts), detail: byTriangles(detail) } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -818,6 +946,41 @@ export function corridorOf(core, slice, reach = REACH_M) {
   return (x, z) => cells.has(Math.floor(x / cell) * 100003 + Math.floor(z / cell));
 }
 
+/**
+ * Far models everywhere. The furniture, kit, hydrant, patio and bike-share layers draw whatever is
+ * nearest the camera with a close-up model, which a capture leaves out for the far one. With the
+ * taxi standing at a station, the bins, benches and hydrants round it were therefore in no capture
+ * (from the next station they are out of reach). So the page is served the game with those switch
+ * distances at nothing: [the file as the page asks for it, the game's line, the line served].
+ */
+const FAR_MODELS = [
+  ['/waterfront/street-furniture-kit/index.js', 'const LOD0_M = 32,', 'const LOD0_M = 0,'],
+  ['/waterfront/street-furniture-kit/index.js', "const NEAR_FOR = { 'bus-shelter': 48, 'tree-grate': 22 };", 'const NEAR_FOR = {};'],
+  ['/waterfront/bike-share-layer.js', 'export const BIKE_SHARE_LOD1_M = 45;', 'export const BIKE_SHARE_LOD1_M = 0;'],
+  ['/waterfront/roadside.js', 'const HYDRANT_HERO = { m: 24, n: 4 }', 'const HYDRANT_HERO = { m: 0, n: 4 }'],
+  ['/waterfront/patio-placements.mjs', 'export const PATIO_LOD_M = 45;', 'export const PATIO_LOD_M = 0;'],
+  ['/models/street/furniture.json', '"lodM": 32', '"lodM": 0.001'],
+];
+
+/** Serves the page FAR_MODELS. Returns a check for after the game has loaded: the lines not served changed. */
+async function farModels(page) {
+  const served = new Set(), wrong = [];
+  for (const path of new Set(FAR_MODELS.map((line) => line[0]))) {
+    await page.route((url) => url.pathname === path, async (route) => {
+      const response = await route.fetch();
+      let body = await response.text();
+      for (const [file, from, to] of FAR_MODELS) {
+        if (file !== path) continue;
+        if (body.split(from).length !== 2) { wrong.push(`${file}: ${from}`); continue; }
+        body = body.replace(from, to);
+        served.add(`${file}: ${from}`);
+      }
+      await route.fulfill({ response, body });
+    });
+  }
+  return () => [...wrong, ...FAR_MODELS.map(([file, from]) => `${file}: ${from}`).filter((line) => !served.has(line) && !wrong.includes(line))];
+}
+
 async function startVite(port) {
   const vite = spawn(process.execPath, [fileURLToPath(new URL('node_modules/vite/bin/vite.js', root)), '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { cwd: ROOT_PATH, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
@@ -845,7 +1008,7 @@ function stations(slice, limit = Infinity) {
 /** What a kept capture was taken from: the game's files, the route, and the page's side of this tool. */
 function rawKey(slice, count) {
   const { 'visionos/tools/capture-scenery.mjs': tool, 'visionos/tools/fcmesh.mjs': mesh, ...game } = inputTrees();
-  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, captureRaw].map(String).join('\n')).digest('hex').slice(0, 16);
+  const page = createHash('sha256').update([pageCapture, pageDetailLayer, pageProps, captureRaw, farModels, JSON.stringify(FAR_MODELS)].map(String).join('\n')).digest('hex').slice(0, 16);
   return JSON.stringify({ game, corridor: corridorKey(slice), page, stations: count, reach: REACH_M, station: STATION_M });
 }
 
@@ -873,6 +1036,7 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
   try {
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
     page.setDefaultTimeout(600000);
+    const notFar = await farModels(page);
     await page.addInitScript(() => {
       // the scene and renderer as three.js announces them (three's devtools hook)
       const cap = (window.__cap = { scenes: [], renderers: [] });
@@ -888,6 +1052,7 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
     await page.goto(`http://127.0.0.1:${port}/waterfront/?perf=1&weather=clear&view=ferry&texGate=0`, { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { polling: 500 });
     log(`game at the menu after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    if (notFar().length) throw new Error(`the game's near-model distances are not where this tool changes them (FAR_MODELS):\n${notFar().join('\n')}`);
     await page.evaluate(() => {
       const scene = window.__cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
       // every pooled instance, not only those in the last view (src/render/pass-cull.ts)
@@ -967,6 +1132,11 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // node under them ("scenery:<i>_<j>:props") for the parts that hold props, which says where
     // each one's triangles are (two signs on one post are lifted as the first of them).
     props: { nodes: baked.nodes.filter((n) => n.parent !== undefined).length, liftable: baked.stats.props.liftable.length, triangles: baked.stats.props.triangles, drawn: baked.stats.props.drawn },
+    // The street's furnishings the pack draws, as the game stood them: its lamp posts and light
+    // furniture (bins, benches, news and bike racks), each liftable like a prop and named in its
+    // chunk's props node, and the Ferry Building's bollards, which stand fast. The app hands this
+    // record to the drive core, which runs the game's rules on them (drive-core.mjs furnish).
+    furnishings: baked.stats.furnishings,
   };
   writeFileSync(new URL('scenery.json', dir), JSON.stringify(manifest, null, 1) + '\n');
   return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
@@ -996,6 +1166,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(JSON.stringify(r.manifest.kinds, null, 1));
     const { drawn, liftable, ...props } = r.props;
     console.log(`props: ${drawn.length} drawn as the game's own, ${liftable.length} of them liftable, ${JSON.stringify(props)}`);
+    const f = r.manifest.furnishings;
+    console.log(`furnishings: ${f.lamps.length} lamp posts, ${f.stones.length} bollards, ${f.knockables.length} light things (${JSON.stringify(f.knockables.reduce((n, k) => ({ ...n, [k.kind]: (n[k.kind] ?? 0) + 1 }), {}))}), ${f.triangles} triangles to lift`);
     if (process.argv.includes('--detail')) console.log(JSON.stringify(r.detail, null, 1));
   }
 }

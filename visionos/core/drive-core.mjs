@@ -15,7 +15,7 @@
 // three.js, no DOM, no clock, no Math.random.
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
 import { CAR } from '../../src/sim/car.ts';
-import { propsNear } from '../../src/sim/props.ts';
+import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
 import { makeCurbs, CURB_HEIGHT } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
@@ -27,6 +27,8 @@ import { createImpactTracker } from '../../waterfront/contact-effects/impacts.mj
 import { kerbPlan, underbodyLoop, KERB_CLIPS } from '../../waterfront/contact-effects/kerb-sounds.mjs';
 import { crashPlan, CRASH_CLIPS } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
+import { createKnocks, knockMass } from '../../waterfront/knockables/knocks.mjs';
+import { FURNITURE_KINDS } from '../../waterfront/street-furniture-plan.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
 import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
 import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
@@ -41,7 +43,7 @@ import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 5;
+export const CORE_VERSION = 6;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -95,6 +97,30 @@ export const CONTACT_SYNTH = Object.freeze({
 });
 /** The rendered clips (one a step). */
 export const SYNTH_CLIPS = Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+
+/**
+ * The street's furnishings: the lamp posts, the Ferry Building's granite bollards and the light
+ * furniture (bins, benches, news and bike racks) the game stands along the road. The game places
+ * them in its scene code (waterfront/roadside.js createRoadside, street-furniture-layer.js), with
+ * the page's curbs, streams and loaded models, so where each one stands comes from the running
+ * game by the scenery capture (visionos/tools/capture-scenery.mjs `furnishings`: the app hands
+ * them to furnish()). What the car does to each is the game's own code: a lamp is a prop of
+ * breakable-props.mjs (src/sim/props.ts PROP_SPECS.lamp), a bollard a fixed circle, a light thing
+ * a knockable of knockables/knocks.mjs. The few numbers the scene code keeps inline are mirrored
+ * here; visionos/tests/drift-guard.spec-node.mjs fails when those lines change.
+ */
+export const FURNISHINGS = Object.freeze({
+  /** A lamp post's circle (roadside.js addLamp: `r:.16` over PROP_SPECS.lamp). */
+  lampR: 0.16,
+  /** A granite bollard's circle (embarcadero/ferry-lamps.js crossingStones). */
+  stoneR: 0.325,
+  /** The roadside's grid of fixtures: a car meets those of its cell and the eight round it (roadside.js nearby). */
+  cellM: 24,
+  /** The furniture layer's kinds a car knocks over (street-furniture-layer.js KNOCKED_HERE); its hydrant stays put, and in nobody's way. */
+  knocked: Object.freeze(['litter-bin', 'bench', 'news-rack', 'bike-rack']),
+  /** A knocked thing lies this far over its half width (street-furniture-layer.js write: `+ 0.05`). */
+  lyingLift: 0.05,
+});
 
 /**
  * Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
@@ -179,25 +205,114 @@ export function createDriveCore(source, options = {}) {
   };
   const breakables = createBreakableProps(fallView);
   breakables.attach(fallView);
+  // The furnishings (furnish): the roadside's fixtures in its grid of cells, and the light things
+  // as one source of the game's knockables, with those knocked so far and still to be drawn moving.
+  let fixtures = new Map(), light = [];
+  const knocks = createKnocks();
+  const flung = new Map();
+  knocks.add({
+    // (street-furniture-layer.js: the layer's source of knockables, item for item)
+    near(point, reach) {
+      const out = [];
+      for (const item of light) {
+        if (Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1) continue;
+        out.push(item);
+      }
+      return out;
+    },
+  });
+  /** The fixtures of the cell at (x, z) and the eight round it (roadside.js nearby). */
+  function fixturesNear(x, z) {
+    const out = [];
+    if (!fixtures.size) return out;
+    const cx = Math.floor(x / FURNISHINGS.cellM), cz = Math.floor(z / FURNISHINGS.cellM);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const prop of fixtures.get((cx + dx) + ',' + (cz + dz)) ?? []) out.push(prop);
+    return out;
+  }
   function obstaclesNear(car) {
-    // (roadside.js nearby: the props within 9 m, each as the breakable-props obstacle)
+    // (roadside.js nearby: the fixtures of the cells round the car, then the props within 9 m, each as the breakable-props obstacle)
     breakables.begin();
     const out = [];
+    for (const prop of fixturesNear(car.x, car.z)) {
+      const obstacle = breakables.obstacle(prop, car);
+      if (obstacle) out.push(obstacle);
+    }
     for (const prop of propsNear(world, car.x, car.z, 9)) {
       const obstacle = breakables.obstacle(prop, car);
       if (obstacle) out.push(obstacle);
     }
     return out;
   }
-  // (what a rival meets on the street: the props still standing, each solid; only the player's car knocks one over)
+  // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
     const out = [];
+    for (const prop of fixturesNear(point.x, point.z)) {
+      const obstacle = breakables.obstacle(prop, STANDING);
+      if (obstacle) out.push(obstacle);
+    }
     for (const prop of propsNear(world, point.x, point.z, 9)) {
       const obstacle = breakables.obstacle(prop, STANDING);
       if (obstacle) out.push(obstacle);
     }
     return out;
+  }
+
+  /**
+   * The street's furnishings (FURNISHINGS), as the scenery pack lists what it draws: `given` is its
+   * record (scenery.json, as an object or JSON text) or that record's `furnishings`:
+   * { lamps: [{ id, x, z }], stones: [{ id, x, z }], knockables: [{ id, kind, x, y, z, yaw }] }.
+   * Until this is called the street has none (the scenery pack is optional). Starts the drive
+   * again as reset() does. Returns how many of each it took.
+   */
+  function furnish(given) {
+    let doc = given;
+    if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { doc = null; } }
+    const f = doc?.furnishings ?? doc ?? {};
+    const placed = (list) => (Array.isArray(list) ? list : []).filter((e) => e && typeof e.id === 'string' && Number.isFinite(e.x) && Number.isFinite(e.z));
+    fixtures = new Map();
+    const fix = (prop) => {
+      const key = Math.floor(prop.x / FURNISHINGS.cellM) + ',' + Math.floor(prop.z / FURNISHINGS.cellM);
+      if (!fixtures.has(key)) fixtures.set(key, []);
+      fixtures.get(key).push(prop);
+    };
+    const lamps = placed(f.lamps), stones = placed(f.stones);
+    // (roadside.js addLamp and embarcadero/ferry-lamps.js crossingStones, as createRoadside lists them: the lamps, then the stones)
+    for (const lamp of lamps) fix({ id: lamp.id, kind: 'lamp', x: lamp.x, z: lamp.z, ...PROP_SPECS.lamp, r: FURNISHINGS.lampR });
+    for (const stone of stones) fix({ kind: 'bollard', id: stone.id, x: stone.x, z: stone.z, r: FURNISHINGS.stoneR });
+    // (street-furniture-layer.js: what its source gives the knockables for an item)
+    light = placed(f.knockables).filter((k) => FURNISHINGS.knocked.includes(k.kind)).map((k) => {
+      const [w, , d] = FURNITURE_KINDS[k.kind].size;
+      return { key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw), r: Math.max(w, d) / 2, mass: knockMass(k.kind) };
+    });
+    if (car) reset();
+    return { lamps: lamps.length, stones: stones.length, knockables: light.length };
+  }
+
+  /**
+   * After the car's tick: the light things its body reached are thrown (the game's knocks.step),
+   * and each one in the air or sliding is told to the app as the game draws it (knockables/pose.js
+   * knockedMatrix: where its base is, and the tumble about the level axis (nx, nz); the thing's
+   * own turn stays in its drawn model), tick by tick until it lies still.
+   */
+  function knockLight() {
+    if (!light.length) return;
+    car = knocks.step(car, DT);
+    // (a thing is thrown from where it stood, within the car's length of the car)
+    for (const item of light) {
+      if (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
+      if (knocks.knocked(item.key) && !flung.has(item.key)) flung.set(item.key, null);
+    }
+    for (const [key, was] of flung) {
+      const pose = knocks.pose(key);
+      if (!pose) continue;
+      if (was === true && pose.rest) continue;
+      const [w, , d] = FURNITURE_KINDS[pose.kind]?.size ?? [0.6, 0, 0.6];
+      const half = Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
+      events.push({ type: 'knock', id: key, kind: pose.kind, x: pose.x, y: pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), z: pose.z,
+        nx: pose.ax, nz: pose.az, tilt: pose.tilt, rest: Boolean(pose.rest) });
+      flung.set(key, Boolean(pose.rest));
+    }
   }
 
   // The opening race's grid slot (exported from waterfront/sticky openingGrid), else the course's start lane.
@@ -238,6 +353,8 @@ export function createDriveCore(source, options = {}) {
     events = [];
     toppled = 0;
     breakables.reset();
+    knocks.reset();
+    flung.clear();
     progress = createProgress(def.start);
     help = createHelp();
     engine = null;
@@ -363,6 +480,8 @@ export function createDriveCore(source, options = {}) {
     if (race) obstacles.push(...race.obstacles(car));
     const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness });
     car = result.car;
+    // (main.js step: the light things in the car's way, right after its body moved)
+    if (!harness) knockLight();
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     breakables.update(contacts);
     race?.impacts(contacts);
@@ -557,7 +676,7 @@ export function createDriveCore(source, options = {}) {
         field: slice.race.field, cells: slice.race.cells.length, cues: slice.race.cues } : null,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    reset, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    reset, furnish, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

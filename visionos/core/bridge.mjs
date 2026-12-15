@@ -42,6 +42,12 @@ export function createBridge(sliceText, options = {}) {
     /** Back to the start as a free drive. */
     reset: () => { core.reset(); return pack(core.frame()); },
     /**
+     * The street's furnishings from the scenery pack's record (scenery.json, as JSON text): its
+     * lamp posts, bollards and light furniture (drive-core.mjs furnish). Call it once, before the
+     * drive: it starts the drive again. Returns how many things the street now has.
+     */
+    furnish: (text) => { const n = core.furnish(String(text ?? '')); return n.lamps + n.stones + n.knockables; },
+    /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
      * 'store' events say what to keep). Returns the race as JSON text (race-session.mjs info: the

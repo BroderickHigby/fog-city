@@ -11518,6 +11518,292 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/knockables/knocks.mjs
+	var KNOCK = Object.freeze({
+		/** Restitution of the hit and the most of its speed a car loses to one object. */
+		restitution: .3,
+		most: .08,
+		/** An object leaves at 0.8 of the car's speed, steered out to the side so the car does not run it down again, at least
+		* `least` and at most `fastest` m/s, and out to the side (`side`, at least `sideLeast` of it). */
+		launch: .8,
+		least: 1.5,
+		fastest: 18,
+		side: 1,
+		sideLeast: .75,
+		/** Hop: vertical speed per m/s of the hit, and its cap (m/s). */
+		hop: .08,
+		hopBase: .8,
+		hopMost: 2.8,
+		/** Tumble rate per m/s of the hit (rad/s), its cap, and the tilt it comes to rest at (on its side). */
+		spin: .3,
+		spinBase: 3,
+		spinMost: 10,
+		rest: Math.PI / 2,
+		/** Sliding and tumbling friction on the ground (m/s^2) and the speed it stops under. */
+		friction: 12,
+		stop: .25,
+		gravity: 9.81,
+		/** Masses (kg) by kind; an unknown kind is 40 kg. */
+		mass: Object.freeze({
+			"litter-bin": 45,
+			bench: 70,
+			"bench-city": 65,
+			"bench-promenade": 90,
+			"news-rack": 35,
+			"news-rack-row": 120,
+			"bike-rack": 25,
+			"bike-rack-u": 30,
+			"bike-rack-ring": 15,
+			cone: 4,
+			patio: 45
+		})
+	});
+	Object.freeze(Object.keys(KNOCK.mass));
+	var knockMass = (kind) => KNOCK.mass[kind] ?? 40;
+	function createKnocks() {
+		const sources = [];
+		const loose = /* @__PURE__ */ new Map();
+		let knocked = 0;
+		/** An item in the car's box (its body rectangle, CAR.halfLength x CAR.halfWidth) grown by the item's radius. */
+		const inBox = (car, it) => {
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+			const dx = it.x - car.x, dz = it.z - car.z;
+			const along = dx * fx + dz * fz, across = dx * -fz + dz * fx;
+			return Math.abs(along) <= CAR.halfLength + it.r && Math.abs(across) <= CAR.halfWidth + it.r ? {
+				along,
+				across
+			} : null;
+		};
+		return {
+			/** A source: { near(point, reach) => items }. */
+			add(source) {
+				sources.push(source);
+				return source;
+			},
+			knocked: (key) => loose.has(key),
+			/** The knocked item's state, or null: { x, z, y (lift over its base), base, yaw, tilt, ax, az (tilt axis), rest }. */
+			pose: (key) => loose.get(key) ?? null,
+			moving() {
+				for (const s of loose.values()) if (!s.rest) return true;
+				return false;
+			},
+			/** The car's obstacles without the knockable objects (the step below meets those). */
+			filter: (obstacles) => obstacles.filter((o) => !o.knock),
+			/**
+			* One tick after the car step: the objects the car's body reached are knocked, the loose ones
+			* move. Returns the car with the speed the hits cost (the car itself, when nothing was hit).
+			*/
+			step(car, dt) {
+				for (const s of loose.values()) if (!s.rest) move(s, dt);
+				const v = Math.hypot(car.speed, car.lateral ?? 0);
+				if (v < .3) return car;
+				let keep = 1;
+				const back = {
+					...car,
+					x: car.x - (Math.sin(car.heading) * car.speed + Math.cos(car.heading) * (car.lateral ?? 0)) * dt * .5,
+					z: car.z - (-Math.cos(car.heading) * car.speed + Math.sin(car.heading) * (car.lateral ?? 0)) * dt * .5
+				};
+				const strike = (key, it, at, base, lying = false) => {
+					const m = it.mass ?? knockMass(it.kind), share = (1 + KNOCK.restitution) * m / (CAR.mass + m);
+					keep *= 1 - Math.min(KNOCK.most, share);
+					const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
+					const vx = fx * car.speed + rx * (car.lateral ?? 0), vz = fz * car.speed + rz * (car.lateral ?? 0);
+					const off = Math.max(-1, Math.min(1, at.across / CAR.halfWidth));
+					const side = (off < 0 ? -1 : 1) * Math.max(KNOCK.sideLeast, Math.abs(off) * KNOCK.side);
+					let dx = vx / v + rx * side, dz = vz / v + rz * side;
+					const l = Math.hypot(dx, dz);
+					dx /= l;
+					dz /= l;
+					const u = Math.max(KNOCK.least, Math.min(KNOCK.fastest, KNOCK.launch * v));
+					loose.set(key, {
+						...base,
+						vx: dx * u,
+						vz: dz * u,
+						vy: Math.min(KNOCK.hopMost, KNOCK.hopBase + KNOCK.hop * v),
+						spin: Math.min(KNOCK.spinMost, KNOCK.spinBase + KNOCK.spin * v),
+						ax: lying ? base.ax : dz,
+						az: lying ? base.az : -dx,
+						rest: false,
+						kind: it.kind
+					});
+					knocked++;
+				};
+				for (const source of sources) for (const it of source.near(car, CAR.halfLength + 2)) {
+					if (loose.has(it.key)) continue;
+					const at = inBox(car, it) ?? inBox(back, it);
+					if (at) strike(it.key, it, at, {
+						x: it.x,
+						z: it.z,
+						base: it.y ?? 0,
+						y: 0,
+						yaw: it.yaw ?? 0,
+						tilt: 0,
+						mass: it.mass,
+						r: it.r
+					});
+				}
+				for (const [key, it] of loose) {
+					if (!it.rest || Math.abs(it.x - car.x) > CAR.halfLength + 2 || Math.abs(it.z - car.z) > CAR.halfLength + 2) continue;
+					const lying = {
+						...it,
+						r: it.r ?? .35
+					};
+					const at = inBox(car, lying) ?? inBox(back, lying);
+					if (at) {
+						strike(key, lying, at, {
+							...it,
+							y: 0,
+							tilt: it.tilt
+						}, true);
+						knocked--;
+					}
+				}
+				return keep < 1 ? {
+					...car,
+					speed: car.speed * keep,
+					lateral: (car.lateral ?? 0) * keep
+				} : car;
+			},
+			/** Counts and the last knocked objects; with a point, also the standing knockables within 40 m of it. */
+			info(point = null) {
+				let moving = 0;
+				for (const s of loose.values()) if (!s.rest) moving++;
+				const standing = point ? sources.flatMap((source) => source.near(point, 40)).filter((it) => !loose.has(it.key)).map((it) => ({
+					key: it.key,
+					kind: it.kind,
+					x: +it.x.toFixed(2),
+					z: +it.z.toFixed(2),
+					d: +Math.hypot(it.x - point.x, it.z - point.z).toFixed(1)
+				})).sort((a, b) => a.d - b.d).slice(0, 12) : void 0;
+				return {
+					knocked,
+					moving,
+					standing,
+					loose: [...loose].slice(-8).map(([key, s]) => ({
+						key,
+						kind: s.kind,
+						x: +s.x.toFixed(2),
+						z: +s.z.toFixed(2),
+						y: +s.y.toFixed(2),
+						tilt: +s.tilt.toFixed(2),
+						rest: s.rest
+					}))
+				};
+			},
+			reset() {
+				loose.clear();
+				knocked = 0;
+			}
+		};
+	}
+	/** One tick of a loose object: hop, tumble, slide, settle on its side. */
+	function move(s, dt) {
+		s.x += s.vx * dt;
+		s.z += s.vz * dt;
+		s.vy -= KNOCK.gravity * dt;
+		s.y += s.vy * dt;
+		const v = Math.hypot(s.vx, s.vz);
+		if (s.y <= 0) {
+			s.y = 0;
+			s.vy = s.vy < -1.5 ? -s.vy * .25 : 0;
+			const k = v > 1e-9 ? Math.max(0, 1 - KNOCK.friction * dt / v) : 0;
+			s.vx *= k;
+			s.vz *= k;
+			s.spin *= Math.exp(-6 * dt);
+		}
+		if (s.y > 0 || v > 2) s.tilt += s.spin * dt;
+		else s.tilt += (nearestSide(s.tilt) - s.tilt) * Math.min(1, 8 * dt);
+		if (s.y === 0 && s.vy === 0 && Math.hypot(s.vx, s.vz) < KNOCK.stop && Math.abs(s.tilt - nearestSide(s.tilt)) < .01) {
+			s.vx = s.vz = 0;
+			s.tilt = nearestSide(s.tilt);
+			s.rest = true;
+		}
+	}
+	/** The resting tilt nearest a tumble angle: on its side (pi/2 plus a whole number of half turns). */
+	function nearestSide(t) {
+		return KNOCK.rest + Math.round((t - KNOCK.rest) / Math.PI) * Math.PI;
+	}
+	//#endregion
+	//#region waterfront/street-furniture-plan.mjs
+	/** Footprint (x across the model, y height, z depth; metres) and draw distance of each kind. */
+	var FURNITURE_KINDS = Object.freeze({
+		hydrant: {
+			size: [
+				.42,
+				.79,
+				.42
+			],
+			drawM: 110,
+			color: "#d6d1c4",
+			priority: 0
+		},
+		"litter-bin": {
+			size: [
+				.62,
+				1.02,
+				.62
+			],
+			drawM: 110,
+			color: "#2f4a3c",
+			priority: 1
+		},
+		bench: {
+			size: [
+				1.83,
+				.84,
+				.66
+			],
+			drawM: 140,
+			color: "#7a5a3c",
+			priority: 2
+		},
+		"news-rack": {
+			size: [
+				.52,
+				1.12,
+				.46
+			],
+			drawM: 90,
+			color: "#2f5c8c",
+			priority: 3
+		},
+		"bike-rack": {
+			size: [
+				.76,
+				.92,
+				.06
+			],
+			drawM: 80,
+			color: "#8a9096",
+			priority: 4
+		}
+	});
+	Object.freeze({
+		runGapM: 1,
+		cornerGapM: 8,
+		joinM: 1.5,
+		endClearM: 1.5,
+		kerbM: .55,
+		hydrantInsetM: 1.8,
+		hydrantMinM: 90,
+		hydrantMidM: 120,
+		binInsetM: 3.6,
+		binMinM: 10,
+		newsInsetM: 5.4,
+		newsMinM: 30,
+		newsKinds: ["arterial", "collector"],
+		benchEveryM: 32,
+		benchMinWidthM: 4,
+		benchEndM: 12,
+		benchStreets: ["The Embarcadero", "Marina Blvd"],
+		rackOffsetM: 2.6,
+		rackMinM: 24,
+		doorReachM: 6,
+		doorClearM: 1.4,
+		medianM: 16,
+		clearM: 1.2
+	});
+	//#endregion
 	//#region waterfront/marine-drive/corridor.mjs
 	/** The DataSF records the correction was checked against, exactly as roads.json has them. */
 	var DATASF_LINES = Object.freeze({
@@ -18579,7 +18865,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 5;
+	var CORE_VERSION = 6;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -18638,6 +18924,34 @@ var FogCityDriveCore = (function(exports) {
 		clip: (step) => `sign-knock-${step}`
 	});
 	Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
+	/**
+	* The street's furnishings: the lamp posts, the Ferry Building's granite bollards and the light
+	* furniture (bins, benches, news and bike racks) the game stands along the road. The game places
+	* them in its scene code (waterfront/roadside.js createRoadside, street-furniture-layer.js), with
+	* the page's curbs, streams and loaded models, so where each one stands comes from the running
+	* game by the scenery capture (visionos/tools/capture-scenery.mjs `furnishings`: the app hands
+	* them to furnish()). What the car does to each is the game's own code: a lamp is a prop of
+	* breakable-props.mjs (src/sim/props.ts PROP_SPECS.lamp), a bollard a fixed circle, a light thing
+	* a knockable of knockables/knocks.mjs. The few numbers the scene code keeps inline are mirrored
+	* here; visionos/tests/drift-guard.spec-node.mjs fails when those lines change.
+	*/
+	var FURNISHINGS = Object.freeze({
+		/** A lamp post's circle (roadside.js addLamp: `r:.16` over PROP_SPECS.lamp). */
+		lampR: .16,
+		/** A granite bollard's circle (embarcadero/ferry-lamps.js crossingStones). */
+		stoneR: .325,
+		/** The roadside's grid of fixtures: a car meets those of its cell and the eight round it (roadside.js nearby). */
+		cellM: 24,
+		/** The furniture layer's kinds a car knocks over (street-furniture-layer.js KNOCKED_HERE); its hydrant stays put, and in nobody's way. */
+		knocked: Object.freeze([
+			"litter-bin",
+			"bench",
+			"news-rack",
+			"bike-rack"
+		]),
+		/** A knocked thing lies this far over its half width (street-furniture-layer.js write: `+ 0.05`). */
+		lyingLift: .05
+	});
 	/**
 	* Fields of a packed frame (DriveCore.swift reads them by index; the test checks this list against
 	* the Swift file). Angles in radians, compass headings (clockwise from north, -z), metres, m/s.
@@ -18818,9 +19132,32 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const breakables = createBreakableProps(fallView);
 		breakables.attach(fallView);
+		let fixtures = /* @__PURE__ */ new Map(), light = [];
+		const knocks = createKnocks();
+		const flung = /* @__PURE__ */ new Map();
+		knocks.add({ near(point, reach) {
+			const out = [];
+			for (const item of light) {
+				if (Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1) continue;
+				out.push(item);
+			}
+			return out;
+		} });
+		/** The fixtures of the cell at (x, z) and the eight round it (roadside.js nearby). */
+		function fixturesNear(x, z) {
+			const out = [];
+			if (!fixtures.size) return out;
+			const cx = Math.floor(x / FURNISHINGS.cellM), cz = Math.floor(z / FURNISHINGS.cellM);
+			for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const prop of fixtures.get(cx + dx + "," + (cz + dz)) ?? []) out.push(prop);
+			return out;
+		}
 		function obstaclesNear(car) {
 			breakables.begin();
 			const out = [];
+			for (const prop of fixturesNear(car.x, car.z)) {
+				const obstacle = breakables.obstacle(prop, car);
+				if (obstacle) out.push(obstacle);
+			}
 			for (const prop of propsNear(world, car.x, car.z, 9)) {
 				const obstacle = breakables.obstacle(prop, car);
 				if (obstacle) out.push(obstacle);
@@ -18833,11 +19170,111 @@ var FogCityDriveCore = (function(exports) {
 		});
 		function streetNear(point) {
 			const out = [];
+			for (const prop of fixturesNear(point.x, point.z)) {
+				const obstacle = breakables.obstacle(prop, STANDING);
+				if (obstacle) out.push(obstacle);
+			}
 			for (const prop of propsNear(world, point.x, point.z, 9)) {
 				const obstacle = breakables.obstacle(prop, STANDING);
 				if (obstacle) out.push(obstacle);
 			}
 			return out;
+		}
+		/**
+		* The street's furnishings (FURNISHINGS), as the scenery pack lists what it draws: `given` is its
+		* record (scenery.json, as an object or JSON text) or that record's `furnishings`:
+		* { lamps: [{ id, x, z }], stones: [{ id, x, z }], knockables: [{ id, kind, x, y, z, yaw }] }.
+		* Until this is called the street has none (the scenery pack is optional). Starts the drive
+		* again as reset() does. Returns how many of each it took.
+		*/
+		function furnish(given) {
+			let doc = given;
+			if (typeof doc === "string") try {
+				doc = JSON.parse(doc);
+			} catch {
+				doc = null;
+			}
+			const f = doc?.furnishings ?? doc ?? {};
+			const placed = (list) => (Array.isArray(list) ? list : []).filter((e) => e && typeof e.id === "string" && Number.isFinite(e.x) && Number.isFinite(e.z));
+			fixtures = /* @__PURE__ */ new Map();
+			const fix = (prop) => {
+				const key = Math.floor(prop.x / FURNISHINGS.cellM) + "," + Math.floor(prop.z / FURNISHINGS.cellM);
+				if (!fixtures.has(key)) fixtures.set(key, []);
+				fixtures.get(key).push(prop);
+			};
+			const lamps = placed(f.lamps), stones = placed(f.stones);
+			for (const lamp of lamps) fix({
+				id: lamp.id,
+				kind: "lamp",
+				x: lamp.x,
+				z: lamp.z,
+				...PROP_SPECS.lamp,
+				r: FURNISHINGS.lampR
+			});
+			for (const stone of stones) fix({
+				kind: "bollard",
+				id: stone.id,
+				x: stone.x,
+				z: stone.z,
+				r: FURNISHINGS.stoneR
+			});
+			light = placed(f.knockables).filter((k) => FURNISHINGS.knocked.includes(k.kind)).map((k) => {
+				const [w, , d] = FURNITURE_KINDS[k.kind].size;
+				return {
+					key: k.id,
+					kind: k.kind,
+					x: k.x,
+					z: k.z,
+					y: finite(k.y),
+					yaw: finite(k.yaw),
+					r: Math.max(w, d) / 2,
+					mass: knockMass(k.kind)
+				};
+			});
+			if (car) reset();
+			return {
+				lamps: lamps.length,
+				stones: stones.length,
+				knockables: light.length
+			};
+		}
+		/**
+		* After the car's tick: the light things its body reached are thrown (the game's knocks.step),
+		* and each one in the air or sliding is told to the app as the game draws it (knockables/pose.js
+		* knockedMatrix: where its base is, and the tumble about the level axis (nx, nz); the thing's
+		* own turn stays in its drawn model), tick by tick until it lies still.
+		*/
+		function knockLight() {
+			if (!light.length) return;
+			car = knocks.step(car, DT);
+			for (const item of light) {
+				if (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
+				if (knocks.knocked(item.key) && !flung.has(item.key)) flung.set(item.key, null);
+			}
+			for (const [key, was] of flung) {
+				const pose = knocks.pose(key);
+				if (!pose) continue;
+				if (was === true && pose.rest) continue;
+				const [w, , d] = FURNITURE_KINDS[pose.kind]?.size ?? [
+					.6,
+					0,
+					.6
+				];
+				const half = Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
+				events.push({
+					type: "knock",
+					id: key,
+					kind: pose.kind,
+					x: pose.x,
+					y: pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)),
+					z: pose.z,
+					nx: pose.ax,
+					nz: pose.az,
+					tilt: pose.tilt,
+					rest: Boolean(pose.rest)
+				});
+				flung.set(key, Boolean(pose.rest));
+			}
 		}
 		const startPose = () => def.grid ?? route.at(def.start, route.lane(def.start) + def.slot);
 		const finishStop = (() => {
@@ -18883,6 +19320,8 @@ var FogCityDriveCore = (function(exports) {
 			events = [];
 			toppled = 0;
 			breakables.reset();
+			knocks.reset();
+			flung.clear();
 			progress = createProgress(def.start);
 			help = createHelp();
 			engine = null;
@@ -19053,6 +19492,7 @@ var FogCityDriveCore = (function(exports) {
 				player: !harness
 			});
 			car = result.car;
+			if (!harness) knockLight();
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
 			race?.impacts(contacts);
@@ -19346,7 +19786,7 @@ var FogCityDriveCore = (function(exports) {
 		reset();
 		return {
 			info: () => ({
-				coreVersion: 5,
+				coreVersion: 6,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -19378,6 +19818,7 @@ var FogCityDriveCore = (function(exports) {
 			tireHeight,
 			ground,
 			reset,
+			furnish,
 			startRace,
 			recover,
 			step,
@@ -19525,6 +19966,15 @@ var FogCityDriveCore = (function(exports) {
 			reset: () => {
 				core.reset();
 				return pack(core.frame());
+			},
+			/**
+			* The street's furnishings from the scenery pack's record (scenery.json, as JSON text): its
+			* lamp posts, bollards and light furniture (drive-core.mjs furnish). Call it once, before the
+			* drive: it starts the drive again. Returns how many things the street now has.
+			*/
+			furnish: (text) => {
+				const n = core.furnish(String(text ?? ""));
+				return n.lamps + n.stones + n.knockables;
 			},
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.

@@ -179,7 +179,8 @@ public enum ContactSound {
 }
 
 /// Something that happened during a tick (visionos/core/drive-core.mjs and race-session.mjs events).
-/// The drive: hit, land, topple, recover, and sound (what the cab struck, for the ear: kind wall, post,
+/// The drive: hit, land, topple (a prop or a lamp post going over), knock (a bin, bench or rack sent
+/// sliding: where it is now), recover, and sound (what the cab struck, for the ear: kind wall, post,
 /// vehicle, streetcar, cone, curb (sub climb or drop) or landing, its level and gain 0...1, its pan
 /// inside the cab, whether it is behind the driver, where it is, and the recorded clips to start;
 /// a kind the web game only synthesises has none). The race: count (n of 3, its label and chime pitch), go,
@@ -230,12 +231,19 @@ public struct DriveEvent: Decodable, Equatable {
     public var behind: Bool?
     /// A "sound" event: the recorded clips to start.
     public var layers: [SoundLayer]?
+    /// A "knock" event (a bin, bench or rack the cab sent sliding; one a tick while it moves, the
+    /// last with `rest`): its middle's height in the game's metres (x and z are beside it), how far
+    /// it has tipped, radians, about the level axis (nx, nz), and whether it has come to rest.
+    public var y: Double?
+    public var tilt: Double?
+    public var rest: Bool?
 
     public init(type: String) { self.type = type }
 
     enum CodingKeys: String, CodingKey {
         case type, speed, x, z, heading, s, id, kind, nx, nz, wall, n, of, label, hz, who, text, seconds, place, cents, how, first, banner, title, clock, cell, units, level, kick, key, spun, leader, note
         case sub, gain, pan, behind, layers
+        case y, tilt, rest
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -254,6 +262,9 @@ public struct DriveEvent: Decodable, Equatable {
         banner = string(.banner); title = string(.title); clock = string(.clock)
         cell = whole(.cell); units = number(.units); level = number(.level); kick = number(.kick)
         key = string(.key); spun = flag(.spun); leader = string(.leader); note = string(.note)
+        sub = string(.sub); gain = number(.gain); pan = number(.pan); behind = flag(.behind)
+        layers = try? c.decodeIfPresent([SoundLayer].self, forKey: .layers)
+        y = number(.y); tilt = number(.tilt); rest = flag(.rest)
     }
 }
 

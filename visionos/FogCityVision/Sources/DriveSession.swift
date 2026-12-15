@@ -9,7 +9,8 @@ import FogCityDriveKit
 /// player's controls, pause, finish, recoveries, the cockpit rig, comfort and Bay FM's guide cues;
 /// DriveLoop is that drive) and applies what it says: the world placed
 /// around the seated player (the world turns about the vertical and slides; the horizon stays
-/// level), the cab and its wheels, the props the car knocks over, the overlays and the sound.
+/// level), the cab and its wheels, the props and lamp posts the car knocks over, the bins and
+/// benches it sends sliding, the overlays and the sound.
 /// In the opening race it also draws the other cars, the NOS bottles and the gate at the line.
 @MainActor
 final class DriveSession {
@@ -25,7 +26,8 @@ final class DriveSession {
     private var steeringWheel: (entity: Entity, rest: Transform, radPerSteer: Float)?
     private var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
     private var props: [String: Entity] = [:]
-    private var falls: [(entity: Entity, axis: SIMD3<Float>, t: Float, rest: simd_quatf)] = []
+    /// What is going over now: a prop (PropFall) or, `lamp`, one of the street's lamp posts (LampFall).
+    private var falls: [(entity: Entity, axis: SIMD3<Float>, t: Float, rest: simd_quatf, lamp: Bool)] = []
     /// The game's own trees, signal poles and signs are part of the scenery's chunks: under a
     /// chunk, one mesh holds the parts its props are in. The pack (kept open: its file is mapped,
     /// not read in) says which of that mesh's triangles are whose, so the ones the taxi knocks
@@ -36,6 +38,9 @@ final class DriveSession {
     /// The meshes the holders had before anything was lifted out of them, and the props lifted.
     private var holderRest: [Int: MeshResource] = [:]
     private var lifted: [Entity] = []
+    /// The bins, benches and racks the cab sent sliding, lifted out of the scenery the same way:
+    /// each is placed where the game's knock says it is, tick by tick, until it lies still.
+    private var loose: [String: Entity] = [:]
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -134,6 +139,10 @@ final class DriveSession {
             // The game's own trees, signal poles and signs: the pack says which it draws (their
             // stand-ins are left out) and which triangles of which chunk each one is.
             var drawnProps: Set<String> = []
+            // The street's furnishings (lamp posts, bollards, bins, benches, racks) are the pack's too:
+            // its record goes to the game's code whole, which then stops the cab at them or knocks them.
+            var furnishings: String?
+            var furnished = 0
             if let scenery = try? SceneryManifest.load(sceneryDir.appendingPathComponent("scenery.json")),
                FileManager.default.fileExists(atPath: sceneryDir.appendingPathComponent(scenery.file).path) {
                 let file = try FCMeshFile(contentsOf: sceneryDir.appendingPathComponent(scenery.file))
@@ -153,6 +162,10 @@ final class DriveSession {
                 }
                 sceneryFile = file
                 held = SceneryProps(nodes: file.header.nodes)
+                if let record = scenery.furnishings, record.count > 0 {
+                    furnishings = try? String(contentsOf: sceneryDir.appendingPathComponent("scenery.json"), encoding: .utf8)
+                    furnished = record.count
+                }
                 await Task.yield()
             } else {
                 say("no scenery pack in the app: drawing the drive without the street scenery")
@@ -200,8 +213,11 @@ final class DriveSession {
             // The game's code runs on a thread of its own, which makes its JavaScript context there
             // (-simThread NO: inside the frame that draws it, as a check against that thread).
             let eye = manifest.eye, plan = model.nextPlan(), kept = model.raceKept, autodrive = model.autodrive
+            let street = furnishings
             let runner = try DriveRunner(threaded: model.simThread) {
                 let core = try DriveCore(bundleURL: coreURL, sliceURL: sliceURL)
+                // (before the drive is set up: furnishing the street starts the drive again)
+                if let street { core.furnish(scenery: street) }
                 let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept)
                 loop.autodrive = autodrive
                 return loop
@@ -226,7 +242,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(held.count) of those able to fall, \(built.byID.count) stand-ins), \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -468,6 +484,7 @@ final class DriveSession {
             model.assist.moving = model.autodrive || runner.plan.isRace
         }
         topple(out.events.filter { $0.type == "topple" })
+        knock(out.events.filter { $0.type == "knock" })
         for event in out.events {
             switch event.type {
             case "count": audio?.playChime(event.n ?? 1)
@@ -588,8 +605,31 @@ final class DriveSession {
             guard let id = event.id, let e = props[id] ?? models[id] else { continue }
             let n = SIMD3<Float>(Float(event.nx ?? 1), 0, Float(event.nz ?? 0))
             let dir = simd_length(n) > 1e-3 ? simd_normalize(n) : SIMD3(1, 0, 0)
-            falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation))
+            falls.append((e, simd_normalize(simd_cross(SIMD3(0, 1, 0), dir)), 0, e.orientation, event.kind == "lamp"))
             models[id] = nil
+        }
+    }
+
+    /// The bins, benches and racks the cab sent sliding: each one leaves the scenery's mesh the
+    /// first time the game moves it, and is then placed as the game draws it (waterfront/
+    /// knockables/pose.js): its base where the knock says, tumbled about the level axis it names.
+    /// The thing's own turn is in its model already. The last word of a frame on a thing counts.
+    private func knock(_ events: [DriveEvent]) {
+        guard !events.isEmpty else { return }
+        var own: [Int: [String]] = [:]
+        for event in events {
+            guard let id = event.id, loose[id] == nil, let place = held.standing(id) else { continue }
+            if own[place.node]?.contains(id) != true { own[place.node, default: []].append(id) }
+        }
+        for (node, ids) in own { loose.merge(lift(ids, from: node)) { first, _ in first } }
+        var last: [String: DriveEvent] = [:]
+        for event in events { if let id = event.id { last[id] = event } }
+        for (id, event) in last {
+            guard let e = loose[id], let x = event.x, let y = event.y, let z = event.z else { continue }
+            e.position = SIMD3(Float(x), Float(y), Float(z))
+            let axis = SIMD3<Float>(Float(event.nx ?? 0), 0, Float(event.nz ?? 0))
+            let tilt = Float(event.tilt ?? 0)
+            e.orientation = simd_length(axis) > 1e-6 ? simd_quatf(angle: tilt, axis: simd_normalize(axis)) : simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
         }
     }
 
@@ -628,6 +668,7 @@ final class DriveSession {
     private func standScenery() {
         for e in lifted { e.removeFromParent() }
         lifted.removeAll()
+        loose.removeAll()
         for (node, mesh) in holderRest {
             guard let holder = holders[node], var model = holder.components[ModelComponent.self] else { continue }
             model.mesh = mesh
@@ -646,9 +687,12 @@ final class DriveSession {
     private func animateFalls(dt: Double) {
         guard !falls.isEmpty else { return }
         for i in falls.indices where falls[i].t < 1 {
-            // (the game's own fall: PropFall, from src/render/street-detail.ts)
-            falls[i].t = min(1, falls[i].t + Float(dt / PropFall.seconds))
-            falls[i].entity.orientation = simd_quatf(angle: Float(PropFall.angle(Double(falls[i].t))), axis: falls[i].axis) * falls[i].rest
+            // (the game's own falls: a prop's is PropFall, from src/render/street-detail.ts; a lamp
+            // post's is LampFall, from waterfront/falling-lamps.js)
+            let lamp = falls[i].lamp
+            falls[i].t = min(1, falls[i].t + Float(dt / (lamp ? LampFall.seconds : PropFall.seconds)))
+            let angle = lamp ? LampFall.angle(Double(falls[i].t)) : PropFall.angle(Double(falls[i].t))
+            falls[i].entity.orientation = simd_quatf(angle: Float(angle), axis: falls[i].axis) * falls[i].rest
         }
     }
 

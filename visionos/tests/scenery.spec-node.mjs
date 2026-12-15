@@ -28,7 +28,7 @@ test('the committed scenery record is a whole-route capture from the current gam
   assert.match(out, /scenery up to date/);
 });
 
-test('the committed record names the slice\'s props the pack draws as the game does', () => {
+test('the committed record names the slice\'s props and the street\'s furnishings the pack draws as the game does', () => {
   // (the app leaves its stand-in out for each of these, so each must be a prop of the slice)
   const ids = new Set(slice.props.map((p) => p.id));
   const { drawn, liftable, nodes, triangles } = manifest.props;
@@ -38,6 +38,12 @@ test('the committed record names the slice\'s props the pack draws as the game d
   assert.ok(drawn.length > 600 && drawn.length < ids.size, `the props within the capture's reach of the road (${drawn.length} of ${ids.size})`);
   assert.ok(liftable > 600 && liftable <= drawn.length, `${liftable} of them can be knocked over`);
   assert.ok(nodes > 30 && nodes <= manifest.chunks && triangles > 100000);
+  // (the street's furnishings have names of their own, never a prop's: the core is told of both)
+  const street = manifest.furnishings;
+  const named = [...street.lamps, ...street.stones, ...street.knockables].map((e) => e.id);
+  assert.equal(new Set(named).size, named.length);
+  for (const id of named) assert.ok(!ids.has(id) && /^[a-z-]+@-?\d+\.\d,-?\d+\.\d$/.test(id), `${id}: what it is and where`);
+  assert.ok(street.triangles > 0);
 });
 
 // One textured triangle, drawn twice: once plainly, once through a mirroring instance matrix.
@@ -57,15 +63,17 @@ function tinyCapture() {
 }
 
 test('baking keeps the game\'s winding, texture orientation and colours', () => {
-  const baked = bake([tinyCapture()], { chunk: 150 });
+  const cap = tinyCapture();
+  cap.objects[0].instances[1].c = [0.25, 1, 1];
+  const baked = bake([cap], { chunk: 150 });
   assert.equal(baked.stats.triangles, 2);
   assert.equal(baked.nodes.length, 1);
   assert.equal(baked.nodes[0].name, 'scenery:0_0');
   const parts = baked.nodes[0].parts;
-  // two colours (red, and red at half through the second instance's colour) make two materials
+  // two colours (red, and red at a quarter through the second instance's colour) make two materials
   assert.equal(parts.length, 2);
   const bases = parts.map((p) => baked.materials[p.material].base.slice(0, 3)).sort((a, b) => b[0] - a[0]);
-  assert.deepEqual(bases, [[0.5, 0, 0], [0.25, 0, 0]]);
+  assert.deepEqual(bases, [[0.5, 0, 0], [0.125, 0, 0]]);
   for (const p of parts) {
     const P = p.positions, [a, b, c] = p.indices;
     const ux = P[b * 3] - P[a * 3], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vz = P[c * 3 + 2] - P[a * 3 + 2];
@@ -76,6 +84,34 @@ test('baking keeps the game\'s winding, texture orientation and colours', () => 
   }
   assert.equal(baked.materials[0].baseTex, 0);
   assert.equal(baked.images[0].mime, 'image/jpeg');
+});
+
+test('a small part takes a near tint\'s material, a far tint and a large part keep their own', () => {
+  // The game gives every street tree a tint of its own, and a far tree's trunk is fifty triangles:
+  // drawn a part a tint, a row of trees is hundreds of draws for a few thousand triangles.
+  const ident = (x) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 20, 1];
+  const street = (tints, big = []) => {
+    const cap = tinyCapture();
+    cap.objects[0].instances = tints.map((c, i) => ({ m: ident(10 + i * 5), c }));
+    if (big.length) {
+      // (a mesh of 400 triangles, the size from which a tint is always worth its own part)
+      const n = 400, position = new Float32Array(n * 9), uv = new Float32Array(n * 6), color = new Float32Array(n * 12);
+      for (let t = 0; t < n; t++) { position.set([0, t, 0, 1, t, 0, 0, t, -1], t * 9); uv.set([0, 0, 1, 0, 0, 0.25], t * 6); for (let v = 0; v < 3; v++) color.set([1, 0, 0, 1], t * 12 + v * 4); }
+      cap.geometries.wall = { ...cap.geometries.g, position: b64(position), uv: b64(uv), color: b64(color), count: n * 3 };
+      cap.objects.push({ ...cap.objects[0], name: 'wall', geometry: 'wall', instances: big.map((c, i) => ({ m: ident(60 + i * 5), c })) });
+    }
+    const baked = bake([cap], { chunk: 150 });
+    return baked.nodes[0].parts.map((p) => [baked.materials[p.material].base[0], p.indices.length / 3]).sort((a, b) => b[0] - a[0]).concat([['materials', baked.materials.length]]);
+  };
+  // three trunks a shade apart are one part, in the colour of the first of them (each one triangle here; a tie keeps the first made)
+  assert.deepEqual(street([[1, 1, 1], [0.9375, 1, 1], [0.875, 1, 1]]), [[0.5, 3], ['materials', 1]]);
+  // a dark trunk among light ones stays dark: two parts
+  assert.deepEqual(street([[1, 1, 1], [0.9375, 1, 1], [0.25, 1, 1], [0.21875, 1, 1]]), [[0.5, 2], [0.125, 2], ['materials', 2]]);
+  // a large part keeps its own tint beside another large one however near, and a small one joins the nearer of them
+  assert.deepEqual(street([[0.90625, 1, 1]], [[1, 1, 1], [0.875, 1, 1]]), [[0.5, 400], [0.4375, 401], ['materials', 2]]);
+  assert.deepEqual(street([[0.96875, 1, 1]], [[1, 1, 1], [0.875, 1, 1]]), [[0.5, 401], [0.4375, 400], ['materials', 2]]);
+  // no material is left in the file that nothing is drawn with
+  assert.deepEqual(street([[1, 1, 1], [0.25, 1, 1], [0.28125, 1, 1], [0.96875, 1, 1]]).at(-1), ['materials', 2]);
 });
 
 test('untextured materials share one palette image: a part per surface look, a texel per triangle colour', () => {
@@ -176,11 +212,13 @@ test('a street prop the game can knock over stays in its chunk\'s mesh, which sa
   ]);
   assert.equal(baked.stats.triangles, 13, 'every captured triangle but the two left out, once');
   const triangles = (n) => n.parts.reduce((k, q) => k + q.indices.length / 3, 0);
-  assert.deepEqual(baked.nodes.map(triangles), [1, 7, 0, 3, 0, 2], 'the bench | three props and the stray blade of their stuff || the palm and the shared post || the far sign');
-  // (nothing more to draw: a material is one part of a chunk, in the one node or the other)
-  // (the props' node of the first chunk: the paint of posts, faces and trees, and the blades' plain colour)
-  assert.deepEqual(baked.nodes.map((n) => n.parts.length), [1, 2, 0, 1, 0, 1]);
+  assert.deepEqual(baked.nodes.map(triangles), [2, 6, 0, 3, 0, 2], 'the bench and the stray blade | three props || the palm and the shared post || the far sign');
+  // (the props' node of the first chunk: the paint of posts, faces and trees, and the blades' plain
+  // colour; the stray blade wears that colour too, and is a part of the chunk's own: a props node
+  // holds the props' triangles and no others, so that is all the app builds again after a knock)
+  assert.deepEqual(baked.nodes.map((n) => n.parts.length), [2, 2, 0, 1, 0, 1]);
   assert.ok(!baked.nodes[1].parts.some((q) => q.material === baked.nodes[0].parts[0].material), 'the bench\'s slats are not among them');
+  assert.ok(baked.nodes[1].parts.some((q) => q.material === baked.nodes[0].parts[1].material), 'the blades\' colour is in both nodes');
   // a prop drawn can be lifted out: its chunk names its foot and its own triangles
   // (of two signs on one post, the first by id holds the pieces and the other has none to lift)
   assert.deepEqual(p.liftable, ['corner:c', 'curb:far', 'curb:t1', 'stop:a', 'tree:palm', 'tree:whole']);
@@ -231,6 +269,72 @@ test('a street prop the game can knock over stays in its chunk\'s mesh, which sa
   // and a prop outside the road's corridor is not the pack's to draw
   const narrow = bake([cap], { chunk: 150, props, corridor: (x) => x < 150 });
   assert.deepEqual(narrow.stats.props.drawn, ['corner:c', 'stop:a', 'tree:whole']);
+});
+
+test('the street\'s lamp posts and light furniture are named where they stand, and theirs to lift out', () => {
+  const cap = tinyCapture();
+  // (as three.js turns a thing about +y: makeRotationY)
+  const at = (x, y, z, yaw = 0) => ({ m: [Math.cos(yaw), 0, -Math.sin(yaw), 0, 0, 1, 0, 0, Math.sin(yaw), 0, Math.cos(yaw), 0, x, y, z, 1], c: null });
+  const batch = (path, instances, material = 'm') => ({ path, name: path.split('/').at(-1), instanced: true, radius: 1, center: null, geometry: 'g', materials: [material], instances });
+  cap.materials.steel = { ...cap.materials.m, name: 'steel', color: [0.5, 0.5, 0.6] };
+  cap.objects = [
+    // two masts (a frame and a lens each), a lantern whose lens was out of a station's reach, a Ferry Building pendant
+    batch('waterfront-mast-frames', [at(10, 0.38, 20), at(39.96, 0.4, 20)], 'steel'),
+    batch('waterfront-mast-lenses', [at(10, 0.38, 20), at(39.96, 0.4, 20)]),
+    batch('waterfront-lantern-frames', [at(200, 0.32, 20)], 'steel'),
+    batch('Ferry Building twin pendants', [at(60, 0.38, 20)], 'steel'),
+    batch('Embarcadero glass', [at(60, 0.38, 20)]),
+    batch('Ferry Building granite bollards', [at(70, 0, 20), at(72.65, 0, 20)]),
+    // a bin; a news rack of two parts; a bench turned a quarter; a bike rack beyond the road's reach
+    batch('street-furniture/street-furniture-litter-bin-lod1', [at(20, 0.16, 22)]),
+    batch('street-furniture/street-furniture-news-rack-lod1-0', [at(25, 0.16, 22, 0.5)], 'steel'),
+    batch('street-furniture/street-furniture-news-rack-lod1-1', [at(25, 0.16, 22, 0.5)]),
+    batch('street-furniture/street-furniture-bench-lod1', [at(170, 0.16, 22, Math.PI / 2)]),
+    batch('street-furniture/street-furniture-bike-rack-lod1', [at(900, 0.16, 22)]),
+    // things that are not furnishings: the layer's hydrant, the kit's bench, a steel fence of the lamps' stuff
+    batch('street-furniture/street-furniture-hydrant-0', [at(21, 0.16, 22)]),
+    batch('street-furniture-kit/bench_city:body:lod1', [at(22, 0.16, 22)]),
+    batch('harbor-grade/railing', [at(30, 0, 25)], 'steel'),
+  ];
+  const baked = bake([cap], { chunk: 150, corridor: (x) => x < 500 });
+  const f = baked.stats.furnishings;
+  assert.deepEqual(f.lamps, [
+    { id: 'lamp@10.0,20.0', x: 10, y: 0.38, z: 20, style: 'mast' }, { id: 'lamp@200.0,20.0', x: 200, y: 0.32, z: 20, style: 'lantern' },
+    { id: 'lamp@40.0,20.0', x: 39.96, y: 0.4, z: 20, style: 'mast' }, { id: 'lamp@60.0,20.0', x: 60, y: 0.38, z: 20, style: 'ferry' },
+  ], 'each lamp once, where its pieces stand (its pivot as it falls), by name');
+  assert.deepEqual(f.stones, [{ id: 'stone@70.0,20.0', x: 70, y: 0, z: 20 }, { id: 'stone@72.7,20.0', x: 72.65, y: 0, z: 20 }]);
+  assert.deepEqual(f.knockables, [
+    { id: 'bench@170.0,22.0', x: 170, y: 0.16, z: 22, kind: 'bench', yaw: 1.570796 },
+    { id: 'litter-bin@20.0,22.0', x: 20, y: 0.16, z: 22, kind: 'litter-bin', yaw: 0 },
+    { id: 'news-rack@25.0,22.0', x: 25, y: 0.16, z: 22, kind: 'news-rack', yaw: 0.5 },
+  ], 'the light things within reach of the road, each with the turn the game gave it');
+  assert.equal(f.triangles, 11, 'four lamps of seven pieces, a bin, a rack of two parts, a bench');
+  assert.equal(baked.stats.triangles, 16, 'and the two bollards, the hydrant, the kit\'s bench and the fence');
+  // each is held under its chunk like a prop: its place, and its own triangles alone
+  const held = new Map(baked.nodes.flatMap((n) => (n.extras?.props ?? []).map((h) => [h.id, { ...h, node: n }])));
+  assert.deepEqual([...held.keys()].sort(), [...f.lamps, ...f.knockables].map((e) => e.id).sort(), 'the bollards stand fast: they are not held');
+  assert.deepEqual(baked.nodes.map((n) => [n.name, n.parent]), [['scenery:0_0', undefined], ['scenery:0_0:props', 0], ['scenery:1_0', undefined], ['scenery:1_0:props', 2]]);
+  const triangles = (n) => n.parts.reduce((k, q) => k + q.indices.length / 3, 0);
+  assert.deepEqual(baked.nodes.map(triangles), [5, 9, 0, 2], 'a props node holds the liftable things\' triangles and no others');
+  for (const [id, pieces] of [['lamp@10.0,20.0', 2], ['lamp@40.0,20.0', 2], ['lamp@60.0,20.0', 2], ['lamp@200.0,20.0', 1], ['news-rack@25.0,22.0', 2], ['litter-bin@20.0,22.0', 1], ['bench@170.0,22.0', 1]]) {
+    const h = held.get(id), place = [...f.lamps, ...f.knockables].find((e) => e.id === id);
+    assert.deepEqual(h.foot, [place.x, place.y, place.z], `${id}: its place`);
+    let n = 0;
+    for (const [part, first, count] of h.ranges) {
+      const q = h.node.parts[part];
+      assert.ok(first % 3 === 0 && count % 3 === 0 && count > 0 && first + count <= q.indices.length, `${id}: whole triangles of part ${part}`);
+      n += count / 3;
+      // (the test's one triangle has a corner at the instance's own place)
+      for (let t = first; t < first + count; t += 3) assert.deepEqual([0, 1, 2].map((k) => +(q.positions[q.indices[t] * 3 + k] - h.foot[k]).toFixed(3) || 0), [0, 0, 0], `${id}: a triangle of its own`);
+    }
+    assert.equal(n, pieces, `${id}: every piece of it`);
+  }
+  // the fence wears the lamps' steel: that is a part of the chunk's own, and no stretch of a props node is unclaimed
+  for (const n of baked.nodes.filter((x) => x.parent !== undefined)) {
+    const claimed = n.parts.map(() => 0);
+    for (const h of n.extras.props) for (const [part, , count] of h.ranges) claimed[part] += count;
+    assert.deepEqual(claimed, n.parts.map((q) => q.indices.length), `${n.name}: all of it is somebody's`);
+  }
 });
 
 const packFile = new URL(manifest.file, dir);
@@ -294,14 +398,20 @@ test('the captured pack holds the street scenery along the route and nothing tha
   }
   console.log(`scenery drawn at once: most ${worst} triangles (at route metre ${where}), most ${parts} parts`);
   // (the most is by the Marina's grocery, whose car park the game fills with whole car models:
-  // 1.40 M on Dec 15 2026. Up to the wharf it is under 0.9 M.)
+  // 1.46 M on Dec 15 2026. As far as Pier 39 it is under 0.9 M. Parts: 569 at most, since small
+  // parts share near tints; a part a tree's tint had made it 941.)
   assert.ok(worst < 1.5e6, `at most 1.5 M scenery triangles drawn at once (worst ${worst}, at route metre ${where})`);
   assert.ok(parts < 900, `at most 900 scenery draw parts at once (worst ${parts})`);
 });
 
-test('the captured pack draws the game\'s own trees, signals and signs, and says which triangles are whose', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
+test('the captured pack draws the game\'s own trees, signals, signs, lamp posts and light furniture, and says which triangles are whose', { skip: !existsSync(packFile) && 'scenery.fcm not captured here' }, () => {
   const pack = readFCMesh(readFileSync(packFile));
   const h = pack.header, props = manifest.props, c = manifest.capture.chunkM;
+  // (the street's furnishings are held the same way, under their own names: furnishings.spec-node.mjs has where they stand)
+  const street = manifest.furnishings;
+  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map(street.knockables.map((e) => [e.id, e]));
+  const furnished = new Map(), furnishedKinds = {};
+  let furnishedTriangles = 0;
   // what the pack draws as the game does: props of the slice, each once; the rest keep the app's stand-ins
   const place = new Map(slice.props.map((p) => [p.id, p]));
   const drawn = new Set(props.drawn);
@@ -318,12 +428,18 @@ test('the captured pack draws the game\'s own trees, signals and signs, and says
     const claimed = new Set();
     let own = 0;
     for (const q of n.extras.props) {
-      assert.ok(drawn.has(q.id) && !held.has(q.id), `${q.id}: drawn, and held once`);
-      held.set(q.id, q);
-      // it stands where the slice's prop stands (that is the one the car's knock names), in this chunk's square
-      const p = place.get(q.id);
-      assert.ok(Math.hypot(p.x - q.foot[0], p.z - q.foot[2]) < 0.06, `${q.id} at its prop's place`);
+      const thing = lampAt.get(q.id) ?? lightAt.get(q.id);
+      if (thing) assert.ok(!furnished.has(q.id), `${q.id}: held once`);
+      else assert.ok(drawn.has(q.id) && !held.has(q.id), `${q.id}: drawn, and held once`);
+      (thing ? furnished : held).set(q.id, q);
+      // it stands where the slice's prop stands (that is the one the car's knock names), or where
+      // the record of the street says the furnishing stands, in this chunk's square
+      const p = thing ?? place.get(q.id);
+      assert.ok(Math.hypot(p.x - q.foot[0], p.z - q.foot[2]) < (thing ? 1e-5 : 0.06), `${q.id} at its place`);
+      if (thing) assert.ok(Math.abs(thing.y - q.foot[1]) < 1e-5, `${q.id}: its foot is the height the core is told`);
       assert.ok(Math.floor(q.foot[0] / c) === at.i && Math.floor(q.foot[2] / c) === at.j, `${q.id} in ${n.name}`);
+      // (how far a corner may be from the foot: a tree; a lamp post with its arm; a bench)
+      const reach = !thing ? [20, -3, 45] : lampAt.has(q.id) ? [6, -1.5, 16] : [2.5, -0.6, 3];
       const names = new Set();
       let count = 0;
       for (const [k, first, length] of q.ranges) {
@@ -338,10 +454,18 @@ test('the captured pack draws the game\'s own trees, signals and signs, and says
           for (let v = 0; v < 3; v++) {
             const o = g.indices[t + v] * 3;
             const dx = g.positions[o] - q.foot[0], dy = g.positions[o + 1] - q.foot[1], dz = g.positions[o + 2] - q.foot[2];
-            if (Math.abs(dx) > 20 || Math.abs(dz) > 20 || dy < -3 || dy > 45) assert.fail(`${q.id}: a corner ${[dx, dy, dz].map((x) => x.toFixed(1))} from its foot`);
+            if (Math.abs(dx) > reach[0] || Math.abs(dz) > reach[0] || dy < reach[1] || dy > reach[2]) assert.fail(`${q.id}: a corner ${[dx, dy, dz].map((x) => x.toFixed(1))} from its foot`);
           }
         }
         count += length / 3;
+      }
+      own += count;
+      if (thing) {
+        const kind = lampAt.has(q.id) ? `lamp (${thing.style})` : thing.kind;
+        furnishedKinds[kind] = (furnishedKinds[kind] ?? 0) + 1;
+        furnishedTriangles += count;
+        assert.ok(count >= 12, `${q.id}: a whole thing (${count} triangles)`);
+        continue;
       }
       // the game's own thing, not a part of one
       const has = (re) => [...names].some((name) => re.test(name));
@@ -352,7 +476,6 @@ test('the captured pack draws the game\'s own trees, signals and signs, and says
       else assert.ok(has(/sign-|street-blade|one-way/), `${q.id}: a sign's face or its post`);
       kinds[kind] = (kinds[kind] ?? 0) + 1;
       triangles += count;
-      own += count;
     }
     // what a knock builds again is this node, the props' own parts: small beside a chunk
     const all = n.parts.reduce((k, q) => k + q.indexCount / 3, 0);
@@ -369,6 +492,9 @@ test('the captured pack draws the game\'s own trees, signals and signs, and says
     const p = place.get(id);
     assert.ok(feet.has(`${p.x.toFixed(2)},${p.z.toFixed(2)}`), `${id} holds nothing, so it stands on another's post`);
   }
-  console.log(`props: ${drawn.size} of the slice's ${place.size} drawn as the game's own, ${held.size} to knock over (${JSON.stringify(kinds)}), ${triangles} triangles; a knock builds at most ${largest} triangles again, of which at most ${most} are not props'`);
+  // every lamp post, bin, bench and rack of the record can be lifted out (DriveSession lifts by the record's ids)
+  assert.deepEqual([...furnished.keys()].sort(), [...lampAt.keys(), ...lightAt.keys()].sort());
+  assert.equal(furnishedTriangles, street.triangles);
+  console.log(`props: ${drawn.size} of the slice's ${place.size} drawn as the game's own, ${held.size} to knock over (${JSON.stringify(kinds)}), ${triangles} triangles; furnishings: ${furnished.size} to knock over (${JSON.stringify(furnishedKinds)}), ${furnishedTriangles} triangles; a knock builds at most ${largest} triangles again, of which at most ${most} are not the liftable things'`);
   assert.ok(largest < 100000, `a knock builds a mesh of at most 100,000 triangles again (${largest})`);
 });

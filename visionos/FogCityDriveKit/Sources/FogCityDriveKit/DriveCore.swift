@@ -128,6 +128,19 @@ public final class DriveCore {
         race = nil
     }
 
+    /// The street's furnishings from the scenery pack's record (the text of scenery.json): its lamp
+    /// posts stop the cab or go over ("topple", kind lamp), its bollards stand fast and its bins,
+    /// benches and racks are sent sliding ("knock"), all by the game's own rules. Once, before the
+    /// drive: it starts the drive again as a free drive. Returns how many things the street now has
+    /// (0 for a record without furnishings).
+    @discardableResult
+    public func furnish(scenery text: String) -> Int {
+        let count = bridge.invokeMethod("furnish", withArguments: [text])?.toDouble() ?? 0
+        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        race = nil
+        return count.isFinite ? Int(count.rounded()) : 0
+    }
+
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
     /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
     /// races (the web game's localStorage: the NOS hint's record); a "store" event carries each change.

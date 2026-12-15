@@ -255,6 +255,28 @@ public struct SceneryManifest: Decodable {
     }
     public var props: Props?
 
+    /// The street's furnishings the pack draws where the game stood them (it places them in the code
+    /// that draws its scene, so the capture is where they are read): lamp posts, which stop the cab
+    /// or go over; the Ferry Building's granite bollards, which stand fast; and the bins, benches
+    /// and racks the cab sends sliding. The drive core is given this record whole
+    /// (DriveCore.furnish) and runs the game's rules on it; the app only draws what the core's
+    /// "topple" and "knock" events say. Lamps and light things are held in their chunk's props
+    /// node under their `id`, like the props (`triangles` in all).
+    public struct Furnishings: Decodable {
+        public struct Lamp: Decodable, Equatable { public var id: String; public var x: Double; public var y: Double; public var z: Double; public var style: String }
+        public struct Stone: Decodable, Equatable { public var id: String; public var x: Double; public var y: Double; public var z: Double }
+        public struct Knockable: Decodable, Equatable { public var id: String; public var x: Double; public var y: Double; public var z: Double; public var kind: String; public var yaw: Double }
+        public var lamps: [Lamp]
+        public var stones: [Stone]
+        public var knockables: [Knockable]
+        public var triangles: Int
+        /// How many the drive core takes (lamps, bollards and light things).
+        public var count: Int { lamps.count + stones.count + knockables.count }
+        /// How many of them the app can lift out of the pack's meshes.
+        public var liftable: Int { lamps.count + knockables.count }
+    }
+    public var furnishings: Furnishings?
+
     public static func load(_ url: URL) throws -> SceneryManifest {
         try JSONDecoder().decode(SceneryManifest.self, from: Data(contentsOf: url))
     }
@@ -280,6 +302,24 @@ public enum PropFall {
         let t = min(max(t, 0), 1)
         return 1.49 * t * (0.35 + 0.65 * t)
     }
+}
+
+/// How a street lamp the cab broke goes over, as the web game draws it (waterfront/falling-lamps.js):
+/// about its foot, turning on the level axis across the push, slowly at first and ever faster
+/// (0.60 rad/s and 2.25 rad/s² more each second), until it lies at 0.49 of a half turn.
+public enum LampFall {
+    public static let rate = 0.60
+    public static let gather = 2.25
+    public static let rest = Double.pi * 0.49
+    /// The seconds from the strike to lying still (about 0.70).
+    public static let seconds = (-rate + (rate * rate + 4 * gather * rest).squareRoot()) / (2 * gather)
+    /// The turn, radians, `age` seconds after the strike.
+    public static func angle(age: Double) -> Double {
+        let age = max(age, 0)
+        return min(rest, rate * age + gather * age * age)
+    }
+    /// The turn, radians, at `t` (0 standing, 1 down).
+    public static func angle(_ t: Double) -> Double { angle(age: min(max(t, 0), 1) * seconds) }
 }
 
 /// The scenery's props that are drawn inside its meshes and can be knocked out of them: which

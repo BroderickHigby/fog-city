@@ -1,0 +1,205 @@
+import XCTest
+@testable import FogCityDriveKit
+
+/// The street's furnishings: lamp posts, the Ferry Building's granite bollards, and the bins,
+/// benches and racks a car knocks about. The scenery pack's record says where each stands (read
+/// from the running web game); the drive core runs the game's own rules on them
+/// (visionos/core/drive-core.mjs furnish; visionos/tests/furnishings.spec-node.mjs holds those to
+/// the game's modules). Here: the record as Swift reads it, and the same rules under Apple's
+/// JavaScript engine, with the numbers Node gets through the same bridge calls.
+final class FurnishingsTests: XCTestCase {
+    func makeCore() throws -> DriveCore { try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice) }
+
+    /// A record of the street as the pack writes it, with things standing `d` metres ahead of the grid.
+    struct Street {
+        var x: Double, y: Double, z: Double, fx: Double, fz: Double
+        init(_ core: DriveCore) {
+            x = core.frame[.x]; y = core.frame[.y]; z = core.frame[.z]
+            fx = sin(core.frame[.heading]); fz = -cos(core.frame[.heading])
+        }
+        func at(_ d: Double) -> String { "\"x\":\(x + fx * d),\"y\":\(y),\"z\":\(z + fz * d)" }
+        func along(_ frame: DriveFrame) -> Double { (frame[.x] - x) * fx + (frame[.z] - z) * fz }
+        func record(lamps: [Double] = [], stones: [Double] = [], bins: [Double] = []) -> String {
+            let l = lamps.map { "{\"id\":\"lamp@\(Int($0))\",\(at($0)),\"style\":\"mast\"}" }
+            let s = stones.map { "{\"id\":\"stone@\(Int($0))\",\(at($0))}" }
+            let k = bins.map { "{\"id\":\"litter-bin@\(Int($0))\",\(at($0)),\"kind\":\"litter-bin\",\"yaw\":0.3}" }
+            return "{\"furnishings\":{\"lamps\":[\(l.joined(separator: ","))],\"stones\":[\(s.joined(separator: ","))],\"knockables\":[\(k.joined(separator: ","))],\"triangles\":0}}"
+        }
+    }
+
+    static let sceneryDir = Paths.resources.appendingPathComponent("Scenery/embarcadero")
+
+    func testThePacksRecordNamesTheStreetsFurnishings() throws {
+        let m = try SceneryManifest.load(Self.sceneryDir.appendingPathComponent("scenery.json"))
+        let street = try XCTUnwrap(m.furnishings, "captured with the street's furnishings named")
+        XCTAssertGreaterThan(street.lamps.count, 120, "the lamp posts along the course")
+        XCTAssertFalse(street.stones.isEmpty, "the Ferry Building's granite bollards")
+        XCTAssertGreaterThan(street.knockables.count, 300, "bins, benches and racks")
+        XCTAssertEqual(street.count, street.lamps.count + street.stones.count + street.knockables.count)
+        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count, "the bollards stand fast")
+        XCTAssertGreaterThan(street.triangles, 0)
+        let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count, "each named once")
+        XCTAssertTrue(Set(ids).isDisjoint(with: m.drawnProps), "none of them is one of the slice's props")
+        XCTAssertTrue(street.lamps.allSatisfy { $0.id.hasPrefix("lamp@") && ["mast", "lantern", "ferry"].contains($0.style) })
+        XCTAssertTrue(street.stones.allSatisfy { $0.id.hasPrefix("stone@") })
+        XCTAssertEqual(Set(street.knockables.map(\.kind)), ["litter-bin", "bench", "news-rack", "bike-rack"], "the kinds the game's cars knock about")
+        XCTAssertTrue(street.knockables.allSatisfy { $0.id.hasPrefix($0.kind + "@") && abs($0.yaw) <= Double.pi + 1e-9 })
+        for lamp in street.lamps { XCTAssertTrue(lamp.x.isFinite && lamp.z.isFinite && lamp.y > -5 && lamp.y < 120, lamp.id) }
+        for thing in street.knockables { XCTAssertTrue(thing.x.isFinite && thing.z.isFinite && thing.y > -5 && thing.y < 120, thing.id) }
+    }
+
+    /// The core takes the record as the app hands it over, the whole text of scenery.json, and a
+    /// drive that strikes nothing is the same drive with the street furnished.
+    func testTheCoreTakesThePacksRecordAndTheDriveIsTheSameUntilSomethingIsStruck() throws {
+        let url = Self.sceneryDir.appendingPathComponent("scenery.json")
+        let street = try XCTUnwrap(SceneryManifest.load(url).furnishings)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let furnished = try makeCore(), bare = try makeCore()
+        let start = bare.frame.routeS
+        for _ in 0..<30 { furnished.step(.raw(throttle: 1, steer: 0, handbrake: 0, kickdown: false)) }
+        XCTAssertEqual(furnished.furnish(scenery: text), street.count)
+        XCTAssertEqual(furnished.frame.tick, 0, "furnishing the street starts the drive again")
+        XCTAssertEqual(furnished.frame[.x], bare.frame[.x])
+        var struck = 0
+        for tick in 0..<1200 {
+            let input = DriveInput.assist(cruise: 0, gas: 1, brake: 0, lane: 0)
+            let a = furnished.step(input), b = bare.step(input)
+            struck += furnished.takeEvents().filter { ["knock", "topple", "hit"].contains($0.type) }.count
+            _ = bare.takeEvents()
+            guard a[.x] == b[.x], a[.z] == b[.z], a[.speed] == b[.speed] else {
+                XCTFail("the furnished drive left the bare one at tick \(tick)")
+                break
+            }
+        }
+        XCTAssertEqual(struck, 0, "the game's driver keeps to the road")
+        XCTAssertGreaterThan(furnished.frame.routeS, start + 150, "20 s along the Embarcadero")
+        XCTAssertEqual(furnished.furnish(scenery: "{}"), 0, "a pack without the record: a bare street")
+        XCTAssertEqual(furnished.furnish(scenery: "not a record"), 0)
+    }
+
+    /// Flat out from the grid with a bin 12 m ahead and a lamp post 60 m ahead: the bin is thrown,
+    /// tumbles and comes to rest on its side (waterfront/knockables/knocks.mjs, pose.js), and the
+    /// lamp post goes over with a crash (breakable-props.mjs: a lamp breaks at 6 m/s). The ticks
+    /// are Node's, through the same bridge calls.
+    func testABinIsSentSlidingAndALampPostGoesOver() throws {
+        let core = try makeCore()
+        let street = Street(core)
+        XCTAssertEqual(core.furnish(scenery: street.record(lamps: [60], stones: [200], bins: [12])), 3)
+        var knocks: [(tick: Int, event: DriveEvent)] = [], toppled: [(tick: Int, event: DriveEvent)] = [], crashes: [(tick: Int, event: DriveEvent)] = []
+        for tick in 0..<300 {
+            core.step(.raw(throttle: 1, steer: 0, handbrake: 0, kickdown: false))
+            for event in core.takeEvents() {
+                if event.type == "knock" { knocks.append((tick, event)) }
+                if event.type == "topple" { toppled.append((tick, event)) }
+                if event.type == "sound", event.kind == "vehicle" { crashes.append((tick, event)) }
+            }
+        }
+        print("furnishings: the bin moved from tick \(knocks.first?.tick ?? -1) to \(knocks.last?.tick ?? -1) (\(knocks.count) knocks), the lamp went over at \(toppled.first?.tick ?? -1)")
+        XCTAssertEqual(knocks.count, 93, "one a tick while it moves")
+        XCTAssertEqual(knocks.first?.tick, 102)
+        XCTAssertEqual(knocks.last?.tick, 194)
+        XCTAssertEqual(knocks.map(\.tick), Array(102...194))
+        XCTAssertTrue(knocks.allSatisfy { $0.event.id == "litter-bin@12" && $0.event.kind == "litter-bin" })
+        XCTAssertEqual(knocks.filter { $0.event.rest == true }.map(\.tick), [194], "the last says it lies still")
+        let first = try XCTUnwrap(knocks.first?.event), last = try XCTUnwrap(knocks.last?.event)
+        XCTAssertEqual(first.tilt, 0)
+        XCTAssertEqual(first.y ?? 0, street.y, accuracy: 1e-9, "from where it stood")
+        XCTAssertEqual(last.tilt ?? 0, 1.5 * Double.pi, accuracy: 1e-9, "on its side")
+        XCTAssertEqual((last.y ?? 0) - street.y, 0.36, accuracy: 1e-9, "resting on its side, half its width up and a little")
+        XCTAssertEqual((knocks.map { ($0.event.y ?? 0) - street.y }.max() ?? 0), 0.4725, accuracy: 1e-3, "it left the ground")
+        let dx = (last.x ?? 0) - (street.x + street.fx * 12), dz = (last.z ?? 0) - (street.z + street.fz * 12)
+        XCTAssertEqual((dx * dx + dz * dz).squareRoot(), 6.6828, accuracy: 1e-3, "and slid")
+        for (_, event) in knocks {
+            let nx = event.nx ?? 0, nz = event.nz ?? 0
+            XCTAssertEqual((nx * nx + nz * nz).squareRoot(), 1, accuracy: 1e-9, "the level axis it tumbles about")
+        }
+        XCTAssertEqual(toppled.map(\.tick), [262])
+        XCTAssertEqual(toppled.first?.event.id, "lamp@60")
+        XCTAssertEqual(toppled.first?.event.kind, "lamp")
+        XCTAssertEqual(crashes.first?.tick, 262, "heard as the game hears it: a panel crash")
+        XCTAssertEqual(crashes.first?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1", "crash-glass"])
+        XCTAssertEqual(crashes.first?.event.speed ?? 0, 23.826, accuracy: 1e-2)
+
+        // a new drive: the bin stands where it stood and the lamp post is up again
+        core.reset()
+        var again = 0, down = 0
+        for _ in 0..<300 {
+            core.step(.raw(throttle: 1, steer: 0, handbrake: 0, kickdown: false))
+            for event in core.takeEvents() {
+                if event.type == "knock" { again += 1 }
+                if event.type == "topple" { down += 1 }
+            }
+        }
+        XCTAssertEqual(again, 93)
+        XCTAssertEqual(down, 1)
+    }
+
+    /// Creeping into a lamp post 10 m ahead (under the 6 m/s a lamp breaks at) stops the cab
+    /// against it: the post is a solid thing 0.16 m round.
+    func testALampPostStopsASlowCab() throws {
+        let core = try makeCore()
+        let street = Street(core)
+        XCTAssertEqual(core.furnish(scenery: street.record(lamps: [10])), 1)
+        var hits: [(tick: Int, speed: Double)] = [], toppled = 0
+        for tick in 0..<600 {
+            core.step(.raw(throttle: 0.12, steer: 0, handbrake: 0, kickdown: false))
+            for event in core.takeEvents() {
+                if event.type == "hit" { hits.append((tick, event.speed ?? 0)) }
+                if event.type == "topple" { toppled += 1 }
+            }
+        }
+        XCTAssertEqual(toppled, 0)
+        XCTAssertEqual(hits.map(\.tick), [324])
+        XCTAssertEqual(hits.first?.speed ?? 0, 2.929, accuracy: 1e-2)
+        XCTAssertEqual(core.frame.speed, 0, accuracy: 1e-6, "held against the post")
+        XCTAssertEqual(street.along(core.frame), 7.64, accuracy: 0.01, "its nose at the post")
+    }
+
+    /// A street lamp the cab broke goes over as the web game draws it (waterfront/falling-lamps.js):
+    /// the numbers are that module's own, stepped in Node (visionos/tests/furnishings.spec-node.mjs).
+    func testABrokenLampPostGoesOverAsTheGameDrawsIt() {
+        XCTAssertEqual(LampFall.rest, 0.49 * Double.pi, accuracy: 1e-12)
+        XCTAssertEqual(LampFall.rest, 1.53938, accuracy: 1e-5)
+        XCTAssertEqual(LampFall.seconds, 0.704489, accuracy: 1e-6)
+        let want = [0.1625, 0.45, 0.8625, 1.4, 1.53938, 1.53938]
+        for (i, angle) in want.enumerated() {
+            XCTAssertEqual(LampFall.angle(age: Double(i + 1) / 6), angle, accuracy: 1e-5, "\(i + 1) sixths of a second after the strike")
+        }
+        XCTAssertEqual(LampFall.angle(age: 0), 0)
+        XCTAssertEqual(LampFall.angle(age: -1), 0)
+        XCTAssertEqual(LampFall.angle(0), 0)
+        XCTAssertEqual(LampFall.angle(1), LampFall.rest, accuracy: 1e-12, "down")
+        XCTAssertEqual(LampFall.angle(2), LampFall.rest, accuracy: 1e-12, "and it stays down")
+        XCTAssertEqual(LampFall.angle(0.5), LampFall.angle(age: LampFall.seconds / 2), accuracy: 1e-12)
+        var last = -1.0
+        for i in 0...30 {
+            let a = LampFall.angle(Double(i) / 30)
+            XCTAssertGreaterThan(a, last, "always further over")
+            last = a
+        }
+        XCTAssertGreaterThan(LampFall.angle(0.9) - LampFall.angle(0.8), LampFall.angle(0.2) - LampFall.angle(0.1), "ever faster")
+    }
+
+    /// A "knock" event as the bridge writes it, and the sound fields beside the others.
+    func testAKnockEventReadsWhereTheThingIsNow() throws {
+        let text = "[{\"type\":\"knock\",\"id\":\"bench@1.0,2.0\",\"kind\":\"bench\",\"x\":1.5,\"y\":3.25,\"z\":-2,\"nx\":0.6,\"nz\":-0.8,\"tilt\":0.75,\"rest\":false},"
+            + "{\"type\":\"knock\",\"id\":\"bench@1.0,2.0\",\"kind\":\"bench\",\"x\":2,\"y\":3,\"z\":-2.5,\"nx\":0.6,\"nz\":-0.8,\"tilt\":\"over\",\"rest\":true},"
+            + "{\"type\":\"sound\",\"kind\":\"curb\",\"sub\":\"climb\",\"gain\":0.5,\"pan\":-0.25,\"behind\":true,\"layers\":[{\"clip\":\"kerb-climb-1\",\"gain\":0.4,\"rate\":1.1,\"delay\":0}]}]"
+        let events = try JSONDecoder().decode([DriveEvent].self, from: Data(text.utf8))
+        XCTAssertEqual(events.count, 3)
+        XCTAssertEqual(events[0].id, "bench@1.0,2.0")
+        XCTAssertEqual(events[0].y, 3.25)
+        XCTAssertEqual(events[0].tilt, 0.75)
+        XCTAssertEqual(events[0].rest, false)
+        XCTAssertEqual(events[0].nz, -0.8)
+        XCTAssertNil(events[1].tilt, "a field of another type reads as absent")
+        XCTAssertEqual(events[1].rest, true)
+        XCTAssertEqual(events[2].sub, "climb")
+        XCTAssertEqual(events[2].gain, 0.5)
+        XCTAssertEqual(events[2].pan, -0.25)
+        XCTAssertEqual(events[2].behind, true)
+        XCTAssertEqual(events[2].layers, [SoundLayer(clip: "kerb-climb-1", gain: 0.4, rate: 1.1, delay: 0)])
+        XCTAssertNil(events[2].y)
+    }
+}
