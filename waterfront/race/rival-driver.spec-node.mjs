@@ -159,6 +159,16 @@ function standing(s, d, turn = 0) {
 }
 const speedOf = (d) => Math.hypot(d.car.speed, d.car.lateral ?? 0);
 
+test('a rival earns one draft even while defending against a nearer car behind', () => {
+  const s = 1200, d = rolling(s, 30), lane = targetOffset(s);
+  const other = (gap) => ({ ...standing(s + gap, lane).player, speed: 30 });
+  const run = (...cars) => stepDax(d, { ...base, player: undefined, cars }).dax.rc.boost;
+  assert.equal(run(other(-6)).units, 0);
+  const one = run(other(16));
+  assert.ok(one.units > 0);
+  assert.equal(run(other(-6), other(16), other(23)).units, one.units);
+});
+
 test('a blocked rival at the Ferry Building keeps the passing line clear of the F line median', () => {
   const s = 95, d = createDax(route, { s, offset: -5, seed: 3, ground, avoidRailMedian: true });
   d.car.speed = d.prev.speed = 22;

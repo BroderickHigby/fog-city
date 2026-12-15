@@ -19,7 +19,7 @@ import cues from './start-cues.json' with { type: 'json' };
 import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
-import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
+import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
 import { bandPace, DAX_BOOST } from './rival-rail.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain, seedOf, readyCells, DAX_DRIVE } from './rival-driver.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
@@ -356,7 +356,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'grid': {
           // The field on the grid (field.mjs): 2 by 4 behind the course's start line, the player's slot
           // drawn from the middle rows, Dax and the six others in the rest; the player is put on it.
-          const seed = seedOf(session + ':' + state.raceId);
+          // A test drive can replay a particular grid and rival decisions from the field table.
+          const seed = seedOf(auto?.seed ?? (session + ':' + state.raceId));
           // (a rematch: the rival alone beside the player on the front row; without Dax his car stays away)
           const solo = Boolean(rematch && rematch.rival !== 'dax');
           order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed);
@@ -566,11 +567,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * One sim tick. ctx: { car, horn (rising edge), blocked, driving, throttle (the player's own), touch,
    * dt, walker (the player on foot, or null) }.
    */
-  let touchKeys = false, autoGas = false;
+  let autoGas = false;
   function tick({ car, horn = false, blocked = null, driving = false, throttle = 0, touch = false, dt = 1 / HZ, walker = null, worldReady = undefined }) {
-    // A phone shows the touch buttons in the countdown line (the pad, or a coarse pointer before the first touch).
     autoGas = touch;
-    touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
     const input = { horn: horn || pendingHorn, blocked, driving };
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
@@ -659,7 +658,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (dn) {
         slipSeconds += dt;
         gain(BOOST.gains.slipPerS * dt, 'slip');
-        if (state.tick - slipNoticeAt > 4 * HZ) { slipNoticeAt = state.tick; pay('slip', 'Slipstream · +5 a second'); }
+        if (state.tick - slipNoticeAt > 4 * HZ) { slipNoticeAt = state.tick; pay('slip', 'Slipstream +5/s'); }
       }
       // Near misses: a vehicle passed with under 0.9 m between the bodies.
       const nm = nearMisses(car, nearBodies(), nearMemory, state.tick);
@@ -978,10 +977,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       void gap;
       // (the car ahead and the car behind, in seconds: the field's own gaps)
       const ahead = me > 0 ? rows[me - 1] : null, behind = me >= 0 && me < rows.length - 1 ? rows[me + 1] : null;
-      const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + ' s';
+      const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + '\u00a0s';
+      el('race-gap')?.classList.toggle('event', Boolean(daxOut));
       setText('race-gap', daxOut ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? ' · $1,000 at the finish' : ' · $1,000 on Dax')
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
-      setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km to go');
+      setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km');
     }
     const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;
     show('race-card', offered || result);
@@ -1029,13 +1029,15 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX · PINK SPIDER' : 'BAY FM' }), caption.text);
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX' : 'BAY FM' }), caption.text);
       }
     }
     story.hud();
   }
   /** The text for #notice, when the race owns it, else null. */
-  function notice() {
+  function notice(touch = autoGas) {
+    // A tap can start the countdown before the first physics tick reads the controls.
+    const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
     if (countInDigit(pause)) return 'Get ready';
     if (state.tick < lostUntil) return 'You left a race. You lose $1,000.';
     if (state.tick < refused) return 'Finish the race first';
@@ -1043,7 +1045,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return 'Race Dax for ' + START.stake + ' · here he comes';
     if (state.phase === 'countdown' && course.opening && !rematch) {
-      if (autoGas) return 'Auto gas · Pull right stick down to brake';
+      if (touch) return 'Auto gas · Pull right stick down to brake';
       return touchKeys ? 'Push the right stick up to accelerate' : 'Hold W to accelerate  ·  A / D to steer';
     }
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : START.stake + ' on it') + ' · ' + (touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
@@ -1125,6 +1127,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      */
     respawn() {
       const p = respawnPose(route, you);
+      you = rejoinProgress(you, p);
       const speed = respawnSpeed(speeds[(state.tick + 1) % HZ]);
       graceUntil = state.tick + RESPAWN.graceTicks;
       respawns++;
