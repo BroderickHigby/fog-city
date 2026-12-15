@@ -11,6 +11,9 @@
 //   - after the frame, the queued objects are compiled with renderer.compile (no wait: it only starts the
 //     work), and their draws are skipped until three's program.isReady() says the program is linked,
 //     at most MAX_WAIT_MS (then it draws and waits as before).
+// The gate also takes the start's backlog (compileLater, 2026-12-14): the programs of the start's scene
+// that the first frame does not draw are compiled after it (?warmPrograms=staged), LATER_BATCH programs per frame, instead of
+// before it (start-queue.js warmPrograms).
 // A new model shows up a few frames later than before; nothing else changes. Off without the extension,
 // with the renderer's shader error check on (the dev server reads each compile log: that waits anyway),
 // with ?quality=cinema, ?trailer=, or ?shaderGate=0. window.__airPerf.info().shaderGate has its counts.
@@ -22,10 +25,35 @@ const PLAY_MAX_WAIT_MS = 8000;
  *  that draw, a round trip to the GPU process: 5 to 15 ms each while a district arrives. */
 const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
 
+/** New programs of the backlog started per frame (and only while none of the last ones is still linking),
+ *  and the time a frame gives to passing backlog materials whose program exists already. */
+export const LATER_BATCH = 2, LATER_MS = 2;
+
 import { phase } from './ready.js';
 
+let later = null; // (the installed gate's backlog)
+/**
+ * Compile these objects' programs in the background once the menu is playable, a few per frame, in the
+ * order given (start-queue.js warmPrograms: what the first frame does not draw). An object that comes into
+ * view before its turn is compiled at once, as any new object. False when no gate is on (nothing is kept).
+ */
+export function compileLater(objects) { if (!later) return false; later(objects); return true; }
+
+/** The next objects of the backlog that still lack a program: at most `batch`, taken off the front (pure, for the spec). */
+export function takeLater(backlog, hasProgram, batch = LATER_BATCH) {
+  const out = [];
+  while (backlog.length && out.length < batch) {
+    const object = backlog.shift();
+    const material = object?.material;
+    if (!material) continue;
+    if (Array.isArray(material) ? material.every(hasProgram) : hasProgram(material)) continue;
+    out.push(object);
+  }
+  return out;
+}
+
 export function installShaderGate({ renderer, enabled = true }) {
-  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0 };
+  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, later: 0, laterLeft: 0 };
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
@@ -35,6 +63,11 @@ export function installShaderGate({ renderer, enabled = true }) {
   const unseen = new WeakMap(); // material without a program -> first skip time
   const fresh = new WeakSet(); // programs the gate compiled that no draw has used yet
   const known = new WeakSet();
+  // (the start's programs the first frame did not need: compiled after it, a few per frame; they do not count as busy)
+  const backlog = [], quiet = new WeakSet();
+  later = (objects) => { for (const o of objects) backlog.push(o); stats.laterLeft = backlog.length; };
+  const hasProgram = (material) => !material || props.get(material).currentProgram !== undefined;
+  const quietLinking = () => { for (const p of pending.keys()) if (quiet.has(p)) { if (p.isReady()) pending.delete(p); else return true; } return false; };
   let firstUseMs = 0; // spent on first draws in this frame
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
@@ -97,30 +130,45 @@ export function installShaderGate({ renderer, enabled = true }) {
     const c = {}; scene?.traverseVisible((o) => { if (o.isLight) { c[o.type] = (c[o.type] ?? 0) + 1; if (o.isSpotLight) (c.spots ??= []).push((o.parent?.parent?.parent?.name || '') + '/' + (o.parent?.parent?.name || '') + '/' + (o.parent?.name || '') + ':' + o.intensity); } });
     c.programs = renderer.info.programs?.length; return c; };
   const stand = { list: [], traverse(f) { for (const o of this.list) f(o); }, traverseVisible(f) { for (const o of this.list) f(o); } };
-  function flush() {
-    requestAnimationFrame(flush);
-    firstUseMs = 0;
-    if (!queue.size || !scene) return;
-    stand.list = [...queue];
-    queue.clear();
+  function compileNow(list, isLater) {
+    stand.list = list;
     for (const p of renderer.info.programs ?? []) known.add(p); // (what exists before this compile is not new)
-    let materials = null;
+    let materials = null, started = 0;
     try { materials = renderer.compile(stand, camera, scene); } catch { materials = null; }
     stand.list = [];
     const now = performance.now();
     if (materials) for (const m of materials) {
       const p = props.get(m).currentProgram;
-      if (p && !known.has(p)) fresh.add(p);
-      if (p && !p.isReady()) { pending.set(p, now); stats.waited++; }
-      stats.compiled++;
+      if (p && !known.has(p)) { if (!fresh.has(p)) started++; fresh.add(p); }
+      if (p && !p.isReady()) { pending.set(p, now); stats.waited++; if (isLater && !known.has(p)) quiet.add(p); }
+      if (isLater) stats.later++; else stats.compiled++;
     }
+    return started;
+  }
+  function flush() {
+    requestAnimationFrame(flush);
+    firstUseMs = 0;
+    if (!scene) return;
+    if (queue.size) { const list = [...queue]; queue.clear(); compileNow(list, false); return; }
+    // The backlog only when nothing in view waits and its last programs are linked: it never holds a draw
+    // up. Many of its materials share a program that exists by now (no work for the GPU): those are passed
+    // quickly, up to LATER_MS a frame, until LATER_BATCH new programs are started.
+    if (!backlog.length || quietLinking()) return;
+    const t0 = performance.now();
+    for (let started = 0; started < LATER_BATCH && backlog.length && performance.now() - t0 < LATER_MS;) {
+      const list = takeLater(backlog, hasProgram);
+      if (list.length) started += compileNow(list, true);
+    }
+    stats.laterLeft = backlog.length;
   }
   /** Objects and programs the gate still holds back (air-perf/ready.js). */
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     let n = 0;
     for (const p of pending.keys()) { if (n++ >= 12) break; if (p.isReady()) pending.delete(p); }
-    return queue.size + pending.size;
+    let held = 0;
+    for (const p of pending.keys()) if (!quiet.has(p)) held++;
+    return queue.size + held;
   };
   const start = () => {
     if (live) return;

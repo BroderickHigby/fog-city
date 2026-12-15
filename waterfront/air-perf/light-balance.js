@@ -27,6 +27,11 @@ export function overBudget(lit, budget) {
   return lit.slice().sort((a, b) => a.score - b.score).slice(budget).map((e) => e.light);
 }
 
+/** `root` as renderer.compile reads it (three r186: traverse for the materials, traverseVisible for the lights), without its lights. */
+export function withoutLights(root) {
+  return { traverse: (visit) => root.traverse(visit), traverseVisible() {} };
+}
+
 export function lightBalanceAllowed(params) {
   return !pageQuality.cinema && !params.has('trailer') && params.get('lightBalance') !== '0';
 }
@@ -73,12 +78,18 @@ export function installLightBalance({ renderer, scene, enabled = true, budget = 
     try { return render.apply(this, arguments); } finally { restore(); depth--; }
   };
   // A compile ahead of a draw (the start's warm-up, the shader gate) must count the same lights as the draw.
+  // A compile of some objects against the city (warm.js, the shader gate) counts the city's lights only.
+  // three also counts the lights among the objects themselves: a second time when the object is in the
+  // city already, and over the budget when it is not yet (a car warmed before it joins the scene brought
+  // its two head beams: 10 spot lights instead of 8, so 10 programs nobody draws were built, and the next
+  // shadow pass built every depth program again for that count; 2026-12-14). In the draw those lights take
+  // a stand-in's place, so the count is the budget.
   const compile = renderer.compile;
   renderer.compile = function (sc, camera, target = null) {
     if ((target ?? sc) !== scene || depth > 0) return compile.apply(this, arguments);
     depth++;
     apply(camera);
-    try { return compile.apply(this, arguments); } finally { restore(); depth--; }
+    try { return target && sc !== target ? compile.call(this, withoutLights(sc), camera, target) : compile.apply(this, arguments); } finally { restore(); depth--; }
   };
   return stats;
 }

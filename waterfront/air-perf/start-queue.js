@@ -29,6 +29,7 @@ import { Frustum, Matrix4 } from 'three';
 import { pageQuality } from '../load-time/quality.js';
 import { AIR_LITE } from './lite.js';
 import { phase } from './ready.js';
+import { compileLater } from './shader-gate.js';
 
 export const NEAR_M = 1500;
 /** Where the queued parts stand (metres, the game's frame), for "near the start" and "nearest first". */
@@ -142,32 +143,99 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
  * KHR_parallel_shader_compile the link runs on the browser's own threads while the start goes on
  * building). The first frame then finds most programs linked instead of waiting for some 300 of them.
  *
- * mode 'all' (as before): every material in the scene, drawn by the first frame or not (hidden parts,
- * things behind the camera: about half of the programs at the Marina start).
- * mode 'view': only the materials of objects the camera can see now, so the programs the first frame
- * waits for are not queued behind ones it does not draw. The rest compile when they first come into view
- * (shader-gate.js). ?warmPrograms=all|view|0 picks the mode for a run.
+ * mode 'all' (the default): every material in the scene, drawn by the first frame or not (hidden parts,
+ * things behind the camera).
+ * mode 'staged' (?warmPrograms=staged, 2026-12-14; opt-in until a cold Mac start shows a repeatable gain):
+ * the materials of objects the camera can see now, as 'view'; every other material of the scene is
+ * handed to the shader gate, which compiles it after the first frame, nearest first, a few per frame
+ * (shader-gate.js compileLater). Measured on Mac WebKit (Codex, 2026-12-14, High and Medium): 'all' links
+ * 237 programs before the first frame and the frame draws with 158 of them, 'staged' links 172 and draws
+ * with the same 158; with a warm shader cache the first frame came no sooner. Without a gate
+ * (?shaderGate=0) it is 'all'.
+ * mode 'view' (?warmPrograms=view): only the materials in view; the rest compile when they first come
+ * into view (shader-gate.js). ?warmPrograms=0: none.
  */
 export function warmPrograms(renderer, scene, camera, mode = 'all') {
   if (mode === '0' || !AIR_LITE || !renderer?.extensions?.get?.('KHR_parallel_shader_compile') || renderer.debug?.checkShaderErrors) return 0;
   try {
-    if (mode !== 'view') return renderer.compile(scene, camera).size ?? 0;
-    return renderer.compile(inView(scene, camera), camera, scene).size ?? 0;
+    if (mode !== 'view' && mode !== 'staged') return renderer.compile(scene, camera).size ?? 0;
+    const seen = inView(scene, camera);
+    const count = renderer.compile(seen, camera, scene).size ?? 0;
+    if (mode === 'staged') {
+      const rest = notInView(scene, camera, seen);
+      warmInfo.view = count; warmInfo.later = rest.length;
+      if (!compileLater(rest)) return count + (renderer.compile(scene, camera).size ?? 0);
+    }
+    return count;
   } catch { return 0; }
 }
+/** What the staged warm-up did: programs' materials compiled for the view, objects handed on for later. */
+export const warmInfo = { view: 0, later: 0 };
 
-/** A stand-in for the scene that hands renderer.compile only the drawable objects the camera can see. */
+/** What decides an object's program besides its material: the kind of object and its geometry's attributes. */
+function variantKey(object) {
+  const material = object.material;
+  const ids = Array.isArray(material) ? material.map((m) => m?.id).join('+') : material.id;
+  const g = object.geometry;
+  const attributes = g?.attributes ? Object.keys(g.attributes).sort().join(' ') : '';
+  const morph = g?.morphAttributes ? Object.keys(g.morphAttributes).length : 0;
+  return ids + '|' + object.type + (object.isInstancedMesh ? (object.instanceColor ? 'ic' : 'i') + (object.morphTexture ? 'm' : '') : '') + (object.isSkinnedMesh ? 's' : '') + (object.isBatchedMesh ? 'b' : '') + '|' + attributes + '|' + morph;
+}
+
+/**
+ * The scene's drawable objects that `seen` (inView) left out, one for each material and kind of object,
+ * shown ones first and then hidden ones, each group nearest the camera first.
+ */
+export function notInView(scene, camera, seen) {
+  const skip = new Set(), taken = new Set();
+  seen.traverse((object) => { skip.add(object); taken.add(variantKey(object)); });
+  const c = camera.matrixWorld.elements;
+  const rest = [];
+  const walk = (object, shown) => {
+    shown = shown && object.visible;
+    if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && object.material && !skip.has(object)) {
+      const key = variantKey(object);
+      if (!taken.has(key)) {
+        taken.add(key);
+        const e = object.matrixWorld.elements, b = object.geometry?.boundingSphere;
+        let x = e[12], y = e[13], z = e[14];
+        if (b) { const p = b.center; x += e[0] * p.x + e[4] * p.y + e[8] * p.z; y += e[1] * p.x + e[5] * p.y + e[9] * p.z; z += e[2] * p.x + e[6] * p.y + e[10] * p.z; }
+        rest.push({ object, shown, d: Math.hypot(x - c[12], y - c[13], z - c[14]) });
+      }
+    }
+    for (const child of object.children) walk(child, shown);
+  };
+  walk(scene, true);
+  rest.sort((a, b) => (a.shown === b.shown ? a.d - b.d : a.shown ? -1 : 1));
+  return rest.map((e) => e.object);
+}
+
+/**
+ * A stand-in for the scene that hands renderer.compile only the drawable objects the camera can see.
+ * It culls as three's draw does (2026-12-14: an object with no bounds yet used to count as seen, and so did
+ * one on a layer the camera does not show or with nothing to draw: 48 of 185 programs warmed for the view
+ * at the Ferry Building start were never drawn). The bounds three would work out in the first frame are
+ * worked out here.
+ */
 export function inView(scene, camera) {
   scene.updateMatrixWorld();
   camera.updateMatrixWorld();
   const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   const seen = [];
+  const drawn = (m) => m && m.visible !== false;
   const walk = (object) => {
     if (!object.visible) return;
-    if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && object.material) {
-      // (an object three would not cull, or one with no bounds yet, counts as seen)
+    if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && object.material && object.layers.test(camera.layers)
+      && (Array.isArray(object.material) ? object.material.some(drawn) : drawn(object.material)) && !(object.isInstancedMesh && object.count === 0)) {
+      // (an object three would not cull, or one whose bounds cannot be worked out, counts as seen)
       let hit = true;
-      try { if (object.frustumCulled && !object.isSprite && (object.geometry?.boundingSphere || object.boundingSphere)) hit = frustum.intersectsObject(object); } catch { hit = true; }
+      try {
+        if (object.frustumCulled && !object.isSprite) {
+          if (object.boundingSphere === null && typeof object.computeBoundingSphere === 'function') object.computeBoundingSphere(); // (instanced, skinned, batched)
+          else if (object.geometry && object.geometry.boundingSphere === null) object.geometry.computeBoundingSphere();
+          if (object.geometry?.boundingSphere || object.boundingSphere) hit = frustum.intersectsObject(object);
+        }
+      } catch { hit = true; }
       if (hit) seen.push(object);
     }
     for (const child of object.children) walk(child);
