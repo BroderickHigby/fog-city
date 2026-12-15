@@ -33,6 +33,7 @@ import { applyQuality, installQualityMenu } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { openingRigFiles } from './opening-rigs.mjs';
+import { cityLoadMs } from '../menu-starts/online.js';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -56,13 +57,13 @@ const NEAR_FIRST_M = 1500;
  * on a slow line it yields to the start's own files.
  */
 const EARLY_M = 400;
-// Retain the normal warm-up on fast connections. This is elapsed browser time,
-// including module evaluation, the world, and the cab, not a device-quality flag.
+// Start the warm-up budget when the city is requested. Taking time to choose a
+// platform must not defer the full landmark and walkers on a fast connection.
 const WARMUP_BUDGET_MS = 5200;
 let slowOpening = false;
 export function prioritizeStreet() {
   slowOpening = ON && !params.has('trailer') && !params.has('qa') &&
-    (navigator.connection?.saveData || performance.now() > WARMUP_BUDGET_MS);
+    (navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS);
   return slowOpening;
 }
 const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
