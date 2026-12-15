@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultScenarios, loadScenarios } from './run.mjs';
-import { memorySummary } from './scenarios/long.mjs';
+import { memorySummary, memoryVerdict } from './scenarios/long.mjs';
 
 test('long-mix and long-ride play only when --scenario names them', async () => {
   const all = await loadScenarios(), usual = defaultScenarios(all).map((s) => s.id);
@@ -24,4 +24,14 @@ test('the memory summary reads growth from the second sample (the city has settl
   assert.deepEqual([s.heapMB.ups, s.heapMB.downs], [3, 0]);
   assert.equal(s.textures.perTenMinutes, 0);
   assert.deepEqual(memorySummary([at(0, 100, 10)]), { samples: 1 });
+});
+
+test('a session whose probe measured too little fails, and so does a heap near the limit', () => {
+  const at = (t, heapMB) => ({ t, heapMB, heapLimitMB: 4000 });
+  const good = memorySummary(Array.from({ length: 31 }, (_, k) => at(k * 120, 600)));
+  assert.equal(memoryVerdict(good, { played: 3600, every: 120 }), null);
+  assert.match(memoryVerdict(memorySummary([at(0, 600)]), { played: 3600, failures: 29, error: 'Target closed', every: 120 }), /1 samples, fewer than 15 .*29 failed: Target closed/);
+  assert.match(memoryVerdict(memorySummary([]), { played: 100, every: 120 }), /0 samples, fewer than 2/);
+  assert.match(memoryVerdict(memorySummary([at(0, 600), at(120, 3500), at(240, 3500)]), { played: 240, every: 120 }), /3500 MB of the 4000 MB limit/);
+  assert.equal(memoryVerdict(good, { crashed: true, played: 3600 }), 'The tab crashed during the session');
 });

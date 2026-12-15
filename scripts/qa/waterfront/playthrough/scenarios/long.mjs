@@ -108,8 +108,10 @@ async function startProbe(s) {
     if (s.last.t < probe.next) return;
     probe.next = s.last.t + EVERY;
     probe.busyNow = true;
-    probe.sample().catch((e) => s.log('probe failed', String(e.message ?? e))).finally(() => { probe.busyNow = false; });
+    probe.sample().catch((e) => probe.failed(e)).finally(() => { probe.busyNow = false; });
   }, 3000);
+  probe.failures = 0; probe.lastError = null;
+  probe.failed = (e) => { probe.failures++; probe.lastError = String(e?.message ?? e).split('\n')[0]; s.log('probe failed', probe.lastError); };
   probe.stop = async () => { probe.stopped = true; clearInterval(probe.timer); if (probe.busy) await probe.busy.catch(() => {}); };
   return probe;
 }
@@ -132,6 +134,19 @@ export function memorySummary(samples) {
   const out = { samples: ok.length, fromT: first.t, toT: last.t, heapLimitMB: last.heapLimitMB };
   for (const [k, get] of Object.entries(keys)) out[k] = { ...grow(k, get), ...monotone(get) };
   return out;
+}
+
+/**
+ * Why the session's memory fails, or null. A probe that measured too little fails too (a run with no
+ * samples must not pass): at least half the samples that `played` game seconds should give.
+ */
+export function memoryVerdict(summary, { crashed = false, played = 0, failures = 0, error = null, every = EVERY } = {}) {
+  if (crashed) return 'The tab crashed during the session';
+  const wanted = Math.max(2, Math.floor(played / every / 2));
+  if (!(summary.samples >= wanted) || !summary.heapMB) return `The memory probe took ${summary.samples ?? 0} samples, fewer than ${wanted} for ${Math.round(played)} s of play (${failures} failed${error ? ': ' + error : ''})`;
+  const limit = summary.heapLimitMB ?? 4096;
+  if (summary.heapMB.max > .85 * limit) return `The heap after a garbage collection came to ${summary.heapMB.max} MB of the ${limit} MB limit`;
+  return null;
 }
 
 async function closeMenuIfOpen(s) { if ((await s.view()).menuOpen) await s.key('Escape'); }
@@ -298,17 +313,16 @@ function longScenario({ id, title, minutes, query, play }) {
       });
       if (!open.ok) return;
       const probe = await startProbe(s);
-      const phase = async (name, fn) => { probe.phase = name; await probe.sample(`${name}: start`).catch(() => {}); try { await fn(); } catch (e) { s.log('phase error', name, String(e.message ?? e)); } };
+      const phase = async (name, fn) => { probe.phase = name; await probe.sample(`${name}: start`).catch((e) => probe.failed(e)); try { await fn(); } catch (e) { s.log('phase error', name, String(e.message ?? e)); } };
       let crashed = false;
       try { await play(s, phase); } catch (e) { crashed = true; throw e; } finally {
-        if (!crashed && !s.crashed) await probe.sample('end').catch(() => {});
+        if (!crashed && !s.crashed) await probe.sample('end').catch((e) => probe.failed(e));
         await probe.stop();
         await s.step('Memory over the session', async () => {
           const summary = memorySummary(probe.samples);
-          const result = { summary, samples: probe.samples, sites: probe.sites };
-          const limit = summary.heapLimitMB ?? 4096;
-          if (s.crashed) throw new StepFailed('The tab crashed during the session', result);
-          if (summary.heapMB?.max > .85 * limit) throw new StepFailed(`The heap after a garbage collection came to ${summary.heapMB.max} MB of the ${limit} MB limit`, result);
+          const result = { summary, samples: probe.samples, sites: probe.sites, probeFailures: probe.failures, probeError: probe.lastError };
+          const why = memoryVerdict(summary, { crashed: s.crashed, played: s.last?.t ?? 0, failures: probe.failures, error: probe.lastError });
+          if (why) throw new StepFailed(why, result);
           return result;
         });
       }
