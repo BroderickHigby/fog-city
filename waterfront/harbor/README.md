@@ -36,7 +36,9 @@ harbor.update(car,seconds);   // car {x,z}; seconds: the drive's clock (main.js 
 
 - 7 draw calls: near and far boat meshes for sloops and motor boats (instanced), one dock mesh
   per harbor, one instanced pile mesh. Near boats add 2 shadow draws.
-- Boat motion runs in the vertex shader. High quality reflects the boats, docks and Fort Mason buildings into a 448 × 256 water reflection target near the harbor. Low quality animates two wave slopes and shades the water from the current sky and sun.
+- Boat motion and surface shading run in the boat shader (one program, `harbor-boat`); no textures.
+  On Medium and High the hulls also take the sunlight the water reflects onto them (below); Low
+  leaves that out. High quality reflects the boats, docks and Fort Mason buildings into a 448 × 256 water reflection target near the harbor. Low quality animates two wave slopes and shades the water from the current sky and sun.
 - The CPU re-sorts boats between near and far meshes only after the car moves 6 m (about 0.3 ms).
 - Near boats: within 115 m, at most 110. About 420 to 480 triangles each; far boats about 80.
 - The whole set is under 120,000 triangles from any point on Marina Boulevard.
@@ -47,6 +49,20 @@ Each boat heaves with a swell that crosses the harbor from the north-west, rolls
 yaws a little on its lines. Heave stays under 7 cm, roll under 2.5°, pitch under 1°, yaw under 2°.
 The swell follows the weather's wave strength. `motion.mjs` holds the function and the matching
 shader code.
+
+## Surfaces and light from the water
+
+Each vertex of the code-built boats carries its surface's roughness and metalness (`aSurface`,
+`SURFACES` in `models.js`): gloss gelcoat hulls (each boat a little newer or chalkier), smooth
+glass windows that mirror the sky, anodised aluminium masts and stainless rails, matte canvas,
+bottom paint and teak. Gloss gives way with distance so far hulls do not sparkle.
+
+`hull-light.mjs` lights the hull sides that face the sun's image in the water. Its strength is the
+water's Fresnel reflectance at the sun's elevation (2 % with a high sun, about 20 % in the
+morning, 80 % at dusk), it fades with height above the water as the reflecting water lies farther
+off (low at dusk, tall in the morning), it follows the sun's shadow on the hull, and ripples focus
+it into moving caustic lines that fade to their mean beyond 40 m. The test checks its energy,
+bounds and wrap, and that the shader mirrors the JavaScript.
 
 ## How the layout was made
 
@@ -83,5 +99,5 @@ and commercial map data are not used.
 ## Check
 
 ```sh
-node --test waterfront/harbor/harbor.spec-node.mjs
+node --test waterfront/harbor/harbor.spec-node.mjs waterfront/harbor/hull-light.spec-node.mjs
 ```
