@@ -45,7 +45,8 @@ export function createStreets(roads) {
     out[a].push({ e, to: b, back: false, length });
     if (!e.oneway) out[b].push({ e, to: a, back: true, length });
     near[a].push(b); near[b].push(a);
-    if (e.name && !FAST.has(e.kind)) { named[a] = 1; named[b] = 1; }
+    // (a corner is on a street people name: never only an alley, a service lane, a freeway or a ramp)
+    if (e.name && STRETCH.has(e.kind)) { named[a] = 1; named[b] = 1; }
   }
   // (the pieces of the graph, each node's piece number; the largest piece is where the cab drives)
   function findPieces() {
@@ -94,10 +95,15 @@ export function buildStreets(roads) {
   return s;
 }
 
-/** The name of a street at a node: the first named, slow, drivable edge out of it (or into it). */
+const RANK = Object.freeze({ arterial: 3, collector: 2, residential: 1 });
+/** The name of the street at a node: of the edges out of it, the main street's (an avenue before a side street). */
 export function streetAt(streets, i) {
-  for (const o of streets.out[i] ?? []) if (o.e.name && !FAST.has(o.e.kind)) return o.e.name;
-  return null;
+  let best = null, rank = 0;
+  for (const o of streets.out[i] ?? []) {
+    const r = RANK[o.e.kind] ?? 0;
+    if (o.e.name && r > rank) { best = o.e.name; rank = r; }
+  }
+  return best;
 }
 
 /**

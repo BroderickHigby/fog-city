@@ -40,17 +40,17 @@ const int = (v) => Math.max(0, Math.floor(num(v)));
  * { drive (the time to the next one runs), free (one may start), clock (a live one's clock runs), rushClock (a rush's
  * clock runs: also on the way to a rider), judge (the place may be judged: at the wheel) }.
  */
-export function gateOf(state, hudShown = true) {
+export function gateOf(state, hudShown = true, out = {}) {
   const s = state ?? {};
   const busy = Boolean(s.hold) || Boolean(s.shift) || Boolean(s.menu) || Boolean(s.intro);
   const playing = Boolean(s.driving) || Boolean(s.onFoot);
-  return {
-    drive: Boolean(s.driving) && !busy,
-    free: Boolean(s.free) && !busy && Boolean(hudShown),
-    clock: playing && !busy && !s.fare,
-    rushClock: playing && !busy && s.fare !== 'drop',
-    judge: Boolean(s.driving) && !busy,
-  };
+  // (filled into `out`: the frame reuses one object)
+  out.drive = Boolean(s.driving) && !busy;
+  out.free = Boolean(s.free) && !busy && Boolean(hudShown);
+  out.clock = playing && !busy && !s.fare;
+  out.rushClock = playing && !busy && s.fare !== 'drop';
+  out.judge = Boolean(s.driving) && !busy;
+  return out;
 }
 
 // ---------------------------------------------------------------- the record

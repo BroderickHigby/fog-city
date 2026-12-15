@@ -36,7 +36,7 @@ const TONE = Object.freeze({ coral: '#ff8a6b', blue: '#62b8ff', violet: '#b99bff
  */
 export const KINDS = Object.freeze({
   driveby: {
-    id: 'driveby', label: 'Drive-by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
+    id: 'driveby', toneName: 'coral', label: 'Drive-by', ask: 'Get there', glyph: '!', tone: TONE.coral, weight: 3,
     lines: [
       ['Food-truck rally', 'A robot food-truck rally on {street}. The trucks are lost. Be there in {clock}.'],
       ['Seed-round party', 'Two founders raised $40 million for an app that writes thank-you notes. Their party on {street} ends in {clock}.'],
@@ -47,7 +47,7 @@ export const KINDS = Object.freeze({
     ],
   },
   slow: {
-    id: 'slow', label: 'Slow zone', ask: 'Under 15 mph', glyph: 'S', tone: TONE.blue, weight: 2,
+    id: 'slow', toneName: 'blue', label: 'Slow zone', ask: 'Under 15 mph', glyph: 'S', tone: TONE.blue, weight: 2,
     lines: [
       ['Launch line', 'The line for the Halo Ring 2 (the Halo Ring 1, in beige) runs down {street}. Drive the blocks under 15 mph, no bumps.'],
       ['Street fair', 'A street fair on {street}: kettle corn, vinyl and a booth selling a subscription to the kettle corn. Under 15 mph through it.'],
@@ -57,7 +57,7 @@ export const KINDS = Object.freeze({
     ],
   },
   convoy: {
-    id: 'convoy', label: 'Convoy', ask: 'Lead the way', glyph: 'C', tone: TONE.violet, weight: 2,
+    id: 'convoy', toneName: 'violet', label: 'Convoy', ask: 'Lead the way', glyph: 'C', tone: TONE.violet, weight: 2,
     lines: [
       ['Lost robotaxi', 'Robotaxi Unit 7 is lost and too proud to ask. Lead it: three stops in order, from {street}.'],
       ['Investor tour', 'A VC wants a "ground truth" tour of blocks he only knows from a slide. Three stops in order, from {street}.'],
@@ -66,7 +66,7 @@ export const KINDS = Object.freeze({
     ],
   },
   photo: {
-    id: 'photo', label: 'Photo op', ask: 'Snap it', glyph: 'P', tone: TONE.pink, weight: 2,
+    id: 'photo', toneName: 'pink', label: 'Photo op', ask: 'Snap it', glyph: 'P', tone: TONE.pink, weight: 2,
     lines: [
       ['{sight} photo op', 'A growth hacker needs {sight} for a slide called "Why SF". Take the photo in {clock}.'],
       ['{sight} photo op', 'An AI art startup wants one real photo of {sight} to learn from. Take it in {clock}.'],
@@ -78,7 +78,7 @@ export const KINDS = Object.freeze({
     ],
   },
   hotspot: {
-    id: 'hotspot', label: 'Hot spot', ask: 'Double XP', glyph: '2', tone: TONE.gold, weight: 2,
+    id: 'hotspot', toneName: 'gold', label: 'Hot spot', ask: 'Double XP', glyph: '2', tone: TONE.gold, weight: 2,
     lines: [
       ['Hot spot: {challenge}', '{challenge} is trending on a leaderboard app with no other features. Double XP for a run in {clock}.'],
       ['Hot spot: {challenge}', 'A scout from a self-driving startup is watching {challenge}. Double XP for a run in {clock}.'],
@@ -86,7 +86,7 @@ export const KINDS = Object.freeze({
     ],
   },
   rush: {
-    id: 'rush', label: 'Rush', ask: 'Pick up a rider', glyph: 'R', tone: TONE.mint, weight: 2,
+    id: 'rush', toneName: 'mint', label: 'Rush', ask: 'Pick up a rider', glyph: 'R', tone: TONE.mint, weight: 2,
     lines: [
       ['Demo day rush', 'Demo day just ended in {district}: riders everywhere. Pick one up there in {clock} for a bonus.'],
       ['All-hands rush', 'A 900-person all-hands just let out in {district}. Nobody read the agenda. Pick up a rider there in {clock}.'],
