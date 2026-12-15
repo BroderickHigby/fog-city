@@ -11,6 +11,7 @@
 // the sky come out exactly as they would on the canvas, display-ready; the passes here only finish it.
 import * as T from 'three';
 import { GRADE_GLSL } from './grade.mjs';
+import { HAZE_LAYER_GLSL, HAZE_UNIFORM } from './haze.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -191,6 +192,8 @@ uniform sampler2D tAo;
 ${AO_RESOLVE}
 uniform vec2 uTexel;
 uniform vec4 uFinish;   // ao on (0/1), ao power, sharpen, fog density
+uniform vec4 uHazeView; // the camera's height (m), the world's up in view space (the haze layer, look/haze.js)
+${HAZE_LAYER_GLSL}
 uniform vec4 uGrade;    // contrast, saturation, roll-off, dither codes (look/grade.mjs)
 uniform float uDebug;   // 1: show the occlusion alone
 vec3 toLin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
@@ -208,7 +211,10 @@ void main() {
     float d = texture2D(tDepth, vUv).x;
     if (d < 0.99999) {
       float dist = -viewZAt(vUv);
-      float fog = 1.0 - exp(-pow(uFinish.w * dist, 2.0));
+      // the fog as the scene's chunk takes it (look/haze.js): along the ray, at the layer's mean density
+      vec3 vp = viewPos(vUv, -dist);
+      float hazeD = uFinish.w * length(vp) * wfHazeMean(uHazeView.x, uHazeView.x + dot(vp, uHazeView.yzw));
+      float fog = 1.0 - exp(-hazeD * hazeD);
       vec3 lin = toLin(c);
       // (?lookDebug=ao shows the grey occlusion as applied, without the colour bounce)
       occlusion = aoFactor(vUv, dist, uDebug > 0.5 ? vec3(0.0) : lin, uFinish.y);
@@ -289,7 +295,8 @@ export function createPost(renderer, settings) {
   const depthUniforms = () => ({ tDepth: { value: null }, uClip: { value: new T.Vector2() }, uTan: { value: new T.Vector2() } });
   const blurPass = pass(BLUR_FRAG, { ...depthUniforms(), tAo: { value: null }, uStep: { value: new T.Vector2() } });
   const composite = pass(COMPOSITE_FRAG, { ...depthUniforms(), tColor: { value: null }, tAo: { value: null }, uTexel: { value: new T.Vector2() },
-    uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector4(1, 1, 0, 0) }, uDebug: { value: 0 } });
+    uFinish: { value: new T.Vector4() }, uGrade: { value: new T.Vector4(1, 1, 0, 0) }, uDebug: { value: 0 },
+    uHazeView: { value: new T.Vector4(0, 0, 1, 0) }, wfHaze: HAZE_UNIFORM });
   Object.assign(composite.material.uniforms, { uAoSize: { value: new T.Vector4(1, 1, 1, 1) }, uBounce: { value: 0 } });
   let size = [0, 0, 0, 0];
 
@@ -372,6 +379,8 @@ export function createPost(renderer, settings) {
     c.uBounce.value = s.ao.bounce ?? 0;
     c.uTexel.value.set(1 / w, 1 / h);
     c.uFinish.value.set(aoOn ? 1 : 0, s.ao.power, s.sharpen, fogDensity);
+    const vm = camera.matrixWorldInverse.elements;   // (its second column: the world's up in view space)
+    c.uHazeView.value.set(camera.matrixWorld.elements[13], vm[4], vm[5], vm[6]);
     // (no dither into the cinema passes: they add their own grain)
     c.uGrade.value.set(s.grade.contrast, s.grade.saturation, s.grade.rolloff ?? 0, out ? 0 : s.grade.dither ?? 0);
     c.uDebug.value = s.debug === 'ao' ? 1 : 0;

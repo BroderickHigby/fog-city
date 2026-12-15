@@ -234,7 +234,7 @@ test('the composite pass: tone mapping happens once (in the materials), the fini
   assert.equal(m.toneMapped, false);
   assert.ok(m.fragmentShader.includes(GRADE_GLSL));
   for (const chunk of ['tonemapping_fragment', 'colorspace_fragment', 'toneMapping(', 'linearToOutputTexel']) assert.ok(!m.fragmentShader.includes(chunk), chunk);
-  assert.deepEqual(Object.keys(m.uniforms).sort(), ['tAo', 'tColor', 'tDepth', 'uAoSize', 'uBounce', 'uClip', 'uDebug', 'uFinish', 'uGrade', 'uTan', 'uTexel'], 'no uniforms beyond the occlusion resolve (ue/ambient-occlusion)');
+  assert.deepEqual(Object.keys(m.uniforms).sort(), ['tAo', 'tColor', 'tDepth', 'uAoSize', 'uBounce', 'uClip', 'uDebug', 'uFinish', 'uGrade', 'uHazeView', 'uTan', 'uTexel', 'wfHaze'], 'no uniforms beyond the occlusion resolve (ue/ambient-occlusion) and its haze fade (haze-seams)');
   assert.deepEqual(m.uniforms.uGrade.value.toArray(), [SHIPPED.contrast, SHIPPED.saturation, SHIPPED.rolloff, SHIPPED.dither]);
   near(m.uniforms.uFinish.value.z, s.sharpen, 0);
   // into the cinema passes: the same grade, no dither

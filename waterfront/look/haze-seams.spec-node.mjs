@@ -175,3 +175,35 @@ test('the bridge and the headland beside it stand in one air (morning, from the 
   // now the bridge is the hill (the same function and numbers: the first test)
   near(airAmount(d, h, w.land, layer), hill, 0, 'bridge');
 });
+
+test('the ambient occlusion fades with the same haze the scene fog takes (look/post.js)', async () => {
+  const { createPost } = await import('./post.js');
+  const { HAZE_UNIFORM, HAZE_LAYER_GLSL } = await import('./haze.js');
+  const made = [];
+  const renderer = { shadowMap: { type: T.PCFShadowMap, enabled: true }, capabilities: {}, setRenderTarget() {}, render(sc) { made.push(sc.children[0].material); } };
+  const s = lookSettings('high');
+  const post = createPost(renderer, () => s);
+  post.resize(320, 200);
+  // Coit Tower's top, looking down toward the Ferry Building
+  const camera = new T.PerspectiveCamera(50, 1.6, 1, 30000);
+  camera.position.set(-1045, 155, -735); camera.lookAt(-420, 40, 520); camera.updateMatrixWorld();
+  post.finish(camera, 0.0002);
+  const composite = made.at(-1);
+  assert.equal(composite.uniforms.wfHaze, HAZE_UNIFORM, 'the one haze uniform every fogged material shares');
+  assert.ok(composite.fragmentShader.includes(HAZE_LAYER_GLSL) && !composite.fragmentShader.includes('wfHazeColour'), 'the layer alone');
+  assert.ok(!/pow\(uFinish\.w \* dist, 2\.0\)/.test(composite.fragmentShader), 'not the old depth-only fog');
+  const [camY, ux, uy, uz] = composite.uniforms.uHazeView.value.toArray();
+  near(camY, 155, 1e-9, 'camera height');
+  // a world point, in view space: the pass's height offset is the world's, its length the ray
+  const p = new T.Vector3(-300, 8, 900), vp = p.clone().applyMatrix4(camera.matrixWorldInverse);
+  near(vp.x * ux + vp.y * uy + vp.z * uz, p.y - camY, 1e-6, 'height offset');
+  near(vp.length(), p.distanceTo(camera.position), 1e-6, 'ray distance');
+  // the fade's fog is the chunk's: the same density, ray and layer (look/haze.js hazeMean)
+  const layer = hazeLook('morning');
+  writeHaze(HAZE_UNIFORM.value, { layer });
+  const fade = fogAmount(0.0002, vp.length(), hazeMean(camY, camY + (p.y - camY), layer));
+  const chunk = fogAmount(0.0002, p.distanceTo(camera.position), hazeMean(camera.position.y, p.y, layer));
+  near(fade, chunk, 1e-9, 'AO fade = scene fog');
+  assert.ok(fade < fogAmount(0.0002, -vp.z), 'from the tower the old depth-only fade took more occlusion away than the haze does');
+  HAZE_UNIFORM.value.fill(0);
+});

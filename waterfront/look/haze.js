@@ -32,16 +32,9 @@ import { hazeLook } from './settings.js';
 // wfHaze[1..4].rgb: the display colour's change as a cubic in c, the cosine of the compass angle between the
 // pixel's direction and the sun's (the constant term less the view's average); wfHaze[1].w, wfHaze[2].w: the
 // sun's compass direction (x, z), unit or zero.
-export const HAZE_GLSL = /* glsl */ `
+// (haze-seams) the layer alone (a pass without the fog colour: look/post.js fades its occlusion with it)
+export const HAZE_LAYER_GLSL = /* glsl */ `
 uniform vec4 wfHaze[ 5 ];
-vec3 wfHazeColour( vec3 rel, vec3 base ) {
-	vec2 h = rel.xz;
-	float c = dot( h, vec2( wfHaze[ 1 ].w, wfHaze[ 2 ].w ) ) * inversesqrt( max( dot( h, h ), 1e-8 ) );
-	vec3 dev = wfHaze[ 1 ].rgb + c * ( wfHaze[ 2 ].rgb + c * ( wfHaze[ 3 ].rgb + c * wfHaze[ 4 ].rgb ) );
-	// a display colour: a pass that writes linear light (the harbour mirror) keeps the plain fog colour
-	dev *= step( 0.6, linearToOutputTexel( vec4( 0.5 ) ).r );
-	return clamp( base + dev, 0.0, 1.0 );
-}
 float wfHazeF( float y, vec4 k ) {
 	return min( y, k.z ) + ( 1.0 - exp( - max( y - k.z, 0.0 ) * k.y ) ) / k.y;
 }
@@ -52,6 +45,15 @@ float wfHazeMean( float y1, float y2 ) {
 	float dy = y2 - y1;
 	float m = abs( dy ) > 1.0 ? ( wfHazeF( y2, k ) - wfHazeF( y1, k ) ) / dy : exp( - max( 0.5 * ( y1 + y2 ) - k.z, 0.0 ) * k.y );
 	return mix( 1.0, m, k.x );
+}
+`;
+export const HAZE_GLSL = /* glsl */ `${HAZE_LAYER_GLSL}vec3 wfHazeColour( vec3 rel, vec3 base ) {
+	vec2 h = rel.xz;
+	float c = dot( h, vec2( wfHaze[ 1 ].w, wfHaze[ 2 ].w ) ) * inversesqrt( max( dot( h, h ), 1e-8 ) );
+	vec3 dev = wfHaze[ 1 ].rgb + c * ( wfHaze[ 2 ].rgb + c * ( wfHaze[ 3 ].rgb + c * wfHaze[ 4 ].rgb ) );
+	// a display colour: a pass that writes linear light (the harbour mirror) keeps the plain fog colour
+	dev *= step( 0.6, linearToOutputTexel( vec4( 0.5 ) ).r );
+	return clamp( base + dev, 0.0, 1.0 );
 }
 `;
 
