@@ -91,7 +91,8 @@ async function playOne(job, o, url, log) {
   } catch (error) {
     // (a fault of the run itself, outside any step: the browser died, the time ran out)
     const entry = { name: 'The run itself', ok: false, error: String(error.message ?? error).split('\n')[0], stack: String(error.stack ?? '').split('\n').slice(0, 5).join(' | ') };
-    if (session) { entry.picture = await session.picture('run-fault').catch(() => null); session.steps.push(entry); }
+    // (the entry first: a picture of a hung tab can take its full time, and the fault must be in the record anyway)
+    if (session) { session.steps.push(entry); entry.picture = await session.picture('run-fault').catch(() => null); }
     else return { name, scenario: job.scenario.id, seed: job.seed, skill: job.skill, result: 'fail', failedSteps: [entry.name], steps: [entry], findings: [], errors: [], pictures: [], trace: [], simSeconds: 0, wallSeconds: +((Date.now() - started) / 1000).toFixed(1) };
   } finally {
     clearTimeout(timer);
