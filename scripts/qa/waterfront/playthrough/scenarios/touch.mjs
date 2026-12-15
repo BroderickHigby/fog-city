@@ -22,7 +22,8 @@ const device = (name) => ({ viewport: DEVICES[name].viewport, context: contextFo
 
 /** Boot on a device and get the touch player's hands ready. Returns the player. */
 async function open(s, name, query) {
-  const v = await s.boot(query);
+  // (PT_TOUCH_QUERY='{"thumbhelp":"0"}': an extra address parameter, to compare a game option)
+  const v = await s.boot({ ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
   const hands = await new TouchPlayer(s, name).start();
   s.hands = hands;
   const coarse = await s.eval(() => matchMedia('(pointer: coarse)').matches);

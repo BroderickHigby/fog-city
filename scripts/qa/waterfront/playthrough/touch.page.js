@@ -115,6 +115,12 @@ pt.sticks = sticks;
 // ------------------------------------------------------------------ the layout look
 function visibleControl(el) {
   if (!el.getClientRects().length || el.closest('[hidden]') || el.closest('[inert]')) return false;
+  // (inside a closed fold: laid out, not shown; its summary is the control)
+  const fold = el.closest('details:not([open])');
+  if (fold && !el.closest('summary')) return false;
+  // (an open Menu is a dialog over the game: only its own controls and the Menu button count then)
+  const menu = document.getElementById('options');
+  if (menu && !menu.hidden && !menu.contains(el) && el.id !== 'menu') return false;
   const st = getComputedStyle(el);
   if (st.visibility === 'hidden' || st.pointerEvents === 'none') return false;
   if (el.disabled) return false;
