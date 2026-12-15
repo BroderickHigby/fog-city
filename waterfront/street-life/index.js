@@ -32,6 +32,8 @@ import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
 import { overlapsVehicleHeight } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
+import { popFade, popFadeMaterial } from '../pop-in-fade/index.js';
+import { streetLifeFade, STREET_LIFE_CLASSES as FADE } from '../pop-in-fade/fade.mjs';
 
 /** 3D distances (camera to piece) at which each form shows. */
 // (carNear 80 -> 170, first-race polish 2026-12-03: past 80 m a kerb car was the 20-triangle far form, a plain dark
@@ -85,6 +87,9 @@ export function createStreetLife(parent, options = {}) {
   const kit = buildKit();
   const names = Object.keys(kit);
   const material = streetLifeMaterial();
+  // Pieces dissolve in at their range, and a far form takes over from its near form by a dither (pop-in-fade/).
+  const fade = popFade.on ? streetLifeFade(RANGES, REFRESH_M) : null;
+  if (fade) popFadeMaterial(material, { bands: fade.bands, metric: 'xyz', classOf: 'batch' });
   const vertices = names.reduce((s, n) => s + kit[n].vertexCount, 0), indices = names.reduce((s, n) => s + kit[n].idx.length, 0);
   const make = (count, name, shadows) => {
     const mesh = new THREE.BatchedMesh(count, vertices, indices, material);
@@ -245,8 +250,8 @@ export function createStreetLife(parent, options = {}) {
     return out;
   }
 
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-  function put(set, piece, p) {
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Vector4();
+  function put(set, piece, p, fadeClass = FADE.none) {
     if (set.used >= set.capacity) return;
     const gid = set.ids.get(piece);
     if (gid === undefined) return;
@@ -256,7 +261,7 @@ export function createStreetLife(parent, options = {}) {
     carEuler(p);
     m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
-    set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
+    set.mesh.setColorAt(i, col.set(p.color[0], p.color[1], p.color[2], fadeClass)); // (alpha: the fade class)
     set.mesh.setVisibleAt(i, true);
   }
   // (the kit's frame has the nose at +z, so a struck car's rock, in the taxi's frame, turns the other way)
@@ -286,7 +291,7 @@ export function createStreetLife(parent, options = {}) {
     const beforeNear = near.used, beforeFar = far.used;
     near.used = 0; far.used = 0; drawGen++;
     let cars = 0, nearTris = 0, farTris = 0;
-    const close = [];
+    const close = [], blend = []; // blend: far forms drawn beside their near form to dissolve between them (pop-in-fade/)
     const count = (set, piece) => { if (set === near) nearTris += tris.get(piece) ?? 0; else farTris += tris.get(piece) ?? 0; };
     const reach = Math.max(RANGES.facadeFar, RANGES.carFar) + 360;
     const zone = realCarZone(cx, cz), realNear = zone?.range ?? RANGES.realNear;
@@ -296,14 +301,16 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(tcx - cx, tcz - cz) > reach) continue;
       for (const p of t.pieces) {
         const d = Math.hypot(p.x - cx, p.y - cy, p.z - cz);
-        if (d < (SMALL.has(p.piece) ? RANGES.smallNear : RANGES.facadeNear)) { put(near, p.piece, p); count(near, p.piece); }
-        else if (p.far && d < RANGES.facadeFar) { put(far, p.far, p); count(far, p.far); }
+        const small = SMALL.has(p.piece), nearR = small ? RANGES.smallNear : RANGES.facadeNear;
+        if (d < nearR) { put(near, p.piece, p, small ? FADE.small : FADE.facade); count(near, p.piece); if (p.far && fade && d >= fade.farFrom.facade) blend.push(p); }
+        else if (p.far && d < RANGES.facadeFar) { put(far, p.far, p, FADE.facadeFar); count(far, p.far); }
       }
       for (const c of t.cars) {
         if (kept(c)) continue;
         const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
         if (d < realNear) { close.push([d, c]); cars++; }
-        else if (d < RANGES.carNear) { put(near, c.piece, c); count(near, c.piece); cars++; } else if (d < RANGES.carFar) { put(far, c.far, c); count(far, c.far); cars++; }
+        else if (d < RANGES.carNear) { put(near, c.piece, c, FADE.car); count(near, c.piece); cars++; if (fade && d >= fade.farFrom.car) blend.push(c); }
+        else if (d < RANGES.carFar) { put(far, c.far, c, FADE.carFar); count(far, c.far); cars++; }
       }
     }
     // Real models for the nearest REAL_CAR_MAX; a car whose model is still loading keeps the kit car.
@@ -313,6 +320,8 @@ export function createStreetLife(parent, options = {}) {
     for (const [, c] of close) {
       if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); } else { put(near, c.piece, c); count(near, c.piece); }
     }
+    // Last, so they never take a regular far form's slot; a car keeps its near slot for a shove.
+    for (const p of blend) { const slot = p.slot; put(far, p.far, p, p.half ? FADE.carFar : FADE.facadeFar); count(far, p.far); if (p.half) p.slot = slot; }
     finish(near, beforeNear); finish(far, beforeFar);
     shown.near = near.used; shown.far = far.used; shown.cars = cars; shown.nearTris = nearTris; shown.farTris = farTris;
     const r = real.info(); shown.realCars = r.shown; shown.realTris = r.triangles; shown.realModels = r.models;
