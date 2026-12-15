@@ -41,8 +41,62 @@ jobs:
       - name: Representative drive, bundle, scene and grounding tests
         run: pnpm test:visionos
 
-  apple:
-    name: Build and test on the visionOS simulator
+  kit:
+    name: Swift drive kit and visionOS compile (Intel Mac)
+    # Hosted arm64 Macs were not acquired for this repo on Dec 15 (GitHub capacity): the kit's
+    # tests and a visionOS device compile run on an Intel Mac too, so a stalled arm64 queue
+    # does not hide compile errors.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Export the Embarcadero scene from the game
+        run: node visionos/tools/export-scene.mjs
+      - name: Pick the newest Xcode with the visionOS SDK
+        run: |
+          for app in $(ls -d /Applications/Xcode*.app | sort -rV); do
+            if DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | grep -q -E "xros|xrsimulator"; then
+              sudo xcode-select -s "$app"; break
+            fi
+          done
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i -E "xr|vision" || echo "no visionOS SDK in this image"
+          xcrun simctl list runtimes | grep -i -E "vision|xros" || echo "no visionOS simulator runtime yet"
+          sw_vers; uname -m
+      - name: Swift drive kit tests (macOS host, the game's code under JavaScriptCore)
+        run: swift test --package-path visionos/FogCityDriveKit 2>&1 | tee "$RUNNER_TEMP/kit-tests.log"
+      - name: Tick timing with JavaScriptCore's JIT off (the headset runs JSC without JIT in apps)
+        if: ${{ !cancelled() }}
+        env:
+          JSC_useJIT: "false"
+        run: swift test --package-path visionos/FogCityDriveKit --filter DriveCoreTests/testATickFitsWellInsideAFrame 2>&1 | grep -E "JSC tick|passed|failed" || true
+      - name: Compile the app for visionOS (device SDK, unsigned)
+        if: ${{ !cancelled() }}
+        run: |
+          if ! xcodebuild -showsdks | grep -q xros; then echo "::warning::no visionOS SDK on this image; app compile left to the arm64 job"; exit 0; fi
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          cd visionos/FogCityVision && xcodegen
+          status=0
+          xcodebuild build -project FogCityVision.xcodeproj -scheme FogCityVision \
+            -destination 'generic/platform=visionOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build-device.log" 2>&1 || status=$?
+          grep -E "error:|warning: .*/visionos/|\*\* BUILD" "$RUNNER_TEMP/build-device.log" | head -300 || true
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: visionos-kit-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
+
+  simulator:
+    name: Build, test and drive on the visionOS simulator (Apple silicon)
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -58,21 +112,14 @@ jobs:
       - name: Pick the newest Xcode with the visionOS SDK
         run: |
           for app in $(ls -d /Applications/Xcode*.app | sort -rV); do
-            if DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | grep -q xrsimulator; then
+            if DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | grep -q -E "xros|xrsimulator"; then
               sudo xcode-select -s "$app"; break
             fi
           done
           xcodebuild -version
-          xcodebuild -showsdks | grep -i -E "xr|vision" || true
+          xcodebuild -showsdks | grep -i -E "xr|vision" || echo "no visionOS SDK in this image"
           xcrun simctl list runtimes | grep -i -E "vision|xros" || echo "no visionOS simulator runtime yet"
-          sw_vers
-      - name: Swift drive kit tests (macOS host, the game's code under JavaScriptCore)
-        run: swift test --package-path visionos/FogCityDriveKit 2>&1 | tee "$RUNNER_TEMP/kit-tests.log"
-      - name: Tick timing with JavaScriptCore's JIT off (the headset runs JSC without JIT in apps)
-        if: ${{ !cancelled() }}
-        env:
-          JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter DriveCoreTests/testATickFitsWellInsideAFrame 2>&1 | grep -E "JSC tick|passed|failed" || true
+          sw_vers; uname -m
       - name: Generate the Xcode project
         if: ${{ !cancelled() }}
         run: |
