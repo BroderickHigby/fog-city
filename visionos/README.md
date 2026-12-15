@@ -170,4 +170,6 @@ preview's sky is rotated (preview only).
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the
 corrected junction records the slice carries. At Washington St and Broadway those patches are
-what covers the median the tile ribbons leave open.
+what covers the median the tile ribbons leave open. The route's kerbs and sidewalk slabs are
+`waterfront/curbs.mjs` `curbGeometry` over the same curb segments the core's tyres touch (the
+web game's sidewalk finishes are not carried over yet); side-street kerbs are not drawn.

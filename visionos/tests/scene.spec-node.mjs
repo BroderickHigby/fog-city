@@ -23,13 +23,16 @@ test('the committed scene.json is what the exporter makes from the game files no
   assert.deepEqual(Object.keys(committed.files).sort(), [...fresh.files.keys()].sort());
 });
 
-test("junctions carry the web game's asphalt patch, crosswalks and stop bars", () => {
+test("junctions carry the web game's asphalt patch, crosswalks and stop bars, and the route its kerbs", () => {
   const city = readFCMesh(fresh.files.get('city.fcm'));
   const node = city.header.nodes.find((n) => n.name === 'junctions');
   assert.ok(node, 'a junctions node');
   const names = node.parts.map((p) => city.header.materials[p.material].name);
   assert.ok(names.includes('road-paint'), 'crosswalk and stop bar paint');
   assert.ok(names.some((n) => /^road-\d/.test(n)), 'asphalt patches in the road materials');
+  const curbs = city.header.nodes.find((n) => n.name === 'curbs');
+  assert.ok(curbs, "the route's kerbs and sidewalk slabs");
+  assert.deepEqual([...new Set(curbs.parts.map((p) => city.header.materials[p.material].name.replace(/-.*/, '')))], ['curb']);
   const slice = JSON.parse(sliceText);
   for (const id of ['n24572000', 'n24570000']) assert.ok(slice.markings.junctions.some((j) => j.id === id), `${id} (Washington St, Broadway) corrected junction`);
 });

@@ -25,6 +25,8 @@ import { SLICE_FILE } from './export-slice.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
+import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
+import { createDriveCore } from '../core/drive-core.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -330,6 +332,36 @@ async function exportCity(slice) {
       parts.set(mat, gather(paint, Array.from({ length: paint.indices.length / 3 }, (_, f) => f), { uv: () => [0, 0] }));
     }
     nodes.push({ name: 'junctions', parts: [...parts.entries()].sort(([a], [b]) => a - b).map(([material, p]) => ({ material, ...p })) });
+  }
+
+  // The route's kerbs and sidewalk slabs, as the web game draws them (waterfront/roadside.js:
+  // curbGeometry over the route's curb segments), from the very segments the core's tyres touch.
+  const segments = createDriveCore(slice).curbs.segments ?? [];
+  if (segments.length) {
+    const g = curbGeometry(segments);
+    const src = { pos: g.positions, nrm: smoothNormals(g.positions, g.indices), indices: Array.from(g.indices) };
+    const lin = (hex) => { const v = parseInt(hex.slice(1), 16); return [16, 8, 0].map((k) => ((v >> k) & 255) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); };
+    const stone = Object.fromEntries(Object.entries(CURB_COLORS).map(([k, hex]) => [k, lin(hex)]));
+    const kindOf = (v) => {
+      const c = [g.colors[v * 3], g.colors[v * 3 + 1], g.colors[v * 3 + 2]];
+      let best = 'side', d = Infinity;
+      for (const [k, s] of Object.entries(stone)) { const e = Math.hypot(c[0] - s[0], c[1] - s[1], c[2] - s[2]); if (e < d) { d = e; best = k; } }
+      return best;
+    };
+    const mats = {
+      top: material('curb-top', () => ({ base: base(stone.top), roughness: 0.92, metallic: 0, baseTex: groundTex })),
+      seam: material('curb-seam', () => ({ base: base(stone.seam), roughness: 0.92, metallic: 0, baseTex: groundTex })),
+      side: material('curb-side', () => ({ base: base(stone.side), roughness: 0.95, metallic: 0, baseTex: null })),
+    };
+    const byMat = new Map();
+    for (let f = 0; f < src.indices.length / 3; f++) {
+      const kinds = [0, 1, 2].map((k) => kindOf(src.indices[f * 3 + k]));
+      const kind = kinds.includes('seam') ? 'seam' : kinds.includes('top') && src.nrm[src.indices[f * 3] * 3 + 1] > 0.7 ? 'top' : 'side';
+      (byMat.get(mats[kind]) ?? byMat.set(mats[kind], []).get(mats[kind])).push(f);
+    }
+    const parts = [...byMat.entries()].sort(([a], [b]) => a - b)
+      .map(([mat, tris]) => ({ material: mat, ...gather(src, tris, { uv: (v) => [src.pos[v * 3] / 2, -src.pos[v * 3 + 2] / 2] }) }));
+    nodes.push({ name: 'curbs', parts });
   }
   return { file: writeFCMesh({ materials, images, nodes, meta: { kind: 'city', slice: slice.sliceId } }), materials: materials.length, chunks: nodes.length };
 }
