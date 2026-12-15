@@ -151,7 +151,7 @@ export function createWetPavement(options = {}) {
     fcWpPlane: { value: new T.Vector4(0, 1, 0, 0) },
     fcWpFade: { value: new T.Vector4(opt.heightFade[0], opt.heightFade[1], opt.distanceFade[0], opt.distanceFade[1]) },
     fcWpState: { value: new T.Vector4(0, 0, 0, 1) },
-    fcWpSize: { value: new T.Vector2(4, 4) },
+    fcWpSize: { value: new T.Vector4(4, 4, 0.5, 0.5) },
     fcWpWet: { value: 0 },
   };
   const patches = roadMaterials.map((m) => installRoadPatch(m, uniforms));
@@ -301,7 +301,9 @@ export function createWetPavement(options = {}) {
     stats.culled = hidden.length - excluded.length;
     stats.draws = renderer.info.render.calls;
     stats.triangles = renderer.info.render.triangles;
-    uniforms.fcWpSize.value.copy(size);
+    // The image size, and its uv per radian (the projection's scale: the oblique clip changes only its z row).
+    const e = mirror.projectionMatrix.elements;
+    uniforms.fcWpSize.value.set(size.x, size.y, e[0] / 2, e[5] / 2);
     uniforms.fcWpState.value.z = Math.floor(Math.log2(Math.max(size.x, size.y)));
     return true;
   }
@@ -382,6 +384,7 @@ export function createWetPavement(options = {}) {
         // What the road shader reads now: water masks on, and the local image's weight.
         shading: { masks: uniforms.fcWpState.value.x, image: +uniforms.fcWpState.value.y.toFixed(3) }, materials: roadMaterials.map((m) => m.name),
         target: { width: target.width, height: target.height, samples: target.samples, mips,
+          uvPerRadian: [+uniforms.fcWpSize.value.z.toFixed(4), +uniforms.fcWpSize.value.w.toFixed(4)],
           // Colour with mips, plus multisampled colour and depth (or one depth buffer without MSAA).
           bytes: Math.round(target.width * target.height * 4 * (4 / 3 + (target.samples ? 2 * target.samples : 1))) },
         timer: Boolean(timer), roadSegments: offRoad?.segments ?? 0, surface: { ...surface.stats },
