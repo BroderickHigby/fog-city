@@ -85,7 +85,9 @@ function cameraLooking(azDeg, fov = 50, aspect = 16 / 9) {
   return cam;
 }
 
-test('after the look, the Low sun and sky light equal what Medium shows', async () => {
+// (env-balance 2026-12-15: Low keeps the light balance the presets were tuned with; Medium and up count the sky once
+// with the sky light map, look/sky-fill.spec-node.mjs, so their sun and map multipliers differ on clear and dusk)
+test('after the look, the Low sun and sky light equal the full presets at Low\'s balance', async () => {
   globalThis.window ??= undefined;
   const { createLook } = await import('./look/index.js');
   const renderer = fakeRenderer();
@@ -98,7 +100,7 @@ test('after the look, the Low sun and sky light equal what Medium shows', async 
     sky.setWeather(id);
     sky.update(0.016, cam, 1);
     look.render(scene, cam);
-    const w = weatherLook(lookSettings('medium'), id), full = resolvePreset(PRESETS[id]);
+    const w = weatherLook(lookSettings('low'), id), full = resolvePreset(PRESETS[id]);
     const sun = scene.getObjectByName('atmosphere-sun'), hemi = scene.getObjectByName('atmosphere-hemisphere');
     assert.equal(sky.weather, id);
     assert.equal(sun.intensity, w.sun, `${id}: the look found the Low sun`);
