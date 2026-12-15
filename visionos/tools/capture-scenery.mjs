@@ -1,0 +1,721 @@
+// Scenery for the visionOS drive, taken from the web game itself: the game boots in a headless
+// Chromium (its own modules, assets and placement code, served by Vite), the taxi is put down at
+// stations along the slice's route, and at each station the static meshes the game draws within
+// reach of the road are read out of its three.js scene: street trees and palms, signal poles and
+// heads, signs, lamps, benches, bollards, hydrants, the Embarcadero's facades and pier sheds, roof
+// detail, the F-line's track and wires, public art. They are baked to world space, grouped into
+// 150 m chunks by material, and written as one FCMesh file the app draws next to the city.
+//
+// Detail: the headset draws a long stretch of the drive at once, in both eyes, so repeated street
+// things come at the game's lighter tiers: street trees at their far level, furniture and bike
+// stations at LOD1, the roadside lamps without their close-up (LOD0) batch, palms at the middle tier.
+//
+// Left out, because the scene exporter draws them from the same sources (and tests their grounding)
+// or because they move: the tile ground, roads and building blocks, the landmarks, the far city,
+// junction paint, vehicles, people, streetcars and cable cars, boats, race and effect props, night
+// lights, decals and anything drawn with a custom shader (sky, water).
+//
+//   node visionos/tools/capture-scenery.mjs            capture and write Resources/Scenery/<id>/
+//   node visionos/tools/capture-scenery.mjs --check    the committed scenery.json matches the inputs
+//   options: --stations=<n> (first n stations only, for a quick look), --port=<vite port>,
+//            --detail (print the triangles of every captured object)
+//
+// scenery.fcm (tens of MB) is not committed: CI and the Xcode pre-build step capture it. scenery.json
+// records what it was captured from (the git trees of the inputs) and what it holds.
+import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { encodePNG, writeFCMesh } from './fcmesh.mjs';
+import { SLICE_FILE } from './export-slice.mjs';
+import { createDriveCore } from '../core/drive-core.mjs';
+
+const root = new URL('../../', import.meta.url);
+const ROOT_PATH = fileURLToPath(root);
+export const SCENERY_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scenery/${id}/`, root);
+export const SCENERY_FORMAT = 'fog-city-vision-scenery';
+export const SCENERY_FORMAT_VERSION = 1;
+/** What the capture reads: the game's code and assets, and this tool. */
+const INPUTS = ['waterfront', 'src/render', 'src/io', 'src/geo', 'public/models', 'public/tiles/sf', 'public/textures', 'visionos/tools/capture-scenery.mjs', 'visionos/tools/fcmesh.mjs'];
+const STATION_M = 100;
+const REACH_M = 75;
+const CHUNK_M = 150;
+const MAX_TEXTURE = 1024;
+/** The app draws a chunk while its square is within this of the cab (FogCityDriveKit SceneryCulling). */
+const DRAW_M = 450;
+const MAX_COLOURS = 6;
+
+/** Git object ids of the inputs: the committed trees of the game's folders, and the tools' own files as they are. */
+export function inputTrees() {
+  const out = {};
+  for (const path of INPUTS) {
+    const file = path.endsWith('.mjs');
+    try {
+      out[path] = execFileSync('git', file ? ['hash-object', path] : ['rev-parse', `HEAD:${path}`], { cwd: ROOT_PATH, encoding: 'utf8' }).trim();
+    } catch { out[path] = null; }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// In the page: what to take, and reading it out of three.js.
+
+/** Runs in the game's page (no closures: Playwright sends the source). */
+function pageCapture({ station, reach }) {
+  const cap = window.__cap;
+  const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
+  const Matrix4 = scene.matrixWorld.constructor, Vector3 = scene.position.constructor;
+  cap.seen ??= new Set(); cap.sentGeo ??= new Set(); cap.sentMat ??= new Set(); cap.sentTex ??= new Map();
+  const EXCLUDE_TOP = /^(night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|cab|Cab)/;
+  // people (vertex-animated walkers) and the close-up ('hero', lod0) twins of furniture the far set also has
+  const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian|:hero:|lod0\b|-lod0|:lod0/;
+  const FURNITURE_LOD = /^(street-furniture|street-furniture-kit)$/;
+  const EXCLUDE_CITY = /^(landmarks|far|street-life:real-cars|sf:sky|water)/;
+  const TILE_BASE = /^t-?\d+_-?\d+$/;
+  // the roadside lamps' close-up batch (LOD0) draws copies of the far batch's nearest lamps (waterfront/street-lamp-models.js)
+  const LAMP_NEAR = /^waterfront-.+-near$/;
+  // a street tree at its near or hero level: the far level's crown and trunk instead (src/render/foliage.ts levels 0, 1, 2)
+  const TREE_LEVEL = /^(sf:foliage:[^:]+):([0-2]):(bark|leaves)$/;
+  const out = { objects: [], geometries: {}, materials: {}, textures: {} };
+  const MAX = 1024;
+  const b64 = (typed) => {
+    const bytes = new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const visible = (o) => { for (let p = o; p; p = p.parent) if (p.visible === false) return false; return true; };
+  const path = (o) => { const names = []; for (let p = o; p && p !== scene; p = p.parent) names.unshift(p.name || ''); return names; };
+  const taken = (names, o) => {
+    const top = names[0];
+    if (!top) return false;
+    if (EXCLUDE_TOP.test(top) || LAMP_NEAR.test(top)) return false;
+    if (names.some((n) => EXCLUDE_ANY.test(n)) || EXCLUDE_ANY.test(o.name)) return false;
+    // street furniture comes in close and far sets; the far one (lod1) is plenty from the seat
+    if (FURNITURE_LOD.test(top) && !/lod1/.test(names.join('/') + o.name)) return false;
+    // bike-share stations: the far model (*_lod1.glb, a third of the triangles; waterfront/bike-share-layer.js)
+    if (top === 'bike-share') return /_lod1/.test(names.join('/') + '/' + o.name);
+    if (top === 'streetcars') return /^streetcar-(track|overhead)/.test(names[1] ?? '');
+    if (top === 'waterfront-city') {
+      const sub = names[1] ?? '';
+      if (EXCLUDE_CITY.test(sub)) return false;
+      if (/^tile:/.test(sub) && TILE_BASE.test(names[2] ?? '')) return false;
+      if (sub === 'street-detail' && /^road paint/.test(names[2] ?? o.name)) return false;
+    }
+    return true;
+  };
+  const usable = (m) => m && !m.isShaderMaterial && !m.isRawShaderMaterial && !m.isPointsMaterial && !m.isLineBasicMaterial && !m.isSpriteMaterial
+    && !(m.isMeshBasicMaterial && m.transparent) && m.visible !== false && !(m.transparent && m.opacity < 0.05) && !m.isShadowMaterial;
+  const attr = (a, size) => {
+    if (!a) return null;
+    const out = new Float32Array(a.count * size);
+    const n = Math.min(size, a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) out[i * size + k] = a.getComponent(i, k);
+    if (size === 4 && a.itemSize === 3) for (let i = 0; i < a.count; i++) out[i * 4 + 3] = 1;
+    return out;
+  };
+  const textureOf = (t) => {
+    if (!t) return null;
+    // (a picture still loading is asked for again at the next station, with its material)
+    if (cap.sentTex.has(t.uuid)) return t.uuid;
+    let ok = false;
+    try {
+      const im = t.image;
+      if (!t.isCompressedTexture && im && (im.width > 0) && !t.isDataArrayTexture && !t.isData3DTexture) {
+        const scale = Math.min(1, MAX / Math.max(im.width, im.height));
+        const w = Math.max(1, Math.round(im.width * scale)), h = Math.max(1, Math.round(im.height * scale));
+        const canvas = new OffscreenCanvas(w, h);
+        const ctx = canvas.getContext('2d');
+        if (im.data) {
+          // a DataTexture: RGBA bytes
+          const src = new OffscreenCanvas(im.width, im.height);
+          const rgba = new Uint8ClampedArray(im.width * im.height * 4);
+          const d = im.data, ch = d.length / (im.width * im.height);
+          for (let i = 0; i < im.width * im.height; i++) {
+            const v = (k) => (d instanceof Float32Array ? Math.round(Math.min(1, Math.max(0, d[i * ch + k])) * 255) : d[i * ch + k]);
+            rgba[i * 4] = v(0); rgba[i * 4 + 1] = ch > 1 ? v(1) : v(0); rgba[i * 4 + 2] = ch > 2 ? v(2) : v(0); rgba[i * 4 + 3] = ch > 3 ? v(3) : 255;
+          }
+          src.getContext('2d').putImageData(new ImageData(rgba, im.width, im.height), 0, 0);
+          ctx.drawImage(src, 0, 0, w, h);
+        } else ctx.drawImage(im, 0, 0, w, h);
+        const px = ctx.getImageData(0, 0, w, h).data;
+        let alpha = false;
+        for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { alpha = true; break; }
+        out.textures[t.uuid] = { w, h, alpha, canvas };
+        t.updateMatrix?.();
+        out.textures[t.uuid].meta = { flipY: t.flipY, matrix: Array.from(t.matrix.elements), wrapS: t.wrapS, wrapT: t.wrapT, channel: t.channel ?? 0, name: t.name || '' };
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (ok) cap.sentTex.set(t.uuid, true);
+    return ok ? t.uuid : null;
+  };
+  const material = (m) => {
+    if (!cap.sentMat.has(m.uuid)) {
+      let missing = false;
+      const texture = (t) => { const id = textureOf(t); if (t && !id) missing = true; return id; };
+      const c = m.color ?? { r: 1, g: 1, b: 1 };
+      const e = m.emissive ?? { r: 0, g: 0, b: 0 }, ei = m.emissiveIntensity ?? 1;
+      out.materials[m.uuid] = {
+        name: m.name || m.type, type: m.type,
+        color: [c.r, c.g, c.b], opacity: m.opacity ?? 1,
+        roughness: m.roughness ?? (m.isMeshBasicMaterial ? 1 : 0.8), metalness: m.metalness ?? 0,
+        emissive: [e.r * ei, e.g * ei, e.b * ei],
+        map: texture(m.map), normalMap: texture(m.normalMap), normalScale: m.normalScale ? m.normalScale.x : 1,
+        roughnessMap: texture(m.roughnessMap), metalnessMap: texture(m.metalnessMap), emissiveMap: texture(m.emissiveMap),
+        alphaTest: m.alphaTest ?? 0, transparent: !!m.transparent, side: m.side ?? 0, vertexColors: !!m.vertexColors,
+        clearcoat: m.clearcoat ?? 0, basic: !!m.isMeshBasicMaterial,
+      };
+      // sent again from a later station if a picture was not there yet (the bake keeps the last)
+      if (!missing) cap.sentMat.add(m.uuid);
+    }
+    return m.uuid;
+  };
+  const geometry = (g) => {
+    if (!cap.sentGeo.has(g.uuid)) {
+      cap.sentGeo.add(g.uuid);
+      const a = g.attributes;
+      out.geometries[g.uuid] = {
+        position: b64(attr(a.position, 3)),
+        normal: a.normal ? b64(attr(a.normal, 3)) : null,
+        uv: a.uv ? b64(attr(a.uv, 2)) : null,
+        uv1: a.uv1 ? b64(attr(a.uv1, 2)) : null,
+        color: a.color ? b64(attr(a.color, 4)) : null,
+        index: g.index ? b64(Uint32Array.from({ length: g.index.count }, (_, i) => g.index.getX(i))) : null,
+        count: a.position.count,
+        groups: (g.groups ?? []).map(({ start, count, materialIndex }) => ({ start, count, materialIndex })),
+        drawRange: [g.drawRange.start, Number.isFinite(g.drawRange.count) ? g.drawRange.count : null],
+      };
+    }
+    return g.uuid;
+  };
+
+  const sx = station.x, sz = station.z;
+  const v = new Vector3(), m4 = new Matrix4(), w = new Matrix4();
+  const r1 = (x) => Math.round(x * 10) / 10;
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!o.isMesh || o.isSprite || o.isSkinnedMesh || o.isBatchedMesh || !visible(o)) return;
+    const names = path(o);
+    if (!taken(names, o)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (!mats.some(usable)) return;
+    let g = o.geometry;
+    const level = TREE_LEVEL.exec(o.name);
+    if (level && level[2] !== '1') g = o.parent?.getObjectByName(`${level[1]}:1:${level[3]}`)?.geometry ?? g;
+    if (!g?.attributes?.position || g.attributes.position.count === 0) return;
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) return;
+    g.boundingSphere || g.computeBoundingSphere();
+    const pathKey = names.join('/');
+    const instances = [];
+    if (o.isInstancedMesh) {
+      const colours = o.instanceColor;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m4);
+        w.multiplyMatrices(o.matrixWorld, m4);
+        v.copy(g.boundingSphere.center).applyMatrix4(w);
+        if (Math.hypot(v.x - sx, v.z - sz) > reach) continue;
+        // the same tree or pole seen from two stations, whichever detail tier it had (palms: "... 1")
+        const key = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${Math.round(w.elements[12] * 2)},${Math.round(w.elements[13] * 2)},${Math.round(w.elements[14] * 2)}`;
+        if (cap.seen.has(key)) continue;
+        cap.seen.add(key);
+        instances.push({ m: Array.from(w.elements), c: colours ? [colours.getX(i), colours.getY(i), colours.getZ(i)] : null });
+      }
+    } else {
+      v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
+      const scale = o.matrixWorld.getMaxScaleOnAxis();
+      if (Math.hypot(v.x - sx, v.z - sz) - g.boundingSphere.radius * scale > reach) return;
+      const key = `${pathKey}|${r1(v.x)},${r1(v.y)},${r1(v.z)}`;
+      if (cap.seen.has(key)) return;
+      cap.seen.add(key);
+      instances.push({ m: Array.from(o.matrixWorld.elements), c: null });
+    }
+    if (!instances.length) return;
+    out.objects.push({
+      path: pathKey, name: o.name || '', instanced: !!o.isInstancedMesh,
+      radius: g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(),
+      center: o.isInstancedMesh ? null : (v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld), [v.x, v.y, v.z]),
+      geometry: geometry(g),
+      materials: mats.map((m) => (usable(m) ? material(m) : null)),
+      instances,
+    });
+  });
+  // images last, as PNG data URLs (async)
+  return (async () => {
+    for (const [id, t] of Object.entries(out.textures)) {
+      // (JPEG unless the image has alpha: the pack is read on device, size matters more than the last bit)
+      const blob = await t.canvas.convertToBlob(t.alpha ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.9 });
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      out.textures[id] = { w: t.w, h: t.h, alpha: t.alpha, bytes: b64(buf), mime: blob.type, ...t.meta };
+    }
+    return out;
+  })();
+}
+
+// ---------------------------------------------------------------------------------------------
+// In Node: baking what the page sent into chunks.
+
+const fromB64 = (s, Type) => { if (!s) return null; const b = Buffer.from(s, 'base64'); return new Type(b.buffer, b.byteOffset, b.byteLength / Type.BYTES_PER_ELEMENT); };
+
+class Grow {
+  constructor(Type = Float32Array) { this.Type = Type; this.a = new Type(1024); this.n = 0; }
+  push(...v) { if (this.n + v.length > this.a.length) { const b = new this.Type(Math.max(this.a.length * 2, this.n + v.length)); b.set(this.a.subarray(0, this.n)); this.a = b; } for (const x of v) this.a[this.n++] = x; }
+  get array() { return this.a.subarray(0, this.n); }
+}
+
+function linearToSrgb(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055; }
+
+/** The shared colour palette is PALETTE x PALETTE texels. */
+const PALETTE = 256;
+
+
+/** k-means over RGB triples (a few iterations from spread seeds), for vertex colours: RealityKit has none. */
+function cluster(colours, k) {
+  const n = colours.length / 3;
+  if (n === 0) return { centres: [], label: new Uint16Array(0) };
+  const key = (i) => `${Math.round(colours[i * 3] * 64)},${Math.round(colours[i * 3 + 1] * 64)},${Math.round(colours[i * 3 + 2] * 64)}`;
+  const distinct = new Map();
+  for (let i = 0; i < n; i++) { const q = key(i); if (!distinct.has(q)) distinct.set(q, i); }
+  const label = new Uint16Array(n);
+  if (distinct.size <= k) {
+    const idx = new Map([...distinct.keys()].map((q, j) => [q, j]));
+    const centres = [...distinct.values()].map((i) => [colours[i * 3], colours[i * 3 + 1], colours[i * 3 + 2]]);
+    for (let i = 0; i < n; i++) label[i] = idx.get(key(i));
+    return { centres, label };
+  }
+  const seeds = [...distinct.values()];
+  let centres = [];
+  for (let j = 0; j < k; j++) { const i = seeds[Math.floor((j + 0.5) * seeds.length / k)]; centres.push([colours[i * 3], colours[i * 3 + 1], colours[i * 3 + 2]]); }
+  for (let it = 0; it < 8; it++) {
+    const sum = centres.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < n; i++) {
+      let best = 0, bd = Infinity;
+      for (let j = 0; j < centres.length; j++) { const c = centres[j]; const d = (c[0] - colours[i * 3]) ** 2 + (c[1] - colours[i * 3 + 1]) ** 2 + (c[2] - colours[i * 3 + 2]) ** 2; if (d < bd) { bd = d; best = j; } }
+      label[i] = best; const s = sum[best]; s[0] += colours[i * 3]; s[1] += colours[i * 3 + 1]; s[2] += colours[i * 3 + 2]; s[3]++;
+    }
+    centres = centres.map((c, j) => (sum[j][3] ? [sum[j][0] / sum[j][3], sum[j][1] / sum[j][3], sum[j][2] / sum[j][3]] : c));
+  }
+  return { centres, label };
+}
+
+/** Big aggregate meshes (a tile's relief, a district's kerbs) are cut to the corridor triangle by triangle. */
+const AGGREGATE_M = 150;
+
+/** { key: [instances, triangles] }, the most triangles first. */
+const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
+
+export function bake(captures, { chunk = CHUNK_M, corridor = null } = {}) {
+  const geometries = new Map(), materials = new Map(), textures = new Map();
+  const objects = [];
+  for (const c of captures) {
+    for (const [id, g] of Object.entries(c.geometries)) geometries.set(id, g);
+    for (const [id, m] of Object.entries(c.materials)) materials.set(id, m);
+    for (const [id, t] of Object.entries(c.textures)) textures.set(id, t);
+    objects.push(...c.objects);
+  }
+  const decoded = new Map();
+  const geo = (id) => {
+    if (decoded.has(id)) return decoded.get(id);
+    const g = geometries.get(id);
+    const d = {
+      position: fromB64(g.position, Float32Array), normal: fromB64(g.normal, Float32Array), uv: fromB64(g.uv, Float32Array),
+      color: fromB64(g.color, Float32Array), index: fromB64(g.index, Uint32Array), count: g.count, groups: g.groups, drawRange: g.drawRange,
+    };
+    if (!d.index || d.index.length === 0) d.index = Uint32Array.from({ length: d.count }, (_, i) => i);
+    if (!d.normal) {
+      // three computes these for its own lighting when a file has none; do the same (smooth by index)
+      const nrm = new Float32Array(d.count * 3), p = d.position, ix = d.index;
+      for (let t = 0; t + 2 < ix.length; t += 3) {
+        const a = ix[t] * 3, b = ix[t + 1] * 3, cc = ix[t + 2] * 3;
+        const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[cc] - p[a], vy = p[cc + 1] - p[a + 1], vz = p[cc + 2] - p[a + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        for (const q of [a, b, cc]) { nrm[q] += nx; nrm[q + 1] += ny; nrm[q + 2] += nz; }
+      }
+      for (let i = 0; i < d.count; i++) { const l = Math.hypot(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) || 1; nrm[i * 3] /= l; nrm[i * 3 + 1] /= l; nrm[i * 3 + 2] /= l; }
+      d.normal = nrm;
+    }
+    decoded.set(id, d);
+    return d;
+  };
+  // buckets: chunk -> material -> geometry streams (with a colour factor per vertex)
+  const buckets = new Map();
+  const bucket = (ck, mid) => {
+    let byMat = buckets.get(ck); if (!byMat) buckets.set(ck, (byMat = new Map()));
+    let b = byMat.get(mid); if (!b) byMat.set(mid, (b = { pos: new Grow(), nrm: new Grow(), uv: new Grow(), col: new Grow(), idx: new Grow(Uint32Array), hasUv: false }));
+    return b;
+  };
+  let triangles = 0, instances = 0, skipped = 0;
+  const counts = new Map(), detail = new Map();
+  const tally = (map, key, tris) => { const c = map.get(key) ?? { instances: 0, triangles: 0 }; c.instances++; c.triangles += tris; map.set(key, c); };
+  for (const o of objects) {
+    const g = geo(o.geometry);
+    const ranges = g.groups.length ? g.groups : [{ start: 0, count: g.index.length, materialIndex: 0 }];
+    for (const inst of o.instances) {
+      const m = inst.m;
+      const aggregate = !o.instanced && o.radius > AGGREGATE_M;
+      const centre = o.instanced || !o.center ? [m[12], m[13], m[14]] : o.center;
+      if (corridor && !aggregate && !corridor(centre[0], centre[2])) { skipped++; continue; }
+      instances++;
+      const before = triangles;
+      const det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
+      // normal matrix: inverse transpose of the upper 3x3
+      const a00 = m[0], a01 = m[1], a02 = m[2], a10 = m[4], a11 = m[5], a12 = m[6], a20 = m[8], a21 = m[9], a22 = m[10];
+      const id = det || 1;
+      const n00 = (a11 * a22 - a12 * a21) / id, n01 = (a12 * a20 - a10 * a22) / id, n02 = (a10 * a21 - a11 * a20) / id;
+      const n10 = (a02 * a21 - a01 * a22) / id, n11 = (a00 * a22 - a02 * a20) / id, n12 = (a01 * a20 - a00 * a21) / id;
+      const n20 = (a01 * a12 - a02 * a11) / id, n21 = (a02 * a10 - a00 * a12) / id, n22 = (a00 * a11 - a01 * a10) / id;
+      const chunkOf = (x, z) => `${Math.floor(x / chunk)}_${Math.floor(z / chunk)}`;
+      const own = chunkOf(centre[0], centre[2]);
+      for (const r of ranges) {
+        const mid = o.materials[r.materialIndex ?? 0];
+        if (!mid) continue;
+        const mat = materials.get(mid);
+        const tex = mat.map ? textures.get(mat.map) : (mat.normalMap ? textures.get(mat.normalMap) : null);
+        const tm = tex?.matrix ?? null;
+        const flip = tex ? tex.flipY === false : false;
+        const flipWinding = (det < 0) !== (mat.side === 1);
+        const end = Math.min(g.index.length, r.start + r.count);
+        // one vertex table per chunk this range lands in (an aggregate spreads over several)
+        const into = new Map();
+        const sink = (ck) => {
+          let s = into.get(ck);
+          if (!s) { const b = bucket(ck, mid); into.set(ck, (s = { b, remap: new Map(), base: b.pos.n / 3 })); }
+          return s;
+        };
+        const vert = (s, vi) => {
+          let j = s.remap.get(vi);
+          if (j !== undefined) return j;
+          const b = s.b;
+          j = s.base + s.remap.size; s.remap.set(vi, j);
+          const p = g.position, x = p[vi * 3], y = p[vi * 3 + 1], z = p[vi * 3 + 2];
+          b.pos.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+          const nx = g.normal[vi * 3], ny = g.normal[vi * 3 + 1], nz = g.normal[vi * 3 + 2];
+          let wx = n00 * nx + n10 * ny + n20 * nz, wy = n01 * nx + n11 * ny + n21 * nz, wz = n02 * nx + n12 * ny + n22 * nz;
+          const l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l;
+          b.nrm.push(wx, wy, wz);
+          if (g.uv) {
+            let u = g.uv[vi * 2], w = g.uv[vi * 2 + 1];
+            if (tm) { const u2 = tm[0] * u + tm[3] * w + tm[6], w2 = tm[1] * u + tm[4] * w + tm[7]; u = u2; w = w2; }
+            b.uv.push(u, flip ? 1 - w : w); b.hasUv = true;
+          } else b.uv.push(0, 0);
+          let cr = 1, cg = 1, cb = 1;
+          if (mat.vertexColors && g.color) { cr = g.color[vi * 4]; cg = g.color[vi * 4 + 1]; cb = g.color[vi * 4 + 2]; }
+          if (inst.c) { cr *= inst.c[0]; cg *= inst.c[1]; cb *= inst.c[2]; }
+          b.col.push(cr, cg, cb);
+          return j;
+        };
+        for (let t = r.start; t + 2 < end; t += 3) {
+          let ck = own;
+          if (aggregate) {
+            const p = g.position, a = g.index[t] * 3, bb = g.index[t + 1] * 3, c3 = g.index[t + 2] * 3;
+            const x = (p[a] + p[bb] + p[c3]) / 3, y = (p[a + 1] + p[bb + 1] + p[c3 + 1]) / 3, z = (p[a + 2] + p[bb + 2] + p[c3 + 2]) / 3;
+            const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+            if (corridor && !corridor(wx, wz)) continue;
+            ck = chunkOf(wx, wz);
+          }
+          const s = sink(ck);
+          const i0 = vert(s, g.index[t]), i1 = vert(s, g.index[t + 1]), i2 = vert(s, g.index[t + 2]);
+          if (flipWinding) s.b.idx.push(i0, i2, i1); else s.b.idx.push(i0, i1, i2);
+          triangles++;
+        }
+      }
+      tally(counts, o.path.split('/').slice(0, 2).join('/'), triangles - before);
+      tally(detail, `${o.path}|${o.name}`, triangles - before);
+    }
+  }
+  // materials and images for the file
+  const images = [], imageIndex = new Map();
+  const image = (id) => {
+    if (!id || !textures.has(id)) return null;
+    if (!imageIndex.has(id)) { const t = textures.get(id); imageIndex.set(id, images.length); images.push({ bytes: Buffer.from(t.bytes, 'base64'), mime: t.mime, name: t.name || id.slice(0, 8) }); }
+    return imageIndex.get(id);
+  };
+  // A material per source material and colour, shared by every source material that comes out the
+  // same (the game clones materials freely): fewer materials, and fewer parts once a chunk merges them.
+  const fcMaterials = [], fcIndex = new Map(), fcContent = new Map(), fcNames = [];
+  const fcMaterial = (mid, colour) => {
+    const key = `${mid}|${colour.map((c) => c.toFixed(3)).join(',')}`;
+    if (fcIndex.has(key)) return fcIndex.get(key);
+    const m = materials.get(mid);
+    const tex = m.map ? textures.get(m.map) : null;
+    const cut = m.alphaTest > 0 ? m.alphaTest : (tex?.alpha && !m.transparent ? 0.5 : 0);
+    const out = {
+      name: m.name,
+      base: [m.color[0] * colour[0], m.color[1] * colour[1], m.color[2] * colour[2], m.transparent ? m.opacity : 1],
+      baseTex: image(m.map),
+      metallic: m.basic ? 0 : m.metalness,
+      roughness: m.basic ? 1 : m.roughness,
+      ...(m.roughnessMap ? { mrTex: image(m.roughnessMap) } : {}),
+      ...(m.normalMap ? { normalTex: image(m.normalMap), normalScale: m.normalScale } : {}),
+      ...(m.emissive.some((e) => e > 0) ? { emissive: m.emissive, emissiveTex: image(m.emissiveMap) } : {}),
+      ...(m.basic ? { emissive: [m.color[0] * colour[0] * 0.6, m.color[1] * colour[1] * 0.6, m.color[2] * colour[2] * 0.6], emissiveTex: image(m.map) } : {}),
+      ...(m.transparent && !cut ? { alpha: 'blend' } : cut ? { alpha: 'mask', cutoff: cut } : {}),
+      ...(m.side === 2 || cut ? { doubleSided: true } : {}),
+      ...(m.clearcoat > 0 ? { clearcoat: m.clearcoat } : {}),
+      ...(tex && (tex.wrapS === 1001 && tex.wrapT === 1001) ? { wrap: 'clamp' } : {}),
+    };
+    const { name, ...look } = out;
+    const content = JSON.stringify(look);
+    if (!fcContent.has(content)) { fcContent.set(content, fcMaterials.length); fcMaterials.push(out); fcNames.push(new Set()); }
+    fcIndex.set(key, fcContent.get(content));
+    fcNames[fcIndex.get(key)].add(m.name);
+    return fcIndex.get(key);
+  };
+  // Untextured opaque materials draw their colours from one shared palette image instead: each
+  // triangle samples one texel (its colour: material colour times its vertices' and instance's
+  // colours), so a chunk needs one part per surface look (roughness, metal, sides, glow) however
+  // many colours and source materials it holds. RealityKit draws a part per material; this keeps
+  // the headset's draw count down.
+  const paletteable = (m) => !m.map && !m.normalMap && !m.roughnessMap && !m.metalnessMap && !m.emissiveMap && !m.transparent && !(m.alphaTest > 0);
+  const palette = { colours: new Map(), image: -1 };
+  const paletteTexel = (r, g, b) => {
+    // 8-bit sRGB in steps of 4 (the palette image's encoding)
+    const q = (c) => Math.min(252, Math.round(linearToSrgb(Math.min(1, Math.max(0, c))) * 255 / 4) * 4);
+    const key = (q(r) << 16) | (q(g) << 8) | q(b);
+    let i = palette.colours.get(key);
+    if (i === undefined) {
+      i = palette.colours.size;
+      if (i >= PALETTE * PALETTE) throw new Error('scenery palette full');
+      palette.colours.set(key, i);
+    }
+    return i;
+  };
+  const paletteMaterial = (mid) => {
+    const m = materials.get(mid);
+    if (palette.image < 0) { palette.image = images.length; images.push({ bytes: null, mime: 'image/png', name: 'palette' }); }
+    const q = (x) => Math.round(x * 10) / 10;
+    const glow = m.basic ? [0.6, 0.6, 0.6] : m.emissive.some((e) => e > 0) ? m.emissive.map((e) => Math.round(e * 100) / 100) : null;
+    const out = {
+      name: 'palette', base: [1, 1, 1, 1], baseTex: palette.image, filter: 'nearest', wrap: 'clamp',
+      metallic: m.basic ? 0 : q(m.metalness), roughness: m.basic ? 1 : q(m.roughness),
+      ...(glow ? { emissive: glow, ...(m.basic ? { emissiveTex: palette.image } : {}) } : {}),
+      ...(m.side === 2 ? { doubleSided: true } : {}),
+      ...(m.clearcoat > 0 ? { clearcoat: q(m.clearcoat) } : {}),
+    };
+    const content = JSON.stringify(out);
+    if (!fcContent.has(content)) { fcContent.set(content, fcMaterials.length); fcMaterials.push(out); fcNames.push(new Set()); }
+    const index = fcContent.get(content);
+    fcNames[index].add(m.name);
+    return index;
+  };
+  /** One part per material in a chunk. */
+  const mergeParts = (parts) => {
+    const byMaterial = new Map();
+    for (const p of parts) { const list = byMaterial.get(p.material) ?? []; list.push(p); byMaterial.set(p.material, list); }
+    return [...byMaterial.entries()].sort((a, b) => a[0] - b[0]).map(([material, list]) => {
+      if (list.length === 1) return list[0];
+      const uvs = list.some((p) => p.uvs);
+      const pos = new Grow(), nrm = new Grow(), uv = new Grow(), idx = new Grow(Uint32Array);
+      for (const p of list) {
+        const base = pos.n / 3;
+        for (const x of p.positions) pos.push(x);
+        for (const x of p.normals) nrm.push(x);
+        if (uvs) { if (p.uvs) for (const x of p.uvs) uv.push(x); else for (let i = 0; i < p.positions.length / 3; i++) uv.push(0, 0); }
+        for (const i of p.indices) idx.push(base + i);
+      }
+      return { material, positions: pos.array, normals: nrm.array, uvs: uvs ? uv.array : null, indices: idx.array };
+    });
+  };
+  const nodes = [];
+  for (const ck of [...buckets.keys()].sort()) {
+    const parts = [];
+    for (const [mid, b] of [...buckets.get(ck).entries()].sort((a, b2) => (a[0] < b2[0] ? -1 : 1))) {
+      const pos = b.pos.array, nrm = b.nrm.array, uv = b.uv.array, col = b.col.array, idx = b.idx.array;
+      const source = materials.get(mid);
+      if (paletteable(source)) {
+        const p = { map: new Map(), pos: new Grow(), nrm: new Grow(), uv: new Grow(), idx: new Grow(Uint32Array) };
+        const [mr, mg, mb] = source.color;
+        for (let t = 0; t < idx.length; t += 3) {
+          const a = idx[t] * 3, b2 = idx[t + 1] * 3, c3 = idx[t + 2] * 3;
+          const texel = paletteTexel(mr * (col[a] + col[b2] + col[c3]) / 3, mg * (col[a + 1] + col[b2 + 1] + col[c3 + 1]) / 3, mb * (col[a + 2] + col[b2 + 2] + col[c3 + 2]) / 3);
+          const u = ((texel % PALETTE) + 0.5) / PALETTE, v = 1 - (Math.floor(texel / PALETTE) + 0.5) / PALETTE;
+          for (let k = 0; k < 3; k++) {
+            const vi = idx[t + k], key = vi * PALETTE * PALETTE + texel;
+            let j = p.map.get(key);
+            if (j === undefined) { j = p.pos.n / 3; p.map.set(key, j); p.pos.push(pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2]); p.nrm.push(nrm[vi * 3], nrm[vi * 3 + 1], nrm[vi * 3 + 2]); p.uv.push(u, v); }
+            p.idx.push(j);
+          }
+        }
+        parts.push({ material: paletteMaterial(mid), positions: p.pos.array, normals: p.nrm.array, uvs: p.uv.array, indices: p.idx.array });
+        continue;
+      }
+      const { centres: raw, label } = cluster(col, MAX_COLOURS);
+      // (quantised, so chunks share materials: 1/32 steps in linear light)
+      const centres = raw.map((c) => c.map((x) => Math.round(x * 32) / 32));
+      if (centres.length <= 1) {
+        parts.push({ material: fcMaterial(mid, centres[0] ?? [1, 1, 1]), positions: pos, normals: nrm, uvs: b.hasUv ? uv : null, indices: idx });
+        continue;
+      }
+      // one part per colour: a triangle takes its first vertex's colour
+      const per = centres.map(() => ({ map: new Map(), pos: new Grow(), nrm: new Grow(), uv: new Grow(), idx: new Grow(Uint32Array) }));
+      for (let t = 0; t < idx.length; t += 3) {
+        const p = per[label[idx[t]]];
+        for (let k = 0; k < 3; k++) {
+          const vi = idx[t + k];
+          let j = p.map.get(vi);
+          if (j === undefined) { j = p.pos.n / 3; p.map.set(vi, j); p.pos.push(pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2]); p.nrm.push(nrm[vi * 3], nrm[vi * 3 + 1], nrm[vi * 3 + 2]); p.uv.push(uv[vi * 2], uv[vi * 2 + 1]); }
+          p.idx.push(j);
+        }
+      }
+      per.forEach((p, j) => { if (p.idx.n) parts.push({ material: fcMaterial(mid, centres[j]), positions: p.pos.array, normals: p.nrm.array, uvs: b.hasUv ? p.uv.array : null, indices: p.idx.array }); });
+    }
+    nodes.push({ name: `scenery:${ck}`, parts: mergeParts(parts) });
+  }
+  fcMaterials.forEach((m, i) => { m.name = (m.name === 'palette' ? 'palette: ' : '') + [...fcNames[i]].sort().join(', '); });
+  if (palette.image >= 0) {
+    const rgb = new Uint8Array(PALETTE * PALETTE * 3);
+    for (const [key, i] of palette.colours) rgb.set([key >> 16, (key >> 8) & 255, key & 255], i * 3);
+    images[palette.image].bytes = encodePNG(PALETTE, PALETTE, 3, rgb);
+  }
+  return { materials: fcMaterials, images, nodes, stats: { triangles, instances, skipped, objects: objects.length, kinds: byTriangles(counts), detail: byTriangles(detail) } };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The capture run.
+
+/** Within reach of the drive's road (a 5 m grid of the cells near the route). */
+export function corridorOf(core, slice, reach = REACH_M) {
+  const cell = 5, cells = new Set();
+  const r = Math.ceil(reach / cell);
+  for (let s = 0; s <= slice.drive.to; s += 2.5) {
+    const p = core.route.at(s, 0), ci = Math.floor(p.x / cell), cj = Math.floor(p.z / cell);
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      if ((i * cell) ** 2 + (j * cell) ** 2 > (reach + cell) ** 2) continue;
+      cells.add((ci + i) * 100003 + (cj + j));
+    }
+  }
+  return (x, z) => cells.has(Math.floor(x / cell) * 100003 + Math.floor(z / cell));
+}
+
+async function startVite(port) {
+  const vite = spawn(process.execPath, [fileURLToPath(new URL('node_modules/vite/bin/vite.js', root)), '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { cwd: ROOT_PATH, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  vite.stdout.on('data', (d) => { log += d; });
+  vite.stderr.on('data', (d) => { log += d; });
+  for (let i = 0; i < 120; i++) {
+    try { const r = await fetch(`http://127.0.0.1:${port}/waterfront/`); if (r.ok) return vite; } catch {}
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  vite.kill();
+  throw new Error(`vite did not start:\n${log}`);
+}
+
+/** Stations along the drive: every STATION_M from a little before the grid to the end of the course. */
+function stations(slice, limit = Infinity) {
+  const core = createDriveCore(JSON.stringify(slice));
+  const out = [];
+  for (let s = Math.max(0, slice.drive.start - 60); s <= slice.drive.to && out.length < limit; s += STATION_M) {
+    const p = core.route.at(s, core.route.lane(s));
+    out.push({ s, x: p.x, z: p.z, heading: p.heading });
+  }
+  return { list: out, core };
+}
+
+export async function captureScenery(id = 'embarcadero', { limit = Infinity, port = 5199, log = console.log } = {}) {
+  const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
+  const { list, core } = stations(slice, limit);
+  const vite = await startVite(port);
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch({
+    executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined,
+    args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  });
+  const t0 = Date.now();
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+    page.setDefaultTimeout(600000);
+    await page.addInitScript(() => {
+      // the scene and renderer as three.js announces them (three's devtools hook)
+      const cap = (window.__cap = { scenes: [], renderers: [] });
+      const hub = new EventTarget();
+      hub.addEventListener('observe', (e) => { const o = e.detail; if (o?.isScene) cap.scenes.push(o); else if (o?.isWebGLRenderer) cap.renderers.push(o); });
+      window.__THREE_DEVTOOLS__ = hub;
+      // no drawing: a software GPU need not paint frames nobody sees (uploads still run)
+      const P = self.WebGL2RenderingContext?.prototype;
+      if (P) for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) if (P[k]) P[k] = function () {};
+    });
+    // (texGate=0: pictures stay in memory after upload, at full size, so they can be read back;
+    // waterfront/air-perf/texture-gate.js drops them in play)
+    await page.goto(`http://127.0.0.1:${port}/waterfront/?perf=1&weather=clear&view=ferry&texGate=0`, { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { polling: 500 });
+    log(`game at the menu after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    await page.evaluate(() => {
+      const scene = window.__cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
+      // every pooled instance, not only those in the last view (src/render/pass-cull.ts)
+      if (scene.userData.fcPassCull) scene.userData.fcPassCull.disabled = true;
+      document.getElementById('drive')?.click();
+    });
+    // Palms at the game's middle detail tier everywhere (src/render/street-trees.ts PALM_TIER_M: the near
+    // tier's crowns are seven times the triangles, and the whole drive is in view at once here). The
+    // page's module is the game's own instance (Vite serves one module per URL).
+    await page.evaluate(async () => { const trees = await import('/src/render/street-trees.ts'); trees.PALM_TIER_M[0] = 0; });
+    await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { polling: 500, timeout: 120000 }).catch(() => {});
+    const signature = () => page.evaluate(() => {
+      const scene = window.__cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
+      let n = 0, k = 0;
+      scene.traverse((o) => { if (o.isMesh) { n++; if (o.isInstancedMesh) k += o.count; } });
+      return `${n}:${k}`;
+    });
+    const captures = [];
+    for (const [i, st] of list.entries()) {
+      await page.evaluate(({ x, z, heading }) => window.__waterfront.placeCar(x, z, heading, 0), st);
+      // settle: the same meshes and instance counts for three looks in a row
+      let last = '', same = 0;
+      for (let k = 0; k < 24 && same < 2; k++) {
+        await page.waitForTimeout(1500);
+        const now = await signature();
+        same = now === last ? same + 1 : 0; last = now;
+      }
+      const c = await page.evaluate(pageCapture, { station: st, reach: REACH_M });
+      captures.push(c);
+      log(`station ${i + 1}/${list.length} at route metre ${st.s.toFixed(0)}: ${c.objects.length} objects, ${Object.keys(c.geometries).length} geometries, ${Object.keys(c.textures).length} images (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    }
+    return { slice, baked: bake(captures, { corridor: corridorOf(core, slice) }), seconds: (Date.now() - t0) / 1000 };
+  } finally {
+    await browser.close();
+    vite.kill();
+  }
+}
+
+export async function writeScenery(id = 'embarcadero', options = {}) {
+  const { slice, baked, seconds } = await captureScenery(id, options);
+  const file = writeFCMesh({ materials: baked.materials, images: baked.images, nodes: baked.nodes, meta: { kind: 'scenery', id } });
+  const dir = SCENERY_DIR(id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(new URL('scenery.fcm', dir), file);
+  const manifest = {
+    format: SCENERY_FORMAT, formatVersion: SCENERY_FORMAT_VERSION,
+    slice: { id: slice.sliceId, version: slice.sliceVersion },
+    capturedFrom: inputTrees(),
+    capture: { stationM: STATION_M, reachM: REACH_M, chunkM: CHUNK_M, maxTexture: MAX_TEXTURE, weather: 'clear', complete: !Number.isFinite(options.limit ?? Infinity) },
+    file: 'scenery.fcm', drawM: DRAW_M,
+    chunks: baked.nodes.length, materials: baked.materials.length, images: baked.images.length,
+    triangles: baked.stats.triangles, instances: baked.stats.instances, kinds: baked.stats.kinds,
+  };
+  writeFileSync(new URL('scenery.json', dir), JSON.stringify(manifest, null, 1) + '\n');
+  return { manifest, detail: baked.stats.detail, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
+  const id = process.argv.slice(2).find((a) => !a.startsWith('-')) ?? 'embarcadero';
+  if (process.argv.includes('--check')) {
+    const file = new URL('scenery.json', SCENERY_DIR(id));
+    const committed = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    const now = inputTrees();
+    const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
+    const stale = !committed ? ['scenery.json missing'] : [
+      ...Object.keys(now).filter((k) => committed.capturedFrom?.[k] !== now[k]).map((k) => `${k} changed`),
+      ...(committed.slice?.version !== slice.sliceVersion ? ['slice changed'] : []),
+      ...(committed.capture?.complete ? [] : ['partial capture']),
+    ];
+    if (stale.length) { console.error(`scenery ${id} is stale (${stale.join(', ')}): run node visionos/tools/capture-scenery.mjs`); process.exit(1); }
+    console.log(`scenery up to date (${committed.triangles} triangles in ${committed.chunks} chunks)`);
+  } else {
+    const limit = arg('stations') ? Number(arg('stations')) : Infinity;
+    const r = await writeScenery(id, { limit, port: Number(arg('port') ?? 5199) });
+    console.log(`wrote ${fileURLToPath(SCENERY_DIR(id))}scenery.fcm ${(r.bytes / 1e6).toFixed(1)} MB in ${r.seconds.toFixed(0)} s: ${r.manifest.triangles} triangles, ${r.manifest.chunks} chunks, ${r.manifest.materials} materials, ${r.manifest.images} images`);
+    console.log(JSON.stringify(r.manifest.kinds, null, 1));
+    if (process.argv.includes('--detail')) console.log(JSON.stringify(r.detail, null, 1));
+  }
+}

@@ -4,7 +4,9 @@
 #
 # The scene under Resources/Scene is generated from the game's own files by
 # `node visionos/tools/export-scene.mjs` (run from the repo root after `pnpm install`). The
-# pre-build script below runs it when the folder is missing.
+# pre-build script below runs it when the folder is missing. Resources/Scenery holds the street
+# scenery captured from the running web game by `node visionos/tools/capture-scenery.mjs`
+# (scenery.json is committed, scenery.fcm is not; the second pre-build script captures it).
 name: FogCityVision
 options:
   minimumXcodeGenVersion: 2.42.0
@@ -31,6 +33,9 @@ targets:
       - path: Resources/Scene
         type: folder
         buildPhase: resources
+      - path: Resources/Scenery
+        type: folder
+        buildPhase: resources
       - path: ../../ios/FogCity/Assets/MarinaSky.png
         buildPhase: resources
       - path: ../../waterfront/assets/cab/LICENSE.txt
@@ -55,6 +60,16 @@ targets:
             exit 1
           fi
           node visionos/tools/export-scene.mjs
+      - name: Capture the street scenery from the web game
+        basedOnDependencyAnalysis: false
+        script: |
+          # Optional: the drive runs without it. Needs the repo's Playwright Chromium
+          # (pnpm exec playwright install chromium); takes several minutes the first time.
+          SCENERY="$SRCROOT/Resources/Scenery/embarcadero"
+          if [ -f "$SCENERY/scenery.fcm" ]; then exit 0; fi
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.nvm/versions/node/current/bin:$PATH"
+          cd "$SRCROOT/../.."
+          node visionos/tools/capture-scenery.mjs || echo "warning: no street scenery captured (node visionos/tools/capture-scenery.mjs); the app draws the drive without it"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.vision

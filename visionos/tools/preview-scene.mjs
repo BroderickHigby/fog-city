@@ -53,13 +53,18 @@ async function loadFCM(name) {
     const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, body + im.offset, im.length)], { type: im.mime }), { imageOrientation: 'flipY' });
     const t = new T.Texture(bmp); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t;
   }));
-  const tex = (i, srgb) => { if (i == null) return null; const t = textures[i].clone(); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.needsUpdate = true; return t; };
+  const tex = (i, srgb, nearest) => {
+    if (i == null) return null;
+    const t = textures[i].clone(); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
+    if (nearest) { t.magFilter = t.minFilter = T.NearestFilter; t.generateMipmaps = false; t.anisotropy = 1; }
+    t.needsUpdate = true; return t;
+  };
   const mats = head.materials.map((m) => new T.MeshStandardMaterial({
     color: new T.Color().setRGB(m.base[0], m.base[1], m.base[2], T.LinearSRGBColorSpace), opacity: m.base[3] ?? 1,
     transparent: m.alpha === 'blend', alphaTest: m.alpha === 'mask' ? m.cutoff : 0,
-    map: tex(m.baseTex, true), roughness: m.roughness, metalness: m.metallic,
+    map: tex(m.baseTex, true, m.filter === 'nearest'), roughness: m.roughness, metalness: m.metallic,
     roughnessMap: tex(m.roughnessTex ?? m.mrTex, false), metalnessMap: tex(m.mrTex, false), normalMap: tex(m.normalTex, false),
-    emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true),
+    emissive: new T.Color().setRGB(...(m.emissive ?? [0, 0, 0]), T.LinearSRGBColorSpace), emissiveMap: tex(m.emissiveTex, true, m.filter === 'nearest'),
     side: m.doubleSided ? T.DoubleSide : T.FrontSide,
   }));
   const objects = head.nodes.map((n) => {
@@ -78,6 +83,8 @@ async function loadFCM(name) {
   return objects;
 }
 await loadFCM(scene.city.file);
+const sceneryDir = '/visionos/FogCityVision/Resources/Scenery/embarcadero/';
+if ((await fetch(sceneryDir + 'scenery.json')).ok) await loadFCM('../../Scenery/embarcadero/scenery.fcm');
 for (const l of scene.landmarks) { const [o] = await loadFCM(l.file); const g = new T.Group(); g.matrixAutoUpdate = false; g.matrix.fromArray(l.matrix); world.add(g); g.add(o); }
 const cabRoots = await loadFCM(scene.cab.file);
 const chassis = new T.Group(), body = new T.Group(); world.add(chassis); chassis.add(body);

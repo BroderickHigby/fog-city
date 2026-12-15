@@ -42,7 +42,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 | Path | What |
 |---|---|
 | `core/` | glue over the game's modules, the bridge, the bundle entry |
-| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the reference drive for Swift, a desk preview |
+| `tools/` | exporters: slice, bundle, scene (`fcmesh.mjs` is the mesh file format), the street scenery captured from the running web game, the reference drive for Swift, a desk preview |
 | `tests/` | Node checks (below) |
 | `FogCityDriveKit/` | Swift package: JavaScriptCore bridge, fixed-step clock, cockpit rig (steady horizon, recenter, Reduce Motion), comfort vignette, controls, the per-frame drive loop (pause, finish, restart, recoveries, guide cues, dashboard), scene and mesh readers, RealityKit mesh builder. Builds and tests on a Mac. |
 | `FogCityVision/` | the visionOS app: launcher window, full immersive space, dashboard and pause panels, game controller and keyboard input, ARKit head pose, audio. `project.yml` is its XcodeGen spec. |
@@ -151,7 +151,10 @@ The cloud cannot measure or judge these:
 2. **JavaScriptCore without JIT on device**: the `JSC tick` line from the app tests on the
    headset (the budget is a 60 Hz tick well inside a 90 Hz frame).
 3. **Stereo look**: scale of the cab and city, sky and image-based light, shadows, window
-   textures at distance, aliasing on facades, the water.
+   textures at distance, aliasing on facades, the water; the captured street scenery (far-level
+   street trees from the seat, palm fronds' alpha edges, chunks appearing at 450 m), and its
+   draw count against the frame time (the scenery's tiers and `drawM` are set in
+   `tools/capture-scenery.mjs`).
 4. **Head-tracked look-around**: turning to look behind the cab, the horizon staying level over
    kerbs and in a crash, recenter from a different seated position.
 5. **Comfort**: assisted driving at 40 mph, the vignette levels, Reduce Motion on and off,
@@ -162,15 +165,46 @@ The cloud cannot measure or judge these:
 8. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended).
 
+## Street scenery from the running game
+
+Much of what makes the Embarcadero look like itself is placed by the web game's own scene code
+rather than by shared data: the palms and street trees, signal poles and heads, signs, lamps,
+benches, bins, hydrants and bollards, the facades and pier sheds along the front, roof detail,
+the F-line's track and overhead, the bike lane paint and public art. `tools/capture-scenery.mjs`
+takes them from the game itself rather than porting each module: it serves the game with Vite,
+boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
+slice's route, and at each stop reads the static meshes the game draws within 75 m of the road
+out of its three.js scene (three's devtools hook; instance culling switched off so every pooled
+instance is there). Everything is baked to world space in 150 m chunks, one part per material.
+RealityKit has no vertex colours and draws a part per material, so untextured surfaces take
+their colour (material colour times vertex and instance colours, per triangle) from one shared
+256 x 256 palette image read unfiltered, and a chunk needs one part per surface look rather than
+per colour; textured ones fold their vertex colours into a few material colours. Identical
+materials are shared and textures re-encoded (JPEG unless they have alpha, at most 1024 px). The headset draws a long stretch at once in both eyes, so repeated things come at
+the game's lighter tiers: palms at its middle tier, street trees at their far level, furniture
+and bike stations at LOD1, the roadside lamps without their close-up LOD0 batch. People,
+vehicles, boats, streetcars, effects, decals and custom-shader surfaces are left out, as are the
+tile ground, roads and building blocks and the landmarks, which the scene exporter draws (with
+tested grounding). `--detail` prints the triangles of every captured object.
+
+`scenery.json` is committed and records the git trees of the game files it was captured from
+(`--check` fails when they change); `scenery.fcm` is not committed. CI captures it on Linux and
+hands it to the Mac jobs; the Xcode pre-build step captures it when missing (it needs the repo's
+Playwright Chromium; without it the app runs without the scenery). The app draws a chunk while
+its square is within `drawM` (450 m) of the cab; the Node test holds the worst stretch of the
+drive under 1.2 M scenery triangles and 900 parts at once. Whether that keeps 90 Hz in both
+eyes is for the headset to say (item 3 above).
+
 ## Known gaps in this first slice
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
-apron's tyre height, pier decks and pier sheds, side-street kerbs off the route, knockable lamp
-posts and street furniture along the route, traffic, parked cars and people, driving into the
-water, night lighting, and the city beyond about 1.1 km of the route (only the
-landmarks stand out there). Street props are simple stand-ins at the game's positions. The desk
-preview's sky is rotated (preview only).
+apron's tyre height, pier decks, side-street kerbs off the route, knockable lamp posts and
+street furniture along the route (they are drawn, from the scenery capture, but the core's
+props are its own stand-ins), traffic, parked cars and people, driving into the water, night
+lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
+Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
+carried into the scenery's materials. The desk preview's sky is rotated (preview only).
 
 Junctions are drawn as the web game's street-detail layer draws them: the asphalt patch over
 each junction box, crosswalks and stop bars, built by `src/render/street-markings.ts` from the

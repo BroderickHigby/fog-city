@@ -7,7 +7,8 @@
 // Header: { format, version, uvOrigin: 'bottom-left', materials: [...], images: [{ offset, length,
 // mime }], nodes: [{ name, parent, matrix (16, column-major), parts: [{ material, vertexCount,
 // indexCount, positions, normals, uvs, tangents, indices, min, max }] }] }. Offsets are bytes into
-// the body. Material colours are linear RGB.
+// the body. Material colours are linear RGB. A material with filter: 'nearest' reads its image as a
+// colour palette (each triangle's uvs sit on one texel): unfiltered, without mips.
 import { deflateSync, crc32 } from 'node:zlib';
 
 export const FCMESH_MAGIC = 'FCM1';

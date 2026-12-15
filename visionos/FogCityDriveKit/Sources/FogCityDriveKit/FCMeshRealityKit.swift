@@ -95,10 +95,18 @@ public final class FCMeshBuilder {
             let sampler = MTLSamplerDescriptor()
             sampler.sAddressMode = wrap
             sampler.tAddressMode = wrap
-            sampler.minFilter = .linear
-            sampler.magFilter = .linear
-            sampler.mipFilter = .linear
-            sampler.maxAnisotropy = options.anisotropy
+            if m.filter == "nearest" {
+                // a palette: one texel per triangle, so no blending with the neighbouring colours
+                sampler.minFilter = .nearest
+                sampler.magFilter = .nearest
+                sampler.mipFilter = .notMipmapped
+                sampler.maxAnisotropy = 1
+            } else {
+                sampler.minFilter = .linear
+                sampler.magFilter = .linear
+                sampler.mipFilter = .linear
+                sampler.maxAnisotropy = options.anisotropy
+            }
             t.sampler = MaterialParameters.Texture.Sampler(sampler)
             return t
         }

@@ -26,5 +26,7 @@ __pycache__/
 # visionOS: the scene is generated from the game's assets (node visionos/tools/export-scene.mjs); scene.json is kept
 /visionos/FogCityVision/Resources/Scene/*/*
 !/visionos/FogCityVision/Resources/Scene/*/scene.json
+# the street scenery captured from the web game (node visionos/tools/capture-scenery.mjs); scenery.json is kept
+/visionos/FogCityVision/Resources/Scenery/*/scenery.fcm
 /visionos/FogCityVision/*.xcodeproj/
 /visionos/FogCityDriveKit/.build/

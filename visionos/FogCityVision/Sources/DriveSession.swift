@@ -35,6 +35,10 @@ final class DriveSession {
     private let input = GameInput()
     let head = HeadTracking()
     private var audio: DriveAudio?
+    /// The street scenery taken from the web game (Resources/Scenery), by chunk, and which to draw.
+    private var sceneryChunks: [Entity] = []
+    private var sceneryCulling: SceneryCulling?
+    private var cullClock: Double = 1
     /// Unattended runs (the cloud simulator check) read a line every five seconds: progress and frame times.
     private var logClock: Double = 0
     private var frameTimes: [Double] = []
@@ -72,6 +76,20 @@ final class DriveSession {
             let city = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(manifest.city.file)), name: "city")
             world.addChild(city)
             await Task.yield()
+            // Trees, palms, signals, lamps, furniture and facades as the web game draws them (optional:
+            // capture-scenery.mjs writes it; without it the drive still runs, plainer)
+            let sceneryDir = resources.appendingPathComponent("Scenery/embarcadero")
+            if let scenery = try? SceneryManifest.load(sceneryDir.appendingPathComponent("scenery.json")),
+               FileManager.default.fileExists(atPath: sceneryDir.appendingPathComponent(scenery.file).path) {
+                let entity = try builder.entity(for: FCMeshFile(contentsOf: sceneryDir.appendingPathComponent(scenery.file)), name: "scenery")
+                world.addChild(entity)
+                let chunks = entity.children.compactMap { e in scenery.chunkCentre(e.name).map { (e, $0) } }
+                sceneryChunks = chunks.map(\.0)
+                sceneryCulling = SceneryCulling(manifest: scenery, centres: chunks.map(\.1))
+                await Task.yield()
+            } else {
+                say("no scenery pack in the app: drawing the drive without the street scenery")
+            }
             for landmark in manifest.landmarks {
                 let entity = try builder.entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(landmark.file)), name: landmark.id)
                 let place = Entity()
@@ -219,6 +237,13 @@ final class DriveSession {
         skyAnchor.transform = Transform(matrix: out.rig.world * translationMatrix(SIMD3(Float(e.x), Float(e.y), Float(e.z))))
         bay?.position = SIMD3(Float(e.x), -0.05, Float(e.z))
         poseCab(out.pose, dt: running ? dt : 0)
+        cullClock += dt
+        if cullClock > 0.25, let culling = sceneryCulling {
+            cullClock = 0
+            for (i, on) in culling.visible(x: out.frame[.x], z: out.frame[.z]).enumerated() where sceneryChunks[i].isEnabled != on {
+                sceneryChunks[i].isEnabled = on
+            }
+        }
         animateFalls(dt: dt)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))
         fadeEntity?.components.set(OpacityComponent(opacity: Float(out.fade)))

@@ -25,6 +25,8 @@ public struct FCMeshFile {
         public var clearcoat: Float?
         public var clearcoatRoughness: Float?
         public var wrap: String?
+        /// "nearest": the image is a colour palette (each triangle samples one texel), read unfiltered without mips.
+        public var filter: String?
         public var water: Bool?
     }
     public struct Image: Decodable { public var offset: Int; public var length: Int; public var mime: String; public var name: String? }

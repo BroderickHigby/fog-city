@@ -1,11 +1,12 @@
 name: visionOS drive
 # The native Apple Vision Pro drive (visionos/). Node checks keep it one source of truth with the
-# web game; a hosted Mac builds the Swift kit and the app, runs their tests on the visionOS
-# simulator and launches an unattended drive. No signing, no release.
+# web game; a Linux runner captures the street scenery from the running web game; a hosted Mac
+# builds the Swift kit and the app, runs their tests on the visionOS simulator and launches an
+# unattended drive. No signing, no release.
 on:
   push:
     branches: [claude/project-thread-0ql1ah]
-    paths: ['visionos/**', '.github/workflows/visionos.yml', 'waterfront/**', 'src/sim/**', 'ios/FogCity/Assets/MarinaSky.png']
+    paths: ['visionos/**', '.github/workflows/visionos.yml', 'waterfront/**', 'src/sim/**', 'src/render/**', 'src/io/**', 'ios/FogCity/Assets/MarinaSky.png']
   workflow_dispatch:
 
 concurrency:
@@ -38,11 +39,37 @@ jobs:
           node visionos/tools/build-core.mjs --check
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/export-scene.mjs --check
+          node visionos/tools/capture-scenery.mjs --check
       - name: Representative drive, bundle, scene and grounding tests
         run: pnpm test:visionos
 
+  scenery:
+    name: Capture the street scenery from the web game (Linux, headless Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Boot the game, drive the route's stations, bake what it draws along the road
+        run: node visionos/tools/capture-scenery.mjs
+      - name: The pack holds the street scenery along the route and nothing that moves
+        run: node --test visionos/tests/scenery.spec-node.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: scenery-embarcadero
+          path: visionos/FogCityVision/Resources/Scenery/embarcadero/
+          retention-days: 7
+
   kit:
     name: Swift drive kit and visionOS compile (Intel Mac)
+    needs: scenery
+    if: ${{ !cancelled() }}
     # Hosted arm64 Macs were not acquired for this repo on Dec 15 (GitHub capacity): the kit's
     # tests and a visionOS device compile run on an Intel Mac too, so a stalled arm64 queue
     # does not hide compile errors.
@@ -58,6 +85,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Export the Embarcadero scene from the game
         run: node visionos/tools/export-scene.mjs
+      - name: The street scenery captured on Linux
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: scenery-embarcadero
+          path: visionos/FogCityVision/Resources/Scenery/embarcadero/
       - name: Pick the newest Xcode with the visionOS SDK
         run: |
           for app in $(ls -d /Applications/Xcode*.app | sort -rV); do
@@ -100,6 +133,8 @@ jobs:
 
   simulator:
     name: Build, test and drive on the visionOS simulator (${{ matrix.mac }})
+    needs: scenery
+    if: ${{ !cancelled() }}
     # The visionOS simulator needs Apple silicon. Hosted arm64 Macs were not acquired for this
     # repo on Dec 15 (jobs dropped after 15 min in the queue), so ask two arm64 pools.
     strategy:
@@ -118,6 +153,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Export the Embarcadero scene from the game
         run: node visionos/tools/export-scene.mjs
+      - name: The street scenery captured on Linux
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: scenery-embarcadero
+          path: visionos/FogCityVision/Resources/Scenery/embarcadero/
       - name: Pick the newest Xcode with the visionOS SDK
         run: |
           for app in $(ls -d /Applications/Xcode*.app | sort -rV); do

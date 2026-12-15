@@ -1,0 +1,348 @@
+{
+ "format": "fog-city-vision-scenery",
+ "formatVersion": 1,
+ "slice": {
+  "id": "embarcadero",
+  "version": "0a58b6ae3d16fba7"
+ },
+ "capturedFrom": {
+  "waterfront": "a487262daaee4c451d1a98172801038af5397b59",
+  "src/render": "d56024c17993b366579fa9473eac1466faa83719",
+  "src/io": "403a9ef89a14c320492aecc57fc4bc21bb46e1f5",
+  "src/geo": "9cfd3924c302462f65cdea801d215d67158f5380",
+  "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
+  "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
+  "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
+  "visionos/tools/capture-scenery.mjs": "3e3587ad5dc30fdff6e37051a4dc67ac417bdd5b",
+  "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
+ },
+ "capture": {
+  "stationM": 100,
+  "reachM": 75,
+  "chunkM": 150,
+  "maxTexture": 1024,
+  "weather": "clear",
+  "complete": true
+ },
+ "file": "scenery.fcm",
+ "drawM": 450,
+ "chunks": 36,
+ "materials": 842,
+ "images": 185,
+ "triangles": 1183684,
+ "instances": 2146,
+ "kinds": {
+  "waterfront-city/street-detail": [
+   652,
+   278501
+  ],
+  "waterfront-city/building-character-details": [
+   24,
+   192194
+  ],
+  "waterfront-city/sf:foliage": [
+   550,
+   104440
+  ],
+  "street-furniture/street-furniture-litter-bin-lod1": [
+   54,
+   94068
+  ],
+  "street-furniture/street-furniture-bench-lod1": [
+   88,
+   60368
+  ],
+  "waterfront-city/tile:t0_0": [
+   22,
+   52892
+  ],
+  "waterfront-mast-frames": [
+   65,
+   35880
+  ],
+  "south-waterfront/south-waterfront-ferry": [
+   6,
+   32328
+  ],
+  "waterfront-city/tile:t-1_-2": [
+   61,
+   28110
+  ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero bike lane delineators": [
+   211,
+   25320
+  ],
+  "promenade/promenade:market": [
+   1,
+   23232
+  ],
+  "bike-share/bike-share-d82d9e94-bb62-4001-b6ad-50603199554d": [
+   5,
+   19376
+  ],
+  "bike-share/bike-share-7c7ac914-40e5-426d-b9c4-f12b1a556be8": [
+   4,
+   19374
+  ],
+  "waterfront-city/tile:t-2_-2": [
+   20,
+   19312
+  ],
+  "public-art/city public art": [
+   3,
+   15060
+  ],
+  "Ferry Building twin pendants": [
+   16,
+   14336
+  ],
+  "Pier 39 Embarcadero plaza/Pier 39 entrance sculpture LOD": [
+   1,
+   13886
+  ],
+  "public-art/public-art:coralee": [
+   2,
+   11045
+  ],
+  "waterfront-city/tile:t-1_-1": [
+   26,
+   10824
+  ],
+  "waterfront-city/Hillstone · 1800 Montgomery": [
+   7,
+   10207
+  ],
+  "streetcars/streetcar-track": [
+   1,
+   9328
+  ],
+  "public-art/public-art:got-framed": [
+   4,
+   8400
+  ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero bike lines, buffer hatch and stencils, Don Chee arrows, Pier 35 crosswalk and stop line, red kerbs": [
+   1,
+   8325
+  ],
+  "Ferry Building granite bollards": [
+   16,
+   8320
+  ],
+  "patio/patio-lod1-0": [
+   6,
+   7776
+  ],
+  "street-furniture/street-furniture-news-rack-lod1-1": [
+   19,
+   7220
+  ],
+  "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/Ferry Building forecourt grade": [
+   1,
+   6732
+  ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Hedge opposite Pier 5": [
+   1,
+   6402
+  ],
+  "street-hydrants/street-hydrants:far:paint_white": [
+   8,
+   5168
+  ],
+  "Pier 39 Embarcadero plaza/Pier 39 entrance brick paving": [
+   1,
+   4415
+  ],
+  "public-art/public-art:promenade-ribbon": [
+   2,
+   4320
+  ],
+  "waterfront-city/Audiffred Building · 1 Mission Street": [
+   1,
+   3174
+  ],
+  "street-furniture/street-furniture-news-rack-lod1-0": [
+   19,
+   2812
+  ],
+  "street-row-2-ferry-platform/row2-platform": [
+   1,
+   2718
+  ],
+  "Pier 39 Embarcadero plaza/Setts between streetcar rails": [
+   1,
+   2708
+  ],
+  "Pier 39 Embarcadero plaza/Pier 39 streetcar boarding island and rails": [
+   1,
+   2646
+  ],
+  "waterfront-mast-lenses": [
+   65,
+   2470
+  ],
+  "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
+   8,
+   2384
+  ],
+  "streetcars/streetcar-overhead": [
+   1,
+   2360
+  ],
+  "Fisherman’s Wharf quays and pier decks": [
+   1,
+   2297
+  ],
+  "street-hydrants/street-hydrants:far:cast_iron": [
+   8,
+   1856
+  ],
+  "waterfront-city/1300 Battery restaurant": [
+   6,
+   1709
+  ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero and Don Chee green bike lanes": [
+   1,
+   1588
+  ],
+  "Pier 35 timber transit shed/Freight doors, passenger galleries and monitored roof": [
+   1,
+   1574
+  ],
+  "south-waterfront/south-waterfront-piles": [
+   74,
+   1554
+  ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero and Jefferson road wear (patches, manholes, drains, oil lines, faded old paint)": [
+   1,
+   1506
+  ],
+  "street-furniture-kit/bench_promenade:body:lod1": [
+   1,
+   1490
+  ],
+  "promenade/market canvas totes": [
+   3,
+   1056
+  ],
+  "Neighborhood lane markings": [
+   9,
+   983
+  ],
+  "Embarcadero glass": [
+   16,
+   960
+  ],
+  "street-furniture-kit/bike_rack_u:body:lod1": [
+   3,
+   954
+  ],
+  "Pier 39 entrance buildings/Entrance architecture at street level": [
+   11,
+   912
+  ],
+  "street-row-2-ferry-platform/row2-canopy": [
+   1,
+   728
+  ],
+  "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Flush Belt Railroad rails in concrete strips, Jefferson pale concrete bands": [
+   1,
+   726
+  ],
+  "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/The Embarcadero bike lane at 1800 Montgomery": [
+   1,
+   716
+  ],
+  "street-furniture-kit/bench_city:body:lod1": [
+   1,
+   686
+  ],
+  "street-furniture-kit/bench_city_b:body:lod1": [
+   1,
+   686
+  ],
+  "south-waterfront/south-waterfront-lamp-poles": [
+   4,
+   672
+  ],
+  "waterfront-city/tile:t-3_-3": [
+   1,
+   499
+  ],
+  "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/The Embarcadero sidewalk at 1800 Montgomery": [
+   1,
+   360
+  ],
+  "Street fixes (Ferry forecourt, 1800 Montgomery sidewalk, Pier 39 crossing)/Pier 39 crossing and lane lines": [
+   1,
+   348
+  ],
+  "waterfront-city/tile:t-2_-3": [
+   1,
+   324
+  ],
+  "street-furniture/street-furniture-bike-rack-lod1": [
+   1,
+   318
+  ],
+  "Pier 39 Embarcadero plaza/Pier 39 West Park island kerb": [
+   1,
+   170
+  ],
+  "south-waterfront/south-waterfront-lamp-lanterns": [
+   4,
+   144
+  ],
+  "street-row-2-ferry-platform/": [
+   5,
+   130
+  ],
+  "Pier 39 Embarcadero plaza/Pier 39 double-tier flags": [
+   1,
+   96
+  ],
+  "street-row-2-ferry-platform/row2-canopy-lights": [
+   1,
+   66
+  ],
+  "Fisherman’s Wharf timber deck tops": [
+   1,
+   63
+  ],
+  "Fisherman’s Wharf concrete deck tops": [
+   1,
+   28
+  ],
+  "waterfront-city/tile:t-4_-3": [
+   1,
+   28
+  ],
+  "south-waterfront/south-waterfront-labels": [
+   1,
+   20
+  ],
+  "Pier 39 timber boardwalk": [
+   1,
+   5
+  ],
+  "Alamo Square/Alamo Square park": [
+   1,
+   1
+  ],
+  "Bridge approach concrete barriers": [
+   1,
+   0
+  ],
+  "south-waterfront/south-waterfront-rincon": [
+   1,
+   0
+  ],
+  "waterfront-city/tile:t-1_0": [
+   1,
+   0
+  ],
+  "waterfront-city/tile:t-2_-1": [
+   1,
+   0
+  ]
+ }
+}

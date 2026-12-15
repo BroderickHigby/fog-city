@@ -126,6 +126,58 @@ public struct SceneManifest: Decodable {
     }
 }
 
+/// visionos/tools/capture-scenery.mjs scenery.json: the street scenery taken from the web game itself
+/// (trees, palms, signals, lamps, furniture, facades), baked to world space in square chunks.
+public struct SceneryManifest: Decodable {
+    public struct Capture: Decodable { public var stationM: Double; public var reachM: Double; public var chunkM: Double; public var complete: Bool }
+    public struct Slice: Decodable { public var id: String; public var version: String }
+    public var format: String
+    public var formatVersion: Int
+    public var slice: Slice
+    public var capture: Capture
+    public var file: String
+    /// Chunks are drawn while their square is within this many metres of the cab.
+    public var drawM: Double
+    public var chunks: Int
+    public var materials: Int
+    public var images: Int
+    public var triangles: Int
+
+    public static func load(_ url: URL) throws -> SceneryManifest {
+        try JSONDecoder().decode(SceneryManifest.self, from: Data(contentsOf: url))
+    }
+
+    /// The centre (x, z, game metres) of a chunk node named "scenery:<i>_<j>".
+    public func chunkCentre(_ name: String) -> SIMD2<Double>? {
+        guard name.hasPrefix("scenery:") else { return nil }
+        let ij = name.dropFirst("scenery:".count).split(separator: "_").compactMap { Int($0) }
+        guard ij.count == 2 else { return nil }
+        return SIMD2((Double(ij[0]) + 0.5) * capture.chunkM, (Double(ij[1]) + 0.5) * capture.chunkM)
+    }
+}
+
+/// Which scenery chunks to draw: those whose square comes within `radius` of the cab, so everything
+/// nearer than that is always drawn (the city and landmarks carry the distance beyond it).
+public struct SceneryCulling {
+    public var radius: Double
+    public var half: Double
+    public var centres: [SIMD2<Double>]
+    public init(centres: [SIMD2<Double>], chunkM: Double, radius: Double) {
+        self.centres = centres
+        self.half = chunkM / 2
+        self.radius = radius
+    }
+    public init(manifest: SceneryManifest, centres: [SIMD2<Double>]) {
+        self.init(centres: centres, chunkM: manifest.capture.chunkM, radius: manifest.drawM)
+    }
+    public func visible(x: Double, z: Double) -> [Bool] {
+        centres.map { c in
+            let dx = max(abs(x - c.x) - half, 0), dz = max(abs(z - c.y) - half, 0)
+            return dx * dx + dz * dz < radius * radius
+        }
+    }
+}
+
 /// "#rrggbb" to linear RGB (the presets are display colours).
 public func linearRGB(hex: String) -> SIMD3<Float> {
     let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
