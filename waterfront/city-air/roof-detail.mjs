@@ -164,6 +164,126 @@ export function roofPlan(b) {
   return { pts, H, area, shed, tower, commercial, residential: !commercial && !shed, year };
 }
 
+/** The parapet a parcel gets: height above the roof and thickness (m), or null for none. */
+export function parapetOf(b, plan = roofPlan(b)) {
+  if (!plan || plan.shed || plan.H < 4.5) return null;
+  const id = String(b.id);
+  if (rand(id, 2) <= 0.08) return null;
+  return plan.tower ? { hp: 1.0 + rand(id, 3) * 0.6, t: 0.45 } : { hp: 0.4 + rand(id, 3) * 0.7, t: 0.32 };
+}
+
+/** Unit direction of a ring's longest edge: the roof's long axis. */
+export function roofAxis(pts) {
+  let ux = 1, uz = 0, best = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], c = pts[(i + 1) % pts.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (l > best) { best = l; ux = (c[0] - a[0]) / l; uz = (c[1] - a[1]) / l; }
+  }
+  return { ux, uz };
+}
+
+// ---------------------------------------------------------------- roof trays
+// A flat roof inside a parapet is a tray: the parapet hides part of the sky from the roof
+// next to it, and grime washes to its foot. The shell's own roof (the building shader,
+// city-air/shaders.js) shades that when it knows the tray, and it learns it without a new
+// attribute: on the roof vertices of a parapeted, near-rectangular parcel, uv becomes metres
+// in the parcel's frame (u along the long axis, from the roof's centre; it was world x, z,
+// which the shader also has as a position) and the three spare bytes of the roof flag
+// (_facade x, y, z: storey, glazing and year, read only on walls) carry the half length and
+// half width (11 bits each, 0.1 m) and a parapet class (2 bits); w = 254 marks it and still
+// reads as a roof (every test is w >= 0.5).
+
+/** Parapet height and thickness of each class the shader decodes (shaders.js fcAirTray). */
+export const TRAY_PARAPETS = Object.freeze([[0.5, 0.32], [0.75, 0.32], [1.0, 0.32], [1.3, 0.45]]);
+/** The roof flag byte of a tray roof (a plain roof has 255). */
+export const TRAY_MARK = 254;
+/** Share of its bounding box a footprint must fill for the box to stand in for its parapet. */
+export const TRAY_FILL = 0.86;
+
+export function trayClass(parapet) {
+  if (parapet.t > 0.4) return 3;
+  return parapet.hp < 0.625 ? 0 : parapet.hp < 0.875 ? 1 : 2;
+}
+
+/** The tray of a parcel's roof: { ux, uz } its long axis and `cls` its parapet; null without one. */
+export function trayFor(b, plan = roofPlan(b)) {
+  const parapet = parapetOf(b, plan);
+  if (!parapet) return null;
+  // The tightest box on one of the edges (the smallest enclosing rectangle has a side on one).
+  const pts = plan.pts;
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], c = pts[(i + 1) % pts.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (l < 1) continue;
+    let ux = (c[0] - a[0]) / l, uz = (c[1] - a[1]) / l;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, z] of pts) {
+      const u = x * ux + z * uz, v = z * ux - x * uz;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    // u along the box's long side.
+    if (v1 - v0 > u1 - u0) [ux, uz] = [-uz, ux];
+    const box = (u1 - u0) * (v1 - v0);
+    if (box > 0 && (!best || box < best.box - 1e-9)) best = { ux, uz, box };
+  }
+  if (!best || plan.area / best.box < TRAY_FILL) return null;
+  return { ux: best.ux, uz: best.uz, cls: trayClass(parapet) };
+}
+
+/** Bytes x, y, z, w of a tray roof's _facade; null when a half size is out of range (0.1 .. 204.7 m). */
+export function encodeTray(hw, hd, cls) {
+  const a = Math.round(hw * 10), c = Math.round(hd * 10);
+  if (!(a >= 1 && a <= 2047 && c >= 1 && c <= 2047) || !(cls >= 0 && cls <= 3)) return null;
+  return [a >> 3, ((a & 7) << 5) | (c >> 6), ((c & 63) << 2) | cls, TRAY_MARK];
+}
+/** encodeTray's inverse (what the shader computes): { hw, hd, hp, t } or null for a plain roof. */
+export function decodeTray([x, y, z, w]) {
+  if (w !== TRAY_MARK) return null;
+  const [hp, t] = TRAY_PARAPETS[z & 3];
+  return { hw: (x * 8 + (y >> 5)) * 0.1, hd: ((y & 31) * 64 + (z >> 2)) * 0.1, hp, t };
+}
+
+/**
+ * Write the trays (id -> trayFor) into a building geometry's roof vertices; `ranges` are its
+ * fcBuildings index ranges, `matrix` its world matrix (or null). A range whose roof is not one
+ * level (a setback) keeps its roof. Returns the number of roofs written.
+ */
+export function applyRoofTrays(geometry, matrix, ranges, trays) {
+  const index = geometry.index, at = geometry.attributes ?? {};
+  const pos = at.position, uv = at.uv, fac = at._facade;
+  if (!index || !pos || !uv || !fac || !trays?.size || !Array.isArray(ranges)) return 0;
+  const e = matrix?.elements ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  let written = 0;
+  for (const [id, first, count] of ranges) {
+    const tray = trays.get(id);
+    if (!tray || !(count > 0)) continue;
+    const seen = new Set(), roof = [];
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = first; i < Math.min(first + count, index.count); i++) {
+      const v = index.getX(i);
+      if (seen.has(v) || v >= pos.count || fac.getW(v) < 0.5) continue;
+      seen.add(v);
+      const px = pos.getX(v), py = pos.getY(v), pz = pos.getZ(v);
+      const x = e[0] * px + e[4] * py + e[8] * pz + e[12], y = e[1] * px + e[5] * py + e[9] * pz + e[13], z = e[2] * px + e[6] * py + e[10] * pz + e[14];
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      roof.push([v, x * tray.ux + z * tray.uz, z * tray.ux - x * tray.uz]);
+    }
+    if (roof.length < 3 || y1 - y0 > 0.1) continue;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [, u, v] of roof) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const code = encodeTray((u1 - u0) / 2, (v1 - v0) / 2, tray.cls);
+    if (!code) continue;
+    const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+    for (const [v, u, w] of roof) {
+      uv.setXY(v, u - cu, w - cv);
+      fac.setXYZW(v, code[0] / 255, code[1] / 255, code[2] / 255, code[3] / 255);
+    }
+    written++;
+  }
+  if (written) { uv.needsUpdate = true; fac.needsUpdate = true; }
+  return written;
+}
+
 /**
  * Roof detail for one parcel into B. Returns the index counts it added to the base part
  * (seen at every distance) and to the near part (small items).
@@ -177,8 +297,9 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
   const ccw = ringArea(pts) > 0;
   const trim = commercial ? CONCRETE[Math.floor(r(1) * CONCRETE.length)] : TRIM[Math.floor(r(1) * TRIM.length)];
   // Parapet: the outer face continues the wall, a pale cap, a darker inner face.
-  if (!shed && H >= 4.5 && r(2) > 0.08) {
-    const hp = tower ? 1.0 + r(3) * 0.6 : 0.4 + r(3) * 0.7, t = tower ? 0.45 : 0.32;
+  const parapet = parapetOf(b, plan);
+  if (parapet) {
+    const { hp, t } = parapet;
     const inner = scale(INNER, 0.85 + r(4) * 0.4);
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i], c = pts[(i + 1) % pts.length];
@@ -203,11 +324,7 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
     }
   }
   // Long axis of the roof, for equipment rows (the longest edge).
-  let ux = 1, uz = 0, best = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], c = pts[(i + 1) % pts.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
-    if (l > best) { best = l; ux = (c[0] - a[0]) / l; uz = (c[1] - a[1]) / l; }
-  }
+  const { ux, uz } = roofAxis(pts);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const p of pts) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minZ = Math.min(minZ, p[1]); maxZ = Math.max(maxZ, p[1]); }
   const placed = [];
