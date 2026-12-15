@@ -2,7 +2,7 @@ import * as T from 'three';
 import { waterSlopeTexture } from './art/noise.js';
 import { DEFAULT_WEATHER, PRESETS } from './art/presets.js';
 import { STARLIGHT } from './art/starlight.js';
-import { SKY_GLOW, SKY_OKLAB, skyGradient, setSkyGradient, fromSkyQ, skySlope } from './art/sky.js';
+import { SKY_GLOW, skyGradient, skyRadiance } from './art/sky.js';
 import { displayHexToScene, hexToLinear, acesFilmic, acesFilmicInverse, linearToSrgb, srgbToLinear } from './art/tonemap.js';
 // Reduced-detail weather for integrated GPUs. The same world, curb and car
 // physics run on both presets.
@@ -12,82 +12,124 @@ import { displayHexToScene, hexToLinear, acesFilmic, acesFilmicInverse, linearTo
 //   atmosphere's names, so the look (look/index.js) gives them the same per-weather intensities as on
 //   Medium. Before, the look missed the sun (it casts no shadow) and wrote its multiplier over the sky
 //   light's preset intensity: Low's shade had about 0.6 of Medium's sky light and its sun 0.75 of the sun.
-// - Sky: the full atmosphere's sky without clouds (art/sky.js fcSkyBase, mirrored below and in lowSkyRadiance):
-//   the six stops blended in OkLab along the same monotone cubic in sqrt(elevation), warm under the sun and cool
-//   away from it, the broad forward scattering, the sun's glow (reddened on the horizon, yellower higher up) and
-//   its disc, tone mapped as on Medium, melting into the fog colour at the horizon. The OkLab helpers, stops and
-//   glow constants come from art/sky.js; what is the same for every pixel (the stop positions and their
-//   reciprocals) is worked out once per weather, and the glow lobes take one inversesqrt each, so a sky pixel
-//   makes as many transcendental calls as the old piecewise-linear Low dome (9), with about twice its arithmetic
-//   (the cubic's two monotone tangents and OkLab's matrix: some 330 scalar ops with tone mapping and dither, from
-//   160), no texture, the same two draws and programs. Not mirrored: the disc's one-pixel
-//   rim and limb darkening (they need fwidth; Low keeps its smooth rim) and the triangular dither (Low: half a step).
-//   The dome is drawn at the far plane after the city, so only the uncovered sky pixels run it
-//   (before, it ran on every pixel of the screen first and the city painted over it).
+// - Sky: the full atmosphere's sky without clouds (art/sky.js fcSkyBase): the six stops blended in OkLab along
+//   the monotone cubic in sqrt(elevation), warm under the sun and cool away from it, the broad forward scattering,
+//   the sun's glow (reddened on the horizon, yellower higher up) and its disc, tone mapped as on Medium, melting
+//   into the fog colour at the horizon.
+//   (low-sky-cost, 2026-12-15) Everything in it that changes slowly across the sky is a table baked once per
+//   weather from art/sky.js skyRadiance itself (the full sky's own CPU mirror, held to its GLSL by art/sky.spec):
+//   48 x 64 half floats, 24 KB, over x = |sin(half the azimuth from the sun)| and t = sqrt(sin(elevation)), so
+//   the texels crowd round the sun's azimuth and the horizon, where the sky changes fastest. A sky pixel reads
+//   it once and adds what is too sharp for a table: the aureole and core round the sun (one inversesqrt each)
+//   and the disc. Before, each sky pixel ran the whole OkLab cubic (two monotone tangents, the matrix, three
+//   lobes): 327 scalar ops and 15 transcendental calls with tone mapping, fog band and dither; now 145 and 11,
+//   plus one fetch from a table that stays in the texture cache (the piecewise-linear Low dome before the OkLab
+//   rewrite: 162 and 15). On screen it is the full sky to within 0.37 of an 8-bit step (low-sky.spec), and a
+//   change to the full sky's colours or gradient reaches Low with no second copy to keep in step.
+//   Not mirrored: the disc's one-pixel rim and limb darkening (they need fwidth; Low keeps its smooth rim) and
+//   the triangular dither (Low: half a step). The dome is drawn at the far plane after the city, so only the
+//   uncovered sky pixels run it (before, it ran on every pixel of the screen first and the city painted over it).
 // - Haze: the fog colour is the horizon's colour across the camera's view, as the atmosphere makes it,
 //   and the Bay fades toward the same colour over its own haze distance, so far roofs and water meet
 //   the sky behind them.
 
 const RAD = Math.PI / 180;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
-// sqrt(k) of art/sky.js's three Henyey-Greenstein lobes (fcLowLobe takes sqrt(k)); exp(-9 y) as exp2
-const LOBE = Object.freeze({ broad: Math.sqrt(SKY_GLOW.broad), aureole: Math.sqrt(SKY_GLOW.aureole), core: Math.sqrt(SKY_GLOW.core) });
-const EXP9 = 9 * Math.LOG2E;
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// sqrt(k) of art/sky.js's two sharp Henyey-Greenstein lobes (fcLowLobe takes sqrt(k))
+const LOBE = Object.freeze({ aureole: Math.sqrt(SKY_GLOW.aureole), core: Math.sqrt(SKY_GLOW.core) });
 /** A number as a GLSL float literal. */
 const glf = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 /** art/sky.js skyLobe as the Low dome evaluates it: (sk / sqrt(sk^2 + om))^3 = (k / (k + om))^1.5. */
 const lowLobe = (sk, om) => { const r = sk / Math.sqrt(sk * sk + om); return r * r * r; };
 
-/** A weather preset as the Low dome's numbers: scene-linear radiance, as art/sky.js reads the sky. */
+/**
+ * The Low dome's sky table, RGBA half floats (48 x 64 x 8 bytes = 24 KB). Column i is x = i / (width - 1) =
+ * |sin(half the azimuth from the sun)|, row j is t = j / (height - 1) = sqrt(sin(elevation)). rgb: the full sky's
+ * radiance (art/sky.js skyRadiance) less the sun's aureole and core; a: how far the glow's tint has turned from
+ * the horizon's to the high sky's (art/sky.js liftTop).
+ */
+export const LOW_SKY_TABLE = Object.freeze({ width: 48, height: 64 });
+const TW = LOW_SKY_TABLE.width, TH = LOW_SKY_TABLE.height;
+// texel centres: (x * (width - 1) + 0.5) / width, (t * (height - 1) + 0.5) / height
+const TABLE_SCALE = [(TW - 1) / TW, (TH - 1) / TH], TABLE_BIAS = [0.5 / TW, 0.5 / TH];
+
+/** The unit direction of table texel (x, t) for a sun at compass direction sunFlat. */
+function tableDirection(sunFlat, x, t) {
+  // cos and sin of the azimuth from the sun (one side of it: the sky is mirror-symmetric about the sun's azimuth)
+  const c = 1 - 2 * x * x, s = 2 * x * Math.sqrt(Math.max(1 - x * x, 0));
+  const y = t * t, h = Math.sqrt(Math.max(1 - y * y, 0)), [fx, fz] = sunFlat;
+  return [(fx * c - fz * s) * h, y, (fz * c + fx * s) * h];
+}
+
+/** What the shader adds to the table: the aureole and core in the glow's tint (lift: the table's alpha). */
+function sunLobes(st, d, lift) {
+  const om = Math.max(1 - (d[0] * st.sunDir[0] + d[1] * st.sunDir[1] + d[2] * st.sunDir[2]), 0);
+  const g = st.glow[1] * lowLobe(LOBE.aureole, om) + st.glow[2] * lowLobe(LOBE.core, om);
+  return st.sunTint.map((v, i) => (v + (st.mie[i] - v) * lift) * g);
+}
+
+/** Bake the sky table for state st (RGBA half floats, LOW_SKY_TABLE texels). */
+function bakeSkyTable(st) {
+  const half = new Uint16Array(TW * TH * 4), toHalf = T.DataUtils.toHalfFloat;
+  for (let j = 0; j < TH; j++) {
+    const t = j / (TH - 1), lift = smooth(0, SKY_GLOW.liftTop, t * t);
+    for (let i = 0; i < TW; i++) {
+      const d = tableDirection(st.sunFlat, i / (TW - 1), t), sky = skyRadiance(st, d), sun = sunLobes(st, d, lift), o = (j * TW + i) * 4;
+      for (let k = 0; k < 3; k++) half[o + k] = toHalf(sky[k] - sun[k]);
+      half[o + 3] = toHalf(lift);
+    }
+  }
+  return half;
+}
+
+/** The table at (x, t) as the GPU filters it: bilinear between texel centres, clamped to the edge. */
+function sampleSkyTable(half, x, t) {
+  const fx = clamp01(x) * (TW - 1), fy = clamp01(t) * (TH - 1);
+  const i = Math.min(Math.floor(fx), TW - 2), j = Math.min(Math.floor(fy), TH - 2), ax = fx - i, ay = fy - j;
+  const at = (ii, jj, k) => T.DataUtils.fromHalfFloat(half[(jj * TW + ii) * 4 + k]);
+  return [0, 1, 2, 3].map((k) => (at(i, j, k) * (1 - ax) + at(i + 1, j, k) * ax) * (1 - ay) + (at(i, j + 1, k) * (1 - ax) + at(i + 1, j + 1, k) * ax) * ay);
+}
+
+// the baked state per preset object, kept while the preset's sun and sky are unchanged (a weather switch back bakes nothing)
+const baked = new WeakMap();
+
+/**
+ * A weather preset as the Low dome's numbers: scene-linear radiance under the names art/sky.js reads (as
+ * atmosphere.js resolvePreset gives them), and its sky table (`table`, RGBA half floats). Read only.
+ */
 export function lowSkyState(p) {
+  const key = JSON.stringify([p.sun, p.sky]), hit = baked.get(p);
+  if (hit?.key === key) return hit.st;
   const s = p.sky, az = p.sun.azimuth * RAD, el = p.sun.elevation * RAD;
   const band0 = Math.sin(s.band[0] * RAD);
-  // the stops' positions in t = sqrt(sin(elevation)) and the segments' lengths, clamped as fcSkyBase clamps them
-  const t1 = Math.max(Math.sqrt(Math.sin(s.stops[0] * RAD)), 1e-3), t2 = Math.sqrt(Math.sin(s.stops[1] * RAD));
-  const h1 = Math.max(t2 - t1, 1e-3), h2 = Math.max(1 - t2, 1e-3);
   const st = {
-    // the names art/sky.js skyGradient reads (as atmosphere.js resolvePreset gives them)
     sunDir: [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)],
     sunTint: hexToLinear(s.glow.tint),
     zenith: displayHexToScene(s.zenith), mid: displayHexToScene(s.mid),
     horizon: displayHexToScene(s.horizon), horizonSun: displayHexToScene(s.horizonSun),
     haze: displayHexToScene(s.haze), hazeSun: displayHexToScene(s.hazeSun),
-    glowMid: s.glow.mid,
+    warmPow: s.warmPow, hazeStop: Math.sin(s.stops[0] * RAD), midStop: Math.sin(s.stops[1] * RAD),
+    glowWide: s.glow.wide, glowMid: s.glow.mid, glowTight: s.glow.tight,
     sunFlat: [Math.sin(az), -Math.cos(az)],
-    warmPow: s.warmPow,
-    knots: [t1, t2, h1, h2], inv: [1 / t1, 1 / h1, 1 / h2],
     glow: [s.glow.wide, s.glow.mid, s.glow.tight, p.sun.disc],
     disc: [Math.cos(p.sun.radius * RAD), Math.cos(p.sun.radius * RAD * 0.7)],
     band: [band0, Math.max(Math.sin(s.band[1] * RAD), band0 + 1e-4)],
     stars: s.stars ?? 0,
   };
-  // the six stops in OkLab's cube-root LMS and the scatter values, as the full sky uploads them
-  const g = skyGradient(st);
-  st.q = g.q; st.mie = g.mie;
+  // the glow's tint high in the sky and the broad forward-scatter gain, as the full sky uploads them
+  st.mie = skyGradient(st).mie;
+  st.table = bakeSkyTable(st);
+  baked.set(p, { key, st });
   return st;
 }
 
 /** Scene radiance of the Low dome toward unit direction d, without the disc and stars (the GLSL below on the CPU). */
 export function lowSkyRadiance(st, d) {
-  const y = Math.max(d[1], 0);
-  const cosAz = Math.min(1, Math.max(-1, (d[0] * st.sunFlat[0] + d[2] * st.sunFlat[1]) / Math.max(Math.hypot(d[0], d[2]), 1e-4)));
-  const warm = Math.log2(Math.max(0.5 + 0.5 * cosAz, 1e-4)) * st.warmPow;
-  const [Q0, Q1, Q2, Q3, Q4, Q5] = st.q, [t1, t2, h1, h2] = st.knots, [i0, i1, i2] = st.inv;
-  const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), sec = (a, b, k) => a.map((v, i) => (b[i] - v) * k);
-  const q0 = mix(Q0, Q1, 2 ** warm), q1 = mix(Q2, Q3, 2 ** (warm * 1.4));
-  const s0 = sec(q0, q1, i0), s1 = sec(q1, Q4, i1), s2 = sec(Q4, Q5, i2);
-  const m1 = skySlope(s0, s1), m2 = skySlope(s1, s2);
-  const t = Math.sqrt(y);
-  let [a, b, ma, mb, t0, h, inv] = [q0, q1, s0, m1, 0, t1, i0];
-  if (t >= t2) [a, b, ma, mb, t0, h, inv] = [Q4, Q5, m2, s2, t2, h2, i2];
-  else if (t >= t1) [a, b, ma, mb, t0, h, inv] = [q1, Q4, m1, m2, t1, h1, i1];
-  const u = clamp01((t - t0) * inv), u2 = u * u, u3 = u2 * u;
-  const col = fromSkyQ(a.map((v, i) => (2 * u3 - 3 * u2 + 1) * v + (3 * u2 - 2 * u3) * b[i] + h * ((u3 - 2 * u2 + u) * ma[i] + (u3 - u2) * mb[i])));
-  const mu = d[0] * st.sunDir[0] + d[1] * st.sunDir[1] + d[2] * st.sunDir[2], om = Math.max(1 - mu, 0), m = Math.max(mu, 0);
-  const lit = 1 + st.mie[3] * lowLobe(LOBE.broad, om) / (1 + y);
-  const k = clamp01(y / SKY_GLOW.liftTop), lift = k * k * (3 - 2 * k);
-  const glow = st.glow[0] * m * m * m * 2 ** (-EXP9 * y) + st.glow[1] * lowLobe(LOBE.aureole, om) + st.glow[2] * lowLobe(LOBE.core, om);
-  return col.map((c, i) => c * lit + (st.sunTint[i] + (st.mie[i] - st.sunTint[i]) * lift) * glow);
+  const c = (d[0] * st.sunFlat[0] + d[2] * st.sunFlat[1]) / Math.sqrt(Math.max(1 - d[1] * d[1], 1e-8));
+  const sky = sampleSkyTable(st.table, Math.sqrt(Math.max(0.5 - 0.5 * c, 0)), Math.sqrt(Math.max(d[1], 0)));
+  const sun = sunLobes(st, d, sky[3]);
+  return [sky[0] + sun[0], sky[1] + sun[1], sky[2] + sun[2]];
 }
 
 /**
@@ -121,41 +163,26 @@ void main() {
 
 const SKY_FRAGMENT = /* glsl */ `
 uniform vec3 uSunDir, uSunTint, fogColor;
-uniform vec3 uSkyQ[6];  // art/sky.js's six stops in OkLab's cube-root LMS, horizon to zenith (setSkyGradient)
-uniform vec4 uSkyMie;   // the glow's tint high in the sky; the broad forward-scatter gain (setSkyGradient)
-uniform vec4 uStops;    // t1, t2: the haze and mid stops in t = sqrt(sin(elevation)); h1, h2: the segments above them
-uniform vec4 uShape;    // 1/t1, 1/h1, 1/h2, warm power
+uniform sampler2D uSkyTable; // the sky less the aureole and core (rgb), the glow tint's lift (a): lowSkyState
+uniform vec4 uSkyMie;   // the glow's tint high in the sky (art/sky.js skyGradient); unused
 uniform vec4 uSunFlat;  // the sun's compass direction (x, z), unit; starlight; unused
-uniform vec4 uGlow;     // wide, mid and tight glow; sun disc radiance
+uniform vec4 uGlow;     // unused (the wide glow is in the table); mid and tight glow; sun disc radiance
 uniform vec4 uDisc;     // cos(outer radius), cos(inner radius); fog band start and end, sin(elevation)
 varying vec3 vDir;
-${SKY_OKLAB}
 // art/sky.js fcLobe, (k / (k + om))^1.5, as (sqrt(k) / sqrt(k + om))^3: one inversesqrt for its division and sqrt
 float fcLowLobe(float sk, float om) { float r = sk * inversesqrt(sk * sk + om); return r * r * r; }
 ${STARLIGHT}
 void main() {
   vec3 d = normalize(vDir);
-  float y = max(d.y, 0.0);
-  // art/sky.js fcSkyBase, with what is the same for every pixel worked out per weather (lowSkyState): the six
-  // stops in OkLab, the low two warm toward the sun, on a monotone cubic in t = sqrt(elevation)
-  float side = 0.5 + 0.5 * clamp(dot(d.xz, uSunFlat.xy) * inversesqrt(max(dot(d.xz, d.xz), 1e-8)), -1.0, 1.0);
-  float warm = log2(max(side, 1e-4)) * uShape.w;
-  vec3 q0 = mix(uSkyQ[0], uSkyQ[1], exp2(warm)), q1 = mix(uSkyQ[2], uSkyQ[3], exp2(warm * 1.4));
-  vec3 s0 = (q1 - q0) * uShape.x, s1 = (uSkyQ[4] - q1) * uShape.y, s2 = (uSkyQ[5] - uSkyQ[4]) * uShape.z;
-  vec3 m1 = fcSkySlope(s0, s1), m2 = fcSkySlope(s1, s2);
-  float t = sqrt(y);
-  vec3 a = q0, b = q1, ma = s0, mb = m1;
-  float t0 = 0.0, h = uStops.x, inv = uShape.x;
-  if (t >= uStops.y) { a = uSkyQ[4]; b = uSkyQ[5]; ma = m2; mb = s2; t0 = uStops.y; h = uStops.w; inv = uShape.z; }
-  else if (t >= uStops.x) { a = q1; b = uSkyQ[4]; ma = m1; mb = m2; t0 = uStops.x; h = uStops.z; inv = uShape.y; }
-  float u = clamp((t - t0) * inv, 0.0, 1.0), u2 = u * u, u3 = u2 * u;
-  vec3 col = fcSkyRgb((2.0 * u3 - 3.0 * u2 + 1.0) * a + (3.0 * u2 - 2.0 * u3) * b + h * ((u3 - 2.0 * u2 + u) * ma + (u3 - u2) * mb));
-  // forward scattering in the sky's own hue, then the sun's glow in its colour (reddened on the horizon,
-  // yellower higher up) and its disc
-  float mu = dot(d, uSunDir), om = max(1.0 - mu, 0.0), m = max(mu, 0.0);
-  col *= 1.0 + uSkyMie.w * fcLowLobe(${glf(LOBE.broad)}, om) / (1.0 + y);
-  vec3 tint = mix(uSunTint, uSkyMie.rgb, smoothstep(0.0, ${glf(SKY_GLOW.liftTop)}, y));
-  col += tint * (uGlow.x * m * m * m * exp2(${glf(-EXP9)} * y) + uGlow.y * fcLowLobe(${glf(LOBE.aureole)}, om) + uGlow.z * fcLowLobe(${glf(LOBE.core)}, om));
+  // art/sky.js fcSkyBase from the table (lowSkyState): x = |sin(half the azimuth from the sun)|, from the cosine
+  // of that azimuth; t = sqrt(sin(elevation)). Below the horizon it reads the horizon (the fog band covers it).
+  float c = dot(d.xz, uSunFlat.xy) * inversesqrt(max(1.0 - d.y * d.y, 1e-8));
+  vec4 sky = texture2D(uSkyTable, vec2(sqrt(max(0.5 - 0.5 * c, 0.0)), sqrt(max(d.y, 0.0)))
+    * vec2(${TABLE_SCALE.map(glf)}) + vec2(${TABLE_BIAS.map(glf)}));
+  // the aureole and core round the disc, too sharp for the table, in the glow's colour (reddened on the horizon,
+  // yellower higher up), then the disc
+  float mu = dot(d, uSunDir), om = max(1.0 - mu, 0.0);
+  vec3 col = sky.rgb + mix(uSunTint, uSkyMie.rgb, sky.a) * (uGlow.y * fcLowLobe(${glf(LOBE.aureole)}, om) + uGlow.z * fcLowLobe(${glf(LOBE.core)}, om));
   col += uSunTint * (uGlow.w * smoothstep(uDisc.x, uDisc.y, mu) * smoothstep(-0.004, 0.012, d.y));
   if (uSunFlat.z > 0.0) col += fcStars(d) * uSunFlat.z;
   gl_FragColor = vec4(col, 1.0);
@@ -203,7 +230,11 @@ export function createLowSky(scene,renderer){
  sea.rotation.x=-Math.PI/2;scene.add(sea);
  const v3=()=>({value:new T.Vector3()}),v4=()=>({value:new T.Vector4()});
  const su={...T.UniformsUtils.clone(T.UniformsLib.fog),uSunDir:wu.sunDir,uSunFlat:v4(),uSunTint:v3(),
-   uSkyQ:{value:Array.from({length:6},()=>new T.Vector3())},uSkyMie:v4(),uStops:v4(),uShape:v4(),uGlow:v4(),uDisc:v4()};
+   uSkyMie:v4(),uGlow:v4(),uDisc:v4()};
+ // the sky table (lowSkyState): linear, no mipmaps, clamped at its edges; filled per weather
+ su.uSkyTable={value:new T.DataTexture(new Uint16Array(TW*TH*4),TW,TH,T.RGBAFormat,T.HalfFloatType,T.UVMapping,
+   T.ClampToEdgeWrapping,T.ClampToEdgeWrapping,T.LinearFilter,T.LinearFilter)};
+ su.uSkyTable.value.name='low-sky-table';
  const sky=new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
   name:'low-sky',side:T.BackSide,depthWrite:false,depthTest:true,depthFunc:T.LessEqualDepth,fog:true,uniforms:su,
   defines:renderer?.capabilities?.reversedDepthBuffer===true?{FC_REVERSED_DEPTH:''}:{},
@@ -227,8 +258,8 @@ export function createLowSky(scene,renderer){
   const p = PRESETS[weatherId];
   st = lowSkyState(p);
   su.uSunFlat.value.set(st.sunFlat[0], st.sunFlat[1], st.stars, 0); su.uSunTint.value.fromArray(st.sunTint);
-  setSkyGradient(su, st);
-  su.uStops.value.fromArray(st.knots); su.uShape.value.set(st.inv[0], st.inv[1], st.inv[2], st.warmPow);
+  su.uSkyMie.value.fromArray(st.mie);
+  su.uSkyTable.value.image.data.set(st.table); su.uSkyTable.value.needsUpdate = true;
   su.uGlow.value.fromArray(st.glow); su.uDisc.value.set(st.disc[0], st.disc[1], st.band[0], st.band[1]);
   fog.density = p.fog.density;
   sun.position.fromArray(st.sunDir).multiplyScalar(1000);
