@@ -5,7 +5,8 @@
 //   farCity.install(far.material);
 //   farCity.info(); farCity.dispose();
 // Cost: no triangle and no draw call. Three Int16 attributes on each far cell (24 bytes a
-// vertex, about 20 MB for the whole city), one 2048 x 2048 mask texture, one 64 x 64 pattern.
+// vertex, about 20 MB for the whole city), one 2048 x 2048 mask texture, one 64 x 64 pattern. With the full
+// atmosphere (Medium, High) the hulls also stand in the far land's air (air.mjs): six uniforms, no texture.
 // Switch it off with ?farCity=0 (the far layer then looks as it did). A software renderer does not get it:
 // its far budget is small (city/far-budget.js) and this shader reads the mask ten times a pixel.
 // ?farCity=1 asks for it there too (review captures on a machine without a GPU: slow, but the same picture).
