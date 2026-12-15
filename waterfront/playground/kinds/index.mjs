@@ -9,8 +9,9 @@ import { drift } from './drift.mjs';
 import { trap } from './trap.mjs';
 import { photo } from './photo.mjs';
 import { cargo } from './cargo.mjs';
+import { oranges } from './oranges.mjs';
 
-export const KIND_LIST = Object.freeze([jump, trial, delivery, drift, trap, photo, cargo]);
+export const KIND_LIST = Object.freeze([jump, trial, delivery, drift, trap, photo, cargo, oranges]);
 
 /** By id: { label, colour, glyph, icon, rules, resolve, goal, createRun, ... } (the interface: README.md). */
 export const KINDS = Object.freeze(Object.fromEntries(KIND_LIST.map((k) => [k.id, k])));
