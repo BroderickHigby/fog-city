@@ -12,6 +12,9 @@
 //                   (its hint on hover, a click sets the waypoint into the circle); a small mark on each relic found
 //   gigs            a ring on every Playground pin that counts for an open gig and a tag with the pay on the nearest;
 //                   a district gig's outline and a tag at its point; a click on a tag sets the waypoint
+//   on touch        a finger has no hover: a tap on a relic's "?", a found relic or a gig's tag shows the hint that the
+//                   mouse shows on hover, in a bubble of its own, until the next tap (the same mark again, or anywhere
+//                   else, hides it; so do a pan and a pinch). The map's own tap and double tap go on as before.
 import { addStyle, count, el, money, TONES } from '../loops/ui.js';
 import { RELICS, SETS } from '../relics/relics.mjs';
 import { RELIC_LIGHT } from '../relics/rules.mjs';
@@ -52,6 +55,15 @@ const CSS = `
 #pg-map:has(.legend button[data-kind="${LAYER_IDS.relics}"][aria-pressed="false"]) .lm-sec[data-layer="${LAYER_IDS.relics}"],
 #pg-map:has(.legend button[data-kind="${LAYER_IDS.gigs}"][aria-pressed="false"]) .lm-sec[data-layer="${LAYER_IDS.gigs}"]{display:none}
 @media (pointer:coarse){#pg-map .lm-row{min-height:44px}#pg-map button.lm-go,#pg-map button.lm-more{min-height:44px}}
+#pg-map .tip.lm-tip{z-index:3;margin-top:-20px}#pg-map .tip.lm-tip.lm-below{transform:translate(-50%,0);margin-top:20px}
+/* (a touch screen: the map's own buttons and the rows of its side list, 119 things to do and the loops' rows among them, are
+   44 px tall for a finger; this belongs in playground/map.js, kept here while open pull requests change that file) */
+@media (pointer:coarse){#pg-map .bar button.close{min-height:44px}#pg-map .stage .tools button{width:44px;height:44px}#pg-map .side .item{min-height:44px}}
+/* (a touch screen: the hint bar under the map speaks of the mouse (click, scroll, right-click), and on a phone held sideways
+   it took 55 of 390 px; on a phone the waypoint card no longer sticks over the side list, where it left a finger 56 px
+   of the list to scroll) */
+@media (pointer:coarse){#pg-map>.hints{display:none}}
+@media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:460px){#pg-map .side .sel{position:static;box-shadow:none}}
 `;
 
 // ------------------------------------------------------------ small pictures, made once (the browser only)
@@ -117,6 +129,59 @@ export function createLayers(src) {
   const timed = (part, t0) => { const ms = performance.now() - t0; part.ms = ms; if (ms > part.max) part.max = ms; };
   const topTimed = (t0) => { stats.top += (performance.now() - t0 - stats.top) * 0.1; };
   const reach = () => (src.touch() ? 22 : 11);
+
+  // ------------------------------------------------------------ touch: a tap shows a mark's hint
+  // The map shows a layer's hint (its hit()) under the mouse; a finger has no hover, so on a touch screen the tap does it.
+  // The layers listen to the map's canvas themselves (added once per canvas, from top()), after the map's own listeners:
+  // the map's tap has then asked the layers' hit() for what lies under the finger (it asks only when none of its own
+  // pins is there, and only for a tap, not a drag or a pinch), and the answer it got is the mark to show.
+  let wired = null, bubble = null, pinned = null, asking = null;
+  const fingers = new Set();
+  /** A layer's hit(), told to the tap being handled: the first mark found is the one the map's tap went to. */
+  const told = (layer, h) => { if (asking && h && !asking.hit) asking.hit = { ...h, layer }; return h; };
+  function unpin() { pinned = null; bubble?.remove(); bubble = null; }
+  function pin(h, lv, stage) {
+    unpin();
+    pinned = { layer: h.layer, id: h.id, x: lv.x, z: lv.z, k: lv.k };
+    bubble = el('div', { class: 'tip wrap lm-tip', attrs: { role: 'status' } }, el('small', { text: h.kick ?? '' }), h.name ?? '');
+    stage.append(bubble);
+    // (inside the stage: a bubble over a mark near an edge is moved in, and under the mark when there is no room over it)
+    const w = bubble.offsetWidth, hgt = bubble.offsetHeight, W = stage.clientWidth;
+    bubble.style.left = Math.max(w / 2 + 6, Math.min(W - w / 2 - 6, h.px)) + 'px';
+    bubble.style.top = h.py + 'px';
+    if (h.py - hgt - 20 < 4) bubble.classList.add('lm-below');
+  }
+  function wire(canvas, lv) {
+    if (canvas === wired || !canvas) return;
+    wired = canvas; bubble = null; pinned = null; asking = null; fingers.clear();
+    const stage = canvas.parentNode, sheet = canvas.closest?.('#pg-map');
+    canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse') return;
+      fingers.add(ev.pointerId);
+      asking = fingers.size === 1 ? { hit: null } : null;
+    });
+    const up = (ev) => {
+      if (ev.pointerType === 'mouse') return;
+      fingers.delete(ev.pointerId);
+      const ask = asking; asking = null;
+      if (ev.type !== 'pointerup' || !ask) return;
+      const h = ask.hit;
+      if (h && pinned && h.layer === pinned.layer && h.id === pinned.id) unpin();
+      else if (h && stage) pin(h, lv, stage);
+      else unpin();
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    // (a tap anywhere else on the map, the legend, the side list or a tool, hides it too)
+    sheet?.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas) unpin(); }, true);
+  }
+  /** Each map frame, from a layer's top(): wire a new canvas; a pan or a zoom hides the bubble (it would float off its mark). */
+  function touchFrame(ink, lv) {
+    if (ink.canvas !== wired) wire(ink.canvas, lv);
+    if (pinned && (lv.x !== pinned.x || lv.z !== pinned.z || lv.k !== pinned.k)) unpin();
+  }
+  /** The mark the bubble shows, drawn as under the mouse. */
+  const hotOf = (lv, layer) => (lv.hover?.layer === layer ? lv.hover.id : pinned?.layer === layer ? pinned.id : null);
 
   // ------------------------------------------------------------ streets driven
   let edgeOf = null, cache = null, mids = null, places = null;
@@ -278,6 +343,21 @@ export function createLayers(src) {
     diamond(4.4); g.fillStyle = toneOf(set); g.fill();
   });
 
+  /** What lies under the pointer: a found relic's mark first, then the nearest circle's "?" (its hint, a waypoint into it). */
+  function relicHit(px, py, lv) {
+    const { circles, found } = readMarks(), { k, W, H } = lv, ox = W / 2 - lv.x * k, oz = H / 2 - lv.z * k, r = reach();
+    let best = null, bd = r;
+    for (const ci of circles) { const d = Math.hypot(ci.x * k + ox - px, ci.z * k + oz - py); if (d < bd) { bd = d; best = ci; } }
+    let bestFound = null;
+    for (const f of found) { const d = Math.hypot(f.x * k + ox - px, f.z * k + oz - py); if (d < bd) { bd = d; bestFound = f; } }
+    if (bestFound) {
+      const r0 = relicOf.get(bestFound.id), set = setOf.get(bestFound.set);
+      return { id: bestFound.id, px: bestFound.x * k + ox, py: bestFound.z * k + oz - 4, kick: 'Found · ' + (set?.name ?? 'Relic'), name: r0?.name ?? bestFound.id };
+    }
+    if (!best) return null;
+    const r0 = relicOf.get(best.id), set = setOf.get(best.set);
+    return { id: best.id, px: best.x * k + ox, py: best.z * k + oz - 6, kick: 'Relic · ' + (set?.name ?? '') + ' · somewhere in this circle', name: r0?.hint ?? '', pick: { x: best.x, z: best.z } };
+  }
   const relics = {
     id: LAYER_IDS.relics,
     label: 'Relics',
@@ -304,8 +384,9 @@ export function createLayers(src) {
     },
     top(ink, lv) {
       const t0 = performance.now();
+      touchFrame(ink, lv);
       const { circles, found } = readMarks(), { k, W, H } = lv, ox = W / 2 - lv.x * k, oz = H / 2 - lv.z * k;
-      const hot = lv.hover?.layer === LAYER_IDS.relics ? lv.hover.id : null;
+      const hot = hotOf(lv, LAYER_IDS.relics);
       // (smaller when the whole city is small: on a phone a badge is no bigger than its circle)
       const size = Math.max(10, Math.min(16, k * 300));
       for (const ci of circles) {
@@ -323,20 +404,7 @@ export function createLayers(src) {
       }
       topTimed(t0);
     },
-    hit(px, py, lv) {
-      const { circles, found } = readMarks(), { k, W, H } = lv, ox = W / 2 - lv.x * k, oz = H / 2 - lv.z * k, r = reach();
-      let best = null, bd = r;
-      for (const ci of circles) { const d = Math.hypot(ci.x * k + ox - px, ci.z * k + oz - py); if (d < bd) { bd = d; best = ci; } }
-      let bestFound = null;
-      for (const f of found) { const d = Math.hypot(f.x * k + ox - px, f.z * k + oz - py); if (d < bd) { bd = d; bestFound = f; } }
-      if (bestFound) {
-        const r0 = relicOf.get(bestFound.id), set = setOf.get(bestFound.set);
-        return { id: bestFound.id, px: bestFound.x * k + ox, py: bestFound.z * k + oz - 4, kick: 'Found · ' + (set?.name ?? 'Relic'), name: r0?.name ?? bestFound.id };
-      }
-      if (!best) return null;
-      const r0 = relicOf.get(best.id), set = setOf.get(best.set);
-      return { id: best.id, px: best.x * k + ox, py: best.z * k + oz - 6, kick: 'Relic · ' + (set?.name ?? '') + ' · somewhere in this circle', name: r0?.hint ?? '', pick: { x: best.x, z: best.z } };
-    },
+    hit: (px, py, lv) => told(LAYER_IDS.relics, relicHit(px, py, lv)),
     side() {
       const m = readMarks();
       const sec = el('div', { class: 'lm-sec', data: { layer: LAYER_IDS.relics } }, el('h3', { text: 'Relics' }));
@@ -439,8 +507,9 @@ export function createLayers(src) {
     },
     top(ink, lv) {
       const t0 = performance.now();
+      touchFrame(ink, lv);
       const { k, W, H } = lv, ox = W / 2 - lv.x * k, oz = H / 2 - lv.z * k, r = pinRadius(k) + 5;
-      const hot = lv.hover?.layer === LAYER_IDS.gigs ? lv.hover.id : null;
+      const hot = hotOf(lv, LAYER_IDS.gigs);
       layoutTags(ink, lv);
       // (a turning dashed ring on every pin that counts: not the solid ring of a medal won)
       ink.lineDashOffset = -(lv.now / 70) % 9;
@@ -475,7 +544,7 @@ export function createLayers(src) {
         const t = tags[i];
         if (!t?.on || px < t.x0 - pad || px > t.x0 + t.w + pad || py < t.y0 - pad || py > t.y0 + 18 + pad) continue;
         const p = spots[i];
-        return { id: p.gig.id, px: t.cx, py: t.y0, kick: kickOf(p), name: p.gig.title, pick: p.pick };
+        return told(LAYER_IDS.gigs, { id: p.gig.id, px: t.cx, py: t.y0, kick: kickOf(p), name: p.gig.title, pick: p.pick });
       }
       return null;
     },
@@ -506,6 +575,7 @@ export function createLayers(src) {
       relics: { circles: marks.circles.length, found: marks.found.length, sets: marks.started, ms: +stats.relics.ms.toFixed(2) },
       gigs: { places: spots.length, key, ms: +stats.gigs.ms.toFixed(2), tags: spots.map((p, i) => (tags[i]?.on ? { id: p.gig.id, pick: p.pick, x: Math.round(tags[i].cx), y: Math.round(tags[i].y0 + 9) } : null)).filter(Boolean) },
       topMs: +stats.top.toFixed(3),
+      tip: pinned ? { layer: pinned.layer, id: pinned.id, text: bubble?.textContent ?? '' } : null,
     }),
   };
 }

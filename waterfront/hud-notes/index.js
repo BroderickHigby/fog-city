@@ -22,8 +22,10 @@ const CSS = `
 #hud-notes span{display:block;color:#d9e0dc;font-size:13px}
 @keyframes hud-note-in{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#hud-notes .note{animation:none}}
-/* Phones: under the place name and the shift total on the left, narrow, clear of the steering thumb. */
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#hud-notes{top:96px;left:max(16px,env(safe-area-inset-left));width:230px}#hud-notes span{display:none}}
+/* Phones: under the place name and the shift total on the left, narrow, clear of the steering thumb. Held sideways the
+   note stands in the strip above the game's own lines (the fare step, Bay FM; loops/hud.js): two short lines, the label
+   and the title, each cut with an ellipsis when long, and no glyph, so it is never taller than the strip. */
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#hud-notes{top:96px;left:max(16px,env(safe-area-inset-left));width:230px}#hud-notes span,#hud-notes .glyph{display:none}#hud-notes .note>div{min-width:0}#hud-notes small,#hud-notes b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#hud-notes b{font-size:15px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#hud-notes{top:132px;left:10px;width:min(250px,calc(100vw - 20px))}}
 `;
 const KIND_LABEL = Object.freeze({ rank: 'Career', gig: 'Gig', street: 'Streets', district: 'Streets', relic: 'Relic', flow: 'Flow', challenge: 'Playground', info: '' });

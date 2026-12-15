@@ -526,6 +526,8 @@ export function attachPlayground(ctx) {
     /** The phase ('free', 'intro', 'count', 'run' or 'result') and the challenge now, building nothing (the loops read them every frame). */
     phase: () => phase,
     currentId: () => current?.id ?? null,
+    /** The city map is open (it covers the HUD: the loops' notes wait meanwhile). */
+    mapOpen: () => cityMap.isOpen,
     state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), view: view.info(), dismissed, waypoint: waypointInfo(), guide: guide.info(), mapOpen: cityMap.isOpen }),
   });
   globalThis.__fogPlayground = api;

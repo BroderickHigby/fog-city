@@ -17,6 +17,15 @@
 // test line sits where the left column begins, so the column starts lower (on a desktop only: the phone places
 // win over it).
 //
+// On a touch screen the left column starts under the street card (its small map and "Find a fare"), and the right
+// column steps aside while the game's own lines (the fare step, Bay FM's caption button) show under the Playground
+// button; on a phone held upright the left column goes under the Playground button while a fare moves it under the
+// street card, under the Playground's "Clear waypoint" button while that shows, and steps aside while Bay FM's caption
+// is opened (the notes wait: coveredByCaption());
+// on a phone held sideways the left column has only the strip in the top middle above the game's own lines (63 px
+// down), so it shows one thing at a time: a note alone (the gig line and the relic radar step aside), else the gig line,
+// else the radar (hud-notes keeps a note to two short lines there).
+//
 // Two more rules keep the columns off the game's own HUD:
 //   - a short desktop window (560 px high or less): the Playground button and the "Next" line sit under the
 //     left column, so a left child from order 20 on (the relic radar, the notes) moves to the right column;
@@ -37,17 +46,38 @@ const CSS = `
 #loops-hud .loops-col>*{max-width:100%}
 #loops-hud .loops-col #hud-notes{position:static;width:100%}
 #loops-chips{display:contents}
+/* Every touch screen (a tablet too): the street card with its small map and "Find a fare" sits under the place name, so the
+   left column starts under the card, never over it (the gig tracker is a button: it would take the card's taps). The
+   phone places below win on a phone. (--pad-top and --map-height are the game's touch layout, style.css, on body.) */
+@media (pointer:coarse){
+  #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + var(--map-height,74px) + 158px);left:var(--pad-left,16px)}
+  /* (the game's own lines, the fare step and Bay FM's caption button, stand on the right under the Playground button,
+     where the right column is: the flow card steps aside while they show; on a phone held sideways they are apart) */
+  body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
+}
 /* Phones. Landscape: the street card fills the left side under the header, so the left column is at the top in the
    middle; the right column is under the Menu, Photo and Playground buttons. Portrait: under the street card. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:8px;left:50%;transform:translateX(-50%);width:min(270px,38vw);align-items:center}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:max(16px,env(safe-area-inset-right));width:210px}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=left]>:not(:first-child){visibility:hidden}
+  body:has(#hud-messages>:is(#notice,#caption-toggle):not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:visible}
+  /* (the column has the strip above the game's own lines, 63 px down: the fare step, a signal, Bay FM. One thing at a
+     time there: while a note shows, the gig line and the relic radar step aside; while the gig line shows, the radar) */
+  #loops-hud .loops-col[data-slot=left]:has(>#hud-notes .note)>:is([data-order="10"],[data-order="20"]),
+  #loops-hud .loops-col[data-slot=left]:has(>#gigs-tracker.one)>[data-order="20"]{display:none}
 }
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #loops-hud .loops-col[data-slot=left],#loops-hud.perf .loops-col[data-slot=left]{top:232px;left:10px;width:min(250px,calc(100vw - 20px))}
   #loops-hud .loops-col[data-slot=right]{top:112px;right:10px;width:min(190px,calc(50vw - 14px))}
   body:has(#race-caption:not([hidden])) #loops-hud .loops-col[data-slot=right]{top:214px}
+  /* (in a fare the Playground button moves under the street card, down to about 234 px: the column goes under it) */
+  body:has(#trip-meter:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:calc(var(--pad-top,10px) + var(--map-height,74px) + 164px)}
+  /* (the Playground's "Clear waypoint" button is in the middle at 240 px: the column goes under it, never over it,
+     since the gig tracker is a button and would take its taps) */
+  body:has(#pg-way:not([hidden])) #loops-hud .loops-col[data-slot=left]{top:278px}
+  /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
+  body:has(#caption-toggle[aria-expanded=true]:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }
 /* A narrow desktop window: the race caption (top middle, up to 520 px wide) reaches over the left column. */
 @media (pointer:fine) and (max-width:1150px){
@@ -56,6 +86,8 @@ const CSS = `
 `;
 /** Where the race caption reaches over a column (see the rules above): the notes wait while it shows there. */
 const CAPTION_OVER = '(pointer:fine) and (max-width:1150px), (pointer:coarse) and (max-height:480px) and (orientation:landscape)';
+/** Where Bay FM's caption, opened by its button, reaches over the left column (a phone held upright): the notes wait. */
+const BAYFM_OVER = '(pointer:coarse) and (max-width:460px) and (orientation:portrait)';
 /** A short desktop window: the left column's lower children move to the right column. */
 const SHORT = '(pointer:fine) and (max-height:560px)';
 /** The first order (inclusive) of the left children that move right on a short window. */
@@ -72,7 +104,7 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const hosts = { ...cols, chips };
   let hold = null, hidden = null, card = null;
   const media = (q) => { try { return globalThis.matchMedia?.(q) ?? null; } catch { return null; } };
-  const short = media(SHORT), over = media(CAPTION_OVER);
+  const short = media(SHORT), over = media(CAPTION_OVER), bayOver = media(BAYFM_OVER);
   const placed = []; // [node, home slot name, order]
 
   /** The column a node goes in now: its own, or the right one for a lower left child on a short window. */
@@ -104,12 +136,19 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     if (c !== card) { card = c; layer.classList.toggle('card', c); }
   }
 
-  let caption = null;
-  /** The race caption shows where it covers a column (the notes wait meanwhile). Cheap: no layout is read. */
+  let caption = null, toggle = null;
+  /** The race caption, or Bay FM's opened caption, shows where it covers a column (the notes wait meanwhile). Cheap: no
+   *  layout is read. */
   function coveredByCaption() {
-    if (!over?.matches) return false;
-    if (!caption?.isConnected) caption = $('race-caption');
-    return Boolean(caption && !caption.hidden);
+    if (over?.matches) {
+      if (!caption?.isConnected) caption = $('race-caption');
+      if (caption && !caption.hidden) return true;
+    }
+    if (bayOver?.matches) {
+      if (!toggle?.isConnected) toggle = $('caption-toggle');
+      return Boolean(toggle && !toggle.hidden && toggle.getAttribute('aria-expanded') === 'true');
+    }
+    return false;
   }
 
   return { slot, update, coveredByCaption, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
