@@ -234,7 +234,8 @@ export function createLowSky(scene,renderer){
  // the sky table (lowSkyState): linear, no mipmaps, clamped at its edges; filled per weather
  su.uSkyTable={value:new T.DataTexture(new Uint16Array(TW*TH*4),TW,TH,T.RGBAFormat,T.HalfFloatType,T.UVMapping,
    T.ClampToEdgeWrapping,T.ClampToEdgeWrapping,T.LinearFilter,T.LinearFilter)};
- su.uSkyTable.value.name='low-sky-table';
+ // a smooth gradient sampled 1:1 by screen direction: magFilter and minFilter both Linear, mipmaps add nothing
+ su.uSkyTable.value.minFilter=T.LinearFilter;su.uSkyTable.value.name='low-sky-table';
  const sky=new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
   name:'low-sky',side:T.BackSide,depthWrite:false,depthTest:true,depthFunc:T.LessEqualDepth,fog:true,uniforms:su,
   defines:renderer?.capabilities?.reversedDepthBuffer===true?{FC_REVERSED_DEPTH:''}:{},
