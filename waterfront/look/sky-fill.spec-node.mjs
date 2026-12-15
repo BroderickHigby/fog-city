@@ -3,7 +3,9 @@
 //
 // The model: a white Lambert surface's radiance from each light, as three.js r186 computes it,
 //  - the sun: sun colour x intensity x max(n.l, 0) / pi;
-//  - the hemisphere: mix(ground, sky x (1 - skyCut), 0.5 + 0.5 n.y) / pi (skyCut only where the map is);
+//  - the hemisphere: mix(ground, kept x (1 - skyCut), 0.5 + 0.5 n.y) / pi (skyCut only where the map is); `kept` is the
+//    sky's colour on a roof and, where a cut is set, the city's (the ground colour at the sky's luminance) on a wall,
+//    eased by 1 - n.y^2 (brick-tint);
 //  - the environment map: three takes the map's roughness-1 level (about its cosine-weighted mean radiance around
 //    the normal) x environmentIntensity, which main.js sets to 0.34 by day and the look multiplies by `env`.
 // The map is the sky light (look/sky-light.js) painted from the weather's own sky, then scaled by its gain so its
@@ -15,7 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
-import { installSkyFill, patchSkyFillChunk, setSkyFill, SKY_FILL_GLSL } from './sky-fill.js';
+import { installSkyFill, patchSkyFillChunk, setSkyFill, SKY_FILL_GLSL, CITY_SHARE } from './sky-fill.js';
 import { lookSettings, weatherLook, weatherTable, LOOK_LEVELS } from './settings.js';
 import { applyDay } from './day.js';
 import { ringWeights, RING_ELEV, RING_AZIMUTHS, skyLightParams, LOW_SKY_BLUE } from './sky-light.js';
@@ -165,10 +167,10 @@ function gainOf(s, p) {
   return Math.min(40, Math.max(0.5, p[3] / Math.max(m, 1e-4)));
 }
 
-/** The map (one sky: no gain) around five normals: up, toward the sun, across, away, down. */
-function skyMap(id) {
+/** The map (one sky: no gain) around five normals: up, toward the sun, across, away, down. `time`: ?time= (clear only). */
+function skyMap(id, time = null) {
   const presets = structuredClone(PRESETS);
-  applyDay(presets, lookSettings('high').day);
+  applyDay(presets, lookSettings('high').day, { time });
   const s = resolvePreset(presets[id]), p = skyLightParams(s, id);
   const sf = flat(s.sunDir[0], s.sunDir[2]);
   const normals = { up: [0, 1, 0], toward: [sf[0], 0, sf[1]], across: [sf[1], 0, -sf[0]], away: [-sf[0], 0, -sf[1]], down: [0, -1, 0] };
@@ -191,11 +193,14 @@ function skyMap(id) {
 const MAPS = Object.fromEntries(['clear', 'morning', 'dusk'].map((id) => [id, skyMap(id)]));
 const DAY_ENV = 0.34; // main.js: the route's environment intensity by day
 
-/** White Lambert radiance of each face (fill and sun), with the weather row `w` of a level. */
-export function budget(id, w) {
-  const { s, gain, L, elevation } = MAPS[id], el = elevation * Math.PI / 180, env = DAY_ENV * (w.env ?? 1), keep = 1 - (w.skyCut ?? 0);
+/** White Lambert radiance of each face (fill and sun), with the weather row `w` of a level (`map`: another skyMap; `cityShare`: setSkyFill's `city`). */
+export function budget(id, w, map = MAPS[id], cityShare = CITY_SHARE) {
+  const { s, gain, L, elevation } = map, el = elevation * Math.PI / 180, env = DAY_ENV * (w.env ?? 1), keep = 1 - (w.skyCut ?? 0);
   const sky = sc(s.hemiSky, (w.hemi ?? 1) / Math.PI), ground = sc(s.hemiGround, (w.hemi ?? 1) / Math.PI), sun = sc(s.sunLight, (w.sun ?? 1) / Math.PI);
-  const fill = (ny, map) => add(add(sc(sky, keep * (0.5 + 0.5 * ny)), sc(ground, 0.5 - 0.5 * ny)), sc(map, gain * env));
+  // sky-fill.js wfSkyKept: where a cut is set the kept light takes the city's colour on a wall, at its own luminance
+  const city = sc(ground, lum(sky) / lum(ground)), share = keep < 1 ? cityShare : 0;
+  const kept = (ny) => mix(sky, city, share * Math.max(0, 1 - ny * ny));
+  const fill = (ny, map) => add(add(sc(kept(ny), keep * (0.5 + 0.5 * ny)), sc(ground, 0.5 - 0.5 * ny)), sc(map, gain * env));
   const shade = { up: fill(1, L.up), toward: fill(0, L.toward), across: fill(0, L.across), away: fill(0, L.away), down: fill(-1, L.down) };
   const key = { up: sc(sun, Math.sin(el)), toward: sc(sun, Math.cos(el)) };
   return {
@@ -285,15 +290,23 @@ test('contrast: the sunlit face keeps its brightness, the shade loses the sky it
   assert.ok(keyFill >= 4 && keyFill <= 8, `dusk key to fill ${keyFill.toFixed(2)}`);
 });
 
-test('no recolour: the shade keeps its colour, cooler than the sunlit side', () => {
+test('no recolour: roofs keep their colour; a shaded wall takes the city\'s at the same brightness, still cooler than the sunlit side', () => {
   for (const id of ['clear', 'morning', 'dusk']) {
-    const a = after(id), b = before(id);
-    for (const face of ['up', 'across', 'away']) {
-      const k = cct(a.shade[face]) / cct(b.shade[face]);
-      assert.ok(Math.abs(k - 1) < 0.12, `${id} ${face}: ${Math.round(cct(b.shade[face]))} K -> ${Math.round(cct(a.shade[face]))} K`);
+    const a = after(id), b = before(id), sky = budget(id, weatherLook(lookSettings('high'), id), MAPS[id], 0);
+    const k = cct(a.shade.up) / cct(b.shade.up);
+    assert.ok(Math.abs(k - 1) < 0.12, `${id} up: ${Math.round(cct(b.shade.up))} K -> ${Math.round(cct(a.shade.up))} K`);
+    for (const face of ['up', 'down']) assert.deepEqual(a.shade[face], sky.shade[face], `${id} ${face}: the city share is a wall's only`);
+    for (const face of ['toward', 'across', 'away']) {
+      assert.ok(Math.abs(lum(a.shade[face]) / lum(sky.shade[face]) - 1) < 1e-9, `${id} ${face}: no light added or removed`);
+      assert.ok(cct(a.shade[face]) <= cct(sky.shade[face]) + 1, `${id} ${face}: toward the city, not away from it`);
     }
-    assert.ok(cct(a.shade.across) > cct(a.lit.toward) + 1500, `${id}: shade ${Math.round(cct(a.shade.across))} K, sunlit ${Math.round(cct(a.lit.toward))} K`);
+    assert.ok(cct(a.shade.across) > cct(a.lit.toward) + 1000, `${id}: shade ${Math.round(cct(a.shade.across))} K, sunlit ${Math.round(cct(a.lit.toward))} K`);
   }
+  // morning has no cut: the kept light is the whole sky, as before
+  assert.deepEqual(after('morning').shade, budget('morning', weatherLook(lookSettings('high'), 'morning'), MAPS.morning, 0).shade);
+  // a clear-day wall in shade stays a cool white (daylight shade), only less blue than the sky's
+  const c = after('clear');
+  for (const face of ['across', 'away']) assert.ok(cct(c.shade[face]) > 6800 && cct(c.shade[face]) < 9000, `clear ${face}: ${Math.round(cct(c.shade[face]))} K`);
 });
 
 // ------------------------------------------------------------------ the shader
@@ -304,16 +317,23 @@ test('the chunk: only the hemisphere\'s sky term, only in materials with a cube-
   assert.ok(out, 'three r186 anchor found');
   assert.equal(patchSkyFillChunk(out), null, 'patched once');
   assert.equal(patchSkyFillChunk('no hemisphere here'), null);
-  assert.match(out, /mix\( hemiLight\.groundColor, hemiLight\.skyColor \* wfSkyKeep\(\), hemiDiffuseWeight \)/);
+  const kept = 'wfSkyKept( hemiLight.skyColor, hemiLight.groundColor, dotNL )';
+  assert.ok(out.includes(`mix( hemiLight.groundColor, ${kept}, hemiDiffuseWeight )`));
   assert.ok(!out.includes('mix( hemiLight.groundColor, hemiLight.skyColor, hemiDiffuseWeight )'));
   // everything else in the chunk is three's own
-  assert.equal(out.replace(SKY_FILL_GLSL.trimStart(), '').replace('hemiLight.skyColor * wfSkyKeep()', 'hemiLight.skyColor'), pars);
-  // inside the hemisphere block, declared before use, the uniform only where the map is
+  assert.equal(out.replace(SKY_FILL_GLSL.trimStart(), '').replace(kept, 'hemiLight.skyColor'), pars);
+  // inside the hemisphere block, declared before use (dotNL too), the uniform only where the map is
   const block = out.slice(out.indexOf('#if NUM_HEMI_LIGHTS > 0'));
   assert.ok(block.indexOf('float wfSkyKeep()') < block.indexOf('getHemisphereLightIrradiance'));
+  assert.ok(block.indexOf('vec3 wfSkyKept(') < block.indexOf('getHemisphereLightIrradiance'));
+  assert.ok(block.indexOf('float dotNL = dot( normal, hemiLight.direction );') < block.indexOf(kept));
   assert.match(SKY_FILL_GLSL, /#if defined\( USE_ENVMAP \) && defined\( STANDARD \) && defined\( ENVMAP_TYPE_CUBE_UV \)\s+\/\/[^\n]*\n\s+uniform vec4 wfSkyFill;/);
-  assert.match(SKY_FILL_GLSL, /#else\s+float wfSkyKeep\(\) \{ return 1\.0; \}/);
-  assert.ok(!/\bdiscard\b|dFdx|dFdy|fwidth|\bfor\s*\(/.test(SKY_FILL_GLSL));
+  // without the map: three's light, the sky's colour
+  assert.match(SKY_FILL_GLSL, /#else\s+float wfSkyKeep\(\) \{ return 1\.0; \}\s+vec3 wfSkyKept\( vec3 sky, vec3 ground, float up \) \{ return sky; \}\s+#endif/);
+  // WebKit-safe: no division by ~0 (the ground's luminance is guarded), no pow/sqrt/normalize, loops or derivatives
+  assert.match(SKY_FILL_GLSL, /\/ max\( g, 1e-4 \)/);
+  assert.match(SKY_FILL_GLSL, /step\( 1e-4, g \)/);
+  assert.ok(!/\bdiscard\b|dFdx|dFdy|fwidth|\bfor\s*\(|\bwhile\b|\bpow\(|\bsqrt\(|normalize\(/.test(SKY_FILL_GLSL));
   // envMapIntensity is declared before the hemisphere in three's physical shader
   const inc = [...T.ShaderLib.physical.fragmentShader.matchAll(/#include <(\w+)>/g)].map((m) => m[1]);
   assert.ok(inc.indexOf('envmap_common_pars_fragment') < inc.indexOf('lights_pars_begin'));
@@ -331,6 +351,14 @@ test('setSkyFill: the share, and all of it once a material\'s map is half the sc
   setSkyFill(u, 0.5, 0); assert.equal(u.value[1], 0, 'no environment: no cut');
   setSkyFill(u, 7, 0.3); assert.equal(u.value[0], 1);
   setSkyFill(u, Number.NaN, Number.NaN); assert.deepEqual([...u.value.slice(0, 2)], [0, 0]);
+  // .z: the city's share of the kept light on a wall, only where a cut is set
+  setSkyFill(u, 0.55, 0.21); assert.equal(u.value[2], CITY_SHARE);
+  assert.ok(CITY_SHARE > 0 && CITY_SHARE <= 1);
+  setSkyFill(u, 0.55, 0.21, 0.4); assert.ok(Math.abs(u.value[2] - 0.4) < 1e-6);
+  setSkyFill(u, 0.55, 0.21, 3); assert.equal(u.value[2], 1);
+  setSkyFill(u, 0.55, 0.21, Number.NaN); assert.equal(u.value[2], 0);
+  setSkyFill(u, 0, 0.21); assert.equal(u.value[2], 0, 'no cut: the kept light is the whole sky, its own colour');
+  setSkyFill(u, 0.55, 0); assert.equal(u.value[2], 0, 'no environment: three\'s hemisphere');
   setSkyFill(null, 0.5, 0.3); // a level without it
 });
 
@@ -401,16 +429,19 @@ test('the look: Low leaves three\'s hemisphere; Medium and up set the share for 
   const w = weatherLook(lookSettings('medium'), 'clear');
   assert.ok(Math.abs(u.value[0] - w.skyCut) < 1e-6, `clear: ${u.value[0]}`);
   assert.ok(Math.abs(u.value[1] - 2 / (0.34 * w.env)) < 1e-3);
+  assert.equal(u.value[2], CITY_SHARE, 'clear: a shaded wall takes the city\'s colour');
   assert.equal(hemi.intensity, w.hemi, 'the light object itself keeps its strength');
   assert.equal(sun.intensity, w.sun);
   assert.equal(scene.environmentIntensity, 0.34, 'the route\'s intensity is put back');
   sky.weather = 'night';
   look.render(scene, camera);
   assert.equal(u.value[0], 0, 'night: the tuned balance');
+  assert.equal(u.value[2], 0, 'night: the sky\'s own colour');
   sky.weather = 'clear';
   scene.environment.name = 'urban_street_01_512.hdr';
   look.render(scene, camera);
   assert.equal(u.value[0], 0, 'the street HDR (fallback): no cut');
+  assert.equal(u.value[2], 0, 'the street HDR (fallback): the sky\'s own colour');
   low.dispose(); look.dispose();
 });
 
@@ -429,4 +460,30 @@ test('jefferson: the low sky is screened by the city, so shaded red brick stays 
   // the zenith keeps its blue (glass and car roofs mirror it): saturation there is the full COOL share
   const { s } = MAPS.clear, p = skyLightParams(s, 'clear'), z = skyLight(s, [0, 1, 0], 1, p);
   assert.ok(z[2] > 1.4 * z[0], `zenith ${z.map((v) => v.toFixed(3))}`);
+});
+
+test('jefferson at 09:30: a shaded warm wall keeps its hue (red, not magenta), as the sky-coloured kept light did not', () => {
+  // hue angle of a linear colour (degrees; red 0, magenta 300): a warm finish reads lilac once its hue wraps past red
+  const hue = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    const h = 60 * (mx === r ? (g - b) / d : mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  const warm = (h) => h >= 0 && h < 30;
+  const w = weatherLook(lookSettings('high'), 'clear');
+  // Jefferson St's right-hand front (facades-windows--jefferson-street): salmon stucco after the air's palette, the
+  // kit's brick, the finish itself (linear)
+  const finishes = { salmon: [0.46, 0.313, 0.257], brick: [0.228, 0.091, 0.066], finish: [0.615, 0.349, 0.249] };
+  for (const map of [skyMap('clear', '09:30'), MAPS.clear]) {
+    const a = budget('clear', w, map), sky = budget('clear', w, map, 0);
+    for (const [name, alb] of Object.entries(finishes)) {
+      assert.ok(warm(hue(alb)), name);
+      for (const face of ['toward', 'across', 'away']) {
+        const now = a.shade[face].map((v, i) => v * alb[i]), was = sky.shade[face].map((v, i) => v * alb[i]);
+        assert.ok(warm(hue(now)) && now[1] >= now[2] * 0.995, `${name} ${face}: hue ${hue(now).toFixed(1)} (${now.map((v) => v.toFixed(4))})`);
+        assert.ok(hue(now) - hue(alb) > -17, `${name} ${face}: ${hue(alb).toFixed(1)} -> ${hue(now).toFixed(1)}`);
+        if (name === 'salmon') assert.ok(was[2] > was[1] && hue(was) > 300, `${name} ${face}: the sky-coloured kept light made it lilac (${hue(was).toFixed(1)})`);
+      }
+    }
+  }
 });
