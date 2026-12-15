@@ -1214,6 +1214,25 @@ body:has(#script-help) #intro { display: none; }
 @media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
   /* Between the standings and the controls, keep the countdown and road in view. */
   #hud:has(#race-status:not([hidden])) {
+    /* Keep the speed and NOS beside each other below the taxi. Use the gap
+       between Horn and Drift, wrapping only when a longer tally needs it. */
+    @media (min-width: 560px) {
+      & #meter {
+        --controls: calc(var(--primary-height) + 2 * var(--utility-size) + 3 * var(--pad-gap));
+        left: calc(var(--pad-left) + var(--controls)); right: calc(var(--pad-right) + var(--controls));
+        /* Below 640px use the extra space beside Horn as well. */
+        @media (max-width: 639px) { left: calc(var(--pad-left) + var(--controls) - var(--utility-size) - var(--pad-gap)); }
+        transform: none; margin-inline: auto; max-width: max-content; padding-block: 2px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 7px;
+      }
+      & #race-boost { margin-bottom: 0; }
+      & #race-boost .pips i { height: 18px; }
+      & #meter .speed-line {
+        flex-direction: row; align-items: baseline; justify-content: center; gap: 4px;
+        padding-left: 7px; border-left: 1px solid #fff4;
+        @media (min-width: 640px) { min-width: 80px; } /* reserve three digits */
+      }
+    }
     --edge: max(184px, var(--status-width, 0px));
     grid-template-columns: calc(194px + max(16px, var(--pad-left))) minmax(0, 1fr) 8px var(--edge) var(--pad-right);
     grid-template-rows: var(--pad-top) auto auto minmax(0, 1fr) calc(var(--pad-bottom) + 88px);
