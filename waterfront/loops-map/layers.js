@@ -59,6 +59,11 @@ const CSS = `
 /* (a touch screen: the map's own buttons and the rows of its side list, 119 things to do and the loops' rows among them, are
    44 px tall for a finger; this belongs in playground/map.js, kept here while open pull requests change that file) */
 @media (pointer:coarse){#pg-map .bar button.close{min-height:44px}#pg-map .stage .tools button{width:44px;height:44px}#pg-map .side .item{min-height:44px}}
+/* (a touch screen: the hint bar under the map speaks of the mouse (click, scroll, right-click), and on a phone held sideways
+   it took 55 of 390 px; on a phone the waypoint card no longer sticks over the side list, where it left a finger 56 px
+   of the list to scroll) */
+@media (pointer:coarse){#pg-map>.hints{display:none}}
+@media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:460px){#pg-map .side .sel{position:static;box-shadow:none}}
 `;
 
 // ------------------------------------------------------------ small pictures, made once (the browser only)
