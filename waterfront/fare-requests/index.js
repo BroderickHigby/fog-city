@@ -80,7 +80,8 @@ export function attachFareRequests(ctx) {
     if (forced && driven && (forced !== 'scenic' || route.sight)) choice = { kind: forced, sight: forced === 'scenic' ? route.sight : null };
     forced = null;
     lastDecision = { tripId: fare.tripId, kind: choice.kind, why: choice.why ?? null, mood, sight: route.sight?.id ?? null, off: route.sight?.off ?? null, crest: route.crest };
-    record.boarded(choice.kind);
+    // (a fare the game drives can have no request: it does not count toward the dry run)
+    if (driven) record.boarded(choice.kind);
     if (!choice.kind) return;
     const judge = createJudge(choice.kind, { car: g.car, fare, horns, sight: choice.sight });
     const title = choice.kind === 'scenic' && choice.sight ? KINDS.scenic.title + ' · ' + choice.sight.name : KINDS[choice.kind].title;
