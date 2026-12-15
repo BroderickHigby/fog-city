@@ -23,7 +23,7 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { frame, planSouthWaterfront, CLEAR_ROAD_M } from './plan.mjs';
 import {
   Builder, addDeck, addStrip, addRail, lampGeometries, addBench, pileGeometry, bollardGeometry, rockGeometry, addFacade, addSkin,
-  addGangway, addFloat, addTerrace, addFlag, addGreen, addDock, addToe, labelAtlas,
+  addGangway, addFloat, addTerrace, addFlag, addGreen, addDock, addToe, labelAtlas, COLORS,
 } from './models.js';
 import {installRinconPaving} from '../city/rincon-paving.js';
 import {deckAxis, deckUVs, useDeckMaps} from '../deck-surfaces/index.js';
@@ -31,7 +31,7 @@ import {applyLawnUVs, lawnHeight, lawnMaterial} from './lawns.js';
 import { addPierOneShed } from './pier-one.js';
 import { RoomBuilder, roomMaterial } from './shed-interior.js';
 import { addHornblowerLanding } from './hornblower.js';
-import { addCentralBulkheads, applyPierFinish, applyPierGlazing } from './central-bulkheads.js';
+import { addCentralBulkheads, applyPierFinish, applyPierGlazing, applyPierParts } from './central-bulkheads.js';
 import { installPierOneWingFinishes } from './pier-one-wing-materials.js';
 import { addPierSeven } from './pier-seven.js';
 import { NORTH_PIER_BUILDINGS, addNorthPierFronts, addNorthPierSides } from './north-piers.js';
@@ -150,14 +150,16 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   useDeckMaps(mats.deck, 'concrete', {gain: 0.9, skipColor: [.167, .183, .202]});
   installRinconPaving(mats.deck,true);
   // ---- Merged static geometry, one builder per material per zone.
-  const zones = ZONES.map((z) => ({ id: z.id, lawns: [], deck: new Builder(), solid: new Builder(), metal: new Builder(), cloth: new Builder(), glow: new Builder(), group: new T.Group(), meshes: [] }));
+  const zones = ZONES.map((z) => ({ id: z.id, lawns: [], deck: new Builder(), solid: new Builder(), metal: new Builder(), cloth: new Builder(), glow: new Builder(), group: new T.Group(), meshes: [], parts: { rails: [], pickets: [], piles: [] } }));
+  // Vertex ranges of a zone's metal builder that get a part finish (pier-finish.mjs; adjacent ranges join).
+  const markPart = (list, start, end) => { if (end <= start) return; const last = list.at(-1); if (last && last[1] === start) last[1] = end; else list.push([start, end]); };
   const centroidZ = (poly) => poly.reduce((n, p) => n + p[1], 0) / poly.length;
   // Each deck top and promenade strip records its vertex range so deckUVs can run its joints across its own length.
   const deckRun = (b, ring, add) => { const start = b.p.length / 3; add(); (b.runs ??= []).push({ start, end: b.p.length / 3, origin: ring[0], axis: deckAxis(ring) }); };
   for (const d of plan.decks) { const b = zones[zoneIndex(centroidZ(d.polygon))].deck; deckRun(b, d.polygon, () => addDeck(b, d, waterY)); }
   for (const s of plan.strips) { const b = zones[zoneIndex(centroidZ(s.outer))].deck; deckRun(b, s.outer, () => addStrip(b, s, waterY)); }
   for (const t of plan.toes) addToe(zones[zoneIndex(centroidZ(t.rows.map((r) => [r.points[0][0], r.points[0][2]])))].solid, t);
-  for (const r of plan.rails) addRail(zones[zoneIndex(r.line[0][1])].metal, r);
+  for (const r of plan.rails) { const z = zones[zoneIndex(r.line[0][1])], start = z.metal.p.length / 3; addRail(z.metal, r); markPart(z.parts.rails, start, z.metal.p.length / 3); }
   // benchModels: the street furniture kit draws plan.benches as textured GLB benches instead.
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
   const frontsStart = zones[0].solid.p.length / 3; // pier fronts whose walls weather (pier-finish.mjs)
@@ -196,7 +198,16 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   if (hornblower) addHornblowerLanding(zones[0], hornblower, waterY);
   if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables);
   const pierSeven = records.get(PIER_SEVEN.id);
-  if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables);
+  if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables, zones[0].parts);
+  // Medium and High: the piles join their zone's metal draw, in the pier finish's program (wet wood,
+  // weed, mussels and the barnacle line at high water; pier-finish.mjs). Low keeps them instanced as before.
+  // A pile under a deck edge has its head hidden by the deck: no cap.
+  const mergedPiles = !low;
+  if (mergedPiles) for (const p of plan.piles) {
+    const z = zones[zoneIndex(p.z)], start = z.metal.p.length / 3, y0 = waterY - 0.6;
+    z.metal.column(p.x, p.z, y0, y0 + Math.max(0.2, p.top - y0), 0.21, 0.21, 7, COLORS.pile, !p.underDeck);
+    markPart(z.parts.piles, start, z.metal.p.length / 3);
+  }
   for (const z of zones) {
     z.group.name = `south-waterfront-${z.id}`;
     for (const key of ['deck', 'solid', 'metal', 'cloth', 'glow']) {
@@ -207,8 +218,15 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
       if (hasTurf) applyLawnUVs(geo, z.lawns);
       if (key === 'deck') deckUVs(geo, 'concrete', z.deck.runs);
       let material = hasTurf ? planted : mats[key];
-      if (z === zones[0] && key === 'metal' && glassEnd > glassStart) {
-        material = applyPierGlazing(geo, material, glassStart, glassEnd, {weather: !low, waterY});
+      if (z === zones[0] && key === 'metal' && glassEnd > glassStart && low) {
+        material = applyPierGlazing(geo, material, glassStart, glassEnd, {weather: false, waterY});
+        disposables.push(material);
+      }
+      // Medium and High: every zone's metal draw (rails, Pier 7's pickets, piles; the ferry zone's panes)
+      // in the pier finish's program, the one the ferry zone's solid draw uses.
+      const parts = z.parts, panes = z === zones[0] && glassEnd > glassStart ? [[glassStart, glassEnd]] : [];
+      if (key === 'metal' && !low && (panes.length || parts.rails.length || parts.pickets.length || parts.piles.length)) {
+        material = applyPierParts(geo, material, {panes, ...parts}, {waterY});
         disposables.push(material);
       }
       // Medium and High: the pier fronts join the panes' program (glass panes, weathered walls, tide line).
@@ -288,9 +306,10 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   lampPole.count = lampGlass.count = plan.lamps.length;
   lampPole.name = 'south-waterfront-lamp-poles'; lampGlass.name = 'south-waterfront-lamp-lanterns';
   lampPole.castShadow = castShadows;
-  const pileGeo = pileGeometry(), piles = new T.InstancedMesh(pileGeo, mats.solid, Math.max(1, plan.piles.length));
-  plan.piles.forEach((p, i) => piles.setMatrixAt(i, tmpM.compose(tmpP.set(p.x, waterY - 0.6, p.z), tmpQ.identity(), tmpS.set(1, Math.max(0.2, p.top - waterY + 0.6), 1))));
-  piles.count = plan.piles.length; piles.name = 'south-waterfront-piles';
+  const pileList = mergedPiles ? [] : plan.piles;
+  const pileGeo = pileGeometry(), piles = new T.InstancedMesh(pileGeo, mats.solid, Math.max(1, pileList.length));
+  pileList.forEach((p, i) => piles.setMatrixAt(i, tmpM.compose(tmpP.set(p.x, waterY - 0.6, p.z), tmpQ.identity(), tmpS.set(1, Math.max(0.2, p.top - waterY + 0.6), 1))));
+  piles.count = pileList.length; piles.name = 'south-waterfront-piles'; piles.visible = pileList.length > 0;
   const bollardGeo = bollardGeometry(), bollards = new T.InstancedMesh(bollardGeo, mats.solid, Math.max(1, plan.bollards.length));
   const yellow = new T.Color(0.86, 0.68, 0.16), iron = new T.Color(0.16, 0.16, 0.17);
   plan.bollards.forEach((p, i) => {
@@ -541,7 +560,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
     info() {
       const zoneTris = Object.fromEntries(zones.map((z) => [z.id, z.triangles]));
       if (historicLighting?.visible && zones[0].group.visible) zoneTris.ferry += bulkheadLights.p.length / 9;
-      const instTris = plan.lamps.length * (triangles(lampGeo.pole) + triangles(lampGeo.glass)) + plan.piles.length * triangles(pileGeo) + plan.bollards.length * triangles(bollardGeo) + plan.rocks.length * triangles(rockGeo);
+      const instTris = plan.lamps.length * (triangles(lampGeo.pole) + triangles(lampGeo.glass)) + piles.count * triangles(pileGeo) + plan.bollards.length * triangles(bollardGeo) + plan.rocks.length * triangles(rockGeo);
       const boatTris = boats.sail.near.count * triangles(boatGeos.sail.near) + boats.motor.near.count * triangles(boatGeos.motor.near) + boats.sail.far.count * triangles(boatGeos.sail.far) + boats.motor.far.count * triangles(boatGeos.motor.far);
       const draws = Number(!!historicLighting?.visible && zones[0].group.visible) + zones.filter((z) => z.group.visible).reduce((n, z) => n + z.meshes.filter(m => m.visible).length, 0) + [lampPole, lampGlass, piles, bollards, rocks, labelMesh].filter((m) => m && m.count !== 0).length + ['sail', 'motor'].reduce((n, k) => n + (boats[k].near.count > 0) + (boats[k].far.count > 0), 0);
       return {

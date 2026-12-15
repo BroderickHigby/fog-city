@@ -172,7 +172,7 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     for (const e of edges) {
       if (!e.wet) continue;
       const f = frame(e.a, e.b);
-      if (kind !== 'boarding-float') for (let t = 2; t < f.L - 1; t += 4.2) plan.piles.push({ x: e.a[0] + f.dx * t - e.outward[0] * 0.5, z: e.a[1] + f.dz * t - e.outward[1] * 0.5, top: top - 0.55 });
+      if (kind !== 'boarding-float') for (let t = 2; t < f.L - 1; t += 4.2) plan.piles.push({ x: e.a[0] + f.dx * t - e.outward[0] * 0.5, z: e.a[1] + f.dz * t - e.outward[1] * 0.5, top: top - 0.55, underDeck: true });
       if (!rail) continue;
       let runs = [[0, f.L]];
       for (const gp of gaps) {

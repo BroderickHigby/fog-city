@@ -1,6 +1,7 @@
 // Broadway fishing pier. The footprint is surveyed. The lamp and bench rhythm,
 // ironwork and cross-laid planks follow Michael Rowe's view from the bay end.
 import { createDeckTop, tintOf } from '../deck-surfaces/index.js';
+import { PICKET_HALF } from './pier-finish.mjs';
 
 const heading = 53.78 * Math.PI / 180, sin = Math.sin(heading), cos = Math.cos(heading);
 const anchorX = -266.15, anchorZ = -358.04;
@@ -11,7 +12,11 @@ function point(along, across, y) {
   return [anchorX + along * sin + across * cos, y, anchorZ - along * cos + across * sin];
 }
 
-export function addPierSeven(record, zone, plan, waterY, disposables) {
+/**
+ * `parts` (optional): {rails, pickets, piles} lists that get the vertex ranges [start, end) of the
+ * railing bars, the pickets and the lamp piles in zone.metal (pier-finish.mjs part codes).
+ */
+export function addPierSeven(record, zone, plan, waterY, disposables, parts = null) {
   const top = record.topY, polygon=record.footprint, deck=createDeckTop('timber');
   plan.walkable.push({id:'pier-7',polygon,top});
   // The shared scanned timber set (../deck-surfaces): grain, board joints, normal and roughness,
@@ -29,26 +34,37 @@ export function addPierSeven(record, zone, plan, waterY, disposables) {
   }
   // The narrow stem widens into a fishing platform and narrows again at its nose.
   const outline=[[6,11.7],[14,6.3],[19,3.45],[111,3.45],[117,7.7],[130,7.7],[137,3.45],[246,3.45],[251,7.5],[255,12.8],[258,12.8],[262,8.0]];
+  const at=()=>zone.metal.p.length/3;
+  const mark=(list,start)=>{ if(parts && at()>start) parts[list].push([start,at()]); };
+  // Bars and posts first, then the pickets, so each lands in one vertex range.
   function rail(a,b) {
-    const len=Math.hypot(b[0]-a[0],b[2]-a[2]), count=Math.ceil(len/.20);
+    const len=Math.hypot(b[0]-a[0],b[2]-a[2]), count=Math.ceil(len/.20), h=PICKET_HALF;
+    const along=(i)=>[a[0]+(b[0]-a[0])*i/count,a[2]+(b[2]-a[2])*i/count];
+    let start=at();
     zone.metal.beam([a[0],top+1.08,a[2]],[b[0],top+1.08,b[2]],.074,.065,iron);
     zone.metal.beam([a[0],top+.12,a[2]],[b[0],top+.12,b[2]],.036,.034,iron);
-    for(let i=0;i<count;i++) {
-      const x=a[0]+(b[0]-a[0])*i/count,z=a[2]+(b[2]-a[2])*i/count;
-      if(i%10===0) {
-        zone.metal.column(x,z,top,top+1.2,.045,.038,5,iron);
-        plan.colliders.push({x,z,r:.14,id:'pier-7-rail'});
-      } else {
-        zone.metal.quad([x-.012,top+.12,z-.012],[x+.012,top+.12,z+.012],[x+.012,top+1.08,z+.012],[x-.012,top+1.08,z-.012],iron);
-      }
+    for(let i=0;i<count;i+=10) {
+      const [x,z]=along(i);
+      zone.metal.column(x,z,top,top+1.2,.045,.038,5,iron);
+      plan.colliders.push({x,z,r:.14,id:'pier-7-rail'});
     }
+    mark('rails',start);
+    start=at();
+    for(let i=0;i<count;i++) {
+      if(i%10===0) continue;
+      const [x,z]=along(i);
+      zone.metal.quad([x-h,top+.12,z-h],[x+h,top+.12,z+h],[x+h,top+1.08,z+h],[x-h,top+1.08,z-h],iron);
+    }
+    mark('pickets',start);
   }
   for(const side of [-1,1]) {
     for(let i=1;i<outline.length;i++) rail(point(outline[i-1][0],side*outline[i-1][1],top),point(outline[i][0],side*outline[i][1],top));
     for(let along=13;along<241;along+=17) {
       const [x,,z]=point(along,side*3.06,top);
       const lamp=zone.metal;
+      const pileStart=at();
       lamp.column(x,z,waterY-.35,top-.32,.24,.21,7,timber);
+      mark('piles',pileStart);
       lamp.column(x,z,top,top+.32,.23,.15,8,iron);
       lamp.column(x,z,top+.32,top+3.4,.125,.07,8,iron);
       lamp.column(x,z,top+3.4,top+3.51,.11,.18,6,iron);

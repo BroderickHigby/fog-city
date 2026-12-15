@@ -2,7 +2,9 @@
 // The pier-front finish (pier-finish.mjs): finish codes, the far fallback means, the shader source
 // invariants (Low byte-compatible, no uniforms, derivatives outside branches), one program for the
 // ferry zone's metal and solid draws on the shipped SF files, Pier 7 on the shared timber set, and
-// a GLSL ES 3.00 compile of both stages.
+// a GLSL ES 3.00 compile of both stages. Round 2: the part codes (railing bars, Pier 7's pickets,
+// piles), the picket LOD's coverage, the pile bands' order and far means, and every zone's metal
+// draw in the one program on Medium and High (piles merged there; Low keeps them instanced).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,12 +16,14 @@ import * as T from 'three';
 import { prepareWorld } from '../world.mjs';
 import { Builder } from './models.js';
 import { createSouthWaterfront } from './index.js';
-import { applyPierGlazing } from './central-bulkheads.js';
+import { applyPierGlazing, applyPierParts } from './central-bulkheads.js';
 import { DECK_MEAN } from './pier-seven.js';
 import { deckMaterial, tintOf } from '../deck-surfaces/index.js';
 import {
   PANE, NO_EDGE, GLASS_TONES, MIN_WALL_HEIGHT, STREAK, STREAK_MEAN,
   weatherCode, pierFinishCodes, pierFinishKey, pierFinishShader, weatherGlsl,
+  WEATHER_MAX, RAIL, PICKET, PILE, PICKET_HALF, PICKET_WIDTH, PICKET_SCREEN_PX, BAR, PILE_BANDS,
+  pierPartCodes, picketScale, railGlsl, pileGlsl, picketVertexGlsl,
 } from './pier-finish.mjs';
 
 const TILES = new URL('../../public/tiles/sf/', import.meta.url);
@@ -31,7 +35,10 @@ test('weather codes carry the element top edge in 0.1 m steps and stay clear of 
   assert.equal(weatherCode(0), 2);
   assert.equal(weatherCode(10.15), 2 + 102);
   assert.equal(weatherCode(-3), 2);
-  assert.equal(weatherCode(99), 255);
+  assert.equal(weatherCode(99), WEATHER_MAX);
+  // The part codes sit above every weather code and below NO_EDGE (the tallest front top is 23.3 m: code 235).
+  for (const c of [RAIL, PICKET, PICKET + 1, PILE]) assert.ok(c > WEATHER_MAX && c < NO_EDGE, String(c));
+  assert.equal(weatherCode(24.7), WEATHER_MAX);
   for (const top of [0.5, 3.07, 12.86, 23.4]) assert.ok(Math.abs((weatherCode(top) - 2) * 0.1 - top) <= 0.05 + 1e-9);
   assert.ok(weatherCode(0) > PANE + 0.5);
 });
@@ -86,6 +93,71 @@ test('far away each weathering detail falls back to its own average (no brightne
   assert.ok(Math.abs(tone / n - 0.5) < 0.03, `tone mean ${(tone / n).toFixed(3)}`);
   // The mean tone multiplier is 1: walls keep their old average colour apart from streaks and damp.
   assert.ok(Math.abs(0.94 + 0.12 * (tone / n) - 1) < 0.005);
+});
+
+test('part codes: panes, railing bars and piles by range; each picket vertex by its side of the centre line', () => {
+  const b = new Builder(), at = () => b.p.length / 3;
+  b.beam([0, 3, 0], [4, 3, 0], 0.07, 0.06, [0.03, 0.08, 0.07]);   // a rail
+  const pickets = at(), h = PICKET_HALF;
+  for (const [x, z] of [[1, 0], [1.2, 0.05], [1.4, -0.3]]) b.quad([x - h, 3, z - h], [x + h, 3, z + h], [x + h, 4, z + h], [x - h, 4, z - h], [0.03, 0.08, 0.07]);
+  const piles = at();
+  b.column(5, 5, -0.6, 2.4, 0.21, 0.21, 7, [0.21, 0.17, 0.13], false);
+  const end = at();
+  const codes = pierPartCodes(b.geometry().attributes.position.array, {rails: [[0, pickets]], pickets: [[pickets, piles]], piles: [[piles, end]], panes: [[end, end + 5]]});
+  assert.equal(codes.length, end);
+  assert.ok(codes.slice(0, pickets).every((c) => c === RAIL));
+  assert.ok(codes.slice(piles).every((c) => c === PILE));
+  const pos = b.p;
+  for (let v = pickets; v < piles; v++) {
+    const q = pickets + Math.floor((v - pickets) / 6) * 6;
+    const cx = [0, 1, 2, 3, 4, 5].reduce((n, k) => n + pos[(q + k) * 3] / 6, 0), cz = [0, 1, 2, 3, 4, 5].reduce((n, k) => n + pos[(q + k) * 3 + 2] / 6, 0);
+    // The vertex stage folds a picket to p - halfW(side): that has to be the picket's centre line.
+    const side = codes[v] === PICKET ? -1 : 1;
+    assert.ok(codes[v] === PICKET || codes[v] === PICKET + 1);
+    assert.ok(Math.abs(pos[v * 3] - side * h - cx) < 1e-9 && Math.abs(pos[v * 3 + 2] - side * h - cz) < 1e-9, `vertex ${v}`);
+  }
+  assert.ok(Math.abs(PICKET_WIDTH - 0.0339) < 1e-4 && BAR.picket === +PICKET_WIDTH.toFixed(4));
+});
+
+test('picket LOD: whole pickets down to a pixel, then a stable share widened to a pixel with the mean coverage kept', () => {
+  for (const h of [0, 0.3, 0.999]) {
+    assert.equal(picketScale(1, h), 1);
+    assert.ok(Math.abs(picketScale(0.9999, h) - 1) < 1e-3, `no jump at one pixel (h ${h})`);
+  }
+  // Mean coverage (kept share x width) against the true picket's, over the hash.
+  for (const wpx of [0.9, 0.6, 0.35, 0.2, 0.1, 0.07]) {
+    let mean = 0;
+    for (let i = 0; i < 4000; i++) mean += picketScale(wpx, (i + 0.5) / 4000) / 4000;
+    assert.ok(mean > 0.99 && mean < 1.08, `wpx ${wpx}: coverage x${mean.toFixed(3)}`);
+    // Kept pickets are about a pixel wide; the rest fold away.
+    for (let i = 0; i < 50; i++) { const k = picketScale(wpx, i / 50) * wpx; assert.ok(k >= 0 && k <= 1 + 1e-9); }
+  }
+  // The vertex stage holds the same numbers.
+  const v = picketVertexGlsl();
+  assert.match(v, /\(w - 0\.9375 \* pierPicketHash\(floor\(centre\.xz \* 5\.0 \+ 0\.5\)\)\) \* 8\.0 \+ 0\.5/);
+  assert.ok(v.includes((PICKET_SCREEN_PX / 2).toFixed(4)) && v.includes(PICKET_WIDTH.toFixed(4)) && v.includes(PICKET_HALF.toFixed(4)));
+  assert.match(v, /max\(-\(modelViewMatrix \* vec4\(centre, 1\.0\)\)\.z, 0\.05\)/, 'depth floored: no divide by zero');
+  assert.match(v, /float w = max\(wpx, 0\.02\)/);
+});
+
+test('pile bands: weed under mussels under the barnacle line, damp above; far means keep the dry tone', () => {
+  const B = PILE_BANDS;
+  assert.ok(0 < B.weed && B.weed < B.mussel && B.mussel < B.highWater && B.highWater < 1.1 && B.damp > 0.5);
+  // The wobble (+-0.08 m at most for high water, +-0.11 for mussels, +-0.05 for weed) never swaps two bands.
+  assert.ok(B.mussel + 0.06 + 0.05 < B.highWater - 0.08 - 0.08 && B.weed + 0.05 < B.mussel - 0.06 - 0.05);
+  // The dry wood's tone and grain multipliers have mean 1 (noise mean 0.5): a far pile keeps its colour.
+  let pile = 0, grain = 0, n = 0;
+  for (let i = 0; i < 300; i++) for (let j = 0; j < 60; j++) {
+    const x = -900 + i * 4.17, z = 300 + j * 2.9;
+    pile += noise(x * 0.37 + 5.3, z * 0.37 + 5.3); grain += noise(x * 14, j * 0.13); n++;
+  }
+  assert.ok(Math.abs(0.86 + 0.28 * pile / n - 1) < 0.01 && Math.abs(0.9 + 0.2 * grain / n - 1) < 0.01);
+  const g = pileGlsl(0);
+  assert.match(g, /metalnessFactor = 0\.0;/, 'piles are wood or concrete, never the metal draw\'s metal');
+  // Every smoothstep's edges are ordered whatever the footprint (soft >= 0).
+  for (const m of g.matchAll(/smoothstep\(([^,]+), ([^,]+), [^)]+\)/g)) assert.ok(!/soft/.test(m[1]) || /- [\d.]+ - soft/.test(m[1]) || m[1].trim() === 'high', m[0]);
+  assert.doesNotMatch(g + railGlsl(), /\buniform\b|texture|sampler|\bfor\b|\bwhile\b|discard|\bsin\(|\bpow\(|\bsqrt\(|dFd|fwidth/);
+  assert.match(railGlsl(), /max\(abs\(dot\(normal, railEye\)\), 0\.05\)/);
 });
 
 const standard = () => ({ vertexShader: T.ShaderLib.standard.vertexShader, fragmentShader: T.ShaderLib.standard.fragmentShader, uniforms: {} });
@@ -147,8 +219,32 @@ test('Medium and High: the ferry zone solid joins the panes program; Low draws a
       assert.ok(area.wall > 40000, `${area.wall.toFixed(0)} m2 of weathered wall`);
       assert.ok(solid.material.roughness === 0.82 && solid.material.metalness === 0, 'the solid keeps its own finish values');
     }
-    // Draws are unchanged.
-    assert.ok(sw.info().draws <= 26);
+    // Round 2: every zone's metal draw, Pier 7's pickets and the piles.
+    const zoneMetal = ['ferry', 'rincon', 'piers', 'south'].map((id) => byName(scene, `south-waterfront-${id}-metal`));
+    const pileMesh = byName(scene, 'south-waterfront-piles');
+    if (quality === 'low') {
+      for (const m of zoneMetal.slice(1)) assert.equal(m.geometry.getAttribute('pierPane'), undefined);
+      assert.ok(pileMesh.visible && pileMesh.count === sw.plan.piles.length, 'Low keeps the instanced piles');
+      assert.ok([...metal.geometry.getAttribute('pierPane').array].every((c) => c <= PANE), 'Low: panes only');
+    } else {
+      for (const m of zoneMetal) assert.equal(m.material.customProgramCacheKey(), metalKey, m.name);
+      assert.ok(!pileMesh.visible && pileMesh.count === 0, 'the piles are in the metal draws');
+      const tally = {};
+      for (const m of zoneMetal) for (const c of m.geometry.getAttribute('pierPane').array) tally[c] = (tally[c] ?? 0) + 1;
+      // Each merged pile: 7 sides (42 vertices), plus a 7-triangle cap when its head stands free; Pier 7's 28 lamp piles (63 vertices each) too.
+      const free = sw.plan.piles.filter((p) => !p.underDeck).length;
+      assert.equal(tally[PILE], sw.plan.piles.length * 42 + free * 21 + 28 * 63);
+      // Pier 7: 23 railing runs, a picket every 0.2 m less the posts every 2 m (six vertices each).
+      const pickets = (tally[PICKET] ?? 0) + (tally[PICKET + 1] ?? 0);
+      assert.equal(tally[PICKET], tally[PICKET + 1]);
+      assert.ok(pickets / 6 > 2300 && pickets / 6 < 2700, `${pickets / 6} pickets`);
+      assert.ok(tally[RAIL] > 20000, `${tally[RAIL]} railing vertices`);
+      assert.ok(!tally[254], 'code 254 unused');
+    }
+    // Draws: one fewer on Medium and High (the piles' instanced draw), triangles as before.
+    const info = sw.info();
+    assert.ok(info.draws <= (quality === 'low' ? 26 : 25), `${info.draws} draws`);
+    assert.ok(info.triangles.total < 300000);
     // Pier 7 is drawn with the scanned timber set, in Fisherman's Wharf's timber deck program.
     const wharf = deckMaterial('timber');
     assert.equal(deck.material.name, 'deck-surface:timber');
