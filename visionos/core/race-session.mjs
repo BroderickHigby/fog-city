@@ -32,10 +32,19 @@ import { createPause, checkPause, tickPause, countInDigit } from '../../waterfro
 import { NOS_HINT, createHint, stepHint, hintText, readHint, writeHint, firstCellMetre } from '../../waterfront/race/nos-hint.mjs';
 import { WAYPOINTS, turnWarning, backToCourse } from '../../waterfront/race/waypoints.mjs';
 import { leavesForRace, trafficAhead } from '../../waterfront/race/race-traffic.mjs';
+import { settleFinish } from '../../waterfront/race/settle.mjs';
+import { createTaximeter } from '../../waterfront/taximeter.mjs';
 
 /** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
 /** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
+/**
+ * Where the device keeps how many races have reached their result on it. The game books what the
+ * line pays under its page session's money line (race/index.js moneyId: 'race:' + session + ':' +
+ * raceId + ':leg1'), a session a page load; the app's session is this count, taken at a race's
+ * first finish, so each race's pay is a booking of its own in the taxi's wallet.
+ */
+export const RACES_KEY = 'fog-city-vision.races';
 export const RACE_PHASES = Object.freeze({ none: 0, countdown: 1, racing: 2, banner: 3, result: 4, over: 5 });
 
 /** The game's race test driver, as the headless race drives it (race/field-race.mjs). */
@@ -114,6 +123,18 @@ export function createRaceSession(env, options = {}) {
   // was shown and used is remembered between races, in the app's own store.
   const kept = { ...(options.kept ?? {}) };
   const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, text) => { kept[k] = text; events.push({ type: 'store', key: k, text }); } };
+  // The taxi's wallet (taximeter.mjs, under the game's own key, as the taxi shift keeps it): what the
+  // line pays goes into it as race/index.js books it, `meter.adjust(award.id, award.cents)`.
+  const meter = createTaximeter(storage);
+  let session = null;
+  const moneyId = (raceId) => {
+    if (!session) {
+      const n = Math.max(0, Math.floor(Number(kept[RACES_KEY]) || 0)) + 1;
+      storage.setItem(RACES_KEY, String(n));
+      session = 'vision-' + n;
+    }
+    return 'race:' + session + ':' + raceId + ':leg1';
+  };
   const firstCell = firstCellMetre(cells);
   let hint = createHint(readHint(storage)), hintShown = null;
   // The waypoints (slice.race.arrows, placed by the game's race/waypoints-view.js createWaypoints):
@@ -177,6 +198,12 @@ export function createRaceSession(env, options = {}) {
       else if (e.type === 'finish') {
         const keys = standings(cars()), first = keys[0];
         const place = keys.indexOf('player') + 1;
+        // (race/index.js 'finish': what the line pays, settle.mjs, booked in the wallet: the app's
+        // race is the opening run, $1,000 at the line, no stake and no purse, and never a rematch)
+        const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, rematch: null, moneyId: moneyId(e.raceId) });
+        if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+        const award = settled.reward ?? settled.purse;
+        if (award) meter.adjust(award.id, award.cents);
         events.push({ type: 'finish', place, of: rivals.length + 1, seconds: e.seconds, cents: e.deltaCents, how: e.how,
           first: first === 'player' ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
           // (race/index.js banner and the result's title and time)

@@ -1748,3 +1748,39 @@ test('the footsteps are still heard as street-audio.js has footsteps.mjs pick, t
   has(app, 'case "footstep": footsteps?.play(event)');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
+
+test("the line still pays as race/index.js books it, into the taxi's one wallet", () => {
+  const race = read('waterfront/race/index.js'), session = read('visionos/core/race-session.mjs'), meter = read('waterfront/taximeter.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // (the game: its page session's money line, settled at the finish, the stake and then the award booked)
+  inOrder(race, [
+    "const moneyId = (raceId) => 'race:' + session + ':' + raceId + ':leg1';",
+    "case 'finish': {",
+    'const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId) });',
+    'else Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).finally(() => forfeit.end(lock));',
+    'const award = settled.reward ?? settled.purse;',
+    'if (award) Promise.resolve(meter.adjust(award.id, award.cents)).catch(() => {});',
+  ], 'race/index.js finish');
+  // (the taximeter's one wallet, under the key the taxi shift keeps it by too)
+  inOrder(meter, ["const storageKey = 'fog-city-waterfront.wallet.v2';", 'async function adjust(id, deltaCents) {', 'await book(id, deltaCents, false);'], 'taximeter.mjs');
+  // (the app: the same, its session the device's count of races)
+  inOrder(session, [
+    'const meter = createTaximeter(storage);',
+    "return 'race:' + session + ':' + raceId + ':leg1';",
+    "else if (e.type === 'finish') {",
+    'const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, rematch: null, moneyId: moneyId(e.raceId) });',
+    'if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);',
+    'const award = settled.reward ?? settled.purse;',
+    'if (award) meter.adjust(award.id, award.cents);',
+  ], 'race-session.mjs finish');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});

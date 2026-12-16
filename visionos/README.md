@@ -497,7 +497,12 @@ Only rendering, head tracking, comfort and native input live in Swift.
   paid; the end card has the shift's rides and money and the wallet's total. What the device
   keeps (the wallet, and the trips the app has booked, so a trip's id is new to the wallet)
   travels in the "store" events with the race's record. A shift needs the street's traffic
-  (`-traffic NO` drives the sightseeing drive instead).
+  (`-traffic NO` drives the sightseeing drive instead). The race pays into the same wallet as
+  the game's does (`race/index.js` at the line: `settle.mjs`, then the taximeter's `adjust`):
+  the opening run's $1,000 for reaching the line, in any place, so a shift after two races
+  starts with $2,000. The game books each under its page session's money line; the app's
+  session is the device's count of races (`fog-city-vision.races`), so each race is a
+  booking of its own.
   The stop is marked as the game marks it, in the pickup's green or the drop's amber: the
   band on the road round the stop over its faint disc, the column of light that widens with
   distance so it reads from blocks away and fades as the cab comes near, the turning beacon
@@ -654,7 +659,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the course; the committed race art is still what the game's drawing code makes; a pause in
     the start count restarts it and a pause after Go holds every car and the race clock through
     a 3, 2, 1 of 135 frames at 90 Hz; the NOS hint shows 140 m before the first bottles, in the
-    game's words for each control, once per device, and never after a burst; assisted pace held
+    game's words for each control, once per device, and never after a burst; the line's $1,000
+    booked in the taxi's wallet as `race/index.js` books it, each race its own booking, and a
+    shift after two races taking up $2,000; assisted pace held
     through the count is no wheelspin while a held pedal still is; the slice's arrow gates and
     turn boards are where the game's own `createWaypoints` puts them on the whole course (over
     the road, floating, boards on the outside of each of the six turns and out of every
@@ -1382,8 +1389,7 @@ game walks that same body in through the door and out over the side: `waterfront
 dispatched rider on empty pavements (`-people NO`) is never drawn, as the game's are not
 without its crowd. Only rides over the course's streets
 are booked: the game's ride on to Golden Gate Park after its opening race (`marina-fare.mjs`,
-8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries. The race's
-prize does not go into the taxi wallet, where the game's does.
+8.6 km, 7.8 km of it off the slice) needs about twice the city the app carries.
 
 Shader effects of the web game (palm leaf translucency, wet roads, window lights) are not
 carried into the scenery's materials. The desk preview's sky is rotated (preview only).

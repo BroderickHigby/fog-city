@@ -28392,7 +28392,8 @@ var FogCityDriveCore = (function(exports) {
 	function standings(cars) {
 		return [...cars].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || b.best - a.best).map((c) => c.key);
 	}
-	Object.freeze([
+	/** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */
+	var PURSE = Object.freeze([
 		5e4,
 		25e3,
 		1e4,
@@ -28402,6 +28403,7 @@ var FogCityDriveCore = (function(exports) {
 		0,
 		0
 	]);
+	var purseFor = (position) => PURSE[position - 1] ?? 0;
 	//#endregion
 	//#region waterfront/race/pickups.mjs
 	var PICKUPS = Object.freeze({
@@ -29369,6 +29371,37 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/race/settle.mjs
+	function settleFinish({ event, order, rematch = null, moneyId, openingRun = false }) {
+		const position = order.indexOf("player") + 1;
+		const nextRematch = rematch ? {
+			...rematch,
+			won: event.how !== "forfeit" && position < order.indexOf("race:" + rematch.rival) + 1
+		} : null;
+		const won = nextRematch ? nextRematch.won : event.winner === "player";
+		const rewardCents = openingRun && !rematch && event.how === "line" ? event.deltaCents : 0;
+		const purseCents = openingRun || event.how === "forfeit" || rematch ? 0 : purseFor(position);
+		return {
+			position,
+			won,
+			rematch: nextRematch,
+			purseCents,
+			rewardCents,
+			stake: rematch || openingRun ? null : {
+				id: moneyId,
+				cents: event.deltaCents
+			},
+			reward: rewardCents ? {
+				id: moneyId.replace(/:leg1$/, ":finish"),
+				cents: rewardCents
+			} : null,
+			purse: purseCents ? {
+				id: moneyId.replace(/:leg1$/, ":purse"),
+				cents: purseCents
+			} : null
+		};
+	}
+	//#endregion
 	//#region visionos/core/race-session.mjs
 	/** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 	var RACE_ACTIVE = [
@@ -29379,6 +29412,13 @@ var FogCityDriveCore = (function(exports) {
 		"result"
 	];
 	/** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
+	/**
+	* Where the device keeps how many races have reached their result on it. The game books what the
+	* line pays under its page session's money line (race/index.js moneyId: 'race:' + session + ':' +
+	* raceId + ':leg1'), a session a page load; the app's session is this count, taken at a race's
+	* first finish, so each race's pay is a booking of its own in the taxi's wallet.
+	*/
+	var RACES_KEY = "fog-city-vision.races";
 	var RACE_PHASES = Object.freeze({
 		none: 0,
 		countdown: 1,
@@ -29504,6 +29544,16 @@ var FogCityDriveCore = (function(exports) {
 				});
 			}
 		};
+		const meter = createTaximeter(storage);
+		let session = null;
+		const moneyId = (raceId) => {
+			if (!session) {
+				const n = Math.max(0, Math.floor(Number(kept["fog-city-vision.races"]) || 0)) + 1;
+				storage.setItem(RACES_KEY, String(n));
+				session = "vision-" + n;
+			}
+			return "race:" + session + ":" + raceId + ":leg1";
+		};
 		const firstCell = firstCellMetre(cells);
 		let hint = createHint(readHint(storage)), hintShown = null;
 		const arrows = def.arrows ?? {
@@ -29607,6 +29657,16 @@ var FogCityDriveCore = (function(exports) {
 			else if (e.type === "finish") {
 				const keys = standings(cars()), first = keys[0];
 				const place = keys.indexOf("player") + 1;
+				const settled = settleFinish({
+					event: e,
+					order: keys,
+					openingRun: state.openingRun,
+					rematch: null,
+					moneyId: moneyId(e.raceId)
+				});
+				if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+				const award = settled.reward ?? settled.purse;
+				if (award) meter.adjust(award.id, award.cents);
 				events.push({
 					type: "finish",
 					place,

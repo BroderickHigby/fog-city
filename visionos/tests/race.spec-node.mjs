@@ -24,7 +24,7 @@ import { BOOST } from '../../waterfront/race/boost.mjs';
 import { RESPAWN } from '../../waterfront/race/course.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { createDriveCore, FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
-import { RACE_PHASES } from '../core/race-session.mjs';
+import { RACE_PHASES, RACES_KEY } from '../core/race-session.mjs';
 import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
@@ -533,10 +533,12 @@ test('the first race shows the game\'s NOS hint, and firing a burst ends it for 
     let t = 0, f;
     do {
       f = core.stepRaceDriver({ boost });
-      for (const e of core.takeEvents()) if (e.type === 'hint' || e.type === 'store' || e.type === 'cell' || e.type === 'boost') log.push({ ...e, tick: t, at: core.race.progress.best, shown: core.raceText().hint });
+      // (the hint's own record: the line's pay is kept too, in the wallet; its own test is below)
+      for (const e of core.takeEvents()) if (e.type === 'hint' || (e.type === 'store' && e.key === NOS_HINT.key) || e.type === 'cell' || e.type === 'boost') log.push({ ...e, tick: t, at: core.race.progress.best, shown: core.raceText().hint });
       t++;
     } while (!until(f, log, core) && t < 60 * 120);
-    return { core, log, kept: core.race.kept() };
+    const all = core.race.kept();
+    return { core, log, kept: Object.fromEntries(Object.entries(all).filter(([k]) => k === NOS_HINT.key)), all };
   };
   // The first race on this device, keeping the NOS: "Grab the NOS" on the way to the first row.
   const a = run({}, { boost: false, until: (f) => f.racePhase >= RACE_PHASES.banner });
@@ -743,4 +745,44 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
   const edge = core.route.at(f.best, 10);
   core.placeCar({ x: edge.x, z: edge.z, heading: on.heading, y: core.ground(edge.x, edge.z), speed: 0 });
   assert.equal(core.raceText().back, null);
+});
+
+test('the line pays into the taxi\'s wallet as the game books it: $1,000 a race reached, each its own booking, which a shift then takes up', () => {
+  const WALLET = 'fog-city-waterfront.wallet.v2';
+  const race = (kept, rivals) => {
+    const core = createDriveCore(json);
+    core.startRace({ rivals, seed: 7, kept });
+    const stores = [];
+    let f, t = 0, finish = null;
+    do {
+      f = core.stepAssist({ gas: 1 });
+      for (const e of core.takeEvents()) {
+        if (e.type === 'finish') finish = { ...e, tick: t };
+        if (e.type === 'store' && (e.key === RACES_KEY || e.key === WALLET)) stores.push({ ...e, tick: t });
+      }
+      t++;
+    } while (f.racePhase < RACE_PHASES.banner && t < 60 * 200);
+    return { finish, stores, kept: core.race.kept() };
+  };
+  // (race/index.js 'finish': settle.mjs, then `meter.adjust(award.id, award.cents)`; the opening run pays at the line, in any place)
+  const a = race({}, 1);
+  assert.equal(a.finish.how, 'line');
+  assert.equal(a.finish.cents, OPENING_REWARD_CENTS);
+  assert.deepEqual(a.stores.map((e) => [e.key, e.tick]), [[RACES_KEY, a.finish.tick], [WALLET, a.finish.tick]], 'kept as the line is crossed');
+  assert.equal(a.kept[RACES_KEY], '1');
+  assert.deepEqual(JSON.parse(a.kept[WALLET]), { cents: OPENING_REWARD_CENTS, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS } });
+  // the next race on the device is a booking of its own (the game's page session: here the device's count)
+  const b = race(a.kept, 3);
+  assert.equal(b.kept[RACES_KEY], '2');
+  assert.deepEqual(JSON.parse(b.kept[WALLET]), { cents: 2 * OPENING_REWARD_CENTS, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS, 'race:vision-2:1:finish': OPENING_REWARD_CENTS } });
+  // and a taxi shift takes up the wallet the races filled, as the game's taximeter reads its one balance
+  const shift = createDriveCore(json, { traffic: true });
+  shift.startShift({ kept: b.kept });
+  assert.deepEqual(shift.shiftInfo().wallet, { cents: 2 * OPENING_REWARD_CENTS, rides: 0 });
+  // (a wallet that cannot be read is left as it is, as taximeter.mjs restore() leaves it: the game
+  // stops keeping its balance rather than write over a record it cannot read)
+  const c = race({ [WALLET]: '{broken', [RACES_KEY]: 'x' }, 0);
+  assert.equal(c.kept[RACES_KEY], '1');
+  assert.equal(c.kept[WALLET], '{broken');
+  assert.deepEqual(c.stores.map((e) => e.key), [RACES_KEY]);
 });

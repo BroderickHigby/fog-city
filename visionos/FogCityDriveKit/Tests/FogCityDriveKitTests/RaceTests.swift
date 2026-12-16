@@ -71,6 +71,7 @@ final class RaceTests: XCTestCase {
         var worstEarly = 0.0
         var events: [String] = []
         var finish: DriveEvent?
+        var wallet: String?
         var labels: [String] = []
         var frame = core.frame
         while tick < ref.ticks {
@@ -79,6 +80,7 @@ final class RaceTests: XCTestCase {
             for e in core.takeEvents() {
                 events.append("\(tick):\(e.type)")
                 if e.type == "finish" { finish = e }
+                if e.type == "store", e.key == "fog-city-waterfront.wallet.v2" { wallet = e.text }
                 if e.type == "count" || e.type == "go" { labels.append(e.label ?? "?") }
             }
             if tick % ref.every == 0 {
@@ -106,6 +108,11 @@ final class RaceTests: XCTestCase {
         XCTAssertTrue(frame.finished)
         XCTAssertLessThan(abs(frame.speed), 0.5, "the car stops past the line")
         XCTAssertEqual(frame[.rewardCents], 100_000)
+        // and booked in the taxi's wallet as the game's taximeter books it (race/index.js `meter.adjust(award.id, award.cents)`)
+        let kept = try XCTUnwrap(wallet, "the line's pay is kept in the wallet")
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(kept.utf8)) as? [String: Any])
+        XCTAssertEqual(saved["cents"] as? Int, 100_000)
+        XCTAssertEqual(saved["rides"] as? Int, 0)
         if firstDivergence == nil {
             XCTAssertEqual(events, ref.events.map { "\($0.tick):\($0.type)" })
             XCTAssertEqual(core.raceText(), ref.text, "the HUD's words")
