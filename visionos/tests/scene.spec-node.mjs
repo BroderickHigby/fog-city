@@ -450,6 +450,36 @@ test("the race's floating arrows are quads with the game's own pictures: the nex
   assert.ok(fresh.files.get(view.file).length < 64 * 1024, 'small');
 });
 
+test("the rivals' name tags are quads with the game's own pictures, shown over the car as the game's sprite is", async () => {
+  const { FIELD_VIEW } = await import('../../waterfront/race/field-game.js');
+  const { readRaceArt } = await import('../tools/capture-race-art.mjs');
+  const slice = JSON.parse(sliceText), view = fresh.scene.race.tags, art = readRaceArt(), look = art.record.tag;
+  assert.deepEqual(view, { file: 'race-tags.fcm', from: FIELD_VIEW.tagFrom, to: FIELD_VIEW.tagTo, lift: look.lift, width: look.width, height: look.height, source: 'waterfront/race/field-game.js' });
+  assert.deepEqual([view.from, view.to], [9, 70]);
+  const mesh = readFCMesh(fresh.files.get(view.file));
+  // (one a driver, by the name DriveSession.swift finds it by: SceneData.swift Tags.node)
+  assert.deepEqual(mesh.header.nodes.map((n) => n.name), slice.race.field.map((f) => `tag:${f.id}`));
+  for (const [i, node] of mesh.header.nodes.entries()) {
+    const f = slice.race.field[i];
+    assert.deepEqual(node.matrix, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], `${node.name} is placed by the app`);
+    assert.equal(node.parts.length, 1);
+    assert.equal(node.parts[0].indexCount, 6, `${node.name} is one quad`);
+    const { positions: P, normals: N, uvs: U } = mesh.part(node.parts[0]);
+    for (let k = 0; k < P.length / 3; k++) {
+      const [x, y, z] = [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
+      // the sprite's size, centred on its place, its face along +z (BillboardComponent turns +z to the eye)
+      assert.deepEqual([Math.abs(x), Math.abs(y), z], [Math.fround(look.width / 2), Math.fround(look.height / 2), 0], `${node.name} corner ${k}`);
+      assert.deepEqual([N[k * 3], N[k * 3 + 1], N[k * 3 + 2]], [0, 0, 1]);
+      assert.deepEqual([U[k * 2], U[k * 2 + 1]], [x < 0 ? 0 : 1, y < 0 ? 0 : 1], `${node.name} corner ${k}: its picture the right way round`);
+    }
+    // unlit as the game's sprite, its picture's alpha cutting it out
+    const m = mesh.header.materials[node.parts[0].material];
+    assert.deepEqual([m.unlit, m.alpha, m.wrap, m.base, m.emissiveTex], [true, 'blend', 'clamp', [1, 1, 1, 1], null], node.name);
+    assert.ok(mesh.image(m.baseTex).equals(art.files.get(`tag-${f.id}.png`)), `${node.name}: the game's picture of ${f.name}`);
+  }
+  assert.ok(fresh.files.get(view.file).length < 64 * 1024, 'small');
+});
+
 test("the parked cars' models are the game's fleet at its tiers, in the parked finish, and light enough at the busiest kerb", async () => {
   const { createDriveCore, PARKED_VIEW } = await import('../core/drive-core.mjs');
   const { PARKED_MODELS } = await import('../tools/export-scene.mjs');

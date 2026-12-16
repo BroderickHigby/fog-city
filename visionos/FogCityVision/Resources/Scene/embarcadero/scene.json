@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "33a8e635c0eebcdf",
+ "sceneVersion": "26e69a9de886bae1",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20643,6 +20643,15 @@
    "heading": -0.8981,
    "width": 12.6
   },
+  "tags": {
+   "file": "race-tags.fcm",
+   "from": 9,
+   "to": 70,
+   "lift": 2.05,
+   "width": 2.6,
+   "height": 0.65,
+   "source": "waterfront/race/field-game.js"
+  },
   "arrows": {
    "file": "race-arrows.fcm",
    "gates": 23,
@@ -20726,6 +20735,7 @@
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
+  "race-tags.fcm": "59ba3e5c89a93c39d778bf0d393cb52d9ff6029ae0d20d4545d350d626bf847a",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",
   "audio/radio/all-i-want-is-tonight.mp3": "af86563c13585811638538c51792c11421e26349ba88e51964ab0612520f6aaa",
   "audio/radio/dream-killer.mp3": "80f5cf92d2d9faf4682486307b269d28a27610df155b373543e64f725ca254e7",

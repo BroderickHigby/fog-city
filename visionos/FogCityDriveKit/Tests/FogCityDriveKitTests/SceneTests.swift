@@ -112,6 +112,22 @@ final class SceneTests: XCTestCase {
         }
     }
 
+    /// The rivals' name tags as race/field-game.js shows them: 2.05 m over the car between 9 and 70 m
+    /// of the camera, 2.6 by 0.65 m, one quad a driver in the field's order (the numbers:
+    /// tests/scene.spec-node.mjs and race-art.spec-node.mjs, from the game's own code).
+    func testEachRivalHasItsNameTagShownAsTheGameShowsIt() throws {
+        let race = try XCTUnwrap(try manifest().race, "the scene has the race")
+        let tags = try XCTUnwrap(race.tags, "the scene has the name tags")
+        XCTAssertEqual([tags.from, tags.to, tags.lift, tags.width, tags.height], [9, 70, 2.05, 2.6, 0.65])
+        XCTAssertEqual([9, 9.01, 40, 69.99, 70].map { tags.shows(distance: $0) }, [false, true, true, true, false])
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(tags.file))
+        XCTAssertEqual(file.header.nodes.map(\.name), race.rivals.map { SceneManifest.Race.Tags.node($0.id) })
+        for node in file.header.nodes {
+            XCTAssertEqual(node.parts.count, 1, node.name)
+            XCTAssertEqual(node.parts.first?.indexCount, 6, "\(node.name): one quad")
+        }
+    }
+
     func testTheSliceTheAppDrawsMatchesTheScene() throws {
         let scene = try manifest()
         let slice = try SliceData.load(Paths.slice)

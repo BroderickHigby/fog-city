@@ -136,6 +136,11 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(kit.includes('public func tier(distance d: Double) -> Int { d < nearTier ? 0 : d < midTier ? 1 : 2 }') && kit.includes('public func shows(distance d: Double) -> Bool { d < hide }'));
   assert.ok(app.includes('let d = hypot(pose[.x] - eye.x, pose[.z] - eye.z)') && app.includes('place(racing[i], pose, dt: running ? dt : 0, eye: e)'));
+  // (a rival's name tag: shown between tagFrom and tagTo m of the camera, over the car by the lift the
+  // capture reads from this line; the kit and the app as frame() does it)
+  assert.ok(game.includes('c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;'));
+  assert.ok(kit.includes('public func shows(distance d: Double) -> Bool { d > from && d < to }'));
+  assert.ok(app.includes('if on { tag.position = SIMD3(Float(pose[.x]), Float(pose[.y] + tags.lift), Float(pose[.z])) }') && app.includes('e.components.set(BillboardComponent())'));
   const cells = read('waterfront/race/pickups-view.js');
   assert.ok(cells.includes(`const HOVER = .9;`) && CELL_VIEW.hover === .9, 'the bottle\'s height over the road');
   assert.ok(cells.includes(`const BOB = .05;`) && CELL_VIEW.bob === .05, 'its float');

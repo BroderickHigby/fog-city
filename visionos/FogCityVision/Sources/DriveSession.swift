@@ -89,7 +89,11 @@ final class DriveSession {
         /// The car's model at each tier it has its own (0 near, 1 middle, 2 far), and the one shown.
         var models: [Int: Entity]
         var tier: Int
+        /// The driver's name over the car, turned to the eye (race/field-game.js nameTag); in the world, not the car, as the game's sprite.
+        let tag: Entity?
     }
+    /// The rivals' name tags as loaded, one quad a driver (scene.json race.tags).
+    private var tagQuads: Entity?
     /// The cars loaded so far, by the rival's id, and the ids racing now in the order of the core's poses.
     private var rivalCars: [String: RivalCar] = [:]
     private var racing: [String] = []
@@ -482,14 +486,27 @@ final class DriveSession {
         }
         lightFromSky(chassis)
         world.addChild(chassis)
-        let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1)
+        // (the name tag: unlit, so no light from the sky; turned to the eye wherever it stands)
+        if tagQuads == nil, let view = manifest?.race?.tags, let f = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)) {
+            tagQuads = try? FCMeshBuilder().entity(for: f, name: "race-tags")
+        }
+        var tag: Entity?
+        if let quad = tagQuads?.findEntity(named: SceneManifest.Race.Tags.node(id)) {
+            let e = quad.clone(recursive: true)
+            e.name = "tag:\(id)"
+            e.components.set(BillboardComponent())
+            e.isEnabled = false
+            world.addChild(e)
+            tag = e
+        }
+        let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1, tag: tag)
         rivalCars[id] = car
         return car
     }
 
     /// Show what the core's race needs (its rivals, a bottle over each cell, the gate) and hide the rest; a free drive shows none.
     private func setUpRace() {
-        for car in rivalCars.values { car.chassis.isEnabled = false }
+        for car in rivalCars.values { car.chassis.isEnabled = false; car.tag?.isEnabled = false }
         for cell in cells { cell.entity.removeFromParent() }
         cells.removeAll()
         racing = []
@@ -591,6 +608,11 @@ final class DriveSession {
                 car.models[car.tier]?.isEnabled = false
                 next.isEnabled = true
                 car.tier = tier
+            }
+            if let tag = car.tag, let tags = manifest?.race?.tags {
+                let on = tags.shows(distance: d)
+                if tag.isEnabled != on { tag.isEnabled = on }
+                if on { tag.position = SIMD3(Float(pose[.x]), Float(pose[.y] + tags.lift), Float(pose[.z])) }
             }
         }
         car.chassis.transform = Transform(matrix: pose.chassisMatrix)

@@ -7,7 +7,11 @@
 //    finishGate, a function the module keeps to itself: its source text is run as it stands);
 //  - the waypoints: the turn board's two chevrons and the arrow gate's three, with how the game
 //    draws them (waterfront/race/waypoints-view.js createWaypoints over a stand-in course with one
-//    turn; its two instanced meshes carry the canvases).
+//    turn; its two instanced meshes carry the canvases);
+//  - the rivals' name tags, each name on a dark panel with its driver's paint down the left edge
+//    (waterfront/race/field-game.js nameTag, a function the module keeps to itself: its source
+//    text is run as it stands, for each of the field's drivers in race/field.mjs), and how the game
+//    sizes and lifts the sprite that carries it.
 // The pictures are small PNGs, committed in visionos/FogCityVision/Resources/RaceArt/ with a record
 // (race-art.json) of what they were made from. export-scene.mjs puts them on the bottle and the gate.
 // Text is drawn with the fonts of the machine that captures (the game names "Arial Black" and a
@@ -18,6 +22,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { FIELD } from '../../waterfront/race/field.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const ART_DIR = new URL('visionos/FogCityVision/Resources/RaceArt/', root);
@@ -27,6 +32,7 @@ export const ART_FORMAT_VERSION = 1;
 const PICKUPS_VIEW = 'waterfront/race/pickups-view.js';
 const WAYPOINTS_VIEW = 'waterfront/race/waypoints-view.js';
 const RACE_INDEX = 'waterfront/race/index.js';
+const FIELD_GAME = 'waterfront/race/field-game.js';
 const TOOLS = ['visionos/tools/capture-race-art.mjs', 'visionos/tools/race-art-entry.mjs'];
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -42,13 +48,27 @@ export function gateSource() {
   return { source: text.slice(from, to + 2), paint };
 }
 
-/** What the pictures are made from: the bottle view's file, the gate function's text and its paint, and this tool. */
+/**
+ * nameTag as race/field-game.js writes it, the height over a rival's car its frame() stands the tag
+ * at, and the drivers it names (race/field.mjs FIELD: id, name, paint).
+ */
+export function tagSource() {
+  const text = read(FIELD_GAME);
+  const from = text.indexOf('function nameTag(text, colour) {');
+  const to = from < 0 ? -1 : text.indexOf('\n}\n', from);
+  const lift = /c\.tag\.position\.set\(p\.x, \(p\.y \?\? 0\) \+ ([\d.]+), p\.z\);/.exec(text)?.[1];
+  if (from < 0 || to < 0 || !lift) throw new Error(`${FIELD_GAME}: nameTag or the tag's place not found (the game's tags changed: update capture-race-art.mjs)`);
+  return { source: text.slice(from, to + 2), lift: Number(lift), field: FIELD.map((f) => ({ id: f.id, name: f.name, paint: f.paint })) };
+}
+
+/** What the pictures are made from: the bottle view's file, the gate function's text and its paint, the tag function's and its drivers, and this tool. */
 export function artInputs() {
-  const gate = gateSource();
+  const gate = gateSource(), tag = tagSource();
   return {
     [PICKUPS_VIEW]: sha(read(PICKUPS_VIEW)),
     [WAYPOINTS_VIEW]: sha(read(WAYPOINTS_VIEW)),
     [`${RACE_INDEX} finishGate`]: sha(gate.source + '\n' + gate.paint),
+    [`${FIELD_GAME} nameTag`]: sha(tag.source + '\n' + tag.lift + '\n' + JSON.stringify(tag.field)),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(read(t))])),
   };
 }
@@ -71,7 +91,7 @@ async function bundle() {
 }
 
 /** Runs in the page (no closures: Playwright sends the source). */
-function pageCapture({ gate, paint }) {
+function pageCapture({ gate, paint, tag }) {
   const { T, createPickupsView, createWaypoints } = window.FogCityRaceArt;
   const png = (canvas) => canvas.toDataURL('image/png');
   /** The share of a canvas rectangle's pixels that `test` accepts. */
@@ -83,7 +103,7 @@ function pageCapture({ gate, paint }) {
   };
   const hex = (canvas, x, y) => { const d = canvas.getContext('2d').getImageData(x, y, 1, 1).data; return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join(''); };
   const red = (r, g, b) => r > 180 && g < 90 && b < 90, white = (r, g, b) => r > 225 && g > 225 && b > 225;
-  const out = { images: {}, bottle: {}, gate: {}, arrows: {}, sizes: {}, probes: {} };
+  const out = { images: {}, bottle: {}, gate: {}, arrows: {}, tags: {}, sizes: {}, probes: {} };
   const keep = (name, canvas) => { out.images[name] = png(canvas); out.sizes[name] = [canvas.width, canvas.height]; };
 
   // The bottles: the game's view over one cell of each type; its materials hold the canvases.
@@ -146,6 +166,19 @@ function pageCapture({ gate, paint }) {
   // (the board: its dark panel, its amber rim and a chevron's point, to the right of its base; the gate: a chevron, the clear top edge and the half-clear band)
   out.probes['arrow-board'] = { panel: hex(board, 30, 84), rim: hex(board, 128, 10), chevron: hex(board, 120, 84), chevronTip: hex(board, 205, 84), clearCorner: alphaShare(board, [0, 0, 5, 5], (a) => a === 0) };
   out.probes['arrow-gate'] = { chevron: hex(gateArt, 256, 40), bar: hex(gateArt, 256, 114), clearTop: alphaShare(gateArt, [0, 0, 512, 2], (a) => a < 8), band: alphaShare(gateArt, [0, 60, 20, 8], (a) => a > 120 && a < 160) };
+
+  // The rivals' name tags: the game's nameTag for each driver; its sprite's material holds the canvas.
+  const nameTag = new Function('T', 'document', `${tag.source}\nreturn nameTag;`)(T, document);
+  for (const f of tag.field) {
+    const sprite = nameTag(f.name, f.paint), m = sprite.material, picture = m.map?.image;
+    if (!picture) throw new Error(`nameTag made no picture for ${f.name}`);
+    keep(`tag-${f.id}.png`, picture);
+    out.tags[f.id] = { name: f.name, paint: f.paint };
+    // (the paint down the left edge, the panel past the name, the clear rows over and under it, the white letters)
+    out.probes[`tag-${f.id}`] = { bar: hex(picture, 3, 32), panel: hex(picture, 250, 12), clearTop: alphaShare(picture, [0, 0, 256, 8], (a) => a === 0), clearBottom: alphaShare(picture, [0, 56, 256, 8], (a) => a === 0),
+      panelAlpha: picture.getContext('2d').getImageData(250, 12, 1, 1).data[3], letters: share(picture, [18, 8, 238, 48], white) };
+    out.tag = { width: sprite.scale.x, height: sprite.scale.y, lift: tag.lift, sprite: Boolean(sprite.isSprite), sizeAttenuation: m.sizeAttenuation, depthWrite: m.depthWrite, depthTest: m.depthTest, transparent: m.transparent, toneMapped: m.toneMapped, fog: m.fog, renderOrder: sprite.renderOrder };
+  }
   return out;
 }
 
@@ -158,8 +191,9 @@ export async function captureRaceArt({ log = console.log } = {}) {
     const page = await browser.newPage();
     await page.setContent('<!doctype html><html><body></body></html>');
     await page.addScriptTag({ content: code });
-    const got = await page.evaluate(pageCapture, { gate: gate.source, paint: gate.paint });
-    const fonts = await page.evaluate(() => ['900 64px "Arial Black"', '900 64px "Helvetica Neue"', '900 64px Arial'].map((f) => [f, document.fonts.check(f)]));
+    const tag = tagSource();
+    const got = await page.evaluate(pageCapture, { gate: gate.source, paint: gate.paint, tag });
+    const fonts = await page.evaluate(() => ['900 64px "Arial Black"', '900 64px "Helvetica Neue"', '900 64px Arial', '600 26px system-ui'].map((f) => [f, document.fonts.check(f)]));
     const files = new Map();
     for (const [name, url] of Object.entries(got.images)) files.set(name, Buffer.from(url.split(',')[1], 'base64'));
     // The pictures must be what the game means: a white label with red letters on each bottle, twice round; FINISH in white on the block.
@@ -168,12 +202,13 @@ export async function captureRaceArt({ log = console.log } = {}) {
       if (name === 'finish-banner' && !(p.letters > .08 && p.letters < .6 && p.block.toLowerCase() === gate.paint.toLowerCase())) throw new Error(`finish-banner: the word did not draw (${JSON.stringify(p)})`);
       if (name === 'arrow-board' && !(p.chevron === p.chevronTip && p.chevron !== p.panel && p.clearCorner === 1)) throw new Error(`arrow-board: the chevrons did not draw (${JSON.stringify(p)})`);
       if (name === 'arrow-gate' && !(p.chevron === p.bar && p.clearTop === 1 && p.band > .9)) throw new Error(`arrow-gate: the chevrons did not draw (${JSON.stringify(p)})`);
+      if (name.startsWith('tag-') && !(p.bar === got.tags[name.slice(4)].paint.toLowerCase() && p.clearTop === 1 && p.clearBottom === 1 && p.letters > .02 && p.letters < .4)) throw new Error(`${name}: the name did not draw (${JSON.stringify(p)})`);
     }
     const record = {
       format: ART_FORMAT, formatVersion: ART_FORMAT_VERSION,
       inputs: artInputs(),
       images: Object.fromEntries([...files].map(([name, bytes]) => [name, { sha256: sha(bytes), bytes: bytes.length, size: got.sizes[name] }])),
-      bottle: got.bottle, gate: got.gate, arrows: got.arrows, probes: got.probes,
+      bottle: got.bottle, gate: got.gate, arrows: got.arrows, tags: got.tags, tag: got.tag, probes: got.probes,
       capturedWith: { browser: `${browser.browserType().name()} ${browser.version()}`, platform: process.platform, fonts: Object.fromEntries(fonts) },
     };
     log(`captured ${files.size} pictures (${[...files.values()].reduce((a, b) => a + b.length, 0)} bytes) with ${record.capturedWith.browser}`);

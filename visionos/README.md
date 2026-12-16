@@ -74,11 +74,16 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   warning and the way back to the course come from `race/waypoints.mjs` each frame. The pictures
   the game paints on a canvas at run time (the bottle's atlas with its "NOS" label, gauge, chrome
   and brass, its roughness and metal map, the gate's chequered FINISH banner, the board's two
-  chevrons and the arrow gate's three) are taken from the game's own drawing code in a browser by
-  `tools/capture-race-art.mjs` and committed in `FogCityVision/Resources/RaceArt/` (seven PNGs,
-  64 KB) with a record of the source they came from and of how the game draws them. The arrows
-  and the banner are unlit, as the game's are (an FCMesh material marked `unlit` becomes a
-  RealityKit `UnlitMaterial`). Drift guards fail when those browser-only files change.
+  chevrons and the arrow gate's three, and each driver's name tag) are taken from the game's own
+  drawing code in a browser by `tools/capture-race-art.mjs` and committed in
+  `FogCityVision/Resources/RaceArt/` (fourteen PNGs, 97 KB) with a record of the source they came
+  from and of how the game draws them. The arrows, the banner and the tags are unlit, as the
+  game's are (an FCMesh material marked `unlit` becomes a RealityKit `UnlitMaterial`). A
+  rival's tag (`race/field-game.js` `nameTag`, run as it stands: the name in white on a dark
+  panel with the driver's paint down its edge) stands 2.05 m over the car while it is between
+  9 and 70 m of the eye on the ground (`FIELD_VIEW.tagFrom`, `tagTo`), 2.6 by 0.65 m, turned to
+  the eye by a `BillboardComponent` where the game draws a sprite. Drift guards fail when those
+  browser-only files change.
 - **Input.** The same pad mapping as the web game's `manualInput` (stick dead zone, RT/LT,
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
@@ -581,7 +586,7 @@ node visionos/tools/export-slice.mjs          # re-export the slice after a game
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
 node visionos/tools/export-people.mjs         # make the pavements' people again after the game's crowd or its page's kerbs change (about 10 s)
 node visionos/tools/export-reference.mjs      # re-record the reference drives, race and taxi shift the Swift tests replay
-node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
+node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas, the finish banner, the arrows and the name tags after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/capture-cabin-contact.mjs # re-render the kerb and crash recordings as heard in the cab after voices.js or a recording changes (headless Chromium, 3 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
@@ -1204,7 +1209,8 @@ The cloud cannot measure or judge these:
    seven may not keep time on the headset even on the game's own thread); the count and banner over the bonnet (2 m ahead, readable,
    not in the way); the rival cars' paint and dark glass up close on the grid, and whether
    their change of model at 32 m and 120 m shows (each tiered rival carries three models, the
-   close-up ones 27,000 to 30,000 triangles); the bottles'
+   close-up ones 27,000 to 30,000 triangles); the name tags over the rivals readable from 9 to
+   70 m and not in the way; the bottles'
    glow and size; the chimes' level against the hum; Drift and NOS by look and pinch while
    steering, and on a controller; whether assisted Easy, Quick and Flat out feel right; the
    3, 2, 1 after Resume, and that pressing the Digital Crown or taking the headset off
@@ -1380,8 +1386,9 @@ pack to its own record and the record to the game's rules, never to a fixed list
 ## Known gaps in this first slice
 
 The bottle's label and the banner's word were captured on Linux, so their typeface is that
-machine's stand-in for the "Arial Black" the game names (re-run `capture-race-art.mjs` on a Mac
-for the Mac's own). The bottles have no far-off beam and
+machine's stand-in for the "Arial Black" the game names, and the name tags' is Inter where the
+game names `system-ui` (re-run `capture-race-art.mjs` on a Mac for the Mac's own). A tag turns to
+face the eye, where the game's sprite lies in the screen's plane. The bottles have no far-off beam and
 road ring (the game draws those with a custom shader). The start chimes are the race's own
 sound, as in the web game (it has no NOS burst or drift sounds either); Dax's lines are
 captions only, as in the web game: none of his 110 lines has a recording yet

@@ -5,7 +5,8 @@
   "waterfront/race/pickups-view.js": "a940ada9a153a2c165909facecf86bbf2402fce0ec81d8433da3ca9b3547aa29",
   "waterfront/race/waypoints-view.js": "9a27d01adf54451e8fe8d778bd4059cb465ca12ce0cffdc9a6aaa6a81fd5028b",
   "waterfront/race/index.js finishGate": "fd0dcd30150a26705f0b0ee216102425351a87b8391753c0bf2dd14a83287636",
-  "visionos/tools/capture-race-art.mjs": "8770b0ed4a70f391e479af10b3e441497f36ed227db28c2aae67a955f7edd0ae",
+  "waterfront/race/field-game.js nameTag": "e33385a54eda5bb632be185d3de13a75cbfb29001b1e0f0090a1db28ecc3a273",
+  "visionos/tools/capture-race-art.mjs": "9a364b85f50b0a22531b947d654d7aba3dd6eb711d63b81a70e0dbd1e2d56267",
   "visionos/tools/race-art-entry.mjs": "e10c825e886cc9e95eeba28aa7b368536864a0e8c9a3ce976253502a58c754f2"
  },
  "images": {
@@ -63,6 +64,62 @@
    "size": [
     512,
     128
+   ]
+  },
+  "tag-dax.png": {
+   "sha256": "e9508ddafad9dcdedc7e68160f81bf3b45d31bf1297c58be893ef896f1c4233c",
+   "bytes": 2437,
+   "size": [
+    256,
+    64
+   ]
+  },
+  "tag-priya.png": {
+   "sha256": "bf0839aa310a74e97e2f8583faa87c7a839a61fb26eb6e1d742eff26af75a48c",
+   "bytes": 5329,
+   "size": [
+    256,
+    64
+   ]
+  },
+  "tag-moss.png": {
+   "sha256": "c95d87dc74674451004b5b72536a868357fc58b2137c138de0237d01090776e8",
+   "bytes": 5546,
+   "size": [
+    256,
+    64
+   ]
+  },
+  "tag-juno.png": {
+   "sha256": "5c4ea10f4cfd0cc4aca9b7b8fdcf4e81b5092d4e1f356b33ac886e61ce428335",
+   "bytes": 4925,
+   "size": [
+    256,
+    64
+   ]
+  },
+  "tag-tobias.png": {
+   "sha256": "73b811f8f872715e72d97724e1c1771feafceda868c32e1d62c32dc63df59fe8",
+   "bytes": 5010,
+   "size": [
+    256,
+    64
+   ]
+  },
+  "tag-lark.png": {
+   "sha256": "f63db368e7df6b06b2c99166d0f3e0e6e1cc3613ad736dffa38991e314045ff8",
+   "bytes": 4751,
+   "size": [
+    256,
+    64
+   ]
+  },
+  "tag-wes.png": {
+   "sha256": "42a7ce27c45b33e9067c25cc2c3ec95e71585156a22ae86038ae0f9d14b45f0e",
+   "bytes": 5757,
+   "size": [
+    256,
+    64
    ]
   }
  },
@@ -130,6 +187,49 @@
    "side": 1
   }
  },
+ "tags": {
+  "dax": {
+   "name": "Dax",
+   "paint": "#d4127a"
+  },
+  "priya": {
+   "name": "Priya Okonjo",
+   "paint": "#159994"
+  },
+  "moss": {
+   "name": "Moss Calder",
+   "paint": "#30333b"
+  },
+  "juno": {
+   "name": "Juno Reyes",
+   "paint": "#9bc544"
+  },
+  "tobias": {
+   "name": "Tobias Wren",
+   "paint": "#507191"
+  },
+  "lark": {
+   "name": "Lark Ainsley",
+   "paint": "#e57731"
+  },
+  "wes": {
+   "name": "Wes Pemberton",
+   "paint": "#b52735"
+  }
+ },
+ "tag": {
+  "width": 2.6,
+  "height": 0.65,
+  "lift": 2.05,
+  "sprite": true,
+  "sizeAttenuation": true,
+  "depthWrite": false,
+  "depthTest": true,
+  "transparent": true,
+  "toneMapped": true,
+  "fog": true,
+  "renderOrder": 4
+ },
  "probes": {
   "nos-boost": {
    "body": "#2366dc",
@@ -161,6 +261,62 @@
    "bar": "#7fe8ff",
    "clearTop": 1,
    "band": 1
+  },
+  "tag-dax": {
+   "bar": "#d4127a",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.02687324929971989
+  },
+  "tag-priya": {
+   "bar": "#159994",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.07878151260504201
+  },
+  "tag-moss": {
+   "bar": "#30333b",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.08114495798319328
+  },
+  "tag-juno": {
+   "bar": "#9bc544",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.07090336134453781
+  },
+  "tag-tobias": {
+   "bar": "#507191",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.07668067226890757
+  },
+  "tag-lark": {
+   "bar": "#e57731",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.07099089635854341
+  },
+  "tag-wes": {
+   "bar": "#b52735",
+   "panel": "#0f1216",
+   "clearTop": 1,
+   "clearBottom": 1,
+   "panelAlpha": 199,
+   "letters": 0.09707633053221289
   }
  },
  "capturedWith": {
@@ -169,7 +325,8 @@
   "fonts": {
    "900 64px \"Arial Black\"": true,
    "900 64px \"Helvetica Neue\"": true,
-   "900 64px Arial": true
+   "900 64px Arial": true,
+   "600 26px system-ui": true
   }
  }
 }

@@ -6,17 +6,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readRaceArt, raceArtStale, artInputs, gateSource, ART_FORMAT } from '../tools/capture-race-art.mjs';
+import { readRaceArt, raceArtStale, artInputs, gateSource, tagSource, ART_FORMAT } from '../tools/capture-race-art.mjs';
 
 const root = new URL('../../', import.meta.url);
 const art = readRaceArt();
 
-test('the committed race art was captured from the game\'s current drawing code', () => {
+test('the committed race art was captured from the game\'s current drawing code', async () => {
   assert.ok(art, 'run node visionos/tools/capture-race-art.mjs');
   assert.equal(art.record.format, ART_FORMAT);
   assert.equal(raceArtStale(), null);
   assert.deepEqual(art.record.inputs, artInputs());
-  assert.deepEqual([...art.files.keys()].sort(), ['arrow-board.png', 'arrow-gate.png', 'finish-banner.png', 'nos-boost-orm.png', 'nos-boost.png', 'nos-gold-orm.png', 'nos-gold.png']);
+  const { FIELD } = await import('../../waterfront/race/field.mjs');
+  assert.deepEqual([...art.files.keys()].sort(), ['arrow-board.png', 'arrow-gate.png', 'finish-banner.png', 'nos-boost-orm.png', 'nos-boost.png', 'nos-gold-orm.png', 'nos-gold.png', ...FIELD.map((f) => `tag-${f.id}.png`)].sort());
   for (const [name, bytes] of art.files) {
     // (a PNG: its signature, then the IHDR chunk with the width and height)
     assert.equal(bytes.toString('latin1', 1, 4), 'PNG', name);
@@ -27,6 +28,32 @@ test('the committed race art was captured from the game\'s current drawing code'
   assert.deepEqual(art.record.images['finish-banner.png'].size, [512, 64]);
   assert.deepEqual(art.record.images['arrow-board.png'].size, [256, 168]);
   assert.deepEqual(art.record.images['arrow-gate.png'].size, [512, 128]);
+});
+
+test('the rivals\' name tags are the game\'s: each name in white on a dark panel with its driver\'s paint down the edge, a sprite over the car', async () => {
+  const { FIELD } = await import('../../waterfront/race/field.mjs');
+  const tag = tagSource(), P = art.record.probes;
+  // (the panel and the edge as nameTag paints them, and the sprite's size)
+  assert.ok(tag.source.includes("g.fillStyle = 'rgba(16,18,22,.78)'; g.fillRect(0, 8, 256, 48);") && tag.source.includes('g.fillStyle = colour; g.fillRect(0, 8, 8, 48);'), 'the panel and the paint edge');
+  assert.ok(tag.source.includes("g.fillStyle = '#ffffff'; g.font = '600 26px system-ui, sans-serif';"), 'white letters');
+  const size = /s\.scale\.set\(([\d.]+), ([\d.]+), 1\);/.exec(tag.source);
+  assert.deepEqual([art.record.tag.width, art.record.tag.height], [Number(size[1]), Number(size[2])]);
+  assert.deepEqual([art.record.tag.width, art.record.tag.height, art.record.tag.lift], [2.6, .65, 2.05]);
+  // how the game draws it: a sprite the size it is in the world, see-through, behind what stands in front of it
+  const L = art.record.tag;
+  assert.deepEqual([L.sprite, L.sizeAttenuation, L.transparent, L.depthWrite, L.depthTest], [true, true, true, false, true]);
+  assert.deepEqual(Object.keys(art.record.tags), FIELD.map((f) => f.id));
+  for (const f of FIELD) {
+    const p = P[`tag-${f.id}`];
+    assert.deepEqual(art.record.tags[f.id], { name: f.name, paint: f.paint });
+    assert.deepEqual(art.record.images[`tag-${f.id}.png`].size, [256, 64]);
+    assert.equal(p.bar, f.paint.toLowerCase(), `${f.name}: the driver's paint down the edge`);
+    // (16, 18, 22 at .78: the canvas keeps it premultiplied, so a channel can come back one lower)
+    for (const [got, want] of [[p.panel.slice(1, 3), 16], [p.panel.slice(3, 5), 18], [p.panel.slice(5, 7), 22]]) assert.ok(Math.abs(parseInt(got, 16) - want) <= 1, `${f.name}: the dark panel (${p.panel})`);
+    assert.ok(Math.abs(p.panelAlpha - .78 * 255) <= 1, `${f.name}: the panel's .78`);
+    assert.ok(p.clearTop === 1 && p.clearBottom === 1, `${f.name}: clear over and under the panel`);
+    assert.ok(p.letters > .02 && p.letters < .4, `${f.name}: white letters (${p.letters})`);
+  }
 });
 
 test('the arrows are the game\'s: a turn board\'s two chevrons on its dark panel, an arrow gate\'s three over a clear band, both unlit and floating', async () => {

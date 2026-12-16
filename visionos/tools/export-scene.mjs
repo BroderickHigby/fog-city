@@ -870,6 +870,33 @@ function exportArrows(def, art) {
 }
 
 /**
+ * The rivals' name tags as race/field-game.js draws them: a sprite of the game's own picture
+ * (capture-race-art.mjs: nameTag run as it stands) `lift` m over each car, between `from` and `to` m
+ * of the camera (FIELD_VIEW.tagFrom and tagTo, on the ground). One quad a driver, `tag:<id>`, centred
+ * on its origin and facing +z as three's plane does; the app turns it to the eye (BillboardComponent),
+ * as a sprite faces the camera.
+ */
+function exportTags(def, art, FIELD_VIEW) {
+  const look = art.record.tag;
+  if (!look) throw new Error('no race art for the name tags: run node visionos/tools/capture-race-art.mjs');
+  if (!(look.sprite && look.sizeAttenuation && look.transparent && !look.depthWrite && look.depthTest)) throw new Error('the name tags: the game draws them another way now (update exportTags)');
+  const field = def.field ?? [];
+  const images = field.map((f) => {
+    const bytes = art.files.get(`tag-${f.id}.png`), drawn = art.record.tags?.[f.id];
+    if (!bytes || !drawn || drawn.name !== f.name || drawn.paint !== f.paint) throw new Error(`no race art for ${f.name}'s tag: run node visionos/tools/capture-race-art.mjs`);
+    return { name: `tag-${f.id}`, bytes, mime: 'image/png' };
+  });
+  // (the game's sprite is unlit, SpriteMaterial: the picture as it is, its alpha cutting it out)
+  const materials = field.map((f, i) => plainMaterial(`tag-${f.id}`, [1, 1, 1], { baseTex: i, unlit: true, alpha: 'blend', doubleSided: true, wrap: 'clamp' }));
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = field.map((f, i) => ({ name: `tag:${f.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(look.width, look.height), i)] }));
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'race-tags' } }),
+    view: { file: 'race-tags.fcm', from: FIELD_VIEW.tagFrom, to: FIELD_VIEW.tagTo, lift: look.lift, width: look.width, height: look.height, source: 'waterfront/race/field-game.js' },
+  };
+}
+
+/**
  * A taxi shift's stop and the chevrons to it, as the game draws them (waterfront/markers.js, a
  * page file that needs only three.js, made here as main.js makes it, with its stand-in rider): the
  * band, the disc, the light column's two shells, the beacon, the stand-in rider's halo and the
@@ -1216,6 +1243,9 @@ export async function exportScene(id = 'embarcadero') {
     files.set(cells.view.file, cells.file);
     files.set(gate.view.file, gate.file);
     raceView = { rivals, rivalView, cell: cells.view, gate: gate.view };
+    const tags = exportTags(slice.race, art, FIELD_VIEW);
+    files.set(tags.view.file, tags.file);
+    raceView.tags = tags.view;
     if (slice.race.arrows) {
       const arrows = exportArrows(slice.race, art);
       files.set(arrows.view.file, arrows.file);

@@ -262,6 +262,22 @@ public struct SceneManifest: Decodable {
             /// Whether the game draws a rival this far from the camera (`d < FIELD_VIEW.hide`).
             public func shows(distance d: Double) -> Bool { d < hide }
         }
+        /// The rivals' name tags (race/field-game.js nameTag, its picture captured by
+        /// capture-race-art.mjs): a `width` by `height` m quad, `tag:<id>` in `file`, turned to the
+        /// eye `lift` m over its car, shown while the car is between `from` and `to` m of the camera
+        /// on the ground, as the game shows its sprite.
+        public struct Tags: Decodable, Equatable {
+            public var file: String
+            public var from: Double
+            public var to: Double
+            public var lift: Double
+            public var width: Double
+            public var height: Double
+            /// The game's `d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo`.
+            public func shows(distance d: Double) -> Bool { d > from && d < to }
+            /// The node that holds a rival's tag.
+            public static func node(_ id: String) -> String { "tag:\(id)" }
+        }
         public struct Cell: Decodable {
             public var file: String
             /// The bottle's node for each type of cell ("boost", "gold").
@@ -282,6 +298,7 @@ public struct SceneManifest: Decodable {
         }
         public var rivals: [Rival]
         public var rivalView: RivalView?
+        public var tags: Tags?
         public var cell: Cell?
         public var gate: Gate?
         public var arrows: Arrows?
