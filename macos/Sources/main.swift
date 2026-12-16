@@ -198,7 +198,11 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         guard canOpenGame else { return }
         errorPane?.removeFromSuperview()
         errorPane = nil
-        let url = smoke ? entryURL.appending(queryItems: [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")]) : entryURL
+        var items = smoke ? [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")] : []
+        if CommandLine.arguments.contains("--cinematic") {
+            items.append(URLQueryItem(name: "quality", value: "cinema"))
+        }
+        let url = items.isEmpty ? entryURL : entryURL.appending(queryItems: items)
         record("Opening " + (entryURL == BundledSite.origin ? "bundled game" : "online game"))
         web.load(URLRequest(url: url))
     }

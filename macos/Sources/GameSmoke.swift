@@ -87,26 +87,54 @@ final class GameSmoke {
                 guard let x = initial["x"] as? Double, let z = initial["z"] as? Double else { throw failure("No initial car position") }
                 stage = "driving"
                 note("Driver entered at "+String(describing: initial))
+                // A populated spawn can hide an empty stretch farther along the street.
+                let demo = CommandLine.arguments.contains("--cinematic")
+                let minimumMetres = demo ? 100 : 5
                 try postW(.keyDown)
                 let driving = try await waitFor("""
                     (() => {
                       const g=window.__waterfront.info();
                       const d=Math.hypot(g.car.x-\(x), g.car.z-\(z));
-                      return d > 5 && g.car.grounded && g.mode === 'driver' ? {
+                      return d > \(minimumMetres) && g.car.grounded && g.mode === 'driver' ? {
                         mode:g.mode, metres:d, speed:g.car.speed, grounded:g.car.grounded, draws:g.draws,
                         triangles:g.triangles, keys:window.__macSmokeKeys, presentation:window.__macPresentationProbe(), landmarks:g.cityLoad?.landmarks, missing:g.cityLoad?.landmarksMissing,
                         httpResources:performance.getEntriesByType('resource').filter(r => /^https?:/.test(r.name)).length,
                         soundOff:document.getElementById('mute').getAttribute('aria-pressed') === 'false'
                       } : null;
                     })()
-                    """, timeout: 50)
+                    """, timeout: demo ? 105 : 50)
                 try postW(.keyUp)
+                let bundled = web.url?.scheme == "fogcity-game"
                 var result: [String: Any] = ["pass": true, "menu": ready, "driving": driving,
-                        "menuSeconds": readySeconds, "elapsedSeconds": Date().timeIntervalSince(launch),
-                        "source": web.url?.scheme == "fogcity-game" ? "bundled" : "online",
+                        "menuSeconds": readySeconds,
+                        "source": bundled ? "bundled" : "online",
                         "minimumSystemVersion": Bundle.main.object(forInfoDictionaryKey: "LSMinimumSystemVersion") ?? "",
                         "runtime": ProcessInfo.processInfo.operatingSystemVersionString]
                 if CommandLine.arguments.contains("--capture-drive") {
+                    if bundled {
+                        // At first motion the registry may still report zero landmarks. The
+                        // authored Ferry preview is already valid, as in the web release probe.
+                        stage = "populated waterfront"
+                        result["street"] = try await waitFor("""
+                            (() => {
+                              const city = window.__waterfront, g = city.info(), load = g.cityLoad;
+                              const cars = city.vehiclesNear(g.car.x, g.car.z, 180);
+                              const look = window.__look?.info();
+                              const street = window.__macStreet = {
+                                quality: look?.level ?? 'unknown', cinematic: Boolean(look?.cinema),
+                                vehicle: g.vehicle, tiles: load.drawn.length, ferry: load.ferryStage,
+                                missing: load.landmarksMissing, pedestrians: g.pedestrians?.visible ?? 0,
+                                vehicles: cars.traffic.length + cars.parked.length + cars.kerb.length,
+                                httpResources: performance.getEntriesByType('resource').filter(r => /^https?:/.test(r.name)).length
+                              };
+                              return g.mode === 'driver' && g.car.grounded && street.vehicle === 'taxi'
+                                && street.tiles > 0 && ['preview','detail'].includes(street.ferry)
+                                && street.pedestrians > 0 && street.vehicles > 0
+                                && street.missing.length === 0 ? street : null;
+                            })()
+                            """, timeout: 60)
+                    }
+                    stage = "driving image"
                     let config = WKSnapshotConfiguration()
                     config.snapshotWidth = 800
                     config.afterScreenUpdates = false
@@ -114,8 +142,11 @@ final class GameSmoke {
                        let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
                        let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) {
                         result["screenshotJPEG"] = jpeg.base64EncodedString()
+                    } else if bundled {
+                        throw failure("The bundled game did not produce a driving image")
                     }
                 }
+                result["elapsedSeconds"] = Date().timeIntervalSince(launch)
                 finish(result)
             } catch {
                 if stage == "driving" { try? postW(.keyUp) }
@@ -126,7 +157,7 @@ final class GameSmoke {
                       focus:document.activeElement?.id || '', ready:document.readyState, mode:g?.mode || '',
                       keys:window.__macSmokeKeys || [], x:g?.car.x || 0, z:g?.car.z || 0,
                       speed:g?.car.speed || 0, grounded:g?.car.grounded || false, inputs:g?.controls || {},
-                      draws:g?.draws || 0, presentation:window.__macPresentationProbe?.() || {} }; })()
+                      draws:g?.draws || 0, street:window.__macStreet || {}, presentation:window.__macPresentationProbe?.() || {} }; })()
                     """)
                 finish(["pass": false, "stage": stage, "error": error.localizedDescription,
                         "snapshot": snapshot ?? [:], "history": history, "url": web.url?.absoluteString ?? ""])
@@ -143,7 +174,7 @@ final class GameSmoke {
                let fields = value as? [String: Any] { return fields }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        throw failure("Timed out waiting for the live game or a grounded drive")
+        throw failure("Timed out during " + stage)
     }
 
     private func postW(_ type: NSEvent.EventType) throws {

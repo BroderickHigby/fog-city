@@ -21,6 +21,24 @@ The package embeds the public static build inside the signed app. An internal We
 
 The verifier extracts the archive, checks its signature, entitlements and minimum system version for both CPU slices, and starts a separate muted QA window behind the active app. It opens the real game, selects driving and sends W only to that window. Its receipt includes actual driving distance, keyboard event provenance, local/online source and HTTP resource count. WebKit suppresses display-frame callbacks for an occluded window on some systems. In QA mode the verifier records whether it had to deliver pending presentation callbacks while hidden. Ordinary play uses WebKit’s own frame clock. Release verification requires native frames, the embedded site with a valid revision, and zero HTTP resources. Set `FOG_CITY_COMPOSITOR_PROBE=1` to require the same native clock for local QA. The probe uses an eight-pixel-square, non-key, click-through window in the reserved menu-bar area, with a normal-size WebKit rendering surface behind it. This mode requires native frames and skips synthetic presentation entirely.
 
+## Show the full game at Cinematic quality
+
+Use the [Mac demo checklist](AGENTS.md). Build the local archive above with `FOG_CITY_SITE_DIR` set. In a fresh evidence directory, run the demo check on that archive.
+
+```sh
+macos/verify.sh demo "$qa_output/Fog-City-macOS-QA.zip" "$demo_evidence"
+```
+
+Keep the Mac unlocked with the display on during verification. This mode requires a bundled city, native WebKit frames and the Cinematic renderer. It drives at least 100 metres along the Embarcadero so an impressive starting frame cannot hide an empty street. All bundled checks require a grounded taxi, drawn city tiles, a Ferry Building model, visible pedestrians, nearby cars, zero HTTP resources and a decodable driving capture. The Ferry Building can still be using its preview model. The nearby vehicle count includes parked cars.
+
+Check `smoke.json` and inspect `driving.jpg` before opening that exact app. The test is muted. Start the race with W to check input and audio in the normal window.
+
+```sh
+open -n "$demo_evidence/Fog City.app" --args --cinematic
+```
+
+The flag selects the Cinematic look for this launch and leaves the saved quality alone. The demo check is for local play. Keep using release verification for distribution.
+
 ## Produce a trusted public archive
 
 Set `DEVELOPER_ID_APPLICATION` to an installed Developer ID Application identity with its private key, `NOTARY_KEYCHAIN_PROFILE` to an authorized, configured notarytool keychain profile and `FOG_CITY_SITE_DIR` to the built full game. Run the following commands.
