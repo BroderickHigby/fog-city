@@ -35,7 +35,7 @@ export function withoutImages(buf) {
 }
 
 /** An id the game gives `file` (riderFileFor), the first from 0. */
-function idFor(file) {
+export function idFor(file) {
   for (let id = 0; id < 1e6; id++) if (riderFileFor(id) === file) return id;
   throw Error(`no rider id wears ${file}`);
 }
@@ -62,7 +62,7 @@ function drawnSkin(mesh) {
 }
 
 /** The game's occupants for a cab, their bodies read from public/ without their images, their skins left as they are; `driver`: the body at the wheel (occupants' default, the taxi driver's, when not given). */
-function gameOccupants(cabin, driver = undefined) {
+export function gameOccupants(cabin, driver = undefined) {
   return createOccupants({
     cabin, ...(driver ? { driver } : {}),
     bytes: async (p) => new Uint8Array(withoutImages(readFileSync(new URL('public/' + p, root)))),

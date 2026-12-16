@@ -39,6 +39,9 @@ jobs:
           node visionos/tools/build-core.mjs --check
           node visionos/tools/export-people.mjs --check
           node visionos/tools/export-fans.mjs --check
+          # (written, not only checked: the reference drive and the tests read the scene's files, such as the riders' skins)
+          node visionos/tools/export-scene.mjs
+          git diff --exit-code --stat -- visionos/FogCityVision/Resources/Scene/embarcadero/scene.json || { echo "scene.json is stale: run node visionos/tools/export-scene.mjs"; exit 1; }
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/capture-race-art.mjs --check
           node visionos/tools/capture-game-cabs.mjs --check
@@ -47,9 +50,6 @@ jobs:
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check
           node visionos/tools/capture-streetcar-signs.mjs --check
-          # (written, not only checked: the tests read the scene's files, such as the riders' skins)
-          node visionos/tools/export-scene.mjs
-          git diff --exit-code --stat -- visionos/FogCityVision/Resources/Scene/embarcadero/scene.json || { echo "scene.json is stale: run node visionos/tools/export-scene.mjs"; exit 1; }
           node visionos/tools/capture-scenery.mjs --check
       # (node --test runs three files at once; the two timings of a tick without a JIT are taken in a
       # step of their own, one file at a time, so the other files' work does not stretch them)
