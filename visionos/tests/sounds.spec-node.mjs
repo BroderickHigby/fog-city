@@ -23,6 +23,7 @@ import { propsNear } from '../../src/sim/props.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER } from '../tools/capture-contact-synth.mjs';
+import { readCabinContact, cabinContactStale, cabinInputs, cabinShade, recordingOf, brightness, CABIN_FORMAT } from '../tools/capture-cabin-contact.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { runDrive } from './representative-drive.mjs';
@@ -62,7 +63,7 @@ function playedBy(started, from, when) {
     if (!source.buffer?.clip) continue;
     // (voices.js voice: the clip's gain -> sum -> tone -> level -> panner -> master)
     const own = source.out, sum = own.out, tone = sum.out, level = tone.out, panner = level.out;
-    out.push({ clip: source.buffer.clip, gain: own.gain.value * sum.gain.value * level.gain.value, rate: source.playbackRate.value, delay: t - when, pan: panner.pan.value, filter: tone.type });
+    out.push({ clip: source.buffer.clip, gain: own.gain.value * sum.gain.value * level.gain.value, rate: source.playbackRate.value, delay: t - when, pan: panner.pan.value, filter: tone.type, frequency: tone.frequency.value, Q: tone.Q.value });
   }
   return out;
 }
@@ -71,6 +72,7 @@ const near = (a, b, eps, what) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${
 
 test('every impact of a drive is told to the app as the game\'s own voice plays it from inside the cab', () => {
   const core = createDriveCore(json);
+  const cabin = readCabinContact().record;
   const { ctx, started } = recordingContext();
   const samples = new Map(CONTACT_CLIPS.map((clip) => [clip, { clip, duration: 0.5 }]));
   const voices = createImpactVoices(ctx, {}, { samples });
@@ -97,6 +99,8 @@ test('every impact of a drive is told to the app as the game\'s own voice plays 
         assert.ok(l.gain > 0 && l.gain <= 1 && l.rate > 0.6 && l.rate < 1.4 && l.delay >= 0 && l.delay < 0.05, `${l.clip} ${l.gain} ${l.rate} ${l.delay}`);
         if (!moved) near(e.pan, played[i].pan, 1e-12, `${l.clip} pan`);
         assert.equal(played[i].filter, 'lowpass', 'inside the cab the panels muffle it');
+        // (and the app's clip was muffled by that very filter: capture-cabin-contact.mjs)
+        assert.deepEqual({ type: played[i].filter, frequency: played[i].frequency, Q: played[i].Q }, cabin.shade, `${l.clip}: muffled as the game's voice muffles it`);
         layers++;
       });
       if (!moved) assert.equal(e.behind, placed.behind);
@@ -290,8 +294,8 @@ test('the rendered knock is the game\'s voices as they are now, and sounds like 
   assert.deepEqual(record.inputs, synthInputs());
   assert.deepEqual(Object.keys(record.clips), [...SYNTH_CLIPS]);
   assert.deepEqual(SYNTH_CLIPS, ['sign-knock-0', 'sign-knock-1', 'sign-knock-2', 'sign-knock-3', 'sign-knock-4']);
-  // (at the voice's full level, outside the cab's muffling as the app plays the recordings, the master at 1)
-  assert.deepEqual(RENDER, { level: 1, inCar: false, makeup: 1 });
+  // (at the voice's full level, inside the cab's muffling as the driver hears it and the recordings are muffled, the master at 1)
+  assert.deepEqual(RENDER, { level: 1, inCar: true, makeup: 1 });
   assert.deepEqual(record.rendered, { ...RENDER, channels: 'mono, before the pan' });
   const skitter = [];
   SYNTH_CLIPS.forEach((clip, step) => {
@@ -331,12 +335,16 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
   assert.deepEqual([...CONTACT_CLIPS], [...KERB_CLIPS, ...CRASH_CLIPS]);
   const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
   assert.deepEqual(Object.keys(scene.audio.contact).sort(), [...CONTACT_CLIPS, ...SYNTH_CLIPS].sort());
+  // (the game's recordings, as the driver hears them: through the lowpass of the game's voice inside the cab)
+  const cabin = readCabinContact();
+  assert.deepEqual(scene.audio.contactShade, { ...cabinShade(), source: 'waterfront/contact-effects/voices.js' });
   for (const clip of CONTACT_CLIPS) {
-    const source = new URL(`public/audio/${clip}.mp3`, root);
-    assert.ok(existsSync(source), `public/audio/${clip}.mp3`);
+    const source = new URL(recordingOf(clip), root);
+    assert.ok(existsSync(source), recordingOf(clip));
+    assert.equal(cabin.record.inputs[recordingOf(clip)], createHash('sha256').update(readFileSync(source)).digest('hex'), `${clip}: rendered from the game's own recording`);
     const file = scene.audio.contact[clip];
-    assert.equal(file, `audio/contact/${clip}.mp3`);
-    assert.equal(scene.files[file], createHash('sha256').update(readFileSync(source)).digest('hex'), `${clip}: the game's own recording`);
+    assert.equal(file, `audio/contact/${clip}.wav`);
+    assert.equal(scene.files[file], createHash('sha256').update(cabin.files.get(clip)).digest('hex'), `${clip}: the clip as heard in the cab`);
   }
   // (and the sign's knock as rendered from the game's voices: the committed clips, whole)
   const synth = readContactSynth();
@@ -349,4 +357,33 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: as its record names it`);
   }
   assert.equal(Object.keys(scene.audio.contact).length, 17);
+});
+
+test('the recordings as the driver hears them: each through the lowpass the game\'s voice sets inside the cab, and duller for it', () => {
+  assert.equal(cabinContactStale(), null, 'run node visionos/tools/capture-cabin-contact.mjs');
+  const { record, files } = readCabinContact();
+  assert.equal(record.format, CABIN_FORMAT);
+  assert.deepEqual(record.inputs, cabinInputs());
+  // (the game's own filter, as its voice sets it for a strike and for the underbody loop inside the cab: 3 kHz)
+  assert.deepEqual(record.shade, cabinShade());
+  assert.deepEqual(record.shade, { type: 'lowpass', frequency: 3000, Q: 0.5 });
+  assert.deepEqual(Object.keys(record.clips), [...CONTACT_CLIPS]);
+  for (const clip of CONTACT_CLIPS) {
+    const info = record.clips[clip], audio = samplesOf(files.get(clip));
+    assert.equal(audio.rate, SAMPLE_RATE);
+    assert.equal(files.get(clip).length, 44 + 2 * audio.samples.length, `${clip}: a whole WAV file`);
+    const seconds = audio.samples.length / audio.rate;
+    assert.ok(Math.abs(seconds - info.seconds) < 1e-4 && seconds > info.recordingSeconds * 0.5 && seconds < info.recordingSeconds + 0.08, `${clip}: as long as the recording (${seconds} s of ${info.recordingSeconds})`);
+    let peak = 0;
+    for (const v of audio.samples) peak = Math.max(peak, Math.abs(v));
+    assert.ok(Math.abs(peak - info.peak) < 1e-4 && peak > 0.3 && peak < 1, `${clip}: peak ${peak}`);
+    // (the browser's filter was the specification's lowpass, sample for sample, when it was rendered)
+    assert.ok(info.specWorst < 1e-6, `${clip}: ${info.specWorst}`);
+    const heard = brightness(audio.samples);
+    assert.ok(Math.abs(heard - info.brightness.heard) < 1e-4, `${clip}: brightness ${heard} against ${info.brightness.heard}`);
+    assert.ok(heard < info.brightness.recording, `${clip}: duller than the recording (${info.brightness.recording} to ${heard})`);
+  }
+  // (glass and the floor's scrape lose the most: their sound is mostly the high end)
+  const kept = (clip) => record.clips[clip].brightness.heard / record.clips[clip].brightness.recording;
+  assert.ok(kept('crash-glass') < 0.5 && kept('underbody-scrape') < 0.5, `glass ${kept('crash-glass')}, scrape ${kept('underbody-scrape')}`);
 });

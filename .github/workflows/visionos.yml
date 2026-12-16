@@ -6,7 +6,7 @@ name: visionOS drive
 on:
   push:
     branches: [claude/project-thread-0ql1ah]
-    paths: ['visionos/**', '.github/workflows/visionos.yml', 'waterfront/**', 'src/sim/**', 'src/render/**', 'src/io/**', 'ios/FogCity/Assets/MarinaSky.png']
+    paths: ['visionos/**', '.github/workflows/visionos.yml', 'waterfront/**', 'src/sim/**', 'src/render/**', 'src/io/**', 'ios/FogCity/Assets/MarinaSky.png', 'public/audio/**']
   workflow_dispatch:
 
 concurrency:
@@ -41,6 +41,7 @@ jobs:
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/capture-race-art.mjs --check
           node visionos/tools/capture-contact-synth.mjs --check
+          node visionos/tools/capture-cabin-contact.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check
           node visionos/tools/export-scene.mjs --check

@@ -7,9 +7,10 @@
 // record (contact-synth.json) of what they were made from. export-scene.mjs puts them among the
 // scene's contact sounds; a 'sound' event of the drive core names the one for its speed.
 //
-// As rendered: the voice at full level, outside the cab's muffling (the app plays the recordings
-// that way too), its master at 1 (the app has no master make-up; the recordings and this keep the
-// balance the game gives them), before the pan (the headset places the sound). Two renders can
+// As rendered: the voice at full level, inside the cab's muffling as the driver hears it (the
+// recordings are muffled the same way, capture-cabin-contact.mjs), its master at 1 (the app has no
+// master make-up; the recordings and this keep the balance the game gives them), before the pan
+// (the headset places the sound). Two renders can
 // differ in the last bit of a sample or two, so `--check` holds the clips to their record and the
 // record to the game's files; it does not render again.
 //
@@ -27,7 +28,7 @@ export const SYNTH_FORMAT = 'fog-city-vision-contact-synth';
 export const SYNTH_FORMAT_VERSION = 1;
 export const SAMPLE_RATE = 48000;
 /** How the game's voice is asked to play it (see the top of this file). */
-export const RENDER = Object.freeze({ level: 1, inCar: false, makeup: 1 });
+export const RENDER = Object.freeze({ level: 1, inCar: true, makeup: 1 });
 const VOICES = 'waterfront/contact-effects/voices.js';
 const TOOLS = ['visionos/tools/capture-contact-synth.mjs', 'visionos/tools/contact-synth-entry.mjs'];
 

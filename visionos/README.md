@@ -190,10 +190,18 @@ Only rendering, head tracking, comfort and native input live in Swift.
   that to the app, which starts the clips where the strike was, in the world: a tyre on the
   kerb is heard at that wheel and a wall at the bumper that met it, and it stays there when
   the head turns. The floor sliding on a kerb is the game's recorded loop under the cab.
+  They are heard as the driver hears them in the game's cockpit view: inside the cab its
+  impact voice puts every strike through a 3 kHz lowpass ("the panels muffle the high end"),
+  and a RealityKit playback controller has no filter, so `tools/capture-cabin-contact.mjs`
+  puts each recording through that filter, as the game's own voice sets it, in headless
+  Chromium's Web Audio (checked sample by sample against the specification's lowpass), and
+  the clips are committed in `FogCityVision/Resources/CabinContact/`. The game filters after a
+  layer's playback rate and the app before it, so where a plan plays a recording at 0.8 to
+  1.3 times its speed the corner moves with it (2.4 to 3.9 kHz).
   A street sign going over is the one strike the game has no recording for: it synthesises
   that knock in Web Audio, which JavaScriptCore does not have. `tools/capture-contact-synth.mjs`
   plays the game's own recipe (`voices.js`) into an offline audio context in headless Chromium,
-  once for each of the five steps of the strike's speed the recipe hears, and the clips are
+  once for each of the five steps of the strike's speed the recipe hears, inside the cab, and the clips are
   committed in `FogCityVision/Resources/ContactSynth/`; the core names the one for the speed.
   The taxi's rear door is heard the same way: the game's `street-audio.js` plays its
   door-close recording quick, soft and dulled as the latch gives and slower and fuller as the
@@ -567,6 +575,7 @@ node visionos/tools/export-people.mjs         # make the pavements' people again
 node visionos/tools/export-reference.mjs      # re-record the reference drives, race and taxi shift the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
+node visionos/tools/capture-cabin-contact.mjs # re-render the kerb and crash recordings as heard in the cab after voices.js or a recording changes (headless Chromium, 3 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
@@ -640,8 +649,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     signs at four speeds) names the clip rendered for its speed at the level of the game's own
     voice, which starts no recording for it and exactly that clip's number of skitter grains;
     the rendered clips are from the game's voices as they are now and measure as a hollow
-    knock and a skitter that grows with the strike; the scene carries all twelve recordings
-    and the five rendered clips byte for byte; and the few lines mirrored from `voices.js` and
+    knock and a skitter that grows with the strike; each of a drive's strikes is muffled by
+    the game's voice with the filter the app's clips were rendered through; those clips are
+    the twelve recordings as long as they are, duller, glass and the floor's scrape most; the
+    scene carries them and the five rendered knocks byte for byte; and the few lines mirrored from `voices.js` and
     `street-audio.js` are still theirs;
   - the credits: the slice's are the game's as they stand now; every entry of the game's list
     is there, worded and linked as the menu shows it; the storefront and Bay FM pages are there
@@ -1135,9 +1146,9 @@ The cloud cannot measure or judge these:
    and crash recordings have never been heard from the app: their level against the hum
    (`-contactGainDb`; the web game lifts its impacts 2.2 times into a limiter, the app plays
    them as its plans set them), that RealityKit plays them from the wheel or bumper that
-   struck, and whether the cab's interior should muffle them as the web game's 3 kHz filter
-   does. The sign's knock (rendered outside the cab's muffling, like the recordings as played)
-   against a kerb strike. The rear door's unlatch and shut (rendered from the game's street
+   struck, and that the web game's 3 kHz muffling inside the cab, which they are now heard
+   through, still sounds right from the headset's seat. The sign's knock (muffled the same
+   way) against a kerb strike. The rear door's unlatch and shut (rendered from the game's street
    audio, heard from the door) and the horn. The walkers' footsteps (rendered the same way,
    heard from each walker's feet): their level against the hum, and that four at a time going
    by on the pavement sound like people walking past rather than a clatter.
@@ -1365,8 +1376,8 @@ captions only, as in the web game: none of his 110 lines has a recording yet
 and the sign's rendered knock are carried and the game's other synthesised layers are not: the
 quiet thump it keeps under each recording, and the grind of a wall or a panel scraped along.
 The sign's knock is one of five rendered takes, so two signs struck at the same speed sound
-alike where the game varies each a little. The cab's interior does not muffle any of them. There is no crowd, and no best-time ghost or
-leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
+alike where the game varies each a little. The pavements' people walk beside the race only
+when asked (`-racePeople YES`), and there is no best-time ghost or leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
 every frame. The rivals are the fleet's mid-detail models
 without head or brake lights (the game lights none on its tiered rival cars either; only
 Moss's taxi, which the game draws as a cab, has lamps there).

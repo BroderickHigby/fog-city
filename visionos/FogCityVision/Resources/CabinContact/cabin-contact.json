@@ -1,0 +1,218 @@
+{
+ "format": "fog-city-vision-cabin-contact",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/contact-effects/voices.js": "74e1e161bc0f19e7304fa4fb1caac9bc5aef57df3f1b1aa62f849e7fd1b8a711",
+  "public/audio/kerb-tap.mp3": "8c9e82eb466303d830756959684abac14907205dd7cb66ba70f85f188a1e80d0",
+  "public/audio/kerb-climb-1.mp3": "7d339abcf48b9193d51599d84f4e700912eaf481e80bd68df13bc35171bb38a0",
+  "public/audio/kerb-climb-2.mp3": "e56b868f1c1cacb44164621804ae5d282abd265bb1f1bfbf5762f59913644948",
+  "public/audio/kerb-drop.mp3": "40e096478fdb186393b7929c04eeaf8cd14fb8db36a81756d5ae7ddfd67beddc",
+  "public/audio/kerb-clunk.mp3": "838415ac612a4bb5df1905c4ad03147d32f9fb6577498f5e02978766691bc39d",
+  "public/audio/underbody-scrape.mp3": "439143aaae73cc351f60881adc073cc7a1440180c28c4528242bf1b7558aa65b",
+  "public/audio/crash-bump-1.mp3": "e741bcc625c8958bbe84335a1444cbf6f2b3e2369aacdce7257e462699eacdaf",
+  "public/audio/crash-bump-2.mp3": "73c09daaa33c72153378649d622f7f444f5198f7f7c59e49d359fbc7130480c8",
+  "public/audio/crash-crunch-1.mp3": "66ecb2da8c0b73439c1dad495ab572e37c394fcfe8d72c7f4be13833688e8edb",
+  "public/audio/crash-crunch-2.mp3": "ad39b24e60e83f652bb66b0a8f51367a44aa90dd5c0b76152d2e9d3fff803a05",
+  "public/audio/crash-heavy.mp3": "08861abb8a773657b3eb5475275b58a45d5deddd2e9eecf8d8f106b3c1471f04",
+  "public/audio/crash-glass.mp3": "04d83cd41c537b8fa1674d076ddb0f499045d1147f021a35b0dd89581524751a",
+  "render": "134226d0eebd7c9c4ba77e926a5b2cd4f3d995411379e74f53df7003c7e11c1e",
+  "visionos/tools/capture-cabin-contact.mjs": "94fd0961cc26c4da049f7ebca0219b20f2fe70d302b705693df26da990f5d11f"
+ },
+ "shade": {
+  "type": "lowpass",
+  "frequency": 3000,
+  "Q": 0.5
+ },
+ "source": "waterfront/contact-effects/voices.js shade(tone, inCar), as its impact voice plays a recording inside the cab",
+ "rendered": {
+  "level": 1,
+  "channels": "mono",
+  "rate": 48000
+ },
+ "clips": {
+  "kerb-tap": {
+   "file": "kerb-tap.wav",
+   "sha256": "75ecc9dc71784d9c8303f00e833790a8bc4b2840ff65adfc3302a74d4c3ea576",
+   "bytes": 33136,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.34065,
+   "seconds": 0.34471,
+   "peak": 0.65068,
+   "brightness": {
+    "recording": 0.00683,
+    "heard": 0.00476
+   },
+   "specWorst": 1.08e-7
+  },
+  "kerb-climb-1": {
+   "file": "kerb-climb-1.wav",
+   "sha256": "7a35e71e6c5f5398713fce7f6523c5c5e8fcbae3805568cc25fee99f0aab0aa5",
+   "bytes": 52986,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.56198,
+   "seconds": 0.55148,
+   "peak": 0.83895,
+   "brightness": {
+    "recording": 0.00611,
+    "heard": 0.00469
+   },
+   "specWorst": 1.29e-7
+  },
+  "kerb-climb-2": {
+   "file": "kerb-climb-2.wav",
+   "sha256": "752710e6c45140932ad37c7ff8d0962443103f4a6840d2187b7ef5bd8035bbd2",
+   "bytes": 53178,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.56498,
+   "seconds": 0.55348,
+   "peak": 0.70772,
+   "brightness": {
+    "recording": 0.01633,
+    "heard": 0.00496
+   },
+   "specWorst": 8.26e-8
+  },
+  "kerb-drop": {
+   "file": "kerb-drop.wav",
+   "sha256": "5a8e6afd68845f7edb00e0d0127368c0dfc45a4df4538441f8889df688515bb6",
+   "bytes": 40758,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.42,
+   "seconds": 0.4241,
+   "peak": 0.79818,
+   "brightness": {
+    "recording": 0.01911,
+    "heard": 0.00679
+   },
+   "specWorst": 1.96e-7
+  },
+  "kerb-clunk": {
+   "file": "kerb-clunk.wav",
+   "sha256": "b7b6d95fd61cd072714e6b38b60c8ebca24d2ed98fac3160c18489ddf7ddbc4c",
+   "bytes": 53806,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.55,
+   "seconds": 0.56002,
+   "peak": 0.67993,
+   "brightness": {
+    "recording": 0.01475,
+    "heard": 0.00428
+   },
+   "specWorst": 1.18e-7
+  },
+  "underbody-scrape": {
+   "file": "underbody-scrape.wav",
+   "sha256": "f0f70296b2fb545e66e844656bccc52f79d784163acaf0b99db8b5f99920cca9",
+   "bytes": 261240,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 2.7,
+   "seconds": 2.72079,
+   "peak": 0.74107,
+   "brightness": {
+    "recording": 0.06019,
+    "heard": 0.01078
+   },
+   "specWorst": 1.15e-7
+  },
+  "crash-bump-1": {
+   "file": "crash-bump-1.wav",
+   "sha256": "d2feeb32c8c545a9a9eb39ee196a79b9f4d60b90df0bc8127e225d7296ab8ffc",
+   "bytes": 54662,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.55,
+   "seconds": 0.56894,
+   "peak": 0.71717,
+   "brightness": {
+    "recording": 0.00878,
+    "heard": 0.00802
+   },
+   "specWorst": 1.49e-7
+  },
+  "crash-bump-2": {
+   "file": "crash-bump-2.wav",
+   "sha256": "26538596d835218d3d3cf3a3fbcb35c0fd6552dd76abe83b101421c01531913b",
+   "bytes": 59454,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.6,
+   "seconds": 0.61885,
+   "peak": 0.79221,
+   "brightness": {
+    "recording": 0.0118,
+    "heard": 0.00679
+   },
+   "specWorst": 1.23e-7
+  },
+  "crash-crunch-1": {
+   "file": "crash-crunch-1.wav",
+   "sha256": "fb532aabdd550c88a05db28eee262a953658da4e870a5b20472ef3cd52ec3848",
+   "bytes": 59146,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.6,
+   "seconds": 0.61565,
+   "peak": 0.67201,
+   "brightness": {
+    "recording": 0.03136,
+    "heard": 0.02954
+   },
+   "specWorst": 7.25e-8
+  },
+  "crash-crunch-2": {
+   "file": "crash-crunch-2.wav",
+   "sha256": "368320412669b1d9e06fd47e13323303def577887f4f49764fde096641b1c285",
+   "bytes": 83278,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.85,
+   "seconds": 0.86702,
+   "peak": 0.74388,
+   "brightness": {
+    "recording": 0.05581,
+    "heard": 0.051
+   },
+   "specWorst": 9.78e-8
+  },
+  "crash-heavy": {
+   "file": "crash-heavy.wav",
+   "sha256": "c56b42ae0cf998458e9bb71785947551f750aae880d1542ebc51e3723bd1c60d",
+   "bytes": 145820,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 1.5,
+   "seconds": 1.5185,
+   "peak": 0.80094,
+   "brightness": {
+    "recording": 0.02202,
+    "heard": 0.01404
+   },
+   "specWorst": 2.02e-7
+  },
+  "crash-glass": {
+   "file": "crash-glass.wav",
+   "sha256": "83748f149ce610174857c5099e8a1ef6eee8fc1b5a337eb02f4738d7316aeb89",
+   "bytes": 54306,
+   "rate": 48000,
+   "channels": 1,
+   "recordingSeconds": 0.55,
+   "seconds": 0.56523,
+   "peak": 0.43464,
+   "brightness": {
+    "recording": 0.14583,
+    "heard": 0.05723
+   },
+   "specWorst": 6.48e-8
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

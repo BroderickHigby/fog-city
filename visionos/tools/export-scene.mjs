@@ -38,6 +38,7 @@ import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
+import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
@@ -1222,15 +1223,19 @@ export async function exportScene(id = 'embarcadero') {
     }
   }
   // The recorded kerb and crash clips the core's 'sound' events name (waterfront/street-audio.js
-  // fetches them as audio/<clip>.mp3 from public/).
+  // fetches them as audio/<clip>.mp3 from public/), as the driver hears them: through the lowpass
+  // the game's impact voice puts them through inside the cab (capture-cabin-contact.mjs).
+  const cabin = readCabinContact();
+  if (!cabin) throw new Error('no contact clips as heard in the cab: run node visionos/tools/capture-cabin-contact.mjs');
   audio.contact = {};
   for (const clip of CONTACT_CLIPS) {
-    const src = new URL(`public/audio/${clip}.mp3`, root);
-    if (!existsSync(src)) throw new Error(`no recording public/audio/${clip}.mp3 for the contact sound ${clip}`);
-    const file = `audio/contact/${clip}.mp3`;
-    files.set(file, readFileSync(src));
+    const bytes = cabin.files.get(clip);
+    if (!bytes) throw new Error(`no clip as heard in the cab for the contact sound ${clip}: run node visionos/tools/capture-cabin-contact.mjs`);
+    const file = `audio/contact/${cabin.record.clips[clip].file}`;
+    files.set(file, bytes);
     audio.contact[clip] = file;
   }
+  audio.contactShade = { ...cabin.record.shade, source: 'waterfront/contact-effects/voices.js' };
   // The horn: the stock recording street-audio.js loops while it is held, and how it plays it
   const hornSource = new URL(`public/audio/${HORN.clip}.mp3`, root);
   if (!existsSync(hornSource)) throw new Error(`no recording public/audio/${HORN.clip}.mp3 for the horn`);
