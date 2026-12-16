@@ -38,6 +38,7 @@ import { kerbFree } from '../../waterfront/fare-kerb.mjs';
 import { priceFare, quoteRide } from '../../waterfront/taximeter.mjs';
 import { fareArrows } from '../../waterfront/fare-arrows.mjs';
 import { gameMarkers as madeMarkers } from '../tools/game-markers.mjs';
+import { seatedRiders, RIDER_FILES, riderFileFor } from '../tools/game-occupants.mjs';
 import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { VAULT, VAULT_OUT } from '../../waterfront/boarding/script.mjs';
 import { LIVELY } from '../../waterfront/lively-fares/pace.mjs';
@@ -216,7 +217,7 @@ function guidedShift() {
     const route = core.route;
     // (with the crowd: main.js gives the markers no stand-in rider)
     const game = gameMarkers(core, false);
-    const events = [], stored = {}, problems = [], seen = { loopEnds: -1, awaitingPay: false, lastPaid: -1, kerbChecked: 0, states: new Set(), phases: new Set(), riderRows: 0, riderHidden: 0, marks: 0, chevrons: 0, mostChevrons: 0, markersCompared: 0, words: new Set(), signalTicks: 0 };
+    const events = [], stored = {}, problems = [], seen = { loopEnds: -1, awaitingPay: false, lastPaid: -1, kerbChecked: 0, states: new Set(), phases: new Set(), riderRows: 0, riderHidden: 0, seated: 0, marks: 0, chevrons: 0, mostChevrons: 0, markersCompared: 0, words: new Set(), signalTicks: 0 };
     const W = PEOPLE_ROW.length;
     const LIMIT = 60 * 900;
     let ticks = LIMIT, was = core.frame();
@@ -258,6 +259,9 @@ function guidedShift() {
       // -- the rider among the people in sight: first, with their own look, while the game's view shows them
       const rows = core.peoplePacked();
       const index = p ? (p.id < FARE_RIDER_IDS.from ? p.id : record.count + (p.id - FARE_RIDER_IDS.from)) : -1;
+      // -- the frame says whose look the rider has (the body the game seats beside the driver is theirs)
+      if (f.riderLook !== index) note(`tick ${f.tick}: frame riderLook ${f.riderLook}, the rider's look ${index}`);
+      if (rider === 'boarded') seen.seated++;
       const near = p ? Math.hypot(p.x - core.car.x, p.z - core.car.z) <= PEOPLE_VIEW.farM : false;
       if (p?.visible && near) {
         seen.riderRows++;
@@ -379,6 +383,7 @@ test('a shift with the assisted driver at the game\'s pace: riders picked up and
   for (const phase of ['none', 'pickup', 'drop', 'complete']) assert.ok(seen.phases.has(FARE_PHASES[phase]), `a fare was ${phase}`);
   // -- drawn: the rider at the kerb and walking, hidden aboard; the mark at every stop, chevrons on the way
   assert.ok(seen.riderRows > 600 && seen.riderHidden > 600, `the rider in sight on ${seen.riderRows} ticks, aboard or at the door on ${seen.riderHidden}`);
+  assert.ok(seen.seated > 3000, `the rider seated beside the driver, in their own look, on ${seen.seated} ticks`);
   assert.ok(seen.marks > ticks / 2 && seen.mostChevrons >= 5 && seen.mostChevrons <= 9, `a stop marked on ${seen.marks} ticks, ${seen.mostChevrons} chevrons at most`);
   assert.ok(seen.markersCompared > ticks / 8, `markers.js beside the core on ${seen.markersCompared} ticks`);
   // -- the dashboard's words are the game's
@@ -442,14 +447,16 @@ test('the same shift on the game\'s whole city, with the game\'s own crowd on it
   vision.startShift({});
   // (the whole city's fleet has cars the slice's has not: both cores' parked events by their cars' ids)
   const kept = parkedIds(vision), nameTheirs = namedParked(reference, kept), nameMine = namedParked(vision, kept);
-  const see = (core, frame, events) => JSON.stringify([FRAME_FIELDS.map((k) => frame[k]), events, core.traffic.vehicles.map(snap), core.waiting(), core.fareText(), core.fareMarks()]);
+  // (the page's crowd comes with no figures, so no looks: its frames say no rider's look, and the rider's own id is held to the game's below)
+  const fields = FRAME_FIELDS.filter((k) => k !== 'riderLook');
+  const see = (core, frame, events) => JSON.stringify([fields.map((k) => frame[k]), events, core.traffic.vehicles.map(snap), core.waiting(), core.fareText(), core.fareMarks()]);
   const LIMIT = 60 * 420;
   let paid = 0, ticks = LIMIT, booked = [];
   for (let tick = 0; tick < LIMIT; tick++) {
     const a = reference.stepAssist({ cruise: GAME_PACE }), b = vision.stepAssist({ cruise: GAME_PACE });
     const ea = nameTheirs(reference.takeEvents()), eb = nameMine(vision.takeEvents());
     if (see(vision, b, eb) !== see(reference, a, ea)) {
-      const k = FRAME_FIELDS.find((name) => a[name] !== b[name]);
+      const k = fields.find((name) => a[name] !== b[name]);
       assert.fail(`the slice's shift leaves the whole city's at tick ${tick}${k ? ` (${k}: ${b[k]} against ${a[k]})` : ''}: ${JSON.stringify(eb).slice(0, 300)} against ${JSON.stringify(ea).slice(0, 300)}`);
     }
     if (crowdDigest(vision.crowd) !== crowdDigest(reference.crowd)) assert.fail(`the crowd leaves the game's at tick ${tick}`);
@@ -625,6 +632,7 @@ test('on empty pavements the rides run without a rider drawn, as the game\'s do 
   const reset = core.frame();
   for (const k of ['farePhase', 'fareLeft', 'farePrice', 'fareQuote', 'fareBearing', 'rider', 'door', 'shiftCents', 'shiftRides', 'hail']) assert.equal(reset[k], 0, k);
   assert.equal(reset.fareMetres, -1);
+  assert.equal(reset.riderLook, -1);
   assert.equal(core.shift, null);
   assert.equal(core.shiftInfo(), null);
   assert.equal(core.fareText(), null);
@@ -675,4 +683,32 @@ test('the bundle runs the shift through the bridge in a bare JavaScript context 
   assert.equal(vm.runInContext('bridge.fareText()', context), 'null');
   assert.deepEqual([...vm.runInContext('bridge.fareMarks()', context)], []);
   console.log(`fares: ${ticks} ticks of the shift equal in the bundle and the module (frames, events, words, marks, people in sight)`);
+});
+
+test("the rider seated beside the driver is the game's own: every body it seats, posed by its occupants code in the cab's curbside seat, the one each look wears", async () => {
+  const scene = JSON.parse(readFileSync(new URL('../FogCityVision/Resources/Scene/embarcadero/scene.json', import.meta.url), 'utf8'));
+  const record = JSON.parse(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  const cabin = cabCabin();
+  assert.ok(cabin.frontRight, "the open cab's curbside seat is the front one, beside the driver");
+  const seated = await seatedRiders(cabin);
+  assert.equal(seated.seat, 'frontRight');
+  // (every body the game can seat, in its order, each as many triangles as the scene has of it)
+  assert.deepEqual(scene.rider.bodies.map((b) => b.source), RIDER_FILES.map((f) => 'public/' + f));
+  assert.deepEqual(seated.bodies.map((b) => b.skins.reduce((t, s) => t + s.indices.length / 3, 0)), scene.rider.bodies.map((b) => b.triangles));
+  for (const b of seated.bodies) {
+    // seated in the curbside seat: right of the cab's middle and within its cushion's reach, the feet on the floor, the head under 1.5 m
+    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const s of b.skins) for (let i = 0; i < s.positions.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], s.positions[i + k]); hi[k] = Math.max(hi[k], s.positions[i + k]); }
+    const [x0, x1] = cabin.frontRight.cushion.xRange;
+    assert.ok(lo[0] > x0 - 0.05 && hi[0] < x1 + 0.05, `${b.file}: across ${lo[0].toFixed(3)} to ${hi[0].toFixed(3)} m, the cushion ${x0} to ${x1}`);
+    assert.ok(lo[1] > 0.2 && hi[1] < 1.5, `${b.file}: from ${lo[1].toFixed(3)} to ${hi[1].toFixed(3)} m up`);
+    assert.ok(b.skins.every((s) => s.normals.every(Number.isFinite)), `${b.file}: normals`);
+  }
+  // (the body each look wears: the game's riderFileFor of the person's id; a dispatched rider's from FARE_RIDER_IDS.from)
+  const looks = record.count + record.figures.riders.length;
+  assert.equal(scene.rider.byLook.length, looks);
+  for (let i = 0; i < looks; i++) {
+    const id = i < record.count ? i : FARE_RIDER_IDS.from + (i - record.count);
+    assert.equal(RIDER_FILES[scene.rider.byLook[i]], riderFileFor(id), `look ${i}`);
+  }
 });

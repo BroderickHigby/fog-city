@@ -228,6 +228,16 @@ public struct FareMarkPose {
     }
 }
 
+/// The rider the web game seats beside the driver (waterfront/occupants: shown only while the
+/// passenger is 'boarded', in the body their id wears): which of the scene's seated bodies
+/// (SceneManifest.Rider.bodies) shows after a tick, or nil.
+public enum SeatedRider {
+    public static func body(_ frame: DriveFrame, byLook: [Int]) -> Int? {
+        guard frame.riderState == .boarded, let look = frame.riderLook, byLook.indices.contains(look), byLook[look] >= 0 else { return nil }
+        return byLook[look]
+    }
+}
+
 /// The shift's part of the dashboard: the game's words, and what VoiceOver hears of them.
 public struct FareHUD: Equatable {
     public var arrow: String?

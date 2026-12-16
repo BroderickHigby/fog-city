@@ -66,7 +66,7 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 15;
+export const CORE_VERSION = 16;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -278,6 +278,10 @@ export const FRAME_FIELDS = Object.freeze([
   // open), the wallet (cents, rides) and whether someone is hailing (1 in sight, 2 near enough to
   // pull over for).
   'farePhase', 'fareLeft', 'farePrice', 'fareQuote', 'fareMetres', 'fareBearing', 'rider', 'door', 'shiftCents', 'shiftRides', 'hail',
+  // The fare's rider's place in peopleInfo().looks (-1: no rider, or people without figures): the
+  // body the game seats beside the driver while they are aboard is the one their id wears
+  // (waterfront/occupants riderFileFor; the scene's rider.byLook).
+  'riderLook',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -594,6 +598,10 @@ export function createDriveCore(source, options = {}) {
    * PEOPLE_ROW, one person after another. The view keeps to those its camera sees; a headset has
    * no one way it looks, so the list is all round the cab.
    */
+  /** A person's place in peopleInfo().looks by their id (a resident's is their place; FARE_RIDER_IDS). */
+  const lookOf = (id) => (id < FARE_RIDER_IDS.from ? id : people.record.count + (id - FARE_RIDER_IDS.from));
+  /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
+  const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
   function peoplePacked() {
     const out = [];
     if (!crowd) return out;
@@ -609,10 +617,7 @@ export function createDriveCore(source, options = {}) {
     // fare's rider while they wait, come to the cab and walk off; one of the residents keeps their
     // own look, one the dispatch sent has the look of their id)
     const pas = crowd.passenger;
-    if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) {
-      const index = pas.id < FARE_RIDER_IDS.from ? pas.id : people.record.count + (pas.id - FARE_RIDER_IDS.from);
-      list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index, rider: true });
-    }
+    if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index: lookOf(pas.id), rider: true });
     let n0 = 0, n1 = 0;
     for (const { w, d, index, rider } of list) {
       const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
@@ -1531,6 +1536,7 @@ export function createDriveCore(source, options = {}) {
       scrapeGain: scrapeLoop?.gain ?? 0, scrapeRate: scrapeLoop?.rate ?? 1,
       waiting: WAITS[guide?.waitingFor] ?? 0, greenIn: guide?.signalWait ?? 0,
       ...(shift ? shift.frame(car) : NO_SHIFT),
+      riderLook: shift ? riderLook() : -1,
     };
   }
 

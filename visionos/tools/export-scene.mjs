@@ -29,7 +29,7 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
 import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
-import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, SYNTH_CLIPS, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -45,6 +45,7 @@ import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
+import { seatedRiders, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -929,6 +930,41 @@ export function exportFareMarks() {
   };
 }
 
+/**
+ * The fare's rider seated beside the driver (waterfront/occupants; game-occupants.mjs): each body
+ * the game can seat, as the game seats it in the cab's curbside seat (`cabin`: the cab's seat
+ * contract) on its first seated frame, in the cab's frame: one file a body, with the GLB's own
+ * materials and pictures, drawn from both sides and the hair cut at HAIR_ALPHA_CUT as the game's
+ * compacted crowd avatar draws them. And the body each look wears (`byLook`, by the place in
+ * peopleInfo().looks: occupants riderFileFor of the person's id, a resident's id their place and a
+ * dispatched rider's from FARE_RIDER_IDS.from), given `residents` and `riders` looks.
+ */
+async function exportRiders(cabin, residents, riders) {
+  const seated = await seatedRiders(cabin);
+  const files = new Map(), bodies = [];
+  for (const b of seated.bodies) {
+    // (the GLB's own materials and pictures; the seated shape is the game's)
+    const model = await readModel('public/' + b.file);
+    const byName = new Map(model.materials.map((m, i) => [m.name, i]));
+    const parts = b.skins.map((skin) => {
+      const material = byName.get(skin.material);
+      if (material === undefined) throw new Error(`${b.file}: no material ${skin.material}`);
+      const positions = Array.from(skin.positions, (v) => round(v, 5)), normals = Array.from(skin.normals, (v) => round(v, 5));
+      // (glTF's uv origin is top-left, FCMesh's bottom-left; three.js keeps glTF's)
+      const uvs = skin.uvs ? Array.from(skin.uvs, (v, i) => round(i % 2 ? 1 - v : v, 6)) : null;
+      const part = { material, positions, normals, uvs, indices: skin.indices };
+      if (uvs && model.materials[material].normalTex != null) part.tangents = Array.from(computeTangents(positions, normals, uvs, skin.indices), (v) => round(v, 5));
+      return part;
+    });
+    const materials = model.materials.map((m) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : {}) }));
+    const file = `rider-${b.file.split('/').pop().replace(/\.glb$/, '')}.fcm`;
+    files.set(file, writeFCMesh({ images: model.images, materials, nodes: [{ name: 'rider', parts }], meta: { kind: 'rider', source: 'public/' + b.file } }));
+    bodies.push({ file, source: 'public/' + b.file, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0) });
+  }
+  const byLook = Array.from({ length: residents + riders }, (_, i) => RIDER_FILES.indexOf(riderFileFor(i < residents ? i : FARE_RIDER_IDS.from + (i - residents))));
+  return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook } };
+}
+
 function placement(l) {
   const c = Math.cos(l.rotationY), s = Math.sin(l.rotationY), k = l.scale ?? 1;
   // translate * rotateY * scale, column-major
@@ -1173,6 +1209,10 @@ export async function exportScene(id = 'embarcadero') {
   // A taxi shift's stop and chevrons (markers.js): where each is is the drive's (fareMarks)
   const fareMarks = exportFareMarks();
   files.set(fareMarks.view.file, fareMarks.file);
+  // The fare's rider seated beside the driver while aboard (waterfront/occupants); whose look the
+  // rider has is the drive's (the frame's riderLook)
+  const seatedRider = await exportRiders(cabNode.extras.cabin, figures ? JSON.parse(readFileSync(peopleFile, 'utf8')).count : 0, figures?.riders?.length ?? 0);
+  for (const [name, bytes] of seatedRider.files) files.set(name, bytes);
   // Street props (the core's obstacles, which it may topple) on the game's ground
   const world = restoreWorld(slice);
   const props = slice.props.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: round(meshGroundHeight(world, p.x, p.z) ?? 0, 3), z: p.z, ...(p.height ? { height: p.height } : {}) }));
@@ -1208,6 +1248,7 @@ export async function exportScene(id = 'embarcadero') {
     people: peopleView,
     cones,
     fare: fareMarks.view,
+    rider: seatedRider.view,
     race: raceView,
     files: hashes,
   };

@@ -30828,7 +30828,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 15;
+	var CORE_VERSION = 16;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -31104,7 +31104,8 @@ var FogCityDriveCore = (function(exports) {
 		"door",
 		"shiftCents",
 		"shiftRides",
-		"hail"
+		"hail",
+		"riderLook"
 	]);
 	/** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 	var WAITS = Object.freeze({
@@ -31568,6 +31569,10 @@ var FogCityDriveCore = (function(exports) {
 		* PEOPLE_ROW, one person after another. The view keeps to those its camera sees; a headset has
 		* no one way it looks, so the list is all round the cab.
 		*/
+		/** A person's place in peopleInfo().looks by their id (a resident's is their place; FARE_RIDER_IDS). */
+		const lookOf = (id) => id < FARE_RIDER_IDS.from ? id : people.record.count + (id - FARE_RIDER_IDS.from);
+		/** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
+		const riderLook = () => crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1;
 		function peoplePacked() {
 			const out = [];
 			if (!crowd) return out;
@@ -31584,15 +31589,12 @@ var FogCityDriveCore = (function(exports) {
 			});
 			list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
 			const pas = crowd.passenger;
-			if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) {
-				const index = pas.id < FARE_RIDER_IDS.from ? pas.id : people.record.count + (pas.id - FARE_RIDER_IDS.from);
-				list.unshift({
-					w: pas,
-					d: Math.hypot(pas.x - cx, pas.z - cz),
-					index,
-					rider: true
-				});
-			}
+			if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({
+				w: pas,
+				d: Math.hypot(pas.x - cx, pas.z - cz),
+				index: lookOf(pas.id),
+				rider: true
+			});
 			let n0 = 0, n1 = 0;
 			for (const { w, d, index, rider } of list) {
 				const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
@@ -32833,7 +32835,8 @@ var FogCityDriveCore = (function(exports) {
 				scrapeRate: scrapeLoop?.rate ?? 1,
 				waiting: WAITS[guide?.waitingFor] ?? 0,
 				greenIn: guide?.signalWait ?? 0,
-				...shift ? shift.frame(car) : NO_SHIFT
+				...shift ? shift.frame(car) : NO_SHIFT,
+				riderLook: shift ? riderLook() : -1
 			};
 		}
 		/** A frame as numbers in FRAME_FIELDS order (cheap to read from Swift). */
@@ -32852,7 +32855,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 15,
+				coreVersion: 16,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

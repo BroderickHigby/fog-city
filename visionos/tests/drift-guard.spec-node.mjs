@@ -1189,8 +1189,7 @@ test('the people\'s figures are still picked, listed, paced, placed and coloured
   has(core, 'else { y = crowd.surface(w.x, w.z, w.base); if (!rider) stood[index] = { x: w.x, z: w.z, base: w.base, y }; }');
   // (a fare's rider: listed when the view shows them, and first)
   has(view, 'if(pas?.visible)consider(pas);');
-  has(core, 'if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) {');
-  has(core, 'list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index, rider: true });');
+  has(core, 'if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index: lookOf(pas.id), rider: true });');
   has(core, 'leapDrawOffset(w.dodge, 0, leap);');
   has(core, 'w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);');
   has(core, "import { leapDrawOffset } from '../../src/render/human-motion.ts';", 'the game\'s own leap offset');

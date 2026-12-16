@@ -326,6 +326,24 @@ public struct SceneManifest: Decodable {
         public var triangles: [String: Int]
     }
     public var fare: Fare?
+    /// The fare's rider seated beside the driver while aboard (export-scene.mjs exportRiders): each
+    /// body the web game can seat (waterfront/occupants RIDER_FILES), seated by the game's own code
+    /// in the cab's curbside `seat`, in the cab's frame (a child of the cab's sprung body at no
+    /// offset), one file a body with its node `node`; and which body each look wears (`byLook`, by
+    /// the place in DriveCore.peopleInfo().looks: the game's riderFileFor of the person's id).
+    public struct Rider: Decodable {
+        public struct Body: Decodable {
+            public var file: String
+            public var source: String
+            public var triangles: Int
+        }
+        public var source: String
+        public var seat: String
+        public var node: String
+        public var bodies: [Body]
+        public var byLook: [Int]
+    }
+    public var rider: Rider?
     public var parked: Parked?
     public var kerb: Kerb?
     public var traffic: Traffic?

@@ -68,6 +68,8 @@ final class DriveSession {
     private var cones: [Int: Entity] = [:]
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
     private var fareMarks: FareMarks?
+    /// The fare's rider seated beside the driver while aboard (the game's occupants).
+    private var cabRider: CabRider?
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -216,6 +218,12 @@ final class DriveSession {
             }
             for w in manifest.cab.wheels {
                 if let e = cab.findEntity(named: w.node) { wheels.append((e, e.transform, Float(w.radius), w.steer, 0)) }
+            }
+            // the fare's rider in the curbside seat while aboard, posed by the game's own code in the cab's frame
+            if let rider = manifest.rider {
+                let seated = CabRider(scene: rider, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                body.addChild(seated.root)
+                cabRider = seated
             }
             // (a stand-in only where the pack does not draw the game's own: beyond the capture's reach, or with no pack)
             let built = try SceneAssembly.props(manifest.props.filter { !drawnProps.contains($0.id) })
@@ -674,6 +682,7 @@ final class DriveSession {
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
+        cabRider?.update(out.frame)
         animateCells(frame: out.frame, dt: running ? dt : 0)
         showArrows(frame: out.frame, eye: e)
         vignetteEntity?.components.set(OpacityComponent(opacity: Float(out.vignette)))

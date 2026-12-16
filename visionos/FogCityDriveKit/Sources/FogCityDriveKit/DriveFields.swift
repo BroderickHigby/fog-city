@@ -27,6 +27,8 @@ public enum FrameField: Int, CaseIterable {
     // (RiderState), the cab's door (0 shut ... 1 open; the open cab has none that moves), the
     // wallet (cents and rides paid) and someone hailing (1 in sight, 2 near enough to pull over for)
     case farePhase, fareLeft, farePrice, fareQuote, fareMetres, fareBearing, rider, door, shiftCents, shiftRides, hail
+    // the fare's rider's place in DriveCore.peopleInfo().looks (-1: none, or people without figures)
+    case riderLook
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -100,6 +102,11 @@ public struct DriveFrame: Equatable {
     public var fareInHand: Bool { farePhase == .pickup || farePhase == .drop }
     /// What the fare's rider is doing (RiderState.none with no rider).
     public var riderState: RiderState { RiderState(rawValue: Int(self[.rider].rounded())) ?? RiderState.none }
+    /// The fare's rider's place in DriveCore.peopleInfo().looks (nil with no rider, or people without figures).
+    public var riderLook: Int? {
+        let look = Int(self[.riderLook].rounded())
+        return riderState == .none || look < 0 ? nil : look
+    }
     /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
     public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
     public var shiftRides: Int { Int(self[.shiftRides].rounded()) }
