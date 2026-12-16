@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "79893a312dcd2c3e"
  },
- "sceneVersion": "d22e18996d9f85a0",
+ "sceneVersion": "e94acb745ebffe3c",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18452,6 +18452,50 @@
    "metallic": 0
   }
  },
+ "animals": {
+  "file": "animals.fcm",
+  "source": "waterfront/promenade/view.js (waterfront/assets/walking-dog.glb, public/models/pigeon.glb)",
+  "colours": 41,
+  "dog": {
+   "stand": "dog",
+   "keys": [
+    "dog-0",
+    "dog-1",
+    "dog-2",
+    "dog-3",
+    "dog-4",
+    "dog-5",
+    "dog-6",
+    "dog-7"
+   ],
+   "vertices": [
+    6341,
+    812
+   ],
+   "triangles": 6430,
+   "coat": 0,
+   "roughness": 0.85,
+   "metalness": 0,
+   "strideM": 0.62,
+   "coatTints": [
+    "#ffffff",
+    "#7a563c",
+    "#2e2b2a"
+   ]
+  },
+  "pigeon": {
+   "stand": "pigeon",
+   "keys": [
+    "pigeon-0"
+   ],
+   "vertices": [
+    230
+   ],
+   "triangles": 194,
+   "roughness": 0.7,
+   "metalness": 0
+  }
+ },
  "cones": {
   "file": "traffic-cone.fcm",
   "source": "public/models/traffic-cone.glb",
@@ -21125,6 +21169,7 @@
   "traffic-utility-suv-near.fcm": "5a9cca8f068dc91bb8ca20c9f8cce0b085aca0d2657086a63209a460d5f44cca",
   "traffic-utility-suv.fcm": "fa064a3be393ca92b7784f3c6bc0b7a8a543256e0d8fc0b922e9645ad21d86d3",
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
+  "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",

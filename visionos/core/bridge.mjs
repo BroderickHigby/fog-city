@@ -90,6 +90,13 @@ export function createBridge(sliceText, options = {}) {
      */
     peoplePoses: () => core.peoplePacked(),
     /**
+     * The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
+     * the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
+     * while any of it is within the view's reach of the cab: kind (0 dog, 1 pigeon), key, x, y, z,
+     * heading, pose (the trot's phase; 1 while a pigeon pecks), weight (the trot's ease) and coat.
+     */
+    animalPoses: () => core.animalsPacked(),
+    /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
      * 'store' events say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the

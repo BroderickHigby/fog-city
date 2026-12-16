@@ -4265,7 +4265,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var CORRECTED_EDGES = Object.freeze(Object.keys(DATASF_BEFORE));
 	var cm = (v) => Math.round(v * 100) / 100;
-	var unit$4 = (dx, dz) => {
+	var unit$5 = (dx, dz) => {
 		const l = Math.hypot(dx, dz);
 		return [dx / l, dz / l];
 	};
@@ -4277,9 +4277,9 @@ var FogCityDriveCore = (function(exports) {
 	function carriageway(node, into, out) {
 		const before = into.points, after = out.points;
 		const from = before.at(-2), to = after[1];
-		const inDir = unit$4(from[0] - before.at(-3)[0], from[1] - before.at(-3)[1]);
-		const outDir = unit$4(after[2][0] - to[0], after[2][1] - to[1]);
-		const [ux, uz] = unit$4(to[0] - from[0], to[1] - from[1]), length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+		const inDir = unit$5(from[0] - before.at(-3)[0], from[1] - before.at(-3)[1]);
+		const outDir = unit$5(after[2][0] - to[0], after[2][1] - to[1]);
+		const [ux, uz] = unit$5(to[0] - from[0], to[1] - from[1]), length = Math.hypot(to[0] - from[0], to[1] - from[1]);
 		const t = Math.max(0, Math.min(length, (node[0] - from[0]) * ux + (node[1] - from[1]) * uz));
 		return {
 			from,
@@ -13989,7 +13989,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$6(text) {
+	function hash$7(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -14031,9 +14031,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$6(edge.id + side);
+				const seed = hash$7(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$6(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$7(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -14211,7 +14211,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$5 = (s) => {
+	var hash$6 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -14226,7 +14226,7 @@ var FogCityDriveCore = (function(exports) {
 		if (course.clear) return true;
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
-		return hash$5(v.id) % R.thin !== 0;
+		return hash$6(v.id) % R.thin !== 0;
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -15750,7 +15750,7 @@ var FogCityDriveCore = (function(exports) {
 	INLINE_FOUR.id, FLAT_PLANE_V8.id, CROSS_PLANE_V8.id;
 	//#endregion
 	//#region waterfront/drive-sound.mjs
-	var unit$3 = (v) => v <= 0 ? 0 : v >= 1 ? 1 : v;
+	var unit$4 = (v) => v <= 0 ? 0 : v >= 1 ? 1 : v;
 	var fin = (v, d) => Number.isFinite(v) ? v : d;
 	/** The chord over the root: frequency ratio and level. */
 	var CHORD = Object.freeze([
@@ -15769,12 +15769,12 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function driveMix(speed, torque = 0) {
 		const v = Math.max(0, fin(speed, 0)), tq = Math.max(-1, Math.min(1, fin(torque, 0)));
-		const rolling = unit$3(v / 2.5);
+		const rolling = unit$4(v / 2.5);
 		const effort = tq > 0 ? .34 + .66 * tq : .34 + .2 * -tq;
 		return {
 			rootHz: 98 * 2 ** (Math.min(v, 44) / 16),
-			tone: TONE_PEAK * rolling * effort * (.55 + .45 * unit$3(v / 30)),
-			tyre: TYRE_PEAK * unit$3(v / 32) ** 1.3,
+			tone: TONE_PEAK * rolling * effort * (.55 + .45 * unit$4(v / 30)),
+			tyre: TYRE_PEAK * unit$4(v / 32) ** 1.3,
 			tyreCutoff: 160 + 13 * Math.min(v, 44),
 			toneCutoff: 700 + 22 * Math.min(v, 44)
 		};
@@ -15793,7 +15793,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/car-sound.mjs
 	var ease$1 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
-	var unit$2 = (n) => Math.max(0, Math.min(1, n));
+	var unit$3 = (n) => Math.max(0, Math.min(1, n));
 	/** The taxi as a petrol car: a revvy 2.3 litre inline four (the recorded engine's own speeds). */
 	var TAXI_FOUR = {
 		...INLINE_FOUR,
@@ -15973,7 +15973,7 @@ var FogCityDriveCore = (function(exports) {
 		windGain: r.windGain * (pt.windGain ?? 1)
 	});
 	function road(v, contact) {
-		const rolling = unit$2(v / 29);
+		const rolling = unit$3(v / 29);
 		const wet = (contact?.wetness ?? 0) * (1 - (contact?.soft ?? 0));
 		const soft = contact?.soft ?? 0;
 		return {
@@ -15992,18 +15992,18 @@ var FogCityDriveCore = (function(exports) {
 	function stepPowertrain(before, model, speed, pedal, dt, contact, kickdown = false) {
 		const pt = powertrain(model);
 		const v = Math.abs(speed);
-		const boost = unit$2(contact?.boost ?? 0), drift = unit$2(contact?.drift ?? 0);
-		const p = unit$2(Math.max(Math.abs(pedal), boost));
+		const boost = unit$3(contact?.boost ?? 0), drift = unit$3(contact?.drift ?? 0);
+		const p = unit$3(Math.max(Math.abs(pedal), boost));
 		if (boost > .5) kickdown = true;
 		const last = before?.model === model ? before : void 0;
 		const lastThrottle = last?.throttle ?? 0;
 		const throttle = ease$1(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
 		const speedChange = (v - (last?.speed ?? v)) / Math.max(.001, dt);
 		const acceleration = ease$1(last?.acceleration ?? 0, speedChange, dt, .24);
-		const overrun = unit$2((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit$2(-acceleration / 2));
+		const overrun = unit$3((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit$3(-acceleration / 2));
 		if (pt.kind === "electric") {
 			const rpm = v * pt.motorRpmPerMps;
-			const torque = throttle > .03 ? throttle * (kickdown ? 1 : .85) : -unit$2(v / 6) * (.3 + .5 * unit$2(-acceleration / 4));
+			const torque = throttle > .03 ? throttle * (kickdown ? 1 : .85) : -unit$3(v / 6) * (.3 + .5 * unit$3(-acceleration / 4));
 			return {
 				model,
 				kind: "electric",
@@ -16047,14 +16047,14 @@ var FogCityDriveCore = (function(exports) {
 			gear++;
 			cut = pt.cutS;
 		} else if (cut === 0 && gear > 0 && v * g[gear] < downAt && v * g[gear - 1] < e.redlineRpm * .9) gear--;
-		const launch = unit$2(1 - v / 9);
+		const launch = unit$3(1 - v / 9);
 		const slip = throttle * (pt.slip * launch + 250 + .07 * e.redlineRpm * drift) + boost * .04 * e.redlineRpm;
 		const wheel = v * (speed < 0 ? g[0] * .8 : g[gear]);
 		const target = Math.min(e.redlineRpm, Math.max(e.idleRpm + 500 * throttle, wheel + slip));
 		const lastRpm = last?.rpm ?? e.idleRpm;
 		const rpm = ease$1(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
 		const pulling = cut > 0 ? throttle * .2 : throttle;
-		const rolling = unit$2(v / 29);
+		const rolling = unit$3(v / 29);
 		return {
 			model,
 			kind: "engine",
@@ -16069,7 +16069,7 @@ var FogCityDriveCore = (function(exports) {
 			fireHz: rpm / 120 * e.cylinders,
 			dash: {
 				gear,
-				rpm: 850 + 4050 * unit$2((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm))
+				rpm: 850 + 4050 * unit$3((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm))
 			},
 			params: {
 				firingHz: rpm / 120 * e.cylinders,
@@ -16077,7 +16077,7 @@ var FogCityDriveCore = (function(exports) {
 				boost,
 				idleRpm: e.idleRpm,
 				redlineRpm: e.redlineRpm,
-				load: Math.max(boost, .035 + .79 * pulling + .09 * pulling * unit$2(acceleration / 3)),
+				load: Math.max(boost, .035 + .79 * pulling + .09 * pulling * unit$3(acceleration / 3)),
 				throttle: pulling,
 				engineGain: pt.level * (.041 + .03 * pulling + .01 * rolling + .006 * overrun),
 				squealGain: 0,
@@ -19446,20 +19446,20 @@ var FogCityDriveCore = (function(exports) {
 	var WALK_SIDE_M = .63;
 	var WALK_SAMPLE_S = 1 / 40;
 	var SLIP_COS = Math.cos(SLIP_RAD);
-	function hash$4(n) {
+	function hash$5(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n) => hash$4(n) / 4294967296;
+	var unit$2 = (n) => hash$5(n) / 4294967296;
 	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
 	function personalTiming(id) {
 		const n = (id | 0) ^ 795549075;
 		return {
-			lag: LAG_S[0] + (LAG_S[1] - LAG_S[0]) * unit$1(n),
-			sustain: SUSTAIN_TICKS[0] + Math.floor(unit$1(n ^ 5369127) * (SUSTAIN_TICKS[1] - SUSTAIN_TICKS[0] + 1)),
-			window: REACT_S - WINDOW_SPAN_S * unit$1(n ^ 2135587861)
+			lag: LAG_S[0] + (LAG_S[1] - LAG_S[0]) * unit$2(n),
+			sustain: SUSTAIN_TICKS[0] + Math.floor(unit$2(n ^ 5369127) * (SUSTAIN_TICKS[1] - SUSTAIN_TICKS[0] + 1)),
+			window: REACT_S - WINDOW_SPAN_S * unit$2(n ^ 2135587861)
 		};
 	}
 	/**
@@ -20404,7 +20404,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return dead;
 	}
-	var hash$3 = (n) => {
+	var hash$4 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -20641,7 +20641,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			if (!candidates.length) return null;
-			const { exit, from } = candidates[hash$3(tick * 64 + v.index) % candidates.length];
+			const { exit, from } = candidates[hash$4(tick * 64 + v.index) % candidates.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -21553,7 +21553,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
 	var range = (w, a, b) => a + (b - a) * next$2(w);
-	function hash$2(n) {
+	function hash$3(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -22337,7 +22337,7 @@ var FogCityDriveCore = (function(exports) {
 			p = state.passenger = {
 				tripId: fare.tripId,
 				track: -1,
-				id: resident?.id ?? 1e6 + hash$2(Math.round(fare.pickup.s * 10)) % 997,
+				id: resident?.id ?? 1e6 + hash$3(Math.round(fare.pickup.s * 10)) % 997,
 				state: "waiting",
 				spot,
 				x: resident?.x ?? pt.x,
@@ -22351,7 +22351,7 @@ var FogCityDriveCore = (function(exports) {
 				timer: 0,
 				dir: 1,
 				mode: "stand",
-				rng: hash$2(key.length * 31 + Math.round(fare.pickup.s)),
+				rng: hash$3(key.length * 31 + Math.round(fare.pickup.s)),
 				tx: 0,
 				tz: -1,
 				boardedAt: null,
@@ -29315,13 +29315,13 @@ var FogCityDriveCore = (function(exports) {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash$1(n) {
+	function hash$2(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit = (n, salt) => hash$1(n * 2654435761 ^ salt) / 4294967296;
+	var unit$1 = (n, salt) => hash$2(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -29360,14 +29360,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Cars a group lets go before it boards: most none, about one group in three one, a few two. */
 	var groupSkip = (g) => {
-		const u = unit(g, 21);
+		const u = unit$1(g, 21);
 		return u < .62 ? 0 : u < .9 ? 1 : 2;
 	};
 	function rider(state, props) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash$1(serial * 7919 + 13),
+			seed: hash$2(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -29420,7 +29420,7 @@ var FogCityDriveCore = (function(exports) {
 						group: g,
 						slot
 					});
-					r.pref = 1.05 + .4 * unit(r.seed, 3);
+					r.pref = 1.05 + .4 * unit$1(r.seed, 3);
 					r.phi = p.watch > 0 ? 0 : Math.PI;
 					r.skip = groupSkip(g);
 					state.riders.push(r);
@@ -29452,7 +29452,7 @@ var FogCityDriveCore = (function(exports) {
 					group: state.groups++,
 					phi: p.platSign > 0 ? -Math.PI / 2 : Math.PI / 2
 				});
-				r.pref = 1.1 + .3 * unit(r.seed, 3);
+				r.pref = 1.1 + .3 * unit$1(r.seed, 3);
 				state.riders.push(r);
 			}
 		}
@@ -29481,7 +29481,7 @@ var FogCityDriveCore = (function(exports) {
 					phi: p.portalDir > 0 ? 0 : Math.PI,
 					path: [[p.portal, p.laneOut]]
 				});
-				r.pref = 1.2 + .2 * unit(r.seed, 3);
+				r.pref = 1.2 + .2 * unit$1(r.seed, 3);
 				state.riders.push(r);
 			}
 		}
@@ -29677,11 +29677,11 @@ var FogCityDriveCore = (function(exports) {
 					r.state = "alighting";
 					r.car = null;
 					r.dest = null;
-					r.a = door.a + (unit(r.seed, 5) - .5) * .2;
+					r.a = door.a + (unit$1(r.seed, 5) - .5) * .2;
 					r.d = wallD(p) - p.platSign * .6;
 					r.phi = -lookAtTrack(p);
 					r.v = 0;
-					r.pref = 1.1 + .3 * unit(r.seed, 6);
+					r.pref = 1.1 + .3 * unit$1(r.seed, 6);
 					r.path = [[r.a, p.edge + p.platSign * .55]];
 					s.lastAlight[p.id] = s.tick;
 					here.push(r);
@@ -29811,7 +29811,7 @@ var FogCityDriveCore = (function(exports) {
 									md += o.d;
 								}
 								face = Math.atan2(md / mates.length - r.d, ma / mates.length - r.a);
-							} else face = unit(r.seed ^ Math.floor(s.tick * .016666666666666666 / 7), 9) < .3 ? lookAtTrack(p) : p.watch > 0 ? -.35 * p.platSign : Math.PI + .35 * p.platSign;
+							} else face = unit$1(r.seed ^ Math.floor(s.tick * .016666666666666666 / 7), 9) < .3 ? lookAtTrack(p) : p.watch > 0 ? -.35 * p.platSign : Math.PI + .35 * p.platSign;
 						}
 						if (r.v < .05) turnToward(r, face, TURN_STAND);
 						keepIn(model, r);
@@ -29825,7 +29825,7 @@ var FogCityDriveCore = (function(exports) {
 			const nearHidden = hiddenFrom(viewer, p.portalXZ.x, p.portalXZ.z), farHidden = !!p.far && hiddenFrom(viewer, p.farXZ.x, p.farXZ.z);
 			if (waiting < p.target && alive < 41 && s.tick >= s.nextSpawn[p.id] && (nearHidden || farHidden)) {
 				const used = new Set(here.filter((r) => r.state === "waiting" || r.state === "arriving").map((r) => r.slot));
-				const size = 1 + Math.floor(unit(s.serial * 31 + s.tick, 11) * 3);
+				const size = 1 + Math.floor(unit$1(s.serial * 31 + s.tick, 11) * 3);
 				let start = -1;
 				for (let i = 0; i + size <= p.slots.length && start < 0; i++) {
 					let ok = true;
@@ -29860,13 +29860,13 @@ var FogCityDriveCore = (function(exports) {
 							phi: from.dir > 0 ? Math.PI : 0,
 							path: [[sa, from.lane], [sa, sd]]
 						});
-						r.pref = 1.05 + .4 * unit(r.seed, 3);
+						r.pref = 1.05 + .4 * unit$1(r.seed, 3);
 						r.v = r.pref * .8;
 						r.skip = groupSkip(g);
 						r.onPlatform = true;
 						live.push(r);
 					}
-					s.nextSpawn[p.id] = s.tick + Math.round((3 + 4 * unit(s.serial, 12)) / DT);
+					s.nextSpawn[p.id] = s.tick + Math.round((3 + 4 * unit$1(s.serial, 12)) / DT);
 				}
 			}
 		}
@@ -29889,7 +29889,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash$1(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$2(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -32480,6 +32480,277 @@ var FogCityDriveCore = (function(exports) {
 		}
 		made.reset();
 		return made;
+	}
+	//#endregion
+	//#region visionos/core/animals.mjs
+	/**
+	* view.js's numbers for the dogs: the dog's place beside its walker (right, ahead), the stride the
+	* trot covers (the model's root extra `strideM`), the coat tints the model has (its root extra
+	* `coatTints`), the ease (10 a second, at most 0.12 s a frame), the walk that counts (`w.v>.08`),
+	* the keys of the trot (8 morph targets), the reach of the view (FAR_M).
+	*/
+	var DOG_VIEW = Object.freeze({
+		right: .57,
+		ahead: .62,
+		strideM: .62,
+		keys: 8,
+		ease: 10,
+		frameMax: .12,
+		walking: .08,
+		farM: 175,
+		phaseOf: .37,
+		coats: 3
+	});
+	/**
+	* view.js's numbers for the pigeons: a bird's home within 0.4 to 2 m of its flock's spot, the people
+	* it steps off from (within 60 m of the camera, closer than sqrt(2.2) m), the cab (3 m), the hop
+	* (0.35 s, 1.1 m, 0.12 m up), the drift home (0.15 a second), the peck (a quarter second, then 0.6
+	* to 3.6 s apart).
+	*/
+	var PIGEON_VIEW = Object.freeze({
+		peopleM: 60,
+		shy2: 2.2,
+		cabM: 3,
+		hop: .35,
+		hopM: 1.1,
+		lift: .12,
+		home: .15,
+		farM: 175
+	});
+	/** The kinds of animal a row tells. */
+	var ANIMALS = Object.freeze({
+		dog: 0,
+		pigeon: 1
+	});
+	Object.freeze([
+		"kind",
+		"key",
+		"x",
+		"y",
+		"z",
+		"heading",
+		"pose",
+		"weight",
+		"coat"
+	]);
+	function hash$1(n) {
+		let h = n >>> 0;
+		h = Math.imul(h ^ h >>> 16, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		return (h ^ h >>> 16) >>> 0;
+	}
+	var unit = (n, salt) => hash$1(n ^ salt) / 4294967296;
+	/**
+	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
+	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
+	* Returns { pose(surface, time), rows(out, cx, cz), count }.
+	*/
+	function createDogs(people, { tints = DOG_VIEW.coats } = {}) {
+		const dogWalkers = [], keys = [];
+		people.forEach((w, index) => {
+			if (w.dog) {
+				dogWalkers.push(w);
+				keys.push(index);
+			}
+		});
+		const strides = dogWalkers.map((w) => ({
+			phase: w.id * .37 % 1,
+			x: NaN,
+			z: NaN,
+			weight: 0
+		}));
+		const dogStride = DOG_VIEW.strideM;
+		const poses = dogWalkers.map(() => ({
+			x: 0,
+			y: 0,
+			z: 0,
+			h: 0
+		}));
+		/** A drawn frame's dogs (view.js render) at the view's `time`: `surface(x, z, base)` the crowd's (state.surface). */
+		function pose(surface, time) {
+			dogWalkers.forEach((w, i) => {
+				const h = w.heading, fx = Math.sin(h), fz = -Math.cos(h), rx = -fz, rz = fx, x = w.x + rx * .57 + fx * .62, z = w.z + rz * .57 + fz * .62;
+				const dy = surface(x, z, w.base ?? 0);
+				const at = poses[i];
+				at.x = x;
+				at.y = dy;
+				at.z = z;
+				at.h = h;
+				const gait = strides[i], distance = Math.hypot(x - gait.x, z - gait.z);
+				gait.x = x;
+				gait.z = z;
+				if (Number.isFinite(distance) && distance < .5) gait.phase = (gait.phase + distance / dogStride) % 1;
+				const elapsed = Math.max(0, Math.min(.12, time - (gait.time ?? time)));
+				gait.time = time;
+				gait.weight += ((w.v > .08 ? 1 : 0) - gait.weight) * -Math.expm1(-elapsed * 10);
+			});
+		}
+		/**
+		* The dogs, ANIMAL_ROW each, in the order of their walkers: every one while any walker is within
+		* the view's reach of (cx, cz), none otherwise (view.js: `dogs.visible=dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<FAR_M)`,
+		* one instanced draw of them all).
+		*/
+		function rows(out, cx, cz) {
+			if (!dogWalkers.some((w) => Math.hypot(w.x - cx, w.z - cz) < DOG_VIEW.farM)) return;
+			dogWalkers.forEach((w, i) => {
+				const at = poses[i];
+				out.push(ANIMALS.dog, keys[i], at.x, at.y, at.z, at.h, strides[i].phase, strides[i].weight, w.id % tints);
+			});
+		}
+		return {
+			pose,
+			rows,
+			count: dogWalkers.length,
+			strides: () => strides
+		};
+	}
+	/**
+	* The pigeons of the crowd's flocks (view.js: `state.pigeons`, each `{x, z, count, s}`), each bird
+	* at home where the view first puts it. Returns { pose(surface, cab, near, dt, time), rows(out, cx, cz), flock }.
+	* `near`: those the view lists from its camera, nearest first (view.js `list`: `{w, d}` each).
+	*/
+	function createPigeons(flocks) {
+		const flock = [];
+		for (const f of flocks) for (let i = 0; i < f.count; i++) {
+			const a = unit(i * 31 + f.s | 0, 8) * Math.PI * 2, r = .4 + 1.6 * Math.sqrt(unit(i * 31 + f.s | 0, 9));
+			flock.push({
+				hx: f.x + Math.cos(a) * r,
+				hz: f.z + Math.sin(a) * r,
+				x: 0,
+				z: 0,
+				h: unit(i + f.s | 0, 10) * 6.28,
+				hop: 0,
+				peck: unit(i, 11) * 3,
+				seed: i * 977 + f.s | 0
+			});
+		}
+		for (const p of flock) {
+			p.x = p.hx;
+			p.z = p.hz;
+		}
+		const poses = flock.map(() => ({
+			y: 0,
+			peck: 0
+		}));
+		/** A drawn frame's pigeons (view.js render), `dt` after the last, at the view's `time`, round the cab (`car`). */
+		function pose(surface, car, list, dt, time) {
+			const pcells = list.filter((it) => it.d < 60);
+			flock.forEach((p, i) => {
+				let away = null;
+				for (const it of pcells) {
+					const dx = p.x - it.w.x, dz = p.z - it.w.z;
+					if (dx * dx + dz * dz < 2.2) {
+						away = {
+							dx,
+							dz
+						};
+						break;
+					}
+				}
+				if (!away && Math.hypot(p.x - car.x, p.z - car.z) < 3) away = {
+					dx: p.x - car.x,
+					dz: p.z - car.z
+				};
+				if (away && p.hop <= 0) {
+					const l = Math.hypot(away.dx, away.dz) || 1;
+					p.tx = p.x + away.dx / l * 1.1;
+					p.tz = p.z + away.dz / l * 1.1;
+					p.hop = .35;
+					p.h = Math.atan2(away.dx, -away.dz);
+				}
+				if (p.hop > 0) {
+					p.hop -= dt;
+					const k = Math.min(1, dt / .35 * 1.4);
+					p.x += (p.tx - p.x) * k;
+					p.z += (p.tz - p.z) * k;
+				} else if (Math.hypot(p.hx - p.x, p.hz - p.z) > .05) {
+					p.x += (p.hx - p.x) * Math.min(1, dt * .15);
+					p.z += (p.hz - p.z) * Math.min(1, dt * .15);
+				}
+				const lift = p.hop > 0 ? Math.sin(Math.max(0, p.hop) / .35 * Math.PI) * .12 : 0;
+				poses[i].y = surface(p.x, p.z, 0) + lift;
+				p.peck -= dt;
+				if (p.peck < -.25) p.peck = .6 + 3 * unit(p.seed + Math.floor(time), 12);
+				poses[i].peck = p.hop > 0 ? 0 : p.peck < 0 ? 1 : 0;
+			});
+		}
+		/**
+		* The pigeons, ANIMAL_ROW each, in the flocks' order: every one while any is within the view's
+		* reach of (cx, cz), none otherwise (view.js: `pigeons.visible=flock.some(p=>Math.hypot(p.x-cx,p.z-cz)<FAR_M)`).
+		*/
+		function rows(out, cx, cz) {
+			if (!flock.some((p) => Math.hypot(p.x - cx, p.z - cz) < PIGEON_VIEW.farM)) return;
+			flock.forEach((p, i) => {
+				out.push(ANIMALS.pigeon, i, p.x, poses[i].y, p.z, p.h, poses[i].peck, 1, 0);
+			});
+		}
+		return {
+			pose,
+			rows,
+			flock
+		};
+	}
+	/**
+	* The crowd's surface for a list of animals asked in the same order each frame, each animal's last
+	* answer kept while it stands where it stood (the surface is the ground's, the kerbs' and the
+	* decks', none of which moves): `begin()` before each frame's first.
+	*/
+	function heldGround(surface, count) {
+		const held = Array.from({ length: count }, () => ({
+			x: NaN,
+			z: NaN,
+			base: NaN,
+			y: 0
+		}));
+		let at = 0;
+		const ground = (x, z, base) => {
+			const h = held[at++];
+			if (!h) return surface(x, z, base);
+			if (h.x !== x || h.z !== z || h.base !== base) {
+				h.x = x;
+				h.z = z;
+				h.base = base;
+				h.y = surface(x, z, base);
+			}
+			return h.y;
+		};
+		ground.begin = () => {
+			at = 0;
+		};
+		return ground;
+	}
+	/**
+	* The promenade's animals over a crowd: its dogs and its pigeons, posed once a drawn frame as the
+	* view poses them (its clock counts from the first). `crowd`: the crowd's state (people, pigeons,
+	* surface). Returns { pose(car, list, dt), packed(cx, cz), dogs, pigeons }.
+	*/
+	function createAnimals(crowd) {
+		const dogs = createDogs(crowd.people), pigeons = createPigeons(crowd.pigeons ?? []);
+		const dogGround = heldGround(crowd.surface, dogs.count), pigeonGround = heldGround(crowd.surface, pigeons.flock.length);
+		const shyReach = PIGEON_VIEW.peopleM + Math.sqrt(PIGEON_VIEW.shy2) + .5;
+		let time = 0, posed = false;
+		return {
+			dogs,
+			pigeons,
+			/** A drawn frame, `dt` after the last, the cab at `car`; `listOf()` makes the list of those near (the view's `list`, nearest first). */
+			pose(car, listOf, dt) {
+				time += dt;
+				posed = true;
+				dogGround.begin();
+				dogs.pose(dogGround, time);
+				const near = pigeons.flock.some((p) => Math.hypot(p.x - car.x, p.z - car.z) < shyReach);
+				pigeonGround.begin();
+				pigeons.pose(pigeonGround, car, near ? listOf() : [], dt, time);
+			},
+			/** The rows of both kinds round (cx, cz); none before the first pose (the view draws nothing before its first frame). */
+			packed(cx, cz) {
+				const out = [];
+				if (!posed) return out;
+				dogs.rows(out, cx, cz);
+				pigeons.rows(out, cx, cz);
+				return out;
+			}
+		};
 	}
 	//#endregion
 	//#region src/render/human-motion.ts
@@ -39970,7 +40241,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 29;
+	var CORE_VERSION = 30;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -40940,6 +41211,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		const crossing = () => !crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing;
 		let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
+		let animals = null;
 		/**
 		* The crowd's guests, everyone else on foot (main.js
 		* `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
@@ -41132,6 +41404,33 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
 		const riderLook = () => crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1;
+		/**
+		* The promenade's animals within the view's reach of the cab, ANIMAL_ROW each: the dogs in the
+		* order of their walkers among the crowd's people, then the pigeons in their flocks' order; none
+		* without figures (no one is drawn then).
+		*/
+		const animalsPacked = () => animals && people?.record?.figures ? animals.packed(car.x, car.z) : [];
+		/**
+		* Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
+		* the crowd's people not on a fare, its guests who show and the fare's rider while they show,
+		* within 60 m of the cab, the rider first, then the nearest, then by id. The view lists only
+		* those its camera sees; a headset's camera can turn to any of them, so all round here.
+		*/
+		function shyOf() {
+			const cx = car.x, cz = car.z, list = [], pas = crowd.passenger, reach = PIGEON_VIEW.peopleM;
+			const consider = (w) => {
+				const d = Math.hypot(w.x - cx, w.z - cz);
+				if (d < reach) list.push({
+					w,
+					d
+				});
+			};
+			for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
+			for (const w of guests()) if (w.visible !== false) consider(w);
+			if (pas?.visible) consider(pas);
+			list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
+			return list;
+		}
 		function peoplePacked() {
 			const out = [];
 			if (!crowd) return out;
@@ -41740,6 +42039,7 @@ var FogCityDriveCore = (function(exports) {
 			railBodies = {};
 			railHeld = null;
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+			animals = crowd ? createAnimals(crowd) : null;
 			if (crosswalksOf !== people) {
 				crosswalksOf = people;
 				crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;
@@ -42212,6 +42512,7 @@ var FogCityDriveCore = (function(exports) {
 			if (grind?.knock) events.push(grind.knock);
 			if (crowd) hearFootsteps();
 			streetWalkers?.frame(car);
+			if (crowd && animals) animals.pose(car, shyOf, DT);
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
 			engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
 				wetness,
@@ -42826,7 +43127,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 29,
+				coreVersion: 30,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -42884,6 +43185,7 @@ var FogCityDriveCore = (function(exports) {
 			fansPacked,
 			peopleInfo,
 			peoplePacked,
+			animalsPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -42949,6 +43251,9 @@ var FogCityDriveCore = (function(exports) {
 			},
 			get residents() {
 				return residents;
+			},
+			get animals() {
+				return animals;
 			},
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {
@@ -43200,6 +43505,13 @@ var FogCityDriveCore = (function(exports) {
 			* 1 idle, 2 talk), the speed that paces a walk, x, y, z of their feet and their heading.
 			*/
 			peoplePoses: () => core.peoplePacked(),
+			/**
+			* The promenade's animals after the last tick (drive-core.mjs animalsPacked, ANIMAL_ROW each):
+			* the dogs its dog walkers lead, then the pigeons of the Ferry Building's plaza, each kind all
+			* while any of it is within the view's reach of the cab: kind (0 dog, 1 pigeon), key, x, y, z,
+			* heading, pose (the trot's phase; 1 while a pigeon pecks), weight (the trot's ease) and coat.
+			*/
+			animalPoses: () => core.animalsPacked(),
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
 			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's

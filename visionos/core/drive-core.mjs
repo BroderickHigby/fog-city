@@ -68,6 +68,7 @@ import { makeSideCurbs, chunkCode } from './side-curbs.mjs';
 import { makeForecourt, northPierHeight, makeSouthDeck, pier39Platform } from './decks.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
+import { createAnimals, DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW } from './animals.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -79,7 +80,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 29;
+export const CORE_VERSION = 30;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -524,6 +525,7 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
  * the way they face (a compass heading).
  */
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
+export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
 /**
  * A fare's rider who is not one of the residents has one of these ids (promenade/crowd.mjs, the
  * passenger: `1000000+(hash(Math.round(fare.pickup.s*10))%997)`; a drift guard holds the line): in
@@ -832,6 +834,9 @@ export function createDriveCore(source, options = {}) {
   // game's own (context.people.walkers). `streetWalkers` while the pavements have people, else
   // null; `residents`: those in sight after their last step (main.js `residents`).
   let walkersOf = null, walkersMade = null, streetWalkers = null, residents = NO_ONE;
+  // The dogs the crowd's dog walkers lead and its pigeons (view.js render, core/animals.mjs): made
+  // with each new crowd
+  let animals = null;
   /**
    * The crowd's guests, everyone else on foot (main.js
    * `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people())`):
@@ -981,6 +986,27 @@ export function createDriveCore(source, options = {}) {
   }
   /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
   const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
+  /**
+   * The promenade's animals within the view's reach of the cab, ANIMAL_ROW each: the dogs in the
+   * order of their walkers among the crowd's people, then the pigeons in their flocks' order; none
+   * without figures (no one is drawn then).
+   */
+  const animalsPacked = () => (animals && people?.record?.figures ? animals.packed(car.x, car.z) : []);
+  /**
+   * Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
+   * the crowd's people not on a fare, its guests who show and the fare's rider while they show,
+   * within 60 m of the cab, the rider first, then the nearest, then by id. The view lists only
+   * those its camera sees; a headset's camera can turn to any of them, so all round here.
+   */
+  function shyOf() {
+    const cx = car.x, cz = car.z, list = [], pas = crowd.passenger, reach = PIGEON_VIEW.peopleM;
+    const consider = (w) => { const d = Math.hypot(w.x - cx, w.z - cz); if (d < reach) list.push({ w, d }); };
+    for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
+    for (const w of guests()) if (w.visible !== false) consider(w);
+    if (pas?.visible) consider(pas);
+    list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
+    return list;
+  }
   function peoplePacked() {
     const out = [];
     if (!crowd) return out;
@@ -1441,6 +1467,8 @@ export function createDriveCore(source, options = {}) {
     railHeld = null;
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+    // (and its animals: the dogs beside their walkers and the pigeons at home, as the view first has them)
+    animals = crowd ? createAnimals(crowd) : null;
     // (the people at the crosswalks start over: main.js restart, crossings.reset; made once, with the
     // people they walk among, and on the drive's signals, so only among the traffic)
     if (crosswalksOf !== people) {
@@ -1828,6 +1856,10 @@ export function createDriveCore(source, options = {}) {
     // page's layers that place what the walkers step round, once a drawn frame with its camera:
     // here with the cab, whose cockpit the headset's camera is in)
     streetWalkers?.frame(car);
+    // (view.js render, once a drawn frame after the ticks, the cab for its camera: the dogs beside
+    // their walkers, their trot moved on by the ground covered and eased by the frame's time, and
+    // the pigeons pecking, stepping off from those near and drifting home)
+    if (crowd && animals) animals.pose(car, shyOf, DT);
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -2301,7 +2333,7 @@ export function createDriveCore(source, options = {}) {
     forecourt, southDeck,
     /** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
     deckAt, levelAt,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -2329,6 +2361,7 @@ export function createDriveCore(source, options = {}) {
     /** The walkers of the side streets and the market (core/walkers.mjs createStreetWalkers), or null; those in sight after the last tick. */
     get streetWalkers() { return streetWalkers; },
     get residents() { return residents; },
+    get animals() { return animals; },
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */

@@ -24,6 +24,8 @@ final class PeopleTests: XCTestCase {
         struct Sight: Decodable {
             var tick: Int
             var rows: [Double]
+            /// The promenade's animals at the same tick (DriveCore.animalPoses(), rows of AnimalPoses.width).
+            var animals: [Double]?
         }
         var fields: [String]
         var every: Int
@@ -124,7 +126,7 @@ final class PeopleTests: XCTestCase {
         XCTAssertEqual(quiet.call, ref.call, "the traffic's reference drive, with people")
         XCTAssertEqual(quiet.every, ref.every)
         XCTAssertTrue(ref.met.apartAt > quiet.ticks && ref.met.apartAt < ref.ticks, "the reference meets someone, past the end of the traffic's reference")
-        var sample = 0, quietSamples = 0, sightings = 0, sightingsToTheBit = 0
+        var sample = 0, quietSamples = 0, sightings = 0, sightingsToTheBit = 0, animalSightings = 0
         var firstDivergence: Int?
         var worstEarly = 0.0, worstPosition = 0.0
         var crossingTicks = 0, mostCrossing = 0, signalTicks = 0, crosswalkTicks = 0
@@ -156,10 +158,24 @@ final class PeopleTests: XCTestCase {
                 XCTAssertTrue(Self.alike(got, want), "tick \(tick): the people in sight")
                 if got == want { sightingsToTheBit += 1 }
                 sightings += 1
+                // (and the dogs and pigeons, where Node has them, posed as Node poses them)
+                if let rows = kept.animals {
+                    let animals = core.animalPoses(), node = AnimalPoses.animals(packed: rows)
+                    XCTAssertEqual(animals.count, node.count, "tick \(tick): the animals shown")
+                    for (a, b) in zip(animals, node) {
+                        XCTAssertTrue(a.kind == b.kind && a.key == b.key && a.coat == b.coat, "tick \(tick): animal \(b.key)")
+                        XCTAssertLessThan(simd_length(a.position - b.position), 1e-6, "tick \(tick): animal \(b.key) where")
+                        XCTAssertEqual(a.heading, b.heading, accuracy: 1e-6)
+                        XCTAssertEqual(a.pose, b.pose, accuracy: 1e-6)
+                        XCTAssertEqual(a.weight, b.weight, accuracy: 1e-6)
+                    }
+                    animalSightings += animals.isEmpty ? 0 : 1
+                }
             }
         }
         print("JSC people replay: \(ref.ticks) ticks with \(core.people) people; first divergence at tick \(firstDivergence.map(String.init) ?? "none"); those in sight compared at \(sightings) ticks (\(sightingsToTheBit) of them equal to the last bit); worst position error \(worstPosition) m (first 10 s: \(worstEarly) m); someone crossing on \(crossingTicks) ticks, \(mostCrossing) at most (Node: \(ref.met.crossingTicks), \(ref.met.mostCrossing)); at a red light for \(signalTicks) ticks (Node: \(ref.met.signalTicks))")
         XCTAssertEqual(sample, ref.frames.count)
+        if firstDivergence == nil { XCTAssertGreaterThanOrEqual(animalSightings, 6, "pigeons at the start, dogs along the way") }
         XCTAssertLessThan(worstEarly, 1e-6, "the first ten seconds drive the same under JavaScriptCore")
         XCTAssertGreaterThan(crossingTicks, 600, "people cross the street along the way")
         // (as for the other replays: a last-bit difference in the engines' Math may nudge a long

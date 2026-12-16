@@ -18,7 +18,8 @@ import FogCityDriveKit
 /// nearest people stand on the soft shadow the system grounds them with, as the game draws a
 /// soft contact shadow under its full figures. Not here: the fourteen skinned bodies the game
 /// gives those nearest its camera (they get the full figure), the dive of someone leaping out of
-/// the way (they are moved aside as the game moves them, walking), wet looks, dogs and pigeons.
+/// the way (they are moved aside as the game moves them, walking), wet looks. The dogs and
+/// pigeons are AnimalFigures'.
 @MainActor
 final class PeopleFigures {
     private struct Person {

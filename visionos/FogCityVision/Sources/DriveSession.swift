@@ -67,6 +67,8 @@ final class DriveSession {
     private var traffic: TrafficCars?
     /// The people on the pavements, drawn where the drive has each one in sight.
     private var people: PeopleFigures?
+    /// The promenade's dogs and pigeons, drawn where the drive has them (with the people).
+    private var animals: AnimalFigures?
     /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
     private var raceFans: RaceFans?
     private var fansRecord: FansRecord?
@@ -438,6 +440,17 @@ final class DriveSession {
                     people = figures
                     let beside = racePeople ? "beside a race too" : "the pavements are empty beside a race (-racePeople YES walks them there too)"
                     say("\(info.count) people on the pavements in \(info.shapes.count) body shapes and \(info.palette.count) sets of colours; \(beside)")
+                    // (and the promenade's animals: the dogs its dog walkers lead and the plaza's pigeons)
+                    if model.animals, let shapes = manifest.animals {
+                        do {
+                            let made = try AnimalFigures(scene: shapes, dir: dir, builder: builder) { [weak self] entity in self?.lightFromSky(entity) }
+                            world.addChild(made.root)
+                            animals = made
+                            say("the promenade's dogs and pigeons drawn in the game's shapes (\(shapes.dog.triangles) and \(shapes.pigeon.triangles) triangles)")
+                        } catch {
+                            say("could not load the animals \(shapes.file): \(error)")
+                        }
+                    }
                 } else {
                     say("the drive did not take the people's record, or the scene's figure file lacks one of their body shapes: export the people and the scene again; the pavements stay empty")
                 }
@@ -944,6 +957,7 @@ final class DriveSession {
         raceFans?.update(out.fans, read: out.fansRead)
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
+        animals?.update(out.animals, viewer: e)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
@@ -987,7 +1001,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

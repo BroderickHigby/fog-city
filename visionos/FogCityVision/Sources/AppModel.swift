@@ -105,6 +105,9 @@ final class AppModel {
     /// step on top it did not fit a sixtieth of a second on the hosted Mac without a JIT (the
     /// README's results); the headset's own time for it is still to be measured.
     let racePeople = UserDefaults.standard.bool(forKey: "racePeople")
+    /// The promenade's dogs walk beside their walkers and the plaza's pigeons peck (the web game's
+    /// view, drawn with the people); -animals NO leaves them out, to compare what they cost on the headset.
+    let animals = UserDefaults.standard.object(forKey: "animals") == nil || UserDefaults.standard.bool(forKey: "animals")
     /// The opening race's fans cheer along the kerbs (the web game's own cast, embarcadero.fans.json);
     /// -fans NO leaves the kerbs empty, to compare what they cost on the headset.
     let fans = UserDefaults.standard.object(forKey: "fans") == nil || UserDefaults.standard.bool(forKey: "fans")

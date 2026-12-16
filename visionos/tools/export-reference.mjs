@@ -16,7 +16,10 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
-import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS } from '../core/drive-core.mjs';
+import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW } from '../core/drive-core.mjs';
+import { dogWeights } from '../core/animals.mjs';
+import { gameAnimals } from './game-animals.mjs';
+import { readFCMesh } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { PEOPLE_FILE } from './export-people.mjs';
 import { bakeFigures, readFigures, figureMeta, FIGURE_CLIPS } from './game-figures.mjs';
@@ -39,6 +42,7 @@ export const SPLASH_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDr
 export const FARES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fares.json', import.meta.url);
 export const GHOST_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-ghost.json', import.meta.url);
 export const FANS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-fans.json', import.meta.url);
+export const ANIMALS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-animals.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -259,7 +263,7 @@ export function exportPeopleReference() {
   const start = bridge.peopleDigest();
   const frames = [], digests = [];
   const met = { crossingTicks: 0, mostCrossing: 0, signalTicks: 0, crosswalkTicks: 0, apartAt: -1 };
-  const W = PEOPLE_ROW.length, sight = [{ tick: -1, rows: bridge.peoplePoses() }];
+  const W = PEOPLE_ROW.length, sight = [{ tick: -1, rows: bridge.peoplePoses(), animals: Array.from(bridge.animalPoses()) }];
   const seen = { counts: [], mostFull: 0, most: 0, clips: Object.fromEntries(Object.keys(PEOPLE_CLIPS).map((name) => [name, 0])) };
   const clipNames = Object.keys(PEOPLE_CLIPS);
   for (let tick = 0; tick < T.ticks; tick++) {
@@ -284,10 +288,10 @@ export function exportPeopleReference() {
       seen.mostFull = Math.max(seen.mostFull, full);
       seen.most = Math.max(seen.most, rows.length / W);
     }
-    if (T.sightAt.includes(tick)) sight.push({ tick, rows: bridge.peoplePoses() });
+    if (T.sightAt.includes(tick)) sight.push({ tick, rows: bridge.peoplePoses(), animals: Array.from(bridge.animalPoses()) });
   }
   return { fields: FRAME_FIELDS, every: T.every, ticks: T.ticks, call, count, start, frames, digests, final: bridge.frame(), finalDigest: bridge.peopleDigest(), met,
-    row: PEOPLE_ROW, view: PEOPLE_VIEW, sight, seen };
+    row: PEOPLE_ROW, view: PEOPLE_VIEW, sight, seen, animalRow: ANIMAL_ROW };
 }
 
 /**
@@ -419,10 +423,45 @@ export function exportFaresReference() {
     again: { wallet: again.wallet, frame: bridge.frame() }, bare: bareMarks };
 }
 
+/**
+ * What the app's animal shapes are held to (the kit's Animals.swift, AnimalTests): the trot's key
+ * weights the game's view gives a dog at a phase and weight (core/animals.mjs dogWeights, the
+ * view's lines), and for every `every`-th corner of each shape as the view's flatten merges it
+ * (tools/game-animals.mjs), its part and place among the scene's welded corners (animals.fcm) and
+ * where three's morphing puts it at each pose: the standing shape plus each key's offset at its weight.
+ */
+export const REFERENCE_ANIMALS = Object.freeze({
+  poses: Object.freeze([[0, 1], [0.0625, 1], [0.3, 0.7], [0.5, 0], [0.71, 0.5], [0.9375, 0.5], [0.99, 0.2]]),
+  every: 487,
+});
+export async function exportAnimalsReference() {
+  const game = await gameAnimals();
+  // (the scene's animals as export-scene.mjs writes them: the file is not committed, so made here)
+  const { exportAnimals } = await import('./export-scene.mjs');
+  const exported = await exportAnimals(), scene = { animals: exported.view };
+  const file = readFCMesh(exported.file);
+  const weights = REFERENCE_ANIMALS.poses.map(([phase, weight]) => ({ phase, weight, weights: dogWeights(phase, weight) }));
+  const shapes = {};
+  for (const kind of ['dog', 'pigeon']) {
+    const g = game[kind].geometry, pos = g.attributes.position, keys = g.morphAttributes.position ?? [], tint = g.attributes.tint;
+    const stand = file.header.nodes.find((n) => n.name === scene.animals[kind].stand).parts.map((p) => file.part(p));
+    const poses = kind === 'dog' ? weights.map((w) => w.weights) : [[0], [1]];
+    const seen = stand.map(() => 0), corners = [];
+    for (let i = 0; i < pos.count; i++) {
+      const part = tint ? (tint.getX(i) > 0.5 ? 0 : 1) : 0, vertex = stand[part].indices[seen[part]++];
+      if (i % REFERENCE_ANIMALS.every) continue;
+      corners.push({ corner: i, part, vertex,
+        positions: poses.map((w) => [pos.getX(i), pos.getY(i), pos.getZ(i)].map((p, k) => p + keys.reduce((sum, key, j) => sum + w[j] * key.array[i * 3 + k], 0))) });
+    }
+    shapes[kind] = { stand: scene.animals[kind].stand, keys: scene.animals[kind].keys, poses, corners };
+  }
+  return { source: 'waterfront/promenade/view.js', row: ANIMAL_ROW, keys: DOG_VIEW.keys, strideM: DOG_VIEW.strideM, weights, shapes };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

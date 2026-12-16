@@ -215,6 +215,14 @@ public final class DriveCore {
         PeoplePoses.people(packed: numbers("peoplePoses"))
     }
 
+    /// The promenade's animals as the last tick left them (drive-core.mjs animalsPacked, the web
+    /// game's view.js render): the dogs its dog walkers lead, then the pigeons of the Ferry
+    /// Building's plaza, each kind all while any of it is within the view's reach of the cab; none
+    /// on empty pavements, without figures, or before the first tick.
+    public func animalPoses() -> [AnimalInSight] {
+        AnimalPoses.animals(packed: numbers("animalPoses"))
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

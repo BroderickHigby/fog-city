@@ -2765,3 +2765,101 @@ test('the opening race\'s fans are still picked, posed, held up and drawn as fan
   assert.ok(read('visionos/FogCityVision/Sources/AppModel.swift').includes('let fansFull = UserDefaults.standard.bool(forKey: "fansFull")'));
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });
+
+test('the promenade\'s dogs and pigeons are still placed, trotted, scattered and drawn as view.js has them', async () => {
+  const { DOG_VIEW, PIGEON_VIEW } = await import('../core/animals.mjs');
+  const { viewAnimalLines, flattenSource } = await import('../tools/game-animals.mjs');
+  const view = read('waterfront/promenade/view.js'), mirror = read('visionos/core/animals.mjs'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // (a line of the view that core/animals.mjs carries word for word)
+  const mirrored = (lines, what) => { inOrder(view, lines, `view.js ${what}`); inOrder(mirror, lines, `core/animals.mjs ${what}`); };
+  mirrored([
+    'function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}',
+    'const unit=(n,salt)=>hash(n^salt)/4294967296;',
+  ], 'hash');
+  // -- the dogs: made beside their walkers, each a stride; a frame puts each at its walker's right
+  // hand on the crowd's surface, moves its trot on by the ground covered and eases it by the frame's time
+  inOrder(view, ['const dogWalkers=state.people.filter(w=>w.dog);'], 'view.js dogs');
+  mirrored(['const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));'], 'strides');
+  mirrored([
+    'dogWalkers.forEach((w,i)=>{',
+    'const h=w.heading,fx=Math.sin(h),fz=-Math.cos(h),rx=-fz,rz=fx,x=w.x+rx*.57+fx*.62,z=w.z+rz*.57+fz*.62;',
+    'const dy=surface(x,z,w.base??0);',
+    'const gait=strides[i], distance=Math.hypot(x-gait.x,z-gait.z);', 'gait.x=x; gait.z=z;',
+    'if(Number.isFinite(distance)&&distance<.5)gait.phase=(gait.phase+distance/dogStride)%1;',
+    'const elapsed=Math.max(0,Math.min(.12,time-(gait.time??time)));', 'gait.time=time;',
+    'gait.weight+=((w.v>.08?1:0)-gait.weight)*-Math.expm1(-elapsed*10);',
+  ], 'dogs a frame');
+  inOrder(view, ['o3.position.set(x,dy,z);o3.rotation.set(0,-h,0);o3.scale.setScalar(1);'], 'view.js dog placed');
+  mirrored(['const sample=gait.phase*8, key=Math.floor(sample), mix=sample-key;', 'weights.fill(0);', 'weights[key]=gait.weight*(1-mix);', 'weights[(key+1)%8]=gait.weight*mix;'], 'the trot\'s keys');
+  inOrder(view, ['dogs.visible=dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<FAR_M);', 'pigeons.visible=flock.some(p=>Math.hypot(p.x-cx,p.z-cz)<FAR_M);'], 'view.js each kind all or none');
+  inOrder(mirror, ['if (!dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<DOG_VIEW.farM)) return;', 'if (!flock.some(p=>Math.hypot(p.x-cx,p.z-cz)<PIGEON_VIEW.farM)) return;'], 'core/animals.mjs each kind all or none');
+  assert.ok(view.includes('export const LOD0_M=70,FAR_M=175;') && DOG_VIEW.farM === 175 && PIGEON_VIEW.farM === 175);
+  // -- the pigeons: the flocks' birds at home; a frame pecks, steps off from anyone near (the list
+  // round the camera within 60 m, then the cab within 3 m) and drifts home
+  inOrder(view, ['for(const f of state.pigeons)for(let i=0;i<f.count;i++){'], 'view.js flocks');
+  inOrder(mirror, ['for(const f of flocks)for(let i=0;i<f.count;i++){'], 'core/animals.mjs flocks');
+  mirrored([
+    'const a=unit(i*31+f.s|0,8)*Math.PI*2,r=.4+1.6*Math.sqrt(unit(i*31+f.s|0,9));',
+    'flock.push({hx:f.x+Math.cos(a)*r,hz:f.z+Math.sin(a)*r,x:0,z:0,h:unit(i+f.s|0,10)*6.28,hop:0,peck:unit(i,11)*3,seed:i*977+f.s|0});',
+    'for(const p of flock){p.x=p.hx;p.z=p.hz;}',
+    'const pcells=list.filter(it=>it.d<60);', 'flock.forEach((p,i)=>{', 'let away=null;',
+    'for(const it of pcells){const dx=p.x-it.w.x,dz=p.z-it.w.z;if(dx*dx+dz*dz<2.2){away={dx,dz};break;}}',
+    'if(!away&&Math.hypot(p.x-car.x,p.z-car.z)<3)away={dx:p.x-car.x,dz:p.z-car.z};',
+    'if(away&&p.hop<=0){const l=Math.hypot(away.dx,away.dz)||1;p.tx=p.x+away.dx/l*1.1;p.tz=p.z+away.dz/l*1.1;p.hop=.35;p.h=Math.atan2(away.dx,-away.dz);}',
+    'if(p.hop>0){p.hop-=dt;const k=Math.min(1,dt/.35*1.4);p.x+=(p.tx-p.x)*k;p.z+=(p.tz-p.z)*k;}',
+    'else if(Math.hypot(p.hx-p.x,p.hz-p.z)>.05){p.x+=(p.hx-p.x)*Math.min(1,dt*.15);p.z+=(p.hz-p.z)*Math.min(1,dt*.15);}',
+    'const lift=p.hop>0?Math.sin(Math.max(0,p.hop)/.35*Math.PI)*.12:0;',
+    'p.peck-=dt;if(p.peck<-.25)p.peck=.6+3*unit(p.seed+Math.floor(time),12);',
+  ], 'pigeons');
+  inOrder(view, ['o3.position.set(p.x,surface(p.x,p.z,0)+lift,p.z);o3.rotation.set(0,-p.h,0);', 'morph.morphTargetInfluences[0]=p.hop>0?0:p.peck<0?1:0;'], 'view.js pigeon placed');
+  inOrder(mirror, ['poses[i].y = surface(p.x,p.z,0)+lift;', 'poses[i].peck = p.hop>0?0:p.peck<0?1:0;'], 'core/animals.mjs pigeon placed');
+  // -- who the pigeons step off from: the view's list (render's consider, its guests from main.js),
+  // which the core lists all round the cab; the view is drawn once a frame after the ticks, the cab's place for its camera
+  inOrder(view, [
+    'function render(car,dt,camera,otherPeople=[],player=null){', 'time+=dt;',
+    'for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M)consider(w);',
+    'for(const w of otherPeople)if(w.visible!==false)consider(w);', 'if(pas?.visible)consider(pas);',
+    'list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||a.d-b.d||a.w.id-b.w.id);',
+  ], 'view.js list');
+  inOrder(read('waterfront/promenade/index.js'), ['draw(car,dt,camera,otherPeople){view.render(car,dt,camera,otherPeople,walker);},'], 'promenade/index.js');
+  inOrder(read('waterfront/main.js'), ['promenade?.draw(rendered.car,dt,camera,guests);'], 'main.js frame');
+  inOrder(core, [
+    'for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);',
+    'for (const w of guests()) if (w.visible !== false) consider(w);', 'if (pas?.visible) consider(pas);',
+    'list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);',
+    'animals = crowd ? createAnimals(crowd) : null;', 'streetWalkers?.frame(car);', 'if (crowd && animals) animals.pose(car, shyOf, DT);',
+  ], 'drive-core.mjs');
+  assert.equal(PIGEON_VIEW.peopleM, 60);
+  // -- the shapes: the view's flatten and the calls and finishes the exporter reads (it throws when one moves)
+  assert.ok(flattenSource().startsWith('function flatten(root,targetCount=1,opts={}){'));
+  assert.deepEqual(viewAnimalLines(), { keys: 8, tintPrefix: 'dog_coat', dogRoughness: 0.85, pigeonRoughness: 0.7, strideM: 0.62, coatTints: 'ffffff' });
+  assert.ok(view.includes("import walkingDogUrl from '../assets/walking-dog.glb?url';") && view.includes("loader.loadAsync(url('models/pigeon.glb'))"));
+  // -- the bridge, the kit and the app: the rows read as the core writes them, the trot's weights
+  // as the view gives them, placed as the view places them, a dog's shadow within the view's LOD0_M
+  inOrder(read('visionos/core/bridge.mjs'), ['animalPoses: () => core.animalsPacked(),'], 'bridge.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  inOrder(kit('DriveCore.swift'), ['AnimalPoses.animals(packed: numbers("animalPoses"))'], 'DriveCore.swift');
+  inOrder(kit('Animals.swift'), [
+    'var m = simd_float4x4(simd_quatf(angle: Float(-heading), axis: SIMD3<Float>(0, 1, 0)))',
+    'public static let width = 9',
+    'let sample = phase * Double(keys), floored = floor(sample), mix = sample - floored',
+    'weights[key] = weight * (1 - mix)', 'weights[(key + 1) % keys] = weight * mix',
+    'for (k, key) in p.keys.enumerated() where k < weights.count && weights[k] != 0 && weights[k].isFinite {',
+    'for v in out.indices { out[v] += (key[v] - p.base[v]) * w }',
+  ], 'Animals.swift');
+  const { ANIMAL_ROW } = await import('../core/animals.mjs');
+  assert.equal(ANIMAL_ROW.length, 9);
+  inOrder(read('visionos/FogCityVision/Sources/AnimalFigures.swift'), ['static let shadowM = 70.0', 'finish.baseColor.tint = AnimalFigures.colour(hex)'], 'AnimalFigures.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['people?.update(out.people, dt: running ? dt : 0)', 'animals?.update(out.animals, viewer: e)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
+});

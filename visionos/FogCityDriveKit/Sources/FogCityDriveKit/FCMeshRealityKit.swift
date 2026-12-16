@@ -59,6 +59,15 @@ public final class FCMeshBuilder {
         return root
     }
 
+    /// The file's materials, by their place in the file, as entity(for:) gives its parts them,
+    /// without making any mesh (for models whose meshes are made elsewhere: AnimalShape's poses).
+    public func materials(for file: FCMeshFile) throws -> [RealityKit.Material] {
+        var textures: [String: TextureResource] = [:]
+        let made = try file.header.materials.map { try material($0, file: file, cache: &textures) }
+        stats.materials += made.count
+        return made
+    }
+
     /// A node's parts as one mesh: each part's faces take the material at the part's place in
     /// the node's list. `without` leaves stretches of a part's indices out (part: `[first, how
     /// many]` each): the triangles of the props lifted out of the node, which are drawn apart.

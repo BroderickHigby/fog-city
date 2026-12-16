@@ -545,6 +545,37 @@ public struct SceneManifest: Decodable {
         public var lods: [Level]
         public var material: Finish
     }
+    /// The promenade's animals (export-scene.mjs exportAnimals): the dog and the pigeon as the web
+    /// game's view merges them to draw (waterfront/promenade/view.js), in `file`: each kind's
+    /// standing shape (`stand`) and its keys at full weight (`keys`: the dog's trot, the pigeon's
+    /// peck), coloured by the game's material colours as texels of one small palette picture; a
+    /// dog's first part is its coat, which takes the dog's coat colour (`coatTints`, sRGB) as a
+    /// tint, as the game's instance colour multiplies the coat. Where each is and its pose is the
+    /// drive's (AnimalInSight); AnimalShape makes its poses.
+    public struct Animals: Decodable {
+        public struct Shape: Decodable, Equatable {
+            public var stand: String
+            public var keys: [String]
+            /// Corners of each part.
+            public var vertices: [Int]
+            public var triangles: Int
+            public var roughness: Double
+            public var metalness: Double
+            /// A dog's: the part that is its coat.
+            public var coat: Int?
+            /// A dog's: the ground its trot covers in a cycle (metres; the model's root extra).
+            public var strideM: Double?
+            /// A dog's: its coats' colours ("#rrggbb", sRGB), by AnimalInSight.coat.
+            public var coatTints: [String]?
+        }
+        public var file: String
+        public var source: String
+        public var colours: Int
+        public var dog: Shape
+        public var pigeon: Shape
+    }
+    /// Nil in a scene exported before the animals, or without the people's figures.
+    public var animals: Animals?
     /// The work zone's cones (export-scene.mjs): the game's cone model (waterfront/roadside.js
     /// draws one for each of its three cones). Where each cone is comes from the drive (ConePose).
     public struct Cones: Decodable {

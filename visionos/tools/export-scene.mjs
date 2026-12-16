@@ -32,7 +32,8 @@ import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
 import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { COURSE } from '../../waterfront/race/course.mjs';
-import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, GRIND, GRIND_CLIPS, KNOCK_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, GRIND, GRIND_CLIPS, KNOCK_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS, DOG_VIEW } from '../core/drive-core.mjs';
+import { gameAnimals, VIEW_FILE, DOG_FILE, PIGEON_FILE } from './game-animals.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -1136,6 +1137,93 @@ function exportFans() {
   };
 }
 
+/** The animals' palette picture's side, in texels: one texel for each of the shapes' colours. */
+const ANIMAL_PALETTE = 8;
+
+/**
+ * The promenade's animals as the game's view draws them (waterfront/promenade/view.js; the shapes
+ * made by its own flatten: tools/game-animals.mjs): the dog and the pigeon, each welded back to
+ * shared corners and written as its standing shape (node `dog`, `pigeon`) and one node for each
+ * of its keys at full weight (`dog-0`…`dog-7`: the trot's keys; `pigeon-0`: the peck), with the
+ * same corners, normals and colours (the view keeps the keys' position offsets only), so the app
+ * mixes any pose from them as the game's shader does: the standing shape plus each key's offset
+ * at its weight. The dog's coat (the view's `tint` mask: the parts of the materials named
+ * dog_coat…) is its first part and the rest its second; the game tints the coat by the dog's
+ * coat colour, the app the coat's material. RealityKit has no vertex colours, so the colours are
+ * texels of one small palette picture read unfiltered, as the fans' are.
+ */
+export async function exportAnimals() {
+  const game = await gameAnimals();
+  const colours = new Map();
+  const texel = (r, g, b) => {
+    const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
+    const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
+    if (!colours.has(key)) colours.set(key, colours.size);
+    if (colours.size > ANIMAL_PALETTE * ANIMAL_PALETTE) throw new Error('animals palette full');
+    return colours.get(key);
+  };
+  const images = [{ bytes: null, mime: 'image/png', name: 'animal-palette' }];
+  const finish = (name, roughness) => plainMaterial(name, [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness, metallic: 0 });
+  const materials = [finish('dog-coat', game.dog.roughness), finish('dog', game.dog.roughness), finish('pigeon', game.pigeon.roughness)];
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = [], view = {};
+  // (one shape's parts, welded: a corner every attribute and every key's offset of which is the same is one)
+  function shape(name, geometry, partOf, partMaterials) {
+    const pos = geometry.attributes.position, nrm = geometry.attributes.normal, col = geometry.attributes.color;
+    const keys = geometry.morphAttributes.position ?? [];
+    if (geometry.index) throw new Error(`the view's ${name} is indexed now`);
+    if (!geometry.morphTargetsRelative) throw new Error(`the view's ${name} keys are not offsets now`);
+    const parts = partMaterials.map((material) => ({ material, seen: new Map(), base: [], keys: keys.map(() => []), normals: [], uvs: [], indices: [] }));
+    for (let i = 0; i < pos.count; i++) {
+      const part = parts[partOf(i)];
+      const values = [pos.getX(i), pos.getY(i), pos.getZ(i), nrm.getX(i), nrm.getY(i), nrm.getZ(i), col.getX(i), col.getY(i), col.getZ(i)];
+      for (const k of keys) values.push(k.getX(i), k.getY(i), k.getZ(i));
+      const key = values.join(',');
+      let at = part.seen.get(key);
+      if (at === undefined) {
+        at = part.base.length / 3;
+        part.seen.set(key, at);
+        part.base.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+        keys.forEach((k, j) => part.keys[j].push(pos.getX(i) + k.getX(i), pos.getY(i) + k.getY(i), pos.getZ(i) + k.getZ(i)));
+        part.normals.push(round(nrm.getX(i), 6), round(nrm.getY(i), 6), round(nrm.getZ(i), 6));
+        const t = texel(col.getX(i), col.getY(i), col.getZ(i));
+        part.uvs.push(round(((t % ANIMAL_PALETTE) + 0.5) / ANIMAL_PALETTE, 6), round(1 - (Math.floor(t / ANIMAL_PALETTE) + 0.5) / ANIMAL_PALETTE, 6));
+      }
+      part.indices.push(at);
+    }
+    const used = parts.filter((p) => p.indices.length);
+    if (used.length !== parts.length) throw new Error(`the view's ${name} lacks a part now`);
+    const node = (nodeName, positions) => ({
+      name: nodeName, parent: -1, matrix: flat, extras: null,
+      parts: parts.map((p, i) => ({ material: p.material, positions: positions(p, i).map((v) => round(v, 6)), normals: p.normals, uvs: p.uvs, indices: p.indices })),
+    });
+    nodes.push(node(name, (p) => p.base));
+    keys.forEach((_, j) => nodes.push(node(`${name}-${j}`, (p) => p.keys[j])));
+    return {
+      stand: name, keys: keys.map((_, j) => `${name}-${j}`),
+      vertices: parts.map((p) => p.base.length / 3), triangles: parts.reduce((t, p) => t + p.indices.length / 3, 0),
+    };
+  }
+  const tint = game.dog.geometry.attributes.tint;
+  if (!tint) throw new Error("the view's dog has no coat mask now");
+  view.dog = {
+    ...shape('dog', game.dog.geometry, (i) => (tint.getX(i) > 0.5 ? 0 : 1), [0, 1]),
+    coat: 0, roughness: game.dog.roughness, metalness: 0,
+    strideM: game.dog.strideM, coatTints: game.dog.coatTints.map((hex) => `#${hex}`),
+  };
+  view.pigeon = { ...shape('pigeon', game.pigeon.geometry, () => 0, [2]), roughness: game.pigeon.roughness, metalness: 0 };
+  if (view.dog.keys.length !== DOG_VIEW.keys) throw new Error(`the view's dog has ${view.dog.keys.length} keys, the core's trot ${DOG_VIEW.keys}`);
+  if (view.dog.strideM !== DOG_VIEW.strideM) throw new Error(`the dog's stride is ${view.dog.strideM} m, the core's ${DOG_VIEW.strideM}`);
+  if (view.dog.coatTints.length !== DOG_VIEW.coats) throw new Error(`the dog has ${view.dog.coatTints.length} coats, the core's ${DOG_VIEW.coats}`);
+  const rgb = new Uint8Array(ANIMAL_PALETTE * ANIMAL_PALETTE * 3);
+  for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
+  images[0].bytes = encodePNG(ANIMAL_PALETTE, ANIMAL_PALETTE, 3, rgb);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'animals' } }),
+    view: { file: 'animals.fcm', source: `${VIEW_FILE} (${DOG_FILE}, ${PIGEON_FILE})`, colours: colours.size, ...view },
+  };
+}
+
 /**
  * How index.js finishes the streetcar's parts (its materials, mirrored under a drift guard): the
  * vertex-coloured paint (body and door leaves), metal and cabin in their roughness and metal, the
@@ -1636,6 +1724,15 @@ export async function exportScene(id = 'embarcadero') {
       material: FIGURE_MATERIAL,
     };
   }
+  // The promenade's animals, drawn among the people: the dogs its dog walkers lead and the
+  // pigeons of the Ferry Building's plaza (view.js), in the shapes the game draws them with;
+  // where each is and its pose is the drive's (animalsPacked)
+  let animalsView = null;
+  if (figures) {
+    const animals = await exportAnimals();
+    files.set(animals.view.file, animals.file);
+    animalsView = animals.view;
+  }
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
@@ -1787,6 +1884,7 @@ export async function exportScene(id = 'embarcadero') {
     kerb: kerbView,
     traffic: trafficView,
     people: peopleView,
+    animals: animalsView,
     cones,
     fare: fareMarks.view,
     streetcars: streetcar.view,

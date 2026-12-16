@@ -582,8 +582,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   shown: 20, 6 and 8 a second for walk, idle and talk), the dive of someone leaping clear
   (they are moved aside as the game moves them, walking), wet looks, the view's cull to what
   its camera sees (a headset looks every way, so the list is all round the cab). Then the
-  dogs, the pigeons, the vendors' bags, the walkers' turning to look at a horn, a fare's
-  rider's wave (Taxi shifts, below), the neighbourhood's own walkers and the race's spectators.
+  vendors' bags, the walkers' turning to look at a horn, a fare's rider's wave (Taxi shifts,
+  below). The dogs and pigeons, the neighbourhood's own walkers and the race's spectators are
+  carried since (below).
 - **The people at the crosswalks.** At ten signalled junctions of the course (Beach St, Bay St
   and Marina Blvd: the two-way streets with a clear landing on both sides) 24 people walk to
   the kerb, wait for the walk and a gap, cross, walk on, rest and come back, as the web game's
@@ -637,6 +638,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   beside the game's own module and layers on the whole city and finds every walker handed on
   the same on every tick, the fixtures the same, and those left out from squares not kept; the
   whole-city drives, shifts and shoves above give their cores the game's own walkers.
+- **The promenade's dogs and pigeons.** The web game's 29 dog walkers each lead a dog at their
+  right hand (0.57 m right, 0.62 m ahead, on the crowd's own ground), its trot moved on by the
+  ground it covers (a stride of 0.62 m through the model's 8 trot keys) and eased in and out as
+  its walker walks or stops; 18 pigeons in three flocks on the Ferry Building's plaza peck, hop
+  1.1 m clear of anyone (or the cab) who comes within a metre and a half and drift home. The
+  game does all of it in its view as it draws a frame (`waterfront/promenade/view.js` render),
+  so the core mirrors those lines word for word (`core/animals.mjs`, under a drift guard) and
+  runs them once a tick after the crowd's step and the walkers' layers, with the cab for the
+  camera and the people it lists all round the cab (the view lists those its camera sees;
+  `shyOf`). Each kind is all shown or none, as the view shows its two meshes (any of it within
+  175 m). The shapes are the game's own, merged as the view merges them: the scene exporter
+  runs `view.js`'s own `flatten` (read out of its text) over `walking-dog.glb` and `pigeon.glb`
+  with three in Node (`tools/game-animals.mjs`) and writes `animals.fcm`: each kind's standing
+  shape and each key at full weight (6,430 and 194 triangles), coloured by a palette picture,
+  the dog's coat its first part. The game's shader mixes the keys by each instance's weights
+  and tints the coat by the dog's colour; RealityKit has neither, so the app
+  (`AnimalFigures.swift`) makes a mesh for each of a few poses (a dog standing and its trot at
+  16 steps round, half and fully eased in; a pigeon standing and pecking; the kit's
+  `AnimalShape` mixes them as three does) and shows the nearest, the coat in one of three
+  materials, and a dog within 70 m stands on a shadow as the game's has a contact shadow. Along
+  the course at most two dogs are within 175 m at once; the pigeons are in sight for the first
+  half minute. Without a JIT the animals add 0.1 to 0.5 ms a tick in Node (each animal's ground
+  is looked up again only when it moves, and the list of people is made only while a pigeon is
+  within 62 m of the cab). `-animals NO` leaves them out.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1203,6 +1228,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     away); and the core lists the walkers in sight with their looks, the same after a reset.
     The drift guard pins `main.js`'s lines that make, step, list, reset and ask them, the walk
     module's ids and `nearby`, and the layers' placing lines the core mirrors.
+  - the promenade's dogs and pigeons (`animals.spec-node.mjs`): a twin of the game's view made
+    of `view.js`'s own lines (its strides and flocks as it makes them and its per-frame blocks,
+    run with stand-ins for its two instanced meshes) beside the core through 150 s of the
+    assisted drive among traffic and people, every tick: every dog and pigeon where the twin's
+    matrices put it, facing its way, the trot weighting the keys the twin's does, a pigeon
+    pecking when the twin's does, each kind all or none; a new drive stands them as the view
+    first had them and nothing is drawn before the first tick; `animals.fcm` holds every corner
+    of the shapes the view's `flatten` merges, and its keys mixed by the view's weights are where
+    three's morphing puts them; the bundle hands the app the module's numbers.
+    `reference-animals.json` has the view's weights and three's morphed corners for the kit's
+    `AnimalTests`; `reference-people.json` has the animals at its sampled ticks for the
+    JavaScriptCore replay. The drift guard pins the view's lines the core mirrors, its list, the
+    calls the exporter reads and the kit's and app's lines that read and place them.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1836,6 +1874,13 @@ The cloud cannot measure or judge these:
     pavement (not in the kerb or the road), whether they turn back short of café tables and bike
     docks rather than walk through them, and whether any appears or vanishes in plain sight (a
     walker of a square the record does not keep is never drawn; none has been seen within 92 m).
+22. **The dogs and pigeons** have never been seen. At the start the Ferry Building's plaza
+    should have its pigeons pecking (heads dipping) and stepping off when someone walks into
+    them; on the Embarcadero's promenade a dog walks at its walker's right hand, its legs in
+    step with the ground (a trot at 16 poses round; say whether it looks steppy) and standing
+    when its walker stops. Say whether the leash reaches the walker's hand, whether dogs and
+    pigeons stand on the ground (not in it or above it), whether the brown and dark coats read,
+    and what a frame costs with them (`-animals NO` to compare; the 5 s log counts them).
 
 ## Street scenery from the running game
 
@@ -1996,6 +2041,14 @@ far off the course. The page updates the patio and bike-share layers once a draw
 camera; here once a tick with the cab. A patio model's load, which redraws the page's layer, is not
 carried, and the patios are not knockable here (the cab drives through their tables). The view's
 pauses and gestures for them are not carried: the figures walk, idle and talk only.
+
+The dogs and pigeons: the view's list of those the pigeons step off from is all round the cab
+(the game's is what its camera sees); they are posed once a tick, not once a drawn frame, and a
+new drive starts their clock, strides and flocks again (the game's view keeps them across a
+restart). The app shows the nearest of 33 dog poses and 2 pigeon poses where the game's shader
+mixes the keys exactly. The view would take coat maps from a textured dog file (its comment
+names `walking-dog.lod0.glb`); it loads the flat `walking-dog.glb`, which is what is carried (the
+exporter stops if that file gains coat textures).
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and
