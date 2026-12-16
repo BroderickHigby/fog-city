@@ -58,10 +58,10 @@ function drawnSkin(mesh) {
   return { name: mesh.name, material: mesh.material.name, positions, normals, uvs: uv ? Float64Array.from(uv.array) : null, indices: index };
 }
 
-/** The game's occupants for a cab, their bodies read from public/ without their images, their skins left as they are. */
-function gameOccupants(cabin) {
+/** The game's occupants for a cab, their bodies read from public/ without their images, their skins left as they are; `driver`: the body at the wheel (occupants' default, the taxi driver's, when not given). */
+function gameOccupants(cabin, driver = undefined) {
   return createOccupants({
-    cabin,
+    cabin, ...(driver ? { driver } : {}),
     bytes: async (p) => new Uint8Array(withoutImages(readFileSync(new URL('public/' + p, root)))),
     compact: async (scene) => { let skin = null; scene.traverse((o) => { if (!skin && o.isSkinnedMesh) skin = o; }); return skin; },
   });
@@ -125,4 +125,29 @@ export async function seatedRiders(cabin) {
     occupants.dispose();
   }
   return { seat: seat.id, bodies };
+}
+
+/**
+ * A body seated at the wheel of a car whose seat contract is `cabin` (a model's cab.extras.cabin, or
+ * race/field-game.js FIELD_CABINS for a fleet car: the taxi's seat moved by its driverOffset), as the
+ * game's occupants seat it with the wheel straight (seat-pose.mjs through occupants' loadSeated, then
+ * a frame with the driver seated): `driver` a crowd file (driver-takeover's civilianFile for a race's
+ * rival), or the game's own taxi driver when not given. { file, skins: [drawnSkin] } in the car
+ * body's frame.
+ */
+export async function seatedDriver(cabin, driver = undefined) {
+  const occupants = gameOccupants(cabin, driver);
+  const body = new T.Group();
+  body.add(occupants.group);
+  try {
+    if (!(await occupants.ready)) throw Error(`the game could not seat ${driver ?? 'its driver'}`);
+    occupants.update(0, { steer: 0 });
+    body.updateMatrixWorld(true);
+    const skins = [];
+    occupants.group.traverse((o) => { if (o.isSkinnedMesh && o.visible) skins.push(drawnSkin(o)); });
+    if (!skins.length) throw Error(`no seated ${driver ?? 'driver'}`);
+    return { file: occupants.info?.()?.driver?.file ?? driver, skins };
+  } finally {
+    occupants.dispose();
+  }
 }

@@ -91,8 +91,17 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   rival's tag (`race/field-game.js` `nameTag`, run as it stands: the name in white on a dark
   panel with the driver's paint down its edge) stands 2.05 m over the car while it is between
   9 and 70 m of the eye on the ground (`FIELD_VIEW.tagFrom`, `tagTo`), 2.6 by 0.65 m, turned to
-  the eye by a `BillboardComponent` where the game draws a sprite. Drift guards fail when those
-  browser-only files change.
+  the eye by a `BillboardComponent` where the game draws a sprite. Each rival has a driver at
+  the wheel as the game seats one: in the five families with a cabin (`FIELD_CABINS`: hatch,
+  sedan, SUV, pickup and the open roadster) `field-game.js` lets `driver-takeover` seat a
+  townsperson within 30 m of the eye and stand them down past 37.5 m, and the exporter takes the
+  same body (`civilianFile` of the seed `race:<id>`, which gives every one of them, Priya and
+  Juno too, a man's body) and seats it as the game's `createOccupants` poses its driver for that
+  cabin, run in Node (`tools/game-occupants.mjs` `seatedDriver`), into `rival-<id>-driver.fcm`;
+  the app shows it by the same distances (kit `RivalView.seated`). Moss's taxi seats the cab's
+  own driver at every distance, as `vehicle.js`'s occupants do. Where a driver sits the glass is
+  the fleet's own; the cars without one (Dax's) keep the game's dark glass. Drift guards fail
+  when those browser-only files change.
 - **Input.** The same pad mapping as the web game's `manualInput` (stick dead zone, RT/LT,
   RB handbrake, kickdown on the stick click, eased digital steering). A drift guard test fails
   if `main.js` changes that mapping without this core.
@@ -691,7 +700,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     come back after 8 s, the phases to the result card; assisted racing finishes with no
     put-back; the bundle races identically in a bare script context; the HUD's words, events
     and chime samples through the bridge are the game's; the exported rival cars stand on the
-    ground in their paint with four wheels to turn, the bottle and the gate are in place, the
+    ground in their paint with four wheels to turn and, in each car the game seats one in, a driver
+    at the wheel behind the fleet's own glass (dark glass where none sits), the bottle and the gate are in place, the
     bottle carries the game's atlas and the banner reads FINISH facing the cars that come up
     the course; the committed race art is still what the game's drawing code makes, and Moss's
     hard-top taxi (`hardtop-cab.spec-node.mjs`) what the game's cab, its `createCab` lines and
@@ -1220,7 +1230,7 @@ The cloud cannot measure or judge these:
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
    seven may not keep time on the headset even on the game's own thread); the count and banner over the bonnet (2 m ahead, readable,
-   not in the way); the rival cars' paint and dark glass up close on the grid, and whether
+   not in the way); the rival cars' paint, glass and seated drivers up close on the grid, and whether
    their change of model at 32 m and 120 m shows (each tiered rival carries three models, the
    close-up ones 27,000 to 30,000 triangles); the name tags over the rivals readable from 9 to
    70 m and not in the way; the bottles'
@@ -1415,9 +1425,9 @@ every frame. The rival cars have
 no head or brake lights (the game lights none on its tiered rival cars either; only
 Moss's taxi, which the game draws as a cab, has lamps there), and a rival changes model at
 32 m and 120 m with no hysteresis, as the game's race does (the fleet's own tiers hold 3 to 6 m).
-The game seats a driver in five of the rival families' cars within 30 m (`FIELD_CABINS`) and in
-Moss's taxi; the app seats none, so every rival's glass is dark, as the game darkens a car with
-no driver. Moss's taxi carries its lamps as they stand by day under way: its stop lamps do not
+The seated drivers sit still: the game turns their arms with the steering (`createOccupants`
+`update`), and the app poses them once with the wheel straight.
+Moss's taxi carries its lamps as they stand by day under way: its stop lamps do not
 light as he brakes (the core does not hand over a rival's brake yet), and the parts of the
 game's taxi lighting that are shader code or run-time lights (the lenses' bulb pattern, the
 glass's edge reflection, the lamps' glow sprites, the tail's spill) are not carried.

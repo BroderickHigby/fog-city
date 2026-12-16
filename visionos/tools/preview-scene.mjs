@@ -5,6 +5,7 @@
 //
 //   node visionos/tools/preview-scene.mjs [out.png] [--s=<route metre>] [--look=<deg right of ahead>] [--chase]
 //   node visionos/tools/preview-scene.mjs [out.png] --race [--rivals=<0..7>] [--t=<seconds into the race>] [--look=..] [--chase]
+//     [--watch=<rival id>]   (a camera standing beside that rival's car, to see its driver)
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ const args = process.argv.slice(2);
 const out = args.find((a) => !a.startsWith('--')) ?? '/tmp/fog-city-vision-preview.png';
 const opt = (name, fallback) => Number(args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback);
 const chase = args.includes('--chase');
+const watch = args.find((a) => a.startsWith('--watch='))?.split('=')[1] ?? null;
 
 // Drive there with the assisted driver, so the pose is a real one from the core.
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -44,7 +46,7 @@ const page = `<!doctype html><html><body style="margin:0;background:#000">
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
 <script type="module">
 import * as T from 'three';
-const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)};
+const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
 const scene = JSON.parse(await (await fetch(dir + 'scene.json')).text());
 const renderer = new T.WebGLRenderer({ antialias: true });
@@ -109,10 +111,12 @@ for (const o of cabRoots) if (o.parent === world) body.add(o);
 chassis.position.set(pose.x, pose.y, pose.z); chassis.rotation.set(pose.pitch, -pose.heading, -pose.roll, 'YXZ');
 body.position.y = pose.springOffset; body.rotation.set(pose.springPitch, 0, pose.springRoll);
 // the race's other cars, placed as the cab is (the web game's placeVehicle)
+const rivalChassis = {};
 for (const r of rivals) {
   const entry = scene.race.rivals.find((x) => x.id === r.id);
-  const roots = await loadFCM(entry.file);
-  const ch = new T.Group(), bd = new T.Group(); world.add(ch); ch.add(bd);
+  // (the camera here is near the grid: a driver seated by distance is drawn, as within 30 m)
+  const roots = [...await loadFCM(entry.file), ...(entry.driver ? await loadFCM(entry.driver.file) : [])];
+  const ch = new T.Group(), bd = new T.Group(); world.add(ch); ch.add(bd); rivalChassis[r.id] = ch;
   for (const o of roots) if (o.parent === world) bd.add(o);
   ch.position.set(r.x, r.y, r.z); ch.rotation.set(r.pitch, -r.heading, -r.roll, 'YXZ');
   bd.position.y = r.springOffset; bd.rotation.set(r.springPitch, 0, r.springRoll);
@@ -144,6 +148,12 @@ body.localToWorld(eye);
 camera.position.copy(eye);
 const h = pose.heading + look;
 camera.lookAt(eye.x + Math.sin(h) * 10, eye.y - (chase ? 1.2 : 0.4), eye.z - Math.cos(h) * 10);
+if (watch && rivalChassis[watch]) {
+  // beside the watched car's left front, looking in at the driver's seat
+  const ch = rivalChassis[watch], at = new T.Vector3(-3.2, 1.7, -1.6), to = new T.Vector3(-0.35, 1.0, 0.1);
+  ch.localToWorld(at); ch.localToWorld(to); camera.fov = 60; camera.updateProjectionMatrix();
+  camera.position.copy(at); camera.lookAt(to);
+}
 renderer.render(world, camera);
 window.__done = true;
 </script></body></html>`;

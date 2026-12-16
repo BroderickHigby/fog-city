@@ -297,8 +297,11 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     // (the paint is the field entry's colour in linear light, as three's Color reads it)
     const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
     assert.equal('#' + paint.base.slice(0, 3).map((v) => srgb(v).toString(16).padStart(2, '0')).join(''), r.paint);
+    // (dark glass where the game seats no one, as createTieredView darkens a car with no cabin)
     const glass = mesh.header.materials.filter((m) => /glass/.test(m.name));
-    assert.ok(glass.length > 0 && glass.every((m) => m.alpha === 'blend' && m.base[3] > 0.85), `${r.id} glass is dark`);
+    const dark = (m) => m.alpha === 'blend' && m.base[3] > 0.85 && m.base.slice(0, 3).every((v) => v < .01);
+    assert.ok(glass.length > 0, `${r.id} has glass`);
+    assert.ok(r.driver ? !glass.some(dark) : glass.every(dark), `${r.id} glass is ${r.driver ? 'the car\'s own, with a driver behind it' : 'dark'}`);
     // the car stands on its wheels: nothing below the ground, a car's length and height
     let lo = Infinity, hi = -Infinity, back = -Infinity, front = Infinity;
     const world = (i) => { let m = mesh.header.nodes[i].matrix, p = mesh.header.nodes[i].parent; const chain = [m]; while (p >= 0) { chain.push(mesh.header.nodes[p].matrix); p = mesh.header.nodes[p].parent; } return chain; };
@@ -318,6 +321,33 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     // (Moss's hard-top taxi is the game's whole taxi model, as the game draws it at every distance)
     if (r.id === 'moss') assert.ok(r.triangles > 30000 && r.triangles < 45000, `moss's taxi ${r.triangles} triangles`);
     else assert.ok(r.triangles > 3000 && r.triangles < 9000, `${r.id} ${r.triangles} triangles for a headset`);
+  }
+  // The drivers as the game seats them: within FIELD_VIEW.far of the camera driver-takeover seats a
+  // civilian (civilianFile of the record's seed, field-game.js ensure()) in a tiered car with a cabin
+  // (FIELD_CABINS), until FIELD_VIEW.far * 1.25; Moss's taxi has the cab's own driver always; Dax's
+  // car (no cabin) no one. Each sits in the car's seat: inside the car, on its seat's height.
+  {
+    const { FIELD_VIEW, FIELD_CABINS, TIERED } = await import('../../waterfront/race/field-game.js');
+    const { civilianFile } = await import('../../waterfront/driver-takeover/index.js');
+    const { DRIVER_FILE } = await import('../../waterfront/occupants/roster.mjs');
+    assert.deepEqual([race.rivalView.seat, race.rivalView.standDown], [FIELD_VIEW.far, FIELD_VIEW.far * 1.25]);
+    for (const r of race.rivals) {
+      const model = FIELD.find((f) => f.id === r.id).model;
+      const seed = 101 + [...r.key].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+      if (model === 'taxi-sedan') assert.deepEqual([r.driver.source, r.driver.byDistance], ['public/' + DRIVER_FILE, false], 'the taxi\'s own driver');
+      else if (TIERED.has(model) && FIELD_CABINS[model]) assert.deepEqual([r.driver.source, r.driver.byDistance], ['public/' + civilianFile(seed), true], `${r.id}: the civilian the game seats`);
+      else { assert.equal(r.driver, undefined, `${r.id}: no one in a car with no cabin`); continue; }
+      assert.equal(r.driver.file, `rival-${r.id}-driver.fcm`);
+      const body = readFCMesh(fresh.files.get(r.driver.file)), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      assert.deepEqual(body.header.nodes.map((n) => n.name), ['driver']);
+      for (const p of body.header.nodes[0].parts) {
+        const P = body.part(p).positions;
+        for (let k = 0; k < P.length; k += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], P[k + a]); hi[a] = Math.max(hi[a], P[k + a]); }
+      }
+      // (on the left, the driver's side; sitting, a head under 1.7 m; within the car's length)
+      assert.ok(lo[0] > -1 && hi[0] < .15 && lo[1] > .05 && hi[1] < 1.7 && lo[2] > -1.6 && hi[2] < 1.6, `${r.id}: seated in the car (${lo.map((v) => v.toFixed(2))} to ${hi.map((v) => v.toFixed(2))})`);
+      assert.ok(r.driver.triangles > 4000 && r.driver.triangles < 12000, `${r.id}: ${r.driver.triangles} triangles`);
+    }
   }
   // Moss drives the taxi sedan, which the game draws as its own hard-top taxi (main.js rivalView:
   // vehicle.js createCab with no open top), taken from the game's code by capture-hardtop-cab.mjs:
@@ -350,7 +380,7 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   // driver's paint with dark glass and its wheels as nodes; the others keep the middle model.
   const { FIELD_VIEW, TIERED, fieldTier } = await import('../../waterfront/race/field-game.js');
   const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
-  assert.deepEqual(race.rivalView, { nearTier: FIELD_VIEW.nearTier, midTier: FIELD_VIEW.midTier, hide: FIELD_VIEW.hide, source: 'waterfront/race/field-game.js' });
+  assert.deepEqual(race.rivalView, { nearTier: FIELD_VIEW.nearTier, midTier: FIELD_VIEW.midTier, hide: FIELD_VIEW.hide, seat: FIELD_VIEW.far, standDown: FIELD_VIEW.far * 1.25, source: 'waterfront/race/field-game.js' });
   // (the tier a distance gives, by the scene's numbers as the app reads them, is the game's)
   for (const d of [0, 31.99, 32, 80, 119.99, 120, 400]) assert.equal(['near', 'mid', 'far'][d < race.rivalView.nearTier ? 0 : d < race.rivalView.midTier ? 1 : 2], fieldTier(d), `${d} m`);
   let tiered = 0;
@@ -367,7 +397,10 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
       const paint = mesh.header.materials.find((m) => m.name === 'paint');
       const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
       assert.equal('#' + paint.base.slice(0, 3).map((v) => srgb(v).toString(16).padStart(2, '0')).join(''), r.paint, `${tier.file} in the driver's paint`);
-      assert.ok(mesh.header.materials.filter((m) => /glass/.test(m.name)).every((m) => m.alpha === 'blend' && m.base[3] > 0.85), `${tier.file} glass is dark`);
+      // (dark glass only where no one is seated, as in the middle model)
+      const darkGlass = (m) => m.alpha === 'blend' && m.base[3] > 0.85 && m.base.slice(0, 3).every((v) => v < .01);
+      const panes = mesh.header.materials.filter((m) => /glass/.test(m.name));
+      assert.ok(r.driver ? !panes.some(darkGlass) : panes.every(darkGlass), `${tier.file} glass is ${r.driver ? 'the car\'s own' : 'dark'}`);
       // (the wheels the app turns: the close-up model's four, where the middle model's are; the far ones where the file has them)
       for (const w of tier.wheels) {
         assert.equal(mesh.header.nodes.filter((n) => n.name === w.node).length, 1, `${tier.file} ${w.node}`);

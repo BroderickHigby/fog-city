@@ -237,6 +237,16 @@ public struct SceneManifest: Decodable {
             /// TIERED: a family with tier files); none for the others, drawn in the middle model.
             public var near: Tier?
             public var far: Tier?
+            /// The body the game seats at the wheel (game-occupants.mjs seatedDriver), in the car's
+            /// sprung body's frame: by distance (`byDistance`, RivalView.seated) for the field's
+            /// civilians, always for the taxi's own driver; none in a car the game seats no one in.
+            public struct Driver: Decodable {
+                public var file: String
+                public var source: String
+                public var triangles: Int
+                public var byDistance: Bool
+            }
+            public var driver: Driver?
             /// The model file and wheels at a tier (RivalView.tier: 0 near, 1 middle, 2 far): the
             /// middle model where the car has none of its own at that tier.
             public func drawn(at tier: Int) -> (file: String, wheels: [Cab.Wheel]) {
@@ -252,11 +262,18 @@ public struct SceneManifest: Decodable {
             public var nearTier: Double
             public var midTier: Double
             public var hide: Double
-            public init(nearTier: Double, midTier: Double, hide: Double) {
+            /// A driver is seated within `seat` m (FIELD_VIEW.far) and stands down past `standDown` (far * 1.25).
+            public var seat: Double
+            public var standDown: Double
+            public init(nearTier: Double, midTier: Double, hide: Double, seat: Double, standDown: Double) {
                 self.nearTier = nearTier
                 self.midTier = midTier
                 self.hide = hide
+                self.seat = seat
+                self.standDown = standDown
             }
+            /// The game's field frame(): seated once nearer than `seat`, until farther than `standDown`.
+            public func seated(distance d: Double, was: Bool) -> Bool { was ? !(d > standDown) : d < seat }
             /// The game's fieldTier: 0 near, 1 middle, 2 far.
             public func tier(distance d: Double) -> Int { d < nearTier ? 0 : d < midTier ? 1 : 2 }
             /// Whether the game draws a rival this far from the camera (`d < FIELD_VIEW.hide`).

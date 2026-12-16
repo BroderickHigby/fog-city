@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "c54eb3069700de6e",
+ "sceneVersion": "f1dbef49fd065059",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20238,6 +20238,12 @@
      "source": "public/models/waterfront-fleet/longshore-roadster.lod2.glb",
      "wheels": [],
      "triangles": 848
+    },
+    "driver": {
+     "file": "rival-priya-driver.fcm",
+     "source": "public/models/crowd/Male_Adult_08.glb",
+     "triangles": 7364,
+     "byDistance": true
     }
    },
    {
@@ -20269,7 +20275,13 @@
      }
     ],
     "triangles": 38556,
-    "paint": "#30333b"
+    "paint": "#30333b",
+    "driver": {
+     "file": "rival-moss-driver.fcm",
+     "source": "public/models/crowd/driver.glb",
+     "triangles": 6732,
+     "byDistance": false
+    }
    },
    {
     "id": "juno",
@@ -20354,6 +20366,12 @@
       }
      ],
      "triangles": 896
+    },
+    "driver": {
+     "file": "rival-juno-driver.fcm",
+     "source": "public/models/crowd/Male_Adult_08.glb",
+     "triangles": 7364,
+     "byDistance": true
     }
    },
    {
@@ -20439,6 +20457,12 @@
       }
      ],
      "triangles": 874
+    },
+    "driver": {
+     "file": "rival-tobias-driver.fcm",
+     "source": "public/models/crowd/Male_Adult_06.glb",
+     "triangles": 7456,
+     "byDistance": true
     }
    },
    {
@@ -20524,6 +20548,12 @@
       }
      ],
      "triangles": 824
+    },
+    "driver": {
+     "file": "rival-lark-driver.fcm",
+     "source": "public/models/crowd/Male_Adult_04.glb",
+     "triangles": 8684,
+     "byDistance": true
     }
    },
    {
@@ -20609,6 +20639,12 @@
       }
      ],
      "triangles": 862
+    },
+    "driver": {
+     "file": "rival-wes-driver.fcm",
+     "source": "public/models/crowd/Male_Adult_08.glb",
+     "triangles": 7364,
+     "byDistance": true
     }
    }
   ],
@@ -20616,6 +20652,8 @@
    "nearTier": 32,
    "midTier": 120,
    "hide": 420,
+   "seat": 30,
+   "standDown": 37.5,
    "source": "waterfront/race/field-game.js"
   },
   "cell": {
@@ -20677,21 +20715,27 @@
   "rival-dax.fcm": "a9918beeb689547a0cf6ee37e79eb211effc620d507efc901ada4ff8685cf301",
   "rival-dax-near.fcm": "1dbbc2eac86be50c44332c53fb253cd42c8c2f097332fc0582b164598b372144",
   "rival-dax-far.fcm": "c984782b88e47769bbf7f8dd5ac969dfd2fa03f16d44d408d9b929703fefb4b1",
-  "rival-priya.fcm": "de6d28856b767b0cc67614eb226459cc3ad132594e64552c7f1901a1536f4ecd",
-  "rival-priya-near.fcm": "6af77a7f357fcb7a121e5ed9a03283827fc34021d1a7f4249f5a88be5ddfb8e0",
+  "rival-priya.fcm": "bfb4a648cd1fb347149bcb06c84b98c211b1f473a1b84db10cc5d4f007484618",
+  "rival-priya-driver.fcm": "c0c9f1cdf95a326be0ed17c7c8b06f2b743ad932b1dec736b8fcb921f62c6419",
+  "rival-priya-near.fcm": "45972b821b751e475d035c25e13b23db7a4bc02c6a634edb142d416a5a16a3fd",
   "rival-priya-far.fcm": "66b43e25d26e72fb2f534d97e81fa05c129847c0a8d7b0fc0f29152f0e092148",
-  "rival-moss.fcm": "069669416977c2b9236fe773049e80dddacc75db2969e3ec45a58a9bf0c92bd5",
-  "rival-juno.fcm": "52a862a2e592b5af41ccb6d6748fe8f4eb7813f8704e0b24521ee4502beab9b1",
-  "rival-juno-near.fcm": "855e1b1173ead3860134e8d0281882a31c2b4da92090084f6d80c63fb2752a1c",
+  "rival-moss.fcm": "1faa4fbf22c190941e6d18d77bc481ba0b63f8fa4d976969cfb0c0f48ab7448c",
+  "rival-moss-driver.fcm": "deab8971c35fbf4d193bfcc456436b10beacf472165da2cc8ec6d6c464938301",
+  "rival-juno.fcm": "44d69bd719a7e5486faac6b7b197c18d95270062e3a4631d0b25859fe9abce2a",
+  "rival-juno-driver.fcm": "8d42b6497180f14962d122e136353858b79969820f135afc43373b1af7f18c88",
+  "rival-juno-near.fcm": "93efd513460c4aae2ad3f608dab5762c4c788793f0a5a03c0b5fae8c41d891be",
   "rival-juno-far.fcm": "27e36bf13a4068bec06b2ca97c938933e765405e837b313d97c9fecb54267219",
-  "rival-tobias.fcm": "a53b8b60334b8a7384bcb2e7a9513f1c5b90f6780bfe09d3b093734402724ec9",
-  "rival-tobias-near.fcm": "9502d8ac40ad6ade39f7424e927fbd6e20031dbc18daf9d41525980717026461",
+  "rival-tobias.fcm": "66f907cef5df470f91f7b23aca274d41fe650b3d25f1b53e878f7f98dde51499",
+  "rival-tobias-driver.fcm": "8b10b5a0ed6ed473eeedfb3d3713b804bbaaee272f5ce3651a587392a5b0442e",
+  "rival-tobias-near.fcm": "3eff796ee773f09c7cb0d3bc76bb1341953893d873ed22933a7bba74a34c806d",
   "rival-tobias-far.fcm": "0b14eb197844cdd7018afce76ff2ba4ffc0a3d5b31ce5857877381fb5cf929a9",
-  "rival-lark.fcm": "0cbc1d004c13ef0f02ef05736140e5af0bbdda9bd617ffc30ae898c7d27bf4d5",
-  "rival-lark-near.fcm": "1e57dde56a119845ed24c86a1e00e4f4cfbc9d8b4afdf09dc6eb01d30d8bc223",
+  "rival-lark.fcm": "38bd891c949b6ec2af372b9e6a84db4b41e56c063ca8e6706c2033a79ac61c1e",
+  "rival-lark-driver.fcm": "8a1ed7e30fcba6973de8a2e8585e92dca75d62f42adc5e87c4886ecad6213265",
+  "rival-lark-near.fcm": "ed3adf7a40425be0c9ac14dd7efa5a5ca3e2c22359a3bc770fab93148aa25aa6",
   "rival-lark-far.fcm": "b7e276b043c2bcf8739a2b33b4cf1ecda24b1fee1c62ae03bb59d61fcc771413",
-  "rival-wes.fcm": "8dac5eb80f2827f8b3e2931d415d407318edcba5bfc2e9a1d7431dc6f7aec57b",
-  "rival-wes-near.fcm": "25d3bfa06e84e817ee45dc14f802f9021fc9615720382ceac618426c42020efb",
+  "rival-wes.fcm": "75e0ad80ba9674d522e517ae5faad1b6da81f49001dc7aaaac09a4a126c35d03",
+  "rival-wes-driver.fcm": "3ddb575f43c3a8732b6b6ee38050b2d12f5f6944423b42425d9086df1ef5b859",
+  "rival-wes-near.fcm": "ae5be201257b99c38d575ad8231ec1ba817bb694cb0e2ab5fae1213327e62369",
   "rival-wes-far.fcm": "baf1a452159486ffcfa721ecaa4861f5b288a63e4bda99c0e6150f9705486ad2",
   "parked-bay-crossover.fcm": "167eee38723ff9aa3aefa224c1fab727044fe29cf3b307a9caf945b3cf1c48c2",
   "parked-utility-suv-far.fcm": "c6a9bf5cc00aedd29b89afc9f1dbc4b3c49742bd86098bdfeb378b352f433892",

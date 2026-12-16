@@ -88,7 +88,20 @@ final class SceneTests: XCTestCase {
     func testATieredRivalIsDrawnByItsDistanceAsTheGameDrawsIt() throws {
         let race = try XCTUnwrap(try manifest().race, "the scene has the race")
         let view = try XCTUnwrap(race.rivalView, "the scene has the game's field view")
-        XCTAssertEqual(view, SceneManifest.Race.RivalView(nearTier: 32, midTier: 120, hide: 420))
+        XCTAssertEqual(view, SceneManifest.Race.RivalView(nearTier: 32, midTier: 120, hide: 420, seat: 30, standDown: 37.5))
+        // (a driver sits in from 30 m and stands down past 37.5 m; between, as he was)
+        XCTAssertEqual([10, 29.99, 30, 35, 37.5, 37.51].map { view.seated(distance: $0, was: false) }, [true, true, false, false, false, false])
+        XCTAssertEqual([10, 29.99, 30, 35, 37.5, 37.51].map { view.seated(distance: $0, was: true) }, [true, true, true, true, true, false])
+        // the field's civilians in every tiered car with a cabin, the taxi's own driver in Moss's, no one in Dax's
+        XCTAssertEqual(race.rivals.filter { $0.driver?.byDistance == true }.map(\.id), ["priya", "juno", "tobias", "lark", "wes"])
+        XCTAssertEqual(race.rivals.first { $0.id == "moss" }?.driver?.byDistance, false)
+        XCTAssertNil(race.rivals.first { $0.id == "dax" }?.driver)
+        for rival in race.rivals {
+            guard let driver = rival.driver else { continue }
+            let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(driver.file))
+            XCTAssertEqual(file.header.nodes.map(\.name), ["driver"], rival.id)
+            XCTAssertEqual(file.header.nodes.first?.parts.reduce(0) { $0 + $1.indexCount / 3 }, driver.triangles, rival.id)
+        }
         XCTAssertEqual([0, 31.99, 32, 80, 119.99, 120, 400].map { view.tier(distance: $0) }, [0, 0, 1, 1, 1, 2, 2])
         XCTAssertTrue(view.shows(distance: 419.9))
         XCTAssertFalse(view.shows(distance: 420))

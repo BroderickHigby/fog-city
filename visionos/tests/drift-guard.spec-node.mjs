@@ -149,6 +149,18 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   assert.ok(game.includes('c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;'));
   assert.ok(kit.includes('public func shows(distance d: Double) -> Bool { d > from && d < to }'));
   assert.ok(app.includes('if on { tag.position = SIMD3(Float(pose[.x]), Float(pose[.y] + tags.lift), Float(pose[.z])) }') && app.includes('e.components.set(BillboardComponent())'));
+  // (the drivers: a civilian seated within FIELD_VIEW.far, standing down past far * 1.25, in a car
+  // with a cabin, the body civilianFile of the record's seed, in the view's sprung body; a cab view
+  // brings its own driver; the kit and the app as frame() does it)
+  assert.ok(game.includes('if (d < FIELD_VIEW.far && !c.seated) { takeover.seat(c.record, c.view.cabin); takeover.stage(c.record, c.view); c.seated = true; }'));
+  assert.ok(game.includes('else if (d > FIELD_VIEW.far * 1.25 && c.seated) { takeover.unstage(c.record); takeover.unseat(c.record); c.seated = false; c.shadowOff = false; }'));
+  assert.ok(game.includes('record: { id: key, occupied: true, seed: 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0), state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true } };'));
+  assert.ok(game.includes('const roots = {}, paints = [], cabin = FIELD_CABINS[id] ?? null;') && game.includes('if (c.view.cabin && takeover) {'));
+  const seat = read('waterfront/driver-takeover/index.js');
+  assert.ok(seat.includes("const file = typeof v.body === 'string' && v.body ? v.body : civilianFile(v.seed);") && seat.includes('fig.staged = view; view.body.add(fig.occ.group);'));
+  assert.ok(vehicle.includes('const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin });') && vehicle.includes('body.add(occupants.group);'), 'a cab view seats its own driver');
+  assert.ok(kit.includes('public func seated(distance d: Double, was: Bool) -> Bool { was ? !(d > standDown) : d < seat }'));
+  assert.ok(app.includes('car.seated = view.seated(distance: d, was: car.seated)'));
   const cells = read('waterfront/race/pickups-view.js');
   assert.ok(cells.includes(`const HOVER = .9;`) && CELL_VIEW.hover === .9, 'the bottle\'s height over the road');
   assert.ok(cells.includes(`const BOB = .05;`) && CELL_VIEW.bob === .05, 'its float');

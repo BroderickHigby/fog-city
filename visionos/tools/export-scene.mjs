@@ -49,7 +49,7 @@ import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
-import { seatedRiders, seatedDriverEyes, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
+import { seatedRiders, seatedDriverEyes, seatedDriver, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -965,6 +965,32 @@ export function exportFareMarks() {
 }
 
 /**
+ * A body as the game seats it (game-occupants.mjs: `b.file` and its drawn `skins`, in the car body's
+ * frame) as one FCMesh node `node`: the GLB's own materials and pictures, the seated shape the
+ * game's, drawn from both sides and the hair cut at HAIR_ALPHA_CUT as the game's compacted crowd
+ * avatar draws them.
+ */
+async function seatedBodyMesh(b, node) {
+  const model = await readModel('public/' + b.file);
+  const byName = new Map(model.materials.map((m, i) => [m.name, i]));
+  const parts = b.skins.map((skin) => {
+    const material = byName.get(skin.material);
+    if (material === undefined) throw new Error(`${b.file}: no material ${skin.material}`);
+    const positions = Array.from(skin.positions, (v) => round(v, 5)), normals = Array.from(skin.normals, (v) => round(v, 5));
+    // (glTF's uv origin is top-left, FCMesh's bottom-left; three.js keeps glTF's)
+    const uvs = skin.uvs ? Array.from(skin.uvs, (v, i) => round(i % 2 ? 1 - v : v, 6)) : null;
+    const part = { material, positions, normals, uvs, indices: skin.indices };
+    if (uvs && model.materials[material].normalTex != null) part.tangents = Array.from(computeTangents(positions, normals, uvs, skin.indices), (v) => round(v, 5));
+    return part;
+  });
+  const materials = model.materials.map((m) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : {}) }));
+  return {
+    bytes: writeFCMesh({ images: model.images, materials, nodes: [{ name: node, parts }], meta: { kind: node, source: 'public/' + b.file } }),
+    triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
+  };
+}
+
+/**
  * The fare's rider seated beside the driver (waterfront/occupants; game-occupants.mjs): each body
  * the game can seat, as the game seats it in the cab's curbside seat (`cabin`: the cab's seat
  * contract) on its first seated frame, in the cab's frame: one file a body, with the GLB's own
@@ -977,23 +1003,10 @@ async function exportRiders(cabin, residents, riders) {
   const seated = await seatedRiders(cabin);
   const files = new Map(), bodies = [];
   for (const b of seated.bodies) {
-    // (the GLB's own materials and pictures; the seated shape is the game's)
-    const model = await readModel('public/' + b.file);
-    const byName = new Map(model.materials.map((m, i) => [m.name, i]));
-    const parts = b.skins.map((skin) => {
-      const material = byName.get(skin.material);
-      if (material === undefined) throw new Error(`${b.file}: no material ${skin.material}`);
-      const positions = Array.from(skin.positions, (v) => round(v, 5)), normals = Array.from(skin.normals, (v) => round(v, 5));
-      // (glTF's uv origin is top-left, FCMesh's bottom-left; three.js keeps glTF's)
-      const uvs = skin.uvs ? Array.from(skin.uvs, (v, i) => round(i % 2 ? 1 - v : v, 6)) : null;
-      const part = { material, positions, normals, uvs, indices: skin.indices };
-      if (uvs && model.materials[material].normalTex != null) part.tangents = Array.from(computeTangents(positions, normals, uvs, skin.indices), (v) => round(v, 5));
-      return part;
-    });
-    const materials = model.materials.map((m) => ({ ...m, doubleSided: true, ...(m.alpha === 'blend' ? { alpha: 'mask', cutoff: HAIR_ALPHA_CUT } : {}) }));
     const file = `rider-${b.file.split('/').pop().replace(/\.glb$/, '')}.fcm`;
-    files.set(file, writeFCMesh({ images: model.images, materials, nodes: [{ name: 'rider', parts }], meta: { kind: 'rider', source: 'public/' + b.file } }));
-    bodies.push({ file, source: 'public/' + b.file, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0) });
+    const made = await seatedBodyMesh(b, 'rider');
+    files.set(file, made.bytes);
+    bodies.push({ file, source: 'public/' + b.file, triangles: made.triangles });
   }
   const byLook = Array.from({ length: residents + riders }, (_, i) => RIDER_FILES.indexOf(riderFileFor(i < residents ? i : FARE_RIDER_IDS.from + (i - residents))));
   return { files, view: { source: 'waterfront/occupants', seat: seated.seat, node: 'rider', bodies, byLook } };
@@ -1078,7 +1091,30 @@ export async function exportScene(id = 'embarcadero') {
   // close-up model within FIELD_VIEW.nearTier m of the camera, the middle one to midTier, the far
   // one beyond, each in the driver's paint and with its wheels turning; `rivalView` carries those
   // distances and the one past which the game draws no rival at all.
-  const { FIELD_VIEW, TIERED } = await import('../../waterfront/race/field-game.js');
+  const { FIELD_VIEW, TIERED, FIELD_CABINS } = await import('../../waterfront/race/field-game.js');
+  // A rival's driver as the game seats one (field-game.js frame: within FIELD_VIEW.far of the camera
+  // driver-takeover seats a civilian, civilianFile of the record's seed, in a tiered car with a cabin
+  // (FIELD_CABINS), until it is FIELD_VIEW.far * 1.25 away; a car with no cabin has dark glass and no
+  // one in it). Moss's hard-top taxi carries the cab's own driver (vehicle.js createCab's occupants,
+  // the taxi driver, seated always); the civilian the game also seats there within 30 m sits where
+  // he sits, and is not drawn. Each body seated by the game's own occupants code (game-occupants.mjs).
+  const { civilianFile } = await import('../../waterfront/driver-takeover/index.js');
+  const seatsDriver = (entry) => entry.model === 'taxi-sedan' || Boolean(TIERED.has(entry.model) && FIELD_CABINS[entry.model]);
+  const rivalSeed = (key) => 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  const rivalDriver = async (entry) => {
+    if (!seatsDriver(entry)) return null;
+    const cab = entry.model === 'taxi-sedan';
+    let cabin = FIELD_CABINS[entry.model];
+    if (cab) {
+      const glb = readHardtopCab().bytes, n = glb.readUInt32LE(12);
+      cabin = JSON.parse(glb.subarray(20, 20 + n).toString()).nodes.find((x) => x.name === 'cab')?.extras?.cabin;
+      if (!cabin) throw new Error('the hard-top cab has no seat contract');
+    }
+    const seated = await seatedDriver(cabin, cab ? undefined : civilianFile(rivalSeed(entry.key)));
+    const file = `rival-${entry.id}-driver.fcm`, made = await seatedBodyMesh(seated, 'driver');
+    files.set(file, made.bytes);
+    return { file, source: 'public/' + seated.file, triangles: made.triangles, byDistance: !cab };
+  };
   const rivalModel = async (source, file, entry) => {
     const model = await readModel(source, { keepNodes: true });
     const cab = entry.model === 'taxi-sedan';
@@ -1092,7 +1128,7 @@ export async function exportScene(id = 'embarcadero') {
         const finish = fleetPaint(new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness }));
         const c = new Color().set(entry.paint);
         Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), 1], roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4) });
-      } else if (/glass/.test(m.name)) {
+      } else if (/glass/.test(m.name) && !seatsDriver(entry)) {
         const c = new Color().set(RIVAL_VIEW.darkGlass.color);
         Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), RIVAL_VIEW.darkGlass.opacity], baseTex: null, alpha: 'blend' });
       }
@@ -1113,13 +1149,15 @@ export async function exportScene(id = 'embarcadero') {
   for (const entry of slice.race?.field ?? []) {
     const mid = await rivalModel(RIVAL_VIEW.model(entry.model), `rival-${entry.id}.fcm`, entry);
     const tiers = TIERED.has(entry.model) ? PARKED_MODELS.sources(entry.model) : null;
+    const driver = await rivalDriver(entry);
     rivals.push({
       id: entry.id, key: entry.key, name: entry.name, ...mid, paint: entry.paint,
       ...(tiers?.near ? { near: await rivalModel(tiers.near, `rival-${entry.id}-near.fcm`, entry) } : {}),
       ...(tiers && tiers.far !== tiers.mid ? { far: await rivalModel(tiers.far, `rival-${entry.id}-far.fcm`, entry) } : {}),
+      ...(driver ? { driver } : {}),
     });
   }
-  const rivalView = { nearTier: FIELD_VIEW.nearTier, midTier: FIELD_VIEW.midTier, hide: FIELD_VIEW.hide, source: 'waterfront/race/field-game.js' };
+  const rivalView = { nearTier: FIELD_VIEW.nearTier, midTier: FIELD_VIEW.midTier, hide: FIELD_VIEW.hide, seat: FIELD_VIEW.far, standDown: FIELD_VIEW.far * 1.25, source: 'waterfront/race/field-game.js' };
   // The kerb-parked cars: one file a model and tier, each material through the game's own parked
   // finish (waterfront/parked-detail.mjs parkedFinish: the paint white under each car's own tint,
   // the glass see-through, the cabin matt). The cars are whole here: nothing of a parked car turns.

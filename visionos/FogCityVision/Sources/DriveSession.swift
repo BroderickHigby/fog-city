@@ -91,6 +91,10 @@ final class DriveSession {
         var tier: Int
         /// The driver's name over the car, turned to the eye (race/field-game.js nameTag); in the world, not the car, as the game's sprite.
         let tag: Entity?
+        /// The body at the wheel, in the sprung body; seated by distance for the field's civilians (`byDistance`), always for the taxi's own driver.
+        let driver: Entity?
+        let driverByDistance: Bool
+        var seated: Bool
     }
     /// The rivals' name tags as loaded, one quad a driver (scene.json race.tags).
     private var tagQuads: Entity?
@@ -475,6 +479,18 @@ final class DriveSession {
                 say("could not load the rival \(id)'s \(other.file)")
             }
         }
+        // (the body at the wheel, the game's seated shape in the sprung body's frame; it casts no shadow of its own: it sits in the car's)
+        var driver: Entity?
+        if let seat = entry.driver {
+            if let f = try? FCMeshFile(contentsOf: dir.appendingPathComponent(seat.file)),
+               let e = try? FCMeshBuilder().entity(for: f, name: "rival-driver:\(id)") {
+                e.isEnabled = !seat.byDistance
+                body.addChild(e)
+                driver = e
+            } else {
+                say("could not load the rival \(id)'s driver \(seat.file)")
+            }
+        }
         var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
         for (tier, m) in models.sorted(by: { $0.key < $1.key }) {
             body.addChild(m)
@@ -499,7 +515,8 @@ final class DriveSession {
             world.addChild(e)
             tag = e
         }
-        let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1, tag: tag)
+        let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1, tag: tag,
+                           driver: driver, driverByDistance: entry.driver?.byDistance ?? false, seated: false)
         rivalCars[id] = car
         return car
     }
@@ -608,6 +625,10 @@ final class DriveSession {
                 car.models[car.tier]?.isEnabled = false
                 next.isEnabled = true
                 car.tier = tier
+            }
+            if let driver = car.driver, car.driverByDistance {
+                car.seated = view.seated(distance: d, was: car.seated)
+                if driver.isEnabled != car.seated { driver.isEnabled = car.seated }
             }
             if let tag = car.tag, let tags = manifest?.race?.tags {
                 let on = tags.shows(distance: d)
