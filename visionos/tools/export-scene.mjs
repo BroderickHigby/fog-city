@@ -1037,13 +1037,15 @@ export async function exportScene(id = 'embarcadero') {
   // (the driver's eyes: where the game's own seated driver has theirs, game-occupants.mjs)
   const driverEyes = await seatedDriverEyes(cabNode.extras.cabin);
   const wheelNode = (n) => ({ node: n.name, ...n.extras });
-  // The race's field (slice.race.field, the game's own): each rival's car is the fleet's mid model
-  // of its family (the tier the game draws from 32 m to 120 m; the headset's budget for up to seven
-  // cars) in the driver's paint, with the game's paint finish (taxi-lighting/fleet-materials.js
-  // fleetPaint) and dark glass. Wheels stay nodes, so the app turns them.
-  const rivals = [];
-  for (const entry of slice.race?.field ?? []) {
-    const source = RIVAL_VIEW.model(entry.model);
+  // The race's field (slice.race.field, the game's own): each rival's car is the fleet's middle model
+  // of its family in the driver's paint, with the game's paint finish (taxi-lighting/fleet-materials.js
+  // fleetPaint) and dark glass. Wheels stay nodes, so the app turns them. A rival in a family with
+  // tier files (race/field-game.js TIERED, createTieredView) is drawn as the game draws it: its
+  // close-up model within FIELD_VIEW.nearTier m of the camera, the middle one to midTier, the far
+  // one beyond, each in the driver's paint and with its wheels turning; `rivalView` carries those
+  // distances and the one past which the game draws no rival at all.
+  const { FIELD_VIEW, TIERED } = await import('../../waterfront/race/field-game.js');
+  const rivalModel = async (source, file, entry) => {
     const model = await readModel(source, { keepNodes: true });
     for (const m of model.materials) {
       if (m.name === 'paint') {
@@ -1056,14 +1058,24 @@ export async function exportScene(id = 'embarcadero') {
         Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), RIVAL_VIEW.darkGlass.opacity], baseTex: null, alpha: 'blend' });
       }
     }
-    const file = `rival-${entry.id}.fcm`;
     files.set(file, writeFCMesh({ ...model, meta: { kind: 'rival', id: entry.id } }));
-    rivals.push({
-      id: entry.id, key: entry.key, name: entry.name, file, source, paint: entry.paint,
+    return {
+      file, source,
       wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
       triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+    };
+  };
+  const rivals = [];
+  for (const entry of slice.race?.field ?? []) {
+    const mid = await rivalModel(RIVAL_VIEW.model(entry.model), `rival-${entry.id}.fcm`, entry);
+    const tiers = TIERED.has(entry.model) ? PARKED_MODELS.sources(entry.model) : null;
+    rivals.push({
+      id: entry.id, key: entry.key, name: entry.name, ...mid, paint: entry.paint,
+      ...(tiers?.near ? { near: await rivalModel(tiers.near, `rival-${entry.id}-near.fcm`, entry) } : {}),
+      ...(tiers && tiers.far !== tiers.mid ? { far: await rivalModel(tiers.far, `rival-${entry.id}-far.fcm`, entry) } : {}),
     });
   }
+  const rivalView = { nearTier: FIELD_VIEW.nearTier, midTier: FIELD_VIEW.midTier, hide: FIELD_VIEW.hide, source: 'waterfront/race/field-game.js' };
   // The kerb-parked cars: one file a model and tier, each material through the game's own parked
   // finish (waterfront/parked-detail.mjs parkedFinish: the paint white under each car's own tint,
   // the glass see-through, the cabin matt). The cars are whole here: nothing of a parked car turns.
@@ -1203,7 +1215,7 @@ export async function exportScene(id = 'embarcadero') {
     const cells = exportCells(slice.race, art), gate = exportGate(slice.race, createDriveCore(slice), art);
     files.set(cells.view.file, cells.file);
     files.set(gate.view.file, gate.file);
-    raceView = { rivals, cell: cells.view, gate: gate.view };
+    raceView = { rivals, rivalView, cell: cells.view, gate: gate.view };
     if (slice.race.arrows) {
       const arrows = exportArrows(slice.race, art);
       files.set(arrows.view.file, arrows.file);

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "a9dae24a8cb60a3a",
+ "sceneVersion": "33a8e635c0eebcdf",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20118,7 +20118,6 @@
     "name": "Dax",
     "file": "rival-dax.fcm",
     "source": "public/models/waterfront-fleet/riptide-spider.glb",
-    "paint": "#d4127a",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20141,7 +20140,41 @@
       "steer": false
      }
     ],
-    "triangles": 6759
+    "triangles": 6759,
+    "paint": "#d4127a",
+    "near": {
+     "file": "rival-dax-near.fcm",
+     "source": "public/models/waterfront-fleet/riptide-spider.lod0.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.335,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.335,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.355,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.355,
+       "steer": false
+      }
+     ],
+     "triangles": 29691
+    },
+    "far": {
+     "file": "rival-dax-far.fcm",
+     "source": "public/models/waterfront-fleet/riptide-spider.lod2.glb",
+     "wheels": [],
+     "triangles": 840
+    }
    },
    {
     "id": "priya",
@@ -20149,7 +20182,6 @@
     "name": "Priya Okonjo",
     "file": "rival-priya.fcm",
     "source": "public/models/waterfront-fleet/longshore-roadster.glb",
-    "paint": "#159994",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20172,7 +20204,41 @@
       "steer": false
      }
     ],
-    "triangles": 6810
+    "triangles": 6810,
+    "paint": "#159994",
+    "near": {
+     "file": "rival-priya-near.fcm",
+     "source": "public/models/waterfront-fleet/longshore-roadster.lod0.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.35,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.35,
+       "steer": false
+      }
+     ],
+     "triangles": 28611
+    },
+    "far": {
+     "file": "rival-priya-far.fcm",
+     "source": "public/models/waterfront-fleet/longshore-roadster.lod2.glb",
+     "wheels": [],
+     "triangles": 848
+    }
    },
    {
     "id": "moss",
@@ -20180,7 +20246,6 @@
     "name": "Moss Calder",
     "file": "rival-moss.fcm",
     "source": "public/models/waterfront-fleet/sedan.glb",
-    "paint": "#30333b",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20203,7 +20268,8 @@
       "steer": false
      }
     ],
-    "triangles": 6474
+    "triangles": 6474,
+    "paint": "#30333b"
    },
    {
     "id": "juno",
@@ -20211,7 +20277,6 @@
     "name": "Juno Reyes",
     "file": "rival-juno.fcm",
     "source": "public/models/waterfront-fleet/compact-hatch.glb",
-    "paint": "#9bc544",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20234,7 +20299,62 @@
       "steer": false
      }
     ],
-    "triangles": 6482
+    "triangles": 6482,
+    "paint": "#9bc544",
+    "near": {
+     "file": "rival-juno-near.fcm",
+     "source": "public/models/waterfront-fleet/compact-hatch.lod0.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.3,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.3,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.3,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.3,
+       "steer": false
+      }
+     ],
+     "triangles": 27110
+    },
+    "far": {
+     "file": "rival-juno-far.fcm",
+     "source": "public/models/waterfront-fleet/compact-hatch.lod2.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.3,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.3,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.3,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.3,
+       "steer": false
+      }
+     ],
+     "triangles": 896
+    }
    },
    {
     "id": "tobias",
@@ -20242,7 +20362,6 @@
     "name": "Tobias Wren",
     "file": "rival-tobias.fcm",
     "source": "public/models/waterfront-fleet/utility-suv.glb",
-    "paint": "#507191",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20265,7 +20384,62 @@
       "steer": false
      }
     ],
-    "triangles": 6528
+    "triangles": 6528,
+    "paint": "#507191",
+    "near": {
+     "file": "rival-tobias-near.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.lod0.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.365,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.365,
+       "steer": false
+      }
+     ],
+     "triangles": 29346
+    },
+    "far": {
+     "file": "rival-tobias-far.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.365,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.365,
+       "steer": false
+      }
+     ],
+     "triangles": 874
+    }
    },
    {
     "id": "lark",
@@ -20273,7 +20447,6 @@
     "name": "Lark Ainsley",
     "file": "rival-lark.fcm",
     "source": "public/models/waterfront-fleet/sedan.glb",
-    "paint": "#e57731",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20296,7 +20469,62 @@
       "steer": false
      }
     ],
-    "triangles": 6474
+    "triangles": 6474,
+    "paint": "#e57731",
+    "near": {
+     "file": "rival-lark-near.fcm",
+     "source": "public/models/waterfront-fleet/sedan.lod0.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.34,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.34,
+       "steer": false
+      }
+     ],
+     "triangles": 27334
+    },
+    "far": {
+     "file": "rival-lark-far.fcm",
+     "source": "public/models/waterfront-fleet/sedan.lod2.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.34,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.34,
+       "steer": false
+      }
+     ],
+     "triangles": 824
+    }
    },
    {
     "id": "wes",
@@ -20304,7 +20532,6 @@
     "name": "Wes Pemberton",
     "file": "rival-wes.fcm",
     "source": "public/models/waterfront-fleet/short-pickup.glb",
-    "paint": "#b52735",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20327,9 +20554,70 @@
       "steer": false
      }
     ],
-    "triangles": 6534
+    "triangles": 6534,
+    "paint": "#b52735",
+    "near": {
+     "file": "rival-wes-near.fcm",
+     "source": "public/models/waterfront-fleet/short-pickup.lod0.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.355,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.355,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.355,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.355,
+       "steer": false
+      }
+     ],
+     "triangles": 30106
+    },
+    "far": {
+     "file": "rival-wes-far.fcm",
+     "source": "public/models/waterfront-fleet/short-pickup.lod2.glb",
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.355,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.355,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.355,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.355,
+       "steer": false
+      }
+     ],
+     "triangles": 862
+    }
    }
   ],
+  "rivalView": {
+   "nearTier": 32,
+   "midTier": 120,
+   "hide": 420,
+   "source": "waterfront/race/field-game.js"
+  },
   "cell": {
    "file": "race-cell.fcm",
    "types": [
@@ -20378,12 +20666,24 @@
   "landmark-oracle-park.fcm": "54f7c6a1acfa487d725956f4208b60a7fee3890918e6154386ee35e689d4a083",
   "cab.fcm": "89b3581ca85f8758b984e76bed2b23093fd07d26416ea13476eb482e116dec4e",
   "rival-dax.fcm": "a9918beeb689547a0cf6ee37e79eb211effc620d507efc901ada4ff8685cf301",
+  "rival-dax-near.fcm": "1dbbc2eac86be50c44332c53fb253cd42c8c2f097332fc0582b164598b372144",
+  "rival-dax-far.fcm": "c984782b88e47769bbf7f8dd5ac969dfd2fa03f16d44d408d9b929703fefb4b1",
   "rival-priya.fcm": "de6d28856b767b0cc67614eb226459cc3ad132594e64552c7f1901a1536f4ecd",
+  "rival-priya-near.fcm": "6af77a7f357fcb7a121e5ed9a03283827fc34021d1a7f4249f5a88be5ddfb8e0",
+  "rival-priya-far.fcm": "66b43e25d26e72fb2f534d97e81fa05c129847c0a8d7b0fc0f29152f0e092148",
   "rival-moss.fcm": "1eeb4734682883605888c22927eb9f502194cb82782aac2b9f18d8a5324ea8be",
   "rival-juno.fcm": "52a862a2e592b5af41ccb6d6748fe8f4eb7813f8704e0b24521ee4502beab9b1",
+  "rival-juno-near.fcm": "855e1b1173ead3860134e8d0281882a31c2b4da92090084f6d80c63fb2752a1c",
+  "rival-juno-far.fcm": "27e36bf13a4068bec06b2ca97c938933e765405e837b313d97c9fecb54267219",
   "rival-tobias.fcm": "a53b8b60334b8a7384bcb2e7a9513f1c5b90f6780bfe09d3b093734402724ec9",
+  "rival-tobias-near.fcm": "9502d8ac40ad6ade39f7424e927fbd6e20031dbc18daf9d41525980717026461",
+  "rival-tobias-far.fcm": "0b14eb197844cdd7018afce76ff2ba4ffc0a3d5b31ce5857877381fb5cf929a9",
   "rival-lark.fcm": "0cbc1d004c13ef0f02ef05736140e5af0bbdda9bd617ffc30ae898c7d27bf4d5",
+  "rival-lark-near.fcm": "1e57dde56a119845ed24c86a1e00e4f4cfbc9d8b4afdf09dc6eb01d30d8bc223",
+  "rival-lark-far.fcm": "b7e276b043c2bcf8739a2b33b4cf1ecda24b1fee1c62ae03bb59d61fcc771413",
   "rival-wes.fcm": "8dac5eb80f2827f8b3e2931d415d407318edcba5bfc2e9a1d7431dc6f7aec57b",
+  "rival-wes-near.fcm": "25d3bfa06e84e817ee45dc14f802f9021fc9615720382ceac618426c42020efb",
+  "rival-wes-far.fcm": "baf1a452159486ffcfa721ecaa4861f5b288a63e4bda99c0e6150f9705486ad2",
   "parked-bay-crossover.fcm": "167eee38723ff9aa3aefa224c1fab727044fe29cf3b307a9caf945b3cf1c48c2",
   "parked-utility-suv-far.fcm": "c6a9bf5cc00aedd29b89afc9f1dbc4b3c49742bd86098bdfeb378b352f433892",
   "parked-bay-fastback.fcm": "784c768e55c65ecfef5ee604256d6afd2714dfe72af11a54fec30aa7eedc50d7",

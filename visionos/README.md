@@ -63,7 +63,10 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   gaps in seconds, "NOS +25", "Near miss +5", the banner, with the game's own `ordinal` and
   `raceClock`; the start chimes are the samples `race/start-chime.mjs` renders. The rival cars are
   the fleet's models (`public/models/waterfront-fleet`) in their drivers' paint through
-  `fleetPaint`, the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
+  `fleetPaint`, drawn by distance as `race/field-game.js` draws them: the close-up model within
+  32 m of the eye, the middle one to 120 m, the far one beyond and none past 420 m (its
+  `FIELD_VIEW` and `fieldTier`, on the ground distance; Moss's taxi keeps one model, as the
+  game draws it as a cab), the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
   `race/index.js` `finishGate`. The floating arrows are the game's waypoints: the exporter runs
   the game's own `race/waypoints-view.js` `createWaypoints` over the whole opening course against
   the real buildings (23 arrow gates over the road, and 23 chevron boards in rows at the bend by
@@ -1199,7 +1202,9 @@ The cloud cannot measure or judge these:
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
    seven may not keep time on the headset even on the game's own thread); the count and banner over the bonnet (2 m ahead, readable,
-   not in the way); the rival cars' paint and dark glass up close on the grid; the bottles'
+   not in the way); the rival cars' paint and dark glass up close on the grid, and whether
+   their change of model at 32 m and 120 m shows (each tiered rival carries three models, the
+   close-up ones 27,000 to 30,000 triangles); the bottles'
    glow and size; the chimes' level against the hum; Drift and NOS by look and pinch while
    steering, and on a controller; whether assisted Easy, Quick and Flat out feel right; the
    3, 2, 1 after Resume, and that pressing the Digital Crown or taking the headset off
@@ -1386,9 +1391,12 @@ quiet thump it keeps under each recording, and the grind of a wall or a panel sc
 The sign's knock is one of five rendered takes, so two signs struck at the same speed sound
 alike where the game varies each a little. The pavements' people walk beside the race only
 when asked (`-racePeople YES`), and there is no best-time ghost or leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not
-every frame. The rivals are the fleet's mid-detail models
-without head or brake lights (the game lights none on its tiered rival cars either; only
-Moss's taxi, which the game draws as a cab, has lamps there).
+every frame. The rival cars have
+no head or brake lights (the game lights none on its tiered rival cars either; only
+Moss's taxi, which the game draws as a cab, has lamps there), and a rival changes model at
+32 m and 120 m with no hysteresis, as the game's race does (the fleet's own tiers hold 3 to 6 m).
+The game seats a driver in five of the rival families' cars within 30 m (`FIELD_CABINS`); the
+app seats none, so every rival's glass is dark, as the game darkens a car with no driver.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt

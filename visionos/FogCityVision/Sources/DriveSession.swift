@@ -78,11 +78,17 @@ final class DriveSession {
     private var loadingCard: Entity?
     private var skyLight: Entity?
 
-    /// One of the race's other cars: the game's fleet model in its driver's paint, placed in the world as the cab is.
+    /// One of the race's other cars: the game's fleet model in its driver's paint, placed in the world
+    /// as the cab is; for a rival the game draws tiered, its close-up, middle and far models, the one
+    /// for its distance from the camera shown (race/field-game.js createTieredView). Every model's
+    /// wheels turn, so a change of model shows no jump in a wheel.
     private struct RivalCar {
         let chassis: Entity
         let body: Entity
         var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)]
+        /// The car's model at each tier it has its own (0 near, 1 middle, 2 far), and the one shown.
+        var models: [Int: Entity]
+        var tier: Int
     }
     /// The cars loaded so far, by the rival's id, and the ids racing now in the order of the core's poses.
     private var rivalCars: [String: RivalCar] = [:]
@@ -452,17 +458,31 @@ final class DriveSession {
         }
         let chassis = Entity(), body = Entity()
         chassis.name = "rival-chassis:\(id)"
-        body.addChild(model)
         chassis.addChild(body)
         chassis.isEnabled = false
-        model.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
+        var models: [Int: Entity] = [1: model]
+        // (the close-up and far models of a rival the game draws tiered; a file that does not load leaves the middle one in its place)
+        for (tier, other) in [(0, entry.near), (2, entry.far)] {
+            guard let other else { continue }
+            if let f = try? FCMeshFile(contentsOf: dir.appendingPathComponent(other.file)),
+               let m = try? FCMeshBuilder().entity(for: f, name: "rival:\(id):\(tier)") {
+                models[tier] = m
+            } else {
+                say("could not load the rival \(id)'s \(other.file)")
+            }
+        }
+        var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
+        for (tier, m) in models.sorted(by: { $0.key < $1.key }) {
+            body.addChild(m)
+            m.isEnabled = tier == 1
+            m.forEachModel { $0.components.set(GroundingShadowComponent(castsShadow: true)) }
+            for w in entry.drawn(at: tier).wheels {
+                if let e = m.findEntity(named: w.node) { wheels.append((e, e.transform, Float(w.radius), w.steer, 0)) }
+            }
+        }
         lightFromSky(chassis)
         world.addChild(chassis)
-        var wheels: [(entity: Entity, rest: Transform, radius: Float, steer: Bool, spin: Float)] = []
-        for w in entry.wheels {
-            if let e = model.findEntity(named: w.node) { wheels.append((e, e.transform, Float(w.radius), w.steer, 0)) }
-        }
-        let car = RivalCar(chassis: chassis, body: body, wheels: wheels)
+        let car = RivalCar(chassis: chassis, body: body, wheels: wheels, models: models, tier: 1)
         rivalCars[id] = car
         return car
     }
@@ -558,8 +578,21 @@ final class DriveSession {
         }
     }
 
-    private func place(_ id: String, _ pose: DrivePose, dt: Double) {
+    /// `eye`: the camera in the game's frame, which picks the model a tiered rival is drawn in and
+    /// hides one too far off to draw (race/field-game.js: by the distance on the ground); nil keeps both.
+    private func place(_ id: String, _ pose: DrivePose, dt: Double, eye: SIMD3<Double>? = nil) {
         guard var car = rivalCars[id] else { return }
+        if let eye, let view = manifest?.race?.rivalView {
+            let d = hypot(pose[.x] - eye.x, pose[.z] - eye.z)
+            let shown = view.shows(distance: d)
+            if car.body.isEnabled != shown { car.body.isEnabled = shown }
+            let want = view.tier(distance: d), tier = car.models[want] != nil ? want : 1
+            if tier != car.tier, let next = car.models[tier] {
+                car.models[car.tier]?.isEnabled = false
+                next.isEnabled = true
+                car.tier = tier
+            }
+        }
         car.chassis.transform = Transform(matrix: pose.chassisMatrix)
         car.body.transform = Transform(matrix: pose.bodyMatrix)
         let steer = Float(pose[.steer])
@@ -722,7 +755,7 @@ final class DriveSession {
             Self.show(roadChunks, roadCulling, x: x, z: z)
         }
         animateFalls(dt: dt)
-        for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0) }
+        for (i, pose) in out.rivals.enumerated() where i < racing.count { place(racing[i], pose, dt: running ? dt : 0, eye: e) }
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)

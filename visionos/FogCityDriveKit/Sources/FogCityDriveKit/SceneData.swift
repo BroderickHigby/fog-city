@@ -221,12 +221,46 @@ public struct SceneManifest: Decodable {
     /// drivers' paint, the game's NOS bottle and the gate at the line.
     public struct Race: Decodable {
         public struct Rival: Decodable {
+            /// A rival's car at a distance tier other than the middle one (the middle one is `file`).
+            public struct Tier: Decodable {
+                public var file: String
+                public var triangles: Int
+                public var wheels: [Cab.Wheel]
+            }
             public var id: String
             public var key: String
             public var name: String
             public var file: String
             public var paint: String
             public var wheels: [Cab.Wheel]
+            /// The close-up and far models, for a rival the game draws tiered (race/field-game.js
+            /// TIERED: a family with tier files); none for the others, drawn in the middle model.
+            public var near: Tier?
+            public var far: Tier?
+            /// The model file and wheels at a tier (RivalView.tier: 0 near, 1 middle, 2 far): the
+            /// middle model where the car has none of its own at that tier.
+            public func drawn(at tier: Int) -> (file: String, wheels: [Cab.Wheel]) {
+                if tier <= 0, let near { return (near.file, near.wheels) }
+                if tier >= 2, let far { return (far.file, far.wheels) }
+                return (file, wheels)
+            }
+        }
+        /// How far from the camera the game draws a rival in each model (race/field-game.js FIELD_VIEW):
+        /// the close-up one within `nearTier` m, the middle one within `midTier`, the far one beyond,
+        /// and none past `hide`. The distance is on the ground (x and z), as the game measures it.
+        public struct RivalView: Decodable, Equatable {
+            public var nearTier: Double
+            public var midTier: Double
+            public var hide: Double
+            public init(nearTier: Double, midTier: Double, hide: Double) {
+                self.nearTier = nearTier
+                self.midTier = midTier
+                self.hide = hide
+            }
+            /// The game's fieldTier: 0 near, 1 middle, 2 far.
+            public func tier(distance d: Double) -> Int { d < nearTier ? 0 : d < midTier ? 1 : 2 }
+            /// Whether the game draws a rival this far from the camera (`d < FIELD_VIEW.hide`).
+            public func shows(distance d: Double) -> Bool { d < hide }
         }
         public struct Cell: Decodable {
             public var file: String
@@ -247,6 +281,7 @@ public struct SceneManifest: Decodable {
             public var file: String
         }
         public var rivals: [Rival]
+        public var rivalView: RivalView?
         public var cell: Cell?
         public var gate: Gate?
         public var arrows: Arrows?

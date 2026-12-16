@@ -81,6 +81,37 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(scene.landmarks.contains { $0.id == "ferry-building" }, true)
     }
 
+    /// The race's rivals as the game's race/field-game.js draws them: the close-up model within 32 m
+    /// of the camera on the ground, the middle one to 120 m, the far one beyond, none past 420 m;
+    /// tiered for every family with tier files (all but Moss's taxi), each file in the scene with the
+    /// wheels the app turns (the numbers: tests/scene.spec-node.mjs, from field-game.js itself).
+    func testATieredRivalIsDrawnByItsDistanceAsTheGameDrawsIt() throws {
+        let race = try XCTUnwrap(try manifest().race, "the scene has the race")
+        let view = try XCTUnwrap(race.rivalView, "the scene has the game's field view")
+        XCTAssertEqual(view, SceneManifest.Race.RivalView(nearTier: 32, midTier: 120, hide: 420))
+        XCTAssertEqual([0, 31.99, 32, 80, 119.99, 120, 400].map { view.tier(distance: $0) }, [0, 0, 1, 1, 1, 2, 2])
+        XCTAssertTrue(view.shows(distance: 419.9))
+        XCTAssertFalse(view.shows(distance: 420))
+        XCTAssertEqual(race.rivals.filter { $0.near != nil && $0.far != nil }.map(\.id), ["dax", "priya", "juno", "tobias", "lark", "wes"])
+        for rival in race.rivals {
+            XCTAssertEqual(rival.drawn(at: 1).file, rival.file, rival.id)
+            XCTAssertEqual(rival.drawn(at: 0).file, rival.near?.file ?? rival.file, rival.id)
+            XCTAssertEqual(rival.drawn(at: 2).file, rival.far?.file ?? rival.file, rival.id)
+            for tier in [0, 2] {
+                let drawn = rival.drawn(at: tier)
+                let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(drawn.file))
+                for wheel in drawn.wheels {
+                    XCTAssertEqual(file.header.nodes.filter { $0.name == wheel.node }.count, 1, "\(drawn.file): one \(wheel.node)")
+                }
+            }
+            if let near = rival.near {
+                XCTAssertEqual(near.file, "rival-\(rival.id)-near.fcm")
+                XCTAssertEqual(near.wheels.map(\.node).sorted(), ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"], rival.id)
+                XCTAssertGreaterThan(near.triangles, 3 * (rival.far?.triangles ?? 0), rival.id)
+            }
+        }
+    }
+
     func testTheSliceTheAppDrawsMatchesTheScene() throws {
         let scene = try manifest()
         let slice = try SliceData.load(Paths.slice)

@@ -317,6 +317,39 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     assert.ok(hi > 1 && hi < 2.2 && back - front > 3.4 && back - front < 5.6, `${r.id} is ${(back - front).toFixed(2)} m long, ${hi.toFixed(2)} m tall`);
     assert.ok(r.triangles > 3000 && r.triangles < 9000, `${r.id} ${r.triangles} triangles for a headset`);
   }
+  // A rival in a family with tier files is drawn tiered, as race/field-game.js createTieredView draws
+  // it: the close-up and far models of the family (family-models.js vehicleFamilyTiers), each in the
+  // driver's paint with dark glass and its wheels as nodes; the others keep the middle model.
+  const { FIELD_VIEW, TIERED, fieldTier } = await import('../../waterfront/race/field-game.js');
+  const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
+  assert.deepEqual(race.rivalView, { nearTier: FIELD_VIEW.nearTier, midTier: FIELD_VIEW.midTier, hide: FIELD_VIEW.hide, source: 'waterfront/race/field-game.js' });
+  // (the tier a distance gives, by the scene's numbers as the app reads them, is the game's)
+  for (const d of [0, 31.99, 32, 80, 119.99, 120, 400]) assert.equal(['near', 'mid', 'far'][d < race.rivalView.nearTier ? 0 : d < race.rivalView.midTier ? 1 : 2], fieldTier(d), `${d} m`);
+  let tiered = 0;
+  for (const r of race.rivals) {
+    const model = FIELD.find((f) => f.id === r.id).model, sources = PARKED_MODELS.sources(model);
+    if (!TIERED.has(model)) { assert.equal(r.near, undefined, r.id); assert.equal(r.far, undefined, r.id); continue; }
+    tiered++;
+    assert.equal(r.near.source, sources.near, `${r.id}: the family's close-up file`);
+    assert.equal(r.far.source, sources.far, `${r.id}: the family's far file`);
+    assert.ok(r.near.triangles > 20000 && r.near.triangles < 35000 && r.far.triangles < 1500, `${r.id}: ${r.near.triangles} close up, ${r.far.triangles} far`);
+    for (const tier of [r.near, r.far]) {
+      const mesh = readFCMesh(fresh.files.get(tier.file));
+      assert.equal(tier.triangles, mesh.header.nodes.reduce((t, n) => t + n.parts.reduce((k, p) => k + p.indexCount / 3, 0), 0));
+      const paint = mesh.header.materials.find((m) => m.name === 'paint');
+      const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+      assert.equal('#' + paint.base.slice(0, 3).map((v) => srgb(v).toString(16).padStart(2, '0')).join(''), r.paint, `${tier.file} in the driver's paint`);
+      assert.ok(mesh.header.materials.filter((m) => /glass/.test(m.name)).every((m) => m.alpha === 'blend' && m.base[3] > 0.85), `${tier.file} glass is dark`);
+      // (the wheels the app turns: the close-up model's four, where the middle model's are; the far ones where the file has them)
+      for (const w of tier.wheels) {
+        assert.equal(mesh.header.nodes.filter((n) => n.name === w.node).length, 1, `${tier.file} ${w.node}`);
+        const mid = r.wheels.find((v) => v.node === w.node);
+        assert.ok(mid && Math.abs(mid.radius - w.radius) < 0.02, `${tier.file} ${w.node}`);
+      }
+    }
+    assert.deepEqual(r.near.wheels.map((w) => w.node).sort(), ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'], r.id);
+  }
+  assert.equal(tiered, 6, 'every rival but the taxi');
   // The bottle: the game's geometry, a node for each cell type in the slice's colour.
   const cells = readFCMesh(fresh.files.get(race.cell.file));
   assert.deepEqual(cells.header.nodes.map((n) => n.name), Object.keys(slice.race.cell.types));

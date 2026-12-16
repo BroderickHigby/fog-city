@@ -119,7 +119,7 @@ test('the race\'s pause and its NOS hint are still wired as waterfront/race/inde
   assert.ok(panels.includes('HoldButton(title: "Drift"'));
 });
 
-test('the race as drawn is still the web game\'s: rival cars, the NOS bottle and the finish gate', async () => {
+test('the race as drawn is still the web game\'s: rival cars and their tiers, the NOS bottle and the finish gate', async () => {
   const { RIVAL_VIEW, CELL_VIEW, GATE_VIEW } = await import('../tools/export-scene.mjs');
   const game = read('waterfront/race/field-game.js');
   assert.ok(game.includes(`export const DARK_GLASS = Object.freeze({ color: '${RIVAL_VIEW.darkGlass.color}', opacity: .92 });`), 'dark glass with no seated driver');
@@ -128,6 +128,14 @@ test('the race as drawn is still the web game\'s: rival cars, the NOS bottle and
   assert.equal(RIVAL_VIEW.model('taxi-sedan'), 'public/models/waterfront-fleet/sedan.glb');
   assert.ok(game.includes("if (o.material.name === 'paint') { o.material = fleetPaint(o.material); paints.push(o.material); }"), 'the paint material takes the driver\'s colour');
   assert.ok(game.includes("if (!cabin && /glass/.test(o.material.name))"), 'glass by material name');
+  // (a tiered rival's model by its distance from the camera on the ground, none past `hide`: the scene
+  // carries FIELD_VIEW's numbers, and the kit and the app read them as fieldTier and frame() do)
+  assert.ok(game.includes("export const fieldTier = (d, V = FIELD_VIEW) => (d < V.nearTier ? 'near' : d < V.midTier ? 'mid' : 'far');"));
+  assert.ok(game.includes('const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;') && game.includes('const on = d < FIELD_VIEW.hide;') && game.includes('c.view.setTier?.(d);'));
+  assert.ok(game.includes("for (const k of ['near', 'mid', 'far']) {") && game.includes('const tiers = await vehicleFamilyTiers(id);'));
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  assert.ok(kit.includes('public func tier(distance d: Double) -> Int { d < nearTier ? 0 : d < midTier ? 1 : 2 }') && kit.includes('public func shows(distance d: Double) -> Bool { d < hide }'));
+  assert.ok(app.includes('let d = hypot(pose[.x] - eye.x, pose[.z] - eye.z)') && app.includes('place(racing[i], pose, dt: running ? dt : 0, eye: e)'));
   const cells = read('waterfront/race/pickups-view.js');
   assert.ok(cells.includes(`const HOVER = .9;`) && CELL_VIEW.hover === .9, 'the bottle\'s height over the road');
   assert.ok(cells.includes(`const BOB = .05;`) && CELL_VIEW.bob === .05, 'its float');
