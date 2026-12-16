@@ -72,6 +72,8 @@ final class DriveSession {
     private var fareMarks: FareMarks?
     /// The fare's rider seated beside the driver while aboard (the game's occupants).
     private var cabRider: CabRider?
+    /// The F line's two streetcars in the median (the game's model; the drive says where).
+    private var streetcars: Streetcars?
     private var vignetteEntity: Entity?
     private var fadeEntity: Entity?
     private var pauseCard: Entity?
@@ -411,6 +413,18 @@ final class DriveSession {
                 } catch {
                     say("could not load the fare marks \(scene.file): \(error)")
                 }
+            }
+            // The F line's streetcars: the game's PCC car; the drive runs the line and says where each car is.
+            if let scene = manifest.streetcars, let listed = runner.sync({ $0.core.streetcars() }), let info = listed {
+                do {
+                    let cars = try Streetcars(scene: scene, info: info, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(cars.root)
+                    streetcars = cars
+                    say("\(info.cars.count) streetcars on the F line (\(info.legs.map(\.destination).joined(separator: " and ")))")
+                } catch {
+                    say("could not load the streetcar \(scene.file): \(error)")
+                }
+                await Task.yield()
             }
             let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
             let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
@@ -849,6 +863,7 @@ final class DriveSession {
         traffic?.update(out.traffic, dt: running ? dt : 0)
         people?.update(out.people, dt: running ? dt : 0)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
+        streetcars?.update(out.streetcars, viewer: e)
         cabRider?.update(out.frame)
         swingDoor(out.frame[.door])
         animateCells(frame: out.frame, dt: running ? dt : 0)

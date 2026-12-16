@@ -641,4 +641,6 @@ public struct DriveInfo: Decodable {
     public var parked: Int?
     /// How many cars the game's moving traffic has (DriveCore.traffic() lists them); 0 or nil from a core that runs none.
     public var traffic: Int?
+    /// How many of the F line's streetcars run in the median (DriveCore.streetcars() describes them); 0 or nil on a drive without the line.
+    public var streetcars: Int?
 }

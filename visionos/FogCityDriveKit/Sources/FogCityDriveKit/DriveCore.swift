@@ -223,6 +223,17 @@ public final class DriveCore {
         TrafficPoses.cars(packed: numbers("trafficPoses"))
     }
 
+    /// The F line's streetcars in the median: which cars, each leg's destination, where the game's
+    /// view shows them and how it swings their doors; nil on a drive without the line.
+    public func streetcars() -> StreetcarInfo? {
+        decoded(StreetcarInfo.self, "streetcars")
+    }
+
+    /// The streetcars as the last tick left them, in the order of streetcars().cars; none without the line.
+    public func streetcarPoses() -> [StreetcarPose] {
+        StreetcarPose.cars(packed: numbers("streetcarPoses"))
+    }
+
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
     /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
     /// races (the web game's localStorage: the NOS hint's record); a "store" event carries each change.

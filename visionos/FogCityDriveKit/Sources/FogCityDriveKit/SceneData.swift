@@ -482,6 +482,30 @@ public struct SceneManifest: Decodable {
         public var triangles: [String: Int]
     }
     public var fare: Fare?
+    /// The F line's streetcar (export-scene.mjs exportStreetcar): the web game's own procedural PCC car
+    /// (waterfront/streetcar/model.js buildCarParts, its colours on one palette picture), in the car's
+    /// frame (forward -z, the origin on the rail top under its middle): nodes `body`, `cabin` (its
+    /// furnishings, drawn only near the viewer), `door` (one folding leaf, its hinge at the origin; the
+    /// app places one for each jamb of `doors`) and a sign for each leg (`sign.nodes`).
+    public struct Streetcars: Decodable {
+        public struct Sign: Decodable {
+            /// Its height and its distance from the middle along the car (model.js signY, signZ), its size.
+            public var y: Double
+            public var z: Double
+            public var size: [Double]
+            /// The sign's node for each leg (StreetcarInfo.Leg.id).
+            public var nodes: [String: String]
+        }
+        public var file: String
+        public var source: String
+        public var halfWidth: Double
+        /// model.js DOORS: each door's jambs along the car and its side, [z0, z1, side].
+        public var doors: [[Double]]
+        public var sign: Sign
+        public var colours: Int
+        public var triangles: [String: Int]
+    }
+    public var streetcars: Streetcars?
     /// The fare's rider seated beside the driver while aboard (export-scene.mjs exportRiders): each
     /// body the web game can seat (waterfront/occupants RIDER_FILES), seated by the game's own code
     /// in the cab's curbside `seat`, in the cab's frame (a child of the cab's sprung body at no

@@ -121,6 +121,18 @@ export function createBridge(sliceText, options = {}) {
      * traffic().lamps.full) and its chassis in POSE_FIELDS order.
      */
     trafficPoses: () => core.trafficPacked(),
+    /**
+     * The F line's streetcars as JSON text ({ cars, legs: [{ id, destination }], view: { x, z, rangeM,
+     * cabinM }, doors: { swing, inset }, fields }; drive-core.mjs streetcarInfo), or "null" when the
+     * drive has none.
+     */
+    streetcars: () => JSON.stringify(core.streetcarInfo()),
+    /**
+     * The streetcars after the last tick (drive-core.mjs streetcarsPacked): STREETCAR_FIELDS for each
+     * car, in the order of streetcars().cars (its body's centre over the rail top, heading, pitch, its
+     * doors' opening, its leg's place in streetcars().legs).
+     */
+    streetcarPoses: () => core.streetcarsPacked(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /**

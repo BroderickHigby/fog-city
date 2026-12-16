@@ -45,6 +45,7 @@ jobs:
           node visionos/tools/capture-cabin-contact.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
           node visionos/tools/capture-footsteps.mjs --check
+          node visionos/tools/capture-streetcar-signs.mjs --check
           node visionos/tools/export-scene.mjs --check
           node visionos/tools/capture-scenery.mjs --check
       - name: Representative drive, opening race, bundle, scene and grounding tests
@@ -144,7 +145,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|drawing thread|passed|failed|error:" || true
+        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
       - name: Type-check the kit and the app against the visionOS SDK
         # The Intel image lists the visionOS SDK but has no visionOS destination, so compile with
         # swiftc directly: the kit as a module, then every app source against it.

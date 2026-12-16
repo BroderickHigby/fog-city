@@ -64,10 +64,14 @@ import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
+import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
+import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
+import { CAB_KEY as RAIL_CAB_KEY, initialState as railsAtStart, stepStreetcars, carPose as railCarPose, vehicleBox, nearbyBodies } from '../../waterfront/streetcar/service.mjs';
+import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 18;
+export const CORE_VERSION = 19;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -351,6 +355,39 @@ export const TRAFFIC_HEAD = 3;
 export const RIVAL_LAMPS = Object.freeze({ lastBrake: 0.1 });
 export const RIVAL_LAMP_FIELDS = Object.freeze(['stopNow', 'stop', 'reverse']);
 /**
+ * The F line's two streetcars in the Embarcadero's median (waterfront/streetcar), as its index.js
+ * glue runs the game's pure service and draws it. Mirrored because index.js is a three.js module;
+ * the drift guard holds its lines:
+ *  - `islandRamp`: index.js ISLAND_RAMP, the Washington St boarding island's edge as the tyres meet it;
+ *  - `viewPastM`: the cars are drawn while the viewer is within half the block and this far of its middle (view());
+ *  - `cabinM`: the cabin's furnishings are drawn for cars this close to the viewer (cabin/index.js CABIN_M, high quality);
+ *  - `doorSwing`: a door leaf's turn at full open (rad), `doorInset`: its hinge in from the car's side (draw()).
+ * streetcarsPacked() gives STREETCAR_FIELDS for each car: its body on its trucks (service.mjs
+ * carPose: centre over the rail top, compass heading, pitch), how far its doors are open (0 shut
+ * to 1; only at a terminal, `mode === 'dwell'`) and its leg (0 the run to Washington St, 1 back to
+ * the Ferry Building: which destination its signs show).
+ */
+export const STREETCARS = Object.freeze({ islandRamp: 0.24, viewPastM: 900, cabinM: 70, doorSwing: 1.45, doorInset: 0.02 });
+export const STREETCAR_FIELDS = Object.freeze(['x', 'y', 'z', 'heading', 'pitch', 'open', 'leg']);
+export const STREETCAR_LEGS = Object.freeze(['nb', 'sb']);
+
+/**
+ * index.js islandContact: the height over the road of the Washington St boarding island (0
+ * elsewhere), for the tyres (main.js tireHeight). As index.js writes it; the drift guard compares
+ * the two.
+ */
+export function islandContact(alignment, x, z) {
+  const I = RAIL_LAYOUT.island;
+  const p = alignment.frameWorld((I.a0 + I.a1) / 2, (I.inner + I.outer) / 2);
+  if (Math.abs(x - p.x) > 16 || Math.abs(z - p.z) > 16) return 0;
+  const { a, d } = railFrameLocal(alignment.ref, x, z, (I.a0 + I.a1) / 2);
+  const inA = Math.min(a - I.a0, I.a1 - a),
+    inD = Math.min(I.inner - d, d - I.outer);
+  const inside = Math.min(inA, inD);
+  if (inside < -STREETCARS.islandRamp / 2) return 0;
+  return I.height * Math.min(1, (inside + STREETCARS.islandRamp / 2) / STREETCARS.islandRamp);
+}
+/**
  * The people on the pavements as the web game's view draws them past its few skinned bodies
  * (waterfront/promenade/view.js, mirrored under a drift guard): the humanoid figure in full within
  * `lod0M` of the eye and the light one out to `farM`, at most `caps` of each at once
@@ -418,10 +455,17 @@ export function createDriveCore(source, options = {}) {
   // Embarcadero's junction trims).
   const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
   const surface = createDrivingSurface(roads, context?.lawns ?? slice.lawns);
-  // The tyre's height over the ground (main.js tireHeight, its street branch): a kerb, else the surface.
-  const tireHeight = (x, z) => curbs.contact(x, z) || surface.height(x, z);
-  const wetness = finite(options.wetness, 0);
   const harness = Boolean(options.harness);
+  // The F line in the Embarcadero's median (waterfront/streetcar index.js createStreetcars): the
+  // game's track over the slice's own roads and drawn ground (index.js: meshGroundHeight; the
+  // stops' muni records only name its platforms, and are left out). None in the headless race, nor
+  // on a slice without the line's reference street.
+  const rails = !harness && roads.edges?.some((e) => e.id === RAIL_LAYOUT.edge)
+    ? buildAlignment(roads, null, (x, z) => meshGroundHeight(world, x, z)) : null;
+  // The tyre's height over the ground (main.js tireHeight, its street branch): a kerb, else the
+  // Washington St boarding island (streetcars.contact), else the surface.
+  const tireHeight = (x, z) => curbs.contact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+  const wetness = finite(options.wetness, 0);
   const tyre = harness ? () => 0 : tireHeight;
   const ground = (x, z) => roadGround(world, x, z);
 
@@ -863,8 +907,8 @@ export function createDriveCore(source, options = {}) {
     for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
     return out;
   }
-  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the kerb cars). */
-  const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the streetcars, the kerb cars). */
+  const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -1069,6 +1113,10 @@ export function createDriveCore(source, options = {}) {
     traffic?.reset();
     standLamps();
     rivalLamps = [];
+    // (the streetcars stand at their terminals again, the track not held: main.js restart, after race.stop, streetcars.reset)
+    rail = rails ? railsAtStart(rails) : null;
+    railBodies = {};
+    railHeld = null;
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
     stood = [];
@@ -1130,6 +1178,8 @@ export function createDriveCore(source, options = {}) {
       traffic,
     }, raceOptions);
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
+    // (race/index.js at the grid: the streetcars that would enter the course wait short of it, rail-hold.mjs)
+    railHeld = rails ? railHoldFor(race.course) : null;
     if (race.course.opening) {
       const zones = courseKeepOut(race.course);
       fleet?.keepOut(zones);
@@ -1288,6 +1338,8 @@ export function createDriveCore(source, options = {}) {
     let obstacles = harness ? [] : obstaclesNear(car);
     if (fleet) obstacles.push(...fleet.nearby(car));
     if (traffic) obstacles.push(...traffic.nearby(car));
+    // (main.js nearbyObjects: the streetcars after the traffic; the bodies the cab meets kept for their update)
+    obstacles.push(...railsNear(car, true));
     if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
     // (main.js step: `race.filter` over what is near the car: after a put-back the race lets it through other cars for its grace)
     if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
@@ -1306,6 +1358,8 @@ export function createDriveCore(source, options = {}) {
     // field's cars as to the player's: race-traffic.mjs yieldToRacers hands them to traffic.update
     // as its `others`.)
     traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
+    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)
+    stepRails(contacts);
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
     stepLamps();
     // (and the race's cars' lamps, as race/index.js's frame hands each view its brake)
@@ -1578,6 +1632,80 @@ export function createDriveCore(source, options = {}) {
     if (!race) return [];
     return race.rivals.flatMap((_, i) => { const l = rivalLamps[i]; return l ? [l.now, l.brake, l.reverse] : [0, 0, 0]; }).map((v) => finite(v));
   }
+
+  // The streetcars' service (service.mjs) as index.js runs it: its state, the bodies the cab met
+  // this tick (nearby), and a race's hold on the track (setHold; race/index.js holds the rails from
+  // the grid to the race's end with rail-hold.mjs railHoldFor(course), here for as long as the race runs).
+  let rail = rails ? railsAtStart(rails) : null, railBodies = {}, railHeld = null;
+  /**
+   * How far from the block's middle a streetcar can meet anything: a car looks for what is in its
+   * way (service.mjs obstruction) only where it will sweep the front slice of its body along its
+   * own leg (physics.mjs clearAhead: a slice 2.5 m long and the car wide, 0.15 m of margin), so
+   * never past the farthest point of the legs' paths and that slice's half diagonal. A vehicle
+   * meets it when its box, where it is now or where it will be within the look ahead
+   * (SERVICE.lookahead), reaches that far: past it, the vehicle changes nothing and is left out.
+   */
+  const railReach = rails ? (() => {
+    const middle = rails.frameWorld((RAIL_LAYOUT.south + RAIL_LAYOUT.north) / 2, (RAIL_LAYOUT.nb + RAIL_LAYOUT.sb) / 2);
+    let far = 0;
+    for (const leg of Object.values(rails.legs)) for (let i = 0; i < leg.path.x.length; i++) far = Math.max(far, Math.hypot(leg.path.x[i] - middle.x, leg.path.z[i] - middle.z));
+    return { x: middle.x, z: middle.z, m: far + Math.hypot(1.25, RAIL_SPEC.car.width / 2) + 0.15 + 0.5, lookS: Math.max(...RAIL_SERVICE.lookahead) };
+  })() : null;
+  /**
+   * index.js nearby: each car within reach of the point as its ImpactBody's circles, and the poles
+   * and bumpers. The cab's own call keeps the bodies for the next update, as service.mjs asks
+   * ("contacts are answered with the same body the cab saw"); a rival's is only looked at. (The
+   * game's nearby keeps the last caller's: its race steps before the cab looks, so the cab's stand,
+   * but a cab's shove of a parked or moving car in the same tick asks again for the people near it.)
+   */
+  function railsNear(point, keep = false) {
+    if (!rail) return [];
+    const near = nearbyBodies(rails, rail, point);
+    if (keep) railBodies = near.bodies;
+    return near.circles;
+  }
+  /**
+   * index.js update, after the traffic (main.js step): the cab's contacts this tick, the cab and the
+   * moving traffic as vehicleBox boxes (main.js railVehicles: traffic.vehicles; no stray or parked
+   * taxi here; the race's cars are not among them in the game either), the race's hold.
+   */
+  function stepRails(contacts) {
+    if (!rail) return;
+    const vehicles = [vehicleBox(RAIL_CAB_KEY, car)];
+    // (the traffic across the city, less the cars too far from the block for any streetcar to
+    // meet this tick, which change nothing: railReach)
+    for (const v of traffic?.vehicles ?? []) {
+      if (!v?.state) continue;
+      const box = vehicleBox(v.id, v.state, v.model?.dimensions);
+      if (Math.hypot(box.x - railReach.x, box.z - railReach.z) <= railReach.m + Math.hypot(box.hl, box.hw) + railReach.lookS * Math.hypot(box.vx, box.vz)) vehicles.push(box);
+    }
+    rail = stepStreetcars(rails, rail, { contacts, bodies: railBodies, vehicles, driven: null, held: race ? railHeld : null });
+    railBodies = {};
+  }
+  /** STREETCAR_FIELDS for each car after the last tick (index.js draw: carPose, the doors open only at a terminal), or none without the line. */
+  function streetcarsPacked() {
+    if (!rail) return [];
+    return rail.cars.flatMap((c) => {
+      const p = railCarPose(rails, c);
+      return [p.x, p.y, p.z, p.heading, p.pitch, c.mode === 'dwell' ? c.door : 0, STREETCAR_LEGS.indexOf(c.leg)];
+    }).map((v) => finite(v));
+  }
+  /**
+   * The streetcars as the app sets them up, or null without the line: the cars' ids, each leg's
+   * destination (the signs' words; the order of a packed `leg`), where the view shows them (the
+   * block's middle and the range past it: index.js view) and the cabin's range, the doors' swing.
+   */
+  function streetcarInfo() {
+    if (!rail) return null;
+    const middle = rails.frameWorld((RAIL_LAYOUT.south + RAIL_LAYOUT.north) / 2, (RAIL_LAYOUT.nb + RAIL_LAYOUT.sb) / 2);
+    return {
+      source: 'waterfront/streetcar', cars: rail.cars.map((c) => c.id),
+      legs: STREETCAR_LEGS.map((id) => ({ id, destination: rails.legs[id].destination })),
+      view: { x: middle.x, z: middle.z, rangeM: (RAIL_LAYOUT.north - RAIL_LAYOUT.south) / 2 + STREETCARS.viewPastM, cabinM: STREETCARS.cabinM },
+      doors: { swing: STREETCARS.doorSwing, inset: STREETCARS.doorInset },
+      fields: STREETCAR_FIELDS,
+    };
+  }
   /** A car's stop lamp lens as the game lights it (fleet.js adopt update: `mat.emissiveIntensity = stopTail(...)`). */
   const lampGlow = (i) => stopTail(lamps[i].tail, lamps[i].brake, FLEET_EMISSIVE.tail, FLEET_EMISSIVE.brake);
   /**
@@ -1660,6 +1788,8 @@ export function createDriveCore(source, options = {}) {
       traffic: traffic?.vehicles.length ?? 0,
       // (and how many people populate() put on the pavements)
       people: crowd?.people.length ?? 0,
+      // (the F line's streetcars in the median: streetcarInfo describes them)
+      streetcars: rail?.cars.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
     reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
@@ -1679,7 +1809,10 @@ export function createDriveCore(source, options = {}) {
      * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
-    trafficInfo, trafficPacked,
+    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked,
+    /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
+    get streetcars() { return rail; },
+    rails,
     /** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
     hiddenTraffic: () => race?.hidden.size ?? 0,
     /** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */

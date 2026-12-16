@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "7d5c1d3cbe5da183",
+ "sceneVersion": "a7df3a030d302797",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18433,6 +18433,55 @@
    "stand-in-rider": 760
   }
  },
+ "streetcars": {
+  "file": "streetcar.fcm",
+  "source": "waterfront/streetcar/model.js",
+  "cabinSource": "waterfront/streetcar/cabin/furnish.js",
+  "signs": "waterfront/streetcar/model.js signTexture",
+  "halfWidth": 1.37,
+  "doors": [
+   [
+    -5.70507,
+    -4.41336,
+    1
+   ],
+   [
+    -0.66739,
+    0.66739,
+    1
+   ],
+   [
+    -0.66739,
+    0.66739,
+    -1
+   ],
+   [
+    4.41336,
+    5.70507,
+    -1
+   ]
+  ],
+  "sign": {
+   "y": 2.4,
+   "z": 7.38645,
+   "size": [
+    1.3,
+    0.26
+   ],
+   "nodes": {
+    "nb": "sign-nb",
+    "sb": "sign-sb"
+   }
+  },
+  "colours": 27,
+  "triangles": {
+   "body": 4588,
+   "cabin": 4864,
+   "door": 72,
+   "sign-nb": 2,
+   "sign-sb": 2
+  }
+ },
  "rider": {
   "source": "waterfront/occupants",
   "seat": "rearRight",
@@ -20904,6 +20953,7 @@
   "audio/contact/sign-knock-4.wav": "50b3bf170645ca224d6361e493e498f9adf258e826c970c8cc310ac79abe93c4",
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
   "fare-marks.fcm": "fa5b7a89ee8ef7568f8d82640140c5a1e4af6bcfdb8a586ca817b2f594733825",
+  "streetcar.fcm": "81ac6e256db5c1c38ca88a9c492cd2102a0586753907dd7463a3a9b0eb44a168",
   "rider-Female_Adult_01.fcm": "bacc26058dcc73ce75897cbcd1e2c49b2d7bb99429346cf9fd86252758de4633",
   "rider-Female_Adult_03.fcm": "e4c40d201c23707df181e7926340b098d1cc6b4f1bfa0c99bf42bde924f3c8b5",
   "rider-Female_Adult_05.fcm": "b855b6abebb4d8a7dfd6c41e4eb0755af635938cd9e7023daa615755edf5fd38",

@@ -50,6 +50,9 @@ import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
 import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
 import { seatedRiders, seatedDriverEyes, seatedDriver, RIDER_FILES, riderFileFor, HAIR_ALPHA_CUT } from './game-occupants.mjs';
+import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
+import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
+import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -985,6 +988,93 @@ export function exportFareMarks() {
 }
 
 /**
+ * How index.js finishes the streetcar's parts (its materials, mirrored under a drift guard): the
+ * vertex-coloured paint (body and door leaves), metal and cabin in their roughness and metal, the
+ * glass one tint, clear and lightly reflecting, drawn from both sides, and the lights unlit.
+ * (The glass's and the cabin's glow are 0 in clear weather, the drive's.)
+ */
+export const STREETCAR_FINISH = Object.freeze({
+  paint: { roughness: 0.38, metalness: 0.08 },
+  metal: { roughness: 0.55, metalness: 0.55 },
+  cabin: { roughness: 0.78, metalness: 0.04 },
+  glass: { color: '#4d6168', roughness: 0.06, metalness: 0.25, opacity: 0.3 },
+});
+/** The palette picture's side, in texels: one texel for each of the streetcar's colours. */
+const STREETCAR_PALETTE = 16;
+
+/**
+ * The F line's streetcar as the game builds it (waterfront/streetcar/model.js buildCarParts, run
+ * here as it stands: a procedural PCC car, every face coloured by its vertices) with its cabin's
+ * furnishings (cabin/furnish.js buildCabin) and its destination signs (the game's canvases, as
+ * capture-streetcar-signs.mjs took them): nodes `body` (paint, glass, metal, lights), `cabin`,
+ * `door` (one folding leaf, hinged at its origin; the app places eight on each car as index.js
+ * does) and `sign-<leg>` (model.js's sign quad for each leg's destination). RealityKit has no
+ * vertex colours: each colour is a texel of one small palette picture, read unfiltered.
+ */
+function exportStreetcar() {
+  const signs = readStreetcarSigns();
+  if (!signs) throw new Error('no streetcar signs: run node visionos/tools/capture-streetcar-signs.mjs');
+  const parts = buildCarParts(), cabin = buildCabin();
+  const colours = new Map();
+  const texel = (r, g, b) => {
+    const seen = new Color(...[r, g, b].map((c) => Math.min(1, Math.max(0, c)))).convertLinearToSRGB();
+    const key = [seen.r, seen.g, seen.b].map((c) => Math.round(c * 255)).join(',');
+    if (!colours.has(key)) colours.set(key, colours.size);
+    if (colours.size > STREETCAR_PALETTE * STREETCAR_PALETTE) throw new Error('streetcar palette full');
+    return colours.get(key);
+  };
+  const images = [{ bytes: null, mime: 'image/png', name: 'streetcar-palette' }];
+  /** A model.js Mesh (flat arrays of positions, normals and linear colours, three a vertex) as a part on the palette. */
+  const palettePart = (mesh, material) => {
+    const positions = [], normals = [], uvs = [];
+    for (let i = 0; i < mesh.p.length / 3; i++) {
+      positions.push(round(mesh.p[3 * i], 5), round(mesh.p[3 * i + 1], 5), round(mesh.p[3 * i + 2], 5));
+      normals.push(round(mesh.n[3 * i], 5), round(mesh.n[3 * i + 1], 5), round(mesh.n[3 * i + 2], 5));
+      const t = texel(mesh.c[3 * i], mesh.c[3 * i + 1], mesh.c[3 * i + 2]);
+      uvs.push(round(((t % STREETCAR_PALETTE) + 0.5) / STREETCAR_PALETTE, 6), round(1 - (Math.floor(t / STREETCAR_PALETTE) + 0.5) / STREETCAR_PALETTE, 6));
+    }
+    return { material, positions, normals, uvs, indices: Array.from({ length: positions.length / 3 }, (_, i) => i) };
+  };
+  const palette = (name, finish, extra = {}) => plainMaterial(name, [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', roughness: finish.roughness, metallic: finish.metalness, ...extra });
+  const F = STREETCAR_FINISH;
+  const materials = [
+    palette('streetcar-paint', F.paint), palette('streetcar-metal', F.metal), palette('streetcar-cabin', F.cabin),
+    plainMaterial('streetcar-lights', [1, 1, 1], { baseTex: 0, filter: 'nearest', wrap: 'clamp', unlit: true }),
+    { ...plainMaterial('streetcar-glass', linear(F.glass.color), { roughness: F.glass.roughness, metallic: F.glass.metalness, alpha: 'blend', doubleSided: true }), base: [...linear(F.glass.color), F.glass.opacity] },
+  ];
+  const [paint, metal, furnish, lights, glass] = materials.keys();
+  // (the glass's own colours are not drawn: index.js's glass material takes no vertex colours)
+  const glassPart = (mesh) => { const q = palettePart(mesh, glass); delete q.uvs; q.uvs = null; return q; };
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const nodes = [
+    { name: 'body', parent: -1, matrix: flat, extras: null, parts: [palettePart(parts.paint, paint), glassPart(parts.glass), palettePart(parts.metal, metal), palettePart(parts.lights, lights)] },
+    { name: 'cabin', parent: -1, matrix: flat, extras: null, parts: [palettePart(cabin, furnish)] },
+    { name: 'door', parent: -1, matrix: flat, extras: null, parts: [palettePart(parts.door, paint)] },
+  ];
+  // (index.js: a PlaneGeometry of signSize for each leg, its own picture, unlit)
+  for (const leg of signs.record.legs) {
+    const image = images.push({ bytes: signs.files.get(`sign-${leg.id}.png`), mime: 'image/png', name: `streetcar-sign-${leg.id}` }) - 1;
+    const m = materials.push(plainMaterial(`streetcar-sign-${leg.id}`, [1, 1, 1], { baseTex: image, unlit: true, wrap: 'clamp' })) - 1;
+    nodes.push({ name: `sign-${leg.id}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(new PlaneGeometry(...parts.signSize), m)] });
+  }
+  const rgb = new Uint8Array(STREETCAR_PALETTE * STREETCAR_PALETTE * 3);
+  for (const [key, i] of colours) rgb.set(key.split(',').map(Number), i * 3);
+  images[0].bytes = encodePNG(STREETCAR_PALETTE, STREETCAR_PALETTE, 3, rgb);
+  const triangles = (node) => node.parts.reduce((t, q) => t + q.indices.length / 3, 0);
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'streetcar' } }),
+    view: {
+      file: 'streetcar.fcm', source: 'waterfront/streetcar/model.js', cabinSource: 'waterfront/streetcar/cabin/furnish.js', signs: 'waterfront/streetcar/model.js signTexture',
+      halfWidth: STREETCAR_HW,
+      doors: STREETCAR_DOORS.map(([z0, z1, side]) => [round(z0, 5), round(z1, 5), side]),
+      sign: { y: parts.signY, z: round(parts.signZ, 5), size: parts.signSize, nodes: Object.fromEntries(signs.record.legs.map((l) => [l.id, `sign-${l.id}`])) },
+      colours: colours.size,
+      triangles: Object.fromEntries(nodes.map((n) => [n.name, triangles(n)])),
+    },
+  };
+}
+
+/**
  * A body as the game seats it (game-occupants.mjs: `b.file` and its drawn `skins`, in the car body's
  * frame) as one FCMesh node `node`: the GLB's own materials and pictures, the seated shape the
  * game's, drawn from both sides and the hair cut at HAIR_ALPHA_CUT as the game's compacted crowd
@@ -1429,6 +1519,9 @@ export async function exportScene(id = 'embarcadero') {
   // A taxi shift's stop and chevrons (markers.js): where each is is the drive's (fareMarks)
   const fareMarks = exportFareMarks();
   files.set(fareMarks.view.file, fareMarks.file);
+  // The F line's two streetcars in the median (waterfront/streetcar)
+  const streetcar = exportStreetcar();
+  files.set(streetcar.view.file, streetcar.file);
   // The fare's rider seated beside the driver while aboard (waterfront/occupants); whose look the
   // rider has is the drive's (the frame's riderLook)
   const seatedRider = await exportRiders(cabNode.extras.cabin, figures ? JSON.parse(readFileSync(peopleFile, 'utf8')).count : 0, figures?.riders?.length ?? 0);
@@ -1472,6 +1565,7 @@ export async function exportScene(id = 'embarcadero') {
     people: peopleView,
     cones,
     fare: fareMarks.view,
+    streetcars: streetcar.view,
     rider: seatedRider.view,
     race: raceView,
     files: hashes,

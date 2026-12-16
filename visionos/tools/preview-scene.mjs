@@ -45,12 +45,18 @@ if (args.includes('--race')) {
   for (let i = 0; i < 60 * 400 && frame[21] < target; i++) frame = bridge.tick(MODES.assist, 14, 0, 0, 0);
 }
 const pose = Object.fromEntries(bridge.pose(1, 1 / 60).map((v, i) => [POSE_FIELDS[i], v]));
+// the F line's streetcars where the core has them now (--tram=<0|1>: a camera beside that car's right side)
+const trams = JSON.parse(bridge.streetcars());
+const tramPacked = bridge.streetcarPoses();
+const streetcars = trams ? trams.cars.map((id, i) => ({ id, ...Object.fromEntries(trams.fields.map((k, j) => [k, tramPacked[i * trams.fields.length + j]])) })) : [];
+const tram = args.find((a) => a.startsWith('--tram='))?.split('=')[1] ?? null;
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.fcm': 'application/octet-stream' };
 const page = `<!doctype html><html><body style="margin:0;background:#000">
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
 <script type="module">
 import * as T from 'three';
+const streetcars = ${JSON.stringify(streetcars)}, trams = ${JSON.stringify(trams)}, tram = ${JSON.stringify(tram)};
 const pose = ${JSON.stringify(pose)}, look = ${opt('look', 0)} * Math.PI / 180, chase = ${chase}, rivals = ${JSON.stringify(rivals)}, cells = ${JSON.stringify(cells)}, arrows = ${JSON.stringify(arrows)}, watch = ${JSON.stringify(watch)};
 const dir = '/visionos/FogCityVision/Resources/Scene/embarcadero/';
 const scene = JSON.parse(await (await fetch(dir + 'scene.json')).text());
@@ -154,6 +160,24 @@ if (arrows && scene.race?.arrows) {
   arrows.gates.forEach((g, i) => { if (arrows.next >= 0 && i >= arrows.next) stand(quads[i === arrows.next ? 'gate-next' : 'gate-later'], g); });
   for (const b of arrows.boards) stand(quads.board, b, b.side);
 }
+// the streetcars, placed as streetcar/index.js draw() places them: the body on its trucks, the door
+// leaves on their hinges, each end's sign for the car's leg
+const tramGroups = [];
+if (streetcars.length && scene.streetcars) {
+  const v = scene.streetcars, parts = Object.fromEntries((await loadFCM(v.file)).map((o) => [o.name, o]));
+  for (const o of Object.values(parts)) o.removeFromParent();
+  const place = (o, car, x, y, z, turn) => { const c = o.clone(); c.matrixAutoUpdate = true; c.position.set(x, y, z); c.rotation.y = turn; car.add(c); };
+  for (const c of streetcars) {
+    const car = new T.Group(); world.add(car); tramGroups.push(car);
+    car.position.set(c.x, c.y, c.z); car.rotation.set(c.pitch, -c.heading, 0, 'YXZ');
+    place(parts.body, car, 0, 0, 0, 0); place(parts.cabin, car, 0, 0, 0, 0);
+    v.doors.forEach(([z0, z1, side]) => {
+      const angle = (side > 0 ? c.open : 0) * trams.doors.swing;
+      for (const leaf of [0, 1]) place(parts.door, car, side * (v.halfWidth - trams.doors.inset), 0, leaf ? z1 : z0, side > 0 ? (leaf ? Math.PI + angle : -angle) : leaf ? Math.PI - angle : angle);
+    });
+    for (const end of [-1, 1]) place(parts[v.sign.nodes[trams.legs[c.leg].id]], car, 0, v.sign.y, end * v.sign.z, end < 0 ? Math.PI : 0);
+  }
+}
 world.updateMatrixWorld(true);
 const camera = new T.PerspectiveCamera(chase ? 60 : 90, 1280 / 800, 0.05, 20000);
 const eye = new T.Vector3(...scene.cab.eye);
@@ -166,6 +190,12 @@ if (watch && rivalChassis[watch]) {
   // beside the watched car's left front, looking in at the driver's seat
   const ch = rivalChassis[watch], at = ${args.includes('--behind')} ? new T.Vector3(1.6, 1.5, 6.5) : new T.Vector3(-3.2, 1.7, -1.6), to = ${args.includes('--behind')} ? new T.Vector3(0, 0.7, 1.5) : new T.Vector3(-0.35, 1.0, 0.1);
   ch.localToWorld(at); ch.localToWorld(to); camera.fov = 60; camera.updateProjectionMatrix();
+  camera.position.copy(at); camera.lookAt(to);
+}
+if (tram !== null && tramGroups[Number(tram)]) {
+  // beside the car's right (the platform side, where its doors open), a little ahead of its middle
+  const car = tramGroups[Number(tram)], at = new T.Vector3(7, 2.2, -9), to = new T.Vector3(0, 1.6, -1);
+  car.localToWorld(at); car.localToWorld(to); camera.fov = 60; camera.updateProjectionMatrix();
   camera.position.copy(at); camera.lookAt(to);
 }
 renderer.render(world, camera);

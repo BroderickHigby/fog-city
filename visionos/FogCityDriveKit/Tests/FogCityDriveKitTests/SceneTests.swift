@@ -173,6 +173,55 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(corners.map { abs($0.y) }.max() ?? 0, 0.245, accuracy: 1e-6, "and 0.49 m tall")
     }
 
+    /// The F line's streetcar as the game builds it (model.js buildCarParts, cabin/furnish.js): the
+    /// body with its glass, metal and lamps, the cabin, one door leaf the app places eight times and
+    /// a sign for each leg the drive runs, its colours on one palette read unfiltered, its glass
+    /// clear and lightly tinted from both sides. The doors are model.js's DOORS.
+    func testTheStreetcarIsTheGamesCarWithItsDoorsAndSigns() throws {
+        let scene = try XCTUnwrap(try manifest().streetcars, "the scene has the streetcar")
+        XCTAssertEqual(scene.source, "waterfront/streetcar/model.js")
+        XCTAssertEqual(scene.halfWidth, 1.37, accuracy: 1e-9)
+        XCTAssertEqual(scene.doors.count, 4)
+        XCTAssertEqual(scene.doors.filter { $0.count == 3 && $0[2] > 0 }.count, 2, "two doors on the platform side")
+        XCTAssertEqual(scene.doors.first?[0] ?? 0, -5.70507, accuracy: 1e-9)
+        XCTAssertEqual(scene.sign.y, 2.4, accuracy: 1e-9)
+        XCTAssertEqual(scene.sign.z, 7.38645, accuracy: 1e-9)
+        XCTAssertEqual(scene.sign.size, [1.3, 0.26])
+        let info = try XCTUnwrap(DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice).streetcars())
+        XCTAssertEqual(Set(scene.sign.nodes.keys), Set(info.legs.map(\.id)), "a sign for every leg the drive runs")
+        let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.file))
+        XCTAssertEqual(file.header.kind, "streetcar")
+        let names = file.header.nodes.map(\.name)
+        XCTAssertEqual(Set(names), Set(["body", "cabin", "door"] + scene.sign.nodes.values))
+        for node in file.header.nodes {
+            XCTAssertEqual(node.parts.reduce(0) { $0 + $1.indexCount / 3 }, scene.triangles[node.name], node.name)
+        }
+        XCTAssertGreaterThan(scene.triangles["body"] ?? 0, 4000)
+        XCTAssertGreaterThan(scene.triangles["cabin"] ?? 0, 4000)
+        let body = try XCTUnwrap(file.header.nodes.first { $0.name == "body" })
+        let materials = body.parts.map { file.header.materials[$0.material] }
+        XCTAssertEqual(materials.map(\.name), ["streetcar-paint", "streetcar-glass", "streetcar-metal", "streetcar-lights"])
+        XCTAssertEqual(materials[0].filter, "nearest", "the colours a palette")
+        XCTAssertEqual(materials[1].alpha, "blend")
+        XCTAssertEqual(materials[1].doubleSided, true)
+        XCTAssertEqual(materials[1].base.count, 4)
+        XCTAssertEqual(materials[1].base[3], 0.3, accuracy: 1e-6, "index.js's glass opacity")
+        XCTAssertNil(body.parts[1].uvs, "the glass takes none of the palette")
+        XCTAssertEqual(materials[3].unlit, true, "the lamps unlit")
+        // (the car stands on its trucks: its floor a little over the rail top, its roof about 3 m up)
+        let low = body.parts.map { $0.min[1] }.min() ?? 0, high = body.parts.map { $0.max[1] }.max() ?? 0
+        XCTAssertLessThan(low, 0.6)
+        XCTAssertGreaterThan(high, 2.8)
+        for (leg, name) in scene.sign.nodes {
+            let sign = try XCTUnwrap(file.header.nodes.first { $0.name == name }, leg)
+            let material = file.header.materials[sign.parts[0].material]
+            XCTAssertEqual(material.unlit, true, leg)
+            let picture = try XCTUnwrap(material.baseTex, leg)
+            XCTAssertEqual(file.header.images[picture].mime, "image/png", leg)
+            XCTAssertGreaterThan(file.imageData(picture).count, 1000, "\(leg): the game's sign canvas")
+        }
+    }
+
     func testTheSliceTheAppDrawsMatchesTheScene() throws {
         let scene = try manifest()
         let slice = try SliceData.load(Paths.slice)
@@ -312,6 +361,19 @@ final class SceneTests: XCTestCase {
         let city = try builder.entity(for: FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.city.file)), name: "city")
         print("city: \(city.children.count) chunks, \(builder.stats.triangles) triangles, \(builder.stats.materials) materials in \(String(format: "%.2f", Date().timeIntervalSince(t0))) s")
         XCTAssertEqual(city.children.count, scene.city.chunks)
+    }
+
+    @MainActor
+    func testRealityKitBuildsTheStreetcar() throws {
+        try requireRealityKit()
+        let scene = try XCTUnwrap(try manifest().streetcars)
+        let builder = FCMeshBuilder()
+        let car = try builder.entity(for: FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.file)), name: "streetcar")
+        for name in ["body", "cabin", "door"] + scene.sign.nodes.values.sorted() { XCTAssertNotNil(car.findEntity(named: name), name) }
+        let bounds = try XCTUnwrap(car.findEntity(named: "body")).visualBounds(relativeTo: nil)
+        XCTAssertEqual(bounds.extents.x, 2.74, accuracy: 0.3, "the car's width")
+        XCTAssertGreaterThan(bounds.extents.z, 14, "and its length")
+        print("streetcar: \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures")
     }
     #endif
 }

@@ -1,0 +1,119 @@
+import Foundation
+import simd
+
+/// The F line's two streetcars in the Embarcadero's median, as the drive core runs them
+/// (DriveCore.streetcars(): visionos/core/drive-core.mjs streetcarInfo). Their service is the web
+/// game's own (waterfront/streetcar/service.mjs: the run between the two stub terminals, the dwell
+/// at each platform with the doors open, the interlocking at the crossovers, the stand-off from
+/// anything on the rails, the cab's blow taken along the rails, a race's hold on the track); the
+/// core hands each car's pose a tick at a time (StreetcarPose). Nothing here decides where a car is.
+public struct StreetcarInfo: Decodable, Equatable {
+    /// A run between the terminals: `nb` to Washington St, `sb` back to the Ferry Building. A car's
+    /// signs show its leg's destination.
+    public struct Leg: Decodable, Equatable {
+        public var id: String
+        public var destination: String
+    }
+    /// What the game's view draws (index.js view()): the cars while the viewer is within `rangeM` of
+    /// the block's middle (x, z), and a car's cabin while it is within `cabinM` of the viewer.
+    public struct View: Decodable, Equatable {
+        public var x: Double
+        public var z: Double
+        public var rangeM: Double
+        public var cabinM: Double
+    }
+    /// How index.js swings a door leaf: its turn at full open (rad) and its hinge in from the side (m).
+    public struct Doors: Decodable, Equatable {
+        public var swing: Double
+        public var inset: Double
+    }
+    public var source: String
+    public var cars: [String]
+    public var legs: [Leg]
+    public var view: View
+    public var doors: Doors
+    public var fields: [String]
+
+    /// Whether the game draws the cars for a viewer at (x, z) (index.js view()).
+    public func shown(x: Double, z: Double) -> Bool {
+        hypot(x - view.x, z - view.z) < view.rangeM
+    }
+}
+
+/// One streetcar at a tick, as index.js draw() places it: its body's centre over the rail top
+/// between its trucks (service.mjs carPose), its compass heading and pitch, how far its doors are
+/// open (0 shut to 1; only while it stands at a terminal) and its leg (its place in
+/// StreetcarInfo.legs).
+public struct StreetcarPose: Equatable {
+    public var x: Double
+    public var y: Double
+    public var z: Double
+    public var heading: Double
+    public var pitch: Double
+    public var open: Double
+    public var leg: Int
+
+    public init(x: Double, y: Double, z: Double, heading: Double, pitch: Double, open: Double, leg: Int) {
+        self.x = x; self.y = y; self.z = z; self.heading = heading; self.pitch = pitch; self.open = open; self.leg = leg
+    }
+
+    /// A car's numbers in a packed list (drive-core.mjs STREETCAR_FIELDS).
+    public static let width = 7
+    /// A car further than this from where it was a tick ago was put there (a new drive stands the
+    /// cars at their terminals again): it is drawn where it is, not on the way there.
+    public static let jumpM = 8.0
+
+    /// The cars of a packed list (rows of `width` numbers; an unfinished last row is left out).
+    public static func cars(packed values: [Double]) -> [StreetcarPose] {
+        var out: [StreetcarPose] = []
+        var at = 0
+        while at + width <= values.count {
+            let v = values[at..<(at + width)].map { $0.isFinite ? $0 : 0 }
+            let base = v.startIndex
+            out.append(StreetcarPose(x: v[base], y: v[base + 1], z: v[base + 2], heading: v[base + 3], pitch: v[base + 4],
+                                     open: min(max(v[base + 5], 0), 1), leg: max(Int(v[base + 6].rounded()), 0)))
+            at += width
+        }
+        return out
+    }
+
+    /// The cars a share `t` (0...1) of the way from one tick's to the next. A car that changed ends
+    /// at a terminal (a new leg: the game turns the model about) or jumped is drawn as the later
+    /// tick has it.
+    public static func between(_ a: [StreetcarPose], _ b: [StreetcarPose], _ t: Double) -> [StreetcarPose] {
+        guard t < 1, a.count == b.count else { return b }
+        let share = min(max(t, 0), 1)
+        return zip(a, b).map { was, now in
+            guard was.leg == now.leg, hypot(now.x - was.x, now.z - was.z) < jumpM else { return now }
+            let mix = { (p: Double, q: Double) in p + (q - p) * share }
+            let turn = remainder(now.heading - was.heading, 2 * Double.pi)
+            return StreetcarPose(x: mix(was.x, now.x), y: mix(was.y, now.y), z: mix(was.z, now.z), heading: was.heading + turn * share,
+                                 pitch: mix(was.pitch, now.pitch), open: mix(was.open, now.open), leg: now.leg)
+        }
+    }
+
+    /// The car in the game's coordinates as index.js draws it: at (x, y, z), turned YXZ by (pitch, -heading, 0).
+    public var matrix: simd_float4x4 {
+        translation(x, y, z) * rotationY(-heading) * rotationX(pitch)
+    }
+
+    /// Whether the car's centre is within `m` of (x, z) on the ground (index.js: the cabin's range).
+    public func within(_ m: Double, x: Double, z: Double) -> Bool {
+        hypot(self.x - x, self.z - z) < m
+    }
+
+    /// Leaf `leaf` (0 or 1) of the door [z0, z1, side] (model.js DOORS) in the car's frame, as
+    /// index.js draw() swings it: the doors open on the platform side (side +1) only, each leaf
+    /// turning about its hinge at its own jamb.
+    public static func doorLeaf(z0: Double, z1: Double, side: Double, leaf: Int, open: Double, halfWidth: Double, doors: StreetcarInfo.Doors) -> simd_float4x4 {
+        let angle = (side > 0 ? open : 0) * doors.swing
+        let turn = side > 0 ? (leaf == 1 ? Double.pi + angle : -angle) : (leaf == 1 ? Double.pi - angle : angle)
+        return translation(side * (halfWidth - doors.inset), 0, leaf == 1 ? z1 : z0) * rotationY(turn)
+    }
+
+    /// The destination sign at the end `end` (-1 the end the car runs toward, 1 the other) in the
+    /// car's frame, facing out (index.js draw()).
+    public static func sign(end: Int, y: Double, z: Double) -> simd_float4x4 {
+        translation(0, y, Double(end) * z) * rotationY(end < 0 ? Double.pi : 0)
+    }
+}

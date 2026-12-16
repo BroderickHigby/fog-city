@@ -1,0 +1,175 @@
+// The F line's two streetcars in the Embarcadero's median. The drive core runs the web game's own
+// service (waterfront/streetcar: alignment.mjs, service.mjs, physics.mjs) as its index.js glue runs
+// it, on the slice's roads and ground. This file holds it to that service: the same track on the
+// slice as on the game's whole city, the same cars on every tick of a drive among the traffic,
+// the cab's blow taken along the rails, a race's hold on the track, the boarding island under the
+// tyres, and what the app is handed to draw them.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { createDriveCore, STREETCARS, STREETCAR_FIELDS, STREETCAR_LEGS, islandContact } from '../core/drive-core.mjs';
+import { createBridge } from '../core/bridge.mjs';
+import { restoreWorld } from '../core/slice-world.mjs';
+import { BUNDLE_FILE } from '../tools/build-core.mjs';
+import { sliceText, slice, city } from './traffic-city.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
+import { buildAlignment, frameLocal } from '../../waterfront/streetcar/alignment.mjs';
+import { LAYOUT, SERVICE } from '../../waterfront/streetcar/layout.mjs';
+import { CAB_KEY, initialState, stepStreetcars, carPose, vehicleBox } from '../../waterfront/streetcar/service.mjs';
+import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
+
+const world = restoreWorld(slice);
+/** The track as index.js builds it, on the slice: the game's ground mesh under it. */
+const rails = buildAlignment(slice.roads, null, (x, z) => meshGroundHeight(world, x, z));
+const read = (path) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+
+test('the track on the slice is the track on the game\'s whole city: the same paths and rail heights, and the same service for five minutes', async () => {
+  const loaded = await city;
+  const muni = JSON.parse(read('public/tiles/sf/muni.json'));
+  // (main.js: createStreetcars(scene, { world, roads, muni, ... }), its ground the world's mesh)
+  const whole = buildAlignment(loaded.roads, muni, (x, z) => meshGroundHeight(loaded.world, x, z));
+  for (const id of STREETCAR_LEGS) {
+    const a = rails.legs[id], b = whole.legs[id];
+    assert.deepEqual([a.s0, a.s1, a.crossover, a.destination], [b.s0, b.s1, b.crossover, b.destination], id);
+    assert.deepEqual(Array.from(a.path.x), Array.from(b.path.x));
+    assert.deepEqual(Array.from(a.path.z), Array.from(b.path.z));
+  }
+  for (let a = LAYOUT.south - 12; a <= LAYOUT.north + 12; a += 0.5) for (let d = -22; d <= -7; d += 0.5) assert.equal(rails.railTop(a, d), whole.railTop(a, d), `rail top at ${a}, ${d}`);
+  assert.deepEqual(rails.fixtures, whole.fixtures);
+  // (the stops' records name the platforms only: the slice leaves them out, the game's service never reads them)
+  assert.ok(whole.stops.south.source.length > 0 && rails.stops.south.source.length === 0);
+  let here = initialState(rails), there = initialState(whole);
+  for (let i = 0; i < 300 * 60; i++) { here = stepStreetcars(rails, here, {}); there = stepStreetcars(whole, there, {}); }
+  assert.deepEqual(here, there);
+  assert.ok(here.cars.every((c) => c.trip >= 4), 'both cars shuttle');
+});
+
+test('the core runs the game\'s service among the traffic: on every tick of a drive its cars are the ones service.mjs makes with every car of the city', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  assert.equal(core.info().streetcars, 2);
+  assert.deepEqual(core.streetcars, initialState(rails));
+  let ref = initialState(rails), met = 0, ran = 0;
+  for (let t = 0; t < 150 * 60; t++) {
+    core.stepAssist({ gas: 1 });
+    // (index.js update, as main.js steps it: the cab, then every traffic car as railVehicles has them)
+    const vehicles = [vehicleBox(CAB_KEY, core.car)];
+    for (const v of core.traffic.vehicles) if (v?.state) vehicles.push(vehicleBox(v.id, v.state, v.model?.dimensions));
+    ref = stepStreetcars(rails, ref, { contacts: [], bodies: {}, vehicles });
+    assert.deepEqual(core.streetcars, ref, `tick ${t + 1}`);
+    if (ref.cars.some((c) => c.hold === 'vehicle')) met++;
+    if (ref.cars.some((c) => c.mode === 'run')) ran++;
+  }
+  assert.ok(ref.cars.every((c) => c.impacts === 0), 'the assisted cab never touched one');
+  assert.ok(ran > 60 * 60, 'the cars ran');
+  console.log(`  ${ran} ticks with a car running, ${met} with one standing off a vehicle; trips ${ref.cars.map((c) => c.trip)}`);
+});
+
+test('a streetcar stops the cab as a 20 t body and takes the blow along its rails only, as physics.mjs answers the cab\'s contact', () => {
+  const core = createDriveCore(sliceText);
+  // The cab in the median beside the Ferry Building platform, facing the waiting car's side.
+  const car = core.streetcars.cars[0], pose = carPose(rails, car);
+  assert.equal(car.mode, 'dwell');
+  const side = { x: -pose.tz, z: pose.tx };
+  const from = { x: pose.x + side.x * 9, z: pose.z + side.z * 9 };
+  const heading = Math.atan2(-side.x, side.z);
+  core.placeCar({ x: from.x, z: from.z, heading, y: meshGroundHeight(world, from.x, from.z), speed: 9 });
+  let hit = null, heard = null;
+  for (let t = 0; t < 120 && !heard; t++) {
+    core.step({ throttle: 1, steer: 0 });
+    const c = core.streetcars.cars[0];
+    if (c.impacts && !hit) hit = c.lastImpact;
+    // (impacts.mjs: a body of 6 t or more is a streetcar; crash-sounds.mjs plays it lower, as steel)
+    for (const e of core.takeEvents()) if (e.type === 'sound' && e.kind === 'streetcar') heard = e;
+  }
+  assert.ok(hit, 'the cab met the car');
+  assert.ok(heard && heard.layers.length && heard.layers.every((l) => l.clip.startsWith('crash-')), JSON.stringify(heard));
+  // (at a right angle the blow is across the rails: the rails take it, the car barely moves along them)
+  assert.ok(Math.abs(hit.across) > 5 * Math.abs(hit.along), JSON.stringify(hit));
+  assert.ok(hit.impulse > 1000, JSON.stringify(hit));
+  assert.ok(Math.abs(core.car.speed) < 3, 'the cab stopped against it');
+  const after = carPose(rails, core.streetcars.cars[0]);
+  assert.ok(Math.hypot(after.x - pose.x, after.z - pose.z) < 0.05, 'still on its rails at its platform');
+});
+
+test('a race holds the streetcars short of its course from the grid, as race/index.js does with rail-hold.mjs, and a new drive lets them go', () => {
+  const core = createDriveCore(sliceText);
+  for (let t = 0; t < 30 * 60; t++) core.stepAssist({ gas: 0 });
+  assert.ok(core.streetcars.cars.some((c) => c.mode === 'run'), 'running before the race');
+  core.startRace({ rivals: 3, seed: 9 });
+  // (startRace starts the drive again: the cars at their terminals; the course holds the track)
+  const held = railHoldFor(core.race.course);
+  let ref = initialState(rails);
+  assert.deepEqual(core.streetcars, ref);
+  const holds = new Set();
+  for (let t = 0; t < 40 * 60; t++) {
+    core.stepRaceDriver({ boost: true });
+    const vehicles = [vehicleBox(CAB_KEY, core.car)];
+    ref = stepStreetcars(rails, ref, { contacts: [], bodies: {}, vehicles, held });
+    assert.deepEqual(core.streetcars, ref, `tick ${t + 1}`);
+    for (const c of ref.cars) holds.add(c.hold);
+  }
+  assert.ok(holds.has('race'));
+  assert.ok(ref.cars.every((c) => c.hold === 'race' && c.v === 0), 'both wait for the race');
+  core.reset();
+  assert.deepEqual(core.streetcars, initialState(rails));
+  for (let t = 0; t < 30 * 60; t++) core.stepAssist({ gas: 0 });
+  assert.ok(core.streetcars.cars.every((c) => c.hold !== 'race') && core.streetcars.cars.some((c) => c.mode === 'run'), 'running again');
+});
+
+test('the Washington St boarding island lifts the tyres as index.js islandContact does, and the core\'s tyres meet it', () => {
+  // index.js's own function, run as it stands (its module draws with three.js)
+  const text = read('waterfront/streetcar/index.js');
+  const from = text.indexOf('export function islandContact(alignment, x, z) {');
+  const to = text.indexOf('\n}\n', from);
+  const ramp = Number(/const ISLAND_RAMP = ([\d.]+);/.exec(text)?.[1]);
+  assert.ok(from > 0 && to > from && ramp === STREETCARS.islandRamp);
+  const game = new Function('LAYOUT', 'frameLocal', 'ISLAND_RAMP', text.slice(from + 'export '.length, to + 2) + '\nreturn islandContact;')(LAYOUT, frameLocal, ramp);
+  const core = createDriveCore(sliceText);
+  const I = LAYOUT.island, middle = rails.frameWorld((I.a0 + I.a1) / 2, (I.inner + I.outer) / 2);
+  let raised = 0;
+  for (let dx = -20; dx <= 20; dx += 0.25) for (let dz = -20; dz <= 20; dz += 0.25) {
+    const x = middle.x + dx, z = middle.z + dz, h = game(rails, x, z);
+    assert.equal(islandContact(rails, x, z), h);
+    if (h > 0) {
+      raised++;
+      if (!core.curbs.contact(x, z)) assert.equal(core.tireHeight(x, z), h);
+    }
+  }
+  assert.ok(raised > 500, `${raised} points on the island`);
+});
+
+test('the app is handed the streetcars as index.js draws them: each car\'s body on its trucks, its doors open only at a terminal, its leg\'s destination', () => {
+  const bridge = createBridge(sliceText);
+  const info = JSON.parse(bridge.streetcars());
+  assert.deepEqual(info.cars, ['pcc-1', 'pcc-2']);
+  assert.deepEqual(info.legs, [{ id: 'nb', destination: 'Washington St' }, { id: 'sb', destination: 'Ferry Building' }]);
+  assert.deepEqual(info.fields, STREETCAR_FIELDS);
+  assert.equal(info.view.rangeM, (LAYOUT.north - LAYOUT.south) / 2 + 900);
+  assert.equal(info.view.cabinM, 70);
+  assert.deepEqual(info.doors, { swing: 1.45, inset: 0.02 });
+  let opened = 0, shut = 0;
+  for (let t = 0; t < 60 * 60; t++) {
+    bridge.tick(2, 0, 0, 0, 0, 0);
+    const packed = bridge.streetcarPoses(), state = bridge.core.streetcars;
+    assert.equal(packed.length, STREETCAR_FIELDS.length * 2);
+    state.cars.forEach((c, i) => {
+      const row = packed.slice(i * STREETCAR_FIELDS.length, (i + 1) * STREETCAR_FIELDS.length), p = carPose(rails, c);
+      assert.deepEqual(row, [p.x, p.y, p.z, p.heading, p.pitch, c.mode === 'dwell' ? c.door : 0, STREETCAR_LEGS.indexOf(c.leg)]);
+      if (row[5] > 0) opened++; else shut++;
+    });
+  }
+  assert.ok(opened > 600 && shut > 600, `${opened} open, ${shut} shut`);
+  // (and the bundle the app runs hands the same)
+  const context = vm.createContext(Object.create(null));
+  vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context);
+  context.sliceText = sliceText;
+  const bundled = vm.runInContext('FogCityDriveCore.createBridge(sliceText)', context);
+  const plain = createBridge(sliceText);
+  for (let t = 0; t < 600; t++) { bundled.tick(2, 0, 0, 0, 0, 0); plain.tick(2, 0, 0, 0, 0, 0); }
+  assert.deepEqual(Array.from(bundled.streetcarPoses()), plain.streetcarPoses());
+  assert.equal(bundled.streetcars(), plain.streetcars());
+  // (the headless race has none: the game's field-race runs without the street)
+  assert.equal(createDriveCore(sliceText, { harness: true }).streetcarInfo(), null);
+  assert.equal(SERVICE.lineSpeed, 11.2);
+});

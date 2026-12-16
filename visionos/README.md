@@ -531,6 +531,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   still), and the app draws the game's cone model (`public/models/traffic-cone.glb`, 346
   triangles, exported as `traffic-cone.fcm`) turned and tipped as the game turns it
   (`ConePose`). Neither reference drive touches them.
+- **The F line's streetcars.** Two PCC streetcars run in the Embarcadero's median as the web
+  game runs them (`waterfront/streetcar/`), between the stub terminal at the Ferry Building and
+  the one at Washington St: the game's own service (`service.mjs`: the dwell with the doors
+  open, the run at the line's speed, the crossovers' interlocking, each car's look ahead and
+  stand-off from anything on the rails), on the game's own alignment over the slice's roads
+  (`alignment.mjs`; the slice's track, rail tops and fixtures equal the whole city's, and 300 s of
+  service on each are equal). The core steps them after the traffic as main.js does, with the
+  cab and the traffic as the vehicles they look out for (traffic too far from the block to meet
+  either car this tick is left out, which changes nothing), so a car stops short of a cab or a
+  car on its rails; the cab meets a car as the game's cab does, an `ImpactBody` of ten circles
+  whose blow the car takes only along its rails, with the game's crash recording; the median's
+  island is under the tyres (index.js `islandContact`, copied word for word under a drift guard,
+  `STREETCARS`), and a race holds both cars where `race/rail-hold.mjs` holds them for the
+  opening course. The app draws the game's own car: `model.js` `buildCarParts` and
+  `cabin/furnish.js` `buildCabin` run in Node and exported as `streetcar.fcm` (the body's
+  vertex colours as texels of one 16 px palette; 4,588 triangles in the body, 4,864 in the
+  cabin, 72 a door leaf), its eight
+  folding door leaves swung on the platform side as `index.js` swings them, the cabin's seats
+  and rails within 70 m, and each leg's destination sign ("F | Washington St", "F | Ferry
+  Building") at both ends: `model.js` `signTexture`, the game's canvas drawn in Chromium by
+  `tools/capture-streetcar-signs.mjs` (`--check` in the Node job). The kit mixes their poses
+  between ticks (`StreetcarPose`); a car that turned about at its terminal or was put there is
+  drawn where it is. Not carried: the riders inside the cars and at the platforms (the game's
+  `cabin/` people), the night glow of the cabin and its lamps, the cab's own riding of a car
+  (`foot-moves`), and the cable cars and Muni metro, which are off this course. What it costs:
+  without a JIT, about 200 ticks a pass (the two cars passing each other mid-block) take 4 to
+  6.5 ms in Node where a tick otherwise takes 0.7 ms: each car's look ahead sweeps its front
+  along 60 m and more of rail against the other car on the next track, the game's code as it
+  stands (`StreetcarTests.testATickAsTheStreetcarsPassTiming` prints it from the hosted Macs).
 - **Taxi shifts.** The launcher's third drive: the web game's fares along the waterfront, from
   the Ferry Building on. The game books a ride with its own dispatch (`city-dispatch.mjs`
   `createCityDispatch`) over the streets it can reach; here those are the course's own 31
@@ -891,6 +920,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     guard pins the lines of `main.js`, `instruments.js`, `markers.js`, `fare-arrows.mjs`,
     `crowd.mjs`, `promenade/index.js` and `taximeter.mjs` the session follows, and the loop's
     end-of-shift rule in Swift.
+  - the F line's streetcars (`streetcars.spec-node.mjs`): the slice's track is the whole
+    city's (both legs, rail tops and fixtures equal, and 300 s of service equal pose for
+    pose); the core's cars are `service.mjs`'s own on every tick of a 150 s assisted drive
+    among the traffic, the game's stepper given every traffic car beside the core's filtered
+    list; a cab driven into the waiting car at its platform takes a blow across the rails
+    while the car keeps its place, with the crash recording; a race holds both cars where
+    `rail-hold.mjs` holds them and a new drive lets them run; the island under the tyres is
+    `index.js`'s own function at every point of a grid; and the bridge and the bundle tell
+    the app the same. The signs' capture is repeatable to the byte, and a drift guard pins
+    the lines of `main.js`, `race/index.js`, `streetcar/index.js`, `service.mjs` and
+    `physics.mjs` the core follows and the kit's and the app's placing.
 - **Hosted Intel Mac** (macOS 26 and macOS 15, two jobs, so that either image GitHub hands
   out compiles the Swift): `swift test` of FogCityDriveKit without RealityKit, a
   JIT-off timing run, and a type-check of the kit and the app against the visionOS SDK. The
@@ -980,7 +1020,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   (`HornTests`): its button read as `main.js` reads it, a press once, and a honk turning
   Node's six at the start and no one twice. The footsteps' (`FootstepTests`): Node's 69 steps
   of six walkers in the first ten seconds at the start, each at its walker's pitch and within
-  12 m, and the scene's 24 clips found by the recording and rate an event gives.
+  12 m, and the scene's 24 clips found by the recording and rate an event gives. The
+  streetcars' (`StreetcarTests`): the two cars as Node runs them through the same bundle
+  (their terminals, their poses 10, 30 and 43 s on, the doors' open ticks and each turning
+  about within two ticks of Node's), a packed list and a pose between two ticks, the car,
+  its door leaves and its signs where three.js's matrices put them, the loop drawing them
+  between its last two ticks, and what a tick costs as they pass each other (also with the
+  JIT off); the scene's streetcar (`SceneTests`) is the game's car with its doors and signs.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -1150,6 +1196,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   visionOS SDK on both Intel Macs, and the Node job passed; the kit's tests did not compile (a
   new scene test read a rival's `source`, which the kit did not decode yet; it does from the
   next commit). The Apple silicon jobs got no runner in 15 minutes again.
+- Commit f199a62 (Moss's and Dax's stop and reversing lamps; with daebaf2), 10:07 to 10:23
+  UTC on Dec 16: both hosted Intel Macs compiled it first time and passed the kit's 131 tests
+  (3 skipped on macos-15-intel; 7 on macos-26-intel, whose scenery pack was not there), the
+  type-check passed and the Node job passed. With the JIT off a tick on the street took 1.4 to
+  1.5 ms median, among traffic and people 13.6 to 15.1 ms (21.7 to 23.6 on Marina Blvd), and a
+  race with three rivals 8.8 to 10.0 ms (19.8 to 22.9 among traffic and people). The Apple
+  silicon jobs got no runner in 15 minutes.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1342,6 +1395,18 @@ The cloud cannot measure or judge these:
     `DriveCoreTests.testABridgeCallLetsGoOfWhatItReturns`), and number arrays are read through
     JavaScriptCore's C interface rather than a wrapper object a number. Watch the five-second
     log line's worst tick for a hitch, and the app's memory over a long drive in Instruments.
+16. **The F line's streetcars** have never been seen. First the cost: as the two cars pass each
+    other mid-block (about 17 to 21 s into a drive from the Ferry Building, and about every 40 s
+    after), each tick runs the game's look ahead for both cars, 4 to 6.5 ms in Node without a
+    JIT for about 3.5 s; say whether the five-second log line's worst tick rises then and the
+    drive hitches. Then the look: whether the car's cream and green read as the game's, the
+    glass is clear and tinted from inside the cab and through the car to the far side, the
+    eight door leaves fold open at a terminal about their own jambs without gaps, the
+    destination signs read at both ends and swap when a car turns about, the cabin's seats
+    come in at 70 m without a pop that draws the eye, and a car's shadow sits under its
+    trucks. Then driving into one: from the side at a terminal (the car should hardly move,
+    the cab takes the knock and the crash recording plays) and onto the median's island (the
+    tyres climb its 0.24 m ramp as the game's do).
 
 ## Street scenery from the running game
 
@@ -1480,7 +1545,7 @@ rival past 420 m keeps its lamps' levels in the game (its view is not updated) a
 here; it is not drawn either way.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
-not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt
+not have them yet: the Ferry Building forecourt
 apron's tyre height, pier decks, side-street kerbs off the route, the rest of the street's
 furniture (the cafe tables and chairs are drawn, from the scenery capture, but the taxi drives
 through them, where the web game knocks them about like the bins; so are the furniture kit's

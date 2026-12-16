@@ -1,0 +1,70 @@
+{
+ "format": "fog-city-vision-streetcar-signs",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/streetcar/model.js signTexture": "e1eb0c33b6ee26e47968b5f6d5f3cf3b6cc3777e44dd35bb93980db3fd05292d",
+  "waterfront/streetcar/index.js signs": "1078bea6d373fe690c8e576dcfcb508f8d840b8850578543c1d2e81df53ec9c8",
+  "visionos/tools/capture-streetcar-signs.mjs": "aeeb1ffffa15fa722fa33af93d511068d3bfdf3a96bdd2eeb77f84cabb1fc688",
+  "visionos/tools/streetcar-signs-entry.mjs": "80e9efa74649f1e0e7aec1cb2bd219ec95bba25993408eb631f35e86995bfc3d"
+ },
+ "route": "F",
+ "legs": [
+  {
+   "id": "nb",
+   "destination": "Washington St"
+  },
+  {
+   "id": "sb",
+   "destination": "Ferry Building"
+  }
+ ],
+ "images": {
+  "sign-nb.png": {
+   "sha256": "122253a77997ce5bbf6b9849175e64d0ed080bcfcf1a76ce737f7c80259c6030",
+   "bytes": 9404,
+   "size": [
+    512,
+    96
+   ]
+  },
+  "sign-sb.png": {
+   "sha256": "e906ecfa00f92dd44f28dc14a1fcd0a00888479d66bb8b926ecd63eb6331d3fe",
+   "bytes": 7107,
+   "size": [
+    512,
+    96
+   ]
+  }
+ },
+ "texture": {
+  "nb": {
+   "srgb": true,
+   "flipY": true
+  },
+  "sb": {
+   "srgb": true,
+   "flipY": true
+  }
+ },
+ "probes": {
+  "nb": {
+   "letter": 0.106656346749226,
+   "words": 0.14151589912280702,
+   "corner": 0
+  },
+  "sb": {
+   "letter": 0.106656346749226,
+   "words": 0.14244106359649122,
+   "corner": 0
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux",
+  "fonts": {
+   "bold 64px Helvetica": true,
+   "bold 64px Arial": true,
+   "bold 64px sans-serif": true
+  }
+ }
+}

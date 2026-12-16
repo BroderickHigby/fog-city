@@ -589,7 +589,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -828,7 +828,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
 });
@@ -1051,7 +1051,7 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
   assert.equal(TRAFFIC_VIEW.drawM, 310);
   // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);\n    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)\n    stepRails(contacts);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
   assert.ok(core.includes('traffic?.reset();\n    standLamps();'));
   assert.ok(core.includes('lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },'));
   // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
@@ -1880,5 +1880,105 @@ test("the line still pays as race/index.js books it, into the taxi's one wallet"
     'const award = settled.reward ?? settled.purse;',
     'if (award) meter.adjust(award.id, award.cents);',
   ], 'race-session.mjs finish');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});
+
+test('the streetcars still run, meet the cab and the traffic, hold for a race and are drawn as main.js and streetcar/index.js do', () => {
+  const index = read('waterfront/streetcar/index.js'), service = read('waterfront/streetcar/service.mjs'), physics = read('waterfront/streetcar/physics.mjs');
+  const race = read('waterfront/race/index.js'), core = read('visionos/core/drive-core.mjs'), cabin = read('waterfront/streetcar/cabin/index.js');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // (the game: made on the world's own ground, met after the traffic, stepped after it with the
+  // traffic as its vehicles, the island under the tyres, back at the terminals on a restart, held by a race)
+  inOrder(main, [
+    'const streetcars = createStreetcars(scene, {', 'world,', 'roads,', 'muni,', 'assetRoot: CITY_ASSET_ROOT, renderer,',
+    'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z)',
+    '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point),',
+    "rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },",
+    'streetcars.reset();',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
+    "const railVehicles = traffic.vehicles.concat(strays.map(st => st.record), taxiPark ? [{ id: 'taxi-parked', state: taxiPark.car }] : []);",
+    'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
+  ], 'main.js');
+  assert.ok(!/createStreetcars\(scene, \{[^}]*ground/.test(main), 'main.js hands the streetcars no ground of its own: index.js takes the world\'s mesh');
+  inOrder(race, ["case 'grid': {", 'body?.rails?.(railHoldFor(course));', "case 'end':", 'body?.rails?.(null);'], 'race/index.js');
+  inOrder(index, [
+    'const ISLAND_RAMP = 0.24;',
+    'export function islandContact(alignment, x, z) {',
+    'const ground = options.ground ?? ((x, z) => meshGroundHeight(world, x, z));',
+    'const alignment = buildAlignment(roads, muni, ground);',
+    'const viewRadius = (LAYOUT.north - LAYOUT.south) / 2 + 900;',
+    'const cabinRange = high ? CABIN_M : CABIN_LOW_M;',
+    'const open = car.mode === \'dwell\' ? car.door : 0;',
+    'const angle = (side > 0 ? open : 0) * 1.45;',
+    'local.makeRotationY(turn).setPosition(side * (HW - 0.02), 0, leaf ? z1 : z0);',
+    'const sign = signs[car.leg];',
+    'nearby(car) {', 'const near = nearbyBodies(alignment, state, car);', 'bodies = near.bodies;', 'return near.circles;',
+    'setHold(fn) { railHold = typeof fn === \'function\' ? fn : null; },',
+    'update(contacts = [], car = null, traffic = [], driven = null) {',
+    'if (car) vehicles.push(vehicleBox(CAB_KEY, car));',
+    'for (const v of traffic) if (v?.state) vehicles.push(vehicleBox(v.id, v.state, v.model?.dimensions));',
+    'state = stepStreetcars(alignment, state, { contacts, bodies, vehicles, driven, held: railHold });',
+    'bodies = {};',
+    'Math.hypot(observer.x - midpoint.x, observer.z - midpoint.z) < viewRadius;',
+    'contact: (x, z) => islandContact(alignment, x, z),',
+    'reset() {', 'state = initialState(alignment);', 'bodies = {};',
+  ], 'streetcar/index.js');
+  assert.ok(cabin.includes('export const CABIN_M=70,CABIN_LOW_M=40;'), 'cabin/index.js CABIN_M');
+  // (index.js's islandContact, which the core copies word for word but the names of what it imports)
+  const theirs = index.slice(index.indexOf('export function islandContact(alignment, x, z) {'), index.indexOf('\n}\n', index.indexOf('export function islandContact(alignment, x, z) {')));
+  const mine = core.slice(core.indexOf('export function islandContact(alignment, x, z) {'), core.indexOf('\n}\n', core.indexOf('export function islandContact(alignment, x, z) {')));
+  assert.equal(squash(mine).replace(/RAIL_LAYOUT/g, 'LAYOUT').replace(/railFrameLocal/g, 'frameLocal').replace(/STREETCARS\.islandRamp/g, 'ISLAND_RAMP'), squash(theirs));
+  // (what lets the core leave out the traffic far from the block: a car looks for what is in its way
+  // only by sweeping its front slice along its own leg, never past the leg's end, and a vehicle's
+  // place counts out to the look ahead)
+  inOrder(service, [
+    'for(const tau of SERVICE.lookahead){', 'if(tau>0&&speed<.05)break;', 'probes??=sweepProbes(path,car.s,reach);',
+    'const box={x:o.x+o.vx*tau,z:o.z+o.vz*tau,heading:o.heading,hl:o.hl,hw:o.hw};', 'const g=clearAhead(path,car.s,box,reach,{probes});',
+    'const others=[...vehicles,...streetcarBoxes(alignment,state.cars,car)];',
+  ], 'service.mjs obstruction');
+  inOrder(physics, [
+    'export function clearAhead(path,s,box,reach,{slice=2.5,margin=.15,step=.5,probes}={}){',
+    'const front=pathAt(path,s+HALF+t),back=pathAt(path,s+HALF+t-slice);',
+    'return {x:(front.x+back.x)/2,z:(front.z+back.z)/2,heading:Math.atan2(dx/l,-dz/l),hl:slice/2,hw:HW};',
+  ], 'physics.mjs clearAhead');
+  assert.ok(read('waterfront/streetcar/alignment.mjs').includes('if(s>=path.length)return [n-2,1];'), 'pathAt stops at the path\'s end');
+  // (the core: the same order and calls)
+  inOrder(core, [
+    'const tireHeight = (x, z) => curbs.contact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
+    'railHeld = rails ? railHoldFor(race.course) : null;',
+    'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
+    'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);', 'stepRails(contacts);',
+    'return { x: middle.x, z: middle.z, m: far + Math.hypot(1.25, RAIL_SPEC.car.width / 2) + 0.15 + 0.5, lookS: Math.max(...RAIL_SERVICE.lookahead) };',
+    'rail = stepStreetcars(rails, rail, { contacts, bodies: railBodies, vehicles, driven: null, held: race ? railHeld : null });',
+    'railBodies = {};',
+    "return [p.x, p.y, p.z, p.heading, p.pitch, c.mode === 'dwell' ? c.door : 0, STREETCAR_LEGS.indexOf(c.leg)];",
+  ], 'drive-core.mjs');
+  // (the kit and the app: placed, swung and shown as index.js draws them)
+  inOrder(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Streetcars.swift'), [
+    'hypot(x - view.x, z - view.z) < view.rangeM',
+    'translation(x, y, z) * rotationY(-heading) * rotationX(pitch)',
+    'let angle = (side > 0 ? open : 0) * doors.swing',
+    'let turn = side > 0 ? (leaf == 1 ? Double.pi + angle : -angle) : (leaf == 1 ? Double.pi - angle : angle)',
+    'return translation(side * (halfWidth - doors.inset), 0, leaf == 1 ? z1 : z0) * rotationY(turn)',
+    'translation(0, y, Double(end) * z) * rotationY(end < 0 ? Double.pi : 0)',
+  ], 'Streetcars.swift (kit)');
+  inOrder(read('visionos/FogCityVision/Sources/Streetcars.swift'), [
+    'let shown = info.shown(x: viewer.x, z: viewer.z)',
+    'cars[i].root.transform = Transform(matrix: pose.matrix)',
+    'let near = pose.within(info.view.cabinM, x: viewer.x, z: viewer.z)',
+    'open: pose.open, halfWidth: scene.halfWidth, doors: info.doors))',
+    'for sign in signs where sign.isEnabled != (leg == pose.leg) { sign.isEnabled = leg == pose.leg }',
+  ], 'Streetcars.swift (app)');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['fareMarks?.update(out.fareMark, style: runner.shift?.mark)', 'streetcars?.update(out.streetcars, viewer: e)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
