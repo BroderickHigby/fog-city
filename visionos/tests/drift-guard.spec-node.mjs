@@ -1697,3 +1697,54 @@ test('the horn still sounds as street-audio.js plays the stock one, is read as m
   inOrder(loop, ['case .horn:', 'guard phase == .driving else { break }', 'core.horn()'], 'DriveLoop.swift, the horn');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
+
+test('the footsteps are still heard as street-audio.js has footsteps.mjs pick, time and play them, from the bonnet', async () => {
+  const { FOOTSTEP_LINE, CUTOFF, stepRate, STEP_PITCHES } = await import('../tools/capture-footsteps.mjs');
+  const audio = read('waterfront/street-audio.js'), steps = read('waterfront/promenade/footsteps.mjs');
+  const core = read('visionos/core/drive-core.mjs'), app = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const has = (text, line, what = line) => { if (!squash(text).includes(squash(line))) missed.push(what.slice(0, 140)); };
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the street audio runs footsteps.mjs each frame with the promenade's people, from the bonnet in the cab
+  inOrder(audio, [
+    "for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {",
+    'function play(id, gain, rate, cutoff = 0, pan = 0) {',
+    'source.playbackRate.value = rate;',
+    'trim.gain.value = gain;',
+    "filter.type = 'lowpass';",
+    'filter.frequency.value = cutoff;',
+    "footsteps.update(car,viewer,people,guests,seconds,dt,cameraMode==='bonnet',play);",
+  ], 'street-audio.js footsteps');
+  // (main.js: the promenade's people, and of those the app has, the fare's rider while they show)
+  inOrder(main, [
+    'streetAudio?.environment(',
+    'promenade?.state.people ?? [],',
+    'dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,',
+  ], 'main.js frame, the street audio');
+  // -- footsteps.mjs: the walker's pitch and the bonnet's lowpass (the clips are rendered at these),
+  // and whose step it played named right after it plays (the core reads that to place the step)
+  inOrder(steps, [
+    'const HEARING_RADIUS=12,MAX_WALKERS=4;',
+    'if(!w||w.onFare||w.visible===false||w.v<.3||w.dodge?.hop>0)continue;',
+    FOOTSTEP_LINE,
+    'count++;last={id:w.id,variant,pan,gain,distance:d};',
+  ], 'footsteps.mjs');
+  assert.equal(CUTOFF, 1450);
+  assert.deepEqual(Array.from({ length: STEP_PITCHES }, (_, p) => stepRate(p)), [0, 1, 2, 3, 4, 5].map((id) => .94 + .025 * (id % 6)));
+  // -- the core runs it after the crowd's step, and the app plays what it says from the walker
+  inOrder(core, [
+    'const guests = crowd.passenger?.visible ? [crowd.passenger] : NO_ONE;',
+    'footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);',
+  ], 'drive-core.mjs hearFootsteps');
+  inOrder(core, ['stepCrowd(crowd, car,', 'if (crowd) hearFootsteps();'], 'drive-core.mjs tick, the footsteps after the crowd');
+  has(app, 'case "footstep": footsteps?.play(event)');
+  assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});

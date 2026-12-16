@@ -1,0 +1,532 @@
+{
+ "format": "fog-city-vision-footsteps",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/street-audio.js": "ed90fd8dc03d922fe7d557c416b2c48ca2b1f677fef55e2ed3eb69d98fc48836",
+  "waterfront/promenade/footsteps.mjs": "d2af93f3c3163961800d2d000312f8f185587846a3e9e989a99d519e4cd50653",
+  "public/audio/step-1.mp3": "b3959aed64ab9aa43f0adaf304403309574a10baf3823333175c30e8a29ff7d0",
+  "public/audio/step-2.mp3": "cf07f30749b6053fdb28ea2e5f88908be9773834453f2f4572bb5e7296dec620",
+  "public/audio/step-3.mp3": "7940652e9e06b8cd04e677572d7fa197fa01171acd476786d592143534b41325",
+  "public/audio/step-4.mp3": "9c208f0559de820bd0eb54af9a29a60d220c7cc16baa493619a096d59d53a0e4",
+  "render": "07bcc504b982e5e7607a1c69709db1489680bc4d494ae3683f42319b64b25b66",
+  "visionos/tools/capture-footsteps.mjs": "dd5c075a0a500ac8dd670b13e5ac47849c30ff4a13592eae619ae22e9cfb3201",
+  "visionos/tools/door-sounds-entry.mjs": "b50089bcd45ff9378f5456ef544f22c249bc2a6383688b9c448d3fd1d867f7ca"
+ },
+ "source": "waterfront/promenade/footsteps.mjs update(), waterfront/street-audio.js play()",
+ "rendered": {
+  "channels": "mono, before the gain and the pan",
+  "rate": 48000,
+  "view": "bonnet",
+  "cutoff": 1450
+ },
+ "clips": {
+  "step-1-0": {
+   "file": "step-1-0.wav",
+   "clip": "step-1",
+   "pitch": 0,
+   "rate": 0.94,
+   "asked": {
+    "gain": 0.07437988,
+    "rate": 0.94,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.8794965,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "1abb2d62feed73fbc93eb440c1c8e32b4fe518e70529722a53166732932151b4",
+   "bytes": 22642,
+   "sampleRate": 48000,
+   "seconds": 0.2354,
+   "peak": 0.59484,
+   "rms": 0.09823,
+   "firstTenth": 0.99887
+  },
+  "step-1-1": {
+   "file": "step-1-1.wav",
+   "clip": "step-1",
+   "pitch": 1,
+   "rate": 0.965,
+   "asked": {
+    "gain": 0.07357715,
+    "rate": 0.965,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.8358881,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "43c7b4dffc58059f5cfcdf65bd017c9783cb60905f992d346289efa2b0b91899",
+   "bytes": 22106,
+   "sampleRate": 48000,
+   "seconds": 0.22981,
+   "peak": 0.5949,
+   "rms": 0.09805,
+   "firstTenth": 0.99916
+  },
+  "step-1-2": {
+   "file": "step-1-2.wav",
+   "clip": "step-1",
+   "pitch": 2,
+   "rate": 0.99,
+   "asked": {
+    "gain": 0.06919748,
+    "rate": 0.99,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.6569012,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "83b8dbff609027ad3910d22b6c78c176e9624fc2b6605d19902b8d54b49da7f6",
+   "bytes": 21598,
+   "sampleRate": 48000,
+   "seconds": 0.22452,
+   "peak": 0.59502,
+   "rms": 0.09787,
+   "firstTenth": 0.99937
+  },
+  "step-1-3": {
+   "file": "step-1-3.wav",
+   "clip": "step-1",
+   "pitch": 3,
+   "rate": 1.015,
+   "asked": {
+    "gain": 0.06409179,
+    "rate": 1.015,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.5242274,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "9c69cc954399dc26352c85686670685fce303e40ec1d75cb3e36448b6055aca5",
+   "bytes": 21092,
+   "sampleRate": 48000,
+   "seconds": 0.21925,
+   "peak": 0.59511,
+   "rms": 0.09776,
+   "firstTenth": 0.99951
+  },
+  "step-1-4": {
+   "file": "step-1-4.wav",
+   "clip": "step-1",
+   "pitch": 4,
+   "rate": 1.04,
+   "asked": {
+    "gain": 0.07554267,
+    "rate": 1.04,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.9511893,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "0d6e279c5420cd1216e27173bfb3b8a86c4230e11810ad327c145867a683ee6f",
+   "bytes": 20632,
+   "sampleRate": 48000,
+   "seconds": 0.21446,
+   "peak": 0.5952,
+   "rms": 0.09758,
+   "firstTenth": 0.99961
+  },
+  "step-1-5": {
+   "file": "step-1-5.wav",
+   "clip": "step-1",
+   "pitch": 5,
+   "rate": 1.065,
+   "asked": {
+    "gain": 0.0724301,
+    "rate": 1.065,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.7804456,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "3f4abb0afd28985232c35c82afae9b5590cbeee9f7a99a0d7defc4d05e89ff38",
+   "bytes": 20194,
+   "sampleRate": 48000,
+   "seconds": 0.2099,
+   "peak": 0.59532,
+   "rms": 0.09743,
+   "firstTenth": 0.99969
+  },
+  "step-2-0": {
+   "file": "step-2-0.wav",
+   "clip": "step-2",
+   "pitch": 0,
+   "rate": 0.94,
+   "asked": {
+    "gain": 0.06113683,
+    "rate": 0.94,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.468749,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "57cd04115687a666448a2283075f8adc4060e93bfde41e5d117164d60e92e5f7",
+   "bytes": 23256,
+   "sampleRate": 48000,
+   "seconds": 0.24179,
+   "peak": 0.49199,
+   "rms": 0.08128,
+   "firstTenth": 0.99823
+  },
+  "step-2-1": {
+   "file": "step-2-1.wav",
+   "clip": "step-2",
+   "pitch": 1,
+   "rate": 0.965,
+   "asked": {
+    "gain": 0.07594692,
+    "rate": 0.965,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.9788717,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "1af8856af27173f44232addcd356711d97d7e6dff9080d4caad40666e7283f1b",
+   "bytes": 22704,
+   "sampleRate": 48000,
+   "seconds": 0.23604,
+   "peak": 0.49205,
+   "rms": 0.0811,
+   "firstTenth": 0.9987
+  },
+  "step-2-2": {
+   "file": "step-2-2.wav",
+   "clip": "step-2",
+   "pitch": 2,
+   "rate": 0.99,
+   "asked": {
+    "gain": 0.0732485,
+    "rate": 0.99,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.8192319,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "9faf04019c5252050f14c1186330f6531d20a45bcc2adff683f1d212c952d27f",
+   "bytes": 22180,
+   "sampleRate": 48000,
+   "seconds": 0.23058,
+   "peak": 0.49208,
+   "rms": 0.08095,
+   "firstTenth": 0.99896
+  },
+  "step-2-3": {
+   "file": "step-2-3.wav",
+   "clip": "step-2",
+   "pitch": 3,
+   "rate": 1.015,
+   "asked": {
+    "gain": 0.06890519,
+    "rate": 1.015,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.6475858,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "15b91a702ebc404ab02a27b1334b642b96cb533a4c4dadd173457ab2c92ea2cf",
+   "bytes": 21684,
+   "sampleRate": 48000,
+   "seconds": 0.22542,
+   "peak": 0.49211,
+   "rms": 0.0808,
+   "firstTenth": 0.99922
+  },
+  "step-2-4": {
+   "file": "step-2-4.wav",
+   "clip": "step-2",
+   "pitch": 4,
+   "rate": 1.04,
+   "asked": {
+    "gain": 0.06360516,
+    "rate": 1.04,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.5142437,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "2758d4cb4a66f928677da5b969244231e8fa83715a703566e84f7bfadeece99b",
+   "bytes": 21210,
+   "sampleRate": 48000,
+   "seconds": 0.22048,
+   "peak": 0.49217,
+   "rms": 0.08065,
+   "firstTenth": 0.99937
+  },
+  "step-2-5": {
+   "file": "step-2-5.wav",
+   "clip": "step-2",
+   "pitch": 5,
+   "rate": 1.065,
+   "asked": {
+    "gain": 0.0754167,
+    "rate": 1.065,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.9428742,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "5a80a82c230a3f9c68f1a347cb6a808490e1250685f3f17bc1ed3091d1d2697f",
+   "bytes": 20758,
+   "sampleRate": 48000,
+   "seconds": 0.21577,
+   "peak": 0.4922,
+   "rms": 0.08052,
+   "firstTenth": 0.99945
+  },
+  "step-3-0": {
+   "file": "step-3-0.wav",
+   "clip": "step-3",
+   "pitch": 0,
+   "rate": 0.94,
+   "asked": {
+    "gain": 0.06616474,
+    "rate": 0.94,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.5712876,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "47fe5400b9b50b803bcaf569959f51777c7dedb9a00f5af2a7742b4938c9180c",
+   "bytes": 23320,
+   "sampleRate": 48000,
+   "seconds": 0.24246,
+   "peak": 0.55611,
+   "rms": 0.09353,
+   "firstTenth": 0.99791
+  },
+  "step-3-1": {
+   "file": "step-3-1.wav",
+   "clip": "step-3",
+   "pitch": 1,
+   "rate": 0.965,
+   "asked": {
+    "gain": 0.06489644,
+    "rate": 0.965,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.5415785,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "3dcb383a2fd2cb5ba458e8ec6d5897abee3f96aff5958d70ec34b514571b6921",
+   "bytes": 22660,
+   "sampleRate": 48000,
+   "seconds": 0.23558,
+   "peak": 0.55617,
+   "rms": 0.09354,
+   "firstTenth": 0.99828
+  },
+  "step-3-2": {
+   "file": "step-3-2.wav",
+   "clip": "step-3",
+   "pitch": 2,
+   "rate": 0.99,
+   "asked": {
+    "gain": 0.07581453,
+    "rate": 0.99,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.9696334,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "906030b41cc4414e9ea3ab21a3ef8f490dccf230d096ccc73d341c05e9cdc342",
+   "bytes": 22138,
+   "sampleRate": 48000,
+   "seconds": 0.23015,
+   "peak": 0.5562,
+   "rms": 0.09332,
+   "firstTenth": 0.99857
+  },
+  "step-3-3": {
+   "file": "step-3-3.wav",
+   "clip": "step-3",
+   "pitch": 3,
+   "rate": 1.015,
+   "asked": {
+    "gain": 0.07302176,
+    "rate": 1.015,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.8081144,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "c30c0b27a9d549099a16916a72972dc5f43d17a1b89c2b57740e9b7e7901846d",
+   "bytes": 21640,
+   "sampleRate": 48000,
+   "seconds": 0.22496,
+   "peak": 0.55623,
+   "rms": 0.09312,
+   "firstTenth": 0.99878
+  },
+  "step-3-4": {
+   "file": "step-3-4.wav",
+   "clip": "step-3",
+   "pitch": 4,
+   "rate": 1.04,
+   "asked": {
+    "gain": 0.0684616,
+    "rate": 1.04,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.633928,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "c1bf4b25d75ba79ce0b6d657019c14943d8e90e00eae6188741a3f824626f8f4",
+   "bytes": 20978,
+   "sampleRate": 48000,
+   "seconds": 0.21806,
+   "peak": 0.55629,
+   "rms": 0.09335,
+   "firstTenth": 0.99896
+  },
+  "step-3-5": {
+   "file": "step-3-5.wav",
+   "clip": "step-3",
+   "pitch": 5,
+   "rate": 1.065,
+   "asked": {
+    "gain": 0.06327928,
+    "rate": 1.065,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.5077596,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "cf63d8e3c5135900e31c79f97905c747b5aa98b8a1b6dbb1992e474a6fcb3d45",
+   "bytes": 20532,
+   "sampleRate": 48000,
+   "seconds": 0.21342,
+   "peak": 0.55632,
+   "rms": 0.09316,
+   "firstTenth": 0.99923
+  },
+  "step-4-0": {
+   "file": "step-4-0.wav",
+   "clip": "step-4",
+   "pitch": 0,
+   "rate": 0.94,
+   "asked": {
+    "gain": 0.07074881,
+    "rate": 0.94,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.711046,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "fd01a90ab6bc5a0ace990caf7c08cfd60b438119e830261d3e09b6ac26b38e24",
+   "bytes": 22496,
+   "sampleRate": 48000,
+   "seconds": 0.23387,
+   "peak": 0.61586,
+   "rms": 0.10373,
+   "firstTenth": 0.99879
+  },
+  "step-4-1": {
+   "file": "step-4-1.wav",
+   "clip": "step-4",
+   "pitch": 1,
+   "rate": 0.965,
+   "asked": {
+    "gain": 0.06963038,
+    "rate": 0.965,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.6711867,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "2d260298476fa3b88e164b3b619fe84884b0f86e445066eeddfbbb4aa7d12dd2",
+   "bytes": 21964,
+   "sampleRate": 48000,
+   "seconds": 0.22833,
+   "peak": 0.61596,
+   "rms": 0.10347,
+   "firstTenth": 0.99912
+  },
+  "step-4-2": {
+   "file": "step-4-2.wav",
+   "clip": "step-4",
+   "pitch": 2,
+   "rate": 0.99,
+   "asked": {
+    "gain": 0.06441465,
+    "rate": 0.99,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.5310593,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "51fe2392195675fb53acce20795b4634cac1f0f83787a5455f14bde33d5c6614",
+   "bytes": 21460,
+   "sampleRate": 48000,
+   "seconds": 0.22308,
+   "peak": 0.61608,
+   "rms": 0.10322,
+   "firstTenth": 0.99928
+  },
+  "step-4-3": {
+   "file": "step-4-3.wav",
+   "clip": "step-4",
+   "pitch": 3,
+   "rate": 1.015,
+   "asked": {
+    "gain": 0.07571332,
+    "rate": 1.015,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.9626858,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "8113cb1a7330b6e8f7469039260af3beff60df8f31e8386ef1cd2627f9a8c6c4",
+   "bytes": 20980,
+   "sampleRate": 48000,
+   "seconds": 0.21808,
+   "peak": 0.61617,
+   "rms": 0.10298,
+   "firstTenth": 0.99944
+  },
+  "step-4-4": {
+   "file": "step-4-4.wav",
+   "clip": "step-4",
+   "pitch": 4,
+   "rate": 1.04,
+   "asked": {
+    "gain": 0.07267087,
+    "rate": 1.04,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.7914784,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "f7594b85cce86775e306e1f5013162fb158ca95c195d14083a683b824790f8a0",
+   "bytes": 20524,
+   "sampleRate": 48000,
+   "seconds": 0.21333,
+   "peak": 0.61629,
+   "rms": 0.10275,
+   "firstTenth": 0.99961
+  },
+  "step-4-5": {
+   "file": "step-4-5.wav",
+   "clip": "step-4",
+   "pitch": 5,
+   "rate": 1.065,
+   "asked": {
+    "gain": 0.06816264,
+    "rate": 1.065,
+    "filter": "lowpass",
+    "cutoff": 1450,
+    "pan": 0.6250338,
+    "clipSeconds": 0.2089792
+   },
+   "sha256": "faa0f0dfd71b86aaf453e02c1eb7d53da7f004d6a2ed578af4e6c7e4c7ef4905",
+   "bytes": 20088,
+   "sampleRate": 48000,
+   "seconds": 0.20879,
+   "peak": 0.61641,
+   "rms": 0.10253,
+   "firstTenth": 0.99972
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

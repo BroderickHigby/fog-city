@@ -39,6 +39,7 @@ import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
+import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
@@ -1235,6 +1236,19 @@ export async function exportScene(id = 'embarcadero') {
   if (!existsSync(hornSource)) throw new Error(`no recording public/audio/${HORN.clip}.mp3 for the horn`);
   files.set(`audio/${HORN.clip}.mp3`, readFileSync(hornSource));
   audio.horn = { file: `audio/${HORN.clip}.mp3`, gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };
+  // The people's footsteps: each recording at each walker's pitch, dulled as heard from the bonnet,
+  // as the game's street audio plays them (capture-footsteps.mjs); the core's 'footstep' events name
+  // the recording and the rate, and give the gain and the walker's feet.
+  const steps = readFootsteps();
+  if (!steps) throw new Error('no footsteps: run node visionos/tools/capture-footsteps.mjs');
+  audio.footsteps = { clips: [], cutoff: STEP_CUTOFF, source: 'waterfront/promenade/footsteps.mjs' };
+  for (const variant of STEP_VARIANTS) for (let pitch = 0; pitch < STEP_PITCHES; pitch++) {
+    const name = stepClip(variant, pitch), bytes = steps.files.get(name), info = steps.record.clips[name];
+    if (!bytes) throw new Error(`no rendered footstep ${name}: run node visionos/tools/capture-footsteps.mjs`);
+    const file = `audio/steps/${info.file}`;
+    files.set(file, bytes);
+    audio.footsteps.clips.push({ clip: info.clip, rate: info.rate, file });
+  }
   // A sign or a cone going over, which the game synthesises: its own recipe as rendered from its
   // code (capture-contact-synth.mjs), one clip for each step of the strike's speed.
   const synth = readContactSynth();

@@ -42,6 +42,7 @@ jobs:
           node visionos/tools/capture-race-art.mjs --check
           node visionos/tools/capture-contact-synth.mjs --check
           node visionos/tools/capture-door-sounds.mjs --check
+          node visionos/tools/capture-footsteps.mjs --check
           node visionos/tools/export-scene.mjs --check
           node visionos/tools/capture-scenery.mjs --check
       - name: Representative drive, opening race, bundle, scene and grounding tests

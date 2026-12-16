@@ -351,6 +351,14 @@ public struct DriveEvent: Decodable, Equatable {
     public var shiftCents: Double?
     public var rides: Int?
     public var event: String?
+    /// A "footstep" event (a walker's shoe, as the game's footsteps.mjs plays it): the recording
+    /// (SceneManifest.Audio.Footsteps), the rate it plays at (the walker's pitch), the lowpass it is
+    /// heard through (Hz; the scene's clips have it), and the walker's id; with x, y, z their feet
+    /// and gain how loud, 0...1.
+    public var clip: String?
+    public var rate: Double?
+    public var cutoff: Double?
+    public var person: Int?
 
     public init(type: String) { self.type = type }
 
@@ -362,6 +370,7 @@ public struct DriveEvent: Decodable, Equatable {
         case course
         case phase, trip, manual, hailed, pickup, drop, quoteCents, allowance, metres, left, depleted
         case amount, quote, overdue, damageCents, fault, shiftCents, rides, event
+        case clip, rate, cutoff, person
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -394,6 +403,7 @@ public struct DriveEvent: Decodable, Equatable {
         left = number(.left); depleted = flag(.depleted)
         amount = number(.amount); quote = number(.quote); overdue = number(.overdue); damageCents = number(.damageCents)
         fault = string(.fault); shiftCents = number(.shiftCents); rides = whole(.rides); event = string(.event)
+        clip = string(.clip); rate = number(.rate); cutoff = number(.cutoff); person = whole(.person)
     }
 }
 

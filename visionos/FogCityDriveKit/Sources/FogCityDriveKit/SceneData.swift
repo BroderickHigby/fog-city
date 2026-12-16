@@ -195,6 +195,27 @@ public struct SceneManifest: Decodable {
             public var at: [Double]
         }
         public var horn: Horn?
+        /// The people's footsteps as the game's street audio plays them (capture-footsteps.mjs): each
+        /// of footsteps.mjs's four recordings at each of a walker's six pitches, dulled through the
+        /// lowpass heard from the bonnet (`cutoff`, Hz); a "footstep" event names one by its `clip`
+        /// and `rate` (file(clip:rate:)) and gives its gain.
+        public struct Footsteps: Decodable, Equatable {
+            public struct Clip: Decodable, Equatable {
+                public var clip: String
+                public var rate: Double
+                public var file: String
+            }
+            public var clips: [Clip]
+            public var cutoff: Double
+            public var source: String?
+
+            /// The file of a recording at a rate (the core's rate is the game's `.94+.025*(id%6)`,
+            /// the scene's the same sum made in Node), or nil for one the scene does not have.
+            public func file(clip: String, rate: Double) -> String? {
+                clips.first { $0.clip == clip && abs($0.rate - rate) < 1e-6 }?.file
+            }
+        }
+        public var footsteps: Footsteps?
     }
     /// The race as drawn (export-scene.mjs): the field's cars from the game's fleet models in their
     /// drivers' paint, the game's NOS bottle and the gate at the line.

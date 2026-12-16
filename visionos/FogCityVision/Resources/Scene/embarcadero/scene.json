@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "8457fb07d31fb79f",
+ "sceneVersion": "54112a0acd5fc34e",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -636,6 +636,132 @@
     -2
    ],
    "source": "waterfront/street-audio.js"
+  },
+  "footsteps": {
+   "clips": [
+    {
+     "clip": "step-1",
+     "rate": 0.94,
+     "file": "audio/steps/step-1-0.wav"
+    },
+    {
+     "clip": "step-1",
+     "rate": 0.965,
+     "file": "audio/steps/step-1-1.wav"
+    },
+    {
+     "clip": "step-1",
+     "rate": 0.99,
+     "file": "audio/steps/step-1-2.wav"
+    },
+    {
+     "clip": "step-1",
+     "rate": 1.015,
+     "file": "audio/steps/step-1-3.wav"
+    },
+    {
+     "clip": "step-1",
+     "rate": 1.04,
+     "file": "audio/steps/step-1-4.wav"
+    },
+    {
+     "clip": "step-1",
+     "rate": 1.065,
+     "file": "audio/steps/step-1-5.wav"
+    },
+    {
+     "clip": "step-2",
+     "rate": 0.94,
+     "file": "audio/steps/step-2-0.wav"
+    },
+    {
+     "clip": "step-2",
+     "rate": 0.965,
+     "file": "audio/steps/step-2-1.wav"
+    },
+    {
+     "clip": "step-2",
+     "rate": 0.99,
+     "file": "audio/steps/step-2-2.wav"
+    },
+    {
+     "clip": "step-2",
+     "rate": 1.015,
+     "file": "audio/steps/step-2-3.wav"
+    },
+    {
+     "clip": "step-2",
+     "rate": 1.04,
+     "file": "audio/steps/step-2-4.wav"
+    },
+    {
+     "clip": "step-2",
+     "rate": 1.065,
+     "file": "audio/steps/step-2-5.wav"
+    },
+    {
+     "clip": "step-3",
+     "rate": 0.94,
+     "file": "audio/steps/step-3-0.wav"
+    },
+    {
+     "clip": "step-3",
+     "rate": 0.965,
+     "file": "audio/steps/step-3-1.wav"
+    },
+    {
+     "clip": "step-3",
+     "rate": 0.99,
+     "file": "audio/steps/step-3-2.wav"
+    },
+    {
+     "clip": "step-3",
+     "rate": 1.015,
+     "file": "audio/steps/step-3-3.wav"
+    },
+    {
+     "clip": "step-3",
+     "rate": 1.04,
+     "file": "audio/steps/step-3-4.wav"
+    },
+    {
+     "clip": "step-3",
+     "rate": 1.065,
+     "file": "audio/steps/step-3-5.wav"
+    },
+    {
+     "clip": "step-4",
+     "rate": 0.94,
+     "file": "audio/steps/step-4-0.wav"
+    },
+    {
+     "clip": "step-4",
+     "rate": 0.965,
+     "file": "audio/steps/step-4-1.wav"
+    },
+    {
+     "clip": "step-4",
+     "rate": 0.99,
+     "file": "audio/steps/step-4-2.wav"
+    },
+    {
+     "clip": "step-4",
+     "rate": 1.015,
+     "file": "audio/steps/step-4-3.wav"
+    },
+    {
+     "clip": "step-4",
+     "rate": 1.04,
+     "file": "audio/steps/step-4-4.wav"
+    },
+    {
+     "clip": "step-4",
+     "rate": 1.065,
+     "file": "audio/steps/step-4-5.wav"
+    }
+   ],
+   "cutoff": 1450,
+   "source": "waterfront/promenade/footsteps.mjs"
   }
  },
  "props": [
@@ -20091,6 +20217,30 @@
   "audio/contact/crash-heavy.mp3": "08861abb8a773657b3eb5475275b58a45d5deddd2e9eecf8d8f106b3c1471f04",
   "audio/contact/crash-glass.mp3": "04d83cd41c537b8fa1674d076ddb0f499045d1147f021a35b0dd89581524751a",
   "audio/horn.mp3": "a018fff3811df8c6f79f24173fa7a51d68f39d01d1d3c100cd37e71adcedfef9",
+  "audio/steps/step-1-0.wav": "1abb2d62feed73fbc93eb440c1c8e32b4fe518e70529722a53166732932151b4",
+  "audio/steps/step-1-1.wav": "43c7b4dffc58059f5cfcdf65bd017c9783cb60905f992d346289efa2b0b91899",
+  "audio/steps/step-1-2.wav": "83b8dbff609027ad3910d22b6c78c176e9624fc2b6605d19902b8d54b49da7f6",
+  "audio/steps/step-1-3.wav": "9c69cc954399dc26352c85686670685fce303e40ec1d75cb3e36448b6055aca5",
+  "audio/steps/step-1-4.wav": "0d6e279c5420cd1216e27173bfb3b8a86c4230e11810ad327c145867a683ee6f",
+  "audio/steps/step-1-5.wav": "3f4abb0afd28985232c35c82afae9b5590cbeee9f7a99a0d7defc4d05e89ff38",
+  "audio/steps/step-2-0.wav": "57cd04115687a666448a2283075f8adc4060e93bfde41e5d117164d60e92e5f7",
+  "audio/steps/step-2-1.wav": "1af8856af27173f44232addcd356711d97d7e6dff9080d4caad40666e7283f1b",
+  "audio/steps/step-2-2.wav": "9faf04019c5252050f14c1186330f6531d20a45bcc2adff683f1d212c952d27f",
+  "audio/steps/step-2-3.wav": "15b91a702ebc404ab02a27b1334b642b96cb533a4c4dadd173457ab2c92ea2cf",
+  "audio/steps/step-2-4.wav": "2758d4cb4a66f928677da5b969244231e8fa83715a703566e84f7bfadeece99b",
+  "audio/steps/step-2-5.wav": "5a80a82c230a3f9c68f1a347cb6a808490e1250685f3f17bc1ed3091d1d2697f",
+  "audio/steps/step-3-0.wav": "47fe5400b9b50b803bcaf569959f51777c7dedb9a00f5af2a7742b4938c9180c",
+  "audio/steps/step-3-1.wav": "3dcb383a2fd2cb5ba458e8ec6d5897abee3f96aff5958d70ec34b514571b6921",
+  "audio/steps/step-3-2.wav": "906030b41cc4414e9ea3ab21a3ef8f490dccf230d096ccc73d341c05e9cdc342",
+  "audio/steps/step-3-3.wav": "c30c0b27a9d549099a16916a72972dc5f43d17a1b89c2b57740e9b7e7901846d",
+  "audio/steps/step-3-4.wav": "c1bf4b25d75ba79ce0b6d657019c14943d8e90e00eae6188741a3f824626f8f4",
+  "audio/steps/step-3-5.wav": "cf63d8e3c5135900e31c79f97905c747b5aa98b8a1b6dbb1992e474a6fcb3d45",
+  "audio/steps/step-4-0.wav": "fd01a90ab6bc5a0ace990caf7c08cfd60b438119e830261d3e09b6ac26b38e24",
+  "audio/steps/step-4-1.wav": "2d260298476fa3b88e164b3b619fe84884b0f86e445066eeddfbbb4aa7d12dd2",
+  "audio/steps/step-4-2.wav": "51fe2392195675fb53acce20795b4634cac1f0f83787a5455f14bde33d5c6614",
+  "audio/steps/step-4-3.wav": "8113cb1a7330b6e8f7469039260af3beff60df8f31e8386ef1cd2627f9a8c6c4",
+  "audio/steps/step-4-4.wav": "f7594b85cce86775e306e1f5013162fb158ca95c195d14083a683b824790f8a0",
+  "audio/steps/step-4-5.wav": "faa0f0dfd71b86aaf453e02c1eb7d53da7f004d6a2ed578af4e6c7e4c7ef4905",
   "audio/contact/sign-knock-0.wav": "ce5429d57237960928ccaa22817e015276cb962f1a2b4f874a4db622dffe1f25",
   "audio/contact/sign-knock-1.wav": "4579fc0b9ee68e2eb192fb7deaa9d5dfb20be143669fd273e33b4ea8eaa32672",
   "audio/contact/sign-knock-2.wav": "d7e7245c19dfb1edd312f84ce29b4ba18e87ae23c3ec51152dc6c8cba623d955",

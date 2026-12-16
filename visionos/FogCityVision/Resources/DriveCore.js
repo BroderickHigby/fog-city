@@ -15338,6 +15338,54 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region src/audio/vehicle-sound.ts
 	var REDLINE_RPM = 5800;
+	/** Walking pace from the walker's state. */
+	function pace(foot) {
+		const v = Math.abs(foot.speed);
+		if (!foot.grounded || v < .3) return "still";
+		if (foot.sprint || v > 4.5) return "sprint";
+		return v > 2.2 ? "jog" : "walk";
+	}
+	/** Seconds between steps at a pace (heel strikes, either foot). */
+	var STEP_INTERVAL_S = {
+		walk: .52,
+		jog: .36,
+		sprint: .28
+	};
+	var STEP_GAIN = {
+		walk: .35,
+		jog: .5,
+		sprint: .65
+	};
+	/** Paces footsteps: call each frame; returns a step to play (variant 1..4) or null. */
+	var FootstepClock = class {
+		untilNextS = 0;
+		variant = 0;
+		wasStill = true;
+		update(foot, dtS) {
+			const p = foot ? pace(foot) : "still";
+			if (p === "still") {
+				this.wasStill = true;
+				return null;
+			}
+			if (this.wasStill) {
+				this.wasStill = false;
+				this.untilNextS = .12;
+			}
+			this.untilNextS -= dtS;
+			if (this.untilNextS > 0) return null;
+			this.untilNextS += STEP_INTERVAL_S[p];
+			if (this.untilNextS < 0) this.untilNextS = STEP_INTERVAL_S[p];
+			this.variant = this.variant % 4 + 1;
+			return {
+				variant: this.variant,
+				gain: STEP_GAIN[p]
+			};
+		}
+		reset() {
+			this.untilNextS = 0;
+			this.wasStill = true;
+		}
+	};
 	//#endregion
 	//#region src/audio/vehicle-synth.ts
 	var evenFiring = (order, banks) => order.map((cyl, i) => ({
@@ -22162,6 +22210,70 @@ var FogCityDriveCore = (function(exports) {
 			mix(p.z);
 		}
 		return h >>> 0;
+	}
+	//#endregion
+	//#region waterfront/promenade/footsteps.mjs
+	var HEARING_RADIUS = 12;
+	var MAX_WALKERS = 4;
+	function createFootsteps() {
+		let nearby = [], nextSelection = 0;
+		const clocks = /* @__PURE__ */ new Map();
+		let count = 0, last = null;
+		function update(car, viewer, people, guests, seconds, dt, inCab, play) {
+			if (seconds >= nextSelection) {
+				nextSelection = seconds + .22;
+				nearby = [];
+				for (const list of [people, guests]) for (const w of list) {
+					if (!w || w.onFare || w.visible === false || w.v < .3 || w.dodge?.hop > 0) continue;
+					const d = Math.hypot(w.x - car.x, w.z - car.z);
+					if (d < HEARING_RADIUS) nearby.push({
+						w,
+						d
+					});
+				}
+				nearby.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
+				nearby.length = Math.min(nearby.length, MAX_WALKERS);
+				for (const id of clocks.keys()) if (!nearby.some((p) => p.w.id === id)) clocks.delete(id);
+			}
+			for (const { w } of nearby) {
+				let source = clocks.get(w.id);
+				if (!source) {
+					source = {
+						clock: new FootstepClock(),
+						start: seconds + w.id * 37 % 41 / 100
+					};
+					clocks.set(w.id, source);
+				}
+				if (seconds < source.start) continue;
+				const step = source.clock.update({
+					speed: w.v,
+					grounded: !w.dodge?.hop,
+					sprint: w.v > 4.5
+				}, dt);
+				if (!step) continue;
+				const dx = w.x - car.x, dz = w.z - car.z, d = Math.hypot(dx, dz);
+				const gain = step.gain * .39 * Math.max(0, 1 - d / HEARING_RADIUS) ** 1.25 / (1 + .12 * Math.abs(car.speed)) * (inCab ? .66 : 1);
+				if (gain < .002) continue;
+				const pan = Math.max(-1, Math.min(1, (dx * -viewer.fz + dz * viewer.fx) / Math.max(1, d)));
+				const variant = 1 + (step.variant + w.id) % 4;
+				play("step-" + variant, gain, .94 + .025 * (w.id % 6), inCab ? 1450 : 3200, pan);
+				count++;
+				last = {
+					id: w.id,
+					variant,
+					pan,
+					gain,
+					distance: d
+				};
+			}
+		}
+		return {
+			update,
+			info: () => ({
+				count,
+				last
+			})
+		};
 	}
 	//#endregion
 	//#region waterfront/sticky/first-fare.mjs
@@ -30847,7 +30959,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 16;
+	var CORE_VERSION = 17;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -30914,6 +31026,17 @@ var FogCityDriveCore = (function(exports) {
 		stop: .045,
 		loop: true
 	});
+	/**
+	* The people's footsteps as street-audio.js hears them each frame (`footsteps.update(car, viewer,
+	* people, guests, seconds, dt, cameraMode === 'bonnet', play)`, waterfront/promenade/footsteps.mjs):
+	* the four nearest walkers within 12 m, each step one of four recordings at the walker's own pitch,
+	* dulled as heard from the bonnet (the seat this app drives from). The core runs footsteps.mjs itself
+	* each tick, after the crowd's step, and gives each step it plays as a 'footstep' event { clip,
+	* rate, gain, cutoff, person, x, y, z }: the clip and rate name one of the sounds the game's own
+	* player made (tools/capture-footsteps.mjs), gain is footsteps.mjs's, and the headset hears it from
+	* the walker's feet (x, y, z) rather than at the pan footsteps.mjs works out for a screen.
+	*/
+	var FOOTSTEPS = Object.freeze({ fromBonnet: true });
 	/**
 	* The street's furnishings: the lamp posts, the Ferry Building's granite bollards and the light
 	* furniture (bins, benches, news and bike racks) the game stands along the road. The game places
@@ -31537,6 +31660,45 @@ var FogCityDriveCore = (function(exports) {
 		const NO_ONE = Object.freeze([]);
 		/** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
 		const crossing = () => crowd?.crossing ?? NO_ONE;
+		let footsteps = createFootsteps();
+		/** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
+		function hearFootsteps() {
+			const heard = [];
+			const name = () => {
+				const step = heard[heard.length - 1];
+				if (step && step.person === void 0) step.person = footsteps.info().last?.id;
+			};
+			const play = (clip, gain, rate, cutoff) => {
+				name();
+				heard.push({
+					type: "footstep",
+					clip,
+					rate,
+					gain,
+					cutoff
+				});
+			};
+			const guests = crowd.passenger?.visible ? [crowd.passenger] : NO_ONE;
+			footsteps.update(car, {
+				x: car.x,
+				z: car.z,
+				fx: 0,
+				fz: -1
+			}, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
+			name();
+			for (const step of heard) {
+				const id = step.person;
+				const w = guests.find((g) => g.id === id) ?? (crowd.people[id]?.id === id ? crowd.people[id] : crowd.people.find((p) => p.id === id));
+				if (!w) continue;
+				const y = w.y ?? crowd.surface(w.x, w.z, w.base);
+				events.push({
+					...step,
+					x: finite(w.x),
+					y: finite(y),
+					z: finite(w.z)
+				});
+			}
+		}
 		/**
 		* The people of the drive's pavements: `given` is the record visionos/tools/export-people.mjs
 		* wrote (an object or JSON text), or null for empty pavements. Starts the drive again as reset()
@@ -32156,6 +32318,7 @@ var FogCityDriveCore = (function(exports) {
 			standLamps();
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
 			stood = [];
+			footsteps = createFootsteps();
 			kept = keepOutLookup([]);
 			life?.keepOut([]);
 			standKerb();
@@ -32463,6 +32626,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 			for (const event of heard.events) events.push(contactSound(event));
 			scrapeLoop = underbodyLoop(heard.scrape);
+			if (crowd) hearFootsteps();
 			const braking = input.brake > .03 || Math.abs(before.speed) >= .05 && before.speed * input.throttle < 0;
 			engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
 				wetness,
@@ -32882,7 +33046,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 16,
+				coreVersion: 17,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

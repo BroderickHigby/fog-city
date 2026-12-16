@@ -209,6 +209,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   press does what the game's does, through the game's crowd code (`noticeHorn`): the few
   people standing within 18 m turn to look at the cab for a second or two (the game also
   turns their heads, which the app's figures have not got).
+  The people's footsteps are the game's: its `promenade/footsteps.mjs`, which `street-audio.js`
+  runs every frame, runs in the core every tick after the crowd's step, picking the four
+  nearest walkers within 12 m and timing each one's shoes. Each step is one of the game's four
+  recordings at the walker's own pitch (six, by their id), dulled through the lowpass heard
+  from the bonnet; `tools/capture-footsteps.mjs` has the game's own street audio play all 24 in
+  headless Chromium (at the gain of 1, before the pan), committed in
+  `FogCityVision/Resources/Footsteps/`. A "footstep" event names the recording and the pitch,
+  gives the gain `footsteps.mjs` worked out from the walker's pace and distance and the cab's
+  speed, and the walker's feet: the headset hears each step from there, where the game pans it
+  on a screen, so a walker passing the cab is heard going by.
   Launch option `-contactGainDb -6` plays all of it that much quieter.
 - **Lamp posts, bollards, bins and benches.** Along the course the street's furnishings are
   the game's own and do what the game's do. A lamp post stops a slow cab and goes over under
@@ -553,6 +563,7 @@ node visionos/tools/export-reference.mjs      # re-record the reference drives, 
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
+node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
 node visionos/tools/capture-drawn-road.mjs    # re-record the web game's drawn road heights after its ground or road drawing changes (headless Chromium, about 5 min)
 pnpm test:visionos                            # Node checks (about 2 min)
@@ -775,7 +786,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     lowpass and pan its passenger lines give its player, heard from the middle of the door's
     panel; the horn (`horn.spec-node.mjs`): a honk turns the few people standing near the
     cab to face it and no one twice at once, through the bundle as through the module, and
-    the scene's horn is the game's recording at its levels, from the cab's nose; the dispatch over the course's
+    the scene's horn is the game's recording at its levels, from the cab's nose; the
+    footsteps (`footsteps.spec-node.mjs`): each step the core gives is the walker the game's
+    footsteps.mjs heard, at their pitch, at the gain worked out from their distance, within
+    12 m, through the bundle as through the module, and its clip the game's player's, in the
+    scene by the recording and rate the event gives; the dispatch over the course's
     streets books the slice's rides as on the whole city; a whole guided shift (riders picked
     up and set down at their stops, every ride paid in full, every stop clear of the kerb's
     cars, the rider first in sight with their own look, the marks and chevrons the game's,
@@ -876,7 +891,11 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the rear door swung as `vehicle.js` swings it, open only while the rider gets in and
   unlatched and shut once each, its two sounds short mono clips heard from its panel; the rider seated in the cab (13 bodies, each within the curbside seat, a body for
   every look; the reference shift's frames show the rider's own body only while aboard,
-  two riders in turn); and what a booking costs a tick (also with the JIT off).
+  two riders in turn); and what a booking costs a tick (also with the JIT off). The horn's
+  (`HornTests`): its button read as `main.js` reads it, a press once, and a honk turning
+  Node's six at the start and no one twice. The footsteps' (`FootstepTests`): Node's 69 steps
+  of six walkers in the first ten seconds at the start, each at its walker's pitch and within
+  12 m, and the scene's 24 clips found by the recording and rate an event gives.
 - **Hosted Apple silicon Mac** (macOS 26 or 15, no signing)
   - `swift test` of FogCityDriveKit: the reference drive replayed in Apple's JavaScriptCore
     against Node's frames, tick timing (also with the JIT off), rig, clock, controls, comfort,
@@ -1109,7 +1128,9 @@ The cloud cannot measure or judge these:
    struck, and whether the cab's interior should muffle them as the web game's 3 kHz filter
    does. The sign's knock (rendered outside the cab's muffling, like the recordings as played)
    against a kerb strike. The rear door's unlatch and shut (rendered from the game's street
-   audio, heard from the door) and the horn.
+   audio, heard from the door) and the horn. The walkers' footsteps (rendered the same way,
+   heard from each walker's feet): their level against the hum, and that four at a time going
+   by on the pavement sound like people walking past rather than a clatter.
 8. **Traffic**: what a tick costs with the game's traffic stepped round the cab (on the hosted
    Intel Macs without a JIT it goes from about 1.5 to 4 or 5 ms, and a race tick with three
    rivals from about 9 to 11 ms; `-traffic NO` is the comparison); a hitch when a car first

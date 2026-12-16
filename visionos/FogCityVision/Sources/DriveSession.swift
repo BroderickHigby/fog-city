@@ -109,6 +109,8 @@ final class DriveSession {
     private var contact: ContactAudio?
     /// The taxi's horn, and its button as last read.
     private var horn: HornAudio?
+    /// The walkers' shoes, heard from their feet (the game's footsteps.mjs, in the core).
+    private var footsteps: FootstepAudio?
     private var hornKey = HornKey()
     /// The street scenery taken from the web game (Resources/Scenery), by chunk, and which to draw.
     private var sceneryChunks: [Entity] = []
@@ -396,6 +398,10 @@ final class DriveSession {
             if let spec = manifest.audio.horn {
                 horn = HornAudio(spec: spec, cab: cab, dir: dir, gainDb: model.contactGainDb)
             }
+            // the people's footsteps, heard from their feet
+            if let spec = manifest.audio.footsteps {
+                footsteps = FootstepAudio(spec: spec, world: world, dir: dir, gainDb: model.contactGainDb)
+            }
             // the rear door's unlatch and shut, heard from the door
             if let d = cabDoor, let sounds = d.door.sounds, let at = d.door.soundAt, at.count == 3 {
                 contact?.fitDoor(d.entity, at: SIMD3(Float(at[0]), Float(at[1]), Float(at[2])), dir: dir, files: sounds)
@@ -405,7 +411,7 @@ final class DriveSession {
             model.phase = .driving
             model.status = ""
             loadingCard?.isEnabled = false
-            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course; the nearest \(kerbWhole?.most ?? 0) whole from \(kerbWhole?.files ?? 0) models), \(traffic?.count ?? 0) traffic cars from \(traffic?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
+            say("loaded \(builder.stats.meshes) meshes, \(builder.stats.triangles) triangles, \(builder.stats.textures) textures, \(manifest.props.count) props (\(drawnProps.count) drawn as the game's own, \(built.byID.count) stand-ins), \(furnished) street furnishings, \(held.count) things able to fall or slide, \(parked?.count ?? 0) parked cars from \(parked?.files ?? 0) models, \(kerb?.count ?? 0) kerb cars in the scenery (\(courseKerb.count) meshes of them on the race's course; the nearest \(kerbWhole?.most ?? 0) whole from \(kerbWhole?.files ?? 0) models), \(traffic?.count ?? 0) traffic cars from \(traffic?.files ?? 0) models, \(contact?.loaded ?? 0) contact sounds, \(footsteps?.loaded ?? 0) footstep sounds; the game's code runs \(runner.threaded ? "on its own thread" : "inside the frame")")
         } catch {
             model.status = "Could not load the drive: \(error)"
             say("load failed: \(error)")
@@ -671,6 +677,7 @@ final class DriveSession {
             case "go": audio?.playChime(0)
             case "sound": contact?.play(event, carY: out.frame[.y])
             case "door": contact?.door(event)
+            case "footstep": footsteps?.play(event)
             case "store": model.raceKept = runner.kept
             default: break
             }
@@ -753,7 +760,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far)\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 

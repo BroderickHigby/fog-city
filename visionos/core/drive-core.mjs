@@ -52,6 +52,7 @@ import { drivingRule } from '../../waterfront/intersections.mjs';
 import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
 import { stepCrowd, noticeHorn } from '../../waterfront/promenade/crowd.mjs';
+import { createFootsteps } from '../../waterfront/promenade/footsteps.mjs';
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
 import { clearTourLane, createTourStallMonitor } from '../../waterfront/recovery.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
@@ -66,7 +67,7 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 16;
+export const CORE_VERSION = 17;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -129,6 +130,18 @@ export const SYNTH_CLIPS = Object.freeze(Array.from({ length: CONTACT_SYNTH.step
  * what the street does about a honk is the game's code (horn()).
  */
 export const HORN = Object.freeze({ clip: 'horn', gain: 0.34, attack: 0.015, release: 0.035, stop: 0.045, loop: true });
+
+/**
+ * The people's footsteps as street-audio.js hears them each frame (`footsteps.update(car, viewer,
+ * people, guests, seconds, dt, cameraMode === 'bonnet', play)`, waterfront/promenade/footsteps.mjs):
+ * the four nearest walkers within 12 m, each step one of four recordings at the walker's own pitch,
+ * dulled as heard from the bonnet (the seat this app drives from). The core runs footsteps.mjs itself
+ * each tick, after the crowd's step, and gives each step it plays as a 'footstep' event { clip,
+ * rate, gain, cutoff, person, x, y, z }: the clip and rate name one of the sounds the game's own
+ * player made (tools/capture-footsteps.mjs), gain is footsteps.mjs's, and the headset hears it from
+ * the walker's feet (x, y, z) rather than at the pan footsteps.mjs works out for a screen.
+ */
+export const FOOTSTEPS = Object.freeze({ fromBonnet: true });
 
 /**
  * The street's furnishings: the lamp posts, the Ferry Building's granite bollards and the light
@@ -563,6 +576,30 @@ export function createDriveCore(source, options = {}) {
   const NO_ONE = Object.freeze([]);
   /** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
   const crossing = () => crowd?.crossing ?? NO_ONE;
+  // The shoes heard (FOOTSTEPS): street-audio.js's own footsteps.mjs, which picks the walkers and times their steps.
+  let footsteps = createFootsteps();
+  /** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
+  function hearFootsteps() {
+    const heard = [];
+    // (footsteps.mjs says whose step it played right after playing it, `count++;last={id:w.id,…}`:
+    // so a step is given its walker as the next one plays, and the last once the tick's are heard)
+    const name = () => {
+      const step = heard[heard.length - 1];
+      if (step && step.person === undefined) step.person = footsteps.info().last?.id;
+    };
+    const play = (clip, gain, rate, cutoff) => { name(); heard.push({ type: 'footstep', clip, rate, gain, cutoff }); };
+    const guests = crowd.passenger?.visible ? [crowd.passenger] : NO_ONE;
+    // (the viewer only pans a step on a screen: the headset hears it from the walker)
+    footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
+    name();
+    for (const step of heard) {
+      const id = step.person;
+      const w = guests.find((g) => g.id === id) ?? (crowd.people[id]?.id === id ? crowd.people[id] : crowd.people.find((p) => p.id === id));
+      if (!w) continue;
+      const y = w.y ?? crowd.surface(w.x, w.z, w.base);
+      events.push({ ...step, x: finite(w.x), y: finite(y), z: finite(w.z) });
+    }
+  }
   /**
    * The people of the drive's pavements: `given` is the record visionos/tools/export-people.mjs
    * wrote (an object or JSON text), or null for empty pavements. Starts the drive again as reset()
@@ -1022,6 +1059,8 @@ export function createDriveCore(source, options = {}) {
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
     stood = [];
+    // (the shoes heard are chosen again: street-audio.js's footsteps, made with the page)
+    footsteps = createFootsteps();
     // (and the neighbourhood's kerb cars; index.js keepOut)
     kept = keepOutLookup([]);
     life?.keepOut([]);
@@ -1270,6 +1309,10 @@ export function createDriveCore(source, options = {}) {
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
     scrapeLoop = underbodyLoop(heard.scrape);
+    // (main.js frame: `streetAudio?.environment(…, promenade.state.people, …, cameraMode, seconds, dt,
+    // streetViewer, guests)`: the nearest walkers' shoes, heard from the bonnet; no one else is on
+    // foot but the fare's rider while they show)
+    if (crowd) hearFootsteps();
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
