@@ -740,7 +740,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (up to 15,863 for Desert Shark), each about its piece's origin, in the game's own materials;
   `scene.json publicArt.items` says where each piece stands. The app (`PublicArtPieces.swift`)
   places them and shows the model the drive chose. Without a JIT the lookups add about 0.02 ms
-  to a race tick. `-publicArt NO` leaves the models out (the cab still meets them).
+  to a race tick. `-publicArt NO` leaves the models out (the cab still meets them). The street
+  scenery capture leaves the art out (`EXCLUDE_TOP` `public-art`): it had held each piece as its
+  stations saw it, near and far forms both, drawn over these.
+- **The south waterfront's posts, benches and railings, and the market's tables.** Off the road
+  by the Ferry Building the web game's south waterfront (`waterfront/south-waterfront`) stands
+  lamp posts, benches, pier bollards and railings on its decks and promenade strips, each a
+  circle the cab meets (`index.js nearby`, binned in 16 m cells under the module's own hash of a
+  cell), a lamp post a breakable prop of the module's own that a car going 6 m/s or more knocks
+  over (`impact`, after the roadside's update; `resetLamps` on a restart). The slice carries
+  every circle whose cell the drive can reach (`southContacts`: 665 circles, 48 lamp posts),
+  and `export-slice.mjs` fails unless the core's (`core/south-contacts.mjs`, the few lines it
+  copies under a drift guard) equal the game's own `nearby` at 1.4 million places along and
+  across the course, for a car standing and for one fast enough to knock a post over. Most of
+  them stand on decks 1 to 3 m over the water the cab does not climb onto; the few at kerb
+  height are on the promenade by the ferry plaza. The four posts the street scenery draws within
+  its reach are lifted out and fall as the roadside's do (the capture names them `south`, and the
+  core names a fall by the drawn piece). The Ferry Plaza farmers' market's tables
+  (`promenade/ferry-stalls.js ferryStallContacts`: only the table fronts are solid, five 0.39 m
+  circles a table) stand at the twelve tents the game's promenade crowd sets out, which the core
+  reads from the people record; they are 14 m off the line just past the start, on the plaza
+  the cab can drive onto, and the cab driven at one stops with its nose at the table. Both come
+  in `main.js nearbyObjects`'s order, after the roadside and before the public art, for the cab
+  and for the race's cars (which meet a post standing, as they meet the roadside's).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1357,6 +1379,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     (and the game's) every second of an assisted minute and the game's matrix of each piece for the
     kit's `PublicArtTests` (and its JavaScriptCore replay). The drift guard pins the lines of
     `index.js`, `loop-gallery.js` and `main.js` the core follows and the kit's and app's lines.
+  - the south waterfront's circles and the market's tables (`south-contacts.spec-node.mjs`): the
+    game's own `createSouthWaterfront` made on the whole city gives the same circles as the
+    core's, for a car standing and at 14 m/s, round every lamp post and every 20th other circle
+    and along the assisted drive (26,866 places); a rival meets each post standing; the market's
+    tables equal `ferryStallContacts` round every tent, and the cab driven at four of them stops
+    with its nose at the table's circle, and drives on with no people record; a post stood on the
+    road stops a slow car, goes over under a fast one (named `south:<id>`, or by the piece the
+    scenery draws once the pack is furnished) and stands again on a new drive; the bundle drives
+    the module's drive into a table tick for tick. The drift guard pins the lines of `index.js`,
+    `falling-lamps.js`, `ferry-stalls.js` and `main.js` the core follows, and the capture's
+    `south` lamps and its leaving out of the public art.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1718,6 +1751,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commit 5cf73a4 (the air taxis), 20:42 to 21:00 UTC on Dec 16: both Intel Macs compiled it
+  first time and ran the kit's 182 tests (4 skipped) with no failure, the six `AirTaxiTests`
+  among them (the air taxis' JavaScriptCore replay too); the type-check of the kit and the app
+  (`AirTaxiFleet.swift`) passed on both. With the JIT off on macos-26-intel a tick among traffic
+  and people at the start took 18.7 ms median (25.7 on Marina Blvd), a race tick with three
+  rivals 9.4 ms. The Apple silicon jobs were cancelled without a runner.
 - Commits 806f3f6 and 5335a5e (Pier 3's landing lot; the bay's boats), 20:00 to 20:38 UTC on Dec
   16: both Intel Macs ran them, macos-15-intel for the first time since ed55985. Each compiled
   them first time and ran the kit's 176 tests (4 skipped) with no failure, `ParkedTests` with the
@@ -2035,13 +2074,18 @@ The cloud cannot measure or judge these:
     the foot of Pier 7, Pulse Portal at Pier 27. Say whether the ribbon fights the ground (it is
     2 cm above it; the game draws it with a depth offset), whether the near and far models swap
     without a jump at 110 m, and what a frame costs with them (`-publicArt NO` to compare).
+    Each piece should be drawn once: the street scenery no longer holds the art.
+26. **The market's tables** by the start have never been driven into on the headset. Turn left
+    off the grid onto the plaza south of the clock tower and drive slowly at a stall's table:
+    the cab should stop with its nose at the table front, with a knock, not inside the canopy.
 
 ## Street scenery from the running game
 
 Much of what makes the Embarcadero look like itself is placed by the web game's own scene code
 rather than by shared data: the palms and street trees, signal poles and heads, signs, lamps,
 benches, bins, hydrants and bollards, the facades and pier sheds along the front, roof detail,
-the F-line's track and overhead, the bike lane paint and public art. `tools/capture-scenery.mjs`
+the F-line's track and overhead, the bike lane paint. (The public art, which it once held too,
+is drawn from its own export since Dec 16.) `tools/capture-scenery.mjs`
 takes them from the game itself rather than porting each module: it serves the game with Vite,
 boots it in headless Chromium at the Ferry Building, puts the taxi down every 100 m along the
 slice's route, and at each stop reads the static meshes the game draws within 75 m of the road

@@ -3733,7 +3733,7 @@ var FogCityDriveCore = (function(exports) {
 	var WIDTH$1 = CURB_WIDTH;
 	var CELL = 16;
 	var curbCellKey = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
-	var key$3 = curbCellKey;
+	var key$4 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
 		for (let x = Math.floor(box[0] / CELL); x <= Math.floor(box[2] / CELL); x++) for (let z = Math.floor(box[1] / CELL); z <= Math.floor(box[3] / CELL); z++) {
 			const k = x + "," + z, bin = grid.get(k);
@@ -3924,7 +3924,7 @@ var FogCityDriveCore = (function(exports) {
 		return grid;
 	}
 	function otherPavement(grid, id, x, z) {
-		return (grid.get(key$3(x, z)) ?? []).some((r) => {
+		return (grid.get(key$4(x, z)) ?? []).some((r) => {
 			if (r.id === id) return false;
 			const t = Math.max(0, Math.min(1, ((x - r.ax) * r.dx + (z - r.az) * r.dz) / r.l2));
 			return (x - r.ax - r.dx * t) ** 2 + (z - r.az - r.dz * t) ** 2 < (r.hw + .3) ** 2;
@@ -3961,7 +3961,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			segments,
-			contact: (x, z) => binHeight(grid.get(key$3(x, z)), x, z)
+			contact: (x, z) => binHeight(grid.get(key$4(x, z)), x, z)
 		};
 	}
 	Object.freeze({
@@ -10053,7 +10053,7 @@ var FogCityDriveCore = (function(exports) {
 			height: -.17
 		}
 	};
-	var key$2 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
+	var key$3 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
 	function createDrivingSurface(roads, lawns) {
 		const cells = /* @__PURE__ */ new Map(), distanceToRoad = roadDistance(roads, 6);
 		function add(kind, bbox, rings) {
@@ -10091,7 +10091,7 @@ var FogCityDriveCore = (function(exports) {
 			const authoredShore = shoreSurface(x, z);
 			if (authoredShore && distanceToRoad(x, z) >= .35) return authoredShore.kind;
 			if (x > -3231 && x < -3185 && z > -1220 && z < -1190 && onLowerMeadowPath(x, z)) return "pavement";
-			for (const patch of cells.get(key$2(x, z)) ?? []) {
+			for (const patch of cells.get(key$3(x, z)) ?? []) {
 				const [x0, z0, x1, z1] = patch.bbox;
 				if (x < x0 || z < z0 || x > x1 || z > z1) continue;
 				if (!pointInPolygon(x, z, patch.rings[0]) || patch.rings.some((r, i) => i > 0 && pointInPolygon(x, z, r))) continue;
@@ -10919,11 +10919,11 @@ var FogCityDriveCore = (function(exports) {
 	var bins = /* @__PURE__ */ new Map();
 	var stride = 64;
 	var cell = (x) => Math.floor(x / 50);
-	var key$1 = (i, j) => i + j * stride;
+	var key$2 = (i, j) => i + j * stride;
 	for (const deck of indexed) {
 		const [left, top, right, bottom] = deck.bounds;
 		for (let i = cell(left); i <= cell(right); i++) for (let j = cell(top); j <= cell(bottom); j++) {
-			const k = key$1(i, j);
+			const k = key$2(i, j);
 			if (!bins.has(k)) bins.set(k, []);
 			bins.get(k).push(deck);
 		}
@@ -10932,7 +10932,7 @@ var FogCityDriveCore = (function(exports) {
 		if (x < west || x > east || z < north$8 || z > south$8) return null;
 		const boarding = boardingHeight(x, z) ?? hydeRampHeight(x, z) ?? seawalkHeight(x, z);
 		if (boarding !== null) return boarding;
-		const nearby = bins.get(key$1(cell(x), cell(z)));
+		const nearby = bins.get(key$2(cell(x), cell(z)));
 		if (!nearby) return null;
 		let surface = null;
 		for (const deck of nearby) {
@@ -23079,7 +23079,7 @@ var FogCityDriveCore = (function(exports) {
 		"residential"
 	]);
 	var russianHillSteps = /* @__PURE__ */ new Set(["c8591000", "c6459000"]);
-	var key = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
+	var key$1 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
 	var angle$1 = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 	function lottery(id, sequence) {
 		let n = Math.imul(sequence + 1, 2654435761);
@@ -23148,7 +23148,7 @@ var FogCityDriveCore = (function(exports) {
 			const slots = /* @__PURE__ */ new Set();
 			for (let m = 0; m < path.len + 70; m += 70) {
 				const p = pathPoint(path, Math.min(path.len, m));
-				slots.add(key(p.x, p.z));
+				slots.add(key$1(p.x, p.z));
 			}
 			for (const slot of slots) {
 				if (!cells.has(slot)) cells.set(slot, []);
@@ -23166,7 +23166,7 @@ var FogCityDriveCore = (function(exports) {
 				-200,
 				0,
 				200
-			]) for (const street of cells.get(key(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
+			]) for (const street of cells.get(key$1(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
 			for (const street of candidates) {
 				const p = projectOnPath(street.path, car.x, car.z);
 				if (p.dist > 46) continue;
@@ -23352,7 +23352,7 @@ var FogCityDriveCore = (function(exports) {
 				-200,
 				0,
 				200
-			]) for (const street of cells.get(key(target.x + dx, target.z + dz)) ?? []) {
+			]) for (const street of cells.get(key$1(target.x + dx, target.z + dz)) ?? []) {
 				const p = projectOnPath(street.path, target.x, target.z);
 				if (p.dist > 60) continue;
 				for (const dir of [street.forward, street.reverse]) if (dir) goals.set(dir, {
@@ -34294,6 +34294,115 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region visionos/core/south-contacts.mjs
+	/** index.js's cell key, word for word: `const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;` */
+	var key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
+	/** The market's tables (promenade/ferry-stalls.js ferryStallContacts and its `tableZ`). */
+	var STALLS = Object.freeze({
+		/** A tent is asked for when the point is within this of it on each axis. */
+		reach: 10,
+		/** The table's front, this far along the tent's own z. */
+		tableZ: -.85,
+		/** Five circles across it, at these offsets along the tent's own x, each this big. */
+		across: Object.freeze([
+			-.88,
+			-.44,
+			0,
+			.44,
+			.88
+		]),
+		r: .39
+	});
+	/** ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }). */
+	function stallContacts(tents, point) {
+		const hits = [];
+		for (const t of tents ?? []) {
+			if (Math.abs(t.x - point.x) > STALLS.reach || Math.abs(t.z - point.z) > STALLS.reach) continue;
+			const c = Math.cos(t.heading), s = Math.sin(t.heading);
+			for (const x of STALLS.across) hits.push({
+				x: t.x + x * c - STALLS.tableZ * s,
+				z: t.z + x * s + STALLS.tableZ * c,
+				r: STALLS.r
+			});
+		}
+		return hits;
+	}
+	/**
+	* The south waterfront's circles of a slice's record (`southContacts`: { cellM, circles: [[x, z, r,
+	* lamp]], lamps: [{ id, x, y, z }] }, `lamp` the place in `lamps` of the lamp post the circle is, or
+	* -1). `topple(lamp, nx, nz)` is told of each lamp post that goes over, as index.js's falling lamps
+	* are (true when it falls). Returns { nearby(car), standing(point), impact(contacts), reset(),
+	* fallen(), lamps }.
+	*/
+	function createSouthContacts(record, { topple = () => true } = {}) {
+		const cell = record.cellM, bins = /* @__PURE__ */ new Map();
+		const lamps = record.lamps.map((l) => Object.freeze({ ...l }));
+		const breakables = createBreakableProps({
+			topple({ index }, dx, dz) {
+				const foot = lamps[index];
+				if (!foot || !Math.hypot(dx, dz)) return false;
+				return topple(foot, dx, dz);
+			},
+			reset() {}
+		});
+		for (const [x, z, r, lamp] of record.circles) {
+			const k = key(Math.floor(x / cell), Math.floor(z / cell));
+			if (!bins.has(k)) bins.set(k, []);
+			const shape = {
+				x,
+				z,
+				r,
+				person: false
+			};
+			bins.get(k).push(lamp < 0 ? shape : {
+				...PROP_SPECS.lamp,
+				...shape,
+				kind: "lamp",
+				id: "south:" + lamps[lamp].id,
+				index: lamp
+			});
+		}
+		function around(car, each) {
+			const x = car?.x, z = car?.z;
+			if (!Number.isFinite(x) || !Number.isFinite(z)) return [];
+			const cx = Math.floor(x / cell), cz = Math.floor(z / cell), out = [];
+			for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+				const list = bins.get(key(cx + dx, cz + dz));
+				if (list) for (const shape of list) {
+					const hit = shape.kind === "lamp" ? each(shape) : shape;
+					if (hit) out.push(hit);
+				}
+			}
+			return out;
+		}
+		const STANDING = Object.freeze({
+			speed: 0,
+			lateral: 0
+		});
+		return {
+			lamps,
+			/** index.js nearby(car): the circles of the cells round the car, a lamp post as the breakable prop. */
+			nearby(car) {
+				breakables.begin();
+				return around(car, (shape) => breakables.obstacle(shape, car));
+			},
+			/** The same circles round a point, each lamp post still standing a solid one. */
+			standing(point) {
+				return around(point, (shape) => breakables.obstacle(shape, STANDING));
+			},
+			/** index.js impact: the lamp posts the car struck hard enough go over. */
+			impact(contacts) {
+				breakables.update(contacts);
+			},
+			/** index.js resetLamps. */
+			reset() {
+				breakables.reset();
+			},
+			/** index.js fallenLamps. */
+			fallen: () => breakables.count()
+		};
+	}
+	//#endregion
 	//#region src/render/human-motion.ts
 	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
 	function ease(u) {
@@ -41782,7 +41891,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 34;
+	var CORE_VERSION = 35;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -42603,6 +42712,27 @@ var FogCityDriveCore = (function(exports) {
 		} });
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
+		let southDrawn = /* @__PURE__ */ new Map();
+		const southFall = (lamp, nx, nz) => {
+			toppled++;
+			events.push({
+				type: "topple",
+				id: southDrawn.get(lamp.id) ?? "south:" + lamp.id,
+				kind: "lamp",
+				x: lamp.x,
+				z: lamp.z,
+				nx,
+				nz
+			});
+			return true;
+		};
+		const south = harness ? null : context?.southContacts !== void 0 ? context.southContacts : context?.roads ? null : slice.southContacts ? createSouthContacts(slice.southContacts, { topple: southFall }) : null;
+		let tents = [];
+		const tentsOf = (given) => (given ? given.fresh([]).tents ?? [] : []).map(({ x, z, heading }) => Object.freeze({
+			x,
+			z,
+			heading
+		}));
 		function parkedFleet(record) {
 			const made = createParked(world, roads, route, record);
 			const absent = new Set(record.absent ?? []);
@@ -42754,6 +42884,7 @@ var FogCityDriveCore = (function(exports) {
 			guide.waitingFor = null;
 		}
 		let people = context?.people ?? null, crowd = null;
+		tents = context?.people?.tents ?? [];
 		let peopleRace = true;
 		let stand = null;
 		const NO_ONE = Object.freeze([]);
@@ -42831,6 +42962,7 @@ var FogCityDriveCore = (function(exports) {
 				curbs,
 				whole: Boolean(context)
 			});
+			tents = tentsOf(people);
 			peopleRace = Boolean(beside);
 			if (car) reset();
 			return {
@@ -43312,9 +43444,11 @@ var FogCityDriveCore = (function(exports) {
 			for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
 			return out;
 		}
-		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
+		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
 		const around = (point) => [
 			...streetNear(point),
+			...south ? south.standing(point) : [],
+			...stallContacts(tents, point),
 			...art ? art.nearby(point) : [],
 			...fleet ? fleet.nearby(point) : [],
 			...traffic ? traffic.nearby(point) : [],
@@ -43430,7 +43564,14 @@ var FogCityDriveCore = (function(exports) {
 				if (!fixtures.has(key)) fixtures.set(key, []);
 				fixtures.get(key).push(prop);
 			};
-			const lamps = placed(f.lamps), stones = placed(f.stones);
+			const allLamps = placed(f.lamps), stones = placed(f.stones);
+			const lamps = allLamps.filter((l) => l.style !== "south");
+			southDrawn = /* @__PURE__ */ new Map();
+			for (const l of allLamps) {
+				if (l.style !== "south") continue;
+				const lamp = south?.lamps.find((s) => Math.abs(s.x - l.x) < .05 && Math.abs(s.z - l.z) < .05);
+				if (lamp) southDrawn.set(lamp.id, l.id);
+			}
 			for (const lamp of lamps) fix({
 				id: lamp.id,
 				kind: "lamp",
@@ -43484,7 +43625,7 @@ var FogCityDriveCore = (function(exports) {
 			if (car) reset();
 			else standKerb();
 			return {
-				lamps: lamps.length,
+				lamps: allLamps.length,
 				stones: stones.length,
 				knockables: light.length,
 				kerbCars: kerbHomes.length
@@ -43610,6 +43751,7 @@ var FogCityDriveCore = (function(exports) {
 			events = [];
 			toppled = 0;
 			breakables.reset();
+			south?.reset();
 			knocks.reset();
 			flung.clear();
 			waterCrash?.reset();
@@ -44044,6 +44186,8 @@ var FogCityDriveCore = (function(exports) {
 			});
 			const contacts = [];
 			let obstacles = harness ? [] : obstaclesNear(car);
+			if (south) obstacles.push(...south.nearby(car));
+			if (!harness) obstacles.push(...stallContacts(tents, car));
 			if (art) obstacles.push(...art.nearby(car));
 			if (fleet) obstacles.push(...fleet.nearby(car));
 			if (traffic) obstacles.push(...traffic.nearby(car));
@@ -44068,6 +44212,7 @@ var FogCityDriveCore = (function(exports) {
 			suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
 			breakables.update(contacts);
 			stepCones(contacts);
+			south?.impact(contacts);
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);
@@ -44715,7 +44860,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 34,
+				coreVersion: 35,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -44767,6 +44912,9 @@ var FogCityDriveCore = (function(exports) {
 			levelAt,
 			/** The public art beside the course (core/public-art.mjs createSliceArt: ids, nearby, update, packed), or null. */
 			publicArt: art,
+			/** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
+			southContacts: south,
+			stallTents: () => tents,
 			reset: () => reset(),
 			furnish,
 			populate,

@@ -43,6 +43,7 @@ import { createNeighborhoodCurbs, CHUNK_M, CURB_REACH_M } from '../../waterfront
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
 import { deckSurfaces, southDeckHeight, makeSouthDeck } from '../core/decks.mjs';
+import { createSouthContacts } from '../core/south-contacts.mjs';
 import { withoutPage } from './game-crowd.mjs';
 import { gamePublicArt } from './game-public-art.mjs';
 import { createSliceArt, LOOP_REACH } from '../core/public-art.mjs';
@@ -146,13 +147,14 @@ export const SIDE_CURB_NEAR_M = COURSE.onRoute + 3 + CURB_REACH_M + 2;
 async function southDeckRecord({ loaded, points, reach }) {
   const { world, roads } = loaded;
   const ground = (x, z) => roadGround(world, x, z);
-  const sw = await withoutPage(async () => {
+  const { sw, budget } = await withoutPage(async () => {
     const T = await import('three');
-    const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
+    const { createSouthWaterfront, BUDGET } = await import('../../waterfront/south-waterfront/index.js');
     // (main.js: `createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true })`; sky.waterY is 0 as the game loads)
-    return createSouthWaterfront(new T.Scene(), { world, ground, roads, waterY: 0, quality: 'high', shadows: true, benchModels: true });
+    return { sw: createSouthWaterfront(new T.Scene(), { world, ground, roads, waterY: 0, quality: 'high', shadows: true, benchModels: true }), budget: BUDGET };
   });
   const { plan } = sw;
+  const contacts = southContactsRecord({ sw, plan, points, reach, cell: budget.colliderCell });
   // (index.js adds a ramp for each gangway and float after the plan's own walkable decks)
   const own = plan.walkable.slice(0, plan.walkable.length - plan.gangways.length - plan.floats.length);
   if (own.some((w) => w.heightAt)) throw Error('south waterfront: a walkable deck of the plan has its own heights: follow index.js in core/decks.mjs');
@@ -189,6 +191,60 @@ async function southDeckRecord({ loaded, points, reach }) {
   }
   sw.dispose?.();
   record.checked = { outM: out, points: checked, decked };
+  return { decks: record, contacts };
+}
+
+/**
+ * The south waterfront's circles the drive can meet (index.js nearby: the plan's colliders, binned
+ * in BUDGET.colliderCell cells under index.js's own hash of the cell, the 3 x 3 cells round the car;
+ * a lamp post's is the breakable lamp of plan.lamps). Every collider whose cell's key is a key of
+ * a cell the drive can reach (within `reach` of the course, and the cells round it) is carried, in
+ * the plan's order, so each list the core reads is the game's own, hash and all. core/south-contacts.mjs
+ * makes them the game's obstacles; this fails unless they equal the game's own nearby at every
+ * point 2 m along the course and 1 m across out to where the drive turns the cab back, for a car
+ * standing and for one fast enough to knock a lamp post over.
+ */
+function southContactsRecord({ sw, plan, points, reach, cell }) {
+  // (index.js, word for word)
+  const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
+  const keys = new Set(), span = Math.ceil(reach / cell) + 2;
+  for (const [px, pz] of points) {
+    const cx = Math.floor(px / cell), cz = Math.floor(pz / cell);
+    for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) keys.add(key(cx + i, cz + j));
+  }
+  // (index.js: `const lampIds=new Map(plan.lamps.map((lamp,index)=>[lamp.id,index]));`)
+  const lampIds = new Map(plan.lamps.map((lamp, index) => [lamp.id, index]));
+  const lamps = [], mine = new Map();
+  const circles = plan.colliders.filter((c) => keys.has(key(Math.floor(c.x / cell), Math.floor(c.z / cell)))).map((c) => {
+    const index = lampIds.get(c.id);
+    if (index === undefined) return [c.x, c.z, c.r, -1];
+    if (!mine.has(index)) {
+      const l = plan.lamps[index];
+      mine.set(index, lamps.length);
+      lamps.push({ id: l.id, x: l.x, y: l.y, z: l.z });
+    }
+    return [c.x, c.z, c.r, mine.get(index)];
+  });
+  const record = { source: 'waterfront/south-waterfront/index.js', cellM: cell, circles, lamps };
+  // (what the core makes of the record, against the game's own)
+  const core = createSouthContacts(JSON.parse(JSON.stringify(record)));
+  const out = reach * 0.7 + 2;
+  let checked = 0, met = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 1) {
+      const x = ax + tx * t - tz * u, z = az + tz * t + tx * u;
+      for (const speed of [0, 14]) {
+        const car = { x, z, speed, lateral: 0 };
+        const want = sw.nearby(car), got = core.nearby(car);
+        checked++;
+        if (want.length) met++;
+        if (JSON.stringify(got) !== JSON.stringify(want)) throw Error(`south waterfront: the slice's circles at ${x.toFixed(2)}, ${z.toFixed(2)} are ${JSON.stringify(got)} where the game's are ${JSON.stringify(want)}`);
+      }
+    }
+  }
+  record.checked = { outM: out, points: checked, met };
   return record;
 }
 
@@ -758,7 +814,7 @@ export async function exportSlice(id = 'embarcadero') {
     return best <= reach;
   });
 
-  const decks = await southDeckRecord({ loaded, points, reach: def.buffer });
+  const { decks, contacts: southContacts } = await southDeckRecord({ loaded, points, reach: def.buffer });
   const publicArt = await publicArtRecord({ loaded, points, reach: def.buffer });
   const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance, decks);
 
@@ -840,6 +896,8 @@ export async function exportSlice(id = 'embarcadero') {
     kerbs,
     // (the south waterfront's walkable decks within reach of the course, the parts of the game's plan of them: for the tyres)
     decks,
+    // (the south waterfront's lamp posts, benches, bollards and railings whose cells the drive can reach: what the cab meets there)
+    southContacts,
     // (the public art the drive can see or meet: what the cab meets of it, and where the game shows which model)
     publicArt,
     landmarks,

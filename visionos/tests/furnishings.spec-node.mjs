@@ -66,7 +66,8 @@ test('the pack\'s record of the street lists each furnishing once, by a name tha
   assert.ok(listed.knockables.length > 300, `${listed.knockables.length} light things`);
   assert.deepEqual([...new Set(listed.knockables.map((k) => k.kind))].sort(), [...FURNISHINGS.knocked].sort(), 'the furniture layer\'s knockable kinds, all four along this course');
   for (const k of listed.knockables) assert.ok(Number.isFinite(k.yaw) && Math.abs(k.yaw) <= Math.PI, k.id);
-  assert.deepEqual([...new Set(listed.lamps.map((l) => l.style))].sort(), ['ferry', 'lantern', 'mast']);
+  // (the roadside's three styles, and the south waterfront's posts by the Ferry Building within reach of the road)
+  assert.deepEqual([...new Set(listed.lamps.map((l) => l.style))].sort(), ['ferry', 'lantern', 'mast', 'south']);
   // the core takes them all
   assert.deepEqual(core.furnish(manifest), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length, kerbCars: manifest.kerbCars.cars.length });
   assert.deepEqual(core.furnish(JSON.stringify(listed)), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length, kerbCars: 0 }, 'as the whole record or its furnishings, as text or not (the kerb cars are the whole record\'s: kerb-cars.spec-node.mjs)');
@@ -105,7 +106,7 @@ test('the lamp posts the pack draws stand where the game\'s roadside puts lamps 
     planned.push({ x: p.x, z: p.z, y: ground(p.x, p.z) + 0.38, style: Math.hypot(p.x, p.z) < 250 ? 'ferry' : 'mast' });
   }
   for (const p of marinaLamps(slice.roads, core.route)) planned.push({ x: p.x, z: p.z, y: ground(p.x, p.z) + 0.32, style: p.style });
-  for (const lamp of listed.lamps) {
+  for (const lamp of listed.lamps.filter((l) => l.style !== 'south')) {
     const plan = planned.find((p) => Math.hypot(p.x - lamp.x, p.z - lamp.z) < 0.01);
     assert.ok(plan, `${lamp.id} is one of the game's lamps`);
     assert.equal(lamp.style, plan.style, lamp.id);
@@ -114,6 +115,18 @@ test('the lamp posts the pack draws stand where the game\'s roadside puts lamps 
   const corridor = corridorOf(core, slice);
   const within = planned.filter((p) => corridor(p.x, p.z));
   assert.ok(listed.lamps.length >= within.length * 0.8, `${listed.lamps.length} drawn of the ${within.length} planned within reach`);
+  // The south waterfront's (south-waterfront/index.js: its lamp poles and lanterns, one instance a
+  // post of plan.lamps, standing on the post's foot): each drawn one is a post the slice carries
+  // (the capture reads round its stations, so not every post within the corridor is drawn). The
+  // core names a fall of one by the piece drawn.
+  const south = listed.lamps.filter((l) => l.style === 'south');
+  for (const lamp of south) {
+    const post = slice.southContacts.lamps.find((p) => Math.hypot(p.x - lamp.x, p.z - lamp.z) < 0.01);
+    assert.ok(post, `${lamp.id} is one of the south waterfront's posts`);
+    assert.ok(Math.abs(lamp.y - post.y) < 0.01, `${lamp.id}: on the post's foot`);
+  }
+  const reachable = slice.southContacts.lamps.filter((p) => corridor(p.x, p.z));
+  assert.ok(south.length > 0 && south.length <= reachable.length, `${south.length} of the ${reachable.length} south waterfront posts within the corridor drawn`);
 });
 
 test('a lamp post stops a slow car and goes over under a fast one, by the game\'s rule for a lamp', () => {

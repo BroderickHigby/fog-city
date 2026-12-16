@@ -3,7 +3,7 @@
 // stations along the slice's route, and at each station the static meshes the game draws within
 // reach of the road are read out of its three.js scene: street trees and palms, signal poles and
 // heads, signs, lamps, benches, bollards, hydrants, the Embarcadero's facades and pier sheds, roof
-// detail, the F-line's track and wires, public art. They are baked to world space, grouped into
+// detail, the F-line's track and wires. They are baked to world space, grouped into
 // 150 m chunks by material, and written as one FCMesh file the app draws next to the city.
 //
 // Detail: the headset draws a long stretch of the drive at once, in both eyes, so repeated street
@@ -16,7 +16,9 @@
 // Left out, because the scene exporter draws them from the same sources (and tests their grounding)
 // or because they move: the tile ground, roads and building blocks, the landmarks, the far city,
 // junction paint, vehicles, people, streetcars and cable cars, boats, race and effect props, night
-// lights, decals and anything drawn with a custom shader (sky, water).
+// lights, decals and anything drawn with a custom shader (sky, water). The public art is left out
+// too: the scene exporter draws it from the game's own pieces (public-art.fcm), and the app shows
+// each piece's near or far form as the game picks it, where a capture would hold both.
 //
 //   node visionos/tools/capture-scenery.mjs            capture and write Resources/Scenery/<id>/
 //   node visionos/tools/capture-scenery.mjs --check    the committed scenery.json matches the inputs
@@ -85,7 +87,9 @@ const FOLIAGE = 'waterfront-city/sf:foliage';
  * (visionos/core/drive-core.mjs FURNISHINGS): each is a captured thing known by the name the game
  * gives its batch, and its pieces are the instances of those batches standing on one spot.
  * The lamp posts (waterfront/roadside.js: the masts' and lanterns' frames and lenses;
- * embarcadero/ferry-lamps.js: the Ferry Building's twin pendants and their glass) and the light
+ * embarcadero/ferry-lamps.js: the Ferry Building's twin pendants and their glass; south-waterfront/
+ * index.js: the poles and lanterns of the decks by the Ferry Building, which the core meets as that
+ * module's own) and the light
  * furniture (street-furniture-layer.js: bins, benches, news and bike racks, in their far models)
  * can be lifted out like the props; the Ferry Building's granite bollards stand fast.
  */
@@ -93,6 +97,7 @@ const LAMP_BATCHES = {
   'waterfront-mast-frames': 'mast', 'waterfront-mast-lenses': 'mast',
   'waterfront-lantern-frames': 'lantern', 'waterfront-lantern-lenses': 'lantern',
   'Ferry Building twin pendants': 'ferry', 'Embarcadero glass': 'ferry',
+  'south-waterfront/south-waterfront-lamp-poles': 'south', 'south-waterfront/south-waterfront-lamp-lanterns': 'south',
 };
 const STONE_BATCH = 'Ferry Building granite bollards';
 const LIGHT_BATCH = /^street-furniture\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\d+)?$/;
@@ -150,8 +155,8 @@ function pageCapture({ station, reach }) {
   const scene = cap.scenes.reduce((a, s) => (s.children.length > (a ? a.children.length : -1) ? s : a), null);
   const Matrix4 = scene.matrixWorld.constructor, Vector3 = scene.position.constructor;
   cap.seen ??= new Set(); cap.coarse ??= new Set(); cap.sentGeo ??= new Set(); cap.sentMat ??= new Set(); cap.sentTex ??= new Map();
-  // (waterfront:bicycles: the Marina trail's riders, who move)
-  const EXCLUDE_TOP = /^(night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|cab|Cab)/;
+  // (waterfront:bicycles: the Marina trail's riders, who move; public-art: drawn from its own export)
+  const EXCLUDE_TOP = /^(night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|public-art|cab|Cab)/;
   // people (vertex-animated walkers; a signal's "pedestrian heads" are not people) and the close-up
   // ('hero', lod0) twins of furniture the far set also has
   const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian(?! heads)|:hero:|lod0\b|-lod0|:lod0/;

@@ -41,7 +41,7 @@ final class FurnishingsTests: XCTestCase {
         let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")
         XCTAssertTrue(Set(ids).isDisjoint(with: m.drawnProps), "none of them is one of the slice's props")
-        XCTAssertTrue(street.lamps.allSatisfy { $0.id.hasPrefix("lamp@") && ["mast", "lantern", "ferry"].contains($0.style) })
+        XCTAssertTrue(street.lamps.allSatisfy { $0.id.hasPrefix("lamp@") && ["mast", "lantern", "ferry", "south"].contains($0.style) }, "the roadside's three styles and the south waterfront's posts")
         XCTAssertTrue(street.stones.allSatisfy { $0.id.hasPrefix("stone@") })
         XCTAssertEqual(Set(street.knockables.map(\.kind)), ["litter-bin", "bench", "news-rack", "bike-rack"], "the kinds the game's cars knock about")
         XCTAssertTrue(street.knockables.allSatisfy { $0.id.hasPrefix($0.kind + "@") && abs($0.yaw) <= Double.pi + 1e-9 })

@@ -595,7 +595,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
+  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -837,7 +837,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
 });
@@ -3068,7 +3068,7 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
   inOrder(core, [
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
     'art?.update({ x: car.x, z: car.z });',
-    'const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
+    'const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
     'let obstacles = harness ? [] : obstaclesNear(car);',
     'if (art) obstacles.push(...art.nearby(car));',
     'if (fleet) obstacles.push(...fleet.nearby(car));',
@@ -3083,4 +3083,85 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
     'for entity in piece.near { entity.isEnabled = level == .near }', 'for entity in piece.far { entity.isEnabled = level == .far }'], 'PublicArtPieces.swift');
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['airTaxis?.update(out.airTaxis)', 'publicArt?.update(out.publicArt)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
+});
+
+test('the south waterfront\'s circles and the market\'s tables are still met as south-waterfront/index.js and ferry-stalls.js have them', async () => {
+  const { STALLS } = await import('../core/south-contacts.mjs');
+  const index = read('waterfront/south-waterfront/index.js'), stalls = read('waterfront/promenade/ferry-stalls.js'), mirror = read('visionos/core/south-contacts.mjs');
+  const core = read('visionos/core/drive-core.mjs'), main = read('waterfront/main.js');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- index.js: the circles binned by its own key, a lamp post its own breakable, the cells round the car, the impact and the reset
+  inOrder(index, [
+    'const cell = BUDGET.colliderCell, bins = new Map();',
+    'const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;',
+    'const lampFalls=createFallingLamps(plan.lamps,[lampPole,lampGlass]);',
+    'const breakables=createBreakableProps(lampFalls);',
+    'const lampIds=new Map(plan.lamps.map((lamp,index)=>[lamp.id,index]));',
+    'for (const c of plan.colliders) {',
+    'const k = key(Math.floor(c.x / cell), Math.floor(c.z / cell));',
+    'const shape={x:c.x,z:c.z,r:c.r,person:false};',
+    'bins.get(k).push(index===undefined ? shape :',
+    "{...PROP_SPECS.lamp,...shape,kind:'lamp',id:'south:'+c.id,index});",
+    'impact(dt,contacts){breakables.update(contacts);lampFalls.update(dt);},',
+    'resetLamps(){breakables.reset();},',
+    'nearby(car) {',
+    'breakables.begin();',
+    'const cx = Math.floor(x / cell), cz = Math.floor(z / cell), out = [];',
+    'for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const list = bins.get(key(cx + dx, cz + dz)); if(list)for(const shape of list){',
+    "const hit=shape.kind==='lamp' ? breakables.obstacle(shape,car) : shape;",
+  ], 'south-waterfront/index.js');
+  inOrder(read('waterfront/falling-lamps.js'), ['topple({ index }, dx, dz) {', 'const foot = lamps[index];', 'if (!foot || !Math.hypot(dx, dz)) return false;'], 'falling-lamps.js');
+  // -- ferry-stalls.js: the table fronts
+  inOrder(stalls, [
+    'const tableZ=-.85;',
+    'export function ferryStallContacts(tents,point) {',
+    'if(Math.abs(t.x-point.x)>10||Math.abs(t.z-point.z)>10)continue;',
+    'const c=Math.cos(t.heading),s=Math.sin(t.heading);',
+    'for(const x of [-.88,-.44,0,.44,.88]){',
+    'hits.push({x:t.x+x*c-tableZ*s,z:t.z+x*s+tableZ*c,r:.39});',
+  ], 'ferry-stalls.js');
+  assert.deepEqual(STALLS, { reach: 10, tableZ: -0.85, across: [-0.88, -0.44, 0, 0.44, 0.88], r: 0.39 });
+  inOrder(mirror, [
+    'const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;',
+    'if (!foot || !Math.hypot(dx, dz)) return false;',
+    "bins.get(k).push(lamp < 0 ? shape : { ...PROP_SPECS.lamp, ...shape, kind: 'lamp', id: 'south:' + lamps[lamp].id, index: lamp });",
+    'for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {',
+    "const hit = shape.kind === 'lamp' ? each(shape) : shape;",
+    'breakables.begin();',
+    'impact(contacts) { breakables.update(contacts); },',
+  ], 'core/south-contacts.mjs');
+  // -- main.js: asked for after the roadside, the south waterfront then the market's tables; struck after the roadside's update; stood again on a restart
+  inOrder(main, [
+    '...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point), ...rincon.nearby(point),',
+    '...publicArt.nearby(point), ...parked.nearby(point),',
+  ], 'main.js (asked)');
+  inOrder(main, ['street.update(DT, contacts);', 'southWaterfront.impact(DT,contacts);'], 'main.js (struck)');
+  inOrder(main, ['street.reset();', 'southWaterfront.resetLamps();'], 'main.js (restart)');
+  // -- the core
+  inOrder(core, [
+    'let obstacles = harness ? [] : obstaclesNear(car);',
+    'if (south) obstacles.push(...south.nearby(car));',
+    'if (!harness) obstacles.push(...stallContacts(tents, car));',
+    'if (art) obstacles.push(...art.nearby(car));',
+    'breakables.update(contacts);',
+    'stepCones(contacts);',
+    'south?.impact(contacts);',
+  ], 'drive-core.mjs');
+  inOrder(core, ['breakables.reset();', 'south?.reset();'], 'drive-core.mjs (reset)');
+  // -- the scenery capture: the public art left to its own export, the south waterfront's posts liftable
+  const tool = read('visionos/tools/capture-scenery.mjs');
+  inOrder(tool, ["'south-waterfront/south-waterfront-lamp-poles': 'south', 'south-waterfront/south-waterfront-lamp-lanterns': 'south',"], 'capture-scenery.mjs');
+  assert.ok(/EXCLUDE_TOP = \/\^\([^)]*\|public-art\|/.test(tool), 'the capture leaves the public art out');
+  inOrder(index, ["group.name = 'south-waterfront';", "lampPole.name = 'south-waterfront-lamp-poles'; lampGlass.name = 'south-waterfront-lamp-lanterns';"], 'south-waterfront/index.js (names)');
+  inOrder(read('waterfront/public-art/index.js'), ["group.name = 'public-art';"], 'public-art/index.js (name)');
+  assert.deepEqual(missed, [], 'lines of the game, the core or the capture that have moved');
 });

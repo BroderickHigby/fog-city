@@ -13,7 +13,7 @@
   "public/models": "0b9ac21291c43d875db7a6b6b40812d2b4f8342e",
   "public/tiles/sf": "3f7bba026fbb924233786b939f65b8e2017f64de",
   "public/textures": "ed27e1cc7de7b95896af4b5b4c478a6aa57856fd",
-  "visionos/tools/capture-scenery.mjs": "41361da5002823d57be00bb7383796bcd0da22f8",
+  "visionos/tools/capture-scenery.mjs": "f48912cf8a7cb646049b8eaeda52f381315ae570",
   "visionos/tools/fcmesh.mjs": "84f32015ff86fd1c5637d15a6f81e430c8ee195b"
  },
  "capture": {
@@ -27,10 +27,10 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 75,
- "materials": 747,
+ "materials": 744,
  "images": 244,
- "triangles": 4162144,
- "instances": 7789,
+ "triangles": 4121065,
+ "instances": 7776,
  "kinds": {
   "waterfront-city/building-character-details": [
    51,
@@ -124,10 +124,6 @@
    27,
    17442
   ],
-  "public-art/city public art": [
-   4,
-   16962
-  ],
   "Ferry Building twin pendants": [
    16,
    14336
@@ -135,10 +131,6 @@
   "Pier 39 Embarcadero plaza/Pier 39 entrance sculpture LOD": [
    1,
    13886
-  ],
-  "public-art/public-art:coralee": [
-   2,
-   11045
   ],
   "waterfront-city/tile:t-1_-1": [
    26,
@@ -163,10 +155,6 @@
   "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
    30,
    8940
-  ],
-  "public-art/public-art:got-framed": [
-   4,
-   8400
   ],
   "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Embarcadero bike lines, buffer hatch and stencils, Don Chee arrows, Pier 35 crosswalk and stop line, red kerbs": [
    1,
@@ -240,10 +228,6 @@
    1,
    4350
   ],
-  "public-art/public-art:promenade-ribbon": [
-   2,
-   4320
-  ],
   "waterfront-marina-landmarks/marina:moscone": [
    3,
    4000
@@ -268,10 +252,6 @@
    1,
    2646
   ],
-  "promenade/market canvas totes": [
-   7,
-   2464
-  ],
   "harbor-grade/harbor-grade:lot:gashouse-lot": [
    1,
    2371
@@ -283,6 +263,10 @@
   "Fisherman’s Wharf quays and pier decks": [
    1,
    2301
+  ],
+  "promenade/market canvas totes": [
+   6,
+   2112
   ],
   "Coastal ground upper-fort-mason": [
    1,
@@ -1997,6 +1981,13 @@
     "style": "mast"
    },
    {
+    "id": "lamp@-33.3,-99.6",
+    "x": -33.316734,
+    "y": 2.725,
+    "z": -99.609901,
+    "style": "south"
+   },
+   {
     "id": "lamp@-33.4,-11.0",
     "x": -33.430664,
     "y": 3.238456,
@@ -2277,6 +2268,13 @@
     "style": "mast"
    },
    {
+    "id": "lamp@-54.2,-84.1",
+    "x": -54.19997,
+    "y": 2.725,
+    "z": -84.121498,
+    "style": "south"
+   },
+   {
     "id": "lamp@-555.4,-742.6",
     "x": -555.43103,
     "y": 3.602438,
@@ -2494,11 +2492,25 @@
     "style": "ferry"
    },
    {
+    "id": "lamp@77.0,103.7",
+    "x": 76.997719,
+    "y": 3.28,
+    "z": 103.688484,
+    "style": "south"
+   },
+   {
     "id": "lamp@90.9,148.6",
     "x": 90.937683,
     "y": 3.274054,
     "z": 148.5961,
     "style": "ferry"
+   },
+   {
+    "id": "lamp@96.5,130.3",
+    "x": 96.487701,
+    "y": 3.28,
+    "z": 130.318176,
+    "style": "south"
    }
   ],
   "stones": [
@@ -6049,7 +6061,7 @@
     "yaw": 0.782727
    }
   ],
-  "triangles": 632774
+  "triangles": 633590
  },
  "kerbCars": {
   "nodes": 77,

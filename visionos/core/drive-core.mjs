@@ -73,6 +73,7 @@ import { createAnimals, DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW } from './ani
 import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './boats.mjs';
 import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
+import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -84,7 +85,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 34;
+export const CORE_VERSION = 35;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -531,7 +532,7 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
 export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
 export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
-export { ART_LEVELS, ART_REACH_M, LOOP_REACH };
+export { ART_LEVELS, ART_REACH_M, LOOP_REACH, STALLS };
 /**
  * The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
  * its distance from the camera; the air taxis' view picks and details them by it): the headset's,
@@ -700,6 +701,21 @@ export function createDriveCore(source, options = {}) {
   // The public art beside the course (core/public-art.mjs): what the cab meets of it and which of its
   // models the game shows; a test's whole city may bring its own (context.publicArt).
   const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
+  // The south waterfront's lamp posts, benches, pier bollards and railings by the Ferry Building
+  // (core/south-contacts.mjs), where the slice has them; a test's whole city may bring the game's
+  // own (context.southContacts). A lamp post that goes over is told to the app as the roadside's
+  // are, by the piece the scenery pack draws of it (`southDrawn`, from furnish) where it draws one.
+  let southDrawn = new Map();
+  const southFall = (lamp, nx, nz) => {
+    toppled++;
+    events.push({ type: 'topple', id: southDrawn.get(lamp.id) ?? 'south:' + lamp.id, kind: 'lamp', x: lamp.x, z: lamp.z, nx, nz });
+    return true;
+  };
+  const south = harness ? null : context?.southContacts !== undefined ? context.southContacts : context?.roads ? null : slice.southContacts ? createSouthContacts(slice.southContacts, { topple: southFall }) : null;
+  // The Ferry Plaza market's tents (promenade/crowd.mjs, as the people record has the crowd the game
+  // made): their tables' fronts are solid (south-contacts.mjs stallContacts). None without people.
+  let tents = [];
+  const tentsOf = (given) => (given ? given.fresh([]).tents ?? [] : []).map(({ x, z, heading }) => Object.freeze({ x, z, heading }));
   function parkedFleet(record) {
     const made = createParked(world, roads, route, record);
     const absent = new Set(record.absent ?? []);
@@ -833,6 +849,8 @@ export function createDriveCore(source, options = {}) {
   // called the pavements are empty, and a drive without it is as it was. A test's whole city may
   // bring the game's own crowd instead (context.people: { fresh(traffic), before(car) }).
   let people = context?.people ?? null, crowd = null;
+  // (a test's whole city may bring the game's tents with its crowd: context.people.tents)
+  tents = context?.people?.tents ?? [];
   // (populate's `race`: whether the people are on the pavements beside a race too)
   let peopleRace = true;
   // The opening race's fans (cheer: core/fans.mjs over the fans record), or null.
@@ -912,6 +930,7 @@ export function createDriveCore(source, options = {}) {
    */
   function populate(given, { race: beside = true } = {}) {
     people = given == null ? null : restorePeople(given, { slice, world, route, curbs, whole: Boolean(context) });
+    tents = tentsOf(people);
     peopleRace = Boolean(beside);
     if (car) reset();
     return { people: crowd?.people.length ?? 0, tracks: crowd?.tracks.length ?? 0 };
@@ -1282,8 +1301,8 @@ export function createDriveCore(source, options = {}) {
     for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
     return out;
   }
-  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
-  const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
+  const around = (point) => [...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -1372,7 +1391,17 @@ export function createDriveCore(source, options = {}) {
       if (!fixtures.has(key)) fixtures.set(key, []);
       fixtures.get(key).push(prop);
     };
-    const lamps = placed(f.lamps), stones = placed(f.stones);
+    const allLamps = placed(f.lamps), stones = placed(f.stones);
+    // (the south waterfront's lamp posts the pack draws are that module's own, which the core meets
+    // as south-contacts.mjs has them: each is named here by the piece the pack draws of it, which
+    // stands where the game stands the lamp; the roadside's lamps are the rest)
+    const lamps = allLamps.filter((l) => l.style !== 'south');
+    southDrawn = new Map();
+    for (const l of allLamps) {
+      if (l.style !== 'south') continue;
+      const lamp = south?.lamps.find((s) => Math.abs(s.x - l.x) < 0.05 && Math.abs(s.z - l.z) < 0.05);
+      if (lamp) southDrawn.set(lamp.id, l.id);
+    }
     // (roadside.js addLamp and embarcadero/ferry-lamps.js crossingStones, as createRoadside lists them: the lamps, then the stones)
     for (const lamp of lamps) fix({ id: lamp.id, kind: 'lamp', x: lamp.x, z: lamp.z, ...PROP_SPECS.lamp, r: FURNISHINGS.lampR });
     for (const stone of stones) fix({ kind: 'bollard', id: stone.id, x: stone.x, z: stone.z, r: FURNISHINGS.stoneR });
@@ -1392,7 +1421,7 @@ export function createDriveCore(source, options = {}) {
         ...(Array.isArray(e.color) && e.color.length === 3 && e.color.every(Number.isFinite) ? { color: Object.freeze([...e.color]) } : {}) }));
     finishStop = bookFinishStop();
     if (car) reset(); else standKerb();
-    return { lamps: lamps.length, stones: stones.length, knockables: light.length, kerbCars: kerbHomes.length };
+    return { lamps: allLamps.length, stones: stones.length, knockables: light.length, kerbCars: kerbHomes.length };
   }
 
   /**
@@ -1496,6 +1525,8 @@ export function createDriveCore(source, options = {}) {
     events = [];
     toppled = 0;
     breakables.reset();
+    // (main.js restart: `southWaterfront.resetLamps()`)
+    south?.reset();
     knocks.reset();
     flung.clear();
     // (main.js reset: `waterCrash.reset()`)
@@ -1846,7 +1877,9 @@ export function createDriveCore(source, options = {}) {
     });
     const contacts = [];
     let obstacles = harness ? [] : obstaclesNear(car);
-    // (main.js nearbyObjects: the public art after the roadside, before the parked cars)
+    // (main.js nearbyObjects: after the roadside the south waterfront and the market's tables, then the public art, before the parked cars)
+    if (south) obstacles.push(...south.nearby(car));
+    if (!harness) obstacles.push(...stallContacts(tents, car));
     if (art) obstacles.push(...art.nearby(car));
     if (fleet) obstacles.push(...fleet.nearby(car));
     if (traffic) obstacles.push(...traffic.nearby(car));
@@ -1862,6 +1895,8 @@ export function createDriveCore(source, options = {}) {
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     breakables.update(contacts);
     stepCones(contacts);
+    // (main.js step: `southWaterfront.impact(DT,contacts)` after the roadside's update, its props' and cones')
+    south?.impact(contacts);
     shoveParked(contacts);
     shoveKerb(contacts);
     race?.impacts(contacts);
@@ -2390,6 +2425,8 @@ export function createDriveCore(source, options = {}) {
     deckAt, levelAt,
     /** The public art beside the course (core/public-art.mjs createSliceArt: ids, nearby, update, packed), or null. */
     publicArt: art,
+    /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
+    southContacts: south, stallTents: () => tents,
     reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
