@@ -1553,6 +1553,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   three loops, 37 knocks). With the JIT off on that slower Mac a tick among traffic and people
   took 22.6 ms median (34.4 on Marina Blvd), a race with three rivals 14.1 ms. macos-15-intel
   and the Apple silicon jobs were cancelled without a runner.
+- Commits af32740 and 1508a71 (the walkers of the side streets and the market; the fans' results),
+  17:21 to 17:41 UTC on Dec 16: the macos-26-intel Mac compiled them first time and ran the kit's
+  166 tests (4 skipped) with one failure, the count of those in sight ten seconds into the
+  reference drive (138 now, the walkers among them; the test said 107), since fixed. The people
+  replayed in JavaScriptCore as before, the fares and the people tests passed, the runner's
+  frame-cost test drew its 300 ticks (303), and the type-check passed with no warning. With the
+  JIT off a tick among traffic and people at the start took 17.3 ms median (15.2 before the
+  walkers, the market hall in sight), on Marina Blvd 22.5 (23.3 before). macos-15-intel and
+  the Apple silicon jobs were cancelled without a runner.
 - Commit 4146654 (the race's fans), re-run 16:57 to 17:17 UTC on Dec 16: the macos-26-intel Mac
   compiled it first time and ran the kit's 166 tests (4 skipped): every FanTests test passed.
   The fans replayed in JavaScriptCore within 2.2e-10 of Node's rows (12 samples of 60 fans), and
