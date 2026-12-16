@@ -17,7 +17,8 @@ public enum FrameField: Int, CaseIterable {
     // the floor sliding on a kerb: the web game's recorded underbody loop's gain (0: silent) and playback rate
     case scrapeGain, scrapeRate
     // among traffic, the assisted cab standing at a line (WAITS in drive-core.mjs: 1 a red light,
-    // 2 a stop sign, 3 the cars ahead; 0 not waiting) and, at a light, the whole seconds to its green
+    // 2 a stop sign, 3 the cars ahead, 4 people crossing; 0 not waiting) and, at a light, the whole
+    // seconds to its green
     case waiting, greenIn
 
     public static var names: [String] { allCases.map { "\($0)" } }
@@ -30,9 +31,11 @@ public enum RacePhase: Int, CaseIterable {
 }
 
 /// What the assisted cab stands waiting for among traffic (WAITS in visionos/core/drive-core.mjs;
-/// TrafficTests checks the numbers against the bundle): a red light, a stop sign, or the cars ahead.
+/// TrafficTests checks the numbers against the bundle): a red light, a stop sign, the cars ahead,
+/// or people crossing the street in its way (the game's name for that wait is `crosswalk`; its
+/// dashboard says nothing for it, and nor does this one).
 public enum DriveWait: Int, CaseIterable {
-    case signal = 1, stop, traffic
+    case signal = 1, stop, traffic, crosswalk
 }
 
 /// Fields of a packed render pose, in the order of POSE_FIELDS in visionos/core/drive-core.mjs.

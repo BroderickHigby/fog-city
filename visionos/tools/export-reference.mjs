@@ -4,7 +4,9 @@
 // race with the game's race test driver at the wheel, from the grid to a stop past the line, for
 // its race replay test (RaceTests). And two and a half minutes of the assisted drive among the game's
 // moving traffic, to its first red light and on from it, with the traffic in sight as the app is
-// told it, for its traffic replay test (TrafficTests).
+// told it, for its traffic replay test (TrafficTests). And the same drive with the people on the
+// pavements, with where everyone stands as one number a sample, for its people replay test
+// (PeopleTests).
 //
 //   node visionos/tools/export-reference.mjs           write the fixtures
 //   node visionos/tools/export-reference.mjs --check   exit 1 if one is stale
@@ -14,10 +16,12 @@ import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
 import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
+import { PEOPLE_FILE } from './export-people.mjs';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
 export const TRAFFIC_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-traffic.json', import.meta.url);
+export const PEOPLE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-people.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -97,10 +101,50 @@ export function exportTrafficReference() {
   return { fields: FRAME_FIELDS, poseFields: POSE_FIELDS, head: TRAFFIC_HEAD, every: T.every, ticks: T.ticks, call, info, start, frames, traffic, final: bridge.frame(), met: { ...met, seen: seen.size } };
 }
 
+/**
+ * The reference drive among traffic and people (the app's drive): assisted at the middle pace for
+ * long enough to meet someone crossing in the cab's way, at Pier 39.
+ */
+export const REFERENCE_PEOPLE = Object.freeze({ cruise: 13.41, ticks: 60 * 250, every: 30 });
+
+/**
+ * The assisted drive among the game's traffic with the people on the pavements, through the bridge
+ * as the app drives it: the frames and the crowd's digest every REFERENCE_PEOPLE.every ticks, and
+ * what the drive met: the ticks someone was crossing a street and the most at once, the ticks the
+ * cab stood at a red light and for people, and the first tick at which the drive is no longer the
+ * one without people (the cab gives way to those crossing), found beside a twin without them.
+ */
+export function exportPeopleReference() {
+  const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(slice, { traffic: true }), quiet = createBridge(slice, { traffic: true });
+  const count = bridge.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  const T = REFERENCE_PEOPLE, call = [MODES.assist, T.cruise, 0, 0, 0, 0];
+  const waiting = FRAME_FIELDS.indexOf('waiting');
+  const start = bridge.peopleDigest();
+  const frames = [], digests = [];
+  const met = { crossingTicks: 0, mostCrossing: 0, signalTicks: 0, crosswalkTicks: 0, apartAt: -1 };
+  for (let tick = 0; tick < T.ticks; tick++) {
+    const f = bridge.tick(...call);
+    bridge.events();
+    if (met.apartAt < 0) {
+      const without = quiet.tick(...call);
+      quiet.events();
+      if (f.some((value, k) => value !== without[k])) met.apartAt = tick;
+    }
+    const crossing = bridge.core.crowd.crossing.length;
+    if (crossing) met.crossingTicks++;
+    met.mostCrossing = Math.max(met.mostCrossing, crossing);
+    if (f[waiting] === WAITS.signal) met.signalTicks++;
+    if (f[waiting] === WAITS.crosswalk) met.crosswalkTicks++;
+    if (tick % T.every === 0) { frames.push(f); digests.push(bridge.peopleDigest()); }
+  }
+  return { fields: FRAME_FIELDS, every: T.every, ticks: T.ticks, call, count, start, frames, digests, final: bridge.frame(), finalDigest: bridge.peopleDigest(), met };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

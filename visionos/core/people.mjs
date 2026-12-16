@@ -1,0 +1,276 @@
+// The people on a drive's pavements: the web game's promenade crowd (waterfront/promenade/crowd.mjs).
+//
+// The game makes its crowd once, at load, from the whole city and from parts of its page (its
+// kerbs with the decks and the harbour's grade, its roadside). visionos/tools/export-people.mjs
+// makes it the same way from the game's own code and writes the crowd's state as it stands before
+// the first tick; this module puts that state back for the game's own step (crowd.mjs stepCrowd),
+// over the slice's world. Nothing of the crowd's rules is written here.
+//
+// The state is plain data but for five things it holds by reference and two each track holds
+// (ATTACHED, TRACK_ATTACHED). The record leaves a marker in their places and restorePeople puts the
+// drive's own there, each made as the game makes it:
+//   route     the slice's route (the game's whole north route)
+//   world     the slice's world, with the record's few buildings past the slice's reach
+//   curbs     the route's kerbs, a deck's top counting as kerb (main.js `curbs`)
+//   surface   promenade/places.mjs makeSurface over those, the kerb stones' tops
+//             (streetcar/riders/platforms.mjs stoneTop) and the Ferry forecourt's apron
+//             (street-fixes/forecourt.mjs createForecourt)
+//   traffic   the drive's moving traffic (the list the game's own crowd reads)
+//   frame     places.mjs makeFrame for the track's stretch and side (crowd.mjs buildTracks)
+//   band      the walking band at a metre of the track (crowd.mjs buildTracks)
+// Pure: no three.js, no DOM.
+import { buildWorld, meshGroundHeight } from '../../src/sim/world.ts';
+import { AREAS, makeFrame, makeSurface } from '../../waterfront/promenade/places.mjs';
+import { CURB_BASE_LIFT, CURB_CELL, CURB_BEVEL, CURB_ALONG_SLACK, binHeight } from '../../waterfront/curbs.mjs';
+import { stoneTop } from '../../waterfront/streetcar/riders/platforms.mjs';
+import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
+import { roadGround } from '../../waterfront/crossings/streets.mjs';
+
+export const PEOPLE_FORMAT = 'fog-city-vision-people';
+export const PEOPLE_FORMAT_VERSION = 1;
+
+/** What the crowd's state holds by reference (crowd.mjs createCrowd's `state`). */
+export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic']);
+/** And what each of its tracks does (crowd.mjs buildTracks). */
+export const TRACK_ATTACHED = Object.freeze(['frame', 'band']);
+
+/**
+ * How far before and past a stretch its frame runs (crowd.mjs buildTracks:
+ * `makeFrame(route,area.s[0]-30,area.s[1]+30,side)`; a drift guard holds the line).
+ */
+export const FRAME_MARGIN_M = 30;
+
+const SPECIAL = Object.freeze({ undefined, NaN, Infinity, '-Infinity': -Infinity, '-0': -0 });
+
+/**
+ * Plain data as JSON that keeps what JSON alone loses: undefined, -0 and the numbers that are not
+ * finite ({ $v: name }), and an object or array held in two places ({ $def: n, $: it } where it is
+ * first met, { $ref: n } after). `special(value, key, parent)` may answer for a value with a marker
+ * (an object of one `$name` key), which the decoder hands to its `attach`. Anything else that is
+ * not plain data stops the encoding, with its path.
+ */
+export function encodeGraph(root, special = () => undefined) {
+  const uses = new Map();
+  (function count(v, key, parent) {
+    if (v === null || typeof v !== 'object' || special(v, key, parent) !== undefined) return;
+    uses.set(v, (uses.get(v) ?? 0) + 1);
+    if (uses.get(v) > 1) return;
+    if (Array.isArray(v)) v.forEach((e, i) => count(e, i, v));
+    else for (const k of Object.keys(v)) count(v[k], k, v);
+  })(root, null, null);
+  const ids = new Map();
+  const walk = (v, key, parent, path) => {
+    const marker = special(v, key, parent);
+    if (marker !== undefined) return marker;
+    if (v === undefined) return { $v: 'undefined' };
+    if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0) ? v : { $v: Object.is(v, -0) ? '-0' : String(v) };
+    if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
+    const proto = typeof v === 'object' ? Object.getPrototypeOf(v) : undefined;
+    if (!Array.isArray(v) && proto !== Object.prototype && proto !== null) throw Error(`not plain data at ${path}`);
+    if (ids.has(v)) return { $ref: ids.get(v) };
+    const shared = uses.get(v) > 1;
+    if (shared) ids.set(v, ids.size);
+    let out;
+    if (Array.isArray(v)) out = v.map((e, i) => walk(e, i, v, `${path}[${i}]`));
+    else {
+      out = {};
+      for (const k of Object.keys(v)) {
+        if (k.startsWith('$')) throw Error(`a key that begins with $ at ${path}.${k}`);
+        out[k] = walk(v[k], k, v, `${path}.${k}`);
+      }
+    }
+    return shared ? { $def: ids.get(v), $: out } : out;
+  };
+  return walk(root, null, null, 'state');
+}
+
+/** The data encodeGraph wrote, made anew; `attach(name, argument)` gives what stands at a marker. */
+export function decodeGraph(doc, attach = () => undefined) {
+  const defs = new Map();
+  const fill = (body, out) => {
+    if (Array.isArray(body)) for (const e of body) out.push(walk(e));
+    else for (const k of Object.keys(body)) out[k] = walk(body[k]);
+    return out;
+  };
+  const walk = (v) => {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return fill(v, []);
+    if ('$v' in v) return SPECIAL[v.$v];
+    if ('$ref' in v) return defs.get(v.$ref);
+    if ('$def' in v) {
+      const out = Array.isArray(v.$) ? [] : {};
+      defs.set(v.$def, out);
+      return fill(v.$, out);
+    }
+    for (const k of Object.keys(v)) if (k.startsWith('$')) return attach(k, v[k]);
+    return fill(v, {});
+  };
+  return walk(doc);
+}
+
+/**
+ * The tops of the decks people walk on, where the record gives them: its lattice's nearest point
+ * (rows of [iz, ix, top, count, top, count, ...] at `cell` m: from ix on, `count` points in a row
+ * at each top), else null. The game asks its south waterfront (south-waterfront/index.js
+ * deckHeight), which is part of its page; the exporter read that every `cell` m.
+ */
+export function deckLattice(decks) {
+  const rows = new Map(), cell = decks?.cell ?? 1;
+  for (const [iz, ix, ...runs] of decks?.rows ?? []) {
+    let length = 0;
+    for (let k = 1; k < runs.length; k += 2) length += runs[k];
+    if (!rows.has(iz)) rows.set(iz, []);
+    rows.get(iz).push({ from: ix, to: ix + length, runs });
+  }
+  return (x, z) => {
+    const row = rows.get(Math.round(z / cell));
+    if (!row) return null;
+    const ix = Math.round(x / cell);
+    for (const { from, to, runs } of row) {
+      if (ix < from || ix >= to) continue;
+      for (let k = 0, at = from; k < runs.length; k += 2) { at += runs[k + 1]; if (ix < at) return runs[k]; }
+    }
+    return null;
+  };
+}
+
+/** A track's walking band from the record: a strip's one band, or a plaza's band at each whole metre from `from`. */
+export function bandOf(entry) {
+  if (entry.strip) { const band = entry.strip; return () => band; }
+  const { from, table } = entry.plaza;
+  // (crowd.mjs buildTracks: `bands[Math.max(0,Math.min(bands.length-1,Math.round(s)-Math.ceil(p0)))]`; the
+  // record's table has the game's answer at each of those metres)
+  return (s) => table[Math.max(0, Math.min(table.length - 1, Math.round(s) - from))];
+}
+
+export function checkPeople(source, slice) {
+  const record = typeof source === 'string' ? JSON.parse(source) : source;
+  if (record?.format !== PEOPLE_FORMAT) throw Error('not a Fog City vision people record');
+  if (record.formatVersion !== PEOPLE_FORMAT_VERSION) throw Error(`people format ${record.formatVersion}, this core reads ${PEOPLE_FORMAT_VERSION}`);
+  if (slice && record.slice !== slice.sliceId) throw Error(`the people are those of ${record.slice}, the drive is ${slice.sliceId}`);
+  return record;
+}
+
+/** A finer cell's side: this many to a side of the kerbs' own contact cell (curbs.mjs CURB_CELL, 16 m). */
+export const KERB_FINE = 8;
+const FINE_M = CURB_CELL / KERB_FINE, FINE_OFF = 1 << 15;
+const fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
+
+/**
+ * The route kerbs' contact (street-fixes trimJunctionCurbs: the highest strip, by curbs.mjs
+ * binHeight, among those the point's 16 m cell holds), answered from 2 m cells. A walker's step
+ * asks it some two thousand times a tick on Marina Blvd (crowd.mjs stripEnds), and without a JIT
+ * most of that went on strips of the cell that lie nowhere near the point.
+ *
+ * The answer is the game's own number: a small cell holds the strips of its 16 m cell (put there
+ * by the game's own rule, which a drift guard holds) that can be above the road anywhere in it,
+ * and the game's binHeight reads them. A strip is above the road only within its two faces'
+ * bevels and its ends' slack (curbs.mjs segmentHeight): the box taken for it here is that reach,
+ * measured square to the strip with its mitred normals allowed for, and a little more.
+ */
+export function quickContact(segments) {
+  const bins = new Map();
+  const floor = Math.floor;
+  for (const seg of segments) {
+    const { a, b, dx, dz, len } = seg;
+    // (trimJunctionCurbs: `const reach=seg.width+.12;` and the box it hands insertCurbCell)
+    const reach = seg.width + CURB_BEVEL;
+    const x0 = floor((Math.min(a.x, b.x) - reach) / CURB_CELL), x1 = floor((Math.max(a.x, b.x) + reach) / CURB_CELL);
+    const z0 = floor((Math.min(a.z, b.z) - reach) / CURB_CELL), z1 = floor((Math.max(a.z, b.z) + reach) / CURB_CELL);
+    // Where the strip can be above the road: along it from -slack to 1 + slack, and square to
+    // it as far as its far face's bevel lies when the normal there leans (segmentHeight's
+    // `across` is measured along the normal between the two ends').
+    const mx = -dz / len, mz = dx / len, slack = CURB_ALONG_SLACK + 1e-3;
+    const lean0 = (a.nx + (b.nx - a.nx) * -slack) * mx + (a.nz + (b.nz - a.nz) * -slack) * mz;
+    const lean1 = (a.nx + (b.nx - a.nx) * (1 + slack)) * mx + (a.nz + (b.nz - a.nz) * (1 + slack)) * mz;
+    const lean = Math.min(Math.abs(lean0), Math.abs(lean1));
+    // (a strip whose normal turns over along its length, which no kerb has, is kept in every small cell of its cells)
+    const everywhere = !(lean0 * lean1 > 0) || !(lean > 0.2) || !Number.isFinite(lean);
+    const side = (seg.width + CURB_BEVEL) / lean + 0.05;
+    let bx0 = -Infinity, bx1 = Infinity, bz0 = -Infinity, bz1 = Infinity;
+    if (!everywhere) {
+      bx0 = bz0 = Infinity; bx1 = bz1 = -Infinity;
+      for (const t of [-slack, 1 + slack]) for (const q of [-side, side]) {
+        const x = a.x + dx * t + mx * q, z = a.z + dz * t + mz * q;
+        bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z);
+      }
+      bx0 -= 0.05; bx1 += 0.05; bz0 -= 0.05; bz1 += 0.05;
+    }
+    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+      const fx0 = Math.max(cx * KERB_FINE, floor(bx0 / FINE_M)), fx1 = Math.min(cx * KERB_FINE + KERB_FINE - 1, floor(bx1 / FINE_M));
+      const fz0 = Math.max(cz * KERB_FINE, floor(bz0 / FINE_M)), fz1 = Math.min(cz * KERB_FINE + KERB_FINE - 1, floor(bz1 / FINE_M));
+      for (let ix = fx0; ix <= fx1; ix++) for (let iz = fz0; iz <= fz1; iz++) {
+        const key = fineKey(ix, iz), bin = bins.get(key);
+        if (bin) bin.push(seg); else bins.set(key, [seg]);
+      }
+    }
+  }
+  const contact = (x, z) => {
+    const bin = bins.get(fineKey(floor(x / FINE_M), floor(z / FINE_M)));
+    return bin === undefined ? 0 : binHeight(bin, x, z);
+  };
+  contact.cells = bins.size;
+  return contact;
+}
+
+/**
+ * The crowd of a record over a drive's own world, route and route kerbs. Returns
+ * { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
+ * each call; surface, world, curbs: what that state holds; deckAt }.
+ * `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
+ */
+export function restorePeople(source, { slice, world, route, curbs, whole = false }) {
+  const record = checkPeople(source, slice);
+  if (Math.abs(record.route.length - route.length) > 1e-6) throw Error('the people were made for another route');
+  // The buildings a person can come within reach of out past the slice's own, in their tiles.
+  const more = new Map(whole ? [] : (record.buildings ?? []).map((entry) => [entry.tile, entry.buildings]));
+  let crowdWorld = world;
+  if (more.size) {
+    const tiles = world.tiles.map((t) => (more.has(t.tileId) ? { ...t, buildings: [...t.buildings, ...more.get(t.tileId)] } : t));
+    if (tiles.filter((t) => more.has(t.tileId)).length !== more.size) throw Error('the people record names a tile the slice does not have');
+    const built = buildWorld(tiles);
+    crowdWorld = { ...world, tiles: built.tiles, groundIndex: built.groundIndex, cells: built.cells, cellBoxes: built.cellBoxes, tileGround: built.tileGround };
+  }
+  const deckAt = deckLattice(record.decks);
+  const ground = (x, z) => roadGround(world, x, z);
+  // (main.js `curbs`, its contact: a deck's top over the kerb base is kerb to a tyre and to a walker)
+  // (the slice's own kerbs are trimJunctionCurbs's, which quickContact answers for; a test's
+  // whole city brings kerbs of its own making, asked as they are)
+  const kerb = whole ? curbs.contact : quickContact(curbs.segments);
+  const composite = {
+    ...curbs,
+    contact(x, z) {
+      const curb = kerb(x, z);
+      const deck = deckAt(x, z);
+      return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
+    },
+  };
+  // (main.js: `const curbTop = stoneTop(routeCurbs.segments);` and
+  // `const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);`)
+  const curbTop = stoneTop(curbs.segments);
+  const forecourt = createForecourt(curbs, (x, z) => meshGroundHeight(world, x, z), curbTop);
+  // (crowd.mjs createCrowd: `makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight)`)
+  const surface = makeSurface(crowdWorld, composite, curbTop, forecourt.height, deckAt);
+  // Frames and bands are never written to: made once, held by every fresh state.
+  const frames = new Map();
+  const frameOf = ([id, side]) => {
+    const key = id + ':' + side;
+    if (!frames.has(key)) {
+      const area = AREAS.find((a) => a.id === id);
+      if (!area) throw Error('the people record names a stretch the game does not have: ' + id);
+      frames.set(key, makeFrame(route, area.s[0] - FRAME_MARGIN_M, area.s[1] + FRAME_MARGIN_M, side));
+    }
+    return frames.get(key);
+  };
+  const bands = record.bands.map(bandOf);
+  function fresh(traffic = []) {
+    const held = { surface, route, world: crowdWorld, curbs: composite, traffic };
+    return decodeGraph(record.state, (name, argument) => {
+      if (name === '$attach') return held[argument];
+      if (name === '$frame') return frameOf(argument);
+      if (name === '$band') return bands[argument];
+      throw Error('the people record has a marker this core does not know: ' + name);
+    });
+  }
+  return { record, fresh, surface, world: crowdWorld, curbs: composite, deckAt, curbTop, forecourt };
+}

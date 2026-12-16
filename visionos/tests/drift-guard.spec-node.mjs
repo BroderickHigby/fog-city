@@ -680,7 +680,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
   const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
-  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
   // -- a new drive: the cars start on their own streets again
   const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
@@ -726,12 +726,14 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
     'const stop = stopping ?? passenger;',
     "const lane = mode === 'tour'\n      ? passing.update(navigation, pos, car, traffic.vehicles, parked.cars, movingPeople, stop, DT)\n      : navigation.lane(pos.s);",
     'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);',
+    "if (movingPeople.length && mode === 'tour' && Math.abs(lane - pos.d) > .25)\n      pedestrianLimit = pedestrianSpeedLimit({...navigation.at(pos.s, lane), speed: car.speed}, movingPeople, pedestrianLimit);",
     "const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);",
     "const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit, { route: navigation, pos, lane })) : 17;",
     "if (mode === 'tour' && !standStill && cruise < 0.8 && Math.abs(car.speed) < 1 && !waitingFor)\n      waitingFor = pedestrianLimit < .8 ? 'crosswalk' : 'traffic';",
     ": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;",
     "const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill\n      && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;",
     'if (tourStall.step(car, tryingToDrive, DT)) {',
+    'const people = [...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]\n        .map(person => ({x:person.x, z:person.z, r:.35}));',
     'const open = clearTourLane(navigation, pos.s, stop, world, ground,\n        point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);',
     'if (open && recoverCab(open)) return;',
     'const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {',
@@ -742,20 +744,24 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
     'const stopping = rule && rule.s < finishStop.s ? rule : null;',
     'guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;',
     "guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;",
+    'let limit = pedestrianSpeedLimit(car, moving, pace);',
+    'if (moving.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...route.at(near.s, lane), speed: car.speed }, moving, limit);',
     'stop = stopping ?? finishStop;',
-    'offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));',
+    'offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));',
+    'const limit = pedestrianLimit(offset);',
     'const mergingAtCurb = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles);',
-    'speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pace, { route, pos: near, lane: offset });',
-    "if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = 'traffic';",
+    'speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, limit, { route, pos: near, lane: offset });',
+    "if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < 0.8 ? 'crosswalk' : 'traffic';",
     'const drive = tourInput(route, car, near, stop, speed, offset);',
     'const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;',
     'if (guide.stall.step(car, tryingToDrive, DT)) {',
-    'const open = clearTourLane(route, near.s, stop, world, ground, (point) => around(point));',
+    'const everyone = (crowd?.people ?? NO_ONE).map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
+    'const open = clearTourLane(route, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);',
     "if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };",
   ].map((line) => core.indexOf(line));
   assert.ok(own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs assistInput: ${own.join(' ')}`);
   // (the rule's tick is the one the traffic is stepped with)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);'));
   // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
   const put = main.slice(main.indexOf('function recoverCab(safePose) {'), main.indexOf('function recoverCab(safePose) {') + 900);
   for (const line of ['tourStall.reset();\n    passing.reset();\n    car = makeCar(p.x,p.z,p.heading,p.y);', 'suspension = restingSuspension(wheelSupports(car,tireHeight));', 'ruleState = {};\n    waitingFor = null;'])
@@ -840,7 +846,7 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(index.includes('yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));'));
   assert.ok(rules.includes('const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);'));
   assert.ok(session.includes('racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),'));
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);'));
   // -- among the street's vehicles the race counts a near miss of one, and lets its car through them for a put-back's grace
   assert.ok(main.includes('knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));'), 'the race filters what the car\'s step meets');
   const filter = [
@@ -992,7 +998,7 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
   assert.equal(TRAFFIC_VIEW.drawM, 310);
   // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
   assert.ok(core.includes('traffic?.reset();\n    standLamps();'));
   assert.ok(core.includes('lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },'));
   // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
@@ -1072,4 +1078,81 @@ test('the nearest kerb cars are still chosen, fitted, placed and painted whole a
     'const { node, tail, box, ...whole } = await wholeCar(PARKED_MODELS.sources(id).mid);',
     'box: { length: round(high[2] - low[2], 4), width: round(high[0] - low[0], 4), low: round(low[1], 4) },',
   ]) assert.ok(tool.includes(line), line);
+});
+
+test('the people on the pavements are still made, stepped, given way to and told from the road as main.js and promenade/index.js do', async () => {
+  const core = read('visionos/core/drive-core.mjs'), people = read('visionos/core/people.mjs');
+  const crowd = read('waterfront/promenade/crowd.mjs'), index = read('waterfront/promenade/index.js'), places = read('waterfront/promenade/places.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  // -- made as the page makes them: the lines visionos/tools/game-crowd.mjs follows, part for part
+  const { CROWD_MAIN_LINES, CROWD_INDEX_LINES, PIER39_PLATFORM_LINE } = await import('../tools/game-crowd.mjs');
+  for (const line of CROWD_MAIN_LINES) assert.ok(squash(main).includes(squash(line)), line);
+  for (const line of CROWD_INDEX_LINES) assert.ok(squash(index).includes(squash(line)), line.slice(0, 80));
+  assert.ok(read('waterfront/pier39/site.js').includes(PIER39_PLATFORM_LINE));
+  // -- what the crowd's state holds by reference, and each track: what people.mjs puts back
+  assert.ok(crowd.includes('const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);'), 'the surface');
+  assert.ok(crowd.includes('const f=makeFrame(route,area.s[0]-30,area.s[1]+30,side);'), 'a track\'s frame');
+  const { FRAME_MARGIN_M } = await import('../core/people.mjs');
+  assert.equal(FRAME_MARGIN_M, 30);
+  assert.ok(crowd.includes("tracks.push({id:tracks.length,area:area.id,kind:'strip',side,frame:f,runs,obstacles,band:()=>band,base:JUNCTION_TOP});"), 'a strip\'s one band');
+  assert.ok(crowd.includes('const band=(s)=>bands[Math.max(0,Math.min(bands.length-1,Math.round(s)-Math.ceil(p0)))]??[STRIP_WIDTH+.9,STRIP_WIDTH+3.3];'), 'a plaza\'s band by the metre');
+  assert.ok(people.includes('return (s) => table[Math.max(0, Math.min(table.length - 1, Math.round(s) - from))];'));
+  assert.ok(people.includes('frames.set(key, makeFrame(route, area.s[0] - FRAME_MARGIN_M, area.s[1] + FRAME_MARGIN_M, side));'));
+  // (the surface under them: places.mjs makeSurface over the kerbs, the stones' tops, the apron and the decks)
+  assert.ok(places.includes('export function makeSurface(world,curbs,curbTop,apronHeight,deckHeight){'));
+  assert.ok(people.includes('const surface = makeSurface(crowdWorld, composite, curbTop, forecourt.height, deckAt);'));
+  assert.ok(people.includes('const curbTop = stoneTop(curbs.segments);'));
+  assert.ok(people.includes('const forecourt = createForecourt(curbs, (x, z) => meshGroundHeight(world, x, z), curbTop);'));
+  // (a deck's top counts as kerb: main.js `curbs`, less the Presidio's and the harbour's, which the exporter finds out of reach)
+  assert.ok(squash(main).includes('const deck = wheelDeck(x, z); return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);'));
+  assert.ok(people.includes('return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);'));
+  // -- the kerbs a walker asks about (crowd.mjs stripEnds), which people.mjs quickContact answers
+  // from small cells: the game's own cells, how a strip is put in them and how far a strip reaches
+  const kerbs = read('waterfront/embarcadero/curbs.mjs'), stone = read('waterfront/curbs.mjs');
+  assert.ok(crowd.includes('if(state.curbs.contact(tmp2.x,tmp2.z)<.1)return d;'));
+  assert.ok(core.includes('const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });'));
+  assert.ok(kerbs.includes('const reach=seg.width+.12;\n    insertCurbCell(grid, [Math.min(a.x, b.x) - reach, Math.min(a.z, b.z) - reach, Math.max(a.x, b.x) + reach, Math.max(a.z, b.z) + reach], seg);'), 'a strip\'s cells');
+  assert.ok(kerbs.includes('contact: (x, z) => binHeight(grid.get(curbCellKey(x, z)), x, z),'), 'the kerbs\' contact');
+  assert.ok(stone.includes('for(let x=Math.floor(box[0]/CELL);x<=Math.floor(box[2]/CELL);x++)\n    for(let z=Math.floor(box[1]/CELL);z<=Math.floor(box[3]/CELL);z++){'));
+  assert.ok(stone.includes("export const curbCellKey=(x,z)=>Math.floor(x/CELL)+','+Math.floor(z/CELL);"));
+  assert.ok(stone.includes('const along=((x-a.x)*dx+(z-a.z)*dz)/(len*len);\n  if(along<-.012||along>1.012)return 0;'), 'a strip\'s ends');
+  assert.ok(stone.includes('const nx=a.nx+(b.nx-a.nx)*along,nz=a.nz+(b.nz-a.nz)*along;\n  const across=(x-a.x-dx*along)*nx+(z-a.z-dz*along)*nz;\n  if(across<-.12||across>seg.width+.12)return 0;'), 'a strip\'s faces');
+  const { CURB_BEVEL, CURB_ALONG_SLACK, CURB_CELL } = await import('../../waterfront/curbs.mjs');
+  assert.deepEqual([CURB_BEVEL, CURB_ALONG_SLACK, CURB_CELL], [0.12, 0.012, 16]);
+  assert.ok(people.includes('const reach = seg.width + CURB_BEVEL;'));
+  assert.ok(people.includes('const kerb = whole ? curbs.contact : quickContact(curbs.segments);'));
+  // -- stepped once a tick, after the traffic, with no fare, the door shut and no one else on foot
+  const order = [
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
+    'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,guests,walking.player);',
+  ].map((line) => main.indexOf(line));
+  assert.ok(order[0] > 0 && order[1] > order[0], `main.js step: ${order.join(' ')}`);
+  assert.ok(index.includes('step(car,fare,doorFraction,boardPoint,otherPeople,player){\n      walker=player;\n      stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);'));
+  assert.ok(crowd.includes('export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[],player=null){'));
+  // (the door at rest: passenger-door.mjs starts and resets its fraction at 0)
+  assert.ok(read('waterfront/passenger-door.mjs').includes('let fraction = 0, previousTime = 0, previousMode = null;'));
+  const from = core.indexOf('function advance(raw, driver, auto = false) {');
+  const own = [
+    'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);',
+    'stepLamps();',
+    'stepCrowd(crowd, car, null, 0, undefined, [], null);',
+    'tick++;\n    speedHistory.push(car.speed);',
+  ].map((line) => core.indexOf(line, from));
+  assert.ok(from > 0 && own[0] > from && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs advance: ${own.join(' ')}`);
+  // -- who is crossing: the crowd's own list as its last tick left it, read before this tick's step
+  assert.ok(main.includes('const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];'));
+  assert.ok(crowd.includes("state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);"));
+  assert.ok(core.includes('const crossing = () => crowd?.crossing ?? NO_ONE;'));
+  assert.ok(core.includes('const moving = crossing();'));
+  // -- a new drive: the state made anew, with the drive's own traffic for the crowd to watch
+  assert.ok(core.includes('crowd = people ? people.fresh(traffic?.vehicles ?? []) : null;'));
+  assert.ok(squash(main).includes('roadside: street, traffic: traffic.vehicles, curbTop,'));
+  // -- the car is never stopped by a walker: only the player on foot meets them (main.js createOnFoot's lookup)
+  const near = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('let strays = [];'));
+  assert.ok(near.length > 400 && !near.includes('state.people'), 'nearbyObjects has no promenade people');
+  assert.ok(main.includes('...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),'));
+  assert.ok(core.includes('const peopleNear = (p) => { traffic?.nearby(p); return []; };'));
+  // -- the wait the cab's frame carries
+  const { WAITS } = await import('../core/drive-core.mjs');
+  assert.deepEqual({ ...WAITS }, { signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
 });

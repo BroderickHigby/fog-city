@@ -51,6 +51,8 @@ import { tourInput } from '../../waterfront/journey.mjs';
 import { drivingRule } from '../../waterfront/intersections.mjs';
 import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
+import { stepCrowd } from '../../waterfront/promenade/crowd.mjs';
+import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
 import { clearTourLane, createTourStallMonitor } from '../../waterfront/recovery.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -59,9 +61,10 @@ import { crashReset } from '../../waterfront/race/crash-view.js';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
+import { restorePeople } from './people.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 11;
+export const CORE_VERSION = 12;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -261,11 +264,12 @@ export const FRAME_FIELDS = Object.freeze([
   // loop's gain (0: silent) and its playback rate.
   'scrapeGain', 'scrapeRate',
   // Among traffic, what the assisted drive stands for (WAITS: 0 nothing, 1 a red light, 2 a stop
-  // sign, 3 traffic) and at a light the whole seconds to its green (the game's "Green in N s").
+  // sign, 3 traffic, 4 people crossing) and at a light the whole seconds to its green (the game's
+  // "Green in N s").
   'waiting', 'greenIn',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
-export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3 });
+export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
 /**
  * How the game draws its moving traffic (waterfront/traffic-view.js update): a car within `drawM`
  * of the player, in its family's distance tier (fleet-tiers.mjs: 0 near, 1 middle, 2 far, changing
@@ -480,6 +484,27 @@ export function createDriveCore(source, options = {}) {
     guide.readAt = null;
     guide.passing.reset();
     guide.stall.reset();
+  }
+
+  // The people on the pavements: the web game's promenade crowd (promenade/crowd.mjs). populate()
+  // is given the crowd as the game made it when it loaded (visionos/tools/export-people.mjs) and
+  // people.mjs puts that state back over the slice; the game's own stepCrowd then moves it, a tick
+  // at a time after the traffic (main.js step). `crowd` is the game's state. Until populate() is
+  // called the pavements are empty, and a drive without it is as it was. A test's whole city may
+  // bring the game's own crowd instead (context.people: { fresh(traffic), before(car) }).
+  let people = context?.people ?? null, crowd = null;
+  const NO_ONE = Object.freeze([]);
+  /** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
+  const crossing = () => crowd?.crossing ?? NO_ONE;
+  /**
+   * The people of the drive's pavements: `given` is the record visionos/tools/export-people.mjs
+   * wrote (an object or JSON text), or null for empty pavements. Starts the drive again as reset()
+   * does. Returns how many people and pavements it took; throws if the record is not this drive's.
+   */
+  function populate(given) {
+    people = given == null ? null : restorePeople(given, { slice, world, route, curbs, whole: Boolean(context) });
+    if (car) reset();
+    return { people: crowd?.people.length ?? 0, tracks: crowd?.tracks.length ?? 0 };
   }
 
   // The neighbourhood's kerb cars (KERB), as furnish() was given them: `kerbHomes` where each was
@@ -833,6 +858,8 @@ export function createDriveCore(source, options = {}) {
     // (the traffic starts on its own streets again: main.js traffic.reset)
     traffic?.reset();
     standLamps();
+    // (and the people stand where they stood when the game loaded: the crowd's state made anew)
+    crowd = people ? people.fresh(traffic?.vehicles ?? []) : null;
     // (and the neighbourhood's kerb cars; index.js keepOut)
     kept = keepOutLookup([]);
     life?.keepOut([]);
@@ -1003,11 +1030,19 @@ export function createDriveCore(source, options = {}) {
     shoveKerb(contacts);
     race?.impacts(contacts);
     // (main.js step: the traffic, after the cars the cab shoved; the game counts its tick before the
-    // step. In a race it gives way to the field's cars as to the player's: race-traffic.mjs
-    // yieldToRacers hands them to traffic.update as its `others`.)
-    traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);
+    // step. It gives way to the people crossing, `movingPeople`. In a race it gives way to the
+    // field's cars as to the player's: race-traffic.mjs yieldToRacers hands them to traffic.update
+    // as its `others`.)
+    traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
     stepLamps();
+    // (main.js step: `promenade?.step(car, fare, door.fraction, cab.boardPoint, guests, walking.player)`,
+    // the crowd's tick after the traffic's, round the cab where it now stands. No fare, the cab's
+    // door shut, no one else on foot.)
+    if (crowd) {
+      people.before?.(before);
+      stepCrowd(crowd, car, null, 0, undefined, [], null);
+    }
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
@@ -1118,22 +1153,36 @@ export function createDriveCore(source, options = {}) {
     const slow = clamp(finite(brake), 0, 1);
     const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
     let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
+    // (main.js step: `movingPeople`, the people crossing as the crowd's last tick left them)
+    const moving = crossing();
+    // (main.js step: `let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8)`, and again
+    // from the lane the cab is making for when that is not where it is. The pace is the player's,
+    // where the game's own guide asks for all the road allows.)
+    const pedestrianLimit = (lane) => {
+      let limit = pedestrianSpeedLimit(car, moving, pace);
+      if (moving.length && Math.abs(lane - near.d) > 0.25) limit = pedestrianSpeedLimit({ ...route.at(near.s, lane), speed: car.speed }, moving, limit);
+      return limit;
+    };
     if (guide) {
-      // (main.js step, tour mode, with the finish's stop where the game has a fare's.
-      // No one walks this street yet: no people to slow for.)
+      // (main.js step, tour mode, with the finish's stop where the game has a fare's)
       const stopping = readRule(near);
       stop = stopping ?? finishStop;
-      offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));
+      offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));
+      const limit = pedestrianLimit(offset);
       const mergingAtCurb = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles);
-      // (the pace is the player's, where the game's own guide asks for all the road allows)
-      speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pace, { route, pos: near, lane: offset });
-      if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = 'traffic';
+      speed = mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, limit, { route, pos: near, lane: offset });
+      if (pace >= 0.8 && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < 0.8 ? 'crosswalk' : 'traffic';
+    } else if (moving.length) {
+      // (a quiet street's assisted drive gives way to people too)
+      speed = pedestrianLimit(offset);
     }
     const drive = tourInput(route, car, near, stop, speed, offset);
     if (guide) {
       const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;
       if (guide.stall.step(car, tryingToDrive, DT)) {
-        const open = clearTourLane(route, near.s, stop, world, ground, (point) => around(point));
+        // (main.js step: everyone on the pavements counts as in the way of where the cab is stood)
+        const everyone = (crowd?.people ?? NO_ONE).map((person) => ({ x: person.x, z: person.z, r: 0.35 }));
+        const open = clearTourLane(route, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
         if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };
       }
     }
@@ -1296,9 +1345,11 @@ export function createDriveCore(source, options = {}) {
       kerbCars: kerbHomes.length,
       // (the game's moving traffic: how many cars it has across the city, when it is made)
       traffic: traffic?.vehicles.length ?? 0,
+      // (and how many people populate() put on the pavements)
+      people: crowd?.people.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    reset: () => reset(), furnish, parkedInfo, kerbInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, parkedInfo, kerbInfo, startRace, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */
@@ -1310,8 +1361,9 @@ export function createDriveCore(source, options = {}) {
     racePause: (stop, dt) => (race ? race.pauseFrame(stop, dt) : { paused: false, digit: null }),
     /**
      * What the assisted drive stands for now, as the game's guided cab names it (main.js waitingFor:
-     * 'signal', 'stop' or 'traffic'; null when it is not waiting), for a signal the seconds to its
-     * green (the game's "Green in N s"), and its passing (tour-traffic.mjs info). Null without traffic.
+     * 'signal', 'stop', 'traffic' or, for people crossing, 'crosswalk'; null when it is not waiting),
+     * for a signal the seconds to its green (the game's "Green in N s"), and its passing
+     * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
     trafficInfo, trafficPacked,
@@ -1329,6 +1381,8 @@ export function createDriveCore(source, options = {}) {
     kerbNearby: (point) => kerbNearby(point),
     /** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
     traffic, intersections: streets?.intersections ?? null,
+    /** The people on the pavements (the game's crowd state, crowd.mjs), for tests; null until populate(). */
+    get crowd() { return crowd; },
     get race() { return race; },
     get car() { return car; },
     get suspension() { return suspension; },

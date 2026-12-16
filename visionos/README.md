@@ -342,8 +342,55 @@ Only rendering, head tracking, comfort and native input live in Swift.
   goes through other cars instead of being stood inside one. Not carried yet: the moulded
   pattern and hot centre the game's shader draws on a lit lens and the soft flare round it
   (`taxi-lighting/lens.js`, `glow.js`; a lens here glows evenly), the headlights (a tenth lit
-  on a clear day in the game), the close-up model within 25 m (the middle one is drawn, as for
-  the parked cars), and people, so nothing waits at a crossing for someone on foot.
+  on a clear day in the game), and the close-up model within 25 m (the middle one is drawn, as
+  for the parked cars).
+- **People on the pavements.** The web game's promenade crowd (`waterfront/promenade/`): 606
+  people on 17 pavements and plazas from the Ferry Building to the Marina, strolling, running
+  (86 of them), walking dogs, talking, keeping the market's stalls. The game makes that crowd
+  once, when it loads, from the whole city and from parts of its page (its kerbs with the
+  harbour's decks and the Presidio, the roadside's stones and railings), which takes the far
+  two kilometres of the route and, without a JIT, seconds. So `tools/export-people.mjs` makes
+  it in Node with the game's own `createCrowd`, over the page's parts built without a page
+  (`tools/game-crowd.mjs`, following `main.js` line for line under a drift guard), and writes
+  the crowd's state as it stands before the first tick to
+  `FogCityVision/Resources/embarcadero.people.json` (0.38 MB): everyone's place, pavement,
+  pace and seeded random stream, with a marker where the state holds something of the page's.
+  The core puts that state back over the slice (`core/people.mjs`: the slice's route, world
+  and kerbs, a deck's top from an eighth-metre lattice the record carries, the surface under
+  the walkers, each pavement's frame, the drive's own traffic) and the game's own `stepCrowd`
+  walks it, a tick at a time after the traffic, as `main.js` does. A new drive and the race's
+  grid stand everyone where they stood. It is handed over like the furnishings
+  (`core.populate(record)`, `DriveCore.populate(people:)` in Swift), so a core without it
+  drives the streets it drove before.
+  The tests hold it to the game: put back, the state is the game's person for person, and
+  along the whole assisted course (28,997 ticks) all 606 people are where the game's own
+  crowd, stepped on the whole city over the page's kerbs, has them on every tick, with the
+  cab, its events and the traffic equal too.
+  What they change for the drive is what they change in the game. The guided cab and the
+  traffic give way to people crossing a street (`promenade.state.crossing` in `main.js`: the
+  cab's `pedestrianSpeedLimit` in its own lane and the one it is moving to, its passing rule,
+  `traffic.update`), and the frame's `waiting` says 4 (the game's `crosswalk`) while the cab
+  stands for someone; the game's dashboard says nothing then, and nor does this one. On the
+  assisted course someone is crossing on about half the ticks, eleven people at most; the cab
+  holds its pace for them on 1,585 ticks, first at Pier 39, and never has to stand (a test
+  stands someone in its lane: it stops 2.1 m short of them and drives on when they have
+  crossed). No car touches a walker, in the game as here: there only the player on foot meets
+  them.
+  The people cost every tick the stepping of those within 230 m of the cab (44 on average).
+  A third of that went on kerb lookups: a walker choosing a line asks where the raised strip
+  ends ahead (`crowd.mjs` `stripEnds`), 1,100 times a tick on Marina Blvd's wide walk among
+  its runners and 500 at the Ferry plaza, and each answer read every strip of a 16 m cell. `people.mjs`
+  `quickContact` answers from 2 m cells holding only the strips that can reach them, with the
+  game's own `binHeight` over the strips of the game's own cell: the same number at every one
+  of 1.1 million points tested, and a quarter off the tick on that walk. Without a JIT in Node a tick among
+  traffic goes from 3.1 ms to 5.6 ms with the people (p99 12.8 ms), and to 9.0 ms on Marina
+  Blvd; handing them over takes 0.16 s and a new drive 6 ms more. The hosted Mac's and the
+  headset's own numbers are under Results and Needs Apple hardware.
+  Not carried yet: the figures. The app does not hand the people over until they are drawn,
+  so the cab does not yet slow for anyone unseen; the kit and its tests run them
+  (`PeopleTests`). Then the dogs, the pigeons, the vendors' bags, the walkers' turning to
+  look at a horn, the fares hailing from the kerb, the people at the crosswalks
+  (`promenade/crosswalks.mjs`) and the neighbourhood's own walkers.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -370,7 +417,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
 pnpm install
 node visionos/tools/export-slice.mjs          # re-export the slice after a game change
 node visionos/tools/build-core.mjs            # rebuild DriveCore.js after a game change
-node visionos/tools/export-reference.mjs      # re-record the reference drive and race the Swift tests replay
+node visionos/tools/export-people.mjs         # make the pavements' people again after the game's crowd or its page's kerbs change (about 10 s)
+node visionos/tools/export-reference.mjs      # re-record the reference drives and race the Swift tests replay
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas and the finish banner after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/export-scene.mjs          # export the scene the app draws (about 16 s)

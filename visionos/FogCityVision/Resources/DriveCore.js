@@ -61,7 +61,7 @@ var FogCityDriveCore = (function(exports) {
 		if (y < 0) return -1.5707963267948966;
 		return 0;
 	}
-	function clamp$7(v, lo, hi) {
+	function clamp$8(v, lo, hi) {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 	/** Move v toward target by at most maxDelta. */
@@ -127,7 +127,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepReferenceDriving(c, input, traction = 1, gravityX = 0, gravityZ = 0, version = 19, contact) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$7(traction, 0, 1), drift = version >= 24;
+		const mu = clamp$8(traction, 0, 1), drift = version >= 24;
 		const arcade = contact?.arcadeCab === true;
 		const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
 		const rear = contact ? contact.capacity[2] + contact.capacity[3] : 0;
@@ -146,7 +146,7 @@ var FogCityDriveCore = (function(exports) {
 			const recovery = arcade && !handbrake ? Math.max(slipDemand, .87 * reverseSteer) : 0;
 			const longitudinalLimit = recovery > 0 ? tireLimit * Math.sqrt(1 - recovery * recovery) : tireLimit;
 			if (Math.abs(tireAcceleration) > longitudinalLimit) {
-				tireAcceleration = clamp$7(tireAcceleration, -longitudinalLimit, longitudinalLimit);
+				tireAcceleration = clamp$8(tireAcceleration, -longitudinalLimit, longitudinalLimit);
 				next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H$1;
 			}
 			if (contact && (pedal > 0 || forward * input.throttle < 0) && forward * tireAcceleration < 0) {
@@ -179,20 +179,20 @@ var FogCityDriveCore = (function(exports) {
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE$1 * (arcade ? 1.85 : 1);
 			const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
 			const yawLimit = (arcade && !handbrake ? Math.min(steeringGrip * cornerGain, lateralGrip * (.94 - .4 * slipRatio)) : steeringGrip * (arcade ? 1.38 : 1)) / Math.max(2, Math.abs(next));
-			const targetYaw = clamp$7(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$8(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, REFERENCE_DRIVE.handbrakeKick);
 			}
 			const yawStep = steeringGrip * .65 * H$1;
-			yawRate += clamp$7((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
+			yawRate += clamp$8((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
 			heading = wrapAngle(heading + yawRate * H$1);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
 			const slip = worldX * nrx + worldZ * nrz;
 			const response = arcade && !handbrake ? TIRE_RESPONSE$1 * 3.2 : TIRE_RESPONSE$1;
-			lateral = slip + clamp$7(-slip * response, -lateralGrip * H$1, lateralGrip * H$1);
+			lateral = slip + clamp$8(-slip * response, -lateralGrip * H$1, lateralGrip * H$1);
 			const vx = nfx * speed + nrx * lateral + gravityX * H$1, vz = nfz * speed + nrz * lateral + gravityZ * H$1;
 			speed = vx * nfx + vz * nfz;
 			lateral = vx * nrx + vz * nrz;
@@ -276,7 +276,7 @@ var FogCityDriveCore = (function(exports) {
 	function stepRaceDriving(c, input, traction, gravityX, gravityZ, contact, race) {
 		if (race.drift && c.speed >= RACE_DRIFT.minSpeed) return stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, race.drift);
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$7(traction, 0, 1);
+		const mu = clamp$8(traction, 0, 1);
 		const cap = contact.capacity;
 		const front = cap[0] + cap[1], rear = cap[2] + cap[3], total = front + rear;
 		const staticAxle = REFERENCE_DRIVE.grip / 2;
@@ -326,14 +326,14 @@ var FogCityDriveCore = (function(exports) {
 			const lock = datan(turn / Math.max(next * next, turn / dtan(REFERENCE_DRIVE.steerLock)));
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE * race.steer;
 			const yawLimit = Math.min(race.maxYaw, available * frontShare / Math.max(2, Math.abs(next)));
-			const targetYaw = clamp$7(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$8(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, HANDBRAKE_KICK);
 			}
 			const yawStep = race.yawAccel * frontShare * H;
-			yawRate += clamp$7((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
-			if (!handbrake) yawRate = clamp$7(yawRate, -race.maxYaw, race.maxYaw);
+			yawRate += clamp$8((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
+			if (!handbrake) yawRate = clamp$8(yawRate, -race.maxYaw, race.maxYaw);
 			heading = wrapAngle(heading + yawRate * H);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
@@ -341,7 +341,7 @@ var FogCityDriveCore = (function(exports) {
 			const slip = worldX * nrx + worldZ * nrz;
 			const hold = available * RACE_LATERAL_MARGIN * (.55 + .45 * grip) * rearShare;
 			const pathCap = Math.min(hold, Math.max(2.4, Math.sqrt(speed * speed + slip * slip) * race.maxYaw));
-			lateral = slip + clamp$7(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
+			lateral = slip + clamp$8(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
 			const v0x = fx * forward + rx * sideways, v0z = fz * forward + rz * sideways;
 			const v1x = nfx * speed + nrx * lateral, v1z = nfz * speed + nrz * lateral;
 			const w0 = v0x * v0x + v0z * v0z, w1 = v1x * v1x + v1z * v1z;
@@ -399,13 +399,13 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, drift) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$7(traction, 0, 1);
+		const mu = clamp$8(traction, 0, 1);
 		const cap = contact.capacity;
 		const load = Math.min(1, mu / AXLE_FULL, (cap[0] + cap[1] + cap[2] + cap[3]) / (AXLE_FULL * REFERENCE_DRIVE.grip));
 		const brakeLimit = race.brake * load;
 		const driveLimit = (race.drive ?? race.brake) * load;
 		const side = drift.side < 0 ? -1 : 1;
-		const throttle = clamp$7(input.throttle, 0, 1);
+		const throttle = clamp$8(input.throttle, 0, 1);
 		const bite = Math.min(1, load / .5);
 		for (let i = 0; i < 2; i++) {
 			const v0 = Math.sqrt(speed * speed + lateral * lateral);
@@ -415,18 +415,18 @@ var FogCityDriveCore = (function(exports) {
 			const age = drift.age + (i + 1) * H;
 			let along = throttle * RACE_DRIFT.holdAccel + (1 - throttle) * RACE_DRIFT.coastAccel;
 			if (!drift.exit) along -= RACE_DRIFT.deepScrub * Math.max(0, beta - RACE_DRIFT.centred);
-			if (input.brake > 0) along -= clamp$7(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
+			if (input.brake > 0) along -= clamp$8(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
 			along += gravityX * cx + gravityZ * cz;
 			let v = Math.max(0, v0 + along * H);
 			if (input.brake <= 0 && input.throttle >= 0) v = pushed(v, 0, driveLimit, race);
 			v = Math.min(race.maxSpeed, v);
 			const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
-			const aLat = Math.min(21.56, latLimit * clamp$7(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
+			const aLat = Math.min(21.56, latLimit * clamp$8(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
 			const sideways = gravityX * -cz + gravityZ * cx;
 			const chiRate = (side * aLat + sideways) / Math.max(2, v);
 			const target = drift.exit ? 0 : drift.slip;
 			const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
-			const rate = clamp$7((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
+			const rate = clamp$8((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
 			const betaNext = beta + rate * H;
 			const chiNext = wrapAngle(chi + chiRate * H);
 			heading = wrapAngle(chiNext + side * betaNext);
@@ -436,7 +436,7 @@ var FogCityDriveCore = (function(exports) {
 			dx += dsin(chiNext) * v * H;
 			dz += -dcos(chiNext) * v * H;
 			const lock = REFERENCE_DRIVE.steerLock;
-			const want = clamp$7(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
+			const want = clamp$8(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
 			steer += (want - steer) * STEER_RESPONSE * race.steer;
 			grip = Math.min(1, grip + 3.2 * H);
 		}
@@ -1246,7 +1246,7 @@ var FogCityDriveCore = (function(exports) {
 			tx: 0,
 			tz: -1
 		};
-		const t = clamp$7(s, 0, p.len);
+		const t = clamp$8(s, 0, p.len);
 		let lo = 0;
 		let hi = n - 1;
 		while (hi - lo > 1) {
@@ -1280,7 +1280,7 @@ var FogCityDriveCore = (function(exports) {
 			const ez = p.zs[i + 1] - az;
 			const l2 = ex * ex + ez * ez;
 			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
-			t = clamp$7(t, 0, 1);
+			t = clamp$8(t, 0, 1);
 			const px = ax + ex * t;
 			const pz = az + ez * t;
 			const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
@@ -1365,13 +1365,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The part of a path between arc lengths s0 and s1 (kept at least minLen long, centred, when it would vanish). */
 	function subPath(p, s0, s1, minLen = .3) {
-		let a = clamp$7(s0, 0, p.len);
-		let b = clamp$7(s1, 0, p.len);
+		let a = clamp$8(s0, 0, p.len);
+		let b = clamp$8(s1, 0, p.len);
 		if (b - a < minLen) {
-			const mid = clamp$7((a + b) / 2, 0, p.len);
+			const mid = clamp$8((a + b) / 2, 0, p.len);
 			const h = Math.min(minLen, p.len) / 2;
-			a = clamp$7(mid - h, 0, p.len);
-			b = clamp$7(mid + h, 0, p.len);
+			a = clamp$8(mid - h, 0, p.len);
+			b = clamp$8(mid + h, 0, p.len);
 		}
 		const xs = [];
 		const zs = [];
@@ -1528,7 +1528,7 @@ var FogCityDriveCore = (function(exports) {
 			n.bearings = dirs.map(([dx, dz]) => datan2(dx, -dz));
 			if (inc.length >= 3) {
 				n.radius = Math.min(15, halfW + 1.5);
-				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$7(sharp, 1, 1.5) + 1;
+				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$8(sharp, 1, 1.5) + 1;
 			} else if (inc.length === 2) {
 				const [ax, az] = dirs[0];
 				const [bx, bz] = dirs[1];
@@ -2730,7 +2730,8 @@ var FogCityDriveCore = (function(exports) {
 		landingGrip: .9
 	};
 	var CAR_MAX_DV_PER_S = CAR.gripAccel * (1 + CAR.maxTransfer) * 1.5 + Math.max(CAR.brakeDecel, CAR.accel) + CAR.aero * CAR.speedCap * CAR.speedCap + CAR.rolling + CAR.understeerScrub + CAR.gravity;
-	CAR.gripAccel * (1 + CAR.maxTransfer);
+	/** The hardest a car's tyres can turn it, as lateral acceleration, m/s^2 (front grip with full weight transfer). */
+	var CAR_MAX_TURN_ACCEL = CAR.gripAccel * (1 + CAR.maxTransfer);
 	var SINCE_CONTACT_CAP = 600;
 	function makeCar(x, z, heading, y = 0) {
 		return {
@@ -2772,7 +2773,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$7(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
+		const jt = clamp$8(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const px = circle.x + nx * circle.r;
@@ -2816,7 +2817,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$7(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
+		const jt = clamp$8(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const kick = spinKick(self.mass, self.k2, g.x - self.x, g.z - self.z, jx, jz);
@@ -2854,7 +2855,7 @@ var FogCityDriveCore = (function(exports) {
 	* gives it (a point's velocity from yaw rate w is w * (-oz, ox)), scaled by CAR.spinGain and capped.
 	*/
 	function spinKick(mass, k2, ox, oz, jx, jz) {
-		return clamp$7(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
+		return clamp$8(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
 	}
 	/** Three circles covering the car, for other bodies that treat it as an obstacle. */
 	function carCircles(c) {
@@ -2945,7 +2946,7 @@ var FogCityDriveCore = (function(exports) {
 			const drive = thr0 > 0 && speed >= -.1 ? thr0 * Math.min(CAR.accel, CAR.powerPerKg / Math.max(absV, 1)) : 0;
 			const longUse = Math.min(muG, Math.max(pedal * CAR.brakeDecel, drive));
 			const latBudget = Math.sqrt(Math.max(0, muG * muG - longUse * longUse));
-			const transfer = clamp$7(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
+			const transfer = clamp$8(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
 			const frontGrip = latBudget * (1 + transfer);
 			const rearGrip = latBudget * (1 - transfer);
 			let drifting = false;
@@ -2966,7 +2967,7 @@ var FogCityDriveCore = (function(exports) {
 				const want = kin * (1 + CAR.driftYawBoost * slip);
 				const wantAbs = want < 0 ? -want : want;
 				scrub = wantAbs > lim ? CAR.understeerScrub * (wantAbs - lim) / wantAbs : 0;
-				let target = clamp$7(want, -lim, lim);
+				let target = clamp$8(want, -lim, lim);
 				if (speed > 1 && slip > 0) target += CAR.stability * slip * datan2(lateral, speed);
 				yawRate += (target - yawRate) * Math.min(1, CAR.yawResponse * DT);
 			} else yawRate -= yawRate * .5 * DT;
@@ -2984,7 +2985,7 @@ var FogCityDriveCore = (function(exports) {
 				let engine = 0;
 				const brake = Math.min(muG, pedal * CAR.brakeDecel) + (drifting ? CAR.handbrakeDecel * input.brake * mu : 0);
 				if (thr > 0 && speed >= -.1) engine += Math.min(drive, muG);
-				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$7((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
+				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$8((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
 				const sF = g0.slopeF;
 				const gravF = -G * sF / Math.sqrt(1 + sF * sF);
 				speed += (engine + gravF) * DT;
@@ -3010,14 +3011,14 @@ var FogCityDriveCore = (function(exports) {
 				lateral -= CAR.aero * lateral * (lateral < 0 ? -lateral : lateral) * DT;
 			}
 		}
-		speed = clamp$7(speed, -15, CAR.speedCap);
+		speed = clamp$8(speed, -15, CAR.speedCap);
 		let x = c.x;
 		let z = c.z;
 		vx = speed * fx + lateral * rx;
 		vz = speed * fz + lateral * rz;
 		const moveVx = reference ? reference.dx / DT : vx, moveVz = reference ? reference.dz / DT : vz;
 		const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-		const n = clamp$7(Math.ceil(travel / .3), 1, 6);
+		const n = clamp$8(Math.ceil(travel / .3), 1, 6);
 		const colY = c.y + ROOF_STEP_M;
 		const topY = c.y + dimensions.bodyHeight;
 		const ref = {
@@ -3135,7 +3136,7 @@ var FogCityDriveCore = (function(exports) {
 							const most = RACE_CONTACT.propLoss * Math.sqrt(vx * vx + vz * vz), k = dv > most ? most / dv : 1;
 							vx += dvx * k;
 							vz += dvz * k;
-							yawRate += clamp$7(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
+							yawRate += clamp$8(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
 						} else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
 							const k = Math.min(1, RACE_CONTACT.rearPass * -vn * body.mass / h.contact.j);
 							vx += (h.vx - vx) * k;
@@ -3148,7 +3149,7 @@ var FogCityDriveCore = (function(exports) {
 						} else {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += race ? clamp$7(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
+							yawRate += race ? clamp$8(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
 						}
 						contacts.push(box ? {
 							...h.contact,
@@ -3184,7 +3185,7 @@ var FogCityDriveCore = (function(exports) {
 			if (Math.sqrt(vx * vx + vz * vz) > 1 && vx * fx + vz * fz > 0) {
 				const delta = wrapAngle(datan2(vx, -vz) - heading);
 				const turnBy = race && impactSin < RACE_CONTACT.glancingSin ? delta * Math.min(1, DT / RACE_CONTACT.alignSeconds) : delta;
-				const aligned = wrapAngle(heading + clamp$7(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
+				const aligned = wrapAngle(heading + clamp$8(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
 				if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, {
 					x,
 					z,
@@ -3679,6 +3680,7 @@ var FogCityDriveCore = (function(exports) {
 	var CURB_BASE_LIFT = .225;
 	/** Contact reaches past each face by the bevel and past each end by this share of the segment. */
 	var CURB_BEVEL = .12;
+	var CURB_ALONG_SLACK = .012;
 	/** Stone colours as sRGB hex (converted to linear like three.js Color). */
 	var CURB_COLORS = Object.freeze({
 		top: "#ada595",
@@ -3687,7 +3689,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var MARINA_WALK_WIDTH = 6.25;
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
-	var STEP$1 = CURB_STEP;
+	var STEP$2 = CURB_STEP;
 	var WIDTH = CURB_WIDTH;
 	var CELL = 16;
 	var curbCellKey = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
@@ -3726,7 +3728,7 @@ var FogCityDriveCore = (function(exports) {
 	/** A strip between two kerb samples, or null when it is degenerate (too short, or folded at a bend). */
 	function curbSegment(a, b) {
 		const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
-		if (len < .1 || len > STEP$1 * 2) return null;
+		if (len < .1 || len > STEP$2 * 2) return null;
 		return {
 			a,
 			b,
@@ -3763,6 +3765,20 @@ var FogCityDriveCore = (function(exports) {
 		];
 	}
 	rgb(CURB_COLORS.top), rgb(CURB_COLORS.side), rgb(CURB_COLORS.seam);
+	/** Same rendered curb surface when the caller already owns a grid of candidate segments. */
+	function stoneTopIn(segments, x, z) {
+		let best = null;
+		for (const seg of segments ?? []) {
+			const { a, b, dx, dz, len } = seg, t0 = ((x - a.x) * dx + (z - a.z) * dz) / (len * len);
+			if (t0 < -.02 || t0 > 1.02) continue;
+			const t = Math.min(1, Math.max(0, t0));
+			const nx = a.nx + (b.nx - a.nx) * t, nz = a.nz + (b.nz - a.nz) * t, u = (x - a.x - dx * t) * nx + (z - a.z - dz * t) * nz;
+			if (u < 0 || u > seg.width) continue;
+			const y = (a.y + (a.outerY - a.y) * u / seg.width) * (1 - t) + (b.y + (b.outerY - b.y) * u / seg.width) * t + CURB_HEIGHT;
+			if (best === null || y > best) best = y;
+		}
+		return best;
+	}
 	function roadSegments(roads, minX, minZ, maxX, maxZ) {
 		const grid = /* @__PURE__ */ new Map();
 		for (const e of roads.edges) {
@@ -3809,8 +3825,8 @@ var FogCityDriveCore = (function(exports) {
 		for (const street of route.streets) {
 			const edge = edgeById.get(street.id), pts = edge.points;
 			const path = makePath(pts.map((p) => p[0]), pts.map((p) => p[1])), half = edge.widthM / 2;
-			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$1) {
-				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$1, path.len - 8), side, half, h, street.name);
+			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$2) {
+				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$2, path.len - 8), side, half, h, street.name);
 				const item = curbSegment(a, b);
 				if (!item) continue;
 				const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
@@ -4132,7 +4148,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var CORRECTED_EDGES = Object.freeze(Object.keys(DATASF_BEFORE));
 	var cm = (v) => Math.round(v * 100) / 100;
-	var unit$2 = (dx, dz) => {
+	var unit$3 = (dx, dz) => {
 		const l = Math.hypot(dx, dz);
 		return [dx / l, dz / l];
 	};
@@ -4144,9 +4160,9 @@ var FogCityDriveCore = (function(exports) {
 	function carriageway(node, into, out) {
 		const before = into.points, after = out.points;
 		const from = before.at(-2), to = after[1];
-		const inDir = unit$2(from[0] - before.at(-3)[0], from[1] - before.at(-3)[1]);
-		const outDir = unit$2(after[2][0] - to[0], after[2][1] - to[1]);
-		const [ux, uz] = unit$2(to[0] - from[0], to[1] - from[1]), length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+		const inDir = unit$3(from[0] - before.at(-3)[0], from[1] - before.at(-3)[1]);
+		const outDir = unit$3(after[2][0] - to[0], after[2][1] - to[1]);
+		const [ux, uz] = unit$3(to[0] - from[0], to[1] - from[1]), length = Math.hypot(to[0] - from[0], to[1] - from[1]);
 		const t = Math.max(0, Math.min(length, (node[0] - from[0]) * ux + (node[1] - from[1]) * uz));
 		return {
 			from,
@@ -5785,7 +5801,7 @@ var FogCityDriveCore = (function(exports) {
 		const hit = KERB$1.strike * Math.sqrt(into * KERB$1.strikeRef) * (rise / KERB$1.wheelRadius) * steep;
 		return Math.min(into, lift + hit);
 	}
-	var FLOOR = Object.freeze([
+	var FLOOR$1 = Object.freeze([
 		[
 			-.6,
 			-.66,
@@ -5864,7 +5880,7 @@ var FogCityDriveCore = (function(exports) {
 	function floorGround(car, contact) {
 		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
 		let any = false;
-		const h = FLOOR.map((p) => {
+		const h = FLOOR$1.map((p) => {
 			const y = contact(...floorPoint(car, p, sin, cos));
 			if (y > KERB$1.floorFrom) {
 				any = true;
@@ -5961,7 +5977,7 @@ var FogCityDriveCore = (function(exports) {
 	var rollArm = .45;
 	var pitchArm = .5;
 	var limitAcceleration = (value) => Math.max(-1.6 * gravity, Math.min(1.6 * gravity, value));
-	var clamp$6 = (value, limit) => Math.max(-limit, Math.min(limit, value));
+	var clamp$7 = (value, limit) => Math.max(-limit, Math.min(limit, value));
 	var planeLimit = [
 		4,
 		2,
@@ -5982,9 +5998,9 @@ var FogCityDriveCore = (function(exports) {
 	function planeRate(car, before, dt) {
 		if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
 		return [
-			clamp$6((car.y - before.y) / dt, planeLimit[0]),
-			clamp$6((car.pitch - before.pitch) / dt, planeLimit[1]),
-			clamp$6((before.roll - car.roll) / dt, planeLimit[2])
+			clamp$7((car.y - before.y) / dt, planeLimit[0]),
+			clamp$7((car.pitch - before.pitch) / dt, planeLimit[1]),
+			clamp$7((before.roll - car.roll) / dt, planeLimit[2])
 		];
 	}
 	var terrainLag = (t, k) => -(t[3 * k + 1] + 3 * follow * t[3 * k]);
@@ -6490,9 +6506,9 @@ var FogCityDriveCore = (function(exports) {
 				peak = Math.max(peak, (tire / staticTire - 1) / 5);
 			}
 			floorLoad = 0;
-			if (under) for (let k = 0; k < FLOOR.length; k++) {
+			if (under) for (let k = 0; k < FLOOR$1.length; k++) {
 				if (under[k] === null) continue;
-				const [right, rear, clear] = FLOOR[k];
+				const [right, rear, clear] = FLOOR$1[k];
 				const f = floorForce(under[k], clear + s.offset + right * s.roll - rear * s.pitch, s.velocity + right * s.rollRate - rear * s.pitchRate);
 				if (!f) continue;
 				up += f;
@@ -10797,14 +10813,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/journey.mjs
-	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$6 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var angle$2 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 	function advanceCab(world, car, input, obstacles = [], contacts = [], traction = 1, dimensions, tireContact, rideSurface) {
 		return stepCar(world, car, input, obstacles, traction, contacts, dimensions, 28, tireContact, rideSurface);
 	}
 	function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
 		const s = projection.s, velocity = Math.max(0, car.speed);
-		const look = clamp$5(4 + velocity * .62, 4, 16);
+		const look = clamp$6(4 + velocity * .62, 4, 16);
 		let speedLimit = cruiseSpeed;
 		for (const distance of [
 			4,
@@ -10815,7 +10831,7 @@ var FogCityDriveCore = (function(exports) {
 		]) {
 			const turn = Math.abs(angle$2(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
 			if (turn > .2) {
-				const cornerSpeed = clamp$5(7 / Math.sqrt(turn + .12), 3.5, 15);
+				const cornerSpeed = clamp$6(7 / Math.sqrt(turn + .12), 3.5, 15);
 				speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
 			}
 		}
@@ -10823,7 +10839,7 @@ var FogCityDriveCore = (function(exports) {
 		const remaining = destination.s - s;
 		const lane = laneOffset ?? route.lane(s);
 		const curb = route.nearest(destination.x, destination.z).d;
-		const near = clamp$5(1 - remaining / 34, 0, 1);
+		const near = clamp$6(1 - remaining / 34, 0, 1);
 		const offset = lane + (curb - lane) * near;
 		const bend = angle$2(route.at(s + look + 4).heading - route.at(s).heading);
 		const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
@@ -10831,7 +10847,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = target.x - car.x, dz = target.z - car.z;
 		const bearing = Math.atan2(dx, -dz);
 		const error = angle$2(bearing - car.heading);
-		const steer = clamp$5(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
+		const steer = clamp$6(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
 		const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
 		if (remaining < 50) speedLimit = Math.min(speedLimit, Math.sqrt(4.2 * Math.max(0, distance - 1)));
 		if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 && dx * Math.sin(car.heading) - dz * Math.cos(car.heading) < -1) {
@@ -10839,15 +10855,15 @@ var FogCityDriveCore = (function(exports) {
 			return {
 				throttle: car.speed > -1.55 ? -.45 : 0,
 				brake: car.speed > .7 ? 1 : 0,
-				steer: clamp$5(-reverseError * 1.6, -1, 1),
+				steer: clamp$6(-reverseError * 1.6, -1, 1),
 				actions: 0
 			};
 		}
 		if (distance < 1.8 || remaining < -.8) speedLimit = 0;
 		if (Math.abs(error) > .85) speedLimit = Math.min(speedLimit, 4);
 		return {
-			throttle: clamp$5((speedLimit - velocity) * .55, 0, 1),
-			brake: speedLimit === 0 ? 1 : clamp$5((velocity - speedLimit) * .32, 0, 1),
+			throttle: clamp$6((speedLimit - velocity) * .55, 0, 1),
+			brake: speedLimit === 0 ? 1 : clamp$6((velocity - speedLimit) * .32, 0, 1),
 			steer,
 			actions: 0
 		};
@@ -10888,7 +10904,7 @@ var FogCityDriveCore = (function(exports) {
 	var EPISODE_S = .35;
 	var SCRAPE_HOLD_S = .22;
 	var REHIT = 2.5;
-	var clamp01$2 = (v) => Math.max(0, Math.min(1, v));
+	var clamp01$3 = (v) => Math.max(0, Math.min(1, v));
 	var worldVelocity$1 = (c) => {
 		const s = Math.sin(c.heading), k = Math.cos(c.heading);
 		return [s * c.speed + k * c.lateral, -k * c.speed + s * c.lateral];
@@ -10909,10 +10925,10 @@ var FogCityDriveCore = (function(exports) {
 	* Light bodies have their own scale: a cone never sounds like a car.
 	*/
 	function impactLevel(kind, energy, speed) {
-		if (kind === "cone") return clamp01$2(.2 + Math.log10(Math.max(1, energy) / 4) / 2.6);
-		if (kind === "curb") return clamp01$2(speed / 3.2);
-		if (kind === "landing") return clamp01$2(.15 + speed / 8);
-		return clamp01$2(.1 + .9 * Math.log10(Math.max(1, energy) / 500) / 2.4);
+		if (kind === "cone") return clamp01$3(.2 + Math.log10(Math.max(1, energy) / 4) / 2.6);
+		if (kind === "curb") return clamp01$3(speed / 3.2);
+		if (kind === "landing") return clamp01$3(.15 + speed / 8);
+		return clamp01$3(.1 + .9 * Math.log10(Math.max(1, energy) / 500) / 2.4);
 	}
 	/**
 	* Where a world point sits for the listener: pan -1 (left) .. 1 (right),
@@ -11064,7 +11080,7 @@ var FogCityDriveCore = (function(exports) {
 					local: local(c.x, c.z),
 					n: [c.nx, c.nz],
 					body: known ?? null,
-					pressure: fresh ? clamp01$2(into / dt / 6) : was.pressure,
+					pressure: fresh ? clamp01$3(into / dt / 6) : was.pressure,
 					pulse: fresh ? 0 : into,
 					touch: was ? was.touch + 1 : 1
 				});
@@ -11135,7 +11151,7 @@ var FogCityDriveCore = (function(exports) {
 						local: local(px, pz),
 						n,
 						body: null,
-						pressure: fresh ? clamp01$2(into / dt / 6) : was.pressure,
+						pressure: fresh ? clamp01$3(into / dt / 6) : was.pressure,
 						pulse: fresh ? 0 : into,
 						touch: was && !fresh ? was.touch + 1 : 1
 					});
@@ -11174,7 +11190,7 @@ var FogCityDriveCore = (function(exports) {
 				const across = rvx * nx + rvz * nz;
 				const sliding = Math.hypot(rvx - across * nx, rvz - across * nz);
 				if (sliding < .6) continue;
-				t.pressure += (clamp01$2(t.pulse / dt / 6) - t.pressure) * (1 - Math.exp(-dt / .12));
+				t.pressure += (clamp01$3(t.pulse / dt / 6) - t.pressure) * (1 - Math.exp(-dt / .12));
 				const x = car.x + fx * t.local[0] - fz * t.local[1], z = car.z + fz * t.local[0] + fx * t.local[1];
 				offer({
 					material: t.material,
@@ -11192,7 +11208,7 @@ var FogCityDriveCore = (function(exports) {
 				material: "concrete",
 				key: "floor",
 				speed: susp.kerb.slide,
-				pressure: Math.max(.25, clamp01$2(floor / (M * 9.81))),
+				pressure: Math.max(.25, clamp01$3(floor / (M * 9.81))),
 				pulse: 0,
 				x: car.x,
 				z: car.z
@@ -11455,7 +11471,7 @@ var FogCityDriveCore = (function(exports) {
 		/** The floor scrape: from this slide speed (m/s; impacts.mjs offers it from 0.6). */
 		scrapeMin: .6
 	});
-	var clamp01$1 = (v) => Math.max(0, Math.min(1, v));
+	var clamp01$2 = (v) => Math.max(0, Math.min(1, v));
 	/**
 	* The recorded layers for one impact event (impacts.mjs) of kind 'curb' or 'landing', or null for any
 	* other kind. `n` counts the strikes so far (it picks the climb variant and the small pitch jitter).
@@ -11464,11 +11480,11 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function kerbPlan(event, n = 0) {
 		if (!event || event.kind !== "curb" && event.kind !== "landing") return null;
-		const level = clamp01$1(event.level ?? 0);
-		const heard = clamp01$1(event.gain ?? event.level ?? 0);
+		const level = clamp01$2(event.level ?? 0);
+		const heard = clamp01$2(event.gain ?? event.level ?? 0);
 		if (!(heard > 0)) return null;
 		const k = KERB_SOUND;
-		const loud = (level > 0 ? clamp01$1(heard / level) : 1) * (k.floor + (1 - k.floor) * level ** k.curve);
+		const loud = (level > 0 ? clamp01$2(heard / level) : 1) * (k.floor + (1 - k.floor) * level ** k.curve);
 		const jitter = ((n * 2654435761 >>> 0) % 1e3 / 1e3 - .5) * 2 * k.jitter;
 		const rate = 1 + k.pitch * (.5 - level) + jitter;
 		const layers = [];
@@ -11530,9 +11546,9 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function underbodyLoop(state) {
 		if (!state || state.key !== "floor" || !(state.speed >= KERB_SOUND.scrapeMin)) return null;
-		const speed = state.speed, pressure = clamp01$1(state.pressure ?? .25);
+		const speed = state.speed, pressure = clamp01$2(state.pressure ?? .25);
 		return {
-			gain: clamp01$1(state.gain ?? 1) * .62 * clamp01$1(.25 + speed / 10) * (.5 + .5 * pressure),
+			gain: clamp01$2(state.gain ?? 1) * .62 * clamp01$2(.25 + speed / 10) * (.5 + .5 * pressure),
 			rate: .82 + Math.min(.45, speed / 14)
 		};
 	}
@@ -11579,7 +11595,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 		})
 	});
-	var clamp01 = (v) => Math.max(0, Math.min(1, v));
+	var clamp01$1 = (v) => Math.max(0, Math.min(1, v));
 	/**
 	* The recorded layers for one impact event (impacts.mjs) of kind 'vehicle', 'wall', 'streetcar' or
 	* 'post', or null for any other kind. `n` counts the strikes so far (it alternates the variants
@@ -11588,11 +11604,11 @@ var FogCityDriveCore = (function(exports) {
 	function crashPlan(event, n = 0) {
 		const kind = event && CRASH_SOUND.kinds[event.kind];
 		if (!kind) return null;
-		const level = clamp01(event.level ?? 0);
-		const heard = clamp01(event.gain ?? event.level ?? 0);
+		const level = clamp01$1(event.level ?? 0);
+		const heard = clamp01$1(event.gain ?? event.level ?? 0);
 		if (!(heard > 0)) return null;
 		const c = CRASH_SOUND;
-		const loud = (level > 0 ? clamp01(heard / level) : 1) * (c.floor + (1 - c.floor) * level ** c.curve);
+		const loud = (level > 0 ? clamp01$1(heard / level) : 1) * (c.floor + (1 - c.floor) * level ** c.curve);
 		const jitter = ((n * 2654435761 >>> 0) % 1e3 / 1e3 - .5) * 2 * c.jitter;
 		const rate = kind.rate * (1 + c.pitch * (.5 - level) + jitter);
 		const variant = n % 2 + 1;
@@ -13494,7 +13510,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$2(text) {
+	function hash$4(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -13536,9 +13552,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$2(edge.id + side);
+				const seed = hash$4(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$2(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$4(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -13704,7 +13720,7 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
-	var hash$1 = (s) => {
+	var hash$3 = (s) => {
 		let h = 2166136261;
 		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
 		return h >>> 0;
@@ -13719,7 +13735,7 @@ var FogCityDriveCore = (function(exports) {
 		if (course.clear) return true;
 		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
 		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
-		return hash$1(v.id) % R.thin !== 0;
+		return hash$3(v.id) % R.thin !== 0;
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -15195,7 +15211,7 @@ var FogCityDriveCore = (function(exports) {
 	INLINE_FOUR.id, FLAT_PLANE_V8.id, CROSS_PLANE_V8.id;
 	//#endregion
 	//#region waterfront/drive-sound.mjs
-	var unit$1 = (v) => v <= 0 ? 0 : v >= 1 ? 1 : v;
+	var unit$2 = (v) => v <= 0 ? 0 : v >= 1 ? 1 : v;
 	var fin = (v, d) => Number.isFinite(v) ? v : d;
 	/** The chord over the root: frequency ratio and level. */
 	var CHORD = Object.freeze([
@@ -15214,12 +15230,12 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function driveMix(speed, torque = 0) {
 		const v = Math.max(0, fin(speed, 0)), tq = Math.max(-1, Math.min(1, fin(torque, 0)));
-		const rolling = unit$1(v / 2.5);
+		const rolling = unit$2(v / 2.5);
 		const effort = tq > 0 ? .34 + .66 * tq : .34 + .2 * -tq;
 		return {
 			rootHz: 98 * 2 ** (Math.min(v, 44) / 16),
-			tone: TONE_PEAK * rolling * effort * (.55 + .45 * unit$1(v / 30)),
-			tyre: TYRE_PEAK * unit$1(v / 32) ** 1.3,
+			tone: TONE_PEAK * rolling * effort * (.55 + .45 * unit$2(v / 30)),
+			tyre: TYRE_PEAK * unit$2(v / 32) ** 1.3,
 			tyreCutoff: 160 + 13 * Math.min(v, 44),
 			toneCutoff: 700 + 22 * Math.min(v, 44)
 		};
@@ -15238,7 +15254,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/car-sound.mjs
 	var ease = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
-	var unit = (n) => Math.max(0, Math.min(1, n));
+	var unit$1 = (n) => Math.max(0, Math.min(1, n));
 	/** The taxi as a petrol car: a revvy 2.3 litre inline four (the recorded engine's own speeds). */
 	var TAXI_FOUR = {
 		...INLINE_FOUR,
@@ -15418,7 +15434,7 @@ var FogCityDriveCore = (function(exports) {
 		windGain: r.windGain * (pt.windGain ?? 1)
 	});
 	function road(v, contact) {
-		const rolling = unit(v / 29);
+		const rolling = unit$1(v / 29);
 		const wet = (contact?.wetness ?? 0) * (1 - (contact?.soft ?? 0));
 		const soft = contact?.soft ?? 0;
 		return {
@@ -15437,18 +15453,18 @@ var FogCityDriveCore = (function(exports) {
 	function stepPowertrain(before, model, speed, pedal, dt, contact, kickdown = false) {
 		const pt = powertrain(model);
 		const v = Math.abs(speed);
-		const boost = unit(contact?.boost ?? 0), drift = unit(contact?.drift ?? 0);
-		const p = unit(Math.max(Math.abs(pedal), boost));
+		const boost = unit$1(contact?.boost ?? 0), drift = unit$1(contact?.drift ?? 0);
+		const p = unit$1(Math.max(Math.abs(pedal), boost));
 		if (boost > .5) kickdown = true;
 		const last = before?.model === model ? before : void 0;
 		const lastThrottle = last?.throttle ?? 0;
 		const throttle = ease(lastThrottle, p, dt, p > lastThrottle ? pt.kind === "electric" ? .12 : .1 : .07);
 		const speedChange = (v - (last?.speed ?? v)) / Math.max(.001, dt);
 		const acceleration = ease(last?.acceleration ?? 0, speedChange, dt, .24);
-		const overrun = unit((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit(-acceleration / 2));
+		const overrun = unit$1((v - 2) / 8) * (1 - throttle) * (.4 + .6 * unit$1(-acceleration / 2));
 		if (pt.kind === "electric") {
 			const rpm = v * pt.motorRpmPerMps;
-			const torque = throttle > .03 ? throttle * (kickdown ? 1 : .85) : -unit(v / 6) * (.3 + .5 * unit(-acceleration / 4));
+			const torque = throttle > .03 ? throttle * (kickdown ? 1 : .85) : -unit$1(v / 6) * (.3 + .5 * unit$1(-acceleration / 4));
 			return {
 				model,
 				kind: "electric",
@@ -15492,14 +15508,14 @@ var FogCityDriveCore = (function(exports) {
 			gear++;
 			cut = pt.cutS;
 		} else if (cut === 0 && gear > 0 && v * g[gear] < downAt && v * g[gear - 1] < e.redlineRpm * .9) gear--;
-		const launch = unit(1 - v / 9);
+		const launch = unit$1(1 - v / 9);
 		const slip = throttle * (pt.slip * launch + 250 + .07 * e.redlineRpm * drift) + boost * .04 * e.redlineRpm;
 		const wheel = v * (speed < 0 ? g[0] * .8 : g[gear]);
 		const target = Math.min(e.redlineRpm, Math.max(e.idleRpm + 500 * throttle, wheel + slip));
 		const lastRpm = last?.rpm ?? e.idleRpm;
 		const rpm = ease(lastRpm, target, dt, target > lastRpm ? pt.rise : pt.fall);
 		const pulling = cut > 0 ? throttle * .2 : throttle;
-		const rolling = unit(v / 29);
+		const rolling = unit$1(v / 29);
 		return {
 			model,
 			kind: "engine",
@@ -15514,7 +15530,7 @@ var FogCityDriveCore = (function(exports) {
 			fireHz: rpm / 120 * e.cylinders,
 			dash: {
 				gear,
-				rpm: 850 + 4050 * unit((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm))
+				rpm: 850 + 4050 * unit$1((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm))
 			},
 			params: {
 				firingHz: rpm / 120 * e.cylinders,
@@ -15522,7 +15538,7 @@ var FogCityDriveCore = (function(exports) {
 				boost,
 				idleRpm: e.idleRpm,
 				redlineRpm: e.redlineRpm,
-				load: Math.max(boost, .035 + .79 * pulling + .09 * pulling * unit(acceleration / 3)),
+				load: Math.max(boost, .035 + .79 * pulling + .09 * pulling * unit$1(acceleration / 3)),
 				throttle: pulling,
 				engineGain: pt.level * (.041 + .03 * pulling + .01 * rolling + .006 * overrun),
 				squealGain: 0,
@@ -15790,7 +15806,17 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return next;
 	}
-	Object.freeze([
+	//#endregion
+	//#region waterfront/promenade/places.mjs
+	var STRIP_WIDTH = 2.35;
+	/** Rendered surfaces above the collider ground (raycast in the integrated scene, 2026-11-26). */
+	var ROAD_TOP = .15;
+	var JUNCTION_TOP = .2;
+	/** Lateral band a walker's centre keeps on the strip: body radius plus a margin from each edge. */
+	var STRIP_BAND = [.38, 1.97];
+	var STEP = .5;
+	var SMOOTH = 4;
+	var AREAS = Object.freeze([
 		{
 			id: "ferry",
 			label: "Ferry Building, The Embarcadero",
@@ -15903,6 +15929,175 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 	]);
+	/** A frame: one side of the route between s0 and s1, sampled every STEP metres. */
+	function makeFrame(route, s0, s1, side) {
+		s0 = Math.max(0, s0);
+		s1 = Math.min(route.length, s1);
+		const n = Math.max(2, Math.floor((s1 - s0) / STEP) + 1);
+		const cx = new Float64Array(n), cz = new Float64Array(n), nx = new Float64Array(n), nz = new Float64Array(n), hw = new Float64Array(n);
+		for (let i = 0; i < n; i++) {
+			const s = s0 + i * STEP, p = pathPoint(route.path, s), a = pathPoint(route.path, Math.max(0, s - SMOOTH)), b = pathPoint(route.path, Math.min(route.length, s + SMOOTH));
+			let dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
+			if (l < 1e-6) {
+				dx = p.tx;
+				dz = p.tz;
+				l = 1;
+			}
+			cx[i] = p.x;
+			cz[i] = p.z;
+			nx[i] = -dz / l * side;
+			nz[i] = dx / l * side;
+			hw[i] = route.street(s).width / 2;
+		}
+		return {
+			s0,
+			s1: s0 + (n - 1) * STEP,
+			side,
+			n,
+			cx,
+			cz,
+			nx,
+			nz,
+			hw
+		};
+	}
+	function sample(f, s) {
+		const t = Math.min(f.n - 1 - 1e-9, Math.max(0, (s - f.s0) / STEP)), i = Math.floor(t);
+		return {
+			i,
+			k: t - i
+		};
+	}
+	/** World point of (s, u) on a frame, with the unit along-direction (+s) and outward normal. */
+	function framePoint(f, s, u, out = {}) {
+		const { i, k } = sample(f, s), j = i + 1;
+		const c = (a) => a[i] + (a[j] - a[i]) * k;
+		const nx = c(f.nx), nz = c(f.nz), l = Math.hypot(nx, nz) || 1, off = c(f.hw) + u;
+		out.x = c(f.cx) + nx / l * off;
+		out.z = c(f.cz) + nz / l * off;
+		out.nx = nx / l;
+		out.nz = nz / l;
+		out.tx = f.side > 0 ? out.nz : -out.nz;
+		out.tz = f.side > 0 ? -out.nx : out.nx;
+		return out;
+	}
+	/** Nearest (s, u) on a frame to a world point, searched within `window` metres of `hint`. */
+	function frameProject(f, x, z, hint, window = 6) {
+		let lo = 0, hi = f.n - 1;
+		if (Number.isFinite(hint)) {
+			lo = Math.max(0, Math.floor((hint - window - f.s0) / STEP));
+			hi = Math.min(f.n - 1, Math.ceil((hint + window - f.s0) / STEP));
+		}
+		let best = Infinity, bs = f.s0;
+		const p = {};
+		for (let i = lo; i <= hi; i++) {
+			const s = f.s0 + i * STEP;
+			framePoint(f, s, 0, p);
+			const dx = x - p.x, dz = z - p.z, along = dx * p.tx + dz * p.tz, u = dx * p.nx + dz * p.nz;
+			const score = along * along + .05 * u * u;
+			if (score < best) {
+				best = score;
+				bs = s + Math.max(-.5, Math.min(STEP, along));
+			}
+		}
+		bs = Math.max(f.s0, Math.min(f.s1, bs));
+		framePoint(f, bs, 0, p);
+		return {
+			s: bs,
+			u: (x - p.x) * p.nx + (z - p.z) * p.nz
+		};
+	}
+	/** The apron behind the Ferry curb slopes back to the plaza even where the curb contact is zero. */
+	function makeSurface(world, curbs, curbTop, apronHeight, deckHeight) {
+		return function surface(x, z, base = 0) {
+			const apron = apronHeight?.(x, z);
+			if (apron != null) return curbTop?.(x, z) ?? apron;
+			const g = meshGroundHeight(world, x, z), c = curbs.contact(x, z);
+			if (c > 0) return curbTop?.(x, z) ?? g + .225 + c;
+			const floor = g + base;
+			const deck = deckHeight?.(x, z);
+			return deck != null && deck > floor && deck <= g + .225 ? deck : floor;
+		};
+	}
+	/** Building, water or a solid band at body height. */
+	function solidAt(world, x, z, r = .3) {
+		if (groundWater(world, x, z)) return true;
+		const g = meshGroundHeight(world, x, z);
+		return circleBlockedBand(world, x, z, r, g + .3, g + 2);
+	}
+	/**
+	* Runs of continuous strip along a frame: [s0, s1] pairs where the whole walking band is raised.
+	* Gaps between runs are junction mouths (crossings) or the strip's breaks at street joints.
+	*/
+	function stripRuns(f, curbs, s0 = f.s0, s1 = f.s1, world) {
+		const runs = [], p = {};
+		let cur = null;
+		const close = () => {
+			if (cur && cur[1] - cur[0] >= 6) runs.push([cur[0] + .4, cur[1] - .4]);
+			cur = null;
+		};
+		for (let s = s0; s <= s1; s += .5) {
+			let on = true;
+			for (const u of [
+				STRIP_BAND[0] - .12,
+				.8,
+				1.2,
+				1.6,
+				STRIP_BAND[1] + .12
+			]) {
+				framePoint(f, s, u, p);
+				if (curbs.contact(p.x, p.z) < .13 || world && solidAt(world, p.x, p.z, .3)) {
+					on = false;
+					break;
+				}
+			}
+			if (on && !cur) cur = [s, s];
+			if (on) cur[1] = s;
+			if (!on) close();
+		}
+		close();
+		return runs;
+	}
+	/**
+	* Static obstacles near a frame, in frame coordinates: the world's street props (trees, signals,
+	* signs, lamps from the street data) plus any extra circles (the route owner's lamps and palms).
+	*/
+	function frameObstacles(f, world, extra = []) {
+		const seen = /* @__PURE__ */ new Set(), out = [];
+		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+		for (let i = 0; i < f.n; i++) {
+			const pad = f.hw[i] + STRIP_WIDTH + 22;
+			x0 = Math.min(x0, f.cx[i] - pad);
+			x1 = Math.max(x1, f.cx[i] + pad);
+			z0 = Math.min(z0, f.cz[i] - pad);
+			z1 = Math.max(z1, f.cz[i] + pad);
+		}
+		const add = (x, z, r, kind) => {
+			if (x < x0 || x > x1 || z < z0 || z > z1) return;
+			const key = Math.round(x * 10) + "," + Math.round(z * 10);
+			if (seen.has(key)) return;
+			seen.add(key);
+			const q = frameProject(f, x, z);
+			const p = framePoint(f, q.s, q.u, {});
+			if (Math.hypot(p.x - x, p.z - z) > .6 || q.u < -1.5 || q.u > 22.35) return;
+			out.push({
+				s: q.s,
+				u: q.u,
+				r,
+				kind,
+				x,
+				z
+			});
+		};
+		const p = {};
+		for (let s = f.s0; s <= f.s1; s += 8) {
+			framePoint(f, s, STRIP_WIDTH / 2, p);
+			for (const prop of propsNear(world, p.x, p.z, 14)) add(prop.x, prop.z, prop.r, prop.kind);
+		}
+		for (const c of extra) add(c.x, c.z, c.r, c.kind ?? "fixture");
+		out.sort((a, b) => a.s - b.s || a.u - b.u);
+		return out;
+	}
 	var activity_rules_default = {
 		authority: "Only observed gameplay facts complete objectives; client requests never award a payout.",
 		definitions: [
@@ -18013,8 +18208,51 @@ var FogCityDriveCore = (function(exports) {
 	var WALKER_TAXI_BERTH_M = .4;
 	Math.sqrt((ROBOTAXI_BODY.halfLength + WALKER_TAXI_BERTH_M) * (ROBOTAXI_BODY.halfLength + WALKER_TAXI_BERTH_M) + (ROBOTAXI_BODY.halfWidth + WALKER_TAXI_BERTH_M) * (ROBOTAXI_BODY.halfWidth + WALKER_TAXI_BERTH_M)) + .1;
 	2 * AGENT_SPEC.robotaxi.halfWidth + .8;
-	dcos(.15);
-	CAR_MAX_DV_PER_S * DT;
+	/**
+	* A vehicle no point of whose body moves faster than this (by its velocity and yaw rate, or as
+	* it moved over its last step) is stopped for the override: only its reach and STOPPED_CLEAR_M count.
+	*/
+	var PARKED_SPEED = .3;
+	/** Spacing of the predicted footprint's samples, seconds. */
+	var SAMPLE_S = .05;
+	/**
+	* A body gets out of a player's car's way only when its predicted footprint reaches them within
+	* this many seconds: "no reason for them to run away unless I'm about to hit them" (owner,
+	* 2026-10-27). The footprint still reaches horizonS ahead for where they land. Why 1.5 s: a person
+	* (4.8 m/s, 7 m/s^2) runs the ~2 m from a car's centre line to its side plus their margin in about
+	* 0.75 s, and the care class (3.6 m/s, 5.5 m/s^2, a 1.25 m margin) its ~2.5 m in about 1 s; that
+	* leaves 0.5 s or more for a human's reaction and for a car that swerves at them meanwhile (at
+	* 1.2 s the fuzz's chasing and random drivers needed the override about twice as often). At
+	* 25 m/s the car is then about 37 m off. The footprint's spread is then at most 1.5 m, so a car
+	* passing 3 m beside someone no longer reaches them. Someone who needs longer to get clear
+	* (a long run to a doorway in an alley) goes once that run plus REACT_LAG_S fills the time left.
+	* Robotaxis brake for people by themselves (their footprint already ends where they stop) and
+	* keep the full horizon.
+	*/
+	var REACT_S = 1.5;
+	/** Seconds to run `d` metres from a standstill to a standstill at up to `vmax` m/s, speeding up and slowing down at `accel` m/s^2. */
+	function runTime(d, vmax, accel) {
+		return d <= vmax * vmax / accel ? 2 * Math.sqrt(d / accel) : d / vmax + vmax / accel;
+	}
+	/** A player's car predicted into a building widens its footprint by this share of its speed a second from there (vehicleOfCar). */
+	var IMPACT_SPREAD = .3;
+	var IMPACT_EVERY = 2;
+	/** A vehicle whose velocity is more than this off its nose is sliding (cos 0.15 rad): it may straighten out along its nose. */
+	var SLIP_RAD = .15;
+	var SLIP_COS$1 = dcos(SLIP_RAD);
+	/**
+	* The most a player's car's velocity changes over a tick in any direction, m/s: the engine, full
+	* tyre grip sideways and gravity on the steepest street (its reach allows for it).
+	*/
+	var CAR_DV = CAR_MAX_DV_PER_S * DT;
+	/**
+	* Seconds of a vehicle's path that are predicted at `speed` m/s: 1 s, plus 0.05 s per m/s, at
+	* most 2.5 s. People on foot need the time: they see a car coming, turn and run at human speeds
+	* (v14; before, 0.6 s plus 0.025 s per m/s and a 9 m/s leap).
+	*/
+	function horizonS(speed) {
+		return clamp$8(1 + .05 * speed, 1, 2.5);
+	}
 	var DODGE_PROFILE = {
 		person: {
 			margin: .75,
@@ -18077,11 +18315,584 @@ var FogCityDriveCore = (function(exports) {
 			recover: 24
 		}
 	};
+	/** Rotate a compass-frame direction (x east, z south) clockwise by the angle whose cos and sin are (c, s). */
+	function rot(x, z, c, s) {
+		return [x * c - z * s, z * c + x * s];
+	}
+	/**
+	* A vehicle and its predicted footprint. Heading as a compass bearing; (vx, vz) the world
+	* velocity; decel the braking to count on (0 for a player's car).
+	*/
+	function makeVehicle(key, player, x, z, heading, hl, hw, vx, vz, yawRate, decel, opts = {}) {
+		const spread = opts.spread ?? 0;
+		const react = opts.react ?? 0;
+		const route = opts.route ?? null;
+		const dt = opts.dt ?? .016666666666666666;
+		const speed = Math.sqrt(vx * vx + vz * vz);
+		const fx = dsin(heading);
+		const fz = -dcos(heading);
+		const yawAbs = yawRate < 0 ? -yawRate : yawRate;
+		const halfDiag = Math.sqrt(hl * hl + hw * hw);
+		const half = yawRate * dt / 2;
+		const [mfx, mfz] = rot(fx, fz, dcos(half), dsin(half));
+		const v = {
+			key,
+			player,
+			x,
+			z,
+			fx,
+			fz,
+			hl,
+			hw,
+			vx,
+			vz,
+			speed,
+			yawRate,
+			decel,
+			react,
+			spread,
+			route,
+			paths: [],
+			minX: x,
+			minZ: z,
+			maxX: x,
+			maxZ: z,
+			moving: Math.max(speed + yawAbs * halfDiag, opts.observed ?? 0) > PARKED_SPEED,
+			mx: x + vx * dt / 2,
+			mz: z + vz * dt / 2,
+			mfx,
+			mfz,
+			inflate: speed * dt / 2 + (opts.dv ?? 0) * dt + yawAbs * dt * halfDiag / 2,
+			zone: null,
+			span: 0,
+			y: opts.y ?? 0,
+			top: opts.top ?? CAR.bodyHeight,
+			vy: opts.vy ?? 0,
+			elev: opts.elev ?? 0,
+			band: null
+		};
+		v.paths = opts.predict === false ? [] : predictPaths(v);
+		const reach = hl + hw + spread * horizonS(speed);
+		for (const p of v.paths) for (const s of p) {
+			if (s.x < v.minX) v.minX = s.x;
+			if (s.x > v.maxX) v.maxX = s.x;
+			if (s.z < v.minZ) v.minZ = s.z;
+			if (s.z > v.maxZ) v.maxZ = s.z;
+		}
+		v.minX -= reach;
+		v.minZ -= reach;
+		v.maxX += reach;
+		v.maxZ += reach;
+		return v;
+	}
+	/**
+	* A player's car as a vehicle: velocity from speed and slide, yaw rate from the car, its
+	* footprint widening PLAYER_SPREAD_MPS. `prev` is the car a tick before (how fast it moved).
+	*
+	* Given the world and the circles it collides with (other players' cars, robots, robotaxis, as
+	* step.ts hands them to car.ts), its reach also holds what a collision can do to it over its
+	* next step: overlapping a building it is eased out by up to CAR.maxPush (a car placed in one),
+	* overlapping a body it is shoved out by the overlap (at most CAR.maxPush), and able to touch
+	* any of them (a building, a wall, a body within its step) while it can be moving faster than
+	* 1 m/s, it turns its nose toward its slide by up to CAR.wallAlign * DT beyond its yaw rate.
+	*/
+	function vehicleOfCar(id, c, prev = null, world = null, circles = [], dimensions = CAR) {
+		const fx = dsin(c.heading);
+		const fz = -dcos(c.heading);
+		const halfDiag = Math.sqrt(dimensions.halfLength * dimensions.halfLength + dimensions.halfWidth * dimensions.halfWidth);
+		let observed = 0;
+		if (prev && prev !== c) {
+			const turn = wrapAngle(c.heading - prev.heading);
+			observed = (Math.sqrt((c.x - prev.x) * (c.x - prev.x) + (c.z - prev.z) * (c.z - prev.z)) + (turn < 0 ? -turn : turn) * halfDiag) / DT;
+		}
+		const v = makeVehicle(`p:${id}`, id, c.x, c.z, c.heading, dimensions.halfLength, dimensions.halfWidth, c.speed * fx - c.lateral * fz, c.speed * fz + c.lateral * fx, c.yawRate, 0, {
+			spread: 1,
+			dv: CAR_DV,
+			observed,
+			y: c.y,
+			top: dimensions.bodyHeight,
+			vy: c.vy,
+			elev: world ? Math.max(0, c.y - meshGroundHeight(world, c.x, c.z)) : 0
+		});
+		if (!world) return v;
+		const box = {
+			x: c.x,
+			z: c.z,
+			heading: c.heading,
+			hl: dimensions.halfLength,
+			hw: dimensions.halfWidth
+		};
+		const y = c.y + ROOF_STEP_M;
+		const top = c.y + dimensions.bodyHeight;
+		let grow = 0;
+		for (const path of v.paths) {
+			let hitT = -1;
+			for (let i = 0; i < path.length; i++) {
+				const sm = path[i];
+				if (hitT < 0 && i % IMPACT_EVERY === 0 && i > 0 && boxBlocked(world, {
+					x: sm.x,
+					z: sm.z,
+					heading: datan2(sm.fx, -sm.fz),
+					hl: dimensions.halfLength,
+					hw: dimensions.halfWidth
+				}, y, [], top)) hitT = sm.t;
+				if (hitT >= 0) {
+					sm.extra = IMPACT_SPREAD * v.speed * (sm.t - hitT);
+					if (sm.extra > grow) grow = sm.extra;
+				}
+			}
+		}
+		v.minX -= grow;
+		v.minZ -= grow;
+		v.maxX += grow;
+		v.maxZ += grow;
+		let shove = boxBlocked(world, box, y, [], top) ? CAR.maxPush : 0;
+		const e = 2 * v.inflate + .05;
+		let touch = shove > 0;
+		let kick = 0;
+		for (const k of circles) {
+			const d = boxDistance(k.x, k.z, c.x, c.z, fx, fz, dimensions.halfLength, dimensions.halfWidth);
+			if (k.r - d > shove) shove = k.r - d;
+			if (d < k.r + e) {
+				touch = true;
+				if (k.body) kick = Math.max(kick, (1 + CAR.bodyRestitution) * (v.speed + CAR_DV + Math.sqrt(k.body.vx * k.body.vx + k.body.vz * k.body.vz)));
+			}
+		}
+		v.inflate += kick * DT;
+		if (!touch) touch = boxBlocked(world, {
+			...box,
+			hl: box.hl + e,
+			hw: box.hw + e
+		}, y, [], top);
+		const yawAbs = c.yawRate < 0 ? -c.yawRate : c.yawRate;
+		const turn = (yawAbs + .5) * DT;
+		if (!touch && yawAbs > .3) {
+			for (const h of [c.heading + turn, c.heading - turn]) if (boxBlocked(world, {
+				...box,
+				heading: h,
+				hl: box.hl + e,
+				hw: box.hw + e
+			}, y, [], top)) touch = true;
+		}
+		if (touch) v.inflate += turn * halfDiag;
+		const slip = 1 - c.grip;
+		const absV = (c.speed < 0 ? -c.speed : c.speed) + CAR_DV;
+		const lock = CAR.maxSteer / (1 + (c.speed < 0 ? -c.speed : c.speed) / CAR.steerSpeedRef);
+		const target = absV / CAR.wheelbase * dtan(lock) * (1 + CAR.driftYawBoost * slip) + CAR.stability * slip * HALF_PI$1 + CAR.maxDriftYaw * slip;
+		const yawNow = c.yawRate < 0 ? -c.yawRate : c.yawRate;
+		const yawStep = Math.min(1, CAR.yawResponse * DT) * (target + yawNow) + (absV > CAR.driftMinSpeed && c.grip >= .95 ? CAR.handbrakeKick : 0);
+		v.inflate += yawStep * DT * halfDiag;
+		v.inflate += Math.min(CAR.maxPush, shove);
+		if (touch && v.speed + CAR_DV > 1) v.inflate += CAR.wallAlign * DT * halfDiag;
+		return v;
+	}
+	/**
+	* The predicted paths of a vehicle: samples every SAMPLE_S over horizonS(speed). Along its
+	* route when it has one (a robotaxi). Otherwise, turning (a yaw rate that turns it more than
+	* 0.05 rad over the horizon): the arc its velocity draws as it turns; the straight line it would
+	* slide along with its body still yawing (a drift or a handbrake turn); and, for a vehicle that
+	* can be steered anywhere (spread > 0, a player's car), the arc of the hardest turn its tyres
+	* allow that way (CAR_MAX_TURN_ACCEL / speed, so a car chasing someone round a bend is not
+	* underestimated). Not turning: one straight path. Sliding (its velocity more than
+	* SLIP_RAD off its nose): also the path it takes if its tyres bite again, setting off along its
+	* nose (a drift caught straightens out toward wherever the nose points, faster than any turn).
+	* Braking (decel, after react) shortens them;
+	* a stopped vehicle's last sample is where it stops. Walls and buildings are not in it: the
+	* footprint never pretends a wall stops a car short of someone (and when a car bounces off one
+	* at someone, they see it late and scramble, EMERGENCY_BOOST).
+	*/
+	function predictPaths(v) {
+		if (v.speed < 1) return [];
+		const T = horizonS(v.speed);
+		const n = Math.ceil(T / SAMPLE_S - 1e-9);
+		if (v.route) return [alongRoute(v, v.route, n)];
+		const yaw = v.yawRate;
+		const turning = (yaw < 0 ? -yaw : yaw) * T > .05;
+		const kinds = turning ? [[
+			yaw,
+			yaw,
+			false
+		], [
+			0,
+			yaw,
+			false
+		]] : [[
+			0,
+			yaw,
+			false
+		]];
+		if (turning && (v.spread ?? 0) > 0) {
+			const hard = Math.min(CAR_MAX_TURN_ACCEL / v.speed, 1.2);
+			if (hard > (yaw < 0 ? -yaw : yaw)) kinds.push([
+				yaw < 0 ? -hard : hard,
+				yaw < 0 ? -hard : hard,
+				false
+			]);
+		}
+		if ((v.vx * v.fx + v.vz * v.fz) / v.speed < SLIP_COS$1) kinds.push([
+			yaw,
+			yaw,
+			true
+		]);
+		const out = [];
+		for (const [pathYaw, bodyYaw, nose] of kinds) {
+			const dA = pathYaw * SAMPLE_S;
+			const c = dcos(dA);
+			const s = dsin(dA);
+			const ch = dcos(dA / 2);
+			const sh = dsin(dA / 2);
+			const bA = bodyYaw * SAMPLE_S;
+			const bc = dcos(bA);
+			const bs = dsin(bA);
+			const path = [];
+			let x = v.x;
+			let z = v.z;
+			let fx = v.fx;
+			let fz = v.fz;
+			let ux = nose ? v.fx : v.vx / v.speed;
+			let uz = nose ? v.fz : v.vz / v.speed;
+			path.push({
+				t: 0,
+				x,
+				z,
+				fx,
+				fz,
+				ux,
+				uz
+			});
+			for (let k = 1; k <= n; k++) {
+				const { d, stopped } = stepDistance(v, k);
+				if (pathYaw !== 0) {
+					const [mx, mz] = rot(ux, uz, ch, sh);
+					x += mx * d;
+					z += mz * d;
+					[ux, uz] = rot(ux, uz, c, s);
+				} else {
+					x += ux * d;
+					z += uz * d;
+				}
+				[fx, fz] = rot(fx, fz, bc, bs);
+				path.push({
+					t: k * SAMPLE_S,
+					x,
+					z,
+					fx,
+					fz,
+					ux,
+					uz
+				});
+				if (stopped) break;
+			}
+			out.push(path);
+		}
+		return out;
+	}
+	/** How far a vehicle goes in sample k's step: constant speed until `react`, then braking at `decel` (to a stop). */
+	function stepDistance(v, k) {
+		const cruise = Math.min(SAMPLE_S, Math.max(0, v.react - (k - 1) * SAMPLE_S));
+		const braking = SAMPLE_S - cruise;
+		const s0 = Math.max(0, v.speed - v.decel * Math.max(0, (k - 1) * SAMPLE_S - v.react));
+		const s1 = Math.max(0, s0 - v.decel * braking);
+		return {
+			d: cruise * v.speed + (s1 === 0 && v.decel > 0 ? s0 * s0 / (2 * v.decel) : (s0 + s1) / 2 * braking),
+			stopped: s1 === 0
+		};
+	}
+	/** The predicted poses of a vehicle that keeps to a route: its body centred on it, facing along it. */
+	function alongRoute(v, route, n) {
+		const out = [{
+			t: 0,
+			x: v.x,
+			z: v.z,
+			fx: v.fx,
+			fz: v.fz,
+			ux: v.fx,
+			uz: v.fz
+		}];
+		let dist = 0;
+		let i = 0;
+		for (let k = 1; k <= n; k++) {
+			const st = stepDistance(v, k);
+			dist += st.d;
+			while (i + 2 < route.length && route[i + 1].d <= dist) i++;
+			const a = route[i];
+			const b = route[i + 1];
+			const f = b.d > a.d ? clamp$8((dist - a.d) / (b.d - a.d), 0, 1) : 0;
+			const tx = a.tx + (b.tx - a.tx) * f;
+			const tz = a.tz + (b.tz - a.tz) * f;
+			const tl = Math.sqrt(tx * tx + tz * tz);
+			const ux = tl > 1e-9 ? tx / tl : v.fx;
+			const uz = tl > 1e-9 ? tz / tl : v.fz;
+			out.push({
+				t: k * SAMPLE_S,
+				x: a.x + (b.x - a.x) * f,
+				z: a.z + (b.z - a.z) * f,
+				fx: ux,
+				fz: uz,
+				ux,
+				uz
+			});
+			if (st.stopped) break;
+		}
+		return out;
+	}
+	/** Signed distance from (px, pz) to a box (centre, unit forward, half extents): negative inside. */
+	function boxDistance(px, pz, x, z, fx, fz, hl, hw) {
+		const ox = px - x;
+		const oz = pz - z;
+		const along = ox * fx + oz * fz;
+		const lat = -ox * fz + oz * fx;
+		const dl = (lat < 0 ? -lat : lat) - hw;
+		const df = (along < 0 ? -along : along) - hl;
+		if (dl <= 0 && df <= 0) return dl > df ? dl : df;
+		const el = dl > 0 ? dl : 0;
+		const ef = df > 0 ? df : 0;
+		return Math.sqrt(el * el + ef * ef);
+	}
+	/**
+	* Signed distance from (px, pz) to a vehicle's reach over its next step: every place its body
+	* can be until then (its body now included). A body this far away cannot be touched by it
+	* before the next tick's dodge.
+	*/
+	function zoneDistance(v, px, pz) {
+		if (v.zone) {
+			let best = Infinity;
+			for (const p of v.zone) {
+				const d = boxDistance(px, pz, p.x, p.z, p.fx, p.fz, v.hl, v.hw);
+				if (d < best) best = d;
+			}
+			return best - v.inflate;
+		}
+		return boxDistance(px, pz, v.mx, v.mz, v.mfx, v.mfz, v.hl, v.hw) - v.inflate;
+	}
 	FOOT.height;
-	DODGE_PROFILE.person;
-	Object.freeze([.3, .7]);
-	Object.freeze([3, 6]);
-	Object.freeze([
+	/** The first predicted moment a vehicle's body comes within `reach` (plus its spread by then) of (px, pz), or null. */
+	function sweepHit(v, px, pz, reach) {
+		if (px < v.minX - reach || px > v.maxX + reach || pz < v.minZ - reach || pz > v.maxZ + reach) return null;
+		let best = null;
+		for (const path of v.paths) for (const s of path) {
+			if (best && s.t >= best.t) break;
+			if (boxDistance(px, pz, s.x, s.z, s.fx, s.fz, v.hl, v.hw) < reach + v.spread * s.t + (s.extra ?? 0)) {
+				best = {
+					t: s.t,
+					sample: s
+				};
+				break;
+			}
+		}
+		return best;
+	}
+	/**
+	* The least distance from (px, pz) to a vehicle's predicted footprint, less its spread at each
+	* moment unless `spread` is false (its reach when it has none).
+	*/
+	function sweepClearance(v, px, pz, spread = true) {
+		if (v.paths.length === 0) return zoneDistance(v, px, pz);
+		const k = spread ? v.spread : 0;
+		const half = Math.sqrt(v.hl * v.hl + v.hw * v.hw);
+		let best = Infinity;
+		for (const path of v.paths) for (const s of path) {
+			const w = k * s.t + (spread ? s.extra ?? 0 : 0);
+			const lo = best + half + w;
+			const dx = px - s.x;
+			const dz = pz - s.z;
+			if (lo >= 0 && dx * dx + dz * dz >= lo * lo) continue;
+			const d = boxDistance(px, pz, s.x, s.z, s.fx, s.fz, v.hl, v.hw) - w;
+			if (d < best) best = d;
+		}
+		return best;
+	}
+	/** How long a body moving by `k` takes to cover a line of `len` metres and stop, seconds. */
+	function travelTime(k, len) {
+		if (len <= 0) return 0;
+		const a = k.accel;
+		const v0 = k.v0 < k.vmax ? k.v0 : k.vmax;
+		let vp = Math.sqrt((2 * a * len + v0 * v0) / 2);
+		if (vp > k.vmax) vp = k.vmax;
+		if (vp < v0) vp = v0;
+		const dUp = (vp * vp - v0 * v0) / (2 * a);
+		const dDown = vp * vp / (2 * a);
+		const dCruise = len - dUp - dDown > 0 ? len - dUp - dDown : 0;
+		return (vp - v0) / a + (vp > 0 ? dCruise / vp : 0) + vp / a;
+	}
+	/** The ticks a dive from where its body is, moving by `k`, still takes: at least one. */
+	function restTicks(k, len) {
+		const n = Math.ceil(travelTime(k, len) / DT - 1e-9);
+		return n > 1 ? n : 1;
+	}
+	/** How fast a dive at top speed `vmax` gets up to speed and slows down, m/s^2 (scrambling: faster). */
+	function diveAccel(prof, vmax) {
+		return vmax > prof.speed * 1.01 ? prof.accel * 4 : prof.accel;
+	}
+	/**
+	* A dive under way, turned toward a new landing (tx, tz) from where the body is (px, pz): it
+	* keeps the ticks it has been going (t) and its velocity (it turns as fast as it can speed up and
+	* slow down), and `dur` becomes t plus what is left at its pace. (sx, sz) is where it is now.
+	*/
+	function redirectDive(prof, d, px, pz, tx, tz, vmax = prof.speed) {
+		const len = Math.sqrt((tx - px) * (tx - px) + (tz - pz) * (tz - pz));
+		const along = len > 1e-9 ? (d.vx * (tx - px) + d.vz * (tz - pz)) / len : 0;
+		const top = vmax > d.vmax ? vmax : d.vmax;
+		const dur = d.t + restTicks({
+			v0: along,
+			vmax: top,
+			accel: diveAccel(prof, top)
+		}, len);
+		return {
+			...d,
+			phase: "dive",
+			sx: px,
+			sz: pz,
+			tx,
+			tz,
+			dur,
+			leap: false,
+			vmax: top
+		};
+	}
+	/** The most a dive under way may take, ticks, before the body stops wherever it has got to. */
+	var DIVE_MAX_TICKS = 360;
+	/**
+	* One tick of a dodge: the new state (null when over) and where the body is. A dive moves its
+	* body on its feet toward (tx, tz): it steers its velocity toward the speed that still lets it
+	* stop there (at most vmax), changing it by at most its acceleration this tick, and arrives with
+	* its speed spent. A robot's hop follows the dive's progress (t / dur); a person's is 0.
+	*/
+	function advanceDodge(d, prof, x = d.tx, z = d.tz) {
+		if (d.phase === "recover") {
+			const t = d.t + 1;
+			if (t >= d.dur) return {
+				dodge: null,
+				x: d.tx,
+				z: d.tz
+			};
+			return {
+				dodge: {
+					...d,
+					t,
+					hop: 0,
+					vx: 0,
+					vz: 0
+				},
+				x: d.tx,
+				z: d.tz
+			};
+		}
+		const t = d.t + 1;
+		if (d.leap) {
+			if (t >= d.dur) return {
+				dodge: {
+					...d,
+					phase: "recover",
+					t: 0,
+					dur: prof.recover,
+					hop: 0,
+					vx: 0,
+					vz: 0
+				},
+				x: d.tx,
+				z: d.tz
+			};
+			const u = t / d.dur;
+			return {
+				dodge: {
+					...d,
+					t,
+					hop: 4 * d.peak * u * (1 - u),
+					vx: 0,
+					vz: 0
+				},
+				x: d.tx,
+				z: d.tz
+			};
+		}
+		const a = diveAccel(prof, d.vmax);
+		const dx = d.tx - x;
+		const dz = d.tz - z;
+		const dist = Math.sqrt(dx * dx + dz * dz);
+		const most = a * DT;
+		const ticks = Math.max(1, Math.ceil((Math.sqrt(1 + 8 * dist / (most * DT)) - 1) / 2));
+		let want = (dist / DT + most * ticks * (ticks - 1) / 2) / ticks;
+		if (want > d.vmax) want = d.vmax;
+		const wx = dist > 1e-9 ? dx / dist * want : 0;
+		const wz = dist > 1e-9 ? dz / dist * want : 0;
+		let ax = wx - d.vx;
+		let az = wz - d.vz;
+		const dv = Math.sqrt(ax * ax + az * az);
+		if (dv > most) {
+			ax *= most / dv;
+			az *= most / dv;
+		}
+		const vx = d.vx + ax;
+		const vz = d.vz + az;
+		const sp = Math.sqrt(vx * vx + vz * vz);
+		if (sp <= most + 1e-9 && dist <= sp * .016666666666666666 + 1e-9 || t >= DIVE_MAX_TICKS) {
+			const tx = t >= DIVE_MAX_TICKS && dist > sp * .016666666666666666 ? x + vx * DT : d.tx;
+			const tz = t >= DIVE_MAX_TICKS && dist > sp * .016666666666666666 ? z + vz * DT : d.tz;
+			return {
+				dodge: {
+					...d,
+					phase: "recover",
+					tx,
+					tz,
+					t: 0,
+					dur: prof.recover,
+					hop: 0,
+					vx: 0,
+					vz: 0
+				},
+				x: tx,
+				z: tz
+			};
+		}
+		const left = Math.max(1, d.dur - t);
+		const u = t / (t + left);
+		const hop = d.peak > 0 ? 4 * d.peak * u * (1 - u) : 0;
+		return {
+			dodge: {
+				...d,
+				t,
+				dur: t + left,
+				hop,
+				vx,
+				vz
+			},
+			x: x + vx * DT,
+			z: z + vz * DT
+		};
+	}
+	/**
+	* The override's leap of `dist` metres: how long it is drawn (ticks) and how high it hops. A
+	* person never hops (the profile's leapPeak is 0): the renderer draws it as a stumble or a shove
+	* aside, eased (smoothstep, whose steepest is 1.5 times its mean), so it takes the ticks that keep
+	* it to OVERRIDE_DRAW_MPS: 0.2 s at least, LEAP_TICKS at most (4 m; the override never needs more
+	* but in a counted failure).
+	*/
+	function leapShape(prof, dist) {
+		return {
+			dur: clamp$8(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
+			peak: Math.min(prof.leapPeak, .2 + .45 * dist)
+		};
+	}
+	//#endregion
+	//#region waterfront/promenade/reaction.mjs
+	var PERSON = DODGE_PROFILE.person;
+	/** How fast the conflict allowance widens with time, m/s (the dodge's own footprint: 1 m/s). */
+	var SPREAD_MPS = .2;
+	/** A person runs to this much past the margin (crowd.mjs dodgeSpot lands margin + 0.15 clear). */
+	var ESCAPE_EXTRA_M = .15;
+	/** A person's own reaction time, seconds, from their id, between these. */
+	var LAG_S = Object.freeze([.3, .7]);
+	/** A conflict lasts this many ticks, from the person's id, before an ordinary reaction. */
+	var SUSTAIN_TICKS = Object.freeze([3, 6]);
+	/**
+	* The longest a person looks ahead, seconds, from their id: the dodge's REACT_S less up to this
+	* much ("no reason for them to run away unless I'm about to hit them", dodge.ts). Serious danger
+	* (SERIOUS_PAD_S) still sends everyone at once, so nobody waits past their own run clear.
+	*/
+	var WINDOW_SPAN_S = .25;
+	/** The dive lengths crowd.mjs dodgeSpot tries, metres, nearest first. */
+	var LANDING_STEPS_M = Object.freeze([
 		1.3,
 		1.9,
 		2.7,
@@ -18089,8 +18900,228 @@ var FogCityDriveCore = (function(exports) {
 		4.8,
 		5.5
 	]);
+	/** Braking a person counts on: this share of what they saw, once above BRAKE_MIN, up to BRAKE_MAX m/s^2. */
+	var BRAKE_SHARE = .95;
+	var SLIP_COS = Math.cos(SLIP_RAD);
+	function hash$2(n) {
+		let h = n >>> 0;
+		h = Math.imul(h ^ h >>> 16, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		return (h ^ h >>> 16) >>> 0;
+	}
+	var unit = (n) => hash$2(n) / 4294967296;
+	/** A person's own timing: reaction time and look-ahead window (seconds), and how many ticks a conflict must last. */
+	function personalTiming(id) {
+		const n = (id | 0) ^ 795549075;
+		return {
+			lag: LAG_S[0] + (LAG_S[1] - LAG_S[0]) * unit(n),
+			sustain: SUSTAIN_TICKS[0] + Math.floor(unit(n ^ 5369127) * (SUSTAIN_TICKS[1] - SUSTAIN_TICKS[0] + 1)),
+			window: REACT_S - WINDOW_SPAN_S * unit(n ^ 2135587861)
+		};
+	}
+	/**
+	* What a person remembers of the cab, updated once a tick: where it was, its speed, the braking
+	* seen (smoothed) and for how many ticks a conflict has lasted. A look that is not one tick after
+	* the last (the person was away or dodging, the cab was placed) starts over.
+	*/
+	function watchCab(w, x, z, speed) {
+		const m = w.cabSeen;
+		let fresh = false, decel = 0;
+		if (m) {
+			const moved = Math.hypot(x - m.x, z - m.z), expect = (m.speed + speed) / 2 * DT;
+			fresh = Math.abs(moved - expect) <= .3 * expect + .02;
+			if (fresh) {
+				const a = (m.speed - speed) / DT;
+				decel = m.fresh ? m.decel * .6 + a * .4 : a;
+			}
+		}
+		const next = {
+			x,
+			z,
+			speed,
+			decel,
+			fresh,
+			n: fresh ? m.n : 0
+		};
+		w.cabSeen = next;
+		return next;
+	}
+	/** The braking a person counts on from what they have seen, m/s^2. */
+	function brakingSeen(m) {
+		return m.fresh && m.decel > .8 ? Math.min(8, m.decel) * BRAKE_SHARE : 0;
+	}
+	/**
+	* The path a cab holding its grip takes: along its velocity, turning at its yaw rate, its body
+	* following, braking at `decel` to a stop; samples every SAMPLE_S over the dodge's own horizon
+	* (horizonS).
+	*/
+	function grippingPath(v, decel) {
+		const n = Math.ceil(horizonS(v.speed) / SAMPLE_S - 1e-9);
+		let x = v.x, z = v.z, ux = v.vx / v.speed, uz = v.vz / v.speed, fx = v.fx, fz = v.fz, speed = v.speed;
+		const out = [{
+			t: 0,
+			x,
+			z,
+			fx,
+			fz
+		}];
+		for (let k = 1; k <= n; k++) {
+			const t = k * SAMPLE_S, a = v.yawRate * SAMPLE_S;
+			const next = Math.max(0, speed - decel * SAMPLE_S);
+			const d = next === 0 && decel > 0 ? speed * speed / (2 * decel) : (speed + next) / 2 * SAMPLE_S;
+			const ch = Math.cos(a / 2), sh = Math.sin(a / 2), c = Math.cos(a), s = Math.sin(a);
+			x += (ux * ch - uz * sh) * d;
+			z += (uz * ch + ux * sh) * d;
+			[ux, uz] = [ux * c - uz * s, uz * c + ux * s];
+			[fx, fz] = [fx * c - fz * s, fz * c + fx * s];
+			speed = next;
+			out.push({
+				t,
+				x,
+				z,
+				fx,
+				fz
+			});
+			if (speed === 0) break;
+		}
+		return out;
+	}
+	/**
+	* The cab's footprint as people see it: the path it takes holding its grip (grippingPath); while
+	* it slides (its velocity more than SLIP_RAD off its nose), also the dodge's straight slide and the
+	* line along its nose (predictPaths). No hardest-turn arc. Worked out once per vehicle and braking
+	* (the vehicle is new every tick).
+	*/
+	function seenPaths(v, decel) {
+		const key = Math.round(decel * 4) / 4;
+		const cache = v.seenPaths ?? (v.seenPaths = /* @__PURE__ */ new Map());
+		let e = cache.get(key);
+		if (!e) {
+			const sliding = (v.vx * v.fx + v.vz * v.fz) / v.speed < SLIP_COS;
+			const paths = [grippingPath(v, key)];
+			if (sliding) paths.push(...predictPaths({
+				x: v.x,
+				z: v.z,
+				fx: v.fx,
+				fz: v.fz,
+				vx: v.vx,
+				vz: v.vz,
+				speed: v.speed,
+				yawRate: v.yawRate,
+				decel: key,
+				react: 0,
+				route: null,
+				spread: 0
+			}));
+			let minX = v.x, maxX = v.x, minZ = v.z, maxZ = v.z, tMax = 0;
+			for (const p of paths) for (const s of p) {
+				minX = Math.min(minX, s.x);
+				maxX = Math.max(maxX, s.x);
+				minZ = Math.min(minZ, s.z);
+				maxZ = Math.max(maxZ, s.z);
+				tMax = Math.max(tMax, s.t);
+			}
+			const pad = v.hl + v.hw + PERSON.margin + SPREAD_MPS * tMax;
+			e = {
+				paths,
+				sliding,
+				minX: minX - pad,
+				maxX: maxX + pad,
+				minZ: minZ - pad,
+				maxZ: maxZ + pad
+			};
+			cache.set(key, e);
+		}
+		return e;
+	}
+	/** The first moment the seen footprint comes within the margin of (px, pz), with the run clear of it. */
+	function seenConflict(v, px, pz, decel, margin = PERSON.margin) {
+		const e = seenPaths(v, decel);
+		if (px < e.minX || px > e.maxX || pz < e.minZ || pz > e.maxZ) return null;
+		let best = null;
+		for (const path of e.paths) for (const s of path) {
+			if (best && s.t >= best.t) break;
+			if (boxDistance(px, pz, s.x, s.z, s.fx, s.fz, v.hl, v.hw) < margin + .2 * s.t) {
+				best = {
+					t: s.t,
+					sample: s
+				};
+				break;
+			}
+		}
+		if (!best) return null;
+		const s = best.sample, side = Math.abs(-(px - s.x) * s.fz + (pz - s.z) * s.fx);
+		const escape = Math.max(.25, v.hw + margin + ESCAPE_EXTRA_M + SPREAD_MPS * best.t - side);
+		best.run = runTime(escape, PERSON.speed, PERSON.accel);
+		return best;
+	}
+	/**
+	* How long the dive a person will make takes, seconds: to the nearest spot on their side that
+	* crowd.mjs dodgeSpot accepts (clear of the dodge's full footprint by the margin and 0.15 m).
+	* Only asked once the cab really is coming at them; it says when they must go, not whether.
+	*/
+	function landingRun(v, px, pz) {
+		const rx = -v.fz, rz = v.fx, side = Math.sign((px - v.x) * rx + (pz - v.z) * rz) || 1;
+		for (const d of LANDING_STEPS_M) if (sweepClearance(v, px + rx * side * d, pz + rz * side * d) >= PERSON.margin + .15) return runTime(d, PERSON.speed, PERSON.accel);
+		return runTime(LANDING_STEPS_M.at(-1), PERSON.speed, PERSON.accel);
+	}
+	/**
+	* Whether person `w` gets out of the cab's way now (crowd.mjs threatened): the cab's hit, or
+	* null. Called once a tick for everyone near the cab who is not mid-dive. Only a conflict with
+	* what the cab is doing counts (seenConflict), and only within REACT_S. It has to last the
+	* person's SUSTAIN ticks, and then they go at their own moment: within their window once their
+	* run clear plus their reaction time fills the time left, or once the dive to where they will
+	* land (landingRun) does. A conflict that leaves only the run clear itself (SERIOUS_PAD_S) is
+	* acted on at once.
+	*/
+	function cabThreat(v, w) {
+		const m = watchCab(w, v.x, v.z, v.speed);
+		if (!v.moving || v.speed < 1 || Math.abs(w.x - v.x) > 40 || Math.abs(w.z - v.z) > 40) {
+			m.n = 0;
+			return null;
+		}
+		const hit = seenConflict(v, w.x, w.z, brakingSeen(m));
+		m.n = hit && hit.t <= 1.5 ? m.n + 1 : 0;
+		if (!hit || hit.t > 1.5) return null;
+		if (hit.t <= hit.run + .2) return hit;
+		const { lag, sustain, window } = personalTiming(w.id);
+		if (m.n < sustain) return null;
+		return hit.t <= Math.min(window, hit.run + lag) || hit.t <= landingRun(v, w.x, w.z) + .2 ? hit : null;
+	}
 	//#endregion
 	//#region waterfront/promenade/crosswalks.mjs
+	var STOP_BUFFER = 1.1;
+	function willReachWalker(w, target, vehicle, pace, horizon = 18) {
+		const car = vehicle.state ?? vehicle;
+		if (Math.abs(car.x - w.x) > 125 || Math.abs(car.z - w.z) > 125) return false;
+		const h = car.heading, sx = Math.sin(h), cz = Math.cos(h), v = car.speed;
+		const length = vehicle.model?.lengthM ?? 4.72, width = vehicle.model?.totalWidthM ?? 1.93;
+		const dx = target.x - w.x, dz = target.z - w.z, dist = Math.hypot(dx, dz);
+		const duration = Math.min(horizon, dist / pace + 1.2);
+		const travel = dist / pace;
+		const relative = (pedSpeed, from, to, px, pz) => {
+			const rx = px - car.x - sx * v * from, rz = pz - car.z + cz * v * from;
+			const vx = (dist > 0 ? dx / dist * pedSpeed : 0) - sx * v, vz = (dist > 0 ? dz / dist * pedSpeed : 0) + cz * v;
+			let start = 0, end = to - from;
+			for (const [at, vel, half] of [[
+				rx * sx - rz * cz,
+				vx * sx - vz * cz,
+				length / 2 + STOP_BUFFER
+			], [
+				rx * cz + rz * sx,
+				vx * cz + vz * sx,
+				width / 2 + .63
+			]]) if (Math.abs(vel) < 1e-6) {
+				if (Math.abs(at) > half) return false;
+			} else {
+				const a = (-half - at) / vel, b = (half - at) / vel;
+				start = Math.max(start, Math.min(a, b));
+				end = Math.min(end, Math.max(a, b));
+			}
+			return start <= end;
+		};
+		return relative(pace, 0, Math.min(duration, travel), w.x, w.z) || duration > travel && relative(0, travel, duration, target.x, target.z);
+	}
 	function pedestrianSpeedLimit(car, people, requested, halfLength = 2.36) {
 		let limit = requested;
 		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
@@ -18612,7 +19643,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return dead;
 	}
-	var hash = (n) => {
+	var hash$1 = (n) => {
 		let h = Math.imul(n ^ 2654435769, 2246822507);
 		h ^= h >>> 13;
 		h = Math.imul(h, 3266489909);
@@ -18849,7 +19880,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			if (!candidates.length) return null;
-			const { exit, from } = candidates[hash(tick * 64 + v.index) % candidates.length];
+			const { exit, from } = candidates[hash$1(tick * 64 + v.index) % candidates.length];
 			const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
 			const s = 24, p = path.at(s, path.lane(s));
 			return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? {
@@ -19135,6 +20166,1622 @@ var FogCityDriveCore = (function(exports) {
 				completed: passes
 			})
 		};
+	}
+	Object.freeze({
+		hinge: Object.freeze([
+			.945,
+			.27,
+			.34
+		]),
+		openAngle: 1.1868
+	});
+	Object.freeze({
+		belt: Object.freeze({
+			p: [
+				-.045,
+				.665,
+				.36
+			],
+			x: [
+				-1,
+				0,
+				0
+			],
+			y: [
+				0,
+				-1,
+				0
+			]
+		}),
+		handle: Object.freeze({
+			p: [
+				.012,
+				.515,
+				.5
+			],
+			x: [
+				0,
+				-.15,
+				-.989
+			],
+			y: [
+				-1,
+				0,
+				0
+			]
+		}),
+		edgePush: Object.freeze({
+			p: [
+				-.075,
+				.62,
+				.815
+			],
+			x: [
+				0,
+				1,
+				0
+			],
+			y: [
+				0,
+				0,
+				-1
+			]
+		}),
+		edge: Object.freeze({
+			p: [
+				-.075,
+				.62,
+				.815
+			],
+			x: [
+				1,
+				0,
+				0
+			],
+			y: [
+				0,
+				0,
+				-1
+			]
+		}),
+		armrest: Object.freeze({
+			p: [
+				-.228,
+				.385,
+				.3
+			],
+			x: [
+				0,
+				.3,
+				-.954
+			],
+			y: [
+				1,
+				0,
+				0
+			]
+		}),
+		lever: Object.freeze({
+			p: [
+				-.19,
+				.47,
+				.11
+			],
+			x: [
+				0,
+				0,
+				-1
+			],
+			y: [
+				1,
+				0,
+				0
+			]
+		})
+	});
+	var clamp01 = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x;
+	var EASE = {
+		inOut: (x) => x * x * (3 - 2 * x),
+		out: (x) => 1 - (1 - x) * (1 - x),
+		in: (x) => x * x
+	};
+	/** A door track: [[t, fraction, ease]], fraction held between points, eased into each point. */
+	function doorTrack(points) {
+		const track = Object.freeze(points.map((p) => Object.freeze(p)));
+		return (t) => {
+			if (!(t > track[0][0])) return track[0][1];
+			for (let i = 1; i < track.length; i++) {
+				const [t1, f1, ease] = track[i], [t0, f0] = track[i - 1];
+				if (t <= t1) return f0 + (f1 - f0) * EASE[ease ?? "inOut"](clamp01((t - t0) / (t1 - t0)));
+			}
+			return track.at(-1)[1];
+		};
+	}
+	/** The phases of the boarding, by start time (s). */
+	var BOARD_PHASES = Object.freeze([
+		[0, "settle"],
+		[.3, "reach"],
+		[1, "grip"],
+		[1.15, "pull"],
+		[1.55, "swing"],
+		[2.35, "step-in"],
+		[3.8, "sit"],
+		[4.75, "swing-in"],
+		[6, "slide"],
+		[6.3, "close"],
+		[7.13, "settle-seat"]
+	]);
+	var VAULT = Object.freeze({
+		duration: 2.5,
+		playbackRate: 1.18
+	});
+	var VAULT_OUT = Object.freeze({
+		duration: 1.85,
+		playbackRate: 1
+	});
+	var BOARD = Object.freeze({
+		/** Where the walker stops (feet centre, cab frame): beside the shut door, behind its handle. */
+		stance: Object.freeze([
+			1.33,
+			0,
+			1.08
+		]),
+		/** The walker's heading there, relative to car.heading: facing the door's rear, the handle at the right hand. */
+		heading: -1.25,
+		/** Animation seconds. The sim advances every door, audio and body key together at playbackRate. */
+		duration: 7.8,
+		playbackRate: 3.5,
+		events: Object.freeze({
+			contact: 1,
+			latch: 1.15,
+			open: 2.9,
+			shut: 7.47
+		}),
+		phases: BOARD_PHASES
+	});
+	doorTrack([
+		[0, 0],
+		[BOARD.events.latch, 0],
+		[
+			1.55,
+			.18,
+			"inOut"
+		],
+		[
+			BOARD.events.open,
+			1,
+			"inOut"
+		],
+		[6.7, 1],
+		[
+			7.13,
+			.4,
+			"inOut"
+		],
+		[7.25, .4],
+		[
+			BOARD.events.shut,
+			0,
+			"in"
+		]
+	]);
+	var ALIGHT_PHASES = Object.freeze([
+		[0, "reach-lever"],
+		[.6, "unlatch"],
+		[.75, "push"],
+		[1.35, "slide"],
+		[1.95, "swing-out"],
+		[3.05, "stand"],
+		[4.15, "step-out"],
+		[5.05, "reach-door"],
+		[5.4, "close"],
+		[6.15, "turn"]
+	]);
+	var ALIGHT = Object.freeze({
+		/** Where the walker reappears (feet centre, cab frame): just beyond the open door's rear edge, clear of its swing. */
+		exit: Object.freeze([
+			1.86,
+			0,
+			1.04
+		]),
+		/** The walker's heading there, relative to car.heading: away from the cab. */
+		heading: Math.PI / 2,
+		duration: 6.8,
+		playbackRate: 3.3,
+		events: Object.freeze({
+			latch: .75,
+			open: 1.75,
+			shut: 6.25
+		}),
+		phases: ALIGHT_PHASES
+	});
+	doorTrack([
+		[0, 0],
+		[ALIGHT.events.latch, 0],
+		[
+			1.3,
+			.34,
+			"inOut"
+		],
+		[
+			ALIGHT.events.open,
+			1,
+			"out"
+		],
+		[5.4, 1],
+		[
+			5.95,
+			.66,
+			"inOut"
+		],
+		[
+			ALIGHT.events.shut,
+			0,
+			"in"
+		]
+	]);
+	//#endregion
+	//#region waterfront/passenger-door.mjs
+	function curbsideDoorPoint(car, local = [
+		1.185,
+		0,
+		.944
+	]) {
+		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+		return {
+			x: car.x + cos * local[0] - sin * local[2],
+			z: car.z + sin * local[0] + cos * local[2]
+		};
+	}
+	function boardingPath(car, person, boardPoint) {
+		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+		const local = ({ x, z }) => {
+			const dx = x - car.x, dz = z - car.z;
+			return {
+				x: dx * cos + dz * sin,
+				z: -dx * sin + dz * cos
+			};
+		};
+		const world = ({ x, z }) => ({
+			x: car.x + cos * x - sin * z,
+			z: car.z + sin * x + cos * z
+		});
+		const from = local(person), door = local(curbsideDoorPoint(car, boardPoint));
+		const edge = 1.38, end = 2.7, approach = {
+			x: Math.max(edge, door.x + .15),
+			z: door.z
+		};
+		const corners = from.x >= edge ? [[approach]] : [-2.7, end].map((z) => from.x <= -1.38 ? [
+			{
+				x: -1.38,
+				z
+			},
+			{
+				x: edge,
+				z
+			},
+			approach
+		] : [{
+			x: edge,
+			z
+		}, approach]);
+		const crossesBody = (a, b) => {
+			let lo = 0, hi = 1;
+			for (const [start, finish, extent] of [[
+				a.x,
+				b.x,
+				1.375
+			], [
+				a.z,
+				b.z,
+				2.6950000000000003
+			]]) {
+				const d = finish - start;
+				if (Math.abs(d) < 1e-7) {
+					if (Math.abs(start) >= extent) return false;
+				} else {
+					const u = (-extent - start) / d, v = (extent - start) / d;
+					lo = Math.max(lo, Math.min(u, v));
+					hi = Math.min(hi, Math.max(u, v));
+				}
+			}
+			return lo < hi;
+		};
+		const length = (points) => points.reduce((sum, p, i) => sum + Math.hypot(p.x - (i ? points[i - 1] : from).x, p.z - (i ? points[i - 1] : from).z), 0);
+		const options = corners.filter((points) => {
+			let prev = from;
+			for (const p of points) {
+				if (crossesBody(prev, p)) return false;
+				prev = p;
+			}
+			return true;
+		});
+		if (!options.length) return [];
+		return options.sort((a, b) => length(a) - length(b))[0].concat(door).map(world);
+	}
+	//#endregion
+	//#region waterfront/lively-fares/pace.mjs
+	var LIVELY = Object.freeze({
+		run: 3.3,
+		jog: 2.6,
+		walk: 1.25,
+		slowFrom: 3.2,
+		stopFrom: 1.1,
+		accel: 4.8,
+		startAfter: .2,
+		board: 1.45,
+		exit: 1.35,
+		hopAway: 1.7,
+		wave: 1.9,
+		waveLoop: 1.59 / .62
+	});
+	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	/** The run's pace (m/s) with `d` metres still to go to the door: a run, a jog, then a slow step at the door. */
+	function eagerPace(d) {
+		if (!(d > 0)) return 0;
+		if (d >= LIVELY.slowFrom) return LIVELY.run;
+		if (d >= LIVELY.stopFrom) return LIVELY.jog + (LIVELY.run - LIVELY.jog) * (d - LIVELY.stopFrom) / (LIVELY.slowFrom - LIVELY.stopFrom);
+		const k = d / LIVELY.stopFrom;
+		return clamp$5(.9 + (LIVELY.jog - .9) * k * k, .9, LIVELY.jog);
+	}
+	/** The metres left along an approach path (waypoints [{x,z}]) from (x, z). */
+	function pathLeft(x, z, path) {
+		let d = 0, px = x, pz = z;
+		for (const p of path ?? []) {
+			d += Math.hypot(p.x - px, p.z - pz);
+			px = p.x;
+			pz = p.z;
+		}
+		return d;
+	}
+	//#endregion
+	//#region waterfront/promenade/runners/gait.mjs
+	var JOG = {
+		/** Pace changes (m/s²) and their rate of change (m/s³). */
+		accel: 1.25,
+		decel: 2.2,
+		hardDecel: 6,
+		jerk: 7,
+		/** Braking planned ahead for a kerb, a dead end or someone standing (m/s²): gentler than the limit, so the eased pace keeps to it. */
+		planDecel: 1.2,
+		/** Sideways: m/s² and the m/s cap (base + per m/s of pace, at most max). */
+		latAccel: 1.2,
+		latBase: .12,
+		latPerMps: .24,
+		latMax: .85,
+		/** Width two people need to pass (centre to centre, m); a dog walker needs more. */
+		lane: .64,
+		dogLane: 1.05,
+		/** How far ahead a runner plans (m), and how often (ticks) it reconsiders its line. */
+		look: 16,
+		replan: 6,
+		/** Someone this many seconds of closing ahead in a line starts to make it costly. */
+		horizon: 4.5,
+		/** A new line must be this much better (cost units) to be taken. */
+		margin: .15,
+		/** After a change of line, hold it this long (s) unless the new line is about to close. */
+		hold: 1.3,
+		/** Following a slower person: time gap (s) and the closest it comes (m). */
+		headway: .55,
+		minGap: 1.15,
+		/** Pace at the kerb of a street crossing (m/s): look, then go. */
+		checkPace: 1.3,
+		/** A gap in the strip this short (m) is a driveway: no slowing. */
+		shortGap: 4,
+		/** Turning round at a dead end (s). */
+		turnMin: .95,
+		turnMax: 1.3,
+		/** Held up this long (s) at a standstill: turn back. */
+		stuck: 2.5
+	};
+	function hash01(n) {
+		let h = n >>> 0;
+		h = Math.imul(h ^ h >>> 16, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		return ((h ^ h >>> 16) >>> 0) / 4294967296;
+	}
+	/** The people around a jogger on its own track, as {along, u, vo, dog} (along its direction; vo its closing pace). */
+	function jogNeighbours(state, w, track, out = []) {
+		out.length = 0;
+		const lo = w.s - (w.dir > 0 ? 2 : JOG.look), hi = w.s + (w.dir > 0 ? JOG.look : 2);
+		for (const o of state.people) {
+			if (o === w || o.track !== w.track || o.onFare || o.s < lo || o.s > hi) continue;
+			if (o.mode === "cross" || o.dodge) continue;
+			const along = (o.s - w.s) * w.dir;
+			const moving = o.mode === "walk" && o.v > .05;
+			out.push({
+				along,
+				u: o.u,
+				vo: moving ? o.v * (o.dir === w.dir ? 1 : -1) : 0,
+				dog: !!o.dog,
+				jog: !!o.jog,
+				id: o.id
+			});
+		}
+		return out;
+	}
+	/** Cost of running on line u (lower is better), and the time to close on whoever is in it (s). */
+	function lineCost(w, u, others, blockedAt, env) {
+		const v = Math.max(w.v, w.pref, 1.6);
+		let cost = Math.abs(u - w.uPref) * 1.5 + (Math.abs(u - (w.jogLine ?? w.u)) > .05 ? .4 : 0) + Math.abs(u - w.u) * .3, closeIn = Infinity;
+		for (const o of others) {
+			const lane = o.dog ? JOG.dogLane : JOG.lane;
+			if (Math.abs(o.u - u) >= lane) continue;
+			if (o.along > .3) {
+				const closing = v - o.vo;
+				if (closing <= .05) continue;
+				const t = Math.max(0, o.along - .9) / closing;
+				closeIn = Math.min(closeIn, t);
+				if (t < JOG.horizon) cost += (JOG.horizon - t) * 1.6;
+			} else if (o.along > -1.4 && Math.abs(u - w.u) > .15) cost += 3;
+		}
+		const reach = Math.min(env.look ?? JOG.look, 3.6 + v * 1.4);
+		const free = blockedAt(u, reach);
+		if (free < reach) cost += (reach - free) * 1.6;
+		return {
+			cost,
+			closeIn,
+			free
+		};
+	}
+	/** Where the jogger's run of strip ends ahead, and what is beyond it: 'gap' (driveway), 'crossing' or 'end'. */
+	function runAhead(w, track, maxCrossing) {
+		const r = track.runs[w.run];
+		if (!r) return {
+			dist: Infinity,
+			kind: "gap"
+		};
+		const dist = ((w.dir > 0 ? r[1] - .3 : r[0] + .3) - w.s) * w.dir;
+		const nextRun = track.runs[w.run + w.dir];
+		const gap = nextRun ? w.dir > 0 ? nextRun[0] - r[1] : r[0] - nextRun[1] : Infinity;
+		return {
+			dist,
+			kind: track.kind !== "strip" ? "end" : gap <= JOG.shortGap ? "gap" : gap <= maxCrossing ? "crossing" : "end",
+			gap
+		};
+	}
+	/**
+	* One tick of a jogger on its strip. env: {a, b} the band (lateral bounds, m), blocked(u, ahead)
+	* the shared short-range check (props, people, the strip's end, the cab), maxCrossing (m).
+	* Updates w.u, w.v, w.s and the jogger's own plan (jogLine, jogLat, jogAcc, jogDir, jogCarry);
+	* may set w.mode='turn' at a dead end.
+	*/
+	function jogSteer(state, w, track, env) {
+		const { a, b, blocked } = env;
+		if (w.jogDir !== w.dir) {
+			w.jogDir = w.dir;
+			w.jogLine = Math.min(b, Math.max(a, w.uPref ?? w.u));
+			w.jogLat = 0;
+		}
+		if (w.jogLine === void 0) w.jogLine = w.u;
+		w.jogLat ??= 0;
+		w.jogAcc ??= 0;
+		const others = jogNeighbours(state, w, track, w.jogSeen ?? (w.jogSeen = []));
+		const here = lineCost(w, w.jogLine, others, blocked, env);
+		w.jogHold = Math.max(0, (w.jogHold ?? 0) - DT);
+		const urgent = here.closeIn < 1.1 || here.free < 1.4;
+		if (urgent || !w.jogHold && ((state.tick + w.id) % JOG.replan === 0 || here.free < 1.4 + w.v * .5)) {
+			let best = w.jogLine, bestCost = here.cost;
+			for (let u = a; u <= b + 1e-6; u += .08) {
+				const c = lineCost(w, u, others, blocked, env).cost;
+				if (c < bestCost - 1e-9) {
+					bestCost = c;
+					best = u;
+				}
+			}
+			if (best !== w.jogLine && (bestCost < here.cost - JOG.margin || urgent)) {
+				w.jogLine = best;
+				w.jogHold = JOG.hold;
+			}
+		}
+		w.jogLine = Math.min(b, Math.max(a, w.jogLine));
+		const latCap = Math.min(JOG.latMax, JOG.latBase + JOG.latPerMps * w.v);
+		const e = w.jogLine - w.u;
+		const want = Math.sign(e) * Math.min(latCap, Math.sqrt(2 * JOG.latAccel * Math.abs(e)));
+		w.jogLat += Math.max(-JOG.latAccel * 1.5 * DT, Math.min(JOG.latAccel * 1.5 * DT, want - w.jogLat));
+		if (Math.abs(e) < .004 && Math.abs(w.jogLat) < .02) {
+			w.u = w.jogLine;
+			w.jogLat = 0;
+		} else w.u += w.jogLat * DT;
+		if (w.u < a - .05 || w.u > b + .05) {
+			w.u = Math.min(b + .05, Math.max(a - .05, w.u));
+			w.jogLat = 0;
+		}
+		let target = w.pref, emergency = false;
+		for (const o of others) {
+			if (o.along <= .3 || Math.abs(o.u - w.u) >= (o.dog ? JOG.dogLane : JOG.lane) * .92) continue;
+			const gap = o.along - .6;
+			if (o.vo > .2) {
+				const keep = JOG.minGap + JOG.headway * o.vo;
+				target = Math.min(target, Math.max(0, o.vo + (gap - keep) * .9));
+			} else {
+				const meet = o.vo < 0 ? gap * w.v / Math.max(.1, w.v - o.vo) : gap;
+				target = Math.min(target, Math.sqrt(Math.max(0, 2 * JOG.planDecel * (meet - JOG.minGap))));
+			}
+		}
+		const near = blocked(w.u, Math.max(2, w.v * 1.6));
+		if (near < Infinity) target = Math.min(target, Math.sqrt(Math.max(0, 2 * JOG.decel * (near - .55))));
+		if (near < .7) emergency = true;
+		const end = runAhead(w, track, env.maxCrossing ?? 24);
+		if (end.kind === "crossing") target = Math.min(target, Math.sqrt(JOG.checkPace ** 2 + 2 * JOG.planDecel * Math.max(0, end.dist - .3)));
+		else if (end.kind === "end") target = Math.min(target, Math.sqrt(2 * JOG.planDecel * Math.max(0, end.dist - .1)));
+		if (w.u > b + .08 || w.u < a - .08) target = Math.min(target, .35);
+		const lim = emergency ? JOG.hardDecel : JOG.decel;
+		const accWant = Math.max(-lim, Math.min(JOG.accel, (target - w.v) / .3));
+		if (emergency) w.jogAcc = accWant;
+		else w.jogAcc += Math.max(-JOG.jerk * DT, Math.min(JOG.jerk * DT, accWant - w.jogAcc));
+		if (end.kind === "end" && end.dist < 1.2 && w.v > 0) {
+			const need = w.v * w.v / (2 * Math.max(.03, end.dist - .08));
+			if (need > .2) w.jogAcc = Math.min(w.jogAcc, -Math.min(lim, need));
+		}
+		w.v = Math.max(0, w.v + w.jogAcc * DT);
+		if (w.v > target && w.jogAcc > 0) w.jogAcc = 0;
+		if (w.v === 0 && w.jogAcc < 0) w.jogAcc = 0;
+		w.s += w.dir * w.v * DT;
+		w.jogCarry = w.v;
+		if (end.kind === "end" && (end.dist < .35 && w.v < .2 || end.dist < .03)) {
+			w.mode = "turn";
+			w.v = 0;
+			w.jogAcc = 0;
+			w.jogLat = 0;
+			w.timer = JOG.turnMin + (JOG.turnMax - JOG.turnMin) * hash01(w.id * 7919 + state.tick);
+			return;
+		}
+		w.stuck = w.v < .08 ? (w.stuck ?? 0) + DT : 0;
+		if (w.stuck > JOG.stuck) {
+			w.stuck = 0;
+			w.mode = "turn";
+			w.v = 0;
+			w.jogAcc = 0;
+			w.timer = JOG.turnMin;
+		}
+	}
+	/** For crowd.mjs 'wait': the pace a jogger carries into a crossing that is clear now. */
+	function jogCarry(w) {
+		return w.jogCarry ?? 0;
+	}
+	//#endregion
+	//#region waterfront/promenade/crowd.mjs
+	var PROFILE = DODGE_PROFILE.person;
+	var BODY_R = .26;
+	var LOOK_AHEAD = 3.6;
+	var PASS_GAP = .62;
+	var MAX_CROSSING = 24;
+	var LATERAL_MPS = .75;
+	var ACCEL = 1.6;
+	function next(w) {
+		let t = w.rng = w.rng + 1831565813 | 0;
+		t = Math.imul(t ^ t >>> 15, t | 1);
+		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	}
+	var range = (w, a, b) => a + (b - a) * next(w);
+	function hash(n) {
+		let h = n >>> 0;
+		h = Math.imul(h ^ h >>> 16, 2246822507);
+		h = Math.imul(h ^ h >>> 13, 3266489909);
+		return (h ^ h >>> 16) >>> 0;
+	}
+	function runAt(track, s) {
+		return track.runs.findIndex((r) => s >= r[0] - 1e-6 && s <= r[1] + 1e-6);
+	}
+	function keepRight(track, dir) {
+		return track.side * dir > 0;
+	}
+	function prefU(w, track) {
+		const [a, b] = track.band(w.s);
+		const t = keepRight(track, w.dir) ? range(w, .55, .9) : range(w, .1, .45);
+		return a + (b - a) * t;
+	}
+	var tmp = {};
+	var tmp2 = {};
+	function place(state, w, initial = false) {
+		const track = state.tracks[w.track], px = w.x, pz = w.z;
+		if (w.mode === "cross" && w.crossing) {
+			const c = w.crossing, k = c.len > 1e-6 ? Math.min(1, c.t / c.len) : 1;
+			const keep = c.len > 2 ? .38 * Math.sin(Math.PI * k) : 0, ux = c.len > 1e-6 ? (c.bx - c.ax) / c.len : 0, uz = c.len > 1e-6 ? (c.bz - c.az) / c.len : 0;
+			w.x = c.ax + (c.bx - c.ax) * k - uz * keep;
+			w.z = c.az + (c.bz - c.az) * k + ux * keep;
+			w.base = JUNCTION_TOP;
+		} else if (!w.dodge) {
+			framePoint(track.frame, w.s, w.u, tmp);
+			w.x = tmp.x;
+			w.z = tmp.z;
+			w.base = track.base === 0 ? 0 : w.u < 0 ? ROAD_TOP : JUNCTION_TOP;
+		}
+		if (initial) {
+			w.heading = w.mode === "stand" ? standingLook(w, track) : Math.atan2(tmp.tx * w.dir, -tmp.tz * w.dir);
+			return;
+		}
+		const dx = w.x - px, dz = w.z - pz;
+		w.groundSpeed = state.tick > 0 && !w.jog && w.mode === "walk" && !w.dodge ? Math.hypot(dx, dz) / DT : void 0;
+		if (dx * dx + dz * dz > 4e-6 && Number.isFinite(px)) {
+			const bearing = Math.atan2(dx, -dz);
+			if (w.jog && state.tick > 0 && !w.dodge) turnToward(w, bearing, 6);
+			else if (w.friend !== void 0 && w.mode === "walk" && !w.dodge) turnToward(w, bearing, 3.8);
+			else w.heading = bearing;
+		}
+	}
+	var wrap$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	/** Turn on the spot toward a bearing at a person's pace (no snapping round). */
+	function turnToward(w, target, rate = 3.2) {
+		const d = wrap$4(target - w.heading), m = rate * DT;
+		w.heading = wrap$4(w.heading + Math.max(-m, Math.min(m, d)));
+	}
+	/** Where a person not walking looks: the stall, the view, or back the way they came when turning. */
+	function standingLook(w, track) {
+		framePoint(track.frame, w.s, w.u, tmp);
+		if (w.mode === "turn") return Math.atan2(-w.dir * tmp.tx, w.dir * tmp.tz);
+		if (w.face) return Math.atan2(w.face.x - w.x, -(w.face.z - w.z));
+		if (w.lookOut) return Math.atan2(tmp.nx, -tmp.nz);
+		return null;
+	}
+	function obstacleBlocks(track, s, dir, u, ahead, pad = 0) {
+		const lo = Math.min(s, s + dir * ahead) - 2, hi = Math.max(s, s + dir * ahead) + 2, obs = track.obstacles;
+		let a = 0, b = obs.length;
+		while (a < b) {
+			const m = a + b >> 1;
+			if (obs[m].s < lo) a = m + 1;
+			else b = m;
+		}
+		for (let i = a; i < obs.length && obs[i].s <= hi; i++) {
+			const o = obs[i], along = (o.s - s) * dir;
+			if (along < -o.r - .1 || along > ahead + o.r) continue;
+			if (Math.abs(o.u - u) < o.r + BODY_R + .08 + pad) return Math.max(0, along - o.r);
+		}
+		return Infinity;
+	}
+	function grid(state, active, guests) {
+		const cells = /* @__PURE__ */ new Map();
+		const add = (w) => {
+			const k = Math.floor(w.x / 3) + "," + Math.floor(w.z / 3);
+			let c = cells.get(k);
+			if (!c) cells.set(k, c = []);
+			c.push(w);
+		};
+		for (const w of active) add(w);
+		for (const w of guests) if (w.visible !== false) add(w);
+		if (state.passenger?.visible) add(state.passenger);
+		return cells;
+	}
+	function near(cells, x, z, fn) {
+		const cx = Math.floor(x / 3), cz = Math.floor(z / 3);
+		for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+			const c = cells.get(cx + i + "," + (cz + j));
+			if (c) for (const o of c) fn(o);
+		}
+	}
+	/** People in the corridor ahead: the nearest along-distance at lateral offset u, or Infinity. */
+	function peopleBlock(cells, w, track, u, ahead, tx, tz, nx, nz) {
+		let best = Infinity;
+		near(cells, w.x, w.z, (o) => {
+			if (o === w || o.id === w.leader && Math.abs(o.u - w.u) > .5 && o.track === w.track) return;
+			const dx = o.x - w.x, dz = o.z - w.z, along = dx * tx + dz * tz, lat = dx * nx + dz * nz;
+			if (along <= .05 || along > ahead) return;
+			if (o.mode === "walk" && o.dir === w.dir && o.track === w.track && o.v >= w.v - .05 && along > 1.1) return;
+			if (Math.abs(lat - (u - w.u)) < PASS_GAP) best = Math.min(best, along);
+		});
+		return best;
+	}
+	function trackOf(state, w) {
+		return w.track >= 0 ? state.tracks[w.track] : (w.exit ?? w.spot).track;
+	}
+	/** NaN where nobody can stand (a building, the bay, far off the frame), else the spot's lateral u. */
+	function walkable(state, track, x, z, hint) {
+		if (solidAt(state.world, x, z, BODY_R)) return NaN;
+		const q = frameProject(track.frame, x, z, hint, 14);
+		return q.u > -6 && q.u < 24.35 ? q.u : NaN;
+	}
+	function vehicle(car, prev) {
+		return vehicleOfCar("cab", car, prev && prev !== car ? prev : null);
+	}
+	/** The cab's hit if this person gets out of its way now (reaction.mjs: what they see it doing, at their own moment), else null. */
+	function threatened(v, w) {
+		return cabThreat(v, w);
+	}
+	/** Where to get out of the cab's way: off its path on the side the person is on, on their feet. */
+	function dodgeSpot(state, w, v, others) {
+		const track = trackOf(state, w);
+		const rx = -v.fz, rz = v.fx, side = Math.sign((w.x - v.x) * rx + (w.z - v.z) * rz) || 1;
+		let best = null;
+		for (const k of [side, -side]) for (const d of [
+			1.3,
+			1.9,
+			2.7,
+			3.6,
+			4.8,
+			5.5
+		]) for (const a of [
+			0,
+			.5,
+			-.5
+		]) {
+			const ca = Math.cos(a), sa = Math.sin(a), dx = (rx * ca - v.fx * sa) * k, dz = (rz * ca - v.fz * sa) * k;
+			const x = w.x + dx * d, z = w.z + dz * d;
+			const u = walkable(state, track, x, z, w.s);
+			if (Number.isNaN(u)) continue;
+			if (sweepClearance(v, x, z) < PROFILE.margin + .15) continue;
+			if (others.some((o) => o !== w && Math.hypot((o.dodge ? o.dodge.tx : o.x) - x, (o.dodge ? o.dodge.tz : o.z) - z) < .6)) continue;
+			const cost = d + (k === side ? 0 : 4) + Math.abs(a) * .8 + (u < -.1 ? 3 : 0);
+			if (!best || cost < best.cost) best = {
+				x,
+				z,
+				cost
+			};
+		}
+		return best;
+	}
+	function startDodge(state, w, v, others) {
+		const spot = dodgeSpot(state, w, v, others);
+		if (!spot) return false;
+		const vx = w.dodge ? w.dodge.vx : w.v * Math.sin(w.heading), vz = w.dodge ? w.dodge.vz : -w.v * Math.cos(w.heading);
+		w.dodge = redirectDive(PROFILE, w.dodge?.phase === "dive" && !w.dodge.leap ? w.dodge : {
+			phase: "dive",
+			sx: w.x,
+			sz: w.z,
+			tx: spot.x,
+			tz: spot.z,
+			t: 0,
+			dur: 0,
+			peak: 0,
+			hop: 0,
+			leap: false,
+			vx,
+			vz,
+			vmax: PROFILE.speed
+		}, w.x, w.z, spot.x, spot.z);
+		if (w.mode === "cross") w.mode = "walk", w.crossing = null;
+		w.dodges = (w.dodges ?? 0) + 1;
+		state.stats.dodges++;
+		return true;
+	}
+	function stepDodge(w) {
+		const before = w.dodge, next = advanceDodge(before, PROFILE, w.x, w.z);
+		if (before.phase === "dive") {
+			const dx = next.x - w.x, dz = next.z - w.z;
+			if (before.leap || Math.hypot(dx, dz) < .0075) {
+				const ax = before.tx - (before.leap ? before.sx : w.x), az = before.tz - (before.leap ? before.sz : w.z);
+				if (Math.hypot(ax, az) > .05) turnToward(w, Math.atan2(ax, -az), 10);
+			} else turnToward(w, Math.atan2(dx, -dz), 13);
+		}
+		w.x = next.x;
+		w.z = next.z;
+		w.dodge = next.dodge;
+		w.v = next.dodge ? Math.hypot(next.dodge.vx, next.dodge.vz) : 0;
+	}
+	/** The last guarantee: nobody stays within PROFILE.override of the cab's body. */
+	function override(state, w, car, v) {
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		const d = boxDistance(w.x, w.z, car.x, car.z, fx, fz, CAR.halfLength, CAR.halfWidth);
+		state.stats.minClear = Math.min(state.stats.minClear, d);
+		if (d >= PROFILE.override || Math.abs(car.speed) < .3) return;
+		const track = trackOf(state, w);
+		let best = null;
+		for (let r = .5; r <= 4.5 && !(best && best.cost <= r); r += .5) for (let i = 0; i < 12; i++) {
+			const a = i * Math.PI / 6, x = w.x + Math.cos(a) * r, z = w.z + Math.sin(a) * r;
+			if (boxDistance(x, z, car.x, car.z, fx, fz, CAR.halfLength, CAR.halfWidth) < PROFILE.override + .35 || Number.isNaN(walkable(state, track, x, z, w.s))) continue;
+			const cost = r + (v.paths.length && sweepClearance(v, x, z) < PROFILE.margin ? 1.5 : 0);
+			if (!best || cost < best.cost) best = {
+				x,
+				z,
+				r,
+				cost
+			};
+		}
+		if (!best) return;
+		const { dur, peak } = leapShape(PROFILE, best.r);
+		w.dodge = {
+			phase: "dive",
+			sx: w.x,
+			sz: w.z,
+			tx: best.x,
+			tz: best.z,
+			t: 0,
+			dur,
+			peak,
+			hop: 0,
+			leap: true,
+			vx: 0,
+			vz: 0,
+			vmax: PROFILE.speed
+		};
+		w.x = best.x;
+		w.z = best.z;
+		w.v = 0;
+		w.overrides = (w.overrides ?? 0) + 1;
+		state.stats.overrides++;
+		if (w.mode === "cross") w.mode = "walk", w.crossing = null;
+	}
+	/** Closest the cab's body comes to (x, z) over `horizon` s if it holds its heading and speed. */
+	function straightReach(car, x, z, horizon) {
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+		let best = Infinity;
+		for (let t = 0; t <= horizon + 1e-9; t += .1) best = Math.min(best, boxDistance(x, z, car.x + fx * car.speed * t, car.z + fz * car.speed * t, fx, fz, CAR.halfLength, CAR.halfWidth));
+		return best;
+	}
+	function crossingClear(v, car, c) {
+		if (Math.abs(car.speed) < .4) {
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+			for (let k = 0; k <= 1; k += .25) if (boxDistance(c.ax + (c.bx - c.ax) * k, c.az + (c.bz - c.az) * k, car.x, car.z, fx, fz, CAR.halfLength, CAR.halfWidth) < 1) return false;
+			return true;
+		}
+		const n = Math.max(2, Math.ceil(c.len));
+		for (let i = 0; i <= n; i++) {
+			const k = i / n;
+			if (sweepHit(v, c.ax + (c.bx - c.ax) * k, c.az + (c.bz - c.az) * k, 1.4)) return false;
+		}
+		return true;
+	}
+	/** Along-distance to where the raised strip stops under line u (a hole, a driveway), or Infinity. */
+	function stripEnds(state, track, w, u, ahead) {
+		const run = track.runs[w.run];
+		for (let d = .6; d <= ahead; d += .9) {
+			const s = w.s + w.dir * d;
+			if (run && (s > run[1] || s < run[0])) return Infinity;
+			framePoint(track.frame, s, u, tmp2);
+			if (state.curbs.contact(tmp2.x, tmp2.z) < .1) return d;
+		}
+		return Infinity;
+	}
+	/** The cab's body in the corridor along line u: along-distance to it, or Infinity. */
+	function cabBlocks(car, w, u, ahead, tx, tz, nx, nz) {
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), lat = u - w.u;
+		for (let d = 0; d <= ahead; d += .4) if (boxDistance(w.x + tx * d + nx * lat, w.z + tz * d + nz * lat, car.x, car.z, fx, fz, CAR.halfLength, CAR.halfWidth) < .41000000000000003) return d;
+		return Infinity;
+	}
+	function playerAhead(state, player, w, tx, tz, nx, nz) {
+		if (!player) return null;
+		const dx = player.x - w.x, dz = player.z - w.z;
+		if (dx * dx + dz * dz > 64 || Math.abs(player.y - state.surface(w.x, w.z, w.base)) > 1.8) return null;
+		const along = dx * tx + dz * tz;
+		if (along < -.7) return null;
+		const vx = player.speed * Math.sin(player.heading), vz = -player.speed * Math.cos(player.heading);
+		const forward = vx * tx + vz * tz, closing = w.pref - forward;
+		if (closing <= 0 && along > 1.1) return null;
+		const time = Math.min(.85, Math.max(0, along) / Math.max(.1, closing));
+		return {
+			u: w.u + dx * nx + dz * nz + time * (vx * nx + vz * nz),
+			distance: Math.max(0, along + time * forward)
+		};
+	}
+	function steer(state, w, track, cells, car, player) {
+		const f = track.frame;
+		framePoint(f, w.s, w.u, tmp);
+		const tx = tmp.tx * w.dir, tz = tmp.tz * w.dir, nx = tmp.nx, nz = tmp.nz;
+		w.tx = tx;
+		w.tz = tz;
+		let [a, b] = track.band(w.s);
+		const [a2, b2] = track.band(w.s + w.dir * 2.5);
+		a = Math.max(a, a2);
+		b = Math.min(b, b2);
+		if (w.dog && track.kind === "strip") {
+			a = Math.max(a, .85);
+			b = Math.min(b, 1.5);
+		}
+		if (b < a) b = a;
+		const cabNear = Math.abs(car.x - w.x) < 9 && Math.abs(car.z - w.z) < 9;
+		const passing = playerAhead(state, player, w, tx, tz, nx, nz);
+		const playerBlock = (u) => passing && Math.abs(u - passing.u) < .72 ? passing.distance : Infinity;
+		const blocked = (u, ahead) => Math.min(playerBlock(u), obstacleBlocks(track, w.s, w.dir, u, ahead), peopleBlock(cells, w, track, u, ahead, tx, tz, nx, nz), track.kind === "strip" ? stripEnds(state, track, w, u, ahead) : Infinity, cabNear ? cabBlocks(car, w, u, ahead, tx, tz, nx, nz) : Infinity);
+		if (w.jog && w.leader < 0) {
+			jogSteer(state, w, track, {
+				a,
+				b,
+				blocked,
+				maxCrossing: MAX_CROSSING
+			});
+			return;
+		}
+		const lead = w.leader >= 0 ? state.people[w.leader] : null;
+		const together = lead && lead.track === w.track && lead.mode === "walk" && !lead.dodge && Math.abs(lead.s - w.s) < 6;
+		let behind = 0;
+		if (together) {
+			const side = w.pairSide ?? (w.pairSide = w.u >= lead.u ? 1 : -1);
+			let line = Math.min(b, Math.max(a, lead.u + side * .72));
+			if (Math.abs(line - lead.u) < .6) line = Math.min(b, Math.max(a, lead.u - side * .72));
+			if (Math.abs(line - lead.u) < .6) {
+				line = lead.u;
+				behind = 1.1;
+			}
+			if (!behind && (playerBlock(line) < LOOK_AHEAD || peopleBlock(cells, w, track, line, 5.6, tx, tz, nx, nz) < 5.6 || obstacleBlocks(track, w.s, w.dir, line, LOOK_AHEAD) < LOOK_AHEAD || track.kind === "strip" && stripEnds(state, track, w, line, LOOK_AHEAD) < LOOK_AHEAD)) {
+				line = lead.u;
+				behind = 1.1;
+			}
+			if (behind && (lead.s - w.s) * lead.dir < .9 && Math.abs(w.u - lead.u) > .2) line = w.u;
+			w.uLine = line;
+		}
+		const mate = w.mate >= 0 ? state.people[w.mate] : null, mateBeside = mate && mate.track === w.track && !mate.dodge && Math.abs(mate.s - w.s) < .8 && Math.abs(mate.u - w.u) > .4;
+		const ahead = LOOK_AHEAD + w.v * 1.2;
+		const here = together ? Infinity : blocked(w.u, ahead);
+		if (!together && ((state.tick + w.id) % 8 === 0 || here < 1.6)) {
+			let pick = w.uLine ?? w.uPref, cost = Infinity;
+			for (let u = a; u <= b + 1e-6; u += .16) {
+				const base = Math.abs(u - w.uPref) * .9 + Math.abs(u - w.u) * .6;
+				const mateCost = mateBeside && Math.abs(u - mate.u) < .62 && Math.sign(u - w.u) === Math.sign(mate.u - w.u) ? 4 : 0;
+				if (!(base + mateCost < cost)) continue;
+				const free = blocked(u, ahead);
+				let c = base + (free < ahead ? (ahead - free) * 2.2 : 0);
+				if (mateCost) c += 4;
+				if (c < cost) {
+					cost = c;
+					pick = u;
+				}
+			}
+			w.uLine = pick;
+		}
+		const line = Math.min(b, Math.max(a, w.uLine ?? w.uPref));
+		const sidePace = w.friend === void 0 ? LATERAL_MPS : Math.min(LATERAL_MPS, (w.groundSpeed ?? 0) + ACCEL * DT);
+		w.u += Math.max(-sidePace * DT, Math.min(sidePace * DT, line - w.u));
+		let want = w.pref;
+		const block = blocked(w.u, 1.4);
+		if (w.u > b + .08 || w.u < a - .08) want = Math.min(want, .35);
+		if (together) {
+			w.dir = lead.dir;
+			const gap = (lead.s - w.s) * w.dir - (behind || .1);
+			want = Math.max(0, Math.min(w.pref * 1.25, lead.v + gap * .9));
+		}
+		if (block < 1.4 && (!together || behind || playerBlock(w.u) < 1.4)) want = Math.min(want, Math.max(0, (block - .85) * 1.6));
+		const dv = want - w.v;
+		w.v += Math.max(-3.2 * DT, Math.min(ACCEL * DT, dv));
+		w.s += w.dir * w.v * DT;
+		w.stuck = w.v < .08 && w.pref > .3 ? (w.stuck ?? 0) + DT : 0;
+		if (w.stuck > 3) {
+			w.stuck = 0;
+			w.mode = "turn";
+			w.timer = range(w, .6, 1.4);
+			w.v = 0;
+		}
+	}
+	function endOfRun(state, w, track) {
+		const r = track.runs[w.run];
+		if (!r) return;
+		const edge = w.dir > 0 ? r[1] - .3 : r[0] + .3;
+		if ((w.s - edge) * w.dir < 0) return;
+		w.s = edge;
+		const nextRun = track.runs[w.run + w.dir];
+		const gap = nextRun ? w.dir > 0 ? nextRun[0] - r[1] : r[0] - nextRun[1] : Infinity;
+		if (w.leader >= 0) {
+			const lead = state.people[w.leader];
+			if (!(lead && lead.track === w.track && (lead.run === w.run + w.dir || lead.mode === "wait" || lead.mode === "cross") && track.kind === "strip" && gap <= MAX_CROSSING)) {
+				w.mode = "turn";
+				w.v = 0;
+				w.timer = range(w, .3, .9);
+				return;
+			}
+		}
+		if (track.kind === "strip" && gap <= MAX_CROSSING) {
+			const a = framePoint(track.frame, edge, w.u, {}), bS = w.dir > 0 ? nextRun[0] + .4 : nextRun[1] - .4, b = framePoint(track.frame, bS, w.u, {});
+			const length = Math.hypot(b.x - a.x, b.z - a.z);
+			for (let d = 0; d <= length; d += .45) {
+				const k = d / Math.max(.01, length), x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
+				if (solidAt(state.world, x, z, .65)) {
+					w.mode = "turn";
+					w.v = 0;
+					w.timer = range(w, .8, 3.2);
+					return;
+				}
+			}
+			w.crossing = {
+				ax: a.x,
+				az: a.z,
+				bx: b.x,
+				bz: b.z,
+				len: length,
+				t: 0,
+				toRun: w.run + w.dir,
+				toS: bS,
+				clear: 0
+			};
+			const len = w.crossing.len;
+			w.crossing.need = len < 4 ? .1 : .5;
+			w.mode = "wait";
+			w.v = len < 4 || w.jog ? w.v : 0;
+			w.timer = len < 4 ? 0 : range(w, .4, 1.6);
+		} else {
+			w.mode = "turn";
+			w.v = 0;
+			w.timer = range(w, .8, 3.2);
+		}
+	}
+	function stepPerson(state, w, v, car, cells, others, player) {
+		const track = state.tracks[w.track];
+		if (w.dodge) {
+			w.groundSpeed = void 0;
+			stepDodge(w);
+			if (w.dodge && w.dodge.phase === "dive" && !w.dodge.leap && (state.tick + w.id) % 6 === 0 && v.moving && sweepClearance(v, w.dodge.tx, w.dodge.tz) < PROFILE.margin) startDodge(state, w, v, others);
+			if (w.dodge?.phase === "recover" && threatened(v, w)) startDodge(state, w, v, others);
+			if (!w.dodge) {
+				const q = frameProject(track.frame, w.x, w.z, w.s, 12);
+				w.s = q.s;
+				w.u = q.u;
+				w.run = runAt(track, w.s);
+				w.uLine = void 0;
+				w.v = 0;
+				if (w.mode === "cross" || w.mode === "wait") w.mode = "walk";
+				const [a, b] = track.band(w.s);
+				if (w.mode === "stand" && (w.u < a - .2 || w.u > b + .2)) {
+					w.mode = "walk";
+					w.face = null;
+					w.lookOut = false;
+				}
+				if (w.run < 0) {
+					const i = nearestRun(track, w.s), r = track.runs[i], toS = w.s < r[0] ? r[0] + .4 : r[1] - .4, toU = Math.min(b, Math.max(a, w.u)), p = framePoint(track.frame, toS, toU, {});
+					w.run = i;
+					w.dir = toS >= w.s ? 1 : -1;
+					w.crossing = {
+						ax: w.x,
+						az: w.z,
+						bx: p.x,
+						bz: p.z,
+						len: Math.max(1e-6, Math.hypot(p.x - w.x, p.z - w.z)),
+						t: 0,
+						toRun: i,
+						toS,
+						toU,
+						clear: 1,
+						need: 0
+					};
+					if (w.mode !== "stand") w.mode = "cross";
+					else w.s = toS, w.u = toU;
+				}
+			}
+			w.base = track.base === 0 ? 0 : ROAD_TOP;
+			return;
+		}
+		if (threatened(v, w) && startDodge(state, w, v, others)) return;
+		if (state.hail?.id === w.id && !w.onFare) {
+			w.groundSpeed = 0;
+			w.v = Math.max(0, w.v - ACCEL * DT);
+			turnToward(w, Math.atan2(car.x - w.x, w.z - car.z), 2.5);
+			return;
+		}
+		switch (w.mode) {
+			case "talk": {
+				const friend = state.people[w.friend];
+				w.timer -= DT;
+				if (w.timer <= 0 || friend.dodge || Math.hypot(w.x - friend.x, w.z - friend.z) > 2.3) {
+					w.mode = "depart";
+					w.chat = false;
+					w.uPref = prefU(w, track);
+				} else {
+					turnToward(w, Math.atan2(friend.x - w.x, w.z - friend.z), 2);
+					w.chat = Math.floor((state.tick + w.friend + w.id) / 193) % 2 === 0 === w.id < friend.id;
+				}
+				break;
+			}
+			case "depart": {
+				framePoint(track.frame, w.s, w.u, tmp);
+				const towardPath = Math.atan2(w.dir * tmp.tx, -w.dir * tmp.tz);
+				turnToward(w, towardPath, 2.8);
+				if (Math.abs(wrap$4(towardPath - w.heading)) < .06 && (w.leader < 0 || state.people[w.leader].mode !== "depart")) w.mode = "walk";
+				break;
+			}
+			case "stand": {
+				const h = standingLook(w, track);
+				if (h !== null) turnToward(w, h, 2.4);
+				if (w.customer !== void 0) {
+					const buyer = state.people[w.customer];
+					const serving = Math.hypot(w.x - buyer.x, w.z - buyer.z) < 3.5;
+					const beat = (state.tick + 137 * w.id) % 540;
+					w.chat = serving && beat < 164;
+					buyer.chat = serving && beat >= 190 && beat < 328;
+				}
+				break;
+			}
+			case "pause":
+			case "turn": {
+				w.v = 0;
+				w.timer -= DT;
+				const h = standingLook(w, track);
+				if (h !== null) turnToward(w, h, w.mode === "turn" ? 3.4 : 2.2);
+				if (w.timer <= 0) {
+					if (w.mode === "turn") {
+						w.dir = -w.dir;
+						w.uPref = prefU(w, track);
+					}
+					w.mode = "walk";
+					w.uLine = void 0;
+					w.lookOut = false;
+				}
+				break;
+			}
+			case "wait": {
+				w.v = 0;
+				w.timer -= DT;
+				const c = w.crossing, lead = w.leader >= 0 ? state.people[w.leader] : null;
+				const canCross = () => crossingClear(v, car, c) && !state.traffic.some((other) => other.active && willReachWalker(w, {
+					x: c.bx,
+					z: c.bz
+				}, other, w.pref));
+				if (w.jog && !lead && canCross()) {
+					w.mode = "cross";
+					w.v = jogCarry(w);
+					break;
+				}
+				if (lead) {
+					if (lead.mode === "cross" || lead.run === c.toRun) {
+						if (canCross()) {
+							w.mode = "cross";
+							w.v = 0;
+						}
+					} else if (lead.mode !== "wait" && lead.mode !== "pause") {
+						w.mode = "turn";
+						w.timer = .4;
+						w.crossing = null;
+					}
+					break;
+				}
+				if ((state.tick + w.id) % 5 === 0) {
+					if (canCross()) c.clear += 5 * DT;
+					else {
+						if (c.clear > 0 || w.timer <= 0) w.waits++, state.stats.waits++;
+						c.clear = 0;
+					}
+				}
+				if (w.timer <= 0 && c.clear >= (c.need ?? .5)) w.mode = "cross";
+				else if (w.timer < -25) {
+					w.mode = "turn";
+					w.timer = 1;
+					w.crossing = null;
+				}
+				break;
+			}
+			case "cross": {
+				const c = w.crossing;
+				w.v = Math.min(w.pref, w.v + ACCEL * DT);
+				c.t += w.v * DT;
+				if (c.len > 1e-6) {
+					w.tx = (c.bx - c.ax) / c.len;
+					w.tz = (c.bz - c.az) / c.len;
+				}
+				if (c.t >= c.len) {
+					w.mode = "walk";
+					w.run = c.toRun;
+					w.s = c.toS;
+					if (c.toU !== void 0) w.u = c.toU;
+					w.crossing = null;
+				}
+				break;
+			}
+			default:
+				steer(state, w, track, cells, car, player);
+				if (w.leader < 0 && !w.jog) {
+					w.nextPause -= w.v * DT;
+					if (w.nextPause <= 0) {
+						w.nextPause = range(w, 70, 260);
+						w.mode = "pause";
+						w.timer = range(w, 2, 8);
+						w.v = 0;
+						if (next(w) < .5) w.lookOut = true;
+						else w.lookOut = false;
+					}
+				} else if (w.leader >= 0) {
+					const lead = state.people[w.leader];
+					if (lead && lead.track === w.track && !lead.dodge) {
+						if (lead.mode === "turn") {
+							w.mode = "turn";
+							w.timer = lead.timer + .25;
+							w.v = 0;
+						} else if (lead.mode === "pause" || lead.mode === "wait") {
+							w.mode = "pause";
+							w.timer = .4;
+							w.v = 0;
+							w.lookOut = lead.lookOut;
+						}
+					}
+				}
+				endOfRun(state, w, track);
+		}
+		place(state, w);
+	}
+	function nearestRun(track, s) {
+		let best = 0, d = Infinity;
+		track.runs.forEach((r, i) => {
+			const e = s < r[0] ? r[0] - s : s > r[1] ? s - r[1] : 0;
+			if (e < d) {
+				d = e;
+				best = i;
+			}
+		});
+		return best;
+	}
+	function clearHail(state) {
+		if (state.hail) state.people[state.hail.id].hailActive = false;
+		state.hail = null;
+	}
+	function releaseLocalRider(state) {
+		const p = state.passenger, w = p && state.people[p.id];
+		if (!w?.onFare) return;
+		const area = p.exit ?? p.spot;
+		const physical = state.route.nearest(p.x, p.z);
+		const side = Math.sign(physical.d) || area.track.side;
+		const track = state.tracks.find((t) => t.kind === "strip" && t.side === side && t.frame.s0 <= physical.s && t.frame.s1 >= physical.s && runAt(t, physical.s) >= 0);
+		if (track) {
+			const q = frameProject(track.frame, p.x, p.z, physical.s, 18);
+			w.track = track.id;
+			w.run = nearestRun(track, q.s);
+			const [a, b] = track.runs[w.run], [lo, hi] = track.band(q.s);
+			w.s = Math.max(a + .15, Math.min(b - .15, q.s));
+			w.u = Math.max(lo, Math.min(hi, q.u));
+			w.uPref = w.u;
+			w.uLine = void 0;
+			w.v = 0;
+			w.mode = "walk";
+			place(state, w);
+		}
+		w.onFare = false;
+	}
+	function curbSpot(state, s, side = 1, route = state.route) {
+		const f = makeFrame(route, Math.max(0, s - 30), Math.min(route.length, s + 30), side);
+		const runs = stripRuns(f, state.curbs);
+		const obstacles = frameObstacles(f, state.world);
+		let best = null;
+		for (const r of runs) for (let t = r[0] + 1; t <= r[1] - 1; t += .5) {
+			const d = Math.abs(t - s);
+			if (best && d >= best.d) continue;
+			if (obstacleBlocks({ obstacles }, t, 1, .62, .01, .15) < Infinity) continue;
+			best = {
+				s: t,
+				d
+			};
+		}
+		return {
+			track: {
+				id: -1,
+				kind: "strip",
+				side,
+				frame: f,
+				runs,
+				obstacles,
+				band: () => STRIP_BAND,
+				base: ROAD_TOP
+			},
+			s: best ? best.s : s,
+			u: best ? .62 : -.35
+		};
+	}
+	function walkOffDestination(state, exit) {
+		const { track, s } = exit, frame = track.frame;
+		const run = track.runs.find(([a, b]) => s >= a && s <= b) ?? [frame.s0, frame.s1];
+		let fallback = {
+			s,
+			u: 1.1
+		};
+		for (const direction of [1, -1]) for (let distance = 2; distance <= 22; distance += 2) {
+			const along = s + distance * direction;
+			if (along < run[0] + .5 || along > run[1] - .5) break;
+			const point = framePoint(frame, along, 1.1, {});
+			if (solidAt(state.world, point.x, point.z, .43) || obstacleBlocks(track, along, direction, 1.1, 1, .3) < Infinity) break;
+			if (Math.abs(fallback.s - s) < distance) fallback = {
+				s: along,
+				u: 1.1
+			};
+			for (let u = 2; u <= 6; u += .5) {
+				const outward = framePoint(frame, along, u, {});
+				if (!solidAt(state.world, outward.x, outward.z, .38)) continue;
+				if (u >= 2.5 && state.curbs.contact(outward.x, outward.z) > 0) return {
+					s: along,
+					u: Math.min(u - .75, track.band(along)[1])
+				};
+				break;
+			}
+		}
+		return fallback;
+	}
+	function updatePassenger(state, car, fare, v, doorFraction, boardPoint) {
+		const key = fare ? fare.tripId ?? Math.round(fare.pickup.s * 10) + ":" + Math.round(fare.drop.s * 10) + ":" + (fare.riderId ?? "dispatch") : null;
+		let p = state.passenger;
+		if (!fare) state.fareKey = null;
+		if (key && key !== state.fareKey) {
+			releaseLocalRider(state);
+			const hailTick = state.hail?.id === fare.riderId ? state.people[fare.riderId]?.hailSince : void 0;
+			clearHail(state);
+			state.fareKey = key;
+			const resident = state.people[fare.riderId];
+			const spot = resident ? {
+				track: state.tracks[resident.track],
+				s: resident.s,
+				u: resident.u
+			} : curbSpot(state, fare.pickup.s, fare.pickup.side, fare.streetRoute);
+			const pt = framePoint(spot.track.frame, spot.s, spot.u, {});
+			if (resident) resident.onFare = true;
+			p = state.passenger = {
+				tripId: fare.tripId,
+				track: -1,
+				id: resident?.id ?? 1e6 + hash(Math.round(fare.pickup.s * 10)) % 997,
+				state: "waiting",
+				spot,
+				x: resident?.x ?? pt.x,
+				z: resident?.z ?? pt.z,
+				tote: resident?.tote,
+				heading: resident?.heading ?? Math.atan2(-pt.nx, pt.nz),
+				v: 0,
+				base: spot.u < 0 ? ROAD_TOP : JUNCTION_TOP,
+				visible: true,
+				dodge: null,
+				timer: 0,
+				dir: 1,
+				mode: "stand",
+				rng: hash(key.length * 31 + Math.round(fare.pickup.s)),
+				tx: 0,
+				tz: -1,
+				boardedAt: null,
+				stillFor: 0,
+				hailTick
+			};
+		}
+		if (!p) return;
+		const phase = fare?.phase ?? null, speed = Math.abs(car.speed);
+		const door = () => curbsideDoorPoint(car, BOARD.stance);
+		const walkTo = (x, z, pace, facing, accel = ACCEL) => {
+			const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+			p.v = Math.min(pace, p.v + accel * DT, d / DT);
+			if (d > 1e-6) {
+				p.tx = dx / d;
+				p.tz = dz / d;
+			}
+			if (facing !== void 0) turnToward(p, facing, 4.4);
+			else if (d > 1e-6) p.heading = Math.atan2(p.tx, -p.tz);
+			if (d > 1e-6) {
+				const k = Math.min(1, p.v * DT / d);
+				p.x += dx * k;
+				p.z += dz * k;
+			}
+			return d;
+		};
+		const baseHere = () => {
+			p.base = state.curbs.contact(p.x, p.z) > 0 ? JUNCTION_TOP : ROAD_TOP;
+		};
+		if (p.dodge) {
+			stepDodge(p);
+			baseHere();
+			return;
+		}
+		const forUs = (p.state === "waiting" || p.state === "hailing") && phase === "pickup";
+		const danger = threatened(v, p) && (!forUs || speed > 6.5 || straightReach(car, p.x, p.z, 1.2) < .3);
+		if ((p.state === "waiting" || p.state === "hailing" || p.state === "leaving" || p.state === "walking-off") && danger) {
+			startDodge(state, p, v, []);
+			return;
+		}
+		switch (p.state) {
+			case "waiting":
+			case "hailing": {
+				const dx = car.x - p.x, dz = car.z - p.z, d = Math.hypot(dx, dz);
+				if (!fare || phase === "expired" || phase === "complete") {
+					p.state = "leaving";
+					break;
+				}
+				if (phase === "drop") {
+					p.state = "approaching";
+					break;
+				}
+				p.v = 0;
+				if (d < 23) turnToward(p, Math.atan2(dx, -dz), 2.6);
+				if (d < 24 && p.hailTick === void 0) p.hailTick = state.tick;
+				if (d > 32) p.hailTick = void 0;
+				p.state = d < 16 ? "hailing" : "waiting";
+				const stopX = car.x - fare.pickup.x, stopZ = car.z - fare.pickup.z, h = fare.pickup.heading;
+				const along = stopX * Math.sin(h) - stopZ * Math.cos(h), across = stopX * Math.cos(h) + stopZ * Math.sin(h);
+				const t = door();
+				const accessible = Math.hypot(p.x - t.x, p.z - t.z) < (Math.hypot(stopX, stopZ) < 2.9 ? 34 : 10.8) && Math.abs(along) < 9.5 && Math.abs(across) < 5.6;
+				p.stillFor = speed < .55 && accessible ? p.stillFor + DT : 0;
+				if (p.stillFor > (state.lively ? LIVELY.startAfter : .55)) {
+					p.approachPath = boardingPath(car, p, BOARD.stance);
+					if (p.approachPath.length) p.state = "approaching";
+				}
+				break;
+			}
+			case "approaching": {
+				if (speed > 1.1 && phase === "pickup") {
+					p.state = "waiting";
+					p.approachPath = null;
+					p.stillFor = 0;
+					p.v = 0;
+					break;
+				}
+				if (!fare || phase === "expired") {
+					p.state = "leaving";
+					break;
+				}
+				if (!p.approachPath?.length) p.approachPath = boardingPath(car, p, BOARD.stance);
+				const stance = door(), waypoint = p.approachPath[0] ?? stance;
+				const entryHeading = car.heading + BOARD.heading;
+				let pace = state.lively ? Math.max(.3, eagerPace(pathLeft(p.x, p.z, p.approachPath))) : 1.25, facing;
+				if (state.convertible) {
+					const toRail = Math.hypot(stance.x - p.x, stance.z - p.z);
+					const travel = Math.atan2(waypoint.x - p.x, p.z - waypoint.z);
+					const turn = Math.max(0, Math.min(1, (.65 - toRail) / .58));
+					facing = travel + wrap$4(entryHeading - travel) * turn;
+					pace = Math.min(pace, .32 + 1.8 * toRail);
+				}
+				const d = walkTo(waypoint.x, waypoint.z, pace, facing, state.lively ? LIVELY.accel : ACCEL);
+				baseHere();
+				if (d < .16 && p.approachPath.length > 1) {
+					p.approachPath.shift();
+					break;
+				}
+				if (p.approachPath.length <= 1 && d < .05 && speed < .55) {
+					if (state.convertible && Math.abs(wrap$4(entryHeading - p.heading)) > .08) break;
+					p.x = stance.x;
+					p.z = stance.z;
+					p.v = 0;
+					if (!state.convertible) turnToward(p, entryHeading, 5);
+					if (state.riderReady && !state.riderReady(p.id)) break;
+					p.state = "boarding";
+					p.boardT = 0;
+					p.visible = false;
+				}
+				break;
+			}
+			case "boarding":
+				if (!fare || phase === "expired" || speed > 1) {
+					p.state = !fare || phase === "expired" ? "leaving" : "waiting";
+					p.approachPath = null;
+					p.visible = true;
+					p.stillFor = 0;
+					break;
+				}
+				const entry = state.convertible ? VAULT : BOARD;
+				p.boardT += DT * entry.playbackRate * (state.lively ? LIVELY.board : 1);
+				if (p.boardT >= entry.duration) {
+					p.state = "boarded";
+					p.boardedAt = state.tick;
+					p.stillFor = 0;
+				}
+				break;
+			case "boarded":
+				p.stillFor = speed < .7 ? p.stillFor + DT : 0;
+				if ((phase === "complete" || phase === "expired" || !fare) && car.grounded !== false && p.stillFor > .35) {
+					const exitRoute = fare?.streetRoute ?? state.route;
+					const point = curbsideDoorPoint(car, ALIGHT.exit);
+					p.x = point.x;
+					p.z = point.z;
+					baseHere();
+					const nearby = exitRoute.nearest(point.x, point.z);
+					const side = fare?.depleted ? nearby.d < 0 ? -1 : 1 : fare?.drop.side;
+					p.exit = curbSpot(state, nearby.s, side, exitRoute);
+					const curb = framePoint(p.exit.track.frame, p.exit.s, Math.max(.9, p.exit.u), {});
+					if (Math.hypot(curb.x - point.x, curb.z - point.z) > 12) {
+						p.localWalk = {
+							x: point.x,
+							z: point.z
+						};
+						const outward = car.heading + ALIGHT.heading;
+						for (let m = .5; m <= 5; m += .5) {
+							const x = point.x + m * Math.sin(outward), z = point.z - m * Math.cos(outward);
+							if (solidAt(state.world, x, z, BODY_R)) break;
+							p.localWalk = {
+								x,
+								z
+							};
+						}
+					}
+					p.state = "exiting";
+					p.exitT = 0;
+				}
+				break;
+			case "exiting": {
+				const exitMotion = state.vaultExit ? VAULT_OUT : ALIGHT;
+				p.exitT += DT * exitMotion.playbackRate * (state.lively ? LIVELY.exit : 1);
+				if (p.exitT >= exitMotion.duration) {
+					const point = curbsideDoorPoint(car, ALIGHT.exit);
+					p.x = point.x;
+					p.z = point.z;
+					p.heading = car.heading + ALIGHT.heading;
+					p.visible = true;
+					p.v = 0;
+					p.state = "alighting";
+					baseHere();
+				}
+				break;
+			}
+			case "alighting": {
+				if (p.localWalk) {
+					p.state = "walking-off";
+					p.arrival = 0;
+					break;
+				}
+				const e = p.exit, pt = framePoint(e.track.frame, e.s, Math.max(.9, e.u), {});
+				const d = walkTo(pt.x, pt.z, state.lively ? LIVELY.hopAway : 1.2);
+				baseHere();
+				if (d < .25) {
+					p.state = "walking-off";
+					p.walkS = e.s;
+					p.destination = walkOffDestination(state, e);
+					p.arrival = 0;
+				}
+				break;
+			}
+			case "walking-off": {
+				if (p.localWalk) {
+					const d = walkTo(p.localWalk.x, p.localWalk.z, 1.35);
+					baseHere();
+					if (d < .18) p.arrival += DT;
+					if (p.arrival > 1.4) {
+						p.state = "gone";
+						p.visible = false;
+						releaseLocalRider(state);
+					}
+					break;
+				}
+				const { track } = p.exit, goal = p.destination;
+				const diff = goal.s - p.walkS;
+				p.walkS += Math.sign(diff) * Math.min(Math.abs(diff), 1.35 * DT);
+				const turnTowardEntrance = Math.abs(diff) < .25;
+				const pt = framePoint(track.frame, p.walkS, turnTowardEntrance ? goal.u : 1.1, {});
+				const d = walkTo(pt.x, pt.z, 1.35);
+				baseHere();
+				if (turnTowardEntrance && d < .18) {
+					p.v = 0;
+					p.heading = Math.atan2(pt.nx, -pt.nz);
+					p.arrival += DT;
+				}
+				if (p.arrival > 1.4 || Math.hypot(car.x - p.x, car.z - p.z) > 70) {
+					p.state = "gone";
+					p.visible = false;
+					releaseLocalRider(state);
+				}
+				break;
+			}
+			case "leaving": {
+				const e = p.exit ?? p.spot;
+				p.walkS = (p.walkS ?? e.s) + 1.25 * DT;
+				const pt = framePoint(e.track.frame, Math.min(e.track.frame.s1, p.walkS), p.state === "leaving" ? 1.5 : 1.1, {});
+				walkTo(pt.x, pt.z, 1.25);
+				baseHere();
+				if (Math.hypot(car.x - p.x, car.z - p.z) > 70 || p.walkS >= e.track.frame.s1 - .5) {
+					p.state = "gone";
+					p.visible = false;
+					releaseLocalRider(state);
+				}
+				break;
+			}
+		}
+	}
+	/** One tick (DT) of everyone near the cab or the player on foot. `car` is the cab's CarState after its own step. */
+	function stepCrowd(state, car, fare = null, doorFraction = 1, boardPoint, guests = [], player = null) {
+		const prev = state.prevCar;
+		state.prevCar = { ...car };
+		const v = vehicle(car, prev);
+		const active = [];
+		const nearby = (w, p) => Math.abs(w.x - p.x) < 230 && Math.abs(w.z - p.z) < 230;
+		for (const w of state.people) if (!w.onFare && (nearby(w, car) || player && nearby(w, player))) active.push(w);
+		const cells = grid(state, active, guests);
+		const dodgers = active.filter((w) => w.dodge);
+		for (const w of active) {
+			stepPerson(state, w, v, car, cells, dodgers, player);
+			if (w.dodge && !dodgers.includes(w)) dodgers.push(w);
+			if (!w.dodge && w.attention && state.tick >= w.attention.start && w.v < .2) {
+				if (state.tick >= w.attention.end) w.attention = null;
+				else turnToward(w, Math.atan2(w.attention.x - w.x, w.z - w.attention.z), 5.5);
+			}
+		}
+		state.crossing = active.filter((w) => w.mode === "cross" && w.crossing?.len > 2);
+		updatePassenger(state, car, fare, v, doorFraction, boardPoint);
+		for (const w of active) if (Math.abs(w.x - car.x) < 8 && Math.abs(w.z - car.z) < 8) override(state, w, car, v);
+		const p = state.passenger;
+		if (p?.visible && !p.dodge && p.state !== "approaching" && p.state !== "boarding" && p.state !== "alighting") override(state, p, car, v);
+		state.tick++;
+		return state;
+	}
+	/** A compact, comparable digest of the crowd (determinism checks). */
+	function crowdDigest(state) {
+		let h = 2166136261;
+		const mix = (n) => {
+			h ^= Math.round(n * 1e3) | 0;
+			h = Math.imul(h, 16777619) >>> 0;
+		};
+		for (const w of state.people) {
+			mix(w.x);
+			mix(w.z);
+			mix(w.v);
+		}
+		const p = state.passenger;
+		if (p) {
+			mix(p.x);
+			mix(p.z);
+		}
+		return h >>> 0;
 	}
 	Object.freeze({
 		metres: 600,
@@ -19691,12 +22338,12 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/hyde-pier/clubs-site.mjs
 	var angle = 9.15 * Math.PI / 180;
 	var clubOrigin = [-2448.5, -1345.2];
-	var C = Math.cos(angle);
+	var C$1 = Math.cos(angle);
 	var S = Math.sin(angle);
-	var clubWorld = (u, v) => [clubOrigin[0] + u * C - v * S, clubOrigin[1] - u * S - v * C];
+	var clubWorld = (u, v) => [clubOrigin[0] + u * C$1 - v * S, clubOrigin[1] - u * S - v * C$1];
 	function clubLocal(x, z) {
 		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
-		return [C * dx - S * dz, -S * dx - C * dz];
+		return [C$1 * dx - S * dz, -S * dx - C$1 * dz];
 	}
 	var main = "201006.0001236";
 	var workshop = "201006.0155384";
@@ -20048,6 +22695,1713 @@ var FogCityDriveCore = (function(exports) {
 		return {
 			traffic,
 			intersections
+		};
+	}
+	//#endregion
+	//#region waterfront/streetcar/layout.mjs
+	var SPEC = Object.freeze({
+		/** Standard gauge, as on every Muni rail line except the cable cars. */
+		gauge: 1.435,
+		/** Distance between the two track centres: an approximation (11 ft 2 in), see README. */
+		trackCentres: 3.4,
+		/** The trackway slab reaches just under the northbound median curb strip. */
+		slabEast: -9.6,
+		/** Rail top above the drawn ground: the asphalt ribbon is 0.20 above it (src/render/tile-geometry.ts ROAD_LIFT). */
+		railLift: .209,
+		/** The concrete trackway slab sits just under the rail heads. */
+		slabLift: .205,
+		/**
+		* Proportions of Muni's own double-ended PCC cars ("Big Ten" class, St. Louis Car Co. 1948,
+		* car 1006): 50 ft 5 in long, 9 ft 0 in wide, 10 ft 1 in high, 40,140 lb empty, St. Louis
+		* B-3 trucks (Market Street Railway fleet page). Truck centres, wheelbase and floor height
+		* are approximations for that body.
+		*/
+		car: Object.freeze({
+			length: 15.37,
+			width: 2.74,
+			/** Rail to roof crown (without poles). */
+			height: 3.07,
+			truckCentres: 7.3,
+			wheelbase: 1.93,
+			wheelDiameter: .66,
+			floor: .85,
+			/** 18.2 t empty plus a light load, kg (the brief asks for 19 to 21 metric tons). */
+			mass: 2e4
+		})
+	});
+	var LAYOUT = Object.freeze({
+		/** Reference line: the northbound carriageway the cab drives (DataSF 3psu-pn9h). */
+		edge: "c12553201",
+		/**
+		* Fillet radius used to round the reference polyline's 3.9 degree bend at a = 117. Small
+		* enough that the fillet moves the tracks under 6 cm from the curb strip's polyline.
+		*/
+		fillet: 120,
+		/**
+		* Track centres. The northbound median curb strip ends 9.70 m left of the centreline
+		* (half of the 14.7 m carriageway plus the 2.35 m strip, waterfront/curbs.mjs). The
+		* northbound car body then clears the strip's face by 33 cm on the straight and by at
+		* least 8 cm where its rear end swings out at the start of a crossover.
+		*/
+		nb: -11.4,
+		sb: -14.8,
+		/**
+		* Track ends (bumpers). South: 2.5 m clear of the Don Chee Way junction patch
+		* (street-markings.json n54151000). North: 3 m before the northbound median curb strip
+		* swings across the median into the Washington St node (route metre 393), and 7 m before
+		* the cab's guide line leaves the carriageway for that node (route metre 397).
+		*/
+		south: 86,
+		north: 390,
+		/** Each crossover is a cosine S-curve over this length (minimum radius 77 m). */
+		crossoverLength: 36,
+		/** Crossover start (south end, on the northbound track); both slope from nb (south) to sb (north). */
+		crossovers: Object.freeze({
+			south: 166,
+			north: 325
+		}),
+		/**
+		* Stub terminals, car centre positions. Each car arrives over the crossover onto the
+		* departure track, stops at the platform, changes ends and leaves the other way.
+		* South: the northbound track beside the median curb strip, at the Ferry Building
+		* (SFMTA stops s7283 and s4513, "The Embarcadero", a = 163 and 157).
+		* North: the southbound track at the Washington St southbound stop (SFMTA s4534, a = 373).
+		*/
+		terminals: Object.freeze({
+			south: Object.freeze({
+				a: 150,
+				stops: Object.freeze(["s7283", "s4513"]),
+				name: "Ferry Building",
+				platform: "curb"
+			}),
+			north: Object.freeze({
+				a: 372,
+				stops: Object.freeze(["s4534"]),
+				name: "Washington St",
+				platform: "island"
+			})
+		}),
+		/** The Washington St boarding island, west of the southbound track. */
+		island: Object.freeze({
+			a0: 363,
+			a1: 383,
+			inner: -16.25,
+			outer: -18.75,
+			height: .16
+		}),
+		/**
+		* Overhead: bracket-arm poles west of the southbound track, outside every drivable lane.
+		* Spaced about 30 m, moved where a street tree stands within 4.5 m (street-trees.json rows
+		* at a = 116 to 160 and 247 to 300, d = -20 to -23). The pole at a = 368.5 stands on the
+		* boarding island's back edge.
+		*/
+		poles: Object.freeze({
+			offset: -18.05,
+			at: Object.freeze([
+				94,
+				129,
+				155,
+				185.5,
+				216,
+				251.5,
+				277.6,
+				307.5,
+				338,
+				368.5
+			]),
+			wire: 5.6,
+			arm: 6.25
+		})
+	});
+	Object.freeze({
+		/** About 25 mph: an approximation for a historic car in a reserved median. */
+		lineSpeed: 11.2,
+		/** Through a crossover (trailing or facing), about 10 mph. */
+		crossoverSpeed: 4.5,
+		accel: 1.3,
+		/** Service braking plan, and the most the controller may use (track brakes). */
+		brake: 1.2,
+		emergency: 3,
+		/** Terminal dwell after the doors open, and door travel time, seconds. */
+		dwell: 17,
+		doorTime: 1.6,
+		/** Opening state: both cars stand at their terminals with this much dwell left. */
+		firstDeparture: 5,
+		/** Stand-off kept from anything ahead on the active rails. */
+		standoff: 2,
+		/** A vehicle's predicted position counts this far ahead in time, seconds. */
+		lookahead: Object.freeze([
+			0,
+			.8,
+			1.6,
+			2.4
+		])
+	});
+	Object.freeze([
+		"Track route and direction: SFMTA Muni Simple Routes F-in / F-out via DataSF 9exe-acju (public/tiles/sf/muni.json), ODC PDDL 1.0.",
+		"Stops: SFMTA Muni Stops via DataSF i28k-bkz6 (muni.json stops s7283, s4513, s4534), ODC PDDL 1.0.",
+		"Median and carriageways: DataSF street centrelines 3psu-pn9h (roads.json), as drawn by the game (curbs.mjs, neighborhood-curbs.mjs, street-markings.json).",
+		"Lateral check: USDA FSA NAIP orthophoto from the USGS National Map ImageServer USGSNAIPImagery, public domain (not shipped).",
+		"Car proportions: Market Street Railway, Muni car 1006 specifications (streetcar.org), read 2026-11-26. The geometry is original."
+	]);
+	//#endregion
+	//#region waterfront/streetcar/riders/platforms.mjs
+	var C = SPEC.car;
+	var HW = C.width / 2;
+	var K = (C.length - .3) / 14;
+	Object.freeze([Object.freeze({
+		lz: -4.7 * K,
+		half: .6 * K
+	}), Object.freeze({
+		lz: 0,
+		half: .62 * K
+	})]);
+	C.floor;
+	LAYOUT.island.height - (SPEC.railLift - SPEC.slabLift);
+	var row = (a0, step, count, d) => Array.from({ length: count }, (_, i) => [+(a0 + i * step).toFixed(3), d]);
+	Object.freeze({
+		south: Object.freeze({
+			id: "south",
+			name: "Ferry Building",
+			kind: "strip",
+			terminalA: LAYOUT.terminals.south.a,
+			departLeg: "nb",
+			arriveLeg: "sb",
+			track: LAYOUT.nb,
+			platSign: 1,
+			edge: LAYOUT.nb + HW + .33,
+			band: Object.freeze([-9.3, -7.8]),
+			along: Object.freeze([87, 232]),
+			boardDoor: 0,
+			alightDoor: 1,
+			laneIn: -7.82,
+			laneOut: -8.36,
+			queueLane: -8.36,
+			portal: 96,
+			portalDir: -1,
+			watch: 1,
+			far: Object.freeze({
+				portal: 230,
+				dir: 1,
+				laneIn: -8.36,
+				laneOut: -7.82
+			}),
+			queue: Object.freeze([
+				[0, -9.28],
+				[.8, -9.2],
+				[1.55, -9.2],
+				[2.3, -9.2],
+				[3.05, -9.2]
+			]),
+			slots: Object.freeze([...row(159.2, .8, 10, -8.9), ...row(159.6, .8, 10, -9.28)].sort((p, q) => p[0] - q[0])),
+			cluster: Object.freeze([...row(89, .8, 4, -8.55), ...row(89.4, .8, 4, -9.1)]),
+			target: 11
+		}),
+		north: Object.freeze({
+			id: "north",
+			name: "Washington St",
+			kind: "island",
+			terminalA: LAYOUT.terminals.north.a,
+			departLeg: "sb",
+			arriveLeg: "nb",
+			track: LAYOUT.sb,
+			platSign: -1,
+			edge: LAYOUT.island.inner,
+			band: Object.freeze([-18.3, -16.65]),
+			along: Object.freeze([363.9, 382.1]),
+			boardDoor: 1,
+			alightDoor: 0,
+			laneIn: -17.64,
+			laneOut: -18.22,
+			queueLane: -17.64,
+			portal: 381.6,
+			portalDir: 1,
+			watch: -1,
+			far: null,
+			queue: Object.freeze([
+				[0, -16.67],
+				[.8, -16.85],
+				[1.6, -16.85],
+				[2.4, -16.85],
+				[3.1, -16.85]
+			]),
+			slots: Object.freeze([...row(375.9, .8, 4, -16.75), ...row(376.3, .8, 4, -17.15)].sort((p, q) => p[0] - q[0])),
+			cluster: Object.freeze([...row(379.8, .75, 3, -16.8), ...row(380.15, .75, 3, -17.3)]),
+			target: 6
+		})
+	});
+	/**
+	* Absolute stone top of the drawn curb strips at (x, z), or null off the stone. Same formula as
+	* curbs.mjs curbGeometry (each segment's top is linear between its kerb and outer samples).
+	*/
+	function stoneTop(segments) {
+		const CELL = 8, grid = /* @__PURE__ */ new Map(), key = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
+		for (const seg of segments) {
+			const xs = [
+				seg.a.x,
+				seg.b.x,
+				seg.a.x + seg.a.nx * seg.width,
+				seg.b.x + seg.b.nx * seg.width
+			], zs = [
+				seg.a.z,
+				seg.b.z,
+				seg.a.z + seg.a.nz * seg.width,
+				seg.b.z + seg.b.nz * seg.width
+			];
+			for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) {
+				const k = i + "," + j, bin = grid.get(k);
+				if (bin) bin.push(seg);
+				else grid.set(k, [seg]);
+			}
+		}
+		return (x, z) => stoneTopIn(grid.get(key(x, z)), x, z);
+	}
+	var landmarks_default = {
+		version: 1,
+		landmarks: [
+			{
+				"id": "palace-of-fine-arts",
+				"model": "models/palace-of-fine-arts.glb",
+				"lat": 37.802923311185815,
+				"lon": -122.44840925561012,
+				"headingDeg": 84.44334179005355,
+				"scale": 1,
+				"replacesBuildingIds": [
+					"201006.0000986",
+					"201006.0000986-tower",
+					"201006.0006360",
+					"201006.0006456",
+					"201006.0156555",
+					"201006.0157252"
+				],
+				"source": "Original open rotunda and curved colonnades; placement from DataSF footprints, architectural form and dimensions from California Office of Historic Preservation. Collision parts in palace-of-fine-arts.json share the generated model geometry. Exhibition hall remains intact."
+			},
+			{
+				"id": "ferry-building",
+				"model": "models/ferry-building.glb",
+				"lat": 37.7954097,
+				"lon": -122.3936604,
+				"headingDeg": 233.8,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000058", "201006.0000058-tower"],
+				"collider": [
+					[101.38, 50.81],
+					[-101.21, 50.76],
+					[-101.22, 3.02],
+					[-100.93, 2.13],
+					[-22.49, 2.03],
+					[-22.52, -6.84],
+					[22.52, -7],
+					[22.56, 2.05],
+					[100.92, 2.01]
+				],
+				"source": "Origin = clock tower centre; footprint and heading from DataSF building footprints (ynuv-fyni) sf16_bldgid 201006.0000058. Clock nodes clock_*_N/E/S/W name MODEL-frame dials (N = front, -Z), not compass points; placed here they face N 233.8 (SW), E 323.8 (NW), S 53.8 (NE), W 143.8 (SE). See assets/blender/README.md."
+			},
+			{
+				"id": "r-evolution",
+				"model": "models/r-evolution.glb",
+				"lat": 37.794742,
+				"lon": -122.394502,
+				"headingDeg": 225.3,
+				"scale": 1,
+				"collider": [
+					[3.6, 0],
+					[3.12, 1.8],
+					[1.8, 3.12],
+					[0, 3.6],
+					[-1.8, 3.12],
+					[-3.12, 1.8],
+					[-3.6, 0],
+					[-3.12, -1.8],
+					[-1.8, -3.12],
+					[0, -3.6],
+					[1.8, -3.12],
+					[3.12, -1.8]
+				],
+				"source": "Embarcadero Plaza on the Market St axis, facing up Market (Wikipedia coordinate cross-checked against DataSF street centrelines). See assets/blender/README.md."
+			},
+			{
+				"id": "sutro-tower",
+				"model": "models/sutro-tower-v2.glb",
+				"lat": 37.7552405,
+				"lon": -122.452856,
+				"headingDeg": 0,
+				"scale": 1,
+				"replacesBuildingIds": [
+					"201006.0001431",
+					"201006.0009087",
+					"201006.0062170",
+					"201006.0077893",
+					"201006.0167582",
+					"201006.0168289"
+				],
+				"source": "Three-legged hourglass tower to published dimensions (297.8 m) and photographs: banded legs, two box crossbars, the white lattice ring, the crossarm and three masts (assets/blender/models/sutro_tower.py). Centre and leg bearings from the LiDAR crossarm footprints; replaces the probe's six records and draws each where the sim has it. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.755040810876125,
+					"lon": -122.45423821379217,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n32950000.1"
+				}
+			},
+			{
+				"id": "golden-gate-bridge",
+				"model": "models/golden-gate-span.glb",
+				"lat": 37.8139613,
+				"lon": -122.4778914,
+				"headingDeg": 354.4,
+				"scale": 1,
+				"source": "Bridge District span and tower dimensions, open stiffening truss, Fort Point Arch and Art Deco tower details. Original south tower placement checked against the Caltrans road centerline.",
+				"viewpoint": {
+					"lat": 37.81066524725909,
+					"lon": -122.47668513561506,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n51483000.0"
+				}
+			},
+			{
+				"id": "bay-bridge-west",
+				"model": "models/bay-bridge-west.glb",
+				"lat": 37.8032496,
+				"lon": -122.3723977,
+				"headingDeg": 40.38,
+				"scale": 1,
+				"source": "Interim far-visible silhouette of the west span: four towers, centre anchorage, double deck, cables. Axis = I-80 edge c14248000; piers where the DEM marks them; origin = mid eastern main span at sea level. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.80930407525294,
+					"lon": -122.37010293215977,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n34144000.0"
+				}
+			},
+			{
+				"id": "600-montgomery",
+				"model": "models/600-montgomery.glb",
+				"lat": 37.7951796,
+				"lon": -122.4027746,
+				"headingDeg": 350.83,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000687", "201006.0000687-tower"],
+				"source": "Interim shape: tapered four-sided tower with wings and spire (260 m), punched window rows on the sloping faces. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.79560991725228,
+					"lon": -122.40324655255971,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n24758000.4"
+				}
+			},
+			{
+				"id": "415-mission",
+				"model": "models/415-mission.glb",
+				"lat": 37.7897923,
+				"lon": -122.3969124,
+				"headingDeg": 315.04,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000548"],
+				"source": "Original geometry in assets/blender/models/mission_tower.py. 326 m tapered curtain wall, open metal crown and roof proportions from the architect’s section (https://www.chrisherringarchitect.com/hq-salesforce). Surveyed base and heading from the recovered landmark site.",
+				"viewpoint": {
+					"lat": 37.790112162619835,
+					"lon": -122.3978634604596,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n24530000.1"
+				}
+			},
+			{
+				"id": "coit-tower",
+				"model": "models/coit-tower.glb",
+				"lat": 37.8024296,
+				"lon": -122.4058474,
+				"headingDeg": 344.36,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0006230", "201006.0006230-tower"],
+				"source": "Interim shape: 64 m fluted column with its arcade and crown on the base building record. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.80267858763129,
+					"lon": -122.40583421079081,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "c12479001.R@0"
+				}
+			},
+			{
+				"id": "city-hall",
+				"model": "models/city-hall.glb",
+				"lat": 37.7792763,
+				"lon": -122.419228,
+				"headingDeg": 80.84,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000041", "201006.0000041-tower"],
+				"source": "Bakewell and Brown, 1915: rusticated base, Doric colonnades and pediments, light courts, drum, gilded dome and lantern (93.7 m), entrance steps, lamp standards and the Civic Center Plaza groves, built to photographs on the record footprint by assets/blender/models/city_hall.py (far tier city-hall_far.glb). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json.",
+				"viewpoint": {
+					"lat": 37.77837696430475,
+					"lon": -122.41966854857705,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n24459000.0"
+				}
+			},
+			{
+				"id": "grace-cathedral",
+				"model": "models/grace-cathedral.glb",
+				"lat": 37.7919349,
+				"lon": -122.4135202,
+				"headingDeg": 80.69,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000550", "201006.0000550-tower"],
+				"source": "Interim shape: nave and transept roofs on the record footprint, twin towers, rose window, fleche over the crossing (70 m). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.79149396663481,
+					"lon": -122.4140366934045,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n25091000.3"
+				}
+			},
+			{
+				"id": "dragon-gate",
+				"model": "models/dragon-gate.glb",
+				"lat": 37.7906646,
+				"lon": -122.4055804,
+				"headingDeg": 171.86,
+				"scale": 1,
+				"source": "Prop: the gate across Grant Ave just north of Bush St, portals facing south, spanning the building faces. Blank plaque, no characters. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.79107997501658,
+					"lon": -122.40524630792035,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n50225000.0"
+				}
+			},
+			{
+				"id": "sutro-baths",
+				"model": "models/sutro-baths.glb",
+				"lat": 37.7800396,
+				"lon": -122.5137568,
+				"headingDeg": 0,
+				"scale": 1,
+				"source": "Interim shape: the ruined pool walls and standing water on the DEM's basin shelf at Lands End. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.780801270390356,
+					"lon": -122.51184520154982,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n51559000.0"
+				}
+			},
+			{
+				"id": "mission-dolores",
+				"model": "models/mission-dolores.glb",
+				"lat": 37.7643661,
+				"lon": -122.4269351,
+				"headingDeg": 85.6,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0001563", "201006.0001563-tower"],
+				"source": "Interim shape: the basilica's record in stucco with a tile roof and a stepped Mission Revival front; the domed drum where the LiDAR finds 39 m. Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.76456694270865,
+					"lon": -122.4265332058677,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n25706000.3"
+				}
+			},
+			{
+				"id": "conservatory-of-flowers",
+				"model": "models/conservatory-of-flowers.glb",
+				"lat": 37.7726335,
+				"lon": -122.4602586,
+				"headingDeg": 175.24,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0001537", "201006.0001537-tower"],
+				"source": "Interim shape: the glasshouse on its record (white glazing bars), the glazed and ribbed dome over the centre (17 m). Site: assets/imports/fog-city-landmarks/source/assets/blender/data/landmark-sites.json; see assets/imports/fog-city-landmarks/README.md.",
+				"viewpoint": {
+					"lat": 37.77318517605653,
+					"lon": -122.45906769167898,
+					"source": "Nearest dry, supported, unobstructed authored SF sidewalk node at viewing distance; original geometry and road graph unchanged.",
+					"nodeId": "n27192000.1"
+				}
+			},
+			{
+				"id": "de-young",
+				"model": "models/de-young.glb",
+				"lat": 37.77148495,
+				"lon": -122.468703798,
+				"headingDeg": 138.44,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000063", "201006.0000063-tower"],
+				"source": "de Young Museum (Herzog & de Meuron, 2005): perforated and dimpled copper body on the city record, slot and inner courts with tree ferns and eucalyptus, the cafe canopy, the twisting Hamon Tower with its glazed observation floor, the entrance court and the Pool of Enchantment. Generator: assets/blender/models/de_young.py."
+			},
+			{
+				"id": "california-academy-of-sciences",
+				"model": "models/academy-of-sciences.glb",
+				"lat": 37.769826911,
+				"lon": -122.466101834,
+				"headingDeg": 318.086,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000017", "201006.0000017-tower"],
+				"source": "California Academy of Sciences (Renzo Piano, 2008): glass walls under the photovoltaic canopy, the living roof with seven mounds and porthole skylights, the glass-roofed piazza, the limestone African Hall wing, the stair to the Music Concourse. Generator: assets/blender/models/academy_of_sciences.py."
+			},
+			{
+				"id": "spreckels-temple-of-music",
+				"model": "models/spreckels-temple-of-music.glb",
+				"lat": 37.76984662,
+				"lon": -122.468610611,
+				"headingDeg": 48.16,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0006337", "201006.0006337-tower"],
+				"source": "Spreckels Temple of Music (1900): sandstone proscenium arch with a coffered half dome, Corinthian colonnades with balustrades, the stage. Generator: assets/blender/models/temple_of_music.py."
+			},
+			{
+				"id": "pier39-garage",
+				"model": "models/pier39-garage.glb",
+				"lat": 37.808113455,
+				"lon": -122.411650453,
+				"headingDeg": 351.035,
+				"scale": 1,
+				"replacesBuildingIds": ["201006.0000037:span:garage"],
+				"source": "Pier 39 parking garage (2550 Powell Street): open cast concrete decks behind square columns and cap blocks, timber guard bands with steel cables, chain-link and hedges at the street, the planted wall on Beach Street, ribbed stair towers, the whale mural tower on the Stockton plaza, the pedestrian bridge landing, the Beach Street entrance and the plaza exit, the roof deck with light poles and the ramp. Generator: assets/blender/models/pier39_garage.py; parked cars and the far tier: waterfront/pier39-garage/."
+			},
+			{
+				"id": "oracle-park",
+				"model": "models/oracle-park.glb",
+				"lat": 37.778374532,
+				"lon": -122.389911217,
+				"headingDeg": 0,
+				"scale": 1,
+				"replacesBuildingIds": [
+					"201006.0000003",
+					"201006.0000003-tower",
+					"201006.0168987"
+				],
+				"source": "Oracle Park, home of the San Francisco Giants (24 Willie Mays Plaza). The stadium is built in code by waterfront/ballpark/ (field, bowl, brick halls, clock towers, cove arcade, scoreboard, bottle and glove), which also replaces these three records. This model adds what the photographs show on it: the statue of Willie Mays, the ORACLE PARK roof sign and tower letters, the team band on the gate, the King Street banners, the Coca-Cola script on the bottle, the scoreboard clock, letters and flags, kayaks in McCovey Cove and the lights on the plaza palms. Origin = home plate, model axes = world axes; the root extras give the field level. Generator: assets/blender/models/oracle_park.py (far tier oracle-park_far.glb); layer: waterfront/oracle-park/."
+			}
+		]
+	};
+	Object.freeze({
+		id: "201006.0000855",
+		deckY: 3.06
+	});
+	["201006.0000524", "201006.0003757"].map((id) => id + "-tower");
+	Object.freeze({
+		naip: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer",
+		ferryTerminal: "https://www.sfport.com/about/news/expanded-downtown-ferry-terminal-opens",
+		southBasin: "https://www.federalregister.gov/documents/2016/07/06/2016-15875/takes-of-marine-mammals-incidental-to-specified-activities-taking-marine-mammals-incidental-to-the",
+		bulkheadStyles: "https://www.bcdc.ca.gov/wp-content/uploads/sites/354/2024/05/SFWSAP_ADA.pdf",
+		pier28: "https://noehill.com/sf/landmarks/poi_pier_28.asp",
+		historicDistrict: "https://ohp.parks.ca.gov/ListedResources/Detail/N2325",
+		ferryBuildingPhoto: "https://www.loc.gov/item/2013630363/"
+	});
+	Object.freeze({
+		source: "USDA FSA NAIP natural colour, USGS USGSNAIPImagery ImageServer exportImage, public domain (US Government work)",
+		crops: Object.freeze([
+			Object.freeze({
+				bounds: Object.freeze([
+					-150,
+					-150,
+					950,
+					950
+				]),
+				metres: .6,
+				sha256: "2e08747e4eec8dbd1eb3ac61eca0212a32ab2e6468e596be494f6d6679b8e86a"
+			}),
+			Object.freeze({
+				bounds: Object.freeze([
+					150,
+					850,
+					950,
+					2050
+				]),
+				metres: .6,
+				sha256: "2d5301e8e0d0c931f06e61dd7315519eb21359c746234369fdd7c89b8b44065c"
+			}),
+			Object.freeze({
+				bounds: Object.freeze([
+					500,
+					1540,
+					840,
+					1960
+				]),
+				metres: .3,
+				sha256: "298c8f53aed3171d9460d71b7c0d244430f4106d498d82e5b2a4cbc0bb734757"
+			})
+		])
+	});
+	var pts = (a) => Object.freeze(a.map((p) => Object.freeze(p)));
+	Object.freeze({
+		building: "201006.0000146",
+		deckY: 3.46,
+		polygon: pts([
+			[-133.4, -183.6],
+			[-123.4, -184],
+			[44.6, -307.2],
+			[49.8, -307.2],
+			[71.8, -278],
+			[72.2, -274.4],
+			[25.8, -238.8],
+			[-13.8, -199.6],
+			[-63, -163.2],
+			[-56.6, -154.4],
+			[-87.8, -131.2],
+			[-83.8, -126.4],
+			[-97, -118],
+			[-131.4, -165.2],
+			[-136.2, -180.4]
+		]),
+		landEdges: Object.freeze([
+			[12, 13],
+			[13, 14],
+			[14, 0]
+		])
+	});
+	Object.freeze([
+		Object.freeze({
+			id: "rincon",
+			name: "Herb Caen Way, Pier 14 to Rincon Park",
+			method: "traced",
+			accuracyM: 1,
+			line: pts([
+				[185.7, 242.1],
+				[210, 269.9],
+				[232.2, 292.3],
+				[254, 316.3],
+				[265.9, 327.9],
+				[282.1, 345.8],
+				[295.3, 360.2],
+				[310.9, 376.5],
+				[319.3, 385.2],
+				[328.1, 393.6],
+				[333.9, 400.5],
+				[367, 434.8],
+				[392.3, 463],
+				[403.1, 479.4],
+				[410.6, 496.3],
+				[414.1, 507.1],
+				[420.8, 519.1],
+				[424.9, 525.4]
+			])
+		}),
+		Object.freeze({
+			id: "brannan",
+			name: "Pier 30-32 south edge and Brannan Street Wharf",
+			method: "traced",
+			accuracyM: 1.5,
+			line: pts([
+				[568, 1105.1],
+				[557.6, 1107.4],
+				[550.5, 1108.9],
+				[544.9, 1116.8],
+				[536.8, 1136.2],
+				[537, 1145.9],
+				[539.3, 1179.2],
+				[540.1, 1192.8],
+				[542.5, 1216],
+				[547.2, 1278.2],
+				[549.3, 1289],
+				[550.4, 1302.8],
+				[552.8, 1317.7],
+				[555, 1344]
+			])
+		}),
+		Object.freeze({
+			id: "south-beach",
+			name: "South Beach Harbor promenade",
+			method: "hand",
+			accuracyM: 1.5,
+			line: pts([
+				[528.5, 1562],
+				[532.2, 1625],
+				[535.9, 1690],
+				[539.5, 1750],
+				[544.2, 1832]
+			])
+		})
+	]);
+	Object.freeze({
+		building: "201006.0000058",
+		apronM: 8,
+		decks: Object.freeze([
+			Object.freeze({
+				id: "ferry-bayside",
+				name: "Bayside apron and Ferry Plaza",
+				polygon: pts([
+					[-15.39, -101.8],
+					[-8.93, -106.52],
+					[60.7, -11.3],
+					[182.9, -79.3],
+					[217.9, -32.9],
+					[120, 65.7],
+					[104.22, 61.72]
+				]),
+				landEdges: Object.freeze([[5, 6], [6, 0]])
+			}),
+			Object.freeze({
+				id: "ferry-south-basin",
+				name: "Embarcadero Plaza and East Bayside Promenade (Gates E, F, G)",
+				polygon: pts([
+					[104.22, 61.72],
+					[120, 65.7],
+					[134.5, 86.5],
+					[156.7, 116.8],
+					[166.4, 109.7],
+					[173.7, 119.8],
+					[164.05, 126.85],
+					[186.5, 157.5],
+					[194.6, 151.6],
+					[201.7, 161.3],
+					[193.6, 167.2],
+					[196, 172],
+					[194.5, 177.5],
+					[190, 179],
+					[185.5, 177.5],
+					[173.57, 155.92],
+					[135.4, 115.2],
+					[115.7, 129.6],
+					[117.24, 132.29],
+					[103.28, 142.51],
+					[97.49, 146.75],
+					[87.99, 135.3],
+					[70.59, 118.29],
+					[66.19, 107.88],
+					[61.25, 93.18],
+					[65.71, 89.92]
+				]),
+				landEdges: Object.freeze([
+					[0, 1],
+					[15, 16],
+					[16, 17],
+					[17, 18],
+					[18, 19],
+					[19, 20],
+					[20, 21],
+					[21, 22],
+					[22, 23],
+					[23, 24],
+					[24, 25],
+					[25, 0]
+				])
+			}),
+			Object.freeze({
+				id: "gate-b-landing",
+				name: "North promenade at Gate B",
+				kind: "landing",
+				polygon: pts([
+					[-61.4, -80.4],
+					[-13.4, -116],
+					[-7.4, -118],
+					[-2.2, -112.4],
+					[-5, -108.8],
+					[-8.93, -106.52],
+					[-15.39, -101.8],
+					[-54.49, -72.6]
+				]),
+				landEdges: Object.freeze([
+					[5, 6],
+					[6, 7],
+					[7, 0]
+				])
+			})
+		]),
+		/** WETA's outdoor amphitheater, centered near the organizer's pin for Echoes. Tier sizes are visual estimates. */
+		plaza: Object.freeze({
+			x: 110.98,
+			z: 103.22,
+			yaw: -.93,
+			name: "WETA Plaza",
+			plan: "https://www.sfport.com/media/9504/download",
+			photo: "https://www.bigartloop.org/echoes-a-voice-from-uncharted-waters"
+		}),
+		/**
+		* Ferry gates: a gangway from the deck edge to a float. Floats: centre, bearing of the long
+		* axis, length, width. canopy: a shelter over the float.
+		*/
+		gates: Object.freeze([
+			Object.freeze({
+				id: "gate-b",
+				name: "Gate B",
+				gangway: pts([[-4.8, -115.5], [19.8, -133.4]]),
+				float: Object.freeze({
+					x: 35.2,
+					z: -143.8,
+					bearing: 54,
+					length: 41,
+					width: 9
+				}),
+				canopy: true
+			}),
+			Object.freeze({
+				id: "north-1",
+				name: "north basin berth",
+				gangway: pts([[97.1, -31.4], [90, -46]]),
+				float: Object.freeze({
+					x: 96.2,
+					z: -59.8,
+					bearing: 37,
+					length: 32,
+					width: 5
+				}),
+				canopy: false
+			}),
+			Object.freeze({
+				id: "north-2",
+				name: "north basin berth",
+				gangway: pts([[151.4, -60], [147, -77]]),
+				float: Object.freeze({
+					x: 156.4,
+					z: -86.6,
+					bearing: 65,
+					length: 34,
+					width: 5
+				}),
+				canopy: false
+			}),
+			Object.freeze({
+				id: "gate-e",
+				name: "Gate E",
+				gangway: pts([[131.5, 82], [160.5, 61.5]]),
+				float: Object.freeze({
+					x: 175.3,
+					z: 50.4,
+					bearing: 53.8,
+					length: 34,
+					width: 7
+				}),
+				canopy: true,
+				building: "201006.0008789"
+			}),
+			Object.freeze({
+				id: "gate-f",
+				name: "Gate F",
+				gangway: pts([[170.05, 114.75], [198.3, 98]]),
+				float: Object.freeze({
+					x: 217.6,
+					z: 83.6,
+					bearing: 60.2,
+					length: 44,
+					width: 8
+				}),
+				canopy: true
+			}),
+			Object.freeze({
+				id: "gate-g",
+				name: "Gate G",
+				gangway: pts([[198.15, 156.45], [228, 137]]),
+				float: Object.freeze({
+					x: 247,
+					z: 124,
+					bearing: 59.7,
+					length: 44,
+					width: 8.4
+				}),
+				canopy: true
+			})
+		]),
+		/**
+		* Flagpoles on the roof behind the street front (Library of Congress photo, LC-DIG-highsm-20935),
+		* in the landmark model's frame (glTF: +x the north-west end, -z the street front, metres).
+		*/
+		flags: pts([
+			[
+				-16,
+				20.6,
+				-5.2
+			],
+			[
+				16,
+				20.6,
+				-5.2
+			],
+			[
+				-46,
+				14.75,
+				4
+			],
+			[
+				46,
+				14.75,
+				4
+			],
+			[
+				-86,
+				14.75,
+				4
+			],
+			[
+				86,
+				14.75,
+				4
+			]
+		])
+	});
+	Object.freeze({
+		root: Object.freeze([192.3, 226.2]),
+		end: Object.freeze([349.2, 110.8]),
+		widthM: 5.5,
+		endRadiusM: 5.6,
+		accuracyM: 1.5
+	});
+	Object.freeze([
+		Object.freeze({
+			id: "pier-26",
+			label: "PIER 26",
+			building: "201006.0000040",
+			built: "1912-1913",
+			style: "mission",
+			front: pts([[531.06, 751.84], [519.83, 704.03]]),
+			sides: Object.freeze([pts([[750.32, 684.39], [531.06, 751.84]]), pts([[551.83, 693.15], [735.84, 637.27]])])
+		}),
+		Object.freeze({
+			id: "pier-28",
+			label: "PIER 28",
+			building: "201006.0000149",
+			built: "1912-1913",
+			style: "mission",
+			front: pts([[552.13, 855.14], [544.8, 819.14]]),
+			sides: Object.freeze([pts([[749.55, 813], [556.69, 853.22]]), pts([[580.92, 812.55], [742.49, 779.58]])])
+		}),
+		Object.freeze({
+			id: "pier-38",
+			label: "PIER 38",
+			building: "201006.0000054",
+			built: "1908-1909 (bulkhead later)",
+			style: "mediterranean",
+			frontOffset: .65,
+			front: pts([
+				[509.49, 1509.97],
+				[505.25, 1450],
+				[506, 1430],
+				[508.2, 1413.95]
+			]),
+			sides: Object.freeze([pts([[790.58, 1434.56], [518.67, 1455.63]]), pts([[521.02, 1421.59], [712.16, 1406.78]])])
+		}),
+		Object.freeze({
+			id: "pier-40",
+			label: "PIER 40",
+			building: "201006.0000373",
+			built: "1908-1909",
+			style: null,
+			apron: false,
+			front: null,
+			sides: Object.freeze([pts([[717.4, 1541.19], [589.29, 1550.76]]), pts([[586.73, 1517.58], [714.77, 1508.07]])])
+		})
+	]);
+	Object.freeze([Object.freeze({
+		id: "pier-30-32",
+		name: "Pier 30-32",
+		polygon: pts([
+			[632, 903],
+			[809, 898.8],
+			[817.5, 1100],
+			[632, 1107]
+		]),
+		landEdges: Object.freeze([[3, 0]]),
+		level: Object.freeze([612, 1e3]),
+		accuracyM: 2
+	}), Object.freeze({
+		id: "pier-40-deck",
+		name: "Pier 40",
+		polygon: pts([
+			[521, 1513.5],
+			[760, 1496],
+			[763, 1540],
+			[524, 1557]
+		]),
+		landEdges: Object.freeze([[3, 0]]),
+		level: Object.freeze([512, 1535]),
+		accuracyM: 2
+	})]);
+	Object.freeze([
+		Object.freeze({
+			id: "rincon-north-bed",
+			name: "Rincon Park north planting",
+			polygon: pts([
+				[273.25, 351.25],
+				[278.75, 353.5],
+				[286, 360.25],
+				[291.75, 369],
+				[295.5, 377],
+				[298, 389.5],
+				[301.25, 408],
+				[303.75, 421.75],
+				[305.75, 431.25],
+				[307.75, 437.25],
+				[303.5, 434.5],
+				[300, 427],
+				[296.75, 417.25],
+				[294, 406.25],
+				[289.25, 394.75],
+				[284.75, 384.25],
+				[280.25, 374.25],
+				[275, 363.5]
+			])
+		}),
+		Object.freeze({
+			id: "rincon-oval",
+			name: "Cupid’s Span lawn",
+			polygon: pts([
+				[305.75, 382],
+				[306.75, 387.75],
+				[311.25, 394],
+				[317.75, 401],
+				[324, 405.25],
+				[327.5, 411],
+				[334, 414.25],
+				[337.25, 420],
+				[343.25, 422.25],
+				[348, 426],
+				[351.75, 431.5],
+				[354.25, 437],
+				[356.25, 444.25],
+				[359.75, 450],
+				[364.5, 454.25],
+				[364.75, 460.75],
+				[363.75, 466.25],
+				[362.25, 471],
+				[356.25, 470.25],
+				[349.25, 468.5],
+				[341.5, 465],
+				[333.5, 459.75],
+				[325.75, 453],
+				[319.75, 446],
+				[314.75, 438],
+				[310.5, 428.75],
+				[307.25, 418.25],
+				[305.25, 408.25],
+				[304.5, 397.75],
+				[304.5, 389.5]
+			])
+		}),
+		Object.freeze({
+			id: "rincon-path-bed",
+			name: "Rincon Park path planting",
+			polygon: pts([
+				[311.25, 438.5],
+				[316.25, 447.75],
+				[324.25, 457.5],
+				[333.25, 464.5],
+				[343.5, 470.5],
+				[358, 476],
+				[354.5, 479.75],
+				[351, 483.25],
+				[344, 480.25],
+				[337.5, 479],
+				[328, 476],
+				[321.25, 472.75],
+				[316.5, 470.25]
+			])
+		}),
+		Object.freeze({
+			id: "rincon-round",
+			name: "Rincon Park restaurant lawn",
+			polygon: pts([
+				[362.25, 487],
+				[365.75, 483.5],
+				[372, 480.5],
+				[377.25, 479],
+				[382.75, 479.25],
+				[387.5, 480.5],
+				[391.75, 483.25],
+				[394.75, 487],
+				[397.25, 492.75],
+				[398, 498.5],
+				[397.5, 505.5],
+				[396.75, 510],
+				[395.25, 508.5],
+				[390.75, 499.75],
+				[380.75, 505.25],
+				[376.75, 498.75],
+				[368, 504.5],
+				[367.75, 508.5],
+				[362.25, 511.75],
+				[360.5, 513],
+				[357.5, 506.5],
+				[356.5, 502],
+				[356.75, 497],
+				[358.5, 492.25]
+			])
+		}),
+		Object.freeze({
+			id: "brannan-lawn",
+			name: "Brannan Street Wharf lawn",
+			polygon: pts([
+				[523.5, 1212.75],
+				[534.5, 1212.75],
+				[534.75, 1231.25],
+				[535, 1248],
+				[533.25, 1255.25],
+				[534, 1257],
+				[538.75, 1257.25],
+				[539, 1290.25],
+				[539.5, 1316],
+				[539, 1321.75],
+				[537.5, 1325.75],
+				[535, 1328.75],
+				[531.75, 1330.25],
+				[527.25, 1331],
+				[523.25, 1330.5],
+				[520, 1329],
+				[517.75, 1326.5],
+				[516.5, 1322.75],
+				[516.5, 1317],
+				[517.25, 1302],
+				[519, 1284],
+				[520, 1264.25],
+				[521, 1245.75],
+				[522.25, 1228.25]
+			])
+		})
+	]);
+	Object.freeze({
+		name: "South Beach Harbor",
+		docks: Object.freeze([
+			pts([[536, 1613.6], [782, 1595]]),
+			pts([[540, 1665], [780, 1649]]),
+			pts([[542, 1715], [784, 1696]]),
+			pts([[544, 1758.5], [786, 1743]]),
+			pts([[550, 1799], [790, 1782]]),
+			pts([[552, 1838], [785, 1824]]),
+			pts([[554, 1874], [753, 1860]])
+		]),
+		headwalk: pts([[533.5, 1592], [549.5, 1900]]),
+		walkway: pts([[550, 1903], [736, 1890]]),
+		breakwater: pts([
+			[815, 1565],
+			[815, 1825],
+			[750, 1922]
+		]),
+		slipPitchM: 4.6,
+		occupancy: .86,
+		sailShare: .72
+	});
+	Object.freeze([
+		Object.freeze({
+			id: "201006.0009288",
+			kind: "replaced",
+			note: "Gate B gangway and covered float were exported as a solid waterfront office building."
+		}),
+		Object.freeze({
+			id: "201006.0000874-tower",
+			kind: "phantom",
+			note: "Pier 24 Annex: a 70 m block from the lidar return of the Bay Bridge deck above a 10 m shed."
+		}),
+		Object.freeze({
+			id: "201006.0000040-tower",
+			kind: "phantom",
+			note: "Pier 26: a 68 m block from the lidar return of the Bay Bridge deck above a 15 m shed."
+		}),
+		Object.freeze({
+			id: "201006.0005521",
+			kind: "stale",
+			note: "A 9.5 m building standing in the south basin; the 2022 photo shows open water between Gates E and F (Pier 2 was removed for Gate F)."
+		}),
+		Object.freeze({
+			id: "201006.0008789",
+			kind: "replaced",
+			note: "Gate E gangway and float drawn as a 9.4 m solid box; this module draws the gangway, float and canopy."
+		})
+	]);
+	Object.freeze([
+		Object.freeze({
+			id: "ballpark",
+			owner: "waterfront/ballpark",
+			kind: "south-of",
+			z: 1840,
+			note: "Oracle Park, the Portwalk and McCovey Cove."
+		}),
+		Object.freeze({
+			id: "cupids-span",
+			owner: "waterfront/sights/rincon.js",
+			kind: "circle",
+			x: 324.1,
+			z: 440.5,
+			r: 20,
+			note: "Cupid's Span in Rincon Park (photo position)."
+		}),
+		Object.freeze({
+			id: "promenade-ribbon",
+			owner: "waterfront/public-art",
+			kind: "line-south-start",
+			note: "The Promenade Ribbon starts at the Ferry Building south end; this module stays on the bay side."
+		})
+	]);
+	Object.freeze([
+		Object.freeze(["n24550000", "Ferry Building"]),
+		Object.freeze(["n24546000", "Rincon Park"]),
+		Object.freeze(["n23604000", "Pier 26"]),
+		Object.freeze(["n23597000", "Brannan Street Wharf"]),
+		Object.freeze(["n23592000", "South Beach Harbor"])
+	]);
+	Number.isFinite;
+	/** The Ferry Building placement from content/landmarks.json: origin, rotation and its model->world map. */
+	function ferryTransform(doc = landmarks_default) {
+		const e = (doc?.landmarks ?? []).find((l) => l.id === "ferry-building");
+		if (!e) return null;
+		const o = toLocal(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+		return {
+			x: o.x,
+			z: o.z,
+			headingDeg: e.headingDeg,
+			rotationY: th,
+			toWorld: (mx, mz) => [o.x + mx * c + mz * s, o.z - mx * s + mz * c]
+		};
+	}
+	var FORECOURT = Object.freeze({
+		/** The route edge whose east (plaza-side) strips front the building. */
+		edge: "c12553201",
+		/** Apron width behind the strip (metres), and rows across it (every 0.25 m, so it follows the ground). */
+		run: 4,
+		rows: 16,
+		/** The far edge sits this far above the drawn ground (no z-fight with the plaza). */
+		lift: .01,
+		/** End taper along the kerb, metres (0.375 m over 1.5 m: no step over 2.5 cm in 10 cm). */
+		taper: 1.5,
+		/** Columns along the kerb, metres apart (so the far edge follows the ground there too). */
+		step: 1.25,
+		/**
+		* Ferry Building frame (south-waterfront/plan.mjs ferryTransform): x along the street face, north
+		* positive; depth out from the face, negative in front of it. The building spans x = ±93.6. The
+		* forecourt keeps 8 m of plaza past each end; the strips' back edges lie 17 to 22 m out.
+		*/
+		span: Object.freeze([-102, 102]),
+		depth: Object.freeze([-34, -6]),
+		/** Ferry face plane (ferry-arcade-foot.mjs facadeZ). */
+		face: 2.1
+	});
+	/** A point in the Ferry Building frame: [x along the face, depth from the face]. */
+	function ferryLocal(x, z, ferry = ferryTransform()) {
+		const c = Math.cos(ferry.rotationY), s = Math.sin(ferry.rotationY);
+		return [(x - ferry.x) * c - (z - ferry.z) * s, (x - ferry.x) * s + (z - ferry.z) * c - FORECOURT.face];
+	}
+	/**
+	* The route strips that front the forecourt, in kerb order: strips of FORECOURT.edge whose outward
+	* normal points at the building and whose back edge lies in the forecourt box. ground(x, z) is the
+	* drawn ground; a strip whose top is not at least 3 cm above the ground behind it is left out.
+	*/
+	function forecourtStrips(segments, ground, ferry = ferryTransform()) {
+		const out = [];
+		for (const seg of segments) {
+			if (seg.edge !== FORECOURT.edge) continue;
+			const { a, b, width } = seg;
+			const mx = (a.x + b.x) / 2 + a.nx * width, mz = (a.z + b.z) / 2 + a.nz * width;
+			const [lx, depth] = ferryLocal(mx, mz, ferry);
+			const [, inward] = ferryLocal(mx + a.nx, mz + a.nz, ferry);
+			if (inward <= depth || lx < FORECOURT.span[0] || lx > FORECOURT.span[1] || depth < FORECOURT.depth[0] || depth > FORECOURT.depth[1]) continue;
+			if ((a.outerY + b.outerY) / 2 + .16 - ground(mx + a.nx * .3, mz + a.nz * .3) < .03) continue;
+			out.push(seg);
+		}
+		return out.sort((p, q) => (p.a.s ?? 0) - (q.a.s ?? 0));
+	}
+	/**
+	* The apron behind the given strips, with an end taper at each end of every continuous run.
+	* Returns grid patches: { rows: [[{x, z, y, along, across}, ...], ...] } — each patch is a list of
+	* columns along the kerb, each column a list of points from the strip's back edge outward.
+	*/
+	function forecourtApron(strips, ground) {
+		const { run, rows, lift, taper } = FORECOURT;
+		const column = (bx, bz, top, nx, nz, s, width) => {
+			const l = Math.hypot(nx, nz) || 1;
+			nx /= l;
+			nz /= l;
+			const out = [{
+				x: bx - nx * .03,
+				z: bz - nz * .03,
+				y: top - .004,
+				along: s,
+				across: width - .03
+			}];
+			for (let i = 0; i <= rows; i++) {
+				const t = i / rows, x = bx + nx * run * t, z = bz + nz * run * t;
+				const floor = ground(x, z) + lift;
+				out.push({
+					x,
+					z,
+					y: Math.max(floor, top * (1 - t) + floor * t),
+					along: s,
+					across: width + run * t
+				});
+			}
+			return out;
+		};
+		const at = (seg, f) => {
+			const { a, b, width } = seg, sa = a.s ?? 0, sb = b.s ?? sa + seg.len;
+			const ax = a.x + a.nx * width, az = a.z + a.nz * width, bx = b.x + b.nx * width, bz = b.z + b.nz * width;
+			return column(ax + (bx - ax) * f, az + (bz - az) * f, a.outerY + (b.outerY - a.outerY) * f + CURB_HEIGHT, a.nx + (b.nx - a.nx) * f, a.nz + (b.nz - a.nz) * f, sa + (sb - sa) * f, width);
+		};
+		const patches = [];
+		let current = null, last = null;
+		const close = () => {
+			if (!current) return;
+			for (const [col, sign, u] of [[
+				current.cols[0],
+				-1,
+				current.u0
+			], [
+				current.cols.at(-1),
+				1,
+				current.u1
+			]]) {
+				const ux = sign * u[0], uz = sign * u[1];
+				const far = col.map((p) => ({
+					x: p.x + ux * taper,
+					z: p.z + uz * taper,
+					along: p.along + sign * taper,
+					across: p.across
+				}));
+				for (const p of far) p.y = ground(p.x, p.z) + lift;
+				patches.push({
+					cols: sign < 0 ? [far, col] : [col, far],
+					taper: true
+				});
+			}
+			patches.push({
+				cols: current.cols,
+				taper: false
+			});
+			current = null;
+		};
+		for (const seg of strips) {
+			const { a, b } = seg;
+			if (!(last && Math.hypot(last.b.x - a.x, last.b.z - a.z) < 1e-6)) close();
+			const len = Math.hypot(b.x - a.x, b.z - a.z), pieces = Math.max(1, Math.ceil(len / FORECOURT.step));
+			if (!current) current = {
+				cols: [at(seg, 0)],
+				u0: [(b.x - a.x) / len, (b.z - a.z) / len]
+			};
+			for (let k = 1; k <= pieces; k++) current.cols.push(at(seg, k / pieces));
+			current.u1 = [(b.x - a.x) / len, (b.z - a.z) / len];
+			last = seg;
+		}
+		close();
+		return patches;
+	}
+	/**
+	* Vertex arrays for the apron patches: position, slab (metres along the kerb, across from it: the
+	* curb view's concrete pattern carries on from the strip) and part (the same finish as the front sidewalk). Upload with
+	* BufferGeometry position/slab/part/index, then computeVertexNormals.
+	*/
+	function forecourtGeometry(patches) {
+		const positions = [], slab = [], part = [], indices = [];
+		for (const { cols } of patches) {
+			const n = cols[0].length, start = positions.length / 3;
+			for (const col of cols) for (const p of col) {
+				positions.push(p.x, p.y, p.z);
+				slab.push(p.along, p.across);
+				part.push(-5);
+			}
+			for (let c = 0; c + 1 < cols.length; c++) for (let r = 0; r + 1 < n; r++) {
+				const i = start + c * n + r, j = i + n;
+				const ax = cols[c][r].x, az = cols[c][r].z, bx = cols[c + 1][r].x, bz = cols[c + 1][r].z, cx = cols[c][r + 1].x, cz = cols[c][r + 1].z;
+				if ((bx - ax) * (cz - az) - (bz - az) * (cx - ax) < 0) indices.push(i, j, i + 1, i + 1, j, j + 1);
+				else indices.push(i, i + 1, j, i + 1, j + 1, j);
+			}
+		}
+		return {
+			positions: new Float32Array(positions),
+			slab: new Float32Array(slab),
+			part: new Float32Array(part),
+			indices: positions.length / 3 > 65535 ? new Uint32Array(indices) : new Uint16Array(indices)
+		};
+	}
+	/** Height of the apron at (x, z), or null off it: the same triangles the walker stands on. */
+	function apronHeight(geometry, cell = 4) {
+		const { positions: p, indices } = geometry, grid = /* @__PURE__ */ new Map();
+		for (let k = 0; k < indices.length; k += 3) {
+			const [i, j, l] = [
+				indices[k] * 3,
+				indices[k + 1] * 3,
+				indices[k + 2] * 3
+			];
+			const tri = [
+				p[i],
+				p[i + 1],
+				p[i + 2],
+				p[j],
+				p[j + 1],
+				p[j + 2],
+				p[l],
+				p[l + 1],
+				p[l + 2]
+			];
+			for (let cx = Math.floor(Math.min(p[i], p[j], p[l]) / cell); cx <= Math.floor(Math.max(p[i], p[j], p[l]) / cell); cx++) for (let cz = Math.floor(Math.min(p[i + 2], p[j + 2], p[l + 2]) / cell); cz <= Math.floor(Math.max(p[i + 2], p[j + 2], p[l + 2]) / cell); cz++) {
+				const key = cx + "," + cz, bin = grid.get(key);
+				if (bin) bin.push(tri);
+				else grid.set(key, [tri]);
+			}
+		}
+		return (x, z) => {
+			let best = null;
+			for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of grid.get(Math.floor(x / cell) + "," + Math.floor(z / cell)) ?? []) {
+				if (x < Math.min(ax, bx, cx) - 1e-6 || x > Math.max(ax, bx, cx) + 1e-6 || z < Math.min(az, bz, cz) - 1e-6 || z > Math.max(az, bz, cz) + 1e-6) continue;
+				const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+				if (Math.abs(d) < 1e-12) continue;
+				const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, w = 1 - u - v;
+				if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+				const y = u * ay + v * by + w * cy;
+				if (best === null || y > best) best = y;
+			}
+			return best;
+		};
+	}
+	/** Prepare once before the first suspension and market poses, then draw this same geometry. */
+	function createForecourt(curbs, ground, curbTop) {
+		const ferry = ferryTransform();
+		const strips = forecourtStrips(curbs.segments, ground, ferry);
+		const patches = forecourtApron(strips, ground);
+		const geometry = forecourtGeometry(patches);
+		if (!strips.length) return {
+			strips,
+			geometry,
+			height: () => null,
+			tireHeight: () => null
+		};
+		const sample = apronHeight(geometry, 1);
+		const nx = Math.sin(ferry.rotationY), nz = Math.cos(ferry.rotationY);
+		const nearby = (x, z) => Math.abs(x - ferry.x) < 120 && Math.abs(z - ferry.z) < 120;
+		const height = (x, z) => nearby(x, z) ? sample(x, z) : null;
+		const roadLift = .205;
+		const columns = patches.filter((p) => !p.taper).flatMap((p) => p.cols);
+		const local = (p) => ferryLocal(p.x, p.z, ferry);
+		const first = local(columns[0][1])[0], last = local(columns.at(-1)[1])[0];
+		const nearDepth = Math.min(...strips.map((s) => Math.min(local(s.a)[1], local(s.b)[1])));
+		const farDepth = Math.min(...columns.map((c) => local(c.at(-1))[1]));
+		function tireHeight(x, z) {
+			if (!nearby(x, z)) return null;
+			const depth = (x - ferry.x) * nx + (z - ferry.z) * nz - FORECOURT.face;
+			if (depth < nearDepth || depth >= FORECOURT.taper) return null;
+			const along = (x - ferry.x) * nz - (z - ferry.z) * nx;
+			const weight = Math.min(1, 1 + Math.min(along - first, last - along, -depth) / FORECOURT.taper);
+			if (weight <= 0) return null;
+			const stone = curbTop(x, z);
+			if (stone != null && curbTop(x - nx * .12, z - nz * .12) == null) return null;
+			const y = stone ?? sample(x, z);
+			if (y == null && depth < farDepth) return null;
+			const offset = (y == null ? 0 : y - ground(x, z)) - roadLift;
+			return weight === 1 ? offset : weight * offset + (1 - weight) * curbs.contact(x, z);
+		}
+		return {
+			strips,
+			geometry,
+			height,
+			tireHeight
+		};
+	}
+	Object.freeze([
+		"surface",
+		"route",
+		"world",
+		"curbs",
+		"traffic"
+	]);
+	Object.freeze(["frame", "band"]);
+	var SPECIAL = Object.freeze({
+		undefined: void 0,
+		NaN: NaN,
+		Infinity: Infinity,
+		"-Infinity": -Infinity,
+		"-0": -0
+	});
+	/** The data encodeGraph wrote, made anew; `attach(name, argument)` gives what stands at a marker. */
+	function decodeGraph(doc, attach = () => void 0) {
+		const defs = /* @__PURE__ */ new Map();
+		const fill = (body, out) => {
+			if (Array.isArray(body)) for (const e of body) out.push(walk(e));
+			else for (const k of Object.keys(body)) out[k] = walk(body[k]);
+			return out;
+		};
+		const walk = (v) => {
+			if (v === null || typeof v !== "object") return v;
+			if (Array.isArray(v)) return fill(v, []);
+			if ("$v" in v) return SPECIAL[v.$v];
+			if ("$ref" in v) return defs.get(v.$ref);
+			if ("$def" in v) {
+				const out = Array.isArray(v.$) ? [] : {};
+				defs.set(v.$def, out);
+				return fill(v.$, out);
+			}
+			for (const k of Object.keys(v)) if (k.startsWith("$")) return attach(k, v[k]);
+			return fill(v, {});
+		};
+		return walk(doc);
+	}
+	/**
+	* The tops of the decks people walk on, where the record gives them: its lattice's nearest point
+	* (rows of [iz, ix, top, count, top, count, ...] at `cell` m: from ix on, `count` points in a row
+	* at each top), else null. The game asks its south waterfront (south-waterfront/index.js
+	* deckHeight), which is part of its page; the exporter read that every `cell` m.
+	*/
+	function deckLattice(decks) {
+		const rows = /* @__PURE__ */ new Map(), cell = decks?.cell ?? 1;
+		for (const [iz, ix, ...runs] of decks?.rows ?? []) {
+			let length = 0;
+			for (let k = 1; k < runs.length; k += 2) length += runs[k];
+			if (!rows.has(iz)) rows.set(iz, []);
+			rows.get(iz).push({
+				from: ix,
+				to: ix + length,
+				runs
+			});
+		}
+		return (x, z) => {
+			const row = rows.get(Math.round(z / cell));
+			if (!row) return null;
+			const ix = Math.round(x / cell);
+			for (const { from, to, runs } of row) {
+				if (ix < from || ix >= to) continue;
+				for (let k = 0, at = from; k < runs.length; k += 2) {
+					at += runs[k + 1];
+					if (ix < at) return runs[k];
+				}
+			}
+			return null;
+		};
+	}
+	/** A track's walking band from the record: a strip's one band, or a plaza's band at each whole metre from `from`. */
+	function bandOf(entry) {
+		if (entry.strip) {
+			const band = entry.strip;
+			return () => band;
+		}
+		const { from, table } = entry.plaza;
+		return (s) => table[Math.max(0, Math.min(table.length - 1, Math.round(s) - from))];
+	}
+	function checkPeople(source, slice) {
+		const record = typeof source === "string" ? JSON.parse(source) : source;
+		if (record?.format !== "fog-city-vision-people") throw Error("not a Fog City vision people record");
+		if (record.formatVersion !== 1) throw Error(`people format ${record.formatVersion}, this core reads 1`);
+		if (slice && record.slice !== slice.sliceId) throw Error(`the people are those of ${record.slice}, the drive is ${slice.sliceId}`);
+		return record;
+	}
+	var FINE_M = 2;
+	var FINE_OFF = 32768;
+	var fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
+	/**
+	* The route kerbs' contact (street-fixes trimJunctionCurbs: the highest strip, by curbs.mjs
+	* binHeight, among those the point's 16 m cell holds), answered from 2 m cells. A walker's step
+	* asks it some two thousand times a tick on Marina Blvd (crowd.mjs stripEnds), and without a JIT
+	* most of that went on strips of the cell that lie nowhere near the point.
+	*
+	* The answer is the game's own number: a small cell holds the strips of its 16 m cell (put there
+	* by the game's own rule, which a drift guard holds) that can be above the road anywhere in it,
+	* and the game's binHeight reads them. A strip is above the road only within its two faces'
+	* bevels and its ends' slack (curbs.mjs segmentHeight): the box taken for it here is that reach,
+	* measured square to the strip with its mitred normals allowed for, and a little more.
+	*/
+	function quickContact(segments) {
+		const bins = /* @__PURE__ */ new Map();
+		const floor = Math.floor;
+		for (const seg of segments) {
+			const { a, b, dx, dz, len } = seg;
+			const reach = seg.width + CURB_BEVEL;
+			const x0 = floor((Math.min(a.x, b.x) - reach) / 16), x1 = floor((Math.max(a.x, b.x) + reach) / 16);
+			const z0 = floor((Math.min(a.z, b.z) - reach) / 16), z1 = floor((Math.max(a.z, b.z) + reach) / 16);
+			const mx = -dz / len, mz = dx / len, slack = CURB_ALONG_SLACK + .001;
+			const lean0 = (a.nx + (b.nx - a.nx) * -slack) * mx + (a.nz + (b.nz - a.nz) * -slack) * mz;
+			const lean1 = (a.nx + (b.nx - a.nx) * (1 + slack)) * mx + (a.nz + (b.nz - a.nz) * (1 + slack)) * mz;
+			const lean = Math.min(Math.abs(lean0), Math.abs(lean1));
+			const everywhere = !(lean0 * lean1 > 0) || !(lean > .2) || !Number.isFinite(lean);
+			const side = (seg.width + CURB_BEVEL) / lean + .05;
+			let bx0 = -Infinity, bx1 = Infinity, bz0 = -Infinity, bz1 = Infinity;
+			if (!everywhere) {
+				bx0 = bz0 = Infinity;
+				bx1 = bz1 = -Infinity;
+				for (const t of [-slack, 1 + slack]) for (const q of [-side, side]) {
+					const x = a.x + dx * t + mx * q, z = a.z + dz * t + mz * q;
+					bx0 = Math.min(bx0, x);
+					bx1 = Math.max(bx1, x);
+					bz0 = Math.min(bz0, z);
+					bz1 = Math.max(bz1, z);
+				}
+				bx0 -= .05;
+				bx1 += .05;
+				bz0 -= .05;
+				bz1 += .05;
+			}
+			for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+				const fx0 = Math.max(cx * 8, floor(bx0 / FINE_M)), fx1 = Math.min(cx * 8 + 8 - 1, floor(bx1 / FINE_M));
+				const fz0 = Math.max(cz * 8, floor(bz0 / FINE_M)), fz1 = Math.min(cz * 8 + 8 - 1, floor(bz1 / FINE_M));
+				for (let ix = fx0; ix <= fx1; ix++) for (let iz = fz0; iz <= fz1; iz++) {
+					const key = fineKey(ix, iz), bin = bins.get(key);
+					if (bin) bin.push(seg);
+					else bins.set(key, [seg]);
+				}
+			}
+		}
+		const contact = (x, z) => {
+			const bin = bins.get(fineKey(floor(x / FINE_M), floor(z / FINE_M)));
+			return bin === void 0 ? 0 : binHeight(bin, x, z);
+		};
+		contact.cells = bins.size;
+		return contact;
+	}
+	/**
+	* The crowd of a record over a drive's own world, route and route kerbs. Returns
+	* { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
+	* each call; surface, world, curbs: what that state holds; deckAt }.
+	* `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
+	*/
+	function restorePeople(source, { slice, world, route, curbs, whole = false }) {
+		const record = checkPeople(source, slice);
+		if (Math.abs(record.route.length - route.length) > 1e-6) throw Error("the people were made for another route");
+		const more = new Map(whole ? [] : (record.buildings ?? []).map((entry) => [entry.tile, entry.buildings]));
+		let crowdWorld = world;
+		if (more.size) {
+			const tiles = world.tiles.map((t) => more.has(t.tileId) ? {
+				...t,
+				buildings: [...t.buildings, ...more.get(t.tileId)]
+			} : t);
+			if (tiles.filter((t) => more.has(t.tileId)).length !== more.size) throw Error("the people record names a tile the slice does not have");
+			const built = buildWorld(tiles);
+			crowdWorld = {
+				...world,
+				tiles: built.tiles,
+				groundIndex: built.groundIndex,
+				cells: built.cells,
+				cellBoxes: built.cellBoxes,
+				tileGround: built.tileGround
+			};
+		}
+		const deckAt = deckLattice(record.decks);
+		const ground = (x, z) => roadGround(world, x, z);
+		const kerb = whole ? curbs.contact : quickContact(curbs.segments);
+		const composite = {
+			...curbs,
+			contact(x, z) {
+				const curb = kerb(x, z);
+				const deck = deckAt(x, z);
+				return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
+			}
+		};
+		const curbTop = stoneTop(curbs.segments);
+		const forecourt = createForecourt(curbs, (x, z) => meshGroundHeight(world, x, z), curbTop);
+		const surface = makeSurface(crowdWorld, composite, curbTop, forecourt.height, deckAt);
+		const frames = /* @__PURE__ */ new Map();
+		const frameOf = ([id, side]) => {
+			const key = id + ":" + side;
+			if (!frames.has(key)) {
+				const area = AREAS.find((a) => a.id === id);
+				if (!area) throw Error("the people record names a stretch the game does not have: " + id);
+				frames.set(key, makeFrame(route, area.s[0] - 30, area.s[1] + 30, side));
+			}
+			return frames.get(key);
+		};
+		const bands = record.bands.map(bandOf);
+		function fresh(traffic = []) {
+			const held = {
+				surface,
+				route,
+				world: crowdWorld,
+				curbs: composite,
+				traffic
+			};
+			return decodeGraph(record.state, (name, argument) => {
+				if (name === "$attach") return held[argument];
+				if (name === "$frame") return frameOf(argument);
+				if (name === "$band") return bands[argument];
+				throw Error("the people record has a marker this core does not know: " + name);
+			});
+		}
+		return {
+			record,
+			fresh,
+			surface,
+			world: crowdWorld,
+			curbs: composite,
+			deckAt,
+			curbTop,
+			forecourt
 		};
 	}
 	var start_cues_default = {
@@ -20480,151 +24834,6 @@ var FogCityDriveCore = (function(exports) {
 			events: [{ type: "restart" }]
 		};
 	}
-	Object.freeze({
-		/** Standard gauge, as on every Muni rail line except the cable cars. */
-		gauge: 1.435,
-		/** Distance between the two track centres: an approximation (11 ft 2 in), see README. */
-		trackCentres: 3.4,
-		/** The trackway slab reaches just under the northbound median curb strip. */
-		slabEast: -9.6,
-		/** Rail top above the drawn ground: the asphalt ribbon is 0.20 above it (src/render/tile-geometry.ts ROAD_LIFT). */
-		railLift: .209,
-		/** The concrete trackway slab sits just under the rail heads. */
-		slabLift: .205,
-		/**
-		* Proportions of Muni's own double-ended PCC cars ("Big Ten" class, St. Louis Car Co. 1948,
-		* car 1006): 50 ft 5 in long, 9 ft 0 in wide, 10 ft 1 in high, 40,140 lb empty, St. Louis
-		* B-3 trucks (Market Street Railway fleet page). Truck centres, wheelbase and floor height
-		* are approximations for that body.
-		*/
-		car: Object.freeze({
-			length: 15.37,
-			width: 2.74,
-			/** Rail to roof crown (without poles). */
-			height: 3.07,
-			truckCentres: 7.3,
-			wheelbase: 1.93,
-			wheelDiameter: .66,
-			floor: .85,
-			/** 18.2 t empty plus a light load, kg (the brief asks for 19 to 21 metric tons). */
-			mass: 2e4
-		})
-	});
-	var LAYOUT = Object.freeze({
-		/** Reference line: the northbound carriageway the cab drives (DataSF 3psu-pn9h). */
-		edge: "c12553201",
-		/**
-		* Fillet radius used to round the reference polyline's 3.9 degree bend at a = 117. Small
-		* enough that the fillet moves the tracks under 6 cm from the curb strip's polyline.
-		*/
-		fillet: 120,
-		/**
-		* Track centres. The northbound median curb strip ends 9.70 m left of the centreline
-		* (half of the 14.7 m carriageway plus the 2.35 m strip, waterfront/curbs.mjs). The
-		* northbound car body then clears the strip's face by 33 cm on the straight and by at
-		* least 8 cm where its rear end swings out at the start of a crossover.
-		*/
-		nb: -11.4,
-		sb: -14.8,
-		/**
-		* Track ends (bumpers). South: 2.5 m clear of the Don Chee Way junction patch
-		* (street-markings.json n54151000). North: 3 m before the northbound median curb strip
-		* swings across the median into the Washington St node (route metre 393), and 7 m before
-		* the cab's guide line leaves the carriageway for that node (route metre 397).
-		*/
-		south: 86,
-		north: 390,
-		/** Each crossover is a cosine S-curve over this length (minimum radius 77 m). */
-		crossoverLength: 36,
-		/** Crossover start (south end, on the northbound track); both slope from nb (south) to sb (north). */
-		crossovers: Object.freeze({
-			south: 166,
-			north: 325
-		}),
-		/**
-		* Stub terminals, car centre positions. Each car arrives over the crossover onto the
-		* departure track, stops at the platform, changes ends and leaves the other way.
-		* South: the northbound track beside the median curb strip, at the Ferry Building
-		* (SFMTA stops s7283 and s4513, "The Embarcadero", a = 163 and 157).
-		* North: the southbound track at the Washington St southbound stop (SFMTA s4534, a = 373).
-		*/
-		terminals: Object.freeze({
-			south: Object.freeze({
-				a: 150,
-				stops: Object.freeze(["s7283", "s4513"]),
-				name: "Ferry Building",
-				platform: "curb"
-			}),
-			north: Object.freeze({
-				a: 372,
-				stops: Object.freeze(["s4534"]),
-				name: "Washington St",
-				platform: "island"
-			})
-		}),
-		/** The Washington St boarding island, west of the southbound track. */
-		island: Object.freeze({
-			a0: 363,
-			a1: 383,
-			inner: -16.25,
-			outer: -18.75,
-			height: .16
-		}),
-		/**
-		* Overhead: bracket-arm poles west of the southbound track, outside every drivable lane.
-		* Spaced about 30 m, moved where a street tree stands within 4.5 m (street-trees.json rows
-		* at a = 116 to 160 and 247 to 300, d = -20 to -23). The pole at a = 368.5 stands on the
-		* boarding island's back edge.
-		*/
-		poles: Object.freeze({
-			offset: -18.05,
-			at: Object.freeze([
-				94,
-				129,
-				155,
-				185.5,
-				216,
-				251.5,
-				277.6,
-				307.5,
-				338,
-				368.5
-			]),
-			wire: 5.6,
-			arm: 6.25
-		})
-	});
-	Object.freeze({
-		/** About 25 mph: an approximation for a historic car in a reserved median. */
-		lineSpeed: 11.2,
-		/** Through a crossover (trailing or facing), about 10 mph. */
-		crossoverSpeed: 4.5,
-		accel: 1.3,
-		/** Service braking plan, and the most the controller may use (track brakes). */
-		brake: 1.2,
-		emergency: 3,
-		/** Terminal dwell after the doors open, and door travel time, seconds. */
-		dwell: 17,
-		doorTime: 1.6,
-		/** Opening state: both cars stand at their terminals with this much dwell left. */
-		firstDeparture: 5,
-		/** Stand-off kept from anything ahead on the active rails. */
-		standoff: 2,
-		/** A vehicle's predicted position counts this far ahead in time, seconds. */
-		lookahead: Object.freeze([
-			0,
-			.8,
-			1.6,
-			2.4
-		])
-	});
-	Object.freeze([
-		"Track route and direction: SFMTA Muni Simple Routes F-in / F-out via DataSF 9exe-acju (public/tiles/sf/muni.json), ODC PDDL 1.0.",
-		"Stops: SFMTA Muni Stops via DataSF i28k-bkz6 (muni.json stops s7283, s4513, s4534), ODC PDDL 1.0.",
-		"Median and carriageways: DataSF street centrelines 3psu-pn9h (roads.json), as drawn by the game (curbs.mjs, neighborhood-curbs.mjs, street-markings.json).",
-		"Lateral check: USDA FSA NAIP orthophoto from the USGS National Map ImageServer USGSNAIPImagery, public domain (not shipped).",
-		"Car proportions: Market Street Railway, Muni car 1006 specifications (streetcar.org), read 2026-11-26. The geometry is original."
-	]);
 	//#endregion
 	//#region waterfront/race/autopilot.mjs
 	var wrap$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -25114,7 +29323,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 11;
+	var CORE_VERSION = 12;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -25383,7 +29592,8 @@ var FogCityDriveCore = (function(exports) {
 	var WAITS = Object.freeze({
 		signal: 1,
 		stop: 2,
-		traffic: 3
+		traffic: 3,
+		crosswalk: 4
 	});
 	/**
 	* How the game draws its moving traffic (waterfront/traffic-view.js update): a car within `drawM`
@@ -25701,6 +29911,29 @@ var FogCityDriveCore = (function(exports) {
 			guide.readAt = null;
 			guide.passing.reset();
 			guide.stall.reset();
+		}
+		let people = context?.people ?? null, crowd = null;
+		const NO_ONE = Object.freeze([]);
+		/** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
+		const crossing = () => crowd?.crossing ?? NO_ONE;
+		/**
+		* The people of the drive's pavements: `given` is the record visionos/tools/export-people.mjs
+		* wrote (an object or JSON text), or null for empty pavements. Starts the drive again as reset()
+		* does. Returns how many people and pavements it took; throws if the record is not this drive's.
+		*/
+		function populate(given) {
+			people = given == null ? null : restorePeople(given, {
+				slice,
+				world,
+				route,
+				curbs,
+				whole: Boolean(context)
+			});
+			if (car) reset();
+			return {
+				people: crowd?.people.length ?? 0,
+				tracks: crowd?.tracks.length ?? 0
+			};
 		}
 		let kerbHomes = [], kerbCars = [], kerb = createKerbCars(), kerbIndex = /* @__PURE__ */ new Map(), kept = keepOutLookup([]);
 		const kerbStirred = /* @__PURE__ */ new Set();
@@ -26189,6 +30422,7 @@ var FogCityDriveCore = (function(exports) {
 			stirred.clear();
 			traffic?.reset();
 			standLamps();
+			crowd = people ? people.fresh(traffic?.vehicles ?? []) : null;
 			kept = keepOutLookup([]);
 			life?.keepOut([]);
 			standKerb();
@@ -26407,8 +30641,12 @@ var FogCityDriveCore = (function(exports) {
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);
-			traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);
+			traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
 			stepLamps();
+			if (crowd) {
+				people.before?.(before);
+				stepCrowd(crowd, car, null, 0, void 0, [], null);
+			}
 			const heard = impacts.update({
 				before,
 				car,
@@ -26568,21 +30806,36 @@ var FogCityDriveCore = (function(exports) {
 			const slow = clamp(finite(brake), 0, 1);
 			const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
 			let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
+			const moving = crossing();
+			const pedestrianLimit = (lane) => {
+				let limit = pedestrianSpeedLimit(car, moving, pace);
+				if (moving.length && Math.abs(lane - near.d) > .25) limit = pedestrianSpeedLimit({
+					...route.at(near.s, lane),
+					speed: car.speed
+				}, moving, limit);
+				return limit;
+			};
 			if (guide) {
 				stop = readRule(near) ?? finishStop;
-				offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));
-				speed = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles) ? 0 : followingSpeed(car, traffic.vehicles, pace, {
+				offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], moving, stop, DT));
+				const limit = pedestrianLimit(offset);
+				speed = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles) ? 0 : followingSpeed(car, traffic.vehicles, limit, {
 					route,
 					pos: near,
 					lane: offset
 				});
-				if (pace >= .8 && speed < .8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = "traffic";
-			}
+				if (pace >= .8 && speed < .8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < .8 ? "crosswalk" : "traffic";
+			} else if (moving.length) speed = pedestrianLimit(offset);
 			const drive = tourInput(route, car, near, stop, speed, offset);
 			if (guide) {
 				const tryingToDrive = slow === 0 && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > .3 && drive.brake < .05;
 				if (guide.stall.step(car, tryingToDrive, .016666666666666666)) {
-					const open = clearTourLane(route, near.s, stop, world, ground, (point) => around(point));
+					const everyone = (crowd?.people ?? NO_ONE).map((person) => ({
+						x: person.x,
+						z: person.z,
+						r: .35
+					}));
+					const open = clearTourLane(route, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
 					if (open) return {
 						tour: true,
 						throttle: 0,
@@ -26812,7 +31065,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 11,
+				coreVersion: 12,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -26838,7 +31091,8 @@ var FogCityDriveCore = (function(exports) {
 				} : null,
 				parked: fleet?.cars.length ?? 0,
 				kerbCars: kerbHomes.length,
-				traffic: traffic?.vehicles.length ?? 0
+				traffic: traffic?.vehicles.length ?? 0,
+				people: crowd?.people.length ?? 0
 			}),
 			world,
 			route,
@@ -26848,6 +31102,7 @@ var FogCityDriveCore = (function(exports) {
 			ground,
 			reset: () => reset(),
 			furnish,
+			populate,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -26878,8 +31133,9 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/**
 			* What the assisted drive stands for now, as the game's guided cab names it (main.js waitingFor:
-			* 'signal', 'stop' or 'traffic'; null when it is not waiting), for a signal the seconds to its
-			* green (the game's "Green in N s"), and its passing (tour-traffic.mjs info). Null without traffic.
+			* 'signal', 'stop', 'traffic' or, for people crossing, 'crosswalk'; null when it is not waiting),
+			* for a signal the seconds to its green (the game's "Green in N s"), and its passing
+			* (tour-traffic.mjs info). Null without traffic.
 			*/
 			waiting: () => guide ? {
 				kind: guide.waitingFor,
@@ -26911,6 +31167,10 @@ var FogCityDriveCore = (function(exports) {
 			/** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
 			traffic,
 			intersections: streets?.intersections ?? null,
+			/** The people on the pavements (the game's crowd state, crowd.mjs), for tests; null until populate(). */
+			get crowd() {
+				return crowd;
+			},
 			get race() {
 				return race;
 			},
@@ -27042,6 +31302,19 @@ var FogCityDriveCore = (function(exports) {
 				const n = core.furnish(String(text ?? ""));
 				return n.lamps + n.stones + n.knockables;
 			},
+			/**
+			* The people of the drive's pavements from the record visionos/tools/export-people.mjs wrote
+			* (JSON text; '' for empty pavements): the game's promenade crowd as it stood when the game
+			* loaded (drive-core.mjs populate). Call it once, before the drive: it starts the drive again.
+			* Returns how many people the pavements now have; throws if the record is not this drive's.
+			*/
+			populate: (text) => core.populate(text ? String(text) : null).people,
+			/**
+			* Where everyone on the pavements stands and how fast each walks, as one number (the game's
+			* own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
+			* For the replay tests: two drives with the same number have the same crowd.
+			*/
+			peopleDigest: () => core.crowd ? crowdDigest(core.crowd) : 0,
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
 			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's

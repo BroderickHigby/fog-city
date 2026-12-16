@@ -1,6 +1,7 @@
 // The surface DriveCore.swift calls through JavaScriptCore: plain numbers in, number arrays and JSON
 // text out, so a tick costs one call and no object conversion. It only routes to drive-core.mjs.
 import { createDriveCore, FRAME_FIELDS } from './drive-core.mjs';
+import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { startChime } from '../../waterfront/race/start-chime.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
 
@@ -47,6 +48,19 @@ export function createBridge(sliceText, options = {}) {
      * drive: it starts the drive again. Returns how many things the street now has.
      */
     furnish: (text) => { const n = core.furnish(String(text ?? '')); return n.lamps + n.stones + n.knockables; },
+    /**
+     * The people of the drive's pavements from the record visionos/tools/export-people.mjs wrote
+     * (JSON text; '' for empty pavements): the game's promenade crowd as it stood when the game
+     * loaded (drive-core.mjs populate). Call it once, before the drive: it starts the drive again.
+     * Returns how many people the pavements now have; throws if the record is not this drive's.
+     */
+    populate: (text) => core.populate(text ? String(text) : null).people,
+    /**
+     * Where everyone on the pavements stands and how fast each walks, as one number (the game's
+     * own `crowdDigest`: every person's place and pace to the millimetre); 0 for empty pavements.
+     * For the replay tests: two drives with the same number have the same crowd.
+     */
+    peopleDigest: () => (core.crowd ? crowdDigest(core.crowd) : 0),
     /**
      * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
      * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's

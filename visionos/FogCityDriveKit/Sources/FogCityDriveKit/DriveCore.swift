@@ -71,6 +71,8 @@ public final class DriveCore {
     public private(set) var lastScriptError: String?
     /// The race on now (startRace), or nil in a free drive (reset).
     public private(set) var race: RaceInfo?
+    /// How many people populate(people:) put on the pavements; 0 until then.
+    public private(set) var people = 0
 
     /// `traffic`: the street's moving traffic runs (the web game's own, waterfront/traffic.mjs:
     /// traffic() lists its cars), and the assisted drive keeps the game's road rules among it. It
@@ -144,6 +146,33 @@ public final class DriveCore {
         frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
         race = nil
         return count.isFinite ? Int(count.rounded()) : 0
+    }
+
+    /// The people of the drive's pavements, from the record visionos/tools/export-people.mjs wrote
+    /// (the text of embarcadero.people.json; "" for empty pavements): the web game's promenade
+    /// crowd as it stood when the game loaded. The game's own code then walks it, a tick at a time
+    /// after the traffic, and the assisted cab and the traffic give way to those crossing a street
+    /// (DriveWait.crosswalk while the cab stands for them). The cab never touches a walker, in the
+    /// game as here. Once, before the drive: it starts the drive again as a free drive. It costs
+    /// every tick the stepping of the people within 230 m of the cab. Returns how many people the
+    /// pavements now have; throws for a record that is not this drive's, and leaves the pavements
+    /// as they were.
+    @discardableResult
+    public func populate(people text: String) throws -> Int {
+        lastScriptError = nil
+        let count = bridge.invokeMethod("populate", withArguments: [text])?.toDouble() ?? 0
+        if let error = lastScriptError { throw DriveCoreError.script(error) }
+        frame = DriveFrame(values: DriveCore.doubles(bridge.invokeMethod("frame", withArguments: [])))
+        race = nil
+        people = count.isFinite ? Int(count.rounded()) : 0
+        return people
+    }
+
+    /// Where everyone on the pavements stands and how fast each walks, as one number (the game's
+    /// own crowdDigest: every person's place and pace to the millimetre); 0 for empty pavements.
+    /// Two drives with the same number have the same crowd: the replay tests compare it with Node's.
+    public func peopleDigest() -> UInt32 {
+        bridge.invokeMethod("peopleDigest", withArguments: [])?.toUInt32() ?? 0
     }
 
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
