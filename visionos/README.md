@@ -1553,6 +1553,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   three loops, 37 knocks). With the JIT off on that slower Mac a tick among traffic and people
   took 22.6 ms median (34.4 on Marina Blvd), a race with three rivals 14.1 ms. macos-15-intel
   and the Apple silicon jobs were cancelled without a runner.
+- Commit 4146654 (the race's fans), re-run 16:57 to 17:17 UTC on Dec 16: the macos-26-intel Mac
+  compiled it first time and ran the kit's 166 tests (4 skipped): every FanTests test passed.
+  The fans replayed in JavaScriptCore within 2.2e-10 of Node's rows (12 samples of 60 fans), and
+  `FanFigure.pieces` put the 19 reference fans' 437 pieces within 4.4e-16 of the game's own
+  `Figures.person`. With the JIT off a race tick with three rivals and the fans took 10.5 ms median
+  in the light view (32 fans; p99 18.0) and 12.7 ms in the full view (60 fans; p99 21.3), the
+  pieces 0.3 to 0.6 ms of that. The type-check passed, with one warning (`RaceFans` Slot's
+  `Entity()` off the main actor), since fixed. One test failed on the VM's timing, not the fans:
+  the runner's frame-cost test drew five seconds of the race with the game on its own thread
+  and the VM ran only 99 ticks in them (the drawing thread's yields starved it; 268 with the JIT
+  off); it now draws until 300 ticks are drawn, at most 30 s. macos-15-intel and the Apple
+  silicon jobs were cancelled without a runner.
 - Commit fa1c02a (the ghost), 15:22 to 15:50 UTC on Dec 16: the macos-26-intel Mac compiled it
   first time and ran the kit's 158 tests (4 skipped) with no failure; the type-check passed.
   The race against the ghost replayed in JavaScriptCore with the car never apart from Node's

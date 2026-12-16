@@ -27,7 +27,7 @@ final class RaceFans {
         var part: FanPart
         var material: Int
     }
-    private final class Slot {
+    @MainActor private final class Slot {
         let root = Entity()
         var pieces: [Piece] = []
         /// The pose last drawn (nil: none yet).

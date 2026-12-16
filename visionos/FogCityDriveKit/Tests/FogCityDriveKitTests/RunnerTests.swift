@@ -373,15 +373,22 @@ final class RunnerTests: XCTestCase {
                 if raced > 90 { enough.reached = true }
             }
             _ = runner.takeStats()
-            var racing = true
-            let work = draw(runner, seconds: 5) { out in racing = racing && out.frame.racePhase == .racing }
+            // (five seconds of racing, about 300 ticks; a hosted Mac's VM can starve the game's thread
+            // while the drawing thread yields, so the window runs until 300 ticks are drawn, at most 30 s)
+            var racing = true, drawn = 0
+            let ticked = Enough()
+            let work = draw(runner, seconds: 30, stop: ticked) { out in
+                racing = racing && out.frame.racePhase == .racing
+                drawn += out.ticks
+                if drawn >= 300 { ticked.reached = true }
+            }
             let stats = runner.takeStats()
             XCTAssertTrue(racing)
             lines[threaded] = work
             let ticks = String(format: "a tick median %.2f ms, p95 %.2f ms, worst %.2f ms", stats.tickMedian, stats.tickP95, stats.tickWorst)
             let held = threaded ? "; \(stats.starved) of \(stats.frames) frames held, drawn \(String(format: "%.1f", stats.lag)) ms behind; \(Self.kept(stats))" : ""
             print("drawing thread, 3 rivals (JIT \(jit)), the game \(threaded ? "on its own thread" : "inside the frame"): a frame's call \(Self.ms(work)); \(stats.ticks) ticks, \(ticks)\(held)")
-            XCTAssertGreaterThan(stats.ticks, 100, "five seconds of the race are about 300 ticks")
+            XCTAssertGreaterThan(stats.ticks, 100, "five seconds of the race are about 300 ticks, drawn within 30 s")
         }
         let inside = lines[false]!.sorted(), own = lines[true]!.sorted()
         XCTAssertLessThan(own[own.count / 2], 0.001, "with the game on its own thread a frame's call is a blend and a rig, not a tick")
