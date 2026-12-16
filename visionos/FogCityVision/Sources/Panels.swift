@@ -103,6 +103,9 @@ struct HUDView: View {
             }
             if let warning = model.hud.warning {
                 Text(warning).font(.title2.bold()).foregroundStyle(.orange)
+            } else if let wait = model.hud.wait {
+                // (standing at a red light: the web game's dashboard line)
+                Text(wait).font(.title2.bold()).monospacedDigit()
             } else if let sight = model.hud.sight {
                 VStack(spacing: 2) {
                     Text(sight).font(.title2.bold())

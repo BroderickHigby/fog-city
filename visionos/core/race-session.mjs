@@ -31,7 +31,10 @@ import { raceKeys, createRaceKeysState } from '../../waterfront/race/input.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from '../../waterfront/race/pause.mjs';
 import { NOS_HINT, createHint, stepHint, hintText, readHint, writeHint, firstCellMetre } from '../../waterfront/race/nos-hint.mjs';
 import { WAYPOINTS, turnWarning, backToCourse } from '../../waterfront/race/waypoints.mjs';
+import { leavesForRace, trafficAhead } from '../../waterfront/race/race-traffic.mjs';
 
+/** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
+const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
 /** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
 export const RACE_PHASES = Object.freeze({ none: 0, countdown: 1, racing: 2, banner: 3, result: 4, over: 5 });
 
@@ -77,13 +80,13 @@ export function courseOf(def, route) {
 /**
  * A race from the grid. `env`: { def (slice.race), route, world, ground(x, z), tireHeight(x, z),
  * feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
- * solid things round a rival, or null), harness (as the game's headless race: no count and no
- * launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
+ * solid things round a rival, or null), traffic (the street's moving traffic, traffic.mjs's record,
+ * or null), harness (as the game's headless race: no count and no launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
  * the device remembers between races: { [key]: text }, as the game's localStorage; the NOS hint's
  * record is in it, and a 'store' event carries each change for the app to keep) }.
  */
 export function createRaceSession(env, options = {}) {
-  const { def, world, ground, tireHeight, feel = null, street = null, harness = false } = env;
+  const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
   const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
   const cells = def.cells ?? [];
   const count = Math.max(0, Math.min(FIELD.length, Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD.length)));
@@ -125,7 +128,32 @@ export function createRaceSession(env, options = {}) {
   // (race/index.js signalStart: the count's label and its chime's pitch, from race/start-cues.json in the slice)
   const cues = def.cues ?? { countdown: [], go: {} };
   const countEvent = (n) => ({ type: 'count', n, of: 3, label: cues.countdown[n - 1]?.label ?? String(4 - n), hz: cues.countdown[n - 1]?.pitchHz ?? 0 });
+  // The street's traffic in a race (race/index.js clearCourse and restoreCourse): the cars on the
+  // course round the player leave the street (race-traffic.mjs leavesForRace: all of them in the
+  // opening race, a closed street) and stand where they were again when the race ends.
+  const hidden = new Map();
+  function clearCourse(car) {
+    for (const v of traffic?.vehicles ?? []) {
+      if (v.taken || hidden.has(v)) continue;
+      const c = v.state;
+      if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
+      const near = route.nearest(c.x, c.z);
+      if (!leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening) })) continue;
+      hidden.set(v, c);
+      v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
+      v.active = false;
+    }
+  }
+  function restoreCourse() {
+    for (const [v, c] of hidden) if (!v.taken) v.state = c;
+    hidden.clear();
+  }
+  // (what a rival meets: the street round it, and the street's cars further ahead, so that it goes
+  // round them at race speed: race/index.js fieldStep's split)
+  const rivalStreet = street && traffic ? (point) => [...street(point), ...trafficAhead(traffic.vehicles, point)] : street;
   let state = startNow(createRaceState(), null, true, true).state;
+  // (race/index.js handle 'start': the course is cleared round the car as the race begins)
+  clearCourse(grid);
   chimes = 1;
   if (harness) {
     // (the headless race has no count: the reducer runs on to Go before the first tick)
@@ -157,7 +185,11 @@ export function createRaceSession(env, options = {}) {
         // (race/index.js handle: the count's label goes and the launch starts over)
         launch = createLaunch(); launched = null; chimes = 0;
         events.push({ type: 'count-restart' });
-      } else if (e.type === 'result' || e.type === 'end') events.push({ type: 'race-' + e.type });
+      } else if (e.type === 'result' || e.type === 'end') {
+        // (race/index.js handle 'end': the street's cars are back where they were)
+        if (e.type === 'end') restoreCourse();
+        events.push({ type: 'race-' + e.type });
+      }
     }
   }
 
@@ -185,7 +217,7 @@ export function createRaceSession(env, options = {}) {
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.boostSpots, tireHeight, ground, ...(feel ? { feel } : {}),
       player: phase === 'racing' && near && !crossedAt.has('player') ? carView('player', car, near) : null,
-      people: [], ...(street ? { obstacles: street } : {}),
+      people: [], ...(rivalStreet ? { obstacles: rivalStreet } : {}),
       pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
       leadS: (it) => (it.d.progress.best - you.best) / 20,
       cells: (it) => (phase === 'racing' ? readyCells(cells, pickups, state.tick, it.d.progress.s) : []),
@@ -240,6 +272,8 @@ export function createRaceSession(env, options = {}) {
       const youIn = crossedAt.has('player'), daxIn = crossedAt.has('race:dax');
       input.player = you.best; input.dax = daxNow; input.gapM = Math.abs(you.best - daxNow);
       input.finished = youIn ? (daxIn && crossedAt.get('race:dax') < crossedAt.get('player') ? 'dax' : 'player') : null;
+      // (race/index.js step: twice a second the course is cleared round the car again)
+      if (state.tick % 30 === 0) clearCourse(car);
     } else stepField(car, null);
     const r = stepRace(state, input);
     state = r.state;
@@ -435,6 +469,11 @@ export function createRaceSession(env, options = {}) {
     get raceCar() { return rc; },
     get pickups() { return pickups; },
     held: () => brakesHeld(state),
+    /** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
+    racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),
+    /** The traffic cars the race keeps off its street now (their own states, kept for their return). */
+    get hidden() { return hidden; },
+    restoreCourse,
     racing: () => racing(state),
     /** The race key map drives the car while the race tune does (main.js tuneNow). */
     keyMap: () => locked(state),

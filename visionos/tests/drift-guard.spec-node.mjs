@@ -679,7 +679,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
   const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
-  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, [], [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
   // -- a new drive: the cars start on their own streets again
   const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
@@ -754,16 +754,90 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   ].map((line) => core.indexOf(line));
   assert.ok(own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs assistInput: ${own.join(' ')}`);
   // (the rule's tick is the one the traffic is stepped with)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);'));
   // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
   const put = main.slice(main.indexOf('function recoverCab(safePose) {'), main.indexOf('function recoverCab(safePose) {') + 900);
   for (const line of ['tourStall.reset();\n    passing.reset();\n    car = makeCar(p.x,p.z,p.heading,p.y);', 'suspension = restingSuspension(wheelSupports(car,tireHeight));', 'ruleState = {};\n    waitingFor = null;'])
     assert.ok(put.includes(line), line);
   assert.ok(core.includes('if (raw.putAt) {') && core.includes('place(raw.putAt);'));
   assert.ok(core.includes('car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };'));
-  assert.ok(core.includes('guide.state = {};\n    guide.waitingFor = null;\n    guide.signalWait = null;\n    guide.passing.reset();\n    guide.stall.reset();'));
+  assert.ok(core.includes('guide.state = {};\n    guide.waitingFor = null;\n    guide.signalWait = null;\n    guide.readAt = null;\n    guide.passing.reset();\n    guide.stall.reset();'));
+  // -- the rule is read every tick whoever drives (the game's `const rule = drivingRule(` is outside any mode's branch)
+  const ruleAt = main.indexOf('const rule = drivingRule(rules, ruleState, intersections.controls, pos.s, car.speed, simTick);');
+  assert.equal(main.slice(ruleAt - 15, ruleAt), 'simTick++;\n    ', 'main.js step reads the rule right after it counts its tick, in every mode');
+  assert.ok(core.includes('const stopping = readRule(near);'));
+  assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(route.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
   assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
+});
+
+test('the traffic is still shown, tinted and turned as traffic-view.js does, and kept off the race\'s course as race/index.js keeps it', async () => {
+  const { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } = await import('../../waterfront/fleet-tiers.mjs');
+  const { TRAFFIC_VIEW } = await import('../core/drive-core.mjs');
+  const view = read('waterfront/traffic-view.js'), core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
+  const index = read('waterfront/race/index.js'), session = read('visionos/core/race-session.mjs'), rules = read('waterfront/race/race-traffic.mjs');
+  // -- which cars are drawn, at which tier, and where: the view's own lines, in its order
+  const shown = [
+    'const distance = Math.hypot(player.x - c.x, player.z - c.z);',
+    'root.visible = distance < 310 && !v.taken;',
+    'const tier = fleetTier(distance, car.tier);',
+    'placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);',
+    "w.rotation.order = 'YXZ';",
+    'w.rotation.x -= (c.speed * dt) / v.model.wheelRadiusM;',
+    'if (k % 4 < 2) w.rotation.y = -c.steer;',
+  ].map((line) => view.indexOf(line));
+  assert.ok(shown[0] > 0 && shown.every((at, i) => i === 0 || at > shown[i - 1]), `traffic-view.js update: ${shown.join(' ')}`);
+  assert.deepEqual([TRAFFIC_VIEW.drawM, TRAFFIC_VIEW.edges, TRAFFIC_VIEW.hysteresis], [310, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M]);
+  const own = [
+    'const c = v.state, distance = Math.hypot(car.x - c.x, car.z - c.z);',
+    'if (!(distance < TRAFFIC_VIEW.drawM) || v.taken) return;',
+    'trafficTiers[i] = fleetTier(distance, trafficTiers[i]);',
+    'const p = parkedPose(v, c);',
+    'out.push(i, trafficTiers[i], p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);',
+  ].map((line) => core.indexOf(line));
+  assert.ok(own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs trafficPacked: ${own.join(' ')}`);
+  // (the view is given the game's own surface, and the cab's place to measure from)
+  assert.ok(main.includes('createTrafficView(scene, traffic, vehicleSurface),'));
+  assert.ok(main.includes("trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);"));
+  // -- each car's colour, on every `paint` part, with the fleet's paint finish; the wheels by their names
+  for (const line of [
+    "if (o.material.name !== 'paint') return;",
+    'const m = fleetPaint(o.material);',
+    'v.paint ??= STREET_COLORS[i % STREET_COLORS.length];',
+    'm.color.set(v.paint);',
+    "wheels: tiers.flatMap((t) => ['FL', 'FR', 'RL', 'RR'].map((n) => t.getObjectByName('wheel_' + n))),",
+  ]) assert.ok(view.includes(line), line);
+  assert.ok(core.includes('paint: v.paint ?? STREET_COLORS[i % STREET_COLORS.length], wheelRadius: v.model.wheelRadiusM'));
+  assert.ok(tool.includes("if (m.name !== 'paint') continue;") && tool.includes('const finish = fleetPaint(new MeshPhysicalMaterial({'), 'the traffic\'s paint finish');
+  assert.ok(tool.includes("wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),"));
+  // -- the race: the cars on its course round the player leave, twice a second, and come back at its end
+  const clear = index.slice(index.indexOf('function clearCourse(car) {'), index.indexOf('function say(who, text) {'));
+  for (const line of [
+    'if (v.taken || hidden.has(v)) continue;',
+    'if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;',
+    'const near = route.nearest(c.x, c.z);',
+    'leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening) })) continue;',
+    'hidden.set(v, c);\n      v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };\n      v.active = false;',
+    'function restoreCourse() {\n    for (const [v, c] of hidden) if (!v.taken) v.state = c;\n    hidden.clear();\n  }',
+  ]) { assert.ok(clear.includes(line), `race/index.js: ${line}`); assert.ok(session.includes(line), `race-session.mjs: ${line}`); }
+  // (a trailer take's switch, never on in a game)
+  assert.ok(index.includes('trailerTraffic = false,') && clear.includes('if (!trailerTraffic && !leavesForRace('));
+  assert.ok(index.includes('if (car) clearCourse(car);') && session.includes('clearCourse(grid);'));
+  for (const line of ['if (state.tick % 30 === 0) clearCourse(car);'])
+    { assert.ok(index.includes(line), line); assert.ok(session.includes(line), line); }
+  const ended = index.slice(index.indexOf("case 'end':"), index.indexOf("case 'end':") + 400);
+  assert.ok(ended.includes('restoreCourse();'), 'race/index.js handle end');
+  assert.ok(session.includes("if (e.type === 'end') restoreCourse();"));
+  assert.ok(core.includes('race?.restoreCourse();'), 'a new drive has the street\'s cars back');
+  // -- the rivals see the street's cars ahead, and the traffic gives way to them from the grid to the result
+  assert.ok(index.includes('out.push(...trafficAhead(traffic?.vehicles, point));'));
+  assert.ok(session.includes('(point) => [...street(point), ...trafficAhead(traffic.vehicles, point)]'));
+  assert.ok(index.includes("const ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];"));
+  assert.ok(session.includes("const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];"));
+  assert.ok(index.includes('yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));'));
+  assert.ok(rules.includes('const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);'));
+  assert.ok(session.includes('racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);'));
 });

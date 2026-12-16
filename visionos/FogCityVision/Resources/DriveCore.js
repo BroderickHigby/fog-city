@@ -13494,7 +13494,7 @@ var FogCityDriveCore = (function(exports) {
 		steer: 0,
 		actions: 0
 	};
-	function hash$1(text) {
+	function hash$2(text) {
 		let value = 2166136261;
 		for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
 		return value >>> 0;
@@ -13536,9 +13536,9 @@ var FogCityDriveCore = (function(exports) {
 					"government-permit",
 					"limited-no-parking"
 				].includes(k))) continue;
-				const seed = hash$1(edge.id + side);
+				const seed = hash$2(edge.id + side);
 				for (let s = 23 + seed % 19, slot = 0; s < path.len - 21; s += 21 + seed % 11, slot++) {
-					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$1(id);
+					const id = "parked:" + edge.id + ":" + side + ":" + slot, h = hash$2(id);
 					if (h % 5 < 2) continue;
 					const model = parkedModel(h, streetVehicles, sportsVehicles), p = pathPoint(path, s);
 					const offset = (edge.widthM / 2 - model.totalWidthM / 2 - .22) * direction;
@@ -13620,7 +13620,9 @@ var FogCityDriveCore = (function(exports) {
 			}
 		};
 	}
-	Object.freeze({
+	//#endregion
+	//#region waterfront/race/race-traffic.mjs
+	var RACE_TRAFFIC = Object.freeze({
 		/** A traffic car this near the course's centre line (m) counts as on it. */
 		near: 30,
 		/** Kept clear: the start (from `gridBack` m before the line to `clearAfter` m after it) and the pinch (north course). */
@@ -13633,6 +13635,42 @@ var FogCityDriveCore = (function(exports) {
 		see: 95,
 		inside: 13
 	});
+	var hash$1 = (s) => {
+		let h = 2166136261;
+		for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+		return h >>> 0;
+	};
+	/**
+	* Does this traffic car leave the street for the race? `v`: the traffic car ({ id }); `near`: the
+	* course route's nearest point to it ({ s, dist }); course: { start, finish, north, clear }.
+	*/
+	function leavesForRace(v, near, course) {
+		const R = RACE_TRAFFIC;
+		if (near.dist > R.near || near.s > course.finish + 60) return false;
+		if (course.clear) return true;
+		if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
+		if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
+		return hash$1(v.id) % R.thin !== 0;
+	}
+	/**
+	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
+	* carrying its body) of every moving traffic car between RACE_TRAFFIC.inside and RACE_TRAFFIC.see m away.
+	*/
+	function trafficAhead(vehicles, point) {
+		const R = RACE_TRAFFIC, out = [];
+		for (const v of vehicles ?? []) {
+			if (v.taken || !v.state) continue;
+			const d = Math.hypot(v.state.x - point.x, v.state.z - point.z);
+			if (d < R.inside || d > R.see) continue;
+			const body = vehicleBody(v);
+			for (const c of vehicleCircles(v)) out.push({
+				...c,
+				body,
+				far: true
+			});
+		}
+		return out;
+	}
 	/**
 	* The opening race's street, kept clear of kerb-parked cars (street-life keepOut zones): circles along
 	* the course from `back` m before the line to `after` m past the finish, each reaching `margin` m past the
@@ -24120,6 +24158,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/race-session.mjs
+	/** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
+	var RACE_ACTIVE = [
+		"grid",
+		"countdown",
+		"racing",
+		"banner",
+		"result"
+	];
 	/** A frame's racePhase. `over`: the result card has gone by; the cars roll on as the street's. */
 	var RACE_PHASES = Object.freeze({
 		none: 0,
@@ -24195,13 +24241,13 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* A race from the grid. `env`: { def (slice.race), route, world, ground(x, z), tireHeight(x, z),
 	* feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
-	* solid things round a rival, or null), harness (as the game's headless race: no count and no
-	* launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
+	* solid things round a rival, or null), traffic (the street's moving traffic, traffic.mjs's record,
+	* or null), harness (as the game's headless race: no count and no launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
 	* the device remembers between races: { [key]: text }, as the game's localStorage; the NOS hint's
 	* record is in it, and a 'store' event carries each change for the app to keep) }.
 	*/
 	function createRaceSession(env, options = {}) {
-		const { def, world, ground, tireHeight, feel = null, street = null, harness = false } = env;
+		const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
 		const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
 		const cells = def.cells ?? [];
 		const count = Math.max(0, Math.min(FIELD.length, Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD.length)));
@@ -24270,7 +24316,37 @@ var FogCityDriveCore = (function(exports) {
 			label: cues.countdown[n - 1]?.label ?? String(4 - n),
 			hz: cues.countdown[n - 1]?.pitchHz ?? 0
 		});
+		const hidden = /* @__PURE__ */ new Map();
+		function clearCourse(car) {
+			for (const v of traffic?.vehicles ?? []) {
+				if (v.taken || hidden.has(v)) continue;
+				const c = v.state;
+				if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
+				if (!leavesForRace(v, route.nearest(c.x, c.z), {
+					start: course.start,
+					finish,
+					north: course.north,
+					clear: Boolean(course.opening)
+				})) continue;
+				hidden.set(v, c);
+				v.state = {
+					...c,
+					x: c.x + 1e5,
+					z: c.z + 1e5,
+					speed: 0,
+					lateral: 0,
+					yawRate: 0
+				};
+				v.active = false;
+			}
+		}
+		function restoreCourse() {
+			for (const [v, c] of hidden) if (!v.taken) v.state = c;
+			hidden.clear();
+		}
+		const rivalStreet = street && traffic ? (point) => [...street(point), ...trafficAhead(traffic.vehicles, point)] : street;
 		let state = startNow(createRaceState(), null, true, true).state;
+		clearCourse(grid);
 		chimes = 1;
 		if (harness) {
 			while (state.phase !== "racing") state = stepRace(state, {}).state;
@@ -24336,7 +24412,10 @@ var FogCityDriveCore = (function(exports) {
 				launched = null;
 				chimes = 0;
 				events.push({ type: "count-restart" });
-			} else if (e.type === "result" || e.type === "end") events.push({ type: "race-" + e.type });
+			} else if (e.type === "result" || e.type === "end") {
+				if (e.type === "end") restoreCourse();
+				events.push({ type: "race-" + e.type });
+			}
 		}
 		/**
 		* Once per drawn frame, before the ticks (race/index.js paused(), then its frame's tickPause).
@@ -24386,7 +24465,7 @@ var FogCityDriveCore = (function(exports) {
 				...feel ? { feel } : {},
 				player: phase === "racing" && near && !crossedAt.has("player") ? carView("player", car, near) : null,
 				people: [],
-				...street ? { obstacles: street } : {},
+				...rivalStreet ? { obstacles: rivalStreet } : {},
 				pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
 				leadS: (it) => (it.d.progress.best - you.best) / 20,
 				cells: (it) => phase === "racing" ? readyCells(cells, pickups, state.tick, it.d.progress.s) : []
@@ -24494,6 +24573,7 @@ var FogCityDriveCore = (function(exports) {
 				input.dax = daxNow;
 				input.gapM = Math.abs(you.best - daxNow);
 				input.finished = youIn ? daxIn && crossedAt.get("race:dax") < crossedAt.get("player") ? "dax" : "player" : null;
+				if (state.tick % 30 === 0) clearCourse(car);
 			} else stepField(car, null);
 			const r = stepRace(state, input);
 			state = r.state;
@@ -24826,6 +24906,13 @@ var FogCityDriveCore = (function(exports) {
 				return pickups;
 			},
 			held: () => brakesHeld(state),
+			/** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
+			racers: () => RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : [],
+			/** The traffic cars the race keeps off its street now (their own states, kept for their return). */
+			get hidden() {
+				return hidden;
+			},
+			restoreCourse,
 			racing: () => racing(state),
 			/** The race key map drives the car while the race tune does (main.js tuneNow). */
 			keyMap: () => locked(state),
@@ -24929,7 +25016,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 8;
+	var CORE_VERSION = 9;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -25123,8 +25210,29 @@ var FogCityDriveCore = (function(exports) {
 		"nextArrow",
 		"arrowsOn",
 		"scrapeGain",
-		"scrapeRate"
+		"scrapeRate",
+		"waiting",
+		"greenIn"
 	]);
+	/** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
+	var WAITS = Object.freeze({
+		signal: 1,
+		stop: 2,
+		traffic: 3
+	});
+	/**
+	* How the game draws its moving traffic (waterfront/traffic-view.js update): a car within `drawM`
+	* of the player, in its family's distance tier (fleet-tiers.mjs: 0 near, 1 middle, 2 far, changing
+	* only `hysteresis` m past an edge). Mirrored because the view is browser code; the drift guard
+	* holds its lines.
+	*/
+	var TRAFFIC_VIEW = Object.freeze({
+		drawM: 310,
+		edges: FLEET_TIER_EDGES_M,
+		hysteresis: FLEET_TIER_HYSTERESIS_M
+	});
+	/** A traffic car in trafficPacked(): its place in trafficInfo().cars, its tier, then its pose in POSE_FIELDS order. */
+	var TRAFFIC_HEAD = 2;
 	var NO_RACE = Object.freeze({
 		racePhase: RACE_PHASES.none,
 		goIn: -1,
@@ -25377,6 +25485,7 @@ var FogCityDriveCore = (function(exports) {
 			guide.state = {};
 			guide.waitingFor = null;
 			guide.signalWait = null;
+			guide.readAt = null;
 			guide.passing.reset();
 			guide.stall.reset();
 		}
@@ -25713,6 +25822,7 @@ var FogCityDriveCore = (function(exports) {
 			guideReset();
 		}
 		function reset(view = true) {
+			race?.restoreCourse();
 			race = null;
 			tick = 0;
 			recoveries = 0;
@@ -25797,7 +25907,8 @@ var FogCityDriveCore = (function(exports) {
 				tireHeight: tyre,
 				harness,
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
-				street: harness ? null : around
+				street: harness ? null : around,
+				traffic
 			}, raceOptions);
 			if (race.course.opening) {
 				const zones = courseKeepOut(race.course);
@@ -25863,6 +25974,7 @@ var FogCityDriveCore = (function(exports) {
 		function advance(raw, driver, auto = false) {
 			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
 			if (driver) raw = driver();
+			if (guide && guide.readAt !== tick + 1) readRule(route.nearest(car.x, car.z));
 			if (raw.putAt) {
 				place(raw.putAt);
 				help = createHelp();
@@ -25938,7 +26050,7 @@ var FogCityDriveCore = (function(exports) {
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);
-			traffic?.update(contacts, car, tick + 1, [], [], peopleNear);
+			traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);
 			const heard = impacts.update({
 				before,
 				car,
@@ -26070,6 +26182,19 @@ var FogCityDriveCore = (function(exports) {
 		* In a race the game's cautious new player holds the race line instead (race-session.mjs assist)
 		* and `boost` fires a burst.
 		*/
+		/**
+		* The road's rule for this tick and what the cab stands for (main.js step reads both every tick,
+		* whoever drives, and its dashboard says "Green in N s" at a red light; the game counts its tick
+		* before the rule is read). Returns the line to stop at, if one is ahead.
+		*/
+		function readRule(near) {
+			const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);
+			const stopping = rule && rule.s < finishStop.s ? rule : null;
+			guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
+			guide.signalWait = guide.waitingFor === "signal" ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
+			guide.readAt = tick + 1;
+			return stopping;
+		}
 		function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0, boost = false } = {}) {
 			if (race?.keyMap()) return race.assist(car, {
 				cruise: finite(cruise),
@@ -26085,11 +26210,7 @@ var FogCityDriveCore = (function(exports) {
 			const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
 			let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
 			if (guide) {
-				const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);
-				const stopping = rule && rule.s < finishStop.s ? rule : null;
-				guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
-				guide.signalWait = guide.waitingFor === "signal" ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
-				stop = stopping ?? finishStop;
+				stop = readRule(near) ?? finishStop;
 				offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));
 				speed = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles) ? 0 : followingSpeed(car, traffic.vehicles, pace, {
 					route,
@@ -26185,6 +26306,47 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out.map((v) => finite(v));
 		}
+		/**
+		* The traffic's cars in the order of traffic.mjs's list, each with its family and paint as the
+		* game's view gives them (traffic-view.js buildCar: `v.paint ??= STREET_COLORS[i % STREET_COLORS.length]`),
+		* and the view's numbers; null without traffic.
+		*/
+		function trafficInfo() {
+			if (!traffic) return null;
+			return {
+				view: {
+					drawM: TRAFFIC_VIEW.drawM,
+					edges: [...TRAFFIC_VIEW.edges],
+					hysteresis: [...TRAFFIC_VIEW.hysteresis]
+				},
+				cars: traffic.vehicles.map((v, i) => ({
+					id: v.id,
+					model: v.model.id,
+					paint: v.paint ?? STREET_COLORS[i % STREET_COLORS.length],
+					wheelRadius: v.model.wheelRadiusM
+				}))
+			};
+		}
+		/**
+		* The traffic in sight after the last tick, as the game draws it (traffic-view.js update: a car
+		* within drawM of the player, placeVehicle on the ground with its rock, its tier by distance):
+		* for each such car its place in trafficInfo().cars, its tier, and its chassis in POSE_FIELDS
+		* order (the wheels' steer and the speed that turns them; no springs), one car after another.
+		* Once a tick: a car's tier is kept from call to call, as the view keeps it from frame to frame.
+		*/
+		const trafficTiers = [];
+		function trafficPacked() {
+			const out = [];
+			if (!traffic) return out;
+			traffic.vehicles.forEach((v, i) => {
+				const c = v.state, distance = Math.hypot(car.x - c.x, car.z - c.z);
+				if (!(distance < TRAFFIC_VIEW.drawM) || v.taken) return;
+				trafficTiers[i] = fleetTier(distance, trafficTiers[i]);
+				const p = parkedPose(v, c);
+				out.push(i, trafficTiers[i], p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);
+			});
+			return out.map((n) => finite(n));
+		}
 		function frame() {
 			const near = route.nearest(car.x, car.z);
 			const counted = race ? race.progress : progress;
@@ -26241,7 +26403,9 @@ var FogCityDriveCore = (function(exports) {
 				toneCutoff: hum.toneCutoff,
 				...race ? race.frame(car) : NO_RACE,
 				scrapeGain: scrapeLoop?.gain ?? 0,
-				scrapeRate: scrapeLoop?.rate ?? 1
+				scrapeRate: scrapeLoop?.rate ?? 1,
+				waiting: WAITS[guide?.waitingFor] ?? 0,
+				greenIn: guide?.signalWait ?? 0
 			};
 		}
 		/** A frame as numbers in FRAME_FIELDS order (cheap to read from Swift). */
@@ -26260,7 +26424,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 8,
+				coreVersion: 9,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -26334,6 +26498,10 @@ var FogCityDriveCore = (function(exports) {
 				greenIn: guide.signalWait,
 				passing: guide.passing.info()
 			} : null,
+			trafficInfo,
+			trafficPacked,
+			/** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
+			hiddenTraffic: () => race?.hidden.size ?? 0,
 			/** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */
 			get rules() {
 				return guide?.rules ?? null;
@@ -26519,6 +26687,16 @@ var FogCityDriveCore = (function(exports) {
 			* drive-core.mjs kerbInfo: each as it stands at its kerb, a 'kerb' event's terms), or "null".
 			*/
 			kerb: () => JSON.stringify(core.kerbInfo()),
+			/**
+			* The moving traffic as JSON text ({ view: { drawM, edges, hysteresis }, cars: [{ id, model, paint,
+			* wheelRadius }] }; drive-core.mjs trafficInfo), or "null" when the drive has none.
+			*/
+			traffic: () => JSON.stringify(core.trafficInfo()),
+			/**
+			* The traffic in sight after the last tick (drive-core.mjs trafficPacked): for each car its place
+			* in traffic().cars, its tier (0 near, 1 middle, 2 far) and its chassis in POSE_FIELDS order.
+			*/
+			trafficPoses: () => core.trafficPacked(),
 			/** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
 			rivals: (alpha) => core.rivalsPacked(alpha),
 			/** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */
@@ -26545,6 +26723,9 @@ var FogCityDriveCore = (function(exports) {
 	exports.RACE_PHASES = RACE_PHASES;
 	exports.SLICE_FORMAT = SLICE_FORMAT;
 	exports.SLICE_FORMAT_VERSION = SLICE_FORMAT_VERSION;
+	exports.TRAFFIC_HEAD = TRAFFIC_HEAD;
+	exports.TRAFFIC_VIEW = TRAFFIC_VIEW;
+	exports.WAITS = WAITS;
 	exports.createBridge = createBridge;
 	exports.createDriveCore = createDriveCore;
 	return exports;

@@ -10,12 +10,19 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
+import * as THREE from 'three';
+import { createDriveCore, FRAME_FIELDS, POSE_FIELDS, TRAFFIC_VIEW, TRAFFIC_HEAD, WAITS } from '../core/drive-core.mjs';
+import { createBridge, MODES } from '../core/bridge.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { createTraffic, ACTIVE_RANGE, AMBIENT_CARS, RESPAWN_HIDDEN } from '../../waterfront/traffic.mjs';
 import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
+import { sampleGround } from '../../src/sim/car.ts';
+import { placeVehicle } from '../../waterfront/vehicle-ground.mjs';
+import { fleetTier } from '../../waterfront/fleet-tiers.mjs';
+import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
+import { leavesForRace } from '../../waterfront/race/race-traffic.mjs';
 import { runDrive } from './representative-drive.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
 import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
@@ -247,4 +254,121 @@ test('the bundle the app runs has the traffic too: in a bare JavaScript context 
   assert.ok(out.with.median < 6, `median tick ${out.with.median} ms`);
   assert.ok(out.with.p99 < 14, `p99 tick ${out.with.p99} ms`);
   assert.ok(out.with.init < 15000, `init ${out.with.init} ms`);
+});
+
+test('the traffic in sight is told to the app as the game draws it: which cars, each one\'s tier, and its chassis where traffic-view.js places it', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  const info = core.trafficInfo(), cars = core.traffic.vehicles;
+  assert.deepEqual(info.view, { drawM: 310, edges: [25, 90], hysteresis: [3, 6] });
+  assert.equal(TRAFFIC_VIEW.drawM, 310);
+  assert.deepEqual(info.cars.map((c) => [c.id, c.model]), cars.map((v) => [v.id, v.model.id]));
+  // (traffic-view.js buildCar: `v.paint ??= STREET_COLORS[i % STREET_COLORS.length]`)
+  info.cars.forEach((c, i) => { assert.equal(c.paint, STREET_COLORS[i % STREET_COLORS.length]); assert.match(c.paint, /^#[0-9a-f]{6}$/i); assert.equal(c.wheelRadius, cars[i].model.wheelRadiusM); });
+  const width = TRAFFIC_HEAD + POSE_FIELDS.length, at = Object.fromEntries(POSE_FIELDS.map((k, i) => [k, TRAFFIC_HEAD + i]));
+  // (main.js vehicleSurface, off the decks: the ground's plane under the car)
+  const surface = { deckAt: () => null, plane: (c) => sampleGround(core.world, c.x, c.z, c.heading, c.y) };
+  const drawn = new THREE.Object3D(), tiers = [], seen = new Set(), tierSeen = new Set();
+  let most = 0, rocked = 0;
+  for (let tick = 0; tick < 60 * 150; tick++) {
+    const frame = core.stepAssist({ gas: 1 });
+    core.takeEvents();
+    const packed = core.trafficPacked();
+    assert.equal(packed.length % width, 0);
+    const told = new Map();
+    for (let k = 0; k < packed.length; k += width) told.set(packed[k], packed.slice(k, k + width));
+    most = Math.max(most, told.size);
+    cars.forEach((v, i) => {
+      const c = v.state, distance = Math.hypot(frame.x - c.x, frame.z - c.z);
+      const shown = distance < 310 && !v.taken;
+      assert.equal(told.has(i), shown, `car ${v.id} at tick ${tick}, ${distance.toFixed(0)} m off`);
+      if (!shown) return;
+      // (traffic-view.js update: the tier is kept while the car is out of sight, and changes only past an edge's hysteresis)
+      tiers[i] = fleetTier(distance, tiers[i]);
+      const row = told.get(i);
+      assert.equal(row[1], tiers[i], `${v.id}'s tier at tick ${tick}`);
+      seen.add(i); tierSeen.add(tiers[i]);
+      if (tick % 7 && !v.rock) return;
+      placeVehicle(drawn, null, c, null, surface, undefined, v.rock);
+      if (v.rock) rocked++;
+      assert.deepEqual([row[at.x], row[at.y], row[at.z]], [drawn.position.x, drawn.position.y, drawn.position.z], `${v.id} at tick ${tick}`);
+      // (the app's chassis, CockpitRig.swift chassisMatrix: YXZ by pitch, -heading, -roll)
+      assert.ok(Math.abs(row[at.pitch] - drawn.rotation.x) < 1e-12 && Math.abs(-row[at.heading] - drawn.rotation.y) < 1e-12 && Math.abs(-row[at.roll] - drawn.rotation.z) < 1e-12, `${v.id} turned as drawn at tick ${tick}`);
+      assert.equal(drawn.rotation.order, 'YXZ');
+      assert.deepEqual([row[at.steer], row[at.speed], row[at.grounded]], [c.steer ?? 0, c.speed, 1]);
+      assert.deepEqual([row[at.springOffset], row[at.springPitch], row[at.springRoll], row[at.tumble]], [0, 0, 0, 0], 'no springs: the game draws a traffic car\'s chassis alone');
+    });
+  }
+  assert.ok(most >= 8 && seen.size >= 15, `${most} cars in sight at once, ${seen.size} in all`);
+  assert.deepEqual([...tierSeen].sort(), [0, 1, 2], 'near, middle and far');
+  // (without the traffic there is none to tell)
+  const bare = createDriveCore(sliceText);
+  assert.equal(bare.trafficInfo(), null);
+  assert.deepEqual(bare.trafficPacked(), []);
+  // -- through the bridge the app calls: the same list and rows, and the wait at a red light in the frame
+  const bridge = createBridge(sliceText, { traffic: true }), twin = createDriveCore(sliceText, { traffic: true });
+  assert.deepEqual(JSON.parse(bridge.traffic()), twin.trafficInfo());
+  assert.equal(createBridge(sliceText).traffic(), 'null');
+  assert.deepEqual(FRAME_FIELDS.slice(-2), ['waiting', 'greenIn']);
+  const W = FRAME_FIELDS.indexOf('waiting'), G = FRAME_FIELDS.indexOf('greenIn');
+  let waited = 0;
+  for (let tick = 0; tick < 60 * 120; tick++) {
+    const packed = bridge.tick(MODES.assist, 0, 1, 0, 0, 0), frame = twin.stepAssist({ gas: 1 });
+    assert.deepEqual(packed, FRAME_FIELDS.map((k) => frame[k]), `tick ${tick}`);
+    if (tick % 20 === 0) assert.deepEqual(bridge.trafficPoses(), twin.trafficPacked(), `tick ${tick}`);
+    const waiting = twin.waiting();
+    assert.equal(packed[W], WAITS[waiting.kind] ?? 0);
+    assert.equal(packed[G], waiting.greenIn ?? 0);
+    if (packed[W] === WAITS.signal) { waited++; assert.ok(packed[G] >= 1 && Number.isInteger(packed[G])); }
+  }
+  assert.ok(waited > 60, `${waited} ticks at a red light`);
+  // (whoever drives, the rule is read, as main.js reads it every tick: held at the red light by the
+  // player's own brake, the frame still counts down to its green)
+  const hand = createBridge(sliceText, { traffic: true });
+  let stood = null;
+  for (let tick = 0; tick < 60 * 200 && !stood; tick++) { const f = hand.tick(MODES.assist, 0, 1, 0, 0, 0); if (f[W] === WAITS.signal) stood = f; }
+  assert.ok(stood && stood[G] >= 3, `stood at a light ${stood?.[G]} s before its green`);
+  let held = stood;
+  for (let tick = 0; tick < 120; tick++) { held = hand.tick(MODES.raw, 0, 0, 1, 0, 0); assert.equal(held[W], WAITS.signal, `tick ${tick} by hand`); }
+  assert.equal(held[G], stood[G] - 2, 'two seconds on, two seconds less');
+  console.log(`traffic for the app: at most ${most} cars in sight at once, ${seen.size} of ${cars.length} seen in 150 s, ${rocked} rocking poses checked`);
+});
+
+test('the opening race keeps the street\'s traffic off its course as the game\'s race does, and gives the cars back at its end and to a new drive', () => {
+  const core = createDriveCore(sliceText, { traffic: true });
+  const fresh = createDriveCore(sliceText, { traffic: true });
+  const start = JSON.stringify(fresh.traffic.vehicles.map(snap));
+  core.startRace({ rivals: 3, seed: 1 });
+  const race = core.raceInfo(), finish = slice.race.finish;
+  const on = new Map();
+  let hiddenMost = core.hiddenTraffic(), struck = 0, ended = null, crossed = null, longest = 0, checked = 0;
+  assert.ok(hiddenMost >= 1, `${hiddenMost} cars stood aside at the grid`);
+  for (let tick = 0; tick < 60 * 200 && (ended === null || tick < ended + 120); tick++) {
+    const frame = core.stepRaceDriver({ boost: true });
+    for (const e of core.takeEvents()) { if (e.type === 'finish') crossed = e; if (e.type === 'race-end') ended = tick; }
+    hiddenMost = Math.max(hiddenMost, core.hiddenTraffic());
+    for (const v of core.traffic.vehicles) {
+      if (v.hitTime > 0) struck++;
+      const c = v.state;
+      // (race/index.js clearCourse, twice a second while racing: a car on the course within 320 m of the player leaves)
+      const near = core.route.nearest(c.x, c.z);
+      const there = frame.racePhase === 2 && Math.hypot(c.x - frame.x, c.z - frame.z) <= 300 && leavesForRace(v, near, { start: slice.race.start, finish, north: false, clear: true });
+      on.set(v.id, there ? (on.get(v.id) ?? 0) + 1 : 0);
+      longest = Math.max(longest, on.get(v.id));
+      checked++;
+    }
+    if (ended !== null && tick === ended) assert.equal(core.hiddenTraffic(), 0, 'every car is back at the race\'s end');
+  }
+  assert.ok(crossed && ended !== null, 'the race ran to its end');
+  assert.ok(longest <= 31, `a traffic car was on the race's street for ${longest} ticks`);
+  assert.ok(hiddenMost >= 10, `${hiddenMost} cars stood aside at once`);
+  assert.equal(struck, 0, 'the race struck no traffic car');
+  for (const v of core.traffic.vehicles) assert.ok(v.gone || Math.abs(v.state.x) < 5e4, `${v.id} is on a street again`);
+  // (a race left half way: a new drive has every car on its own street again, as a new core's)
+  core.startRace({ rivals: 3, seed: 2 });
+  for (let tick = 0; tick < 60 * 30; tick++) { core.stepRaceDriver({ boost: true }); core.takeEvents(); }
+  assert.ok(core.hiddenTraffic() > 0);
+  core.reset();
+  assert.equal(core.hiddenTraffic(), 0);
+  assert.equal(JSON.stringify(core.traffic.vehicles.map(snap)), start);
+  console.log(`race among traffic: ${race.rivals.length} rivals, ${crossed.title} in ${crossed.clock}; at most ${hiddenMost} traffic cars stood aside, none on the street for more than ${longest} ticks, none struck`);
 });

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "d375f90b1dd43c2b",
+ "sceneVersion": "25b82ec583195362",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -17373,6 +17373,453 @@
    }
   }
  },
+ "traffic": {
+  "cars": 53,
+  "view": {
+   "drawM": 310,
+   "edges": [
+    25,
+    90
+   ],
+   "hysteresis": [
+    3,
+    6
+   ]
+  },
+  "models": {
+   "bay-crossover": {
+    "mid": {
+     "file": "traffic-bay-crossover.fcm",
+     "source": "public/models/waterfront-fleet/bay-crossover.glb",
+     "triangles": 6634,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      },
+      {
+       "node": "nose",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.365,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.365,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-utility-suv-far.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
+     "triangles": 874,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "bay-fastback": {
+    "mid": {
+     "file": "traffic-bay-fastback.fcm",
+     "source": "public/models/waterfront-fleet/bay-fastback.glb",
+     "triangles": 6636,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      },
+      {
+       "node": "nose",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.34,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.34,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-sedan-far.fcm",
+     "source": "public/models/waterfront-fleet/sedan.lod2.glb",
+     "triangles": 824,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "cargo-van": {
+    "mid": {
+     "file": "traffic-cargo-van.fcm",
+     "source": "public/models/waterfront-fleet/cargo-van.glb",
+     "triangles": 5980,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.34,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.34,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-cargo-van-far.fcm",
+     "source": "public/models/waterfront-fleet/cargo-van.lod2.glb",
+     "triangles": 892,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "compact-hatch": {
+    "mid": {
+     "file": "traffic-compact-hatch.fcm",
+     "source": "public/models/waterfront-fleet/compact-hatch.glb",
+     "triangles": 6482,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.3,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.3,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.3,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.3,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-compact-hatch-far.fcm",
+     "source": "public/models/waterfront-fleet/compact-hatch.lod2.glb",
+     "triangles": 896,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "sedan": {
+    "mid": {
+     "file": "traffic-sedan.fcm",
+     "source": "public/models/waterfront-fleet/sedan.glb",
+     "triangles": 6474,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.34,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.34,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-sedan-far.fcm",
+     "source": "public/models/waterfront-fleet/sedan.lod2.glb",
+     "triangles": 824,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "service-van": {
+    "mid": {
+     "file": "traffic-service-van.fcm",
+     "source": "public/models/waterfront-fleet/service-van.glb",
+     "triangles": 6364,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.34,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.34,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.34,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-service-van.fcm",
+     "source": "public/models/waterfront-fleet/service-van.glb",
+     "triangles": 6364,
+     "paint": [
+      {
+       "node": "model",
+       "part": 6
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "short-pickup": {
+    "mid": {
+     "file": "traffic-short-pickup.fcm",
+     "source": "public/models/waterfront-fleet/short-pickup.glb",
+     "triangles": 6534,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.355,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.355,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.355,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.355,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-short-pickup-far.fcm",
+     "source": "public/models/waterfront-fleet/short-pickup.lod2.glb",
+     "triangles": 862,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "surf-wagon": {
+    "mid": {
+     "file": "traffic-surf-wagon.fcm",
+     "source": "public/models/waterfront-fleet/surf-wagon.glb",
+     "triangles": 6888,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.365,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.365,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-surf-wagon.fcm",
+     "source": "public/models/waterfront-fleet/surf-wagon.glb",
+     "triangles": 6888,
+     "paint": [
+      {
+       "node": "model",
+       "part": 6
+      }
+     ],
+     "wheels": []
+    }
+   },
+   "utility-suv": {
+    "mid": {
+     "file": "traffic-utility-suv.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.glb",
+     "triangles": 6528,
+     "paint": [
+      {
+       "node": "body_paint",
+       "part": 0
+      }
+     ],
+     "wheels": [
+      {
+       "node": "wheel_FL",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_FR",
+       "radius": 0.365,
+       "steer": true
+      },
+      {
+       "node": "wheel_RL",
+       "radius": 0.365,
+       "steer": false
+      },
+      {
+       "node": "wheel_RR",
+       "radius": 0.365,
+       "steer": false
+      }
+     ]
+    },
+    "far": {
+     "file": "parked-utility-suv-far.fcm",
+     "source": "public/models/waterfront-fleet/utility-suv.lod2.glb",
+     "triangles": 874,
+     "paint": [
+      {
+       "node": "model",
+       "part": 0
+      }
+     ],
+     "wheels": []
+    }
+   }
+  }
+ },
  "race": {
   "rivals": [
    {
@@ -17665,6 +18112,15 @@
   "parked-short-pickup-far.fcm": "24e377bf058f8416d35f68142f7296ec5396caaefa4bdafeb4a9057b3cf02186",
   "parked-surf-wagon.fcm": "0610f94356b8041633b8077ef23e66440ce3a8bb3c9f73433a6a0df778246db4",
   "parked-utility-suv.fcm": "13b9f27af8060a6fc132cb90574d7b666bf53016c2d44c677122abea782ca349",
+  "traffic-bay-crossover.fcm": "4d6f39a9f14f6cca640298726bffbf864756dcb9c725921a1b92b72e9ab1cd38",
+  "traffic-bay-fastback.fcm": "49385614d30221032f4e93132ff070d599eccec5cbc0c04b2e98ec569913c664",
+  "traffic-cargo-van.fcm": "95ad8673f8010a6aa4d41c204a9e7f9e1235d4af157306d4823a62943547c245",
+  "traffic-compact-hatch.fcm": "0400e8a496cf297e64e73a140dab534bcec85bcebf384c5d8d0e5ed351f17c42",
+  "traffic-sedan.fcm": "e95560a2b58cb90a43f3e3ce804fec1f25a1be7065ad22da17990bb29b0ce078",
+  "traffic-service-van.fcm": "1f33810b2a0e828f3c27e2e0fb3af106eed7067b28af758b6505b571ff028ade",
+  "traffic-short-pickup.fcm": "d2b9bf7fdd6fc679ebd44dae0ec8d19861604c965ef50011160b7f1dc8ffda55",
+  "traffic-surf-wagon.fcm": "22d6e8c94e64c6a2786b45acf830a6a2ceacfc21836c5018274326cede3aba80",
+  "traffic-utility-suv.fcm": "fa064a3be393ca92b7784f3c6bc0b7a8a543256e0d8fc0b922e9645ad21d86d3",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-arrows.fcm": "81aaaf671a5c30f9e60090f850f6fb51a5af8d59ba088abae409a750d058f328",

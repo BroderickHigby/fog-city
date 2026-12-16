@@ -16,6 +16,9 @@ public enum FrameField: Int, CaseIterable {
     case nextArrow, arrowsOn
     // the floor sliding on a kerb: the web game's recorded underbody loop's gain (0: silent) and playback rate
     case scrapeGain, scrapeRate
+    // among traffic, the assisted cab standing at a line (WAITS in drive-core.mjs: 1 a red light,
+    // 2 a stop sign, 3 the cars ahead; 0 not waiting) and, at a light, the whole seconds to its green
+    case waiting, greenIn
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -24,6 +27,12 @@ public enum FrameField: Int, CaseIterable {
 /// against the bundle). `over`: the result has gone by and the car is the street's again.
 public enum RacePhase: Int, CaseIterable {
     case none, countdown, racing, banner, result, over
+}
+
+/// What the assisted cab stands waiting for among traffic (WAITS in visionos/core/drive-core.mjs;
+/// TrafficTests checks the numbers against the bundle): a red light, a stop sign, or the cars ahead.
+public enum DriveWait: Int, CaseIterable {
+    case signal = 1, stop, traffic
 }
 
 /// Fields of a packed render pose, in the order of POSE_FIELDS in visionos/core/drive-core.mjs.
@@ -52,6 +61,10 @@ public struct DriveFrame: Equatable {
     public var tumble: Bool { self[.tumble] > 0.5 }
     /// 0 none, 1 off the course, 2 stuck (the race's help offer).
     public var offer: Int { Int(self[.offer]) }
+    /// What the assisted cab stands for among traffic, or nil when it is not waiting.
+    public var waiting: DriveWait? { DriveWait(rawValue: Int(self[.waiting].rounded())) }
+    /// At a red light: the whole seconds until it turns green (0 when not at one).
+    public var greenIn: Int { waiting == .signal ? max(0, Int(self[.greenIn].rounded())) : 0 }
 
     public var racePhase: RacePhase { RacePhase(rawValue: Int(self[.racePhase])) ?? RacePhase.none }
     /// A race is on this drive (from its count to the end of its result).
@@ -476,4 +489,6 @@ public struct DriveInfo: Decodable {
     public var maxSpeed: Double
     /// How many kerb-parked cars the street has (DriveCore.parked() lists them); nil from a core without them.
     public var parked: Int?
+    /// How many cars the game's moving traffic has (DriveCore.traffic() lists them); 0 or nil from a core that runs none.
+    public var traffic: Int?
 }

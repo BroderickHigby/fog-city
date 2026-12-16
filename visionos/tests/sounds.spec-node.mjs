@@ -317,7 +317,9 @@ test('the rendered knock is the game\'s voices as they are now, and sounds like 
 });
 
 test('the floor on a kerb plays the game\'s underbody loop: its gain and rate come from kerb-sounds.mjs', () => {
-  assert.deepEqual(FRAME_FIELDS.slice(-2), ['scrapeGain', 'scrapeRate']);
+  const scrapeAt = FRAME_FIELDS.indexOf('scrapeGain');
+  assert.ok(scrapeAt > 0);
+  assert.equal(FRAME_FIELDS[scrapeAt + 1], 'scrapeRate');
   // (the loop the frame carries is underbodyLoop of the tracker's scrape: only the floor on stone, from 0.6 m/s)
   assert.equal(underbodyLoop({ key: 'fixed', material: 'concrete', speed: 6, pressure: 0.6, gain: 1 }), null, 'a wall scrape has no recording');
   assert.equal(underbodyLoop({ key: 'floor', speed: 0.5, pressure: 1, gain: 1 }), null);

@@ -472,3 +472,77 @@ test("the parked cars' models are the game's fleet at its middle and far tiers, 
   console.log(`# parked cars: at most ${most} triangles at once (${cars} cars, route metre ${Math.round(where)})`);
   assert.ok(most > 20000 && most < 260000, `${most} triangles of parked cars at once`);
 });
+
+test("the traffic's cars are the game's fleet: each family's middle file with its wheels to turn and its paint to take a car's colour, and the far car of the parked fleet", async () => {
+  const { createDriveCore, TRAFFIC_VIEW } = await import('../core/drive-core.mjs');
+  const { PARKED_MODELS } = await import('../tools/export-scene.mjs');
+  const { FLEET_TIER_FILES } = await import('../../waterfront/fleet-tiers.mjs');
+  const { streetModel } = await import('../../waterfront/street-vehicles.mjs');
+  const traffic = fresh.scene.traffic;
+  const info = createDriveCore(sliceText, { traffic: true }).trafficInfo();
+  assert.equal(traffic.cars, info.cars.length);
+  assert.deepEqual(traffic.view, { drawM: TRAFFIC_VIEW.drawM, edges: [...TRAFFIC_VIEW.edges], hysteresis: [...TRAFFIC_VIEW.hysteresis] });
+  assert.deepEqual(Object.keys(traffic.models), [...new Set(info.cars.map((c) => c.model))].sort(), 'a model for every family in the traffic');
+  let files = 0;
+  for (const [id, entry] of Object.entries(traffic.models)) {
+    const model = streetModel(id);
+    assert.ok(model, id);
+    // -- the middle tier: the family's own file, nodes kept
+    assert.equal(entry.mid.source, PARKED_MODELS.dir + id + FLEET_TIER_FILES[1]);
+    assert.equal(entry.mid.file, `traffic-${id}.fcm`);
+    const mesh = readFCMesh(fresh.files.get(entry.mid.file));
+    files++;
+    const byName = new Map(mesh.header.nodes.map((n) => [n.name, n]));
+    // (the nodes the app finds by name are the only ones of that name; each wheel's rim and tyre share theirs)
+    for (const name of [...entry.mid.wheels.map((w) => w.node), ...entry.mid.paint.map((q) => q.node)]) assert.equal(mesh.header.nodes.filter((n) => n.name === name).length, 1, `${id}: one ${name}`);
+    assert.equal(entry.mid.triangles, mesh.header.nodes.reduce((t, n) => t + n.parts.reduce((k, p) => k + p.indexCount / 3, 0), 0));
+    // (the wheels: four nodes at their hubs, the front pair steering; the game turns each by speed over the model's wheel radius)
+    assert.deepEqual(entry.mid.wheels.map((w) => w.node).sort(), ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']);
+    for (const w of entry.mid.wheels) {
+      const node = byName.get(w.node);
+      // (a hub: its rim and tyre are the nodes under it, so the whole wheel turns with it)
+      assert.ok(node && mesh.header.nodes.filter((n) => mesh.header.nodes[n.parent] === node && n.parts.length >= 1).length >= 2, w.node);
+      assert.equal(w.steer, w.node.startsWith('wheel_F'));
+      assert.ok(Math.abs(w.radius - model.wheelRadiusM) < 0.03, `${id} ${w.node}: hub ${w.radius} m up, the model's wheel radius ${model.wheelRadiusM}`);
+      assert.ok(Math.abs(node.matrix[13] - w.radius) < 1e-3);
+    }
+    assert.equal(info.cars.find((c) => c.model === id).wheelRadius, model.wheelRadiusM);
+    // (the paint: every part of the fleet's `paint`, white under a car's own colour, with the game's paint finish)
+    const painted = [];
+    for (const n of mesh.header.nodes) n.parts.forEach((q, part) => { if (mesh.header.materials[q.material].name === 'paint') painted.push({ node: n.name, part }); });
+    assert.deepEqual(entry.mid.paint, painted);
+    assert.ok(painted.length >= 1);
+    for (const m of mesh.header.materials.filter((it) => it.name === 'paint')) { assert.deepEqual(m.base, [1, 1, 1, 1]); assert.equal(m.clearcoatRoughness, 0.08); }
+    // -- the far tier: the whole far car the parked fleet draws (its own middle car where the family has no far file)
+    const far = PARKED_MODELS.sources(id).far;
+    assert.equal(entry.far.source, far);
+    assert.equal(entry.far.file, PARKED_MODELS.file(far));
+    assert.deepEqual(entry.far.wheels, []);
+    const whole = readFCMesh(fresh.files.get(entry.far.file));
+    assert.equal(whole.header.nodes.length, 1);
+    assert.equal(entry.far.triangles, whole.header.nodes[0].parts.reduce((t, p) => t + p.indexCount / 3, 0));
+    assert.ok(entry.far.paint.length >= 1);
+    for (const { node, part } of entry.far.paint) {
+      assert.equal(node, whole.header.nodes[0].name);
+      assert.equal(whole.header.materials[whole.header.nodes[0].parts[part].material].name, 'paint');
+    }
+    const shared = fresh.scene.parked.models[id];
+    if (shared) assert.equal(entry.far.file, shared.far.file, 'the parked fleet\'s own far file');
+    assert.ok(entry.mid.triangles > 3000 && entry.mid.triangles < 9000 && entry.far.triangles <= entry.mid.triangles);
+  }
+  // The draw load: the most the traffic in sight asks for at once along the assisted drive.
+  const core = createDriveCore(sliceText, { traffic: true });
+  let most = 0, cars = 0;
+  for (let tick = 0; tick < 60 * 500; tick++) {
+    const frame = core.stepAssist({ gas: 1 });
+    core.takeEvents();
+    if (tick % 30) continue;
+    const poses = core.trafficPacked();
+    let triangles = 0;
+    for (let k = 0; k < poses.length; k += 19) triangles += traffic.models[info.cars[poses[k]].model][poses[k + 1] === 2 ? 'far' : 'mid'].triangles;
+    if (triangles > most) { most = triangles; cars = poses.length / 19; }
+    if (frame.finished) break;
+  }
+  console.log(`# traffic: ${files} families' files; at most ${most} triangles at once (${cars} cars in sight)`);
+  assert.ok(most > 10000 && most < 90000, `${most} triangles of traffic at once`);
+});

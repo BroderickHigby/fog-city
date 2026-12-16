@@ -922,41 +922,77 @@ export async function exportScene(id = 'embarcadero') {
   // the glass see-through, the cabin matt). The cars are whole here: nothing of a parked car turns.
   let parked = null;
   const fleet = createDriveCore(slice).parkedInfo();
+  const made = new Map();
+  /** A whole car of the fleet in the parked finish, written once a source: its file and the parts that take a car's paint. */
+  async function wholeCar(source) {
+    if (made.has(source)) return made.get(source);
+    const model = await readModel(source);
+    for (const m of model.materials) {
+      const map = m.mrTex != null ? new Texture() : null;
+      const from = new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness,
+        opacity: m.base[3], transparent: m.alpha === 'blend' });
+      from.name = m.name;
+      from.color.setRGB(m.base[0], m.base[1], m.base[2]);
+      const finish = parkedFinish(from);
+      if (finish === from) continue;
+      Object.assign(m, {
+        base: [round(finish.color.r, 5), round(finish.color.g, 5), round(finish.color.b, 5), round(finish.opacity, 4)],
+        roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4),
+        alpha: finish.transparent ? 'blend' : m.alpha,
+      });
+    }
+    const file = PARKED_MODELS.file(source), parts = model.nodes[0].parts;
+    files.set(file, writeFCMesh({ ...model, meta: { kind: 'parked', source } }));
+    made.set(source, {
+      file, source, node: model.nodes[0].name, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
+      // (the parts that take a car's tint: the node's parts whose material is the fleet's `paint`)
+      paint: parts.map((q, i) => (model.materials[q.material]?.name === 'paint' ? i : -1)).filter((i) => i >= 0),
+    });
+    return made.get(source);
+  }
   if (fleet) {
-    const models = {}, made = new Map();
+    const models = {};
     for (const id of [...new Set(fleet.cars.map((c) => c.model))].sort()) {
       const sources = PARKED_MODELS.sources(id), entry = {};
-      for (const tier of ['mid', 'far']) {
-        const source = sources[tier];
-        if (!made.has(source)) {
-          const model = await readModel(source);
-          for (const m of model.materials) {
-            const map = m.mrTex != null ? new Texture() : null;
-            const from = new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness,
-              opacity: m.base[3], transparent: m.alpha === 'blend' });
-            from.name = m.name;
-            from.color.setRGB(m.base[0], m.base[1], m.base[2]);
-            const finish = parkedFinish(from);
-            if (finish === from) continue;
-            Object.assign(m, {
-              base: [round(finish.color.r, 5), round(finish.color.g, 5), round(finish.color.b, 5), round(finish.opacity, 4)],
-              roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4),
-              alpha: finish.transparent ? 'blend' : m.alpha,
-            });
-          }
-          const file = PARKED_MODELS.file(source), parts = model.nodes[0].parts;
-          files.set(file, writeFCMesh({ ...model, meta: { kind: 'parked', source } }));
-          made.set(source, {
-            file, source, triangles: parts.reduce((t, q) => t + q.indices.length / 3, 0),
-            // (the parts that take a car's tint: the node's parts whose material is the fleet's `paint`)
-            paint: parts.map((q, i) => (model.materials[q.material]?.name === 'paint' ? i : -1)).filter((i) => i >= 0),
-          });
-        }
-        entry[tier] = made.get(source);
-      }
+      for (const tier of ['mid', 'far']) { const { node, ...whole } = await wholeCar(sources[tier]); entry[tier] = whole; }
       models[id] = entry;
     }
     parked = { cars: fleet.cars.length, view: fleet.view, models };
+  }
+  // The moving traffic (the cars themselves are the core's: trafficInfo). The game draws each in
+  // its family's tiers with the car's own paint (waterfront/traffic-view.js buildCar: fleetPaint in
+  // `v.paint`) and turns its wheels. Here the middle tier is the family's own file with its wheels
+  // kept as nodes, as the rivals' cars, its paint white under each car's colour; the far tier is
+  // the whole far car the parked fleet draws. The near files are left out, as for the parked cars,
+  // and so are the lamps the game lights on them.
+  let trafficView = null;
+  const moving = createDriveCore(slice, { traffic: true }).trafficInfo();
+  if (moving) {
+    const models = {};
+    for (const id of [...new Set(moving.cars.map((c) => c.model))].sort()) {
+      const sources = PARKED_MODELS.sources(id);
+      const model = await readModel(sources.mid, { keepNodes: true });
+      for (const m of model.materials) {
+        if (m.name !== 'paint') continue;
+        const map = m.mrTex != null ? new Texture() : null;
+        const finish = fleetPaint(new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness }));
+        Object.assign(m, { base: [1, 1, 1, 1], roughness: round(finish.roughness, 4), metallic: round(finish.metalness, 4), clearcoatRoughness: round(finish.clearcoatRoughness, 4) });
+      }
+      const file = `traffic-${id}.fcm`;
+      files.set(file, writeFCMesh({ ...model, meta: { kind: 'traffic', source: sources.mid } }));
+      const paintOf = (nodes) => nodes.flatMap((n) => n.parts.map((q, part) => (model.materials[q.material]?.name === 'paint' ? { node: n.name, part } : null)).filter(Boolean));
+      const far = await wholeCar(sources.far);
+      models[id] = {
+        mid: {
+          file, source: sources.mid, triangles: model.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
+          paint: paintOf(model.nodes),
+          wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),
+        },
+        far: { file: far.file, source: far.source, triangles: far.triangles, paint: far.paint.map((part) => ({ node: far.node, part })), wheels: [] },
+      };
+      if (!models[id].mid.paint.length || models[id].mid.wheels.length !== 4) throw Error(`the traffic's ${id} has no paint or not four wheels`);
+    }
+    trafficView = { cars: moving.cars.length, view: moving.view, models };
   }
   // The race's NOS bottles and the gate at its line
   let raceView = null;
@@ -1043,6 +1079,7 @@ export async function exportScene(id = 'embarcadero') {
     audio,
     props,
     parked,
+    traffic: trafficView,
     race: raceView,
     files: hashes,
   };

@@ -222,7 +222,39 @@ public struct SceneManifest: Decodable {
         /// By the game's car family id (ParkedInfo.Car.model).
         public var models: [String: Model]
     }
+    /// The moving traffic's models (export-scene.mjs): for each of the game's car families in the
+    /// traffic, the family's middle model with its nodes kept, so that its wheels turn and its
+    /// paint parts take each car's colour, and the far model the parked fleet draws. As for the
+    /// parked cars, the game's close-up model is not carried, nor the lamps it lights on them.
+    public struct Traffic: Decodable {
+        /// A part that is paint: the node's name in the file, and the part's place in that node.
+        public struct Paint: Decodable, Equatable {
+            public var node: String
+            public var part: Int
+        }
+        public struct Tier: Decodable {
+            public var file: String
+            public var source: String
+            public var triangles: Int
+            public var paint: [Paint]
+            /// The wheels to turn, by their nodes (none in a far model: it is one mesh).
+            public var wheels: [Cab.Wheel]
+        }
+        public struct Model: Decodable {
+            public var mid: Tier
+            public var far: Tier
+            /// The model for a car at a distance tier (TrafficCar.tier: 0 near, 1 middle, 2 far).
+            public func drawn(at tier: Int) -> Tier { tier >= 2 ? far : mid }
+        }
+        /// How many cars the drive core's traffic has on this scene's slice.
+        public var cars: Int
+        /// The numbers of the game's traffic view, as the core applies them.
+        public var view: TrafficInfo.View
+        /// By the game's car family id (TrafficInfo.Car.model).
+        public var models: [String: Model]
+    }
     public var parked: Parked?
+    public var traffic: Traffic?
     public var race: Race?
     public var format: String
     public var formatVersion: Int

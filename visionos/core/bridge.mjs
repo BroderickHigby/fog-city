@@ -78,6 +78,16 @@ export function createBridge(sliceText, options = {}) {
      * drive-core.mjs kerbInfo: each as it stands at its kerb, a 'kerb' event's terms), or "null".
      */
     kerb: () => JSON.stringify(core.kerbInfo()),
+    /**
+     * The moving traffic as JSON text ({ view: { drawM, edges, hysteresis }, cars: [{ id, model, paint,
+     * wheelRadius }] }; drive-core.mjs trafficInfo), or "null" when the drive has none.
+     */
+    traffic: () => JSON.stringify(core.trafficInfo()),
+    /**
+     * The traffic in sight after the last tick (drive-core.mjs trafficPacked): for each car its place
+     * in traffic().cars, its tier (0 near, 1 middle, 2 far) and its chassis in POSE_FIELDS order.
+     */
+    trafficPoses: () => core.trafficPacked(),
     /** The rivals between their last two ticks (alpha 0..1): POSE_FIELDS for each, one after another. */
     rivals: (alpha) => core.rivalsPacked(alpha),
     /** The race HUD's lines as JSON text ({ place, gap, clock, rows }), or "null" in a free drive. */

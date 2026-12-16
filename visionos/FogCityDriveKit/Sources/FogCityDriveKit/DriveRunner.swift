@@ -375,13 +375,14 @@ public final class DriveRunner: @unchecked Sendable {
                 if a.step.rivals.count == b.step.rivals.count {
                     shown.rivals = zip(a.step.rivals, b.step.rivals).map { DrivePose.between($0, $1, t, mix: .rival) }
                 }
+                shown.traffic = TrafficPoses.between(a.step.traffic, b.step.traffic, t)
             }
         } else if a.step.ticks > 0, at > a.due + 0.0005 {
             starved += 1
         }
         let step = DriveLoop.Step(pose: shown.pose, frame: shown.frame, ticks: ticks, events: events, phase: newest.step.phase,
                                   phaseChanged: phaseChanged, restarted: restarted, guide: guide, hud: hud, rivals: shown.rivals,
-                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover)
+                                  hold: newest.step.hold, spoken: spoken, askedRecover: askedRecover, traffic: shown.traffic)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

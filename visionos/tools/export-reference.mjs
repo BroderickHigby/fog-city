@@ -2,7 +2,9 @@
 // frames the game's code gives in Node, for FogCityDriveKit's JavaScriptCore replay test
 // (DriveCoreTests): the same bundle under Apple's engine must drive the same way. And the opening
 // race with the game's race test driver at the wheel, from the grid to a stop past the line, for
-// its race replay test (RaceTests).
+// its race replay test (RaceTests). And two and a half minutes of the assisted drive among the game's
+// moving traffic, to its first red light and on from it, with the traffic in sight as the app is
+// told it, for its traffic replay test (TrafficTests).
 //
 //   node visionos/tools/export-reference.mjs           write the fixtures
 //   node visionos/tools/export-reference.mjs --check   exit 1 if one is stale
@@ -10,12 +12,18 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
-import { FRAME_FIELDS, POSE_FIELDS } from '../core/drive-core.mjs';
+import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS } from '../core/drive-core.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
+export const TRAFFIC_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-traffic.json', import.meta.url);
 const EVERY = 10;
+/**
+ * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
+ * unattended run's), sampled every `every` ticks.
+ */
+export const REFERENCE_TRAFFIC = Object.freeze({ cruise: 13.41, ticks: 60 * 150, every: 30 });
 /** The reference race: three of the game's field, this grid draw. */
 export const REFERENCE_RACE = Object.freeze({ rivals: 3, seed: 7, limitTicks: 60 * 240 });
 
@@ -63,10 +71,36 @@ export function exportRaceReference() {
   return { fields: FRAME_FIELDS, poseFields: POSE_FIELDS, every: EVERY, ticks: tick, race: REFERENCE_RACE, info, start, frames, rivals, events, final: bridge.frame(), text: JSON.parse(bridge.raceText()) };
 }
 
+/**
+ * The assisted drive among the game's traffic through the bridge as the app drives it: the frames
+ * and the traffic in sight every REFERENCE_TRAFFIC.every ticks, the cars as the app lists them, and
+ * what the drive met: the ticks it stood at a red light, the first of them and the seconds to its
+ * green then, how many cars came in sight and the most at once.
+ */
+export function exportTrafficReference() {
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { traffic: true });
+  const T = REFERENCE_TRAFFIC, call = [MODES.assist, T.cruise, 0, 0, 0, 0];
+  const waiting = FRAME_FIELDS.indexOf('waiting'), greenIn = FRAME_FIELDS.indexOf('greenIn'), width = TRAFFIC_HEAD + POSE_FIELDS.length;
+  const info = JSON.parse(bridge.traffic());
+  const start = bridge.trafficPoses();
+  const frames = [], traffic = [], seen = new Set();
+  const met = { waitTicks: 0, firstWait: -1, firstGreenIn: 0, most: 0 };
+  for (let tick = 0; tick < T.ticks; tick++) {
+    const f = bridge.tick(...call);
+    bridge.events();
+    const rows = bridge.trafficPoses();
+    for (let k = 0; k < rows.length; k += width) seen.add(rows[k]);
+    met.most = Math.max(met.most, rows.length / width);
+    if (f[waiting] === WAITS.signal) { met.waitTicks++; if (met.firstWait < 0) { met.firstWait = tick; met.firstGreenIn = f[greenIn]; } }
+    if (tick % T.every === 0) { frames.push(f); traffic.push(rows); }
+  }
+  return { fields: FRAME_FIELDS, poseFields: POSE_FIELDS, head: TRAFFIC_HEAD, every: T.every, ticks: T.ticks, call, info, start, frames, traffic, final: bridge.frame(), met: { ...met, seen: seen.size } };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

@@ -59,7 +59,7 @@ import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 
-export const CORE_VERSION = 8;
+export const CORE_VERSION = 9;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -202,7 +202,21 @@ export const FRAME_FIELDS = Object.freeze([
   // The floor sliding on a kerb, heard under the cab (kerb-sounds.mjs underbodyLoop): the recorded
   // loop's gain (0: silent) and its playback rate.
   'scrapeGain', 'scrapeRate',
+  // Among traffic, what the assisted drive stands for (WAITS: 0 nothing, 1 a red light, 2 a stop
+  // sign, 3 traffic) and at a light the whole seconds to its green (the game's "Green in N s").
+  'waiting', 'greenIn',
 ]);
+/** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
+export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3 });
+/**
+ * How the game draws its moving traffic (waterfront/traffic-view.js update): a car within `drawM`
+ * of the player, in its family's distance tier (fleet-tiers.mjs: 0 near, 1 middle, 2 far, changing
+ * only `hysteresis` m past an edge). Mirrored because the view is browser code; the drift guard
+ * holds its lines.
+ */
+export const TRAFFIC_VIEW = Object.freeze({ drawM: 310, edges: FLEET_TIER_EDGES_M, hysteresis: FLEET_TIER_HYSTERESIS_M });
+/** A traffic car in trafficPacked(): its place in trafficInfo().cars, its tier, then its pose in POSE_FIELDS order. */
+export const TRAFFIC_HEAD = 2;
 const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0, raceClock: 0, place: 0, fieldSize: 0, gapAhead: -1, gapBehind: -1,
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
@@ -377,6 +391,7 @@ export function createDriveCore(source, options = {}) {
     guide.state = {};
     guide.waitingFor = null;
     guide.signalWait = null;
+    guide.readAt = null;
     guide.passing.reset();
     guide.stall.reset();
   }
@@ -613,6 +628,8 @@ export function createDriveCore(source, options = {}) {
   }
 
   function reset(view = true) {
+    // (a race left before its end gives the street its cars back, as race/index.js does at its end)
+    race?.restoreCourse();
     race = null;
     tick = 0;
     recoveries = 0;
@@ -682,6 +699,7 @@ export function createDriveCore(source, options = {}) {
       feel: harness ? null : (c, springs) => surface.sample(c, springs, curbs.contact),
       // (main.js nearbyObjects: the roadside, then the parked cars, the traffic, the neighbourhood's kerb cars)
       street: harness ? null : around,
+      traffic,
     }, raceOptions);
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     if (race.course.opening) {
@@ -739,6 +757,8 @@ export function createDriveCore(source, options = {}) {
   function advance(raw, driver, auto = false) {
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
     if (driver) raw = driver();
+    // (with the player's own hands on the wheel, or in a race, the rule is still read: main.js step)
+    if (guide && guide.readAt !== tick + 1) readRule(route.nearest(car.x, car.z));
     if (raw.putAt) {
       // (main.js step: `if (open && recoverCab(open)) return;` the stalled guided cab is stood on the
       // clear stretch and that tick, already counted, moves nothing)
@@ -791,8 +811,10 @@ export function createDriveCore(source, options = {}) {
     shoveParked(contacts);
     shoveKerb(contacts);
     race?.impacts(contacts);
-    // (main.js step: the traffic, after the cars the cab shoved; the game counts its tick before the step)
-    traffic?.update(contacts, car, tick + 1, [], [], peopleNear);
+    // (main.js step: the traffic, after the cars the cab shoved; the game counts its tick before the
+    // step. In a race it gives way to the field's cars as to the player's: race-traffic.mjs
+    // yieldToRacers hands them to traffic.update as its `others`.)
+    traffic?.update(contacts, car, tick + 1, [], race ? race.racers() : [], peopleNear);
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
@@ -880,6 +902,20 @@ export function createDriveCore(source, options = {}) {
    * In a race the game's cautious new player holds the race line instead (race-session.mjs assist)
    * and `boost` fires a burst.
    */
+  /**
+   * The road's rule for this tick and what the cab stands for (main.js step reads both every tick,
+   * whoever drives, and its dashboard says "Green in N s" at a red light; the game counts its tick
+   * before the rule is read). Returns the line to stop at, if one is ahead.
+   */
+  function readRule(near) {
+    const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);
+    const stopping = rule && rule.s < finishStop.s ? rule : null;
+    guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
+    guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
+    guide.readAt = tick + 1;
+    return stopping;
+  }
+
   function assistInput({ cruise = 0, gas = 0, brake = 0, lane = 0, boost = false } = {}) {
     if (race?.keyMap()) return race.assist(car, { cruise: finite(cruise), gas: finite(gas), brake: finite(brake), lane: finite(lane), boost });
     const near = route.nearest(car.x, car.z);
@@ -889,12 +925,9 @@ export function createDriveCore(source, options = {}) {
     const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
     let stop = finishStop, offset = within(route.lane(near.s)), speed = pace;
     if (guide) {
-      // (main.js step, tour mode, with the finish's stop where the game has a fare's; the game counts
-      // its tick before the rule is read. No one walks this street yet: no people to slow for.)
-      const rule = drivingRule(guide.rules, guide.state, guide.controls, near.s, car.speed, tick + 1);
-      const stopping = rule && rule.s < finishStop.s ? rule : null;
-      guide.waitingFor = stopping && Math.abs(stopping.s - near.s) < 4 && Math.abs(car.speed) < 1 ? stopping.kind : null;
-      guide.signalWait = guide.waitingFor === 'signal' ? secondsToGreen(guide.controls, stopping.node, stopping.edge, tick + 1) : null;
+      // (main.js step, tour mode, with the finish's stop where the game has a fare's.
+      // No one walks this street yet: no people to slow for.)
+      const stopping = readRule(near);
       stop = stopping ?? finishStop;
       offset = within(guide.passing.update(route, near, car, traffic.vehicles, fleet?.cars ?? [], [], stop, DT));
       const mergingAtCurb = curbMergeBlocked(route, near, car, offset, stop, traffic.vehicles);
@@ -960,6 +993,39 @@ export function createDriveCore(source, options = {}) {
     return out.map((v) => finite(v));
   }
 
+  /**
+   * The traffic's cars in the order of traffic.mjs's list, each with its family and paint as the
+   * game's view gives them (traffic-view.js buildCar: `v.paint ??= STREET_COLORS[i % STREET_COLORS.length]`),
+   * and the view's numbers; null without traffic.
+   */
+  function trafficInfo() {
+    if (!traffic) return null;
+    return {
+      view: { drawM: TRAFFIC_VIEW.drawM, edges: [...TRAFFIC_VIEW.edges], hysteresis: [...TRAFFIC_VIEW.hysteresis] },
+      cars: traffic.vehicles.map((v, i) => ({ id: v.id, model: v.model.id, paint: v.paint ?? STREET_COLORS[i % STREET_COLORS.length], wheelRadius: v.model.wheelRadiusM })),
+    };
+  }
+  /**
+   * The traffic in sight after the last tick, as the game draws it (traffic-view.js update: a car
+   * within drawM of the player, placeVehicle on the ground with its rock, its tier by distance):
+   * for each such car its place in trafficInfo().cars, its tier, and its chassis in POSE_FIELDS
+   * order (the wheels' steer and the speed that turns them; no springs), one car after another.
+   * Once a tick: a car's tier is kept from call to call, as the view keeps it from frame to frame.
+   */
+  const trafficTiers = [];
+  function trafficPacked() {
+    const out = [];
+    if (!traffic) return out;
+    traffic.vehicles.forEach((v, i) => {
+      const c = v.state, distance = Math.hypot(car.x - c.x, car.z - c.z);
+      if (!(distance < TRAFFIC_VIEW.drawM) || v.taken) return;
+      trafficTiers[i] = fleetTier(distance, trafficTiers[i]);
+      const p = parkedPose(v, c);
+      out.push(i, trafficTiers[i], p.x, p.y, p.z, p.heading, p.pitch, p.roll, 0, 0, 0, c.steer ?? 0, c.speed ?? 0, 1, 0, 0, 0, 0, 0);
+    });
+    return out.map((n) => finite(n));
+  }
+
   function frame() {
     const near = route.nearest(car.x, car.z);
     const counted = race ? race.progress : progress;
@@ -980,6 +1046,7 @@ export function createDriveCore(source, options = {}) {
       tyreCutoff: hum.tyreCutoff, toneCutoff: hum.toneCutoff,
       ...(race ? race.frame(car) : NO_RACE),
       scrapeGain: scrapeLoop?.gain ?? 0, scrapeRate: scrapeLoop?.rate ?? 1,
+      waiting: WAITS[guide?.waitingFor] ?? 0, greenIn: guide?.signalWait ?? 0,
     };
   }
 
@@ -1031,6 +1098,9 @@ export function createDriveCore(source, options = {}) {
      * green (the game's "Green in N s"), and its passing (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
+    trafficInfo, trafficPacked,
+    /** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
+    hiddenTraffic: () => race?.hidden.size ?? 0,
     /** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */
     get rules() { return guide?.rules ?? null; },
     get finishStop() { return finishStop; },

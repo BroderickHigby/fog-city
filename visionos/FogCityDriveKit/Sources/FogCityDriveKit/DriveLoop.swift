@@ -83,6 +83,8 @@ public struct DriveHUD: Equatable {
     public var speedMph = 0
     public var toFinish = ""
     public var warning: String?
+    /// Standing at a red light among traffic: the game's dashboard line for it ("Green in 12 s").
+    public var wait: String?
     public var sight: String?
     public var sightLine: String?
     public var guide: String?
@@ -142,6 +144,8 @@ public final class DriveLoop {
         public var spoken: [String]
         /// A put-back was asked for while driving (the view dips at once; the game moves the car).
         public var askedRecover: Bool
+        /// The street's traffic in sight of the cab (none from a core that runs no traffic).
+        public var traffic: [TrafficCar] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -178,6 +182,9 @@ public final class DriveLoop {
         /// line when it first shows and when it calls for the brakes, the way back to the course,
         /// the NOS hint, and the result at the line.
         public var spoken: [String]
+        /// The street's traffic in sight of the cab, between its last two ticks: each car's place in
+        /// DriveCore.traffic().cars, its tier and its chassis (none from a core that runs no traffic).
+        public var traffic: [TrafficCar] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -221,6 +228,12 @@ public final class DriveLoop {
     /// Seconds driven (not paused): the race's labels run on it.
     private var driven: Double = 0
     private var rivals: [DrivePose] = []
+    /// The core runs the street's traffic: the cars in sight at the last tick and the one before
+    /// it, and between them as this frame draws them.
+    private let hasTraffic: Bool
+    private var trafficBefore: [TrafficCar] = []
+    private var trafficNow: [TrafficCar] = []
+    private var traffic: [TrafficCar] = []
     private var count: (label: String, go: Bool, until: Double)?
     /// The control last used, for the NOS hint's wording; nil until one is used (then by the control mode).
     private var usedDevice: HintDevice?
@@ -235,6 +248,7 @@ public final class DriveLoop {
     private var saidBrake = false
     private var saidBack = false
     private var saidHint: String?
+    private var saidWait = false
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
@@ -248,13 +262,18 @@ public final class DriveLoop {
         return speech("Brake · \(side) · \(rest)")
     }
 
+    /// The wait at a red light as it is spoken: the dashboard's "Green in 12 s" with its unit said whole.
+    public static func speech(wait seconds: Int) -> String { "Green in \(seconds) second\(seconds == 1 ? "" : "s")" }
+
     public init(core: DriveCore, slice: SliceData, eye: SIMD3<Double>, plan: DrivePlan = .cruise, kept: [String: String] = [:]) {
         self.core = core
         self.slice = slice
         self.plan = plan
         self.kept = kept
         presenter = DrivePresenter(eye: eye)
+        hasTraffic = (core.info.traffic ?? 0) > 0
         pose = core.pose(alpha: 1, dt: 1.0 / 90)
+        seeTraffic()
         if plan.isRace {
             begin()
             pose = core.pose(alpha: 1, dt: 1.0 / 90)
@@ -263,6 +282,8 @@ public final class DriveLoop {
 
     /// Put the car at the plan's start: the race's grid with its count about to begin, or the free drive's start.
     private func begin() {
+        // (whichever way it starts, the traffic is where the new drive has it, with no tick before it)
+        defer { seeTraffic() }
         _ = core.takeEvents()
         result = nil
         count = nil
@@ -276,6 +297,7 @@ public final class DriveLoop {
         saidBrake = false
         saidBack = false
         saidHint = nil
+        saidWait = false
         if case let .race(field, seed) = plan {
             do {
                 try core.startRace(rivals: field, seed: seed, kept: kept)
@@ -286,6 +308,13 @@ public final class DriveLoop {
             }
         }
         core.reset()
+    }
+
+    /// The traffic as it stands now, with no tick before it to draw from.
+    private func seeTraffic() {
+        trafficNow = hasTraffic ? core.trafficPoses() : []
+        trafficBefore = trafficNow
+        traffic = trafficNow
     }
 
     /// The race's key map drives the car (from the count to the end of the banner at the line).
@@ -308,7 +337,7 @@ public final class DriveLoop {
     /// The drive as it stands, with no tick run: what the display draws before the game's first tick.
     public func standing() -> Step {
         Step(pose: pose, frame: core.frame, ticks: 0, events: [], phase: phase, phaseChanged: false, restarted: false,
-             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false)
+             guide: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -382,12 +411,15 @@ public final class DriveLoop {
                 for _ in 0..<steps {
                     frame = core.step(input(inputs, after: frame))
                     events += core.takeEvents()
+                    if hasTraffic { trafficBefore = trafficNow; trafficNow = core.trafficPoses() }
                 }
                 // (a count begun again says so before its first tick)
                 if steps == 0, core.race != nil { events += core.takeEvents() }
                 ticks = steps
                 pose = core.pose(alpha: alpha, dt: dt)
                 if core.race != nil { rivals = core.rivalPoses(alpha: alpha) }
+                // (the game draws its traffic at the tick's own state; between two ticks the display mixes it as it does the race's cars)
+                if hasTraffic { traffic = TrafficPoses.between(trafficBefore, trafficNow, alpha) }
                 if frame.finished && abs(frame.speed) < 0.5 { phase = .finished; finishedAt = time }
             }
         }
@@ -462,9 +494,16 @@ public final class DriveLoop {
             } else {
                 saidHint = nil
             }
+            // (why the cab stands: said when the line first shows, not as its seconds count down)
+            if fresh.wait != nil {
+                if !saidWait { spoken.append(DriveLoop.speech(wait: frame.greenIn)) }
+                saidWait = true
+            } else {
+                saidWait = false
+            }
         }
         return Step(pose: pose, frame: frame, ticks: ticks, events: events, phase: phase, phaseChanged: phase != before, restarted: restarted,
-                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover)
+                    guide: cue, hud: hud, rivals: rivals, hold: hold, spoken: spoken, askedRecover: askedRecover, traffic: traffic)
     }
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the
@@ -483,6 +522,9 @@ public final class DriveLoop {
         let left = max(0, slice.drive.finish - frame[.best])
         hud.toFinish = left > 0 ? String(format: "%@ %.1f mi", slice.drive.finishName, left / 1609.344) : slice.drive.finishName
         if frame.wrongWay { hud.warning = "Wrong way" } else if frame.offer == 1 { hud.warning = "Back to the road: putting you back" } else if frame.offer == 2 { hud.warning = "Stuck: putting you back" }
+        // (waterfront/instruments.js paint: `if (signalWait ...) 'Green in ' + signalWait + ' s'`; in a race
+        // the dashboard is the race's, and no one waits for a light)
+        if frame.greenIn > 0, !frame.inRace { hud.wait = "Green in \(frame.greenIn) s" }
         if let sight = slice.drive.sights?.first(where: { frame.routeS > $0.s - 160 && frame.routeS < $0.s + 40 }) {
             hud.sight = sight.name
             hud.sightLine = sight.line

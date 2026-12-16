@@ -72,7 +72,10 @@ public final class DriveCore {
     /// The race on now (startRace), or nil in a free drive (reset).
     public private(set) var race: RaceInfo?
 
-    public init(bundleSource: String, sliceText: String, virtualMachine: JSVirtualMachine? = nil) throws {
+    /// `traffic`: the street's moving traffic runs (the web game's own, waterfront/traffic.mjs:
+    /// traffic() lists its cars), and the assisted drive keeps the game's road rules among it. It
+    /// costs every tick the stepping of the cars round the cab; the app drives with it.
+    public init(bundleSource: String, sliceText: String, traffic: Bool = false, virtualMachine: JSVirtualMachine? = nil) throws {
         let made: JSContext? = virtualMachine.flatMap { JSContext(virtualMachine: $0) } ?? JSContext()
         guard let context = made else { throw DriveCoreError.missing("a JavaScript context") }
         self.context = context
@@ -82,7 +85,8 @@ public final class DriveCore {
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let api = context.objectForKeyedSubscript("FogCityDriveCore"), !api.isUndefined else { throw DriveCoreError.missing("FogCityDriveCore") }
         context.setObject(sliceText, forKeyedSubscript: "__fogCitySlice" as NSString)
-        let bridge = context.evaluateScript("(function () { var b = FogCityDriveCore.createBridge(__fogCitySlice); __fogCitySlice = undefined; return b; })()")
+        let options = traffic ? "{ traffic: true }" : "{}"
+        let bridge = context.evaluateScript("(function () { var b = FogCityDriveCore.createBridge(__fogCitySlice, \(options)); __fogCitySlice = undefined; return b; })()")
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let bridge, bridge.isObject else { throw DriveCoreError.missing("the bridge") }
         self.bridge = bridge
@@ -94,8 +98,8 @@ public final class DriveCore {
         context.exceptionHandler = { [weak self] _, exception in self?.lastScriptError = exception?.toString() }
     }
 
-    public convenience init(bundleURL: URL, sliceURL: URL) throws {
-        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8))
+    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false) throws {
+        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic)
     }
 
     /// The bundle's own list of a packed frame's fields (FRAME_FIELDS) and render pose fields (POSE_FIELDS).
@@ -157,6 +161,20 @@ public final class DriveCore {
     public func kerbCars() -> KerbInfo? {
         guard let text = bridge.invokeMethod("kerb", withArguments: [])?.toString(), text != "null" else { return nil }
         return try? JSONDecoder().decode(KerbInfo.self, from: Data(text.utf8))
+    }
+
+    /// The street's moving traffic: the game's cars in the order trafficPoses() counts them, with
+    /// the numbers of the game's view; nil from a core that runs none (init's `traffic`).
+    public func traffic() -> TrafficInfo? {
+        guard let text = bridge.invokeMethod("traffic", withArguments: [])?.toString(), text != "null" else { return nil }
+        return try? JSONDecoder().decode(TrafficInfo.self, from: Data(text.utf8))
+    }
+
+    /// The traffic cars in sight of the cab as the last tick left them (the game draws its traffic
+    /// at the tick's own state): each one's place in traffic().cars, its tier and its chassis.
+    /// None from a core that runs no traffic.
+    public func trafficPoses() -> [TrafficCar] {
+        TrafficPoses.cars(packed: DriveCore.doubles(bridge.invokeMethod("trafficPoses", withArguments: [])))
     }
 
     /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed

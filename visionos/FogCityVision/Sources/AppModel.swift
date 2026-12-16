@@ -73,6 +73,9 @@ final class AppModel {
     /// The game's code runs on a thread of its own (DriveRunner); -simThread NO runs it inside the
     /// frame that draws it, to compare the two on the headset.
     let simThread = UserDefaults.standard.object(forKey: "simThread") == nil || UserDefaults.standard.bool(forKey: "simThread")
+    /// The street's moving traffic runs (the web game's own, and the assisted drive keeps its road
+    /// rules among it); -traffic NO drives a quiet street, to compare what a tick costs on the headset.
+    let traffic = UserDefaults.standard.object(forKey: "traffic") == nil || UserDefaults.standard.bool(forKey: "traffic")
     /// -cityDrawM 1500: draw the city's blocks within this many metres of the cab instead of the
     /// scene's own distance (scene.json city.drawM), to find what the headset holds at its frame rate.
     let cityDrawM: Double? = UserDefaults.standard.object(forKey: "cityDrawM") == nil ? nil : UserDefaults.standard.double(forKey: "cityDrawM")

@@ -247,14 +247,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   The same capture brings the street life's facade pieces on ordinary buildings (bay windows,
   cornices, doors, stairs, garages, awnings, shopfronts and tile roofs: 1,085 pieces, 89,590
   triangles), which were missing until then for the same reason.
-- **Moving traffic (in the core, not yet in the headset).** The web game's traffic is one
+- **Moving traffic.** The web game's traffic is one
   module, `waterfront/traffic.mjs`: 53 cars across the city, of which it steps the dozen or so
   within 420 m of the player and brings the others back onto a street 330 to 410 m away, out of
   sight. The drive core now runs that module itself (`core/slice-traffic.mjs`, with the game's
   `intersections.mjs` for signals, stop lines and stop signs), made, met, stepped and started
-  again at the places `main.js` does it, behind an option (`createDriveCore(slice, { traffic:
-  true })`) until the cars are drawn and the assisted drive keeps the road rules the game's
-  guided driver keeps. To give the game's traffic and not a look-alike, the slice carries what
+  again at the places `main.js` does it. It is an option of the core (`createDriveCore(slice,
+  { traffic: true })`, `DriveCore(…, traffic: true)` in Swift): the app drives with it, and
+  `-traffic NO` gives the quiet street back, to compare what a tick costs on the headset. The
+  kit's older tests keep the quiet street they were written on; `TrafficTests` drives among the
+  cars. To give the game's traffic and not a look-alike, the slice carries what
   the module reads, each reach found by trying it against the whole city: the street graph
   3 km round the course (4,248 of the city's 15,670 streets, because whether an exit leads
   anywhere is a fact about the whole graph, and the exporter refuses a cut that changes an
@@ -275,8 +277,34 @@ Only rendering, head tracking, comfort and native input live in Swift.
   hand keeps no rules, as in the game. `main.js` keeps those lines inline, so the core mirrors
   them under a drift guard. The whole course takes 8:05 that way: 23 signals passed, 10 of
   them waited at (127 s in all), nothing struck, and the same on the slice as on the whole
-  city, tick for tick. `waiting()` says what the cab stands for and, at a light, the seconds
-  to green, for the dashboard's "Green in N s".
+  city, tick for tick. The game reads the rule every tick whoever drives, and so does the core:
+  the frame says what the cab stands for (`waiting`) and, at a red light, the whole seconds to
+  its green (`greenIn`), also with the player's own foot on the brake. The dashboard shows the
+  game's line for it, "Green in 12 s" (`instruments.js`), and VoiceOver hears it once when the
+  cab stops.
+  In the headset the cars are drawn as `traffic-view.js` draws them. Each tick the core tells
+  the cars within 310 m of the cab: which car, its distance tier (the game's edges at 25 and
+  90 m with their hysteresis) and its chassis where the game's `placeVehicle` puts it, with
+  its speed and steering for the wheels (`trafficPacked`, 19 numbers a car, 13 cars at most on
+  this course). The game draws its traffic at the tick's own state; between two ticks the
+  display mixes each car's place, heading and speed as it mixes the race's cars
+  (`TrafficPoses.between`), and a car that was put somewhere else is not drawn on the way
+  there. The models are the fleet's own files (`export-scene.mjs`, 9 families): the middle
+  model with its nodes kept (`traffic-<family>.fcm`, about 6,500 triangles), so that its four
+  wheels turn by the way gone over the family's wheel radius and the front pair points with
+  the steering, its paint white in the fleet's paint finish under each car's own colour (the
+  game's street colours, 19 in the 53 cars); and past 90 m the far model the parked cars
+  draw (under 900 triangles; the two vans without one keep the middle model). `TrafficCars`
+  makes a car's model the first time it comes into sight at that tier. At most 53,536
+  triangles of traffic are in sight at once on the assisted drive.
+  The opening race is a closed street, as in the game (`race/index.js`): at the grid and twice
+  a second while racing, the traffic on the course within 320 m of the player leaves the
+  street (25 cars at most over the race), cars on side streets stay and give way to every
+  racing car, the rivals see the street's cars 95 m ahead, and the race's end or a new drive
+  puts every car back where it was. The race is won in the same 1:54.7 with and without the
+  traffic, and no car is struck. Not carried yet: the lamps the game lights on each car (brake
+  lights, headlights at dusk), the close-up model within 25 m (the middle one is drawn, as for
+  the parked cars), and people, so nothing waits at a crossing for someone on foot.
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -315,7 +343,8 @@ The app's pre-build script exports the scene whenever the files on disk are not 
 as the race's cars, is picked up by the next build. Launch arguments
 `-autostart YES -autodrive YES` start at once and run the opening race against three rivals with
 the game's race test driver at the wheel, again and again. `-simThread NO` runs the game's code
-inside the frame that draws it instead of on its own thread. `-cityDrawM 1500` and
+inside the frame that draws it instead of on its own thread. `-traffic NO` drives a street
+without the game's moving traffic. `-cityDrawM 1500` and
 `-sceneryDrawM 300` draw the city's blocks and the street scenery within that many metres of the
 cab instead of the exports' own 2,500 m and 450 m.
 
@@ -445,9 +474,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the game's (model, pace, first way, place); the representative drive with traffic against
     the whole city, tick for tick; the traffic passing a standing cab for 150 s at the Ferry
     Building, Pier 39 and Marina Boulevard (cars seen waiting for the player, a queue, a signal
-    and a stop sign); and the bundle with traffic in a bare context, with its tick timed
-    without a JIT. A drift guard holds the lines of `main.js`, `traffic.mjs`,
-    `intersections.mjs` and `north-grades.mjs` this leans on;
+    and a stop sign); the bundle with traffic in a bare context, with its tick timed without
+    a JIT; the cars in sight as the app is told them, against three.js placing each with the
+    game's own `placeVehicle` (which cars, each one's tier with its hysteresis, the chassis to
+    the last digit), the same through the bridge, and the wait at a red light counting down
+    under the player's own brake; and the opening race among traffic (its course clear at the
+    grid and within half a second while racing, no car struck, every car back at its end and
+    for a new drive). Drift guards hold the lines of `main.js`, `traffic.mjs`,
+    `intersections.mjs`, `north-grades.mjs`, `traffic-view.js`, `race/index.js` and
+    `race-traffic.mjs` this leans on. `scene.spec-node.mjs` holds the traffic's models: each
+    family's middle file with four wheel hubs and its paint parts, the far file the parked
+    fleet's own, and the triangles in sight along the assisted drive;
   - the assisted drive among traffic (`guided-drive.spec-node.mjs`): the route's signals and
     stop signs against the city's; the whole course at full pace, equal on the slice and the
     whole city on all 29,092 ticks (the cab, its events, every traffic car and what the cab
@@ -495,7 +532,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   standing a 15-car street, a pickup shoved on Node's ticks (struck at tick 41 at 8.4 m/s, at
   rest at 110, 3.12 m along) with the crash's clips, the race clearing its street and a new
   drive standing the cars again, the pack's record against the core's list, and every car of
-  the record lifted whole out of the pack. The runner's tests: the pose mixed between two ticks against
+  the record lifted whole out of the pack. The traffic's tests: the wait's numbers and the
+  rows' width against the bundle, a quiet street without the option, the core's list (53
+  cars, the families' counts, the first and last car) and the scene's models with the nodes
+  and paint parts the app looks up by name, two and a half minutes of the assisted drive
+  among traffic replayed in Apple's JavaScriptCore against Node's frames and the cars in
+  sight (to the first red light at tick 6,286, six seconds before its green, and on from it),
+  the cars mixed between two ticks car by car, the wheels' turn, the loop telling the traffic
+  and the dashboard's "Green in 6 s" down to 1 with VoiceOver told once, a display-paced
+  frame's traffic between its last two ticks, the race's grid with its course clear and a new
+  drive with the cars back, and the game's own thread drawing the traffic frame after frame
+  with no car jumping. The runner's tests: the pose mixed between two ticks against
   the game's own drawing in Apple's JavaScriptCore; the runner without a thread equal to the
   loop frame for frame; a race on the game's thread drawn in real time (the count heard once,
   every frame shown a frame of the same race the loop runs alone, the cab drawn on the way
@@ -517,7 +564,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Results so far (Dec 15, 2026)
 
-- Node checks: 113 of 113 pass with the whole opening course, the contact sounds, the sign's
+- Node checks: 117 of 117 pass with the whole opening course, the contact sounds, the sign's
   knock, the credits, the game's own street props, the street's furnishings, the kerb-parked
   cars, the neighbourhood's kerb cars and the traffic in the core; every export is fresh. With
   the neighbourhood's 1,123 kerb cars standing, the race runs to its line with its street clear and no kerb car
@@ -549,8 +596,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   try. The kit's 81 tests pass, 3 skipped (RealityKit), and the visionOS type-check passes.
   With the JIT off and those cars in: a free drive's tick is median 1.2 ms, a race tick 8.0 ms
   with 3 rivals and 17.7 ms with 7.
-- The traffic in the core came after that run. It changes no Swift: the slice is larger and
-  the bundle has the game's traffic module in it, switched off.
+- Hosted Intel Mac (both images), at commit 28da32e, 00:24 to 00:39 UTC on Dec 16: with the
+  game's traffic module in the bundle, switched off, and the larger slice, the kit's 81 tests
+  pass again, 3 skipped, and the type-check passes. (That run's Mac was a slow one: with the
+  JIT off a free tick was median 2.6 ms and a race tick 15.7 ms with 3 rivals, about twice the
+  run before it on the same code path.)
+- The traffic in the headset (the Swift that draws it, the kit's `TrafficTests` and the
+  dashboard's wait) was written after that run and, like the rest, read rather than compiled
+  here; its tests' numbers are Node's through the same bridge calls.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -624,7 +677,14 @@ The cloud cannot measure or judge these:
    struck, and whether the cab's interior should muffle them as the web game's 3 kHz filter
    does. The sign's knock (rendered outside the cab's muffling, like the recordings as played)
    against a kerb strike.
-8. **The race**: the tick's cost during the race with three rivals and with all seven (every
+8. **Traffic**: what a tick costs with the game's traffic stepped round the cab (in Node
+   without a JIT it goes from 0.6 to 2.9 ms, so expect several milliseconds more a tick than
+   the quiet street; `-traffic NO` is the comparison); a hitch when a car first comes into
+   sight or first comes within 90 m (its model is made then); the cars' paint, wheels and size
+   beside the cab at a red light; whether cars seen moving between ticks look smooth, and
+   whether brake lights are missed (the game lights them; the app does not yet); the
+   dashboard's "Green in N s" where the eye finds it.
+9. **The race**: the tick's cost during the race with three rivals and with all seven (every
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so
    seven may not keep time on the headset even on the game's own thread); the count and banner over the bonnet (2 m ahead, readable,
@@ -638,10 +698,10 @@ The cloud cannot measure or judge these:
    parts truly clear, the bend's chevrons pointing left and shrinking away as the cab passes
    under them, the turn line's arrow on the dashboard); with VoiceOver on, that the race's
    announcements are heard over the hum and do not talk over each other.
-9. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
+10. **Simulator by hand**: the interactive launcher, settings and panels in Xcode's simulator
    (the cloud run only drives unattended). The Credits sheet has never been seen: its length
    and type size in the window, that it scrolls, and that a link opens its page in Safari.
-10. **Knocking a tree, a signal pole or a sign over** has never been seen. Along the road the
+11. **Knocking a tree, a signal pole or a sign over** has never been seen. Along the road the
     game's own prop should go over from where it stood, turning about its foot, with no second
     copy left standing and no plainer stand-in beside it; nothing else nearby should flicker in
     the frame of the knock; it should lie on the pavement, not through it; a new drive should
@@ -649,7 +709,7 @@ The cloud cannot measure or judge these:
     81,000 triangles): watch the frame time there. If it shows, the chunks' meshes could be
     made as `LowLevelMesh` and a knocked prop's indices blanked in place, with no rebuild.
     Further than about 75 m from the road the stand-ins still stand and fall as before.
-11. **Lamp posts, bins and benches** have never been seen struck. A lamp post should hold a
+12. **Lamp posts, bins and benches** have never been seen struck. A lamp post should hold a
     creeping cab and go over under a faster one, about its foot, with its lantern; a bin or a
     bench should leave its place the moment the bumper reaches it, tumble and lie on its side
     on the pavement, with no copy left standing. The game moves a knocked thing sixty times a
@@ -789,8 +849,8 @@ furniture (the furniture kit's benches, racks, planters, cabinets and bus shelte
 tables and chairs, hydrants and bike-share docks are drawn, from the scenery capture, but the
 taxi drives through them, where in the web game the kit's light things are knocked about like
 the bins and its heavy ones stop the car; the three work-zone cones the game stands just ahead
-of the grid are not drawn at all), traffic in the headset (the core can run the game's, above;
-it is not drawn or switched on yet), the cars the game stands in car parks, the whole
+of the grid are not drawn at all), the traffic's lamps and its close-up models, the cars the
+game stands in car parks, the whole
 fleet models it swaps in for the kerb cars nearest the player and those cars' lighter far form,
 the driver seated in one of the Marina's two show cars, people (a shoved parked car stops
 short of anyone near it in the game; this street has no one yet), driving into the water, night
