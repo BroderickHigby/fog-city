@@ -11,10 +11,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDriveCore, FRAME_FIELDS, WAITS, CORE_VERSION } from '../core/drive-core.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
-import { restorePeople, encodeGraph, decodeGraph, deckLattice, bandOf, quickContact, KERB_FINE, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION } from '../core/people.mjs';
+import { restorePeople, restoreCrosswalks, crosswalkPlain, encodeGraph, decodeGraph, deckLattice, bandOf, quickContact, KERB_FINE, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION } from '../core/people.mjs';
 import { CURB_CELL } from '../../waterfront/curbs.mjs';
 import { PEOPLE_FILE, gamePeople, DECK_CELL_M, PEOPLE_PAST_END_M } from '../tools/export-people.mjs';
-import { gameCrowd } from '../tools/game-crowd.mjs';
+import { gameCrowd, gameCrosswalks } from '../tools/game-crowd.mjs';
 import { crowdDigest, stepCrowd, SIM_RADIUS, DT } from '../../waterfront/promenade/crowd.mjs';
 import { AREAS, makeFrame, framePoint } from '../../waterfront/promenade/places.mjs';
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
@@ -203,16 +203,19 @@ test('along the assisted drive, the whole course: everyone is where the game\'s 
   // The game's own crowd, on its whole city and its page's kerbs, watching the reference drive's
   // traffic; its side-street kerbs streamed in round the cab as main.js streams them.
   const game = await gameCrowd(loaded, { traffic: context.traffic.vehicles });
+  // (and the game's people at the crosswalks, made on the whole city once its city has loaded, on its own signals)
+  const gameCrossings = await gameCrosswalks(loaded, game);
   const reference = createDriveCore(sliceText, {
     traffic: true,
-    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car) } },
+    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), crosswalks: () => gameCrossings } },
   });
   const vision = createDriveCore(sliceText, { traffic: true });
   vision.populate(recordText);
   const kept = parkedIds(vision), nameTheirs = namedParked(reference, kept), nameMine = namedParked(vision, kept);
   const LIMIT = 60 * 720;
   const see = (core, frame, events) => JSON.stringify([FRAME_FIELDS.map((k) => frame[k]), events, core.traffic.vehicles.map(snap), core.waiting()]);
-  let ticks = LIMIT, crossingTicks = 0, most = 0, stepped = 0, slowed = 0, hits = 0, heights = 0, off = 0, offMost = 0, waits = new Map();
+  let ticks = LIMIT, crossingTicks = 0, most = 0, stepped = 0, slowed = 0, hits = 0, heights = 0, off = 0, offMost = 0, waits = new Map(), atCrosswalks = 0;
+  assert.ok(vision.crossings && reference.crossings === gameCrossings, 'the people at the crosswalks, on each');
   for (let tick = 0; tick < LIMIT; tick++) {
     const a = reference.stepAssist({ gas: 1 }), b = vision.stepAssist({ gas: 1 });
     const ea = nameTheirs(reference.takeEvents()), eb = nameMine(vision.takeEvents());
@@ -220,7 +223,12 @@ test('along the assisted drive, the whole course: everyone is where the game\'s 
     const theirs = reference.crowd, mine = vision.crowd;
     if (crowdDigest(mine) !== crowdDigest(theirs)) assert.fail(`the crowd leaves the game's at tick ${tick}`);
     assert.deepEqual(mine.crossing.map((w) => w.id), theirs.crossing.map((w) => w.id), `who is crossing at tick ${tick}`);
-    if (tick % 120 === 0) assert.deepStrictEqual(plain(mine.people), plain(theirs.people), `everyone at tick ${tick}`);
+    assert.deepEqual(vision.crossings.crossing.map((w) => w.id), gameCrossings.crossing.map((w) => w.id), `who is crossing at a crosswalk at tick ${tick}`);
+    if (vision.crossings.crossing.length) atCrosswalks++;
+    if (tick % 120 === 0) {
+      assert.deepStrictEqual(plain(mine.people), plain(theirs.people), `everyone at tick ${tick}`);
+      assert.deepStrictEqual(crosswalkPlain(vision.crossings), crosswalkPlain(gameCrossings), `everyone at the crosswalks at tick ${tick}`);
+    }
     // -- what the drive among people is
     for (const e of eb) if (e.type === 'hit') hits++;
     if (mine.crossing.length) crossingTicks++;
@@ -246,6 +254,10 @@ test('along the assisted drive, the whole course: everyone is where the game\'s 
   }
   assert.ok(ticks < LIMIT, 'the drive reached its stop');
   assert.deepStrictEqual(plain(vision.crowd.people), plain(reference.crowd.people), 'everyone at the end');
+  assert.deepStrictEqual(crosswalkPlain(vision.crossings), crosswalkPlain(gameCrossings), 'everyone at the crosswalks at the end');
+  // (the people at the crosswalks of Beach St, Bay St and Marina Blvd cross on the walk as the cab comes by)
+  const across = vision.crossings.people.reduce((n, w) => n + w.completed, 0);
+  assert.ok(atCrosswalks > 600 && across > 10, `someone crossing at a crosswalk on ${atCrosswalks} ticks, ${across} crossings made`);
   assert.equal(vision.crowd.tick, ticks, 'the crowd stepped once a tick');
   assert.equal(hits, 0, 'the cab struck nothing');
   // (people do cross the side streets' mouths along the course, and the cab's pace gives way to them)
@@ -254,7 +266,7 @@ test('along the assisted drive, the whole course: everyone is where the game\'s 
   // (a standing height is the page's but for a step or two at a deck's very edge, where the record's
   // eighth-metre lattice and the page's own deck differ)
   assert.ok(off <= heights / 20000 && offMost < 0.4, `${off} of ${heights} standing heights differ, by ${offMost.toFixed(2)} m at most`);
-  console.log(`people: ${ticks} ticks (${Math.floor(ticks / 3600)}:${String(Math.round(ticks / 60) % 60).padStart(2, '0')}) with all ${vision.crowd.people.length} people equal to the game's own crowd on every tick; ${(stepped / Math.ceil(ticks / 30)).toFixed(0)} stepped a tick on average; someone crossing on ${crossingTicks} ticks (${most} at most), the cab's pace held for them on ${slowed}; waits ${JSON.stringify([...waits])}; standing heights ${off} of ${heights} off (${offMost.toFixed(2)} m at most)`);
+  console.log(`people: ${ticks} ticks (${Math.floor(ticks / 3600)}:${String(Math.round(ticks / 60) % 60).padStart(2, '0')}) with all ${vision.crowd.people.length} people equal to the game's own crowd on every tick; ${(stepped / Math.ceil(ticks / 30)).toFixed(0)} stepped a tick on average; someone crossing on ${crossingTicks} ticks (${most} at most), the cab's pace held for them on ${slowed}; at the crosswalks ${vision.crossings.people.length} people all as the game's, crossing on ${atCrosswalks} ticks; waits ${JSON.stringify([...waits])}; standing heights ${off} of ${heights} off (${offMost.toFixed(2)} m at most)`);
 });
 
 test('a new drive stands everyone where they stood, the same drive is the same again, and a step writes nothing a new drive shares', async () => {

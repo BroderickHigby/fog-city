@@ -73,7 +73,7 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 21;
+export const CORE_VERSION = 22;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -677,8 +677,23 @@ export function createDriveCore(source, options = {}) {
   // (populate's `race`: whether the people are on the pavements beside a race too)
   let peopleRace = true;
   const NO_ONE = Object.freeze([]);
-  /** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
-  const crossing = () => crowd?.crossing ?? NO_ONE;
+  // The people at the crosswalks (main.js `crossings`: promenade/crosswalks.mjs createCrosswalks,
+  // made once with the page's people, walking to and fro across the route's signalled junctions
+  // and waiting for the walk and a gap): the game's own, as the people record keeps them
+  // (people.mjs restoreCrosswalks), on the drive's signals, so only among the traffic; a test's
+  // whole city may bring the game's own (context.people.crosswalks). `crossings` while the
+  // pavements have people, else null.
+  let crosswalksOf = null, crosswalksMade = null, crossings = null;
+  /**
+   * Who is crossing the street now, as the last tick left them (main.js movingPeople:
+   * `crossings ? crossings.crossing.concat(promenade.state.crossing) : []`).
+   */
+  const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);
+  /**
+   * The crowd's guests, everyone else on foot (main.js `guests=(crossings?.people ?? []).concat(transitPeople,…)`):
+   * the people at the crosswalks and the F line's riders; no one else walks this street.
+   */
+  const guests = () => (crossings ? crossings.people.concat(transitPeople) : transitPeople);
   // The shoes heard (FOOTSTEPS): street-audio.js's own footsteps.mjs, which picks the walkers and times their steps.
   let footsteps = createFootsteps();
   /** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
@@ -692,14 +707,14 @@ export function createDriveCore(source, options = {}) {
     };
     const play = (clip, gain, rate, cutoff) => { name(); heard.push({ type: 'footstep', clip, rate, gain, cutoff }); };
     // (main.js: `promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests`;
-    // of main.js's guests only the F line's riders walk this street)
-    const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;
+    // of main.js's guests only the people at the crosswalks and the F line's riders walk this street)
+    const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();
     // (the viewer only pans a step on a screen: the headset hears it from the walker)
-    footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
+    footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, others, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
     name();
     for (const step of heard) {
       const id = step.person;
-      const w = guests.find((g) => g.id === id) ?? (crowd.people[id]?.id === id ? crowd.people[id] : crowd.people.find((p) => p.id === id));
+      const w = others.find((g) => g.id === id) ?? (crowd.people[id]?.id === id ? crowd.people[id] : crowd.people.find((p) => p.id === id));
       if (!w) continue;
       const y = w.y ?? crowd.surface(w.x, w.z, w.base);
       events.push({ ...step, x: finite(w.x), y: finite(y), z: finite(w.z) });
@@ -732,9 +747,10 @@ export function createDriveCore(source, options = {}) {
     const figures = people?.record?.figures;
     if (!figures) return null;
     // (a fare's rider the dispatch sends has a look too: theirs come after the residents', FARE_RIDER_IDS)
-    // (and the F line's first riders', after the dispatch's: TRANSIT_RIDER_IDS)
+    // (and the F line's first riders', after the dispatch's: TRANSIT_RIDER_IDS; then the people at
+    // the crosswalks', in the record's order: crosswalkLook)
     return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette,
-      looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? [])] : figures.looks };
+      looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? []), ...(figures.transit ? figures.crosswalk ?? [] : [])] : figures.looks };
   }
   // A walker's height off the surface is asked again only when they have moved (the view asks it
   // of everyone it draws every frame; most people within sight stand, sit out of reach of the
@@ -756,6 +772,15 @@ export function createDriveCore(source, options = {}) {
       : id);
   /** How many of the F line's riders' looks the record keeps (none in an older record: they are not drawn). */
   const transitLooks = () => (people?.record?.figures?.riders ? people.record.figures.transit?.length ?? 0 : 0);
+  /**
+   * A person at the crosswalks' place in peopleInfo().looks, by their place in the record's
+   * crosswalks (after the F line's riders'), or -1 where the record keeps no look for them (they are not drawn).
+   */
+  function crosswalkLook(w) {
+    const figures = people?.record?.figures, k = crossings ? crossings.people.indexOf(w) : -1;
+    if (!figures?.transit || !(k >= 0 && k < (figures.crosswalk?.length ?? 0))) return -1;
+    return people.record.count + FARE_RIDER_IDS.count + figures.transit.length + k;
+  }
   /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
   const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
   function peoplePacked() {
@@ -775,6 +800,15 @@ export function createDriveCore(source, options = {}) {
         if (w.visible === false) continue;
         const d = Math.hypot(w.x - cx, w.z - cz);
         if (d <= far) list.push({ w, d, index: lookOf(w.id) });
+      }
+    }
+    // (and the people at the crosswalks, the first of the view's otherPeople)
+    if (crossings) {
+      for (const w of crossings.people) {
+        const index = crosswalkLook(w);
+        if (w.visible === false || index < 0) continue;
+        const d = Math.hypot(w.x - cx, w.z - cz);
+        if (d <= far) list.push({ w, d, index });
       }
     }
     list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
@@ -1182,6 +1216,14 @@ export function createDriveCore(source, options = {}) {
     railHeld = null;
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+    // (the people at the crosswalks start over: main.js restart, crossings.reset; made once, with the
+    // people they walk among, and on the drive's signals, so only among the traffic)
+    if (crosswalksOf !== people) {
+      crosswalksOf = people;
+      crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;
+    }
+    crossings = crowd ? crosswalksMade : null;
+    crossings?.reset();
     // (the F line's riders start over: main.js restart, transit.reset; and those inside the cars, cabin reset)
     transit?.reset();
     transitPeople = crowd && transit ? transit.people() : NO_ONE;
@@ -1426,6 +1468,9 @@ export function createDriveCore(source, options = {}) {
     // field's cars as to the player's: race-traffic.mjs yieldToRacers hands them to traffic.update
     // as its `others`.)
     traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
+    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks
+    // after the traffic, looking out for the cab and the traffic's cars)
+    if (crossings) crossings.step(car, traffic.vehicles, tick + 1);
     // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)
     stepRails(contacts);
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
@@ -1441,7 +1486,7 @@ export function createDriveCore(source, options = {}) {
     stepTransit();
     if (crowd) {
       people.before?.(before);
-      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);
+      stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);
     }
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
     if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
@@ -1593,8 +1638,9 @@ export function createDriveCore(source, options = {}) {
     if (guide) {
       const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;
       if (guide.stall.step(car, tryingToDrive, DT)) {
-        // (main.js step: everyone on the pavements counts as in the way of where the cab is stood)
-        const everyone = (crowd?.people ?? NO_ONE).map((person) => ({ x: person.x, z: person.z, r: 0.35 }));
+        // (main.js step: `[...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]`, those
+        // crossing at a crosswalk and everyone on the pavements count as in the way of where the cab is stood)
+        const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));
         const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
         if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };
       }
@@ -1925,6 +1971,8 @@ export function createDriveCore(source, options = {}) {
     rails,
     /** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
     get transitPeople() { return transitPeople; },
+    /** The people at the crosswalks (createCrosswalks's record: people, sites, crossing), for tests; null without people or traffic. */
+    get crossings() { return crossings; },
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */

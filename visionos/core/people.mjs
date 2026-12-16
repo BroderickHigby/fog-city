@@ -25,6 +25,7 @@ import { CURB_BASE_LIFT, CURB_CELL, CURB_BEVEL, CURB_ALONG_SLACK, binHeight } fr
 import { stoneTop } from '../../waterfront/streetcar/riders/platforms.mjs';
 import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
+import { createCrosswalks } from '../../waterfront/promenade/crosswalks.mjs';
 
 export const PEOPLE_FORMAT = 'fog-city-vision-people';
 export const PEOPLE_FORMAT_VERSION = 1;
@@ -272,5 +273,42 @@ export function restorePeople(source, { slice, world, route, curbs, whole = fals
       throw Error('the people record has a marker this core does not know: ' + name);
     });
   }
-  return { record, fresh, surface, world: crowdWorld, curbs: composite, deckAt, curbTop, forecourt };
+  // (the people at the crosswalks, made once on the drive's signals: none in a record from before them)
+  const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);
+  return { record, fresh, crosswalks, surface, world: crowdWorld, curbs: composite, deckAt, curbTop, forecourt };
+}
+
+/**
+ * The people at the crosswalks of a record (its `crosswalks`: export-people.mjs), on the drive's
+ * signals (`intersections`: its controls): the game's own createCrosswalks, with its step and its
+ * reset, walking the people the game made on its whole city. createCrosswalks finds each site and
+ * each walker's path from the route's signals, the junctions' markings and what stands round them
+ * (buildings, props, kerbs, the roadside), which the slice has not all of; so it is asked for none
+ * here (a route with no rules makes no one), the record's sites and people are put in its lists,
+ * and its reset stands each where its own startPerson does. Its step reads only the signals.
+ */
+export function restoreCrosswalks(entry, intersections) {
+  if (!entry || !intersections) return null;
+  const made = createCrosswalks({
+    world: null, route: null, curbs: null, markings: { junctions: [] }, roadside: null, low: Boolean(entry.low),
+    intersections: { forRoute: () => [], controls: intersections.controls },
+  });
+  if (made.people.length || made.sites.length) throw Error('createCrosswalks made people of no rules: follow it in visionos/core/people.mjs');
+  const sites = entry.sites.map((site) => ({ node: site.node, edge: site.edge, s: site.s }));
+  made.sites.push(...sites);
+  for (const w of entry.people) {
+    if (!sites[w.site]) throw Error('a walker at a crosswalk has a site the record does not have');
+    made.people.push({ id: w.id, site: sites[w.site], path: w.path, pace: w.pace });
+  }
+  made.reset();
+  return made;
+}
+
+/** The people at the crosswalks as plain data, each one's site by its place and their keys in order (for comparing two). */
+export function crosswalkPlain(crossings) {
+  return {
+    sites: crossings.sites.map((site) => [site.node, site.edge, site.s]),
+    people: crossings.people.map((w) => Object.fromEntries(Object.entries({ ...w, site: crossings.sites.indexOf(w.site) }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))),
+    crossing: crossings.crossing.map((w) => w.id),
+  };
 }

@@ -806,7 +806,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
     'const drive = tourInput(way, car, near, stop, speed, offset);',
     'const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;',
     'if (guide.stall.step(car, tryingToDrive, DT)) {',
-    'const everyone = (crowd?.people ?? NO_ONE).map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
+    'const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
     'const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);',
     "if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };",
   ].map((line) => core.indexOf(line, readFrom));
@@ -1051,7 +1051,7 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
   assert.equal(TRAFFIC_VIEW.drawM, 310);
   // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);\n    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)\n    stepRails(contacts);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);\n    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks\n    // after the traffic, looking out for the cab and the traffic\'s cars)\n    if (crossings) crossings.step(car, traffic.vehicles, tick + 1);\n    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)\n    stepRails(contacts);\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
   assert.ok(core.includes('traffic?.reset();\n    standLamps();'));
   assert.ok(core.includes('lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },'));
   // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
@@ -1240,14 +1240,14 @@ test('the people on the pavements are still made, stepped, given way to and told
   const own = [
     'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);',
     'stepLamps();',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
     'tick++;\n    speedHistory.push(car.speed);',
   ].map((line) => core.indexOf(line, from));
   assert.ok(from > 0 && own[0] > from && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs advance: ${own.join(' ')}`);
   // -- who is crossing: the crowd's own list as its last tick left it, read before this tick's step
   assert.ok(main.includes('const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];'));
   assert.ok(crowd.includes("state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);"));
-  assert.ok(core.includes('const crossing = () => crowd?.crossing ?? NO_ONE;'));
+  assert.ok(core.includes('const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);'));
   assert.ok(core.includes('const moving = crossing();'));
   // -- a new drive: the state made anew, with the drive's own traffic for the crowd to watch
   assert.ok(core.includes('crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;'));
@@ -1538,7 +1538,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'if (shift) shiftBefore(guided);',
     'if (driver) raw = driver();',
     'const atDoor = Boolean(shift && fareNow.handlingDoor);\n    if (atDoor) input = { throttle: 0, steer: 0, brake: 1, actions: 0 };',
-    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
     'if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);',
     'if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);',
   ], 'drive-core.mjs, a shift\'s tick');
@@ -1840,8 +1840,8 @@ test('the footsteps are still heard as street-audio.js has footsteps.mjs pick, t
   assert.deepEqual(Array.from({ length: STEP_PITCHES }, (_, p) => stepRate(p)), [0, 1, 2, 3, 4, 5].map((id) => .94 + .025 * (id % 6)));
   // -- the core runs it after the crowd's step, and the app plays what it says from the walker
   inOrder(core, [
-    'const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;',
-    'footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);',
+    'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
+    'footsteps.update(car, { x: car.x, z: car.z, fx: 0, fz: -1 }, crowd.people, others, tick * DT, DT, FOOTSTEPS.fromBonnet, play);',
   ], 'drive-core.mjs hearFootsteps');
   inOrder(core, ['stepCrowd(crowd, car,', 'if (crowd) hearFootsteps();'], 'drive-core.mjs tick, the footsteps after the crowd');
   has(app, 'case "footstep": footsteps?.play(event)');
@@ -2048,9 +2048,9 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
     'people(){return publishRiders(model,state,streetcars.state.cars);},', 'reset(){state=initialRiders(model);},',
   ], 'streetcar/riders/index.mjs');
   inOrder(core, [
-    'const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;',
+    'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
     'transit?.reset();', 'transitPeople = crowd && transit ? transit.people() : NO_ONE;',
-    'stepTransit();', 'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, transitPeople, null);',
+    'stepTransit();', 'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
     'const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;',
     'transit.step(car);', 'transitPeople = transit.people();',
   ], 'drive-core.mjs (the riders)');
@@ -2059,4 +2059,81 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
     'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
   ], 'drive-core.mjs (the riders drawn)');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
+});
+
+test('the people at the crosswalks are still made, stepped, given way to and drawn as main.js and crosswalks.mjs have them', async () => {
+  const main = read('waterfront/main.js'), walks = read('waterfront/promenade/crosswalks.mjs'), core = read('visionos/core/drive-core.mjs');
+  const people = read('visionos/core/people.mjs'), city = read('waterfront/city.js');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- the game: made once the city has loaded (its breakables given their view), with the page's
+  // people; those crossing given way to by the cab and the traffic, then stepped after the
+  // traffic; among the crowd's guests; counted in the cab's way when it stalls; reset on a restart
+  const { CROSSWALK_MAIN_LINES, CITY_BREAKABLES_LINE, CROSSWALKS_LOW } = await import('../tools/game-crowd.mjs');
+  inOrder(main, CROSSWALK_MAIN_LINES, 'main.js (made)');
+  inOrder(city, [CITY_BREAKABLES_LINE], 'city.js');
+  assert.equal(CROSSWALKS_LOW, false, "the headset's quality is not low");
+  inOrder(main, [
+    'const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });',
+    'crossings?.reset();',
+    'const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];',
+    'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);',
+    'const people = [...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
+    'crossings?.step(car, traffic.vehicles, simTick);',
+    'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
+    'transit.step(car,streetViewer);',
+    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
+    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);",
+  ], 'main.js (stepped)');
+  // -- crosswalks.mjs: what restoreCrosswalks leans on. A route with no rules makes no one and reads
+  // no junction; the lists it returns are the ones its step and reset walk; reset stands each
+  // walker where startPerson does from their id, site, path and pace; the step reads only the signals
+  inOrder(walks, [
+    'const FIRST_ID=700000;', 'const SPEEDS=[1.23,1.44,1.33];',
+    'function hasWalkTime(controls,site,tick,seconds){',
+    'function startPerson(id,site,path,index){',
+    'export function createCrosswalks({world,route,curbs,markings,intersections,roadside,low=false}){',
+    'const raw=new Map(markings.junctions.map(j=>[j.id,j]));', 'const sites=[],people=[],crossing=[];',
+    'for(const rule of intersections.forRoute(route)){',
+    'function step(car,vehicles,tick){', 'crossing.length=0;', 'for(const w of people){',
+    'if(!hasWalkTime(intersections.controls,w.site,tick,distance/w.pace+2))break;',
+    'function reset(){', 'for(const w of people)Object.assign(w,startPerson(w.id,w.site,w.path,SPEEDS.indexOf(w.pace)));',
+    'return {people,sites,crossing,step,reset};',
+  ], 'promenade/crosswalks.mjs');
+  inOrder(people, [
+    'export function restoreCrosswalks(entry, intersections) {',
+    "world: null, route: null, curbs: null, markings: { junctions: [] }, roadside: null, low: Boolean(entry.low),",
+    'intersections: { forRoute: () => [], controls: intersections.controls },',
+    'made.sites.push(...sites);', 'made.people.push({ id: w.id, site: sites[w.site], path: w.path, pace: w.pace });', 'made.reset();',
+  ], 'people.mjs restoreCrosswalks');
+  // -- the core: made once with the people, on the drive's signals; reset on a new drive; those
+  // crossing first in who is crossing; stepped after the traffic with its tick; among the guests
+  // the crowd steps beside and the footsteps hear; counted in the stalled cab's way; drawn
+  inOrder(core, [
+    'const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);',
+    'const guests = () => (crossings ? crossings.people.concat(transitPeople) : transitPeople);',
+    'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
+    'for (const w of crossings.people) {', 'if (w.visible === false || index < 0) continue;', 'if (d <= far) list.push({ w, d, index });',
+    'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
+    'crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;',
+    'crossings = crowd ? crosswalksMade : null;', 'crossings?.reset();',
+    'traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);',
+    'if (crossings) crossings.step(car, traffic.vehicles, tick + 1);',
+    'stepRails(contacts);', 'stepTransit();',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, guests(), null);',
+  ], 'drive-core.mjs (the people at the crosswalks)');
+  inOrder(core, [
+    'const moving = crossing();',
+    'const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
+  ], 'drive-core.mjs (the guided cab and the people at the crosswalks)');
+  assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });

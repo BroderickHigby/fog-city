@@ -27,7 +27,7 @@ import { MathUtils } from '../core/no-three.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
-import { gameCrowd } from '../tools/game-crowd.mjs';
+import { gameCrowd, gameCrosswalks } from '../tools/game-crowd.mjs';
 import { CAB_MODEL, CAB_SEAT_LINES, CAB_DOOR_LINE, GAME_CAB_MODEL, GAME_CAB_LINE, cabCabin, cabSeats, cabDoorNode, cabJSON } from '../tools/cab-model.mjs';
 import { FARE_RIDERS } from '../tools/game-figures.mjs';
 import { sliceText, slice, city, wholeCity, snap } from './traffic-city.mjs';
@@ -446,11 +446,11 @@ test('the rider gets in by the door and vaults out in the game\'s own time, and 
   // (and in the game's order, every ride)
   const order = turns.map(([, , to]) => to).filter((state) => !['waiting', 'hailing'].includes(state));
   assert.deepEqual(order.slice(0, rides * 6), Array.from({ length: rides }, () => ['approaching', 'boarding', 'boarded', 'exiting', 'alighting', 'walking-off']).flat());
-  // -- the looks: every resident's, then one for each rider the dispatch can send (then the F line's riders')
+  // -- the looks: every resident's, then one for each rider the dispatch can send (then the F line's riders', then the people at the crosswalks')
   const info = core.peopleInfo();
   assert.deepEqual(FARE_RIDER_IDS, FARE_RIDERS);
   assert.equal(record.figures.riders.length, FARE_RIDER_IDS.count);
-  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count + record.figures.transit.length);
+  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count + record.figures.transit.length + record.figures.crosswalk.length);
   assert.deepEqual(info.looks.slice(0, record.count), record.figures.looks);
   assert.deepEqual(info.looks.slice(record.count, record.count + FARE_RIDER_IDS.count), record.figures.riders);
   for (const [shape, row, height, phase] of record.figures.riders) {
@@ -467,9 +467,11 @@ test('the rider gets in by the door and vaults out in the game\'s own time, and 
 test('the same shift on the game\'s whole city, with the game\'s own crowd on its page\'s kerbs, is the same on every tick', async () => {
   const loaded = await city, context = await wholeCity();
   const game = await gameCrowd(loaded, { traffic: context.traffic.vehicles });
+  // (and the game's people at the crosswalks, made on the whole city)
+  const crossings = await gameCrosswalks(loaded, game);
   const reference = createDriveCore(sliceText, {
     traffic: true,
-    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), curbs: game.curbs } },
+    context: { ...context, people: { fresh: () => game.make(), before: (car) => game.curbs.stream.update(car), curbs: game.curbs, crosswalks: () => crossings } },
   });
   const vision = createDriveCore(sliceText, { traffic: true });
   vision.populate(recordText);

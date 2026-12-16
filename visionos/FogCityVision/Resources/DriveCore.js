@@ -6861,8 +6861,8 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/embarcadero/terminal-plaza.mjs
 	var metre = .23;
-	var point = ([u, v]) => [-780 + u * metre, -1020 + v * metre];
-	var ring$1 = (points) => points.map(point);
+	var point$1 = ([u, v]) => [-780 + u * metre, -1020 + v * metre];
+	var ring$1 = (points) => points.map(point$1);
 	var fills = [];
 	function area(kind, points) {
 		const shape = {
@@ -12062,7 +12062,7 @@ var FogCityDriveCore = (function(exports) {
 			* move. Returns the car with the speed the hits cost (the car itself, when nothing was hit).
 			*/
 			step(car, dt) {
-				for (const s of loose.values()) if (!s.rest) move(s, dt);
+				for (const s of loose.values()) if (!s.rest) move$1(s, dt);
 				const v = Math.hypot(car.speed, car.lateral ?? 0);
 				if (v < .3) return car;
 				let keep = 1;
@@ -12165,7 +12165,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** One tick of a loose object: hop, tumble, slide, settle on its side. */
-	function move(s, dt) {
+	function move$1(s, dt) {
 		s.x += s.vx * dt;
 		s.z += s.vz * dt;
 		s.vy -= KNOCK.gravity * dt;
@@ -19239,6 +19239,10 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	/** Braking a person counts on: this share of what they saw, once above BRAKE_MIN, up to BRAKE_MAX m/s^2. */
 	var BRAKE_SHARE = .95;
+	/** Crosswalk evasion: the footprint walkers keep from the cab (crosswalks.mjs willReachWalker). */
+	var WALK_BUFFER_M = 1.1;
+	var WALK_SIDE_M = .63;
+	var WALK_SAMPLE_S = 1 / 40;
 	var SLIP_COS = Math.cos(SLIP_RAD);
 	function hash$4(n) {
 		let h = n >>> 0;
@@ -19425,9 +19429,108 @@ var FogCityDriveCore = (function(exports) {
 		if (m.n < sustain) return null;
 		return hit.t <= Math.min(window, hit.run + lag) || hit.t <= landingRun(v, w.x, w.z) + .2 ? hit : null;
 	}
+	/**
+	* The first moment, within `horizon` seconds, that a walker heading for `target` at `pace` comes
+	* within the cab's footprint (crosswalks.mjs willReachWalker: its length plus WALK_BUFFER_M ahead
+	* and behind, its width plus WALK_SIDE_M each side), the cab braking at `decel`; or null.
+	*/
+	function walkConflict(w, target, car, pace, decel, horizon, length = 4.72, width = 1.93) {
+		const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), dir = car.speed < 0 ? -1 : 1, speed = Math.abs(car.speed);
+		const dx = target.x - w.x, dz = target.z - w.z, dist = Math.hypot(dx, dz), ux = dist > 0 ? dx / dist : 0, uz = dist > 0 ? dz / dist : 0;
+		const stop = decel > 0 ? speed / decel : Infinity, halfL = length / 2 + WALK_BUFFER_M, halfW = width / 2 + WALK_SIDE_M;
+		for (let t = 0; t <= horizon + 1e-9; t += WALK_SAMPLE_S) {
+			const tc = Math.min(t, stop), travel = dir * (speed * tc - .5 * decel * tc * tc);
+			const walked = Math.min(dist, pace * t);
+			const rx = w.x + ux * walked - (car.x + fx * travel), rz = w.z + uz * walked - (car.z + fz * travel);
+			if (Math.abs(rx * fx + rz * fz) <= halfL && Math.abs(-rx * fz + rz * fx) <= halfW) return t;
+		}
+		return null;
+	}
+	/**
+	* Whether a walker on a crosswalk evades the cab now (crosswalks.mjs, the crossing phase): a
+	* conflict within `horizon` that lasts the walker's own SUSTAIN ticks, counting the braking they
+	* have seen, or one within WALK_SERIOUS_S at once. A cab yielding short of them is no conflict; a
+	* cab stopped across their way is.
+	*/
+	function crosswalkThreat(w, target, car, pace, horizon) {
+		const m = watchCab(w, car.x, car.z, Math.abs(car.speed));
+		const t = walkConflict(w, target, car, pace, brakingSeen(m), horizon);
+		m.n = t === null ? 0 : m.n + 1;
+		if (t === null) return false;
+		return t <= .8 || m.n >= personalTiming(w.id).sustain;
+	}
 	//#endregion
 	//#region waterfront/promenade/crosswalks.mjs
+	var FIRST_ID = 7e5;
+	var SPEEDS = [
+		1.23,
+		1.44,
+		1.33
+	];
 	var STOP_BUFFER = 1.1;
+	function point(j, l, t, d) {
+		return {
+			x: j.x + l.ox + l.ux * t - l.uz * d,
+			z: j.z + l.oz + l.uz * t + l.ux * d
+		};
+	}
+	function clearWalk(world, curbs, roadside, from, to, sidewalk) {
+		const length = Math.hypot(to.x - from.x, to.z - from.z);
+		for (let i = 0, n = Math.ceil(length / .75); i <= n; i++) {
+			const k = i / n, x = from.x + (to.x - from.x) * k, z = from.z + (to.z - from.z) * k;
+			if (solidAt(world, x, z, .34)) return false;
+			if (sidewalk && k * length > 3 && curbs.contact(x, z) < .11) return false;
+			if (propsNear(world, x, z, 1.5).some((p) => Math.hypot(x - p.x, z - p.z) < p.r + .32)) return false;
+			if (roadside?.nearby({
+				x,
+				z
+			}).some((p) => !p.body && Math.hypot(x - p.x, z - p.z) < p.r + .32)) return false;
+		}
+		return true;
+	}
+	function walkingPath(j, l, i, world, curbs, roadside) {
+		const mid = (l.from + l.to) / 2 + (i - 1) * .86;
+		if (mid < l.from + .25 || mid > l.to - .25) return null;
+		const endpoints = [-1, 1].map((side, n) => {
+			for (const extra of [
+				1.1 + .12 * i,
+				.65,
+				1.85
+			]) {
+				const offset = side * (l.half + extra), lip = point(j, l, mid, offset);
+				for (const metres of [19 + 4 * i + 5 * n, 13.5]) {
+					const away = point(j, l, mid + metres, offset);
+					if (clearWalk(world, curbs, roadside, lip, away, true)) return {
+						lip,
+						away
+					};
+				}
+			}
+			return null;
+		});
+		if (endpoints.some((e) => !e)) return null;
+		if (!clearWalk(world, curbs, roadside, endpoints[0].lip, endpoints[1].lip, false)) return null;
+		return endpoints;
+	}
+	function move(w, target, speed) {
+		const dx = target.x - w.x, dz = target.z - w.z, d = Math.hypot(dx, dz);
+		if (d < 1e-5) {
+			w.v = 0;
+			return true;
+		}
+		const bearing = Math.atan2(dx, -dz);
+		const turn = Math.atan2(Math.sin(bearing - w.heading), Math.cos(bearing - w.heading));
+		const turnStep = (w.evasion ? 9 : 5) * DT;
+		w.heading += Math.max(-turnStep, Math.min(turnStep, turn));
+		if (Math.abs(turn) > Math.PI / 6) {
+			w.v = 0;
+			return false;
+		}
+		w.v = Math.min(speed, w.v + 2.05 * DT, d / DT);
+		w.x += dx * w.v * DT / d;
+		w.z += dz * w.v * DT / d;
+		return d <= w.v * DT + 1e-5;
+	}
 	function willReachWalker(w, target, vehicle, pace, horizon = 18) {
 		const car = vehicle.state ?? vehicle;
 		if (Math.abs(car.x - w.x) > 125 || Math.abs(car.z - w.z) > 125) return false;
@@ -19458,6 +19561,125 @@ var FogCityDriveCore = (function(exports) {
 			return start <= end;
 		};
 		return relative(pace, 0, Math.min(duration, travel), w.x, w.z) || duration > travel && relative(0, travel, duration, target.x, target.z);
+	}
+	function hasWalkTime(controls, site, tick, seconds) {
+		const end = tick + Math.ceil(seconds / DT);
+		for (let t = tick; t < end; t += 60) if (signalAspect(controls, site.node, site.edge, t) !== "red") return false;
+		return signalAspect(controls, site.node, site.edge, end) === "red";
+	}
+	function startPerson(id, site, path, index) {
+		const direction = (id + index) % 3 === 0 ? 1 : 0, from = path[direction], k = .2 + id * 17 % 71 / 100;
+		return {
+			id,
+			site,
+			path,
+			direction,
+			phase: "approach",
+			pace: SPEEDS[index],
+			v: 0,
+			x: from.away.x + (from.lip.x - from.away.x) * k,
+			z: from.away.z + (from.lip.z - from.away.z) * k,
+			heading: Math.atan2(from.lip.x - from.away.x, from.away.z - from.lip.z),
+			base: JUNCTION_TOP,
+			timer: 0,
+			completed: 0,
+			waitTicks: 0,
+			evasion: null,
+			role: "crosswalk",
+			visible: true
+		};
+	}
+	function createCrosswalks({ world, route, curbs, markings, intersections, roadside, low = false }) {
+		const raw = new Map(markings.junctions.map((j) => [j.id, j]));
+		const sites = [], people = [], crossing = [];
+		for (const rule of intersections.forRoute(route)) {
+			const street = route.street(rule.s);
+			if (rule.kind !== "signal" || street.oneway || sites.some((s) => Math.abs(s.s - rule.s) < 105)) continue;
+			const j = decodeJunction(raw.get(rule.node)), l = j?.legs.find((leg) => leg.edge === rule.edge);
+			if (!l?.style || !intersections.controls.get(rule.node)?.approaches.has(rule.edge)) continue;
+			const site = {
+				node: rule.node,
+				edge: rule.edge,
+				s: rule.s
+			};
+			for (const i of low ? [0, 2] : [
+				0,
+				1,
+				2
+			]) {
+				const path = walkingPath(j, l, i, world, curbs, roadside);
+				if (path) people.push(startPerson(FIRST_ID + people.length, site, path, i));
+			}
+			if (people.at(-1)?.site === site) sites.push(site);
+		}
+		function step(car, vehicles, tick) {
+			crossing.length = 0;
+			for (const w of people) {
+				const from = w.path[w.direction], to = w.path[1 - w.direction];
+				if (Math.abs(car.x - from.lip.x) > 250 || Math.abs(car.z - from.lip.z) > 250) continue;
+				switch (w.phase) {
+					case "approach":
+						if (move(w, from.lip, w.pace)) {
+							w.phase = "wait";
+							w.v = 0;
+							w.timer = .8 + w.id % 9 * .12;
+						}
+						break;
+					case "wait": {
+						w.waitTicks++;
+						w.timer -= DT;
+						w.heading = Math.atan2(to.lip.x - w.x, w.z - to.lip.z) + .24 * Math.sin(tick * DT * 1.5 + w.id);
+						if (w.timer > 0 || (tick + w.id) % 9 !== 0) break;
+						const distance = Math.hypot(to.lip.x - w.x, to.lip.z - w.z);
+						if (!hasWalkTime(intersections.controls, w.site, tick, distance / w.pace + 2)) break;
+						if (willReachWalker(w, to.lip, car, w.pace) || vehicles.some((v) => v.active && willReachWalker(w, to.lip, v, w.pace))) break;
+						w.phase = "crossing";
+						break;
+					}
+					case "crossing": {
+						if (!w.evasion && crosswalkThreat(w, to.lip, car, w.pace, 1.6)) w.evasion = Math.hypot(from.lip.x - w.x, from.lip.z - w.z) < Math.hypot(to.lip.x - w.x, to.lip.z - w.z) && !willReachWalker(w, from.lip, car, 2.85, 1.4) ? "retreat" : "hurry";
+						const returning = w.evasion === "retreat";
+						if (move(w, returning ? from.lip : to.lip, w.evasion ? 2.85 : w.pace)) {
+							w.evasion = null;
+							if (returning) {
+								w.phase = "wait";
+								w.timer = 1.8;
+								w.v = 0;
+							} else {
+								w.phase = "leave";
+								w.completed++;
+							}
+						}
+						break;
+					}
+					case "leave":
+						if (move(w, to.away, w.pace)) {
+							w.phase = "rest";
+							w.timer = 29 + (w.id * 7 + w.completed * 11) % 53;
+							w.v = 0;
+						}
+						break;
+					case "rest":
+						w.timer -= DT;
+						if (w.timer <= 0) {
+							w.direction = 1 - w.direction;
+							w.phase = "approach";
+						}
+				}
+				if (w.phase === "crossing") crossing.push(w);
+			}
+		}
+		function reset() {
+			crossing.length = 0;
+			for (const w of people) Object.assign(w, startPerson(w.id, w.site, w.path, SPEEDS.indexOf(w.pace)));
+		}
+		return {
+			people,
+			sites,
+			crossing,
+			step,
+			reset
+		};
 	}
 	function pedestrianSpeedLimit(car, people, requested, halfLength = 2.36) {
 		let limit = requested;
@@ -25331,9 +25553,11 @@ var FogCityDriveCore = (function(exports) {
 				throw Error("the people record has a marker this core does not know: " + name);
 			});
 		}
+		const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);
 		return {
 			record,
 			fresh,
+			crosswalks,
 			surface,
 			world: crowdWorld,
 			curbs: composite,
@@ -25341,6 +25565,48 @@ var FogCityDriveCore = (function(exports) {
 			curbTop,
 			forecourt
 		};
+	}
+	/**
+	* The people at the crosswalks of a record (its `crosswalks`: export-people.mjs), on the drive's
+	* signals (`intersections`: its controls): the game's own createCrosswalks, with its step and its
+	* reset, walking the people the game made on its whole city. createCrosswalks finds each site and
+	* each walker's path from the route's signals, the junctions' markings and what stands round them
+	* (buildings, props, kerbs, the roadside), which the slice has not all of; so it is asked for none
+	* here (a route with no rules makes no one), the record's sites and people are put in its lists,
+	* and its reset stands each where its own startPerson does. Its step reads only the signals.
+	*/
+	function restoreCrosswalks(entry, intersections) {
+		if (!entry || !intersections) return null;
+		const made = createCrosswalks({
+			world: null,
+			route: null,
+			curbs: null,
+			markings: { junctions: [] },
+			roadside: null,
+			low: Boolean(entry.low),
+			intersections: {
+				forRoute: () => [],
+				controls: intersections.controls
+			}
+		});
+		if (made.people.length || made.sites.length) throw Error("createCrosswalks made people of no rules: follow it in visionos/core/people.mjs");
+		const sites = entry.sites.map((site) => ({
+			node: site.node,
+			edge: site.edge,
+			s: site.s
+		}));
+		made.sites.push(...sites);
+		for (const w of entry.people) {
+			if (!sites[w.site]) throw Error("a walker at a crosswalk has a site the record does not have");
+			made.people.push({
+				id: w.id,
+				site: sites[w.site],
+				path: w.path,
+				pace: w.pace
+			});
+		}
+		made.reset();
+		return made;
 	}
 	//#endregion
 	//#region src/render/human-motion.ts
@@ -33110,7 +33376,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 21;
+	var CORE_VERSION = 22;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -33926,8 +34192,17 @@ var FogCityDriveCore = (function(exports) {
 		let people = context?.people ?? null, crowd = null;
 		let peopleRace = true;
 		const NO_ONE = Object.freeze([]);
-		/** Who is crossing the street now, as the crowd's last tick left them (main.js movingPeople: `promenade.state.crossing`). */
-		const crossing = () => crowd?.crossing ?? NO_ONE;
+		let crosswalksOf = null, crosswalksMade = null, crossings = null;
+		/**
+		* Who is crossing the street now, as the last tick left them (main.js movingPeople:
+		* `crossings ? crossings.crossing.concat(promenade.state.crossing) : []`).
+		*/
+		const crossing = () => !crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing;
+		/**
+		* The crowd's guests, everyone else on foot (main.js `guests=(crossings?.people ?? []).concat(transitPeople,…)`):
+		* the people at the crosswalks and the F line's riders; no one else walks this street.
+		*/
+		const guests = () => crossings ? crossings.people.concat(transitPeople) : transitPeople;
 		let footsteps = createFootsteps();
 		/** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
 		function hearFootsteps() {
@@ -33946,17 +34221,17 @@ var FogCityDriveCore = (function(exports) {
 					cutoff
 				});
 			};
-			const guests = crowd.passenger?.visible ? transitPeople.concat(crowd.passenger) : transitPeople;
+			const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();
 			footsteps.update(car, {
 				x: car.x,
 				z: car.z,
 				fx: 0,
 				fz: -1
-			}, crowd.people, guests, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
+			}, crowd.people, others, tick * DT, DT, FOOTSTEPS.fromBonnet, play);
 			name();
 			for (const step of heard) {
 				const id = step.person;
-				const w = guests.find((g) => g.id === id) ?? (crowd.people[id]?.id === id ? crowd.people[id] : crowd.people.find((p) => p.id === id));
+				const w = others.find((g) => g.id === id) ?? (crowd.people[id]?.id === id ? crowd.people[id] : crowd.people.find((p) => p.id === id));
 				if (!w) continue;
 				const y = w.y ?? crowd.surface(w.x, w.z, w.base);
 				events.push({
@@ -34012,7 +34287,8 @@ var FogCityDriveCore = (function(exports) {
 				looks: figures.riders ? [
 					...figures.looks,
 					...figures.riders,
-					...figures.transit ?? []
+					...figures.transit ?? [],
+					...figures.transit ? figures.crosswalk ?? [] : []
 				] : figures.looks
 			};
 		}
@@ -34034,6 +34310,15 @@ var FogCityDriveCore = (function(exports) {
 		const lookOf = (id) => id >= FARE_RIDER_IDS.from ? people.record.count + (id - FARE_RIDER_IDS.from) : id >= TRANSIT_RIDER_IDS.from ? people.record.count + FARE_RIDER_IDS.count + (id - TRANSIT_RIDER_IDS.from) % transitLooks() : id;
 		/** How many of the F line's riders' looks the record keeps (none in an older record: they are not drawn). */
 		const transitLooks = () => people?.record?.figures?.riders ? people.record.figures.transit?.length ?? 0 : 0;
+		/**
+		* A person at the crosswalks' place in peopleInfo().looks, by their place in the record's
+		* crosswalks (after the F line's riders'), or -1 where the record keeps no look for them (they are not drawn).
+		*/
+		function crosswalkLook(w) {
+			const figures = people?.record?.figures, k = crossings ? crossings.people.indexOf(w) : -1;
+			if (!figures?.transit || !(k >= 0 && k < (figures.crosswalk?.length ?? 0))) return -1;
+			return people.record.count + FARE_RIDER_IDS.count + figures.transit.length + k;
+		}
 		/** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
 		const riderLook = () => crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1;
 		function peoplePacked() {
@@ -34057,6 +34342,16 @@ var FogCityDriveCore = (function(exports) {
 					w,
 					d,
 					index: lookOf(w.id)
+				});
+			}
+			if (crossings) for (const w of crossings.people) {
+				const index = crosswalkLook(w);
+				if (w.visible === false || index < 0) continue;
+				const d = Math.hypot(w.x - cx, w.z - cz);
+				if (d <= far) list.push({
+					w,
+					d,
+					index
 				});
 			}
 			list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
@@ -34605,6 +34900,12 @@ var FogCityDriveCore = (function(exports) {
 			railBodies = {};
 			railHeld = null;
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+			if (crosswalksOf !== people) {
+				crosswalksOf = people;
+				crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;
+			}
+			crossings = crowd ? crosswalksMade : null;
+			crossings?.reset();
 			transit?.reset();
 			transitPeople = crowd && transit ? transit.people() : NO_ONE;
 			inside?.reset();
@@ -34902,13 +35203,14 @@ var FogCityDriveCore = (function(exports) {
 			shoveKerb(contacts);
 			race?.impacts(contacts);
 			traffic?.update(contacts, car, tick + 1, crossing(), race ? race.racers() : [], peopleNear);
+			if (crossings) crossings.step(car, traffic.vehicles, tick + 1);
 			stepRails(contacts);
 			stepLamps();
 			stepRivalLamps();
 			stepTransit();
 			if (crowd) {
 				people.before?.(before);
-				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, transitPeople, null);
+				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, guests(), null);
 			}
 			if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
 			const heard = impacts.update({
@@ -35100,7 +35402,7 @@ var FogCityDriveCore = (function(exports) {
 			if (guide) {
 				const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > .3 && drive.brake < .05;
 				if (guide.stall.step(car, tryingToDrive, .016666666666666666)) {
-					const everyone = (crowd?.people ?? NO_ONE).map((person) => ({
+					const everyone = [...crossings?.crossing ?? NO_ONE, ...crowd?.people ?? NO_ONE].map((person) => ({
 						x: person.x,
 						z: person.z,
 						r: .35
@@ -35523,7 +35825,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 21,
+				coreVersion: 22,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -35618,6 +35920,10 @@ var FogCityDriveCore = (function(exports) {
 			/** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
 			get transitPeople() {
 				return transitPeople;
+			},
+			/** The people at the crosswalks (createCrosswalks's record: people, sites, crossing), for tests; null without people or traffic. */
+			get crossings() {
+				return crossings;
 			},
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {

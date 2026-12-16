@@ -483,10 +483,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   walking cycle (`lookOf`, with the game's wardrobe, runners' kit, street prints and
   silhouettes). `tools/game-figures.mjs` follows it with those same modules (the view is a
   page file, so its lines are under a drift guard) and the people's record carries the
-  result: 8 body shapes, 425 palette rows of ten colours, a look a person, a look for each of
+  result: 8 body shapes, 426 palette rows of ten colours, a look a person, a look for each of
   the 997 riders a taxi fare's dispatch may send (below; 108 of the palette rows are theirs
-  alone), and one for each of the F line's first 1,000 riders (below; 14 rows theirs alone,
-  listed last so the others keep their numbers). The game poses the
+  alone), one for each of the F line's first 1,000 riders (below; 14 rows theirs alone,
+  listed after the others so they keep their numbers) and one for each of the 24 people at the
+  crosswalks (below; one row theirs alone, listed last). The game poses the
   figure in its vertex shader from animation textures and colours it there by palette row;
   RealityKit on visionOS has neither a custom vertex shader nor a colour an instance. So
   `export-scene.mjs` bakes the figure's frames with the game's own decoder (`VatData`): the
@@ -518,8 +519,28 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (they are moved aside as the game moves them, walking), wet looks, the view's cull to what
   its camera sees (a headset looks every way, so the list is all round the cab). Then the
   dogs, the pigeons, the vendors' bags, the walkers' turning to look at a horn, a fare's
-  rider's wave (Taxi shifts, below), the people at the crosswalks
-  (`promenade/crosswalks.mjs`), the neighbourhood's own walkers and the race's spectators.
+  rider's wave (Taxi shifts, below), the neighbourhood's own walkers and the race's spectators.
+- **The people at the crosswalks.** At ten signalled junctions of the course (Beach St, Bay St
+  and Marina Blvd: the two-way streets with a clear landing on both sides) 24 people walk to
+  the kerb, wait for the walk and a gap, cross, walk on, rest and come back, as the web game's
+  own do (`waterfront/promenade/crosswalks.mjs`, made by `main.js` once its city has loaded).
+  Where the sites are and the path each walker keeps come from the whole city (its buildings,
+  props, kerbs and roadside, the breakables given the city's view as `city.js` gives them), so
+  `export-people.mjs` runs the game's `createCrosswalks` there and the people record keeps what
+  it found (`crosswalks`: the sites and each walker's id, site, pace and path). The core puts
+  them back into the game's own `createCrosswalks`, made with no rules of its own so that its
+  step and its reset walk the record's people on the drive's signals (`people.mjs`
+  `restoreCrosswalks`); so they walk only among the traffic. Then as `main.js` has it: those
+  crossing come first in who is crossing (`movingPeople`: the guided cab holds its pace for
+  them and the traffic gives way), they step after the traffic with its tick, they are among
+  the crowd's guests (it makes way for them) and the footsteps heard, and they count as in the
+  cab's way when it stalls; a new drive starts them over. They are drawn as the view draws its
+  guests, each in the look `view.js` gives a person at a crosswalk (a street print where it
+  has one for the id): the record's `figures.crosswalk`, after the F line's riders' (one more
+  palette row, 426). A Node test drives the whole course with the game's own crosswalks made on
+  the whole city beside the record's, and finds every one of them the same on every tick, and
+  the drive itself the same as on the whole city; another lists those in sight as the view
+  would along Beach St to Marina Blvd (up to 7 at once).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1274,6 +1295,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   Blvd), from 12.1 to 15.1 before the platforms' riders; as the two cars pass, 9.1 to 9.7 ms. On
   this run macos-15-intel was the slower of the two. The Apple silicon jobs got no runner in
   15 minutes.
+- Commit a54d350 (the F line's riders inside the cars), 11:51 to 12:15 UTC on Dec 16: both
+  hosted Intel Macs compiled it first time and passed the kit's 141 tests (4 skipped on each),
+  the three new ones among them (Node's rows of the riders inside at two ticks, the cabin's
+  drawing rules and placing, the posed bodies), and the type-check passed. With the JIT off a
+  tick among traffic and people took 14.5 to 17.1 ms median (21.8 to 33.9 on Marina Blvd; the
+  timing step's own check of a 16.7 ms tick failed on macos-15-intel, which only informs), and
+  as the two cars pass 8.7 to 10.6 ms. The Apple silicon jobs got no runner in 15 minutes.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1393,6 +1421,9 @@ The cloud cannot measure or judge these:
    come into sight, and the app's memory. If making them shows, they could be made ahead
    while the drive loads, or off the main thread (`MeshResource(from:)` is async). Up to 226
    people are drawn at once, each a draw of their own, 56 of them with a grounding shadow.
+   At the crosswalks of Beach St, Bay St and Marina Blvd: that people wait at the kerb on the
+   red, cross on the walk in front of the stopped cab and the traffic, walk on the road's
+   surface and not under it, and step up onto the far kerb.
 11. **The race**: the tick's cost during the race with three rivals and with all seven (every
    rival runs the game's full race driver each tick: on the hosted Intel Mac without a JIT a
    tick is about 12 ms with three rivals and 24 to 28 ms with seven, against a 16.7 ms tick, so

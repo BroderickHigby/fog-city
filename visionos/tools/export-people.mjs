@@ -26,9 +26,9 @@ import { loadWorld } from '../../waterfront/world.mjs';
 import { createTraffic } from '../../waterfront/traffic.mjs';
 import { crowdDigest, SIM_RADIUS, DT } from '../../waterfront/promenade/crowd.mjs';
 import { AREAS, makeFrame, framePoint } from '../../waterfront/promenade/places.mjs';
-import { PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, encodeGraph, decodeGraph, bandOf } from '../core/people.mjs';
+import { PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, encodeGraph, decodeGraph, bandOf, restoreCrosswalks, crosswalkPlain } from '../core/people.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
-import { gameCrowd } from './game-crowd.mjs';
+import { gameCrowd, gameCrosswalks, CROSSWALKS_LOW } from './game-crowd.mjs';
 import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -97,6 +97,22 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
   const traffic = createTraffic(world, route, roads, loaded.intersections);
   const game = await gameCrowd(loaded, { traffic: traffic.vehicles });
   const state = game.state;
+  // The people at the crosswalks, made once the city has loaded (main.js `crossings`): where each
+  // site is and each walker's path come from the whole city's buildings, props, kerbs and roadside,
+  // so the record keeps what the game found and the core walks them from there with the game's code.
+  const crossings = await gameCrosswalks(loaded, game);
+  const crosswalks = {
+    source: 'waterfront/promenade/crosswalks.mjs',
+    low: CROSSWALKS_LOW,
+    sites: crossings.sites.map((site) => ({ node: site.node, edge: site.edge, s: site.s })),
+    people: crossings.people.map((w) => ({ id: w.id, site: crossings.sites.indexOf(w.site), pace: w.pace, path: w.path })),
+  };
+  {
+    // (put back on the game's own signals, the record stands everyone where the game made them)
+    const back = restoreCrosswalks(JSON.parse(JSON.stringify(crosswalks)), loaded.intersections);
+    if (JSON.stringify(crosswalkPlain(back)) !== JSON.stringify(crosswalkPlain(crossings))) throw Error('the crosswalks record does not give back the game\'s people at the crosswalks');
+    if (crosswalks.people.some((w) => w.site < 0)) throw Error('a walker at a crosswalk has no site of the crosswalks\' own');
+  }
 
   // What the state holds by reference: exactly the parts the core knows how to give it.
   for (const key of Object.keys(state)) {
@@ -267,10 +283,11 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     state: encoded,
     decks: { cell: DECK_CELL_M, searched, lattice, decked, rows },
     buildings,
-    figures: figureRecord(state),
+    crosswalks,
+    figures: figureRecord(state, undefined, { crosswalk: crossings.people }),
   };
   record.peopleVersion = sha256(JSON.stringify({ ...record, source: { ...record.source, commit: null } })).slice(0, 16);
-  return { record, game, traffic, slice };
+  return { record, game, traffic, slice, crossings };
 }
 
 export const exportPeople = async (id = 'embarcadero', loaded = null) => (await gamePeople(id, loaded)).record;
@@ -294,6 +311,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       'people', record.count, 'tracks', record.tracks, 'digest', record.digest,
       'deck points', record.decks.decked, 'of', record.decks.lattice, 'read round the decks found among', record.decks.searched, 'in', record.decks.rows.length, 'rows',
       'buildings', record.buildings.reduce((n, b) => n + b.buildings.length, 0), 'in', record.buildings.length, 'tiles',
+      'crosswalks', record.crosswalks.sites.length, 'sites and', record.crosswalks.people.length, 'people',
       'figures', record.figures.shapes.length, 'body shapes and', record.figures.palette.length, 'palette rows');
   }
   // (the page's parts leave timers and loaders behind)

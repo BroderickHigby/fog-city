@@ -461,9 +461,9 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(rider.seat, "rearRight", "the taxi's curbside seat is the rear one, behind the empty front passenger seat")
         XCTAssertEqual(rider.bodies.count, 13, "the game's crowd bodies but the one it keeps off the seat")
         let core = try makeCore()
-        // (the looks of the residents and of the riders the dispatch sends: the F line's riders, listed
-        // after them, never take a taxi)
-        let looks = try XCTUnwrap(core.figures()).looks.count - 1000
+        // (the looks of the residents and of the riders the dispatch sends: the F line's riders and the
+        // people at the crosswalks, listed after them, never take a taxi)
+        let looks = try XCTUnwrap(core.figures()).looks.count - 1000 - 24
         XCTAssertEqual(rider.byLook.count, looks, "a body for every look, the residents' and the dispatched riders'")
         XCTAssertEqual(looks, 606 + 997)
         XCTAssertTrue(rider.byLook.allSatisfy { rider.bodies.indices.contains($0) })
