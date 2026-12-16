@@ -21,8 +21,8 @@ import { KERB_CLIPS, underbodyLoop, KERB_SOUND } from '../../waterfront/contact-
 import { CRASH_CLIPS, CRASH_SOUND } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { propsNear } from '../../src/sim/props.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, FRAME_FIELDS } from '../core/drive-core.mjs';
-import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER } from '../tools/capture-contact-synth.mjs';
+import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, GRIND, GRIND_CLIPS, KNOCK_CLIPS, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER, GRIND_RENDER, KNOCK_THROWS } from '../tools/capture-contact-synth.mjs';
 import { readCabinContact, cabinContactStale, cabinInputs, cabinShade, recordingOf, brightness, CABIN_FORMAT } from '../tools/capture-cabin-contact.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
@@ -82,7 +82,8 @@ test('every impact of a drive is told to the app as the game\'s own voice plays 
     when += 1 / 60;
     const moved = events.some((e) => e.type === 'recover');
     for (const e of events) {
-      if (e.type !== 'sound') continue;
+      // (a knock inside a grind is the scrape's, which grind.spec-node.mjs feeds to voices.js)
+      if (e.type !== 'sound' || e.kind === GRIND.knockKind) continue;
       sounds++;
       kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;
       // (the impact as impacts.mjs gave it to street-audio.js: placed from the cabin, the cab where the tick left it)
@@ -181,7 +182,8 @@ test('a rival\'s panel sounds as a car, and a drive repeats note for note after 
   assert.ok(panel.pan < 0, 'from the left, where the rival was');
   assert.deepEqual(panel.layers.map((l) => l.clip.replace(/-[12]$/, '')), ['crash-heavy', 'crash-crunch', 'crash-glass'], 'a hard, fast hit on a car: the full crash and its glass');
   // (the cars touch again as they part: the solver's contact list says it is still a panel, and how fast)
-  const early = first.filter((e) => e.type === 'sound' && e.kind !== 'curb' && e.t < 60 * 8.5);
+  // (and the panels grind as they part: grind.spec-node.mjs holds those knocks to the game's voice)
+  const early = first.filter((e) => e.type === 'sound' && e.kind !== 'curb' && e.kind !== GRIND.knockKind && e.t < 60 * 8.5);
   assert.deepEqual(early.map((e) => e.kind), ['vehicle', 'vehicle'], 'two touches on the rival, both a car\'s panel');
   assert.match(early[1].layers[0].clip, /^crash-bump-[12]$/, 'the second a low-speed knock');
   for (const e of cars) {
@@ -293,11 +295,12 @@ test('the rendered knock is the game\'s voices as they are now, and sounds like 
   const { record, files } = readContactSynth();
   assert.deepEqual(record.inputs, synthInputs());
   assert.deepEqual(Object.keys(record.clips), [...RENDERED_CLIPS]);
-  assert.deepEqual(RENDERED_CLIPS, [...SYNTH_CLIPS, SPLASH.clip]);
+  assert.deepEqual(RENDERED_CLIPS, [...SYNTH_CLIPS, SPLASH.clip, ...GRIND_CLIPS, ...KNOCK_CLIPS]);
   assert.deepEqual(SYNTH_CLIPS, ['sign-knock-0', 'sign-knock-1', 'sign-knock-2', 'sign-knock-3', 'sign-knock-4']);
   // (at the voice's full level, inside the cab's muffling as the driver hears it and the recordings are muffled, the master at 1)
   assert.deepEqual(RENDER, { level: 1, inCar: true, makeup: 1 });
   assert.deepEqual(record.rendered, { ...RENDER, channels: 'mono, before the pan' });
+  assert.deepEqual(record.grind, { ...GRIND_RENDER, speeds: [...GRIND.speeds], pressure: 1, gain: 1, boost: GRIND.boost, knockThrows: [...KNOCK_THROWS] });
   const skitter = [];
   SYNTH_CLIPS.forEach((clip, step) => {
     const info = record.clips[clip], audio = samplesOf(files.get(clip)), m = measure(audio);
@@ -369,7 +372,7 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(file, `audio/contact/${clip}.wav`);
     assert.equal(scene.files[file], createHash('sha256').update(cabin.files.get(clip)).digest('hex'), `${clip}: the clip as heard in the cab`);
   }
-  // (and the sign's knock and the splash as rendered from the game's voices: the committed clips, whole)
+  // (and the sign's knock, the splash, the grind's loops and its knocks as rendered from the game's voices: the committed clips, whole)
   const synth = readContactSynth();
   for (const clip of RENDERED_CLIPS) {
     const file = scene.audio.contact[clip];
@@ -379,7 +382,7 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(scene.files[file], createHash('sha256').update(synth.files.get(clip)).digest('hex'), `${clip}: the rendered clip`);
     assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: as its record names it`);
   }
-  assert.equal(Object.keys(scene.audio.contact).length, 18);
+  assert.equal(Object.keys(scene.audio.contact).length, 18 + GRIND_CLIPS.length + KNOCK_CLIPS.length);
 });
 
 test('the recordings as the driver hears them: each through the lowpass the game\'s voice sets inside the cab, and duller for it', () => {

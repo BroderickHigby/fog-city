@@ -124,7 +124,9 @@ final class WaterSplashTests: XCTestCase {
     func testTheFrameNamesTheCrashAsTheBundleDoes() throws {
         let core = try makeCore()
         let names = core.scriptFieldNames().frame
-        XCTAssertEqual(Array(names.suffix(3)), ["water", "cabHidden", "waterAge"])
+        let at = try XCTUnwrap(names.firstIndex(of: "water"))
+        XCTAssertEqual(Array(names[at..<(at + 3)]), ["water", "cabHidden", "waterAge"])
+        XCTAssertEqual(names, FrameField.names)
         XCTAssertEqual(DriveFrame.zero.waterPhase, WaterPhase.none)
         XCTAssertFalse(DriveFrame.zero.cabHidden, "a frame of zeros draws the cab")
     }

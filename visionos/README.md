@@ -607,6 +607,23 @@ Only rendering, head tracking, comfort and native input live in Swift.
   flashing lights to be dimmed (Dim Flashing Lights): then the cab is simply there again. Not
   carried: `main.js` stops the horn at the splash, and it refuses a race while a crash is on;
   the app's race starts from its grid, which ends any crash.
+- **The grind along a wall.** The cab dragged along a wall, a kerb car, a streetcar or a post
+  grinds as the web game's voice grinds (`voices.js` `synthScrape`, fed each tick the strongest
+  sliding contact the game's impact tracker hears; the floor on a kerb keeps playing the
+  recorded underbody loop). The game only synthesises it, so `capture-contact-synth.mjs` renders
+  the voice itself in Chromium: a loop for each material (concrete, panel, steel, post) at each
+  of four sliding speeds (2, 5, 11 and 24 m/s), at full gain and pressure inside the cab's
+  muffling, taken once its level has settled, made 1.5 times louder (so a speed over a loop's
+  step still plays it turned down) and its ends crossfaded so it repeats without a seam (16
+  loops of 1.25 s), and the knock of a touch inside the grind at four throws of the voice's
+  dice. Each tick the core names the loop nearest the speed (held a little past halfway, so
+  two loops do not take turns), its gain and rate against the render and where on the body it
+  slides (frame `grindClip`, `grindGain`, `grindRate`, `grindAhead`, `grindRight`), and a
+  touch closing fast enough is a "sound" event of kind knock. The app plays the loop from that
+  place on the chassis, swaps loops and fades the last one out as the voice does (the scene's
+  `audio.grind`). Fed the same scrapes, `voices.js` itself sets the same level and rate to the
+  bit; the band the grit sounds through is the voice's within 7.4 % on the test drives (a loop
+  slowed or sped to a speed between its steps carries its band with it).
 - **The F line's streetcars.** Two PCC streetcars run in the Embarcadero's median as the web
   game runs them (`waterfront/streetcar/`), between the stub terminal at the Ferry Building and
   the one at Washington St: the game's own service (`service.mjs`: the dwell with the doors
@@ -852,7 +869,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     knock and a skitter that grows with the strike; each of a drive's strikes is muffled by
     the game's voice with the filter the app's clips were rendered through; those clips are
     the twelve recordings as long as they are, duller, glass and the floor's scrape most; the
-    scene carries them and the five rendered knocks byte for byte; and the few lines mirrored from `voices.js` and
+    scene carries them and the rendered knocks, splash and grind loops byte for byte; and the few lines mirrored from `voices.js` and
     `street-audio.js` are still theirs;
   - the credits: the slice's are the game's as they stand now; every entry of the game's list
     is there, worded and linked as the menu shows it; the storefront and Bay FM pages are there
@@ -1076,6 +1093,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     ashore 63 ticks on; a new drive forgets the crash. `sounds.spec-node.mjs` checks the
     rendered splash; the drift guard pins `main.js`'s step and deck lines, `waterBurst`, the
     view's draw and the kit's copy of it; `reference-splash.json` is the view's own draw.
+  - the grind (`grind.spec-node.mjs`): five drives steered into the seawall, kerb cars,
+    streetcars and posts along the course (838 ticks of grinding, every material, 100 knocks),
+    each tick's scrape fed to `voices.js` itself on a context that remembers what the voice is
+    told: the loop's level and rate are the voice's to 1e-12, its band within 7.4 %, the place
+    on the body the scrape's own, and every knock the voice plays is a knock event at its level
+    and pan; the loops are the voice's grind at full gain and pressure, steady, seamless, higher
+    as the speed rises and for metal than for concrete; a drive repeats after a reset. The drift
+    guard pins the grind's lines in `voices.js` and `street-audio.js`, the core's and the app's
+    fades.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1402,6 +1428,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   the recover's curbView among them, and the type-check passed; macos-15-intel and the Apple
   silicon jobs were cancelled without a runner. With the JIT off on that slower Mac a tick among
   traffic and people took 20.4 ms median (25.6 on Marina Blvd; the 16.7 ms check informs only).
+- Commit 40301f4 (into the bay), 14:06 to 14:30 UTC on Dec 16: the macos-26-intel Mac compiled
+  it first time and the type-check passed (visionOS has `MADimFlashingLightsEnabled`); of the
+  kit's 149 tests (4 skipped) two failed: the scene's count of contact clips (18 with the splash)
+  and the "recover" event's `water` flag, which the kit's event decoder did not read (its coding
+  keys lacked it; both fixed in the next commit). The bay drive matched Node's otherwise: in the
+  water at call 90, the burst counting no tick, ashore at call 153 at Node's place and heading,
+  the flashes on Node's calls; the splash's mirror matched the view's draw. With the JIT off a
+  tick among traffic and people took 19.9 ms median (29.1 on Marina Blvd), a race with three
+  rivals 14.5 ms. macos-15-intel and the Apple silicon jobs were cancelled without a runner.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1629,6 +1664,12 @@ The cloud cannot measure or judge these:
     cockpit vanishing about the wearer is uncomfortable (the game does it in its own views),
     whether the flashes stop with Dim Flashing Lights on, and whether the splash's sound
     (heard from the water's edge, 1.9 s) is too loud beside the kerb and crash recordings.
+18. **The grind along a wall** has never been heard. Steer into the seawall on the right at
+    route metre 400 (or along a kerb car) and hold it there: the grind should come from the
+    side of the cab that touches, rise in pitch as the cab goes faster, sound duller for
+    concrete than for a car's panel or a streetcar's steel, change loops without a click or a
+    jump in level, carry no audible repeat every 1.25 s, and fade within a third of a second
+    when the cab comes off the wall. Say whether it is too loud beside the crash recordings.
 
 ## Street scenery from the running game
 
@@ -1746,9 +1787,10 @@ face the eye, where the game's sprite lies in the screen's plane. The bottles ha
 road ring (the game draws those with a custom shader). The start chimes are the race's own
 sound, as in the web game (it has no NOS burst or drift sounds either); Dax's lines are
 captions only, as in the web game: none of his 110 lines has a recording yet
-(`waterfront/voices/VOICES.md`), and the app has no player for them when they come. Of the contact sounds the recordings
-and the sign's rendered knock are carried and the game's other synthesised layers are not: the
-quiet thump it keeps under each recording, and the grind of a wall or a panel scraped along.
+(`waterfront/voices/VOICES.md`), and the app has no player for them when they come. Of the contact sounds the recordings, the sign's rendered knock and the grind of a wall or a panel scraped along are carried, and the
+game's quiet thump under each recording is not. The grind is four loops a material where the
+game's voice moves smoothly with the speed: its band can be up to about 9 % off between steps,
+and its knock is one of four renders where the game throws the dice each time.
 The sign's knock is one of five rendered takes, so two signs struck at the same speed sound
 alike where the game varies each a little. The pavements' people walk beside the race only
 when asked (`-racePeople YES`), and there is no best-time ghost or leaderboard post. The turn line is read ten times a second with the rest of the dashboard, not

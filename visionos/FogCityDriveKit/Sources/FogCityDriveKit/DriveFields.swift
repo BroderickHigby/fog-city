@@ -33,6 +33,11 @@ public enum FrameField: Int, CaseIterable {
     // (WaterPhase), whether the cab is hidden (1; the game hides it in the burst and flashes it
     // after) and the crash's seconds
     case water, cabHidden, waterAge
+    // the grind of the cab sliding along a wall, a car, a streetcar or a post (drive-core.mjs GRIND,
+    // the game's synthesised scrape): the loop (1 + its place in SceneManifest.Audio.Grind.clips; 0
+    // silent), its gain and playback rate against the loop as rendered, and where on the body it
+    // slides (metres ahead of the cab's centre and to its right)
+    case grindClip, grindGain, grindRate, grindAhead, grindRight
 
     public static var names: [String] { allCases.map { "\($0)" } }
 }
@@ -124,6 +129,12 @@ public struct DriveFrame: Equatable {
     public var cabHidden: Bool { self[.cabHidden] > 0.5 }
     /// Seconds since the cab met the water (0 while it drives).
     public var waterAge: Double { self[.waterAge] }
+    /// Where the grind slides, in the cab's own frame (x right, y up, z back: the chassis entity's),
+    /// at `height` over the road; nil while nothing grinds.
+    public func grindPlace(height: Double = 0.5) -> SIMD3<Double>? {
+        guard self[.grindClip] >= 1 else { return nil }
+        return SIMD3(self[.grindRight], height, -self[.grindAhead])
+    }
     /// The wallet: cents earned (below 0 in the hole) and rides paid, over every shift the device kept.
     public var shiftCents: Int { Int(self[.shiftCents].rounded()) }
     public var shiftRides: Int { Int(self[.shiftRides].rounded()) }
@@ -394,6 +405,7 @@ public struct DriveEvent: Decodable, Equatable {
         case phase, trip, manual, hailed, pickup, drop, quoteCents, allowance, metres, left, depleted
         case amount, quote, overdue, damageCents, fault, shiftCents, rides, event
         case clip, rate, cutoff, person
+        case water
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -427,6 +439,7 @@ public struct DriveEvent: Decodable, Equatable {
         amount = number(.amount); quote = number(.quote); overdue = number(.overdue); damageCents = number(.damageCents)
         fault = string(.fault); shiftCents = number(.shiftCents); rides = whole(.rides); event = string(.event)
         clip = string(.clip); rate = number(.rate); cutoff = number(.cutoff); person = whole(.person)
+        water = flag(.water)
     }
 }
 

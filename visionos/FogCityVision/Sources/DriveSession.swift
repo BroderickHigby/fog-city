@@ -476,7 +476,7 @@ final class DriveSession {
             sound.setMusic(model.bayFmOn)
             audio = sound
             if let files = manifest.audio.contact {
-                contact = ContactAudio(world: world, chassis: chassis, dir: dir, files: files, gainDb: model.contactGainDb)
+                contact = ContactAudio(world: world, chassis: chassis, dir: dir, files: files, grind: manifest.audio.grind, gainDb: model.contactGainDb)
             }
             // the horn, heard from the cab's nose
             if let spec = manifest.audio.horn {

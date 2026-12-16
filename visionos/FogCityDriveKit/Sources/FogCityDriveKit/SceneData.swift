@@ -195,6 +195,27 @@ public struct SceneManifest: Decodable {
             public var at: [Double]
         }
         public var horn: Horn?
+        /// The grind of the cab sliding along a wall, a car, a streetcar or a post, as the game's voice
+        /// synthesises it (drive-core.mjs GRIND; capture-contact-synth.mjs renders it): its loops in
+        /// the order FrameField.grindClip counts them (1 + the index), each a file in `contact`; the
+        /// knock's clips; and how the voice fades a grind out when it ends (`fade`, a time constant,
+        /// stopped after `stop` s) or changes material (`swap`).
+        public struct Grind: Decodable, Equatable {
+            public var clips: [String]
+            public var knocks: [String]
+            public var fade: Double
+            public var stop: Double
+            public var swap: Double
+            public var source: String?
+
+            /// The loop a frame's grindClip names, or nil for none (0) or one the scene does not have.
+            public func clip(_ grindClip: Double) -> String? {
+                guard grindClip.isFinite, grindClip >= 1 else { return nil }
+                let index = Int(grindClip.rounded()) - 1
+                return clips.indices.contains(index) ? clips[index] : nil
+            }
+        }
+        public var grind: Grind?
         /// The people's footsteps as the game's street audio plays them (capture-footsteps.mjs): each
         /// of footsteps.mjs's four recordings at each of a walker's six pitches, dulled through the
         /// lowpass heard from the bonnet (`cutoff`, Hz); a "footstep" event names one by its `clip`

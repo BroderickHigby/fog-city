@@ -176,7 +176,7 @@ final class ParkedTests: XCTestCase {
             let events = core.takeEvents()
             for event in events {
                 if event.type == "parked" { moves.append((tick, event)) }
-                if event.type == "sound" { crashes.append((tick, event)) }
+                if event.type == "sound", event.kind != "knock" { crashes.append((tick, event)) }
                 if event.type == "hit" { hits.append((tick, event.speed ?? 0)) }
                 if event.type == "parkedView" { views.append((tick, (event.show?.count ?? 0) / 2, event.hide ?? [])) }
             }

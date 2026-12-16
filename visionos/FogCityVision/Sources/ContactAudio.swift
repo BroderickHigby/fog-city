@@ -8,7 +8,9 @@ import FogCityDriveKit
 /// by the game's code from the car's contacts); this class only starts them. The headset places
 /// them: a tyre on a kerb is heard at that wheel, a wall at the bumper that met it, and it stays
 /// there when the head turns and while the cab drives on. The floor sliding on a kerb is the game's
-/// recorded loop under the cab (FrameField.scrapeGain, .scrapeRate).
+/// recorded loop under the cab (FrameField.scrapeGain, .scrapeRate); the body sliding along a wall,
+/// a car, a streetcar or a post is the game's synthesised grind, a loop rendered from its voice
+/// (FrameField.grindClip, .grindGain, .grindRate), heard from the place on the body that slides.
 @MainActor
 final class ContactAudio {
     /// Emitters in the game's world, used in turn.
@@ -20,6 +22,12 @@ final class ContactAudio {
     private var scrape: AudioPlaybackController?
     private var scrapeLevel = ContactSound.floorDecibels
     private var scrapeQuiet = 0.0
+    /// On the chassis where the body slides, the grind playing (its clip and controller), and those fading out.
+    private let grindEmitter = Entity()
+    private let grind: SceneManifest.Audio.Grind?
+    private var grinding: (clip: String, controller: AudioPlaybackController)?
+    private var grindLevel = ContactSound.floorDecibels
+    private var grindsFading: [(controller: AudioPlaybackController, stopIn: Double)] = []
     /// Clips started so far, by id (the unattended run's log says how many).
     private(set) var played: [String: Int] = [:]
     /// The level of all of it (init's gainDb).
@@ -30,9 +38,10 @@ final class ContactAudio {
 
     /// `files`: clip id -> file under `dir` (SceneManifest.audio.contact). `gainDb`: the level of all
     /// of it against the recordings as they are (0 or less).
-    init(world: Entity, chassis: Entity, dir: URL, files: [String: String], gainDb: Double) {
+    init(world: Entity, chassis: Entity, dir: URL, files: [String: String], grind: SceneManifest.Audio.Grind?, gainDb: Double) {
         let level = min(0, gainDb)
         self.level = level
+        self.grind = grind
         var made: [Entity] = []
         for i in 0..<8 {
             let emitter = Entity()
@@ -46,14 +55,18 @@ final class ContactAudio {
         under.position = SIMD3(0, 0.1, 0)
         under.components.set(SpatialAudioComponent(gain: level))
         chassis.addChild(under)
+        grindEmitter.name = "grind-sound"
+        grindEmitter.components.set(SpatialAudioComponent(gain: level))
+        chassis.addChild(grindEmitter)
+        let loops = Set([ContactSound.scrapeClip] + (grind?.clips ?? []))
         for (clip, file) in files {
             // (the recordings at their own levels: the game's plans set each one's gain)
-            let configuration = AudioFileResource.Configuration(loadingStrategy: .preload, shouldLoop: clip == ContactSound.scrapeClip, normalization: nil)
+            let configuration = AudioFileResource.Configuration(loadingStrategy: .preload, shouldLoop: loops.contains(clip), normalization: nil)
             clips[clip] = try? AudioFileResource.load(contentsOf: dir.appendingPathComponent(file), withName: clip, configuration: configuration)
         }
     }
 
-    /// The clips that loaded (the scene names twelve), and the door's (two).
+    /// The clips that loaded (the scene's contact clips: recordings, rendered knocks, the splash and the grind's loops), and the door's (two).
     var loaded: Int { clips.count + doorClips.count }
 
     /// The cab's rear door: its sounds (SceneManifest.Cab.Door.sounds, a file under `dir` by the door's
@@ -108,6 +121,7 @@ final class ContactAudio {
 
     /// Each drawn frame: the floor's scrape under the cab; silent while the game is held.
     func update(frame: DriveFrame, running: Bool, dt: Double) {
+        updateGrind(frame: frame, running: running, dt: dt)
         let gain = running ? frame[.scrapeGain] : 0
         if gain > 0, let clip = clips[ContactSound.scrapeClip] {
             let controller: AudioPlaybackController
@@ -143,9 +157,52 @@ final class ContactAudio {
         }
     }
 
+    /// Each drawn frame: the grind, from where the body slides, as the game's voice follows a scrape
+    /// (voices.js synthScrape): a new loop rises from silence, the level and rate follow the frame;
+    /// another material or speed's loop takes over as the voice swaps one grind for another (the old
+    /// one out at the `swap` time constant, stopped after 0.2 s), and when nothing slides the loop
+    /// falls at the `fade` time constant and stops after `stop` s. Silent while the game is held.
+    private func updateGrind(frame: DriveFrame, running: Bool, dt: Double) {
+        for i in grindsFading.indices { grindsFading[i].stopIn -= max(dt, 0.001) }
+        for done in grindsFading where done.stopIn <= 0 { done.controller.stop() }
+        grindsFading.removeAll { $0.stopIn <= 0 }
+        guard let grind else { return }
+        if running, let name = grind.clip(frame[.grindClip]), let clip = clips[name], let place = frame.grindPlace() {
+            grindEmitter.position = SIMD3(Float(place.x), Float(place.y), Float(place.z))
+            if grinding?.clip != name {
+                if let old = grinding {
+                    old.controller.fade(to: ContactSound.floorDecibels, duration: 3 * grind.swap)
+                    grindsFading.append((controller: old.controller, stopIn: 0.2))
+                }
+                let controller = grindEmitter.prepareAudio(clip)
+                controller.gain = ContactSound.floorDecibels
+                controller.play()
+                grinding = (clip: name, controller: controller)
+                grindLevel = ContactSound.floorDecibels
+                played[name, default: 0] += 1
+            }
+            guard let controller = grinding?.controller else { return }
+            let level = ContactSound.decibels(frame[.grindGain])
+            if abs(level - grindLevel) > 0.5 {
+                controller.fade(to: level, duration: 3 * grind.swap)
+                grindLevel = level
+            }
+            controller.speed = ContactSound.speed(frame[.grindRate])
+        } else if let old = grinding {
+            old.controller.fade(to: ContactSound.floorDecibels, duration: 3 * grind.fade)
+            grindsFading.append((controller: old.controller, stopIn: grind.stop))
+            grinding = nil
+            grindLevel = ContactSound.floorDecibels
+        }
+    }
+
     func stop() {
         scrape?.stop()
         scrape = nil
         scrapeQuiet = 0
+        grinding?.controller.stop()
+        grinding = nil
+        for fading in grindsFading { fading.controller.stop() }
+        grindsFading = []
     }
 }

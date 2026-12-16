@@ -104,8 +104,9 @@ final class DriveCoreTests: XCTestCase {
         let core = try makeCore()
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let files = try XCTUnwrap(manifest.audio.contact, "the scene carries the contact clips")
-        // (the twelve recordings, and the sign's knock as rendered from the game's voices: one clip a step of the strike's speed)
-        XCTAssertEqual(files.count, 17)
+        // (the twelve recordings, and as rendered from the game's voices the sign's knock, one clip a step of the strike's
+        // speed, the splash, the grind's sixteen loops and its four knocks)
+        XCTAssertEqual(files.count, 12 + 5 + 1 + 16 + 4)
         XCTAssertNotNil(files[ContactSound.scrapeClip], "the underbody loop")
         for step in 0...4 { XCTAssertEqual(files["sign-knock-\(step)"], "audio/contact/sign-knock-\(step).wav") }
         var sounds: [(tick: Int, event: DriveEvent)] = []

@@ -78,7 +78,7 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 25;
+export const CORE_VERSION = 26;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -132,8 +132,61 @@ export const CONTACT_SYNTH = Object.freeze({
 });
 /** The rendered clips (one a step). */
 export const SYNTH_CLIPS = Object.freeze(Array.from({ length: CONTACT_SYNTH.steps + 1 }, (_, step) => CONTACT_SYNTH.clip(step)));
-/** Every clip rendered from the game's voices (capture-contact-synth.mjs): the knock's steps, then the splash (SPLASH). */
-export const RENDERED_CLIPS = Object.freeze([...SYNTH_CLIPS, 'water-splash']);
+/**
+ * The grind of the cab sliding along a wall, a car, a streetcar or a post, which the game only
+ * synthesises (voices.js synthScrape, fed each tick the strongest sliding contact impacts.mjs hears,
+ * when it is not the floor on a kerb: that plays the recorded underbody loop). Its voice is a gritty
+ * noise looped at a rate that rises with the sliding speed, through a band that rises with it, with
+ * a ring for metal and a rumble for concrete; `level` is how loud the game plays it. The app plays
+ * the game's own voice as capture-contact-synth.mjs rendered it, a loop for each material at each of
+ * `speeds` (at full gain and pressure), the one nearest the speed, at the speed's rate and the
+ * voice's level (the frame's grindClip, grindGain, grindRate), from the place on the body
+ * that slides (grindAhead, grindRight). A touch inside the grind knocks the panel (voices.js: a
+ * 'knock' voice when the touch closes faster than `knockAbove`), one of `knocks` renders of it.
+ * Mirrored here because voices.js keeps these inline; visionos/tests/drift-guard.spec-node.mjs fails
+ * when voices.js changes them, and visionos/tests/grind.spec-node.mjs feeds every scrape of a drive
+ * to voices.js itself.
+ */
+const GRIND_GAIN = Object.freeze({ concrete: 0.55, panel: 0.42, steel: 0.4, post: 0.4 });
+export const GRIND = Object.freeze({
+  materials: Object.freeze(['concrete', 'panel', 'steel', 'post']),
+  /** voices.js SCRAPE_GAIN, and the level of a material without one. */
+  gain: GRIND_GAIN,
+  otherGain: 0.45,
+  /**
+   * The sliding speeds the loops are rendered at, m/s; a grind plays the loop nearest in the grit's
+   * rate, kept while it is no more than `keep` further off (in the log of the rate) than the nearest.
+   * The loops are rendered `boost` times louder than the voice plays them at full gain and pressure,
+   * so a speed over a loop's step (louder in the game) still plays from that loop turned down.
+   */
+  speeds: Object.freeze([2, 5, 11, 24]),
+  keep: 0.04,
+  boost: 1.5,
+  clip: (material, step) => `grind-${material}-${step}`,
+  /** How loud the game's voice plays a scrape (voices.js synthScrape `loud`). */
+  level: (state) =>
+    clamp(state.gain ?? 1, 0, 1) * (GRIND_GAIN[state.material] ?? 0.45) * clamp(0.18 + state.speed / 16, 0, 1) * (0.45 + 0.55 * clamp(state.pressure, 0, 1)),
+  /** The grit's playback rate at a sliding speed (voices.js: `0.55 + speed / 14`). */
+  rate: (speed) => 0.55 + speed / 14,
+  /** The band the grit sounds through (voices.js startScrape `base`, `slope`: base + slope * speed, Hz). */
+  band: (material, speed) => (material === 'concrete' ? 620 : material === 'steel' ? 1050 : 1450) + (material === 'concrete' ? 55 : 85) * speed,
+  /** A touch closing faster than this knocks the panel, at knockGain of the grind's level. */
+  knockAbove: 0.08,
+  knockGain: (pulse, loud) => clamp(pulse / 1.2, 0, 1) * loud * 1.6,
+  knockKind: 'knock',
+  knocks: 4,
+  knockClip: (n) => `grind-knock-${n}`,
+  /** How the game's voice ends a grind (level to 0 at this time constant, stopped after `stop` s), and changes material. */
+  fade: 0.05,
+  stop: 0.35,
+  swap: 0.03,
+});
+/** The grind's loops, material by material, slowest first (the frame's grindClip is 1 + the index here). */
+export const GRIND_CLIPS = Object.freeze(GRIND.materials.flatMap((m) => GRIND.speeds.map((_, step) => GRIND.clip(m, step))));
+/** The knock inside a grind, rendered `GRIND.knocks` times (its band is the voice's own throw of the dice). */
+export const KNOCK_CLIPS = Object.freeze(Array.from({ length: GRIND.knocks }, (_, n) => GRIND.knockClip(n)));
+/** Every clip rendered from the game's voices (capture-contact-synth.mjs): the knock's steps, the splash (SPLASH), the grind's loops and its knocks. */
+export const RENDERED_CLIPS = Object.freeze([...SYNTH_CLIPS, 'water-splash', ...GRIND_CLIPS, ...KNOCK_CLIPS]);
 
 /**
  * The taxi's horn as street-audio.js `horn(held)` sounds the stock one (no garage horn here): its
@@ -322,6 +375,11 @@ export const FRAME_FIELDS = Object.freeze([
   // hidden (the game hides it in the burst and flashes it three times after: 1 hidden, so a frame
   // of zeros draws it); the crash's seconds.
   'water', 'cabHidden', 'waterAge',
+  // The grind of the cab sliding along a wall, a car, a streetcar or a post (GRIND, the game's
+  // synthesised scrape): the loop to play (1 + its index in GRIND_CLIPS; 0 silent), its gain and
+  // playback rate against the loop as rendered, and where on the body it slides (metres ahead of the
+  // cab's centre and to its right).
+  'grindClip', 'grindGain', 'grindRate', 'grindAhead', 'grindRight',
 ]);
 /** What the guided cab stands for (main.js waitingFor), as the frame's `waiting`. */
 export const WAITS = Object.freeze({ signal: 1, stop: 2, traffic: 3, crosswalk: 4 });
@@ -477,6 +535,7 @@ const NO_RACE = Object.freeze({ racePhase: RACE_PHASES.none, goIn: -1, chimes: 0
   boost: 0, pips: 0, boostFiring: 0, drifting: 0, slip: 0, gate: 0, cellsReady: 0, rewardCents: 0, raceGrace: 0, nextArrow: -1, arrowsOn: 0 });
 /** No water crash (waterFrame). */
 const NO_WATER = Object.freeze({ water: 0, cabHidden: 0, waterAge: 0 });
+const NO_GRIND = Object.freeze({ grindClip: 0, grindGain: 0, grindRate: 1, grindAhead: 0, grindRight: 0 });
 /**
  * The splash as main.js's `streetAudio.waterBurst()` asks the game's voices for it (street-audio.js:
  * `voices.hit({kind:'splash',level:.76,speed:12}, …, {inCar})`), a voice the game synthesises
@@ -1229,6 +1288,8 @@ export function createDriveCore(source, options = {}) {
   let hitSpeed = 0;
   // What the cab strikes, for the ear (street-audio.js: its impact tracker and, in voices.js, the count of recorded strikes).
   let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
+  // (and the grind the voice synthesises: the loop playing, and the knocks inside grinds so far)
+  let grind = null, panelKnocks = 0, heardScrape = null;
   const bodyFilter = createBodyFilter();
 
   /**
@@ -1319,6 +1380,9 @@ export function createDriveCore(source, options = {}) {
     impacts = createImpactTracker();
     strikes = 0;
     scrapeLoop = null;
+    grind = null;
+    panelKnocks = 0;
+    heardScrape = null;
     standCones();
     if (view) { parkedView(true); kerbView(); kerbWholeView(true); coneView(); }
   }
@@ -1344,6 +1408,44 @@ export function createDriveCore(source, options = {}) {
       x: event.x, z: event.z, pan: (event.pan ?? 0) * CONTACT_VOICE.inCarPan, behind: Boolean(event.behind),
       layers,
     };
+  }
+
+  /**
+   * The grind the game's voice plays for a scrape (voices.js synthScrape, `state` from impacts.mjs, or
+   * null when nothing slides): the material's loop rendered nearest the sliding speed (the one
+   * playing is kept a little past halfway to the next, so two loops do not take turns), played at the
+   * speed's rate and the voice's level; where on the body it slides; and the
+   * knock of a touch inside it, as a 'sound' event (voices.js `hit({ kind: 'knock', … })`).
+   */
+  function grindOf(state, was) {
+    const material = GRIND.materials.indexOf(state?.material);
+    if (material < 0) return null;
+    const speeds = GRIND.speeds, loud = GRIND.level(state), rate = GRIND.rate(state.speed);
+    const off = (i) => Math.abs(Math.log(rate / GRIND.rate(speeds[i])));
+    let step = 0;
+    for (let i = 1; i < speeds.length; i++) if (off(i) < off(step)) step = i;
+    if (was?.material === material && Math.abs(was.step - step) === 1 && off(was.step) <= off(step) + GRIND.keep) step = was.step;
+    const rendered = GRIND.boost * GRIND.level({ material: state.material, speed: speeds[step], pressure: 1, gain: 1 });
+    const dx = state.x - car.x, dz = state.z - car.z, sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+    const frame = {
+      grindClip: 1 + material * speeds.length + step,
+      grindGain: loud / rendered,
+      grindRate: rate / GRIND.rate(speeds[step]),
+      grindAhead: dx * sin - dz * cos,
+      grindRight: dx * cos + dz * sin,
+    };
+    let knock = null;
+    const gain = state.pulse > GRIND.knockAbove ? GRIND.knockGain(state.pulse, loud) : 0;
+    if (gain > 0) {
+      const heard = clamp(gain, 0, 1);
+      knock = {
+        type: 'sound', kind: GRIND.knockKind, level: 1, gain, speed: state.pulse,
+        x: state.x, z: state.z, pan: (state.pan ?? 0) * CONTACT_VOICE.inCarPan, behind: Boolean(state.behind),
+        layers: [{ clip: KNOCK_CLIPS[panelKnocks % KNOCK_CLIPS.length], gain: heard, rate: 1, delay: 0 }],
+      };
+      panelKnocks++;
+    }
+    return { material, step, loud, frame, knock };
   }
 
   /**
@@ -1607,7 +1709,11 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
+    heardScrape = heard.scrape;
     scrapeLoop = underbodyLoop(heard.scrape);
+    // (voices.js scrape: the floor on a kerb plays the recorded loop, else the synthesised grind)
+    grind = scrapeLoop ? null : grindOf(heard.scrape, grind);
+    if (grind?.knock) events.push(grind.knock);
     // (main.js frame: `streetAudio?.environment(…, promenade.state.people, …, cameraMode, seconds, dt,
     // streetViewer, guests)`: the nearest walkers' shoes, heard from the bonnet; no one else is on
     // foot but the fare's rider while they show)
@@ -2022,6 +2128,7 @@ export function createDriveCore(source, options = {}) {
       tyreCutoff: hum.tyreCutoff, toneCutoff: hum.toneCutoff,
       ...(race ? race.frame(car) : NO_RACE),
       scrapeGain: scrapeLoop?.gain ?? 0, scrapeRate: scrapeLoop?.rate ?? 1,
+      ...(grind ? grind.frame : NO_GRIND),
       waiting: WAITS[guide?.waitingFor] ?? 0, greenIn: guide?.signalWait ?? 0,
       ...(shift ? shift.frame(car) : NO_SHIFT),
       riderLook: shift ? riderLook() : -1,
@@ -2109,6 +2216,8 @@ export function createDriveCore(source, options = {}) {
     get crossings() { return crossings; },
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
+    /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */
+    get heardScrape() { return heardScrape; },
     /** How many traffic cars the race keeps off its street now (race-session.mjs clearCourse), for tests. */
     hiddenTraffic: () => race?.hidden.size ?? 0,
     /** The route's signals and stop signs as the guided cab keeps them (intersections.mjs forRoute), for tests; null without traffic. */

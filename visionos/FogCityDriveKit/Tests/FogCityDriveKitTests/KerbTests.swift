@@ -219,7 +219,7 @@ final class KerbTests: XCTestCase {
             let events = core.takeEvents()
             for event in events {
                 if event.type == "kerb" { moves.append((tick, event)) }
-                if event.type == "sound" { crashes.append((tick, event)) }
+                if event.type == "sound", event.kind != "knock" { crashes.append((tick, event)) }
                 if event.type == "hit" { hits.append((tick, event.speed ?? 0)) }
                 XCTAssertNotEqual(event.type, "kerbView", "said only when a drive begins")
             }

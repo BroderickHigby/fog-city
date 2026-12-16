@@ -2346,3 +2346,60 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   inOrder(app, ['var hidden = frame.cabHidden', 'if hidden, frame.waterPhase == .ashore, Self.dimFlashingLights { hidden = false }'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });
+
+test('the cab still grinds along walls, cars, streetcars and posts as voices.js synthesises it, and knocks inside the grind', async () => {
+  const { GRIND } = await import('../core/drive-core.mjs');
+  const voices = read('waterfront/contact-effects/voices.js'), audio = read('waterfront/street-audio.js'), core = read('visionos/core/drive-core.mjs');
+  const app = read('visionos/FogCityVision/Sources/ContactAudio.swift');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const num = (v) => String(v).replace(/^0\./, '0.');
+  // -- the levels the core mirrors (GRIND.gain, otherGain), and no level of its own for a knock
+  inOrder(voices, [`const SCRAPE_GAIN = { ${Object.entries(GRIND.gain).map(([k, v]) => `${k}: ${num(v)}`).join(', ')} };`], 'voices.js (levels)');
+  const gains = voices.slice(voices.indexOf('const KIND_GAIN'), voices.indexOf('};', voices.indexOf('const KIND_GAIN')));
+  assert.ok(gains.length > 20 && !/\bknock\s*:/.test(gains), 'a knock has no level of its own in KIND_GAIN: the clip carries the other kinds\' level');
+  // -- a scrape each tick: the floor on a kerb plays the recording, anything else the synthesised grind
+  inOrder(voices, [
+    'function scrape(state, when = ctx.currentTime, { inCar = false } = {}) {',
+    "const loop = underbodyLoop(state), buffer = loop && samples?.get('underbody-scrape');", 'if (buffer) {', 'followLoop(loop, buffer, state, when, inCar);', 'return;',
+    'if (looper) endLoop(when);', 'synthScrape(state, when, inCar);',
+  ], 'voices.js (scrape)');
+  // -- the grind: how it ends, changes material, how loud, its rate and band, and the knock inside it
+  inOrder(voices, [
+    'function synthScrape(state, when, inCar) {', 'if (!state) {', 'if (scraper && !scraper.fading) {',
+    `scraper.level.gain.setTargetAtTime(0, when, ${num(GRIND.fade)});`, `scraper.stopAt = when + ${num(GRIND.stop)};`,
+    'if (scraper && (scraper.material !== state.material || scraper.fading)) {', `scraper.level.gain.setTargetAtTime(0, when, ${num(GRIND.swap)});`,
+    'for (const s of scraper.sources) s.stop(when + 0.2);', 'if (!scraper) scraper = startScrape(state.material, when);',
+    `clamp01(state.gain ?? 1) * (SCRAPE_GAIN[state.material] ?? ${num(GRIND.otherGain)}) * clamp01(0.18 + speed / 16) * (0.45 + 0.55 * clamp01(state.pressure));`,
+    's.level.gain.setTargetAtTime(loud, when, 0.03);', 's.grind.playbackRate.setTargetAtTime(0.55 + speed / 14, when, 0.05);',
+    's.band.frequency.setTargetAtTime(s.base + s.slope * speed, when, 0.05);',
+    `if (state.pulse > ${num(GRIND.knockAbove)}) hit({ kind: '${GRIND.knockKind}', level: 1, gain: clamp01(state.pulse / 1.2) * loud * 1.6, pan: state.pan, behind: state.behind, speed: state.pulse }, when, { inCar });`,
+    'function startScrape(material, when) {', 'grind.buffer = grit;', 'grind.loop = true;',
+    "base: material === 'concrete' ? 620 : material === 'steel' ? 1050 : 1450,", "slope: material === 'concrete' ? 55 : 85,",
+  ], 'voices.js (the grind)');
+  // -- the knock's band is the voice's throw of the dice, seeded from the speed it is given (capture-contact-synth.mjs KNOCK_THROWS)
+  inOrder(voices, [
+    'let seed = (Math.round((event.speed ?? 1) * 997) ^ (started * 2654435761)) >>> 0 || 1;',
+    'knock(k, t) {', "k.noise(t, 'bandpass', 900 + 500 * k.rand(), 2, 0.018, 0.8);",
+  ], 'voices.js (the knock)');
+  // -- street-audio.js hands each tick's scrape to the voices after its hits
+  inOrder(audio, ['const { events, scrape } = impacts.update({ before, car, prevSusp, susp, contacts, obstacles, viewer, inCar });',
+    'for (const event of events) voices.hit(event, ctx.currentTime, { inCar });', 'voices.scrape(scrape, ctx.currentTime, { inCar });'], 'street-audio.js');
+  // -- the core: the same choice each tick
+  inOrder(core, ['const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });',
+    'scrapeLoop = underbodyLoop(heard.scrape);', 'grind = scrapeLoop ? null : grindOf(heard.scrape, grind);', 'if (grind?.knock) events.push(grind.knock);'], 'drive-core.mjs');
+  // -- the app fades a loop out as the voice does (the scene carries GRIND.fade, .stop and .swap)
+  inOrder(app, [
+    'old.controller.fade(to: ContactSound.floorDecibels, duration: 3 * grind.swap)', 'grindsFading.append((controller: old.controller, stopIn: 0.2))',
+    'old.controller.fade(to: ContactSound.floorDecibels, duration: 3 * grind.fade)', 'grindsFading.append((controller: old.controller, stopIn: grind.stop))',
+  ], 'ContactAudio.swift');
+  assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
+});

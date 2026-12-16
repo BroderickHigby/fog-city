@@ -1,6 +1,8 @@
 // The sounds the web game has no recording for, which it synthesises in Web Audio
-// (waterfront/contact-effects/voices.js): a street sign or a cone going over (RECIPES.cone), and
-// the splash of the cab going into the bay (RECIPES.splash, main.js streetAudio.waterBurst).
+// (waterfront/contact-effects/voices.js): a street sign or a cone going over (RECIPES.cone), the
+// splash of the cab going into the bay (RECIPES.splash, main.js streetAudio.waterBurst), and the
+// grind of the cab sliding along a wall, a car, a streetcar or a post (synthScrape) with the knock
+// of a touch inside it (RECIPES.knock).
 // JavaScriptCore has no Web Audio, so the sound is taken from the game's own code in a browser
 // rather than made again here: createImpactVoices plays the recipe into an OfflineAudioContext,
 // the knock once for each step of the strike's speed the recipe hears (drive-core.mjs
@@ -21,7 +23,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { CONTACT_SYNTH, CONTACT_VOICE, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH } from '../core/drive-core.mjs';
+import { CONTACT_SYNTH, CONTACT_VOICE, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, GRIND, GRIND_CLIPS, KNOCK_CLIPS } from '../core/drive-core.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SYNTH_DIR = new URL('visionos/FogCityVision/Resources/ContactSynth/', root);
@@ -37,6 +39,18 @@ const TOOLS = ['visionos/tools/capture-contact-synth.mjs', 'visionos/tools/conta
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
+/**
+ * The grind's loops: rendered from `settle` s after the scrape starts (its level rises at a time
+ * constant of 0.03 s), `loop` s long, the next `crossfade` s folded over the start.
+ */
+export const GRIND_RENDER = Object.freeze({ settle: 0.5, loop: 1.25, crossfade: 0.08 });
+/**
+ * The knock's throws: the speed handed to the voice seeds its dice (voices.js voice: the seed is the
+ * speed times 997, mixed with the count of voices started), and the knock's band is
+ * `900 + 500 * rand()`: these four put it at 962, 1087, 1212 and 1338 Hz, across its range.
+ */
+export const KNOCK_THROWS = Object.freeze([2.301, 0.359, 1.007, 1.654]);
+
 /** The speed each step's clip is rendered at: the middle of the speeds that round to it. */
 export const stepSpeed = (step) => (step / CONTACT_SYNTH.steps) * CONTACT_SYNTH.speed;
 
@@ -46,6 +60,7 @@ export function synthInputs() {
     [VOICES]: sha(read(VOICES)),
     steps: sha(JSON.stringify({ kind: CONTACT_SYNTH.kind, speed: CONTACT_SYNTH.speed, steps: CONTACT_SYNTH.steps, clips: SYNTH_CLIPS, rate: SAMPLE_RATE })),
     splash: sha(JSON.stringify({ kind: SPLASH.kind, speed: SPLASH.speed, clip: SPLASH.clip })),
+    grind: sha(JSON.stringify({ materials: GRIND.materials, speeds: GRIND.speeds, boost: GRIND.boost, clips: GRIND_CLIPS, render: GRIND_RENDER, knocks: KNOCK_CLIPS, throws: KNOCK_THROWS, kind: GRIND.knockKind })),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(read(t))])),
   };
 }
@@ -99,6 +114,48 @@ async function pageRender({ kind, speed, rate, level, inCar, makeup }) {
   return { pcm: btoa(binary), peak, clipped, apart, end: voice.end, level: voice.level, kind: voice.kind, played: info.recorded.played, started: info.started };
 }
 
+/** Runs in the page: the voice fed one steady scrape (voices.js scrape), rendered; mono samples, before the pan, as float32. */
+async function pageGrind({ material, speed, rate, seconds, inCar, makeup }) {
+  const { createImpactVoices } = window.FogCityContactSynth;
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
+  const voices = createImpactVoices(ctx, ctx.destination, { makeup });
+  voices.scrape({ material, key: 'render', speed, pressure: 1, gain: 1, pulse: 0, pan: 0, behind: false, distance: 0 }, 0, { inCar });
+  const info = voices.info();
+  const buffer = await ctx.startRendering();
+  const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+  const mono = new Float32Array(left.length);
+  let apart = 0;
+  for (let i = 0; i < left.length; i++) {
+    mono[i] = (left[i] + right[i]) / Math.SQRT2;
+    apart = Math.max(apart, Math.abs(left[i] - right[i]));
+  }
+  const bytes = new Uint8Array(mono.buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { samples: btoa(binary), apart, scraping: info.scraping, started: info.started, played: info.recorded.played };
+}
+
+/**
+ * A loop from a steady render: `loop` seconds from `settle`, the `crossfade` seconds after it folded
+ * over its start (equal power: the grind is noise), so its end runs on into its start. 16-bit PCM.
+ */
+export function foldLoop(samples, rate = SAMPLE_RATE, { settle, loop, crossfade } = GRIND_RENDER) {
+  const from = Math.round(settle * rate), n = Math.round(loop * rate), x = Math.round(crossfade * rate);
+  if (samples.length < from + n + x) throw new Error('the render is too short for the loop');
+  const pcm = new Int16Array(n);
+  let clipped = 0;
+  for (let i = 0; i < n; i++) {
+    let v = samples[from + i];
+    if (i < x) {
+      const a = (Math.PI / 2) * (i / x);
+      v = v * Math.sin(a) + samples[from + n + i] * Math.cos(a);
+    }
+    if (Math.abs(v) > 1) clipped++;
+    pcm[i] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+  }
+  return { pcm: Buffer.from(pcm.buffer), clipped };
+}
+
 /** 16-bit mono PCM as a WAV file. */
 export function wav(pcm, rate = SAMPLE_RATE) {
   const header = Buffer.alloc(44);
@@ -129,6 +186,13 @@ export function measure({ rate, samples }) {
   const knock = Math.min(samples.length, Math.round(0.1 * rate));
   for (let i = 1; i < knock; i++) if ((samples[i - 1] < 0) !== (samples[i] < 0)) crossings++;
   return { seconds, peak, rms: Math.sqrt(total / samples.length), knockShare: energy(0, 0.11) / total, skitterShare: energy(0.11, seconds) / total, knockHz: crossings / 2 / (knock / rate) };
+}
+
+/** Zero crossings a second, halved, over a whole clip: roughly where a band of noise sits. */
+export function crossingHz({ rate, samples }) {
+  let crossings = 0;
+  for (let i = 1; i < samples.length; i++) if ((samples[i - 1] < 0) !== (samples[i] < 0)) crossings++;
+  return crossings / 2 / (samples.length / rate);
 }
 
 export async function captureContactSynth({ log = console.log } = {}) {
@@ -175,10 +239,49 @@ export async function captureContactSynth({ log = console.log } = {}) {
       clips[name] = { file: name + '.wav', kind: SPLASH.kind, speed: SPLASH.speed, sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.toFixed(5))])) };
       log(`${name}: ${SPLASH.speed} m/s, ${m.seconds.toFixed(3)} s, peak ${m.peak.toFixed(3)}, rms ${m.rms.toFixed(4)}`);
     }
+    // The grind: each material's loop at each step's speed, as the voice plays a steady scrape at
+    // full gain and pressure inside the cab (its level there is GRIND.level of that scrape).
+    for (const material of GRIND.materials) {
+      for (let step = 0; step < GRIND.speeds.length; step++) {
+        const name = GRIND.clip(material, step), speed = GRIND.speeds[step];
+        const seconds = GRIND_RENDER.settle + GRIND_RENDER.loop + GRIND_RENDER.crossfade + 0.02;
+        const got = await page.evaluate(pageGrind, { material, speed, rate: SAMPLE_RATE, seconds, inCar: RENDER.inCar, makeup: RENDER.makeup });
+        // (GRIND.boost louder than the voice: the level is linear here, under the limiter's threshold)
+        const raw = new Float32Array(new Uint8Array(Buffer.from(got.samples, 'base64')).buffer).map((v) => v * GRIND.boost);
+        const { pcm, clipped } = foldLoop(raw);
+        const file = wav(pcm), m = measure(samplesOf(file));
+        // (one grind of that material, no knock and no recording in it, the same in both ears before the pan)
+        if (got.scraping !== material || got.started !== 0 || Object.keys(got.played).length) throw new Error(`${name}: not the game's grind alone (${JSON.stringify({ ...got, samples: undefined })})`);
+        if (clipped || got.apart > 1e-6 || !(m.peak > 0.02 && m.peak < 0.999 && m.rms > 0.004 && Math.abs(m.seconds - GRIND_RENDER.loop) < 1e-3)) throw new Error(`${name}: not a grind (${JSON.stringify({ ...m, clipped, apart: got.apart })})`);
+        const level = GRIND.boost * GRIND.level({ material, speed, pressure: 1, gain: 1 });
+        files.set(name + '.wav', file);
+        clips[name] = { file: name + '.wav', material, step, speed, level: Number(level.toFixed(6)), loop: true, sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, seconds: m.seconds, peak: Number(m.peak.toFixed(5)), rms: Number(m.rms.toFixed(5)), hz: Number(crossingHz(samplesOf(file)).toFixed(1)) };
+        log(`${name}: ${speed} m/s, level ${level.toFixed(3)}, ${m.seconds.toFixed(3)} s loop, peak ${m.peak.toFixed(3)}, rms ${m.rms.toFixed(4)}, ${Math.round(clips[name].hz)} crossings a second, halved`);
+      }
+    }
+    // The knock inside a grind (voices.js synthScrape: `hit({ kind: 'knock', level: 1, gain, … })`), at
+    // full level, at each throw: the kind has no gain of its own either, so the clip carries the
+    // other-kind gain and a 'sound' event plays it at the knock's gain alone.
+    if (GRIND.knockKind in CONTACT_VOICE.kindGain) throw new Error('a knock has a kind gain of its own now: the clip and the event would both carry it');
+    for (let n = 0; n < KNOCK_CLIPS.length; n++) {
+      const name = KNOCK_CLIPS[n], speed = KNOCK_THROWS[n];
+      const got = await page.evaluate(pageRender, { kind: GRIND.knockKind, speed, rate: SAMPLE_RATE, ...RENDER });
+      let pcm = Buffer.from(got.pcm, 'base64');
+      let last = pcm.length / 2 - 1;
+      while (last > 0 && Math.abs(pcm.readInt16LE(2 * last)) < 4) last--;
+      pcm = pcm.subarray(0, 2 * Math.min(pcm.length / 2, last + 1 + Math.round(0.02 * SAMPLE_RATE)));
+      const file = wav(pcm), m = measure(samplesOf(file));
+      if (got.kind !== GRIND.knockKind || got.started !== 1 || Object.keys(got.played).length || Math.abs(got.level - RENDER.level * CONTACT_VOICE.otherGain) > 1e-6) throw new Error(`${name}: not the game's synthesised voice alone (${JSON.stringify(got.played)})`);
+      if (got.clipped || got.apart > 1e-6 || !(m.peak > 0.05 && m.peak < 0.999 && m.seconds > 0.03 && m.seconds < 0.4)) throw new Error(`${name}: not a knock (${JSON.stringify({ ...m, clipped: got.clipped, apart: got.apart })})`);
+      files.set(name + '.wav', file);
+      clips[name] = { file: name + '.wav', kind: GRIND.knockKind, throw: n, speed, sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.toFixed(5))])) };
+      log(`${name}: thrown at ${speed}, ${m.seconds.toFixed(3)} s, peak ${m.peak.toFixed(3)}, rms ${m.rms.toFixed(4)}, knock ${Math.round(m.knockHz)} Hz`);
+    }
     const record = {
       format: SYNTH_FORMAT, formatVersion: SYNTH_FORMAT_VERSION,
       inputs: synthInputs(),
       kind: CONTACT_SYNTH.kind, rendered: { ...RENDER, channels: 'mono, before the pan' },
+      grind: { ...GRIND_RENDER, speeds: GRIND.speeds, pressure: 1, gain: 1, boost: GRIND.boost, knockThrows: KNOCK_THROWS },
       clips,
       capturedWith: { browser: `${browser.browserType().name()} ${browser.version()}`, platform: process.platform },
     };

@@ -32,7 +32,7 @@ import { curbGeometry, CURB_COLORS } from '../../waterfront/curbs.mjs';
 import { createNeighborhoodCurbs, NEIGHBORHOOD_DEFAULTS, CHUNK_M as SIDE_CHUNK_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { COURSE } from '../../waterfront/race/course.mjs';
-import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, RENDERED_CLIPS, GRIND, GRIND_CLIPS, KNOCK_CLIPS, HORN, CONES, DRIVE_WEATHER, KERB_WHOLE, TRAFFIC_LAMPS, FARE_RIDER_IDS } from '../core/drive-core.mjs';
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
@@ -1610,6 +1610,10 @@ export async function exportScene(id = 'embarcadero') {
     files.set(file, bytes);
     audio.contact[clip] = file;
   }
+  // The grind of the cab sliding along something (drive-core.mjs GRIND): its loops in the order the
+  // frame's grindClip counts them (1 + the index here), and how the game's voice fades one out when
+  // the grind ends (`fade`, the time constant, stopped after `stop` s) or changes material (`swap`).
+  audio.grind = { clips: [...GRIND_CLIPS], knocks: [...KNOCK_CLIPS], fade: GRIND.fade, stop: GRIND.stop, swap: GRIND.swap, source: 'waterfront/contact-effects/voices.js' };
   // The work zone's cones (drive-core.mjs CONES): the game's cone model whole, as roadside.js
   // clones it for each; the core's 'cone' events say where each one is.
   const coneModel = await readModel(CONE_MODEL);
