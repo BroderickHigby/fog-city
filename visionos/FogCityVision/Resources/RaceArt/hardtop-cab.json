@@ -1,0 +1,219 @@
+{
+ "format": "fog-city-vision-hardtop-cab",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/assets/cab/cab.glb": "fc5da515ffc6d42b4a2ef768caf2933e207cba29e9e357248733edb563c61d41",
+  "waterfront/vehicle.js createCab": "183ffc34351d4fea8bf554c343e7c515b13a92f204b0c6419bf315ab141ed0b1",
+  "waterfront/taxi-lighting/index.js": "f1ef2ee379f174a4b734846a0dd537df61a2745802144d2efc538f255dca4cbe",
+  "waterfront/taxi-lighting/sign.js": "109d77803afae80a74efc07fb44d0e6ecbf0059ef41b200235858eae2d65c396",
+  "waterfront/taxi-lighting/lens.js": "a890273dc706692e80ec12e68fe0580270a5d365bfe5b65c2bef3b1de6e51b85",
+  "waterfront/taxi-lighting/glow.js": "87904e1387fe82c07f74cb709c61b63387c0598d534f5e73410b0f5587a4d379",
+  "waterfront/taxi-lighting/conditions.mjs": "0a2eb0b03f911c1c969ce9af039a2726c8b87d005b9de525c89446a700391aeb",
+  "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
+  "weather": "clear",
+  "visionos/tools/capture-hardtop-cab.mjs": "6d6739e725680320cc768473f766e859be1bdff074688fd7ad60f77e9dff2ef5",
+  "visionos/tools/hardtop-cab-entry.mjs": "b6d801a267c6fa81d79f12a14afe9ab2162d29843eb622a4dbe3ec46af1a694d"
+ },
+ "model": {
+  "file": "hardtop-cab.glb",
+  "sha256": "08528a02624830f5ad4471a3584450cb8e2fc09d874604bdf844ac241e38cd3a",
+  "bytes": 1172108
+ },
+ "paints": 2,
+ "headlights": 1,
+ "roof": 1.472999930381775,
+ "sign": {
+  "position": [
+   0,
+   1.580999930381775,
+   0.26
+  ],
+  "faces": 6
+ },
+ "lamps": {
+  "weather": "clear",
+  "levels": {
+   "tail": 0,
+   "brake": 0,
+   "reverse": 0,
+   "sign": 0.16
+  },
+  "hired": false,
+  "decals": 3,
+  "tailIntensity": 0,
+  "glows": 11
+ },
+ "decals": [
+  {
+   "triangles": 7,
+   "transparent": true,
+   "polygonOffset": true
+  },
+  {
+   "triangles": 20,
+   "transparent": true,
+   "polygonOffset": true
+  },
+  {
+   "triangles": 19,
+   "transparent": true,
+   "polygonOffset": true
+  }
+ ],
+ "materials": {
+  "underbody": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "paint": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "trim_black": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "interior": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "glass": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 0.43,
+   "transparent": true
+  },
+  "brightwork": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "defroster": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "lamp_red_dark": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "upholstery": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "graphite": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_taillight": {
+   "emissive": "#bf0603",
+   "emissiveIntensity": 0,
+   "opacity": 1,
+   "transparent": false
+  },
+  "rim": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "plate": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "plate_ink": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "indicator_lens": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_headlight": {
+   "emissive": "#fff3df",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_dayline": {
+   "emissive": "#bfedff",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "light_reverse": {
+   "emissive": "#fff1df",
+   "emissiveIntensity": 0,
+   "opacity": 1,
+   "transparent": false
+  },
+  "rubber": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "(pictured 260x150)": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": true
+  },
+  "(pictured 192x152)": {
+   "emissive": "#fff1d6",
+   "emissiveIntensity": 0.128,
+   "opacity": 1,
+   "transparent": false
+  },
+  "(plain #efe0bb)": {
+   "emissive": "#2e2c26",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "(plain #1d2124)": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  },
+  "(pictured 512x144)": {
+   "emissive": "#fff1d6",
+   "emissiveIntensity": 0.128,
+   "opacity": 1,
+   "transparent": false
+  },
+  "(plain #26292b)": {
+   "emissive": "#000000",
+   "emissiveIntensity": 1,
+   "opacity": 1,
+   "transparent": false
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

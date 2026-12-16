@@ -37,6 +37,7 @@ import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Float32Buffer
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt } from './capture-race-art.mjs';
+import { readHardtopCab } from './capture-hardtop-cab.mjs';
 import { readContactSynth } from './capture-contact-synth.mjs';
 import { readCabinContact } from './capture-cabin-contact.mjs';
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
@@ -58,8 +59,11 @@ export const SCENE_FORMAT_VERSION = 1;
 const CONE_MODEL = 'public/models/traffic-cone.glb';
 /**
  * A rival's car as the web game draws the race's field (waterfront/race/field-game.js, a browser file:
- * the drift guard test reads these lines there): the street fleet's model of its family (the taxi
- * sedan is the sedan), and with no seated driver the glass goes dark.
+ * the drift guard test reads these lines there): the street fleet's model of its family, or for the
+ * taxi sedan the game's hard-top taxi (main.js rivalView: vehicle.js createCab with no open top, as
+ * capture-hardtop-cab.mjs takes it from the game's code), and with no seated driver the glass goes dark.
+ * `lift`: how far the hard-top's fleet numbers stand off its paint, where the game offsets their
+ * depth (polygonOffset), which RealityKit has not.
  */
 /**
  * A NOS cell as waterfront/race/pickups-view.js draws it: the game's own bottle (bottleGeometry) over
@@ -87,8 +91,9 @@ export const GATE_VIEW = Object.freeze({
  */
 export const ARROW_VIEW = Object.freeze({ later: .42 });
 export const RIVAL_VIEW = Object.freeze({
-  model: (id) => `public/models/waterfront-fleet/${id === 'taxi-sedan' ? 'sedan' : id}.glb`,
+  model: (id) => (id === 'taxi-sedan' ? 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb' : `public/models/waterfront-fleet/${id}.glb`),
   darkGlass: Object.freeze({ color: '#0d1014', opacity: .92 }),
+  numbers: Object.freeze({ node: 'fleet-number', lift: .002 }),
 });
 /**
  * The kerb-parked cars' models (the cars themselves are the core's: parkedInfo). The game draws a
@@ -1066,7 +1071,9 @@ export async function exportScene(id = 'embarcadero') {
   const wheelNode = (n) => ({ node: n.name, ...n.extras });
   // The race's field (slice.race.field, the game's own): each rival's car is the fleet's middle model
   // of its family in the driver's paint, with the game's paint finish (taxi-lighting/fleet-materials.js
-  // fleetPaint) and dark glass. Wheels stay nodes, so the app turns them. A rival in a family with
+  // fleetPaint) and dark glass; Moss's is the game's hard-top taxi in his paint, the finish createCab
+  // gives the taxi's paint kept (setPaint changes only its colour). Wheels stay nodes, so the app
+  // turns them. A rival in a family with
   // tier files (race/field-game.js TIERED, createTieredView) is drawn as the game draws it: its
   // close-up model within FIELD_VIEW.nearTier m of the camera, the middle one to midTier, the far
   // one beyond, each in the driver's paint and with its wheels turning; `rivalView` carries those
@@ -1074,8 +1081,13 @@ export async function exportScene(id = 'embarcadero') {
   const { FIELD_VIEW, TIERED } = await import('../../waterfront/race/field-game.js');
   const rivalModel = async (source, file, entry) => {
     const model = await readModel(source, { keepNodes: true });
+    const cab = entry.model === 'taxi-sedan';
+    if (cab && !readHardtopCab()) throw new Error('no hard-top cab: run node visionos/tools/capture-hardtop-cab.mjs');
     for (const m of model.materials) {
-      if (m.name === 'paint') {
+      if (m.name === 'paint' && cab) {
+        const c = new Color().set(entry.paint);
+        m.base = [round(c.r, 5), round(c.g, 5), round(c.b, 5), 1];
+      } else if (m.name === 'paint') {
         const map = m.mrTex != null ? new Texture() : null;
         const finish = fleetPaint(new MeshPhysicalMaterial({ roughness: m.roughness, metalness: m.metallic, roughnessMap: map, metalnessMap: map, clearcoat: m.clearcoat, clearcoatRoughness: m.clearcoatRoughness }));
         const c = new Color().set(entry.paint);
@@ -1084,6 +1096,11 @@ export async function exportScene(id = 'embarcadero') {
         const c = new Color().set(RIVAL_VIEW.darkGlass.color);
         Object.assign(m, { base: [round(c.r, 5), round(c.g, 5), round(c.b, 5), RIVAL_VIEW.darkGlass.opacity], baseTex: null, alpha: 'blend' });
       }
+    }
+    // (the fleet numbers off the paint they were cut from, along their own normals)
+    for (const node of model.nodes) {
+      if (node.name !== RIVAL_VIEW.numbers.node) continue;
+      for (const part of node.parts) for (let k = 0; k < part.positions.length; k++) part.positions[k] = round(part.positions[k] + RIVAL_VIEW.numbers.lift * part.normals[k], 5);
     }
     files.set(file, writeFCMesh({ ...model, meta: { kind: 'rival', id: entry.id } }));
     return {

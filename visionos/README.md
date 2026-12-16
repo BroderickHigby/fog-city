@@ -65,8 +65,17 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   the fleet's models (`public/models/waterfront-fleet`) in their drivers' paint through
   `fleetPaint`, drawn by distance as `race/field-game.js` draws them: the close-up model within
   32 m of the eye, the middle one to 120 m, the far one beyond and none past 420 m (its
-  `FIELD_VIEW` and `fieldTier`, on the ground distance; Moss's taxi keeps one model, as the
-  game draws it as a cab), the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
+  `FIELD_VIEW` and `fieldTier`, on the ground distance). Moss drives the taxi sedan, which the
+  game draws as its own hard-top taxi (`main.js` `rivalView`: `vehicle.js` `createCab` with no
+  open top), so his is that: `tools/capture-hardtop-cab.mjs` loads `assets/cab/cab.glb` in
+  headless Chromium, runs `createCab`'s own lines from `vehicle.js`'s source text (the paint's
+  finish, the glass, the headlamps, the roof sign) and `taxi-lighting`'s `createTaxiLighting`
+  (the TAXI and fleet-number faces of the sign, painted on canvases, the fleet number cut as
+  decals into the boot lid and both rear quarters, the lamps set for the clear afternoon under
+  way), and writes the model out again with three's glTF exporter
+  (`Resources/RaceArt/hardtop-cab.glb`, 1.2 MB, with a record); the exporter paints it in his
+  colour as `setPaint` does and stands the fleet numbers 2 mm off the paint where the game
+  offsets their depth. It keeps one model at every distance, as the game's cab does, the bottle is `race/pickups-view.js` `bottleGeometry()`, and the gate follows
   `race/index.js` `finishGate`. The floating arrows are the game's waypoints: the exporter runs
   the game's own `race/waypoints-view.js` `createWaypoints` over the whole opening course against
   the real buildings (23 arrow gates over the road, and 23 chevron boards in rows at the bend by
@@ -589,6 +598,7 @@ node visionos/tools/export-reference.mjs      # re-record the reference drives, 
 node visionos/tools/capture-race-art.mjs      # re-capture the bottle's atlas, the finish banner, the arrows and the name tags after the game's drawing code changes (headless Chromium, a few seconds)
 node visionos/tools/capture-contact-synth.mjs # re-render the sign's knock after the game's voices.js changes (headless Chromium, 2 s)
 node visionos/tools/capture-cabin-contact.mjs # re-render the kerb and crash recordings as heard in the cab after voices.js or a recording changes (headless Chromium, 3 s)
+node visionos/tools/capture-hardtop-cab.mjs   # re-capture Moss's hard-top taxi after the game's cab.glb, vehicle.js's cab lines, taxi-lighting or cab-glass.js change (headless Chromium, 10 s)
 node visionos/tools/capture-door-sounds.mjs   # re-render the taxi door's unlatch and shut after the game's street-audio.js or its door clip changes (headless Chromium, 2 s)
 node visionos/tools/capture-footsteps.mjs     # re-render the walkers' 24 footstep sounds after the game's street-audio.js, footsteps.mjs or its step clips change (headless Chromium, a few seconds)
 node visionos/tools/export-scene.mjs          # export the scene the app draws, the people's figures with it (about 20 s)
@@ -683,7 +693,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and chime samples through the bridge are the game's; the exported rival cars stand on the
     ground in their paint with four wheels to turn, the bottle and the gate are in place, the
     bottle carries the game's atlas and the banner reads FINISH facing the cars that come up
-    the course; the committed race art is still what the game's drawing code makes; a pause in
+    the course; the committed race art is still what the game's drawing code makes, and Moss's
+    hard-top taxi (`hardtop-cab.spec-node.mjs`) what the game's cab, its `createCab` lines and
+    its taxi lighting make: the sign where `vehicle.js` stands it, three fleet numbers, the
+    lamps as `cabTargets` sets them in the clear afternoon, the hard top's glass; a pause in
     the start count restarts it and a pause after Go holds every car and the race clock through
     a 3, 2, 1 of 135 frames at 90 Hz; the NOS hint shows 140 m before the first bottles, in the
     game's words for each control, once per device, and never after a burst; the line's $1,000
@@ -1402,8 +1415,12 @@ every frame. The rival cars have
 no head or brake lights (the game lights none on its tiered rival cars either; only
 Moss's taxi, which the game draws as a cab, has lamps there), and a rival changes model at
 32 m and 120 m with no hysteresis, as the game's race does (the fleet's own tiers hold 3 to 6 m).
-The game seats a driver in five of the rival families' cars within 30 m (`FIELD_CABINS`); the
-app seats none, so every rival's glass is dark, as the game darkens a car with no driver.
+The game seats a driver in five of the rival families' cars within 30 m (`FIELD_CABINS`) and in
+Moss's taxi; the app seats none, so every rival's glass is dark, as the game darkens a car with
+no driver. Moss's taxi carries its lamps as they stand by day under way: its stop lamps do not
+light as he brakes (the core does not hand over a rival's brake yet), and the parts of the
+game's taxi lighting that are shader code or run-time lights (the lenses' bulb pattern, the
+glass's edge reflection, the lamps' glow sprites, the tail's spill) are not carried.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the F-line median and streetcar contact, the Ferry Building forecourt

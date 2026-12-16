@@ -315,7 +315,35 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
     });
     assert.ok(lo > -0.05 && lo < 0.05, `${r.id} stands on the ground (${lo.toFixed(3)})`);
     assert.ok(hi > 1 && hi < 2.2 && back - front > 3.4 && back - front < 5.6, `${r.id} is ${(back - front).toFixed(2)} m long, ${hi.toFixed(2)} m tall`);
-    assert.ok(r.triangles > 3000 && r.triangles < 9000, `${r.id} ${r.triangles} triangles for a headset`);
+    // (Moss's hard-top taxi is the game's whole taxi model, as the game draws it at every distance)
+    if (r.id === 'moss') assert.ok(r.triangles > 30000 && r.triangles < 45000, `moss's taxi ${r.triangles} triangles`);
+    else assert.ok(r.triangles > 3000 && r.triangles < 9000, `${r.id} ${r.triangles} triangles for a headset`);
+  }
+  // Moss drives the taxi sedan, which the game draws as its own hard-top taxi (main.js rivalView:
+  // vehicle.js createCab with no open top), taken from the game's code by capture-hardtop-cab.mjs:
+  // the taxi's paint finish in his colour, the roof sign with its lettered faces, the three fleet
+  // numbers stood off the paint.
+  {
+    const { RIVAL_VIEW } = await import('../tools/export-scene.mjs');
+    const { readHardtopCab } = await import('../tools/capture-hardtop-cab.mjs');
+    const moss = race.rivals.find((r) => r.id === 'moss'), cab = readHardtopCab();
+    assert.equal(FIELD.find((f) => f.id === 'moss').model, 'taxi-sedan');
+    assert.equal(moss.source, 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb');
+    assert.ok(!moss.near && !moss.far, 'one model at every distance, as the game draws a cab');
+    const mesh = readFCMesh(fresh.files.get(moss.file)), names = mesh.header.nodes.map((n) => n.name);
+    const paint = mesh.header.materials.find((m) => m.name === 'paint');
+    assert.deepEqual([paint.metallic, paint.roughness, paint.clearcoat, paint.clearcoatRoughness], [.16, .29, .87, .12], 'createCab\'s paint finish');
+    // (the sign: one box of six faces, two of them lettered TAXI and two the fleet number, glowing a little by day)
+    const pictured = mesh.header.materials.filter((m) => m.baseTex != null);
+    assert.ok(pictured.filter((m) => m.emissiveTex === m.baseTex && m.emissive.some((v) => v > 0)).length >= 2, 'the sign\'s lit faces');
+    const numbers = mesh.header.nodes.filter((n) => n.name === RIVAL_VIEW.numbers.node);
+    assert.equal(numbers.length, 3, 'the fleet number on the boot lid and both rear quarters');
+    assert.equal(cab.record.decals.length, 3);
+    for (const n of numbers) {
+      const m = mesh.header.materials[n.parts[0].material];
+      assert.equal(m.alpha, 'blend', 'vinyl letters cut out by their picture');
+    }
+    assert.ok(names.includes('door_RR') && names.includes('steering_wheel'));
   }
   // A rival in a family with tier files is drawn tiered, as race/field-game.js createTieredView draws
   // it: the close-up and far models of the family (family-models.js vehicleFamilyTiers), each in the

@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "dac0d3998a971747"
  },
- "sceneVersion": "26e69a9de886bae1",
+ "sceneVersion": "c54eb3069700de6e",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -20245,7 +20245,7 @@
     "key": "race:moss",
     "name": "Moss Calder",
     "file": "rival-moss.fcm",
-    "source": "public/models/waterfront-fleet/sedan.glb",
+    "source": "visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb",
     "wheels": [
      {
       "node": "wheel_FL",
@@ -20268,7 +20268,7 @@
       "steer": false
      }
     ],
-    "triangles": 6474,
+    "triangles": 38556,
     "paint": "#30333b"
    },
    {
@@ -20680,7 +20680,7 @@
   "rival-priya.fcm": "de6d28856b767b0cc67614eb226459cc3ad132594e64552c7f1901a1536f4ecd",
   "rival-priya-near.fcm": "6af77a7f357fcb7a121e5ed9a03283827fc34021d1a7f4249f5a88be5ddfb8e0",
   "rival-priya-far.fcm": "66b43e25d26e72fb2f534d97e81fa05c129847c0a8d7b0fc0f29152f0e092148",
-  "rival-moss.fcm": "1eeb4734682883605888c22927eb9f502194cb82782aac2b9f18d8a5324ea8be",
+  "rival-moss.fcm": "069669416977c2b9236fe773049e80dddacc75db2969e3ec45a58a9bf0c92bd5",
   "rival-juno.fcm": "52a862a2e592b5af41ccb6d6748fe8f4eb7813f8704e0b24521ee4502beab9b1",
   "rival-juno-near.fcm": "855e1b1173ead3860134e8d0281882a31c2b4da92090084f6d80c63fb2752a1c",
   "rival-juno-far.fcm": "27e36bf13a4068bec06b2ca97c938933e765405e837b313d97c9fecb54267219",

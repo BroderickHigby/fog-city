@@ -124,8 +124,16 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   const game = read('waterfront/race/field-game.js');
   assert.ok(game.includes(`export const DARK_GLASS = Object.freeze({ color: '${RIVAL_VIEW.darkGlass.color}', opacity: .92 });`), 'dark glass with no seated driver');
   assert.equal(RIVAL_VIEW.darkGlass.opacity, .92);
-  assert.ok(game.includes("const source = lookup(model === 'taxi-sedan' ? 'sedan' : model);"), 'the taxi sedan is the fleet\'s sedan');
-  assert.equal(RIVAL_VIEW.model('taxi-sedan'), 'public/models/waterfront-fleet/sedan.glb');
+  // (the taxi sedan is drawn as the game's own hard-top taxi: field-game.js hands its id to main.js's
+  // rivalView, which loads vehicle.js's cab with no open top, cab.glb; capture-hardtop-cab.mjs runs it)
+  assert.ok(game.includes("const viewModel = (id) => (['riptide-spider', 'longshore-roadster', 'taxi-sedan'].includes(id) ? id : streetVehicles.find((m) => m.id === id) ?? 'taxi-sedan');"), 'the taxi sedan goes to rivalView as itself');
+  assert.ok(game.includes("c.loading = Promise.resolve(TIERED.has(entry.model) ? createTieredView(scene, entry.model, vehicleSurface) : rivalView(viewModel(entry.model))).then(async (v) => {"));
+  const main = read('waterfront/main.js'), vehicle = read('waterfront/vehicle.js');
+  assert.ok(main.includes("rivalView: (m) => (typeof m === 'string' ? loadCab(m !== 'taxi-sedan', m === 'taxi-sedan' ? null : m) : createFamilyRideView(scene, m, vehicleSurface))"), 'a hard top for the taxi sedan');
+  assert.ok(vehicle.includes("const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);") && vehicle.includes("import cabUrl from './assets/cab/cab.glb?url';"), 'the hard top is cab.glb');
+  assert.ok(game.includes("v.setPaint?.(entry.paint);") && vehicle.includes('setPaint(color) { for (const material of paints) material.color.set(color); },'), 'the driver\'s colour on the paint alone');
+  assert.equal(RIVAL_VIEW.model('taxi-sedan'), 'visionos/FogCityVision/Resources/RaceArt/hardtop-cab.glb');
+  assert.ok(read('waterfront/taxi-lighting/sign.js').includes('polygonOffset: true,') && RIVAL_VIEW.numbers.lift > 0 && RIVAL_VIEW.numbers.lift < .005, 'the fleet numbers stand off the paint a little where the game offsets their depth');
   assert.ok(game.includes("if (o.material.name === 'paint') { o.material = fleetPaint(o.material); paints.push(o.material); }"), 'the paint material takes the driver\'s colour');
   assert.ok(game.includes("if (!cabin && /glass/.test(o.material.name))"), 'glass by material name');
   // (a tiered rival's model by its distance from the camera on the ground, none past `hide`: the scene
