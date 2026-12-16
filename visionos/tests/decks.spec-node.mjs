@@ -1,0 +1,94 @@
+// The game's tyres stand on more than the road and its kerbs beside this course: the Ferry Building
+// forecourt's graded apron, the north piers' floors, the south waterfront's walkable decks and Pier
+// 39's entrance platforms (waterfront/main.js tireHeight and the `curbs.contact` its car steps on).
+// The core carries them (core/decks.mjs): the forecourt and the pier floors as the game's own pure
+// modules, the south waterfront's decks from the parts of the game's plan the slice carries, Pier
+// 39's platforms from the game's own data. This file holds the core's tyre height to the game's own,
+// put together as main.js puts it on the whole city, at every point out to where the drive turns the
+// cab back, and drives across them beside the game.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { deckSurfaces, southDeckHeight } from '../core/decks.mjs';
+import { waterfrontCurbs } from '../../waterfront/world.mjs';
+import { sliceText, slice, city } from './traffic-city.mjs';
+import { gameSideCurbs } from './game-side-curbs.mjs';
+import { gameTyre, gameSouthDeck } from './game-tyre.mjs';
+
+const def = slice.drive;
+/** How far off the line the drive lets the cab go before it turns it back (drive-core.mjs: `def.buffer * 0.7`). */
+const OUT_M = def.buffer * 0.7;
+
+test('the slice carries the south waterfront\'s decks near the course as parts of the game\'s own plan, and the exporter checked them', () => {
+  const decks = slice.decks;
+  assert.equal(decks.source, 'waterfront/south-waterfront/index.js');
+  assert.equal(decks.reachM, def.buffer);
+  assert.deepEqual(decks.greens, [], 'no lawn bed near this course');
+  assert.deepEqual(decks.strips.map((s) => s.id), ['rincon']);
+  assert.ok(decks.walkable.some((w) => w.id === 'pier-one') && decks.walkable.some((w) => w.id === 'pier-7') && decks.walkable.some((w) => w.id === 'ferry-south-basin'));
+  assert.equal(decks.gangways.length, 8);
+  assert.equal(decks.floats.length, 6);
+  // (every point 2 m along and 0.5 m across, out past where the cab is turned back)
+  assert.ok(decks.checked.outM > OUT_M, `checked out to ${decks.checked.outM} m`);
+  assert.ok(decks.checked.points > 1e6 && decks.checked.decked > 20000, JSON.stringify(decks.checked));
+  // (index.js's ramps for the gangways and floats: 14 more surfaces, with heights of their own)
+  const surfaces = deckSurfaces(decks);
+  assert.equal(surfaces.filter((s) => s.heightAt).length, 14);
+  assert.equal(southDeckHeight(surfaces)(NaN, 0), null);
+});
+
+test('out to where the drive turns the cab back, the tyres stand where the game\'s do: aprons, pier floors, decks, platforms, kerbs', async () => {
+  const loaded = await city;
+  const stream = await gameSideCurbs(loaded);
+  const game = await gameTyre(loaded, { stream });
+  // (the slice's core with the game's own stream of side-street kerbs, so that both read the same chunks out there)
+  const core = createDriveCore(sliceText, { context: { sideCurbs: stream } });
+  const counts = Object.fromEntries(Object.keys(game.parts).map((k) => [k, 0]));
+  const harbor = { points: 0, from: Infinity };
+  let points = 0;
+  for (let s = def.from; s <= def.to; s += 2) {
+    const p = core.route.at(s, 0), a = core.route.at(Math.min(s + 1, def.to), 0);
+    const heading = Math.atan2(a.x - p.x, -(a.z - p.z));
+    stream.update({ x: p.x, z: p.z, heading, speed: 15, lateral: 0 });
+    for (let u = -OUT_M; u <= OUT_M; u += 0.5) {
+      const x = p.x + Math.cos(heading) * u, z = p.z + Math.sin(heading) * u;
+      const parts = Object.fromEntries(Object.entries(game.parts).map(([k, f]) => [k, f(x, z)]));
+      for (const [k, v] of Object.entries(parts)) if (v != null) counts[k]++;
+      points++;
+      // (the harbour's grade by the Marina, past the course's finish, is not carried: counted apart)
+      if (parts.harbor != null) { harbor.points++; harbor.from = Math.min(harbor.from, s); continue; }
+      assert.equal(core.tireHeight(x, z), game.tireHeight(x, z), `at route metre ${s}, ${u} m off the line`);
+      assert.equal(core.kerbContact(x, z), game.contact(x, z), `kerb contact at route metre ${s}, ${u} m off the line`);
+    }
+  }
+  console.log(`# tyres: ${points} points out to ${OUT_M} m; the game's answers on ${JSON.stringify(counts)}; the harbour's grade on ${harbor.points} from route metre ${harbor.from}`);
+  assert.ok(counts.apron > 4000 && counts.pierFloor > 1000 && counts.southDeck > 20000 && counts.pier39 > 100, JSON.stringify(counts));
+  for (const k of ['china', 'bluff', 'shore', 'presidio']) assert.equal(counts[k], 0, `${k}: nowhere near this course`);
+  assert.ok(harbor.from > def.finish, `the harbour's grade starts past the finish (${harbor.from} m, the line at ${def.finish} m)`);
+});
+
+test('a cab driven across the forecourt\'s apron and onto the south waterfront\'s decks moves as the game\'s does on the whole city', async () => {
+  const loaded = await city;
+  const { world, roads, route, lawns } = loaded;
+  const context = { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, sideCurbs: await gameSideCurbs(loaded), southDeck: await gameSouthDeck(loaded) };
+  const source = createDriveCore(slice, { context });
+  const vision = createDriveCore(sliceText);
+  // (from the grid, off the line to the right and onto the decks by the Ferry Building, and back;
+  // then put down 3 m right of the line at route metre 170, turned toward the plaza, over the kerb
+  // and up the apron, and back down onto the road)
+  let onApron = 0, onDeck = 0;
+  const check = (t, input) => {
+    const want = source.step(input), got = vision.step(input);
+    FRAME_FIELDS.forEach((k) => assert.equal(got[k], want[k], `tick ${t}: ${k}`));
+    const car = vision.car;
+    if (vision.forecourt.tireHeight(car.x, car.z) != null) onApron++;
+    if (vision.southDeck(car.x, car.z) != null) onDeck++;
+  };
+  for (let t = 0; t < 400; t++) check(t, { throttle: 0.55, steer: t < 90 ? 0 : t < 150 ? 0.6 : t < 260 ? -0.25 : t < 330 ? 0.5 : -0.2 });
+  const p = vision.route.at(170, 0), a = vision.route.at(171, 0), heading = Math.atan2(a.x - p.x, -(a.z - p.z));
+  const x = p.x + Math.cos(heading) * 3, z = p.z + Math.sin(heading) * 3;
+  for (const core of [source, vision]) { core.placeCar({ x, y: core.ground(x, z), z, heading: heading + 0.45, speed: 7 }); core.takeEvents(); }
+  for (let t = 400; t < 760; t++) check(t, { throttle: t < 520 ? 0.3 : 0.15, steer: t < 560 ? 0 : -0.6 });
+  console.log(`# across the forecourt: ${onApron} ticks with the cab's centre on the apron, ${onDeck} on a deck`);
+  assert.ok(onApron > 30, `${onApron} ticks on the apron`);
+});

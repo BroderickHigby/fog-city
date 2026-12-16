@@ -1954,7 +1954,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   assert.ok(read('waterfront/streetcar/alignment.mjs').includes('if(s>=path.length)return [n-2,1];'), 'pathAt stops at the path\'s end');
   // (the core: the same order and calls)
   inOrder(core, [
-    'const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
     'railHeld = rails ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
@@ -2165,8 +2165,9 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   // under the tyres, the cones and the road's feel, streamed in the same places
   inOrder(sides, ['return createNeighborhoodCurbs(curbRoads(sideCurbStreets(slice)), world, { route, markings: sideCurbMarkings(slice) });'], 'side-curbs.mjs');
   inOrder(core, [
-    'const kerbContact = sides ? sides.contactWith(curbs.contact) : curbs.contact;',
-    'const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;',
+    'const curb = pavement(x, z);',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
     'const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
     'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
     'function advance(raw, driver, auto = false) {', 'if (sides) curbView(sides.update(car));', 'if (race) race.before(',
@@ -2175,5 +2176,100 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   // -- the slice and the scene: the game's stream over the whole city, checked and drawn from
   inOrder(slice, ['const game = createNeighborhoodCurbs(curbRoads(roads), world, { route, markings });'], 'export-slice.mjs');
   inOrder(scene, ['const stream = createNeighborhoodCurbs(curbRoads(loaded.roads), loaded.world, { route: loaded.route, markings });', 'if (!chunk.segments.length) continue;'], 'export-scene.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
+});
+
+test('the aprons, pier floors, decks and platforms under the tyres are still main.js\'s, index.js\'s and site.js\'s', () => {
+  const main = read('waterfront/main.js'), index = read('waterfront/south-waterfront/index.js'), pier39 = read('waterfront/pier39/site.js');
+  const geometry = read('waterfront/marina-landmarks/geometry.js'), decks = read('visionos/core/decks.mjs'), core = read('visionos/core/drive-core.mjs');
+  const three = readFileSync(new URL('../../node_modules/three/build/three.core.js', import.meta.url), 'utf8');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- main.js: what it builds the tyres' decks from, and its tyre height, word for word
+  inOrder(main, [
+    'const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });',
+    'const curbTop = stoneTop(routeCurbs.segments);', 'const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);',
+    'function wheelDeck(x, z) {', 'return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);',
+    'const curb = presidio.contact(x, z) || pavement.contact(x, z);', 'const deck = wheelDeck(x, z);',
+    'return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);',
+  ], 'main.js (the decks)');
+  inOrder(main, ['const pier39 = createPier39(scene, world, ground, groundCover);'], 'main.js (Pier 39)');
+  const TYRE = [
+    'const northPierHeight = (x,z) =>',
+    'pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??',
+    'gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??',
+    'northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??',
+    'pierFifteenFloor(x,z) ?? northFloor(x,z);',
+    'const tireHeight = (x, z) => {', 'const apron = forecourt.tireHeight(x, z);', 'if (apron != null) return apron;',
+    'const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);', 'if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;',
+    'const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);',
+    'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;',
+  ];
+  inOrder(main, TYRE, 'main.js (tireHeight)');
+  // -- the core: the same, less the parts that lie nowhere near this course (decks.spec-node.mjs counts them)
+  inOrder(decks, TYRE.slice(1, 5), 'decks.mjs (northPierHeight)');
+  inOrder(decks, ['return createForecourt(routeCurbs, terrainGround, stoneTop(routeCurbs.segments));'], 'decks.mjs (the forecourt)');
+  inOrder(core, [
+    'const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;',
+    'const curb = pavement(x, z);', 'const deck = wheelDeck(x, z);', 'return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);',
+    'const forecourt = harness ? null : makeForecourt(curbs, terrainGround);', 'const pierFloor = northPierHeight(terrainGround);',
+    'const apron = forecourt?.tireHeight(x, z);', 'if (apron != null) return apron;',
+    'const deck = pierFloor(x, z);', 'if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+  ], 'drive-core.mjs');
+  // -- index.js: the ramps, the surfaces and the deck height, which decks.mjs copies word for word
+  const SOUTH = [
+    'function boardingSurface(id, a, b, width) {', 'const {dx, dz, nx, nz, L} = frame(a,b);', 'const half = width / 2;',
+    'const corner = ([x,z], side) => [x+side*nx*half,z+side*nz*half];', 'const polygon = [corner(a,-1),corner(b,-1),corner(b,1),corner(a,1)];',
+    'id, polygon, top:Math.max(a[2],b[2]),', 'heightAt(x,z) {', 'const along=(x-a[0])*dx+(z-a[1])*dz, across=(x-a[0])*nx+(z-a[1])*nz;',
+    'if(along < -1e-7 || along > L+1e-7 || Math.abs(across) > half+1e-7) return null;', 'return a[2]+(b[2]-a[2])*Math.max(0,Math.min(1,along/L));',
+    'for (const {id,a,b,width} of plan.gangways) plan.walkable.push(boardingSurface(id+\'-ramp\',a,b,width));',
+    'for (const fl of plan.floats) {', 'const hx=Math.sin(fl.heading)*fl.length/2, hz=-Math.cos(fl.heading)*fl.length/2;',
+    'const a=[fl.x-hx,fl.z-hz,fl.top], b=[fl.x+hx,fl.z+hz,fl.top];', 'plan.walkable.push(boardingSurface(fl.id+\'-float\',a,b,fl.width));',
+    'const surfaces = plan.greens.map(bed => ({poly:bed.polygon, top:bed.top, bed}));', 'for (const w of plan.walkable) {', 'if (w.strip) {',
+    'const s = plan.strips.find((q) => q.id === w.id);',
+    'for (let i = 1; i < s.outer.length; i++) surfaces.push({ poly: [s.outer[i - 1], s.outer[i], s.inner[i], s.inner[i - 1]], top: Math.max(s.top[i - 1], s.top[i]) });',
+    '} else surfaces.push({ poly:w.polygon, top:w.top, heightAt:w.heightAt });',
+    'const sbins = new Map(), scell = 32;', 'for (const s of surfaces) {',
+    'let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;',
+    'for (const [x, z] of s.poly) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }',
+    'Object.assign(s, {minX: x0, maxX: x1, minZ: z0, maxZ: z1});',
+    'for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {',
+    'const k = key(cx, cz); if (!sbins.has(k)) sbins.set(k, []); sbins.get(k).push(s);',
+    'const inPoly = (x, z, poly) => {', 'let inside = false;',
+    'for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; }',
+    'let best = null;', 'for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {', 'let top;', 'if (s.heightAt) top=s.heightAt(x,z);',
+    'else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x,z,s.poly)) {', 'top=s.bed ? lawnHeight(s.bed,x,z) : s.top;',
+    'if (top != null) best=best===null ? top : Math.max(best,top);', 'return best;',
+  ];
+  inOrder(index, SOUTH, 'south-waterfront/index.js');
+  inOrder(index, ['const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;', 'if (disposed || !Number.isFinite(x) || !Number.isFinite(z)) return null;'], 'south-waterfront/index.js (key, guard)');
+  inOrder(decks, SOUTH, 'decks.mjs (the south waterfront)');
+  inOrder(decks, ['const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;', 'if (!Number.isFinite(x) || !Number.isFinite(z)) return null;'], 'decks.mjs (key, guard)');
+  // -- Pier 39's platforms (site.js, three's lerp and clamp, geometry.js pointInRing)
+  const PLATFORM = [
+    'const platforms = [...grounds.stops.map(stop=>({...stop,lift:()=>stop.height})),{ring:ramp,lift:rampLift}];',
+    'platformHeight(x,z){', 'if(x< -1474||x> -1435||z< -1431||z> -1422)return null;',
+    'for(const {ring,lift} of platforms)if(pointInRing(x,z,ring))return ground(x,z)+.225+lift(x,z);', 'return null;',
+  ];
+  const RAMP = ['const ramp = [[-1470.42,-1427.55],[-1461.47,-1426.04],[-1461.10,-1428.90],[-1470.10,-1430.06]];', 'const [landing,lowEnd] = ramp;',
+    'const dx = lowEnd[0]-landing[0], dz = lowEnd[1]-landing[1];'];
+  inOrder(pier39, [...RAMP, 'const rampLift = (x,z) => T.MathUtils.lerp(.864, .18,', 'T.MathUtils.clamp(((x-landing[0])*dx+(z-landing[1])*dz)/(dx*dx+dz*dz),0,1));', ...PLATFORM], 'pier39/site.js');
+  inOrder(pier39, ["import { Builder, pointInRing, rgb } from '../marina-landmarks/geometry.js';", "import grounds from './grounds.json' with {type:'json'};"], 'pier39/site.js (imports)');
+  inOrder(decks, [...RAMP, 'const rampLift = (x,z) => lerp(.864, .18,', 'clamp(((x-landing[0])*dx+(z-landing[1])*dz)/(dx*dx+dz*dz),0,1));', ...PLATFORM.slice(0, 1), ...PLATFORM.slice(2)], 'decks.mjs (Pier 39)');
+  inOrder(three, ['function clamp( value, min, max ) {', 'return Math.max( min, Math.min( max, value ) );', 'function lerp( x, y, t ) {', 'return ( 1 - t ) * x + t * y;'], 'three.core.js');
+  inOrder(decks, ['const lerp = (x, y, t) => (1 - t) * x + t * y;', 'const clamp = (value, min, max) => Math.max(min, Math.min(max, value));'], 'decks.mjs (lerp, clamp)');
+  const RING = ['export function pointInRing(x, z, ring) {', 'let inside = false;', 'for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {',
+    'const [xi, zi] = ring[i], [xj, zj] = ring[j];', 'if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;', 'return inside;'];
+  inOrder(geometry, RING, 'marina-landmarks/geometry.js');
+  inOrder(decks, [RING[0].replace('export ', ''), ...RING.slice(1)], 'decks.mjs (pointInRing)');
   assert.deepEqual(missed, [], 'lines of the game or of the core that have moved');
 });

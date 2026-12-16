@@ -61,6 +61,24 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   a "curbView" event says which chunks went up and came down. The app draws a chunk while it is
   up, from `side-curbs.fcm`: the game's own kerb stones and slabs of the 373 chunks with kerbs
   the stream can reach from the course, built by the game's stream on the whole city.
+- **Aprons, pier floors and decks.** The game's tyres stand on more than road and kerb beside
+  this course (`main.js` `tireHeight`, and the kerb contact its car steps on): the Ferry
+  Building forecourt's graded apron (`street-fixes/forecourt.mjs`), the floors of the north
+  piers' aprons (`embarcadero/pier-*-site.mjs`, Piers 9 to 19), the south waterfront's walkable
+  decks by the Ferry Building (`south-waterfront/index.js` `deckHeight`: Pier 1, the ferry
+  basins and gates, their gangways and floats, Pier 7) and Pier 39's entrance platforms
+  (`pier39/site.js`). The core carries them all (`core/decks.mjs`): the forecourt and the pier
+  floors are the game's own pure modules, called as `main.js` calls them; the south
+  waterfront's decks are built with the game's page, so `export-slice.mjs` runs the game's own
+  `createSouthWaterfront` on the whole city and the slice carries the parts of its plan within
+  reach of the course (`decks`: 26 decks, a strip, 8 gangways, 6 floats), which the core makes
+  into heights with the lines `index.js` uses, copied under a drift guard; the exporter fails
+  unless they equal the game's own at all 1.4 million points it reads. Pier 39's platforms are
+  the game's `grounds.json` and its few lines, copied the same way. A test puts the game's whole
+  tyre height together on the whole city as `main.js` does, page modules and all, and holds the
+  core's to it at 1.13 million points out to 112 m from the line, where the drive turns the cab
+  back. The one part not carried is the harbour's grade by the Marina, which starts 24 m past
+  the finish and 47 m off the line.
 - **The city by squares.** The city's blocks, junction patches, kerbs and lane stripes are cut
   into 1 km squares, and the app draws the blocks within 2.5 km of the cab and the road layers
   within 600 m (`scene.json` `city.drawM` and `detailM`, written by the exporter).
@@ -1019,6 +1037,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `scene.json` counts their triangles; the drift guard pins the lines of `main.js`,
     `streetcar/index.js` and `cabin/index.js` (the range, the cap, the poses' order) the
     core and the app follow, and `characterFor`'s body.
+  - the aprons, pier floors and decks (`decks.spec-node.mjs`): the slice's decks are parts of
+    the game's own plan and were checked; the core's tyre height equals `main.js`'s, put
+    together on the whole city with its page modules, at every point 2 m along and 0.5 m across
+    out to 112 m from the line (the apron on 4,636 of them, pier floors on 1,021, the south
+    waterfront's decks on 21,345, Pier 39's platforms on 105), but for the harbour's grade past
+    the finish; and a cab driven over the decks and up the apron moves as the game's does on the
+    whole city, tick for tick.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1331,6 +1356,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   14.6 ms on macos-26-intel (22.4 on Marina Blvd); a race with three rivals 7.2 and 12.1 ms,
   23.95 ms on macos-26-intel with the people beside it. The Apple silicon jobs were cancelled
   again without a runner.
+- Commit b874482 (the side streets' kerbs), 13:01 to 13:25 UTC on Dec 16: both hosted Intel
+  Macs compiled it first time and the type-check passed; the kit ran 145 tests (4 skipped on
+  each), the four new kerb ones passing, and one older test failed on both: a recover now also
+  says which side-street kerbs are round the cab where it is put back (a curbView before the
+  recover event), which testResetAndRecover did not allow (fixed in the next commit). The JSC
+  replay of the reference drive parted from Node's in the last bit at tick 2030 and finished the
+  same. With the JIT off a tick among traffic and people took 14.4 to 16.3 ms median (19.7 to
+  25.0 on Marina Blvd), a race with three rivals 8.3 to 9.6 ms. The Apple silicon jobs were
+  cancelled again without a runner.
 - The older Mac results below are from the course as it was cut at Pier 39.
 - Hosted Intel Mac (Xcode 26.6, macOS 26.7), at commit 6707659 (the race with its arrows and
   VoiceOver lines; before the game's own thread): the Swift kit's 46 tests pass, 3 skipped
@@ -1394,7 +1428,10 @@ The cloud cannot measure or judge these:
    draw count against the frame time (the scenery's tiers and `drawM` are set in
    `tools/capture-scenery.mjs`). The side streets' kerbs appear and go 64 m chunk by chunk as
    the game's stream has them (32 up at most along the course, all 373 built at load: 89k triangles
-   in all): say whether one is seen arriving, and whether one comes up as a hitch.
+   in all): say whether one is seen arriving, and whether one comes up as a hitch. Driven onto
+   the Ferry Building's apron, the north piers' aprons (up to 36 cm over the street's ground),
+   the decks by the Ferry Building or Pier 39's entrance platforms, the wheels follow the game's
+   heights: say whether the drawn surface meets them there or the tyres float or sink.
 4. **Head-tracked look-around**: turning to look behind the cab, the horizon staying level over
    kerbs and in a crash, recenter from a different seated position.
 5. **Comfort**: assisted driving at 40 mph, the vignette levels, Reduce Motion on and off,
@@ -1684,8 +1721,8 @@ rival past 420 m keeps its lamps' levels in the game (its view is not updated) a
 here; it is not drawn either way.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
-not have them yet: the Ferry Building forecourt
-apron's tyre height, the piers' and the south waterfront's decks under the tyres, the rest of the street's
+not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and
+more off the line), the rest of the street's
 furniture (the cafe tables and chairs are drawn, from the scenery capture, but the taxi drives
 through them, where the web game knocks them about like the bins; so are the furniture kit's
 two seats at Pier 17 and three bike racks at Pier 19, 28 m and 15 m from the route's line on

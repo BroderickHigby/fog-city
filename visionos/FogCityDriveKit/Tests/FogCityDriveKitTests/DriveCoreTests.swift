@@ -98,8 +98,8 @@ final class DriveCoreTests: XCTestCase {
 
     /// What the cab strikes names the web game's own recordings (the clips, gains, rates and delays
     /// its code picks): the representative drive's first seventeen seconds, Ride Along's driver and
-    /// then the controller onto the promenade kerb on the right and into the wall behind the palms,
-    /// as Node hears them (visionos/tests/sounds.spec-node.mjs).
+    /// then the controller over the kerb onto the Ferry Building's apron on the right and into the wall
+    /// behind the palms, as Node hears them (visionos/tests/sounds.spec-node.mjs).
     func testAStrikeNamesTheGamesRecordings() throws {
         let core = try makeCore()
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
@@ -155,7 +155,10 @@ final class DriveCoreTests: XCTestCase {
         XCTAssertTrue(climbs.contains { ($0.pan ?? 0) < -0.2 } && climbs.contains { $0.behind == true }, "the left and the rear tyres")
         let drops = sounds.map(\.event).filter { $0.kind == "curb" && $0.sub == "drop" }
         XCTAssertGreaterThanOrEqual(drops.count, 4)
-        XCTAssertTrue(drops.allSatisfy { $0.layers?.map(\.clip) == ["kerb-drop"] })
+        // (off the Ferry Building's apron, a higher step than a kerb, the suspension also bottoms out
+        // on the harder drops: kerb-sounds.mjs's clunk at a level of 0.7 or more)
+        XCTAssertTrue(drops.allSatisfy { ($0.layers?.map(\.clip) ?? []).first == "kerb-drop" }, "\(drops.map { $0.layers?.map(\.clip) ?? [] })")
+        XCTAssertTrue(drops.allSatisfy { ($0.layers?.map(\.clip) ?? []).dropFirst().allSatisfy { $0 == "kerb-clunk" } })
         // the wall behind the palms at 15 m/s: the full crash and, a moment later, its crunch
         let walls = sounds.map(\.event).filter { $0.kind == "wall" }
         XCTAssertEqual(walls.count, 1)
@@ -270,7 +273,10 @@ final class DriveCoreTests: XCTestCase {
         // (the drive so far said which parked cars came into view: those are not this test's)
         _ = core.takeEvents()
         core.recover()
-        XCTAssertEqual(core.takeEvents().map(\.type), ["recover"])
+        // (and the side streets' kerbs streamed round the cab where it is put back, if that changes them)
+        let recovered = core.takeEvents()
+        XCTAssertEqual(recovered.filter { $0.type != "curbView" }.map(\.type), ["recover"])
+        XCTAssertLessThanOrEqual(recovered.filter { $0.type == "curbView" }.count, 1)
         core.reset()
         XCTAssertEqual(core.frame.tick, 0)
         XCTAssertEqual(core.frame[.x], start[.x], accuracy: 1e-9)

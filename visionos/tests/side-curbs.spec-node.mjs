@@ -91,7 +91,7 @@ test('within 25 m of the course the tyres touch the game\'s kerbs at every point
     core.sideCurbs.update(cab);
     for (let u = -COURSE.onRoute; u <= COURSE.onRoute; u += 0.5) {
       const x = p.x + Math.cos(heading) * u, z = p.z + Math.sin(heading) * u;
-      const theirs = gameContact(x, z), mine = core.kerbContact(x, z);
+      const theirs = gameContact(x, z), mine = core.pavement(x, z);
       assert.equal(mine, theirs, `at route metre ${s}, ${u} m off the line`);
       points++;
       if (game.contact(x, z) > routeCurbs.contact(x, z)) onSideKerbs++;

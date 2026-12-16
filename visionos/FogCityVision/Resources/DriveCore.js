@@ -61,7 +61,7 @@ var FogCityDriveCore = (function(exports) {
 		if (y < 0) return -1.5707963267948966;
 		return 0;
 	}
-	function clamp$11(v, lo, hi) {
+	function clamp$15(v, lo, hi) {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 	/** Move v toward target by at most maxDelta. */
@@ -127,7 +127,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepReferenceDriving(c, input, traction = 1, gravityX = 0, gravityZ = 0, version = 19, contact) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$11(traction, 0, 1), drift = version >= 24;
+		const mu = clamp$15(traction, 0, 1), drift = version >= 24;
 		const arcade = contact?.arcadeCab === true;
 		const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
 		const rear = contact ? contact.capacity[2] + contact.capacity[3] : 0;
@@ -146,7 +146,7 @@ var FogCityDriveCore = (function(exports) {
 			const recovery = arcade && !handbrake ? Math.max(slipDemand, .87 * reverseSteer) : 0;
 			const longitudinalLimit = recovery > 0 ? tireLimit * Math.sqrt(1 - recovery * recovery) : tireLimit;
 			if (Math.abs(tireAcceleration) > longitudinalLimit) {
-				tireAcceleration = clamp$11(tireAcceleration, -longitudinalLimit, longitudinalLimit);
+				tireAcceleration = clamp$15(tireAcceleration, -longitudinalLimit, longitudinalLimit);
 				next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H$1;
 			}
 			if (contact && (pedal > 0 || forward * input.throttle < 0) && forward * tireAcceleration < 0) {
@@ -179,20 +179,20 @@ var FogCityDriveCore = (function(exports) {
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE$1 * (arcade ? 1.85 : 1);
 			const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
 			const yawLimit = (arcade && !handbrake ? Math.min(steeringGrip * cornerGain, lateralGrip * (.94 - .4 * slipRatio)) : steeringGrip * (arcade ? 1.38 : 1)) / Math.max(2, Math.abs(next));
-			const targetYaw = clamp$11(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$15(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, REFERENCE_DRIVE.handbrakeKick);
 			}
 			const yawStep = steeringGrip * .65 * H$1;
-			yawRate += clamp$11((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
+			yawRate += clamp$15((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 : 1), -yawStep, yawStep);
 			heading = wrapAngle(heading + yawRate * H$1);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
 			const slip = worldX * nrx + worldZ * nrz;
 			const response = arcade && !handbrake ? TIRE_RESPONSE$1 * 3.2 : TIRE_RESPONSE$1;
-			lateral = slip + clamp$11(-slip * response, -lateralGrip * H$1, lateralGrip * H$1);
+			lateral = slip + clamp$15(-slip * response, -lateralGrip * H$1, lateralGrip * H$1);
 			const vx = nfx * speed + nrx * lateral + gravityX * H$1, vz = nfz * speed + nrz * lateral + gravityZ * H$1;
 			speed = vx * nfx + vz * nfz;
 			lateral = vx * nrx + vz * nrz;
@@ -276,7 +276,7 @@ var FogCityDriveCore = (function(exports) {
 	function stepRaceDriving(c, input, traction, gravityX, gravityZ, contact, race) {
 		if (race.drift && c.speed >= RACE_DRIFT.minSpeed) return stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, race.drift);
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$11(traction, 0, 1);
+		const mu = clamp$15(traction, 0, 1);
 		const cap = contact.capacity;
 		const front = cap[0] + cap[1], rear = cap[2] + cap[3], total = front + rear;
 		const staticAxle = REFERENCE_DRIVE.grip / 2;
@@ -326,14 +326,14 @@ var FogCityDriveCore = (function(exports) {
 			const lock = datan(turn / Math.max(next * next, turn / dtan(REFERENCE_DRIVE.steerLock)));
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE * race.steer;
 			const yawLimit = Math.min(race.maxYaw, available * frontShare / Math.max(2, Math.abs(next)));
-			const targetYaw = clamp$11(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$15(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, HANDBRAKE_KICK);
 			}
 			const yawStep = race.yawAccel * frontShare * H;
-			yawRate += clamp$11((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
-			if (!handbrake) yawRate = clamp$11(yawRate, -race.maxYaw, race.maxYaw);
+			yawRate += clamp$15((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
+			if (!handbrake) yawRate = clamp$15(yawRate, -race.maxYaw, race.maxYaw);
 			heading = wrapAngle(heading + yawRate * H);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
@@ -341,7 +341,7 @@ var FogCityDriveCore = (function(exports) {
 			const slip = worldX * nrx + worldZ * nrz;
 			const hold = available * RACE_LATERAL_MARGIN * (.55 + .45 * grip) * rearShare;
 			const pathCap = Math.min(hold, Math.max(2.4, Math.sqrt(speed * speed + slip * slip) * race.maxYaw));
-			lateral = slip + clamp$11(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
+			lateral = slip + clamp$15(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
 			const v0x = fx * forward + rx * sideways, v0z = fz * forward + rz * sideways;
 			const v1x = nfx * speed + nrx * lateral, v1z = nfz * speed + nrz * lateral;
 			const w0 = v0x * v0x + v0z * v0z, w1 = v1x * v1x + v1z * v1z;
@@ -399,13 +399,13 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, drift) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$11(traction, 0, 1);
+		const mu = clamp$15(traction, 0, 1);
 		const cap = contact.capacity;
 		const load = Math.min(1, mu / AXLE_FULL, (cap[0] + cap[1] + cap[2] + cap[3]) / (AXLE_FULL * REFERENCE_DRIVE.grip));
 		const brakeLimit = race.brake * load;
 		const driveLimit = (race.drive ?? race.brake) * load;
 		const side = drift.side < 0 ? -1 : 1;
-		const throttle = clamp$11(input.throttle, 0, 1);
+		const throttle = clamp$15(input.throttle, 0, 1);
 		const bite = Math.min(1, load / .5);
 		for (let i = 0; i < 2; i++) {
 			const v0 = Math.sqrt(speed * speed + lateral * lateral);
@@ -415,18 +415,18 @@ var FogCityDriveCore = (function(exports) {
 			const age = drift.age + (i + 1) * H;
 			let along = throttle * RACE_DRIFT.holdAccel + (1 - throttle) * RACE_DRIFT.coastAccel;
 			if (!drift.exit) along -= RACE_DRIFT.deepScrub * Math.max(0, beta - RACE_DRIFT.centred);
-			if (input.brake > 0) along -= clamp$11(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
+			if (input.brake > 0) along -= clamp$15(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
 			along += gravityX * cx + gravityZ * cz;
 			let v = Math.max(0, v0 + along * H);
 			if (input.brake <= 0 && input.throttle >= 0) v = pushed(v, 0, driveLimit, race);
 			v = Math.min(race.maxSpeed, v);
 			const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
-			const aLat = Math.min(21.56, latLimit * clamp$11(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
+			const aLat = Math.min(21.56, latLimit * clamp$15(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
 			const sideways = gravityX * -cz + gravityZ * cx;
 			const chiRate = (side * aLat + sideways) / Math.max(2, v);
 			const target = drift.exit ? 0 : drift.slip;
 			const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
-			const rate = clamp$11((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
+			const rate = clamp$15((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
 			const betaNext = beta + rate * H;
 			const chiNext = wrapAngle(chi + chiRate * H);
 			heading = wrapAngle(chiNext + side * betaNext);
@@ -436,7 +436,7 @@ var FogCityDriveCore = (function(exports) {
 			dx += dsin(chiNext) * v * H;
 			dz += -dcos(chiNext) * v * H;
 			const lock = REFERENCE_DRIVE.steerLock;
-			const want = clamp$11(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
+			const want = clamp$15(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
 			steer += (want - steer) * STEER_RESPONSE * race.steer;
 			grip = Math.min(1, grip + 3.2 * H);
 		}
@@ -1151,7 +1151,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var M_PER_DEG_LAT = 110992.5853;
 	var M_PER_DEG_LON = 88075.7734;
-	function toLocal$1(lat, lon) {
+	function toLocal$2(lat, lon) {
 		return {
 			x: (lon - ORIGIN.lon) * M_PER_DEG_LON,
 			z: -(lat - ORIGIN.lat) * M_PER_DEG_LAT
@@ -1246,7 +1246,7 @@ var FogCityDriveCore = (function(exports) {
 			tx: 0,
 			tz: -1
 		};
-		const t = clamp$11(s, 0, p.len);
+		const t = clamp$15(s, 0, p.len);
 		let lo = 0;
 		let hi = n - 1;
 		while (hi - lo > 1) {
@@ -1280,7 +1280,7 @@ var FogCityDriveCore = (function(exports) {
 			const ez = p.zs[i + 1] - az;
 			const l2 = ex * ex + ez * ez;
 			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
-			t = clamp$11(t, 0, 1);
+			t = clamp$15(t, 0, 1);
 			const px = ax + ex * t;
 			const pz = az + ez * t;
 			const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
@@ -1365,13 +1365,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The part of a path between arc lengths s0 and s1 (kept at least minLen long, centred, when it would vanish). */
 	function subPath(p, s0, s1, minLen = .3) {
-		let a = clamp$11(s0, 0, p.len);
-		let b = clamp$11(s1, 0, p.len);
+		let a = clamp$15(s0, 0, p.len);
+		let b = clamp$15(s1, 0, p.len);
 		if (b - a < minLen) {
-			const mid = clamp$11((a + b) / 2, 0, p.len);
+			const mid = clamp$15((a + b) / 2, 0, p.len);
 			const h = Math.min(minLen, p.len) / 2;
-			a = clamp$11(mid - h, 0, p.len);
-			b = clamp$11(mid + h, 0, p.len);
+			a = clamp$15(mid - h, 0, p.len);
+			b = clamp$15(mid + h, 0, p.len);
 		}
 		const xs = [];
 		const zs = [];
@@ -1528,7 +1528,7 @@ var FogCityDriveCore = (function(exports) {
 			n.bearings = dirs.map(([dx, dz]) => datan2(dx, -dz));
 			if (inc.length >= 3) {
 				n.radius = Math.min(15, halfW + 1.5);
-				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$11(sharp, 1, 1.5) + 1;
+				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$15(sharp, 1, 1.5) + 1;
 			} else if (inc.length === 2) {
 				const [ax, az] = dirs[0];
 				const [bx, bz] = dirs[1];
@@ -2773,7 +2773,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$11(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
+		const jt = clamp$15(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const px = circle.x + nx * circle.r;
@@ -2817,7 +2817,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$11(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
+		const jt = clamp$15(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const kick = spinKick(self.mass, self.k2, g.x - self.x, g.z - self.z, jx, jz);
@@ -2855,7 +2855,7 @@ var FogCityDriveCore = (function(exports) {
 	* gives it (a point's velocity from yaw rate w is w * (-oz, ox)), scaled by CAR.spinGain and capped.
 	*/
 	function spinKick(mass, k2, ox, oz, jx, jz) {
-		return clamp$11(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
+		return clamp$15(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -CAR.maxSpinKick, CAR.maxSpinKick);
 	}
 	/** Three circles covering the car, for other bodies that treat it as an obstacle. */
 	function carCircles(c) {
@@ -2946,7 +2946,7 @@ var FogCityDriveCore = (function(exports) {
 			const drive = thr0 > 0 && speed >= -.1 ? thr0 * Math.min(CAR.accel, CAR.powerPerKg / Math.max(absV, 1)) : 0;
 			const longUse = Math.min(muG, Math.max(pedal * CAR.brakeDecel, drive));
 			const latBudget = Math.sqrt(Math.max(0, muG * muG - longUse * longUse));
-			const transfer = clamp$11(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
+			const transfer = clamp$15(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
 			const frontGrip = latBudget * (1 + transfer);
 			const rearGrip = latBudget * (1 - transfer);
 			let drifting = false;
@@ -2967,7 +2967,7 @@ var FogCityDriveCore = (function(exports) {
 				const want = kin * (1 + CAR.driftYawBoost * slip);
 				const wantAbs = want < 0 ? -want : want;
 				scrub = wantAbs > lim ? CAR.understeerScrub * (wantAbs - lim) / wantAbs : 0;
-				let target = clamp$11(want, -lim, lim);
+				let target = clamp$15(want, -lim, lim);
 				if (speed > 1 && slip > 0) target += CAR.stability * slip * datan2(lateral, speed);
 				yawRate += (target - yawRate) * Math.min(1, CAR.yawResponse * DT);
 			} else yawRate -= yawRate * .5 * DT;
@@ -2985,7 +2985,7 @@ var FogCityDriveCore = (function(exports) {
 				let engine = 0;
 				const brake = Math.min(muG, pedal * CAR.brakeDecel) + (drifting ? CAR.handbrakeDecel * input.brake * mu : 0);
 				if (thr > 0 && speed >= -.1) engine += Math.min(drive, muG);
-				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$11((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
+				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$15((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
 				const sF = g0.slopeF;
 				const gravF = -G * sF / Math.sqrt(1 + sF * sF);
 				speed += (engine + gravF) * DT;
@@ -3011,14 +3011,14 @@ var FogCityDriveCore = (function(exports) {
 				lateral -= CAR.aero * lateral * (lateral < 0 ? -lateral : lateral) * DT;
 			}
 		}
-		speed = clamp$11(speed, -15, CAR.speedCap);
+		speed = clamp$15(speed, -15, CAR.speedCap);
 		let x = c.x;
 		let z = c.z;
 		vx = speed * fx + lateral * rx;
 		vz = speed * fz + lateral * rz;
 		const moveVx = reference ? reference.dx / DT : vx, moveVz = reference ? reference.dz / DT : vz;
 		const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-		const n = clamp$11(Math.ceil(travel / .3), 1, 6);
+		const n = clamp$15(Math.ceil(travel / .3), 1, 6);
 		const colY = c.y + ROOF_STEP_M;
 		const topY = c.y + dimensions.bodyHeight;
 		const ref = {
@@ -3136,7 +3136,7 @@ var FogCityDriveCore = (function(exports) {
 							const most = RACE_CONTACT.propLoss * Math.sqrt(vx * vx + vz * vz), k = dv > most ? most / dv : 1;
 							vx += dvx * k;
 							vz += dvz * k;
-							yawRate += clamp$11(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
+							yawRate += clamp$15(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
 						} else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
 							const k = Math.min(1, RACE_CONTACT.rearPass * -vn * body.mass / h.contact.j);
 							vx += (h.vx - vx) * k;
@@ -3149,7 +3149,7 @@ var FogCityDriveCore = (function(exports) {
 						} else {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += race ? clamp$11(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
+							yawRate += race ? clamp$15(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
 						}
 						contacts.push(box ? {
 							...h.contact,
@@ -3185,7 +3185,7 @@ var FogCityDriveCore = (function(exports) {
 			if (Math.sqrt(vx * vx + vz * vz) > 1 && vx * fx + vz * fz > 0) {
 				const delta = wrapAngle(datan2(vx, -vz) - heading);
 				const turnBy = race && impactSin < RACE_CONTACT.glancingSin ? delta * Math.min(1, DT / RACE_CONTACT.alignSeconds) : delta;
-				const aligned = wrapAngle(heading + clamp$11(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
+				const aligned = wrapAngle(heading + clamp$15(turnBy, -CAR.wallAlign * DT, CAR.wallAlign * DT));
 				if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, {
 					x,
 					z,
@@ -6060,7 +6060,7 @@ var FogCityDriveCore = (function(exports) {
 	var rollArm = .45;
 	var pitchArm = .5;
 	var limitAcceleration = (value) => Math.max(-1.6 * gravity, Math.min(1.6 * gravity, value));
-	var clamp$10 = (value, limit) => Math.max(-limit, Math.min(limit, value));
+	var clamp$14 = (value, limit) => Math.max(-limit, Math.min(limit, value));
 	var planeLimit = [
 		4,
 		2,
@@ -6081,9 +6081,9 @@ var FogCityDriveCore = (function(exports) {
 	function planeRate(car, before, dt) {
 		if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
 		return [
-			clamp$10((car.y - before.y) / dt, planeLimit[0]),
-			clamp$10((car.pitch - before.pitch) / dt, planeLimit[1]),
-			clamp$10((before.roll - car.roll) / dt, planeLimit[2])
+			clamp$14((car.y - before.y) / dt, planeLimit[0]),
+			clamp$14((car.pitch - before.pitch) / dt, planeLimit[1]),
+			clamp$14((before.roll - car.roll) / dt, planeLimit[2])
 		];
 	}
 	var terrainLag = (t, k) => -(t[3 * k + 1] + 3 * follow$1 * t[3 * k]);
@@ -6209,7 +6209,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var HALF_PI = Math.PI / 2;
 	var extent$1 = (axis) => axis === "roll" ? TUMBLE.halfWidth : TUMBLE.halfLength;
-	var corners = (axis) => {
+	var corners$1 = (axis) => {
 		const a = extent$1(axis);
 		return [
 			[a, -TUMBLE.below],
@@ -6222,7 +6222,7 @@ var FogCityDriveCore = (function(exports) {
 	function lowest(axis, angle) {
 		const sin = Math.sin(angle), cos = Math.cos(angle);
 		let best = null;
-		corners(axis).forEach(([x, y], i) => {
+		corners$1(axis).forEach(([x, y], i) => {
 			const h = -(x * sin + y * cos);
 			if (!best || h > best.h + 1e-12) best = {
 				i,
@@ -7168,24 +7168,24 @@ var FogCityDriveCore = (function(exports) {
 	var pierWidth = 18.288;
 	var pierHeight = 3.42;
 	var gateStation = municipal_survey_default.gateStation;
-	var axis = municipal_survey_default.centers;
+	var axis$2 = municipal_survey_default.centers;
 	var stations = [0];
-	for (let i = 1; i < axis.length; i++) stations.push(stations[i - 1] + Math.hypot(axis[i][0] - axis[i - 1][0], axis[i][1] - axis[i - 1][1]));
+	for (let i = 1; i < axis$2.length; i++) stations.push(stations[i - 1] + Math.hypot(axis$2[i][0] - axis$2[i - 1][0], axis$2[i][1] - axis$2[i - 1][1]));
 	stations.at(-1);
 	function direction(i) {
-		const j = Math.min(i, axis.length - 2), a = axis[j], b = axis[j + 1], ds = stations[j + 1] - stations[j];
+		const j = Math.min(i, axis$2.length - 2), a = axis$2[j], b = axis$2[j + 1], ds = stations[j + 1] - stations[j];
 		return [(b[0] - a[0]) / ds, (b[1] - a[1]) / ds];
 	}
-	var normals$1 = axis.map((_, i) => {
+	var normals$2 = axis$2.map((_, i) => {
 		const a = direction(Math.max(0, i - 1)), b = direction(i), dx = a[0] + b[0], dz = a[1] + b[1];
 		const miter = dx * a[0] + dz * a[1];
 		return [-dz / miter, dx / miter];
 	});
 	function municipalPoint(s, w = 0) {
 		let i = 0;
-		while (i + 2 < axis.length && stations[i + 1] < s) i++;
+		while (i + 2 < axis$2.length && stations[i + 1] < s) i++;
 		const u = (s - stations[i]) / (stations[i + 1] - stations[i]);
-		return [0, 1].map((k) => axis[i][k] + u * (axis[i + 1][k] - axis[i][k]) + w * (normals$1[i][k] + u * (normals$1[i + 1][k] - normals$1[i][k])));
+		return [0, 1].map((k) => axis$2[i][k] + u * (axis$2[i + 1][k] - axis$2[i][k]) + w * (normals$2[i][k] + u * (normals$2[i + 1][k] - normals$2[i][k])));
 	}
 	var outer = stations.map((s) => municipalPoint(s, -18.288 / 2));
 	var inner = stations.map((s) => municipalPoint(s, pierWidth / 2));
@@ -7197,9 +7197,9 @@ var FogCityDriveCore = (function(exports) {
 	];
 	var firstDirection = direction(0);
 	function startFrame(x, z) {
-		const dx = x - axis[0][0], dz = z - axis[0][1], [tx, tz] = firstDirection;
+		const dx = x - axis$2[0][0], dz = z - axis$2[0][1], [tx, tz] = firstDirection;
 		const w = -dx * tz + dz * tx;
-		const shear = normals$1[1][0] * tx + normals$1[1][1] * tz;
+		const shear = normals$2[1][0] * tx + normals$2[1][1] * tz;
 		return {
 			s: (dx * tx + dz * tz) / (1 + w * shear / stations[1]),
 			w
@@ -7297,7 +7297,7 @@ var FogCityDriveCore = (function(exports) {
 			[-2702.67, -1215.83]
 		]
 	};
-	var center = {
+	var center$1 = {
 		name: "Center",
 		rows: 11,
 		floor: 3.8,
@@ -7329,14 +7329,14 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var seatingBanks = [
 		west$2,
-		center,
+		center$1,
 		east$2
 	];
 	var serviceDrive = [
-		center.front.at(-1),
+		center$1.front.at(-1),
 		east$2.front[0],
 		east$2.rear[0],
-		center.rear.at(-1)
+		center$1.rear.at(-1)
 	];
 	var courtFloor = 3.82;
 	var fromOrtho = (points) => points.map(([x, y]) => [-2820 + x / 3, -1330 + y / 3]);
@@ -7360,7 +7360,7 @@ var FogCityDriveCore = (function(exports) {
 			angle: .3
 		},
 		{
-			bank: center,
+			bank: center$1,
 			y: 8.71,
 			ring: fromOrtho([
 				[624, 324],
@@ -7422,13 +7422,13 @@ var FogCityDriveCore = (function(exports) {
 		const n = points.length - 1, i = Math.min(n - 1, Math.floor(t * n));
 		return mix(points[i], points[i + 1], t * n - i);
 	}
-	var dx = center.front[1][0] - center.front[0][0];
-	var dz = center.front[1][1] - center.front[0][1];
-	var length$1 = Math.hypot(dx, dz);
-	var tangent = [dx / length$1, dz / length$1];
-	var normal = [-dz / length$1, dx / length$1];
-	var depthOf = (p) => (p[0] - center.front[0][0]) * normal[0] + (p[1] - center.front[0][1]) * normal[1];
-	var rounded = center.roundEnd.map((p) => depthOf(p) / depthOf(center.rear[0]));
+	var dx$1 = center$1.front[1][0] - center$1.front[0][0];
+	var dz$1 = center$1.front[1][1] - center$1.front[0][1];
+	var length$8 = Math.hypot(dx$1, dz$1);
+	var tangent = [dx$1 / length$8, dz$1 / length$8];
+	var normal = [-dz$1 / length$8, dx$1 / length$8];
+	var depthOf = (p) => (p[0] - center$1.front[0][0]) * normal[0] + (p[1] - center$1.front[0][1]) * normal[1];
+	var rounded = center$1.roundEnd.map((p) => depthOf(p) / depthOf(center$1.rear[0]));
 	function standPoint(bank, s, t) {
 		if (bank.roundEnd) {
 			const i = Math.max(1, rounded.findIndex((v, index) => index > 0 && t <= v));
@@ -7601,15 +7601,15 @@ var FogCityDriveCore = (function(exports) {
 		]
 	];
 	var limitEast = (z) => -2412.01 + .151 * (z + 1449.65);
-	var lerp$1 = (a, b, t) => a + (b - a) * t;
+	var lerp$2 = (a, b, t) => a + (b - a) * t;
 	function coastProfile(x) {
 		let i = 1;
 		while (i < sandStations.length - 1 && x > sandStations[i][0]) i++;
 		const a = sandStations[i - 1], b = sandStations[i], t = Math.max(0, Math.min(1, (x - a[0]) / (b[0] - a[0])));
 		return [
-			lerp$1(a[1], b[1], t),
-			lerp$1(a[2], b[2], t),
-			lerp$1(a[3], b[3], t)
+			lerp$2(a[1], b[1], t),
+			lerp$2(a[2], b[2], t),
+			lerp$2(a[3], b[3], t)
 		];
 	}
 	var sandBands = [
@@ -7630,7 +7630,7 @@ var FogCityDriveCore = (function(exports) {
 		const a = sandBands[i - 1], b = sandBands[i];
 		return {
 			kind: "sand",
-			y: lerp$1(high, -.14, lerp$1(a ** .76, b ** .76, (t - a) / (b - a)))
+			y: lerp$2(high, -.14, lerp$2(a ** .76, b ** .76, (t - a) / (b - a)))
 		};
 	}
 	function trimClubQuayside(deck) {
@@ -7859,7 +7859,7 @@ var FogCityDriveCore = (function(exports) {
 		[-2795, -1208],
 		[-2806, -1230]
 	];
-	var lerp = (a, b, t) => a + (b - a) * t;
+	var lerp$1 = (a, b, t) => a + (b - a) * t;
 	var fade = (t) => {
 		const a = Math.max(0, Math.min(1, t));
 		return a * a * (3 - 2 * a);
@@ -7870,12 +7870,12 @@ var FogCityDriveCore = (function(exports) {
 		const index = SHORE.findIndex((p) => x <= p[0]);
 		const i = index < 0 ? SHORE.length - 1 : Math.max(1, index);
 		const a = SHORE[i - 1], b = SHORE[i], t = (x - a[0]) / (b[0] - a[0]);
-		const sand = lerp(a[4], b[4], t);
+		const sand = lerp$1(a[4], b[4], t);
 		const lower = x < LOWER_WALK.west ? 0 : Math.min(LOWER_WALK.width, sand * .45) * fade((x - LOWER_WALK.west) / LOWER_WALK.taper) * fade((LOWER_WALK.east - x) / 20);
 		return {
-			z: lerp(a[1], b[1], t),
-			y: lerp(a[2], b[2], t),
-			walk: lerp(a[3], b[3], t),
+			z: lerp$1(a[1], b[1], t),
+			y: lerp$1(a[2], b[2], t),
+			walk: lerp$1(a[3], b[3], t),
 			sand,
 			lower
 		};
@@ -7898,7 +7898,7 @@ var FogCityDriveCore = (function(exports) {
 	function beachY(section, offset) {
 		const stairWidth = STEPS$1.count * STEPS$1.run, lower = section.lower ?? 0;
 		const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
-		return lerp(section.y - STEPS$1.count * STEPS$1.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
+		return lerp$1(section.y - STEPS$1.count * STEPS$1.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
 	}
 	function shoreSurface(x, z) {
 		const apron = municipalSurface(x, z);
@@ -7931,7 +7931,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
 	var bearing = (dx, dz) => Math.atan2(dx, -dz);
 	/** A frame from an origin and a unit +s axis; +t is 90 degrees to the left of +s. */
-	function frame(origin, axis) {
+	function frame$1(origin, axis) {
 		const [ex, ez] = axis, len = Math.hypot(ex, ez);
 		const e = [ex / len, ez / len], n = [e[1], -e[0]];
 		return {
@@ -8136,7 +8136,7 @@ var FogCityDriveCore = (function(exports) {
 		bays: 19,
 		replaces: ["201006.0001208"]
 	});
-	frame([-3490.96, -1012.85], [.98679, -.16186]);
+	frame$1([-3490.96, -1012.85], [.98679, -.16186]);
 	Object.freeze({
 		id: "marina-grocery",
 		address: "15 Marina Blvd",
@@ -8306,7 +8306,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Seeded share of stalls with a parked car (the photo's daytime count). */
 		occupancy: .62
 	});
-	frame([-3474.14, -648.27], [27.53, -4.7]);
+	frame$1([-3474.14, -648.27], [27.53, -4.7]);
 	Object.freeze({
 		id: "moscone-clubhouse",
 		replaces: ["201006.0003101"],
@@ -9939,9 +9939,9 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/landscape/fort-mason/lower-grade.mjs
 	var A = BUILDING_A;
-	var length = Math.hypot(A.nw[0] - A.sw[0], A.nw[1] - A.sw[1]);
-	(A.nw[0] - A.sw[0]) / length;
-	(A.nw[1] - A.sw[1]) / length;
+	var length$7 = Math.hypot(A.nw[0] - A.sw[0], A.nw[1] - A.sw[1]);
+	(A.nw[0] - A.sw[0]) / length$7;
+	(A.nw[1] - A.sw[1]) / length$7;
 	var LOWER_MEADOW = [
 		[-3378, -1102],
 		[-3342, -1126],
@@ -10482,9 +10482,9 @@ var FogCityDriveCore = (function(exports) {
 		halfLength,
 		halfWidth
 	]);
-	var ramp = [[-2514.88, -1593.38], [-2506.5, -1584.88]];
+	var ramp$1 = [[-2514.88, -1593.38], [-2506.5, -1584.88]];
 	function hydeRampHeight(x, z) {
-		const [[ax, az], [bx, bz]] = ramp;
+		const [[ax, az], [bx, bz]] = ramp$1;
 		if (x < ax - 1.4 || x > bx + 1.4 || z < az - 1.4 || z > bz + 1.4) return null;
 		const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
 		const at = ((x - ax) * dx + (z - az) * dz) / (l * l), side = ((x - ax) * dz - (z - az) * dx) / l;
@@ -10873,9 +10873,9 @@ var FogCityDriveCore = (function(exports) {
 		};
 	});
 	var west = Math.min(...indexed.map((d) => d.bounds[0]));
-	var north = Math.min(...indexed.map((d) => d.bounds[1]));
+	var north$8 = Math.min(...indexed.map((d) => d.bounds[1]));
 	var east = Math.max(...indexed.map((d) => d.bounds[2]));
-	var south = Math.max(...indexed.map((d) => d.bounds[3]));
+	var south$8 = Math.max(...indexed.map((d) => d.bounds[3]));
 	var bins = /* @__PURE__ */ new Map();
 	var stride = 64;
 	var cell = (x) => Math.floor(x / 50);
@@ -10889,7 +10889,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	function wharfHeight(x, z) {
-		if (x < west || x > east || z < north || z > south) return null;
+		if (x < west || x > east || z < north$8 || z > south$8) return null;
 		const boarding = boardingHeight(x, z) ?? hydeRampHeight(x, z) ?? seawalkHeight(x, z);
 		if (boarding !== null) return boarding;
 		const nearby = bins.get(key$1(cell(x), cell(z)));
@@ -10925,7 +10925,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var deckStations = [0];
 	for (const { length } of directions) deckStations.push(deckStations.at(-1) + length);
-	var normals = alignment.map((_, i) => {
+	var normals$1 = alignment.map((_, i) => {
 		const a = directions[Math.max(0, i - 1)], b = directions[Math.min(i, directions.length - 1)];
 		const den = 1 + a.nx * b.nx + a.nz * b.nz;
 		return [(a.nx + b.nx) / den, (a.nz + b.nz) / den];
@@ -10933,7 +10933,7 @@ var FogCityDriveCore = (function(exports) {
 	function deckXZ(station, across = 0) {
 		const i = Math.max(0, Math.min(directions.length - 1, deckStations.findLastIndex((s) => s <= station)));
 		const t = Math.min(1, Math.max(0, (station - deckStations[i]) / directions[i].length));
-		const at = (j, axis) => alignment[j][axis] + across * normals[j][axis];
+		const at = (j, axis) => alignment[j][axis] + across * normals$1[j][axis];
 		return [at(i, 0) + (at(i + 1, 0) - at(i, 0)) * t, at(i, 1) + (at(i + 1, 1) - at(i, 1)) * t];
 	}
 	var footprint = [...deckStations.map((s) => deckXZ(s, -11.65)), ...deckStations.toReversed().map((s) => deckXZ(s, ODOUL_HALF_WIDTH))];
@@ -11033,7 +11033,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/journey.mjs
-	var clamp$9 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$13 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var angle$3 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 	function advanceCab(world, car, input, obstacles = [], contacts = [], traction = 1, dimensions, tireContact, rideSurface) {
 		return stepCar(world, car, input, obstacles, traction, contacts, dimensions, 28, tireContact, rideSurface);
@@ -11174,7 +11174,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
 		const s = projection.s, velocity = Math.max(0, car.speed);
-		const look = clamp$9(4 + velocity * .62, 4, 16);
+		const look = clamp$13(4 + velocity * .62, 4, 16);
 		let speedLimit = cruiseSpeed;
 		for (const distance of [
 			4,
@@ -11185,7 +11185,7 @@ var FogCityDriveCore = (function(exports) {
 		]) {
 			const turn = Math.abs(angle$3(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
 			if (turn > .2) {
-				const cornerSpeed = clamp$9(7 / Math.sqrt(turn + .12), 3.5, 15);
+				const cornerSpeed = clamp$13(7 / Math.sqrt(turn + .12), 3.5, 15);
 				speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
 			}
 		}
@@ -11193,7 +11193,7 @@ var FogCityDriveCore = (function(exports) {
 		const remaining = destination.s - s;
 		const lane = laneOffset ?? route.lane(s);
 		const curb = route.nearest(destination.x, destination.z).d;
-		const near = clamp$9(1 - remaining / 34, 0, 1);
+		const near = clamp$13(1 - remaining / 34, 0, 1);
 		const offset = lane + (curb - lane) * near;
 		const bend = angle$3(route.at(s + look + 4).heading - route.at(s).heading);
 		const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
@@ -11201,7 +11201,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = target.x - car.x, dz = target.z - car.z;
 		const bearing = Math.atan2(dx, -dz);
 		const error = angle$3(bearing - car.heading);
-		const steer = clamp$9(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
+		const steer = clamp$13(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
 		const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
 		if (remaining < 50) speedLimit = Math.min(speedLimit, Math.sqrt(4.2 * Math.max(0, distance - 1)));
 		if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 && dx * Math.sin(car.heading) - dz * Math.cos(car.heading) < -1) {
@@ -11209,15 +11209,15 @@ var FogCityDriveCore = (function(exports) {
 			return {
 				throttle: car.speed > -1.55 ? -.45 : 0,
 				brake: car.speed > .7 ? 1 : 0,
-				steer: clamp$9(-reverseError * 1.6, -1, 1),
+				steer: clamp$13(-reverseError * 1.6, -1, 1),
 				actions: 0
 			};
 		}
 		if (distance < 1.8 || remaining < -.8) speedLimit = 0;
 		if (Math.abs(error) > .85) speedLimit = Math.min(speedLimit, 4);
 		return {
-			throttle: clamp$9((speedLimit - velocity) * .55, 0, 1),
-			brake: speedLimit === 0 ? 1 : clamp$9((velocity - speedLimit) * .32, 0, 1),
+			throttle: clamp$13((speedLimit - velocity) * .55, 0, 1),
+			brake: speedLimit === 0 ? 1 : clamp$13((velocity - speedLimit) * .32, 0, 1),
 			steer,
 			actions: 0
 		};
@@ -15073,9 +15073,9 @@ var FogCityDriveCore = (function(exports) {
 	var z0 = 1300.29;
 	var angle$2 = Math.atan2(47.59, 46.63);
 	var c = Math.cos(angle$2);
-	var s = Math.sin(angle$2);
+	var s$5 = Math.sin(angle$2);
 	function streetXZ(u, v) {
-		return [x0 + c * u + s * v, z0 + s * u - c * v];
+		return [x0 + c * u + s$5 * v, z0 + s$5 * u - c * v];
 	}
 	//#endregion
 	//#region waterfront/soma-streets/crossing.mjs
@@ -18525,7 +18525,7 @@ var FogCityDriveCore = (function(exports) {
 	];
 	Object.freeze({
 		id: "coit-viewer",
-		...toLocal$1(37.802478, -122.405743),
+		...toLocal$2(37.802478, -122.405743),
 		radius: 3
 	});
 	Object.freeze({
@@ -18665,7 +18665,7 @@ var FogCityDriveCore = (function(exports) {
 	* (v14; before, 0.6 s plus 0.025 s per m/s and a 9 m/s leap).
 	*/
 	function horizonS(speed) {
-		return clamp$11(1 + .05 * speed, 1, 2.5);
+		return clamp$15(1 + .05 * speed, 1, 2.5);
 	}
 	var DODGE_PROFILE = {
 		person: {
@@ -19031,7 +19031,7 @@ var FogCityDriveCore = (function(exports) {
 			while (i + 2 < route.length && route[i + 1].d <= dist) i++;
 			const a = route[i];
 			const b = route[i + 1];
-			const f = b.d > a.d ? clamp$11((dist - a.d) / (b.d - a.d), 0, 1) : 0;
+			const f = b.d > a.d ? clamp$15((dist - a.d) / (b.d - a.d), 0, 1) : 0;
 			const tx = a.tx + (b.tx - a.tx) * f;
 			const tz = a.tz + (b.tz - a.tz) * f;
 			const tl = Math.sqrt(tx * tx + tz * tz);
@@ -19284,7 +19284,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function leapShape(prof, dist) {
 		return {
-			dur: clamp$11(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
+			dur: clamp$15(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
 			peak: Math.min(prof.leapPeak, .2 + .45 * dist)
 		};
 	}
@@ -21187,14 +21187,14 @@ var FogCityDriveCore = (function(exports) {
 		wave: 1.9,
 		waveLoop: 1.59 / .62
 	});
-	var clamp$8 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$12 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/** The run's pace (m/s) with `d` metres still to go to the door: a run, a jog, then a slow step at the door. */
 	function eagerPace(d) {
 		if (!(d > 0)) return 0;
 		if (d >= LIVELY.slowFrom) return LIVELY.run;
 		if (d >= LIVELY.stopFrom) return LIVELY.jog + (LIVELY.run - LIVELY.jog) * (d - LIVELY.stopFrom) / (LIVELY.slowFrom - LIVELY.stopFrom);
 		const k = d / LIVELY.stopFrom;
-		return clamp$8(.9 + (LIVELY.jog - .9) * k * k, .9, LIVELY.jog);
+		return clamp$12(.9 + (LIVELY.jog - .9) * k * k, .9, LIVELY.jog);
 	}
 	/** The metres left along an approach path (waypoints [{x,z}]) from (x, z). */
 	function pathLeft(x, z, path) {
@@ -21421,13 +21421,13 @@ var FogCityDriveCore = (function(exports) {
 	var MAX_CROSSING = 24;
 	var LATERAL_MPS = .75;
 	var ACCEL$1 = 1.6;
-	function next(w) {
+	function next$2(w) {
 		let t = w.rng = w.rng + 1831565813 | 0;
 		t = Math.imul(t ^ t >>> 15, t | 1);
 		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
-	var range = (w, a, b) => a + (b - a) * next(w);
+	var range = (w, a, b) => a + (b - a) * next$2(w);
 	function hash$2(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
@@ -22024,7 +22024,7 @@ var FogCityDriveCore = (function(exports) {
 						w.mode = "pause";
 						w.timer = range(w, 2, 8);
 						w.v = 0;
-						if (next(w) < .5) w.lookOut = true;
+						if (next$2(w) < .5) w.lookOut = true;
 						else w.lookOut = false;
 					}
 				} else if (w.leader >= 0) {
@@ -23558,11 +23558,11 @@ var FogCityDriveCore = (function(exports) {
 	var angle = 9.15 * Math.PI / 180;
 	var clubOrigin = [-2448.5, -1345.2];
 	var C$4 = Math.cos(angle);
-	var S$1 = Math.sin(angle);
-	var clubWorld = (u, v) => [clubOrigin[0] + u * C$4 - v * S$1, clubOrigin[1] - u * S$1 - v * C$4];
+	var S$2 = Math.sin(angle);
+	var clubWorld = (u, v) => [clubOrigin[0] + u * C$4 - v * S$2, clubOrigin[1] - u * S$2 - v * C$4];
 	function clubLocal(x, z) {
 		const dx = x - clubOrigin[0], dz = z - clubOrigin[1];
-		return [C$4 * dx - S$1 * dz, -S$1 * dx - C$4 * dz];
+		return [C$4 * dx - S$2 * dz, -S$2 * dx - C$4 * dz];
 	}
 	var main = "201006.0001236";
 	var workshop = "201006.0155384";
@@ -25082,19 +25082,19 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/presidio-frontages/site.mjs
 	var T = Math.atan2(-1038.01 + 1028.25, -4840.27 + 4900.76);
 	var C$3 = Math.cos(T);
-	var S = Math.sin(T);
+	var S$1 = Math.sin(T);
 	Object.freeze({
 		radians: T,
 		cos: C$3,
-		sin: S
+		sin: S$1
 	});
 	/** Project frame (x, z) to the aligned frame [u, v]. */
-	var toUV = (x, z) => [x * C$3 + z * S, -x * S + z * C$3];
+	var toUV = (x, z) => [x * C$3 + z * S$1, -x * S$1 + z * C$3];
 	/** Aligned frame (u, v) to the project frame [x, z]. */
-	var fromUV = (u, v) => [u * C$3 - v * S, u * S + v * C$3];
+	var fromUV = (u, v) => [u * C$3 - v * S$1, u * S$1 + v * C$3];
 	Object.freeze({
-		east: Math.atan2(C$3, -S),
-		south: Math.atan2(-S, -C$3)
+		east: Math.atan2(C$3, -S$1),
+		south: Math.atan2(-S$1, -C$3)
 	});
 	var r2 = (v) => Math.round(v * 100) / 100;
 	Object.freeze({
@@ -25475,306 +25475,6 @@ var FogCityDriveCore = (function(exports) {
 			route,
 			markings: sideCurbMarkings(slice)
 		});
-	}
-	//#endregion
-	//#region visionos/core/slice-traffic.mjs
-	/**
-	* The traffic of a slice that carries a `traffic` record, on the slice's restored world and route:
-	* { traffic (createTraffic's: vehicles, reset, nearby, update), intersections (controls, forRoute) }.
-	* Null for a slice without the record.
-	*/
-	function restoreTraffic(slice, world, route) {
-		const record = slice.traffic;
-		if (!record) return null;
-		const streets = {
-			...slice.roads,
-			nodes: record.roads.nodes,
-			edges: record.roads.edges
-		};
-		const intersections = makeIntersections(streets, { signals: record.signals }, { junctions: [...slice.markings?.junctions ?? [], ...record.junctions] }, { stopSigns: record.stopSigns.map((id) => ({ id })) });
-		const traffic = createTraffic(world, route, streets, intersections);
-		if (traffic.vehicles.length !== record.cars) throw Error(`the slice's streets give ${traffic.vehicles.length} traffic cars, its record says ${record.cars}`);
-		return {
-			traffic,
-			intersections
-		};
-	}
-	//#endregion
-	//#region waterfront/streetcar/layout.mjs
-	var SPEC = Object.freeze({
-		/** Standard gauge, as on every Muni rail line except the cable cars. */
-		gauge: 1.435,
-		/** Distance between the two track centres: an approximation (11 ft 2 in), see README. */
-		trackCentres: 3.4,
-		/** The trackway slab reaches just under the northbound median curb strip. */
-		slabEast: -9.6,
-		/** Rail top above the drawn ground: the asphalt ribbon is 0.20 above it (src/render/tile-geometry.ts ROAD_LIFT). */
-		railLift: .209,
-		/** The concrete trackway slab sits just under the rail heads. */
-		slabLift: .205,
-		/**
-		* Proportions of Muni's own double-ended PCC cars ("Big Ten" class, St. Louis Car Co. 1948,
-		* car 1006): 50 ft 5 in long, 9 ft 0 in wide, 10 ft 1 in high, 40,140 lb empty, St. Louis
-		* B-3 trucks (Market Street Railway fleet page). Truck centres, wheelbase and floor height
-		* are approximations for that body.
-		*/
-		car: Object.freeze({
-			length: 15.37,
-			width: 2.74,
-			/** Rail to roof crown (without poles). */
-			height: 3.07,
-			truckCentres: 7.3,
-			wheelbase: 1.93,
-			wheelDiameter: .66,
-			floor: .85,
-			/** 18.2 t empty plus a light load, kg (the brief asks for 19 to 21 metric tons). */
-			mass: 2e4
-		})
-	});
-	var LAYOUT = Object.freeze({
-		/** Reference line: the northbound carriageway the cab drives (DataSF 3psu-pn9h). */
-		edge: "c12553201",
-		/**
-		* Fillet radius used to round the reference polyline's 3.9 degree bend at a = 117. Small
-		* enough that the fillet moves the tracks under 6 cm from the curb strip's polyline.
-		*/
-		fillet: 120,
-		/**
-		* Track centres. The northbound median curb strip ends 9.70 m left of the centreline
-		* (half of the 14.7 m carriageway plus the 2.35 m strip, waterfront/curbs.mjs). The
-		* northbound car body then clears the strip's face by 33 cm on the straight and by at
-		* least 8 cm where its rear end swings out at the start of a crossover.
-		*/
-		nb: -11.4,
-		sb: -14.8,
-		/**
-		* Track ends (bumpers). South: 2.5 m clear of the Don Chee Way junction patch
-		* (street-markings.json n54151000). North: 3 m before the northbound median curb strip
-		* swings across the median into the Washington St node (route metre 393), and 7 m before
-		* the cab's guide line leaves the carriageway for that node (route metre 397).
-		*/
-		south: 86,
-		north: 390,
-		/** Each crossover is a cosine S-curve over this length (minimum radius 77 m). */
-		crossoverLength: 36,
-		/** Crossover start (south end, on the northbound track); both slope from nb (south) to sb (north). */
-		crossovers: Object.freeze({
-			south: 166,
-			north: 325
-		}),
-		/**
-		* Stub terminals, car centre positions. Each car arrives over the crossover onto the
-		* departure track, stops at the platform, changes ends and leaves the other way.
-		* South: the northbound track beside the median curb strip, at the Ferry Building
-		* (SFMTA stops s7283 and s4513, "The Embarcadero", a = 163 and 157).
-		* North: the southbound track at the Washington St southbound stop (SFMTA s4534, a = 373).
-		*/
-		terminals: Object.freeze({
-			south: Object.freeze({
-				a: 150,
-				stops: Object.freeze(["s7283", "s4513"]),
-				name: "Ferry Building",
-				platform: "curb"
-			}),
-			north: Object.freeze({
-				a: 372,
-				stops: Object.freeze(["s4534"]),
-				name: "Washington St",
-				platform: "island"
-			})
-		}),
-		/** The Washington St boarding island, west of the southbound track. */
-		island: Object.freeze({
-			a0: 363,
-			a1: 383,
-			inner: -16.25,
-			outer: -18.75,
-			height: .16
-		}),
-		/**
-		* Overhead: bracket-arm poles west of the southbound track, outside every drivable lane.
-		* Spaced about 30 m, moved where a street tree stands within 4.5 m (street-trees.json rows
-		* at a = 116 to 160 and 247 to 300, d = -20 to -23). The pole at a = 368.5 stands on the
-		* boarding island's back edge.
-		*/
-		poles: Object.freeze({
-			offset: -18.05,
-			at: Object.freeze([
-				94,
-				129,
-				155,
-				185.5,
-				216,
-				251.5,
-				277.6,
-				307.5,
-				338,
-				368.5
-			]),
-			wire: 5.6,
-			arm: 6.25
-		})
-	});
-	var SERVICE = Object.freeze({
-		/** About 25 mph: an approximation for a historic car in a reserved median. */
-		lineSpeed: 11.2,
-		/** Through a crossover (trailing or facing), about 10 mph. */
-		crossoverSpeed: 4.5,
-		accel: 1.3,
-		/** Service braking plan, and the most the controller may use (track brakes). */
-		brake: 1.2,
-		emergency: 3,
-		/** Terminal dwell after the doors open, and door travel time, seconds. */
-		dwell: 17,
-		doorTime: 1.6,
-		/** Opening state: both cars stand at their terminals with this much dwell left. */
-		firstDeparture: 5,
-		/** Stand-off kept from anything ahead on the active rails. */
-		standoff: 2,
-		/** A vehicle's predicted position counts this far ahead in time, seconds. */
-		lookahead: Object.freeze([
-			0,
-			.8,
-			1.6,
-			2.4
-		])
-	});
-	Object.freeze([
-		"Track route and direction: SFMTA Muni Simple Routes F-in / F-out via DataSF 9exe-acju (public/tiles/sf/muni.json), ODC PDDL 1.0.",
-		"Stops: SFMTA Muni Stops via DataSF i28k-bkz6 (muni.json stops s7283, s4513, s4534), ODC PDDL 1.0.",
-		"Median and carriageways: DataSF street centrelines 3psu-pn9h (roads.json), as drawn by the game (curbs.mjs, neighborhood-curbs.mjs, street-markings.json).",
-		"Lateral check: USDA FSA NAIP orthophoto from the USGS National Map ImageServer USGSNAIPImagery, public domain (not shipped).",
-		"Car proportions: Market Street Railway, Muni car 1006 specifications (streetcar.org), read 2026-11-26. The geometry is original."
-	]);
-	//#endregion
-	//#region waterfront/streetcar/riders/platforms.mjs
-	var C$2 = SPEC.car;
-	var HW$2 = C$2.width / 2;
-	var K$1 = (C$2.length - .3) / 14;
-	/** model.js DOORS[0] (front right) and DOORS[1] (centre right): opening centre (model z) and half width. */
-	var DOOR_TABLE = Object.freeze([Object.freeze({
-		lz: -4.7 * K$1,
-		half: .6 * K$1
-	}), Object.freeze({
-		lz: 0,
-		half: .62 * K$1
-	})]);
-	/** A body whose centre is this far inside the car's side wall is entirely within the body. */
-	var HIDE_INSET = .32;
-	/** Inside the car: the floor above the rail top (layout.mjs SPEC.car.floor). */
-	var FLOOR$1 = C$2.floor;
-	/** The island's drawn top above the rail-top surface (track-view.js: slab lift then the island height). */
-	var ISLAND_TOP = LAYOUT.island.height - (SPEC.railLift - SPEC.slabLift);
-	/** Stone top above the collider ground (curbs.mjs CURB_BASE_LIFT + CURB_HEIGHT). */
-	var STRIP_TOP = .225 + CURB_HEIGHT;
-	var row = (a0, step, count, d) => Array.from({ length: count }, (_, i) => [+(a0 + i * step).toFixed(3), d]);
-	/**
-	* Each platform. Lanes and slots are (a, d). `band` is the lateral range a body centre keeps
-	* while it is on the platform: 0.45 m from a traffic face, 0.40 m from the track edge. Only a
-	* rider crossing an open door's corridor goes past `band` toward the track.
-	*/
-	var PLATFORMS = Object.freeze({
-		south: Object.freeze({
-			id: "south",
-			name: "Ferry Building",
-			kind: "strip",
-			terminalA: LAYOUT.terminals.south.a,
-			departLeg: "nb",
-			arriveLeg: "sb",
-			track: LAYOUT.nb,
-			platSign: 1,
-			edge: LAYOUT.nb + HW$2 + .33,
-			band: Object.freeze([-9.3, -7.8]),
-			along: Object.freeze([87, 232]),
-			boardDoor: 0,
-			alightDoor: 1,
-			laneIn: -7.82,
-			laneOut: -8.36,
-			queueLane: -8.36,
-			portal: 96,
-			portalDir: -1,
-			watch: 1,
-			far: Object.freeze({
-				portal: 230,
-				dir: 1,
-				laneIn: -8.36,
-				laneOut: -7.82
-			}),
-			queue: Object.freeze([
-				[0, -9.28],
-				[.8, -9.2],
-				[1.55, -9.2],
-				[2.3, -9.2],
-				[3.05, -9.2]
-			]),
-			slots: Object.freeze([...row(159.2, .8, 10, -8.9), ...row(159.6, .8, 10, -9.28)].sort((p, q) => p[0] - q[0])),
-			cluster: Object.freeze([...row(89, .8, 4, -8.55), ...row(89.4, .8, 4, -9.1)]),
-			target: 11
-		}),
-		north: Object.freeze({
-			id: "north",
-			name: "Washington St",
-			kind: "island",
-			terminalA: LAYOUT.terminals.north.a,
-			departLeg: "sb",
-			arriveLeg: "nb",
-			track: LAYOUT.sb,
-			platSign: -1,
-			edge: LAYOUT.island.inner,
-			band: Object.freeze([-18.3, -16.65]),
-			along: Object.freeze([363.9, 382.1]),
-			boardDoor: 1,
-			alightDoor: 0,
-			laneIn: -17.64,
-			laneOut: -18.22,
-			queueLane: -17.64,
-			portal: 381.6,
-			portalDir: 1,
-			watch: -1,
-			far: null,
-			queue: Object.freeze([
-				[0, -16.67],
-				[.8, -16.85],
-				[1.6, -16.85],
-				[2.4, -16.85],
-				[3.1, -16.85]
-			]),
-			slots: Object.freeze([...row(375.9, .8, 4, -16.75), ...row(376.3, .8, 4, -17.15)].sort((p, q) => p[0] - q[0])),
-			cluster: Object.freeze([...row(379.8, .75, 3, -16.8), ...row(380.15, .75, 3, -17.3)]),
-			target: 6
-		})
-	});
-	/** Model-z door centre to frame a, for a car standing at the platform (departure leg heading). */
-	var doorA = (p, i, carA = p.terminalA) => carA - (p.departLeg === "nb" ? 1 : -1) * DOOR_TABLE[i].lz;
-	/** The car's side wall on the platform side (d), for a platform. */
-	var wallD = (p) => p.track + p.platSign * HW$2;
-	/** How far a point at d is inside the car's side wall (negative outside, on the platform side). */
-	var insetOf = (p, d) => p.platSign * (wallD(p) - d);
-	/**
-	* Absolute stone top of the drawn curb strips at (x, z), or null off the stone. Same formula as
-	* curbs.mjs curbGeometry (each segment's top is linear between its kerb and outer samples).
-	*/
-	function stoneTop(segments) {
-		const CELL = 8, grid = /* @__PURE__ */ new Map(), key = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
-		for (const seg of segments) {
-			const xs = [
-				seg.a.x,
-				seg.b.x,
-				seg.a.x + seg.a.nx * seg.width,
-				seg.b.x + seg.b.nx * seg.width
-			], zs = [
-				seg.a.z,
-				seg.b.z,
-				seg.a.z + seg.a.nz * seg.width,
-				seg.b.z + seg.b.nz * seg.width
-			];
-			for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) {
-				const k = i + "," + j, bin = grid.get(k);
-				if (bin) bin.push(seg);
-				else grid.set(k, [seg]);
-			}
-		}
-		return (x, z) => stoneTopIn(grid.get(key(x, z)), x, z);
 	}
 	var landmarks_default = {
 		version: 1,
@@ -26745,11 +26445,23 @@ var FogCityDriveCore = (function(exports) {
 		Object.freeze(["n23592000", "South Beach Harbor"])
 	]);
 	Number.isFinite;
+	var dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+	/** Unit direction a->b and its left normal (the bay side for south-going lines). */
+	function frame(a, b) {
+		const L = dist(a, b) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
+		return {
+			L,
+			dx,
+			dz,
+			nx: dz,
+			nz: -dx
+		};
+	}
 	/** The Ferry Building placement from content/landmarks.json: origin, rotation and its model->world map. */
 	function ferryTransform(doc = landmarks_default) {
 		const e = (doc?.landmarks ?? []).find((l) => l.id === "ferry-building");
 		if (!e) return null;
-		const o = toLocal$1(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+		const o = toLocal$2(e.lat, e.lon), th = -e.headingDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
 		return {
 			x: o.x,
 			z: o.z,
@@ -26998,305 +26710,156 @@ var FogCityDriveCore = (function(exports) {
 			tireHeight
 		};
 	}
-	Object.freeze([
-		"surface",
-		"route",
-		"world",
-		"curbs",
-		"traffic"
-	]);
-	Object.freeze(["frame", "band"]);
-	var SPECIAL = Object.freeze({
-		undefined: void 0,
-		NaN: NaN,
-		Infinity: Infinity,
-		"-Infinity": -Infinity,
-		"-0": -0
-	});
-	/** The data encodeGraph wrote, made anew; `attach(name, argument)` gives what stands at a marker. */
-	function decodeGraph(doc, attach = () => void 0) {
-		const defs = /* @__PURE__ */ new Map();
-		const fill = (body, out) => {
-			if (Array.isArray(body)) for (const e of body) out.push(walk(e));
-			else for (const k of Object.keys(body)) out[k] = walk(body[k]);
-			return out;
-		};
-		const walk = (v) => {
-			if (v === null || typeof v !== "object") return v;
-			if (Array.isArray(v)) return fill(v, []);
-			if ("$v" in v) return SPECIAL[v.$v];
-			if ("$ref" in v) return defs.get(v.$ref);
-			if ("$def" in v) {
-				const out = Array.isArray(v.$) ? [] : {};
-				defs.set(v.$def, out);
-				return fill(v.$, out);
-			}
-			for (const k of Object.keys(v)) if (k.startsWith("$")) return attach(k, v[k]);
-			return fill(v, {});
-		};
-		return walk(doc);
-	}
-	/**
-	* The tops of the decks people walk on, where the record gives them: its lattice's nearest point
-	* (rows of [iz, ix, top, count, top, count, ...] at `cell` m: from ix on, `count` points in a row
-	* at each top), else null. The game asks its south waterfront (south-waterfront/index.js
-	* deckHeight), which is part of its page; the exporter read that every `cell` m.
-	*/
-	function deckLattice(decks) {
-		const rows = /* @__PURE__ */ new Map(), cell = decks?.cell ?? 1;
-		for (const [iz, ix, ...runs] of decks?.rows ?? []) {
-			let length = 0;
-			for (let k = 1; k < runs.length; k += 2) length += runs[k];
-			if (!rows.has(iz)) rows.set(iz, []);
-			rows.get(iz).push({
-				from: ix,
-				to: ix + length,
-				runs
-			});
-		}
-		return (x, z) => {
-			const row = rows.get(Math.round(z / cell));
-			if (!row) return null;
-			const ix = Math.round(x / cell);
-			for (const { from, to, runs } of row) {
-				if (ix < from || ix >= to) continue;
-				for (let k = 0, at = from; k < runs.length; k += 2) {
-					at += runs[k + 1];
-					if (ix < at) return runs[k];
-				}
-			}
-			return null;
-		};
-	}
-	/** A track's walking band from the record: a strip's one band, or a plaza's band at each whole metre from `from`. */
-	function bandOf(entry) {
-		if (entry.strip) {
-			const band = entry.strip;
-			return () => band;
-		}
-		const { from, table } = entry.plaza;
-		return (s) => table[Math.max(0, Math.min(table.length - 1, Math.round(s) - from))];
-	}
-	function checkPeople(source, slice) {
-		const record = typeof source === "string" ? JSON.parse(source) : source;
-		if (record?.format !== "fog-city-vision-people") throw Error("not a Fog City vision people record");
-		if (record.formatVersion !== 1) throw Error(`people format ${record.formatVersion}, this core reads 1`);
-		if (slice && record.slice !== slice.sliceId) throw Error(`the people are those of ${record.slice}, the drive is ${slice.sliceId}`);
-		return record;
-	}
-	var FINE_M = 2;
-	var FINE_OFF = 32768;
-	var fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
-	/**
-	* The route kerbs' contact (street-fixes trimJunctionCurbs: the highest strip, by curbs.mjs
-	* binHeight, among those the point's 16 m cell holds), answered from 2 m cells. A walker's step
-	* asks it some two thousand times a tick on Marina Blvd (crowd.mjs stripEnds), and without a JIT
-	* most of that went on strips of the cell that lie nowhere near the point.
-	*
-	* The answer is the game's own number: a small cell holds the strips of its 16 m cell (put there
-	* by the game's own rule, which a drift guard holds) that can be above the road anywhere in it,
-	* and the game's binHeight reads them. A strip is above the road only within its two faces'
-	* bevels and its ends' slack (curbs.mjs segmentHeight): the box taken for it here is that reach,
-	* measured square to the strip with its mitred normals allowed for, and a little more.
-	*/
-	function quickContact(segments) {
-		const bins = /* @__PURE__ */ new Map();
-		const floor = Math.floor;
-		for (const seg of segments) {
-			const { a, b, dx, dz, len } = seg;
-			const reach = seg.width + CURB_BEVEL;
-			const x0 = floor((Math.min(a.x, b.x) - reach) / 16), x1 = floor((Math.max(a.x, b.x) + reach) / 16);
-			const z0 = floor((Math.min(a.z, b.z) - reach) / 16), z1 = floor((Math.max(a.z, b.z) + reach) / 16);
-			const mx = -dz / len, mz = dx / len, slack = CURB_ALONG_SLACK + .001;
-			const lean0 = (a.nx + (b.nx - a.nx) * -slack) * mx + (a.nz + (b.nz - a.nz) * -slack) * mz;
-			const lean1 = (a.nx + (b.nx - a.nx) * (1 + slack)) * mx + (a.nz + (b.nz - a.nz) * (1 + slack)) * mz;
-			const lean = Math.min(Math.abs(lean0), Math.abs(lean1));
-			const everywhere = !(lean0 * lean1 > 0) || !(lean > .2) || !Number.isFinite(lean);
-			const side = (seg.width + CURB_BEVEL) / lean + .05;
-			let bx0 = -Infinity, bx1 = Infinity, bz0 = -Infinity, bz1 = Infinity;
-			if (!everywhere) {
-				bx0 = bz0 = Infinity;
-				bx1 = bz1 = -Infinity;
-				for (const t of [-slack, 1 + slack]) for (const q of [-side, side]) {
-					const x = a.x + dx * t + mx * q, z = a.z + dz * t + mz * q;
-					bx0 = Math.min(bx0, x);
-					bx1 = Math.max(bx1, x);
-					bz0 = Math.min(bz0, z);
-					bz1 = Math.max(bz1, z);
-				}
-				bx0 -= .05;
-				bx1 += .05;
-				bz0 -= .05;
-				bz1 += .05;
-			}
-			for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-				const fx0 = Math.max(cx * 8, floor(bx0 / FINE_M)), fx1 = Math.min(cx * 8 + 8 - 1, floor(bx1 / FINE_M));
-				const fz0 = Math.max(cz * 8, floor(bz0 / FINE_M)), fz1 = Math.min(cz * 8 + 8 - 1, floor(bz1 / FINE_M));
-				for (let ix = fx0; ix <= fx1; ix++) for (let iz = fz0; iz <= fz1; iz++) {
-					const key = fineKey(ix, iz), bin = bins.get(key);
-					if (bin) bin.push(seg);
-					else bins.set(key, [seg]);
-				}
-			}
-		}
-		const contact = (x, z) => {
-			const bin = bins.get(fineKey(floor(x / FINE_M), floor(z / FINE_M)));
-			return bin === void 0 ? 0 : binHeight(bin, x, z);
-		};
-		contact.cells = bins.size;
-		return contact;
-	}
-	/**
-	* The crowd of a record over a drive's own world, route and route kerbs. Returns
-	* { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
-	* each call; surface, world, curbs: what that state holds; deckAt }.
-	* `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
-	*/
-	function restorePeople(source, { slice, world, route, curbs, whole = false }) {
-		const record = checkPeople(source, slice);
-		if (Math.abs(record.route.length - route.length) > 1e-6) throw Error("the people were made for another route");
-		const more = new Map(whole ? [] : (record.buildings ?? []).map((entry) => [entry.tile, entry.buildings]));
-		let crowdWorld = world;
-		if (more.size) {
-			const tiles = world.tiles.map((t) => more.has(t.tileId) ? {
-				...t,
-				buildings: [...t.buildings, ...more.get(t.tileId)]
-			} : t);
-			if (tiles.filter((t) => more.has(t.tileId)).length !== more.size) throw Error("the people record names a tile the slice does not have");
-			const built = buildWorld(tiles);
-			crowdWorld = {
-				...world,
-				tiles: built.tiles,
-				groundIndex: built.groundIndex,
-				cells: built.cells,
-				cellBoxes: built.cellBoxes,
-				tileGround: built.tileGround
-			};
-		}
-		const deckAt = deckLattice(record.decks);
-		const ground = (x, z) => roadGround(world, x, z);
-		const kerb = whole ? curbs.contact : quickContact(curbs.segments);
-		const composite = {
-			...curbs,
-			contact(x, z) {
-				const curb = kerb(x, z);
-				const deck = deckAt(x, z);
-				return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
-			}
-		};
-		const curbTop = stoneTop(curbs.segments);
-		const forecourt = createForecourt(curbs, (x, z) => meshGroundHeight(world, x, z), curbTop);
-		const surface = makeSurface(crowdWorld, composite, curbTop, forecourt.height, deckAt);
-		const frames = /* @__PURE__ */ new Map();
-		const frameOf = ([id, side]) => {
-			const key = id + ":" + side;
-			if (!frames.has(key)) {
-				const area = AREAS.find((a) => a.id === id);
-				if (!area) throw Error("the people record names a stretch the game does not have: " + id);
-				frames.set(key, makeFrame(route, area.s[0] - 30, area.s[1] + 30, side));
-			}
-			return frames.get(key);
-		};
-		const bands = record.bands.map(bandOf);
-		function fresh(traffic = []) {
-			const held = {
-				surface,
-				route,
-				world: crowdWorld,
-				curbs: composite,
-				traffic
-			};
-			return decodeGraph(record.state, (name, argument) => {
-				if (name === "$attach") return held[argument];
-				if (name === "$frame") return frameOf(argument);
-				if (name === "$band") return bands[argument];
-				throw Error("the people record has a marker this core does not know: " + name);
-			});
-		}
-		const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);
-		return {
-			record,
-			fresh,
-			crosswalks,
-			surface,
-			world: crowdWorld,
-			curbs: composite,
-			deckAt,
-			curbTop,
-			forecourt
-		};
-	}
-	/**
-	* The people at the crosswalks of a record (its `crosswalks`: export-people.mjs), on the drive's
-	* signals (`intersections`: its controls): the game's own createCrosswalks, with its step and its
-	* reset, walking the people the game made on its whole city. createCrosswalks finds each site and
-	* each walker's path from the route's signals, the junctions' markings and what stands round them
-	* (buildings, props, kerbs, the roadside), which the slice has not all of; so it is asked for none
-	* here (a route with no rules makes no one), the record's sites and people are put in its lists,
-	* and its reset stands each where its own startPerson does. Its step reads only the signals.
-	*/
-	function restoreCrosswalks(entry, intersections) {
-		if (!entry || !intersections) return null;
-		const made = createCrosswalks({
-			world: null,
-			route: null,
-			curbs: null,
-			markings: { junctions: [] },
-			roadside: null,
-			low: Boolean(entry.low),
-			intersections: {
-				forRoute: () => [],
-				controls: intersections.controls
-			}
-		});
-		if (made.people.length || made.sites.length) throw Error("createCrosswalks made people of no rules: follow it in visionos/core/people.mjs");
-		const sites = entry.sites.map((site) => ({
-			node: site.node,
-			edge: site.edge,
-			s: site.s
-		}));
-		made.sites.push(...sites);
-		for (const w of entry.people) {
-			if (!sites[w.site]) throw Error("a walker at a crosswalk has a site the record does not have");
-			made.people.push({
-				id: w.id,
-				site: sites[w.site],
-				path: w.path,
-				pace: w.pace
-			});
-		}
-		made.reset();
-		return made;
-	}
 	//#endregion
-	//#region src/render/human-motion.ts
-	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
-	function ease(u) {
-		return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
-	}
-	/**
-	* Where to draw a body the override has just moved, relative to where the sim has it: from
-	* where it was (sx, sz) to where it is (tx, tz), eased over the leap's ticks. `alpha` is the
-	* fraction of a tick since the state the dodge comes from. Fills `out` with the offset to add to
-	* the sim's position (0, 0 for anything but an override's leap, or once it is over); y is never
-	* touched. When the leap is too long to draw at OVERRIDE_DRAW_MPS over its ticks (never in
-	* practice: the sim gives a leap the ticks it needs, dodge.ts leapShape), it is drawn where it is.
-	*/
-	function leapDrawOffset(dodge, alpha, out) {
-		out.x = 0;
-		out.z = 0;
-		if (!dodge || !dodge.leap || dodge.phase !== "dive" || dodge.dur <= 0) return out;
-		const dx = dodge.sx - dodge.tx;
-		const dz = dodge.sz - dodge.tz;
-		if (Math.sqrt(dx * dx + dz * dz) * 1.5 > 6 * (dodge.dur / 60) + 1e-9) return out;
-		const k = 1 - ease((dodge.t + alpha) / dodge.dur);
-		out.x = dx * k;
-		out.z = dz * k;
-		return out;
-	}
+	//#region waterfront/streetcar/layout.mjs
+	var SPEC = Object.freeze({
+		/** Standard gauge, as on every Muni rail line except the cable cars. */
+		gauge: 1.435,
+		/** Distance between the two track centres: an approximation (11 ft 2 in), see README. */
+		trackCentres: 3.4,
+		/** The trackway slab reaches just under the northbound median curb strip. */
+		slabEast: -9.6,
+		/** Rail top above the drawn ground: the asphalt ribbon is 0.20 above it (src/render/tile-geometry.ts ROAD_LIFT). */
+		railLift: .209,
+		/** The concrete trackway slab sits just under the rail heads. */
+		slabLift: .205,
+		/**
+		* Proportions of Muni's own double-ended PCC cars ("Big Ten" class, St. Louis Car Co. 1948,
+		* car 1006): 50 ft 5 in long, 9 ft 0 in wide, 10 ft 1 in high, 40,140 lb empty, St. Louis
+		* B-3 trucks (Market Street Railway fleet page). Truck centres, wheelbase and floor height
+		* are approximations for that body.
+		*/
+		car: Object.freeze({
+			length: 15.37,
+			width: 2.74,
+			/** Rail to roof crown (without poles). */
+			height: 3.07,
+			truckCentres: 7.3,
+			wheelbase: 1.93,
+			wheelDiameter: .66,
+			floor: .85,
+			/** 18.2 t empty plus a light load, kg (the brief asks for 19 to 21 metric tons). */
+			mass: 2e4
+		})
+	});
+	var LAYOUT = Object.freeze({
+		/** Reference line: the northbound carriageway the cab drives (DataSF 3psu-pn9h). */
+		edge: "c12553201",
+		/**
+		* Fillet radius used to round the reference polyline's 3.9 degree bend at a = 117. Small
+		* enough that the fillet moves the tracks under 6 cm from the curb strip's polyline.
+		*/
+		fillet: 120,
+		/**
+		* Track centres. The northbound median curb strip ends 9.70 m left of the centreline
+		* (half of the 14.7 m carriageway plus the 2.35 m strip, waterfront/curbs.mjs). The
+		* northbound car body then clears the strip's face by 33 cm on the straight and by at
+		* least 8 cm where its rear end swings out at the start of a crossover.
+		*/
+		nb: -11.4,
+		sb: -14.8,
+		/**
+		* Track ends (bumpers). South: 2.5 m clear of the Don Chee Way junction patch
+		* (street-markings.json n54151000). North: 3 m before the northbound median curb strip
+		* swings across the median into the Washington St node (route metre 393), and 7 m before
+		* the cab's guide line leaves the carriageway for that node (route metre 397).
+		*/
+		south: 86,
+		north: 390,
+		/** Each crossover is a cosine S-curve over this length (minimum radius 77 m). */
+		crossoverLength: 36,
+		/** Crossover start (south end, on the northbound track); both slope from nb (south) to sb (north). */
+		crossovers: Object.freeze({
+			south: 166,
+			north: 325
+		}),
+		/**
+		* Stub terminals, car centre positions. Each car arrives over the crossover onto the
+		* departure track, stops at the platform, changes ends and leaves the other way.
+		* South: the northbound track beside the median curb strip, at the Ferry Building
+		* (SFMTA stops s7283 and s4513, "The Embarcadero", a = 163 and 157).
+		* North: the southbound track at the Washington St southbound stop (SFMTA s4534, a = 373).
+		*/
+		terminals: Object.freeze({
+			south: Object.freeze({
+				a: 150,
+				stops: Object.freeze(["s7283", "s4513"]),
+				name: "Ferry Building",
+				platform: "curb"
+			}),
+			north: Object.freeze({
+				a: 372,
+				stops: Object.freeze(["s4534"]),
+				name: "Washington St",
+				platform: "island"
+			})
+		}),
+		/** The Washington St boarding island, west of the southbound track. */
+		island: Object.freeze({
+			a0: 363,
+			a1: 383,
+			inner: -16.25,
+			outer: -18.75,
+			height: .16
+		}),
+		/**
+		* Overhead: bracket-arm poles west of the southbound track, outside every drivable lane.
+		* Spaced about 30 m, moved where a street tree stands within 4.5 m (street-trees.json rows
+		* at a = 116 to 160 and 247 to 300, d = -20 to -23). The pole at a = 368.5 stands on the
+		* boarding island's back edge.
+		*/
+		poles: Object.freeze({
+			offset: -18.05,
+			at: Object.freeze([
+				94,
+				129,
+				155,
+				185.5,
+				216,
+				251.5,
+				277.6,
+				307.5,
+				338,
+				368.5
+			]),
+			wire: 5.6,
+			arm: 6.25
+		})
+	});
+	var SERVICE = Object.freeze({
+		/** About 25 mph: an approximation for a historic car in a reserved median. */
+		lineSpeed: 11.2,
+		/** Through a crossover (trailing or facing), about 10 mph. */
+		crossoverSpeed: 4.5,
+		accel: 1.3,
+		/** Service braking plan, and the most the controller may use (track brakes). */
+		brake: 1.2,
+		emergency: 3,
+		/** Terminal dwell after the doors open, and door travel time, seconds. */
+		dwell: 17,
+		doorTime: 1.6,
+		/** Opening state: both cars stand at their terminals with this much dwell left. */
+		firstDeparture: 5,
+		/** Stand-off kept from anything ahead on the active rails. */
+		standoff: 2,
+		/** A vehicle's predicted position counts this far ahead in time, seconds. */
+		lookahead: Object.freeze([
+			0,
+			.8,
+			1.6,
+			2.4
+		])
+	});
+	Object.freeze([
+		"Track route and direction: SFMTA Muni Simple Routes F-in / F-out via DataSF 9exe-acju (public/tiles/sf/muni.json), ODC PDDL 1.0.",
+		"Stops: SFMTA Muni Stops via DataSF i28k-bkz6 (muni.json stops s7283, s4513, s4534), ODC PDDL 1.0.",
+		"Median and carriageways: DataSF street centrelines 3psu-pn9h (roads.json), as drawn by the game (curbs.mjs, neighborhood-curbs.mjs, street-markings.json).",
+		"Lateral check: USDA FSA NAIP orthophoto from the USGS National Map ImageServer USGSNAIPImagery, public domain (not shipped).",
+		"Car proportions: Market Street Railway, Muni car 1006 specifications (streetcar.org), read 2026-11-26. The geometry is original."
+	]);
 	//#endregion
 	//#region waterfront/streetcar/alignment.mjs
-	var clamp$7 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$11 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/** Compass heading of a tangent (radians clockwise from north, north is -z). */
 	var headingOf = (tx, tz) => Math.atan2(tx, -tz);
 	var rotate = (x, z, a) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
@@ -27356,7 +26919,7 @@ var FogCityDriveCore = (function(exports) {
 				base += prims[k].length;
 				k++;
 			}
-			const p = prims[k], u = clamp$7(a - base, 0, p.length);
+			const p = prims[k], u = clamp$11(a - base, 0, p.length);
 			if (p.kind === "line") {
 				const f = p.length ? u / p.length : 0, dx = p.b[0] - p.a[0], dz = p.b[1] - p.a[1], l = Math.hypot(dx, dz) || 1;
 				out.x[i] = p.a[0] + dx * f;
@@ -27376,7 +26939,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Reference frame point at distance a (linear between samples). */
 	function framePoint(ref, a) {
-		const n = ref.a.length, f = clamp$7(a / ref.length, 0, 1) * (n - 1), i = Math.min(n - 2, Math.floor(f)), t = f - i;
+		const n = ref.a.length, f = clamp$11(a / ref.length, 0, 1) * (n - 1), i = Math.min(n - 2, Math.floor(f)), t = f - i;
 		const tx = ref.tx[i] + (ref.tx[i + 1] - ref.tx[i]) * t, tz = ref.tz[i] + (ref.tz[i + 1] - ref.tz[i]) * t, l = Math.hypot(tx, tz) || 1;
 		return {
 			x: ref.x[i] + (ref.x[i + 1] - ref.x[i]) * t,
@@ -27414,7 +26977,7 @@ var FogCityDriveCore = (function(exports) {
 		let a = ref.a[bi];
 		for (let it = 0; it < 4; it++) {
 			const p = framePoint(ref, a);
-			a = clamp$7(a + (x - p.x) * p.tx + (z - p.z) * p.tz, 0, ref.length);
+			a = clamp$11(a + (x - p.x) * p.tx + (z - p.z) * p.tz, 0, ref.length);
 		}
 		const p = framePoint(ref, a);
 		return {
@@ -27424,7 +26987,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Lateral offset of a crossover at fraction t (0 at its south end on nb, 1 at its north end on sb). */
 	function crossoverOffset(t) {
-		const f = clamp$7(t, 0, 1);
+		const f = clamp$11(t, 0, 1);
 		return LAYOUT.nb + (LAYOUT.sb - LAYOUT.nb) * (1 - Math.cos(Math.PI * f)) / 2;
 	}
 	/**
@@ -27486,7 +27049,7 @@ var FogCityDriveCore = (function(exports) {
 			heading: headingOf(tx / l, tz / l),
 			a: path.a[i] + (path.a[j] - path.a[i]) * t,
 			d: path.d[i] + (path.d[j] - path.d[i]) * t,
-			s: clamp$7(s, 0, path.length)
+			s: clamp$11(s, 0, path.length)
 		};
 	}
 	/** Arc length on a path where its frame distance first reaches a. */
@@ -27517,14 +27080,14 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < na; i++) for (let j = 0; j < nd; j++) {
 			let sum = 0, count = 0;
 			for (let di = -3; di <= 3; di++) for (let dj = -1; dj <= 1; dj++) {
-				const ii = clamp$7(i + di, 0, na - 1), jj = clamp$7(j + dj, 0, 15);
+				const ii = clamp$11(i + di, 0, na - 1), jj = clamp$11(j + dj, 0, 15);
 				sum += raw[ii * nd + jj];
 				count++;
 			}
 			smooth[i * nd + j] = sum / count;
 		}
 		return function railTop(a, d) {
-			const fi = clamp$7((a - A0) / step, 0, na - 1.000001), fj = clamp$7((d - D0) / step, 0, 14.999999);
+			const fi = clamp$11((a - A0) / step, 0, na - 1.000001), fj = clamp$11((d - D0) / step, 0, 14.999999);
 			const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
 			return smooth[i * nd + j] * (1 - u) * (1 - v) + smooth[(i + 1) * nd + j] * u * (1 - v) + smooth[i * nd + j + 1] * (1 - u) * v + smooth[(i + 1) * nd + j + 1] * u * v + SPEC.railLift;
 		};
@@ -27740,13 +27303,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/physics.mjs
-	var C$1 = SPEC.car;
-	var HALF$2 = C$1.length / 2;
-	var HW$1 = C$1.width / 2;
-	var TRUCK = C$1.truckCentres / 2;
+	var C$2 = SPEC.car;
+	var HALF$2 = C$2.length / 2;
+	var HW$2 = C$2.width / 2;
+	var TRUCK = C$2.truckCentres / 2;
 	var FOOTPRINT = Object.freeze({
 		halfLength: HALF$2,
-		halfWidth: HW$1,
+		halfWidth: HW$2,
 		circles: 10
 	});
 	/**
@@ -27781,7 +27344,7 @@ var FogCityDriveCore = (function(exports) {
 	function impactBody(id, pose, speed) {
 		return {
 			key: id,
-			mass: C$1.mass,
+			mass: C$2.mass,
 			x: pose.x,
 			z: pose.z,
 			vx: pose.tx * speed,
@@ -27789,22 +27352,22 @@ var FogCityDriveCore = (function(exports) {
 			box: {
 				heading: pose.heading,
 				hl: HALF$2,
-				hw: HW$1
+				hw: HW$2
 			},
 			y: pose.y,
 			kind: "streetcar",
-			height: C$1.height
+			height: C$2.height
 		};
 	}
 	/** Circles of radius half the width along the body axis; they cover the box to within 0.18 m. */
 	function footprintCircles(pose, body) {
-		const n = FOOTPRINT.circles, span = HALF$2 - HW$1, out = [];
+		const n = FOOTPRINT.circles, span = HALF$2 - HW$2, out = [];
 		for (let i = 0; i < n; i++) {
 			const o = -span + 2 * span * i / (n - 1);
 			out.push({
 				x: pose.x + pose.tx * o,
 				z: pose.z + pose.tz * o,
-				r: HW$1,
+				r: HW$2,
 				person: false,
 				body
 			});
@@ -27873,7 +27436,7 @@ var FogCityDriveCore = (function(exports) {
 			z: (front.z + back.z) / 2,
 			heading: Math.atan2(dx / l, -dz / l),
 			hl: slice / 2,
-			hw: HW$1
+			hw: HW$2
 		};
 	}
 	/** Front slices every `step` metres from 0 to `reach` (inclusive). */
@@ -27885,7 +27448,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/streetcar/service.mjs
 	var HALF$1 = SPEC.car.length / 2;
-	var clamp$6 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$10 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var ticks = (seconds) => Math.round(seconds / DT);
 	function initialState(alignment) {
 		const car = (id, leg) => ({
@@ -28091,7 +27654,7 @@ var FogCityDriveCore = (function(exports) {
 			const others = [...vehicles, ...streetcarBoxes(alignment, state.cars, car)];
 			const curve = (d, vEnd = 0) => Math.sqrt(Math.max(0, vEnd * vEnd + 2 * SERVICE.brake * Math.max(0, d)));
 			let allow = SERVICE.lineSpeed, hold = null;
-			const player = driven && driven.id === car.id ? clamp$6(driven.setting, 0, SERVICE.lineSpeed) : null;
+			const player = driven && driven.id === car.id ? clamp$10(driven.setting, 0, SERVICE.lineSpeed) : null;
 			if (player !== null && car.mode === "dwell" && player > .05) {
 				if (obstruction(alignment, {
 					...car,
@@ -28171,19 +27734,19 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			const floor = player !== null && (hold === null || hold === "driver") ? -SERVICE.brake : -SERVICE.emergency;
-			let accel = clamp$6((allow - car.v) / DT, floor, SERVICE.accel);
+			let accel = clamp$10((allow - car.v) / DT, floor, SERVICE.accel);
 			if (car.v < 0) accel = Math.min(SERVICE.emergency, -car.v / DT);
 			const v0 = car.v;
 			car.v = car.v + accel * DT;
 			if (v0 >= 0 && car.v < 0) car.v = 0;
-			car.brake = clamp$6(-accel / SERVICE.emergency, 0, 1);
+			car.brake = clamp$10(-accel / SERVICE.emergency, 0, 1);
 			let s = car.s + car.v * DT;
 			if (s > car.s + nowGap + .02) {
 				s = car.s + Math.max(0, nowGap) + .02;
 				if (nowKey !== "cab") car.v = 0;
 				hold = "contact";
 			}
-			s = clamp$6(s, HALF$1 + .3, path.length - HALF$1 - .3);
+			s = clamp$10(s, HALF$1 + .3, path.length - HALF$1 - .3);
 			car.s = s;
 			car.hold = hold;
 			if (car.mode === "run" && car.s >= leg.s1 - .02 && car.v < .05) {
@@ -28205,6 +27768,136 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/streetcar/riders/platforms.mjs
+	var C$1 = SPEC.car;
+	var HW$1 = C$1.width / 2;
+	var K$1 = (C$1.length - .3) / 14;
+	/** model.js DOORS[0] (front right) and DOORS[1] (centre right): opening centre (model z) and half width. */
+	var DOOR_TABLE = Object.freeze([Object.freeze({
+		lz: -4.7 * K$1,
+		half: .6 * K$1
+	}), Object.freeze({
+		lz: 0,
+		half: .62 * K$1
+	})]);
+	/** A body whose centre is this far inside the car's side wall is entirely within the body. */
+	var HIDE_INSET = .32;
+	/** Inside the car: the floor above the rail top (layout.mjs SPEC.car.floor). */
+	var FLOOR$1 = C$1.floor;
+	/** The island's drawn top above the rail-top surface (track-view.js: slab lift then the island height). */
+	var ISLAND_TOP = LAYOUT.island.height - (SPEC.railLift - SPEC.slabLift);
+	/** Stone top above the collider ground (curbs.mjs CURB_BASE_LIFT + CURB_HEIGHT). */
+	var STRIP_TOP = .225 + CURB_HEIGHT;
+	var row = (a0, step, count, d) => Array.from({ length: count }, (_, i) => [+(a0 + i * step).toFixed(3), d]);
+	/**
+	* Each platform. Lanes and slots are (a, d). `band` is the lateral range a body centre keeps
+	* while it is on the platform: 0.45 m from a traffic face, 0.40 m from the track edge. Only a
+	* rider crossing an open door's corridor goes past `band` toward the track.
+	*/
+	var PLATFORMS = Object.freeze({
+		south: Object.freeze({
+			id: "south",
+			name: "Ferry Building",
+			kind: "strip",
+			terminalA: LAYOUT.terminals.south.a,
+			departLeg: "nb",
+			arriveLeg: "sb",
+			track: LAYOUT.nb,
+			platSign: 1,
+			edge: LAYOUT.nb + HW$1 + .33,
+			band: Object.freeze([-9.3, -7.8]),
+			along: Object.freeze([87, 232]),
+			boardDoor: 0,
+			alightDoor: 1,
+			laneIn: -7.82,
+			laneOut: -8.36,
+			queueLane: -8.36,
+			portal: 96,
+			portalDir: -1,
+			watch: 1,
+			far: Object.freeze({
+				portal: 230,
+				dir: 1,
+				laneIn: -8.36,
+				laneOut: -7.82
+			}),
+			queue: Object.freeze([
+				[0, -9.28],
+				[.8, -9.2],
+				[1.55, -9.2],
+				[2.3, -9.2],
+				[3.05, -9.2]
+			]),
+			slots: Object.freeze([...row(159.2, .8, 10, -8.9), ...row(159.6, .8, 10, -9.28)].sort((p, q) => p[0] - q[0])),
+			cluster: Object.freeze([...row(89, .8, 4, -8.55), ...row(89.4, .8, 4, -9.1)]),
+			target: 11
+		}),
+		north: Object.freeze({
+			id: "north",
+			name: "Washington St",
+			kind: "island",
+			terminalA: LAYOUT.terminals.north.a,
+			departLeg: "sb",
+			arriveLeg: "nb",
+			track: LAYOUT.sb,
+			platSign: -1,
+			edge: LAYOUT.island.inner,
+			band: Object.freeze([-18.3, -16.65]),
+			along: Object.freeze([363.9, 382.1]),
+			boardDoor: 1,
+			alightDoor: 0,
+			laneIn: -17.64,
+			laneOut: -18.22,
+			queueLane: -17.64,
+			portal: 381.6,
+			portalDir: 1,
+			watch: -1,
+			far: null,
+			queue: Object.freeze([
+				[0, -16.67],
+				[.8, -16.85],
+				[1.6, -16.85],
+				[2.4, -16.85],
+				[3.1, -16.85]
+			]),
+			slots: Object.freeze([...row(375.9, .8, 4, -16.75), ...row(376.3, .8, 4, -17.15)].sort((p, q) => p[0] - q[0])),
+			cluster: Object.freeze([...row(379.8, .75, 3, -16.8), ...row(380.15, .75, 3, -17.3)]),
+			target: 6
+		})
+	});
+	/** Model-z door centre to frame a, for a car standing at the platform (departure leg heading). */
+	var doorA = (p, i, carA = p.terminalA) => carA - (p.departLeg === "nb" ? 1 : -1) * DOOR_TABLE[i].lz;
+	/** The car's side wall on the platform side (d), for a platform. */
+	var wallD = (p) => p.track + p.platSign * HW$1;
+	/** How far a point at d is inside the car's side wall (negative outside, on the platform side). */
+	var insetOf = (p, d) => p.platSign * (wallD(p) - d);
+	/**
+	* Absolute stone top of the drawn curb strips at (x, z), or null off the stone. Same formula as
+	* curbs.mjs curbGeometry (each segment's top is linear between its kerb and outer samples).
+	*/
+	function stoneTop(segments) {
+		const CELL = 8, grid = /* @__PURE__ */ new Map(), key = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
+		for (const seg of segments) {
+			const xs = [
+				seg.a.x,
+				seg.b.x,
+				seg.a.x + seg.a.nx * seg.width,
+				seg.b.x + seg.b.nx * seg.width
+			], zs = [
+				seg.a.z,
+				seg.b.z,
+				seg.a.z + seg.a.nz * seg.width,
+				seg.b.z + seg.b.nz * seg.width
+			];
+			for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) {
+				const k = i + "," + j, bin = grid.get(k);
+				if (bin) bin.push(seg);
+				else grid.set(k, [seg]);
+			}
+		}
+		return (x, z) => stoneTopIn(grid.get(key(x, z)), x, z);
+	}
+	//#endregion
 	//#region waterfront/streetcar/riders/riders.mjs
 	var ID_BASE = 81e4;
 	var ID_SPAN = 9e4;
@@ -28218,7 +27911,7 @@ var FogCityDriveCore = (function(exports) {
 	var ACCEL = 2.4;
 	var PASS_S = 1.9;
 	var ALIGHT_GAP = .95;
-	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$9 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var wrap$6 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
@@ -28255,7 +27948,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		function platformY(p, a, d) {
 			const w = alignment.frameWorld(a, d);
-			if (p.kind === "island") return alignment.railTop(a, clamp$5(d, p.band[0] - .6, p.edge)) + ISLAND_TOP;
+			if (p.kind === "island") return alignment.railTop(a, clamp$9(d, p.band[0] - .6, p.edge)) + ISLAND_TOP;
 			const s = stripTop?.(w.x, w.z);
 			return Number.isFinite(s) ? s : ground(w.x, w.z) + STRIP_TOP;
 		}
@@ -28444,10 +28137,10 @@ var FogCityDriveCore = (function(exports) {
 		if (dist < 35) return false;
 		const fx = viewer.fx ?? Math.sin(viewer.heading), fz = viewer.fz ?? -Math.cos(viewer.heading), l = Math.hypot(fx, fz) || 1;
 		const cos = (dx * fx + dz * fz) / (dist * l);
-		return Math.acos(clamp$5(cos, -1, 1)) > SIGHT_BEHIND;
+		return Math.acos(clamp$9(cos, -1, 1)) > SIGHT_BEHIND;
 	}
 	function turnToward(r, phi, rate) {
-		r.phi = wrap$6(r.phi + clamp$5(wrap$6(phi - r.phi), -rate * DT, rate * DT));
+		r.phi = wrap$6(r.phi + clamp$9(wrap$6(phi - r.phi), -rate * DT, rate * DT));
 	}
 	/**
 	* Walk toward (ta, td) in the frame; true on arrival. A walker gives way to anyone standing
@@ -28506,8 +28199,8 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function keepIn(model, r) {
 		const p = model.plats[r.plat];
-		r.a = clamp$5(r.a, p.along[0], p.along[1]);
-		r.d = clamp$5(r.d, p.band[0], p.band[1]);
+		r.a = clamp$9(r.a, p.along[0], p.along[1]);
+		r.d = clamp$9(r.d, p.band[0], p.band[1]);
 	}
 	/** Keep clear of the cab: anyone the cab's body (plus 0.7 m) would reach steps away, on the platform. */
 	function steerClear(model, r, cab) {
@@ -28539,7 +28232,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = exit === "far" ? i : i - p.cluster.length;
 		return [end - dir * .75 * (j + 1), exit === "far" ? p.far.laneOut : p.laneOut];
 	}
-	var queueSpot$1 = (p, q, doorPos) => [doorPos + p.queue[clamp$5(q, 0, p.queue.length - 1)][0], p.queue[clamp$5(q, 0, p.queue.length - 1)][1]];
+	var queueSpot$1 = (p, q, doorPos) => [doorPos + p.queue[clamp$9(q, 0, p.queue.length - 1)][0], p.queue[clamp$9(q, 0, p.queue.length - 1)][1]];
 	var lookAtTrack = (p) => p.platSign > 0 ? -Math.PI / 2 : Math.PI / 2;
 	/**
 	* input: { cars: streetcar state.cars, cab: {x,z,heading,speed}, viewer: {x,z,heading} or {x,z,fx,fz} }
@@ -28850,9 +28543,9 @@ var FogCityDriveCore = (function(exports) {
 				x = w.x;
 				z = w.z;
 				heading = wrap$6(headingOf(w.tx, w.tz) + r.phi);
-				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$5(r.d, lo, hi));
+				const lo = Math.min(p.band[0], p.edge) + .01, hi = Math.max(p.band[1], p.edge) - .01, top = model.platformY(p, r.a, clamp$9(r.d, lo, hi));
 				if (inset > -.45) {
-					const rail = al.railTop(r.a, p.track), f = clamp$5((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
+					const rail = al.railTop(r.a, p.track), f = clamp$9((inset + .45) / 1, 0, 1), k = f * f * (3 - 2 * f);
 					y = top + (rail + FLOOR$1 - top) * k;
 				} else y = top;
 				visible = inset < HIDE_INSET;
@@ -28940,6 +28633,1510 @@ var FogCityDriveCore = (function(exports) {
 				};
 			}
 		};
+	}
+	//#endregion
+	//#region waterfront/south-waterfront/lawns.js
+	function lawnHeight(bed, x, z) {
+		if (bed.id !== "rincon-oval") return bed.top;
+		const dx = x - 327.7, dz = z - 434;
+		const across = (.88 * dx - .475 * dz) / 13.4;
+		const along = (.475 * dx + .88 * dz) / 32;
+		const dome = Math.max(0, 1 - across * across - along * along);
+		return bed.top + 2.1 * dome * dome;
+	}
+	var grounds_default = {
+		grass: [
+			[
+				[-1497.14, -1392.29],
+				[-1451.29, -1396.09],
+				[-1451.01, -1394.06],
+				[-1496.23, -1385.03],
+				[-1497.93, -1385.14],
+				[-1499.23, -1386.2],
+				[-1499.59, -1388.43],
+				[-1499.12, -1390.08]
+			],
+			[
+				[-1627.91, -1471.74],
+				[-1579.44, -1462.82],
+				[-1578.02, -1461.27],
+				[-1578.96, -1454.22],
+				[-1581.26, -1452.57],
+				[-1629.01, -1461.59],
+				[-1630.82, -1462.28],
+				[-1631.89, -1463.43],
+				[-1632.6, -1464.9],
+				[-1632.85, -1467.22],
+				[-1632.18, -1469.3],
+				[-1630.69, -1470.75],
+				[-1629.36, -1471.6]
+			],
+			[
+				[-1503.84, -1415.95],
+				[-1505.5, -1413.25],
+				[-1506.2, -1409.76],
+				[-1504.78, -1401.14],
+				[-1448.92, -1405.74],
+				[-1443.17, -1405.71],
+				[-1440.6, -1405.25],
+				[-1430.1, -1401.77],
+				[-1426.2, -1401.07],
+				[-1422.81, -1401.14],
+				[-1416.05, -1402.25],
+				[-1415.4, -1402.71],
+				[-1415.1, -1403.65],
+				[-1415.61, -1405.01]
+			],
+			[
+				[-1572.32, -1457.58],
+				[-1573.35, -1452.3],
+				[-1572.28, -1450.98],
+				[-1517.85, -1440.71],
+				[-1514.59, -1441.21],
+				[-1511.57, -1443.4],
+				[-1509.74, -1449.25],
+				[-1510.01, -1450.87],
+				[-1511.07, -1451.96],
+				[-1525.88, -1454.74],
+				[-1526.39, -1452.29],
+				[-1532.01, -1453.21],
+				[-1532.42, -1451.77],
+				[-1542.35, -1453.75],
+				[-1542.16, -1455.69],
+				[-1543.2, -1455.89],
+				[-1543.06, -1457.09],
+				[-1551.92, -1458.6],
+				[-1552.29, -1457.17],
+				[-1562.9, -1459.39],
+				[-1562.83, -1460.91],
+				[-1564.31, -1461.12],
+				[-1565.04, -1457.34],
+				[-1570.94, -1458.46]
+			],
+			[
+				[-1593.91, -1474.06],
+				[-1577.02, -1470.95],
+				[-1575.06, -1481.52],
+				[-1581.76, -1482.75],
+				[-1583.03, -1475.94],
+				[-1589.66, -1477.16],
+				[-1589.23, -1479.45],
+				[-1592.79, -1480.11]
+			]
+		],
+		crop: [
+			-1640,
+			-1490,
+			-1400,
+			-1380
+		],
+		stops: [{
+			"ring": [
+				[-1461.1, -1428.9],
+				[-1461.19, -1428.17],
+				[-1461.47, -1426.04],
+				[-1435.93, -1422.78],
+				[-1435.56, -1425.63],
+				[-1454.32, -1428.03]
+			],
+			"height": .18
+		}, {
+			"ring": [
+				[-1473.03, -1427.89],
+				[-1470.42, -1427.55],
+				[-1470.19, -1429.32],
+				[-1470.1, -1430.06],
+				[-1472.72, -1430.39]
+			],
+			"height": .864
+		}],
+		tracks: [[
+			[-1480.14, -1426.87],
+			[-1487.45, -1427.41],
+			[-1494.37, -1427.11],
+			[-1499.1, -1425.37],
+			[-1502.68, -1422.27],
+			[-1506.13, -1417.34],
+			[-1507.45, -1412.72],
+			[-1507.6, -1404.54],
+			[-1507.51, -1404]
+		], [
+			[-1370, -1412.98],
+			[-1373.57, -1413.6],
+			[-1381.64, -1414.84],
+			[-1460.91, -1424.35],
+			[-1473.21, -1425.97],
+			[-1480.14, -1426.87],
+			[-1495.29, -1428.62],
+			[-1502.51, -1429.84],
+			[-1510.76, -1431.34],
+			[-1521.32, -1433.28],
+			[-1575, -1443.4]
+		]],
+		trackBed: [
+			[-1381.45, -1416.25],
+			[-1460.73, -1425.76],
+			[-1473.03, -1427.38],
+			[-1479.97, -1428.28],
+			[-1495.09, -1430.03],
+			[-1502.26, -1431.24],
+			[-1510.5, -1432.74],
+			[-1521.06, -1434.68],
+			[-1574.74, -1444.8],
+			[-1575.26, -1442],
+			[-1521.58, -1431.88],
+			[-1511.02, -1429.94],
+			[-1502.76, -1428.44],
+			[-1497.35, -1427.53],
+			[-1499.83, -1426.61],
+			[-1503.74, -1423.23],
+			[-1507.43, -1417.96],
+			[-1508.87, -1412.93],
+			[-1509.02, -1404.44],
+			[-1508.91, -1403.77],
+			[-1506.11, -1404.23],
+			[-1506.18, -1404.64],
+			[-1506.03, -1412.51],
+			[-1504.83, -1416.72],
+			[-1501.62, -1421.31],
+			[-1498.37, -1424.13],
+			[-1494.09, -1425.7],
+			[-1487.47, -1425.99],
+			[-1480.28, -1425.46],
+			[-1473.39, -1424.56],
+			[-1461.09, -1422.94],
+			[-1381.83, -1413.43],
+			[-1373.8, -1412.2],
+			[-1370.24, -1411.58],
+			[-1369.76, -1414.38],
+			[-1373.34, -1415]
+		],
+		entranceApron: [
+			[-1483.375, -1440.125],
+			[-1480.75, -1448.25],
+			[-1484, -1449.125],
+			[-1483.125, -1454.875],
+			[-1475.625, -1454.5],
+			[-1474.875, -1457.5],
+			[-1474.125, -1459.875],
+			[-1460.25, -1457.5],
+			[-1458, -1465.25],
+			[-1457.125, -1469.25],
+			[-1453.25, -1468.75],
+			[-1454.75, -1463.375],
+			[-1442.375, -1461.125],
+			[-1441.25, -1465],
+			[-1438.75, -1464.25],
+			[-1439.5, -1459.125],
+			[-1437.75, -1458.625],
+			[-1438.25, -1454.375],
+			[-1436.375, -1453],
+			[-1437.5, -1451.125],
+			[-1435.25, -1448.875],
+			[-1433, -1448.625],
+			[-1432.375, -1446.875],
+			[-1418.75, -1444.875],
+			[-1405.625, -1444.25],
+			[-1406.5, -1440.125],
+			[-1410.625, -1435.875],
+			[-1414.5, -1433.25],
+			[-1420.25, -1433.875],
+			[-1422.75, -1433.125],
+			[-1433.75, -1434.875],
+			[-1434.125, -1439.125],
+			[-1434.5, -1439.625],
+			[-1437, -1439.625],
+			[-1438.125, -1434.875],
+			[-1464.125, -1437.875],
+			[-1466.25, -1440.25],
+			[-1468.125, -1441.625],
+			[-1475, -1442.875],
+			[-1475.5, -1441.25]
+		]
+	};
+	//#endregion
+	//#region waterfront/embarcadero/pier-wing-site.mjs
+	var north$7 = [-321.83, -424.16];
+	var south$7 = [-314.59, -413.88];
+	var length$6 = Math.hypot(south$7[0] - north$7[0], south$7[1] - north$7[1]);
+	var axis$1 = [(south$7[0] - north$7[0]) / length$6, (south$7[1] - north$7[1]) / length$6];
+	var wing = Object.freeze({
+		tile: "t-1_-1",
+		building: "201006.0005449",
+		edge: 8,
+		north: north$7,
+		south: south$7,
+		length: length$6,
+		axis: axis$1,
+		doors: [[3.05, 4.95], [6.95, 8.75]],
+		windows: [[1.45, 5.6], [6.35, 10.15]],
+		sill: 9.58,
+		windowHead: 11.53,
+		doorHead: 7.61,
+		leafDepth: .3,
+		windowDepth: .31,
+		cornice: 14.15,
+		roof: 15.44,
+		pots: [.67, 10.83],
+		potHalf: .48,
+		potOut: .7,
+		potGrades: [2.56, 2.72],
+		potHeight: .66
+	});
+	var entryNorth = [-334.24, -441.8];
+	var entrySouth = [-322.46, -423.76];
+	var span = Math.hypot(entrySouth[0] - entryNorth[0], entrySouth[1] - entryNorth[1]);
+	Object.freeze({
+		edge: 6,
+		north: entryNorth,
+		south: entrySouth,
+		length: span,
+		axis: [(entrySouth[0] - entryNorth[0]) / span, (entrySouth[1] - entryNorth[1]) / span],
+		doors: [[2.98, 4.9], [6.82, 8.73]],
+		doorGrades: [2.7, 2.81],
+		windows: [[1.7, 5.61], [6.22, 10.1]],
+		portals: [[13.4, 15.03], [17, 18.64]],
+		portDepth: .46,
+		landing: [12.41, 19.86],
+		landingY: 3,
+		landingOut: 1.03,
+		stepOut: 1.42,
+		pots: [1.38, 11.55],
+		potGrades: [2.69, 2.81],
+		potBurial: .23,
+		potOut: .72,
+		potHalf: wing.potHalf,
+		potHeight: wing.potHeight
+	}).south, wing.north;
+	function sitePoint(site, u, y, out = 0) {
+		return [
+			site.north[0] + site.axis[0] * u - site.axis[1] * out,
+			y,
+			site.north[1] + site.axis[1] * u + site.axis[0] * out
+		];
+	}
+	//#endregion
+	//#region waterfront/embarcadero/pier-nine-south-site.mjs
+	var north$6 = [-369.36, -491.69];
+	var south$6 = [-361.19, -479.96];
+	var length$5 = Math.hypot(south$6[0] - north$6[0], south$6[1] - north$6[1]);
+	Object.freeze({
+		tile: "t-1_-2",
+		building: "201006.0000077",
+		edge: 17,
+		north: north$6,
+		south: south$6,
+		length: length$5,
+		roof: 12.04,
+		axis: [(south$6[0] - north$6[0]) / length$5, (south$6[1] - north$6[1]) / length$5],
+		door: [1.42, 3.24],
+		windows: [[6.59, 8.45], [9.68, 11.63]],
+		pilasters: [
+			[0, .53],
+			[3.84, 5.48],
+			[12.4, length$5]
+		],
+		grade: 3.425,
+		sill: 4.53,
+		head: 8.63,
+		doorDepth: .43,
+		windowDepth: .235
+	});
+	//#endregion
+	//#region waterfront/embarcadero/pier-seventeen-site.mjs
+	var north$5 = [-478.43, -668.7];
+	var south$5 = [-467.71, -654.84];
+	var L$1 = Math.hypot(south$5[0] - north$5[0], south$5[1] - north$5[1]);
+	var pier17 = {
+		tile: "t-1_-2",
+		building: "201006.0000005",
+		edge: 4,
+		north: north$5,
+		south: south$5,
+		length: L$1,
+		axis: [(south$5[0] - north$5[0]) / L$1, (south$5[1] - north$5[1]) / L$1],
+		roof: 11.44,
+		grade: 3.76,
+		darkStart: 1.54,
+		darkEnd: 15.21,
+		canopyEnd: 19.12,
+		run: 12.04,
+		lower: [2.91, 8.13],
+		upper: [2.72, 13.85],
+		door: [9.29, 11.76],
+		leaf: .59,
+		lowerSill: 4.91,
+		lowerHead: 7.1,
+		upperSill: 7.34,
+		upperHead: 8.58,
+		doorHead: 6.03
+	};
+	var s$4 = pier17;
+	var next$1 = [-295.78, -775.24];
+	var vector = [next$1[0] - south$5[0], next$1[1] - south$5[1]];
+	var drift = (vector[0] * s$4.axis[0] + vector[1] * s$4.axis[1]) / (vector[0] * s$4.axis[1] - vector[1] * s$4.axis[0]);
+	var pier17Point = (v, y, d) => sitePoint(s$4, v + d * drift, y, -d);
+	function pier17Local(x, z) {
+		const dx = x - north$5[0], dz = z - north$5[1], d = dx * s$4.axis[1] - dz * s$4.axis[0];
+		return [dx * s$4.axis[0] + dz * s$4.axis[1] - d * drift, d];
+	}
+	var xy$3 = (v, d) => {
+		const [x, , z] = pier17Point(v, 0, d);
+		return [x, z];
+	};
+	var bound$1 = (x) => Math.max(0, Math.min(1, x));
+	[...Array.from({ length: 12 }, (_, i) => 8 + (s$4.run - 8) * (i + 1) / 12)];
+	var sideAt = (d) => s$4.darkEnd + (s$4.length - s$4.darkEnd) * bound$1((d - 8) / (s$4.run - 8));
+	({ ...s$4 }), xy$3(L$1, s$4.run), Math.hypot(...vector) * s$4.run / (vector[0] * s$4.axis[1] - vector[1] * s$4.axis[0]), vector.map((q) => q / Math.hypot(...vector));
+	function pier17Ground(v, d, ground) {
+		const [x, z] = xy$3(v, d), h = ground(x, z);
+		const mix = bound$1(Math.min(v, s$4.canopyEnd - v) / .95) * bound$1((d + 4.4) / 2.8) * bound$1((s$4.run - d) / 2.4);
+		return h + .012 + (s$4.grade - h - .012) * mix;
+	}
+	function pier17Floor(x, z, ground) {
+		if (Math.abs(x - north$5[0]) > 24 || Math.abs(z - north$5[1]) > 23) return null;
+		const [v, d] = pier17Local(x, z);
+		if (v < 0 || v > s$4.canopyEnd || d < -4.4 || d > s$4.run) return null;
+		if (d > 0 && !(v >= s$4.door[0] && v <= s$4.door[1] && d <= s$4.leaf + .03) && v < sideAt(d)) return null;
+		return pier17Ground(v, d, ground);
+	}
+	[3.85, 6.75].map((v, i) => {
+		const [x, , z] = pier17Point(v, 0, -.62);
+		return {
+			kind: "bench-city",
+			id: "pier17-workshop-seat-" + i,
+			x,
+			z,
+			y: s$4.grade,
+			heading: Math.atan2(-s$4.axis[1], -s$4.axis[0])
+		};
+	});
+	//#endregion
+	//#region waterfront/embarcadero/pier-nineteen-south-site.mjs
+	var north$4 = [-551.77, -750.52];
+	var south$4 = [-542.9, -738.52];
+	var next = [-535.54, -745.16];
+	var length$4 = Math.hypot(south$4[0] - north$4[0], south$4[1] - north$4[1]);
+	var axis = [(south$4[0] - north$4[0]) / length$4, (south$4[1] - north$4[1]) / length$4];
+	var depth = (p) => (p[0] - north$4[0]) * axis[1] - (p[1] - north$4[1]) * axis[0];
+	var pier19 = {
+		north: north$4,
+		south: south$4,
+		length: length$4,
+		axis,
+		tile: "t-2_-2",
+		building: "201006.0000010",
+		edge: 18,
+		roof: 12.17,
+		grade: 3.56,
+		cap: 12.27,
+		run: depth(next),
+		start: 1.38,
+		end: 15.97,
+		face: -.62,
+		cornerDrift: -.061,
+		door: [2.82, 4.52],
+		windows: [[8.14, 9.88], [11.48, 13.24]],
+		sill: 4.87,
+		head: 8.77,
+		rail: 5.9,
+		leaf: .44,
+		pilasters: [
+			[1.38, 1.77],
+			[5.55, 6.94],
+			[14.37, 15.97]
+		]
+	};
+	var s$3 = pier19;
+	var P19 = (u, y, d) => sitePoint(s$3, u, y, -d);
+	var local19 = (x, z) => [(x - north$4[0]) * axis[0] + (z - north$4[1]) * axis[1], depth([x, z])];
+	var side19 = (d) => s$3.end + s$3.cornerDrift * Math.max(0, d - s$3.face);
+	var rear19 = s$3.run;
+	var xy19 = (u, d) => {
+		const [x, , z] = P19(u, 0, d);
+		return [x, z];
+	};
+	(local19(...next)[0] - length$4) / rear19;
+	var sideLength = Math.hypot(next[0] - south$4[0], next[1] - south$4[1]);
+	(next[0] - south$4[0]) / sideLength, (next[1] - south$4[1]) / sideLength;
+	var clamp$8 = (n) => Math.max(0, Math.min(1, n));
+	function paving19(u, d, ground) {
+		const [x, z] = xy19(u, d), h = ground(x, z) + .016;
+		return h + (s$3.grade - h) * clamp$8((u + .03) / 1.18) * clamp$8((d + 4.35) / 2.6);
+	}
+	var apronOuter = -12.4;
+	function apronBack(q) {
+		return 15.72 - 4.97 * clamp$8((-q - 2.76) / 2.14);
+	}
+	function returnGrade(t, q, ground) {
+		const [u, d] = sidePlan(t, q), [x, z] = xy19(u, d), h = ground(x, z) + .016;
+		const datum = s$3.grade + .0186 * Math.max(t, 0) + .0035 * Math.min(5, Math.max(0, -q));
+		const street = clamp$8((d + 4.35) / 2.6);
+		const outer = clamp$8((q - apronOuter) / 6.5);
+		const back = apronBack(q), tie = clamp$8((back - d) / (back - 10)), wharf = clamp$8((-q - 3.03) / 1.64);
+		const rear = tie + (1 - tie) * wharf;
+		return h + (datum - h) * street * outer * rear;
+	}
+	function pier19Floor(x, z, ground) {
+		if (Math.abs(x - north$4[0]) > 33 || Math.abs(z - north$4[1]) > 32) return null;
+		const [u, d] = local19(x, z), t = d - s$3.face, q = side19(d) - u;
+		if (d >= -4.35 && d <= apronBack(q) && q >= -12.4 && (q <= 0 || t >= sideDoor[0] && t <= sideDoor[1] && q < s$3.leaf + .018)) return returnGrade(t, q, ground);
+		if (u < 0 || u > s$3.end || d < -4.35 || d > s$3.face + s$3.leaf + .018) return null;
+		if (d > s$3.face && (u < s$3.door[0] || u > s$3.door[1])) return null;
+		return paving19(u, d, ground);
+	}
+	var sideDoor = [2.25, 4.1];
+	function sidePlan(t, q) {
+		const d = s$3.face + t;
+		return [side19(d) - q, d];
+	}
+	s$3.cap;
+	[
+		6.5,
+		10.8,
+		14.6
+	].map((u, i) => {
+		const [x, z] = xy19(u, s$3.face - 1.1);
+		return {
+			kind: "bike-rack-u",
+			id: "pier19-south-office-rack-" + i,
+			x,
+			z,
+			y: s$3.grade,
+			heading: Math.atan2(axis[1], axis[0])
+		};
+	});
+	//#endregion
+	//#region waterfront/embarcadero/pier-nineteen-gate-site.mjs
+	var corners = [
+		[-563.93, -766.97],
+		[-564.57, -766.5],
+		[-555.2, -752.95],
+		[-552.77, -749.8],
+		pier19.north
+	];
+	var localCorners = corners.map((p) => local19(...p));
+	localCorners.slice(1).map((p, i) => [localCorners[i], p]);
+	var min = localCorners[0][0];
+	var s$2 = {
+		...pier19,
+		left: -18.85,
+		right: 1.38,
+		centre: -8.7,
+		radius: 4.38,
+		spring: 7.84,
+		grade: 3.58,
+		towerNorth: -15.51,
+		towerSouth: -2.35,
+		stockMin: min,
+		rear: pier19.run,
+		aisleLeft: -14.5,
+		aisleRight: -2.54,
+		gateTop: 6.24,
+		shutterLow: 9.48
+	};
+	var facadeDepth = (u) => -1.19 - .02 * (u - s$2.centre);
+	var gateDepth = (u) => .65 - .026 * (u - s$2.centre);
+	s$2.left, s$2.towerNorth, s$2.towerNorth + .001, s$2.centre - .791, s$2.centre - .79, s$2.centre + .79, s$2.centre + .791, s$2.towerSouth - .001, s$2.towerSouth, s$2.right;
+	corners.slice(1).map((b, i) => {
+		const a = corners[i], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+		return {
+			north: a,
+			south: b,
+			length,
+			axis: b.map((v, j) => (v - a[j]) / length)
+		};
+	});
+	var clip = (n) => Math.max(0, Math.min(1, n));
+	function archGrade(u, d, ground) {
+		const [x, z] = xy19(u, d), h = ground(x, z) + .015;
+		return h + (s$2.grade + .026 * Math.max(0, d + 1.25) - h) * clip((u - min) / .64) * clip((s$2.right - u) / .68) * clip((d + 4.7) / 2.8);
+	}
+	function pier19ArchFloor(x, z, ground) {
+		if (Math.abs(x - pier19.north[0]) > 22 || Math.abs(z - pier19.north[1]) > 27) return null;
+		const [u, d] = local19(x, z);
+		if (u < min || u > s$2.right || d < -4.7 || d > gateDepth(u) + .02) return null;
+		if (d > (u < s$2.left ? -.05 : facadeDepth(u)) && (u < s$2.centre - s$2.radius || u > s$2.centre + s$2.radius)) return null;
+		return archGrade(u, d, ground);
+	}
+	//#endregion
+	//#region waterfront/embarcadero/pier-seventeen-gable-site.mjs
+	var N = [-495.22, -693.13];
+	var S = pier17.north;
+	var L = Math.hypot(S[0] - N[0], S[1] - N[1]);
+	var ax = (S[0] - N[0]) / L;
+	var az = (S[1] - N[1]) / L;
+	var s$1 = {
+		north: N,
+		south: S,
+		length: L,
+		axis: [ax, az],
+		edge: 3,
+		tile: pier17.tile,
+		building: pier17.building,
+		roof: 11.44,
+		grade: 3.75,
+		ridge: 16.13,
+		run: 21,
+		measuredEnd: 16,
+		monitor: [12.76, 19.52],
+		monitorStart: 5.92,
+		receive: 12.04,
+		portal: [13.61, 18.83],
+		open: [12.99, 19.82],
+		track: [8.31, 24.24],
+		leafHead: 8.38,
+		head: 8.03,
+		northDoor: [1.7, 3.06],
+		southDoor: [27.35, 29.25],
+		southWindow: [25.11, 26.94],
+		upper: [25, 29.31],
+		staffDepth: .3
+	};
+	var up = (dx, dz) => (dx * ax + dz * az) / (dx * az - dz * ax);
+	var kN = up(-300.9 - N[0], -831.13 - N[1]);
+	var sw = pier17Point(0, 0, 1);
+	var kS = up(sw[0] - S[0], sw[2] - S[1]);
+	function gablePoint(v, y, d) {
+		const u = v + d * (kN + (kS - kN) * v / L);
+		return [
+			N[0] + u * ax + d * az,
+			y,
+			N[1] + u * az - d * ax
+		];
+	}
+	function gableLocal(x, z) {
+		const X = x - N[0], Z = z - N[1], d = X * az - Z * ax;
+		return [(X * ax + Z * az - d * kN) / (1 + d * (kS - kN) / L), d];
+	}
+	var xy$2 = (v, d) => {
+		const [x, , z] = gablePoint(v, 0, d);
+		return [x, z];
+	};
+	var bound = (v) => Math.max(0, Math.min(1, v));
+	s$1.monitor[0], s$1.ridge, s$1.monitor[1], L - 3.26;
+	s$1.monitorStart, s$1.measuredEnd, s$1.run;
+	function gableGround(v, d, ground) {
+		const [x, z] = xy$2(v, d), h = ground(x, z);
+		const mix = bound((d + 4.24) / 2.26) * bound(v / .72) * bound((L - v) / .72);
+		return h + .012 + (s$1.grade - h - .012) * mix;
+	}
+	function gableFloor(x, z, ground) {
+		const [v, d] = gableLocal(x, z);
+		if (v < 0 || v > L || d < -4.24 || d > s$1.receive) return null;
+		if (d > 0 && !(v >= s$1.portal[0] && v <= s$1.portal[1] || (s$1.northDoor[0] <= v && v <= s$1.northDoor[1] || s$1.southDoor[0] <= v && v <= s$1.southDoor[1]) && d <= s$1.staffDepth)) return null;
+		return gableGround(v, d, ground);
+	}
+	//#endregion
+	//#region waterfront/embarcadero/pier-fifteen-north-site.mjs
+	var north$3 = [-454.18, -611.86];
+	var south$3 = [-443.35, -596.46];
+	var length$3 = Math.hypot(south$3[0] - north$3[0], south$3[1] - north$3[1]);
+	var s = {
+		north: north$3,
+		south: south$3,
+		length: length$3,
+		axis: [(south$3[0] - north$3[0]) / length$3, (south$3[1] - north$3[1]) / length$3],
+		tile: "t-1_-2",
+		building: "201006.0000005",
+		edge: 14,
+		roof: 11.44,
+		grade: 3.55,
+		cap: 12.61,
+		lower: [
+			[1.95, 3.93],
+			[4.52, 6.39],
+			[7.07, 8.97],
+			[11.54, 13.47],
+			[14.09, 15.88],
+			[16.66, 18.36]
+		],
+		upper: [
+			[1.96, 3.09],
+			[3.92, 5.08],
+			[5.9, 7.07],
+			[7.84, 8.97],
+			[11.54, 12.68],
+			[13.45, 14.61],
+			[15.36, 16.5],
+			[17.19, 18.36]
+		],
+		lowerSill: 4.59,
+		lowerHead: 7.39,
+		upperSill: 9.06,
+		upperHead: 10.81,
+		lowerDepth: .23,
+		upperDepth: .34,
+		sillNose: .052,
+		plinthNose: .035
+	};
+	var northWingPoint = (u, y, out) => sitePoint(s, u, y, out);
+	var toLocal$1 = ([x, z]) => [(x - north$3[0]) * s.axis[0] + (z - north$3[1]) * s.axis[1], (x - north$3[0]) * s.axis[1] - (z - north$3[1]) * s.axis[0]];
+	var plan = [
+		south$3,
+		north$3,
+		[-448.34, -615.74],
+		[-447.77, -614.99],
+		[-426.66, -619.88]
+	].map(toLocal$1);
+	var normals = plan.slice(1).map(([u, d], i) => {
+		const dx = u - plan[i][0], dz = d - plan[i][1], n = Math.hypot(dx, dz);
+		return [dz / n, -dx / n];
+	});
+	var dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+	plan.slice(0, 4).map((p, i) => {
+		if (i === 0) return {
+			p,
+			offset: normals[0]
+		};
+		const before = normals[i - 1], after = normals[i];
+		if (i === 3) {
+			const along = [-before[1], before[0]], k = dot(before, after) / dot(along, after);
+			return {
+				p,
+				offset: [before[0] - along[0] * k, before[1] - along[1] * k]
+			};
+		}
+		const scale = 1 + dot(before, after);
+		return {
+			p,
+			offset: [(before[0] + after[0]) / scale, (before[1] + after[1]) / scale]
+		};
+	});
+	var xy$1 = (u, out) => {
+		const [x, , z] = northWingPoint(u, 0, out);
+		return [x, z];
+	};
+	var clamp$7 = (t) => Math.max(0, Math.min(1, t));
+	function northApronGrade(u, out, ground) {
+		const [x, z] = xy$1(u, out), h = ground(x, z);
+		return h + .009 + (s.grade - h - .009) * clamp$7(Math.min(u, length$3 - u) / 1.15) * clamp$7((4.76 - out) / 3.5);
+	}
+	function northApronFloor(x, z, ground) {
+		const dx = x - north$3[0], dz = z - north$3[1];
+		if (Math.abs(dx) > 17 || Math.abs(dz) > 22) return null;
+		const u = dx * s.axis[0] + dz * s.axis[1], out = -dx * s.axis[1] + dz * s.axis[0];
+		return u < 0 || u > s.length || out < -.09 || out > 4.76 ? null : northApronGrade(u, out, ground);
+	}
+	//#endregion
+	//#region waterfront/embarcadero/pier-fifteen-gate-site.mjs
+	var north$2 = [-444.1, -595.91];
+	var south$2 = [-433.45, -581.08];
+	var length$2 = Math.hypot(south$2[0] - north$2[0], south$2[1] - north$2[1]);
+	var gate = {
+		tile: "t-1_-2",
+		building: "201006.0000005",
+		edge: 16,
+		north: north$2,
+		south: south$2,
+		length: length$2,
+		axis: [(south$2[0] - north$2[0]) / length$2, (south$2[1] - north$2[1]) / length$2],
+		roof: 11.44,
+		grade: 3.55,
+		center: length$2 / 2,
+		radius: 4.51,
+		spring: 7.17,
+		leaf: 1.15,
+		sideLeaf: .265,
+		bodyDepth: 2.58
+	};
+	var gatePoint = (u, y, out) => sitePoint(gate, u, y, out);
+	var { center, radius } = gate;
+	gate.sideLeaf, center - radius, center + radius, gate.leaf, length$2 - 2.19, length$2 - 1.05, gate.sideLeaf;
+	var xy = (u, out) => {
+		const [x, , z] = gatePoint(u, 0, out);
+		return [x, z];
+	};
+	var clamp$6 = (v) => Math.max(0, Math.min(1, v));
+	function gateGrade(u, out, ground) {
+		const [x, z] = xy(u, out), terrain = ground(x, z);
+		return terrain + .012 + (gate.grade - terrain - .012) * clamp$6(Math.min(u, length$2 - u) / .85) * clamp$6((3.65 - out) / 2.9);
+	}
+	function gateFloor(x, z, ground) {
+		const dx = x - north$2[0], dz = z - north$2[1], a = gate.axis;
+		if (Math.abs(dx) > 16 || Math.abs(dz) > 22) return null;
+		const u = dx * a[0] + dz * a[1], out = -dx * a[1] + dz * a[0];
+		return u < 0 || u > length$2 || out < -gate.leaf - .025 || out > 3.65 ? null : gateGrade(u, out, ground);
+	}
+	//#endregion
+	//#region waterfront/embarcadero/pier-fifteen-site.mjs
+	var north$1 = [-432.77, -581.57];
+	var south$1 = [-422.14, -566.24];
+	var length$1 = Math.hypot(south$1[0] - north$1[0], south$1[1] - north$1[1]);
+	var site$1 = Object.freeze({
+		north: north$1,
+		south: south$1,
+		length: length$1,
+		axis: [(south$1[0] - north$1[0]) / length$1, (south$1[1] - north$1[1]) / length$1],
+		tile: "t-1_-2",
+		building: "201006.0000005",
+		edge: 18,
+		roof: 11.44,
+		grade: 3.55,
+		cap: 12.7,
+		lower: [
+			[.44, 2.2],
+			[2.8, 4.75],
+			[5.28, 7.24],
+			[9.8, 11.7],
+			[12.22, 14.22],
+			[14.75, 16.74]
+		],
+		upper: [
+			[.44, 1.62],
+			[2.34, 3.52],
+			[4.23, 5.34],
+			[6.05, 7.27],
+			[9.77, 10.95],
+			[11.69, 12.81],
+			[13.59, 14.69],
+			[15.52, 16.61]
+		],
+		lowerSill: 4.69,
+		lowerHead: 7.52,
+		upperSill: 9.18,
+		upperHead: 10.97,
+		lowerDepth: .23,
+		upperDepth: .34,
+		sillNose: .052,
+		plinthNose: .035
+	});
+	var returnStart = [-433.45, -581.08];
+	var returnLength = Math.hypot(north$1[0] - returnStart[0], north$1[1] - returnStart[1]);
+	({ ...site$1 }), (north$1[0] - returnStart[0]) / returnLength, (north$1[1] - returnStart[1]) / returnLength;
+	var curb = [
+		[
+			0,
+			5.21,
+			3.618
+		],
+		[
+			1.5,
+			5.19,
+			3.583
+		],
+		[
+			3,
+			5.18,
+			3.554
+		],
+		[
+			4.5,
+			5.16,
+			3.54
+		],
+		[
+			6,
+			5.14,
+			3.549
+		],
+		[
+			9,
+			5.11,
+			3.591
+		],
+		[
+			12,
+			5.08,
+			3.62
+		],
+		[
+			15,
+			5.05,
+			3.63
+		],
+		[
+			16.5,
+			5.04,
+			3.634
+		],
+		[
+			length$1,
+			5.01,
+			3.638
+		]
+	];
+	var across$1 = [
+		0,
+		.15,
+		.5,
+		.79,
+		1
+	];
+	var northGrade = [
+		3.16,
+		3.19,
+		3.258,
+		3.252,
+		3.618
+	];
+	var southGrade = [
+		3.351,
+		3.337,
+		3.305,
+		3.279,
+		3.638
+	];
+	var pierFifteenApron = curb.map(([u, width, edge], i) => across$1.map((t, j) => {
+		return [
+			u,
+			i === 0 ? northGrade[j] : i === curb.length - 1 ? southGrade[j] : site$1.grade + (edge - site$1.grade) * t,
+			-t * width
+		];
+	}));
+	var planes = pierFifteenApron.slice(1).map((row, i) => {
+		const prev = pierFifteenApron[i], surfaces = [];
+		for (let j = 1; j < row.length; j++) {
+			const [a, b, c, d] = [
+				prev[j - 1],
+				row[j - 1],
+				row[j],
+				prev[j]
+			];
+			for (const [v, w] of [[b, c], [c, d]]) {
+				const ux = v[0] - a[0], uz = v[2] - a[2], vx = w[0] - a[0], vz = w[2] - a[2], det = ux * vz - uz * vx;
+				surfaces.push({
+					a,
+					ux,
+					uz,
+					vx,
+					vz,
+					det,
+					dy0: v[1] - a[1],
+					dy1: w[1] - a[1]
+				});
+			}
+		}
+		return {
+			end: row[0][0],
+			surfaces
+		};
+	});
+	function pierFifteenFloor(x, z) {
+		const dx = x - north$1[0], dz = z - north$1[1];
+		if (Math.abs(dx) > 17 || Math.abs(dz) > 21) return null;
+		const [ax, az] = site$1.axis, u = dx * ax + dz * az, localZ = dx * az - dz * ax;
+		if (u < 0 || u > length$1 || localZ > .001 || localZ < -5.23) return null;
+		const strip = planes.find((row) => u <= row.end);
+		for (const { a, ux, uz, vx, vz, det, dy0, dy1 } of strip.surfaces) {
+			const x0 = u - a[0], z0 = localZ - a[2], s = (x0 * vz - z0 * vx) / det, t = (ux * z0 - uz * x0) / det;
+			if (s >= -1e-6 && t >= -1e-6 && s + t <= 1.000001) return a[1] + dy0 * s + dy1 * t;
+		}
+		return null;
+	}
+	//#endregion
+	//#region waterfront/embarcadero/pier-nine-north-site.mjs
+	var north = [-389.26, -520.25];
+	var south = [-381.08, -508.51];
+	var length = Math.hypot(south[0] - north[0], south[1] - north[1]);
+	var site = Object.freeze({
+		tile: "t-1_-2",
+		building: "201006.0000077",
+		edge: 7,
+		north,
+		south,
+		length,
+		roof: 12.04,
+		corniceY: 12.47,
+		axis: [(south[0] - north[0]) / length, (south[1] - north[1]) / length],
+		windows: [[2.8, 4.6], [6, 7.8]],
+		door: [11.2, 13],
+		pilasters: [[0, 1.47], [8.7, 10.2]],
+		sashColors: [
+			13949654,
+			5856859,
+			12634313,
+			14476258
+		],
+		lowerBacking: 13357255,
+		grade: 3.5,
+		stepY: 3.65,
+		stepOut: .48,
+		sill: 4.8,
+		head: 9,
+		rustBase: 1.85,
+		doorDepth: .42,
+		windowDepth: .27
+	});
+	var pavementSections = [
+		[
+			0,
+			5.24,
+			3.672
+		],
+		[
+			1.4,
+			5.23,
+			3.686
+		],
+		[
+			3.7,
+			5.21,
+			3.696
+		],
+		[
+			6.9,
+			5.19,
+			3.603
+		],
+		[
+			9.5,
+			5.17,
+			3.561
+		],
+		[
+			11.2,
+			5.15,
+			3.492
+		],
+		[
+			13.075,
+			5.14,
+			3.404
+		],
+		[
+			length,
+			5.13,
+			3.346
+		]
+	];
+	var across = [
+		0,
+		.15,
+		.5,
+		.81,
+		1
+	];
+	var northEnd = [
+		3.218,
+		3.365,
+		3.348,
+		3.314,
+		3.672
+	];
+	var southEnd = [
+		2.795,
+		2.807,
+		2.865,
+		2.928,
+		3.346
+	];
+	var pavingGrid = pavementSections.map(([u, width, edgeY], i) => across.map((t, j) => {
+		return [
+			u,
+			i === 0 ? northEnd[j] : i === pavementSections.length - 1 ? southEnd[j] : site.grade + (edgeY - site.grade) * t,
+			-width * t
+		];
+	}));
+	function northFloor(x, z) {
+		const dx = x - north[0], dz = z - north[1];
+		if (Math.abs(dx) > 15 || Math.abs(dz) > 17) return null;
+		const [ax, az] = site.axis, u = dx * ax + dz * az, out = dz * ax - dx * az;
+		if (u < 0 || u > length) return null;
+		const [l, r] = site.door;
+		if (u >= l - .065 && u <= r + .065 && out >= -site.doorDepth && out <= site.stepOut) return site.stepY;
+		if (out < 0) return null;
+		for (let i = 1; i < pavingGrid.length; i++) {
+			const prev = pavingGrid[i - 1], next = pavingGrid[i];
+			if (u > next[0][0]) continue;
+			const along = (u - prev[0][0]) / (next[0][0] - prev[0][0]);
+			for (let j = 1; j < across.length; j++) {
+				const [a, b, c, d] = [
+					prev[j - 1],
+					next[j - 1],
+					next[j],
+					prev[j]
+				];
+				if (out > -(d[2] + (c[2] - d[2]) * along) + 1e-5) continue;
+				const inner = -(a[2] + (b[2] - a[2]) * along), diagonal = along * (b[2] - c[2]), rise = out - inner;
+				if (rise <= diagonal) return a[1] + along * (b[1] - a[1]) + rise * (c[1] - b[1]) / (b[2] - c[2]);
+				return a[1] + along * (c[1] - a[1]) + (rise - diagonal) * (d[1] - a[1]) / (a[2] - d[2]);
+			}
+			return null;
+		}
+		return null;
+	}
+	//#endregion
+	//#region visionos/core/decks.mjs
+	/** main.js: `const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);` with `curbTop = stoneTop(routeCurbs.segments)`. */
+	function makeForecourt(routeCurbs, terrainGround) {
+		return createForecourt(routeCurbs, terrainGround, stoneTop(routeCurbs.segments));
+	}
+	/** main.js northPierHeight: "Tires, walking and water checks must agree wherever the pier decks overlap." */
+	function northPierHeight(terrainGround) {
+		return (x, z) => pier19ArchFloor(x, z, terrainGround) ?? pier19Floor(x, z, terrainGround) ?? gableFloor(x, z, terrainGround) ?? pier17Floor(x, z, terrainGround) ?? northApronFloor(x, z, terrainGround) ?? gateFloor(x, z, terrainGround) ?? pierFifteenFloor(x, z) ?? northFloor(x, z);
+	}
+	function boardingSurface(id, a, b, width) {
+		const { dx, dz, nx, nz, L } = frame(a, b);
+		const half = width / 2;
+		const corner = ([x, z], side) => [x + side * nx * half, z + side * nz * half];
+		return {
+			id,
+			polygon: [
+				corner(a, -1),
+				corner(b, -1),
+				corner(b, 1),
+				corner(a, 1)
+			],
+			top: Math.max(a[2], b[2]),
+			heightAt(x, z) {
+				const along = (x - a[0]) * dx + (z - a[1]) * dz, across = (x - a[0]) * nx + (z - a[1]) * nz;
+				if (along < -1e-7 || along > L + 1e-7 || Math.abs(across) > half + 1e-7) return null;
+				return a[2] + (b[2] - a[2]) * Math.max(0, Math.min(1, along / L));
+			}
+		};
+	}
+	/**
+	* The surfaces index.js reads its deck heights from, made as it makes them from the plan's parts
+	* (`decks` in the slice: the plan's greens, its walkable decks before index.js adds the gangways'
+	* and floats' ramps, the strips those name, the gangways and the floats), in its order.
+	*/
+	function deckSurfaces(decks) {
+		const plan = {
+			greens: decks.greens,
+			walkable: [...decks.walkable],
+			strips: decks.strips,
+			gangways: decks.gangways,
+			floats: decks.floats
+		};
+		for (const { id, a, b, width } of plan.gangways) plan.walkable.push(boardingSurface(id + "-ramp", a, b, width));
+		for (const fl of plan.floats) {
+			const hx = Math.sin(fl.heading) * fl.length / 2, hz = -Math.cos(fl.heading) * fl.length / 2;
+			const a = [
+				fl.x - hx,
+				fl.z - hz,
+				fl.top
+			], b = [
+				fl.x + hx,
+				fl.z + hz,
+				fl.top
+			];
+			plan.walkable.push(boardingSurface(fl.id + "-float", a, b, fl.width));
+		}
+		const surfaces = plan.greens.map((bed) => ({
+			poly: bed.polygon,
+			top: bed.top,
+			bed
+		}));
+		for (const w of plan.walkable) if (w.strip) {
+			const s = plan.strips.find((q) => q.id === w.id);
+			for (let i = 1; i < s.outer.length; i++) surfaces.push({
+				poly: [
+					s.outer[i - 1],
+					s.outer[i],
+					s.inner[i],
+					s.inner[i - 1]
+				],
+				top: Math.max(s.top[i - 1], s.top[i])
+			});
+		} else surfaces.push({
+			poly: w.polygon,
+			top: w.top,
+			heightAt: w.heightAt
+		});
+		return surfaces;
+	}
+	/** index.js deckHeight over those surfaces: "Top of the walkable deck at (x, z) (promenade strips, the Ferry decks, Pier 14, pier decks), or null." */
+	function southDeckHeight(surfaces) {
+		const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
+		const sbins = /* @__PURE__ */ new Map(), scell = 32;
+		for (const s of surfaces) {
+			let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+			for (const [x, z] of s.poly) {
+				x0 = Math.min(x0, x);
+				z0 = Math.min(z0, z);
+				x1 = Math.max(x1, x);
+				z1 = Math.max(z1, z);
+			}
+			Object.assign(s, {
+				minX: x0,
+				maxX: x1,
+				minZ: z0,
+				maxZ: z1
+			});
+			for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {
+				const k = key(cx, cz);
+				if (!sbins.has(k)) sbins.set(k, []);
+				sbins.get(k).push(s);
+			}
+		}
+		const inPoly = (x, z, poly) => {
+			let inside = false;
+			for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+				const [xi, zi] = poly[i], [xj, zj] = poly[j];
+				if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+			}
+			return inside;
+		};
+		return function deckHeight(x, z) {
+			if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+			let best = null;
+			for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {
+				let top;
+				if (s.heightAt) top = s.heightAt(x, z);
+				else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x, z, s.poly)) top = s.bed ? lawnHeight(s.bed, x, z) : s.top;
+				if (top != null) best = best === null ? top : Math.max(best, top);
+			}
+			return best;
+		};
+	}
+	/** The slice's south waterfront decks (`decks`), as index.js answers deckHeight over them; null without them. */
+	function makeSouthDeck(slice) {
+		return slice?.decks ? southDeckHeight(deckSurfaces(slice.decks)) : null;
+	}
+	var lerp = (x, y, t) => (1 - t) * x + t * y;
+	var clamp$5 = (value, min, max) => Math.max(min, Math.min(max, value));
+	function pointInRing(x, z, ring) {
+		let inside = false;
+		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+			const [xi, zi] = ring[i], [xj, zj] = ring[j];
+			if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+		}
+		return inside;
+	}
+	var ramp = [
+		[-1470.42, -1427.55],
+		[-1461.47, -1426.04],
+		[-1461.1, -1428.9],
+		[-1470.1, -1430.06]
+	];
+	var [landing, lowEnd] = ramp;
+	var dx = lowEnd[0] - landing[0];
+	var dz = lowEnd[1] - landing[1];
+	var rampLift = (x, z) => lerp(.864, .18, clamp$5(((x - landing[0]) * dx + (z - landing[1]) * dz) / (dx * dx + dz * dz), 0, 1));
+	var platforms = [...grounds_default.stops.map((stop) => ({
+		...stop,
+		lift: () => stop.height
+	})), {
+		ring: ramp,
+		lift: rampLift
+	}];
+	/** site.js platformHeight, over the drawn ground the game hands Pier 39 (main.js `ground`, roadGround). */
+	function pier39Platform(ground) {
+		return (x, z) => {
+			if (x < -1474 || x > -1435 || z < -1431 || z > -1422) return null;
+			for (const { ring, lift } of platforms) if (pointInRing(x, z, ring)) return ground(x, z) + .225 + lift(x, z);
+			return null;
+		};
+	}
+	//#endregion
+	//#region visionos/core/slice-traffic.mjs
+	/**
+	* The traffic of a slice that carries a `traffic` record, on the slice's restored world and route:
+	* { traffic (createTraffic's: vehicles, reset, nearby, update), intersections (controls, forRoute) }.
+	* Null for a slice without the record.
+	*/
+	function restoreTraffic(slice, world, route) {
+		const record = slice.traffic;
+		if (!record) return null;
+		const streets = {
+			...slice.roads,
+			nodes: record.roads.nodes,
+			edges: record.roads.edges
+		};
+		const intersections = makeIntersections(streets, { signals: record.signals }, { junctions: [...slice.markings?.junctions ?? [], ...record.junctions] }, { stopSigns: record.stopSigns.map((id) => ({ id })) });
+		const traffic = createTraffic(world, route, streets, intersections);
+		if (traffic.vehicles.length !== record.cars) throw Error(`the slice's streets give ${traffic.vehicles.length} traffic cars, its record says ${record.cars}`);
+		return {
+			traffic,
+			intersections
+		};
+	}
+	Object.freeze([
+		"surface",
+		"route",
+		"world",
+		"curbs",
+		"traffic"
+	]);
+	Object.freeze(["frame", "band"]);
+	var SPECIAL = Object.freeze({
+		undefined: void 0,
+		NaN: NaN,
+		Infinity: Infinity,
+		"-Infinity": -Infinity,
+		"-0": -0
+	});
+	/** The data encodeGraph wrote, made anew; `attach(name, argument)` gives what stands at a marker. */
+	function decodeGraph(doc, attach = () => void 0) {
+		const defs = /* @__PURE__ */ new Map();
+		const fill = (body, out) => {
+			if (Array.isArray(body)) for (const e of body) out.push(walk(e));
+			else for (const k of Object.keys(body)) out[k] = walk(body[k]);
+			return out;
+		};
+		const walk = (v) => {
+			if (v === null || typeof v !== "object") return v;
+			if (Array.isArray(v)) return fill(v, []);
+			if ("$v" in v) return SPECIAL[v.$v];
+			if ("$ref" in v) return defs.get(v.$ref);
+			if ("$def" in v) {
+				const out = Array.isArray(v.$) ? [] : {};
+				defs.set(v.$def, out);
+				return fill(v.$, out);
+			}
+			for (const k of Object.keys(v)) if (k.startsWith("$")) return attach(k, v[k]);
+			return fill(v, {});
+		};
+		return walk(doc);
+	}
+	/**
+	* The tops of the decks people walk on, where the record gives them: its lattice's nearest point
+	* (rows of [iz, ix, top, count, top, count, ...] at `cell` m: from ix on, `count` points in a row
+	* at each top), else null. The game asks its south waterfront (south-waterfront/index.js
+	* deckHeight), which is part of its page; the exporter read that every `cell` m.
+	*/
+	function deckLattice(decks) {
+		const rows = /* @__PURE__ */ new Map(), cell = decks?.cell ?? 1;
+		for (const [iz, ix, ...runs] of decks?.rows ?? []) {
+			let length = 0;
+			for (let k = 1; k < runs.length; k += 2) length += runs[k];
+			if (!rows.has(iz)) rows.set(iz, []);
+			rows.get(iz).push({
+				from: ix,
+				to: ix + length,
+				runs
+			});
+		}
+		return (x, z) => {
+			const row = rows.get(Math.round(z / cell));
+			if (!row) return null;
+			const ix = Math.round(x / cell);
+			for (const { from, to, runs } of row) {
+				if (ix < from || ix >= to) continue;
+				for (let k = 0, at = from; k < runs.length; k += 2) {
+					at += runs[k + 1];
+					if (ix < at) return runs[k];
+				}
+			}
+			return null;
+		};
+	}
+	/** A track's walking band from the record: a strip's one band, or a plaza's band at each whole metre from `from`. */
+	function bandOf(entry) {
+		if (entry.strip) {
+			const band = entry.strip;
+			return () => band;
+		}
+		const { from, table } = entry.plaza;
+		return (s) => table[Math.max(0, Math.min(table.length - 1, Math.round(s) - from))];
+	}
+	function checkPeople(source, slice) {
+		const record = typeof source === "string" ? JSON.parse(source) : source;
+		if (record?.format !== "fog-city-vision-people") throw Error("not a Fog City vision people record");
+		if (record.formatVersion !== 1) throw Error(`people format ${record.formatVersion}, this core reads 1`);
+		if (slice && record.slice !== slice.sliceId) throw Error(`the people are those of ${record.slice}, the drive is ${slice.sliceId}`);
+		return record;
+	}
+	var FINE_M = 2;
+	var FINE_OFF = 32768;
+	var fineKey = (ix, iz) => (ix + FINE_OFF) * (FINE_OFF * 2) + iz + FINE_OFF;
+	/**
+	* The route kerbs' contact (street-fixes trimJunctionCurbs: the highest strip, by curbs.mjs
+	* binHeight, among those the point's 16 m cell holds), answered from 2 m cells. A walker's step
+	* asks it some two thousand times a tick on Marina Blvd (crowd.mjs stripEnds), and without a JIT
+	* most of that went on strips of the cell that lie nowhere near the point.
+	*
+	* The answer is the game's own number: a small cell holds the strips of its 16 m cell (put there
+	* by the game's own rule, which a drift guard holds) that can be above the road anywhere in it,
+	* and the game's binHeight reads them. A strip is above the road only within its two faces'
+	* bevels and its ends' slack (curbs.mjs segmentHeight): the box taken for it here is that reach,
+	* measured square to the strip with its mitred normals allowed for, and a little more.
+	*/
+	function quickContact(segments) {
+		const bins = /* @__PURE__ */ new Map();
+		const floor = Math.floor;
+		for (const seg of segments) {
+			const { a, b, dx, dz, len } = seg;
+			const reach = seg.width + CURB_BEVEL;
+			const x0 = floor((Math.min(a.x, b.x) - reach) / 16), x1 = floor((Math.max(a.x, b.x) + reach) / 16);
+			const z0 = floor((Math.min(a.z, b.z) - reach) / 16), z1 = floor((Math.max(a.z, b.z) + reach) / 16);
+			const mx = -dz / len, mz = dx / len, slack = CURB_ALONG_SLACK + .001;
+			const lean0 = (a.nx + (b.nx - a.nx) * -slack) * mx + (a.nz + (b.nz - a.nz) * -slack) * mz;
+			const lean1 = (a.nx + (b.nx - a.nx) * (1 + slack)) * mx + (a.nz + (b.nz - a.nz) * (1 + slack)) * mz;
+			const lean = Math.min(Math.abs(lean0), Math.abs(lean1));
+			const everywhere = !(lean0 * lean1 > 0) || !(lean > .2) || !Number.isFinite(lean);
+			const side = (seg.width + CURB_BEVEL) / lean + .05;
+			let bx0 = -Infinity, bx1 = Infinity, bz0 = -Infinity, bz1 = Infinity;
+			if (!everywhere) {
+				bx0 = bz0 = Infinity;
+				bx1 = bz1 = -Infinity;
+				for (const t of [-slack, 1 + slack]) for (const q of [-side, side]) {
+					const x = a.x + dx * t + mx * q, z = a.z + dz * t + mz * q;
+					bx0 = Math.min(bx0, x);
+					bx1 = Math.max(bx1, x);
+					bz0 = Math.min(bz0, z);
+					bz1 = Math.max(bz1, z);
+				}
+				bx0 -= .05;
+				bx1 += .05;
+				bz0 -= .05;
+				bz1 += .05;
+			}
+			for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+				const fx0 = Math.max(cx * 8, floor(bx0 / FINE_M)), fx1 = Math.min(cx * 8 + 8 - 1, floor(bx1 / FINE_M));
+				const fz0 = Math.max(cz * 8, floor(bz0 / FINE_M)), fz1 = Math.min(cz * 8 + 8 - 1, floor(bz1 / FINE_M));
+				for (let ix = fx0; ix <= fx1; ix++) for (let iz = fz0; iz <= fz1; iz++) {
+					const key = fineKey(ix, iz), bin = bins.get(key);
+					if (bin) bin.push(seg);
+					else bins.set(key, [seg]);
+				}
+			}
+		}
+		const contact = (x, z) => {
+			const bin = bins.get(fineKey(floor(x / FINE_M), floor(z / FINE_M)));
+			return bin === void 0 ? 0 : binHeight(bin, x, z);
+		};
+		contact.cells = bins.size;
+		return contact;
+	}
+	/**
+	* The crowd of a record over a drive's own world, route and route kerbs. Returns
+	* { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
+	* each call; surface, world, curbs: what that state holds; deckAt }.
+	* `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
+	*/
+	function restorePeople(source, { slice, world, route, curbs, whole = false }) {
+		const record = checkPeople(source, slice);
+		if (Math.abs(record.route.length - route.length) > 1e-6) throw Error("the people were made for another route");
+		const more = new Map(whole ? [] : (record.buildings ?? []).map((entry) => [entry.tile, entry.buildings]));
+		let crowdWorld = world;
+		if (more.size) {
+			const tiles = world.tiles.map((t) => more.has(t.tileId) ? {
+				...t,
+				buildings: [...t.buildings, ...more.get(t.tileId)]
+			} : t);
+			if (tiles.filter((t) => more.has(t.tileId)).length !== more.size) throw Error("the people record names a tile the slice does not have");
+			const built = buildWorld(tiles);
+			crowdWorld = {
+				...world,
+				tiles: built.tiles,
+				groundIndex: built.groundIndex,
+				cells: built.cells,
+				cellBoxes: built.cellBoxes,
+				tileGround: built.tileGround
+			};
+		}
+		const deckAt = deckLattice(record.decks);
+		const ground = (x, z) => roadGround(world, x, z);
+		const kerb = whole ? curbs.contact : quickContact(curbs.segments);
+		const composite = {
+			...curbs,
+			contact(x, z) {
+				const curb = kerb(x, z);
+				const deck = deckAt(x, z);
+				return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
+			}
+		};
+		const curbTop = stoneTop(curbs.segments);
+		const forecourt = createForecourt(curbs, (x, z) => meshGroundHeight(world, x, z), curbTop);
+		const surface = makeSurface(crowdWorld, composite, curbTop, forecourt.height, deckAt);
+		const frames = /* @__PURE__ */ new Map();
+		const frameOf = ([id, side]) => {
+			const key = id + ":" + side;
+			if (!frames.has(key)) {
+				const area = AREAS.find((a) => a.id === id);
+				if (!area) throw Error("the people record names a stretch the game does not have: " + id);
+				frames.set(key, makeFrame(route, area.s[0] - 30, area.s[1] + 30, side));
+			}
+			return frames.get(key);
+		};
+		const bands = record.bands.map(bandOf);
+		function fresh(traffic = []) {
+			const held = {
+				surface,
+				route,
+				world: crowdWorld,
+				curbs: composite,
+				traffic
+			};
+			return decodeGraph(record.state, (name, argument) => {
+				if (name === "$attach") return held[argument];
+				if (name === "$frame") return frameOf(argument);
+				if (name === "$band") return bands[argument];
+				throw Error("the people record has a marker this core does not know: " + name);
+			});
+		}
+		const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);
+		return {
+			record,
+			fresh,
+			crosswalks,
+			surface,
+			world: crowdWorld,
+			curbs: composite,
+			deckAt,
+			curbTop,
+			forecourt
+		};
+	}
+	/**
+	* The people at the crosswalks of a record (its `crosswalks`: export-people.mjs), on the drive's
+	* signals (`intersections`: its controls): the game's own createCrosswalks, with its step and its
+	* reset, walking the people the game made on its whole city. createCrosswalks finds each site and
+	* each walker's path from the route's signals, the junctions' markings and what stands round them
+	* (buildings, props, kerbs, the roadside), which the slice has not all of; so it is asked for none
+	* here (a route with no rules makes no one), the record's sites and people are put in its lists,
+	* and its reset stands each where its own startPerson does. Its step reads only the signals.
+	*/
+	function restoreCrosswalks(entry, intersections) {
+		if (!entry || !intersections) return null;
+		const made = createCrosswalks({
+			world: null,
+			route: null,
+			curbs: null,
+			markings: { junctions: [] },
+			roadside: null,
+			low: Boolean(entry.low),
+			intersections: {
+				forRoute: () => [],
+				controls: intersections.controls
+			}
+		});
+		if (made.people.length || made.sites.length) throw Error("createCrosswalks made people of no rules: follow it in visionos/core/people.mjs");
+		const sites = entry.sites.map((site) => ({
+			node: site.node,
+			edge: site.edge,
+			s: site.s
+		}));
+		made.sites.push(...sites);
+		for (const w of entry.people) {
+			if (!sites[w.site]) throw Error("a walker at a crosswalk has a site the record does not have");
+			made.people.push({
+				id: w.id,
+				site: sites[w.site],
+				path: w.path,
+				pace: w.pace
+			});
+		}
+		made.reset();
+		return made;
+	}
+	//#endregion
+	//#region src/render/human-motion.ts
+	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
+	function ease(u) {
+		return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+	}
+	/**
+	* Where to draw a body the override has just moved, relative to where the sim has it: from
+	* where it was (sx, sz) to where it is (tx, tz), eased over the leap's ticks. `alpha` is the
+	* fraction of a tick since the state the dodge comes from. Fills `out` with the offset to add to
+	* the sim's position (0, 0 for anything but an override's leap, or once it is over); y is never
+	* touched. When the leap is too long to draw at OVERRIDE_DRAW_MPS over its ticks (never in
+	* practice: the sim gives a leap the ticks it needs, dodge.ts leapShape), it is drawn where it is.
+	*/
+	function leapDrawOffset(dodge, alpha, out) {
+		out.x = 0;
+		out.z = 0;
+		if (!dodge || !dodge.leap || dodge.phase !== "dive" || dodge.dur <= 0) return out;
+		const dx = dodge.sx - dodge.tx;
+		const dz = dodge.sz - dodge.tz;
+		if (Math.sqrt(dx * dx + dz * dz) * 1.5 > 6 * (dodge.dur / 60) + 1e-9) return out;
+		const k = 1 - ease((dodge.t + alpha) / dodge.dur);
+		out.x = dx * k;
+		out.z = dz * k;
+		return out;
 	}
 	//#endregion
 	//#region waterfront/streetcar/cabin/layout.mjs
@@ -35036,7 +36233,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 23;
+	var CORE_VERSION = 24;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -35647,11 +36844,28 @@ var FogCityDriveCore = (function(exports) {
 		const harness = Boolean(options.harness);
 		const rails = !harness && roads.edges?.some((e) => e.id === LAYOUT.edge) ? buildAlignment(roads, null, (x, z) => meshGroundHeight(world, x, z)) : null;
 		const sides = harness ? null : context?.sideCurbs !== void 0 ? context.sideCurbs : context?.roads ? null : makeSideCurbs(slice, world, route);
-		const kerbContact = sides ? sides.contactWith(curbs.contact) : curbs.contact;
-		const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+		const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;
+		const ground = (x, z) => roadGround(world, x, z);
+		const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+		const southDeck = harness ? null : context?.southDeck !== void 0 ? context.southDeck : context?.roads ? null : makeSouthDeck(slice);
+		const platform = harness ? null : pier39Platform(ground);
+		const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;
+		const kerbContact = (x, z) => {
+			const curb = pavement(x, z);
+			const deck = wheelDeck(x, z);
+			return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
+		};
+		const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
+		const pierFloor = northPierHeight(terrainGround);
+		const tireHeight = (x, z) => {
+			const apron = forecourt?.tireHeight(x, z);
+			if (apron != null) return apron;
+			const deck = pierFloor(x, z);
+			if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;
+			return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+		};
 		const wetness = finite(options.wetness, 0);
 		const tyre = harness ? () => 0 : tireHeight;
-		const ground = (x, z) => roadGround(world, x, z);
 		let events = [];
 		let toppled = 0;
 		const fallView = {
@@ -37504,7 +38718,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 23,
+				coreVersion: 24,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -37540,9 +38754,17 @@ var FogCityDriveCore = (function(exports) {
 			surface,
 			tireHeight,
 			ground,
-			/** The game's stream of side-street kerbs (neighborhood-curbs.mjs), or null; and the kerbs the tyres touch, the route's and those. */
+			/**
+			* The game's stream of side-street kerbs (neighborhood-curbs.mjs), or null; the kerbs on the
+			* pavement, the route's and those (pavement); and what main.js's curbs.contact gives the tyres,
+			* those with the decks and platforms over them (kerbContact).
+			*/
 			sideCurbs: sides,
+			pavement,
 			kerbContact,
+			/** The Ferry Building forecourt (forecourt.mjs createForecourt), and the south waterfront's deck height (core/decks.mjs), or null. */
+			forecourt,
+			southDeck,
 			reset: () => reset(),
 			furnish,
 			populate,

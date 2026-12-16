@@ -19,7 +19,7 @@ import { CAR, sampleGround, bodyAfter } from '../../src/sim/car.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
-import { makeCurbs, CURB_HEIGHT } from '../../waterfront/curbs.mjs';
+import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
 import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
 import { carLimits, stepCarBody, hitClosing } from '../../waterfront/race/car-step.mjs';
@@ -62,6 +62,7 @@ import { crashReset } from '../../waterfront/race/crash-view.js';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { makeSideCurbs, chunkCode } from './side-curbs.mjs';
+import { makeForecourt, northPierHeight, makeSouthDeck, pier39Platform } from './decks.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
@@ -74,7 +75,7 @@ import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 23;
+export const CORE_VERSION = 24;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -515,13 +516,35 @@ export function createDriveCore(source, options = {}) {
   // `curbs.contact` main.js steps the car on). A whole-city context brings the game's own stream
   // (`sideCurbs`: the slice's record fits only the slice's streets); the headless race harness has none.
   const sides = harness ? null : context?.sideCurbs !== undefined ? context.sideCurbs : context?.roads ? null : makeSideCurbs(slice, world, route);
-  const kerbContact = sides ? sides.contactWith(curbs.contact) : curbs.contact;
-  // The tyre's height over the ground (main.js tireHeight, its street branch): a kerb, else the
-  // Washington St boarding island (streetcars.contact), else the surface.
-  const tireHeight = (x, z) => kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+  const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;
+  const ground = (x, z) => roadGround(world, x, z);
+  const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+  // The decks a wheel can stand on (core/decks.mjs; main.js wheelDeck): the south waterfront's
+  // (the slice's `decks`; a whole-city context brings the game's own, `southDeck`), else Pier 39's
+  // entrance platforms. Their top over the kerb's base is kerb to a tyre (main.js `curbs.contact`).
+  const southDeck = harness ? null : context?.southDeck !== undefined ? context.southDeck : context?.roads ? null : makeSouthDeck(slice);
+  const platform = harness ? null : pier39Platform(ground);
+  const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;
+  const kerbContact = (x, z) => {
+    const curb = pavement(x, z);
+    const deck = wheelDeck(x, z);
+    return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
+  };
+  // The Ferry Building forecourt's apron and the north piers' floors (main.js forecourt, northPierHeight).
+  const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
+  const pierFloor = northPierHeight(terrainGround);
+  // The tyre's height over the ground (main.js tireHeight): the forecourt's apron, else a pier's
+  // floor over the kerb's base, else a kerb or a deck, else the Washington St boarding island
+  // (streetcars.contact), else the surface.
+  const tireHeight = (x, z) => {
+    const apron = forecourt?.tireHeight(x, z);
+    if (apron != null) return apron;
+    const deck = pierFloor(x, z);
+    if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;
+    return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+  };
   const wetness = finite(options.wetness, 0);
   const tyre = harness ? () => 0 : tireHeight;
-  const ground = (x, z) => roadGround(world, x, z);
 
   // Knock-over props: the game's rules; the app draws the fall (events).
   let events = [];
@@ -1970,8 +1993,14 @@ export function createDriveCore(source, options = {}) {
       streetcars: rail?.cars.length ?? 0,
     }),
     world, route, curbs, surface, tireHeight, ground,
-    /** The game's stream of side-street kerbs (neighborhood-curbs.mjs), or null; and the kerbs the tyres touch, the route's and those. */
-    sideCurbs: sides, kerbContact,
+    /**
+     * The game's stream of side-street kerbs (neighborhood-curbs.mjs), or null; the kerbs on the
+     * pavement, the route's and those (pavement); and what main.js's curbs.contact gives the tyres,
+     * those with the decks and platforms over them (kerbContact).
+     */
+    sideCurbs: sides, pavement, kerbContact,
+    /** The Ferry Building forecourt (forecourt.mjs createForecourt), and the south waterfront's deck height (core/decks.mjs), or null. */
+    forecourt, southDeck,
     reset: () => reset(), furnish, populate, peopleInfo, peoplePacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),

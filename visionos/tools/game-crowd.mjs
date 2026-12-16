@@ -115,7 +115,7 @@ function followed(file, lines) {
 }
 
 /** A page that draws nothing: a canvas whose every call and property is taken and forgotten. */
-function withoutPage(build) {
+export function withoutPage(build) {
   const sink = new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : sink), apply: () => sink, set: () => true });
   const element = () => ({ width: 0, height: 0, style: {}, getContext: () => sink, addEventListener() {}, removeEventListener() {} });
   const had = Object.getOwnPropertyDescriptor(globalThis, 'document');

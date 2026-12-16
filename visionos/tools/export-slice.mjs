@@ -40,6 +40,8 @@ import { createTraffic } from '../../waterfront/traffic.mjs';
 import { createNeighborhoodCurbs, CHUNK_M, CURB_REACH_M } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
+import { deckSurfaces, southDeckHeight } from '../core/decks.mjs';
+import { withoutPage } from './game-crowd.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
@@ -127,6 +129,65 @@ export const SIDE_CURB_NEAR_M = COURSE.onRoute + 3 + CURB_REACH_M + 2;
  * the game's stream made on the slice has every chunk within SIDE_CURB_NEAR_M of the course as the
  * game's own stream on the whole city has it, strip for strip, to the bit.
  */
+/**
+ * The south waterfront's walkable decks the game's tyres stand on near the course (main.js
+ * wheelDeck: south-waterfront/index.js deckHeight, built with its page). The game's own
+ * createSouthWaterfront is run on the whole city as main.js runs it, and the parts of its plan
+ * that index.js makes the deck surfaces from are kept where a surface comes within `reach` of the
+ * course: the greens, the walkable decks before index.js adds the ramps, the strips those name,
+ * the gangways and the floats. core/decks.mjs makes them into deck heights as index.js does; this
+ * fails unless those equal the game's own at every point 2 m along the course and 0.5 m across,
+ * out to where the drive turns the cab back.
+ */
+async function southDeckRecord({ loaded, points, reach }) {
+  const { world, roads } = loaded;
+  const ground = (x, z) => roadGround(world, x, z);
+  const sw = await withoutPage(async () => {
+    const T = await import('three');
+    const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
+    // (main.js: `createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true })`; sky.waterY is 0 as the game loads)
+    return createSouthWaterfront(new T.Scene(), { world, ground, roads, waterY: 0, quality: 'high', shadows: true, benchModels: true });
+  });
+  const { plan } = sw;
+  // (index.js adds a ramp for each gangway and float after the plan's own walkable decks)
+  const own = plan.walkable.slice(0, plan.walkable.length - plan.gangways.length - plan.floats.length);
+  if (own.some((w) => w.heightAt)) throw Error('south waterfront: a walkable deck of the plan has its own heights: follow index.js in core/decks.mjs');
+  const near = (poly) => poly.some(([x, z]) => points.some(([px, pz]) => Math.abs(px - x) <= reach + 60 && Math.abs(pz - z) <= reach + 60 && Math.hypot(px - x, pz - z) <= reach + 60));
+  const round = (poly) => poly.map(([x, z]) => [x, z]);
+  const greens = plan.greens.filter((g) => near(g.polygon)).map((g) => ({ id: g.id, polygon: round(g.polygon), top: g.top }));
+  const strips = [];
+  const walkable = own.filter((w) => {
+    if (!w.strip) return near(w.polygon);
+    const s = plan.strips.find((q) => q.id === w.id);
+    if (!near([...s.outer, ...s.inner])) return false;
+    strips.push({ id: s.id, outer: round(s.outer), inner: round(s.inner), top: [...s.top] });
+    return true;
+  }).map((w) => (w.strip ? { id: w.id, strip: true } : { id: w.id, polygon: round(w.polygon), top: w.top }));
+  const ramp = (a, b, width) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (b[1] - a[1]) / L * width / 2, nz = -(b[0] - a[0]) / L * width / 2; return [[a[0] - nx, a[1] - nz], [b[0] - nx, b[1] - nz], [b[0] + nx, b[1] + nz], [a[0] + nx, a[1] + nz]]; };
+  const gangways = plan.gangways.filter((g) => near(ramp(g.a, g.b, g.width))).map(({ id, a, b, width }) => ({ id, a: [...a], b: [...b], width }));
+  const floats = plan.floats.filter((f) => near(ramp([f.x - Math.sin(f.heading) * f.length / 2, f.z + Math.cos(f.heading) * f.length / 2], [f.x + Math.sin(f.heading) * f.length / 2, f.z - Math.cos(f.heading) * f.length / 2], f.width)))
+    .map(({ id, x, z, heading, length, width, top }) => ({ id, x, z, heading, length, width, top }));
+  const record = { source: 'waterfront/south-waterfront/index.js', reachM: reach, greens, walkable, strips, gangways, floats };
+  // (the heights the core makes of the record, against the game's own)
+  const mine = southDeckHeight(deckSurfaces(JSON.parse(JSON.stringify(record))));
+  const out = reach * 0.7 + 2;
+  let checked = 0, decked = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 0.5) {
+      const x = ax + tx * t - tz * u, z = az + tz * t + tx * u;
+      const want = sw.deckHeight(x, z), got = mine(x, z);
+      checked++;
+      if (want !== null) decked++;
+      if (!Object.is(want, got)) throw Error(`south waterfront: the slice's decks give ${got} at ${x.toFixed(2)}, ${z.toFixed(2)} where the game's give ${want}`);
+    }
+  }
+  sw.dispose?.();
+  record.checked = { outM: out, points: checked, decked };
+  return record;
+}
+
 function sideCurbRecord({ loaded, markings, sliceRoads, junctions, part, points }) {
   const { roads, world, route } = loaded;
   const own = new Set(sliceRoads.edges.map((e) => e.id));
@@ -585,6 +646,8 @@ export async function exportSlice(id = 'embarcadero') {
   const kerbs = sideCurbRecord({ loaded, markings, sliceRoads, junctions, points,
     part: { format: SLICE_FORMAT, formatVersion: SLICE_FORMAT_VERSION, tiles, walls: { segments, cells }, props, roads: sliceRoads, markings: { junctions } } });
 
+  const decks = await southDeckRecord({ loaded, points, reach: def.buffer });
+
   const race = openingRace(def, { roads, route, world, junctions: markings?.junctions ?? [] });
   const finish = race.finish;
   const grid = race.grid.slots[OPENING_SLOT];
@@ -641,6 +704,8 @@ export async function exportSlice(id = 'embarcadero') {
     markings: { junctions },
     // (the streets meeting the slice's at their corners, and those corners' junctions: for the side streets' kerbs)
     kerbs,
+    // (the south waterfront's walkable decks within reach of the course, the parts of the game's plan of them: for the tyres)
+    decks,
     landmarks,
     render: { tiles: drawTiles },
     audio: {

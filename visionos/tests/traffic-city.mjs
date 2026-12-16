@@ -5,6 +5,7 @@ import { SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { createTraffic } from '../../waterfront/traffic.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
+import { gameSouthDeck } from './game-tyre.mjs';
 
 export const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 export const slice = JSON.parse(sliceText);
@@ -17,7 +18,7 @@ export async function wholeCity() {
   const loaded = await city;
   const { world, roads, route, lawns, intersections } = loaded;
   const game = await gameParked(loaded);
-  return { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, traffic: createTraffic(world, route, roads, intersections), intersections, sideCurbs: await gameSideCurbs(loaded) };
+  return { world, roads, route, lawns, curbs: waterfrontCurbs(route, roads, world).routeCurbs, parked: game.fleet, traffic: createTraffic(world, route, roads, intersections), intersections, sideCurbs: await gameSideCurbs(loaded), southDeck: await gameSouthDeck(loaded) };
 }
 
 /** A traffic car as the game's record has it now: all of a car that is being stepped, and where any other stands. */

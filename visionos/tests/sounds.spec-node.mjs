@@ -5,7 +5,7 @@
 //    it mirrors from the game's Web Audio voice (voices.js). Here every impact of a drive is played
 //    through voices.js itself, on a context that records what it starts: the same clips at the same
 //    gain, rate, delay and pan;
-//  - a representative drive sounds as it should: tyres on the promenade kerb on the side they strike,
+//  - a representative drive sounds as it should: tyres on the apron's kerb on the side they strike,
 //    the wall as the full crash, a palm as a crunch, and nothing while the car drives clean;
 //  - a rival's panel is a car hit; a palm that stands is a pole; a drive repeats note for note after a reset;
 //  - a street sign going over, which the game has no recording for and synthesises, plays that
@@ -127,7 +127,7 @@ test('the drive sounds as it should: the kerb under the tyre that strikes it, th
   });
   // (the first 14 s: Ride Along's driver on the Embarcadero, nothing struck)
   assert.deepEqual(heard.filter((e) => e.t < 14), [], 'a clean road is silent');
-  // (then onto the promenade kerb on the right: the right front tyre strikes first, then the left, then the rear pair)
+  // (then over the kerb onto the Ferry Building's apron on the right: the right front tyre strikes first, then the left, then the rear pair)
   const mount = heard.filter((e) => e.t >= 14 && e.t < 16 && e.kind === 'curb' && e.sub === 'climb');
   assert.ok(mount.length >= 4, `the four tyres climb the kerb (${mount.length})`);
   assert.ok(mount[0].pan > 0.2 && !mount[0].behind, 'the right front tyre first');
