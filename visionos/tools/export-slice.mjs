@@ -44,6 +44,8 @@ import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
 import { deckSurfaces, southDeckHeight, makeSouthDeck } from '../core/decks.mjs';
 import { withoutPage } from './game-crowd.mjs';
+import { gamePublicArt } from './game-public-art.mjs';
+import { createSliceArt, LOOP_REACH } from '../core/public-art.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
@@ -187,6 +189,55 @@ async function southDeckRecord({ loaded, points, reach }) {
   }
   sw.dispose?.();
   record.checked = { outM: out, points: checked, decked };
+  return record;
+}
+
+/**
+ * The public art the drive can see or meet (main.js createPublicArt, run on the whole city by
+ * tools/game-public-art.mjs): index.js's level-of-detail radii, the ribbon's id, the two
+ * sculptures' anchors and solid circles (index.js obstacles(), in its order), and each work of the
+ * loop gallery the viewer can come within its far reach and hold of (`reach` of the course) with
+ * its contact circles as the gallery cuts them from its far model, in the gallery's order.
+ * core/public-art.mjs makes the game's choices of it; this fails unless what the cab meets of it
+ * there equals the game's own nearby at every point 2 m along the course and 1 m across, out to
+ * where the drive turns the cab back, and on a half-metre grid round each piece.
+ */
+async function publicArtRecord({ loaded, points, reach }) {
+  const { art, budget } = await gamePublicArt(loaded, { decks: false });
+  const info = art.info(), anchors = art.anchors();
+  const [ribbon, ...pieces] = info.installations;
+  if (ribbon.id !== 'promenade-ribbon' || pieces.map((p) => p.id).join() !== anchors.map((a) => a.id).join()) throw Error('public art: index.js no longer lists the ribbon, then the sculptures it anchors');
+  const sight = LOOP_REACH.far + LOOP_REACH.farHold + reach;
+  const loop = info.loop.installations.filter((w) => pointDistance(points, w.x, w.z) <= sight).map((w) => {
+    // (every contact the gallery cut for the work: those of its work within 200 m of its place)
+    const contacts = art.nearby({ x: w.x, z: w.z }, 200).filter((c) => c.art === w.id);
+    if (!contacts.length || contacts.some((c) => c.person !== false || Math.hypot(c.x - w.x, c.z - w.z) > 150)) throw Error(`public art: ${w.id}'s contacts are not the gallery's circles round it now`);
+    return { id: w.id, x: w.x, z: w.z, contacts: contacts.map((c) => [c.x, c.z, c.r]) };
+  });
+  const record = {
+    source: 'waterfront/public-art/index.js (loop-gallery.js)',
+    radii: { ...budget },
+    ribbon: ribbon.id,
+    anchors: anchors.map(({ id, x, z }) => ({ id, x, z })),
+    solids: art.obstacles().map((c) => [c.x, c.z, c.r, c.art]),
+    loop,
+  };
+  // (what the core makes of the record, against the game's own)
+  const mine = createSliceArt(JSON.parse(JSON.stringify(record)));
+  const same = (x, z) => {
+    const want = JSON.stringify(art.nearby({ x, z })), got = JSON.stringify(mine.nearby({ x, z }));
+    if (want !== got) throw Error(`public art: the slice's art gives ${got} at ${x.toFixed(2)}, ${z.toFixed(2)} where the game's gives ${want}`);
+    return want !== '[]';
+  };
+  const out = reach * 0.7 + 2;
+  let checked = 0, met = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 1) { checked++; if (same(ax + tx * t - tz * u, az + tz * t + tx * u)) met++; }
+  }
+  for (const p of [...anchors, ...loop]) for (let dx = -40; dx <= 40; dx += 0.5) for (let dz = -40; dz <= 40; dz += 0.5) { checked++; if (same(p.x + dx, p.z + dz)) met++; }
+  record.checked = { outM: out, points: checked, met };
   return record;
 }
 
@@ -708,6 +759,7 @@ export async function exportSlice(id = 'embarcadero') {
   });
 
   const decks = await southDeckRecord({ loaded, points, reach: def.buffer });
+  const publicArt = await publicArtRecord({ loaded, points, reach: def.buffer });
   const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance, decks);
 
   // Moving traffic: the record, and the check that the game's module makes of it the game's cars
@@ -788,6 +840,8 @@ export async function exportSlice(id = 'embarcadero') {
     kerbs,
     // (the south waterfront's walkable decks within reach of the course, the parts of the game's plan of them: for the tyres)
     decks,
+    // (the public art the drive can see or meet: what the cab meets of it, and where the game shows which model)
+    publicArt,
     landmarks,
     render: { tiles: drawTiles },
     audio: {

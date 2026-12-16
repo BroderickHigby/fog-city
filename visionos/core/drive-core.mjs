@@ -72,6 +72,7 @@ import { restorePeople } from './people.mjs';
 import { createAnimals, DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW } from './animals.mjs';
 import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './boats.mjs';
 import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
+import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
 import { LAYOUT as RAIL_LAYOUT, SPEC as RAIL_SPEC, SERVICE as RAIL_SERVICE } from '../../waterfront/streetcar/layout.mjs';
@@ -83,7 +84,7 @@ import { createRaceSession, RACE_PHASES } from './race-session.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 
-export const CORE_VERSION = 33;
+export const CORE_VERSION = 34;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -530,6 +531,7 @@ export const PEOPLE_JOG = Object.freeze({ from: 1.85, share: 0.6 });
 export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 'y', 'z', 'heading']);
 export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
 export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
+export { ART_LEVELS, ART_REACH_M, LOOP_REACH };
 /**
  * The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
  * its distance from the camera; the air taxis' view picks and details them by it): the headset's,
@@ -695,6 +697,9 @@ export function createDriveCore(source, options = {}) {
   // the game's landingParkedCars on the slice's decks), the show cars the exporter found and every
   // car's street variant. A test's whole city brings the game's own fleet.
   const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
+  // The public art beside the course (core/public-art.mjs): what the cab meets of it and which of its
+  // models the game shows; a test's whole city may bring its own (context.publicArt).
+  const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
   function parkedFleet(record) {
     const made = createParked(world, roads, route, record);
     const absent = new Set(record.absent ?? []);
@@ -1021,6 +1026,8 @@ export function createDriveCore(source, options = {}) {
   const boatsPacked = () => boats?.packed() ?? [];
   /** The air taxis in sight, as last posed: AIR_TAXI_ROW each (core/air-taxis.mjs). */
   const airTaxisPacked = () => airTaxis?.packed() ?? [];
+  /** Each piece of the public art's level as last chosen, by art.ids (0 off, 1 its far model, 2 its near one: ART_LEVELS). */
+  const publicArtPacked = () => art?.packed() ?? [];
   /**
    * The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
    * through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -1029,6 +1036,8 @@ export function createDriveCore(source, options = {}) {
   function poseBoats() {
     boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);
     airTaxis?.pose(scenic * DT, { position: { x: car.x, y: car.y + BOATS_EYE_M, z: car.z } });
+    // (main.js frame: `publicArt.update(camera.position,seconds)`, the cab for the camera)
+    art?.update({ x: car.x, z: car.z });
   }
   /**
    * Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
@@ -1273,8 +1282,8 @@ export function createDriveCore(source, options = {}) {
     for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
     return out;
   }
-  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the streetcars, the kerb cars). */
-  const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
+  const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -1630,7 +1639,7 @@ export function createDriveCore(source, options = {}) {
     race = createRaceSession({
       def: slice.race, route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
-      // (main.js nearbyObjects: the roadside, then the parked cars, the traffic, the neighbourhood's kerb cars)
+      // (main.js nearbyObjects: the roadside, the public art, then the parked cars, the traffic, the neighbourhood's kerb cars)
       street: harness ? null : around,
       traffic,
     }, raceOptions);
@@ -1837,6 +1846,8 @@ export function createDriveCore(source, options = {}) {
     });
     const contacts = [];
     let obstacles = harness ? [] : obstaclesNear(car);
+    // (main.js nearbyObjects: the public art after the roadside, before the parked cars)
+    if (art) obstacles.push(...art.nearby(car));
     if (fleet) obstacles.push(...fleet.nearby(car));
     if (traffic) obstacles.push(...traffic.nearby(car));
     // (main.js nearbyObjects: the streetcars after the traffic; the bodies the cab meets kept for their update)
@@ -2377,7 +2388,9 @@ export function createDriveCore(source, options = {}) {
     forecourt, southDeck,
     /** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
     deckAt, levelAt,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, airTaxisPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    /** The public art beside the course (core/public-art.mjs createSliceArt: ids, nearby, update, packed), or null. */
+    publicArt: art,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /** The running race: its course, grid, rivals and cells (race-session.mjs info), or null in a free drive. */
     raceInfo: () => (race ? race.info() : null),
     /** The race HUD's lines as the game words them (race-session.mjs text), or null in a free drive. */

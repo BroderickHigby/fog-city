@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
 import { createBridge, MODES, KEYS } from '../core/bridge.mjs';
-import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE, AIR_TAXI_ROW } from '../core/drive-core.mjs';
+import { FRAME_FIELDS, POSE_FIELDS, TRAFFIC_HEAD, WAITS, PEOPLE_ROW, PEOPLE_VIEW, PEOPLE_CLIPS, ANIMAL_ROW, DOG_VIEW, BOAT_ROW, BOATS_EYE_M, DOCKED_LANE, AIR_TAXI_ROW, ART_LEVELS } from '../core/drive-core.mjs';
 import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
 import { readFCMesh } from './fcmesh.mjs';
@@ -45,6 +45,7 @@ export const FANS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriv
 export const ANIMALS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-animals.json', import.meta.url);
 export const BOATS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boats.json', import.meta.url);
 export const AIR_TAXIS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-air-taxis.json', import.meta.url);
+export const PUBLIC_ART_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-public-art.json', import.meta.url);
 const EVERY = 10;
 /**
  * The reference drive among traffic: assisted at the app's middle pace (AssistState.paces[1], the
@@ -545,10 +546,56 @@ export async function exportAirTaxisReference() {
   return { source: 'waterfront/air-taxis/index.js, waterfront/air-taxis/model.js', row: AIR_TAXI_ROW, eyeM: BOATS_EYE_M, calls };
 }
 
+/** The assisted drive the public art's levels are recorded along: at this pace, every `every`th call, to `calls`. */
+export const REFERENCE_PUBLIC_ART = Object.freeze({ cruise: 13, every: 60, calls: 3600 });
+
+/**
+ * The public art's levels as the bridge gives them along REFERENCE_PUBLIC_ART's assisted drive
+ * from the start, with the levels the game's own art (index.js and loop-gallery.js, made on the
+ * whole city as main.js makes it) chose for the cab where each call found it, and where the game
+ * places each piece (its group's matrix, three's elements): the kit's PublicArtTests read the
+ * levels, replay them under JavaScriptCore and place the scene's pieces against these.
+ */
+export async function exportPublicArtReference() {
+  const { loadWorld } = await import('../../waterfront/world.mjs');
+  const { gamePublicArt } = await import('./game-public-art.mjs');
+  const read = (file) => readFileSync(new URL(`../../public/tiles/sf/${file}`, import.meta.url));
+  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const { art } = await gamePublicArt(loaded);
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const ids = bridge.core.publicArt.ids;
+  const gameLevels = () => {
+    const info = art.info(), lods = new Map([...info.installations, ...info.loop.installations].map((i) => [i.id, i.lod]));
+    return ids.map((id) => ART_LEVELS.indexOf(lods.get(id)));
+  };
+  const { cruise, every, calls: last } = REFERENCE_PUBLIC_ART;
+  const calls = [];
+  for (let call = 1; call <= last; call++) {
+    // (the core picks them at the top of each call, for the cab where the call finds it)
+    const car = bridge.core.car, eye = [car.x, car.z];
+    art.update({ x: car.x, y: car.y, z: car.z }, 0);
+    bridge.tick(MODES.assist, cruise, 0, 0, 0, 0);
+    if (call === 1 || call % every === 0) calls.push({ call, eye, levels: Array.from(bridge.publicArtLevels()), game: gameLevels() });
+  }
+  // (where the game places each piece: index.js's groups, the gallery's mesh once its update made it)
+  const loopRoot = art.group.children.find((o) => o.name === 'city public art');
+  const places = ids.map((id) => {
+    let node = art.group.children.find((o) => o.name === 'public-art:' + id);
+    if (!node) {
+      const work = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8')).publicArt.loop.find((w) => w.id === id);
+      art.update({ x: work.x, z: work.z }, 0);
+      node = loopRoot.children.find((o) => o.name === 'public-art:' + id);
+    }
+    node.updateWorldMatrix(true, false);
+    return { id, matrix: [...node.matrixWorld.elements] };
+  });
+  return { source: 'waterfront/public-art/index.js, waterfront/public-art/loop-gallery.js', ids, levels: ART_LEVELS, cruise, calls, places };
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

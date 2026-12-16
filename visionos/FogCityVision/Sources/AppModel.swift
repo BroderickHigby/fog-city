@@ -113,6 +113,9 @@ final class AppModel {
     let boats = UserDefaults.standard.object(forKey: "boats") == nil || UserDefaults.standard.bool(forKey: "boats")
     /// The game's electric air taxis fly their loops over the city (waterfront/air-taxis); -airTaxis NO leaves them out.
     let airTaxis = UserDefaults.standard.object(forKey: "airTaxis") == nil || UserDefaults.standard.bool(forKey: "airTaxis")
+    /// The public art beside the course is drawn (waterfront/public-art: the Promenade Ribbon, Coralee,
+    /// Got Framed, the art loop's works in sight); -publicArt NO leaves its models out (the cab still meets it).
+    let publicArt = UserDefaults.standard.object(forKey: "publicArt") == nil || UserDefaults.standard.bool(forKey: "publicArt")
     /// The opening race's fans cheer along the kerbs (the web game's own cast, embarcadero.fans.json);
     /// -fans NO leaves the kerbs empty, to compare what they cost on the headset.
     let fans = UserDefaults.standard.object(forKey: "fans") == nil || UserDefaults.standard.bool(forKey: "fans")

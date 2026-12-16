@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
-import { PRESETS } from '../../waterfront/art/presets.js';
+import { PRESETS, WEATHER_CHOICES } from '../../waterfront/art/presets.js';
 import { writeFCMesh, encodePNG, computeTangents, weldFlat } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
@@ -37,7 +37,7 @@ import { gameAnimals, VIEW_FILE, DOG_FILE, PIGEON_FILE } from './game-animals.mj
 import { addRoadMarkings } from '../../waterfront/markings.js';
 import { clipStripes } from '../../waterfront/embarcadero/markings.js';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
 import { readRaceArt, daxTagSource } from './capture-race-art.mjs';
@@ -63,6 +63,7 @@ import { FAN_PARTS } from '../core/fans.mjs';
 import { gameBoats, BOATS_FILE } from './game-boats.mjs';
 import { gameAirTaxis, AIR_TAXIS_FILE, AIR_TAXIS_MODEL_FILE } from './game-air-taxis.mjs';
 import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
+import { gamePublicArt, PUBLIC_ART_FILE, LOOP_GALLERY_FILE } from './game-public-art.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -1396,6 +1397,103 @@ export function exportAirTaxis() {
   };
 }
 
+/** The palette picture's side, in texels: one texel for each of the public art's colours. */
+const ART_PALETTE = 16;
+
+/**
+ * The public art beside the course as the game makes it (tools/game-public-art.mjs: main.js's
+ * createPublicArt on the whole city, the gallery's works on main.js's sculpture ground), one node
+ * a mesh of the game's, in its own place: the Promenade Ribbon's paving and glass as index.js
+ * drapes them on the drawn ground (`ribbon-paving`, `ribbon-glass`, in the city's metres);
+ * Coralee's and Got Framed's near and far models (index.js's own mesh names) and the near and far
+ * models of each loop gallery work the slice names (`<id>-near`, `<id>-far`), each about its
+ * piece's origin. `items` says, in the order the core lists their levels, where each piece stands
+ * (its group's place and turn about +y) and which nodes its near and far models are. Each mesh in
+ * its own material's colour, roughness, metal and sides, read from the game's; RealityKit has no
+ * vertex colours: a vertex-coloured mesh's colours are texels of one small palette picture, read
+ * unfiltered. Not carried: the shaders index.js and coralee-finish.js add to the ribbon's paving
+ * and Coralee's metal and glass (wear, hammered panels, the enamel's lozenges). In the drive's
+ * weather the frame's light and the ribbon's glass give no light, as the game's.
+ */
+export async function exportPublicArt(slice) {
+  const record = slice.publicArt;
+  const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
+  const loaded = await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
+  const { art } = await gamePublicArt(loaded);
+  // (main.js applyWeather: `publicArt.setWeather(lamps)`)
+  art.setWeather(WEATHER_CHOICES[DRIVE_WEATHER].lamps);
+  const group = art.group, loopRoot = group.children.find((o) => o.name === 'city public art');
+  const loop = new Map();
+  for (const w of record.loop) {
+    // (loop-gallery.js update: a work gets its near model within reach, its far one further out)
+    const shown = { near: null, far: null };
+    for (const [level, dx] of [['near', 0], ['far', 200]]) {
+      art.update({ x: w.x + dx, z: w.z }, 0);
+      const mesh = loopRoot.children.find((o) => o.name === 'public-art:' + w.id);
+      if (!mesh?.visible) throw new Error(`loop-gallery.js does not show ${w.id} from ${dx} m now`);
+      shown[level] = { geometry: mesh.geometry, material: mesh.material, mesh };
+    }
+    loop.set(w.id, shown);
+  }
+  const palette = palettePicture(ART_PALETTE, 'public art');
+  const images = [{ bytes: null, mime: 'image/png', name: 'public-art-palette' }];
+  const materials = [], looks = new Map(), nodes = [], meshes = {};
+  const look = (m, coloured) => {
+    if (m.emissiveIntensity && m.emissive.getHex()) throw new Error(`the art's ${m.name} glows in the drive's weather now`);
+    if (coloured !== Boolean(m.vertexColors)) throw new Error(`the art's ${m.name} reads its vertex colours ${m.vertexColors ? '' : 'not '}now`);
+    if (m.map || m.transparent) throw new Error(`the art's ${m.name} has a picture or is see-through now`);
+    if (!looks.has(m.name)) {
+      looks.set(m.name, materials.length);
+      materials.push(plainMaterial(m.name, coloured ? [1, 1, 1] : [m.color.r, m.color.g, m.color.b].map((c) => round(c, 5)), {
+        ...(coloured ? { baseTex: 0, filter: 'nearest', wrap: 'clamp' } : {}), roughness: m.roughness, metallic: m.metalness, doubleSided: m.side === DoubleSide }));
+      if (coloured && m.color.getHexString() !== 'ffffff') throw new Error(`the art tints its ${m.name} now`);
+    }
+    return looks.get(m.name);
+  };
+  const add = (name, geometry, material) => {
+    const coloured = Boolean(material.vertexColors);
+    const part = coloured ? paletteWeld(geometry, palette, ART_PALETTE) : geometryPart(geometry, null);
+    nodes.push({ name, parent: -1, matrix: [...FLAT], extras: null, parts: [{ ...part, material: look(material, coloured) }] });
+    meshes[name] = { vertices: part.positions.length / 3, triangles: part.indices.length / 3 };
+    return name;
+  };
+  const items = [];
+  const piece = (id) => {
+    const node = group.children.find((o) => o.name === 'public-art:' + id);
+    if (!node) throw new Error(`index.js makes no ${id} now`);
+    return node;
+  };
+  // the ribbon: its two meshes, in the city's metres
+  const ribbon = piece(record.ribbon);
+  if (!ribbon.matrixWorld.equals(new Matrix4())) throw new Error('index.js moves the ribbon now');
+  items.push({ id: record.ribbon, position: [0, 0, 0], yaw: 0, near: ribbon.children.map((m) => add(m.name, m.geometry, m.material)), far: [] });
+  // the sculptures: their near and far groups' meshes about the group's origin
+  for (const { id } of record.anchors) {
+    const node = piece(id), [near, far] = node.children;
+    if (near.name !== 'near' || far.name !== 'far') throw new Error(`index.js's ${id} has no near and far models now`);
+    if (node.rotation.x || node.rotation.z || !node.scale.equals({ x: 1, y: 1, z: 1 }) || !near.matrix.equals(new Matrix4()) || !far.matrix.equals(new Matrix4())) throw new Error(`index.js places ${id} otherwise now`);
+    items.push({
+      id, position: node.position.toArray().map((v) => round(v, 6)), yaw: node.rotation.y,
+      near: near.children.map((m) => add(m.name, m.geometry, m.material)), far: far.children.map((m) => add(m.name, m.geometry, m.material)),
+    });
+  }
+  // the gallery's works the drive sees: the mesh its update made, near and far
+  for (const w of record.loop) {
+    const { near, far } = loop.get(w.id), mesh = near.mesh;
+    if (mesh.rotation.x || mesh.rotation.z || !mesh.scale.equals({ x: 1, y: 1, z: 1 })) throw new Error(`loop-gallery.js places ${w.id} otherwise now`);
+    if (near.material !== far.material) throw new Error(`loop-gallery.js paints ${w.id}'s far model apart now`);
+    items.push({
+      id: w.id, position: mesh.position.toArray().map((v) => round(v, 6)), yaw: mesh.rotation.y,
+      near: [add(`${w.id}-near`, near.geometry, near.material)], far: [add(`${w.id}-far`, far.geometry, far.material)],
+    });
+  }
+  images[0].bytes = palette.png();
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'public-art' } }),
+    view: { file: 'public-art.fcm', source: `${PUBLIC_ART_FILE} (waterfront/public-art/models.js, ${LOOP_GALLERY_FILE})`, colours: palette.colours.size, items, meshes },
+  };
+}
+
 /**
  * How index.js finishes the streetcar's parts (its materials, mirrored under a drift guard): the
  * vertex-coloured paint (body and door leaves), metal and cabin in their roughness and metal, the
@@ -1912,6 +2010,9 @@ export async function exportScene(id = 'embarcadero') {
   // The air taxis over the city
   const airTaxis = exportAirTaxis();
   files.set(airTaxis.view.file, airTaxis.file);
+  // The public art beside the course (which model of each piece shows is the drive's: publicArtPacked)
+  const publicArt = slice.publicArt ? await exportPublicArt(slice) : null;
+  if (publicArt) files.set(publicArt.view.file, publicArt.file);
   // The race's NOS bottles and the gate at its line
   let raceView = null;
   if (slice.race) {
@@ -2066,6 +2167,7 @@ export async function exportScene(id = 'embarcadero') {
     animals: animalsView,
     boats: boats.view,
     airTaxis: airTaxis.view,
+    ...(publicArt ? { publicArt: publicArt.view } : {}),
     cones,
     fare: fareMarks.view,
     streetcars: streetcar.view,

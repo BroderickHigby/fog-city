@@ -595,7 +595,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : obstaclesNear(car);'));
-  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
+  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -837,7 +837,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
 });
@@ -3001,5 +3001,86 @@ test('the air taxis are still picked and drawn as air-taxis/index.js and model.j
     'if shown.near == nil { shown.near = clone(livery[1], into: shown.aircraft) }', 'let turn = AirTaxiInSight.disc(spin: taxi.spin)',
     'shown.far = clone(livery[0], into: shown.aircraft)', 'shown.lamps?.isEnabled = taxi.lit'], 'AirTaxiFleet.swift');
   inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['boats?.update(out.boats)', 'airTaxis?.update(out.airTaxis)'], 'DriveSession.swift');
+  assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
+});
+
+test('the public art is still met and shown as public-art/index.js and loop-gallery.js have it', async () => {
+  const { LOOP_REACH, ART_REACH_M, ART_LEVELS } = await import('../core/public-art.mjs');
+  const { PUBLIC_ART_MAIN_LINES } = await import('../tools/game-public-art.mjs');
+  const index = read('waterfront/public-art/index.js'), gallery = read('waterfront/public-art/loop-gallery.js'), mirror = read('visionos/core/public-art.mjs');
+  const core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // -- index.js: the full art's radii, the sculptures' solid circles, what it gives the cab, and its update
+  inOrder(index, [
+    "import { lineDistance, lodLevel, solidCircles, toWorld, SOLIDS } from './geometry.mjs';",
+    "const radii = quality === 'low' ? BUDGET.low : BUDGET.high;",
+    "items.push({ item, root, near, far, anchor: { ...anchor, y }, kind, lod: 'near', nearTris, farTris, solids: solidCircles(kind, anchor) });",
+    'const solids = items.flatMap((it) => (it.solids ?? []).map((c) => Object.freeze({ ...c, art: it.item.id })));',
+    'loop?.update(viewer,seconds);',
+    'const d = lineDistance(RIBBON_LINE, viewer.x, viewer.z);',
+    "setLod(it, it.lod !== 'off' ? (d <= radii.ribbonLeave ? 'near' : 'off') : (d <= radii.ribbon ? 'near' : 'off'));",
+    'setLod(it, lodLevel(Math.hypot(viewer.x - it.anchor.x, viewer.z - it.anchor.z), it.lod, radii));',
+    'nearby(p, reach = 12) {',
+    'const out = loop?.nearby(p, reach) ?? [];',
+    'for (const c of solids) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push({ x: c.x, z: c.z, r: c.r, person: false, art: c.art });',
+  ], 'public-art/index.js');
+  // -- loop-gallery.js: a work's reach and holds, and its contacts
+  const reaches = [
+    'const near = low ? 52 : 100,',
+    'far = low ? 210 : 400;',
+    "const nearThreshold = near + (item.level === 'near' ? 12 : 0),",
+    "farThreshold = far + (item.level !== 'off' ? 24 : 0);",
+    "const level = d2 > farThreshold ** 2 ? 'off' : d2 <= nearThreshold ** 2 ? 'near' : 'far';",
+    'if (Math.hypot(p.x - item.work.x, p.z - item.work.z) > reach + 24) continue;',
+    'item.contacts ??= contactCircles(item);',
+    'for (const c of item.contacts) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push(c);',
+  ];
+  inOrder(gallery, ["const EXISTING = new Set(['got-framed', 'coralee']);", ...reaches], 'loop-gallery.js');
+  assert.deepEqual(LOOP_REACH, { near: 100, nearHold: 12, far: 400, farHold: 24, look: 24 });
+  assert.equal(ART_REACH_M, 12);
+  assert.deepEqual(ART_LEVELS, ['off', 'far', 'near']);
+  inOrder(mirror, [
+    "import { lineDistance, lodLevel } from '../../waterfront/public-art/geometry.mjs';",
+    "import { RIBBON_LINE } from '../../waterfront/public-art/ribbon-trace.mjs';",
+    'if (Math.hypot(p.x - item.work.x, p.z - item.work.z) > reach + LOOP_REACH.look) continue;',
+    'for (const c of item.contacts) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push(c);',
+    'for (const c of solids) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push({ x: c.x, z: c.z, r: c.r, person: false, art: c.art });',
+    "const nearThreshold = LOOP_REACH.near + (item.level === 'near' ? LOOP_REACH.nearHold : 0),",
+    "farThreshold = LOOP_REACH.far + (item.level !== 'off' ? LOOP_REACH.farHold : 0);",
+    "item.level = d2 > farThreshold ** 2 ? 'off' : d2 <= nearThreshold ** 2 ? 'near' : 'far';",
+    'const d = lineDistance(RIBBON_LINE, viewer.x, viewer.z);',
+    "ribbon.lod = ribbon.lod !== 'off' ? (d <= radii.ribbonLeave ? 'near' : 'off') : (d <= radii.ribbon ? 'near' : 'off');",
+    'for (const it of sculptures) it.lod = lodLevel(Math.hypot(viewer.x - it.anchor.x, viewer.z - it.anchor.z), it.lod, radii);',
+  ], 'core/public-art.mjs');
+  // -- main.js: made with its ground, asked for what the cab meets after the roadside and before the parked cars, updated each frame from the camera
+  inOrder(read('waterfront/main.js'), PUBLIC_ART_MAIN_LINES.slice(0, 5), 'main.js (made)');
+  inOrder(read('waterfront/main.js'), PUBLIC_ART_MAIN_LINES.slice(5), 'main.js (asked)');
+  // -- the core: in the cab's way and the race's cars' after the roadside, before the parked cars; picked with the boats
+  inOrder(core, [
+    "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
+    'art?.update({ x: car.x, z: car.z });',
+    'const around = (point) => [...streetNear(point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
+    'let obstacles = harness ? [] : obstaclesNear(car);',
+    'if (art) obstacles.push(...art.nearby(car));',
+    'if (fleet) obstacles.push(...fleet.nearby(car));',
+  ], 'drive-core.mjs');
+  // -- the bridge, the kit and the app
+  inOrder(read('visionos/core/bridge.mjs'), ['publicArtLevels: () => core.publicArtPacked(),'], 'bridge.mjs');
+  const kit = (f) => read(`visionos/FogCityDriveKit/Sources/FogCityDriveKit/${f}`);
+  inOrder(kit('DriveCore.swift'), ['ArtLevel.levels(packed: numbers("publicArtLevels"))'], 'DriveCore.swift');
+  inOrder(kit('PublicArt.swift'), ['case 2: return .near', 'case 1: return .far', 'default: return .off', 'let q = simd_quatd(angle: yaw, axis: [0, 1, 0])'], 'PublicArt.swift');
+  inOrder(kit('DriveLoop.swift'), ['publicArt = core.publicArtLevels()', 'if steps > 0 { publicArt = core.publicArtLevels() }'], 'DriveLoop.swift');
+  inOrder(read('visionos/FogCityVision/Sources/PublicArtPieces.swift'), ['piece.group.transform = Transform(matrix: item.matrix())',
+    'for entity in piece.near { entity.isEnabled = level == .near }', 'for entity in piece.far { entity.isEnabled = level == .far }'], 'PublicArtPieces.swift');
+  inOrder(read('visionos/FogCityVision/Sources/DriveSession.swift'), ['airTaxis?.update(out.airTaxis)', 'publicArt?.update(out.publicArt)'], 'DriveSession.swift');
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });

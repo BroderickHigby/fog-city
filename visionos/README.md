@@ -712,6 +712,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`AirTaxiFleet.swift`) turns each disc about its centre, which shows the same since the picture
   is round. Along the assisted drive about three are in sight at once (at most four). Without a
   JIT they add 0.035 ms a tick in Node. `-airTaxis NO` leaves them out.
+- **The public art.** The web game draws the public art beside its waterfront drive
+  (`waterfront/public-art`): the Promenade Ribbon, the white paving strip with its glass inlay
+  down the bay-side promenade from the Ferry Building to Broadway (12 to 16 m off the course's
+  line from route metre 110 to 760), draped on the drawn ground; Coralee, the mermaid at Pier ½
+  (21 m off at metre 354), and Got Framed, the golden frame at Pier 7 (24 m off at metre 666);
+  and, from its loop gallery of the city's Big Art Loop, the works within the drive's sight:
+  Echoes and Corpus by the ferry plaza south of the start, Pulse Portal at Pier 27 (17 m off at
+  metre 1,340), Desert Shark at Pier 45's plaza (188 m off, seen at its far model) and Launch
+  Intention on the Marina Green (just past the finish). The cab and the race's cars meet each
+  sculpture's solid circles and each gallery work's contact circles (cut by the game from its far
+  model at bumper, door and shoulder height), after the roadside and before the parked cars, as
+  `main.js nearbyObjects` asks; and each piece shows its near model, its far one or none by the
+  game's own distances with their holds (`index.js update`: the ribbon within 900 m of its line,
+  a sculpture's near model within 110 m, its far one within 700; `loop-gallery.js`: 100 and 400 m).
+  The slice brings the game's own numbers (`publicArt`: `export-slice.mjs` runs main.js's
+  `createPublicArt` on the whole city with `tools/game-public-art.mjs` and checks what the core
+  makes of them against the game's own `nearby` at 885,000 places along and across the course and
+  round each piece); the core (`core/public-art.mjs`) makes the game's choices, importing
+  `geometry.mjs`'s `lodLevel` and `lineDistance` and the ribbon's traced line, the gallery's
+  reaches mirrored under a drift guard, and the bridge's `publicArtLevels` gives a level a piece.
+  The shapes are the game's: the scene exporter takes the meshes the game's art makes (with the
+  gallery's works on main.js's sculpture ground: the south waterfront's decks, China Basin's
+  banks, then `roadGround`) and writes `public-art.fcm` (3.35 MB, 85 colours in one palette
+  picture): the ribbon's paving and glass (4,320 triangles, in the city's metres), Coralee near
+  (11,045) and far (1,426), the frame near (8,360) and far (40) and each loop work near and far
+  (up to 15,863 for Desert Shark), each about its piece's origin, in the game's own materials;
+  `scene.json publicArt.items` says where each piece stands. The app (`PublicArtPieces.swift`)
+  places them and shows the model the drive chose. Without a JIT the lookups add about 0.02 ms
+  to a race tick. `-publicArt NO` leaves the models out (the cab still meets them).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -1317,6 +1346,17 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `reference-air-taxis.json` has the rows and the game's matrices at three ticks for the kit's
     `AirTaxiTests` (and its JavaScriptCore replay). The drift guard pins the view's lines the
     core copies, `main.js`'s calls and the kit's and app's lines that read and draw them.
+  - the public art (`public-art.spec-node.mjs`): the game's own art (`createPublicArt` made on
+    the whole city as main.js makes it) gives the cab the same circles as the core's, deep equal,
+    round every piece and along the assisted drive; a cab driven at Coralee is held in front of
+    her, and drives through where a slice without the art has nothing; the core's level of every
+    piece is the game's art's on each of 26,979 calls of a guided minute, a new drive and the
+    assisted drive to the finish; `public-art.fcm` is what `exportPublicArt` writes, every corner
+    the game's with its colour and its material's finish, each piece placed where the game's group
+    is; the bundle hands the app the module's levels. `reference-public-art.json` has the levels
+    (and the game's) every second of an assisted minute and the game's matrix of each piece for the
+    kit's `PublicArtTests` (and its JavaScriptCore replay). The drift guard pins the lines of
+    `index.js`, `loop-gallery.js` and `main.js` the core follows and the kit's and app's lines.
   - the side streets' kerbs (`side-curbs.spec-node.mjs`): the corner streets and junctions
     the slice carries are the city's, in its order; the stream on the slice builds the same
     chunks as the game's on the whole city within 39 m of the line; the tyres' kerb contact is
@@ -1678,6 +1718,16 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   stretch takes 9.1 to 9.2 ms with the animals and 8.6 to 9.0 ms without them. The artifact upload at the
   end failed on GitHub's side (ENOTFOUND). macos-15-intel and the Apple silicon jobs were
   cancelled without a runner.
+- Commits 806f3f6 and 5335a5e (Pier 3's landing lot; the bay's boats), 20:00 to 20:38 UTC on Dec
+  16: both Intel Macs ran them, macos-15-intel for the first time since ed55985. Each compiled
+  them first time and ran the kit's 176 tests (4 skipped) with no failure, `ParkedTests` with the
+  lot's 62 cars and `BoatTests` (the boats' JavaScriptCore replay among them); the type-check of
+  the kit and the app (`BayBoats.swift`) passed on both. With the JIT off on macos-26-intel a tick
+  among traffic and people at the start took 18.0 ms median (27.5 on Marina Blvd), a race tick
+  with three rivals 13.1 ms (8.9 on the fastest VM so far); macos-15-intel's VM was slower again
+  (31.2 and 17.7 ms, a free drive's tick 4.4 ms). The JIT-off step's asserts only inform: on those
+  VMs the people's, the race's and the streetcars' ticks were over a 60 Hz tick. The Apple silicon
+  jobs were cancelled without a runner.
 - Commits af32740 and 1508a71 (the walkers of the side streets and the market; the fans' results),
   17:21 to 17:41 UTC on Dec 16: the macos-26-intel Mac compiled them first time and ran the kit's
   166 tests (4 skipped) with one failure, the count of those in sight ten seconds into the
@@ -1979,6 +2029,12 @@ The cloud cannot measure or judge these:
     discs turning; later ones pass far over the city and the bay. Say whether the discs read as
     a soft blur (not a hard square), whether the near and far bodies swap without a jump at
     440 m and the lamps show, and what a frame costs with them (`-airTaxis NO` to compare).
+25. **The public art** has never been seen. From the start the Promenade Ribbon should run up
+    the promenade on the right, a white band with a dark glass line down its middle, lying on the
+    paving without flicker or gaps; Coralee sits by Pier ½ facing the street, Got Framed stands at
+    the foot of Pier 7, Pulse Portal at Pier 27. Say whether the ribbon fights the ground (it is
+    2 cm above it; the game draws it with a depth offset), whether the near and far models swap
+    without a jump at 110 m, and what a frame costs with them (`-publicArt NO` to compare).
 
 ## Street scenery from the running game
 
@@ -2156,6 +2212,12 @@ catamaran (ferries/index.js) is never within its 1,750 m of the course and is le
 
 The air taxis: posed once a tick (the kit mixes them between ticks), the camera for the view's
 picks the cab's eye (the page's is its chase camera); the low-graphics fleet is not carried.
+
+The public art: its levels picked once a tick, the cab for the game's camera; not carried, the
+shaders the game adds to the ribbon's paving (wear near the Ferry Building, its seams) and to
+Coralee's metal and glass (`coralee-finish.js`: hammered panels, the enamel's lozenges), which
+show here as the meshes' own colours; the frame's light and the ribbon's glass give no light by
+day, as in the game. The gallery's Rainbow Falls pond and its other works are far from the course.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
 not have them yet: the harbour's grade by the Marina under the tyres (past the finish, 47 m and

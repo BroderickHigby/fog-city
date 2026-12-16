@@ -632,6 +632,34 @@ public struct SceneManifest: Decodable {
     }
     /// Nil in a scene exported before the air taxis.
     public var airTaxis: AirTaxis?
+    /// The public art beside the course (export-scene.mjs exportPublicArt: main.js's createPublicArt
+    /// made on the whole city, waterfront/public-art): the Promenade Ribbon's paving and glass as
+    /// index.js drapes them (in the city's metres), Coralee's and Got Framed's near and far models,
+    /// and those of each work of the city's art loop within the drive's sight, each piece's models
+    /// about its origin. Which model of each shows comes from the drive (ArtLevel).
+    public struct PublicArt: Decodable {
+        public struct Item: Decodable, Equatable {
+            public var id: String
+            /// Where its group stands (metres) and its turn about +y (radians), as the game places it.
+            public var position: [Double]
+            public var yaw: Double
+            /// The nodes of its near model and of its far model (the ribbon has no far model).
+            public var near: [String]
+            public var far: [String]
+        }
+        public struct Mesh: Decodable, Equatable {
+            public var vertices: Int
+            public var triangles: Int
+        }
+        public var file: String
+        public var source: String
+        public var colours: Int
+        /// The pieces, in the order the drive gives their levels.
+        public var items: [Item]
+        public var meshes: [String: Mesh]
+    }
+    /// Nil in a scene exported before the public art.
+    public var publicArt: PublicArt?
     /// The work zone's cones (export-scene.mjs): the game's cone model (waterfront/roadside.js
     /// draws one for each of its three cones). Where each cone is comes from the drive (ConePose).
     public struct Cones: Decodable {

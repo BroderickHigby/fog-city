@@ -3,9 +3,9 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "c45484f920fb5389"
+  "version": "f9ca3f0e1c78ad05"
  },
- "sceneVersion": "0b649cfe02e6a044",
+ "sceneVersion": "a1aa075863f9ac3b",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -18635,6 +18635,213 @@
    }
   }
  },
+ "publicArt": {
+  "file": "public-art.fcm",
+  "source": "waterfront/public-art/index.js (waterfront/public-art/models.js, waterfront/public-art/loop-gallery.js)",
+  "colours": 85,
+  "items": [
+   {
+    "id": "promenade-ribbon",
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "yaw": 0,
+    "near": [
+     "ribbon-paving",
+     "ribbon-glass"
+    ],
+    "far": []
+   },
+   {
+    "id": "coralee",
+    "position": [
+     -85.706535,
+     2.779171,
+     -103.456189
+    ],
+    "yaw": -4.084070449666731,
+    "near": [
+     "coralee-body",
+     "coralee-scales"
+    ],
+    "far": [
+     "coralee-far"
+    ]
+   },
+   {
+    "id": "got-framed",
+    "position": [
+     -266.15,
+     3.05529,
+     -358.04
+    ],
+    "yaw": -4.080230725312344,
+    "near": [
+     "frame-gold",
+     "frame-light"
+    ],
+    "far": [
+     "frame-far",
+     "frame-far-light"
+    ]
+   },
+   {
+    "id": "launch-intention",
+    "position": [
+     -3586.533569,
+     4.411724,
+     -1132.901318
+    ],
+    "yaw": -2.243,
+    "near": [
+     "launch-intention-near"
+    ],
+    "far": [
+     "launch-intention-far"
+    ]
+   },
+   {
+    "id": "desert-shark",
+    "position": [
+     -1934.513902,
+     3.322936,
+     -1444.923674
+    ],
+    "yaw": -0.72,
+    "near": [
+     "desert-shark-near"
+    ],
+    "far": [
+     "desert-shark-far"
+    ]
+   },
+   {
+    "id": "pulse-portal",
+    "position": [
+     -659.432123,
+     3.203158,
+     -905.455312
+    ],
+    "yaw": 0,
+    "near": [
+     "pulse-portal-near"
+    ],
+    "far": [
+     "pulse-portal-far"
+    ]
+   },
+   {
+    "id": "echoes",
+    "position": [
+     110.975474,
+     4.33,
+     103.223104
+    ],
+    "yaw": -0.93,
+    "near": [
+     "echoes-near"
+    ],
+    "far": [
+     "echoes-far"
+    ]
+   },
+   {
+    "id": "corpus",
+    "position": [
+     158.606853,
+     2.04275,
+     207.001172
+    ],
+    "yaw": -0.75,
+    "near": [
+     "corpus-near"
+    ],
+    "far": [
+     "corpus-far"
+    ]
+   }
+  ],
+  "meshes": {
+   "ribbon-paving": {
+    "vertices": 2598,
+    "triangles": 3456
+   },
+   "ribbon-glass": {
+    "vertices": 866,
+    "triangles": 864
+   },
+   "coralee-body": {
+    "vertices": 5433,
+    "triangles": 8883
+   },
+   "coralee-scales": {
+    "vertices": 4573,
+    "triangles": 2162
+   },
+   "coralee-far": {
+    "vertices": 1609,
+    "triangles": 1426
+   },
+   "frame-gold": {
+    "vertices": 8468,
+    "triangles": 8352
+   },
+   "frame-light": {
+    "vertices": 24,
+    "triangles": 8
+   },
+   "frame-far": {
+    "vertices": 48,
+    "triangles": 32
+   },
+   "frame-far-light": {
+    "vertices": 24,
+    "triangles": 8
+   },
+   "launch-intention-near": {
+    "vertices": 2140,
+    "triangles": 1902
+   },
+   "launch-intention-far": {
+    "vertices": 388,
+    "triangles": 282
+   },
+   "desert-shark-near": {
+    "vertices": 15510,
+    "triangles": 15863
+   },
+   "desert-shark-far": {
+    "vertices": 1037,
+    "triangles": 1139
+   },
+   "pulse-portal-near": {
+    "vertices": 11609,
+    "triangles": 10634
+   },
+   "pulse-portal-far": {
+    "vertices": 7277,
+    "triangles": 6314
+   },
+   "echoes-near": {
+    "vertices": 7350,
+    "triangles": 8914
+   },
+   "echoes-far": {
+    "vertices": 2410,
+    "triangles": 2818
+   },
+   "corpus-near": {
+    "vertices": 2962,
+    "triangles": 4632
+   },
+   "corpus-far": {
+    "vertices": 1210,
+    "triangles": 1608
+   }
+  }
+ },
  "cones": {
   "file": "traffic-cone.fcm",
   "source": "public/models/traffic-cone.glb",
@@ -21311,6 +21518,7 @@
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "air-taxis.fcm": "1bc1ac7635367d8e0dda3f28a972959f08322f87541a310ce1347385c4c6b177",
+  "public-art.fcm": "1e6a1c4385e27d252ba18bcce49e55c4d1680955fe8de5032fbc5b670135db1c",
   "race-cell.fcm": "49d61ab26882055e202145eb86cf431c0ab41ca807686e0ae5183c5e164575a8",
   "race-gate.fcm": "6079940496c43441b51026169ff2944966729642f994ac56f46440fdab8fce21",
   "race-tags.fcm": "0f1802696eafb8bd6645e761443c7e295c2ae9eaff45ec08ca4ba2f598828942",

@@ -237,6 +237,13 @@ public final class DriveCore {
         AirTaxiPoses.taxis(packed: numbers("airTaxiPoses"))
     }
 
+    /// Which model of each piece of the public art beside the course the last call chose
+    /// (drive-core.mjs publicArtPacked: the game's index.js and loop-gallery.js choices from where
+    /// the cab is), in the scene's `publicArt.items` order; none in a slice without the art.
+    public func publicArtLevels() -> [ArtLevel] {
+        ArtLevel.levels(packed: numbers("publicArtLevels"))
+    }
+
     /// The kerb-parked cars as they stand at their kerbs, in the order the "parkedView" and "parked"
     /// events count them, with the numbers of the game's view; nil when the street has none. They
     /// are the game's own (waterfront/parked.mjs on the slice's streets and parking rules): solid,

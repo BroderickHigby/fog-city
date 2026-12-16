@@ -34045,6 +34045,255 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/public-art/geometry.mjs
+	/** Shortest distance from (x, z) to a polyline. */
+	function lineDistance(line, x, z) {
+		let best = Infinity;
+		for (let i = 1; i < line.length; i++) {
+			const [ax, az] = line[i - 1], [bx, bz] = line[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+			const t = L2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / L2)) : 0;
+			best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+		}
+		return best;
+	}
+	/**
+	* Level of detail with hysteresis. Levels: 'near', 'far', 'off'. `r` holds the enter distances
+	* (near, far) and the leave distances (nearLeave, farLeave).
+	*/
+	function lodLevel(distance, current, r) {
+		if (current === "near") {
+			if (distance <= r.nearLeave) return "near";
+			return distance <= r.far ? "far" : "off";
+		}
+		if (distance <= r.near) return "near";
+		if (current === "far" ? distance <= r.farLeave : distance <= r.far) return "far";
+		return "off";
+	}
+	Object.freeze({
+		coralee: Object.freeze([
+			[
+				-.85,
+				0,
+				.6
+			],
+			[
+				-.2,
+				-.42,
+				.42
+			],
+			[
+				.55,
+				-.44,
+				.36
+			],
+			[
+				1.3,
+				-.3,
+				.3
+			],
+			[
+				1.9,
+				0,
+				.3
+			]
+		]),
+		frame: Object.freeze([[
+			-1.8,
+			0,
+			.5
+		], [
+			1.8,
+			0,
+			.5
+		]])
+	});
+	Object.freeze({
+		source: "USDA Farm Service Agency NAIP natural-colour orthophoto, tile m_3712213_se_10_060_20220518 (acquired 2022-05-18, 0.6 m), served by the USGS The National Map ImageServer USGSNAIPImagery",
+		licence: "Public domain (US Government work)",
+		service: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer",
+		/** World box the image covers: [x0, z0, x1, z1] metres (0.5 m sampling of the 0.6 m source). */
+		bounds: Object.freeze([
+			-400,
+			-480,
+			200,
+			240
+		]),
+		/** EPSG:3857 envelope requested and returned (adjustAspectRatio=false). */
+		mercator: Object.freeze([
+			-13625309.92266989,
+			4550272.355582207,
+			-13624551.579122085,
+			4551186.210685084
+		]),
+		pixels: Object.freeze([1200, 1440]),
+		sha256: "50ac0cd64da12ce545ef06741cc68b12b410b399afc7cd1604ef77cad77cf984"
+	});
+	/** Centreline points [x, z], south to north. */
+	var RIBBON_LINE = Object.freeze([
+		[53.73, 94.91],
+		[50.5, 91.09],
+		[48.07, 87.95],
+		[33.42, 67.69],
+		[18.45, 47.67],
+		[-5.09, 15.33],
+		[-17.01, -.74],
+		[-43.33, -37.24],
+		[-55.24, -53.31],
+		[-61.51, -61.11],
+		[-64.72, -64.74],
+		[-71.65, -72.07],
+		[-74.98, -75.84],
+		[-78.18, -79.69],
+		[-81.24, -83.64],
+		[-128.34, -148.41],
+		[-145.61, -172.88],
+		[-177.99, -217.34],
+		[-192.51, -237.69],
+		[-230.63, -290.05],
+		[-254, -322.51],
+		[-277, -355.24],
+		[-320.66, -416.22],
+		[-322.9, -419.55],
+		[-328.07, -428.11]
+	].map((p) => Object.freeze(p)));
+	Object.freeze([
+		[110, 15.17],
+		[115, 15.19],
+		[120, 15.2],
+		[145, 15.5],
+		[170, 15.4],
+		[210, 15.75],
+		[230, 15.75],
+		[275, 16.35],
+		[295, 16.35],
+		[305, 15.96],
+		[310, 15.53],
+		[320, 14.22],
+		[325, 13.74],
+		[330, 13.41],
+		[335, 13.25],
+		[415, 13.25],
+		[445, 13.75],
+		[500, 13.75],
+		[525, 14],
+		[590, 13.95],
+		[630, 13.5],
+		[670, 13.5],
+		[745, 12.85],
+		[750, 12.75],
+		[760, 12.67]
+	].map((p) => Object.freeze(p)));
+	//#endregion
+	//#region visionos/core/public-art.mjs
+	/**
+	* loop-gallery.js createLoopGallery: a work's near and far reach (high quality), the extra it keeps
+	* a level it is at (`nearThreshold = near + (item.level === 'near' ? 12 : 0)`, `farThreshold = far
+	* + (item.level !== 'off' ? 24 : 0)`), and how far past the asked reach its contacts are looked at
+	* (nearby: `> reach + 24`). Mirrored because loop-gallery.js keeps them inline;
+	* visionos/tests/drift-guard.spec-node.mjs fails when it changes them.
+	*/
+	var LOOP_REACH = Object.freeze({
+		near: 100,
+		nearHold: 12,
+		far: 400,
+		farHold: 24,
+		look: 24
+	});
+	/** The levels a model can be at, as packed: off, its far model, its near model. */
+	var ART_LEVELS = Object.freeze([
+		"off",
+		"far",
+		"near"
+	]);
+	/**
+	* The art from the slice's record: { ids, nearby(p, reach), update(viewer), packed() }. `ids`
+	* names what `packed()` gives the level of, in order: the ribbon, the two sculptures, then the
+	* gallery's works in the gallery's order.
+	*/
+	function createSliceArt(record) {
+		const radii = record.radii;
+		const ribbon = {
+			id: record.ribbon,
+			lod: "near"
+		};
+		const sculptures = record.anchors.map(({ id, x, z }) => ({
+			id,
+			anchor: {
+				x,
+				z
+			},
+			lod: "near"
+		}));
+		const loop = record.loop.map((w) => ({
+			work: {
+				id: w.id,
+				x: w.x,
+				z: w.z
+			},
+			level: "off",
+			contacts: w.contacts.map(([x, z, r]) => ({
+				x,
+				z,
+				r,
+				person: false,
+				art: w.id
+			}))
+		}));
+		const solids = record.solids.map(([x, z, r, art]) => ({
+			x,
+			z,
+			r,
+			art
+		}));
+		const ids = Object.freeze([
+			ribbon.id,
+			...sculptures.map((s) => s.id),
+			...loop.map((l) => l.work.id)
+		]);
+		const levels = new Array(ids.length).fill(0);
+		/** index.js nearby: the gallery's contacts near p, then the sculptures' solid circles. */
+		function nearby(p, reach = 12) {
+			const out = [];
+			for (const item of loop) {
+				if (Math.hypot(p.x - item.work.x, p.z - item.work.z) > reach + LOOP_REACH.look) continue;
+				for (const c of item.contacts) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push(c);
+			}
+			for (const c of solids) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push({
+				x: c.x,
+				z: c.z,
+				r: c.r,
+				person: false,
+				art: c.art
+			});
+			return out;
+		}
+		/** index.js update(viewer): each piece's level from the viewer's place (x, z). */
+		function update(viewer) {
+			for (const item of loop) {
+				const { work } = item;
+				const d2 = (viewer.x - work.x) ** 2 + (viewer.z - work.z) ** 2;
+				const nearThreshold = LOOP_REACH.near + (item.level === "near" ? LOOP_REACH.nearHold : 0);
+				item.level = d2 > (LOOP_REACH.far + (item.level !== "off" ? LOOP_REACH.farHold : 0)) ** 2 ? "off" : d2 <= nearThreshold ** 2 ? "near" : "far";
+			}
+			const d = lineDistance(RIBBON_LINE, viewer.x, viewer.z);
+			ribbon.lod = ribbon.lod !== "off" ? d <= radii.ribbonLeave ? "near" : "off" : d <= radii.ribbon ? "near" : "off";
+			for (const it of sculptures) it.lod = lodLevel(Math.hypot(viewer.x - it.anchor.x, viewer.z - it.anchor.z), it.lod, radii);
+			levels[0] = ART_LEVELS.indexOf(ribbon.lod);
+			sculptures.forEach((it, i) => {
+				levels[1 + i] = ART_LEVELS.indexOf(it.lod);
+			});
+			loop.forEach((it, i) => {
+				levels[1 + sculptures.length + i] = ART_LEVELS.indexOf(it.level);
+			});
+		}
+		return {
+			ids,
+			nearby,
+			update,
+			packed: () => levels
+		};
+	}
+	//#endregion
 	//#region src/render/human-motion.ts
 	/** Smoothstep: eases in and out; its steepest slope is 1.5. */
 	function ease(u) {
@@ -41533,7 +41782,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 33;
+	var CORE_VERSION = 34;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -42353,6 +42602,7 @@ var FogCityDriveCore = (function(exports) {
 			return out;
 		} });
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
+		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
 		function parkedFleet(record) {
 			const made = createParked(world, roads, route, record);
 			const absent = new Set(record.absent ?? []);
@@ -42720,6 +42970,8 @@ var FogCityDriveCore = (function(exports) {
 		const boatsPacked = () => boats?.packed() ?? [];
 		/** The air taxis in sight, as last posed: AIR_TAXI_ROW each (core/air-taxis.mjs). */
 		const airTaxisPacked = () => airTaxis?.packed() ?? [];
+		/** Each piece of the public art's level as last chosen, by art.ids (0 off, 1 its far model, 2 its near one: ART_LEVELS). */
+		const publicArtPacked = () => art?.packed() ?? [];
 		/**
 		* The bay's boats and the air taxis posed by the page's clock, which runs from the drive's making
 		* through every tick, crash and new drive alike (main.js `seconds`; its frame hands it to
@@ -42736,6 +42988,10 @@ var FogCityDriveCore = (function(exports) {
 				y: car.y + BOATS_EYE_M,
 				z: car.z
 			} });
+			art?.update({
+				x: car.x,
+				z: car.z
+			});
 		}
 		/**
 		* Those the pigeons step off from (view.js render's `list`, then `pcells=list.filter(it=>it.d<60)`):
@@ -43056,9 +43312,10 @@ var FogCityDriveCore = (function(exports) {
 			for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
 			return out;
 		}
-		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the parked cars, the traffic, the streetcars, the kerb cars). */
+		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the roadside, the public art, the parked cars, the traffic, the streetcars, the kerb cars). */
 		const around = (point) => [
 			...streetNear(point),
+			...art ? art.nearby(point) : [],
 			...fleet ? fleet.nearby(point) : [],
 			...traffic ? traffic.nearby(point) : [],
 			...railsNear(point),
@@ -43787,6 +44044,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 			const contacts = [];
 			let obstacles = harness ? [] : obstaclesNear(car);
+			if (art) obstacles.push(...art.nearby(car));
 			if (fleet) obstacles.push(...fleet.nearby(car));
 			if (traffic) obstacles.push(...traffic.nearby(car));
 			obstacles.push(...railsNear(car, true));
@@ -44457,7 +44715,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 33,
+				coreVersion: 34,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -44507,6 +44765,8 @@ var FogCityDriveCore = (function(exports) {
 			/** The water's edge (main.js deckAt and levelAt): the deck over a point, or null; the water's level there, or null. */
 			deckAt,
 			levelAt,
+			/** The public art beside the course (core/public-art.mjs createSliceArt: ids, nearby, update, packed), or null. */
+			publicArt: art,
 			reset: () => reset(),
 			furnish,
 			populate,
@@ -44518,6 +44778,7 @@ var FogCityDriveCore = (function(exports) {
 			animalsPacked,
 			boatsPacked,
 			airTaxisPacked,
+			publicArtPacked,
 			parkedInfo,
 			kerbInfo,
 			startRace,
@@ -44863,6 +45124,12 @@ var FogCityDriveCore = (function(exports) {
 			* propeller discs' turn in radians (0 unless near).
 			*/
 			airTaxiPoses: () => core.airTaxisPacked(),
+			/**
+			* The public art's levels as the last call chose them (drive-core.mjs publicArtPacked): one a
+			* piece, in the scene's `publicArt.items` order (the ribbon, the two sculptures, the loop
+			* gallery's works): 0 hidden, 1 its far model, 2 its near model.
+			*/
+			publicArtLevels: () => core.publicArtPacked(),
 			/**
 			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
 			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's

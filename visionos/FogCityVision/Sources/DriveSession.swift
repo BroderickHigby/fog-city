@@ -73,6 +73,7 @@ final class DriveSession {
     private var boats: BayBoats?
     /// The game's electric air taxis over the city, where the drive has them.
     private var airTaxis: AirTaxiFleet?
+    private var publicArt: PublicArtPieces?
     /// The opening race's fans along the kerbs (made at the first race), and the cast the drive was handed.
     private var raceFans: RaceFans?
     private var fansRecord: FansRecord?
@@ -480,6 +481,17 @@ final class DriveSession {
                     say("the air taxis drawn in the game's shapes (\(scene.meshes.count) shapes, \(scene.propCentres.count) propeller discs each)")
                 } catch {
                     say("could not load the air taxis \(scene.file): \(error)")
+                }
+            }
+            // The public art beside the course: the game's own shapes in their places; the drive says which model of each shows.
+            if model.publicArt, let scene = manifest.publicArt {
+                do {
+                    let made = try PublicArtPieces(scene: scene, dir: dir, builder: builder) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(made.root)
+                    publicArt = made
+                    say("the public art drawn in the game's shapes (\(scene.items.count) pieces, \(scene.meshes.values.reduce(0) { $0 + $1.triangles }) triangles in \(scene.meshes.count) shapes)")
+                } catch {
+                    say("could not load the public art \(scene.file): \(error)")
                 }
             }
             // The work zone's cones: the game's cone model; the drive's events say where each one is.
@@ -986,6 +998,7 @@ final class DriveSession {
         animals?.update(out.animals, viewer: e)
         boats?.update(out.boats)
         airTaxis?.update(out.airTaxis)
+        publicArt?.update(out.publicArt)
         fareMarks?.update(out.fareMark, style: runner.shift?.mark)
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
@@ -1029,7 +1042,7 @@ final class DriveSession {
             let ticks = "; \(work.ticks) ticks, median \(one(work.tickMedian)) ms, p95 \(one(work.tickP95)) ms, worst \(one(work.tickWorst)) ms"
                 + (runner.threaded ? ", \(work.starved) of \(work.frames) frames held, drawn \(one(work.lag)) ms behind, a tick up to \(one(work.late)) ms after its time, \(work.stalls) waits for the display, \(work.drops) drops" : ", inside the frame")
             let clipsPlayed = contact?.played.values.reduce(0, +) ?? 0
-            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
+            say("t \(String(format: "%.0f", runner.time)) s, \(model.phase), route \(String(format: "%.0f", f.routeS)) m, \(String(format: "%.1f", f.speed)) m/s, recoveries \(Int(f[.recoveries])), \(clipsPlayed) contact clips, \(footsteps?.played ?? 0) footsteps, \(parked?.shown ?? 0) parked cars in view, \(kerbWhole?.shown ?? 0) kerb cars whole, \(sideCurbs?.shown ?? 0) chunks of side-street kerbs up, \(traffic?.shown ?? 0) traffic cars in sight, \(people?.shown ?? 0) people in sight (\(people?.meshes ?? 0) figure frames made so far), \(animals?.shown ?? 0) dogs and pigeons (\(animals?.meshes ?? 0) poses made), \(boats?.shown ?? 0) boats, \(airTaxis?.shown ?? 0) air taxis, \(publicArt?.shown ?? 0) pieces of public art\(race); \(times.count) frames, dt median \(ms(0.5)) ms, p95 \(ms(0.95)) ms, worst \(ms(1)) ms\(ticks)")
         }
     }
 
